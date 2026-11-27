@@ -91,6 +91,15 @@ Leaving `failed` always needs a relaunch.
 - The app sends only commands 0 and 1, only in the `requesting` state and only while a debugger is attached now (section 3). The script that serves them is StikDebug's: Paneport does not write, review or ship it, so it cannot guarantee that the script performs no other operation or that it acts only on Paneport's process. It relies on the behavior that `INTEGRATION.md` documents for the script, and the device acceptance checks the result (C-0012). A StikDebug update can change the script, so every evidence record names StikDebug's version (C-0012 section 4).
 - Pairing files are never committed (C-0002 section 6).
 
+## Proposed changes for 1.2
+
+**Not yet accepted.** Version 1.1 above stays binding until recelilious approves these changes, together with C-0005 1.2. They come from stage M4.4. On iOS, code that the app maps itself does not execute outside the regions that the debugger prepared (section 1), and the research infers that this holds for the native code of the PE modules that Wine's loader maps, not only for the translator's code (wine_on_ios.md KQ1 and KQ7). L4's device run confirms it. So the Wine fork's memory manager allocates both from the pool, and it is the only writer of the pool. The translator keeps writing its code through the alias, by addresses that the fork gives it.
+
+1. **Section 3, step 4.** Replace "The translator writes code only through the alias and runs it only through the executable view, so no mapping is ever both writable and executable." with "The Wine fork's memory manager is the only writer: it writes the translator's code and the native code sections of PE images only through the alias, and code runs only from the executable view, so no mapping is ever both writable and executable."
+2. **Section 3, step 7.** Replace the step with "**Hand over.** The host passes the regions to the Wine fork through the Wine bridge (C-0005 section 3). The fork's memory manager allocates every range that runs native code from these regions: the translator's code buffers and the PE images of native machine types, which its loader places there. It gives no other memory execute permission and refuses an executable allocation that the regions cannot serve. Ranges of a region that hold no native code, such as an image's data sections, may be replaced by ordinary memory."
+3. **Section 3, step 8.** Append "A PE image that does not fit fails to load. The fork keeps a part of the pool for images, so that the translator's code cache cannot starve the loader."
+4. **Change log.** On acceptance, add a row for 1.2, dated the day of acceptance, with the notes "Accepted by recelilious, together with C-0005 1.2. Comes from stage M4.4. Section 3 steps 4, 7 and 8: the Wine fork's memory manager allocates from the pool both the translator's code and the native code of PE images, and is the only writer of the pool; ranges without native code may be replaced by ordinary memory; a part of the pool is kept for images."
+
 ## Change log
 
 | Version | Date | Notes |

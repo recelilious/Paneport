@@ -77,6 +77,13 @@ Rules for these groups:
 - A test in `tests/native` compiles every public header as C17 and as C++20.
 - In test builds the host exports a table of struct sizes and member offsets. `tests/Paneport.Interop.Tests` compares it with the C# definitions in the macOS CI job (C-0011 section 4) and on the device.
 
+## Proposed changes for 1.2
+
+**Not yet accepted.** Version 1.1 above stays binding until recelilious approves these changes, together with C-0006 1.2. They come from stage M4.4: the Wine fork's memory manager, not the translator alone, allocates from the JIT pool, because the native code of the PE modules that Wine's loader maps must run from the pool too (C-0006 section 3, steps 4 and 7).
+
+1. **Section 3, the third item of the bridge's list.** Replace "obtains the authorized JIT code pool, as a list of regions each with its execute-only view, writable alias and size, and passes it to the translator (C-0006);" with "obtains the authorized JIT code pool, as a list of regions each with its execute-only view, writable alias and size, allocates the translator's code and the native code of PE images from it, and gives the translator the writable address of each of its allocations (C-0006);".
+2. **Change log.** On acceptance, add a row for 1.2, dated the day of acceptance, with the notes "Accepted by recelilious, together with C-0006 1.2. Comes from stage M4.4. Section 3: the Wine fork allocates the translator's code and the native code of PE images from the JIT pool, and gives the translator the writable address of each of its allocations."
+
 ## Change log
 
 | Version | Date | Notes |

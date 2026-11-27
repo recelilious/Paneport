@@ -112,6 +112,15 @@ The bundle identifier is chosen by recelilious.
 - The `ios` CI job uploads the same archives as artifacts of the run that builds the apps, kept as long as the apps, so that every build of the app that CI makes public offers the source of these components from the same place.
 - Release acceptance follows C-0012 section 5.
 
+## Proposed changes for 1.5
+
+**Not yet accepted.** Version 1.4 above stays binding until recelilious approves these changes. They come from stage M4.4, which packages Wine for the bundle for the first time. A Wine build for ARM64EC and AArch64 together makes its 64-bit modules hybrid ARM64X files, which hold both kinds of code and live in `aarch64-windows/`, so no `arm64ec-windows/` folder exists. Wine's NLS files, which ntdll and the in-process wineserver open by name, have no location in the table yet. The Unix modules' frameworks have no names yet.
+
+1. **Section 4, the bundle table, the row of the PE modules.** Replace the row of `wine/aarch64-windows/`, `wine/arm64ec-windows/`, `wine/i386-windows/` with a row for `wine/aarch64-windows/`, `wine/i386-windows/` that reads: "The PE modules of Wine, FEX and DXMT, as plain files that Wine's loader maps. The 64-bit modules are hybrid ARM64X files, which hold their ARM64 and ARM64EC code together, so there is no folder for ARM64EC alone. A user can replace them in the same way."
+2. **Section 4, the bundle table, a new row** after that one: `wine/nls/`: "Wine's NLS files: code pages, sort tables and normalization tables, which ntdll and the in-process wineserver read by name."
+3. **Section 4, the bundle table, the row of `Frameworks/`.** Append: "Each Unix module of the Wine fork is a framework of its own, named `wine_<module>.framework`, such as `wine_ntdll.framework`."
+4. **Change log.** On acceptance, add a row for 1.5, dated the day of acceptance, with the notes "Accepted by recelilious. Comes from stage M4.4. Section 4 drops `wine/arm64ec-windows/`, because the 64-bit PE modules are ARM64X files in `wine/aarch64-windows/`, adds `wine/nls/` for Wine's NLS files, and names the Wine frameworks `wine_<module>.framework`."
+
 ## Change log
 
 | Version | Date | Notes |

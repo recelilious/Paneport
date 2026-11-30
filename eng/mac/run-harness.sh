@@ -6,7 +6,8 @@
 # builds what is missing, prepares a template prefix, then runs each case in a fresh harness
 # process, writes a summary, and exits non-zero on any failure.
 #
-#   eng/mac/run-harness.sh [--mode single|pool|multi] [--planted] [--no-build] [<case> ...]
+#   eng/mac/run-harness.sh [--mode single|pool|multi] [--address-map small|small-unbounded]
+#                          [--planted] [--no-build] [<case> ...]
 #
 #   --mode single  the default: the wineserver as a thread and the program as a group of threads
 #                  in one process, the harness's child, started through the native host's session
@@ -19,6 +20,16 @@
 #   --mode multi   Wine as upstream runs it, with the wineserver and every Windows process as
 #                  processes of their own and a copy of the template prefix for each case, for
 #                  comparisons; it skips the session cases
+#   --address-map small
+#                  pool mode only: the harness's child maps inaccessible memory over every free
+#                  range from 512 GiB up before it starts the host, and tells the session that
+#                  its addresses end there, which leaves about as many free addresses as the
+#                  map of an iOS app (M4.4). The cases must
+#                  pass as they do in the process's own map
+#   --address-map small-unbounded
+#                  the planted map: the small map, with a session that may reserve all of it,
+#                  as the Wine fork reserved every free range before M4.4. The session's start must refuse
+#                  it, so every case fails, which CI checks
 #   --planted      run the planted cases of tests/runtime/planted instead: each has one wrong
 #                  expectation, so the run fails and names them, which CI checks
 #   --no-build     use what is built, and fail when something is missing
@@ -43,6 +54,7 @@ fail() {
 }
 
 mode=single
+address_map=
 planted=false
 build=true
 names=()
@@ -51,6 +63,11 @@ while [ $# -gt 0 ]; do
         --mode)
             [ $# -ge 2 ] || fail "--mode needs a value."
             mode=$2
+            shift 2
+            ;;
+        --address-map)
+            [ $# -ge 2 ] || fail "--address-map needs a value."
+            address_map=$2
             shift 2
             ;;
         --planted) planted=true; shift ;;
@@ -69,6 +86,23 @@ in_process=false
 if [ "$mode" = single ] || [ "$mode" = pool ]; then
     in_process=true
 fi
+map_options=()
+if [ -n "$address_map" ]; then
+    case "$address_map" in
+        small | small-unbounded) ;;
+        *) fail "unknown address map $address_map." ;;
+    esac
+    [ "$mode" = pool ] || fail "--address-map needs --mode pool."
+    map_options=(--address-map "$address_map")
+fi
+
+# Prints the value of a counter from a text of names and values in turn, or a dash.
+counter() {
+    printf '%s\n' "$1" | tr ' ' '\n' | awk -v name="$2" '
+        found { print; printed = 1; exit }
+        $0 == name { found = 1 }
+        END { if (!printed) print "-" }'
+}
 
 build_dir=${PANEPORT_BUILD_DIR:-$repo/build}
 case $build_dir in
@@ -261,13 +295,19 @@ done
 
 summary="$logs/summary.md"
 {
-    printf '## Runtime harness, %s mode%s\n\n' "$mode" "$([ "$planted" = true ] && echo ', planted cases')"
+    printf '## Runtime harness, %s mode%s%s\n\n' "$mode" \
+        "$([ -n "$address_map" ] && echo ", address map $address_map")" \
+        "$([ "$planted" = true ] && echo ', planted cases')"
     printf '| Case | Result |\n|---|---|\n'
 } > "$summary"
 failed=0
 passed=0
 pool_rows="$logs/pool-rows.md"
 : > "$pool_rows"
+share_rows="$logs/share-rows.md"
+: > "$share_rows"
+address_rows="$logs/address-rows.md"
+: > "$address_rows"
 for name in "${names[@]}"; do
     case_file="$case_folder/$name.json"
     [ -f "$case_file" ] || fail "there is no case $name in $case_folder."
@@ -295,7 +335,7 @@ for name in "${names[@]}"; do
         fi
         line=$("$harness" --mode "$mode" --case "$case_file" --programs "$programs" \
             --expected "$expected" --template "$template" --prefix "$prefix" \
-            --loader "$case_loader" --logs "$logs") || true
+            --loader "$case_loader" --logs "$logs" ${map_options[@]+"${map_options[@]}"}) || true
         trap - INT TERM
     else
         cp -Rc "$template" "$prefix" 2>/dev/null || cp -R "$template" "$prefix"
@@ -322,6 +362,20 @@ for name in "${names[@]}"; do
         if [ -n "$pool_counters" ]; then
             printf '    pool: %s\n' "$pool_counters"
             printf '| %s | %s |\n' "$name" "$pool_counters" >> "$pool_rows"
+            # What the images of the native machine take of the pool, beside the translator.
+            printf '| %s | %s | %s | %s | %s | %s | %s |\n' "$name" \
+                "$(counter "$pool_counters" pool_bytes)" \
+                "$(counter "$pool_counters" pool_pe_bytes)" \
+                "$(counter "$pool_counters" pool_pe_code_bytes)" \
+                "$(counter "$pool_counters" pool_pe_images)" \
+                "$(counter "$pool_counters" pool_fex_peak_bytes)" \
+                "$(counter "$pool_counters" image_exec_pages_outside_pool)" >> "$share_rows"
+        fi
+        # And what the child's walk of the address map found, with the session's window.
+        address_numbers=$(sed -n 's/^address //p' "$logs/$name/run-result.txt")
+        if [ -n "$address_numbers" ]; then
+            printf '    address: %s\n' "$address_numbers"
+            printf '| %s | %s |\n' "$name" "$address_numbers" >> "$address_rows"
         fi
     fi
     # A session case has no session to run in multi mode, so it neither passes nor fails there.
@@ -345,7 +399,22 @@ if [ -s "$pool_rows" ]; then
         cat "$pool_rows"
     } >> "$summary"
 fi
-rm -f "$pool_rows"
+if [ -s "$share_rows" ]; then
+    {
+        printf '\n### The images in the pool\n\n'
+        printf 'Bytes, at their largest while the program ran: the spans of the images of the native machine, the host pages of their native code, and the translator'"'"'s code.\n\n'
+        printf '| Case | Pool | Image spans | Native code | Images | Generated code | Executable image pages outside |\n|---|---|---|---|---|---|---|\n'
+        cat "$share_rows"
+    } >> "$summary"
+fi
+if [ -s "$address_rows" ]; then
+    {
+        printf '\n### The address map\n\n'
+        printf '| Case | The walk when the session had ended, and the session'"'"'s window |\n|---|---|\n'
+        cat "$address_rows"
+    } >> "$summary"
+fi
+rm -f "$pool_rows" "$share_rows" "$address_rows"
 if [ -n "${GITHUB_STEP_SUMMARY:-}" ]; then
     cat "$summary" >> "$GITHUB_STEP_SUMMARY"
 fi

@@ -436,6 +436,53 @@ jobs:
             cp -R build/runtime/logs build/runtime-logs/pool
           fi
 
+      # S4.4.5: console and threads pass in pool mode with the small address map, in which the
+      # harness's child leaves nothing free from 512 GiB up and tells the session that its
+      # addresses end there, which leaves about as many free addresses as the map of an iOS app
+      # that ends at 63 GiB. The Wine fork then reserves a bounded
+      # window of addresses, not every free range (docs/design/runtime-ios.md section 6).
+      - name: Run console and threads with the small address map (eng/mac/run-harness.sh --mode pool --address-map small)
+        id: small-map
+        if: ${{ !cancelled() && steps.cases.outcome != 'skipped' }}
+        run: eng/mac/run-harness.sh --mode pool --address-map small --no-build console threads
+
+      - name: Keep the logs of the cases with the small address map
+        if: ${{ always() && steps.small-map.outcome != 'skipped' }}
+        run: |
+          if [ -d build/runtime/logs ]; then
+            mkdir -p build/runtime-logs
+            cp -R build/runtime/logs build/runtime-logs/small-map
+          fi
+
+      # S4.4.5: the planted map gives the session a budget of every address below the limit, as
+      # the Wine fork reserved every free range before M4.4. In the small map that would leave the host
+      # nothing to allocate from, so the session's start must refuse it, and the case fails
+      # with the refusal's status.
+      - name: Run console with the planted unbounded reservation, which must fail and be named
+        id: planted-map
+        if: ${{ !cancelled() && steps.cases.outcome != 'skipped' }}
+        run: |
+          status=0
+          output=$(GITHUB_STEP_SUMMARY= eng/mac/run-harness.sh --mode pool --address-map small-unbounded --no-build console 2>&1) || status=$?
+          echo "$output"
+          if [ "$status" -eq 0 ]; then
+            echo "::error title=Planted reservation::The case passed with an unbounded reservation in the small address map."
+            exit 1
+          fi
+          if ! grep -q "^FAIL console: .*pp_session_start returned PP_E_OUT_OF_MEMORY, not PP_OK: " <<< "$output"; then
+            echo "::error title=Planted reservation::The run did not fail with the refusal of the session's start."
+            exit 1
+          fi
+          echo "The planted reservation failed the case at the session's start, as expected."
+
+      - name: Keep the logs of the planted reservation
+        if: ${{ always() && steps.planted-map.outcome != 'skipped' }}
+        run: |
+          if [ -d build/runtime/logs ]; then
+            mkdir -p build/runtime-logs
+            cp -R build/runtime/logs build/runtime-logs/planted-map
+          fi
+
       # S4.2.5: each planted case has one wrong expectation, so the run must fail and name both.
       # The job's summary keeps the table of the real cases only. It runs in the mode of the cases
       # above, which name it, since the runner's default became single mode in M4.3.

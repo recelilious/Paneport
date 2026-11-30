@@ -20,6 +20,10 @@
 //                    the program ended, as names and decimal values in turn: pool_fex_bytes,
 //                    pool_pe_bytes, exec_pages_outside_pool and the others of
 //                    docs/design/runtime-ios.md section 4
+//   address <text>   in pool mode, what the child's walk of the address map found when the
+//                    session had ended, and what the runtime logged of the session's window of
+//                    addresses, as names and decimal values in turn: exec_pages_other,
+//                    free_below_limit and the others of docs/design/runtime-ios.md section 6
 //
 // A text holds no control character. trap_count is always there, once, and the trap lines come
 // after it, no more of them than it counts: the parent names the refused calls by the count, so
@@ -51,6 +55,8 @@ typedef struct pp_run_result_t {
     bool failures_cut;
     bool has_pool;
     char pool[PP_RESULT_TEXT_SIZE];
+    bool has_address;
+    char address[PP_RESULT_TEXT_SIZE];
 } pp_run_result_t;
 
 // Clears a result: no exit code, no trap and no failure.
@@ -68,6 +74,9 @@ void pp_run_result_add_trap(pp_run_result_t *result, const char *report);
 // Sets the counters of the JIT code pool, cut to fit, with every control character shown as a
 // dot.
 void pp_run_result_set_pool(pp_run_result_t *result, const char *counters);
+
+// Sets the numbers of the address map, cut to fit, with every control character shown as a dot.
+void pp_run_result_set_address(pp_run_result_t *result, const char *numbers);
 
 // Reads the counter called name from a text of names and decimal values in turn, each after one
 // space, such as "regions 4 pool_fex_bytes 65536". Returns false when the text has no such name

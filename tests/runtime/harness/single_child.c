@@ -17,6 +17,8 @@
 #include <time.h>
 #include <unistd.h>
 
+#include "address_map.h"
+#include "address_space.h"
 #include "case_file.h"
 #include "paneport/host.h"
 #include "paneport/jit.h"
@@ -46,6 +48,11 @@
 // the Wine fork logs when the program ends (docs/design/runtime-ios.md section 4).
 #define PP_CHILD_POOL_PREFIX "jit pool: "
 
+// How a line of the runtime's log starts that says what the session reserved of the address
+// space, which the Wine fork logs when the session starts (docs/design/runtime-ios.md
+// section 6).
+#define PP_CHILD_WINDOW_PREFIX "address space: "
+
 // What the host's event thread hands to the child's main thread: the events so far, and the
 // counters of the JIT code pool once the runtime logged them.
 typedef struct child_t {
@@ -56,6 +63,8 @@ typedef struct child_t {
     bool events_lost;
     bool pool_seen;
     char pool[PP_RESULT_TEXT_SIZE];
+    bool window_seen;
+    char window[PP_RESULT_TEXT_SIZE];
 } child_t;
 
 // What one run works with: its paths, its case, the session's block of variables, its deadline on
@@ -68,6 +77,8 @@ typedef struct run_t {
     pid_t parent;
     child_t *child;
     pp_run_result_t *result;
+    // The bytes that the small address map made inaccessible, 0 for the process's own map.
+    uint64_t blocked;
 } run_t;
 
 static void write_all(int descriptor, const char *data, size_t length) {
@@ -191,10 +202,17 @@ static void on_log(const pp_log_line_t *line, void *user_data) {
     } else {
         write_line(STDERR_FILENO, "", text);
         const size_t prefix = sizeof PP_CHILD_POOL_PREFIX - 1U;
+        const size_t window = sizeof PP_CHILD_WINDOW_PREFIX - 1U;
         if (source == PP_LOG_SOURCE_RUNTIME && strncmp(text, PP_CHILD_POOL_PREFIX, prefix) == 0) {
             (void)pthread_mutex_lock(&child->mutex);
             (void)snprintf(child->pool, sizeof child->pool, "%s", text + prefix);
             child->pool_seen = true;
+            (void)pthread_mutex_unlock(&child->mutex);
+        } else if (source == PP_LOG_SOURCE_RUNTIME &&
+                   strncmp(text, PP_CHILD_WINDOW_PREFIX, window) == 0) {
+            (void)pthread_mutex_lock(&child->mutex);
+            (void)snprintf(child->window, sizeof child->window, "%s", text + window);
+            child->window_seen = true;
             (void)pthread_mutex_unlock(&child->mutex);
         }
     }
@@ -389,11 +407,22 @@ static void check_pool(run_t *run) {
     uint64_t frees = 0U;
     uint64_t refusals = 0U;
     uint64_t outside = 0U;
+    uint64_t image_outside = 0U;
+    uint64_t image_code = 0U;
     if (!pool_counter(run, counters, "allocations", &allocations) ||
         !pool_counter(run, counters, "frees", &frees) ||
         !pool_counter(run, counters, "refusals", &refusals) ||
-        !pool_counter(run, counters, "exec_pages_outside_pool", &outside)) {
+        !pool_counter(run, counters, "exec_pages_outside_pool", &outside) ||
+        !pool_counter(run, counters, "image_exec_pages_outside_pool", &image_outside) ||
+        !pool_counter(run, counters, "pool_pe_code_bytes", &image_code)) {
         return;
+    }
+    if (image_outside != 0U) {
+        fail(run, "%llu host pages of images outside the JIT code pool became executable",
+             (unsigned long long)image_outside);
+    }
+    if (image_code == 0U) {
+        fail(run, "the JIT code pool holds no native code of an image");
     }
     if (allocations < 2U) {
         fail(run, "the JIT code pool handed out %llu ranges, fewer than the translator's two",
@@ -412,6 +441,78 @@ static void check_pool(run_t *run) {
              "a code buffer that filled more than once leaves",
              (unsigned long long)allocations, (unsigned long long)frees);
     }
+}
+
+// In pool mode, once the session has ended and before the host stops, so that the pool's
+// regions are still known: walks the address map with the host's test build, puts what it found
+// and what the runtime logged of the session's window into the result, and checks it. No
+// executable page lies outside the pool's execute views, the images that the system's loader
+// mapped and the memory that the system shares between processes; this is the check that does
+// not rely on the fork's own counters. In the small map, the session left the host its room
+// below the limit.
+static void check_addresses(run_t *run) {
+    if (!run->paths->pool) {
+        return;
+    }
+    const bool small = run->paths->address_map != PP_ADDRESS_MAP_FULL;
+    const uint64_t limit = small ? PP_ADDRESS_MAP_SMALL_LIMIT : 0U;
+    pp_address_map_t map;
+    if (!pp_address_map_walk(limit, false, &map)) {
+        fail(run, "the system refused the walk of the address map");
+        return;
+    }
+    uint64_t reserved_address = 0U;
+    uint64_t reserved_size = 0U;
+    (void)pp_address_space_reservation(&reserved_address, &reserved_size);
+    char window[PP_RESULT_TEXT_SIZE];
+    (void)pthread_mutex_lock(&run->child->mutex);
+    const bool window_seen = run->child->window_seen;
+    (void)snprintf(window, sizeof window, "%s", run->child->window);
+    (void)pthread_mutex_unlock(&run->child->mutex);
+    char numbers[PP_RESULT_TEXT_SIZE];
+    (void)snprintf(
+        numbers, sizeof numbers,
+        "exec_pages_other %llu exec_pages_pool %llu exec_pages_images %llu "
+        "exec_pages_shared %llu free_below_limit %llu largest_free %llu "
+        "max_address %llu blocked %llu reserved_exe_bytes %llu%s%s",
+        (unsigned long long)map.exec_pages_other, (unsigned long long)map.exec_pages_pool,
+        (unsigned long long)map.exec_pages_images, (unsigned long long)map.exec_pages_shared,
+        (unsigned long long)map.free_below_limit, (unsigned long long)map.largest_free_below_limit,
+        (unsigned long long)map.max_address, (unsigned long long)run->blocked,
+        (unsigned long long)reserved_size, window_seen ? " " : "", window);
+    pp_run_result_set_address(run->result, numbers);
+    if (map.exec_pages_other != 0U) {
+        fail(run,
+             "%llu executable host pages lie outside the JIT code pool and the system's images, "
+             "the first in the region at %llx of %llu bytes",
+             (unsigned long long)map.exec_pages_other, (unsigned long long)map.first_other_address,
+             (unsigned long long)map.first_other_size);
+    }
+    if (run->paths->address_map == PP_ADDRESS_MAP_SMALL && window_seen &&
+        map.free_below_limit < PP_ADDRESS_MAP_MIN_FREE) {
+        fail(run,
+             "the session left only %llu MiB of addresses free below the limit of the small map",
+             map.free_below_limit / (UINT64_C(1024) * 1024U));
+    }
+}
+
+// For a small address map, before the host starts: maps inaccessible memory over every free
+// range from the small map's limit up, and plants the limit for the session, with the budget of the
+// planted map when the case is the planted one.
+static bool prepare_address_map(run_t *run) {
+    if (run->paths->address_map == PP_ADDRESS_MAP_FULL) {
+        return true;
+    }
+    char error[PP_RESULT_TEXT_SIZE];
+    if (!pp_address_map_block(PP_ADDRESS_MAP_SMALL_LIMIT, &run->blocked, error, sizeof error)) {
+        fail(run, "the small address map could not be made: %s", error);
+        return false;
+    }
+    const uint64_t budget = run->paths->address_map == PP_ADDRESS_MAP_SMALL_UNBOUNDED
+                                ? PP_ADDRESS_MAP_UNBOUNDED_BUDGET
+                                : PP_ADDRESS_MAP_SMALL_BUDGET;
+    pp_address_space_set_session_limits(PP_ADDRESS_MAP_SMALL_LIMIT, budget);
+    return true;
 }
 
 // A program case: the session starts, the program runs in it with its output captured, and the
@@ -613,6 +714,9 @@ static void run_kind(run_t *run) {
 // Runs the host and the session for a case that was read, stops the host, then makes the child's
 // own check.
 static void run_case(run_t *run) {
+    if (!prepare_address_map(run)) {
+        return;
+    }
     const pp_init_config_t config = {
         .struct_size = (uint32_t)sizeof(pp_init_config_t),
         .crash_record_folder = run->paths->logs,
@@ -632,6 +736,7 @@ static void run_case(run_t *run) {
         // SIGQUIT.
         pp_trap_arm();
         run_kind(run);
+        check_addresses(run);
     }
     status = pp_shutdown();
     (void)expect(run, "pp_shutdown", status, PP_OK);
@@ -654,6 +759,7 @@ int pp_single_child_run(const pp_single_child_t *paths) {
         .parent = getppid(),
         .child = &child,
         .result = &result,
+        .blocked = 0U,
     };
     char result_path[PATH_MAX];
     const int length =

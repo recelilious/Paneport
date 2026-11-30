@@ -96,6 +96,12 @@ void pp_run_result_set_pool(pp_run_result_t *result, const char *counters) {
     result->has_pool = true;
 }
 
+void pp_run_result_set_address(pp_run_result_t *result, const char *numbers) {
+    (void)snprintf(result->address, sizeof result->address, "%s", numbers);
+    flatten(result->address);
+    result->has_address = true;
+}
+
 bool pp_run_result_write(const pp_run_result_t *result, const char *path) {
     char temporary[PATH_MAX];
     const int length = snprintf(temporary, sizeof temporary, "%s.new", path);
@@ -121,6 +127,9 @@ bool pp_run_result_write(const pp_run_result_t *result, const char *path) {
     }
     if (result->has_pool) {
         (void)fprintf(file, "pool %s\n", result->pool);
+    }
+    if (result->has_address) {
+        (void)fprintf(file, "address %s\n", result->address);
     }
     bool written = ferror(file) == 0;
     if (fclose(file) != 0) {
@@ -192,6 +201,10 @@ static bool read_item(char *line, pp_run_result_t *result, bool *trap_count_seen
     }
     if (strcmp(line, "pool") == 0 && !result->has_pool) {
         pp_run_result_set_pool(result, value);
+        return true;
+    }
+    if (strcmp(line, "address") == 0 && !result->has_address) {
+        pp_run_result_set_address(result, value);
         return true;
     }
     return false;

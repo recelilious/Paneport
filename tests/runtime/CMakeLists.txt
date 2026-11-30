@@ -14,6 +14,7 @@ endif()
 # The harness's parts that need no host: the case files, the expected outputs and their
 # comparison, the child process, the prefixes of single mode and the result of its runs.
 add_library(paneport_harness_core STATIC
+    harness/address_map.c
     harness/case_file.c
     harness/child.c
     harness/crash_copy.c

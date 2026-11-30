@@ -9,7 +9,7 @@ The runtime harness: our own C17 code under MIT that runs the Win32 test program
 
 | Folder | What it holds |
 |---|---|
-| [harness/](harness/) | The harness: the case reader, the expected outputs and their comparison, the child process, the prefixes and the result file of single mode, its child role, and `main.c` |
+| [harness/](harness/) | The harness: the case reader, the expected outputs and their comparison, the child process, the prefixes and the result file of single mode, its child role, the small address map of pool mode, and `main.c` |
 | [trap/](trap/) | The fork and exec trap of single mode, `libpaneport_trap.dylib` |
 | [cases/](cases/) | One JSON file per case |
 | [expected/](expected/) | The expected outputs that the cases name |
@@ -39,6 +39,8 @@ In pool mode the harness's child gets the JIT state ready with a real pool, as a
 {"program": "pool.exe", "arguments": ["generated"], "environment": {"FEX_MAXCODEBUFFERSIZE": "1024"}, "pool_mib": 256, "pool_check": "evict", "timeout_seconds": 600, "exit_code": 0, "expected": "pool_evict.txt"}
 ```
 
+In pool mode the child also walks the address map when the session has ended, and fails the case when an executable page lies outside the pool and the system's own images. With `--address-map small` it first maps inaccessible memory over every free range from 63 GiB up and tells the session that its addresses end there, as the map of an iOS app may; `--address-map small-unbounded` is the planted map, in which the session may reserve all of the low 64 GiB and its start must fail ([runtime-macos-harness.md](../../docs/design/runtime-macos-harness.md) section 5.5).
+
 ## Expected outputs
 
 Each line of an expected file stands for one line of the program's standard output. A line that starts with `= ` must match exactly; a line that starts with `~ ` is a POSIX extended regular expression that must match the whole line, as for the CPU feature line and the throughput. No other line may appear. An output line that ends in a carriage return matches without it. The files hold no host path and no user name.
@@ -50,6 +52,8 @@ Each line of an expected file stands for one line of the program's standard outp
 ```bash
 eng/mac/run-harness.sh                # single mode, the default
 eng/mac/run-harness.sh --mode pool    # single mode with the JIT code pool
+eng/mac/run-harness.sh --mode pool --address-map small console threads
+                                      # pool mode in an address map that ends at 63 GiB
 eng/mac/run-harness.sh --mode multi   # Wine as upstream runs it, for comparisons
 ```
 

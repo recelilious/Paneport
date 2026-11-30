@@ -23,18 +23,25 @@
 
 #include <stdbool.h>
 
+#include "address_map.h"
+
 // What the parent tells the child, as absolute paths: the case file; the run's prefix, a fresh
 // copy of the template prefix; the runtime folder, Wine's install, which holds
 // lib/wine/aarch64-unix/ntdll.so; and the case's log folder, for the result and the host's crash
 // records. pool says that the run is one of pool mode ("--jit pool" on the child's command line):
 // the child then gets the JIT state ready with a real pool instead of the answer of the test
-// builds, and checks the pool's counters after a program.
+// builds, and checks the pool's counters after a program and the address map after every case.
+// address_map is the map of "--address-map" on the child's command line, which pool mode
+// alone takes: for a small map the child maps inaccessible memory over every free range from
+// the map's limit up before it starts the host, and tells the session that its addresses end
+// there.
 typedef struct pp_single_child_t {
     const char *case_path;
     const char *prefix;
     const char *runtime;
     const char *logs;
     bool pool;
+    pp_address_map_kind_t address_map;
 } pp_single_child_t;
 
 // Runs the child role on the process's main thread and returns its exit status.

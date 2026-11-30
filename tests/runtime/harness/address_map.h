@@ -1,0 +1,58 @@
+// SPDX-FileCopyrightText: 2026 recelilious and the Paneport contributors
+// SPDX-License-Identifier: MIT
+
+// The small address map of the harness's child (docs/design/runtime-macos-harness.md
+// section 5.5). The map of an iOS app may end at 63 GiB, which leaves it about 59 GiB above the
+// page zero, and no supported call makes the map of a macOS process end early. So the child
+// stands in for it: before it starts the native host, it maps inaccessible memory over every
+// free range from its limit up, after which neither the host nor the runtime can place anything
+// there, and it tells the session that its addresses end at the limit. The limit is 512 GiB and
+// not 63: on the macOS runner under 1 GiB is free below 448 GiB, most of which the system keeps
+// for its shared cache of libraries and for itself, so a map that ends at 512 GiB, with 64 GiB
+// above that, has about as many free addresses as the map of an iOS app. What was mapped above
+// before, such as a zone of the allocator, stays. It does not reproduce where iOS places the
+// app, the system's libraries and the heaps.
+
+#ifndef PP_HARNESS_ADDRESS_MAP_H
+#define PP_HARNESS_ADDRESS_MAP_H
+
+#include <stdbool.h>
+#include <stddef.h>
+#include <stdint.h>
+
+// Where the small map ends, 512 GiB.
+#define PP_ADDRESS_MAP_SMALL_LIMIT (UINT64_C(512) * 1024U * 1024U * 1024U)
+
+// The budget of the session's window of addresses in the small map: 8 GiB, the Wine fork's
+// default for a map of up to 64 GiB.
+#define PP_ADDRESS_MAP_SMALL_BUDGET (UINT64_C(8) * 1024U * 1024U * 1024U)
+
+// The budget that the planted map gives the session's window: every address below the limit,
+// as the fork reserved every free range before M4.4.
+#define PP_ADDRESS_MAP_UNBOUNDED_BUDGET PP_ADDRESS_MAP_SMALL_LIMIT
+
+// How much of the addresses below the limit a session must leave free in the small map: 16 GiB,
+// far less than the bounded window leaves and far more than an unbounded one does.
+#define PP_ADDRESS_MAP_MIN_FREE (UINT64_C(16) * 1024U * 1024U * 1024U)
+
+// The maps that "--address-map" names.
+typedef enum pp_address_map_kind_t {
+    // None: the process's own map.
+    PP_ADDRESS_MAP_FULL = 0,
+    // "small": nothing free from the limit up, and the session told so.
+    PP_ADDRESS_MAP_SMALL,
+    // "small-unbounded": the small map with a budget of all its addresses for the session's
+    // window, the planted case, which the session's start must refuse.
+    PP_ADDRESS_MAP_SMALL_UNBOUNDED,
+} pp_address_map_kind_t;
+
+// Reads the value of "--address-map"; NULL is the full map. Returns false for an unknown name.
+bool pp_address_map_kind(const char *name, pp_address_map_kind_t *kind);
+
+// Maps inaccessible memory over every free range from limit up to the end of the task's map,
+// and adds the bytes that it mapped to *blocked. Returns false, with a message in error, when
+// the system does not say where the map ends or refuses a mapping. The child's main thread,
+// before pp_init.
+bool pp_address_map_block(uint64_t limit, uint64_t *blocked, char *error, size_t error_size);
+
+#endif

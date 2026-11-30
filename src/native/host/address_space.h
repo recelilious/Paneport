@@ -1,0 +1,85 @@
+// SPDX-FileCopyrightText: 2026 recelilious and the Paneport contributors
+// SPDX-License-Identifier: MIT
+
+// The address space that the host shares with the Wine session (docs/design/runtime-ios.md
+// section 6). The session's Windows code lives in the host's own process, whose map may end at
+// 63 GiB on iOS, so the Wine fork reserves a bounded window of addresses instead of every free
+// range. One range cannot wait for the session: an EXE without relocations loads only at its
+// preferred base, 0x140000000 for an x86-64 program, and whatever the app maps there first
+// keeps such a program from starting. pp_init therefore reserves that range before anything
+// else that it does, with inaccessible memory, and the session hands it to the fork.
+//
+// Test builds also walk the address map, for the harness's checks and the device's evidence:
+// how much is free below a limit, and which executable pages lie outside the JIT code pool and
+// outside the images that the system's loader mapped.
+
+#ifndef PANEPORT_HOST_ADDRESS_SPACE_H
+#define PANEPORT_HOST_ADDRESS_SPACE_H
+
+#include <stdbool.h>
+#include <stdint.h>
+
+// The preferred base of an x86-64 EXE, where the reserved range starts.
+#define PP_ADDRESS_EXE_BASE UINT64_C(0x140000000)
+
+// The largest size of the reserved range, 512 MiB, and the smallest that is still worth
+// reserving, 64 MiB. The range ends before the system's shared cache of libraries, which
+// starts at 0x180000000, and leaves the addresses in between to the app's stacks.
+#define PP_ADDRESS_EXE_SIZE (UINT64_C(512) * 1024U * 1024U)
+#define PP_ADDRESS_EXE_MIN_SIZE (UINT64_C(64) * 1024U * 1024U)
+
+// Reserves the range at PP_ADDRESS_EXE_BASE with inaccessible memory: PP_ADDRESS_EXE_SIZE when
+// that much is free there, else half of it, and so on down to PP_ADDRESS_EXE_MIN_SIZE; nothing
+// when the base itself is taken. Once per process: a later call does nothing, and the range
+// stays until the process ends, because the session's runtime keeps it. Any thread; pp_init
+// calls it first.
+void pp_address_space_reserve_early(void);
+
+// Returns whether pp_address_space_reserve_early reserved a range, and its base and size.
+// Any thread.
+bool pp_address_space_reservation(uint64_t *address, uint64_t *size);
+
+#ifdef PANEPORT_TEST_BUILD
+// Test builds only: sets where the session is told that the address space ends, and how many
+// bytes of addresses it may reserve, instead of 0 and 0, with which the fork reads the limit
+// from the system and takes its default budget. The harness sets them for its small address
+// map. Any thread, before pp_session_start.
+void pp_address_space_set_session_limits(uint64_t limit, uint64_t budget);
+
+// Test builds only: reads what pp_address_space_set_session_limits set.
+void pp_address_space_session_limits(uint64_t *limit, uint64_t *budget);
+
+// What a walk of the address map found.
+typedef struct pp_address_map_t {
+    // Where the system says that the task's map ends, or 0 when it does not say.
+    uint64_t max_address;
+    // The end of the highest mapped region.
+    uint64_t highest_end;
+    // How many regions the walk saw.
+    uint64_t regions;
+    // The free addresses from 4 GiB up to the walk's limit, and the largest free range there.
+    uint64_t free_below_limit;
+    uint64_t largest_free_below_limit;
+    // The host pages that are executable: all of them, those in an execute view of the JIT
+    // code pool, those in an image that the system's loader mapped, those in memory that the
+    // system shares between processes (its cache of libraries and the kernel's shared pages),
+    // and the rest, which must be none while a session runs with a pool.
+    uint64_t exec_pages;
+    uint64_t exec_pages_pool;
+    uint64_t exec_pages_images;
+    uint64_t exec_pages_shared;
+    uint64_t exec_pages_other;
+    // The first region that holds such other pages, and its size; 0 without one.
+    uint64_t first_other_address;
+    uint64_t first_other_size;
+} pp_address_map_t;
+
+// Test builds only: walks every region of the task. limit is where the count of free addresses
+// ends, or 0 for the map's end. With log_regions it also logs the map through the host's log,
+// one line for each run of regions with the same protection, for the device's evidence
+// record. Returns false when the system refuses the walk. Any thread; the map changes while
+// other threads run, so the caller walks when the session is quiet.
+bool pp_address_map_walk(uint64_t limit, bool log_regions, pp_address_map_t *map);
+#endif
+
+#endif // PANEPORT_HOST_ADDRESS_SPACE_H

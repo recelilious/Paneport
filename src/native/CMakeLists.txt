@@ -52,6 +52,7 @@ if(PANEPORT_SANITIZERS)
 endif()
 
 set(PANEPORT_HOST_SOURCES
+    host/address_space.c
     host/crash_record.c
     host/crash_record_writer.c
     host/device.c

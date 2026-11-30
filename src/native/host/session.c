@@ -20,6 +20,7 @@
 #include <time.h>
 #include <unistd.h>
 
+#include "address_space.h"
 #include "error.h"
 #include "event_thread.h"
 #include "guest_output.h"
@@ -754,11 +755,25 @@ PP_EXPORT pp_status_t pp_session_start(const pp_session_config_t *config) {
     s_session.query = query;
     (void)pthread_mutex_unlock(&s_session.mutex);
 
+    // The range that pp_init reserved at the preferred base of an EXE goes to the fork, which
+    // keeps it for the session's main image; a list without it is empty. The fork reads the
+    // end of the address space from the system and takes its default budget for the
+    // session's window of addresses, unless a test set them.
+    struct wine_paneport_reservation reservations[2] = {{0U, 0U}, {0U, 0U}};
+    (void)pp_address_space_reservation(&reservations[0].address, &reservations[0].size);
+    uint64_t address_limit = 0U;
+    uint64_t address_budget = 0U;
+#ifdef PANEPORT_TEST_BUILD
+    pp_address_space_session_limits(&address_limit, &address_budget);
+#endif
     const struct wine_paneport_session session = {
         .struct_size = (uint32_t)sizeof(struct wine_paneport_session),
         .architecture = WINE_PANEPORT_ARCH_X86_64,
         .prefix_folder = config->prefix_folder,
         .environment = config->environment,
+        .address_limit = address_limit,
+        .address_budget = address_budget,
+        .reservations = reservations,
         .layout = runtime.framework_layout ? WINE_PANEPORT_LAYOUT_FRAMEWORKS
                                            : WINE_PANEPORT_LAYOUT_INSTALL,
         .pe_folder = runtime.framework_layout ? runtime.pe_folder : NULL,

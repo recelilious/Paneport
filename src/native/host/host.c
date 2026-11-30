@@ -7,6 +7,7 @@
 #include <stddef.h>
 #include <stdlib.h>
 
+#include "address_space.h"
 #include "crash_record.h"
 #include "error.h"
 #include "event_thread.h"
@@ -56,6 +57,9 @@ pp_status_t pp_host_check_main_call(const char *function) {
 
 PP_EXPORT pp_status_t pp_init(const pp_init_config_t *config) {
     pp_error_clear();
+    // Before anything else maps memory: the range at the preferred base of an x86-64 EXE,
+    // which the session hands to the Wine fork (docs/design/native-host.md section 5).
+    pp_address_space_reserve_early();
 #ifndef PANEPORT_TEST_BUILD
     if (!pp_platform_is_main_thread()) {
         return pp_error_set(PP_E_WRONG_THREAD, "pp_init runs only on the main thread.");

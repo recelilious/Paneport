@@ -16,6 +16,7 @@ endif()
 add_library(paneport_harness_core STATIC
     harness/case_file.c
     harness/child.c
+    harness/crash_copy.c
     harness/expected.c
     harness/prefix.c
     harness/run_result.c
@@ -73,6 +74,9 @@ if(PANEPORT_TESTS)
         output_and_exit_code input_is_empty directory_is_used timeout_ends_the_group
         signal_reported output_cut_at_the_limit errors_keep_their_tail errors_cut_on_the_last_read
         leftover_does_not_hold missing_program)
+    paneport_harness_test(test_crash_copy CASES
+        record_kept_with_run_number summary_decoded stale_record_cleared no_record_no_file
+        odd_sized_record_kept)
     paneport_harness_test(test_files CASES cases_are_valid expected_outputs_are_valid)
     target_compile_definitions(test_files PRIVATE
         "PP_REPOSITORY_ROOT=\"${PANEPORT_REPOSITORY_ROOT}\"")

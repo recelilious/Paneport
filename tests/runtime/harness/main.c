@@ -43,6 +43,7 @@
 
 #include "case_file.h"
 #include "child.h"
+#include "crash_copy.h"
 #include "expected.h"
 #include "prefix.h"
 #include "run_result.h"
@@ -289,6 +290,8 @@ typedef struct single_run_t {
     pp_run_result_t result;
     bool result_read;
     char result_error[PP_HARNESS_ERROR_SIZE];
+    // The name of the crash record that the run left in the case's log folder, or "".
+    char crash_record[PP_CRASH_COPY_NAME_SIZE];
 } single_run_t;
 
 // Appends text to a reason of PP_HARNESS_REASONS_SIZE bytes, cut where it would not fit.
@@ -573,7 +576,8 @@ static bool prepare_single(const options_t *options, const char *name, single_t 
 // harness child that runs it. Returns false, with a message in error, when the run could not
 // start.
 static bool run_single_once(const options_t *options, const single_t *single, const pp_case_t *test,
-                            char *const environment[], single_run_t *run, char *error) {
+                            char *const environment[], unsigned number, single_run_t *run,
+                            char *error) {
     if (!pp_prefix_remove(options->prefix, error, PP_HARNESS_ERROR_SIZE) ||
         !pp_prefix_copy(options->template_folder, options->prefix, error, PP_HARNESS_ERROR_SIZE)) {
         return false;
@@ -590,6 +594,11 @@ static bool run_single_once(const options_t *options, const single_t *single, co
         (void)snprintf(error, PP_HARNESS_ERROR_SIZE, "cannot remove the last run's result");
         return false;
     }
+    // The child gives the host this folder for its crash record, so the record that is there
+    // after the run is the run's own.
+    if (!pp_crash_copy_clear(single->logs, error, PP_HARNESS_ERROR_SIZE)) {
+        return false;
+    }
     char *arguments[] = {
         (char *)single->self,    "--run-single", (char *)options->case_path, "--prefix",
         (char *)options->prefix, "--runtime",    (char *)single->runtime,    "--logs",
@@ -602,7 +611,9 @@ static bool run_single_once(const options_t *options, const single_t *single, co
     }
     run->result_read = pp_run_result_read(single->result, &run->result, run->result_error,
                                           sizeof run->result_error);
-    return true;
+    bool found = false;
+    return pp_crash_copy_collect(single->logs, number, &found, run->crash_record,
+                                 sizeof run->crash_record, error, PP_HARNESS_ERROR_SIZE);
 }
 
 static int run_single(const options_t *options, const char *name, const pp_case_t *test,
@@ -629,11 +640,17 @@ static int run_single(const options_t *options, const char *name, const pp_case_
         pp_child_result_free(&run.child);
         pp_run_result_init(&run.result);
         run.result_read = false;
-        started = run_single_once(options, &single, test, environment, &run, error);
+        run.crash_record[0] = '\0';
+        started = run_single_once(options, &single, test, environment, runs_done + 1U, &run, error);
         if (started) {
             runs_done++;
             seconds += run.child.seconds;
             judge_single(test, expected, &run, reasons);
+            if (reasons[0] != '\0' && run.crash_record[0] != '\0') {
+                char named[PP_HARNESS_ERROR_SIZE];
+                (void)snprintf(named, sizeof named, "the crash record is %s", run.crash_record);
+                add_reason(reasons, named);
+            }
         }
     }
     free((void *)environment);

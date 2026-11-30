@@ -7,13 +7,16 @@
 # files.
 #
 #   eng/mac/package-wine-frameworks.sh --unix <folder> --pe <folder> --nls <folder> \
-#       --identifier <bundle identifier> --out <folder> [--fex <file>] [--platform ios|macos]
+#       --identifier <bundle identifier> --out <folder> [--fex <file>] [--strip <llvm-strip>] \
+#       [--platform ios|macos]
 #
 #   --unix    a folder of <module>.so files, such as eng/mac/build-wine-ios.sh's, or the
 #             lib/wine/aarch64-unix folder of a macOS install together with its wineserver.so
 #   --pe      the folder of the PE modules, such as lib/wine/aarch64-windows of a Wine install
 #   --nls     the folder of the NLS files, share/wine/nls of an install
 #   --fex     FEX's libarm64ecfex.dll, which goes among the PE modules
+#   --strip   llvm-strip of the pinned llvm-mingw, which removes the debug sections of the PE
+#             modules in the copies (about 1.6 GB of 748 modules)
 #   --out     the folder that gets the tree below; it is removed first
 #   --platform  the platform that the libraries must be built for: ios, the default, expects
 #             iOS devices with iOS 26.0 as the oldest version; macos is for the harness's tree of
@@ -46,11 +49,12 @@ fail() {
     exit 1
 }
 
-usage="Usage: eng/mac/package-wine-frameworks.sh --unix <folder> --pe <folder> --nls <folder> --identifier <id> --out <folder> [--fex <file>] [--platform ios|macos]"
+usage="Usage: eng/mac/package-wine-frameworks.sh --unix <folder> --pe <folder> --nls <folder> --identifier <id> --out <folder> [--fex <file>] [--strip <llvm-strip>] [--platform ios|macos]"
 unix=""
 pe=""
 nls=""
 fex=""
+strip=""
 identifier=""
 out=""
 platform=ios
@@ -61,6 +65,7 @@ while [ $# -gt 0 ]; do
         --pe) pe=$2 ;;
         --nls) nls=$2 ;;
         --fex) fex=$2 ;;
+        --strip) strip=$2 ;;
         --identifier) identifier=$2 ;;
         --out) out=$2 ;;
         --platform) platform=$2 ;;
@@ -80,6 +85,7 @@ esac
 [ -d "$pe" ] || fail "$pe is not a folder."
 [ -d "$nls" ] || fail "$nls is not a folder."
 [ -z "$fex" ] || [ -f "$fex" ] || fail "$fex is not a file."
+[ -z "$strip" ] || [ -x "$strip" ] || fail "$strip is not a program."
 case $identifier in
     *[!A-Za-z0-9.-]* | '') fail "the bundle identifier $identifier has a character that one may not." ;;
 esac
@@ -224,6 +230,26 @@ if [ -n "$fex" ]; then
     pe_count=$((pe_count + 1))
 fi
 say "$pe_count PE modules, with FEX's: $([ -n "$fex" ] && echo yes || echo no); $skipped other files left out"
+
+# The debug sections of the PE modules, which hold DWARF, are most of their size (1.6 GB for the
+# 748 modules of a Wine build, which an app cannot carry). With --strip, the tool removes them
+# from the copies, and only them: no section that holds code or data, and no table, is touched,
+# so the modules differ from those that the runtime job tested by their debug sections only. A module that the tool cannot strip stays
+# whole, and is named.
+if [ -n "$strip" ]; then
+    before=$(du -sk "$out/wine/aarch64-windows" | cut -f 1)
+    stripped=0
+    kept=""
+    for file in "$out"/wine/aarch64-windows/*; do
+        if "$strip" --strip-debug "$file" 2> /dev/null; then
+            stripped=$((stripped + 1))
+        else
+            kept="$kept $(basename "$file")"
+        fi
+    done
+    say "stripped the debug sections of $stripped PE modules, $before KiB to $(du -sk "$out/wine/aarch64-windows" | cut -f 1) KiB"
+    [ -z "$kept" ] || say "note: the tool could not strip:$kept"
+fi
 for module in ntdll.dll kernel32.dll kernelbase.dll ucrtbase.dll user32.dll; do
     [ -f "$out/wine/aarch64-windows/$module" ] || problem "the PE modules lack $module."
 done

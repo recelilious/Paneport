@@ -880,7 +880,7 @@ jobs:
           eng/mac/package-wine-frameworks.sh --unix build/wine-ios/unix \
             --pe build/wine/install/lib/wine/aarch64-windows --nls build/wine/install/share/wine/nls \
             --fex build/fex/install/libarm64ecfex.dll --identifier io.github.recelilious.paneport \
-            --out build/wine-bundle
+            --strip "$LLVM_MINGW/bin/llvm-strip" --out build/wine-bundle
 
       - name: Check the frameworks of the Wine runtime (eng/mac/check-framework.sh)
         if: ${{ !cancelled() && steps.wine-bundle.outcome == 'success' }}

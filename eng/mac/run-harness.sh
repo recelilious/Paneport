@@ -245,8 +245,13 @@ for name in "${names[@]}"; do
         rm -rf "$runtime/app-unix"
         mkdir -p "$runtime/app-unix"
         cp "$wine"/lib/wine/aarch64-unix/*.so "$wine/bin/wineserver.so" "$runtime/app-unix/"
+        # The PE modules lose their debug sections, as in the app: the case runs those files.
+        strip_args=()
+        if [ -n "${LLVM_MINGW:-}" ] && [ -x "$LLVM_MINGW/bin/llvm-strip" ]; then
+            strip_args=(--strip "$LLVM_MINGW/bin/llvm-strip")
+        fi
         eng/mac/package-wine-frameworks.sh --platform macos --unix "$runtime/app-unix" \
-            --pe "$wine/lib/wine/aarch64-windows" --nls "$wine/share/wine/nls" \
+            ${strip_args[@]+"${strip_args[@]}"} --pe "$wine/lib/wine/aarch64-windows" --nls "$wine/share/wine/nls" \
             --identifier io.github.recelilious.paneport --out "$app" > "$logs/app-shape.log" 2>&1 ||
             { tail -n 30 "$logs/app-shape.log" >&2; fail "the app's shape of the runtime could not be made."; }
         tail -n 3 "$logs/app-shape.log"

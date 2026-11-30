@@ -402,12 +402,60 @@ jobs:
           cmake --preset macos-harness
           cmake --build --preset macos-harness --parallel
 
-      # S4.2.5: every case passes. The runner makes a template prefix with wineboot, runs each
-      # case in a fresh harness process with a fresh copy of it, and writes a summary.
-      - name: Run the harness's cases (eng/mac/run-harness.sh --mode single)
+      # S4.4.6: the template prefix that the app ships, made once with the Wine build that this job
+      # tested and handed to the ios job through the cache. Its key follows the Wine fork's commit,
+      # the template's version in eng/template-version.txt and the script (eng/mac/cache-keys.sh).
+      - name: Restore the template prefix from the cache
+        id: template-cache
+        if: ${{ !cancelled() }}
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: build/prefix-template
+          key: ${{ steps.keys.outputs.template }}
+
+      # Wine's wineboot makes the prefix under the fixed user name paneport and an empty home, the
+      # script gives it a fixed computer name, removes the drive links, adds the version marker and
+      # checks it with tools/CheckBundle.cs against the values of this runner. It fails on a host
+      # name, a path of the runner, another user name or a link to the host.
+      - name: Make the template prefix (eng/mac/make-template-prefix.sh)
+        id: template
+        if: ${{ !cancelled() && steps.template-cache.outputs.cache-hit != 'true' && (steps.wine-cache.outputs.cache-hit == 'true' || steps.wine.outcome == 'success') }}
+        run: eng/mac/make-template-prefix.sh
+
+      # Right after the make, so that a failing harness or a cancelled run keeps it.
+      - name: Save the template prefix to the cache
+        if: ${{ always() && steps.template.outcome == 'success' }}
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: build/prefix-template
+          key: ${{ steps.keys.outputs.template }}
+
+      # The check runs on a template from the cache too. Its self-test plants a host name of this
+      # runner, an absolute path of it, another user name and folder, a link that maps the host's
+      # root, a missing marker and a state file that lets wineboot update the prefix in copies of the
+      # template, and passes only if the check fails on each with its rule and names no value.
+      - name: Check the template prefix, and that the check fails on planted host values
+        id: template-check
+        if: ${{ !cancelled() && (steps.template-cache.outputs.cache-hit == 'true' || steps.template.outcome == 'success') }}
+        run: |
+          eng/mac/make-template-prefix.sh --check build/prefix-template
+          eng/mac/make-template-prefix.sh --self-test build/prefix-template
+
+      - name: Keep the log of the template prefix
+        if: ${{ always() && steps.template.outcome != 'skipped' }}
+        run: |
+          if [ -f build/runtime/logs/template-prefix.log ]; then
+            mkdir -p build/runtime-logs/template
+            cp build/runtime/logs/template-prefix.log build/runtime-logs/template/
+          fi
+
+      # S4.2.5 and S4.4.6: every case passes, each in a fresh harness process with a fresh
+      # copy of the shippable template prefix above, so console.exe runs in a session started from a
+      # copy of it. The runner writes a summary.
+      - name: Run the harness's cases from a copy of the template prefix (eng/mac/run-harness.sh --mode single)
         id: cases
-        if: ${{ !cancelled() && (steps.wine-cache.outputs.cache-hit == 'true' || steps.wine.outcome == 'success') && (steps.fex-cache.outputs.cache-hit == 'true' || steps.fex.outcome == 'success') && steps.win32.outcome == 'success' && steps.harness.outcome == 'success' }}
-        run: eng/mac/run-harness.sh --mode single --no-build
+        if: ${{ !cancelled() && (steps.wine-cache.outputs.cache-hit == 'true' || steps.wine.outcome == 'success') && (steps.fex-cache.outputs.cache-hit == 'true' || steps.fex.outcome == 'success') && steps.win32.outcome == 'success' && steps.harness.outcome == 'success' && steps.template-check.outcome == 'success' }}
+        run: eng/mac/run-harness.sh --mode single --no-build --template build/prefix-template
 
       # Each run of the runner replaces its logs, so the cases' logs are kept before the next.
       - name: Keep the logs of the cases
@@ -426,7 +474,7 @@ jobs:
       - name: Run the harness's cases with the JIT code pool (eng/mac/run-harness.sh --mode pool)
         id: pool
         if: ${{ !cancelled() && steps.cases.outcome != 'skipped' }}
-        run: eng/mac/run-harness.sh --mode pool --no-build
+        run: eng/mac/run-harness.sh --mode pool --no-build --template build/prefix-template
 
       - name: Keep the logs of the cases of pool mode
         if: ${{ always() && steps.pool.outcome != 'skipped' }}
@@ -444,7 +492,7 @@ jobs:
       - name: Run console and threads with the small address map (eng/mac/run-harness.sh --mode pool --address-map small)
         id: small-map
         if: ${{ !cancelled() && steps.cases.outcome != 'skipped' }}
-        run: eng/mac/run-harness.sh --mode pool --address-map small --no-build console threads
+        run: eng/mac/run-harness.sh --mode pool --address-map small --no-build --template build/prefix-template console threads
 
       - name: Keep the logs of the cases with the small address map
         if: ${{ always() && steps.small-map.outcome != 'skipped' }}
@@ -463,7 +511,7 @@ jobs:
         if: ${{ !cancelled() && steps.cases.outcome != 'skipped' }}
         run: |
           status=0
-          output=$(GITHUB_STEP_SUMMARY= eng/mac/run-harness.sh --mode pool --address-map small-unbounded --no-build console 2>&1) || status=$?
+          output=$(GITHUB_STEP_SUMMARY= eng/mac/run-harness.sh --mode pool --address-map small-unbounded --no-build --template build/prefix-template console 2>&1) || status=$?
           echo "$output"
           if [ "$status" -eq 0 ]; then
             echo "::error title=Planted reservation::The case passed with an unbounded reservation in the small address map."
@@ -491,7 +539,7 @@ jobs:
         if: ${{ !cancelled() && steps.cases.outcome != 'skipped' }}
         run: |
           status=0
-          output=$(GITHUB_STEP_SUMMARY= eng/mac/run-harness.sh --planted --mode single --no-build 2>&1) || status=$?
+          output=$(GITHUB_STEP_SUMMARY= eng/mac/run-harness.sh --planted --mode single --no-build --template build/prefix-template 2>&1) || status=$?
           echo "$output"
           if [ "$status" -eq 0 ]; then
             echo "::error title=Planted cases::The planted cases passed."
@@ -893,6 +941,16 @@ jobs:
           key: ${{ steps.keys.outputs.fex }}
           fail-on-cache-miss: true
 
+      # S4.4.6: the template prefix that the runtime job made, checked and ran its cases from, which
+      # both apps embed as wine/prefix-template. A missing entry fails the job, as for the builds.
+      - name: Restore the template prefix from the cache (the runtime job's)
+        if: ${{ !cancelled() }}
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: build/prefix-template
+          key: ${{ steps.keys.outputs.template }}
+          fail-on-cache-miss: true
+
       - name: Restore the Unix side of Wine for iOS from the cache
         id: wine-ios-cache
         if: ${{ !cancelled() }}
@@ -927,7 +985,7 @@ jobs:
           eng/mac/package-wine-frameworks.sh --unix build/wine-ios/unix \
             --pe build/wine/install/lib/wine/aarch64-windows --nls build/wine/install/share/wine/nls \
             --fex build/fex/install/libarm64ecfex.dll --identifier io.github.recelilious.paneport \
-            --strip "$LLVM_MINGW/bin/llvm-strip" --out build/wine-bundle
+            --strip "$LLVM_MINGW/bin/llvm-strip" --template build/prefix-template --out build/wine-bundle
 
       - name: Check the frameworks of the Wine runtime (eng/mac/check-framework.sh)
         if: ${{ !cancelled() && steps.wine-bundle.outcome == 'success' }}

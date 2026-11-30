@@ -8,7 +8,7 @@
 #
 #   eng/mac/package-wine-frameworks.sh --unix <folder> --pe <folder> --nls <folder> \
 #       --identifier <bundle identifier> --out <folder> [--fex <file>] [--strip <llvm-strip>] \
-#       [--platform ios|macos]
+#       [--template <folder>] [--platform ios|macos]
 #
 #   --unix    a folder of <module>.so files, such as eng/mac/build-wine-ios.sh's, or the
 #             lib/wine/aarch64-unix folder of a macOS install together with its wineserver.so
@@ -17,6 +17,8 @@
 #   --fex     FEX's libarm64ecfex.dll, which goes among the PE modules
 #   --strip   llvm-strip of the pinned llvm-mingw, which removes the debug sections of the PE
 #             modules in the copies (about 1.6 GB of 748 modules)
+#   --template  the template prefix that eng/mac/make-template-prefix.sh made, which becomes
+#             wine/prefix-template (S4.4.6); without it the tree has none
 #   --out     the folder that gets the tree below; it is removed first
 #   --platform  the platform that the libraries must be built for: ios, the default, expects
 #             iOS devices with iOS 26.0 as the oldest version; macos is for the harness's tree of
@@ -28,6 +30,7 @@
 #   <out>/Frameworks/wine_<module>.framework/wine_<module> and Info.plist, one for each library
 #   <out>/wine/aarch64-windows/    the PE modules, ARM64 and ARM64X, and libarm64ecfex.dll
 #   <out>/wine/nls/                the NLS files
+#   <out>/wine/prefix-template/    the template prefix, with --template
 #
 # The Wine build links each library as @rpath/<module>.so with the run path @loader_path/. Here
 # the install name becomes @rpath/wine_<module>.framework/wine_<module>, each dependency on
@@ -49,10 +52,11 @@ fail() {
     exit 1
 }
 
-usage="Usage: eng/mac/package-wine-frameworks.sh --unix <folder> --pe <folder> --nls <folder> --identifier <id> --out <folder> [--fex <file>] [--strip <llvm-strip>] [--platform ios|macos]"
+usage="Usage: eng/mac/package-wine-frameworks.sh --unix <folder> --pe <folder> --nls <folder> --identifier <id> --out <folder> [--fex <file>] [--strip <llvm-strip>] [--template <folder>] [--platform ios|macos]"
 unix=""
 pe=""
 nls=""
+template=""
 fex=""
 strip=""
 identifier=""
@@ -64,6 +68,7 @@ while [ $# -gt 0 ]; do
         --unix) unix=$2 ;;
         --pe) pe=$2 ;;
         --nls) nls=$2 ;;
+        --template) template=$2 ;;
         --fex) fex=$2 ;;
         --strip) strip=$2 ;;
         --identifier) identifier=$2 ;;
@@ -85,6 +90,7 @@ esac
 [ -d "$pe" ] || fail "$pe is not a folder."
 [ -d "$nls" ] || fail "$nls is not a folder."
 [ -z "$fex" ] || [ -f "$fex" ] || fail "$fex is not a file."
+[ -z "$template" ] || [ -f "$template/paneport-template.json" ] || fail "$template is no template prefix: it has no paneport-template.json."
 [ -z "$strip" ] || [ -x "$strip" ] || fail "$strip is not a program."
 case $identifier in
     *[!A-Za-z0-9.-]* | '') fail "the bundle identifier $identifier has a character that one may not." ;;
@@ -260,6 +266,17 @@ for file in locale.nls l_intl.nls sortdefault.nls c_437.nls; do
     [ -f "$out/wine/nls/$file" ] || problem "the NLS files lack $file."
 done
 say "$(find "$out/wine/nls" -type f | wc -l | tr -d ' ') NLS files"
+
+# The template prefix, a copy that keeps every file, the hidden ones among them: the app's
+# project bundles the folder as it finds it (S4.4.6). The script that made the template left no
+# link in it, and the copy fails on one.
+if [ -n "$template" ]; then
+    cp -R "$template" "$out/wine/prefix-template"
+    if [ -n "$(find "$out/wine/prefix-template" -type l)" ]; then
+        problem "the template prefix holds a symbolic link."
+    fi
+    say "the template prefix: $(find "$out/wine/prefix-template" -type f | wc -l | tr -d ' ') files, $(du -sk "$out/wine/prefix-template" | cut -f 1) KiB"
+fi
 
 say "sizes: Frameworks $(du -sk "$out/Frameworks" | cut -f 1) KiB, wine/aarch64-windows $(du -sk "$out/wine/aarch64-windows" | cut -f 1) KiB, wine/nls $(du -sk "$out/wine/nls" | cut -f 1) KiB"
 [ "$problems" -eq 0 ] || fail "$problems problems; see above."

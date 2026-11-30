@@ -7,7 +7,7 @@
 # process, writes a summary, and exits non-zero on any failure.
 #
 #   eng/mac/run-harness.sh [--mode single|pool|multi] [--address-map small|small-unbounded]
-#                          [--planted] [--no-build] [<case> ...]
+#                          [--template <folder>] [--planted] [--no-build] [<case> ...]
 #
 #   --mode single  the default: the wineserver as a thread and the program as a group of threads
 #                  in one process, the harness's child, started through the native host's session
@@ -30,6 +30,11 @@
 #                  the planted map: the small map, with a session that may reserve all of it,
 #                  as the Wine fork reserved every free range before M4.4. The session's start must refuse
 #                  it, so every case fails, which CI checks
+#   --template     single and pool mode: run each case from a fresh copy of this template prefix,
+#                  such as the one eng/mac/make-template-prefix.sh makes, which the runtime job
+#                  makes once, checks, runs the cases from and hands to the ios job (S4.4.6).
+#                  Without it the runner makes a template of its own with that script, in the
+#                  build's runtime folder
 #   --planted      run the planted cases of tests/runtime/planted instead: each has one wrong
 #                  expectation, so the run fails and names them, which CI checks
 #   --no-build     use what is built, and fail when something is missing
@@ -54,6 +59,7 @@ fail() {
 }
 
 mode=single
+template_option=
 address_map=
 planted=false
 build=true
@@ -68,6 +74,11 @@ while [ $# -gt 0 ]; do
         --address-map)
             [ $# -ge 2 ] || fail "--address-map needs a value."
             address_map=$2
+            shift 2
+            ;;
+        --template)
+            [ $# -ge 2 ] || fail "--template needs a value."
+            template_option=$2
             shift 2
             ;;
         --planted) planted=true; shift ;;
@@ -85,6 +96,9 @@ esac
 in_process=false
 if [ "$mode" = single ] || [ "$mode" = pool ]; then
     in_process=true
+fi
+if [ -n "$template_option" ] && [ "$in_process" = false ]; then
+    fail "--template needs --mode single or --mode pool."
 fi
 map_options=()
 if [ -n "$address_map" ]; then
@@ -213,37 +227,48 @@ unset DISPLAY
 
 # --- The template prefix --------------------------------------------------------------------
 
-template="$runtime/prefix-template"
-rm -rf "$template"
-say "creating the template prefix with wineboot"
 started=$(date +%s)
-status=0
-WINEPREFIX="$template" with_timeout 900 "$loader" wineboot --init > "$logs/prefix.log" 2>&1 || status=$?
-WINEPREFIX="$template" with_timeout 120 "$server" -w >> "$logs/prefix.log" 2>&1 || true
-if [ "$status" -ne 0 ] || [ ! -d "$template/drive_c/windows/system32" ]; then
-    tail -n 40 "$logs/prefix.log" >&2
-    fail "wineboot did not create the prefix (status $status); the end of its log is above."
-fi
-# FEX's module is the emulator of x86-64 code, as Wine reads it from the registry
-# (dlls/ntdll/loader.c, load_arm64ec_module), and the null driver is the display driver.
-WINEPREFIX="$template" "$loader" reg add 'HKLM\Software\Microsoft\Wow64\amd64' /ve /t REG_SZ \
-    /d libarm64ecfex.dll /f >> "$logs/prefix.log" 2>&1 || fail "reg add for the emulator failed."
-WINEPREFIX="$template" "$loader" reg add 'HKCU\Software\Wine\Drivers' /v Graphics /t REG_SZ \
-    /d null /f >> "$logs/prefix.log" 2>&1 || fail "reg add for the display driver failed."
-WINEPREFIX="$template" with_timeout 120 "$server" -w >> "$logs/prefix.log" 2>&1 || true
 if [ "$in_process" = true ]; then
-    # Single mode runs no wineboot and no wineserver of its own. The fork publishes the drive
-    # letters itself, C: from dosdevices/c:, and no drive maps the host's root (S4.3.7); a
-    # .update-timestamp that says disable keeps any later wineboot from updating the prefix.
-    # Every run copies the template, so the scrub is checked, not assumed.
-    rm -f "$template/dosdevices/z:"
-    printf 'disable\n' > "$template/.update-timestamp"
-    if [ -e "$template/dosdevices/z:" ] || [ -L "$template/dosdevices/z:" ]; then
-        fail "the template prefix still has dosdevices/z:, which maps the host's root."
+    # Single mode and pool mode run each case from a fresh copy of the template that
+    # eng/mac/make-template-prefix.sh makes: the one that the app ships, with a fixed user name,
+    # no host name, no link to the host and a version marker (S4.4.6). The runtime job makes it
+    # once and passes it with --template; a run without that option makes its own. Wine takes
+    # the user's name from USER (dlls/ntdll/unix/loader.c, set_home_dir), so the cases run under
+    # the template's name, and the session finds the user folder that the template holds.
+    if [ -n "$template_option" ]; then
+        case $template_option in
+            /*) template=$template_option ;;
+            *) template="$repo/$template_option" ;;
+        esac
+        [ -f "$template/paneport-template.json" ] || fail "there is no template with a marker at $template_option."
+        say "using the template prefix at $template_option"
+    else
+        template="$runtime/prefix-template"
+        eng/mac/make-template-prefix.sh --wine "$wine_install" --out "$template" --logs "$logs" ||
+            fail "the template prefix could not be made."
     fi
-    if [ "$(cat "$template/.update-timestamp")" != disable ]; then
-        fail "the template prefix's .update-timestamp does not say disable."
+    export USER=paneport
+else
+    # Multi mode runs Wine as upstream does, with wineboot and a wineserver for each case, so
+    # its template is the plain result of wineboot under the runner's user, with the drive of the
+    # host's root.
+    template="$runtime/prefix-template"
+    rm -rf "$template"
+    say "creating the template prefix with wineboot"
+    status=0
+    WINEPREFIX="$template" with_timeout 900 "$loader" wineboot --init > "$logs/prefix.log" 2>&1 || status=$?
+    WINEPREFIX="$template" with_timeout 120 "$server" -w >> "$logs/prefix.log" 2>&1 || true
+    if [ "$status" -ne 0 ] || [ ! -d "$template/drive_c/windows/system32" ]; then
+        tail -n 40 "$logs/prefix.log" >&2
+        fail "wineboot did not create the prefix (status $status); the end of its log is above."
     fi
+    # FEX's module is the emulator of x86-64 code, as Wine reads it from the registry
+    # (dlls/ntdll/loader.c, load_arm64ec_module), and the null driver is the display driver.
+    WINEPREFIX="$template" "$loader" reg add 'HKLM\Software\Microsoft\Wow64\amd64' /ve /t REG_SZ \
+        /d libarm64ecfex.dll /f >> "$logs/prefix.log" 2>&1 || fail "reg add for the emulator failed."
+    WINEPREFIX="$template" "$loader" reg add 'HKCU\Software\Wine\Drivers' /v Graphics /t REG_SZ \
+        /d null /f >> "$logs/prefix.log" 2>&1 || fail "reg add for the display driver failed."
+    WINEPREFIX="$template" with_timeout 120 "$server" -w >> "$logs/prefix.log" 2>&1 || true
 fi
 say "template prefix ready in $(($(date +%s) - started)) s"
 

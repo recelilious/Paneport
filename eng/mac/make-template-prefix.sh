@@ -127,7 +127,7 @@ host_values() {
         scutil --get LocalHostName 2> /dev/null || true
         scutil --get HostName 2> /dev/null || true
         id -un 2> /dev/null || true
-        printf '%s\n' "${HOME:-}" "$repo" "${RUNNER_TEMP:-}" "${TMPDIR:-}"
+        printf '%s\n' "$real_home" "$repo" "${RUNNER_TEMP:-}" "${TMPDIR:-}"
     } | awk 'length($0) >= 4 && !seen[$0]++'
 }
 

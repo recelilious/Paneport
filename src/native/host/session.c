@@ -602,6 +602,60 @@ static bool find_entry(void *library, const char *name, void *entry, size_t size
     return true;
 }
 
+// Whether the file at path exists and is a regular file.
+static bool is_regular_file(const char *path) {
+    struct stat status;
+    return stat(path, &status) == 0 && S_ISREG(status.st_mode);
+}
+
+// Writes "<first>/<second>" into out, which holds size bytes; false when it does not fit.
+static bool join_paths(char *out, size_t size, const char *first, const char *second) {
+    const int length = snprintf(out, size, "%s/%s", first, second);
+    return length > 0 && (size_t)length < size;
+}
+
+bool pp_wine_find_runtime(const char *runtime_folder, pp_wine_runtime_t *runtime) {
+    memset(runtime, 0, sizeof *runtime);
+    // The folder without trailing slashes, which a caller may leave on it.
+    char folder[PATH_MAX];
+    size_t length = strnlen(runtime_folder, sizeof folder);
+    if (length == 0U || length >= sizeof folder) {
+        return false;
+    }
+    memcpy(folder, runtime_folder, length);
+    while (length > 1U && folder[length - 1U] == '/') {
+        length--;
+    }
+    folder[length] = '\0';
+
+    // The framework layout: the runtime folder is the bundle's wine/, and the frameworks are in
+    // the Frameworks/ beside it.
+    const char *slash = strrchr(folder, '/');
+    if (slash != NULL) {
+        const int parent_length = (int)(slash - folder);
+        const int written = snprintf(runtime->unix_folder, sizeof runtime->unix_folder, "%.*s/%s",
+                                     parent_length, folder, PP_WINE_FRAMEWORKS_FOLDER);
+        if (written > 0 && (size_t)written < sizeof runtime->unix_folder &&
+            join_paths(runtime->library, sizeof runtime->library, runtime->unix_folder,
+                       PP_WINE_FRAMEWORK_LIBRARY) &&
+            is_regular_file(runtime->library)) {
+            const int kept = snprintf(runtime->pe_folder, sizeof runtime->pe_folder, "%s", folder);
+            if (kept <= 0 || (size_t)kept >= sizeof runtime->pe_folder ||
+                !join_paths(runtime->nls_folder, sizeof runtime->nls_folder, folder, "nls")) {
+                return false;
+            }
+            runtime->framework_layout = true;
+            return true;
+        }
+    }
+
+    // The install layout: the runtime folder is a Wine install.
+    memset(runtime, 0, sizeof *runtime);
+    return join_paths(runtime->library, sizeof runtime->library, folder,
+                      PP_WINE_INSTALL_LIBRARY_PATH) &&
+           is_regular_file(runtime->library);
+}
+
 PP_EXPORT pp_status_t pp_session_start(const pp_session_config_t *config) {
     pp_error_clear();
     pp_status_t status = pp_host_check_main_call("pp_session_start");
@@ -645,15 +699,13 @@ PP_EXPORT pp_status_t pp_session_start(const pp_session_config_t *config) {
     if (status != PP_OK) {
         return status;
     }
-    char library_path[PATH_MAX];
-    const int length = snprintf(library_path, sizeof library_path, "%s/%s", config->runtime_folder,
-                                PP_WINE_LIBRARY_PATH);
-    struct stat library_status;
-    if (length <= 0 || (size_t)length >= sizeof library_path ||
-        stat(library_path, &library_status) != 0 || !S_ISREG(library_status.st_mode)) {
+    pp_wine_runtime_t runtime;
+    if (!pp_wine_find_runtime(config->runtime_folder, &runtime)) {
         return pp_error_set(PP_E_INVALID_ARGUMENT,
-                            "pp_session_start needs a runtime folder that holds %s.",
-                            PP_WINE_LIBRARY_PATH);
+                            "pp_session_start needs a runtime folder that holds %s, or whose "
+                            "neighbor folder %s holds %s.",
+                            PP_WINE_INSTALL_LIBRARY_PATH, PP_WINE_FRAMEWORKS_FOLDER,
+                            PP_WINE_FRAMEWORK_LIBRARY);
     }
 
     (void)pthread_mutex_lock(&s_session.mutex);
@@ -667,7 +719,7 @@ PP_EXPORT pp_status_t pp_session_start(const pp_session_config_t *config) {
     (void)pthread_mutex_unlock(&s_session.mutex);
 
     // The runtime stays loaded until the process ends: its threads and state outlive the session.
-    void *library = dlopen(library_path, RTLD_NOW | RTLD_LOCAL);
+    void *library = dlopen(runtime.library, RTLD_NOW | RTLD_LOCAL);
     if (library == NULL) {
         // dlerror names the path, which the host never logs.
         return fail_started_session(pp_error_set(PP_E_IO, "The Wine runtime could not be loaded."));
@@ -699,6 +751,11 @@ PP_EXPORT pp_status_t pp_session_start(const pp_session_config_t *config) {
         .architecture = WINE_PANEPORT_ARCH_X86_64,
         .prefix_folder = config->prefix_folder,
         .environment = config->environment,
+        .layout = runtime.framework_layout ? WINE_PANEPORT_LAYOUT_FRAMEWORKS
+                                           : WINE_PANEPORT_LAYOUT_INSTALL,
+        .pe_folder = runtime.framework_layout ? runtime.pe_folder : NULL,
+        .unix_folder = runtime.framework_layout ? runtime.unix_folder : NULL,
+        .nls_folder = runtime.framework_layout ? runtime.nls_folder : NULL,
     };
     const int32_t started = start(&k_bridge, &session);
     if (started != PP_WINE_OK) {

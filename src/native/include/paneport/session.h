@@ -92,9 +92,12 @@ typedef struct pp_session_config_t {
      */
     const char *prefix_folder;
     /**
-     * The absolute path of the folder that holds the Wine fork's runtime as its build installs
-     * it, with lib/wine/aarch64-unix/ntdll.so and the folders of the Windows modules beside it.
-     * The host copies it. The app's bundle layout of the runtime comes with the iOS build.
+     * The absolute path of the folder that holds the Wine fork's runtime, in one of two layouts.
+     * In the app's, it is the bundle's wine/ folder, with aarch64-windows/ and nls/ in it and
+     * the Frameworks/ folder beside it, whose wine_ntdll.framework holds the runtime's library.
+     * In the other, it is a Wine install, as its build installs it, with
+     * lib/wine/aarch64-unix/ntdll.so and the folders of the Windows modules beside it. The host
+     * looks for the first layout first. The host copies the path.
      */
     const char *runtime_folder;
     /**

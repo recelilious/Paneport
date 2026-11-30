@@ -10,12 +10,34 @@
 #ifndef PANEPORT_HOST_WINE_SESSION_H
 #define PANEPORT_HOST_WINE_SESSION_H
 
+#include <limits.h>
 #include <stdbool.h>
 #include <stdint.h>
 
-// Where the fork's Unix library lies in the runtime folder: ntdll's Unix side, which exports the
-// entry points.
-#define PP_WINE_LIBRARY_PATH "lib/wine/aarch64-unix/ntdll.so"
+// Where the fork's Unix library lies: ntdll's Unix side, which exports the entry points. The
+// runtime has one of two layouts (docs/design/runtime-ios.md section 2). In the app's framework
+// layout the runtime folder is the bundle's wine/ folder, and the library is the framework
+// wine_ntdll in the folder Frameworks/ beside it. In the install layout of a Wine build, which the
+// harness uses, the runtime folder is the install and the library lies in it. The host looks for
+// the framework layout first.
+#define PP_WINE_FRAMEWORKS_FOLDER "Frameworks"
+#define PP_WINE_FRAMEWORK_LIBRARY "wine_ntdll.framework/wine_ntdll"
+#define PP_WINE_INSTALL_LIBRARY_PATH "lib/wine/aarch64-unix/ntdll.so"
+
+// The paths that a runtime folder gives, found by pp_wine_find_runtime. In the framework layout
+// pe_folder is the runtime folder itself, unix_folder the Frameworks/ folder beside it and
+// nls_folder its nls/ folder; in the install layout the three are empty.
+typedef struct pp_wine_runtime_t {
+    bool framework_layout;
+    char library[PATH_MAX];
+    char pe_folder[PATH_MAX];
+    char unix_folder[PATH_MAX];
+    char nls_folder[PATH_MAX];
+} pp_wine_runtime_t;
+
+// Finds the fork's library for a runtime folder, the framework layout first, and fills in the
+// paths; false when neither layout has a library there, or when a path is too long.
+bool pp_wine_find_runtime(const char *runtime_folder, pp_wine_runtime_t *runtime);
 
 // Returns whether the launch's session is starting, running or stopping, or a pp_process_launch
 // is still inside the runtime, which posts the process's end once it returns, so that

@@ -46,6 +46,10 @@ int fake_fork_open_gate(void);
 // failed.
 int fake_fork_pool_copy(pp_wine_jit_region_t *regions, uint32_t capacity);
 
+// What the session named of the runtime's folders: "layout=<n> pe=<folder> unix=<folder>
+// nls=<folder>", with - for a folder that was not given.
+const char *fake_fork_session_report(void);
+
 // 1 when get_jit_pool refuses a NULL count and NULL regions with a capacity, and reports the
 // pool's number of regions to an array that holds none; else 0.
 int fake_fork_pool_argument_checks(void);

@@ -171,22 +171,50 @@ static void settle(void) {
 
 // The folders that a session needs: a runtime folder whose ntdll.so is the fake, and a prefix.
 typedef struct fixture_t {
+    char root[PATH_MAX];
     char runtime[PATH_MAX];
     char prefix[PATH_MAX];
     char library[PATH_MAX];
 } fixture_t;
 
+// Makes the folders below base, each after the one before it.
+static void make_folders(const char *base, const char *const *folders, size_t count) {
+    for (size_t index = 0U; index < count; index++) {
+        char path[PATH_MAX];
+        PP_CHECK(snprintf(path, sizeof path, "%s/%s", base, folders[index]) > 0);
+        PP_CHECK_EQUAL(mkdir(path, 0755), 0);
+    }
+}
+
 static void make_fixture(fixture_t *fixture) {
     pp_make_folder(fixture->runtime, sizeof fixture->runtime);
     pp_make_folder(fixture->prefix, sizeof fixture->prefix);
+    PP_CHECK(snprintf(fixture->root, sizeof fixture->root, "%s", fixture->runtime) > 0);
     static const char *const k_folders[] = {"lib", "lib/wine", "lib/wine/aarch64-unix"};
-    for (size_t index = 0U; index < sizeof k_folders / sizeof k_folders[0]; index++) {
-        char path[PATH_MAX];
-        PP_CHECK(snprintf(path, sizeof path, "%s/%s", fixture->runtime, k_folders[index]) > 0);
-        PP_CHECK_EQUAL(mkdir(path, 0755), 0);
-    }
+    make_folders(fixture->runtime, k_folders, sizeof k_folders / sizeof k_folders[0]);
     PP_CHECK(snprintf(fixture->library, sizeof fixture->library, "%s/%s", fixture->runtime,
-                      PP_WINE_LIBRARY_PATH) > 0);
+                      PP_WINE_INSTALL_LIBRARY_PATH) > 0);
+    PP_CHECK_EQUAL(symlink(FAKE_FORK_PATH, fixture->library), 0);
+}
+
+// The app's layout of the runtime: wine/ is the runtime folder, and the fork's library is the
+// framework wine_ntdll in the Frameworks/ beside it. The runtime folder also has the install
+// layout's library, which the host must not prefer.
+static void make_framework_fixture(fixture_t *fixture) {
+    pp_make_folder(fixture->root, sizeof fixture->root);
+    pp_make_folder(fixture->prefix, sizeof fixture->prefix);
+    PP_CHECK(snprintf(fixture->runtime, sizeof fixture->runtime, "%s/wine", fixture->root) > 0);
+    static const char *const k_folders[] = {"wine", "Frameworks",
+                                            "Frameworks/wine_ntdll.framework"};
+    make_folders(fixture->root, k_folders, sizeof k_folders / sizeof k_folders[0]);
+    static const char *const k_install[] = {"lib", "lib/wine", "lib/wine/aarch64-unix"};
+    make_folders(fixture->runtime, k_install, sizeof k_install / sizeof k_install[0]);
+    char install_library[PATH_MAX];
+    PP_CHECK(snprintf(install_library, sizeof install_library, "%s/%s", fixture->runtime,
+                      PP_WINE_INSTALL_LIBRARY_PATH) > 0);
+    PP_CHECK_EQUAL(symlink(FAKE_FORK_PATH, install_library), 0);
+    PP_CHECK(snprintf(fixture->library, sizeof fixture->library, "%s/Frameworks/%s", fixture->root,
+                      PP_WINE_FRAMEWORK_LIBRARY) > 0);
     PP_CHECK_EQUAL(symlink(FAKE_FORK_PATH, fixture->library), 0);
 }
 
@@ -1187,6 +1215,68 @@ static void configuration_checks(void) {
     stop_host();
 }
 
+// What the fake read of the session's folders, as its report says (fake_wine_fork.c).
+static void fake_report(const fixture_t *fixture, char *report, size_t size) {
+    void *module = dlopen(fixture->library, RTLD_NOW | RTLD_NOLOAD);
+    PP_CHECK(module != NULL);
+    void *symbol = dlsym(module, "fake_fork_session_report");
+    PP_CHECK(symbol != NULL);
+    const char *(*function)(void) = NULL;
+    memcpy((void *)&function, (const void *)&symbol, sizeof function);
+    PP_CHECK(snprintf(report, size, "%s", function()) > 0);
+    PP_CHECK_EQUAL(dlclose(module), 0);
+}
+
+// A runtime folder that is a Wine install gives the fork the install layout and no folder: the
+// fork finds them from the path of its own library.
+static void install_layout_names_no_folder(void) {
+    fixture_t fixture;
+    make_fixture(&fixture);
+    start_host();
+    start_session(&fixture, NULL);
+    char report[2048];
+    fake_report(&fixture, report, sizeof report);
+    PP_CHECK(strcmp(report, "layout=0 pe=- unix=- nls=-") == 0);
+    stop_host();
+}
+
+// A runtime folder with a Frameworks/ folder beside it that holds wine_ntdll.framework gives the
+// fork the framework layout, also when the runtime folder holds the install layout's library
+// too, and names the three folders: the runtime folder itself, the frameworks and the NLS files.
+static void framework_layout_names_the_folders(void) {
+    fixture_t fixture;
+    make_framework_fixture(&fixture);
+    start_host();
+    start_session(&fixture, NULL);
+    char report[2048];
+    fake_report(&fixture, report, sizeof report);
+    char expected[2048];
+    PP_CHECK(snprintf(expected, sizeof expected, "layout=1 pe=%s unix=%s/Frameworks nls=%s/nls",
+                      fixture.runtime, fixture.root, fixture.runtime) > 0);
+    PP_CHECK(strcmp(report, expected) == 0);
+    stop_host();
+}
+
+// Slashes at the end of the runtime folder change nothing.
+static void runtime_folder_may_end_in_slashes(void) {
+    fixture_t fixture;
+    make_framework_fixture(&fixture);
+    start_host();
+    PP_CHECK_EQUAL(pp_test_jit_set_ready(1U), PP_OK);
+    char folder[PATH_MAX];
+    PP_CHECK(snprintf(folder, sizeof folder, "%s//", fixture.runtime) > 0);
+    pp_session_config_t config = session_config(&fixture, NULL);
+    config.runtime_folder = folder;
+    PP_CHECK_EQUAL(pp_session_start(&config), PP_OK);
+    char report[2048];
+    fake_report(&fixture, report, sizeof report);
+    char expected[2048];
+    PP_CHECK(snprintf(expected, sizeof expected, "layout=1 pe=%s unix=%s/Frameworks nls=%s/nls",
+                      fixture.runtime, fixture.root, fixture.runtime) > 0);
+    PP_CHECK(strcmp(report, expected) == 0);
+    stop_host();
+}
+
 static void *start_elsewhere(void *argument) {
     const fixture_t *fixture = argument;
     const pp_session_config_t config = session_config(fixture, NULL);
@@ -1246,6 +1336,9 @@ int main(int argc, char **argv) {
         {"shutdown_collects_a_session_that_ended", shutdown_collects_a_session_that_ended},
         {"load_failure_counts_as_run", load_failure_counts_as_run},
         {"configuration_checks", configuration_checks},
+        {"install_layout_names_no_folder", install_layout_names_no_folder},
+        {"framework_layout_names_the_folders", framework_layout_names_the_folders},
+        {"runtime_folder_may_end_in_slashes", runtime_folder_may_end_in_slashes},
         {"wrong_thread", wrong_thread},
     };
     return pp_run_case(argc, argv, k_cases, PP_CASE_COUNT(k_cases));

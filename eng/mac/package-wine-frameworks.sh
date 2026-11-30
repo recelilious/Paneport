@@ -85,7 +85,10 @@ case $identifier in
 esac
 case $out in
     /*) ;;
-    *) fail "--out must be an absolute path, not $out." ;;
+    *) out="$PWD/$out" ;;
+esac
+case $out in
+    / | */. | */..) fail "--out would remove $out, which is no folder of its own." ;;
 esac
 
 modules=""

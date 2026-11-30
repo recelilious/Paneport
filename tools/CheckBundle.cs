@@ -1092,7 +1092,7 @@ internal static class Checker
                 RegexOptions.CultureInvariant, TimeSpan.FromSeconds(2))))
             .ToList();
         var hostNames = rule.HostNamePatterns
-            .Select(pattern => new Regex(pattern, RegexOptions.CultureInvariant | RegexOptions.IgnoreCase, TimeSpan.FromSeconds(2)))
+            .Select(pattern => new Regex(pattern, RegexOptions.CultureInvariant | RegexOptions.IgnoreCase | RegexOptions.NonBacktracking, TimeSpan.FromSeconds(30)))
             .ToList();
         var users = new Regex(@"[A-Za-z]:(?:\\\\|\\|/)users(?:\\\\|\\|/)([^\\/""\r\n\t]+)",
             RegexOptions.CultureInvariant | RegexOptions.IgnoreCase, TimeSpan.FromSeconds(2));
@@ -1127,7 +1127,14 @@ internal static class Checker
                 findings.Add(new Finding(entry.Path, Rules.TemplateLink, "the z: drive maps the host's root"));
             }
 
-            ScanFile(entry, rule, hostPaths, hostNames, users, computer, findings);
+            try
+            {
+                ScanFile(entry, rule, hostPaths, hostNames, users, computer, findings);
+            }
+            catch (RegexMatchTimeoutException)
+            {
+                findings.Add(new Finding(entry.Path, Rules.TemplateUnscanned, "the scan of the file timed out"));
+            }
         }
     }
 

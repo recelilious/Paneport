@@ -24,3 +24,9 @@ SPDX-License-Identifier = "MIT"
 path = "tests/runtime/expected/*.txt"
 SPDX-FileCopyrightText = "2026 recelilious and the Paneport contributors"
 SPDX-License-Identifier = "MIT"
+
+# The template prefix's version is one integer that tools read as it is, so it cannot hold a comment.
+[[annotations]]
+path = "eng/template-version.txt"
+SPDX-FileCopyrightText = "2026 recelilious and the Paneport contributors"
+SPDX-License-Identifier = "MIT"

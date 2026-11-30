@@ -8,10 +8,12 @@
 #include <stdlib.h>
 #include <string.h>
 
+#include "address_space.h"
 #include "crash_record.h"
 #include "error.h"
 #include "event_thread.h"
 #include "host_state.h"
+#include "jit/jit_layout_probe.h"
 #include "jit/jit_provider.h"
 #include "jit_state.h"
 #include "log.h"
@@ -335,5 +337,30 @@ PP_EXPORT pp_status_t pp_test_jit_set_ready(uint8_t ready) {
         return pp_error_set(PP_E_INVALID_ARGUMENT, "pp_test_jit_set_ready needs 0 or 1.");
     }
     pp_jit_state_set_ready_for_tests(ready == 1U);
+    return PP_OK;
+}
+
+PP_EXPORT pp_status_t pp_test_jit_layout_probe(uint32_t probe, uint32_t *outcome, int64_t *detail) {
+    pp_error_clear();
+    return pp_jit_layout_probe(probe, outcome, detail);
+}
+
+PP_EXPORT pp_status_t pp_test_log_address_map(uint64_t limit, uint64_t *free_bytes,
+                                              uint64_t *other_executable_pages) {
+    pp_error_clear();
+    if (!pp_host_is_running()) {
+        return pp_error_set(PP_E_NOT_INITIALIZED,
+                            "pp_test_log_address_map needs a running host: call pp_init first.");
+    }
+    pp_address_map_t map;
+    if (!pp_address_map_walk(limit, true, &map)) {
+        return pp_error_set(PP_E_SYSTEM, "The system refused the walk of the address map.");
+    }
+    if (free_bytes != NULL) {
+        *free_bytes = map.free_below_limit;
+    }
+    if (other_executable_pages != NULL) {
+        *other_executable_pages = map.exec_pages_other;
+    }
     return PP_OK;
 }

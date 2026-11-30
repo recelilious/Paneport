@@ -58,7 +58,7 @@ pp_status_t pp_host_check_main_call(const char *function) {
 PP_EXPORT pp_status_t pp_init(const pp_init_config_t *config) {
     pp_error_clear();
     // Before anything else maps memory: the range at the preferred base of an x86-64 EXE,
-    // which the session hands to the Wine fork (docs/design/native-host.md section 5).
+    // which the session hands to the Wine fork (docs/design/native-host.md section 3).
     pp_address_space_reserve_early();
 #ifndef PANEPORT_TEST_BUILD
     if (!pp_platform_is_main_thread()) {

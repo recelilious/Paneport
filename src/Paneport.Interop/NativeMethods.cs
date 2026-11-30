@@ -108,4 +108,10 @@ internal static unsafe partial class NativeMethods
 
     [LibraryImport(NativeHost.LibraryName, EntryPoint = "pp_test_jit_set_ready")]
     internal static partial int TestJitSetReady(byte ready);
+
+    [LibraryImport(NativeHost.LibraryName, EntryPoint = "pp_test_jit_layout_probe")]
+    internal static partial int TestJitLayoutProbe(uint probe, uint* outcome, long* detail);
+
+    [LibraryImport(NativeHost.LibraryName, EntryPoint = "pp_test_log_address_map")]
+    internal static partial int TestLogAddressMap(ulong limit, ulong* freeBytes, ulong* otherExecutablePages);
 }

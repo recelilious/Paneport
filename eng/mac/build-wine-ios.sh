@@ -136,8 +136,8 @@ targets="dlls/ntdll/ntdll.so server/wineserver.so dlls/win32u/win32u.so dlls/ws2
 built=$(date +%s)
 say "building $targets with $jobs jobs"
 # shellcheck disable=SC2086 # The target names are words of their own.
-if ! make -j"$jobs" $targets > make.log 2>&1; then
-    grep -n -E 'error:|Error [0-9]' make.log | head -n 60 >&2 || true
+if ! make -k -j"$jobs" $targets > make.log 2>&1; then
+    grep -n -E 'error:|Error [0-9]' make.log | head -n 150 >&2 || true
     tail -n 60 make.log >&2
     fail "make failed; its first errors and the end of its output are above."
 fi

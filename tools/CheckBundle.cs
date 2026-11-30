@@ -61,6 +61,8 @@ internal static class Cli
         string? flavorName = null;
         var layoutPath = DefaultLayout;
         string? summary = null;
+        string? template = null;
+        string? forbidFile = null;
         for (var index = 0; index < args.Length; index += 2)
         {
             if (index + 1 >= args.Length)
@@ -82,9 +84,34 @@ internal static class Cli
                 case "--summary":
                     summary = args[index + 1];
                     break;
+                case "--template":
+                    template = args[index + 1];
+                    break;
+                case "--forbid-file":
+                    forbidFile = args[index + 1];
+                    break;
                 default:
                     return Usage();
             }
+        }
+
+        if (template is not null)
+        {
+            if (app is not null || flavorName is not null || !Directory.Exists(template))
+            {
+                return Usage();
+            }
+
+            var templateLayout = Layout.Parse(File.ReadAllText(layoutPath), layoutPath);
+            var extra = forbidFile is null
+                ? []
+                : File.ReadAllLines(forbidFile).Select(line => line.Trim()).Where(line => line.Length >= 4).ToList();
+            return ReportTemplate(Checker.CheckTemplateFolder(template, templateLayout, extra), summary);
+        }
+
+        if (forbidFile is not null)
+        {
+            return Usage();
         }
 
         var flavor = flavorName switch
@@ -113,8 +140,41 @@ internal static class Cli
     {
         Console.Error.WriteLine(
             "usage: dotnet run tools/CheckBundle.cs -- --app <app> --flavor main|test [--layout <file>] [--summary <file>]"
-            + " | --self-test");
+            + " | --template <folder> [--forbid-file <file>] [--layout <file>] [--summary <file>] | --self-test");
         return 2;
+    }
+
+    // A template folder on its own, as the runtime job's template step checks it before the app
+    // holds it: the same rules, the size of the template, and no value that a file holds.
+    private static int ReportTemplate(BundleReport report, string? summary)
+    {
+        var annotate = Environment.GetEnvironmentVariable("GITHUB_ACTIONS") == "true";
+        foreach (var finding in report.Findings)
+        {
+            Console.Error.WriteLine($"{finding.File}: {finding.Rule}: {finding.Text}");
+            if (annotate)
+            {
+                Console.WriteLine($"::error title=Template prefix::{finding.File}: {finding.Rule}");
+            }
+        }
+
+        var files = report.Components.Sum(component => component.Files);
+        var bytes = report.Components.Sum(component => component.Bytes);
+        var table = $"### Template prefix\n\n| Files | Bytes | MiB |\n|---:|---:|---:|\n| {files} | {bytes} | {bytes / 1048576.0:F2} |\n";
+        Console.WriteLine(table);
+        if (summary is not null)
+        {
+            File.AppendAllText(summary, table + "\n");
+        }
+
+        if (report.Findings.Count == 0)
+        {
+            Console.WriteLine("Template prefix: clean, as eng/bundle-layout.json requires.");
+            return 0;
+        }
+
+        Console.Error.WriteLine($"Template prefix: {report.Findings.Count} finding(s).");
+        return 1;
     }
 
     private static int Report(string app, Flavor flavor, BundleReport report, string? summary)
@@ -181,6 +241,7 @@ internal static class Rules
     public const string TemplateUser = "template-user";
     public const string TemplateLink = "template-link";
     public const string TemplateUnscanned = "template-unscanned";
+    public const string TemplateMarker = "template-marker";
 }
 
 // One part of the size report.
@@ -262,6 +323,7 @@ internal sealed class Layout
             Texts(programs, "names", source));
 
         var prefix = Member(root, "prefixTemplate", source);
+        var marker = Member(prefix, "marker", source);
         var computerName = prefix.TryGetProperty("computerName", out var computer) && computer.ValueKind == JsonValueKind.String
             ? computer.GetString()
             : null;
@@ -272,7 +334,12 @@ internal sealed class Layout
             computerName,
             Texts(prefix, "hostPaths", source),
             Texts(prefix, "hostNamePatterns", source),
-            Texts(prefix, "forbiddenStrings", source));
+            Texts(prefix, "forbiddenStrings", source),
+            Text(marker, "file", source),
+            marker.TryGetProperty("versionFile", out var versionFile) && versionFile.ValueKind == JsonValueKind.String
+                ? versionFile.GetString()
+                : null,
+            Texts(marker, "replaceOnUpdate", source));
         _ = Text(prefix, "userName", source);
 
         var excluded = Items(root, "excluded", source)
@@ -370,7 +437,10 @@ internal sealed record PrefixRule(
     string? ComputerName,
     IReadOnlyList<string> HostPaths,
     IReadOnlyList<string> HostNamePatterns,
-    IReadOnlyList<string> ForbiddenStrings);
+    IReadOnlyList<string> ForbiddenStrings,
+    string MarkerFile,
+    string? VersionFile,
+    IReadOnlyList<string> ReplaceOnUpdate);
 
 internal sealed record ExcludedRule(string Pattern, string Reason, bool UnlessWineBuiltin);
 
@@ -701,7 +771,7 @@ internal static class Checker
         CheckPeFolders(entries, byPath, layout, findings);
         CheckRequiredFiles(byPath, layout, findings);
         CheckTestPrograms(entries, byPath, flavor, layout, findings);
-        CheckTemplate(entries, byPath, layout, findings);
+        CheckTemplate(entries, byPath, layout.Prefix, findings);
 
         var components = Sizes(entries, layout);
         return new BundleReport(findings, components);
@@ -1002,10 +1072,9 @@ internal static class Checker
         }
     }
 
-    private static void CheckTemplate(List<Entry> entries, Dictionary<string, Entry> byPath, Layout layout,
+    private static void CheckTemplate(List<Entry> entries, Dictionary<string, Entry> byPath, PrefixRule rule,
         List<Finding> findings)
     {
-        var rule = layout.Prefix;
         if (!byPath.TryGetValue(rule.Path, out var root) || !root.IsDirectory)
         {
             if (rule.Required)
@@ -1015,6 +1084,8 @@ internal static class Checker
 
             return;
         }
+
+        CheckMarker(byPath, rule, findings);
 
         var hostPaths = rule.HostPaths
             .Select(path => (Path: path, Regex: new Regex("(?<![A-Za-z0-9_])" + Regex.Escape(path),
@@ -1058,6 +1129,102 @@ internal static class Checker
 
             ScanFile(entry, rule, hostPaths, hostNames, users, computer, findings);
         }
+    }
+
+    // The version marker of the template (docs/design/runtime-ios.md section 7): schema 1, a
+    // positive version that is the one that the version file names, a commit of the Wine fork, and
+    // the folders that an update replaces as the layout lists them. The state file of the prefix
+    // says disable, so that no wineboot updates the prefix. A finding names the marker, never a value.
+    private static void CheckMarker(Dictionary<string, Entry> byPath, PrefixRule rule, List<Finding> findings)
+    {
+        var path = $"{rule.Path}/{rule.MarkerFile}";
+        if (!byPath.TryGetValue($"{rule.Path}/.update-timestamp", out var state) || state.IsDirectory || state.IsLink
+            || File.ReadAllText(state.FullPath).Trim() != "disable")
+        {
+            findings.Add(new Finding($"{rule.Path}/.update-timestamp", Rules.TemplateMarker, "the state file does not say disable"));
+        }
+
+        if (!byPath.TryGetValue(path, out var marker) || marker.IsDirectory || marker.IsLink)
+        {
+            findings.Add(new Finding(path, Rules.TemplateMarker, "the template has no version marker"));
+            return;
+        }
+
+        void bad(string text) => findings.Add(new Finding(path, Rules.TemplateMarker, text));
+
+        JsonElement root;
+        try
+        {
+            using var document = JsonDocument.Parse(File.ReadAllBytes(marker.FullPath));
+            root = document.RootElement.Clone();
+        }
+        catch (JsonException)
+        {
+            bad("the marker is not valid JSON");
+            return;
+        }
+
+        if (root.ValueKind != JsonValueKind.Object)
+        {
+            bad("the marker is not an object");
+            return;
+        }
+
+        var members = root.EnumerateObject().Select(member => member.Name).Order(StringComparer.Ordinal).ToList();
+        if (!members.SequenceEqual(["replaceOnUpdate", "schema", "version", "wineRevision"]))
+        {
+            bad("the marker's members are not schema, version, wineRevision and replaceOnUpdate");
+        }
+
+        if (!root.TryGetProperty("schema", out var schema) || !schema.TryGetInt32(out var schemaNumber) || schemaNumber != 1)
+        {
+            bad("the marker's schema is not 1");
+        }
+
+        if (!root.TryGetProperty("version", out var version) || !version.TryGetInt32(out var versionNumber) || versionNumber < 1)
+        {
+            bad("the marker's version is not a positive integer");
+        }
+        else if (rule.VersionFile is { Length: > 0 } versionFile && File.Exists(versionFile)
+            && !(int.TryParse(File.ReadAllText(versionFile).Trim(), NumberStyles.None, CultureInfo.InvariantCulture, out var wanted)
+                && wanted == versionNumber))
+        {
+            bad($"the marker's version is not the one that {versionFile} names");
+        }
+
+        if (!root.TryGetProperty("wineRevision", out var revision) || revision.ValueKind != JsonValueKind.String
+            || !Regex.IsMatch(revision.GetString() ?? string.Empty, "^[0-9a-f]{40}$", RegexOptions.CultureInvariant, TimeSpan.FromSeconds(1)))
+        {
+            bad("the marker's wineRevision is not a full commit hash");
+        }
+
+        if (!root.TryGetProperty("replaceOnUpdate", out var replace) || replace.ValueKind != JsonValueKind.Array
+            || !replace.EnumerateArray().Select(item => item.ValueKind == JsonValueKind.String ? item.GetString() : null)
+                .SequenceEqual(rule.ReplaceOnUpdate))
+        {
+            bad("the marker's replaceOnUpdate is not the layout's");
+        }
+    }
+
+    // A template folder on its own, with the paths that it would have in the app. The strings in
+    // extraForbidden are values of the machine that made it, such as its host name, and are as
+    // forbidden as the layout's own.
+    public static BundleReport CheckTemplateFolder(string folder, Layout layout, IReadOnlyList<string> extraForbidden)
+    {
+        var rule = layout.Prefix with { Required = true, ForbiddenStrings = [.. layout.Prefix.ForbiddenStrings, .. extraForbidden] };
+        var entries = new List<Entry> { new(rule.Path, Path.GetFullPath(folder), true, false, null, 0) };
+        Walk(new DirectoryInfo(folder), rule.Path, entries);
+        var byPath = entries.ToDictionary(entry => entry.Path, StringComparer.OrdinalIgnoreCase);
+        var findings = new List<Finding>();
+        CheckTemplate(entries, byPath, rule, findings);
+        var component = new Component("template");
+        foreach (var entry in entries.Where(entry => !entry.IsDirectory))
+        {
+            component.Files++;
+            component.Bytes += entry.Length;
+        }
+
+        return new BundleReport(findings, [component]);
     }
 
     private static void CheckLink(Entry entry, string inside, Entry root, List<Finding> findings)
@@ -1235,7 +1402,8 @@ internal static class SelfTest
             "allowedUserFolders": ["paneport", "Public"], "computerName": "PANEPORT",
             "hostPaths": ["/Users/", "/home/", "/private/var/", "/tmp/"],
             "hostNamePatterns": ["[A-Za-z0-9][A-Za-z0-9-]*[.]local\\b"],
-            "forbiddenStrings": ["Zorblax-host"]
+            "forbiddenStrings": ["Zorblax-host"],
+            "marker": { "file": "paneport-template.json", "versionFile": "", "replaceOnUpdate": ["drive_c/windows/"] }
           },
           "excluded": [
             { "pattern": "wine-mono*", "reason": "Wine Mono" },
@@ -1451,6 +1619,33 @@ internal static class SelfTest
                 [.. Pe(0xAA64, wine: true), .. "/Users/x/"u8.ToArray()]));
 
         // Links need a file system that makes them, and the colon of z: a name that it allows.
+        // The version marker and the state file.
+        const string Marker = "wine/prefix-template/paneport-template.json";
+        addCase("a template without a version marker fails", Flavor.Main,
+            app => File.Delete(P(app, Marker)),
+            (Marker, Rules.TemplateMarker));
+        addCase("a marker of another schema fails", Flavor.Main,
+            app => Text(app, Marker, MarkerText(schema: 2)),
+            (Marker, Rules.TemplateMarker));
+        addCase("a marker with a version below 1 fails", Flavor.Main,
+            app => Text(app, Marker, MarkerText(version: 0)),
+            (Marker, Rules.TemplateMarker));
+        addCase("a marker with a short Wine revision fails", Flavor.Main,
+            app => Text(app, Marker, MarkerText(revision: "0123456")),
+            (Marker, Rules.TemplateMarker));
+        addCase("a marker that replaces other folders fails", Flavor.Main,
+            app => Text(app, Marker, MarkerText(replace: "\"drive_c/\"")),
+            (Marker, Rules.TemplateMarker));
+        addCase("a marker that is not JSON fails", Flavor.Main,
+            app => Text(app, Marker, "not json"),
+            (Marker, Rules.TemplateMarker));
+        addCase("a marker with a member of its own fails", Flavor.Main,
+            app => Text(app, Marker, MarkerText().Replace("\"schema\"", "\"note\": 1, \"schema\"", StringComparison.Ordinal)),
+            (Marker, Rules.TemplateMarker));
+        addCase("a state file that does not say disable fails", Flavor.Main,
+            app => Text(app, "wine/prefix-template/.update-timestamp", "1700000000\n"),
+            ("wine/prefix-template/.update-timestamp", Rules.TemplateMarker));
+        TemplateFolder(root, strict);
         LinkCase(root, strict, "a z: drive that maps the host's root fails", "wine/prefix-template/dosdevices/z:", "/");
         LinkCase(root, strict, "an absolute link in the template fails", "wine/prefix-template/drive_c/hostlink", "/tmp");
         LinkCase(root, strict, "a link out of the template fails", "wine/prefix-template/drive_c/outside", "../../../..");
@@ -1458,6 +1653,56 @@ internal static class SelfTest
         Today(root);
         Reports(root, strict);
         Layouts();
+    }
+
+    // The template on its own, as the template step checks it, with the values of the machine that
+    // made it as extra forbidden strings, and the version file that the marker must follow.
+    private static void TemplateFolder(string root, Layout strict)
+    {
+        var app = Path.Combine(root, "templateFolder", "Paneport.app");
+        Directory.CreateDirectory(app);
+        WriteTemplate(app);
+        var folder = P(app, "wine/prefix-template");
+        var names = (string[])["Zorblax-runner-7"];
+
+        static (string File, string Rule)[] pairs(BundleReport report) =>
+            [.. report.Findings.Select(finding => (finding.File, finding.Rule)).Order()];
+
+        var clean = Checker.CheckTemplateFolder(folder, strict, names);
+        Check("a clean template folder passes", clean.Findings.Count == 0, string.Join("; ", pairs(clean)));
+        Check("the size of a template folder counts its files",
+            clean.Components.Sum(component => component.Files) == 6, "the files were not counted");
+
+        Text(app, "wine/prefix-template/system.reg", $"\"ComputerName\"=\"PANEPORT\"\n\"Hostname\"=\"{names[0]}\"\n");
+        var planted = Checker.CheckTemplateFolder(folder, strict, names);
+        Check("a host value of the machine in a template folder fails, and the finding holds no value",
+            pairs(planted).SequenceEqual([("wine/prefix-template/system.reg", Rules.TemplateHostName)])
+            && !planted.Findings.Any(finding => finding.Text.Contains("Zorblax", StringComparison.OrdinalIgnoreCase)),
+            string.Join("; ", pairs(planted)));
+        var without = Checker.CheckTemplateFolder(folder, strict, []);
+        Check("the same file passes without that value among the forbidden ones", without.Findings.Count == 0,
+            string.Join("; ", pairs(without)));
+
+        Text(app, "wine/prefix-template/system.reg", "\"ComputerName\"=\"PANEPORT\"\n");
+        var versionFile = Path.Combine(root, "template-version.txt");
+        File.WriteAllText(versionFile, "2\n");
+        var followed = new Layout
+        {
+            Frameworks = strict.Frameworks,
+            PeFolders = strict.PeFolders,
+            RequiredFiles = strict.RequiredFiles,
+            TestPrograms = strict.TestPrograms,
+            Prefix = strict.Prefix with { VersionFile = versionFile },
+            Excluded = strict.Excluded,
+        };
+        var stale = Checker.CheckTemplateFolder(folder, followed, []);
+        Check("a marker that is not at the version of the version file fails",
+            pairs(stale).SequenceEqual([("wine/prefix-template/paneport-template.json", Rules.TemplateMarker)]),
+            string.Join("; ", pairs(stale)));
+        Text(app, "wine/prefix-template/paneport-template.json", MarkerText(2));
+        var current = Checker.CheckTemplateFolder(folder, followed, []);
+        Check("a marker at the version of the version file passes", current.Findings.Count == 0,
+            string.Join("; ", pairs(current)));
     }
 
     private static void LinkCase(string root, Layout layout, string name, string link, string target)
@@ -1533,7 +1778,7 @@ internal static class SelfTest
         var table = Checker.Check(app, Flavor.Test, layout).Markdown("Paneport.app", Flavor.Test);
         string[] rows =
         [
-            "| Frameworks/paneport_host.framework | 1 |", "| wine/aarch64-windows | 2 |", "| wine/prefix-template | 5 |",
+            "| Frameworks/paneport_host.framework | 1 |", "| wine/aarch64-windows | 2 |", "| wine/prefix-template | 6 |",
             "| test-programs | 3 |", "| main executable | 1 |", "| .NET assemblies | 1 |", "| licenses | 1 |", "| **Total** |",
         ];
         Check("the size report has a row for each part of the bundle",
@@ -1636,6 +1881,8 @@ internal static class SelfTest
             {
                 Put(app, $"wine/nls/{file}", "nls"u8.ToArray());
             }
+
+            WriteTemplate(app, RepositoryVersion());
         }
 
         if (!today)
@@ -1645,18 +1892,37 @@ internal static class SelfTest
             Put(app, "wine/aarch64-windows/vcruntime140.dll", Pe(0xAA64, wine: true));
             Put(app, "wine/arm64ec-windows/ntdll.dll", Pe(0x8664, wine: true));
             Put(app, "wine/i386-windows/ntdll.dll", Pe(0x014C, wine: true));
-            const string Template = "wine/prefix-template/";
-            Text(app, Template + "system.reg", $"\"ComputerName\"=\"PANEPORT\"\n\"Path\"=\"C:{Doubled}users{Doubled}paneport\"\n");
-            Put(app, Template + "user.reg", Encoding.Unicode.GetBytes($"\"Profile\"=\"C:{Doubled}users{Doubled}Public\"\n"));
-            Text(app, Template + ".update-timestamp", "disable\n");
-            Text(app, Template + "drive_c/users/paneport/Desktop/readme.txt", "hello\n");
-            Text(app, Template + "drive_c/users/Public/readme.txt", "hello\n");
+            WriteTemplate(app);
         }
 
         if (flavor == Flavor.Test)
         {
             PutTestPrograms(app, ("console.exe", Pe(0x8664)), ("checksum.exe", Pe(0x8664)));
         }
+    }
+
+    // The version of the repository's template, which the marker of a clean template names.
+    private static int RepositoryVersion() =>
+        File.Exists("eng/template-version.txt")
+        && int.TryParse(File.ReadAllText("eng/template-version.txt").Trim(), NumberStyles.None, CultureInfo.InvariantCulture, out var version)
+            ? version
+            : 1;
+
+    private const string Revision = "0123456789abcdef0123456789abcdef01234567";
+
+    private static string MarkerText(int version = 1, string revision = Revision, string replace = "\"drive_c/windows/\"", int schema = 1) =>
+        $"{{ \"schema\": {schema}, \"version\": {version}, \"wineRevision\": \"{revision}\", \"replaceOnUpdate\": [{replace}] }}\n";
+
+    // A clean template, as the template step makes it.
+    private static void WriteTemplate(string app, int version = 1)
+    {
+        const string Template = "wine/prefix-template/";
+        Text(app, Template + "system.reg", $"\"ComputerName\"=\"PANEPORT\"\n\"Path\"=\"C:{Doubled}users{Doubled}paneport\"\n");
+        Put(app, Template + "user.reg", Encoding.Unicode.GetBytes($"\"Profile\"=\"C:{Doubled}users{Doubled}Public\"\n"));
+        Text(app, Template + ".update-timestamp", "disable\n");
+        Text(app, Template + "paneport-template.json", MarkerText(version));
+        Text(app, Template + "drive_c/users/paneport/Desktop/readme.txt", "hello\n");
+        Text(app, Template + "drive_c/users/Public/readme.txt", "hello\n");
     }
 
     private static byte[] BuildVersion(uint platform)

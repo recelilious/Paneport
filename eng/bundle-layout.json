@@ -79,10 +79,10 @@
   },
   "prefixTemplate": {
     "path": "wine/prefix-template",
-    "required": false,
+    "required": true,
     "userName": "paneport",
     "allowedUserFolders": ["paneport", "Public"],
-    "computerName": null,
+    "computerName": "PANEPORT",
     "hostPaths": [
       "/Users/",
       "/home/",
@@ -98,7 +98,12 @@
       "[A-Za-z0-9][A-Za-z0-9-]*\\.localdomain\\b"
     ],
     "forbiddenStrings": [],
-    "note": "The template's user name is the one that the harness's template step will fix (S4.4.6); until then it is paneport. forbiddenStrings holds names that must not appear in any text of the template; CI adds none yet."
+    "marker": {
+      "file": "paneport-template.json",
+      "versionFile": "eng/template-version.txt",
+      "replaceOnUpdate": ["drive_c/windows/"]
+    },
+    "note": "The template's fixed user name is paneport, which eng/mac/make-template-prefix.sh sets through USER, and its computer name is PANEPORT (S4.4.6). forbiddenStrings holds names that must not appear in any text of the template; the template step adds the values of the machine that made it, such as its host name, through --forbid-file. marker is the version marker of docs/design/runtime-ios.md section 7: its version is the integer in versionFile."
   },
   "excluded": [
     {

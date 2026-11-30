@@ -113,7 +113,7 @@ if ! "$source/configure" --host=aarch64-apple-darwin --build="$build_triple" \
     --with-mingw=clang --disable-tests \
     CC="$cc_path -target $target -isysroot $sdk" \
     CXX="$cxx_path -target $target -isysroot $sdk" \
-    CFLAGS="-g -O2 -I$repo/src/native/include" \
+    CFLAGS="-g -O2 -I$repo/src/native/include" LDFLAGS="-Wl,-headerpad_max_install_names" \
     --without-alsa --without-capi --without-coreaudio --without-cups --without-dbus \
     --without-ffmpeg --without-fontconfig --without-freetype --without-gettext \
     --without-gettextpo --without-gphoto --without-gnutls --without-gssapi \

@@ -7,6 +7,23 @@
       "required": true
     },
     {
+      "name": "wine_ntdll.framework",
+      "required": true,
+      "note": "The Unix libraries of the Wine fork, one framework each (C-0009 section 4, runtime-ios.md section 2). eng/mac/package-wine-frameworks.sh makes them."
+    },
+    {
+      "name": "wine_wineserver.framework",
+      "required": true
+    },
+    {
+      "name": "wine_win32u.framework",
+      "required": true
+    },
+    {
+      "name": "wine_ws2_32.framework",
+      "required": true
+    },
+    {
       "name": "libSkiaSharp.framework",
       "required": false,
       "note": "SkiaSharp.NativeAssets.iOS; the first build in CI that holds it sets this to true."
@@ -20,16 +37,18 @@
   "peFolders": [
     {
       "path": "wine/aarch64-windows",
-      "machines": ["0xAA64"],
-      "required": false,
-      "requiredModules": []
-    },
-    {
-      "path": "wine/arm64ec-windows",
-      "machines": ["0x8664", "0xAA64"],
-      "required": false,
-      "requiredModules": [],
-      "note": "ARM64EC images carry the machine 0x8664 with hybrid metadata, and ARM64X images 0xAA64; the first runtime build settles which of the two the folder holds."
+      "machines": ["0xAA64", "0xA64E", "0xA641"],
+      "required": true,
+      "requiredModules": [
+        "ntdll.dll",
+        "kernel32.dll",
+        "kernelbase.dll",
+        "win32u.dll",
+        "ws2_32.dll",
+        "ucrtbase.dll",
+        "libarm64ecfex.dll"
+      ],
+      "note": "Wine's 64-bit modules are ARM64X files (0xA64E), its programs plain ARM64 (0xAA64), and FEX's module is ARM64EC (0xA641). There is no wine/arm64ec-windows/ (C-0009 section 4, 1.5)."
     },
     {
       "path": "wine/i386-windows",
@@ -37,6 +56,11 @@
       "required": false,
       "requiredModules": []
     }
+  ],
+  "requiredFiles": [
+    "wine/nls/locale.nls",
+    "wine/nls/l_intl.nls",
+    "wine/nls/sortdefault.nls"
   ],
   "testPrograms": {
     "folder": "test-programs",

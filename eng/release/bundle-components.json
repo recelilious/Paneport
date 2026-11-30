@@ -31,6 +31,26 @@
       "note": "The native host (C-0009 section 4)."
     },
     {
+      "path": "Frameworks/wine_*.framework/**",
+      "components": ["Wine"],
+      "note": "The Unix libraries of the Wine fork, one framework each (C-0009 section 4, docs/design/runtime-ios.md section 2): ntdll, the server's library, win32u and ws2_32, under the LGPL-2.1-or-later. Each is a library of its own, so that each is replaceable by itself (C-0003 section 3)."
+    },
+    {
+      "path": "wine/aarch64-windows/libarm64ecfex.dll",
+      "components": ["FEX-Emu"],
+      "note": "FEX's ARM64EC module, the emulator of x86-64 code, which Wine loads by name. It comes before the rule for the folder, since the first rule that matches a file attributes it. The runtime libraries that llvm-mingw links into it come with the coverage review of M9.1 and the register rows of C-0003 section 6 (LLVM runtime libraries, mingw-w64 runtime)."
+    },
+    {
+      "path": "wine/aarch64-windows/**",
+      "components": ["Wine"],
+      "note": "Wine's PE modules, the ARM64 and ARM64X files of its build, which the runtime job tested (C-0009 section 4). They carry the code of the libraries that Wine builds for its PE side, such as zlib, libpng, libjpeg, LittleCMS, libxml2 and vkd3d, and the runtime libraries of llvm-mingw, whose notices the coverage review of M9.1 adds as components of their own, with the register rows that C-0003 section 6 gets for them."
+    },
+    {
+      "path": "wine/nls/**",
+      "components": ["Wine"],
+      "note": "Wine's NLS files, the tables of Windows' locales, code pages and character data, which the build generates from the Unicode Character Database."
+    },
+    {
       "path": "test-programs/**",
       "components": ["Paneport"],
       "note": "Only in the device test flavor: the Win32 test programs of tests/win32, our own C code under the MIT license, and the list of their SHA-256 hashes (C-0009 section 4). llvm-mingw links the start-up code of the mingw-w64 runtime into each program, whose notice (ZPL-2.1, docs/design/forks.md section 9) the coverage review of M9.1 adds as a component of its own."
@@ -192,6 +212,10 @@
         { "package": "CommunityToolkit.Mvvm", "file": "ThirdPartyNotices.txt" }
       ]
     },
+    "FEX-Emu": {
+      "texts": [{ "repository": "external/Paneport-FEX/LICENSE" }],
+      "note": "FEX-Emu is MIT-licensed; its license file is that of our fork, which keeps it."
+    },
     "HarfBuzzSharp": {
       "texts": [
         { "package": "HarfBuzzSharp", "file": "LICENSE.txt" },
@@ -209,6 +233,13 @@
         { "package": "SkiaSharp.NativeAssets.iOS", "file": "THIRD-PARTY-NOTICES.txt" }
       ],
       "note": "The native-asset package lists the further components of the native library in its THIRD-PARTY-NOTICES.txt (C-0003 section 6)."
+    },
+    "Wine": {
+      "texts": [
+        { "repository": "external/Paneport-wine/LICENSE" },
+        { "repository": "external/Paneport-wine/COPYING.LIB" }
+      ],
+      "note": "Wine is LGPL-2.1-or-later: its LICENSE says so and COPYING.LIB is the full text, which both the Unix libraries and the PE modules of the fork carry (C-0003 section 3)."
     }
   }
 }

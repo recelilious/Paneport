@@ -5,7 +5,7 @@
 // what each part of the bundle weighs. The checks, each of which names the file and the rule that
 // it breaks and never a value that it found:
 //
-// - every required framework and PE module is in place, and none is missing or in another folder:
+// - every required framework, PE module and file is in place, and none is missing or in another folder:
 //   a framework only in Frameworks/, a PE module only in its folder under wine/, a Mach-O file
 //   only at the root of the bundle (its executable) or under Frameworks/;
 // - every Mach-O file, thin or fat, is arm64 and built for iOS, and each PE module has the machine
@@ -164,6 +164,7 @@ internal static class Rules
     public const string MissingFramework = "missing-framework";
     public const string MissingFolder = "missing-folder";
     public const string MissingModule = "missing-module";
+    public const string MissingFile = "missing-file";
     public const string FrameworkLocation = "framework-location";
     public const string MachOLocation = "macho-location";
     public const string MachOUnreadable = "macho-unreadable";
@@ -224,6 +225,8 @@ internal sealed class Layout
 
     public required IReadOnlyList<PeFolderRule> PeFolders { get; init; }
 
+    public required IReadOnlyList<string> RequiredFiles { get; init; }
+
     public required TestProgramRule TestPrograms { get; init; }
 
     public required PrefixRule Prefix { get; init; }
@@ -249,6 +252,7 @@ internal sealed class Layout
                 Flag(item, "required", source),
                 Texts(item, "requiredModules", source)))
             .ToList();
+        var requiredFiles = Texts(root, "requiredFiles", source);
 
         var programs = Member(root, "testPrograms", source);
         var testPrograms = new TestProgramRule(
@@ -294,6 +298,7 @@ internal sealed class Layout
         {
             Frameworks = frameworks,
             PeFolders = peFolders,
+            RequiredFiles = requiredFiles,
             TestPrograms = testPrograms,
             Prefix = prefixRule,
             Excluded = excluded,
@@ -694,6 +699,7 @@ internal static class Checker
         CheckFrameworks(entries, byPath, layout, findings);
         CheckImages(entries, flavor, layout, findings);
         CheckPeFolders(entries, byPath, layout, findings);
+        CheckRequiredFiles(byPath, layout, findings);
         CheckTestPrograms(entries, byPath, flavor, layout, findings);
         CheckTemplate(entries, byPath, layout, findings);
 
@@ -902,6 +908,18 @@ internal static class Checker
                 {
                     findings.Add(new Finding($"{rule.Path}/{module}", Rules.MissingModule, "the PE module is not in the bundle"));
                 }
+            }
+        }
+    }
+
+    // The files that the layout names, such as the NLS files of Wine, which no folder rule covers.
+    private static void CheckRequiredFiles(Dictionary<string, Entry> byPath, Layout layout, List<Finding> findings)
+    {
+        foreach (var path in layout.RequiredFiles)
+        {
+            if (!byPath.TryGetValue(path, out var file) || file.IsDirectory)
+            {
+                findings.Add(new Finding(path, Rules.MissingFile, "the file is not in the bundle"));
             }
         }
     }
@@ -1207,6 +1225,7 @@ internal static class SelfTest
             { "path": "wine/arm64ec-windows", "machines": ["0x8664", "0xAA64"], "required": true, "requiredModules": ["ntdll.dll"] },
             { "path": "wine/i386-windows", "machines": ["0x014C"], "required": true, "requiredModules": ["ntdll.dll"] }
           ],
+          "requiredFiles": ["wine/nls/locale.nls"],
           "testPrograms": {
             "folder": "test-programs", "sums": "SHA256SUMS", "machines": ["0x8664"],
             "names": ["console.exe", "seh.exe"]
@@ -1297,6 +1316,9 @@ internal static class SelfTest
         addCase("a missing PE folder fails", Flavor.Main,
             app => Directory.Delete(P(app, "wine/i386-windows"), true),
             ("wine/i386-windows", Rules.MissingFolder));
+        addCase("a missing required file fails", Flavor.Main,
+            app => File.Delete(P(app, "wine/nls/locale.nls")),
+            ("wine/nls/locale.nls", Rules.MissingFile));
 
         // PE modules.
         addCase("a PE module outside its folders fails", Flavor.Main,
@@ -1486,6 +1508,21 @@ internal static class SelfTest
         Directory.Delete(P(missing, "Frameworks/paneport_host.framework"), true);
         Expect("the layout file of the repository requires the host framework", missing, Flavor.Main, layout,
             [("Frameworks/paneport_host.framework", Rules.MissingFramework)]);
+
+        // The runtime's pieces, in both flavors: a Unix library's framework, a PE module of the
+        // 64-bit folder and an NLS file.
+        var runtime = Path.Combine(root, "todayRuntime", "Paneport.app");
+        Directory.CreateDirectory(runtime);
+        Write(runtime, Flavor.Main, true);
+        Directory.Delete(P(runtime, "Frameworks/wine_win32u.framework"), true);
+        File.Delete(P(runtime, "wine/aarch64-windows/kernelbase.dll"));
+        File.Delete(P(runtime, "wine/nls/sortdefault.nls"));
+        Expect("the layout file of the repository requires the runtime's pieces", runtime, Flavor.Main, layout,
+            [
+                ("Frameworks/wine_win32u.framework", Rules.MissingFramework),
+                ("wine/aarch64-windows/kernelbase.dll", Rules.MissingModule),
+                ("wine/nls/sortdefault.nls", Rules.MissingFile),
+            ]);
     }
 
     private static void Reports(string root, Layout layout)
@@ -1580,8 +1617,30 @@ internal static class SelfTest
         Put(app, "Paneport.iOS.dll", Pe(0x014C, managed: true));
         Put(app, HostFramework, MachO(Images.CpuArm64, BuildVersion(2)));
         Put(app, "licenses/THIRD_PARTY_NOTICES.md", "notices"u8.ToArray());
+        if (today)
+        {
+            // What the repository's layout file requires of the runtime that M4.4 brings: the
+            // Unix libraries as frameworks, the 64-bit PE modules with FEX's, and the NLS files.
+            foreach (var module in new[] { "ntdll", "wineserver", "win32u", "ws2_32" })
+            {
+                Put(app, $"Frameworks/wine_{module}.framework/wine_{module}", MachO(Images.CpuArm64, BuildVersion(2)));
+            }
+
+            foreach (var module in new[] { "ntdll.dll", "kernel32.dll", "kernelbase.dll", "win32u.dll", "ws2_32.dll", "ucrtbase.dll" })
+            {
+                Put(app, $"wine/aarch64-windows/{module}", Pe(0xA64E, wine: true));
+            }
+
+            Put(app, "wine/aarch64-windows/libarm64ecfex.dll", Pe(0xA641));
+            foreach (var file in new[] { "locale.nls", "l_intl.nls", "sortdefault.nls" })
+            {
+                Put(app, $"wine/nls/{file}", "nls"u8.ToArray());
+            }
+        }
+
         if (!today)
         {
+            Put(app, "wine/nls/locale.nls", "nls"u8.ToArray());
             Put(app, "wine/aarch64-windows/ntdll.dll", Pe(0xAA64, wine: true));
             Put(app, "wine/aarch64-windows/vcruntime140.dll", Pe(0xAA64, wine: true));
             Put(app, "wine/arm64ec-windows/ntdll.dll", Pe(0x8664, wine: true));

@@ -92,11 +92,14 @@ cd "$work"
 
 # Only what macOS itself provides is used, so the build is the same on every Mac: the optional
 # libraries that would come from Homebrew or similar are left out, and Wine builds its bundled
-# copies of the libraries that its PE side needs. The tests of Wine are not built.
+# copies of the libraries that its PE side needs. The tests of Wine are not built. The Unix
+# libraries keep room in their headers for longer install names, because the harness's case of
+# the app's layout renames them (eng/mac/package-wine-frameworks.sh).
 started=$(date +%s)
 say "configuring"
 if ! "$source/configure" --prefix="$install" --enable-archs=arm64ec,aarch64,i386 \
     --with-mingw=clang --disable-tests CFLAGS="-g -O2 -I$repo/src/native/include" \
+    LDFLAGS="-Wl,-headerpad_max_install_names" \
     --without-alsa --without-capi --without-cups --without-dbus --without-ffmpeg \
     --without-fontconfig --without-freetype --without-gettext --without-gettextpo \
     --without-gphoto --without-gnutls --without-gssapi --without-gstreamer --without-hwloc \

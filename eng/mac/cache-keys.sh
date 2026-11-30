@@ -1,0 +1,70 @@
+#!/bin/bash
+# SPDX-FileCopyrightText: 2026 recelilious and the Paneport contributors
+# SPDX-License-Identifier: MIT
+
+# Prints the cache keys of the runtime and ios jobs (C-0011 section 4) as lines of
+# name=key, which the jobs append to $GITHUB_OUTPUT.
+#
+#   eng/mac/cache-keys.sh
+#
+# The build tools: their pins in eng/toolchain.json and the bootstrap. A fork's build: the fork's
+# commit; the pins of the macOS image and of the tools that build the forks; the fork's build
+# script; the bootstrap; and select-xcode.sh. A pin that no fork build uses, such as gitleaks',
+# is in no key, so that moving it rebuilds nothing. A key names its fork's commit in full; the
+# rest is a SHA-256 prefix. The build steps only fetch a fork and call its script, with no option
+# or environment of their own: every option that shapes a build lives in the keyed scripts.
+# Wine's build also includes src/native/include/paneport/wine_bridge.h, which its key follows
+# through the header's SHA-256 in build-wine.sh. The script checks it only when it builds, so it
+# is checked here on every run, before any restore: a stale value would keep the key, and the job
+# would restore a Wine built against the old header. Both build scripts run
+# eng/mac/check-pe-modules.sh on what they built and hold its SHA-256 in the same way, so that a
+# build which passed an older check is not restored either.
+#
+# The key wine_ios is the Unix side of the Wine fork for iOS (eng/mac/build-wine-ios.sh): the
+# fork's commit, the pins of the forks' builds including the Xcode that holds the iPhoneOS SDK,
+# the script, and the header of the bridge, which that build includes too. Bash 3.2 (C-0010
+# section 1).
+
+set -euo pipefail
+
+cd "$(dirname "$0")/../.."
+
+bridge=$(shasum -a 256 src/native/include/paneport/wine_bridge.h | cut -d ' ' -f 1)
+if ! grep -qxF "bridge_sha256=$bridge" eng/mac/build-wine.sh; then
+    echo "::error title=Cache keys::src/native/include/paneport/wine_bridge.h has" \
+        "changed: update bridge_sha256 in eng/mac/build-wine.sh to its SHA-256, $bridge," \
+        "so that Wine's cache key follows it." >&2
+    exit 1
+fi
+pe_check=$(shasum -a 256 eng/mac/check-pe-modules.sh | cut -d ' ' -f 1)
+for script in eng/mac/build-wine.sh eng/mac/build-fex.sh; do
+    if ! grep -qxF "pe_check_sha256=$pe_check" "$script"; then
+        echo "::error title=Cache keys::eng/mac/check-pe-modules.sh has changed: update" \
+            "pe_check_sha256 in $script to its SHA-256, $pe_check, so that the cache key of" \
+            "that fork's build follows it." >&2
+        exit 1
+    fi
+done
+pins() {
+    for tool in "$@"; do
+        printf '%s ' "$tool"
+        if ! plutil -extract "tools.$tool" json -o - eng/toolchain.json; then
+            echo "::error title=Cache keys::eng/toolchain.json has no pin for $tool." >&2
+            exit 1
+        fi
+        echo
+    done
+}
+digest() { shasum -a 256 | cut -c1-16; }
+tools=$({ pins cmake python llvm-mingw meson ninja bison; cat eng/mac/bootstrap.sh; } | digest)
+forks=$({ pins macos-runner-image xcode llvm-mingw cmake ninja python bison flex
+    cat eng/mac/bootstrap.sh eng/mac/select-xcode.sh; } | digest)
+wine=$({ echo "$forks"; cat eng/mac/build-wine.sh; } | digest)
+fex=$({ echo "$forks"; cat eng/mac/build-fex.sh; } | digest)
+wine_ios=$({ echo "$forks"; cat eng/mac/build-wine-ios.sh; echo "$bridge"; } | digest)
+{
+    echo "tools=runtime-tools-$tools"
+    echo "wine=runtime-wine-$(git rev-parse HEAD:external/Paneport-wine)-$wine"
+    echo "fex=runtime-fex-$(git rev-parse HEAD:external/Paneport-FEX)-$fex"
+    echo "wine_ios=ios-wine-unix-$(git rev-parse HEAD:external/Paneport-wine)-$wine_ios"
+}

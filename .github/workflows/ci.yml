@@ -270,60 +270,13 @@ jobs:
       - name: Select the Xcode that eng/toolchain.json pins (eng/mac/select-xcode.sh)
         run: eng/mac/select-xcode.sh
 
-      # The keys of C-0011 section 4. The build tools: their pins in eng/toolchain.json and the
-      # bootstrap. A fork's build: the fork's commit; the pins of the macOS image and of the
-      # tools that build the forks; the fork's build script; the bootstrap; and select-xcode.sh.
-      # A pin that no fork build uses, such as gitleaks', is in no key, so that moving it
-      # rebuilds nothing. A key names its fork's commit in full; the rest is a SHA-256 prefix.
-      # The build steps only fetch a fork and call its script, with no option or environment of
-      # their own: every option that shapes a build lives in the keyed scripts. Wine's build
-      # also includes src/native/include/paneport/wine_bridge.h, which its key follows through
-      # the header's SHA-256 in build-wine.sh. The script checks it only when it builds, so it is
-      # checked here on every run, before any restore: a stale value would keep the key, and the
-      # job would restore a Wine built against the old header. Both build scripts run
-      # eng/mac/check-pe-modules.sh on what they built and hold its SHA-256 in the same way, so
-      # that a build which passed an older check is not restored either.
-      - name: Compute the cache keys
+      # The keys of C-0011 section 4, computed by eng/mac/cache-keys.sh, whose comment says what
+      # each follows; the ios job computes the same keys with it, to restore what this job built.
+      - name: Compute the cache keys (eng/mac/cache-keys.sh)
         id: keys
         run: |
           set -o pipefail
-          bridge=$(shasum -a 256 src/native/include/paneport/wine_bridge.h | cut -d ' ' -f 1)
-          if ! grep -qxF "bridge_sha256=$bridge" eng/mac/build-wine.sh; then
-            echo "::error title=Cache keys::src/native/include/paneport/wine_bridge.h has" \
-              "changed: update bridge_sha256 in eng/mac/build-wine.sh to its SHA-256, $bridge," \
-              "so that Wine's cache key follows it." >&2
-            exit 1
-          fi
-          pe_check=$(shasum -a 256 eng/mac/check-pe-modules.sh | cut -d ' ' -f 1)
-          for script in eng/mac/build-wine.sh eng/mac/build-fex.sh; do
-            if ! grep -qxF "pe_check_sha256=$pe_check" "$script"; then
-              echo "::error title=Cache keys::eng/mac/check-pe-modules.sh has changed: update" \
-                "pe_check_sha256 in $script to its SHA-256, $pe_check, so that the cache key of" \
-                "that fork's build follows it." >&2
-              exit 1
-            fi
-          done
-          pins() {
-            for tool in "$@"; do
-              printf '%s ' "$tool"
-              if ! plutil -extract "tools.$tool" json -o - eng/toolchain.json; then
-                echo "::error title=Cache keys::eng/toolchain.json has no pin for $tool." >&2
-                exit 1
-              fi
-              echo
-            done
-          }
-          digest() { shasum -a 256 | cut -c1-16; }
-          tools=$({ pins cmake python llvm-mingw meson ninja bison; cat eng/mac/bootstrap.sh; } | digest)
-          forks=$({ pins macos-runner-image xcode llvm-mingw cmake ninja python bison flex
-            cat eng/mac/bootstrap.sh eng/mac/select-xcode.sh; } | digest)
-          wine=$({ echo "$forks"; cat eng/mac/build-wine.sh; } | digest)
-          fex=$({ echo "$forks"; cat eng/mac/build-fex.sh; } | digest)
-          {
-            echo "tools=runtime-tools-$tools"
-            echo "wine=runtime-wine-$(git rev-parse HEAD:external/Paneport-wine)-$wine"
-            echo "fex=runtime-fex-$(git rev-parse HEAD:external/Paneport-FEX)-$fex"
-          } | tee -a "$GITHUB_OUTPUT"
+          eng/mac/cache-keys.sh | tee -a "$GITHUB_OUTPUT"
 
       # Only an exact key restores anything, so that a stale build is never used.
       - name: Restore the build tools of the forks from the cache
@@ -672,10 +625,15 @@ jobs:
   # commit, because a group keeps one pending run and a newer run would cancel it.
   ios:
     if: github.event_name == 'pull_request' || (github.event_name == 'push' && github.ref == 'refs/heads/main')
+    # The app embeds the PE modules and FEX's module that the runtime job built and tested, from
+    # the caches that it saved (S4.4.1), so this job waits for it. A run in which the runtime job
+    # does not run, or fails, skips this one too.
+    needs: runtime
     # eng/toolchain.json pins this image as macos-runner-image, and tools/CheckToolchain.cs
     # fails when the two differ.
     runs-on: xcode-27
-    timeout-minutes: 45
+    # The Unix side of Wine for iOS builds here when its cache has no entry: 5 to 10 minutes.
+    timeout-minutes: 60
     concurrency:
       group: ios-${{ github.event.pull_request.number || github.sha }}
       cancel-in-progress: ${{ github.event_name == 'pull_request' }}
@@ -700,6 +658,14 @@ jobs:
       # rejects a version-named folder that resolves to a release candidate or a beta.
       - name: Select the Xcode that eng/toolchain.json pins (eng/mac/select-xcode.sh)
         run: eng/mac/select-xcode.sh
+
+      # The runtime job's keys, to restore its builds of Wine and FEX, and the key of the Unix
+      # side of Wine for iOS, which this job builds (eng/mac/cache-keys.sh).
+      - name: Compute the cache keys (eng/mac/cache-keys.sh)
+        id: keys
+        run: |
+          set -o pipefail
+          eng/mac/cache-keys.sh | tee -a "$GITHUB_OUTPUT"
 
       # It checks the SDK and Xcode against their pins, installs the iOS workload from the
       # pinned workload set, and CMake and the build tools of the forks from their pinned
@@ -858,6 +824,69 @@ jobs:
           export PATH="$LLVM_MINGW/bin:$PATH"
           make -C "$RUNNER_TEMP/wine" -j"$(sysctl -n hw.ncpu)" libs/winecrt0/i386-windows/libwinecrt0.a \
             dlls/ntdll/i386-windows/libntdll.a dlls/dbghelp/i386-windows/libdbghelp.a
+
+      # S4.4.1: the app embeds the PE modules and FEX's module from the entries that the runtime
+      # job saved, which are the files that its cases ran, and the Unix libraries of the Wine
+      # fork that this job builds for iOS: only ntdll, the server, win32u and ws2_32, by name,
+      # against the tools of the macOS build above. A missing entry fails the job: the runtime
+      # job is its predecessor, so it has saved them.
+      - name: Restore Wine's build from the cache (the runtime job's)
+        if: ${{ !cancelled() }}
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: build/wine/install
+          key: ${{ steps.keys.outputs.wine }}
+          fail-on-cache-miss: true
+
+      - name: Restore FEX's module from the cache (the runtime job's)
+        if: ${{ !cancelled() }}
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: build/fex/install
+          key: ${{ steps.keys.outputs.fex }}
+          fail-on-cache-miss: true
+
+      - name: Restore the Unix side of Wine for iOS from the cache
+        id: wine-ios-cache
+        if: ${{ !cancelled() }}
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: build/wine-ios/unix
+          key: ${{ steps.keys.outputs.wine_ios }}
+
+      - name: Build the Unix side of Wine for iOS (eng/mac/build-wine-ios.sh)
+        id: wine-ios
+        if: ${{ !cancelled() && steps.wine-ios-cache.outputs.cache-hit != 'true' }}
+        run: |
+          export PATH="$LLVM_MINGW/bin:$PATH"
+          eng/mac/build-wine-ios.sh --tools "$RUNNER_TEMP/wine"
+
+      # Right after the build, so that a failing later step keeps it.
+      - name: Save the Unix side of Wine for iOS to the cache
+        if: ${{ always() && steps.wine-ios.outcome == 'success' }}
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: build/wine-ios/unix
+          key: ${{ steps.keys.outputs.wine_ios }}
+
+      # The embedding of both flavors (C-0009 section 4): each Unix library as a framework, the PE
+      # modules with FEX's, and the NLS files, in build/wine-bundle, which AppHead.props bundles
+      # before the app is signed. The script checks every library of the app as eng/mac/check-app.sh
+      # does at the end: arm64, platform iOS, iOS 26.0, the install names.
+      - name: Lay out the Wine runtime of the app (eng/mac/package-wine-frameworks.sh)
+        id: wine-bundle
+        if: ${{ !cancelled() }}
+        run: |
+          eng/mac/package-wine-frameworks.sh --unix build/wine-ios/unix \
+            --pe build/wine/install/lib/wine/aarch64-windows --nls build/wine/install/share/wine/nls \
+            --fex build/fex/install/libarm64ecfex.dll --identifier io.github.recelilious.paneport \
+            --out build/wine-bundle
+
+      - name: Check the frameworks of the Wine runtime (eng/mac/check-framework.sh)
+        if: ${{ !cancelled() && steps.wine-bundle.outcome == 'success' }}
+        run: |
+          eng/mac/check-framework.sh build/native/ios-device/paneport_host.framework \
+            build/native/ios-device-test/paneport_host.framework build/wine-bundle/Frameworks
 
       - name: Configure FEX for arm64ec-w64-mingw32
         if: ${{ !cancelled() }}

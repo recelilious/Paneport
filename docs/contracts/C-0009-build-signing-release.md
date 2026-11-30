@@ -3,8 +3,8 @@
 | Field | Value |
 |---|---|
 | Status | Accepted |
-| Version | 1.4 |
-| Date | 2026-11-27 |
+| Version | 1.5 |
+| Date | 2026-11-30 |
 | Owner | recelilious |
 
 This contract defines the environments, the pinned toolchain, the build stages, the app bundle, signing and installation, and what a release contains.
@@ -56,8 +56,9 @@ Development builds may come from a local Mac. Release builds always come from th
 
 | Location in the bundle | Holds |
 |---|---|
-| `Frameworks/` | The native host and the Mach-O sides of the Wine and DXMT forks, as dynamic frameworks that a user can replace (C-0003 section 3). |
-| `wine/aarch64-windows/`, `wine/arm64ec-windows/`, `wine/i386-windows/` | The PE modules of Wine, FEX and DXMT, as plain files that Wine's loader maps. A user can replace them in the same way. |
+| `Frameworks/` | The native host and the Mach-O sides of the Wine and DXMT forks, as dynamic frameworks that a user can replace (C-0003 section 3). Each Unix module of the Wine fork is a framework of its own, named `wine_<module>.framework`, such as `wine_ntdll.framework`. |
+| `wine/aarch64-windows/`, `wine/i386-windows/` | The PE modules of Wine, FEX and DXMT, as plain files that Wine's loader maps. The 64-bit modules are hybrid ARM64X files, which hold their ARM64 and ARM64EC code together, so there is no folder for ARM64EC alone. A user can replace them in the same way. |
+| `wine/nls/` | Wine's NLS files: code pages, sort tables and normalization tables, which ntdll and the in-process wineserver read by name. |
 | `wine/prefix-template/` | The template prefix: a folder tree that CI generates on the macOS harness for the same Wine revision as the bundled PE modules, with a fixed generic user name and no host name or absolute host path, and a version marker. The app copies it into `Library/Application Support/Paneport/prefixes/` (C-0004 section 4) on first launch, and again in part when a newer template ships. |
 | `test-programs/` | Only in the device test flavor: the Windows test programs of `tests/win32/` and a list of their SHA-256 hashes. The main app holds none. |
 | `dockhost/` | The Dock host. |
@@ -112,15 +113,6 @@ The bundle identifier is chosen by recelilious.
 - The `ios` CI job uploads the same archives as artifacts of the run that builds the apps, kept as long as the apps, so that every build of the app that CI makes public offers the source of these components from the same place.
 - Release acceptance follows C-0012 section 5.
 
-## Proposed changes for 1.5
-
-**Not yet accepted.** Version 1.4 above stays binding until recelilious approves these changes. They come from stage M4.4, which packages Wine for the bundle for the first time. A Wine build for ARM64EC and AArch64 together makes its 64-bit modules hybrid ARM64X files, which hold both kinds of code and live in `aarch64-windows/`, so no `arm64ec-windows/` folder exists. Wine's NLS files, which ntdll and the in-process wineserver open by name, have no location in the table yet. The Unix modules' frameworks have no names yet.
-
-1. **Section 4, the bundle table, the row of the PE modules.** Replace the row of `wine/aarch64-windows/`, `wine/arm64ec-windows/`, `wine/i386-windows/` with a row for `wine/aarch64-windows/`, `wine/i386-windows/` that reads: "The PE modules of Wine, FEX and DXMT, as plain files that Wine's loader maps. The 64-bit modules are hybrid ARM64X files, which hold their ARM64 and ARM64EC code together, so there is no folder for ARM64EC alone. A user can replace them in the same way."
-2. **Section 4, the bundle table, a new row** after that one: `wine/nls/`: "Wine's NLS files: code pages, sort tables and normalization tables, which ntdll and the in-process wineserver read by name."
-3. **Section 4, the bundle table, the row of `Frameworks/`.** Append: "Each Unix module of the Wine fork is a framework of its own, named `wine_<module>.framework`, such as `wine_ntdll.framework`."
-4. **Change log.** On acceptance, add a row for 1.5, dated the day of acceptance, with the notes "Accepted by recelilious. Comes from stage M4.4. Section 4 drops `wine/arm64ec-windows/`, because the 64-bit PE modules are ARM64X files in `wine/aarch64-windows/`, adds `wine/nls/` for Wine's NLS files, and names the Wine frameworks `wine_<module>.framework`."
-
 ## Change log
 
 | Version | Date | Notes |
@@ -131,3 +123,4 @@ The bundle identifier is chosen by recelilious.
 | 1.2 | 2026-11-23 | Accepted by recelilious, together with C-0003 1.8. Comes from stage M2.3 and from recelilious's decision of 2026-11-22 on how the app offers the source of SteamKit2. Section 6 adds to each release an archive of the exact corresponding source of every LGPL component that is neither this repository nor a fork, which CI makes itself with `git archive` at the commit that the build used, for a package the commit of the upstream's release tag, pinned in the repository and checked against the commit that the package names. The `ios` CI job uploads the same archives beside its apps. |
 | 1.3 | 2026-11-23 | Accepted by recelilious, together with C-0003 1.9, C-0004 1.2, C-0006 1.1 and C-0010 1.2. Comes from stage M3.1 and from recelilious's decision of 2026-11-23 that Paneport names StikDebug's built-in `universal.js` in its JIT request and writes no broker script of its own (C-0006 1.1). Section 4 drops `jit-broker/` from the app bundle. |
 | 1.4 | 2026-11-27 | Accepted by recelilious. Comes from stage M4.4. Section 4 adds the bundle locations of the template prefix, `wine/prefix-template/`, and of the device test flavor's test programs, `test-programs/`, and the bundle check. |
+| 1.5 | 2026-11-30 | Accepted by recelilious. Comes from stage M4.4. Section 4 drops `wine/arm64ec-windows/`, because the 64-bit PE modules are ARM64X files in `wine/aarch64-windows/`, adds `wine/nls/` for Wine's NLS files, and names the Wine frameworks `wine_<module>.framework`. |

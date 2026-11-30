@@ -5,11 +5,12 @@
 # Makes the template prefix that the app ships (C-0009 section 4, S4.4.6) with the Wine build
 # that the runtime job tested, and checks it (docs/design/runtime-ios.md section 7).
 #
-#   eng/mac/make-template-prefix.sh [--wine <install>] [--out <folder>] [--logs <folder>]
+#   eng/mac/make-template-prefix.sh [--wine <install>] [--fex <file>] [--out <folder>] [--logs <folder>]
 #   eng/mac/make-template-prefix.sh --check <folder>
 #   eng/mac/make-template-prefix.sh --self-test <folder>
 #
 #   --wine       Wine's install, build/wine/install under $PANEPORT_BUILD_DIR by default
+#   --fex        FEX's libarm64ecfex.dll, build/fex/install by default
 #   --out        the folder that gets the template, build/prefix-template by default; it is
 #                removed first
 #   --logs       the folder for wineboot's log, build/runtime/logs by default
@@ -62,6 +63,7 @@ case $build_dir in
     *) fail "PANEPORT_BUILD_DIR must be an absolute path, not $build_dir." ;;
 esac
 wine_install="$build_dir/wine/install"
+fex="$build_dir/fex/install/libarm64ecfex.dll"
 out="$build_dir/prefix-template"
 logs="$build_dir/runtime/logs"
 mode=make
@@ -69,6 +71,7 @@ subject=
 while [ $# -gt 0 ]; do
     case "$1" in
         --wine) [ $# -ge 2 ] || fail "--wine needs a value."; wine_install=$2; shift 2 ;;
+        --fex) [ $# -ge 2 ] || fail "--fex needs a value."; fex=$2; shift 2 ;;
         --out) [ $# -ge 2 ] || fail "--out needs a value."; out=$2; shift 2 ;;
         --logs) [ $# -ge 2 ] || fail "--logs needs a value."; logs=$2; shift 2 ;;
         --check) [ $# -ge 2 ] || fail "--check needs a folder."; mode=check; subject=$2; shift 2 ;;
@@ -77,7 +80,7 @@ while [ $# -gt 0 ]; do
     esac
 done
 
-for name in wine_install out logs subject; do
+for name in wine_install fex out logs subject; do
     value=${!name}
     case $value in
         '' | /*) ;;
@@ -204,10 +207,18 @@ fi
 
 # --- make -----------------------------------------------------------------------------------
 
-loader="$wine_install/bin/wine"
-server="$wine_install/bin/wineserver"
-[ -x "$loader" ] || fail "Wine is not built; run eng/mac/build-wine.sh."
+[ -x "$wine_install/bin/wine" ] || fail "Wine is not built; run eng/mac/build-wine.sh."
 fex_name=libarm64ecfex.dll
+[ -f "$fex" ] || fail "FEX is not built; run eng/mac/build-fex.sh."
+# Wine's ARM64EC loader reads FEX's module by name from C:\windows\system32, where wineboot
+# copies the PE modules that it finds beside Wine's own, so the install that runs wineboot is a
+# clone with FEX's module among them, as the harness's runtime is (run-harness.sh). The clone is
+# cheap on APFS and Wine's install stays as its build left it.
+clone="$scratch/wine"
+cp -Rc "$wine_install" "$clone" 2> /dev/null || cp -R "$wine_install" "$clone"
+cp "$fex" "$clone/lib/wine/aarch64-windows/$fex_name"
+loader="$clone/bin/wine"
+server="$clone/bin/wineserver"
 mkdir -p "$logs"
 log="$logs/template-prefix.log"
 : > "$log"

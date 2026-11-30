@@ -419,7 +419,7 @@ jobs:
       # name, a path of the runner, another user name or a link to the host.
       - name: Make the template prefix (eng/mac/make-template-prefix.sh)
         id: template
-        if: ${{ !cancelled() && steps.template-cache.outputs.cache-hit != 'true' && (steps.wine-cache.outputs.cache-hit == 'true' || steps.wine.outcome == 'success') }}
+        if: ${{ !cancelled() && steps.template-cache.outputs.cache-hit != 'true' && (steps.wine-cache.outputs.cache-hit == 'true' || steps.wine.outcome == 'success') && (steps.fex-cache.outputs.cache-hit == 'true' || steps.fex.outcome == 'success') }}
         run: eng/mac/make-template-prefix.sh
 
       # Right after the make, so that a failing harness or a cancelled run keeps it.

@@ -51,6 +51,11 @@
       "note": "Wine's NLS files, the tables of Windows' locales, code pages and character data, which the build generates from the Unicode Character Database."
     },
     {
+      "path": "wine/prefix-template/drive_c/windows/system32/libarm64ecfex.dll",
+      "components": ["FEX-Emu"],
+      "note": "FEX's ARM64EC module, which wineboot copied into the template's system32 from the clone of the install that the template step makes, where Wine's ARM64EC loader reads it by name. It is the file that wine/aarch64-windows holds too, and comes before the rule for the template."
+    },
+    {
       "path": "wine/prefix-template/**",
       "components": ["Wine"],
       "note": "The template prefix (C-0009 section 4, S4.4.6), which the runtime job's template step makes with the Wine fork's build and wineboot: the registry files, the placeholder modules that Wine writes for its built-in libraries in drive_c/windows, the folders of the user paneport and the version marker paneport-template.json. Its files come from Wine and carry its license; the marker and the .paneport-keep files, which only keep an empty folder in the bundle, are data of Paneport's own build."

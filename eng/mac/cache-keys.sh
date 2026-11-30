@@ -27,7 +27,7 @@
 #
 # The key template is the template prefix of eng/mac/make-template-prefix.sh (S4.4.6), which the
 # runtime job makes and the ios job embeds: the Wine fork's commit, the template's version in
-# eng/template-version.txt, and a digest of Wine's key and of the script. Raising the version
+# eng/template-version.txt, and a digest of the keys of Wine and FEX, whose module system32 holds, and of the script. Raising the version
 # by hand makes a new template, as does any change of the script or of Wine's build.
 
 set -euo pipefail
@@ -68,7 +68,7 @@ wine=$({ echo "$forks"; cat eng/mac/build-wine.sh; } | digest)
 fex=$({ echo "$forks"; cat eng/mac/build-fex.sh; } | digest)
 wine_ios=$({ echo "$forks"; cat eng/mac/build-wine-ios.sh; echo "$bridge"; } | digest)
 template_version=$(tr -d '[:space:]' < eng/template-version.txt)
-template=$({ echo "$wine"; cat eng/mac/make-template-prefix.sh; } | digest)
+template=$({ echo "$wine"; echo "$fex"; git rev-parse HEAD:external/Paneport-FEX; cat eng/mac/make-template-prefix.sh; } | digest)
 {
     echo "tools=runtime-tools-$tools"
     echo "wine=runtime-wine-$(git rev-parse HEAD:external/Paneport-wine)-$wine"

@@ -3,8 +3,8 @@
 | Field | Value |
 |---|---|
 | Status | Accepted |
-| Version | 1.1 |
-| Date | 2026-11-27 |
+| Version | 1.2 |
+| Date | 2026-11-30 |
 | Owner | recelilious |
 
 This contract defines the C interface between the .NET side (`Paneport.Interop`) and the native host (`src/native/host`), the bridge between the native host and the Wine fork, and how signals are owned in the process. It fixes conventions and the initial function groups. Exact parameter lists are settled in the headers, and changing them follows the versioning rules in section 1.
@@ -56,7 +56,7 @@ Rules for these groups:
 - The host passes the Wine fork a table of C function pointers, `pp_wine_bridge_t`, when the session starts. Through it the fork:
   - reaches the game view's layer, polls the input queue and reports events;
   - reads the memory limit;
-  - obtains the authorized JIT code pool, as a list of regions each with its execute-only view, writable alias and size, and passes it to the translator (C-0006);
+  - obtains the authorized JIT code pool, as a list of regions each with its execute-only view, writable alias and size, allocates the translator's code and the native code of PE images from it, and gives the translator the writable address of each of its allocations (C-0006);
   - marks guest and translator threads, and registers guest address reservations;
   - registers its guest fault handler with the signal dispatcher (section 4);
   - lets the Dock host take the Steam token once.
@@ -77,13 +77,6 @@ Rules for these groups:
 - A test in `tests/native` compiles every public header as C17 and as C++20.
 - In test builds the host exports a table of struct sizes and member offsets. `tests/Paneport.Interop.Tests` compares it with the C# definitions in the macOS CI job (C-0011 section 4) and on the device.
 
-## Proposed changes for 1.2
-
-**Not yet accepted.** Version 1.1 above stays binding until recelilious approves these changes, together with C-0006 1.2. They come from stage M4.4: the Wine fork's memory manager, not the translator alone, allocates from the JIT pool, because the native code of the PE modules that Wine's loader maps must run from the pool too (C-0006 section 3, steps 4 and 7).
-
-1. **Section 3, the third item of the bridge's list.** Replace "obtains the authorized JIT code pool, as a list of regions each with its execute-only view, writable alias and size, and passes it to the translator (C-0006);" with "obtains the authorized JIT code pool, as a list of regions each with its execute-only view, writable alias and size, allocates the translator's code and the native code of PE images from it, and gives the translator the writable address of each of its allocations (C-0006);".
-2. **Change log.** On acceptance, add a row for 1.2, dated the day of acceptance, with the notes "Accepted by recelilious, together with C-0006 1.2. Comes from stage M4.4. Section 3: the Wine fork allocates the translator's code and the native code of PE images from the JIT pool, and gives the translator the writable address of each of its allocations."
-
 ## Change log
 
 | Version | Date | Notes |
@@ -91,3 +84,4 @@ Rules for these groups:
 | 0.1 | 2026-10-28 | First draft |
 | 1.0 | 2026-10-28 | Accepted by recelilious |
 | 1.1 | 2026-11-27 | Accepted by recelilious, together with C-0010 1.3. Comes from stage M2.4 and from recelilious's decision of 2026-11-26 that the managed exception record is a stage of its own. Section 2 says that an unhandled .NET exception leaves a managed exception record of its own beside the host's crash record, and that the app reads both on its next launch. The host's interface does not change. |
+| 1.2 | 2026-11-30 | Accepted by recelilious, together with C-0006 1.2. Comes from stage M4.4. Section 3: the Wine fork allocates the translator's code and the native code of PE images from the JIT pool, and gives the translator the writable address of each of its allocations. |

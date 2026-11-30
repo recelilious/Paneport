@@ -605,13 +605,19 @@ static bool find_entry(void *library, const char *name, void *entry, size_t size
 // Whether the file at path exists and is a regular file.
 static bool is_regular_file(const char *path) {
     struct stat status;
-    return stat(path, &status) == 0 && S_ISREG(status.st_mode);
+    if (stat(path, &status) != 0) {
+        return false;
+    }
+    return S_ISREG(status.st_mode) != 0;
 }
 
 // Writes "<first>/<second>" into out, which holds size bytes; false when it does not fit.
 static bool join_paths(char *out, size_t size, const char *first, const char *second) {
     const int length = snprintf(out, size, "%s/%s", first, second);
-    return length > 0 && (size_t)length < size;
+    if (length <= 0) {
+        return false;
+    }
+    return (size_t)length < size;
 }
 
 bool pp_wine_find_runtime(const char *runtime_folder, pp_wine_runtime_t *runtime) {
@@ -651,9 +657,11 @@ bool pp_wine_find_runtime(const char *runtime_folder, pp_wine_runtime_t *runtime
 
     // The install layout: the runtime folder is a Wine install.
     memset(runtime, 0, sizeof *runtime);
-    return join_paths(runtime->library, sizeof runtime->library, folder,
-                      PP_WINE_INSTALL_LIBRARY_PATH) &&
-           is_regular_file(runtime->library);
+    if (!join_paths(runtime->library, sizeof runtime->library, folder,
+                    PP_WINE_INSTALL_LIBRARY_PATH)) {
+        return false;
+    }
+    return is_regular_file(runtime->library);
 }
 
 PP_EXPORT pp_status_t pp_session_start(const pp_session_config_t *config) {

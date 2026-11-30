@@ -204,8 +204,11 @@ static void make_framework_fixture(fixture_t *fixture) {
     pp_make_folder(fixture->root, sizeof fixture->root);
     pp_make_folder(fixture->prefix, sizeof fixture->prefix);
     PP_CHECK(snprintf(fixture->runtime, sizeof fixture->runtime, "%s/wine", fixture->root) > 0);
-    static const char *const k_folders[] = {"wine", "Frameworks",
-                                            "Frameworks/wine_ntdll.framework"};
+    static const char *const k_folders[] = {
+        "wine",
+        "Frameworks",
+        "Frameworks/wine_ntdll.framework",
+    };
     make_folders(fixture->root, k_folders, sizeof k_folders / sizeof k_folders[0]);
     static const char *const k_install[] = {"lib", "lib/wine", "lib/wine/aarch64-unix"};
     make_folders(fixture->runtime, k_install, sizeof k_install / sizeof k_install[0]);

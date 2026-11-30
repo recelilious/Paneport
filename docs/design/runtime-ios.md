@@ -93,12 +93,12 @@ The fork reads the list once, in `__wine_paneport_session_start`, before anythin
 One owner is needed because two users share the pool, FEX's code now and the code of PE images in section 5, and because FEX's code must stay a Wine view: the ARM64EC code map marks it as native code. The allocator is in `dlls/ntdll/unix/virtual.c`.
 
 - **Granules.** Each region is cut into granules of 64 KiB, the allocation granularity of Windows, starting at the first multiple of 64 KiB of its execute address. A state byte per granule says whether it is part of a view and whether it was part of one before. `virtual_mutex` guards the state.
-- **The part for images.** The last region is kept for PE images, and the regions before it serve generated code. A pool of one region serves generated code alone. With the default pool of 512 MiB, generated code has 384 MiB, and with the minimum of 256 MiB it has 128 MiB. Nothing uses the image part before section 5 is built.
+- **The part for images.** The last region is kept for PE images, and the regions before it serve generated code. A pool of one region serves generated code alone. With the default pool of 512 MiB, generated code has 384 MiB, and with the minimum of 256 MiB it has 128 MiB. Section 5 says how images take it.
 - **Allocation.** `NtAllocateVirtualMemoryEx` with `MEM_EXTENDED_PARAMETER_EC_CODE`, which is how FEX asks for code memory, takes the first run of free granules that fits, first among granules that were never used. The view lies at the **execute** address and carries `VPROT_JIT`. The pool's addresses are given, so only a request that leaves the address to the system can be served; a request with a base address or address limits, and a request for which no region has room, fails with `STATUS_NO_MEMORY`. There is no fallback to `MAP_JIT` or to plain memory.
 - **No host calls on pool memory.** The fork never calls `mmap`, `munmap`, `mprotect` or `madvise` on a pool view. Its protections are bookkeeping: `NtProtectVirtualMemory` records what Windows code asks for and applies nothing, which covers the guard page that FEX sets at the end of a code buffer. A decommitted range is cleared through the alias instead of being replaced by a fresh mapping. A view is freed as a whole, and its granules return to the pool marked as used before; they are cleared through the alias when they are handed out again, so memory that was never used is never touched. That also removes the decommitted `MAP_JIT` pages of [runtime-macos-harness.md](runtime-macos-harness.md) section 11 in pool mode.
 - **Faults.** A fault whose address lies in a pool view is never resolved by a change of protection. It is a write to an execute address, and it reaches the guest as an access violation.
 - **The write address.** ntdll exports `__wine_jit_get_write_address(address, size, &write)` for ARM64 and ARM64EC code, a Unix call that returns the alias of a range that lies inside one region, and `__wine_jit_get_code_limit(&limit)`, which returns how many bytes generated code can hold at once. Both answer `STATUS_NOT_SUPPORTED` without a pool. `__wine_jit_write_protect` answers `STATUS_NOT_SUPPORTED` with a pool, so FEX does not install its per-thread switch.
-- **Other executable requests.** In pool mode the fork gives no memory outside the pool `PROT_EXEC`, with one exception that section 5 removes: the images of the native machine, ARM64, ARM64X and ARM64EC, which are Wine's own modules and FEX's, stay executable where they are. Everything else that Windows code marks executable is code of the guest: x86-64 images, and memory from `VirtualAlloc` with `PAGE_EXECUTE_READWRITE`. Such memory keeps its Windows protection in the bookkeeping and is readable and writable host memory, which is all that x86-64 code needs, since FEX reads it and never runs it.
+- **Other executable requests.** In pool mode the fork gives no memory outside the pool `PROT_EXEC`. The images of the native machine, ARM64, ARM64X and ARM64EC, which are Wine's own modules and FEX's, have their code in the pool (section 5). Everything else that Windows code marks executable is code of the guest: x86-64 images, and memory from `VirtualAlloc` with `PAGE_EXECUTE_READWRITE`. Such memory keeps its Windows protection in the bookkeeping and is readable and writable host memory, which is all that x86-64 code needs, since FEX reads it and never runs it.
 
 ### 4.3 FEX writes through the alias
 
@@ -119,13 +119,14 @@ When a process ends, the fork hands one line to the host's log, `jit pool:` foll
 |---|---|
 | `regions`, `pool_bytes`, `code_limit` | The pool as the fork took it over, and the part for generated code |
 | `pool_fex_bytes`, `pool_fex_peak_bytes` | The bytes of generated code's views when the process ended, and at their largest |
-| `pool_pe_bytes` | The bytes of PE images in the pool: 0 until section 5 is built |
+| `pool_pe_bytes`, `pool_pe_code_bytes` | The spans of the native PE images that are mapped in the pool, and the host pages of their native code, both at their largest (section 5) |
+| `pool_pe_images`, `pool_pe_slot_bytes`, `pool_pe_reuses`, `pool_pe_spill_bytes` | The slots that the pool keeps for image files and their size, the images that took the slot that their file had left, and the spans outside the part that is kept for images |
 | `allocations`, `frees`, `refusals` | Ranges handed out and given back, and requests that the pool could not serve |
-| `exec_pages_outside_pool` | Host pages that the fork made executable outside the pool, native PE images not counted. It must be 0 |
+| `exec_pages_outside_pool` | Host pages that the fork made executable outside the pool, images not counted. It must be 0 |
 | `exec_pages_denied` | Host pages for which Windows code asked for execute permission and the host gave none, counted per request |
-| `image_exec_pages_outside_pool` | Executable host pages of native PE images at their largest. Section 5 brings it to 0 |
+| `image_exec_pages_outside_pool` | Host pages of images that the fork made executable outside the pool. It must be 0, and with the images in the pool no path gives any |
 
-These are the fork's own counts. The walk of the task's regions by the host's test build, which counts executable pages independently, comes with section 5.
+These are the fork's own counts. The walk of the task's regions by the host's test build counts executable pages independently (section 5.5).
 
 ### 4.5 Pool mode of the harness
 
@@ -148,7 +149,72 @@ After a program ended, the child reads the counters from the log, keeps them in 
 
 ## 5. PE code pages in the pool (S4.4.4)
 
-To settle: how the loader places the executable sections of PE images in the pool through the alias, how a test build counts executable pages outside the pool, and the pool's share that PE images take. Any change to C-0005 section 3 or C-0006 section 3 is proposed on a contract branch first.
+With a pool, the Wine fork's memory manager places every image whose code the host runs itself in the pool, so that no memory outside the pool is executable (C-0006 section 3, C-0005 section 3). The code is in `dlls/ntdll/unix/virtual.c` of the fork, from commit `6e9b689` on.
+
+### 5.1 Which images
+
+Only the images of the native machine: machine ARM64, ARM64X and ARM64EC, which are Wine's own modules and FEX's module, and DXMT's later. An x86-64 image, such as the program itself, is data to FEX, which reads its code and never runs it. It stays where Wine maps it and never gets execute permission from the host (section 4.2), so its pages may be writable whatever the section says.
+
+### 5.2 The span
+
+An image is one range of addresses with fixed distances between its sections, and native code reaches its data relative to the program counter. So the code cannot lie in the pool while the data lies elsewhere, and the image gets its **whole span** from the pool, at the execute address:
+
+- **Native code** stays pool memory, readable and executable. The loader writes it through the alias. A section is native code when it is executable and, by the code map of a hybrid image, does not hold x86-64 code only. A section of x86-64 code only, such as the export thunks of an ARM64X file, is loaded as data, because FEX reads it and a guest may patch it.
+- **Everything else**, the header included and every page that no section covers, is replaced by ordinary anonymous memory with a fixed mapping, and behaves as the memory of any image: the loader fills it, `mprotect` sets its protections, a guard page or a copy on write works. The same range of the alias is replaced by inaccessible memory, so that the pool's pages there are given up. It is replaced and not unmapped, so that nothing else can be placed in a hole of the alias, which the host may unmap as a whole.
+- **Host pages.** A page is the pool's or it is not, so native code cannot share a 16 KiB host page with anything else. Wine links its ARM64 and ARM64EC modules with 64 KiB section alignment and FEX's module is linked with 16 KiB, so every boundary is a host page boundary. An image that breaks this is refused with `STATUS_INVALID_IMAGE_FORMAT`, as are an image that is mapped flat and one with a shared writable section.
+
+The span comes from the end of the pool's last region, which the allocator keeps for images (section 4.2), downwards, in granules of 64 KiB. Once that region is full, a span is taken from the end of the regions of generated code, which the counters name as `pool_pe_spill_bytes`.
+
+A replaced page can never run code again. So a span stays with its file when the image is unmapped: the allocator keeps a table of slots by the file's device, inode, size and time, the replaced pages of an unmapped slot give their memory up and stay inaccessible, and the same file takes its slot again when it is mapped again. The addresses that images cost are bounded by the set of distinct image files, not by how often they load.
+
+### 5.3 Loading and relocation
+
+`virtual_map_image` takes the pool's path for such an image. It maps the header and the sections that cannot hold code first, finds the code map in them, then loads the executable sections, each as native code or as data. An image in the pool is never at its preferred base, and its native code cannot be written later, so the Unix side always relocates it, to where it is, before any protection is set. One helper, `image_write_ptr`, gives the address to write for an address of an image, the alias for native code and the address itself for everything else; the base relocations and the ARM64X fixups go through it. The header then names the new base, so the PE side's `perform_relocations` finds nothing to do, and `NtMapViewOfSection` reports the image as mapped at its base.
+
+After the copies the loader invalidates the instruction cache for the pages of native code, with `sys_icache_invalidate` on the execute addresses. `mprotect` is applied to the ordinary pages only. A protection that Windows code asks for on native code is recorded in the view and changes nothing, and a write to native code is an access violation for the guest: no native code is patched at run time. The ARM64EC code map needs no change, since it works on the view's addresses, which are the execute addresses.
+
+### 5.4 Device probes
+
+Whether a device allows this is not known: C-0006 section 1 records what a debugger-prepared region does as a whole, not what happens when a part of it is replaced. The device test flavor has a developer page, "JIT pool layout", with three probes on the pool's last region, each of which runs the verification probe's routine ([jit.md](jit.md) section 7) and reports whether it ran, the system refused a step, or the routine faulted:
+
+| Probe | What it tries | What it decides |
+|---|---|---|
+| P1, replace | A range in the middle of the region is replaced by ordinary memory, as section 5.2 does; the pages before and after it must still run | Whether the design in use holds |
+| P2, remap | One prepared page is mapped a second time, readable and executable, with `vm_remap`, and run there | Whether code could cost the pool only its own size, with images at their preferred bases |
+| P3, protect | One prepared page is made writable, written, made executable again and run | Whether a span's data could stay pool memory |
+
+The host's test builds export them as `pp_test_jit_layout_probe` ([native-host.md](native-host.md) section 9). A probe changes the pool for good, so the launch that runs one starts no session afterwards. On macOS the probes compile and nothing runs them: the simulated broker's regions answer nothing about a device. They are **not yet verified on device**; L4 records their results.
+
+### 5.5 The counters and the walk
+
+Two numbers that do not depend on each other say that nothing outside the pool is executable:
+
+- **The fork's own count.** `exec_pages_outside_pool` and `image_exec_pages_outside_pool` in the pool's line (section 4.4) count the host pages that the fork gave execute permission outside the pool. With the images in the pool no path gives any, so both are 0 by construction.
+- **The walk.** The host's test builds walk every region of the task with `vm_region_recurse_64` (`src/native/host/address_space.c`) and count the executable host pages by where they lie: in an execute view of the pool, in an image that the system's loader lists, in the memory that the system shares between processes (its cache of libraries, which the walk recognizes as a nested map, and the kernel's shared pages), or elsewhere. The harness's child walks once the session has ended and before the host stops, writes the numbers as the `address` item of its result, and fails the case when `exec_pages_other` is not 0.
+
+The pool's line gained the share of the images: `pool_pe_bytes`, the spans of the images at their largest, `pool_pe_code_bytes`, the host pages of their native code, `pool_pe_images`, the slots, `pool_pe_slot_bytes`, `pool_pe_reuses` and `pool_pe_spill_bytes`. The runner prints them for each case and adds a table to the job's summary.
+
+### 5.6 What ran
+
+Run [46454315174](https://github.com/recelilious/Paneport/actions/runs/46454315174), on a scratch branch with the Wine fork at `6e9b689`, built cold, passed all 16 cases of single mode and all 18 cases of pool mode. In pool mode:
+
+| Number | Value in every program case |
+|---|---|
+| `exec_pages_outside_pool`, `image_exec_pages_outside_pool` | 0 and 0; the second was 390 before |
+| `exec_pages_other` of the walk | 0, in every case of pool mode, the session cases included |
+| `pool_pe_bytes`, the images' spans | 30670848 bytes, 29.25 MiB: 5.7 % of the default pool, and 23 % of the region that is kept for images |
+| `pool_pe_code_bytes`, their native code | 6111232 bytes, 5.83 MiB in 373 host pages, which stay the pool's memory; the other 23.4 MiB of the spans are ordinary memory |
+| `pool_pe_images`, `pool_pe_reuses`, `pool_pe_spill_bytes` | 6 slots, 1 image that took its file's slot again, and no span outside the image part |
+| `pool_fex_peak_bytes`, for comparison | 16842752 bytes with FEX's defaults |
+
+The walk counted 31270 executable host pages in the pool's execute views with the default pool, which is the pool's 32768 pages less those that ordinary memory replaced, 76 in the images of the system's loader, which are the harness and Wine's Unix libraries, and 279932 in the system's shared memory. The 373 pages of native code are 17 fewer than the 390 that were executable before, because sections of x86-64 code only are data now. The spans are at the low end of the design memo's estimate of 25 to 45 MiB for `console.exe`, and the native code is just below its 6 to 12 MiB. The cases took the same time as before.
+
+### 5.7 Limits
+
+- **Addresses.** An image costs the pool its whole span in addresses, not only its code, and the data pages of the span cost ordinary memory beside. The test programs are far from the limit; a game with a Direct3D translation layer loads many more modules, and the design memo's estimate of 150 to 250 MiB of spans for such a game is a third to a half of the default pool. P2 says whether a device allows the cheaper design.
+- **The debug sections** of the installed PE modules are part of their spans. Stripping them from the installed modules is S4.4.1's.
+- **A slot is never given back.** A program that maps a great many distinct native image files fills the pool's image part and then generated code's.
+- **`NtWriteVirtualMemory`** to native code fails, as a write does.
 
 ## 6. Address space, x18 and TLS (S4.4.5)
 
@@ -217,7 +283,24 @@ The same script carries the check that the fork's FFmpeg is built without `libav
 
 ### 6.3 The address space
 
-To settle in W10: how the reservations of M4.3's address-space plan fit the smaller address map of installs without extended virtual addressing (D2). Wine's reservation of every free hole below 64 GiB must become a bounded one, and the real limit of the map must be read at run time.
+**The map.** By the kernel's published source, the map of an iOS app that has the increased-memory-limit entitlement ends at 63 GiB (`MACH_VM_JUMBO_ADDRESS`), with or without extended virtual addressing; field reports name larger maps, of a little above 448 GiB. The low 4 GiB is page zero, and the app's image, the system's shared cache of libraries from `0x180000000`, the heaps, .NET and Metal share what is left with the session. The design therefore plans for one usable range from 4 GiB to 63 GiB and treats anything above as a bonus that is found at run time. D2, extended virtual addressing, is not decided here and L4 does not need it.
+
+**The limit.** The fork reads where the map ends with `task_info(TASK_VM_INFO)` instead of taking the constant of a macOS process, and the session may name a lower end, which the harness uses.
+
+**The window.** Wine as a process of its own reserves every free range of the low 64 GiB. In a map of 63 GiB that is all the free address space of the process, and the host's next allocation would fail. In single-process mode the session reserves a bounded window instead, when it starts (`virtual_reserve_session_addresses`):
+
+- first the ranges that the host reserved for it (below), which count against the budget;
+- then free ranges above the low 4 GiB, the lowest first, each of at least 64 MiB, in multiples of 16 MiB, until the budget is spent, in at most 32 pieces. A range that refuses the mapping, as the range that the kernel of iOS keeps from 64 to 448 GiB may, is passed over;
+- the **budget** is the session's `address_budget`, or by default 8 GiB in a map of up to 64 GiB and 24 GiB in a larger one. The host sets none, so the defaults hold; they are a first choice that L4's programs need far less than, to be tuned with real titles;
+- a window that would leave the host less than 4 GiB of free addresses below the limit is given back, and the session's start fails with `PP_E_OUT_OF_MEMORY`. This is what catches a budget that a map cannot carry.
+
+Beside the window, the fork still reserves its top-down area of 4 GiB, clamped below the limit as upstream clamps it, and the ARM64EC code map still takes 4 GiB of addresses, of which only the low part is ever touched. Single-process mode makes no other reservation: upstream's reservation of every free range from 448 GiB up would take all that a map has above the kernel's ranges when the map ends a few GiB above them (fork commits `222db8b` and `7f2a7bd`). The fork logs what it took in a line that starts with `address space:`.
+
+**The EXE's base.** An x86-64 EXE prefers `0x140000000`, and one without relocations loads nowhere else. `pp_init` therefore reserves up to 512 MiB of inaccessible memory there before anything else that it does, halving the size down to 64 MiB when less is free, and the session's start hands the range to the fork in `reservations` of the session struct, as Wine's preloader hands its ranges over ([native-host.md](native-host.md) section 3). The fork keeps the range out of use until the main image is mapped, then uses it as its own. Native images go to the pool (section 5), and a DLL's preferred base, `0x180000000`, is the shared cache's, so DLLs relocate as they did. `pp_init` is the earliest point that the host has, but the .NET runtime starts before it and may hold the range already; the launch then has no reservation, and a program without relocations fails to load. Whether the range is free at `pp_init` on a device is **not yet verified on device**; if it is not, the app's main executable needs a zero-fill segment there, which is a change to the app head.
+
+**The small map on the harness does not simulate the 63 GiB map.** No supported call makes the map of a macOS process end early, so `eng/mac/run-harness.sh --mode pool --address-map small` makes the harness's child map inaccessible memory over every free range from a limit up before it starts the host, and tell the session that its addresses end there, with the budget of 8 GiB ([runtime-macos-harness.md](runtime-macos-harness.md) section 5.6). That limit is 512 GiB, not 63 GiB, because the runner leaves under 1 GiB free below 63 GiB, and under 1 GiB below 448 GiB too: the system keeps those ranges for its shared cache of libraries and for itself, and the free addresses of a macOS process lie above 448 GiB. With limits of 63 GiB and of 128 GiB the JIT code pool alone left 0.4 to 0.8 GiB free, and the session's start refused its window, as it should. A map that ends at 512 GiB had about 40 GiB free once the pool was mapped, which is of the size of the 59 GiB of an iOS map but lies elsewhere. So the harness checks the mechanism: the limit that the session names, the bounded window, the refusal of a window that the map cannot carry, and a session that runs with no reservation beside its window. It does not check the layout of an iOS map. The `runtime` job runs `console` and `threads` that way, and the child fails a case that leaves less than 16 GiB free below the limit. **The real check of the bounded window on a 63 GiB map is the device's**: the device test flavor logs the address map at L4 (`pp_test_log_address_map`, the "JIT pool layout" page), with the fork's `address space:` line. The planted map, `--address-map small-unbounded`, gives the session a budget of every address below the limit, as the fork reserved every free range before; the session's start must refuse it, and the job checks the refusal.
+
+**What ran.** Run [46508337987](https://github.com/recelilious/Paneport/actions/runs/46508337987), with the Wine fork at `7f2a7bd`, built cold. In the small map, `console` and `threads` passed: the session took a window of 8.0 GiB (the host's range of 512 MiB and 7.5 GiB in 4 pieces for `console`; 128 MiB and 7.9 GiB in 5 pieces for `threads`), and 28.8 and 29.3 GiB were free below the limit when the session had ended, with the pool, the top-down area and the ARM64EC code map taken too. The planted map failed `console` with `pp_session_start returned PP_E_OUT_OF_MEMORY`: the window had reached 40.2 GiB in 5 pieces and would have left the host 124 MiB, so the fork gave it back. In the process's own map, all 18 cases of pool mode passed with the default budget of 24 GiB and no reservation above 448 GiB; in the run before, with that reservation still made, the window had found only 0.2 to 0.8 GiB below 64 GiB. The range at `0x140000000` was reserved in full in some runs, in part in others (64 to 256 MiB) and once not at all, since the runner's allocator places its first regions around that address; the test programs relocate, so every case passed either way. In single mode of this run, `threads_multiblock_off` failed one of its five runs, at the check of `SuspendThread`, `GetThreadContext` and `ResumeThread` on a thread in its system call loop, and passed in the two runs before and in the job's second attempt, in which every step passed. It is one more sighting of the stage's open thread-control failure, here outside pool mode.
 
 ## 7. The template prefix and its installer (S4.4.6)
 
@@ -298,7 +381,10 @@ M4.3's capture ([single-process-wine.md](single-process-wine.md) section 8) read
 | Do Wine and FEX run without x18 | Yes, on macOS with x18 zeroed by the system: run [46072575266](https://github.com/recelilious/Paneport/actions/runs/46072575266) passed every case of single mode and of multi mode, with `threads` 20 times in each, and the disassembly check passes on 748 modules of Wine and on FEX's module (section 6.1). Not yet verified on device |
 | Do native PE modules use implicit TLS | `icu.dll` did, through the guards of static initializers; the fork now builds such variables with emulated TLS, and no native module has a TLS directory (section 6.2) |
 | Does FEX run with its code in the pool, written through the alias | Yes, on macOS, where the pool's execute view is not writable: run [46094456095](https://github.com/recelilious/Paneport/actions/runs/46094456095) passed all 18 cases of pool mode, `shared_data`, `pool_refusal` and `pool_evict` among them (section 4.5). Not yet verified on device, where TXM checks the pool's pages |
-| Is anything outside the pool executable in pool mode | By the Wine fork's own count, only the native PE images, 390 host pages for the test programs, which section 5 moves into the pool. The independent walk of the task's regions comes with section 5 |
+| Is anything outside the pool executable in pool mode | No, on macOS: the Wine fork's two counts are 0, and the walk of the task's regions by the host's test build finds no executable page outside the pool's execute views, the images of the system's loader and the system's shared memory, in all 18 cases of pool mode (run [46454315174](https://github.com/recelilious/Paneport/actions/runs/46454315174), section 5.6). Not yet verified on device |
+| Does a device allow a part of a prepared region to be replaced | Not yet verified on device: probe P1 of section 5.4, and P2 and P3 for the two other designs |
+| Does the session fit a map of 63 GiB | The mechanism runs on macOS, in a map that the harness ends at 512 GiB: a bounded window of 8 GiB, and a window that the map cannot carry is refused (section 6.3). The harness cannot make a 63 GiB map, so this is not yet verified on device: L4 logs the device's address map |
+| Is `0x140000000` free when `pp_init` runs | Not yet verified on device (section 6.3) |
 | Is the TSD read valid on iOS | Read from Apple's open source only. Not yet verified on device: the self-check at a session's start and a run of `threads` are L4's |
 
 ## 11. Sources

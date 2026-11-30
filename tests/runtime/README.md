@@ -39,7 +39,7 @@ In pool mode the harness's child gets the JIT state ready with a real pool, as a
 {"program": "pool.exe", "arguments": ["generated"], "environment": {"FEX_MAXCODEBUFFERSIZE": "1024"}, "pool_mib": 256, "pool_check": "evict", "timeout_seconds": 600, "exit_code": 0, "expected": "pool_evict.txt"}
 ```
 
-In pool mode the child also walks the address map when the session has ended, and fails the case when an executable page lies outside the pool and the system's own images. With `--address-map small` it first maps inaccessible memory over every free range from 63 GiB up and tells the session that its addresses end there, as the map of an iOS app may; `--address-map small-unbounded` is the planted map, in which the session may reserve all of the low 64 GiB and its start must fail ([runtime-macos-harness.md](../../docs/design/runtime-macos-harness.md) section 5.5).
+In pool mode the child also walks the address map when the session has ended, and fails the case when an executable page lies outside the pool and the system's own images. With `--address-map small` it first maps inaccessible memory over every free range from 512 GiB up and tells the session that its addresses end there, which leaves about as many free addresses as the map of an iOS app; `--address-map small-unbounded` is the planted map, in which the session may reserve every address below the limit and its start must fail ([runtime-macos-harness.md](../../docs/design/runtime-macos-harness.md) section 5.6).
 
 ## Expected outputs
 
@@ -53,7 +53,7 @@ Each line of an expected file stands for one line of the program's standard outp
 eng/mac/run-harness.sh                # single mode, the default
 eng/mac/run-harness.sh --mode pool    # single mode with the JIT code pool
 eng/mac/run-harness.sh --mode pool --address-map small console threads
-                                      # pool mode in an address map that ends at 63 GiB
+                                      # pool mode in an address map that ends at 512 GiB
 eng/mac/run-harness.sh --mode multi   # Wine as upstream runs it, for comparisons
 ```
 

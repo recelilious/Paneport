@@ -234,6 +234,26 @@ if [ ${#names[@]} -eq 0 ]; then
     done
 fi
 
+# M4.4: the case session_bundle_layout starts its session from a folder tree shaped like the app,
+# made from this build with the packaging script of the ios job: each Unix library as a framework
+# in Frameworks/, and wine/ with the PE modules and the NLS files. The tree has no lib/wine, so
+# only the framework layout can start the session there (docs/design/runtime-ios.md section 2).
+app="$runtime/app"
+for name in "${names[@]}"; do
+    if [ "$name" = session_bundle_layout ] && [ "$in_process" = true ] && [ "$planted" = false ]; then
+        say "laying out the app's shape of the runtime"
+        rm -rf "$runtime/app-unix"
+        mkdir -p "$runtime/app-unix"
+        cp "$wine"/lib/wine/aarch64-unix/*.so "$wine/bin/wineserver.so" "$runtime/app-unix/"
+        eng/mac/package-wine-frameworks.sh --platform macos --unix "$runtime/app-unix" \
+            --pe "$wine/lib/wine/aarch64-windows" --nls "$wine/share/wine/nls" \
+            --identifier io.github.recelilious.paneport --out "$app" > "$logs/app-shape.log" 2>&1 ||
+            { tail -n 30 "$logs/app-shape.log" >&2; fail "the app's shape of the runtime could not be made."; }
+        tail -n 3 "$logs/app-shape.log"
+        break
+    fi
+done
+
 summary="$logs/summary.md"
 {
     printf '## Runtime harness, %s mode%s\n\n' "$mode" "$([ "$planted" = true ] && echo ', planted cases')"
@@ -246,6 +266,11 @@ pool_rows="$logs/pool-rows.md"
 for name in "${names[@]}"; do
     case_file="$case_folder/$name.json"
     [ -f "$case_file" ] || fail "there is no case $name in $case_folder."
+    if [ "$name" = session_bundle_layout ] && [ "$in_process" = false ]; then
+        printf 'SKIP %s: the layout of the app is for the modes that run a session\n' "$name"
+        printf '| %s | SKIP: the layout of the app is for the modes that run a session |\n' "$name" >> "$summary"
+        continue
+    fi
     prefix="$runtime/prefixes/$name"
     rm -rf "$prefix"
     mkdir -p "$runtime/prefixes"
@@ -256,9 +281,16 @@ for name in "${names[@]}"; do
         # interrupted.
         trap 'end_case_child; exit 130' INT
         trap 'end_case_child; exit 143' TERM
+        # The child takes the runtime folder from the loader's path, the folder above its bin/.
+        # The app's shape has no loader, but its wine/ folder is the runtime folder, so the path
+        # names where bin/wine would be.
+        case_loader=$loader
+        if [ "$name" = session_bundle_layout ]; then
+            case_loader="$app/wine/bin/wine"
+        fi
         line=$("$harness" --mode "$mode" --case "$case_file" --programs "$programs" \
             --expected "$expected" --template "$template" --prefix "$prefix" \
-            --loader "$loader" --logs "$logs") || true
+            --loader "$case_loader" --logs "$logs") || true
         trap - INT TERM
     else
         cp -Rc "$template" "$prefix" 2>/dev/null || cp -R "$template" "$prefix"

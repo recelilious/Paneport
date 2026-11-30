@@ -850,7 +850,7 @@ internal static class Checker
                 if (!folder.Machines.Contains(info.Machine))
                 {
                     findings.Add(new Finding(entry.Path, Rules.PeMachine,
-                        $"the machine of the module is not one that {folder.Path}/ takes"));
+                        $"the machine of the module, 0x{info.Machine:X4}, is not one that {folder.Path}/ takes"));
                 }
             }
             else if (entry.Path.StartsWith(layout.TestPrograms.Folder + "/", StringComparison.Ordinal))

@@ -37,7 +37,7 @@
   "peFolders": [
     {
       "path": "wine/aarch64-windows",
-      "machines": ["0xAA64", "0xA64E", "0xA641"],
+      "machines": ["0xAA64", "0xA64E", "0xA641", "0x8664"],
       "required": true,
       "requiredModules": [
         "ntdll.dll",
@@ -48,7 +48,7 @@
         "ucrtbase.dll",
         "libarm64ecfex.dll"
       ],
-      "note": "Wine's 64-bit modules are ARM64X files (0xA64E), its programs plain ARM64 (0xAA64), and FEX's module is ARM64EC (0xA641). There is no wine/arm64ec-windows/ (C-0009 section 4, 1.5)."
+      "note": "Wine's 64-bit modules are ARM64X files (0xA64E), its programs plain ARM64 (0xAA64), and the ARM64EC images, FEX's module among them, carry 0x8664 or 0xA641. There is no wine/arm64ec-windows/ (C-0009 section 4, 1.5)."
     },
     {
       "path": "wine/i386-windows",

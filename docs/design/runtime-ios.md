@@ -2,7 +2,7 @@
 
 | Author | Timestamp (UTC) |
 |---|---|
-| Claude (Anthropic), for the Paneport project | 2026-11-27T15:25Z |
+| Claude (Anthropic), for the Paneport project | 2026-11-30T14:37Z |
 
 Back to the [design index](README.md).
 
@@ -26,7 +26,71 @@ To settle: one framework per Unix module or one merged framework (C-0003 section
 
 ## 4. The pool hand-off to FEX (S4.4.3)
 
-To settle: the bridge member that carries M3.1's regions (C-0005 section 3), how FEX's code emitter writes through the writable alias and runs from the execute view, and how FEX refuses any other executable allocation (C-0006 section 3, steps 4 and 7). This replaces the Wine fork's `map_jit_view` and `__wine_jit_write_protect` on iOS.
+The JIT code pool of M3.1 is the only executable memory that an iOS app has besides its signed code: a debugger prepares the regions, and the host maps each of them twice, readable and executable at one address and readable and writable at another ([jit.md](jit.md) section 6). M4.4 hands those regions to the runtime. The Wine fork's memory manager owns them, FEX gets its code memory from the fork as before and writes it through the alias, and nothing else in the session is executable. The contract texts are C-0006 1.2 and C-0005 1.2, which are drafts until recelilious accepts them. Nothing here has run on a device: on iOS the pool's pages are checked by TXM, which the macOS runner does not have, so this section is **not yet verified on device**.
+
+### 4.1 The bridge member
+
+`paneport/wine_bridge.h` is version 2. Its new last member, `get_jit_pool(regions, capacity, count)`, lists the pool's regions as `pp_wine_jit_region_t`, a struct of the header's own with the execute address, the write address and the size, because the header includes no other Paneport header (C-0005 section 3). The host answers from the provider's registry with `pp_jit_pool_copy` and leaves out the signal dispatcher's handles. It lists regions only in the provider's `ready` state, in which the registry no longer changes; a test build whose JIT state is ready only through `pp_test_jit_set_ready` has no pool and lists nothing. `count` receives the number of regions even when the array is too small for them. The CTest cases `test_session.fork_receives_the_pools_regions` and `test_session.fork_receives_no_region_without_a_pool` check both answers against a fake fork.
+
+The fork reads the list once, in `__wine_paneport_session_start`, before anything of the session allocates memory. A list with regions switches the fork's memory manager to pool mode for the life of the process. A list without regions leaves it as it was, with `MAP_JIT` for the translator's code, which is what the harness's single mode and multi mode run. On an iOS device a session without a pool fails its start with `PP_WINE_E_SYSTEM`, because nothing else can run code there.
+
+### 4.2 The allocator in the Wine fork
+
+One owner is needed because two users share the pool, FEX's code now and the code of PE images in section 5, and because FEX's code must stay a Wine view: the ARM64EC code map marks it as native code. The allocator is in `dlls/ntdll/unix/virtual.c`.
+
+- **Granules.** Each region is cut into granules of 64 KiB, the allocation granularity of Windows, starting at the first multiple of 64 KiB of its execute address. A state byte per granule says whether it is part of a view and whether it was part of one before. `virtual_mutex` guards the state.
+- **The part for images.** The last region is kept for PE images, and the regions before it serve generated code. A pool of one region serves generated code alone. With the default pool of 512 MiB, generated code has 384 MiB, and with the minimum of 256 MiB it has 128 MiB. Nothing uses the image part before section 5 is built.
+- **Allocation.** `NtAllocateVirtualMemoryEx` with `MEM_EXTENDED_PARAMETER_EC_CODE`, which is how FEX asks for code memory, takes the first run of free granules that fits, first among granules that were never used. The view lies at the **execute** address and carries `VPROT_JIT`. The pool's addresses are given, so only a request that leaves the address to the system can be served; a request with a base address or address limits, and a request for which no region has room, fails with `STATUS_NO_MEMORY`. There is no fallback to `MAP_JIT` or to plain memory.
+- **No host calls on pool memory.** The fork never calls `mmap`, `munmap`, `mprotect` or `madvise` on a pool view. Its protections are bookkeeping: `NtProtectVirtualMemory` records what Windows code asks for and applies nothing, which covers the guard page that FEX sets at the end of a code buffer. A decommitted range is cleared through the alias instead of being replaced by a fresh mapping. A view is freed as a whole, and its granules return to the pool marked as used before; they are cleared through the alias when they are handed out again, so memory that was never used is never touched. That also removes the decommitted `MAP_JIT` pages of [runtime-macos-harness.md](runtime-macos-harness.md) section 11 in pool mode.
+- **Faults.** A fault whose address lies in a pool view is never resolved by a change of protection. It is a write to an execute address, and it reaches the guest as an access violation.
+- **The write address.** ntdll exports `__wine_jit_get_write_address(address, size, &write)` for ARM64 and ARM64EC code, a Unix call that returns the alias of a range that lies inside one region, and `__wine_jit_get_code_limit(&limit)`, which returns how many bytes generated code can hold at once. Both answer `STATUS_NOT_SUPPORTED` without a pool. `__wine_jit_write_protect` answers `STATUS_NOT_SUPPORTED` with a pool, so FEX does not install its per-thread switch.
+- **Other executable requests.** In pool mode the fork gives no memory outside the pool `PROT_EXEC`, with one exception that section 5 removes: the images of the native machine, ARM64, ARM64X and ARM64EC, which are Wine's own modules and FEX's, stay executable where they are. Everything else that Windows code marks executable is code of the guest: x86-64 images, and memory from `VirtualAlloc` with `PAGE_EXECUTE_READWRITE`. Such memory keeps its Windows protection in the bookkeeping and is readable and writable host memory, which is all that x86-64 code needs, since FEX reads it and never runs it.
+
+### 4.3 FEX writes through the alias
+
+FEX compiles each block into a temporary buffer and copies it into the code buffer, and block code does not depend on its own address across that copy. So the emitter of blocks never sees two addresses, and the change is limited to the stores into code memory.
+
+- **The table.** FEXCore's allocator hooks keep a table of the executable allocations with the distance from each to its write address. `VirtualAlloc(..., true)` fills it after each allocation by asking the frontend's hook, which calls `__wine_jit_get_write_address`, and `VirtualFree` clears the entry. The lookup takes no lock, because the handler of misaligned accesses runs it in an exception handler. On a host without the export the table stays empty and every write address is the address itself.
+- **The rule.** Every address that FEX records, compares, branches to or flushes from the instruction cache is the execute address. Only the store goes through the write address, which `JITWriteScope::WriteAddress` gives, so that no store is written without a scope.
+- **The stores.** They are the copy of a compiled block and of a cached block into the code buffer; the links and unlinks of blocks, which patch one branch instruction or the `HostCode` literal of the link record in the block's tail; the handler of misaligned accesses, which rewrites two instructions and takes the lock word in the block's tail; and the code cache's copy of a file's code with its relocations.
+- **The dispatcher** is emitted in place, with many addresses taken from the emitter's cursor. The emitter's buffer therefore keeps the distance to its write addresses itself: its stores and its label patches go through it, and its cursor and every address that it hands out stay addresses of the buffer. `Arm64Emitter` takes the distance from the table when it is given a buffer, so the dispatcher's exported pointers are execute addresses without a change to its code. `SetBuffer` resets the distance for the JIT's temporary buffers.
+- **The buffer's size.** A pool has a fixed size, and a full code buffer and its successor are alive together until every thread has let go of the old one. FEX's largest code buffer in pool mode is therefore the largest power of two that is at most half of the code limit: 128 MiB for the default pool and 64 MiB for the minimum. The option `MaxCodeBufferSize`, in KiB, caps it further and is what the harness uses.
+- **When the buffer fills** (C-0006 section 3 step 8), FEX's own path evicts: the thread starts a new code buffer and drops its translations, and the old buffer is freed when its last user lets go, which returns its range to the pool. A code buffer that cannot be allocated in pool mode is tried again for two seconds, while other threads release older buffers, and then ends the process through FEX's log with the size asked for, the number and bytes of the live buffers, and the code limit.
+
+### 4.4 The counters
+
+When a process ends, the fork hands one line to the host's log, `jit pool:` followed by names and decimal values:
+
+| Counter | Meaning |
+|---|---|
+| `regions`, `pool_bytes`, `code_limit` | The pool as the fork took it over, and the part for generated code |
+| `pool_fex_bytes`, `pool_fex_peak_bytes` | The bytes of generated code's views when the process ended, and at their largest |
+| `pool_pe_bytes` | The bytes of PE images in the pool: 0 until section 5 is built |
+| `allocations`, `frees`, `refusals` | Ranges handed out and given back, and requests that the pool could not serve |
+| `exec_pages_outside_pool` | Host pages that the fork made executable outside the pool, native PE images not counted. It must be 0 |
+| `exec_pages_denied` | Host pages for which Windows code asked for execute permission and the host gave none, counted per request |
+| `image_exec_pages_outside_pool` | Executable host pages of native PE images at their largest. Section 5 brings it to 0 |
+
+These are the fork's own counts. The walk of the task's regions by the host's test build, which counts executable pages independently, comes with section 5.
+
+### 4.5 Pool mode of the harness
+
+`eng/mac/run-harness.sh --mode pool` runs the cases as single mode does, with one difference in the harness's child: instead of `pp_test_jit_set_ready`, it plants the memory limit with `pp_test_set_memory_stub`, calls `pp_jit_set_enabler_opened(1)`, waits for `debugger_attached`, calls `pp_jit_request_pool` and waits for `ready`. The macOS backend's simulated broker stands in for StikDebug ([jit.md](jit.md) section 2). It maps each region readable and executable, and the provider maps the alias and lowers both maxima, so on the runner a write through an execute address faults and a jump to a write address faults. `MAP_JIT` memory, which single mode uses, is writable and executable for every thread there. Pool mode is therefore the stricter run of FEX's writes.
+
+After a program ended, the child reads the counters from the log, keeps them in its result, and fails the run when the line is missing, when the pool handed out fewer than two ranges, the dispatcher and a code buffer, or when `exec_pages_outside_pool` is not 0. A case can set `pool_mib` and `pool_check`, and then runs in pool mode only:
+
+- **`pool_refusal`** runs `pool.exe requests`. A request for 1 GiB of ARM64EC code memory, more than any region holds, fails with `ERROR_NOT_ENOUGH_MEMORY`; a request for 64 KiB is served from the pool, reads as zeroes and is freed; and `PAGE_EXECUTE_READWRITE` memory from `VirtualAlloc` reports that protection, holds what is written to it and runs an x86-64 function written into it. The pool must count at least one refusal.
+- **`pool_evict`** runs `pool.exe generated` with the minimum pool of 256 MiB and `FEX_MAXCODEBUFFERSIZE=1024`, a code buffer of 1 MiB. The program writes 40000 x86-64 functions into `PAGE_EXECUTE_READWRITE` memory and calls each of them in two passes, each function a block of its own for FEX, which fills the code buffer several times. The pool must hand out at least four ranges and get at least one back.
+- **`shared_data`** and every other case of single mode run unchanged in pool mode.
+
+**What ran.** Run [46094456095](https://github.com/recelilious/Paneport/actions/runs/46094456095), on a scratch branch with the Wine fork at `0dbf596` and the FEX fork at `75e1e1b`, both built cold, passed all 16 cases of single mode and all 18 cases of pool mode, and the planted cases failed with their names. In pool mode every program case reported `exec_pages_outside_pool 0`. A program with FEX's defaults held two ranges of the pool, the dispatcher's 64 KiB and the first code buffer of 16 MiB (`pool_fex_bytes 16842752`), and the fork denied execute permission for 3 to 5 host pages of guest code. `pool_refusal` counted 1 refusal, 3 ranges handed out and 1 given back. `pool_evict` took 14 ranges and gave 12 back in 1.0 s, with at most 2162688 bytes of generated code alive at once, two code buffers of 1 MiB and the dispatcher, and 369 denied pages. `image_exec_pages_outside_pool` was 390 in every case, about 6 MiB of native PE code in 16 KiB pages, which is what section 5 moves into the pool. A region whose execute address is not a multiple of 64 KiB loses its first and last partial granule, so `pool_bytes` was 512 MiB less 256 KiB in most runs. The cases took the same time as in single mode, within a few tenths of a second.
+
+### 4.6 Limits
+
+- **Native PE images are still executable outside the pool.** Section 5 places their code in the pool; until then `image_exec_pages_outside_pool` is not 0, and a session of this state cannot run on a device.
+- **Freed pool memory stays resident.** A freed range keeps its pages until it is handed out again, and is cleared then, which touches every page of the range. A program that fills its code buffers many times therefore holds up to the code limit in dirty memory. Section 6.3 and the memory budget of L4 take this up.
+- **`NtWriteVirtualMemory` into a pool view** writes at the execute address and faults. Nothing in the runtime does it.
+- **Other threads can keep an old code buffer alive** as long as they compile nothing, so more than two buffers can be alive at once. The retry and the report of a failed allocation cover it; the code limit of the default pool has room for three buffers of the largest size.
 
 ## 5. PE code pages in the pool (S4.4.4)
 
@@ -179,6 +243,8 @@ M4.3's capture ([single-process-wine.md](single-process-wine.md) section 8) read
 | Does iOS zero x18, and only on thread switches | By XNU's source it zeroes x18 on every return to user mode, for every third-party app, and M4.2's measurement on macOS agrees. Not yet verified on device (section 6.1) |
 | Do Wine and FEX run without x18 | Yes, on macOS with x18 zeroed by the system: run [46072575266](https://github.com/recelilious/Paneport/actions/runs/46072575266) passed every case of single mode and of multi mode, with `threads` 20 times in each, and the disassembly check passes on 748 modules of Wine and on FEX's module (section 6.1). Not yet verified on device |
 | Do native PE modules use implicit TLS | `icu.dll` did, through the guards of static initializers; the fork now builds such variables with emulated TLS, and no native module has a TLS directory (section 6.2) |
+| Does FEX run with its code in the pool, written through the alias | Yes, on macOS, where the pool's execute view is not writable: run [46094456095](https://github.com/recelilious/Paneport/actions/runs/46094456095) passed all 18 cases of pool mode, `shared_data`, `pool_refusal` and `pool_evict` among them (section 4.5). Not yet verified on device, where TXM checks the pool's pages |
+| Is anything outside the pool executable in pool mode | By the Wine fork's own count, only the native PE images, 390 host pages for the test programs, which section 5 moves into the pool. The independent walk of the task's regions comes with section 5 |
 | Is the TSD read valid on iOS | Read from Apple's open source only. Not yet verified on device: the self-check at a session's start and a run of `threads` are L4's |
 
 ## 11. Sources

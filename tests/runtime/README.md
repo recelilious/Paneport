@@ -33,6 +33,12 @@ A session case checks the session API of single mode instead of running a progra
 {"session": "start_stop", "runs": 20, "timeout_seconds": 120}
 ```
 
+In pool mode the harness's child gets the JIT state ready with a real pool, as an app does, instead of the answer of the test builds: it plants the memory limit, opens the enabler, requests the pool from the native host's simulated broker and waits for `ready`. The Wine fork serves FEX's code from the pool, and no other memory is executable but the native PE images ([runtime-ios.md](../../docs/design/runtime-ios.md) section 4). A case can set two more members, and then runs in pool mode only, while the other modes print `SKIP` for it: `pool_mib`, the pool's size from 256 to 896, and `pool_check`, `refusal` or `evict`, a check of the pool's counters besides the program's output:
+
+```json
+{"program": "pool.exe", "arguments": ["generated"], "environment": {"FEX_MAXCODEBUFFERSIZE": "1024"}, "pool_mib": 256, "pool_check": "evict", "timeout_seconds": 600, "exit_code": 0, "expected": "pool_evict.txt"}
+```
+
 ## Expected outputs
 
 Each line of an expected file stands for one line of the program's standard output. A line that starts with `= ` must match exactly; a line that starts with `~ ` is a POSIX extended regular expression that must match the whole line, as for the CPU feature line and the throughput. No other line may appear. An output line that ends in a carriage return matches without it. The files hold no host path and no user name.
@@ -43,6 +49,7 @@ Each line of an expected file stands for one line of the program's standard outp
 
 ```bash
 eng/mac/run-harness.sh                # single mode, the default
+eng/mac/run-harness.sh --mode pool    # single mode with the JIT code pool
 eng/mac/run-harness.sh --mode multi   # Wine as upstream runs it, for comparisons
 ```
 
@@ -57,7 +64,7 @@ paneport_harness --case <file> --programs <folder> --expected <folder> --prefix 
 It copies the program into the prefix at `C:\paneport-tests` and runs it there with the case's arguments and variables, once for each run, and prints `PASS <case>`, or `FAIL <case>: <why>`, which names the failed run of a case of more than one, or in multi mode `SKIP <case>` for a session case. A run fails when a line differs, a line is missing or one more is printed, the exit code differs, the program runs past its timeout, or Wine reports an unhandled exception. Single mode compares the program's whole Windows exit code, from the session's process-exited event; multi mode has only the low 8 bits that the loader's exit status holds. It also fails when the output goes past 4 MiB, which is cut there, and when the error output goes past 4 MiB: the harness keeps only its last 4 MiB, where Wine reports how the program ended, so a report in the part that was cut would be missed. Verbose `WINEDEBUG` channels can fill that much. It exits with 0 when the case passed, 1 when it failed, 2 when it could not run and 3 when it was skipped.
 
 - **Multi mode** starts Wine's loader on the program with `WINEPREFIX` naming the prefix, which the runs share.
-- **Single mode** needs `--template`, which names the template's folder itself rather than a symbolic link to it, and absolute paths. Before each run it makes `--prefix` a fresh copy of the template, then starts itself in its child role, `paneport_harness --run-single <case file> --prefix <folder> --runtime <folder> --logs <folder>`. The child calls `pp_init`, arms the fork and exec trap, starts the session with `pp_session_start` and launches the program with `pp_process_launch`, writes the program's output lines to its standard output and everything else to its standard error, and after the session's end checks itself and writes `run-result.txt` into the case's log folder, with the program's exit code, the calls that the trap refused and what it found wrong. A run of single mode also fails when the child does not exit with 0, writes no result or a malformed one, or reports a failure or a refused call.
+- **Single mode** needs `--template`, which names the template's folder itself rather than a symbolic link to it, and absolute paths. Before each run it makes `--prefix` a fresh copy of the template, then starts itself in its child role, `paneport_harness --run-single <case file> --prefix <folder> --runtime <folder> --logs <folder>`. The child calls `pp_init`, arms the fork and exec trap, starts the session with `pp_session_start` and launches the program with `pp_process_launch`, writes the program's output lines to its standard output and everything else to its standard error, and after the session's end checks itself and writes `run-result.txt` into the case's log folder, with the program's exit code, the calls that the trap refused and what it found wrong, and in pool mode the counters of the JIT code pool that the runtime logged when the program ended. A program's run of pool mode also fails when those counters are missing, when the pool handed out fewer than two ranges, when they name an executable host page outside the pool, or when the case's `pool_check` does not hold. A run of single mode also fails when the child does not exit with 0, writes no result or a malformed one, or reports a failure or a refused call.
 
 ## Tests of the harness
 

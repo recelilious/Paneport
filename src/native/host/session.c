@@ -618,11 +618,11 @@ bool pp_wine_find_runtime(const char *runtime_folder, pp_wine_runtime_t *runtime
     memset(runtime, 0, sizeof *runtime);
     // The folder without trailing slashes, which a caller may leave on it.
     char folder[PATH_MAX];
-    size_t length = strnlen(runtime_folder, sizeof folder);
-    if (length == 0U || length >= sizeof folder) {
+    const int copied = snprintf(folder, sizeof folder, "%s", runtime_folder);
+    if (copied <= 0 || (size_t)copied >= sizeof folder) {
         return false;
     }
-    memcpy(folder, runtime_folder, length);
+    size_t length = (size_t)copied;
     while (length > 1U && folder[length - 1U] == '/') {
         length--;
     }

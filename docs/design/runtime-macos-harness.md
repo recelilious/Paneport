@@ -2,7 +2,7 @@
 
 | Author | Timestamp (UTC) |
 |---|---|
-| Claude (Anthropic), for the Paneport project | 2026-11-15T10:30Z |
+| Claude (Anthropic), for the Paneport project | 2026-11-30T15:50Z |
 
 Back to the [design index](README.md).
 
@@ -23,6 +23,8 @@ This document describes how stage M4.2 builds the Wine fork as ARM64EC Wine for 
 - **Only what macOS provides.** The optional libraries that would come from Homebrew or a similar source are left out with `--without-*`: ALSA, CAPI, CUPS, D-Bus, FFmpeg for the Unix side, Fontconfig, FreeType, gettext, gphoto, GnuTLS, GSSAPI and Kerberos, GStreamer, hwloc, inotify, NetAPI, OpenCL, OSS, libpcap, PC/SC, PulseAudio, SANE, SDL, udev, libusb, V4L2, VA-API, Vulkan, Wayland and X11. The build is then the same on every Mac, and nothing outside the register reaches the Unix side. Core Audio and OpenGL come with macOS and stay. Console programs need no fonts, so FreeType waits for the stage that draws text.
 - **The PE side's bundled libraries.** Wine builds its own copies of the libraries in its `libs/` folder for the PE side when llvm-mingw has none: libc++, libc++abi, libunwind and compiler-rt, Capstone, FAudio, FFmpeg, FluidSynth, GSM, ICU, libjpeg, jxrlib, Little CMS, OpenLDAP, mpg123, musl, libpng, SQLite, SymCrypt, libtiff, vkd3d, libxml2, libxslt and zlib (Wine 11.20's `configure.ac`, `WINE_EXTLIB_FLAGS`). They are compiled into Wine's PE modules, which ship from M4.4 on, so each needs a register row before then (section 10).
 - **Tests.** `--disable-tests`: Wine's own regression tests are not built.
+- **The iOS build.** The `ios` job builds the Unix side of the same fork commit a second time for iOS, with `eng/mac/build-wine-ios.sh`, against the tools of a macOS build tree, and takes the PE modules from this build's cache entry ([runtime-ios.md](runtime-ios.md) section 2). `eng/mac/cache-keys.sh` computes the cache keys of both jobs, as the `runtime` job's step did.
+- **Room for longer install names.** `LDFLAGS="-Wl,-headerpad_max_install_names"` keeps room in the headers of the Unix libraries, because the harness's case of the app's layout renames them with `install_name_tool` ([runtime-ios.md](runtime-ios.md) section 3, section 5.5 below).
 - **Checks.** S4.2.1: the installed loader starts and prints its version. S4.2.2: for each PE architecture folder of the install, every module that the build tree holds for that architecture is installed, and `ntdll.dll`, `kernel32.dll`, `kernelbase.dll`, `ucrtbase.dll` and `user32.dll`, and in the 64-bit folder also `wineboot.exe`, have the machine type of their folder, read with the pinned llvm-mingw's `llvm-readobj`. It reports the 64-bit modules as `IMAGE_FILE_MACHINE_ARM64X`, the hybrid files that hold ARM64 and ARM64EC code, and Wine's programs exist in the 64-bit folder only, as the first build showed (section 9). From M4.4 on, the script also fails when the loader names an SDK older than macOS 13, and runs `eng/mac/check-pe-modules.sh` over `lib/wine/aarch64-windows` and the build tree: no instruction of a native module names x18 outside `RtlCaptureContext`, no native module has a TLS directory, and no module, object file or archive holds `ff_crc32_aarch64` (section 10; [runtime-ios.md](runtime-ios.md) section 6).
 
 ### 2.1 What the fork must add
@@ -177,6 +179,10 @@ Pool mode (M4.4) is single mode with the JIT code pool: `--mode pool` makes the 
 When a program ends, the fork logs the pool's counters in a line that starts with `jit pool:`. The child keeps them as the `pool` item of its result, and fails a program's run when the line is missing, when the pool handed out fewer than two ranges, or when the counters name an executable host page outside the pool. A case with `pool_check` adds a check of its own: `refusal` needs at least one refused request, and `evict` at least four ranges handed out and one given back. A case with `pool_mib` or `pool_check` runs in pool mode only, and the other modes print `SKIP` for it, as multi mode does for a session case. The runner prints each case's counters under its line and adds them to the summary as a table.
 
 Single mode keeps the `MAP_JIT` path for comparison until pool mode has run clean for a while.
+
+### 5.5 The app's layout of the runtime
+
+The case `session_bundle_layout` (M4.4, S4.4.2) is a program case, `console.exe` with the expected lines of `console`, that runs in single mode and in pool mode and is skipped in multi mode. What differs is the runtime folder. `eng/mac/run-harness.sh` makes a folder tree of the app's shape from the build it just cloned, with the packaging script of the `ios` job, `eng/mac/package-wine-frameworks.sh --platform macos`: every `lib/wine/aarch64-unix/*.so` library and `bin/wineserver.so` as `Frameworks/wine_<module>.framework/wine_<module>` with the install names and run paths of the app, the PE modules and FEX's module in `wine/aarch64-windows/`, and the NLS files in `wine/nls/`. The tree has no `lib/wine`. The harness child takes its runtime folder from the loader's path, the folder above its `bin/`, so the runner names `<tree>/wine/bin/wine`, which does not exist: the child only uses the path, since the session is made of threads. The runtime folder is then `<tree>/wine`, the host finds `wine_ntdll.framework` in the `Frameworks/` beside it, and the session starts with the framework layout, which is the only layout that can start there. The case passes when the program prints its lines and exits with 0, so it shows that the host, the fork's session start, ntdll's loading of the PE modules and of each module's Unix library, the server's library and the NLS files all work from the app's paths. The template prefix and the harness are as for every other case.
 
 ## 6. The runner
 

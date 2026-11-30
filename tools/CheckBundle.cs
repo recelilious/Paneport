@@ -1264,6 +1264,16 @@ internal static class Checker
     private static void ScanFile(Entry entry, PrefixRule rule, List<(string Path, Regex Regex)> hostPaths,
         List<Regex> hostNames, Regex users, Regex computer, List<Finding> findings)
     {
+        // An image is not text, whatever its size; any other file that is too large is reported.
+        using (var stream = File.OpenRead(entry.FullPath))
+        {
+            var head = Images.ReadAt(stream, 0, 8);
+            if (Images.IsMachO(head) || (head.Length > 1 && head[0] == (byte)'M' && head[1] == (byte)'Z'))
+            {
+                return;
+            }
+        }
+
         if (entry.Length > MaxScanBytes)
         {
             findings.Add(new Finding(entry.Path, Rules.TemplateUnscanned, "the file is too large to scan"));
@@ -1271,10 +1281,6 @@ internal static class Checker
         }
 
         var bytes = File.ReadAllBytes(entry.FullPath);
-        if (Images.IsMachO(bytes) || (bytes.Length > 1 && bytes[0] == (byte)'M' && bytes[1] == (byte)'Z'))
-        {
-            return;
-        }
 
         var views = new[] { Encoding.Latin1.GetString(bytes), Encoding.Unicode.GetString(bytes) };
         var reported = new HashSet<string>(StringComparer.Ordinal);

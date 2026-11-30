@@ -270,6 +270,33 @@ printf 'disable\n' > "$out/.update-timestamp"
 # Whatever else Wine left that is a session's own, such as the server's folder or its log.
 rm -rf "$out/.paneport-server"
 
+# wineboot puts a copy of each PE module of Wine's build in drive_c/windows, with the DWARF of the
+# build, 1.7 GB of it. The app's own copies of the modules lose their debug sections
+# (package-wine-frameworks.sh), and so do these: no section of code or data changes. llvm-mingw's
+# llvm-strip comes from LLVM_MINGW, as in the ios job; without it, as on a workstation, the
+# template keeps the sections and the step says so.
+strip_tool=
+if [ -n "${LLVM_MINGW:-}" ] && [ -x "$LLVM_MINGW/bin/llvm-strip" ]; then
+    strip_tool="$LLVM_MINGW/bin/llvm-strip"
+fi
+if [ -n "$strip_tool" ]; then
+    before=$(du -sk "$out" | cut -f 1)
+    stripped=0
+    kept=0
+    while IFS= read -r file; do
+        if [ "$(head -c 2 "$file")" = MZ ]; then
+            if "$strip_tool" --strip-debug "$file" 2> /dev/null; then
+                stripped=$((stripped + 1))
+            else
+                kept=$((kept + 1))
+            fi
+        fi
+    done < <(find "$out/drive_c/windows" -type f)
+    say "stripped the debug sections of $stripped PE modules ($kept could not be), $before KiB to $(du -sk "$out" | cut -f 1) KiB"
+else
+    say "note: llvm-strip is not available (LLVM_MINGW), so the PE modules keep their debug sections"
+fi
+
 links=$(cd "$out" && find . -type l | sed 's|^\./||')
 if [ -n "$links" ]; then
     printf '%s\n' "$links" | sed 's|^|    link: |' >&2

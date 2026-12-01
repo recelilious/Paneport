@@ -34,6 +34,9 @@
 #    the app's bundle has no use for links), and .update-timestamp says disable, as M4.3 needs.
 #    An empty folder gets a file .paneport-keep, which Wine hides, because the app's bundle
 #    holds files and no empty folder. A symbolic link anywhere else fails the step.
+#    wineboot runs from a clone of Wine's install with FEX's module beside Wine's own, which
+#    wineboot copies into system32 where Wine's ARM64EC loader reads it, and it also copies Wine's
+#    PE modules there, whose debug sections this step strips with llvm-strip from LLVM_MINGW.
 # 4. paneport-template.json: schema 1, the version that eng/template-version.txt holds, the Wine
 #    fork's commit that this repository records, and replaceOnUpdate drive_c/windows/.
 # 5. tools/CheckBundle.cs --template checks the result against eng/bundle-layout.json, with the

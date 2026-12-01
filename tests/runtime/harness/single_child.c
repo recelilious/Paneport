@@ -448,7 +448,9 @@ static void check_pool(run_t *run) {
 // and what the runtime logged of the session's window into the result, and checks it. No
 // executable page lies outside the pool's execute views, the images that the system's loader
 // mapped and the memory that the system shares between processes; this is the check that does
-// not rely on the fork's own counters. In the small map, the session left the host its room
+// not rely on the fork's own counters. No page is writable and executable at once, the pool's
+// views included, and none of the views keeps the write bit in its maximum protection (C-0006
+// section 1.2). In the small map, the session left the host its room
 // below the limit.
 static void check_addresses(run_t *run) {
     if (!run->paths->pool) {
@@ -474,13 +476,28 @@ static void check_addresses(run_t *run) {
         numbers, sizeof numbers,
         "exec_pages_other %llu exec_pages_pool %llu exec_pages_images %llu "
         "exec_pages_shared %llu free_below_limit %llu largest_free %llu "
-        "max_address %llu blocked %llu reserved_exe_bytes %llu%s%s",
+        "max_address %llu blocked %llu reserved_exe_bytes %llu wx_pages %llu "
+        "pool_max_writable_pages %llu%s%s",
         (unsigned long long)map.exec_pages_other, (unsigned long long)map.exec_pages_pool,
         (unsigned long long)map.exec_pages_images, (unsigned long long)map.exec_pages_shared,
         (unsigned long long)map.free_below_limit, (unsigned long long)map.largest_free_below_limit,
         (unsigned long long)map.max_address, (unsigned long long)run->blocked,
-        (unsigned long long)reserved_size, window_seen ? " " : "", window);
+        (unsigned long long)reserved_size, (unsigned long long)map.wx_pages,
+        (unsigned long long)map.pool_max_writable_pages, window_seen ? " " : "", window);
     pp_run_result_set_address(run->result, numbers);
+    if (map.wx_pages != 0U) {
+        fail(run,
+             "%llu host pages are writable and executable at once, the first in the region at "
+             "%llx of %llu bytes",
+             (unsigned long long)map.wx_pages, (unsigned long long)map.first_wx_address,
+             (unsigned long long)map.first_wx_size);
+    }
+    if (map.pool_max_writable_pages != 0U) {
+        fail(run,
+             "%llu pages of the pool's execute views could be made writable, because their "
+             "maximum protection allows it",
+             (unsigned long long)map.pool_max_writable_pages);
+    }
     if (map.exec_pages_other != 0U) {
         fail(run,
              "%llu executable host pages lie outside the JIT code pool and the system's images, "

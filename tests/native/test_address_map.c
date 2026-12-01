@@ -1,0 +1,122 @@
+// SPDX-FileCopyrightText: 2026 recelilious and the Paneport contributors
+// SPDX-License-Identifier: MIT
+
+// The address map walk of the test builds (src/native/host/address_space.h), which the runtime
+// harness uses as the check that does not rely on the fork's own counters (R53NATIVE-1). No page
+// may be writable and executable at once, in the pool's execute views or anywhere else, and
+// none of the views may keep the write bit in its maximum protection. The walk does not take a
+// planted region of that kind for pool memory. The cases plant regions that no healthy session
+// maps: first to the function that counts a region, with exact numbers, then to a real walk.
+
+#include <mach/mach.h>
+#include <mach/vm_map.h>
+#include <stdbool.h>
+#include <stdint.h>
+#include <stdio.h>
+#include <sys/mman.h>
+#include <unistd.h>
+
+#include "address_space.h"
+#include "pp_check.h"
+#include "test_support.h"
+
+#define PAGE UINT64_C(16384)
+#define READ_EXECUTE ((int)(VM_PROT_READ | VM_PROT_EXECUTE))
+#define READ_WRITE ((int)(VM_PROT_READ | VM_PROT_WRITE))
+#define ALL ((int)(VM_PROT_READ | VM_PROT_WRITE | VM_PROT_EXECUTE))
+
+// An address that no region of the test claims, and that is neither in the kernel's shared
+// pages nor in an image.
+#define PLANTED UINT64_C(0x2f0000000)
+
+static void writable_executable_pages_are_counted(void) {
+    pp_address_map_t map = {0};
+    pp_address_map_add_region(&map, PLANTED, 4U * PAGE, false, ALL, ALL, 0U, PAGE);
+    PP_CHECK_EQUAL(map.wx_pages, 4U);
+    PP_CHECK_EQUAL(map.first_wx_address, PLANTED);
+    PP_CHECK_EQUAL(map.first_wx_size, 4U * PAGE);
+
+    // A page of the pool's execute view that is writable and executable passes as pool in the
+    // counts of executable pages, which is how the walk used to miss it, and is still counted.
+    pp_address_map_t pooled = {0};
+    pp_address_map_add_region(&pooled, PLANTED, 4U * PAGE, false, ALL, ALL, 4U * PAGE, PAGE);
+    PP_CHECK_EQUAL(pooled.exec_pages_pool, 4U);
+    PP_CHECK_EQUAL(pooled.exec_pages_other, 0U);
+    PP_CHECK_EQUAL(pooled.wx_pages, 4U);
+
+    // Executable but not writable, writable but not executable, and neither, are not counted.
+    pp_address_map_t healthy = {0};
+    pp_address_map_add_region(&healthy, PLANTED, 4U * PAGE, false, READ_EXECUTE, READ_EXECUTE,
+                              4U * PAGE, PAGE);
+    pp_address_map_add_region(&healthy, PLANTED + (8U * PAGE), 4U * PAGE, false, READ_WRITE,
+                              READ_WRITE, 0U, PAGE);
+    pp_address_map_add_region(&healthy, PLANTED + (16U * PAGE), 4U * PAGE, false, 0, ALL, 0U, PAGE);
+    PP_CHECK_EQUAL(healthy.wx_pages, 0U);
+    PP_CHECK_EQUAL(healthy.first_wx_size, 0U);
+    PP_CHECK_EQUAL(healthy.exec_pages, 4U);
+    PP_CHECK_EQUAL(healthy.pool_max_writable_pages, 0U);
+}
+
+static void writable_maximum_of_a_pool_view_is_counted(void) {
+    // A view whose maximum protection still allows writing: the pages count.
+    pp_address_map_t map = {0};
+    pp_address_map_add_region(&map, PLANTED, 4U * PAGE, false, READ_EXECUTE, ALL, 4U * PAGE, PAGE);
+    PP_CHECK_EQUAL(map.pool_max_writable_pages, 4U);
+    PP_CHECK_EQUAL(map.wx_pages, 0U);
+
+    // Only the bytes that lie in a view count: ordinary memory has such a maximum, and the
+    // pages of the region that are not in a view do not.
+    pp_address_map_t partly = {0};
+    pp_address_map_add_region(&partly, PLANTED, 4U * PAGE, false, READ_EXECUTE, ALL, 1U * PAGE,
+                              PAGE);
+    PP_CHECK_EQUAL(partly.pool_max_writable_pages, 1U);
+    pp_address_map_t ordinary = {0};
+    pp_address_map_add_region(&ordinary, PLANTED, 4U * PAGE, false, READ_WRITE, ALL, 0U, PAGE);
+    PP_CHECK_EQUAL(ordinary.pool_max_writable_pages, 0U);
+
+    // A view with its maximum lowered, as the pool maps it, does not.
+    pp_address_map_t lowered = {0};
+    pp_address_map_add_region(&lowered, PLANTED, 4U * PAGE, false, READ_EXECUTE, READ_EXECUTE,
+                              4U * PAGE, PAGE);
+    PP_CHECK_EQUAL(lowered.pool_max_writable_pages, 0U);
+}
+
+// Maps memory that is writable and executable at once, as the kernel allows it for a mapping
+// that asks to hold JIT code. Returns NULL when this system gives none.
+static void *map_writable_executable(size_t size) {
+    void *memory = mmap(NULL, size, PROT_READ | PROT_WRITE | PROT_EXEC,
+                        MAP_PRIVATE | MAP_ANON | MAP_JIT, -1, 0);
+    return memory == MAP_FAILED ? NULL : memory;
+}
+
+static void walk_finds_a_writable_executable_page(void) {
+    pp_start_host(NULL);
+    const uint64_t page = (uint64_t)getpagesize();
+    const size_t size = (size_t)(4U * page);
+    void *memory = map_writable_executable(size);
+    if (memory == NULL) {
+        (void)puts("Skipped: this system maps no memory that is writable and executable at once.");
+        PP_CHECK_EQUAL(pp_shutdown(), PP_OK);
+        return;
+    }
+    // The memory is mapped, but a page that the program has not touched may not be reported as
+    // one region of the whole range: compare the walk with and without it.
+    pp_address_map_t with_page;
+    PP_CHECK(pp_address_map_walk(0U, false, &with_page));
+    PP_CHECK_EQUAL(munmap(memory, size), 0);
+    pp_address_map_t without_page;
+    PP_CHECK(pp_address_map_walk(0U, false, &without_page));
+    PP_CHECK(with_page.wx_pages >= without_page.wx_pages + 4U);
+    // Executable memory outside the pool, an image and the shared pages is what the walk fails.
+    PP_CHECK(with_page.exec_pages_other >= without_page.exec_pages_other + 4U);
+    PP_CHECK_EQUAL(pp_shutdown(), PP_OK);
+}
+
+int main(int argc, char **argv) {
+    static const pp_test_case_t cases[] = {
+        {"writable_executable_pages_are_counted", writable_executable_pages_are_counted},
+        {"writable_maximum_of_a_pool_view_is_counted", writable_maximum_of_a_pool_view_is_counted},
+        {"walk_finds_a_writable_executable_page", walk_finds_a_writable_executable_page},
+    };
+    return pp_run_case(argc, argv, cases, PP_CASE_COUNT(cases));
+}

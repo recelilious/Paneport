@@ -72,7 +72,24 @@ typedef struct pp_address_map_t {
     // The first region that holds such other pages, and its size; 0 without one.
     uint64_t first_other_address;
     uint64_t first_other_size;
+    // The host pages whose current protection is writable and executable at once, wherever they
+    // lie (none may), and the first region that holds such pages; 0 without one. The pages of
+    // the pool's execute views whose maximum protection still allows writing (none may either,
+    // because the pool lowers the maxima).
+    uint64_t wx_pages;
+    uint64_t first_wx_address;
+    uint64_t first_wx_size;
+    uint64_t pool_max_writable_pages;
 } pp_address_map_t;
+
+// Adds one region to the counts of a map: its executable pages by where they lie, its pages
+// that are writable and executable, and its pages in the pool's execute views whose maximum
+// protection allows writing. pool is how many bytes of the region lie in an execute view of the
+// pool; protection and max_protection are the Mach bits. The walk calls it for every region;
+// the tests call it with regions that no system would map.
+void pp_address_map_add_region(pp_address_map_t *map, uint64_t start, uint64_t size, bool shared,
+                               int protection, int max_protection, uint64_t pool,
+                               uint64_t page_size);
 
 // Test builds only: walks every region of the task. limit is where the count of free addresses
 // ends, or 0 for the map's end. With log_regions it also logs the map through the host's log,

@@ -92,6 +92,9 @@ paneport_native_test(test_jit_mapping CASES
     alias_is_coherent no_view_is_writable_and_executable writable_executable_is_found
     commands_per_region pool_of_a_title pool_limited_to_an_eighth below_the_minimum_fails
     region_refused_fails debugger_lost_fails)
+paneport_native_test(test_address_map CASES
+    writable_executable_pages_are_counted writable_maximum_of_a_pool_view_is_counted
+    walk_finds_a_writable_executable_page)
 paneport_native_test(test_jit_probe CASES
     probed_offsets healthy_pool_passes fault_on_first_page fault_on_last_page
     fault_on_interval_page fault_off_the_probed_pages routine_of_another_page_fails

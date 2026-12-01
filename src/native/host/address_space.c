@@ -35,10 +35,13 @@ void pp_address_space_reserve_early(void) {
     }
     for (uint64_t size = PP_ADDRESS_EXE_SIZE; size >= PP_ADDRESS_EXE_MIN_SIZE; size /= 2U) {
         // A fixed mapping that replaces nothing: it fails when any page of the range is taken.
+        // Its maximum protection is read and write: the fork replaces the range with the
+        // mapping of its image, and native code never lives here (it goes to the pool), so the
+        // range can never become executable, nor writable and executable at once.
         vm_address_t address = (vm_address_t)PP_ADDRESS_EXE_BASE;
-        const kern_return_t result =
-            vm_map(mach_task_self(), &address, (vm_size_t)size, 0U, VM_FLAGS_FIXED,
-                   MEMORY_OBJECT_NULL, 0U, FALSE, VM_PROT_NONE, VM_PROT_ALL, VM_INHERIT_NONE);
+        const kern_return_t result = vm_map(
+            mach_task_self(), &address, (vm_size_t)size, 0U, VM_FLAGS_FIXED, MEMORY_OBJECT_NULL,
+            0U, FALSE, VM_PROT_NONE, VM_PROT_READ | VM_PROT_WRITE, VM_INHERIT_NONE);
         if (result == KERN_SUCCESS) {
             atomic_store(&s_reserved_size, size);
             return;
@@ -141,11 +144,11 @@ static uint64_t pool_overlap(uint64_t start, uint64_t end) {
     return covered;
 }
 
-// Counts the executable pages of one region by where they lie.
+// Counts the executable pages of one region by where they lie. pool is how many bytes of the
+// region lie in an execute view of the pool.
 static void count_executable(pp_address_map_t *map, uint64_t start, uint64_t size, bool shared,
-                             uint64_t page_size) {
+                             uint64_t pool, uint64_t page_size) {
     const uint64_t end = start + size;
-    const uint64_t pool = pool_overlap(start, end);
     uint64_t rest = size - pool;
     uint64_t in_shared = 0U;
     uint64_t in_images = 0U;
@@ -165,6 +168,32 @@ static void count_executable(pp_address_map_t *map, uint64_t start, uint64_t siz
     if (rest != 0U && map->first_other_size == 0U) {
         map->first_other_address = start;
         map->first_other_size = size;
+    }
+}
+
+void pp_address_map_add_region(pp_address_map_t *map, uint64_t start, uint64_t size, bool shared,
+                               int protection, int max_protection, uint64_t pool,
+                               uint64_t page_size) {
+    const bool writable = ((unsigned)protection & (unsigned)VM_PROT_WRITE) != 0U;
+    const bool executable = ((unsigned)protection & (unsigned)VM_PROT_EXECUTE) != 0U;
+    if (executable) {
+        count_executable(map, start, size, shared, pool, page_size);
+    }
+    // C-0006 section 1.2: no mapping is writable and executable at once. The walk counts these
+    // pages wherever they lie, the pool's execute views included, because it is the only check
+    // that does not take the fork's word for it.
+    if (writable && executable) {
+        map->wx_pages += size / page_size;
+        if (map->first_wx_size == 0U) {
+            map->first_wx_address = start;
+            map->first_wx_size = size;
+        }
+    }
+    // The pool's execute views have their maximum protection lowered (jit_map.c), so that
+    // nothing can make them writable later. A view that kept the write bit in its maximum is
+    // not what the pool maps.
+    if (((unsigned)max_protection & (unsigned)VM_PROT_WRITE) != 0U) {
+        map->pool_max_writable_pages += pool / page_size;
     }
 }
 
@@ -246,9 +275,14 @@ bool pp_address_map_walk(uint64_t limit, bool log_regions, pp_address_map_t *map
         const bool shared = depth != 0U;
         map->regions++;
         count_free(map, last_end, start, free_limit);
-        if (((unsigned)info.protection & (unsigned)VM_PROT_EXECUTE) != 0U) {
-            count_executable(map, start, (uint64_t)size, shared, page_size);
-        }
+        // The bytes in the pool's execute views matter when the region is executable, and when
+        // its maximum protection allows writing, which the views' do not.
+        const bool executable = ((unsigned)info.protection & (unsigned)VM_PROT_EXECUTE) != 0U;
+        const bool max_writable = ((unsigned)info.max_protection & (unsigned)VM_PROT_WRITE) != 0U;
+        const uint64_t pool =
+            executable || max_writable ? pool_overlap(start, start + (uint64_t)size) : 0U;
+        pp_address_map_add_region(map, start, (uint64_t)size, shared, (int)info.protection,
+                                  (int)info.max_protection, pool, page_size);
         if (log_regions) {
             extend_run(&run, start, (uint64_t)size, info.protection, shared);
         }
@@ -263,12 +297,13 @@ bool pp_address_map_walk(uint64_t limit, bool log_regions, pp_address_map_t *map
             PP_LOG_INFO,
             "address map: max_address %llx highest_end %llx regions %llu "
             "free_below_limit %llu largest_free %llu exec_pages %llu pool %llu "
-            "images %llu shared %llu other %llu",
+            "images %llu shared %llu other %llu wx %llu pool_max_writable %llu",
             (unsigned long long)map->max_address, (unsigned long long)map->highest_end,
             (unsigned long long)map->regions, (unsigned long long)map->free_below_limit,
             (unsigned long long)map->largest_free_below_limit, (unsigned long long)map->exec_pages,
             (unsigned long long)map->exec_pages_pool, (unsigned long long)map->exec_pages_images,
-            (unsigned long long)map->exec_pages_shared, (unsigned long long)map->exec_pages_other);
+            (unsigned long long)map->exec_pages_shared, (unsigned long long)map->exec_pages_other,
+            (unsigned long long)map->wx_pages, (unsigned long long)map->pool_max_writable_pages);
     }
     return true;
 }

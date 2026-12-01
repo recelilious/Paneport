@@ -36,7 +36,24 @@ public sealed class PhysicalPrefixFiles : IPrefixFiles
     }
 
     /// <inheritdoc />
-    public void CloneFile(string sourcePath, string destinationPath) => File.Copy(sourcePath, destinationPath, overwrite: true);
+    public void CloneFile(string sourcePath, string destinationPath)
+    {
+        File.Copy(sourcePath, destinationPath, overwrite: true);
+
+        // Where the copy cloned, the flush finds little to write; where it copied the data, the
+        // content must be on storage before the rename and the marker that make it count.
+        try
+        {
+            using var output = new FileStream(destinationPath, FileMode.Open, FileAccess.Write, FileShare.None);
+            output.Flush(flushToDisk: true);
+        }
+        catch (UnauthorizedAccessException)
+        {
+            // The copy keeps a read-only source's mode, and fsync works on a descriptor opened for reading.
+            using var input = new FileStream(destinationPath, FileMode.Open, FileAccess.Read, FileShare.Read);
+            input.Flush(flushToDisk: true);
+        }
+    }
 
     /// <inheritdoc />
     public void CreateSymbolicLink(string path, string target) => File.CreateSymbolicLink(path, target);

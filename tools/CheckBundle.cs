@@ -300,6 +300,28 @@ internal sealed class Layout
 
     public required IReadOnlyList<ExcludedRule> Excluded { get; init; }
 
+    // A version file that the layout names relatively is looked for from the layout file's folder
+    // upwards, so that the check does not depend on the working directory. One that is not found
+    // keeps its name, and the template's check reports it.
+    private static string? ResolveVersionFile(string? name, string source)
+    {
+        if (string.IsNullOrEmpty(name) || Path.IsPathRooted(name))
+        {
+            return name;
+        }
+
+        for (var folder = Path.GetDirectoryName(Path.GetFullPath(source)); folder is not null; folder = Path.GetDirectoryName(folder))
+        {
+            var candidate = Path.Combine(folder, name);
+            if (File.Exists(candidate))
+            {
+                return candidate;
+            }
+        }
+
+        return name;
+    }
+
     public static Layout Parse(string json, string source)
     {
         using var document = JsonDocument.Parse(json);
@@ -343,7 +365,7 @@ internal sealed class Layout
             Texts(prefix, "forbiddenStrings", source),
             Text(marker, "file", source),
             marker.TryGetProperty("versionFile", out var versionFile) && versionFile.ValueKind == JsonValueKind.String
-                ? versionFile.GetString()
+                ? ResolveVersionFile(versionFile.GetString(), source)
                 : null,
             Texts(marker, "replaceOnUpdate", source));
         _ = Text(prefix, "userName", source);
@@ -1076,6 +1098,12 @@ internal static class Checker
         {
             findings.Add(new Finding($"{folder}/{name}", Rules.TestProgramList, "the list names a file that is not in the bundle"));
         }
+
+        // The device run needs every program of the layout: one that is not there fails here, not on the phone.
+        foreach (var name in layout.TestPrograms.Names.Where(name => !listed.ContainsKey(name) && !files.Any(file => !file.IsDirectory && file.Name == name)))
+        {
+            findings.Add(new Finding($"{folder}/{name}", Rules.TestProgramList, "the layout requires this test program and the folder lacks it"));
+        }
     }
 
     private static void CheckTemplate(List<Entry> entries, Dictionary<string, Entry> byPath, PrefixRule rule, TemplateBundle? bundle,
@@ -1238,11 +1266,17 @@ internal static class Checker
         {
             bad("the marker's version is not a positive integer");
         }
-        else if (rule.VersionFile is { Length: > 0 } versionFile && File.Exists(versionFile)
-            && !(int.TryParse(File.ReadAllText(versionFile).Trim(), NumberStyles.None, CultureInfo.InvariantCulture, out var wanted)
-                && wanted == versionNumber))
+        else if (rule.VersionFile is { Length: > 0 } versionFile)
         {
-            bad($"the marker's version is not the one that {versionFile} names");
+            if (!File.Exists(versionFile))
+            {
+                bad($"the version file {Path.GetFileName(versionFile)} that the layout names is not found, so the marker's version is not compared");
+            }
+            else if (!(int.TryParse(File.ReadAllText(versionFile).Trim(), NumberStyles.None, CultureInfo.InvariantCulture, out var wanted)
+                && wanted == versionNumber))
+            {
+                bad($"the marker's version is not the one that {versionFile} names");
+            }
         }
 
         if (!root.TryGetProperty("wineRevision", out var revision) || revision.ValueKind != JsonValueKind.String
@@ -1705,6 +1739,13 @@ internal static class SelfTest
         addCase("a test program of another machine fails", Flavor.Test,
             app => PutTestPrograms(app, ("console.exe", Pe(0x014C)), ("checksum.exe", Pe(0x8664))),
             ("test-programs/console.exe", Rules.PeMachine));
+        addCase("a test flavor without a program that the layout requires fails, though the list is whole", Flavor.Test,
+            app =>
+            {
+                File.Delete(P(app, "test-programs/seh.exe"));
+                PutTestPrograms(app);
+            },
+            ("test-programs/seh.exe", Rules.TestProgramList));
 
         // The template prefix.
         addCase("a missing template prefix fails", Flavor.Main,
@@ -1837,6 +1878,19 @@ internal static class SelfTest
         var current = Checker.CheckTemplateFolder(folder, followed, [], wine);
         Check("a marker at the version of the version file passes", current.Findings.Count == 0,
             string.Join("; ", pairs(current)));
+        var lost = new Layout
+        {
+            Frameworks = strict.Frameworks,
+            PeFolders = strict.PeFolders,
+            RequiredFiles = strict.RequiredFiles,
+            TestPrograms = strict.TestPrograms,
+            Prefix = strict.Prefix with { VersionFile = Path.Combine(root, "no-such-version.txt") },
+            Excluded = strict.Excluded,
+        };
+        var unread = Checker.CheckTemplateFolder(folder, lost, [], wine);
+        Check("a version file that the layout names and that is not found fails the check",
+            pairs(unread).SequenceEqual([("wine/prefix-template/paneport-template.json", Rules.TemplateMarker)]),
+            string.Join("; ", pairs(unread)));
     }
 
     private static void LinkCase(string root, Layout layout, string name, string link, string target)
@@ -1913,7 +1967,7 @@ internal static class SelfTest
         string[] rows =
         [
             "| Frameworks/paneport_host.framework | 1 |", "| wine/aarch64-windows | 2 |", "| wine/prefix-template | 6 |",
-            "| test-programs | 3 |", "| main executable | 1 |", "| .NET assemblies | 1 |", "| licenses | 1 |", "| **Total** |",
+            "| test-programs | 9 |", "| main executable | 1 |", "| .NET assemblies | 1 |", "| licenses | 1 |", "| **Total** |",
         ];
         Check("the size report has a row for each part of the bundle",
             rows.All(row => table.Contains(row, StringComparison.Ordinal)), table);
@@ -1976,13 +2030,25 @@ internal static class SelfTest
 
     private static void Text(string app, string relative, string content) => Put(app, relative, Encoding.UTF8.GetBytes(content));
 
+    // Every program that the repository's layout and the self-test's own layout require.
+    private static readonly string[] s_allTestPrograms =
+    [
+        "checksum.exe", "console.exe", "cpu_features.exe", "file_io.exe", "pool.exe", "seh.exe", "shared_data.exe", "threads.exe",
+    ];
+
+    // Writes the programs and lists every .exe of the folder in the hash list, those from earlier calls included.
     private static void PutTestPrograms(string app, params (string Name, byte[] Content)[] programs)
     {
-        var lines = new StringBuilder();
         foreach (var (name, content) in programs)
         {
             Put(app, $"test-programs/{name}", content);
-            lines.Append(Convert.ToHexString(SHA256.HashData(content)).ToLowerInvariant()).Append("  ").Append(name).Append('\n');
+        }
+
+        var lines = new StringBuilder();
+        foreach (var path in Directory.GetFiles(P(app, "test-programs"), "*.exe").OrderBy(path => Path.GetFileName(path), StringComparer.Ordinal))
+        {
+            lines.Append(Convert.ToHexString(SHA256.HashData(File.ReadAllBytes(path))).ToLowerInvariant())
+                .Append("  ").Append(Path.GetFileName(path)).Append('\n');
         }
 
         Text(app, "test-programs/SHA256SUMS", lines.ToString());
@@ -2031,7 +2097,7 @@ internal static class SelfTest
 
         if (flavor == Flavor.Test)
         {
-            PutTestPrograms(app, ("console.exe", Pe(0x8664)), ("checksum.exe", Pe(0x8664)));
+            PutTestPrograms(app, [.. s_allTestPrograms.Select(name => (name, Pe(0x8664)))]);
         }
     }
 

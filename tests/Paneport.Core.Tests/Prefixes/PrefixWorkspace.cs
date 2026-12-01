@@ -6,6 +6,7 @@ using Paneport.Core.Prefixes;
 using Paneport.Core.Storage;
 using Paneport.Core.Tests.Compat;
 using Paneport.Tests.Fakes;
+using Xunit;
 
 namespace Paneport.Core.Tests.Prefixes;
 
@@ -97,16 +98,24 @@ internal sealed class PrefixWorkspace : IDisposable
         File.WriteAllText(path, content, new UTF8Encoding(encoderShouldEmitUTF8Identifier: false));
     }
 
-    // Every entry of a tree as "path" for a folder and "path=content" for a file, in path order.
+    // Every entry of a tree as "path" for a folder and "path=content" for a file, in path order. The
+    // installer's list of template files is left out, since a template does not hold it; ListOf reads it.
     public static IReadOnlyList<string> Tree(string root) =>
     [
-        .. new PhysicalPrefixFiles().List(root).Select(entry => entry.Kind switch
+        .. new PhysicalPrefixFiles().List(root).Where(entry => entry.Path != TemplateFileList.FileName).Select(entry => entry.Kind switch
         {
             PrefixEntryKind.File => $"{entry.Path}={File.ReadAllText(Path.Combine(root, entry.Path.Replace('/', Path.DirectorySeparatorChar)))}",
             PrefixEntryKind.Symlink => $"{entry.Path}->{entry.LinkTarget}",
             _ => entry.Path + "/",
         }),
     ];
+
+    // The paths in the installed prefix's list of template files.
+    public IReadOnlySet<string> ListOf()
+    {
+        Assert.True(TemplateFileList.TryParse(File.ReadAllBytes(Path.Combine(Prefix, TemplateFileList.FileName)), out var paths));
+        return paths;
+    }
 
     public void Dispose() => _folder.Dispose();
 }

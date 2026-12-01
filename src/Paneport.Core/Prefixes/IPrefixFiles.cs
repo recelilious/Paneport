@@ -40,8 +40,9 @@ public interface IPrefixFiles
     /// <summary>
     /// Copies a file with the platform's own file copy, which on Apple platforms clones the file on
     /// APFS when it can, so that it takes no space of its own while the bundle and the destination
-    /// share a volume. It replaces a file that exists and does not flush: the content that a clone
-    /// shares is already on storage, and the marker that makes a prefix current comes last.
+    /// share a volume. It replaces a file that exists and flushes the destination to storage, which
+    /// costs little on a clone, and costs the write where the copy had to copy the data: the rename
+    /// and the marker that make the file count come after it.
     /// </summary>
     /// <param name="sourcePath">The file to copy.</param>
     /// <param name="destinationPath">The file to write, in a folder that exists.</param>

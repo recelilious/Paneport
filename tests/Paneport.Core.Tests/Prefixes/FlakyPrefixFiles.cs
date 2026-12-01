@@ -6,8 +6,8 @@ using Paneport.Core.Prefixes;
 namespace Paneport.Core.Tests.Prefixes;
 
 // The physical files, counting each copy and failing after a number of copies, as a copy that the
-// system interrupts would.
-internal sealed class FlakyPrefixFiles(int? failAfterCopies = null) : IPrefixFiles
+// system interrupts would, and the same for the clones of the materialized files.
+internal sealed class FlakyPrefixFiles(int? failAfterCopies = null, int? failAfterClones = null) : IPrefixFiles
 {
     private readonly PhysicalPrefixFiles _inner = new();
 
@@ -36,6 +36,11 @@ internal sealed class FlakyPrefixFiles(int? failAfterCopies = null) : IPrefixFil
 
     public void CloneFile(string sourcePath, string destinationPath)
     {
+        if (Clones >= failAfterClones)
+        {
+            throw new IOException("The clone was interrupted.");
+        }
+
         Clones++;
         _inner.CloneFile(sourcePath, destinationPath);
     }

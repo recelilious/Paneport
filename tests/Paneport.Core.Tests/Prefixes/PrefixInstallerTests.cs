@@ -404,6 +404,188 @@ public sealed class PrefixInstallerTests
         Assert.Equal(before, PrefixWorkspace.Tree(workspace.Prefix));
     }
 
+    // R53BUILD-2: an update removes what the previous template put there and the new one lacks,
+    // and nothing that a guest or a runtime component installed under the replaced folder.
+    [Fact]
+    public async Task AnUpdateKeepsWhatAGuestInstalledUnderTheReplacedFolderAndRemovesWhatTheOldTemplateHad()
+    {
+        using var workspace = new PrefixWorkspace();
+        workspace.MakeTemplate(1, s_version1, Windows);
+        await workspace.Install();
+        PrefixWorkspace.Write(workspace.Prefix, "drive_c/windows/system32/gecko/wine_gecko.dll", "gecko");
+        PrefixWorkspace.Write(workspace.Prefix, "drive_c/windows/Fonts/arial.ttf", "font");
+        PrefixWorkspace.Write(workspace.Prefix, "drive_c/windows/system32/vcruntime140.dll", "redistributable");
+        workspace.MakeTemplate(2, s_version2, Windows);
+
+        var result = await workspace.Install();
+
+        Assert.Equal(PrefixInstallOutcome.Updated, result.Outcome);
+        var tree = PrefixWorkspace.Tree(workspace.Prefix);
+        Assert.Contains("drive_c/windows/system32/gecko/wine_gecko.dll=gecko", tree);
+        Assert.Contains("drive_c/windows/Fonts/arial.ttf=font", tree);
+        Assert.Contains("drive_c/windows/system32/vcruntime140.dll=redistributable", tree);
+        Assert.DoesNotContain(tree, entry => entry.StartsWith("drive_c/windows/system32/old.dll", StringComparison.Ordinal));
+        Assert.Contains("drive_c/windows/system32/new.dll=new", tree);
+
+        // The list moved on with the template: the guest's files are not on it, so no later update takes them.
+        var list = workspace.ListOf();
+        Assert.Contains("drive_c/windows/system32/new.dll", list);
+        Assert.DoesNotContain("drive_c/windows/system32/old.dll", list);
+        Assert.DoesNotContain("drive_c/windows/system32/gecko/wine_gecko.dll", list);
+
+        // A third template that drops new.dll again removes it and still keeps the guest's files.
+        var version3 = new Dictionary<string, string>(s_version2);
+        version3.Remove("drive_c/windows/system32/new.dll");
+        workspace.MakeTemplate(3, version3, Windows);
+        await workspace.Install();
+        var again = PrefixWorkspace.Tree(workspace.Prefix);
+        Assert.DoesNotContain(again, entry => entry.StartsWith("drive_c/windows/system32/new.dll", StringComparison.Ordinal));
+        Assert.Contains("drive_c/windows/system32/gecko/wine_gecko.dll=gecko", again);
+    }
+
+    [Fact]
+    public async Task AnUpdateTakesTheFolderOfADroppedFileOnlyWhenItIsEmpty()
+    {
+        using var workspace = new PrefixWorkspace();
+        var version1 = new Dictionary<string, string>(s_version1) { ["drive_c/windows/legacy/a.dll"] = "a", ["drive_c/windows/legacy2/b.dll"] = "b" };
+        workspace.MakeTemplate(1, version1, Windows);
+        await workspace.Install();
+        PrefixWorkspace.Write(workspace.Prefix, "drive_c/windows/legacy2/guest.dll", "guest");
+        workspace.MakeTemplate(2, s_version2, Windows);
+
+        await workspace.Install();
+
+        var tree = PrefixWorkspace.Tree(workspace.Prefix);
+        Assert.DoesNotContain(tree, entry => entry.StartsWith("drive_c/windows/legacy/", StringComparison.Ordinal));
+        Assert.DoesNotContain("drive_c/windows/legacy/", tree);
+        Assert.Contains("drive_c/windows/legacy2/guest.dll=guest", tree);
+        Assert.DoesNotContain(tree, entry => entry.StartsWith("drive_c/windows/legacy2/b.dll", StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public async Task AnUpdateHandlesAMaterializedFileThatTheOldTemplateHadLikeATemplateFile()
+    {
+        using var workspace = new PrefixWorkspace();
+        workspace.MakeMaterializedTemplate(
+            1,
+            s_version1,
+            new Dictionary<string, string>
+            {
+                ["drive_c/windows/system32/kernel32.dll"] = "aarch64-windows/kernel32.dll",
+                ["drive_c/windows/system32/dropped.dll"] = "aarch64-windows/ntdll.dll",
+            },
+            new Dictionary<string, string>
+            {
+                ["aarch64-windows/kernel32.dll"] = "kernel32 v1",
+                ["aarch64-windows/ntdll.dll"] = "ntdll v1",
+            },
+            Windows);
+        await workspace.Install();
+        PrefixWorkspace.Write(workspace.Prefix, "drive_c/windows/system32/guest.dll", "guest");
+        Assert.Contains("drive_c/windows/system32/dropped.dll", workspace.ListOf());
+        workspace.MakeMaterializedTemplate(
+            2,
+            s_version2,
+            new Dictionary<string, string> { ["drive_c/windows/system32/kernel32.dll"] = "aarch64-windows/kernel32.dll" },
+            new Dictionary<string, string> { ["aarch64-windows/kernel32.dll"] = "kernel32 v2" },
+            Windows);
+
+        await workspace.Install();
+
+        var tree = PrefixWorkspace.Tree(workspace.Prefix);
+        Assert.Contains("drive_c/windows/system32/kernel32.dll=kernel32 v2", tree);
+        Assert.DoesNotContain(tree, entry => entry.StartsWith("drive_c/windows/system32/dropped.dll", StringComparison.Ordinal));
+        Assert.Contains("drive_c/windows/system32/guest.dll=guest", tree);
+    }
+
+    [Fact]
+    public async Task AnUpdateOfAPrefixWithoutAListRemovesOnlyTemporaryFiles()
+    {
+        using var workspace = new PrefixWorkspace();
+        workspace.MakeTemplate(1, s_version1, Windows);
+        await workspace.Install();
+        File.Delete(Path.Combine(workspace.Prefix, TemplateFileList.FileName));
+        PrefixWorkspace.Write(workspace.Prefix, "drive_c/windows/system32/a.dll.paneport-tmp", "half");
+        workspace.MakeTemplate(2, s_version2, Windows);
+
+        var result = await workspace.Install();
+
+        Assert.Equal(PrefixInstallOutcome.Updated, result.Outcome);
+        var tree = PrefixWorkspace.Tree(workspace.Prefix);
+        Assert.Contains("drive_c/windows/system32/old.dll=old", tree);
+        Assert.DoesNotContain(tree, entry => entry.Contains(".paneport-tmp", StringComparison.Ordinal));
+        Assert.Contains("drive_c/windows/system32/new.dll", workspace.ListOf());
+    }
+
+    // R53BUILD-5: the clones of the materialized files are the bulk of an install, and they stop
+    // in the middle as well as the copies of the template's own files.
+    [Fact]
+    public async Task AFirstInstallThatStopsInTheMiddleOfMaterializingLeavesNoPrefixAndTheNextRunCompletesIt()
+    {
+        using var workspace = new PrefixWorkspace();
+        MakeThreeMaterialized(workspace, 1, "v1");
+
+        var failed = await workspace.Install(new FlakyPrefixFiles(failAfterClones: 1));
+
+        Assert.Equal(PrefixInstallOutcome.Failed, failed.Outcome);
+        Assert.Equal("IOException", failed.FailureReason);
+        Assert.False(Directory.Exists(workspace.Prefix));
+
+        var result = await workspace.Install();
+
+        Assert.Equal(PrefixInstallOutcome.Installed, result.Outcome);
+        var tree = PrefixWorkspace.Tree(workspace.Prefix);
+        Assert.Contains("drive_c/windows/system32/one.dll=one v1", tree);
+        Assert.Contains("drive_c/windows/system32/two.dll=two v1", tree);
+        Assert.Contains("drive_c/windows/system32/three.dll=three v1", tree);
+        Assert.DoesNotContain(tree, entry => entry.Contains(".paneport-tmp", StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public async Task AnUpdateThatStopsInTheMiddleOfMaterializingKeepsTheOldMarkerAndTheNextRunCompletesIt()
+    {
+        using var workspace = new PrefixWorkspace();
+        MakeThreeMaterialized(workspace, 1, "v1");
+        await workspace.Install();
+        PrefixWorkspace.Write(workspace.Prefix, "drive_c/windows/system32/guest.dll", "guest");
+        MakeThreeMaterialized(workspace, 2, "v2");
+
+        var failed = await workspace.Install(new FlakyPrefixFiles(failAfterClones: 1));
+
+        Assert.Equal(PrefixInstallOutcome.Failed, failed.Outcome);
+        Assert.True(TemplateMarker.TryParse(File.ReadAllBytes(Path.Combine(workspace.Prefix, TemplateMarker.FileName)), out var stillOld, out _));
+        Assert.Equal(1, stillOld!.Version);
+
+        // The interrupted clone left a temporary file or a half-replaced set; the next run repeats all of it.
+        var result = await workspace.Install();
+
+        Assert.Equal(PrefixInstallOutcome.Updated, result.Outcome);
+        var tree = PrefixWorkspace.Tree(workspace.Prefix);
+        Assert.Contains("drive_c/windows/system32/one.dll=one v2", tree);
+        Assert.Contains("drive_c/windows/system32/two.dll=two v2", tree);
+        Assert.Contains("drive_c/windows/system32/three.dll=three v2", tree);
+        Assert.Contains("drive_c/windows/system32/guest.dll=guest", tree);
+        Assert.DoesNotContain(tree, entry => entry.Contains(".paneport-tmp", StringComparison.Ordinal));
+    }
+
+    private static void MakeThreeMaterialized(PrefixWorkspace workspace, int version, string label) =>
+        workspace.MakeMaterializedTemplate(
+            version,
+            version == 1 ? s_version1 : s_version2,
+            new Dictionary<string, string>
+            {
+                ["drive_c/windows/system32/one.dll"] = "aarch64-windows/one.dll",
+                ["drive_c/windows/system32/two.dll"] = "aarch64-windows/two.dll",
+                ["drive_c/windows/system32/three.dll"] = "aarch64-windows/three.dll",
+            },
+            new Dictionary<string, string>
+            {
+                ["aarch64-windows/one.dll"] = "one " + label,
+                ["aarch64-windows/two.dll"] = "two " + label,
+                ["aarch64-windows/three.dll"] = "three " + label,
+            },
+            Windows);
+
     [Theory]
     [InlineData("")]
     [InlineData("../shared")]

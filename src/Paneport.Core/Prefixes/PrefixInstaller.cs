@@ -157,6 +157,7 @@ public sealed class PrefixInstaller : IPrefixInstaller, IDisposable
         // A source that the bundle lacks fails the install before anything is copied.
         CheckSources(template.MaterializedFiles);
         _files.CreateDirectory(staging);
+        var copied = new List<PrefixEntry>();
         foreach (var entry in _files.List(_templateFolder))
         {
             cancellationToken.ThrowIfCancellationRequested();
@@ -166,12 +167,17 @@ public sealed class PrefixInstaller : IPrefixInstaller, IDisposable
             }
 
             CopyEntry(entry, Resolve(staging, entry.Path));
+            copied.Add(entry);
         }
 
         Materialize(template.MaterializedFiles, staging, replaceFiles: false, cancellationToken);
 
-        // The marker goes in last, then the folder gets its name in one step: a prefix under its
-        // name is always whole.
+        // The list of what the template put here goes in before the marker, so that a later update
+        // removes nothing else. Then the marker, then the folder gets its name in one step: a prefix
+        // under its name is always whole.
+        _files.WriteAllBytes(
+            Path.Combine(staging, TemplateFileList.FileName),
+            TemplateFileList.Write(OwnedPaths(copied, template.MaterializedFiles)));
         _files.WriteAllBytes(Path.Combine(staging, TemplateMarker.FileName), templateBytes);
         _files.MoveDirectory(staging, target);
         _log.Write(LogLevel.Information, LogSource, $"Installed {shown} from template version {template.Version}.");
@@ -257,25 +263,73 @@ public sealed class PrefixInstaller : IPrefixInstaller, IDisposable
         // The materialized files are copied again like the template's own, each through a temporary file.
         Materialize(materialized, target, replaceFiles: true, cancellationToken);
 
-        // What the template no longer has under those folders goes: dropped files, and the
-        // temporary files of an interrupted update. A folder goes once it is empty.
-        var kept = templateEntries.Select(entry => entry.Path).ToHashSet(StringComparer.Ordinal);
-        kept.UnionWith(materialized.Select(file => file.Path));
-        var stale = _files.List(target).Where(entry => inScope(entry.Path) && !kept.Contains(entry.Path)).ToList();
-        foreach (var entry in stale.Where(entry => entry.Kind != PrefixEntryKind.Directory))
+        // What the previous template put here and the new one no longer has goes, and so do the
+        // temporary files of an interrupted update. Nothing else under those folders is touched: the
+        // files that a guest or a runtime component installed there are not on the list. A folder goes
+        // once it is empty. A prefix with no list (made before the list existed) loses nothing but
+        // temporary files.
+        var owned = OwnedPaths(templateEntries, materialized);
+        var previous = new HashSet<string>(StringComparer.Ordinal);
+        var listPath = Path.Combine(target, TemplateFileList.FileName);
+        if (_files.FileExists(listPath) && !TemplateFileList.TryParse(_files.ReadAllBytes(listPath), out previous))
         {
-            cancellationToken.ThrowIfCancellationRequested();
-            _files.DeleteFile(Resolve(target, entry.Path));
+            _log.Write(LogLevel.Warning, LogSource, "The prefix's list of template files is not valid; no old file is removed.");
         }
 
-        foreach (var entry in stale.Where(entry => entry.Kind == PrefixEntryKind.Directory).OrderByDescending(entry => entry.Path, StringComparer.Ordinal))
+        var present = _files.List(target).Where(entry => inScope(entry.Path)).ToDictionary(entry => entry.Path, StringComparer.Ordinal);
+        var dropped = previous
+            .Where(path => !owned.Contains(path) && inScope(path.TrimEnd('/')) && present.ContainsKey(path.TrimEnd('/')))
+            .ToList();
+        var leftovers = present.Values
+            .Where(entry => entry.Kind == PrefixEntryKind.File && entry.Path.EndsWith(TemporarySuffix, StringComparison.Ordinal))
+            .Select(entry => entry.Path);
+        foreach (var path in dropped.Where(path => !path.EndsWith('/')).Concat(leftovers))
         {
-            _files.DeleteDirectoryIfEmpty(Resolve(target, entry.Path));
+            cancellationToken.ThrowIfCancellationRequested();
+
+            // A path that the list names as a file but that is a folder now is the guest's.
+            if (present.TryGetValue(path, out var entry) && entry.Kind != PrefixEntryKind.Directory)
+            {
+                _files.DeleteFile(Resolve(target, path));
+            }
         }
+
+        foreach (var path in dropped.Where(path => path.EndsWith('/')).OrderByDescending(path => path, StringComparer.Ordinal))
+        {
+            _files.DeleteDirectoryIfEmpty(Resolve(target, path.TrimEnd('/')));
+        }
+
+        // The list moves on: what the previous one held outside the replaced folders stays, and the
+        // new template's paths inside them join it.
+        var next = previous.Where(path => !inScope(path.TrimEnd('/'))).Concat(owned);
+        _files.WriteAllBytes(listPath + TemporarySuffix, TemplateFileList.Write(next));
+        _files.ReplaceFile(listPath + TemporarySuffix, listPath);
 
         var installedMarker = Path.Combine(target, TemplateMarker.FileName);
         _files.WriteAllBytes(installedMarker + TemporarySuffix, templateBytes);
         _files.ReplaceFile(installedMarker + TemporarySuffix, installedMarker);
+    }
+
+    // The paths that a template puts into a prefix: its entries (a folder with a trailing slash) and
+    // the materialized files with the folders above them.
+    private static HashSet<string> OwnedPaths(IEnumerable<PrefixEntry> entries, IEnumerable<MaterializedFile> materialized)
+    {
+        var owned = new HashSet<string>(StringComparer.Ordinal);
+        foreach (var entry in entries)
+        {
+            owned.Add(entry.Kind == PrefixEntryKind.Directory ? entry.Path + "/" : entry.Path);
+        }
+
+        foreach (var file in materialized)
+        {
+            owned.Add(file.Path);
+            for (var slash = file.Path.IndexOf('/', StringComparison.Ordinal); slash >= 0; slash = file.Path.IndexOf('/', slash + 1))
+            {
+                owned.Add(file.Path[..(slash + 1)]);
+            }
+        }
+
+        return owned;
     }
 
     // The bundle's wine folder, which holds the sources of the materialized files and the template.

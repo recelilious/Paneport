@@ -678,6 +678,11 @@ internal sealed record Mapping(
                 SourceKind.RepositoryFile,
                 string.Empty,
                 RelativePath(element.GetProperty("repository"), where)),
+            ["lines", "repository"] => new TextSource(
+                SourceKind.RepositoryFile,
+                string.Empty,
+                RelativePath(element.GetProperty("repository"), where),
+                LinesOf(element, where, element.GetProperty("repository").GetString() ?? string.Empty)),
             ["sha256", "upstream"] or ["lines", "sha256", "upstream"] or ["sha256", "terms", "upstream"]
                 or ["lines", "sha256", "terms", "upstream"] => UpstreamSource(element, where),
             _ when keys.Contains("terms", StringComparer.Ordinal) && !keys.Contains("upstream", StringComparer.Ordinal)
@@ -689,6 +694,17 @@ internal sealed record Mapping(
         };
     }
 
+    // The member "lines" of a text: [first, last], two line numbers from 1, the first not after the last.
+    private static LineRange LinesOf(JsonElement element, string where, string name) =>
+        element.GetProperty("lines") is { ValueKind: JsonValueKind.Array } range && range.GetArrayLength() == 2
+            && range[0].ValueKind == JsonValueKind.Number && range[1].ValueKind == JsonValueKind.Number
+            && range[0].TryGetInt32(out var first) && range[1].TryGetInt32(out var last) && first >= 1
+            && last >= first
+                ? new LineRange(first, last)
+                : throw new InvalidDataException(
+                    $"{where}: \"lines\" of {name} must be [first, last], two line numbers from 1, the first not "
+                        + "after the last.");
+
     private static TextSource UpstreamSource(JsonElement element, string where)
     {
         var url = Text(element.GetProperty("upstream"), where);
@@ -698,18 +714,7 @@ internal sealed record Mapping(
                 ? text
                 : throw new InvalidDataException(
                     $"{where}: the SHA-256 of {url} must be 64 lowercase hexadecimal digits.");
-        LineRange? lines = null;
-        if (element.TryGetProperty("lines", out var range))
-        {
-            lines = range is { ValueKind: JsonValueKind.Array } && range.GetArrayLength() == 2
-                && range[0].ValueKind == JsonValueKind.Number && range[1].ValueKind == JsonValueKind.Number
-                && range[0].TryGetInt32(out var first) && range[1].TryGetInt32(out var last) && first >= 1
-                && last >= first
-                    ? new LineRange(first, last)
-                    : throw new InvalidDataException(
-                        $"{where}: \"lines\" of {url} must be [first, last], two line numbers from 1, the first not "
-                            + "after the last.");
-        }
+        LineRange? lines = element.TryGetProperty("lines", out _) ? LinesOf(element, where, url) : null;
 
         string? terms = null;
         if (element.TryGetProperty("terms", out var carried))
@@ -912,6 +917,94 @@ internal static partial class UpstreamUrl
         }
 
         // The last notice line keeps any white space at its end as upstream wrote it.
+        var last = range.Last;
+        while (last >= range.First && string.IsNullOrWhiteSpace(lines[last - 1]))
+        {
+            last--;
+        }
+
+        return last >= range.First
+            ? string.Join('\n', lines[(range.First - 1)..last]) + "\n"
+            : throw new InvalidDataException(
+                $"the lines {range.First} to {range.Last} of {name} are blank, so they hold no notice.");
+    }
+
+    // Lines First to Last of a file of the repository, which hold whole comments anywhere in the file,
+    // such as a notice below the code that it covers: each line is blank, a "//" comment, or part of a
+    // /* */ comment that starts at the beginning of a line, ends at the end of a line and closes inside
+    // the range, so that no code ships as a notice. The refusals of Lines for line terminators and
+    // line splices apply too. The text ends as Lines ends it.
+    public static string CommentLines(string text, LineRange range, string name)
+    {
+        var lines = text[..^1].Split('\n');
+        if (range.Last > lines.Length)
+        {
+            throw new InvalidDataException(
+                $"the lines {range.First} to {range.Last} run past the end of {name}, which has {lines.Length} lines.");
+        }
+
+        const string Rule = "a range holds whole comments, so that no code ships as a notice.";
+        var inComment = false;
+        for (var number = range.First; number <= range.Last; number++)
+        {
+            var raw = lines[number - 1];
+            if (raw.IndexOfAny(s_lineTerminators) >= 0)
+            {
+                throw new InvalidDataException(
+                    $"line {number} of {name} holds NEL, LS or PS, which end a line in C#; {Rule}");
+            }
+
+            if (raw.TrimEnd().EndsWith('\\') || raw.Contains("??/", StringComparison.Ordinal))
+            {
+                throw new InvalidDataException(
+                    $"line {number} of {name} ends in a backslash or holds ??/, which C splices with the next line; {Rule}");
+            }
+
+            var line = raw.Trim();
+            if (inComment)
+            {
+                var end = line.IndexOf("*/", StringComparison.Ordinal);
+                if (end < 0)
+                {
+                    continue;
+                }
+
+                inComment = false;
+                line = line[(end + 2)..];
+            }
+            else if (line.StartsWith("/*", StringComparison.Ordinal))
+            {
+                var end = line.IndexOf("*/", 2, StringComparison.Ordinal);
+                if (end < 0)
+                {
+                    inComment = true;
+                    continue;
+                }
+
+                line = line[(end + 2)..];
+            }
+            else if (line.Length > 0 && !line.StartsWith("//", StringComparison.Ordinal))
+            {
+                throw new InvalidDataException($"line {number} of {name} is neither a comment nor blank; {Rule}");
+            }
+            else
+            {
+                continue;
+            }
+
+            // What follows the end of a /* */ comment on its line: nothing.
+            if (line.Length > 0)
+            {
+                throw new InvalidDataException($"line {number} of {name} holds text after a comment; {Rule}");
+            }
+        }
+
+        if (inComment)
+        {
+            throw new InvalidDataException(
+                $"a comment in the lines {range.First} to {range.Last} of {name} is not closed in the range; {Rule}");
+        }
+
         var last = range.Last;
         while (last >= range.First && string.IsNullOrWhiteSpace(lines[last - 1]))
         {
@@ -1808,7 +1901,11 @@ internal static partial class Notices
                 default:
                     sources.Add(source.Value);
                     return TextFile.Read(Path.Combine(configuration.Root, source.Value)) is { } fileText
-                        ? new TextBlock($"{source.Value} in Paneport's source tree", fileText)
+                        ? source.Lines is { } range
+                            ? new TextBlock(
+                                $"lines {range.First} to {range.Last} of {source.Value} in Paneport's source tree",
+                                UpstreamUrl.CommentLines(fileText, range, source.Value))
+                            : new TextBlock($"{source.Value} in Paneport's source tree", fileText)
                         : Fail(failures, $"{missing} {source.Value} does not exist in the repository.");
             }
         }
@@ -3642,6 +3739,14 @@ internal static partial class SelfTest
                 && Rejects(() => UpstreamUrl.Lines("/* a */ int x;\n", new LineRange(1, 1), "f"))
                 && Rejects(() => UpstreamUrl.Lines("/* a\n */ int x;\n", new LineRange(1, 2), "f")),
             "a range takes the lines of a /* */ comment, and refuses a line outside a comment and code after */");
+        const string BelowCode = "#include <a.h>\nint x;\n/*\n * Notice.\n */\n// Another.\nint y;\n/* a */ int z;\n";
+        tally.Expect(
+            UpstreamUrl.CommentLines(BelowCode, new LineRange(3, 6), "f") == "/*\n * Notice.\n */\n// Another.\n"
+                && Rejects(() => UpstreamUrl.CommentLines(BelowCode, new LineRange(2, 5), "f"))
+                && Rejects(() => UpstreamUrl.CommentLines(BelowCode, new LineRange(3, 4), "f"))
+                && Rejects(() => UpstreamUrl.CommentLines(BelowCode, new LineRange(8, 8), "f"))
+                && Rejects(() => UpstreamUrl.CommentLines(BelowCode, new LineRange(3, 9), "f")),
+            "a repository range takes whole comments below code, and refuses code, a comment that is not closed in the range, text after */ and a range past the end");
         char[] terminators = [(char)0x85, (char)0x2028, (char)0x2029];
         string[] terminated = [.. terminators.Select(terminator => $"// a{terminator}int x;\n")];
         tally.Expect(

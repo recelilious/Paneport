@@ -37,13 +37,48 @@
     },
     {
       "path": "wine/aarch64-windows/libarm64ecfex.dll",
-      "components": ["FEX-Emu"],
-      "note": "FEX's ARM64EC module, the emulator of x86-64 code, which Wine loads by name. It comes before the rule for the folder, since the first rule that matches a file attributes it. The runtime libraries that llvm-mingw links into it come with the coverage review of M9.1 and the register rows of C-0003 section 6 (LLVM runtime libraries, mingw-w64 runtime)."
+      "components": [
+        "FEX-Emu",
+        "fmt 12.2.1",
+        "xxHash",
+        "range-v3",
+        "unordered_dense",
+        "rpmalloc",
+        "cpp-optparse",
+        "tiny-json",
+        "VIXL's utilities",
+        "SoftFloat 3e",
+        "Cephes (FEX-Emu's copy)",
+        "musl's libm and C library code"
+      ],
+      "note": "FEX's ARM64EC module, the emulator of x86-64 code, which Wine loads by name. It comes before the rule for the folder, since the first rule that matches a file attributes it. It carries the third-party code that C-0003 section 6 registers for FEX-Emu (fmt, xxHash, range-v3, unordered_dense, rpmalloc, cpp-optparse, tiny-json, VIXL's utilities, SoftFloat, Cephes and the musl code), each with the notices that its texts hold; a notice too many is the accepted way to err, as in the main executable's rule. The texts of the submodules come from the folders that the ios job fetches. The public-domain and CC0 parts (LoadConfig.S, SplitMix64) need no notice. The runtime libraries that llvm-mingw links into it come with the coverage review of M9.1 and the register rows of C-0003 section 6 (LLVM runtime libraries, mingw-w64 runtime)."
     },
     {
       "path": "wine/aarch64-windows/**",
-      "components": ["Wine"],
-      "note": "Wine's PE modules, the ARM64 and ARM64X files of its build, which the runtime job tested (C-0009 section 4). They carry the code of the libraries that Wine builds for its PE side, such as zlib, libpng, libjpeg, LittleCMS, libxml2 and vkd3d, and the runtime libraries of llvm-mingw, whose notices the coverage review of M9.1 adds as components of their own, with the register rows that C-0003 section 6 gets for them."
+      "components": [
+        "Wine",
+        "Capstone",
+        "FAudio",
+        "FFmpeg 8.1.1",
+        "FluidSynth",
+        "GSM",
+        "ICU",
+        "jxrlib",
+        "libjpeg",
+        "libpng",
+        "libtiff",
+        "libxml2",
+        "libxslt",
+        "Little CMS",
+        "LLVM's libc++, libc++abi, libunwind and compiler-rt as Wine bundles them",
+        "mpg123",
+        "musl's libm and C library code",
+        "OpenLDAP",
+        "SymCrypt",
+        "vkd3d",
+        "zlib"
+      ],
+      "note": "Wine's PE modules, the ARM64 and ARM64X files of its build, which the runtime job tested (C-0009 section 4). They carry the code of the libraries that Wine builds for its PE side, the components of C-0003 section 6 that its rows put in Wine's libs folders, each with the notices that its texts hold; a module holds some of them, and a notice too many is the accepted way to err, as in the main executable's rule. SQLite is public domain, and its blessing asks for no notice. The runtime libraries of llvm-mingw, whose notices the coverage review of M9.1 adds as components of their own, are not here yet."
     },
     {
       "path": "wine/nls/**",
@@ -238,6 +273,181 @@
         { "package": "SkiaSharp.NativeAssets.iOS", "file": "THIRD-PARTY-NOTICES.txt" }
       ],
       "note": "The native-asset package lists the further components of the native library in its THIRD-PARTY-NOTICES.txt (C-0003 section 6)."
+    },
+    "Capstone": {
+      "texts": [
+        { "repository": "external/Paneport-wine/libs/capstone/LICENSE.TXT" },
+        { "repository": "external/Paneport-wine/libs/capstone/LICENSE_LLVM.TXT" }
+      ],
+      "note": "The disassembly library in Wine's libs/capstone: its own BSD-3-Clause license, and the NCSA license of the 28 files that come from LLVM, whose notice and disclaimers go into the documentation that comes with a binary (C-0003 section 5)."
+    },
+    "FAudio": {
+      "texts": [{ "repository": "external/Paneport-wine/libs/faudio/LICENSE" }],
+      "note": "The Zlib license of the XAudio2 implementation in Wine's libs/faudio."
+    },
+    "FFmpeg 8.1.1": {
+      "texts": [
+        { "repository": "external/Paneport-wine/libs/ffmpeg/LICENSE.md" },
+        { "repository": "external/Paneport-wine/COPYING.LIB" },
+        { "repository": "external/Paneport-wine/libs/ffmpeg/libavutil/avsscanf.c", "lines": [1, 22] },
+        { "repository": "external/Paneport-wine/libs/ffmpeg/libavutil/fixed_dsp.c", "lines": [1, 46] },
+        { "repository": "external/Paneport-wine/libs/ffmpeg/libavutil/uuid.c", "lines": [22, 50] },
+        { "repository": "external/Paneport-wine/libs/ffmpeg/libavutil/adler32.c", "lines": [1, 22] },
+        { "repository": "external/Paneport-wine/libs/ffmpeg/libavutil/libm.h", "lines": [94, 122] }
+      ],
+      "note": "FFmpeg is LGPL-2.1-or-later, whose full terms are Wine's COPYING.LIB (C-0003 section 3). The notices of the files that keep their authors' own come from their headers: MIT for avsscanf.c (musl), BSD-3-Clause for fixed_dsp.c, whose notice in fixed_dsp.h is the same text, and for the code of uuid.c that is Theodore Ts'o's, Zlib for adler32.c, and BSL-1.0 for the code of libm.h that is Boost's. x86/x86inc.asm, whose ISC notice the register names, is x86 assembler, which the ARM64 and ARM64EC builds do not assemble. libavutil/aarch64/crc.S is not in the build (C-0003 section 4)."
+    },
+    "FluidSynth": {
+      "texts": [
+        { "repository": "external/Paneport-wine/libs/fluidsynth/COPYING.md" },
+        { "repository": "external/Paneport-wine/COPYING.LIB" }
+      ],
+      "note": "LGPL-2.1-or-later; Wine's COPYING.LIB holds the full terms (C-0003 section 3)."
+    },
+    "GSM": {
+      "texts": [{ "repository": "external/Paneport-wine/libs/gsm/COPYRIGHT" }],
+      "note": "The TU-Berlin-2.0 notice of the speech codec in Wine's libs/gsm, which stays in all copies."
+    },
+    "ICU": {
+      "texts": [
+        { "repository": "external/Paneport-wine/libs/icucommon/LICENSE" },
+        { "repository": "external/Paneport-wine/libs/icui18n/LICENSE" }
+      ],
+      "note": "The Unicode-DFS-2016 and ICU notices of Wine's libs/icucommon and libs/icui18n; the second also holds the BSD-3-Clause notice of Google's double-conversion."
+    },
+    "jxrlib": {
+      "texts": [{ "repository": "external/Paneport-wine/libs/jxr/LICENSE" }],
+      "note": "The BSD-2-Clause license of the JPEG XR library in Wine's libs/jxr."
+    },
+    "libjpeg": {
+      "texts": [{ "repository": "external/Paneport-wine/libs/jpeg/LICENSE" }],
+      "credit": "This software is based in part on the work of the Independent JPEG Group.",
+      "note": "The license of the Independent JPEG Group in Wine's libs/jpeg. Its condition for a distribution of executables only is that the accompanying documentation states that the software is based in part on the work of the Independent JPEG Group, which the credit does; no author's or company's name is used in advertising."
+    },
+    "libpng": {
+      "texts": [{ "repository": "external/Paneport-wine/libs/png/LICENSE" }],
+      "note": "The libpng-2.0 license of Wine's libs/png."
+    },
+    "libtiff": {
+      "texts": [
+        { "repository": "external/Paneport-wine/libs/tiff/COPYRIGHT" },
+        { "repository": "external/Paneport-wine/libs/tiff/libtiff/tif_luv.c", "lines": [1, 23] },
+        { "repository": "external/Paneport-wine/libs/tiff/libtiff/tif_pixarlog.c", "lines": [1, 23] },
+        { "repository": "external/Paneport-wine/libs/tiff/libtiff/tif_hash_set.c", "lines": [1, 27] },
+        { "repository": "external/Paneport-wine/libs/tiff/libtiff/tif_lzw.c", "lines": [1444, 1463] }
+      ],
+      "note": "The libtiff license of Wine's libs/tiff, with the two files that add the names of Greg Ward Larson and Pixar (tif_luv.c and tif_pixarlog.c), the MIT notice of tif_hash_set.c and tif_hash_set.h, and the notice of the University of California in tif_lzw.c, whose acknowledgment that the University of California, Berkeley developed the software is kept here (C-0003 section 6; for advertising materials Paneport relies on the University's withdrawal of its advertising clause). tif_fax3.c says that it derives, with permission, from Frank Cringle's code, with no license text."
+    },
+    "libxml2": {
+      "texts": [
+        { "repository": "external/Paneport-wine/libs/xml2/COPYING" },
+        { "repository": "external/Paneport-wine/libs/xml2/list.c", "lines": [1, 16] },
+        { "repository": "external/Paneport-wine/libs/xml2/dict.c", "lines": [1, 17] },
+        { "repository": "external/Paneport-wine/libs/xml2/timsort.h", "lines": [1, 32] }
+      ],
+      "note": "The MIT license of Wine's libs/xml2, the ISC-style notices of list.c and dict.c, and the MIT notice of timsort.h."
+    },
+    "libxslt": {
+      "texts": [
+        { "repository": "external/Paneport-wine/libs/xslt/COPYING" },
+        { "repository": "external/Paneport-wine/libs/xslt/libxslt/trio.h", "lines": [1, 20] },
+        { "repository": "external/Paneport-wine/libs/xslt/libxslt/triodef.h", "lines": [1, 16] }
+      ],
+      "note": "The license of Wine's libs/xslt, and the notices of Bjorn Reese and Daniel Stenberg in trio.h and triodef.h."
+    },
+    "Little CMS": {
+      "texts": [{ "repository": "external/Paneport-wine/libs/lcms2/COPYING" }],
+      "note": "The MIT license of Wine's libs/lcms2."
+    },
+    "LLVM's libc++, libc++abi, libunwind and compiler-rt as Wine bundles them": {
+      "texts": [
+        { "repository": "external/Paneport-wine/libs/c++/LICENSE.TXT" },
+        { "repository": "external/Paneport-wine/libs/c++/CREDITS.TXT" },
+        { "repository": "external/Paneport-wine/libs/c++abi/LICENSE.TXT" },
+        { "repository": "external/Paneport-wine/libs/c++abi/CREDITS.TXT" },
+        { "repository": "external/Paneport-wine/libs/unwind/LICENSE.TXT" },
+        { "repository": "external/Paneport-wine/libs/compiler-rt/LICENSE.TXT" }
+      ],
+      "note": "The licenses and credits of the LLVM libraries that Wine's libs/c++, libs/c++abi, libs/unwind and libs/compiler-rt carry, used under the MIT license. The libraries that llvm-mingw links in are another component, which the coverage review of M9.1 adds."
+    },
+    "mpg123": {
+      "texts": [
+        { "repository": "external/Paneport-wine/libs/mpg123/LICENSE" },
+        { "repository": "external/Paneport-wine/COPYING.LIB" }
+      ],
+      "note": "LGPL-2.1-only; Wine's COPYING.LIB holds the full terms (C-0003 section 3)."
+    },
+    "musl's libm and C library code": {
+      "texts": [{ "repository": "external/Paneport-wine/libs/musl/COPYRIGHT" }],
+      "note": "The COPYRIGHT file of the musl code in Wine's libs/musl, which holds musl's MIT text, the SunPro notice and the BSD-2-Clause notice. FEX-Emu's copy in Source/Windows/Common/CRT/Musl is MIT and takes the MIT text from this file."
+    },
+    "OpenLDAP": {
+      "texts": [
+        { "repository": "external/Paneport-wine/libs/ldap/LICENSE" },
+        { "repository": "external/Paneport-wine/libs/ldap/COPYRIGHT" },
+        { "repository": "external/Paneport-wine/libs/ldap/libldap/modrdn.c", "lines": [1, 25] },
+        { "repository": "external/Paneport-wine/libs/ldap/include/ldap_queue.h", "lines": [1, 55] }
+      ],
+      "note": "The OpenLDAP Public License 2.8 of Wine's libs/ldap and its COPYRIGHT, which holds the University of Michigan's notice (the notice is preserved and due credit is given to the University of Michigan at Ann Arbor), the notice of Juan C. Gomez in libldap/modrdn.c, and the four-clause BSD text of the University of California in include/ldap_queue.h, whose acknowledgment is kept, under the University's withdrawal of its advertising clause (C-0003 section 6)."
+    },
+    "SymCrypt": {
+      "texts": [{ "repository": "external/Paneport-wine/libs/symcrypt/LICENSE.txt" }],
+      "note": "The MIT license of Wine's libs/symcrypt."
+    },
+    "vkd3d": {
+      "texts": [
+        { "repository": "external/Paneport-wine/libs/vkd3d/COPYING" },
+        { "repository": "external/Paneport-wine/COPYING.LIB" },
+        { "repository": "external/Paneport-wine/libs/vkd3d/include/vulkan/spirv.h", "lines": [1, 25] },
+        { "repository": "external/Paneport-wine/libs/vkd3d/include/vulkan/GLSL.std.450.h", "lines": [1, 25] },
+        { "repository": "external/Paneport-wine/libs/vkd3d/include/private/spirv_grammar.h", "lines": [1, 29] },
+        { "repository": "external/Paneport-wine/libs/vkd3d/libs/vkd3d-shader/hlsl.h", "lines": [27, 51] }
+      ],
+      "note": "vkd3d in Wine's libs/vkd3d, not vkd3d-proton: LGPL-2.1-or-later with Wine's COPYING.LIB as the full terms (C-0003 section 3), the MIT-Khronos-old notices of the SPIR-V headers and grammar, and the MIT notice of Intel in hlsl.h."
+    },
+    "zlib": {
+      "texts": [{ "repository": "external/Paneport-wine/libs/zlib/LICENSE" }],
+      "note": "The Zlib license of Wine's libs/zlib."
+    },
+    "fmt 12.2.1": {
+      "texts": [{ "repository": "external/Paneport-FEX/External/fmt/LICENSE" }],
+      "note": "FEX-Emu's submodule External/fmt, which the ios job fetches."
+    },
+    "xxHash": {
+      "texts": [{ "repository": "external/Paneport-FEX/External/xxhash/LICENSE" }],
+      "note": "FEX-Emu's submodule External/xxhash, which the ios job fetches. The LICENSE file holds the BSD-2-Clause text of the library; the GPL-2.0 files of its cli/ and tests/ are not built and not shipped (C-0003 section 4)."
+    },
+    "range-v3": {
+      "texts": [{ "repository": "external/Paneport-FEX/External/range-v3/LICENSE.txt" }],
+      "note": "FEX-Emu's submodule External/range-v3, which the ios job fetches. Its LICENSE.txt holds the Boost Software License, the libc++ license (NCSA and MIT) and the notices of Stepanov and McJones, of Hewlett-Packard and of Silicon Graphics."
+    },
+    "unordered_dense": {
+      "texts": [{ "repository": "external/Paneport-FEX/External/unordered_dense/LICENSE" }],
+      "note": "FEX-Emu's submodule External/unordered_dense, which the ios job fetches."
+    },
+    "rpmalloc": {
+      "texts": [{ "repository": "external/Paneport-FEX/External/rpmalloc/LICENSE" }],
+      "note": "FEX-Emu's submodule External/rpmalloc, which the ios job fetches; used under the 0BSD terms of its LICENSE."
+    },
+    "cpp-optparse": {
+      "texts": [{ "repository": "external/Paneport-FEX/Source/Common/cpp-optparse/LICENSE" }],
+      "note": "FEX-Emu's submodule Source/Common/cpp-optparse, which the ios job fetches."
+    },
+    "tiny-json": {
+      "texts": [{ "repository": "external/Paneport-FEX/External/tiny-json/LICENSE" }],
+      "note": "The MIT license of the copy of tiny-json in FEX-Emu's External/tiny-json."
+    },
+    "VIXL's utilities": {
+      "texts": [{ "repository": "external/Paneport-FEX/CodeEmitter/CodeEmitter/VixlUtils.inl", "lines": [1, 27] }],
+      "note": "The BSD-3-Clause notice of VIXL's authors, which FEX-Emu's VixlUtils.inl carries."
+    },
+    "SoftFloat 3e": {
+      "texts": [{ "repository": "external/Paneport-FEX/External/SoftFloat-3e/include/SoftFloat-3e/softfloat.h", "lines": [2, 35] }],
+      "note": "The BSD-3-Clause notice of John R. Hauser and the University of California in the header of FEX-Emu's copy of SoftFloat."
+    },
+    "Cephes (FEX-Emu's copy)": {
+      "texts": [{ "repository": "external/Paneport-FEX/External/cephes/LICENSE" }],
+      "note": "The permission of Cephes' author and its readme text that FEX-Emu's External/cephes/LICENSE holds (C-0003 section 5)."
     },
     "Wine": {
       "texts": [

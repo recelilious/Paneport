@@ -226,11 +226,21 @@ static bool check_drive_and_folder(struct pp_test_run *run, const char *area, wc
     wchar_t profile[PP_FILE_IO_PATH_MAX];
     DWORD name_length = GetEnvironmentVariableW(L"USERNAME", name, PP_FILE_IO_PATH_MAX);
     DWORD profile_length = GetEnvironmentVariableW(L"USERPROFILE", profile, PP_FILE_IO_PATH_MAX);
-    bool user = name_length > 0U && name_length < PP_FILE_IO_PATH_MAX &&
-                _wcsicmp(name, L"paneport") == 0 && profile_length > 0U &&
-                profile_length < PP_FILE_IO_PATH_MAX && profile_length > 9U &&
-                towupper(profile[0]) == L'C' && profile[1] == L':' &&
-                _wcsicmp(profile + profile_length - 9U, L"\\paneport") == 0;
+    bool user = false;
+    if (name_length > 0U && name_length < PP_FILE_IO_PATH_MAX && profile_length > 9U &&
+        profile_length < PP_FILE_IO_PATH_MAX) {
+        unsigned matches = 0U;
+        if (_wcsicmp(name, L"paneport") == 0) {
+            matches++;
+        }
+        if (towupper(profile[0]) == L'C' && profile[1] == L':') {
+            matches++;
+        }
+        if (_wcsicmp(profile + profile_length - 9U, L"\\paneport") == 0) {
+            matches++;
+        }
+        user = matches == 3U;
+    }
     if (user) {
         pp_test_line(run, "%s: the user is paneport, with its profile folder", area);
     } else {

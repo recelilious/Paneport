@@ -104,7 +104,8 @@ typedef struct pp_session_config_t {
      * The session's environment variables, as a block of "NAME=value" strings, each
      * NUL-terminated, ending with an empty string, UTF-8; or NULL for none. A name holds
      * capital letters, digits and underscores, and does not start with a digit. The host copies
-     * the block. At most 64 KiB.
+     * the block. At most 64 KiB. The host adds USER=paneport, the user of the template prefix
+     * (docs/design/runtime-ios.md section 7), unless the block names USER itself.
      */
     const char *environment;
 } pp_session_config_t;

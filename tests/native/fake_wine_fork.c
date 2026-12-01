@@ -88,6 +88,8 @@ static struct {
     char mode[32];
     // What the session named of the runtime's folders, as fake_fork_session_report says.
     char folders[2048];
+    // What the session's environment said of USER, as fake_fork_user_report says.
+    char user[128];
     bool stop_server;
     bool process_running;
     bool terminate;
@@ -121,9 +123,20 @@ static struct {
 
 static void read_mode(const char *environment) {
     (void)snprintf(s_fake.mode, sizeof s_fake.mode, "%s", "normal");
+    (void)snprintf(s_fake.user, sizeof s_fake.user, "count=0 value=-");
     if (environment == NULL) {
         return;
     }
+    // USER, which the fork's set_home_dir reads for the name of the user's profile folder.
+    unsigned users = 0U;
+    const char *user_value = "-";
+    for (const char *entry = environment; *entry != '\0'; entry += strlen(entry) + 1U) {
+        if (strncmp(entry, "USER=", 5U) == 0) {
+            users++;
+            user_value = entry + 5U;
+        }
+    }
+    (void)snprintf(s_fake.user, sizeof s_fake.user, "count=%u value=%s", users, user_value);
     static const char k_name[] = "FAKE_FORK_MODE=";
     for (const char *entry = environment; *entry != '\0'; entry += strlen(entry) + 1U) {
         if (strncmp(entry, k_name, sizeof k_name - 1U) == 0) {
@@ -575,6 +588,8 @@ FAKE_EXPORT int fake_fork_pool_copy(pp_wine_jit_region_t *regions, uint32_t capa
 }
 
 FAKE_EXPORT const char *fake_fork_session_report(void) { return s_fake.folders; }
+
+FAKE_EXPORT const char *fake_fork_user_report(void) { return s_fake.user; }
 
 FAKE_EXPORT int fake_fork_pool_argument_checks(void) {
     const pp_wine_bridge_t *bridge = s_fake.bridge;

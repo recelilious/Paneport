@@ -665,6 +665,35 @@ bool pp_wine_find_runtime(const char *runtime_folder, pp_wine_runtime_t *runtime
     return is_regular_file(runtime->library);
 }
 
+// The user name that the template prefix holds (docs/design/runtime-ios.md section 7): the Wine
+// fork takes the name of the user's profile folder from USER (set_home_dir), and the device's own
+// account would name a folder that the template does not have.
+#define PP_DEFAULT_USER "USER=paneport"
+
+// Copies the caller's environment block into out and adds USER=paneport to it, unless the caller
+// names USER itself. The block was checked: it ends with an empty string within
+// PP_ENVIRONMENT_MAX bytes, and out holds that and the added entry. HOME is left as it is: the
+// fork keeps it for WINEHOMEDIR of the processes' environment and writes it into no file of the
+// prefix, since the session runs no wineboot.
+static void build_environment(const char *block, char *out) {
+    size_t length = 0U;
+    bool has_user = false;
+    if (block != NULL) {
+        while (block[length] != '\0') {
+            if (strncmp(block + length, "USER=", 5U) == 0) {
+                has_user = true;
+            }
+            length += strlen(block + length) + 1U;
+        }
+        memcpy(out, block, length);
+    }
+    if (!has_user) {
+        memcpy(out + length, PP_DEFAULT_USER, sizeof PP_DEFAULT_USER);
+        length += sizeof PP_DEFAULT_USER;
+    }
+    out[length] = '\0';
+}
+
 PP_EXPORT pp_status_t pp_session_start(const pp_session_config_t *config) {
     pp_error_clear();
     pp_status_t status = pp_host_check_main_call("pp_session_start");
@@ -766,11 +795,14 @@ PP_EXPORT pp_status_t pp_session_start(const pp_session_config_t *config) {
 #ifdef PANEPORT_TEST_BUILD
     pp_address_space_session_limits(&address_limit, &address_budget);
 #endif
+    // The environment that the fork applies, valid until the call returns.
+    static char environment[PP_ENVIRONMENT_MAX + sizeof PP_DEFAULT_USER + 1U];
+    build_environment(config->environment, environment);
     const struct wine_paneport_session session = {
         .struct_size = (uint32_t)sizeof(struct wine_paneport_session),
         .architecture = WINE_PANEPORT_ARCH_X86_64,
         .prefix_folder = config->prefix_folder,
-        .environment = config->environment,
+        .environment = environment,
         .address_limit = address_limit,
         .address_budget = address_budget,
         .reservations = reservations,

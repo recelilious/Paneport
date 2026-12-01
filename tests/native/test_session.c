@@ -1230,6 +1230,56 @@ static void fake_report(const fixture_t *fixture, char *report, size_t size) {
     PP_CHECK_EQUAL(dlclose(module), 0);
 }
 
+// What the fake read of USER in the session's environment (fake_wine_fork.c).
+static void fake_user_report(const fixture_t *fixture, char *report, size_t size) {
+    void *module = dlopen(fixture->library, RTLD_NOW | RTLD_NOLOAD);
+    PP_CHECK(module != NULL);
+    void *symbol = dlsym(module, "fake_fork_user_report");
+    PP_CHECK(symbol != NULL);
+    const char *(*function)(void) = NULL;
+    memcpy((void *)&function, (const void *)&symbol, sizeof function);
+    PP_CHECK(snprintf(report, size, "%s", function()) > 0);
+    PP_CHECK_EQUAL(dlclose(module), 0);
+}
+
+// The session's environment holds USER=paneport, the user of the template prefix, when the caller
+// gives none: for no environment at all, and beside the caller's other variables, which stay.
+// The fork's set_home_dir takes the profile folder's name from it, and the device's account
+// would name one that the template lacks.
+static void session_sets_the_template_user(void) {
+    fixture_t fixture;
+    make_fixture(&fixture);
+    start_host();
+    start_session(&fixture, NULL);
+    char report[128];
+    fake_user_report(&fixture, report, sizeof report);
+    PP_CHECK(strcmp(report, "count=1 value=paneport") == 0);
+    stop_host();
+}
+
+static void session_keeps_the_callers_other_variables(void) {
+    fixture_t fixture;
+    make_fixture(&fixture);
+    start_host();
+    start_session(&fixture, "FAKE_FORK_MODE=normal\0OTHER=1\0");
+    char report[128];
+    fake_user_report(&fixture, report, sizeof report);
+    PP_CHECK(strcmp(report, "count=1 value=paneport") == 0);
+    stop_host();
+}
+
+// A caller that names USER keeps its own, and the host adds no second one.
+static void session_keeps_the_callers_user(void) {
+    fixture_t fixture;
+    make_fixture(&fixture);
+    start_host();
+    start_session(&fixture, "USER=tester\0");
+    char report[128];
+    fake_user_report(&fixture, report, sizeof report);
+    PP_CHECK(strcmp(report, "count=1 value=tester") == 0);
+    stop_host();
+}
+
 // A runtime folder that is a Wine install gives the fork the install layout and no folder: the
 // fork finds them from the path of its own library.
 static void install_layout_names_no_folder(void) {
@@ -1339,6 +1389,9 @@ int main(int argc, char **argv) {
         {"shutdown_collects_a_session_that_ended", shutdown_collects_a_session_that_ended},
         {"load_failure_counts_as_run", load_failure_counts_as_run},
         {"configuration_checks", configuration_checks},
+        {"session_sets_the_template_user", session_sets_the_template_user},
+        {"session_keeps_the_callers_other_variables", session_keeps_the_callers_other_variables},
+        {"session_keeps_the_callers_user", session_keeps_the_callers_user},
         {"install_layout_names_no_folder", install_layout_names_no_folder},
         {"framework_layout_names_the_folders", framework_layout_names_the_folders},
         {"runtime_folder_may_end_in_slashes", runtime_folder_may_end_in_slashes},

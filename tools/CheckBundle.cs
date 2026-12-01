@@ -63,6 +63,7 @@ internal static class Cli
         string? summary = null;
         string? template = null;
         string? forbidFile = null;
+        string? wineFolder = null;
         for (var index = 0; index < args.Length; index += 2)
         {
             if (index + 1 >= args.Length)
@@ -87,6 +88,9 @@ internal static class Cli
                 case "--template":
                     template = args[index + 1];
                     break;
+                case "--wine":
+                    wineFolder = args[index + 1];
+                    break;
                 case "--forbid-file":
                     forbidFile = args[index + 1];
                     break;
@@ -106,10 +110,10 @@ internal static class Cli
             var extra = forbidFile is null
                 ? []
                 : File.ReadAllLines(forbidFile).Select(line => line.Trim()).Where(line => line.Length >= 4).ToList();
-            return ReportTemplate(Checker.CheckTemplateFolder(template, templateLayout, extra), summary);
+            return ReportTemplate(Checker.CheckTemplateFolder(template, templateLayout, extra, wineFolder), summary);
         }
 
-        if (forbidFile is not null)
+        if (forbidFile is not null || wineFolder is not null)
         {
             return Usage();
         }
@@ -140,7 +144,7 @@ internal static class Cli
     {
         Console.Error.WriteLine(
             "usage: dotnet run tools/CheckBundle.cs -- --app <app> --flavor main|test [--layout <file>] [--summary <file>]"
-            + " | --template <folder> [--forbid-file <file>] [--layout <file>] [--summary <file>] | --self-test");
+            + " | --template <folder> [--wine <folder>] [--forbid-file <file>] [--layout <file>] [--summary <file>] | --self-test");
         return 2;
     }
 
@@ -242,6 +246,8 @@ internal static class Rules
     public const string TemplateLink = "template-link";
     public const string TemplateUnscanned = "template-unscanned";
     public const string TemplateMarker = "template-marker";
+    public const string TemplateDuplicate = "template-duplicate";
+    public const string TemplateMaterialize = "template-materialize";
 }
 
 // One part of the size report.
@@ -771,7 +777,7 @@ internal static class Checker
         CheckPeFolders(entries, byPath, layout, findings);
         CheckRequiredFiles(byPath, layout, findings);
         CheckTestPrograms(entries, byPath, flavor, layout, findings);
-        CheckTemplate(entries, byPath, layout.Prefix, findings);
+        CheckTemplate(entries, byPath, layout.Prefix, TemplateBundle.FromApp(entries, layout.Prefix.Path), findings);
 
         var components = Sizes(entries, layout);
         return new BundleReport(findings, components);
@@ -1072,7 +1078,7 @@ internal static class Checker
         }
     }
 
-    private static void CheckTemplate(List<Entry> entries, Dictionary<string, Entry> byPath, PrefixRule rule,
+    private static void CheckTemplate(List<Entry> entries, Dictionary<string, Entry> byPath, PrefixRule rule, TemplateBundle? bundle,
         List<Finding> findings)
     {
         if (!byPath.TryGetValue(rule.Path, out var root) || !root.IsDirectory)
@@ -1085,7 +1091,7 @@ internal static class Checker
             return;
         }
 
-        CheckMarker(byPath, rule, findings);
+        CheckMarker(byPath, rule, bundle, findings);
 
         var hostPaths = rule.HostPaths
             .Select(path => (Path: path, Regex: new Regex("(?<![A-Za-z0-9_])" + Regex.Escape(path),
@@ -1127,6 +1133,14 @@ internal static class Checker
                 findings.Add(new Finding(entry.Path, Rules.TemplateLink, "the z: drive maps the host's root"));
             }
 
+            // The bundle holds every PE module of Wine's build already, so the template must not hold a
+            // second copy of one: the installer copies them from the bundle (S4.4.6).
+            if (bundle is not null && bundle.IsDuplicate(entry.FullPath))
+            {
+                findings.Add(new Finding(entry.Path, Rules.TemplateDuplicate, "the file is identical to a PE module of the bundle; the marker's materialize lists it instead"));
+                continue;
+            }
+
             try
             {
                 ScanFile(entry, rule, hostPaths, hostNames, users, computer, findings);
@@ -1142,7 +1156,7 @@ internal static class Checker
     // positive version that is the one that the version file names, a commit of the Wine fork, and
     // the folders that an update replaces as the layout lists them. The state file of the prefix
     // says disable, so that no wineboot updates the prefix. A finding names the marker, never a value.
-    private static void CheckMarker(Dictionary<string, Entry> byPath, PrefixRule rule, List<Finding> findings)
+    private static void CheckMarker(Dictionary<string, Entry> byPath, PrefixRule rule, TemplateBundle? bundle, List<Finding> findings)
     {
         var path = $"{rule.Path}/{rule.MarkerFile}";
         if (!byPath.TryGetValue($"{rule.Path}/.update-timestamp", out var state) || state.IsDirectory || state.IsLink
@@ -1178,9 +1192,41 @@ internal static class Checker
         }
 
         var members = root.EnumerateObject().Select(member => member.Name).Order(StringComparer.Ordinal).ToList();
-        if (!members.SequenceEqual(["replaceOnUpdate", "schema", "version", "wineRevision"]))
+        if (!members.SequenceEqual(["materialize", "replaceOnUpdate", "schema", "version", "wineRevision"]))
         {
-            bad("the marker's members are not schema, version, wineRevision and replaceOnUpdate");
+            bad("the marker's members are not schema, version, wineRevision, replaceOnUpdate and materialize");
+        }
+
+        // The files that the installer copies from the bundle: pairs of relative file paths, each path
+        // once, each source in the bundle's wine folder.
+        if (root.TryGetProperty("materialize", out var list) && list.ValueKind == JsonValueKind.Array)
+        {
+            var seen = new HashSet<string>(StringComparer.Ordinal);
+            var missing = 0;
+            foreach (var item in list.EnumerateArray())
+            {
+                var target = item.ValueKind == JsonValueKind.Object && item.TryGetProperty("path", out var p) && p.ValueKind == JsonValueKind.String ? p.GetString() : null;
+                var from = item.ValueKind == JsonValueKind.Object && item.TryGetProperty("from", out var f) && f.ValueKind == JsonValueKind.String ? f.GetString() : null;
+                if (!IsRelativeFile(target) || !IsRelativeFile(from) || !seen.Add(target!))
+                {
+                    bad("materialize holds an entry that is no pair of relative file paths, or names a path twice");
+                    break;
+                }
+
+                if (bundle is not null && !bundle.SourceExists(from!))
+                {
+                    missing++;
+                }
+            }
+
+            if (missing > 0)
+            {
+                findings.Add(new Finding(path, Rules.TemplateMaterialize, $"{missing} sources of materialize are not in the bundle"));
+            }
+        }
+        else if (root.TryGetProperty("materialize", out _))
+        {
+            bad("the marker's materialize is not a list");
         }
 
         if (!root.TryGetProperty("schema", out var schema) || !schema.TryGetInt32(out var schemaNumber) || schemaNumber != 1)
@@ -1213,17 +1259,23 @@ internal static class Checker
         }
     }
 
+    private static bool IsRelativeFile(string? path) =>
+        !string.IsNullOrEmpty(path)
+        && !path.Contains('\\', StringComparison.Ordinal)
+        && !path.Contains(':', StringComparison.Ordinal)
+        && path.Split('/').All(segment => segment.Length > 0 && segment is not "." and not "..");
+
     // A template folder on its own, with the paths that it would have in the app. The strings in
     // extraForbidden are values of the machine that made it, such as its host name, and are as
     // forbidden as the layout's own.
-    public static BundleReport CheckTemplateFolder(string folder, Layout layout, IReadOnlyList<string> extraForbidden)
+    public static BundleReport CheckTemplateFolder(string folder, Layout layout, IReadOnlyList<string> extraForbidden, string? wineFolder = null)
     {
         var rule = layout.Prefix with { Required = true, ForbiddenStrings = [.. layout.Prefix.ForbiddenStrings, .. extraForbidden] };
         var entries = new List<Entry> { new(rule.Path, Path.GetFullPath(folder), true, false, null, 0) };
         Walk(new DirectoryInfo(folder), rule.Path, entries);
         var byPath = entries.ToDictionary(entry => entry.Path, StringComparer.OrdinalIgnoreCase);
         var findings = new List<Finding>();
-        CheckTemplate(entries, byPath, rule, findings);
+        CheckTemplate(entries, byPath, rule, wineFolder is null ? null : TemplateBundle.FromFolder(wineFolder), findings);
         var component = new Component("template");
         foreach (var entry in entries.Where(entry => !entry.IsDirectory))
         {
@@ -1387,6 +1439,57 @@ internal static class Checker
     }
 }
 
+// What the template is checked against besides itself: the files that the bundle's wine folder
+// holds, where the marker's materialize names its sources, and the hashes of its PE modules, which
+// no file of the template may repeat.
+internal sealed class TemplateBundle
+{
+    private readonly Func<string, bool> _sourceExists;
+    private readonly Lazy<HashSet<string>> _hashes;
+
+    private TemplateBundle(Func<string, bool> sourceExists, Func<IEnumerable<string>> modulePaths)
+    {
+        _sourceExists = sourceExists;
+        _hashes = new Lazy<HashSet<string>>(() => modulePaths()
+            .Where(IsPeFile)
+            .Select(HashOf)
+            .ToHashSet(StringComparer.Ordinal));
+    }
+
+    public static TemplateBundle FromApp(List<Entry> entries, string templatePath)
+    {
+        var files = entries
+            .Where(entry => !entry.IsDirectory && !entry.IsLink && entry.Path.StartsWith("wine/", StringComparison.Ordinal)
+                && !entry.Path.StartsWith(templatePath + "/", StringComparison.Ordinal))
+            .ToList();
+        var paths = files.Select(entry => entry.Path).ToHashSet(StringComparer.OrdinalIgnoreCase);
+        return new TemplateBundle(from => paths.Contains("wine/" + from), () => files.Select(entry => entry.FullPath));
+    }
+
+    public static TemplateBundle FromFolder(string wineFolder) =>
+        new(
+            from => File.Exists(Path.Combine(wineFolder, from.Replace('/', Path.DirectorySeparatorChar))),
+            () => Directory.EnumerateFiles(wineFolder, "*", SearchOption.AllDirectories));
+
+    public bool SourceExists(string from) => _sourceExists(from);
+
+    // Whether a file of the template is a PE image that the bundle's modules hold byte for byte.
+    public bool IsDuplicate(string path) => IsPeFile(path) && _hashes.Value.Contains(HashOf(path));
+
+    private static bool IsPeFile(string path)
+    {
+        using var stream = File.OpenRead(path);
+        var head = Images.ReadAt(stream, 0, 2);
+        return head.Length == 2 && head[0] == (byte)'M' && head[1] == (byte)'Z';
+    }
+
+    private static string HashOf(string path)
+    {
+        using var stream = File.OpenRead(path);
+        return Convert.ToHexString(SHA256.HashData(stream));
+    }
+}
+
 // The self-test builds its bundles in a temporary folder from headers that it writes itself, so
 // that no binary is committed. Every case names what it expects as pairs of a file and a rule.
 internal static class SelfTest
@@ -1493,7 +1596,8 @@ internal static class SelfTest
             ("Plugins/Other.framework/Other", Rules.MachOLocation));
         addCase("a missing required PE module fails", Flavor.Main,
             app => File.Delete(P(app, "wine/aarch64-windows/ntdll.dll")),
-            ("wine/aarch64-windows/ntdll.dll", Rules.MissingModule));
+            ("wine/aarch64-windows/ntdll.dll", Rules.MissingModule),
+            ("wine/prefix-template/paneport-template.json", Rules.TemplateMaterialize));
         addCase("a missing PE folder fails", Flavor.Main,
             app => Directory.Delete(P(app, "wine/i386-windows"), true),
             ("wine/i386-windows", Rules.MissingFolder));
@@ -1655,6 +1759,21 @@ internal static class SelfTest
         addCase("a marker with a member of its own fails", Flavor.Main,
             app => Text(app, Marker, MarkerText().Replace("\"schema\"", "\"note\": 1, \"schema\"", StringComparison.Ordinal)),
             (Marker, Rules.TemplateMarker));
+        addCase("a marker without the materialize list fails", Flavor.Main,
+            app => Text(app, Marker, "{ \"schema\": 1, \"version\": 1, \"wineRevision\": \"" + Revision + "\", \"replaceOnUpdate\": [\"drive_c/windows/\"] }\n"),
+            (Marker, Rules.TemplateMarker));
+        addCase("a materialize source that the bundle lacks fails", Flavor.Main,
+            app => Text(app, Marker, MarkerText(materialize: "{ \"path\": \"drive_c/windows/system32/x.dll\", \"from\": \"aarch64-windows/nope.dll\" }")),
+            (Marker, Rules.TemplateMaterialize));
+        addCase("a materialize entry with a path that leaves the prefix fails", Flavor.Main,
+            app => Text(app, Marker, MarkerText(materialize: "{ \"path\": \"../x.dll\", \"from\": \"aarch64-windows/ntdll.dll\" }")),
+            (Marker, Rules.TemplateMarker));
+        addCase("a path in materialize twice fails", Flavor.Main,
+            app => Text(app, Marker, MarkerText(materialize: Materialized + ", " + Materialized)),
+            (Marker, Rules.TemplateMarker));
+        addCase("a file of the template that repeats a PE module of the bundle fails", Flavor.Main,
+            app => Put(app, "wine/prefix-template/drive_c/windows/system32/copy.dll", Pe(0xAA64, wine: true)),
+            ("wine/prefix-template/drive_c/windows/system32/copy.dll", Rules.TemplateDuplicate));
         addCase("a state file that does not say disable fails", Flavor.Main,
             app => Text(app, "wine/prefix-template/.update-timestamp", "1700000000\n"),
             ("wine/prefix-template/.update-timestamp", Rules.TemplateMarker));
@@ -1676,23 +1795,25 @@ internal static class SelfTest
         Directory.CreateDirectory(app);
         WriteTemplate(app);
         var folder = P(app, "wine/prefix-template");
+        Put(app, "wine/aarch64-windows/ntdll.dll", Pe(0xAA64, wine: true));
+        var wine = P(app, "wine");
         var names = (string[])["Zorblax-runner-7"];
 
         static (string File, string Rule)[] pairs(BundleReport report) =>
             [.. report.Findings.Select(finding => (finding.File, finding.Rule)).Order()];
 
-        var clean = Checker.CheckTemplateFolder(folder, strict, names);
+        var clean = Checker.CheckTemplateFolder(folder, strict, names, wine);
         Check("a clean template folder passes", clean.Findings.Count == 0, string.Join("; ", pairs(clean)));
         Check("the size of a template folder counts its files",
             clean.Components.Sum(component => component.Files) == 6, "the files were not counted");
 
         Text(app, "wine/prefix-template/system.reg", $"\"ComputerName\"=\"PANEPORT\"\n\"Hostname\"=\"{names[0]}\"\n");
-        var planted = Checker.CheckTemplateFolder(folder, strict, names);
+        var planted = Checker.CheckTemplateFolder(folder, strict, names, wine);
         Check("a host value of the machine in a template folder fails, and the finding holds no value",
             pairs(planted).SequenceEqual([("wine/prefix-template/system.reg", Rules.TemplateHostName)])
             && !planted.Findings.Any(finding => finding.Text.Contains("Zorblax", StringComparison.OrdinalIgnoreCase)),
             string.Join("; ", pairs(planted)));
-        var without = Checker.CheckTemplateFolder(folder, strict, []);
+        var without = Checker.CheckTemplateFolder(folder, strict, [], wine);
         Check("the same file passes without that value among the forbidden ones", without.Findings.Count == 0,
             string.Join("; ", pairs(without)));
 
@@ -1708,12 +1829,12 @@ internal static class SelfTest
             Prefix = strict.Prefix with { VersionFile = versionFile },
             Excluded = strict.Excluded,
         };
-        var stale = Checker.CheckTemplateFolder(folder, followed, []);
+        var stale = Checker.CheckTemplateFolder(folder, followed, [], wine);
         Check("a marker that is not at the version of the version file fails",
             pairs(stale).SequenceEqual([("wine/prefix-template/paneport-template.json", Rules.TemplateMarker)]),
             string.Join("; ", pairs(stale)));
         Text(app, "wine/prefix-template/paneport-template.json", MarkerText(2));
-        var current = Checker.CheckTemplateFolder(folder, followed, []);
+        var current = Checker.CheckTemplateFolder(folder, followed, [], wine);
         Check("a marker at the version of the version file passes", current.Findings.Count == 0,
             string.Join("; ", pairs(current)));
     }
@@ -1923,8 +2044,10 @@ internal static class SelfTest
 
     private const string Revision = "0123456789abcdef0123456789abcdef01234567";
 
-    private static string MarkerText(int version = 1, string revision = Revision, string replace = "\"drive_c/windows/\"", int schema = 1) =>
-        $"{{ \"schema\": {schema}, \"version\": {version}, \"wineRevision\": \"{revision}\", \"replaceOnUpdate\": [{replace}] }}\n";
+    private const string Materialized = "{ \"path\": \"drive_c/windows/system32/ntdll.dll\", \"from\": \"aarch64-windows/ntdll.dll\" }";
+
+    private static string MarkerText(int version = 1, string revision = Revision, string replace = "\"drive_c/windows/\"", int schema = 1, string materialize = Materialized) =>
+        $"{{ \"schema\": {schema}, \"version\": {version}, \"wineRevision\": \"{revision}\", \"replaceOnUpdate\": [{replace}], \"materialize\": [{materialize}] }}\n";
 
     // A clean template, as the template step makes it.
     private static void WriteTemplate(string app, int version = 1)

@@ -36,6 +36,9 @@ public sealed class PhysicalPrefixFiles : IPrefixFiles
     }
 
     /// <inheritdoc />
+    public void CloneFile(string sourcePath, string destinationPath) => File.Copy(sourcePath, destinationPath, overwrite: true);
+
+    /// <inheritdoc />
     public void CreateSymbolicLink(string path, string target) => File.CreateSymbolicLink(path, target);
 
     /// <inheritdoc />

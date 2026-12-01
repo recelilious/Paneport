@@ -124,6 +124,12 @@ public sealed class PrefixInstaller : IPrefixInstaller, IDisposable
             _log.Write(LogLevel.Warning, LogSource, $"Installing {shown} was cancelled; the next run repeats it.");
             throw;
         }
+        catch (MaterializeSourceMissingException exception)
+        {
+            // The source's name is relative to the bundle's wine folder, so it holds no local path.
+            _log.Write(LogLevel.Error, LogSource, $"Installing {shown} failed: {exception.Reason}; the next run repeats it.");
+            return new PrefixInstallResult(PrefixInstallOutcome.Failed, shown, null, null, exception.Reason);
+        }
         catch (Exception exception)
         {
             _log.Write(LogLevel.Error, LogSource, $"Installing {shown} failed with {exception.GetType().Name}; the next run repeats it.");
@@ -148,6 +154,8 @@ public sealed class PrefixInstaller : IPrefixInstaller, IDisposable
             _files.DeleteDirectoryTree(staging);
         }
 
+        // A source that the bundle lacks fails the install before anything is copied.
+        CheckSources(template.MaterializedFiles);
         _files.CreateDirectory(staging);
         foreach (var entry in _files.List(_templateFolder))
         {
@@ -159,6 +167,8 @@ public sealed class PrefixInstaller : IPrefixInstaller, IDisposable
 
             CopyEntry(entry, Resolve(staging, entry.Path));
         }
+
+        Materialize(template.MaterializedFiles, staging, replaceFiles: false, cancellationToken);
 
         // The marker goes in last, then the folder gets its name in one step: a prefix under its
         // name is always whole.
@@ -225,6 +235,8 @@ public sealed class PrefixInstaller : IPrefixInstaller, IDisposable
     {
         bool inScope(string path) => template.ReplaceOnUpdate.Any(folder => (path + "/").StartsWith(folder, StringComparison.Ordinal));
         var templateEntries = _files.List(_templateFolder).Where(entry => inScope(entry.Path)).ToList();
+        var materialized = template.MaterializedFiles.Where(file => inScope(file.Path)).ToList();
+        CheckSources(materialized);
 
         foreach (var entry in templateEntries)
         {
@@ -242,9 +254,13 @@ public sealed class PrefixInstaller : IPrefixInstaller, IDisposable
             }
         }
 
+        // The materialized files are copied again like the template's own, each through a temporary file.
+        Materialize(materialized, target, replaceFiles: true, cancellationToken);
+
         // What the template no longer has under those folders goes: dropped files, and the
         // temporary files of an interrupted update. A folder goes once it is empty.
         var kept = templateEntries.Select(entry => entry.Path).ToHashSet(StringComparer.Ordinal);
+        kept.UnionWith(materialized.Select(file => file.Path));
         var stale = _files.List(target).Where(entry => inScope(entry.Path) && !kept.Contains(entry.Path)).ToList();
         foreach (var entry in stale.Where(entry => entry.Kind != PrefixEntryKind.Directory))
         {
@@ -260,6 +276,52 @@ public sealed class PrefixInstaller : IPrefixInstaller, IDisposable
         var installedMarker = Path.Combine(target, TemplateMarker.FileName);
         _files.WriteAllBytes(installedMarker + TemporarySuffix, templateBytes);
         _files.ReplaceFile(installedMarker + TemporarySuffix, installedMarker);
+    }
+
+    // The bundle's wine folder, which holds the sources of the materialized files and the template.
+    private string WineFolder => Path.GetDirectoryName(Path.TrimEndingDirectorySeparator(_templateFolder)) ?? _templateFolder;
+
+    private void CheckSources(IReadOnlyList<MaterializedFile> files)
+    {
+        foreach (var file in files)
+        {
+            if (!_files.FileExists(Resolve(WineFolder, file.From)))
+            {
+                throw new MaterializeSourceMissingException($"materialize source missing: {file.From}");
+            }
+        }
+    }
+
+    // Copies each materialized file from the bundle's wine folder into the prefix at root with the
+    // platform's own copy, which clones on APFS where it can (to be confirmed on a device), and logs
+    // how long it took. During an update a file goes through a temporary file, as the template's do.
+    private void Materialize(IReadOnlyList<MaterializedFile> files, string root, bool replaceFiles, CancellationToken cancellationToken)
+    {
+        if (files.Count == 0)
+        {
+            return;
+        }
+
+        var watch = System.Diagnostics.Stopwatch.StartNew();
+        foreach (var file in files)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            var destination = Resolve(root, file.Path);
+            _files.CreateDirectory(Path.GetDirectoryName(destination)!);
+            var source = Resolve(WineFolder, file.From);
+            if (replaceFiles)
+            {
+                var temporary = destination + TemporarySuffix;
+                _files.CloneFile(source, temporary);
+                _files.ReplaceFile(temporary, destination);
+            }
+            else
+            {
+                _files.CloneFile(source, destination);
+            }
+        }
+
+        _log.Write(LogLevel.Information, LogSource, $"Materialized {files.Count} files from the bundle in {watch.ElapsedMilliseconds} ms.");
     }
 
     // Creates a folder or a link, or copies a file straight to its place (a first install's

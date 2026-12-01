@@ -126,7 +126,9 @@ paneport_native_test(test_session CASES
     late_start_check_ends_the_process start_accepts_the_providers_ready_state
     fork_receives_the_pools_regions fork_receives_no_region_without_a_pool
     shutdown_refused_while_a_session_runs shutdown_collects_a_session_that_ended
-    load_failure_counts_as_run configuration_checks install_layout_names_no_folder
+    load_failure_counts_as_run configuration_checks session_sets_the_template_user
+    session_keeps_the_callers_other_variables session_keeps_the_callers_user
+    install_layout_names_no_folder
     framework_layout_names_the_folders runtime_folder_may_end_in_slashes
     wrong_thread)
 target_compile_definitions(test_session PRIVATE "FAKE_FORK_PATH=\"$<TARGET_FILE:fake_wine_fork>\"")

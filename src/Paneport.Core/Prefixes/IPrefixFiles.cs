@@ -37,6 +37,16 @@ public interface IPrefixFiles
     /// <param name="destinationPath">The file to write, in a folder that exists.</param>
     void CopyFile(string sourcePath, string destinationPath);
 
+    /// <summary>
+    /// Copies a file with the platform's own file copy, which on Apple platforms clones the file on
+    /// APFS when it can, so that it takes no space of its own while the bundle and the destination
+    /// share a volume. It replaces a file that exists and does not flush: the content that a clone
+    /// shares is already on storage, and the marker that makes a prefix current comes last.
+    /// </summary>
+    /// <param name="sourcePath">The file to copy.</param>
+    /// <param name="destinationPath">The file to write, in a folder that exists.</param>
+    void CloneFile(string sourcePath, string destinationPath);
+
     /// <summary>Creates a symbolic link.</summary>
     /// <param name="path">The link's full path.</param>
     /// <param name="target">Where the link points.</param>

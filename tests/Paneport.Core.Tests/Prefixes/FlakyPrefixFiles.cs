@@ -32,6 +32,14 @@ internal sealed class FlakyPrefixFiles(int? failAfterCopies = null) : IPrefixFil
         _inner.CopyFile(sourcePath, destinationPath);
     }
 
+    public int Clones { get; private set; }
+
+    public void CloneFile(string sourcePath, string destinationPath)
+    {
+        Clones++;
+        _inner.CloneFile(sourcePath, destinationPath);
+    }
+
     public void CreateSymbolicLink(string path, string target) => _inner.CreateSymbolicLink(path, target);
 
     public byte[] ReadAllBytes(string path) => _inner.ReadAllBytes(path);

@@ -232,9 +232,10 @@ if [ "$in_process" = true ]; then
     # Single mode and pool mode run each case from a fresh copy of the template that
     # eng/mac/make-template-prefix.sh makes: the one that the app ships, with a fixed user name,
     # no host name, no link to the host and a version marker (S4.4.6). The runtime job makes it
-    # once and passes it with --template; a run without that option makes its own. Wine takes
-    # the user's name from USER (dlls/ntdll/unix/loader.c, set_home_dir), so the cases run under
-    # the template's name, and the session finds the user folder that the template holds.
+    # once and passes it with --template; a run without that option makes its own. The cases
+    # export no USER: the host's session adds USER=paneport to the session's environment
+    # (src/native/host/session.c), and Wine takes the user's name from it (dlls/ntdll/unix/
+    # loader.c, set_home_dir), so a case that finds the user folder of the template proves it.
     if [ -n "$template_option" ]; then
         case $template_option in
             /*) template=$template_option ;;
@@ -247,13 +248,14 @@ if [ "$in_process" = true ]; then
         eng/mac/make-template-prefix.sh --wine "$wine_install" --out "$template" --logs "$logs" ||
             fail "the template prefix could not be made."
     fi
-    export USER=paneport
 else
     # Multi mode runs Wine as upstream does, with wineboot and a wineserver for each case, so
     # its template is the plain result of wineboot under the runner's user, with the drive of the
     # host's root.
     template="$runtime/prefix-template"
     rm -rf "$template"
+    # The cases of file_io expect the user paneport, which no host session names here.
+    export USER=paneport
     say "creating the template prefix with wineboot"
     status=0
     WINEPREFIX="$template" with_timeout 900 "$loader" wineboot --init > "$logs/prefix.log" 2>&1 || status=$?
@@ -269,6 +271,30 @@ else
     WINEPREFIX="$template" "$loader" reg add 'HKCU\Software\Wine\Drivers' /v Graphics /t REG_SZ \
         /d null /f >> "$logs/prefix.log" 2>&1 || fail "reg add for the display driver failed."
     WINEPREFIX="$template" with_timeout 120 "$server" -w >> "$logs/prefix.log" 2>&1 || true
+fi
+if [ "$in_process" = true ]; then
+    # The shipped template does not hold the PE modules that the app holds in wine/aarch64-windows;
+    # its marker lists them in materialize, and the app's installer copies them into the prefix
+    # (runtime-ios.md section 7). The harness does the same once, into a copy of the template, from
+    # the modules of the runtime that it runs, with a clone where the file system makes one, and
+    # then clones that copy for each case, so that the cases run a prefix as the installer makes it.
+    materialized="$runtime/prefix-materialized"
+    rm -rf "$materialized"
+    cp -Rc "$template" "$materialized" 2> /dev/null || cp -R "$template" "$materialized"
+    count=0
+    tab=$(printf '\t')
+    while IFS="$tab" read -r destination source; do
+        [ -n "$destination" ] || continue
+        [ -f "$wine/lib/wine/$source" ] || fail "the template's marker lists the source $source, and the runtime has none."
+        mkdir -p "$(dirname "$materialized/$destination")"
+        cp -c "$wine/lib/wine/$source" "$materialized/$destination" 2> /dev/null ||
+            cp "$wine/lib/wine/$source" "$materialized/$destination" || fail "a file of the template could not be materialized."
+        count=$((count + 1))
+    done < <(grep -o '"path": "[^"]*", "from": "[^"]*"' "$template/paneport-template.json" |
+        sed "s/^\"path\": \"\\(.*\\)\", \"from\": \"\\(.*\\)\"\$/\\1${tab}\\2/")
+    [ "$count" -gt 0 ] || fail "the template's marker lists no file to materialize."
+    template=$materialized
+    say "materialized $count files of the template from the runtime's modules"
 fi
 say "template prefix ready in $(($(date +%s) - started)) s"
 

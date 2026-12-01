@@ -36,9 +36,14 @@
 #    holds files and no empty folder. A symbolic link anywhere else fails the step.
 #    wineboot runs from a clone of Wine's install with FEX's module beside Wine's own, which
 #    wineboot copies into system32 where Wine's ARM64EC loader reads it, and it also copies Wine's
-#    PE modules there, whose debug sections this step strips with llvm-strip from LLVM_MINGW.
+#    PE modules there, whose debug sections this step strips with llvm-strip from LLVM_MINGW. The
+#    app holds those modules in wine/aarch64-windows already, so each file of the template that
+#    is byte-identical (SHA-256) to one of them, stripped the same way, is removed and listed in
+#    the marker's materialize member, from which the app's installer copies it.
 # 4. paneport-template.json: schema 1, the version that eng/template-version.txt holds, the Wine
-#    fork's commit that this repository records, and replaceOnUpdate drive_c/windows/.
+#    fork's commit that this repository records, replaceOnUpdate drive_c/windows/, and
+#    materialize: the files that the installer copies, each as a path in the prefix and its
+#    source relative to the bundle's wine folder.
 # 5. tools/CheckBundle.cs --template checks the result against eng/bundle-layout.json, with the
 #    values of this machine as forbidden strings: its host names, the runner's user name and the
 #    paths of its checkout, home and temporary folders. A finding names the file and the rule and
@@ -137,16 +142,43 @@ host_values() {
     } | awk 'length($0) >= 4 && !seen[$0]++'
 }
 
-# Runs the checker on a template folder, with the values of this machine; the output goes to the
-# given file. $1 is the folder.
+# llvm-mingw's llvm-strip, which takes the debug sections off the PE modules as the app's copies
+# lose them; without it, as on a workstation, nothing is stripped and the step says so.
+strip_tool=
+if [ -n "${LLVM_MINGW:-}" ] && [ -x "$LLVM_MINGW/bin/llvm-strip" ]; then
+    strip_tool="$LLVM_MINGW/bin/llvm-strip"
+fi
+
+# The PE modules that the bundle's wine/aarch64-windows holds, as the packaging script makes them
+# from this Wine install and FEX's module: copies without their debug sections, in
+# $bundle_wine/aarch64-windows, which stands for the bundle's wine folder. The template must hold
+# none of them, and the marker's sources name them.
+bundle_wine="$scratch/bundle-wine"
+prepare_modules() {
+    [ -d "$bundle_wine/aarch64-windows" ] && return 0
+    [ -f "$fex" ] || fail "FEX is not built; run eng/mac/build-fex.sh."
+    mkdir -p "$bundle_wine/aarch64-windows"
+    local module
+    for module in "$wine_install"/lib/wine/aarch64-windows/* "$fex"; do
+        [ -f "$module" ] || continue
+        cp "$module" "$bundle_wine/aarch64-windows/"
+        if [ -n "$strip_tool" ]; then
+            "$strip_tool" --strip-debug "$bundle_wine/aarch64-windows/$(basename "$module")" 2> /dev/null || true
+        fi
+    done
+}
+
+# Runs the checker on a template folder, with the values of this machine and against the bundle's
+# modules. $1 is the folder.
 run_check() {
     local folder=$1
+    prepare_modules
     host_values > "$forbid"
     local summary=()
     if [ -n "${GITHUB_STEP_SUMMARY:-}" ] && [ "$mode" != self-test ]; then
         summary=(--summary "$GITHUB_STEP_SUMMARY")
     fi
-    HOME="$real_home" dotnet run tools/CheckBundle.cs -- --template "$folder" --forbid-file "$forbid" ${summary[@]+"${summary[@]}"}
+    HOME="$real_home" dotnet run tools/CheckBundle.cs -- --template "$folder" --wine "$bundle_wine" --forbid-file "$forbid" ${summary[@]+"${summary[@]}"}
 }
 
 # --- check and self-test --------------------------------------------------------------------
@@ -160,6 +192,8 @@ fi
 
 if [ "$mode" = self-test ]; then
     [ -d "$subject" ] || fail "there is no template at $subject."
+    prepare_modules
+    first_module=$(ls "$bundle_wine/aarch64-windows" | head -n 1)
     host=$(hostname -s 2> /dev/null || hostname)
     user=$(id -un)
     [ "${#host}" -ge 4 ] || fail "the host name is too short to plant."
@@ -194,6 +228,11 @@ if [ "$mode" = self-test ]; then
     plant_link() { mkdir -p "$1/dosdevices"; ln -s / "$1/dosdevices/z:"; }
     plant_marker() { rm -f "$1/paneport-template.json"; }
     plant_state() { printf '1700000000\n' > "$1/.update-timestamp"; }
+    plant_duplicate() { cp "$bundle_wine/aarch64-windows/$first_module" "$1/drive_c/windows/system32/planted-copy.dll"; }
+    plant_missing_source() {
+        sed 's|"from": "aarch64-windows/|"from": "aarch64-windows/nosuch-|' "$1/paneport-template.json" > "$1/marker.tmp"
+        mv "$1/marker.tmp" "$1/paneport-template.json"
+    }
     plant "the host name of this machine in the registry" template-host-name plant_host_name
     plant "an absolute path of this machine" template-host-path plant_host_path
     plant "a user folder of another name" template-user plant_user_folder
@@ -201,6 +240,8 @@ if [ "$mode" = self-test ]; then
     plant "a z: drive that maps the host's root" template-link plant_link
     plant "a missing version marker" template-marker plant_marker
     plant "a state file that lets wineboot update the prefix" template-marker plant_state
+    plant "a second copy of a PE module that the bundle holds" template-duplicate plant_duplicate
+    plant "a materialize source that the bundle lacks" template-materialize plant_missing_source
     status=0
     run_check "$subject" > /dev/null 2>&1 || status=$?
     [ "$status" -eq 0 ] || fail "the untouched template did not pass the check."
@@ -289,10 +330,6 @@ rm -rf "$out/.paneport-server"
 # (package-wine-frameworks.sh), and so do these: no section of code or data changes. llvm-mingw's
 # llvm-strip comes from LLVM_MINGW, as in the ios job; without it, as on a workstation, the
 # template keeps the sections and the step says so.
-strip_tool=
-if [ -n "${LLVM_MINGW:-}" ] && [ -x "$LLVM_MINGW/bin/llvm-strip" ]; then
-    strip_tool="$LLVM_MINGW/bin/llvm-strip"
-fi
 if [ -n "$strip_tool" ]; then
     before=$(du -sk "$out" | cut -f 1)
     stripped=0
@@ -311,6 +348,50 @@ else
     say "note: llvm-strip is not available (LLVM_MINGW), so the PE modules keep their debug sections"
 fi
 
+# The app holds every PE module of Wine's build in wine/aarch64-windows already, so the template
+# does not hold a second copy of one (S4.4.6): a file of the template that is byte-identical, by
+# SHA-256, to a module of the bundle, after both lost their debug sections the same way, is
+# removed and listed in the marker's materialize member, and the app's installer copies it from
+# the bundle into the prefix. The bundle's modules are the files of the clone's folder, FEX's
+# among them, stripped here as package-wine-frameworks.sh strips its copies.
+prepare_modules
+pe_copies="$bundle_wine/aarch64-windows"
+(cd "$pe_copies" && shasum -a 256 -- *) > "$scratch/module-hashes.txt"
+find "$out" -type f -exec shasum -a 256 {} + > "$scratch/template-hashes.txt"
+# Each line of the template's hashes is "<64 hex digits>  <path>"; a hash of the modules names the
+# module's file. The output is one tab-separated line for each file: its path in the prefix and its
+# source relative to the bundle's wine folder.
+awk -v root="$out/" -v list="$scratch/module-hashes.txt" '
+    BEGIN {
+        while ((getline line < list) > 0) {
+            hash = substr(line, 1, 64)
+            if (!(hash in source)) source[hash] = substr(line, 67)
+        }
+    }
+    {
+        hash = substr($0, 1, 64)
+        path = substr($0, 67)
+        if ((hash in source) && index(path, root) == 1) {
+            printf "%s\t%s\n", substr(path, length(root) + 1), "aarch64-windows/" source[hash]
+        }
+    }' "$scratch/template-hashes.txt" | LC_ALL=C sort > "$scratch/materialize.tsv"
+materialized=$(wc -l < "$scratch/materialize.tsv" | tr -d ' ')
+if grep -q '["\\]' "$scratch/materialize.tsv"; then
+    fail "a path of the template holds a quote or a backslash, which the marker's list cannot carry."
+fi
+duplicated_bytes=0
+while IFS="$(printf '\t')" read -r path from; do
+    duplicated_bytes=$((duplicated_bytes + $(wc -c < "$out/$path")))
+    rm -f "$out/$path"
+done < "$scratch/materialize.tsv"
+say "$materialized files are byte-identical to a module of the bundle ($((duplicated_bytes / 1024)) KiB) and are listed in the marker instead"
+if [ "$materialized" -eq 0 ]; then
+    fail "no file of the template is identical to a module of the bundle; the comparison is wrong, or the stripping differs."
+fi
+materialize_json=$(awk -F'\t' 'BEGIN { printf "[" }
+    { printf "%s{ \"path\": \"%s\", \"from\": \"%s\" }", (NR > 1 ? ", " : ""), $1, $2 }
+    END { printf "]" }' "$scratch/materialize.tsv")
+
 links=$(cd "$out" && find . -type l | sed 's|^\./||')
 if [ -n "$links" ]; then
     printf '%s\n' "$links" | sed 's|^|    link: |' >&2
@@ -324,8 +405,8 @@ while IFS= read -r folder; do
 done < <(find "$out" -type d -empty)
 say "$empty empty folders hold a .paneport-keep file"
 
-printf '{ "schema": 1, "version": %s, "wineRevision": "%s", "replaceOnUpdate": ["drive_c/windows/"] }\n' \
-    "$version" "$revision" > "$out/paneport-template.json"
+printf '{ "schema": 1, "version": %s, "wineRevision": "%s", "replaceOnUpdate": ["drive_c/windows/"], "materialize": %s }\n' \
+    "$version" "$revision" "$materialize_json" > "$out/paneport-template.json"
 
 run_check "$out"
 files=$(find "$out" -type f | wc -l | tr -d ' ')

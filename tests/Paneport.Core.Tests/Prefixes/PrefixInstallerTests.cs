@@ -262,6 +262,148 @@ public sealed class PrefixInstallerTests
         Assert.Equal(PrefixWorkspace.Tree(workspace.Template), PrefixWorkspace.Tree(workspace.Prefix));
     }
 
+    // S4.4.6: files that the marker lists are copied from the bundle's wine folder, not held by the template.
+    [Fact]
+    public async Task AFirstInstallMaterializesTheListedFilesFromTheBundle()
+    {
+        using var workspace = new PrefixWorkspace();
+        workspace.MakeMaterializedTemplate(
+            1,
+            s_version1,
+            new Dictionary<string, string>
+            {
+                ["drive_c/windows/system32/kernel32.dll"] = "aarch64-windows/kernel32.dll",
+                ["drive_c/windows/syswow64/other name.dll"] = "aarch64-windows/ntdll.dll",
+            },
+            new Dictionary<string, string>
+            {
+                ["aarch64-windows/kernel32.dll"] = "kernel32 v1",
+                ["aarch64-windows/ntdll.dll"] = "ntdll v1",
+            },
+            Windows);
+        var files = new FlakyPrefixFiles();
+
+        var result = await workspace.Install(files);
+
+        Assert.Equal(PrefixInstallOutcome.Installed, result.Outcome);
+        Assert.Equal(2, files.Clones);
+        var tree = PrefixWorkspace.Tree(workspace.Prefix);
+        Assert.Contains("drive_c/windows/system32/kernel32.dll=kernel32 v1", tree);
+        Assert.Contains("drive_c/windows/syswow64/other name.dll=ntdll v1", tree);
+        Assert.Contains("drive_c/windows/system32/a.dll=a1", tree);
+        Assert.Contains(workspace.Log.Lines, line => line.Message.StartsWith("Materialized 2 files", StringComparison.Ordinal));
+        Assert.DoesNotContain(workspace.Log.Lines, line => line.Message.Contains(workspace.Container, StringComparison.OrdinalIgnoreCase));
+    }
+
+    [Fact]
+    public async Task AMissingSourceFailsTheInstallCleanlyWithItsReason()
+    {
+        using var workspace = new PrefixWorkspace();
+        workspace.MakeMaterializedTemplate(
+            1,
+            s_version1,
+            new Dictionary<string, string>
+            {
+                ["drive_c/windows/system32/kernel32.dll"] = "aarch64-windows/kernel32.dll",
+                ["drive_c/windows/system32/gone.dll"] = "aarch64-windows/gone.dll",
+            },
+            new Dictionary<string, string> { ["aarch64-windows/kernel32.dll"] = "kernel32 v1" },
+            Windows);
+
+        var result = await workspace.Install();
+
+        Assert.Equal(PrefixInstallOutcome.Failed, result.Outcome);
+        Assert.Equal("materialize source missing: aarch64-windows/gone.dll", result.FailureReason);
+        Assert.False(result.PrefixExists);
+        Assert.False(Directory.Exists(workspace.Prefix));
+        Assert.False(Directory.Exists(Path.Combine(workspace.PrefixesFolder, ".staging-shared")));
+        Assert.DoesNotContain(workspace.Log.Lines, line => line.Message.Contains(workspace.Container, StringComparison.OrdinalIgnoreCase));
+
+        // With the source in place the next run installs.
+        PrefixWorkspace.Write(workspace.WineFolder, "aarch64-windows/gone.dll", "gone");
+        var again = await workspace.Install();
+
+        Assert.Equal(PrefixInstallOutcome.Installed, again.Outcome);
+        Assert.Contains("drive_c/windows/system32/gone.dll=gone", PrefixWorkspace.Tree(workspace.Prefix));
+    }
+
+    [Fact]
+    public async Task AnUpdateMaterializesTheListedFilesAgainAndDropsWhatTheTemplateNoLongerNames()
+    {
+        using var workspace = new PrefixWorkspace();
+        workspace.MakeMaterializedTemplate(
+            1,
+            s_version1,
+            new Dictionary<string, string>
+            {
+                ["drive_c/windows/system32/kernel32.dll"] = "aarch64-windows/kernel32.dll",
+                ["drive_c/windows/system32/dropped.dll"] = "aarch64-windows/ntdll.dll",
+                ["outside/scope.dll"] = "aarch64-windows/ntdll.dll",
+            },
+            new Dictionary<string, string>
+            {
+                ["aarch64-windows/kernel32.dll"] = "kernel32 v1",
+                ["aarch64-windows/ntdll.dll"] = "ntdll v1",
+            },
+            Windows);
+        await workspace.Install();
+        PrefixWorkspace.Write(workspace.Prefix, "drive_c/users/paneport/save.dat", "progress");
+        workspace.MakeMaterializedTemplate(
+            2,
+            s_version2,
+            new Dictionary<string, string>
+            {
+                ["drive_c/windows/system32/kernel32.dll"] = "aarch64-windows/kernel32.dll",
+                ["drive_c/windows/system32/added.dll"] = "aarch64-windows/ntdll.dll",
+                ["outside/scope.dll"] = "aarch64-windows/ntdll.dll",
+            },
+            new Dictionary<string, string>
+            {
+                ["aarch64-windows/kernel32.dll"] = "kernel32 v2",
+                ["aarch64-windows/ntdll.dll"] = "ntdll v2",
+            },
+            Windows);
+
+        var result = await workspace.Install();
+
+        Assert.Equal(PrefixInstallOutcome.Updated, result.Outcome);
+        var tree = PrefixWorkspace.Tree(workspace.Prefix);
+        Assert.Contains("drive_c/windows/system32/kernel32.dll=kernel32 v2", tree);
+        Assert.Contains("drive_c/windows/system32/added.dll=ntdll v2", tree);
+        Assert.DoesNotContain(tree, entry => entry.StartsWith("drive_c/windows/system32/dropped.dll", StringComparison.Ordinal));
+        Assert.DoesNotContain(tree, entry => entry.Contains(".paneport-tmp", StringComparison.Ordinal));
+        Assert.Contains("drive_c/users/paneport/save.dat=progress", tree);
+
+        // A file outside the folders that the marker replaces is not touched by an update.
+        Assert.Contains("outside/scope.dll=ntdll v1", tree);
+    }
+
+    [Fact]
+    public async Task AnUpdateWithAMissingSourceChangesNothing()
+    {
+        using var workspace = new PrefixWorkspace();
+        workspace.MakeMaterializedTemplate(
+            1,
+            s_version1,
+            new Dictionary<string, string> { ["drive_c/windows/system32/kernel32.dll"] = "aarch64-windows/kernel32.dll" },
+            new Dictionary<string, string> { ["aarch64-windows/kernel32.dll"] = "kernel32 v1" },
+            Windows);
+        await workspace.Install();
+        var before = PrefixWorkspace.Tree(workspace.Prefix);
+        workspace.MakeMaterializedTemplate(
+            2,
+            s_version2,
+            new Dictionary<string, string> { ["drive_c/windows/system32/kernel32.dll"] = "aarch64-windows/missing.dll" },
+            new Dictionary<string, string>(),
+            Windows);
+
+        var result = await workspace.Install();
+
+        Assert.Equal(PrefixInstallOutcome.Failed, result.Outcome);
+        Assert.Equal("materialize source missing: aarch64-windows/missing.dll", result.FailureReason);
+        Assert.Equal(before, PrefixWorkspace.Tree(workspace.Prefix));
+    }
+
     [Theory]
     [InlineData("")]
     [InlineData("../shared")]

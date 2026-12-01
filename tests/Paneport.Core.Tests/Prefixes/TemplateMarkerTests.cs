@@ -41,6 +41,43 @@ public sealed class TemplateMarkerTests
         Assert.Null(marker);
     }
 
+    [Fact]
+    public void TheMaterializeListIsReadAndAMarkerWithoutOneHasNone()
+    {
+        Assert.True(Parse(
+            """{ "schema": 1, "version": 1, "wineRevision": "a", "replaceOnUpdate": [], "materialize": [{ "path": "drive_c/windows/system32/a.dll", "from": "aarch64-windows/a.dll" }] }""",
+            out var marker));
+        Assert.Equal([new MaterializedFile("drive_c/windows/system32/a.dll", "aarch64-windows/a.dll")], marker!.MaterializedFiles);
+
+        Assert.True(Parse("""{ "schema": 1, "version": 1, "wineRevision": "a", "replaceOnUpdate": [] }""", out var plain));
+        Assert.Empty(plain!.MaterializedFiles);
+    }
+
+    [Theory]
+    [InlineData("""{ "path": "a/b.dll" }""")]
+    [InlineData("""{ "from": "a/b.dll" }""")]
+    [InlineData("""{ "path": "/a/b.dll", "from": "x/y.dll" }""")]
+    [InlineData("""{ "path": "a/../b.dll", "from": "x/y.dll" }""")]
+    [InlineData("""{ "path": "a/b.dll", "from": "x/../../y.dll" }""")]
+    [InlineData("""{ "path": "a/b.dll/", "from": "x/y.dll" }""")]
+    [InlineData("""{ "path": "a\\b.dll", "from": "x/y.dll" }""")]
+    [InlineData("""{ "path": "C:/b.dll", "from": "x/y.dll" }""")]
+    [InlineData("3")]
+    public void AMaterializeEntryWithAProblemIsRefused(string entry)
+    {
+        Assert.False(Parse(
+            $$"""{ "schema": 1, "version": 1, "wineRevision": "a", "replaceOnUpdate": [], "materialize": [{{entry}}] }""",
+            out _));
+    }
+
+    [Fact]
+    public void AMaterializeListThatNamesAPathTwiceOrIsNoListIsRefused()
+    {
+        const string Pair = """{ "path": "a/b.dll", "from": "x/y.dll" }""";
+        Assert.False(Parse($$"""{ "schema": 1, "version": 1, "wineRevision": "a", "replaceOnUpdate": [], "materialize": [{{Pair}}, {{Pair}}] }""", out _));
+        Assert.False(Parse("""{ "schema": 1, "version": 1, "wineRevision": "a", "replaceOnUpdate": [], "materialize": {} }""", out _));
+    }
+
     private static bool Parse(string json, out TemplateMarker? marker) =>
         TemplateMarker.TryParse(Encoding.UTF8.GetBytes(json), out marker, out _);
 }

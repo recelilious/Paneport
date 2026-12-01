@@ -50,6 +50,10 @@ int fake_fork_pool_copy(pp_wine_jit_region_t *regions, uint32_t capacity);
 // nls=<folder>", with - for a folder that was not given.
 const char *fake_fork_session_report(void);
 
+// What the session's environment held of USER: "count=<number of USER entries> value=<the last>",
+// with - for no value.
+const char *fake_fork_user_report(void);
+
 // 1 when get_jit_pool refuses a NULL count and NULL regions with a capacity, and reports the
 // pool's number of regions to an array that holds none; else 0.
 int fake_fork_pool_argument_checks(void);

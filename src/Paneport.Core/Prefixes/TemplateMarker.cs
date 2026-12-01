@@ -17,12 +17,20 @@ namespace Paneport.Core.Prefixes;
 /// The folders that a newer template replaces in an installed prefix, as relative paths with
 /// forward slashes that end in a slash, such as <c>drive_c/windows/</c>.
 /// </param>
+/// <param name="Materialized">The files that the installer materializes, or none (null).</param>
 public sealed record TemplateMarker(
     int Schema,
     int Version,
     string WineRevision,
-    IReadOnlyList<string> ReplaceOnUpdate)
+    IReadOnlyList<string> ReplaceOnUpdate,
+    IReadOnlyList<MaterializedFile>? Materialized = null)
 {
+    /// <summary>
+    /// Gets the files that the installer copies from the bundle's wine folder into the prefix instead
+    /// of the template holding them, which the marker's member <c>materialize</c> lists; never null.
+    /// </summary>
+    public IReadOnlyList<MaterializedFile> MaterializedFiles => Materialized ?? [];
+
     /// <summary>The marker's file name, at the root of a template and of an installed prefix.</summary>
     public const string FileName = "paneport-template.json";
 
@@ -93,7 +101,34 @@ public sealed record TemplateMarker(
             folders.Add(folder);
         }
 
-        marker = new TemplateMarker(schema, version, revision.GetString()!, folders);
+        var materialized = new List<MaterializedFile>();
+        if (root.TryGetProperty("materialize", out var list))
+        {
+            if (list.ValueKind != JsonValueKind.Array)
+            {
+                return "the marker's materialize is not a list";
+            }
+
+            var seen = new HashSet<string>(StringComparer.Ordinal);
+            foreach (var item in list.EnumerateArray())
+            {
+                var path = TextOf(item, "path");
+                var from = TextOf(item, "from");
+                if (path is null || from is null || !IsFilePath(path) || !IsFilePath(from))
+                {
+                    return "materialize holds an entry that is no pair of relative file paths";
+                }
+
+                if (!seen.Add(path))
+                {
+                    return "materialize names a path twice";
+                }
+
+                materialized.Add(new MaterializedFile(path, from));
+            }
+        }
+
+        marker = new TemplateMarker(schema, version, revision.GetString()!, folders, materialized);
         return null;
     }
 
@@ -104,6 +139,21 @@ public sealed record TemplateMarker(
             && element.ValueKind == JsonValueKind.Number
             && element.TryGetInt32(out value);
     }
+
+    private static string? TextOf(JsonElement item, string name) =>
+        item.ValueKind == JsonValueKind.Object
+        && item.TryGetProperty(name, out var element)
+        && element.ValueKind == JsonValueKind.String
+            ? element.GetString()
+            : null;
+
+    // A file inside the prefix or the bundle's wine folder: forward slashes, no trailing slash, and
+    // no empty, "." or ".." segment.
+    private static bool IsFilePath(string path) =>
+        path.Length > 0
+        && !path.Contains('\\', StringComparison.Ordinal)
+        && !path.Contains(':', StringComparison.Ordinal)
+        && path.Split('/').All(segment => segment.Length > 0 && segment is not "." and not "..");
 
     // A folder inside the prefix: forward slashes, a trailing slash, and no empty, "." or ".."
     // segment, so that no entry can reach outside the prefix.

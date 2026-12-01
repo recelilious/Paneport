@@ -57,6 +57,33 @@ internal sealed class PrefixWorkspace : IDisposable
             $"{{ \"schema\": 1, \"version\": {version}, \"wineRevision\": \"rev{version}\", \"replaceOnUpdate\": [{replace}] }}");
     }
 
+    // The bundle's wine folder, which holds the sources of the materialized files.
+    public string WineFolder => Path.GetDirectoryName(Template)!;
+
+    // Writes a template whose marker lists files to materialize, each path of the prefix with its
+    // source relative to the wine folder, and writes the sources that are given (a listed source
+    // that is not given stays missing).
+    public void MakeMaterializedTemplate(
+        int version,
+        IReadOnlyDictionary<string, string> files,
+        IReadOnlyDictionary<string, string> materialize,
+        IReadOnlyDictionary<string, string> sources,
+        params string[] replaceOnUpdate)
+    {
+        MakeTemplate(version, files, replaceOnUpdate);
+        foreach (var (from, content) in sources)
+        {
+            Write(WineFolder, from, content);
+        }
+
+        var replace = string.Join(",", replaceOnUpdate.Select(folder => $"\"{folder}\""));
+        var list = string.Join(",", materialize.Select(pair => $"{{ \"path\": \"{pair.Key}\", \"from\": \"{pair.Value}\" }}"));
+        Write(
+            Template,
+            TemplateMarker.FileName,
+            $"{{ \"schema\": 1, \"version\": {version}, \"wineRevision\": \"rev{version}\", \"replaceOnUpdate\": [{replace}], \"materialize\": [{list}] }}");
+    }
+
     public PrefixInstaller Installer(IPrefixFiles? files = null) =>
         new(Container, Template, files ?? new PhysicalPrefixFiles(), Marks, Log);
 

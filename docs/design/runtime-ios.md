@@ -2,7 +2,7 @@
 
 | Author | Timestamp (UTC) |
 |---|---|
-| Claude (Anthropic), for the Paneport project | 2026-11-30T15:50Z |
+| Claude (Anthropic), for the Paneport project | 2026-12-01T01:01Z |
 
 Back to the [design index](README.md).
 
@@ -10,7 +10,7 @@ This document describes how stage M4.4 brings the single-process runtime of M4.3
 
 Nothing here has run on a device yet. Everything that only the iPhone can show is **not yet verified on device**, and L4's acceptance verifies it (C-0012 section 1 item 9).
 
-**Status.** The stage is in progress. The sections below fill in as the small stages land. Until then they state what the stage must settle, and they make no decision.
+**Status.** Every small stage of M4.4 is built and passes in CI on macOS. What only the device can show is listed in section 10.
 
 ## 1. Scope
 
@@ -407,11 +407,12 @@ M4.3's capture ([single-process-wine.md](single-process-wine.md) section 8) read
 | Is the template's user name the session's | Yes: the host adds `USER=paneport` to the session's environment unless the caller names `USER` (CTest cases against the fake fork), and `file_io.exe` finds `USERNAME` `paneport` and its profile folder under the runner's session. Not yet verified on device, where `getpwuid` would give another name without it |
 | Does `File.Copy` clone the materialized files on a device, and how long do 747 copies take | Not yet verified on device: .NET's copy clones on APFS when it can (assumed from its implementation, not measured), the installer logs the count and the milliseconds, and the 696 MiB that the prefix then holds would cost no space only if bundle and container share a volume |
 | Is the TSD read valid on iOS | Read from Apple's open source only. Not yet verified on device: the self-check at a session's start and a run of `threads` are L4's |
+| Is the set-back check of `threads.exe` stable | No. Its check of a thread suspended in a syscall loop still fails now and then: in pool mode by SIGSEGV after the seventh line (runs [46461532882](https://github.com/recelilious/Paneport/actions/runs/46461532882) and [46496427420](https://github.com/recelilious/Paneport/actions/runs/46496427420)), and in single mode once by a failed `SuspendThread`, `GetThreadContext` or `ResumeThread` (run [46508337987](https://github.com/recelilious/Paneport/actions/runs/46508337987), attempt 1). Since the TEB left x18 the earlier crash in single mode, whose TEB named another thread's stack, has not come back. The harness now keeps the host's crash record of a crashed run in the case's logs, so the next crash says where it happened. The cause is open |
 
 ## 11. Sources
 
 The sources are those of the documents this one builds on, and for section 6:
 
-- XNU, `apple-oss-distributions/xnu`, branch `main`, read on 2026-11-27: `osfmk/arm64/locore.s`, `osfmk/arm64/machine_task.c`, `osfmk/arm64/pcb.c` and `libsyscall/os/tsd.h`. <https://github.com/apple-oss-distributions/xnu>
+- XNU, `apple-oss-distributions/xnu`, branch `main`, read on 2026-11-27: `osfmk/arm64/locore.s`, `osfmk/arm64/machine_task.c`, `osfmk/arm64/pcb.c`, `libsyscall/os/tsd.h`, `bsd/kern/kern_exec.c` and `osfmk/mach/arm/vm_param.h`. <https://github.com/apple-oss-distributions/xnu>
 - Apple, "Writing ARM64 code for Apple platforms". <https://developer.apple.com/documentation/xcode/writing-arm64-code-for-apple-platforms>
-- The Wine fork at `8fdff38` and the FEX fork at `aecec0f`, their own code only. No code of another product was read or used for the change.
+- The Wine fork at `f52f834` and the FEX fork at `75e1e1b`, their own code only. No code of another product was read or used for the change.

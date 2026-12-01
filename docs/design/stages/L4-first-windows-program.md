@@ -14,7 +14,7 @@ Back to the [development plan](../development-plan.md).
 | M4.1 | Forks, submodules and toolchains | Medium | Done | [#17](https://github.com/recelilious/Paneport/pull/17) | 2026-11-11 |
 | M4.2 | ARM64EC Wine with FEX on macOS | Medium | Done | [#22](https://github.com/recelilious/Paneport/pull/22) | 2026-11-22 |
 | M4.3 | Single-process Wine on macOS | Medium | Done | [#39](https://github.com/recelilious/Paneport/pull/39) | 2026-11-26 |
-| M4.4 | Runtime on iOS | Medium | In progress | `feat/m4-4-runtime-ios` | 2026-11-27 |
+| M4.4 | Runtime on iOS | Medium | In progress | [#53](https://github.com/recelilious/Paneport/pull/53) | 2026-12-01 |
 | M4.5 | Shared user data for x86-64 guests | Medium | Done | [#38](https://github.com/recelilious/Paneport/pull/38) | 2026-11-24 |
 | S4.0.1 | In-app console and the Run sample program action | Small | Planned | | |
 | S4.1.1 | Fork repositories and integration branches | Small | Done | [#17](https://github.com/recelilious/Paneport/pull/17) | 2026-11-11 |
@@ -37,14 +37,14 @@ Back to the [development plan](../development-plan.md).
 | S4.3.7 | Prefix bootstrap and drive letters | Small | Done | [#39](https://github.com/recelilious/Paneport/pull/39) | 2026-11-26 |
 | S4.3.8 | Bridge header and the host session API | Small | Done | [#39](https://github.com/recelilious/Paneport/pull/39) | 2026-11-26 |
 | S4.3.9 | Fork and exec trap | Small | Done | [#39](https://github.com/recelilious/Paneport/pull/39) | 2026-11-26 |
-| S4.4.1 | iOS cross-build | Small | Planned | | |
-| S4.4.2 | Framework packaging and loader paths | Small | Planned | | |
-| S4.4.3 | FEX pool allocator hook | Small | Planned | | |
-| S4.4.4 | PE code pages from the pool | Small | Planned | | |
-| S4.4.5 | Address-space, register and TLS constraints | Small | Planned | | |
-| S4.4.6 | Template prefix generation and install | Small | Planned | | |
-| S4.4.7 | Guest console capture on iOS | Small | Planned | | |
-| S4.4.8 | Bundle layout check and size report | Small | Planned | | |
+| S4.4.1 | iOS cross-build | Small | Done | [#53](https://github.com/recelilious/Paneport/pull/53) | 2026-12-01 |
+| S4.4.2 | Framework packaging and loader paths | Small | Done | [#53](https://github.com/recelilious/Paneport/pull/53) | 2026-12-01 |
+| S4.4.3 | FEX pool allocator hook | Small | Done | [#53](https://github.com/recelilious/Paneport/pull/53) | 2026-12-01 |
+| S4.4.4 | PE code pages from the pool | Small | Done | [#53](https://github.com/recelilious/Paneport/pull/53) | 2026-12-01 |
+| S4.4.5 | Address-space, register and TLS constraints | Small | Done | [#53](https://github.com/recelilious/Paneport/pull/53) | 2026-12-01 |
+| S4.4.6 | Template prefix generation and install | Small | Done | [#53](https://github.com/recelilious/Paneport/pull/53) | 2026-12-01 |
+| S4.4.7 | Guest console capture on iOS | Small | Done | [#53](https://github.com/recelilious/Paneport/pull/53) | 2026-12-01 |
+| S4.4.8 | Bundle layout check and size report | Small | Done | [#53](https://github.com/recelilious/Paneport/pull/53) | 2026-12-01 |
 | S4.5.1 | FEX's redirection of guest reads of the shared user data | Small | Done | [#38](https://github.com/recelilious/Paneport/pull/38) | 2026-11-24 |
 | S4.5.2 | x86-64 check of the shared user data and ntdll's syscall exports | Small | Done | [#38](https://github.com/recelilious/Paneport/pull/38) | 2026-11-24 |
 | S4.5.3 | Record in the design document, and notes for M4.4 and M7.3 | Small | Done | [#38](https://github.com/recelilious/Paneport/pull/38) | 2026-11-24 |
@@ -778,7 +778,28 @@ Out: display, input and audio (M5.1, M6.1, M6.2); DXMT (M5.2); 32-bit pieces (M7
 
 **Session log.**
 
-_No sessions yet._
+- **2026-11-27 to 2026-12-01 (UTC), first session.** Branch `feat/m4-4-runtime-ios`, pull request [#53](https://github.com/recelilious/Paneport/pull/53). M4.1, M4.2, M4.3, M4.5, M3.1 and M1.3 are Done. The main loop ran on Claude Opus 5.5. It handed the design and the hardest fork work to Claude Fable 5.2 and the rest to Claude Sonnet 5.5. Each commit names the model that wrote it.
+  - **Decisions.**
+    - recelilious accepted C-0009 1.4 (the template's and test programs' bundle locations, [#54](https://github.com/recelilious/Paneport/pull/54)) on 2026-11-27.
+    - On 2026-11-30 recelilious accepted three more contract changes: C-0006 1.2 with C-0005 1.2 (native code in the pool, [#56](https://github.com/recelilious/Paneport/pull/56)), C-0009 1.5 (Wine's bundle folders, [#57](https://github.com/recelilious/Paneport/pull/57)) and C-0003 1.11 (the licenses of the shipped PE modules, [#58](https://github.com/recelilious/Paneport/pull/58)). Under C-0003 1.11, the LGPL libraries inside the Wine fork are covered under section 3, and the University of California's advertising clauses are handled under its withdrawal of that clause.
+    - recelilious allowed depth-1 clones of both forks on 2026-11-27, deleted when the fork work ends. On 2026-11-30 they also allowed the `runtime-logs` artifacts of runs 46001477328 and 45957395451, which were read and deleted.
+    - D2 decides nothing for M4.4.
+  - **Done.**
+    - S4.4.5 first: iOS zeroes x18 on every return to user mode. So both forks read the TEB from TSD slot 6, the harness links with the current SDK, and `eng/mac/check-pe-modules.sh` fails a native PE module that uses x18 or implicit TLS. FFmpeg's GPL `crc.S` left the build.
+    - S4.4.3: bridge version 2's `get_jit_pool`, Wine's pool allocator, FEX's writes through the alias, and `--mode pool`.
+    - S4.4.4: native images in the pool. In every pool case no executable page lies outside it.
+    - S4.4.5: a bounded address window and the early reservation of the EXE base.
+    - S4.4.1 and S4.4.2: Wine's Unix side for iOS, `wine_<module>.framework`, the loader's folders, and the `ios` job.
+    - S4.4.6: the installer, and the template made in CI and shipped at 25.73 MiB, with the PE module copies materialized from the bundle at install.
+    - S4.4.7: bounded capture with marked pieces and drop reports, interface 1.5.
+    - S4.4.8: `tools/CheckBundle.cs`.
+    - The harness keeps each crashed run's crash record. `docs/design/runtime-ios.md` records it all.
+  - **Fork commits.** Wine `paneport/M4.4` from 7911818 to f52f834, and FEX `paneport/M4.4` from ab5a40b to 75e1e1b. The iOS commits were rebased onto the pool work, and their old tip is tagged `paneport/archive/M4.4-ios-0dbf596`.
+  - **Left.**
+    - The review, its fixes and recelilious's merge. After the merge, fast-forward both forks' `paneport/integration` and delete their `paneport/M4.4` branches (forks.md section 4.2).
+    - The set-back check of `threads.exe` still fails now and then ([runtime-ios.md](../runtime-ios.md) section 10).
+    - C-0011 section 4's `runtime` row names neither the PE-module check nor pool mode.
+    - On the device, at L4: probes P1 to P3, the address map with `max_address`, whether `0x140000000` is free at `pp_init`, the TSD self-check, and whether `File.Copy` clones the materialized files.
 
 ## M4.5 Shared user data for x86-64 guests
 

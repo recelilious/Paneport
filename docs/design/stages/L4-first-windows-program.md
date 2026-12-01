@@ -794,7 +794,7 @@ Out: display, input and audio (M5.1, M6.1, M6.2); DXMT (M5.2); 32-bit pieces (M7
     - S4.4.7: bounded capture with marked pieces and drop reports, interface 1.5.
     - S4.4.8: `tools/CheckBundle.cs`.
     - The harness keeps each crashed run's crash record. `docs/design/runtime-ios.md` records it all.
-  - **Fork commits.** Wine `paneport/M4.4` from 7911818 to f52f834, and FEX `paneport/M4.4` from ab5a40b to 75e1e1b. The iOS commits were rebased onto the pool work, and their old tip is tagged `paneport/archive/M4.4-ios-0dbf596`.
+  - **Fork commits.** Wine `paneport/M4.4` from 7911818 to 4ab3f3b, and FEX `paneport/M4.4` from ab5a40b to 7f25c3d. The iOS commits were rebased onto the pool work, and their old tip is tagged `paneport/archive/M4.4-ios-0dbf596`.
   - **Left.**
     - The review, its fixes and recelilious's merge. After the merge, fast-forward both forks' `paneport/integration` and delete their `paneport/M4.4` branches (forks.md section 4.2).
     - The set-back check of `threads.exe` still fails now and then ([runtime-ios.md](../runtime-ios.md) section 10).

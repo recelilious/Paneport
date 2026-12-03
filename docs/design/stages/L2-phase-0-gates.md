@@ -752,7 +752,7 @@ The design's section 2 records the sweep's findings on exceptions that these not
 
 In: a simulator build of the host and of the test flavor; the walk inside the test flavor; its runner with planted pages; the steps of the `ios` job.
 
-Out: the main app, which has the same pages but no walk; pages that only another page opens, such as a title's details; starting a gate; anything that needs ahead-of-time compilation, signing with entitlements, or the Wine and FEX runtime.
+Out: the main app, which has the same pages but no walk; pages that only another page opens, such as a title's details; starting a gate, except the Overlay gate, whose page starts it when it opens; anything that needs ahead-of-time compilation, signing with entitlements, or the Wine and FEX runtime.
 
 **Small stages.**
 

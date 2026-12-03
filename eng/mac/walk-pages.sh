@@ -280,6 +280,9 @@ say "the planted pages took $((SECONDS - started)) s."
 started=$SECONDS
 launch --page-walk "$limit"
 grep '^page-walk: ' "$output" | scrub || true
+if [ "$outcome" = passed ] && ! grep -q '^page-walk: ok Developer > ' "$output"; then
+    outcome="the walk opened no page of the developer menu"
+fi
 if [ "$outcome" = passed ]; then
     say "every page opened, in $((SECONDS - started)) s."
     exit 0

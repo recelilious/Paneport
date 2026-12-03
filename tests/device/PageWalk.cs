@@ -6,6 +6,7 @@ using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Controls.Presenters;
 using Avalonia.Controls.Templates;
+using Avalonia.Interactivity;
 using Avalonia.VisualTree;
 using Foundation;
 using Microsoft.Win32.SafeHandles;
@@ -19,9 +20,10 @@ namespace Paneport.DeviceTest;
 // list, waits until each one is laid out, and reports what went wrong. It runs only when the launch
 // asks for it with the argument --page-walk, which no launch from the home screen can pass, and the
 // ios job asks for it in the iOS simulator (eng/mac/walk-pages.sh). Pages of gates are opened, not
-// started. A page is announced before it opens, so that the last line names the page that ended the
-// app. The walk never handles an exception of the dispatcher or of a layout pass: those end the app,
-// as they do in a normal launch (C-0010 section 2).
+// started, except the Overlay gate's, which opening starts on a device too. A page is announced
+// before it opens, so that the last line names the page that ended the app. The walk never handles
+// an exception of the dispatcher or of a layout pass: those end the app, as they do in a normal
+// launch (C-0010 section 2).
 internal sealed class PageWalk
 {
     private const string Argument = "--page-walk";
@@ -176,8 +178,12 @@ internal sealed class PageWalk
             .OfType<ContentPresenter>()
             .FirstOrDefault(presenter => ReferenceEquals(presenter.Content, page));
 
-        bool isLaidOut() => presenterOf()?.Child is { IsMeasureValid: true, IsArrangeValid: true, IsEffectivelyVisible: true } view
-            && view.Bounds is { Width: > 0, Height: > 0 };
+        bool isLaidOut() => IsLaidOut(presenterOf()?.Child);
+
+        if (page is OverlayGateViewModel gate && await RunOverlayGateAsync(topLevel, gate) is { } problem)
+        {
+            return problem;
+        }
 
         var laidOut = await WaitUntilAsync(isLaidOut);
         if (presenterOf() is { } presenter && presenter.FindDataTemplate(page) is null)
@@ -196,10 +202,46 @@ internal sealed class PageWalk
             return $"load error: {error}";
         }
 
+        if (page is SignalGateViewModel signals && signals.StartupCheck.Contains("Dispatcher: not checked", StringComparison.Ordinal))
+        {
+            return OneLine(signals.StartupCheck);
+        }
+
         // The developer menu shows a page that could not be made as a page with this result.
         return page is DeveloperToolViewModel tool && tool.Result.StartsWith("FAIL:", StringComparison.Ordinal)
             ? OneLine(tool.Result)
             : null;
+    }
+
+    private static bool IsLaidOut(Control? view) =>
+        view is { IsMeasureValid: true, IsArrangeValid: true, IsEffectivelyVisible: true, Bounds: { Width: > 0, Height: > 0 } };
+
+    // The overlay gate's view starts its run when it attaches, which hides the shell and shows the
+    // overlay. The run is good when the overlay is laid out and still runs after the stay; it ends
+    // with its own Done button, as a tester ends it, so that the shell is back for the next page.
+    private static async Task<string?> RunOverlayGateAsync(TopLevel topLevel, OverlayGateViewModel gate)
+    {
+        OverlayGateView? overlayOf() => topLevel.GetVisualDescendants().OfType<OverlayGateView>().FirstOrDefault();
+
+        if (!await WaitUntilAsync(() => IsLaidOut(overlayOf())))
+        {
+            return $"its overlay was not laid out: {OneLine(gate.Status)}";
+        }
+
+        await Task.Delay(s_stay);
+        if (!gate.Status.StartsWith("Running", StringComparison.Ordinal))
+        {
+            return $"its run did not go on: {OneLine(gate.Status)}";
+        }
+
+        var done = overlayOf()?.GetVisualDescendants().OfType<Button>().FirstOrDefault(button => button.Content is "Done");
+        if (done is null)
+        {
+            return "its overlay has no Done button";
+        }
+
+        done.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        return await WaitUntilAsync(() => overlayOf() is null) ? null : "Done did not close its overlay";
     }
 
     private static async Task<bool> WaitUntilAsync(Func<bool> condition)

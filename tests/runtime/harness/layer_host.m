@@ -94,7 +94,10 @@
             return;
         }
         pp_layer_image_t image = {
-            0U, (uint32_t)width, (uint32_t)height, drawable.presentedTime, {{0U, 0U, 0U, 0U}}};
+            .width = (uint32_t)width,
+            .height = (uint32_t)height,
+            .presented_time = drawable.presentedTime,
+        };
         const uint8_t *pixels = buffer.contents;
         for (uint32_t index = 0U; index < PP_LAYER_POINTS; index++) {
             uint32_t x = 0U;

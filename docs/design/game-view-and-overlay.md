@@ -46,6 +46,7 @@ The game view's `CAMetalLayer` has **at most one owner at a time**. This is the 
 - The display driver takes the layer only then, and passes it to `pp_display_attach` (C-0005 section 2). After `pp_display_detach` it returns the layer, and a renderer may attach again.
 - An owner sets every layer property that it relies on (device, pixel format, color space, `FramebufferOnly`, drawable size) and expects nothing of the previous owner's values.
 - The game view owns the view's side: its frame, its scale and the events for a changed size. It never touches the layer's drawables.
+- What the render loop does for itself (section 4), every other owner does too: it follows `GameView.SizeChanged` and sets the drawable size after the GPU is done with the old one, it has its last command buffer scheduled before the scene deactivates and submits nothing until the scene is active again, and it detaches and returns the layer on `RootViewController.Replaced`.
 
 ## 4. The render loop
 
@@ -53,7 +54,7 @@ The game view's `CAMetalLayer` has **at most one owner at a time**. This is the 
 
 - **Pacing.** One `CADisplayLink` on the main run loop, in the common modes, asks for 80 to 120 Hz and prefers 120. `CADisableMinimumFrameDurationOnPhone` allows that (C-0009 section 4). The range is a wish: Low Power Mode, heat and accessibility settings lower the rate.
 - **Pausing.** The link is paused while the game view is hidden or has no window, and from the moment the scene is deactivated until it is active again, so also under the Control Center. At that moment the loop waits until the last command buffer is scheduled, because iOS ends an app that submits work in the background.
-- **Skipping.** `NextDrawable` can wait for up to a second and return nothing. A frame without a drawable is skipped and not counted.
+- **Skipping.** `NextDrawable` can wait for up to a second and return nothing. A frame without a drawable is skipped and not counted. Five in a row end the loop as a failed frame does, with a `TimeoutException`, because each one can block the main thread for a second. A frame that gets a drawable, a pause and a new `Attach` start the count again.
 - **A missing part.** `Attach` returns a message instead of throwing when the device, the queue or the layer is not available, and leaves the layer untaken. An iOS simulator may have no Metal device or no presented handlers; the loop then says so, or runs without statistics. A frame that fails detaches the renderer, logs the exception's type and raises an event. The device and the queue are made on the first `Attach`, so a launch creates neither.
 - **Objects.** Each frame disposes its drawable, command buffer and encoder wrappers, so that the pool of three drawables does not wait for the garbage collector.
 - **Color.** The layer is BGRA8Unorm with an explicit sRGB color space. Without one, Core Animation does not match the content's colors to the display. `OverlayView` sets the same space on Avalonia's layer, which Avalonia leaves unset, so both layers are converted alike. The shell's colors are then matched too, which can make them look slightly less saturated than before.

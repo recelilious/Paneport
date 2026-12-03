@@ -20,6 +20,15 @@ public sealed record SignalGateCounters
     /// <summary>Gets the managed null-reference exceptions that the loop caught.</summary>
     public ulong ExceptionsCaught { get; init; }
 
+    /// <summary>
+    /// Gets the reads through a null pointer, one for each exception that the loop threw. Each read
+    /// is a managed fault that the dispatcher passes to the runtime.
+    /// </summary>
+    public ulong NullPointerReads { get; init; }
+
+    /// <summary>Gets the null-reference exceptions that those reads raised and the run caught.</summary>
+    public ulong NullPointerReadsCaught { get; init; }
+
     /// <summary>Gets the guest faults that the marked threads planted.</summary>
     public ulong GuestFaultsRaisedByMark { get; init; }
 

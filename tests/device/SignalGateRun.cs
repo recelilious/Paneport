@@ -9,9 +9,9 @@ using Paneport.Interop;
 namespace Paneport.DeviceTest;
 
 // One run of the signal gate (L2 steps 12 and 13, docs/design/signals.md section 9): the host's
-// native stress harness, a managed null-reference loop, a thread that keeps the garbage collector
-// busy and a heartbeat, from Start until Stop. Start, Stop and MarkLeftForeground run on the UI
-// thread; Snapshot runs on any thread.
+// native stress harness, a managed null-reference loop that also reads through a null pointer, a
+// thread that keeps the garbage collector busy and a heartbeat, from Start until Stop. Start, Stop
+// and MarkLeftForeground run on the UI thread; Snapshot runs on any thread.
 internal sealed class SignalGateRun
 {
     // The harness's threads, and each one's pause between two faults.
@@ -19,8 +19,12 @@ internal sealed class SignalGateRun
     private const uint UnmarkedThreads = 4;
     private const uint PauseMicroseconds = 200;
 
-    // The loop throws this many null-reference exceptions between two pauses of a millisecond.
+    // The loop throws this many null-reference exceptions, and makes as many reads through a null
+    // pointer, between two pauses of a millisecond.
     private const int ExceptionsPerPause = 64;
+
+    // Where the reads through a null pointer read: where Mono keeps the length of a string.
+    private const int NullPointerOffset = 16;
 
     // The pressure thread allocates blocks of this size, one per millisecond, keeps the last ones
     // alive so that some survive a collection, and asks for a full collection every so often.
@@ -39,6 +43,8 @@ internal sealed class SignalGateRun
     private volatile bool _leftForeground;
     private long _thrown;
     private long _caught;
+    private long _nullPointerReads;
+    private long _nullPointerReadsCaught;
     private volatile SignalGateCounters? _final;
 
     public SignalGateRun(TimeSpan target, TimeProvider time)
@@ -102,6 +108,8 @@ internal sealed class SignalGateRun
             StayedInForeground = !_leftForeground,
             ExceptionsThrown = (ulong)Interlocked.Read(ref _thrown),
             ExceptionsCaught = (ulong)Interlocked.Read(ref _caught),
+            NullPointerReads = (ulong)Interlocked.Read(ref _nullPointerReads),
+            NullPointerReadsCaught = (ulong)Interlocked.Read(ref _nullPointerReadsCaught),
             GuestFaultsRaisedByMark = native.GuestFaultsRaisedByMark,
             GuestFaultsHandledByMark = native.GuestFaultsHandledByMark,
             GuestFaultsRaisedByAddress = native.GuestFaultsRaisedByAddress,
@@ -121,14 +129,16 @@ internal sealed class SignalGateRun
         thread.Start();
     }
 
-    // Throws a few null-reference exceptions on the calling thread. The page calls it on the main
-    // thread once a second, because the main thread is the one whose faults the dispatcher
-    // handles on its alternate stack (docs/design/signals.md section 7).
+    // Throws a few null-reference exceptions on the calling thread, each with its read through a
+    // null pointer. The page calls it on the main thread once a second, because the main thread is
+    // the one whose faults the dispatcher handles on its alternate stack (docs/design/signals.md
+    // section 7).
     public void ThrowOnCallingThread(int count)
     {
         for (var index = 0; index < count && !_stopping; index++)
         {
             ThrowOne();
+            ReadThroughNullPointer();
         }
     }
 
@@ -138,6 +148,7 @@ internal sealed class SignalGateRun
         while (!_stopping)
         {
             ThrowOne();
+            ReadThroughNullPointer();
             if (++round % ExceptionsPerPause == 0)
             {
                 Thread.Sleep(1);
@@ -145,8 +156,8 @@ internal sealed class SignalGateRun
         }
     }
 
-    // Reads the length of a string through a reference that is always null, so that the load
-    // faults and Mono turns the fault into a NullReferenceException (docs/design/signals.md
+    // Reads the length of a string through a reference that is always null. In the device's build
+    // the compiled code checks for null and throws, without a fault (docs/design/signals.md
     // section 5).
     private void ThrowOne()
     {
@@ -158,6 +169,21 @@ internal sealed class SignalGateRun
         catch (NullReferenceException)
         {
             Interlocked.Increment(ref _caught);
+        }
+    }
+
+    // The managed fault of the gate, one for each exception of the loop: the dispatcher passes it to
+    // Mono, which turns it into a NullReferenceException (docs/design/signals.md section 5).
+    private void ReadThroughNullPointer()
+    {
+        Interlocked.Increment(ref _nullPointerReads);
+        try
+        {
+            _ = ManagedFault.ReadThroughNull(NullPointerOffset);
+        }
+        catch (NullReferenceException)
+        {
+            Interlocked.Increment(ref _nullPointerReadsCaught);
         }
     }
 

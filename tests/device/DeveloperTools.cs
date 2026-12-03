@@ -119,4 +119,39 @@ internal static class DeveloperTools
             _ => string.Create(CultureInfo.InvariantCulture, $"WRONG VALUE: a routine of probe {probe} returned {detail}."),
         };
     }
+
+    // The self-test of the JIT code pool (docs/design/jit.md section 7.1): the host writes a small
+    // routine of its own into the first page of every region, runs it from the executable view and
+    // wipes it. A fault is reported, never fatal. Without a ready pool, as in the iOS simulator, the
+    // host refuses and the page says so in plain words.
+    public static DeveloperToolViewModel JitSelfTest(ILog log) => new(
+        "JIT self-test",
+        "Runs a small routine of the host's own from the first page of each region of the JIT code pool, after checking the protections of both views of the page. The pool must be ready: enable JIT first. The routine is wiped afterwards, and the test can run again.",
+        [
+            new DeveloperAction("Run the self-test", _ => Task.FromResult(RunSelfTest())),
+        ],
+        log);
+
+    private static string RunSelfTest()
+    {
+        try
+        {
+            var (outcome, detail, regions) = HostTestExports.RunJitSelfTest();
+            return outcome switch
+            {
+                0 => string.Create(CultureInfo.InvariantCulture, $"PASS: the routine ran in {regions} regions."),
+                1 => string.Create(CultureInfo.InvariantCulture, $"FAULT: the routine faulted with signal {detail} after {regions} regions passed."),
+                2 => string.Create(CultureInfo.InvariantCulture, $"WRONG VALUE: the routine returned {detail} after {regions} regions passed."),
+                _ => string.Create(CultureInfo.InvariantCulture, $"PROTECTION: a view or the alias of region {detail} did not have the protection that it needs; {regions} regions passed before it."),
+            };
+        }
+        catch (HostException exception) when (exception.Status == HostStatus.JitNotReady)
+        {
+            return "Not run: the JIT code pool is not ready. Open JIT setup and enable JIT first.";
+        }
+        catch (HostException exception) when (exception.Status == HostStatus.Busy)
+        {
+            return "Not run: a session is running and uses the pool.";
+        }
+    }
 }

@@ -246,6 +246,26 @@ public static unsafe class HostTestExports
     }
 
     /// <summary>
+    /// Runs the self-test of the JIT code pool (<c>pp_test_jit_self_test</c>, version 1.7): on the
+    /// first page of every region it checks the protections of both views, writes a small routine
+    /// through the alias, runs it from the executable view, checks its result and wipes it. A fault
+    /// is reported and never ends the app. Any thread, one call at a time.
+    /// </summary>
+    /// <returns>
+    /// The outcome, 0 for passed, 1 for a fault, 2 for a wrong value and 3 for a view with the wrong
+    /// protection; its detail, the signal, the value or the region's index; and the number of regions
+    /// that passed.
+    /// </returns>
+    public static (uint Outcome, long Detail, uint Regions) RunJitSelfTest()
+    {
+        uint outcome = 0;
+        long detail = 0;
+        uint regions = 0;
+        HostCalls.Check(NativeMethods.TestJitSelfTest(&outcome, &detail, &regions));
+        return (outcome, detail, regions);
+    }
+
+    /// <summary>
     /// Walks the address map of the process and logs it through the host's log
     /// (<c>pp_test_log_address_map</c>, version 1.6). Any thread.
     /// </summary>

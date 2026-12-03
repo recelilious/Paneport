@@ -25,7 +25,8 @@ The provider obtains the executable code pool through the debugger that StikDebu
 | iOS backend | `jit_backend_ios.c` | The system's flags, and the commands as `brk #0xf00d` (section 6) |
 | macOS backend | `jit_backend_macos.c` | A simulated broker, for the tests and the runtime harness |
 | Mapping | `jit_map.h`, `jit_map.c` | The writable alias, and the protection checks (section 6) |
-| Probe | `jit_probe.h`, `jit_probe.c`, `jit_probe_handler.c` | The verification probe and its signal handler (section 7) |
+| Probe | `jit_probe.h`, `jit_probe.c`, `jit_probe_handler.c` | The verification probe and its signal handler (section 7), and `pp_jit_probe_routine`, which runs a routine of up to 16 words in the probe's window |
+| Self-test | `jit_self_test.h`, `jit_self_test.c` | The self-test of the device test flavor (section 7.1). Test builds only |
 
 **The seam.** `pp_jit_platform_t` holds the five functions in which the backends differ, and a polling interval. Everything else, the machine, the threads, the alias, the dispatcher's ranges and the probe, is the same code on both platforms, so the CTest suite on macOS runs the code that ships, except the two commands and the system's flags.
 
@@ -102,6 +103,32 @@ With no debugger attached (C-0006 section 3 step 6), the supervisor runs the pro
 
 On the runner, a page of the view that may not run raises SIGBUS with the page's address as both the fault address and the program counter, and the link register still holds the return address; a write to a read-only page of the alias raises SIGBUS at the alias address (section 12). What iOS raises for a page that the debugger did not prepare is **not yet verified on device**; the handler takes any of the six signals.
 
+### 7.1 The self-test
+
+The device test flavor asks the question of the probe again on demand, on the ready pool, with a routine that does real work (`pp_test_jit_self_test`, interface version 1.7, test builds only). It runs on any thread outside signal context, one at a time and never beside the verification probe or a layout probe. It refuses with `PP_E_JIT_NOT_READY` before the pool is ready and with `PP_E_BUSY` while a session runs, whose code lives in the pool.
+
+On the first page of every region it does these steps, in this order:
+
+1. It checks that the page of the executable view is readable and executable and that the page of the alias is readable and writable, and that neither is both.
+2. It writes the routine through the alias, makes it visible to instruction fetches as in section 7, and runs it from the view with an argument in `x0`.
+3. It checks the value that the routine returned, and the protections again.
+4. It writes zero words over the routine.
+
+The routine of region r is six words, which are our own: `mov x1, x0`, `movz x0, #r`, then the loop `add x0, x0, x1`, `subs x1, x1, #1`, `b.ne` back to the add, and `ret`. With n = 1000 + r as the argument it returns r plus the sum of 1 to n, such as 500,500 for region 0 and 503,509 for region 3. The loop is real work, and the argument and the tag differ from region to region, so a view that shows another region's code returns another value. The results stay near 510,000, far below `PP_JIT_PROBE_FAULTED`, so a result never looks like a fault. The words are in `jit_self_test.h` as named constants and were assembled with clang for arm64 to check them.
+
+The test runs inside the probe's window, like the layout probes: it sets the probe handler and turns the probe mode on for its own run only. A fault, in the store, the flush or the run, is therefore reported with its signal and never ends the app. `pp_jit_probe_routine` is the part that it shares with the verification probe: it stores the words in pairs, flushes them, runs the routine with `blr`, wipes it and returns `x0`, or `PP_JIT_PROBE_FAULTED` after a fault. The routine must be a leaf that changes only `x0`, `x1` and the flags, which the call declares, with `x30`, to the compiler.
+
+The outcome is one of four, and the detail follows it. The test stops at the first region that does not pass.
+
+| Outcome | Detail |
+|---|---|
+| passed | 0, and the number of regions that passed is the pool's |
+| faulted | The signal of the first fault |
+| wrong value | The value that the routine returned |
+| protection | The index of the region whose view or alias had the wrong protection, before or after the run |
+
+The developer menu of the device test flavor has a page "JIT self-test" with one action, "Run the self-test". Its result is PASS with the number of regions, or FAULT, WRONG VALUE or PROTECTION with the detail in plain words. Without a ready pool, in the iOS simulator for one, it says that it did not run and to enable JIT first. On a device it is the check that L3's JIT setup screen refers to as the self-test (S3.0.2). It is **not yet run on a device**.
+
 ## 8. Threads and the interface
 
 **Threads.** Two threads of the provider's own, so that the main thread never waits for the debugger:
@@ -140,13 +167,14 @@ The group adds the status code `PP_E_JIT_STATE` (-10), which a call gets in a st
 | `test_jit_machine` | S3.1.2 | Every transition in order with its durations; the broker's leaving before the request; the foreign debuggers; both timeouts at their limits; the lost debugger; the failed probe; failed and ready as the ends; the request only in `debugger_attached`; the memory limit; the pool sizes and regions; the names |
 | `test_jit_mapping` | S3.1.3 | Alias coherence, with a byte written through the alias read back through the view and code run from it; no view writable and executable, then or later; planted writable memory, whose maximum protection allows both, found; a range with a hole, whose two parts may never become writable and executable, refused for its hole; command 1 once per region with its size and command 0 once; a title's 300 MiB; the limit of one eighth; the minimum; a refused region; a lost debugger |
 | `test_jit_probe` | S3.1.4 | The probed offsets; a healthy pool; faults planted on the first page, the last page and a page at a 16 MiB interval, each named by region and offset; a fault off the probed pages, which passes; a view that runs another page's routine, which fails on its value, and one that runs another region's, which fails on the values that run on across the regions; the probe handler alone, which takes a fault only inside its window and keeps the signal of the first; a fault on the alias; the failed state through the provider |
+| `test_jit_self_test` | S3.0.2 | The routine's words and results; a refusal before the pool is ready, and of a NULL output; a pass in every region of a ready pool, which leaves zero words in each; two runs in a row, and the verification probe's routine afterwards; a view without access, an alias that is read-only and a view that cannot execute, each named by region, with the regions before it passed; a view with the right protection and no routine, which faults with its signal; and a view that holds another region's routine, which returns another value |
 | `test_jit_provider` | S3.1.5 | The whole life cycle with the simulated broker, with its five events; an event on every change, in order, on the event thread; the pool timeout and the detach timeout with the fake clock; the refusals of `ready` and `failed`, and the events of a refused region and of the enabler taken back; no command and no region kept after `pp_shutdown`, with a command in flight and between two commands, and the region of the command in flight given back with its ranges and its alias; the end of the supervisor at `pp_shutdown` |
 
-The cases run in both sanitizer presets of the `native` job. `jit_test_support.h` holds the fake platform: a debugger, flags and a clock that the test controls, around the regions of the macOS backend, with switches for a held, refused or late command and a debugger that leaves. `tests/Paneport.Interop.Tests` adds `pp_jit_status_t` to the layout comparison, drives a request to `ready` through the bindings, and reads the three planted statuses of `pp_test_jit_plant_status`, in which every member differs from its neighbours and each flag takes both values. The device's behavior is L3's acceptance.
+The cases run in both sanitizer presets of the `native` job. `jit_test_support.h` holds the fake platform: a debugger, flags and a clock that the test controls, around the regions of the macOS backend, with switches for a held, refused or late command and a debugger that leaves. `tests/Paneport.Interop.Tests` adds `pp_jit_status_t` to the layout comparison, drives a request to `ready` through the bindings, runs the self-test before it, which the host refuses, and after it, twice, and reads the three planted statuses of `pp_test_jit_plant_status`, in which every member differs from its neighbours and each flag takes both values. The device's behavior is L3's acceptance.
 
 ## 11. Notes for later stages
 
-- **L3** wires the JIT setup screen to `pp_jit_get_state` and the events, calls `pp_jit_set_enabler_opened` around the URL opener, which the iOS head's scene delegate handles (ios-app-head.md section 2), and calls `pp_jit_note_foreground` on every return to the foreground. Its self-test (S3.0.2) can reuse `pp_jit_probe_page` and `pp_jit_pool_copy` for a routine of its own in the pool. recelilious chose StikDebug's built-in script for the broker, which C-0006 1.1 records, and S3.1.6 built the URL: the screen's opener opens `StikDebugRequest.Build(bundle identifier, process identifier)` ([jit-broker.md](jit-broker.md) section 5).
+- **L3** wires the JIT setup screen to `pp_jit_get_state` and the events, calls `pp_jit_set_enabler_opened` around the URL opener, which the iOS head's scene delegate handles (ios-app-head.md section 2), and calls `pp_jit_note_foreground` on every return to the foreground. Its self-test (S3.0.2) is `pp_test_jit_self_test`, which section 7.1 describes; the device test flavor's page "JIT self-test" runs it. recelilious chose StikDebug's built-in script for the broker, which C-0006 1.1 records, and S3.1.6 built the URL: the screen's opener opens `StikDebugRequest.Build(bundle identifier, process identifier)` ([jit-broker.md](jit-broker.md) section 5).
 - **M4.3** renumbers its status codes, event kinds and minor version if this group merges first, and this group renumbers its own if M4.3 merges first; `pp_session_start` refuses until `pp_jit_is_ready` holds (section 8).
 - **M4.4** built the hand-off ([runtime-ios.md](runtime-ios.md) section 4). The bridge's `get_jit_pool`, version 2 of `paneport/wine_bridge.h`, lists `pp_jit_pool_copy`'s regions with a struct of its own, each with its size, since every region is 128 MiB but the last, which takes the rest of the pool (section 4). The Wine fork's memory manager owns the regions, keeps the last one for PE images, serves FEX's code from the others at `exec_address`, and gives FEX the matching `write_address` for its stores. The views keep maxima lowered where the system allows it, which is best effort and logged otherwise (section 6). In the harness's pool mode the macOS backend's simulated broker replaces M4.3's test hook; the harness plants the memory limit, because the provider reads the pool's size from it. Single mode still uses the test hook and `MAP_JIT`.
 - **L5** adds its evidence record to the entry of `compat/ios-builds.json` that L3 made for the same build and model (section 9).

@@ -80,6 +80,10 @@ internal static partial class CompositionRoot
                     "Runs the layout probes P1 to P3 on the JIT code pool and logs the address map, for the L4 evidence.",
                     () => DeveloperTools.JitLayout(log)),
                 new DeveloperEntry(
+                    "JIT self-test",
+                    "Runs a routine of the host's own from the first page of each region of the JIT code pool, once JIT is enabled.",
+                    () => DeveloperTools.JitSelfTest(log)),
+                new DeveloperEntry(
                     "Signal gate",
                     "Runs the signal dispatcher's stress test for four hours, or for ten minutes, and gives the verdict of L2 step 13.",
                     () => signalGate),

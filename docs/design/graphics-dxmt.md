@@ -2,13 +2,13 @@
 
 | Author | Timestamp (UTC) |
 |---|---|
-| Claude (Anthropic), for the Paneport project | 2026-12-03T13:24Z |
+| Claude (Anthropic), for the Paneport project | 2026-12-03T13:40Z |
 
 Back to the [design index](README.md).
 
 This document records how Paneport builds DXMT and ships it: what is built for which platform, what the fork changes, how DXMT's modules take the place of Wine's, and which Metal versions its shaders name. It belongs to stage M5.2 of the [L5 brief](stages/L5-one-triangle.md). DXMT is LGPL-2.1-or-later (C-0003 section 6), and its fork is `external/Paneport-dxmt` on `paneport/M5.2` ([forks.md](forks.md)).
 
-**State on 2026-12-03.** The fork builds for macOS, as ARM64X and for iOS. Nothing has run yet, neither in the harness nor on an iPhone. Swapchains (S5.2.2), the cache paths (S5.2.3) and the pixel check (S5.2.5) wait for the display driver of M5.1.
+**State on 2026-12-03.** The fork built for macOS, as ARM64X and for iOS at `4f2e160`. What came after it, the swapchains among it, is not built yet, and nothing has run, neither in the harness nor on an iPhone.
 
 ## 1. What is built
 
@@ -57,16 +57,23 @@ Measured in CI run 47106713392 of 2026-12-03 on a runner with three cores: 14 mi
 - **x18.** iOS zeroes x18, through which native ARM64 code reaches the TEB ([runtime-ios.md](runtime-ios.md) section 6). Three things of the PE side used it. A `thread_local` variable became an atomic. libc++abi's exception state is replaced by one in a fiber-local slot (`cxa_globals_win32.cpp`). The toolchain's startup object for DLLs is replaced by `dllcrt_win32.c`, which runs the same initializers. In run 47114003130, `eng/mac/check-pe-modules.sh` found no use of x18 and no TLS directory in the four modules.
 - **Pages.** Sections are aligned to 16 KiB, and `DXMT_PAGE_SIZE` is 16 KiB on arm64, because Metal takes memory without a copy only in whole host pages.
 - **Storage.** iOS has no managed storage mode, so the Unix side uses shared storage there.
-- **Absent on iOS for now.** The Unix side returns no view for a window until S5.2.2. The HUD, shared textures and calls over Mach ports are stubs. Binary archives stay off, because the code that uses them is compiled only where `__MAC_OS_X_VERSION_MAX_ALLOWED` is defined.
+- **Absent on iOS for now.** The HUD, shared textures and calls over Mach ports are stubs. Binary archives stay off, because the code that uses them is compiled only where `__MAC_OS_X_VERSION_MAX_ALLOWED` is defined.
 - **Licenses.** A SHA-256 without a license was replaced by LLVM's own. `include/adt.hpp`, which came from an answer under CC BY-SA 4.0, was written anew from its users.
 
-## 5. Checks
+## 5. Presentation and caches
 
-- `eng/mac/build-dxmt.sh` checks the platform, oldest system and install name of `winemetal.so`; the machine type, the section alignment and the builtin mark of each PE module; the objects of mingw-w64's runtime in their linker maps ([forks.md](forks.md) section 9); and the rules for native PE modules.
+- **The layer.** DXMT's Unix side presents through the table that `wineios.drv` exports, on macOS as on iOS ([display-driver.md](display-driver.md) section 6, the fork's `src/winemetal/unix/iosdrv_metal.h`). It never asks the host for the layer (C-0004 section 2) and never waits for the main thread. Another driver keeps the upstream path.
+- **No drawable.** The presenter then draws an empty pass, so that its fences stay in order, and presents nothing.
+- **No view.** In a session without a display, making a swapchain fails with `DXGI_ERROR_NOT_CURRENTLY_AVAILABLE`. Upstream calls `abort`, which would end the app.
+- **The runner's GPU.** On the GitHub runner, `Apple Paravirtual device` supports Apple family 5, argument buffers tier 2 and shared events, and drew and read back a pixel (run on branch `ci/m5-2-llvm15` at `d4c6e1b`). Whether DXMT runs on it is not shown yet.
+
+## 6. Checks
+
+- `eng/mac/build-dxmt.sh` checks the header of DXMT's shader library, which names the platform and its version, and that each of its functions names Metal 3.1 and AIR 2.6; that `winemetal.so` holds that library; the platform, oldest system and install name of `winemetal.so`; the machine type, the section alignment and the builtin mark of each PE module; the objects of mingw-w64's runtime in their linker maps ([forks.md](forks.md) section 9); and the rules for native PE modules.
 - `eng/bundle-layout.json` requires the framework and the four modules in both apps.
 - `tests/win32/programs/d3d11_triangle.c` draws a triangle and checks pixels of its back buffer.
 
-## 6. Open points
+## 7. Open points
 
 - The runtime's behavior: nothing has run on DXMT yet.
 - `winemetal.so` is about 27 MB, most of it LLVM.

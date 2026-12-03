@@ -2,7 +2,7 @@
 
 | Author | Timestamp (UTC) |
 |---|---|
-| Claude (Anthropic), for the Paneport project | 2026-12-03T08:27Z |
+| Claude (Anthropic), for the Paneport project | 2026-12-03T13:40Z |
 
 Back to the [design index](README.md).
 
@@ -69,14 +69,17 @@ Each top-level window keeps a copy of its pixels, which its surface's flush upda
 
 The driver sets every property that it relies on at each present: the device, `BGRA8Unorm`, the sRGB color space, `framebufferOnly` off, and the drawable's size, which is the mode's size.
 
-**No client surface yet.** The driver has no client surface and no Vulkan entry, so nothing but the driver presents into the layer. The first version had both. The review found that its claim on the layer was never given back after a failed surface, and that the layer could be freed under a swapchain. No Vulkan implementation ships, so nothing ran that code, and it was taken out instead of repaired. It is in the fork's history at 10db107 (`window.c` and `vulkan.c`).
+**A swapchain's view (S5.2.2).** The driver exports the table `iosdrv_metal_functions` (`iosdrv_metal.h`, `metal_ios.m`), which DXMT's Unix side finds with `dlsym`. Not yet run. A view is a swapchain's claim on the layer:
 
-**What M5.2 adds**, with the entry point that DXMT needs:
+- **Claim.** The view joins the driver's list as the last step of its creation, so a failed creation leaves nothing behind.
+- **Who has the layer.** The newest view whose top-level window is visible. A second swapchain therefore takes the layer and gives it back, and a swapchain of a hidden window takes nothing. The driver presents no window meanwhile.
+- **Release.** `release_view` takes the view off the list, and the driver composes the windows again when no other view has the layer.
+- **A drawable.** `next_drawable` retains the layer under the mutex, counts a present and asks the layer for the drawable without the mutex. `present_drawable` adds a completed handler to the command buffer that takes the present off the count.
+- **Properties.** The driver sets them in `next_drawable`, after the GPU is done with the layer, whenever the view's or the layer's state changed. They are never set on the main thread, because `pp_display_detach` waits there for the driver.
+- **Detach.** `pp_display_detach` takes the layer away first and then waits until no present is counted, and at most two seconds, since a guest thread can end while it has a drawable. An attach gives the view the new layer at its next drawable.
+- **No drawable.** Without the layer `next_drawable` returns none, after a pause of 16 ms that paces the program, whose frames then go nowhere.
 
-- The claim on the layer comes only after the surface exists, and it retains the layer under the mutex.
-- The claim has an explicit release. For a Vulkan surface that needs a hook in `win32u` on `vkDestroySurfaceKHR`.
-- The driver presents nothing while a claim is held, and composes the windows again after the release.
-- A detach stops the swapchain's presents and waits for its last command buffer (section 4), and an attach gives it the new layer.
+**No Vulkan entry yet.** The first version of the driver had one, with a client surface whose claim on the layer was never given back after a failed surface, and under which the layer could be freed. No Vulkan implementation ships, so nothing ran that code, and it was taken out (fork history at 10db107). A Vulkan surface needs a release of its own in `win32u`, on `vkDestroySurfaceKHR`.
 
 ## 7. The harness's readback
 

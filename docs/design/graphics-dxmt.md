@@ -58,7 +58,7 @@ Measured in CI run 47106713392 of 2026-12-03 on a runner with three cores: 14 mi
 - **Pages.** Sections are aligned to 16 KiB, and `DXMT_PAGE_SIZE` is 16 KiB on arm64, because Metal takes memory without a copy only in whole host pages.
 - **Storage.** iOS has no managed storage mode, so the Unix side uses shared storage there.
 - **Absent on iOS for now.** The Unix side returns no view for a window until S5.2.2. The HUD, shared textures and calls over Mach ports are stubs. Binary archives stay off, because the code that uses them is compiled only where `__MAC_OS_X_VERSION_MAX_ALLOWED` is defined.
-- **SHA-256.** A file without a license was replaced by LLVM's own SHA-256.
+- **Licenses.** A SHA-256 without a license was replaced by LLVM's own. `include/adt.hpp`, which came from an answer under CC BY-SA 4.0, was written anew from its users.
 
 ## 5. Checks
 

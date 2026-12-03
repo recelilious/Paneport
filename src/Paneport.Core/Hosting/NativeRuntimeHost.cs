@@ -12,8 +12,8 @@ namespace Paneport.Core.Hosting;
 /// </summary>
 /// <remarks>
 /// The host's handlers run on the host event thread. They never wait for the UI thread: an event
-/// is posted to it through the <see cref="IUiDispatcher"/>, and a log line goes to the log, which
-/// accepts any thread (interop.md section 5).
+/// and a log line go into one queue, which the UI thread drains in order (<see cref="HostFeed"/>);
+/// a log line also goes to the log, which accepts any thread (interop.md section 5).
 /// </remarks>
 public sealed class NativeRuntimeHost : IRuntimeHost
 {
@@ -23,8 +23,8 @@ public sealed class NativeRuntimeHost : IRuntimeHost
     private const string LogSource = "NativeHost";
 
     private readonly INativeHost _host;
-    private readonly IUiDispatcher _dispatcher;
     private readonly ILog _log;
+    private readonly HostFeed _feed;
 
     /// <summary>Creates the adapter over a host that has started.</summary>
     /// <param name="host">The host's calls.</param>
@@ -37,13 +37,16 @@ public sealed class NativeRuntimeHost : IRuntimeHost
         ArgumentNullException.ThrowIfNull(dispatcher);
         ArgumentNullException.ThrowIfNull(log);
         _host = host;
-        _dispatcher = dispatcher;
         _log = log;
+        _feed = new HostFeed(dispatcher, DeliverLines, Deliver);
         AbiVersion = abiVersion;
     }
 
     /// <inheritdoc />
     public event EventHandler<HostEventInfo>? EventReceived;
+
+    /// <inheritdoc />
+    public event EventHandler<IReadOnlyList<HostLogEntry>>? LinesReceived;
 
     /// <inheritdoc />
     public string ImplementationName => NativeImplementationName;
@@ -86,11 +89,17 @@ public sealed class NativeRuntimeHost : IRuntimeHost
     {
         _host.SetCallbackFailureHandler(exception =>
             _log.Write(LogLevel.Error, LogSource, $"A host callback failed with {exception.GetType().Name}."));
-        _host.SetLogHandler(line => _log.Write(line.Level, LogSource, line.Text));
-        _host.SetEventHandler(hostEvent => _dispatcher.Post(() => Deliver(hostEvent)));
+        _host.SetLogHandler(line =>
+        {
+            _log.Write(line.Level, LogSource, line.Text);
+            _feed.AddLine(line);
+        });
+        _host.SetEventHandler(_feed.AddEvent);
     }
 
-    // Runs on the UI thread, through the dispatcher.
+    // Runs on the UI thread, through the feed.
+    private void DeliverLines(IReadOnlyList<HostLogEntry> lines) => LinesReceived?.Invoke(this, lines);
+
     private void Deliver(HostEventInfo hostEvent)
     {
         EventCount++;

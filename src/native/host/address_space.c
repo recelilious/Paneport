@@ -12,12 +12,15 @@
 #include <mach/vm_map.h>
 
 #ifdef PANEPORT_TEST_BUILD
+#include <stdarg.h>
 #include <string.h>
 
 #include <mach-o/dyld.h>
 #include <mach-o/loader.h>
 #include <unistd.h>
 
+#include "event_thread.h"
+#include "host_state.h"
 #include "jit/jit_machine.h"
 #include "jit/jit_map.h"
 #include "jit/jit_provider.h"
@@ -217,12 +220,28 @@ typedef struct run_t {
     bool shared;
 } run_t;
 
+// Logs a line of the map. The walk's lines can outnumber the log queue, so it waits for room, as
+// the runtime's diagnostics do, except on the main thread, which a callback may need, and on the
+// event thread, which empties the queue: there a line is dropped when the queue is full.
+__attribute__((format(printf, 1, 2))) static void log_map_line(const char *format, ...) {
+    pp_log_entry_t entry;
+    va_list arguments;
+    va_start(arguments, format);
+    pp_log_format(&entry, PP_LOG_INFO, format, arguments);
+    va_end(arguments);
+    if (pp_host_on_main_thread() || pp_event_thread_is_current()) {
+        (void)pp_event_thread_post_log(&entry);
+    } else {
+        (void)pp_event_thread_post_log_waiting(&entry);
+    }
+}
+
 static void log_run(const run_t *run) {
     if (run->end == run->start) {
         return;
     }
-    (void)pp_log(PP_LOG_INFO, "address map: %012llx-%012llx %c%c%c %llu KiB%s",
-                 (unsigned long long)run->start, (unsigned long long)run->end,
+    log_map_line("address map: %012llx-%012llx %c%c%c %llu KiB%s", (unsigned long long)run->start,
+                 (unsigned long long)run->end,
                  ((unsigned)run->protection & (unsigned)VM_PROT_READ) != 0U ? 'r' : '-',
                  ((unsigned)run->protection & (unsigned)VM_PROT_WRITE) != 0U ? 'w' : '-',
                  ((unsigned)run->protection & (unsigned)VM_PROT_EXECUTE) != 0U ? 'x' : '-',
@@ -292,8 +311,7 @@ bool pp_address_map_walk(uint64_t limit, bool log_regions, pp_address_map_t *map
     count_free(map, last_end, free_limit, free_limit);
     if (log_regions) {
         log_run(&run);
-        (void)pp_log(
-            PP_LOG_INFO,
+        log_map_line(
             "address map: max_address %llx highest_end %llx regions %llu "
             "free_below_limit %llu largest_free %llu exec_pages %llu pool %llu "
             "images %llu shared %llu other %llu wx %llu pool_max_writable %llu",

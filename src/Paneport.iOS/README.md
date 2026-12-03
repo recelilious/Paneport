@@ -19,7 +19,7 @@ The iOS app head (C-0004 section 2): .NET for iOS on Mono (C-0010 section 1), bu
 | `TouchReporter.cs` | Numbers each touch and reports it to one `ITouchObserver`, for both views. |
 | `DisplayColorSpace.cs` | The sRGB color space of both layers. |
 | `CompositionRoot.cs`, `AppComposition.cs` | The startup on the main thread and what it made: storage, log, crash record, Avalonia's platform, the call that turns off Mono's crash chaining, the native host, the JIT flow with the list of verified iOS builds, and the shell. |
-| `AppLifecycle.cs`, `DeveloperContext.cs` | The scene's returns to the foreground, after which the JIT flow has the host read the debugger flags and the Steam service logs on again; and what the composition root gives the device test flavor's developer menu. |
+| `AppLifecycle.cs`, `DeveloperContext.cs` | The scene's returns to the foreground, after which the JIT flow has the host read the debugger flags and the Steam service logs on again; and what the composition root gives the device test flavor's developer menu, the prefix's folder and the prefix installer's run among it. |
 | `InteropNativeHost.cs` | Paneport.Core's `INativeHost` over the bindings of Paneport.Interop, the JIT group included. |
 | `UrlOpener.cs` | Paneport.Core's `IUrlOpener` over UIKit's `OpenUrl`, which opens StikDebug's request. It never logs the URL. |
 | `AvaloniaUiDispatcher.cs` | Runs the host's events on the UI thread. |

@@ -16,6 +16,8 @@ internal sealed class FakeRuntimeHost : IRuntimeHost
 
     public event EventHandler<HostEventInfo>? EventReceived;
 
+    public event EventHandler<IReadOnlyList<HostLogEntry>>? LinesReceived;
+
     public string ImplementationName { get; init; } = "Fake host for tests";
 
     public HostAbiVersion AbiVersion { get; init; } = new(1, 1);
@@ -84,6 +86,9 @@ internal sealed class FakeRuntimeHost : IRuntimeHost
 
     // Records a call that did not come through the host, in the order of the others.
     public void Record(string call) => _jitCalls.Add(call);
+
+    // Raises a batch of lines, as the adapter does on the UI thread.
+    public void RaiseLines(params HostLogEntry[] lines) => LinesReceived?.Invoke(this, lines);
 
     public void Raise(HostEventInfo hostEvent)
     {

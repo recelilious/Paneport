@@ -38,6 +38,19 @@ public sealed class HostException : Exception
         Status = status;
     }
 
+    internal HostException(HostStatus status, string message, ulong process)
+        : base(message)
+    {
+        Status = status;
+        Process = process;
+    }
+
     /// <summary>Gets the status that the host returned, or <see cref="HostStatus.Ok"/> when there was none.</summary>
     public HostStatus Status { get; }
+
+    /// <summary>
+    /// Gets the handle of the process that <c>pp_process_launch</c> had given a handle when it
+    /// failed, or 0. When it is not 0, the process-exited event with this handle follows.
+    /// </summary>
+    public ulong Process { get; }
 }

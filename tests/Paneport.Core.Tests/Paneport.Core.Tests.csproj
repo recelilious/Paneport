@@ -21,7 +21,7 @@ SPDX-License-Identifier: MIT
   <ItemGroup>
     <Compile Include="..\Shared\ProjectReferences.cs" Link="Shared\ProjectReferences.cs" />
     <Compile Include="..\Shared\Fakes\*.cs" LinkBase="Shared\Fakes" />
-    <Compile Include="../device/DeveloperAction.cs;../device/DeveloperEntry.cs;../device/DeveloperMenuViewModel.cs;../device/DeveloperToolViewModel.cs;../device/ExceptionReport.cs" LinkBase="Device" />
+    <Compile Include="../device/DeveloperAction.cs;../device/DeveloperEntry.cs;../device/DeveloperMenuViewModel.cs;../device/DeveloperToolViewModel.cs;../device/ExceptionReport.cs;../device/TestPrograms.cs;../device/AddressMapLines.cs" LinkBase="Device" />
     <Compile Include="..\device\OverlayGate\OverlayGateLayout.cs;..\device\OverlayGate\PixelRect.cs;..\device\OverlayGate\OverlayGatePattern.cs;..\device\OverlayGate\TouchTrail.cs;..\device\OverlayGate\BlitClip.cs;..\device\OverlayGate\MoveRateMeter.cs;..\device\OverlayGate\TouchLog.cs" LinkBase="OverlayGate\Linked" />
     <Compile Include="..\..\tools\Shared\OverlayBoard.cs" Link="OverlayGate\Linked\OverlayBoard.cs" />
   </ItemGroup>

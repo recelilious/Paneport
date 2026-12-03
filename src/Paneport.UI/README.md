@@ -15,6 +15,7 @@ The Avalonia views, styles and in-game overlay controls that the desktop and iOS
 | `Views/SettingsPage.axaml`, `Views/DiagnosticsPage.axaml` | The Settings page, with its JIT block, and the Diagnostics page. |
 | `Views/JitSetupPage.axaml` | The JIT setup page: the steps, the Enable JIT button, the state with a progress bar, the failure reason, the foreign-debugger message, the unverified-build warning and the figures of the evidence record. Settings opens it. |
 | `Views/SteamGatePage.axaml` | The Steam gate page of L2 steps 16 to 28, which only the developer entries of the heads open (M2.3). |
+| `Views/ConsolePage.axaml` | The console of L4, which runs a Windows test program and shows its output and a summary. `App.axaml` has no template for it, and only the device test flavor registers one (S4.0.2). |
 | `Controls/QrCodeView.cs` | Draws a text as a QR code with Net.Codecrete.QrCodeGenerator, black on white inside the quiet zone, and never shows the text (plan decision D13). |
 | `Views/ScreenView.cs` | The one content of the iOS head's Avalonia view: the opaque shell with the safe area as padding, or an overlay over the game view, with no background of its own ([game-view-and-overlay.md](../../docs/design/game-view-and-overlay.md) section 2). |
 | `Input/TouchPassThrough.cs` | The decision whether the overlay keeps a touch or the game view under it gets it (the same document, section 6). |

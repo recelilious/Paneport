@@ -19,12 +19,14 @@ public static unsafe class ManagedFault
     /// <remarks>
     /// A null reference need not fault: the code that the device's build compiles through LLVM
     /// compares a reference with null and throws. It compares this address too, which is not 0, so
-    /// the read runs. Two things must stay as they are:
+    /// the read runs. Three things must stay as they are:
     /// <list type="bullet">
     /// <item>The address is an argument. LLVM removes a load through a pointer that it can see to be
     /// null.</item>
     /// <item>The method is never inlined. The exception table of a method that LLVM compiled covers
     /// its calls, not its loads, so a fault inside a <c>try</c> would pass the <c>catch</c> by.</item>
+    /// <item>The <c>try</c> that catches the exception is in another assembly. LLVM compiles each
+    /// assembly apart, so it cannot conclude that the call never throws and drop the <c>catch</c>.</item>
     /// </list>
     /// </remarks>
     /// <param name="offset">

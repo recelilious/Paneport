@@ -33,6 +33,22 @@ SPDX-License-Identifier: MIT
   <Application.Styles>
     <FluentTheme />
 
+    <!--
+    The root of an embedded view, which the iOS head puts over the game view, paints the theme's
+    region brush and a white fallback behind it. Both must be transparent, or the game view
+    cannot show through. TopLevel reads the fallback when its template is applied. The desktop
+    head's window is not an EmbeddableControlRoot, so it is not affected.
+    -->
+    <Style Selector="EmbeddableControlRoot">
+      <Setter Property="Background" Value="Transparent" />
+      <Setter Property="TransparencyBackgroundFallback" Value="Transparent" />
+    </Style>
+
+    <!-- The opaque shell keeps the look that the root's own background had before. -->
+    <Style Selector="Border.shell">
+      <Setter Property="Background" Value="{DynamicResource SystemRegionBrush}" />
+    </Style>
+
     <!-- The bar above the page, with the back button and the page's heading. -->
     <Style Selector="Border.header">
       <Setter Property="Padding" Value="16,12" />

@@ -22,6 +22,12 @@ hidden = true
 # their upstreams' documentation, which the repository checks leave alone (C-0010 section 4).
 exclude_path = ['(^|/)\.git/', '(^|/)docs/research/', '(^|/)external/']
 
+# One host is left out of the online run. patchew.org has answered 502 or not at all since
+# 2026-12-03 07:25 UTC, and C-0003 links it once, for the QEMU AI code policy patch. recelilious
+# agreed to this exception on 2026-12-03, for this host only. Remove the entry when the host
+# answers again. A server error (5xx) of any other host still fails the check.
+exclude = ['^https://patchew\.org/']
+
 # Retry a request that timed out, lost its connection or got a 429 a few times before declaring
 # a link dead. lychee does not retry a server error (5xx); the job's later runs check such a
 # link again. A request that still times out shows a slow server, not a dead link: it is

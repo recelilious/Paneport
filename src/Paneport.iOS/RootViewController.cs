@@ -3,30 +3,59 @@
 
 using Avalonia;
 using Avalonia.Controls;
-using Avalonia.iOS;
+using Paneport.Core.Display;
 using Paneport.Core.Logging;
 using Paneport.UI.Views;
 using UIKit;
 
 namespace Paneport.IOS;
 
-// The root view controller (ios-app-head.md section 2): a full-screen GameView with its idle
-// CAMetalLayer, under one full-screen AvaloniaView that shows the shell of M0.3. Avalonia has no
-// API for an app-supplied root view controller, and its maintainers advise hosting AvaloniaView
-// in one's own (avalonia_ui_layer.md section 2.1). The shell's content keeps out of the safe area,
-// which the controller tracks, while the views themselves fill the screen. When the native host
-// did not start, or the shell's view cannot be built, a label shows the message instead of the
-// shell, since a device without a Mac shows no console (D1).
+// The root view controller (ios-app-head.md section 2, game-view-and-overlay.md section 2): a
+// full-screen GameView, hidden while the shell shows, under one full-screen OverlayView whose
+// content is a ScreenView with the shell or an overlay. Avalonia has no API for an app-supplied
+// root view controller, and its maintainers advise hosting AvaloniaView in one's own
+// (avalonia_ui_layer.md section 2.1). The shell's content keeps out of the safe area, which the
+// controller tracks, while the views themselves fill the screen. When the native host did not
+// start, or the shell's view cannot be built, a label shows the message instead of the shell, since
+// a device without a Mac shows no console (D1).
 internal sealed class RootViewController : UIViewController
 {
     private readonly AppComposition _composition;
-    private Border? _safeArea;
+    private ScreenView? _screen;
+    private OverlayView? _overlayView;
+    private RenderLoop? _renderLoop;
     private bool _shellViewFailed;
 
     public RootViewController(AppComposition composition)
     {
         _composition = composition;
+        GameView = new GameView { Reporter = TouchReporter };
     }
+
+    // The game view, which a render loop draws into.
+    public GameView GameView { get; }
+
+    // One reporter for both views; a page sets its Observer.
+    public TouchReporter TouchReporter { get; } = new();
+
+    public FrameStatistics FrameStatistics { get; } = new();
+
+    // The render loop of the game view, made on first use so that a launch creates no Metal object.
+    public RenderLoop RenderLoop => _renderLoop ??= new RenderLoop(GameView, FrameStatistics, _composition.Log);
+
+    public bool IsOverlayShown => _screen?.IsOverlayShown ?? false;
+
+    // The safe area in points, for overlays; the shell takes it as padding.
+    public Thickness SafeAreaInsets { get; private set; }
+
+    // True once a controller of a newer scene connection took over AppComposition.Screen.
+    public bool IsReplaced { get; private set; }
+
+    public event EventHandler? SafeAreaChanged;
+
+    // Raised once when a newer controller replaces this one, so that a running gate page stops its
+    // run on this screen. The render loop is already detached then.
+    public event EventHandler? Replaced;
 
     public override void ViewDidLoad()
     {
@@ -37,11 +66,16 @@ internal sealed class RootViewController : UIViewController
         }
 
         view.BackgroundColor = UIColor.Black;
-        view.AddSubview(new GameView
+        GameView.Frame = view.Bounds;
+        GameView.AutoresizingMask = UIViewAutoresizing.FlexibleWidth | UIViewAutoresizing.FlexibleHeight;
+        view.AddSubview(GameView);
+
+        var previous = _composition.Screen;
+        _composition.Screen = this;
+        if (previous is not null && !ReferenceEquals(previous, this))
         {
-            Frame = view.Bounds,
-            AutoresizingMask = UIViewAutoresizing.FlexibleWidth | UIViewAutoresizing.FlexibleHeight,
-        });
+            previous.MarkReplaced();
+        }
 
         if (_composition.Shell is not { } shell)
         {
@@ -49,25 +83,29 @@ internal sealed class RootViewController : UIViewController
             return;
         }
 
-        AvaloniaView? avalonia = null;
         try
         {
-            _safeArea = new Border { Child = new MainView { DataContext = shell } };
-            avalonia = new AvaloniaView
+            _screen = new ScreenView(new MainView { DataContext = shell });
+            _overlayView = new OverlayView
             {
                 Frame = view.Bounds,
                 AutoresizingMask = UIViewAutoresizing.FlexibleWidth | UIViewAutoresizing.FlexibleHeight,
-                Content = _safeArea,
+                Content = _screen,
+                Reporter = TouchReporter,
             };
-            view.AddSubview(avalonia);
+            view.AddSubview(_overlayView);
+            GameView.Hidden = true;
+            UpdateSafeArea();
         }
         catch (Exception exception)
         {
             // Building the views is the first use of Avalonia's platform without its delegates. A
             // failure shows on screen, as a failed composition does, and nothing starts. Only the
             // type is logged; the message can hold a path.
-            avalonia?.RemoveFromSuperview();
-            _safeArea = null;
+            _overlayView?.RemoveFromSuperview();
+            _overlayView = null;
+            _screen = null;
+            GameView.Hidden = false;
             _shellViewFailed = true;
             var type = exception.GetType().Name;
             _composition.Log.Write(LogLevel.Error, nameof(RootViewController), $"Building the shell's view failed with {type}.");
@@ -91,15 +129,81 @@ internal sealed class RootViewController : UIViewController
     public override void ViewSafeAreaInsetsDidChange()
     {
         base.ViewSafeAreaInsetsDidChange();
-        if (_safeArea is not null && View is { } view)
-        {
-            var insets = view.SafeAreaInsets;
-            _safeArea.Padding = new Thickness(insets.Left, insets.Top, insets.Right, insets.Bottom);
-        }
+        UpdateSafeArea();
     }
 
     // The shell fills the screen, as a game's view does.
     public override bool PrefersStatusBarHidden() => true;
+
+    // Shows an overlay over the game view, which becomes visible. The shell goes away until
+    // HideOverlay. Returns false when there is no shell screen to host it.
+    public bool ShowOverlay(Control overlay)
+    {
+        ArgumentNullException.ThrowIfNull(overlay);
+        if (_screen is null)
+        {
+            return false;
+        }
+
+        _screen.Overlay = overlay;
+        GameView.Hidden = false;
+        return true;
+    }
+
+    // Removes the overlay and shows the shell, and hides the game view.
+    public void HideOverlay()
+    {
+        if (_screen is null)
+        {
+            return;
+        }
+
+        _screen.Overlay = null;
+        GameView.Hidden = true;
+    }
+
+    private void MarkReplaced()
+    {
+        if (IsReplaced)
+        {
+            return;
+        }
+
+        IsReplaced = true;
+        try
+        {
+            _renderLoop?.Detach();
+        }
+        catch (Exception exception)
+        {
+            _composition.Log.Write(LogLevel.Error, nameof(RootViewController), $"Detaching the render loop failed with {exception.GetType().Name}.");
+        }
+
+        Replaced?.Invoke(this, EventArgs.Empty);
+    }
+
+    private void UpdateSafeArea()
+    {
+        if (View is not { } view)
+        {
+            return;
+        }
+
+        var insets = view.SafeAreaInsets;
+        var thickness = new Thickness(insets.Left, insets.Top, insets.Right, insets.Bottom);
+        if (thickness == SafeAreaInsets)
+        {
+            return;
+        }
+
+        SafeAreaInsets = thickness;
+        if (_screen is not null)
+        {
+            _screen.SafeArea = thickness;
+        }
+
+        SafeAreaChanged?.Invoke(this, EventArgs.Empty);
+    }
 
     private static void AddFailureMessage(UIView view, string message)
     {

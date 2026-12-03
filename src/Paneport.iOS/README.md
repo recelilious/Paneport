@@ -12,8 +12,12 @@ The iOS app head (C-0004 section 2): .NET for iOS on Mono (C-0010 section 1), bu
 | `Program.cs` | The entry point, which starts UIKit with the app delegate. |
 | `AppDelegate.cs` | The application delegate, which composes the app at launch. It owns no window, because apps built with Xcode 27 must use the scene life cycle. |
 | `SceneDelegate.cs` | The delegate of the window scene, registered as `PaneportSceneDelegate`, which Info.plist names. It gives the scene a window with the root view controller. |
-| `RootViewController.cs` | The root view controller: the game view under one `AvaloniaView` with the shell, kept out of the safe area, or the startup's message when the host did not start. |
-| `GameView.cs` | The full-screen view whose layer is an opaque, idle `CAMetalLayer`. |
+| `RootViewController.cs` | The root view controller: the game view, hidden while the shell shows, under one `OverlayView` whose content is a `ScreenView` with the shell or an overlay, kept out of the safe area, or the startup's message when the host did not start. Pages reach it through `AppComposition.Screen` ([game-view-and-overlay.md](../../docs/design/game-view-and-overlay.md)). |
+| `GameView.cs` | The full-screen view whose layer is an opaque `CAMetalLayer` with one owner at a time, its size and visibility events and its touch reports. |
+| `OverlayView.cs` | The `AvaloniaView` over the game view: it claims touches by the pass-through rule, sets the sRGB color space on its layer and reports touches. |
+| `RenderLoop.cs`, `IGameRenderer.cs` | The display-link loop that presents a renderer's frames on the game view's layer and feeds the frame statistics, and the interface of a renderer. Nothing Metal exists until a page attaches. |
+| `TouchReporter.cs` | Numbers each touch and reports it to one `ITouchObserver`, for both views. |
+| `DisplayColorSpace.cs` | The sRGB color space of both layers. |
 | `CompositionRoot.cs`, `AppComposition.cs` | The startup on the main thread and what it made: storage, log, crash record, Avalonia's platform, the call that turns off Mono's crash chaining, the native host and the shell. |
 | `AppLifecycle.cs`, `DeveloperContext.cs` | The scene's returns to the foreground, after which the Steam service logs on again; and what the composition root gives the device test flavor's developer menu. |
 | `InteropNativeHost.cs` | Paneport.Core's `INativeHost` over the bindings of Paneport.Interop. |

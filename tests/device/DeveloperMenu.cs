@@ -87,6 +87,10 @@ internal static partial class CompositionRoot
                     "Steam gate",
                     "Signs in to Steam by approval, by code or by QR code, then reads licenses and app information, gets a depot key and a manifest request code, and downloads a manifest and verified chunks (L2 steps 16 to 28).",
                     () => steamGate.Value),
+                new DeveloperEntry(
+                    "Overlay gate",
+                    "Shows a moving test pattern with an Avalonia overlay over it, for the blend, touch and frame-rate checks of L2 steps 3 to 10.",
+                    () => new OverlayGateViewModel(log)),
             ],
             log);
     }

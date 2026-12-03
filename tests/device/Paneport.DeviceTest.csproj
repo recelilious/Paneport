@@ -26,6 +26,7 @@ SPDX-License-Identifier: MIT
              Exclude="../../src/Paneport.iOS/bin/**;../../src/Paneport.iOS/obj/**"
              LinkBase="AppHead" />
     <None Include="../../src/Paneport.iOS/Info.plist" Link="Info.plist" />
+    <Compile Include="../../tools/Shared/OverlayBoard.cs" Link="OverlayGate/OverlayBoard.cs" />
   </ItemGroup>
 
   <!--

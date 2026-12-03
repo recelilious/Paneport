@@ -13,14 +13,14 @@ Back to the [development plan](../development-plan.md).
 | L2 | Phase 0 gates | Large | Planned | | |
 | S2.0.1 | Evidence index and record template | Small | Planned | | |
 | S2.0.2 | Gate metrics and results summary | Small | Planned | | |
-| M2.1 | Overlay gate | Medium | Planned | | |
-| S2.1.1 | Metal test pattern and frame pacing | Small | Planned | | |
-| S2.1.2 | Transparent overlay style | Small | Planned | | |
-| S2.1.3 | Pass-through hit testing | Small | Planned | | |
-| S2.1.4 | Touch routing and logger | Small | Planned | | |
-| S2.1.5 | Game view and overlay design document | Small | Planned | | |
-| S2.1.6 | Overlay gate page | Small | Planned | | |
-| S2.1.7 | Screenshot blend check | Small | Planned | | |
+| M2.1 | Overlay gate | Medium | Done | [#59](https://github.com/recelilious/Paneport/pull/59) | 2026-12-03 |
+| S2.1.1 | Metal test pattern and frame pacing | Small | Done | [#59](https://github.com/recelilious/Paneport/pull/59) | 2026-12-03 |
+| S2.1.2 | Transparent overlay style | Small | Done | [#59](https://github.com/recelilious/Paneport/pull/59) | 2026-12-03 |
+| S2.1.3 | Pass-through hit testing | Small | Done | [#59](https://github.com/recelilious/Paneport/pull/59) | 2026-12-03 |
+| S2.1.4 | Touch routing and logger | Small | Done | [#59](https://github.com/recelilious/Paneport/pull/59) | 2026-12-03 |
+| S2.1.5 | Game view and overlay design document | Small | Done | [#59](https://github.com/recelilious/Paneport/pull/59) | 2026-12-03 |
+| S2.1.6 | Overlay gate page | Small | Done | [#59](https://github.com/recelilious/Paneport/pull/59) | 2026-12-03 |
+| S2.1.7 | Screenshot blend check | Small | Done | [#59](https://github.com/recelilious/Paneport/pull/59) | 2026-12-03 |
 | M2.2 | Signal dispatcher | Medium | Done | [#27](https://github.com/recelilious/Paneport/pull/27) | 2026-11-17 |
 | S2.2.1 | Install, save and chain | Small | Done | [#27](https://github.com/recelilious/Paneport/pull/27) | 2026-11-17 |
 | S2.2.2 | Routing registries | Small | Done | [#27](https://github.com/recelilious/Paneport/pull/27) | 2026-11-17 |
@@ -97,12 +97,12 @@ Overlay gate:
 
 3. Open the overlay gate page. **Expected:** a full-screen test pattern that moves smoothly; overlay buttons, a stick and semi-transparent probe panels on top; a frame-rate readout; an empty touch log.
 4. Look closely at the screen. **Expected:** outside the controls the pattern shows with no white, grey or tinted layer over it; the probe panels show the pattern through them; control edges have no white fringe.
-5. Take a screenshot with the iPhone's buttons and copy it to the Windows machine. Run `dotnet run tools/CheckOverlayBlend.cs -- <screenshot file>` from the repository root. **Expected:** every probe region is reported as PASS and the tool exits with code 0. Keep the tool's output for the record, without the file path.
-6. Tap the pattern 20 times at spread-out points outside the controls, including the gaps between controls and points just outside their edges. **Expected:** each tap draws a marker on the game view under the finger; the log lists each touch with the owner "game view"; the swallowed counter stays at 0.
-7. Tap each overlay control once. **Expected:** each control reacts and its counter goes up; the log shows the owner "overlay"; no marker appears on the game view.
+5. Set the iPhone's screenshot format to SDR in Settings, under General, Screen Capture, Format (the exact menu path is to be confirmed in the integration session). Take a screenshot with the iPhone's buttons and copy it to the Windows machine. Check that the copied file is still a `.png`: some ways of copying convert it. Run `dotnet run tools/CheckOverlayBlend.cs -- <screenshot file>` from the repository root. **Expected:** every probe region is reported as PASS and the tool exits with code 0. Keep the tool's output for the record, without the file path.
+6. Tap the pattern 20 times at spread-out points outside the controls, including the gaps between controls and points just outside their edges. **Expected:** each tap draws a marker on the game view under the finger; the log shows the newest touches, as many as fit, each with the owner "game view"; Began and Ended each go up by 20 in total; the swallowed counter stays at 0.
+7. Tap A, B, C and D once each, then press the stick and move it. Leave Reset and Done for step 10: Reset clears the counts, the log and the frame statistics, and Done ends the run. **Expected:** the counter on each of A to D goes up by one; the stick follows the finger; the log shows the owner "overlay"; no marker appears on the game view.
 8. Hold the stick with one finger and draw on the pattern with a second finger, then lift both. **Expected:** two touches with different identifiers; the stick follows the first finger while the game view draws a trail under the second; each touch keeps its owner from start to end; the lost counter stays at 0.
 9. Repeat step 8 with the fingers in the opposite order. Then put four fingers down at once, two on controls and two on the pattern, move them and lift them in any order. **Expected:** the same as in step 8, for every finger.
-10. Read the page summary. **Expected:** the median and 1% low frame rates, the peak memory footprint and the thermal state over time (C-0011 section 1). Copy the summary into the record.
+10. Tap Done, which ends the run and returns to the page, and read the page summary. **Expected:** the median and 1% low frame rates, the peak memory footprint and the thermal state over time (C-0011 section 1). Copy the summary into the record. Only then tap Start, which begins a new run and replaces the summary, tap A and then Reset. **Expected:** the counter on A goes back to 0, and the log holds no touch older than the tap on Reset. Tap Done.
 
 Signal dispatcher gate:
 
@@ -192,6 +192,7 @@ If a gate fails, its record says Fail and what failed, and L2 becomes Blocked. W
 - M2.2 (session log of 2026-11-17, fix check): the signal gate raises no fault that Mono chains or ends in its crash path, so a passing gate does not show that Mono chains a native SIGSEGV or SIGBUS to the last-resort handler, nor that it ends a SIGILL or a managed fault above 4 KiB in its crash path with the dispatcher's record still in place. A device check is proposed for the integration session, which decides whether to add it to the steps: in the test flavor, raise one such fault per launch on an unmarked thread, a native load from an unmapped address, a SIGILL and a managed load above 4 KiB, and read the record that the next launch shows on Diagnostics ([signals.md](../signals.md) section 5).
 - M2.3 (session log of 2026-12-03): the run of steps 16 to 28 takes the times of all three sign-ins, since S2.3.8 recorded only the approval's and C-0012 section 3 asks for them; step 20's summary must be copied before the relaunch of step 21. Before that run, let the gate page also take some of the manifest's largest chunks: it takes the ten smallest, so S2.3.8 shows no full-size chunk decompressed under full ahead-of-time compilation.
 - M2.4 (session log of 2026-11-26, review round 1 of #51 and #52; recelilious accepted the page of exception probes on 2026-11-27): integration step 4 can tap each probe once, one per launch, and read Diagnostics after each. The native boundary's entry point then has run on the device before the signal gate relies on its record. Whether to add this to step 4 is the integration session's decision.
+- M2.1 (session log of 2026-12-03): the overlay gate page is "Overlay gate" in the device test flavor's developer menu. Opening it starts the run, and Done shows the result as selectable text. S2.0.2 adds the memory and thermal samples and the copyable summary to `OverlayGateSession`. Only A to D have counters. The log shows only the newest touches, so Began and Ended give the totals. Reset and Done wait until step 10. The summary gives the time over which frames were measured next to the run's time: a pause, such as the Control Center, is not measured. Before step 3, turn Low Power Mode off. Step 5 needs the SDR screenshot format, which gives PNG; which color profile the screenshot embeds is not documented, and `tools/CheckOverlayBlend.cs` reports an unexpected one with exit code 2.
 
 **Session log.**
 
@@ -203,7 +204,7 @@ _No sessions yet._
 |---|---|
 | Level | Medium |
 | Parent | L2 |
-| Depends on | L1 |
+| Depends on | M1.3 |
 | Decisions needed | None before the session starts. If the gate fails in L2, recelilious decides on the fallback of C-0012 section 3. |
 | Size | M |
 | Branch | `feat/m2-1-overlay-gate` |
@@ -284,7 +285,19 @@ Scripts this stage creates: `tools/CheckOverlayBlend.cs`. The device gate is L2 
 
 **Session log.**
 
-_No sessions yet._
+- **2026-12-03 (UTC), first session.** Pull request: [#59](https://github.com/recelilious/Paneport/pull/59). The session paused for the usage window and resumed after rebasing onto `main` at `f486a02` (#61).
+  - **Done.** S2.1.1 to S2.1.7, with the design in `docs/design/game-view-and-overlay.md`. The dependency row names M1.3 instead of L1, because nothing in this stage needs L1's open device step.
+  - The brief's open questions:
+    - The frame statistics use the presented times of the drawables, not the display link's timestamps.
+    - The pattern has no shaders: its pixels are computed on the CPU and copied by blits, because C-0010 does not list the Metal Shading Language.
+    - The blend tool accepts sRGB and Display P3 with a tolerance of 6 levels, and reads PNG with the .NET libraries alone. Which profile an iPhone's screenshot embeds is for the device run.
+  - **Verified.** The pull_request run #828 on `12337e5`: `dotnet` on Windows and Ubuntu, `native`, `runtime` and `ios` passed, and so did the blend tool's self-test in `checks`. The `checks` job itself failed, only in the link check: patchew.org, which C-0003 links, answered 502 three times.
+  - **Not yet verified on device** (C-0012 section 1 item 9): transparency, blending, pass-through, touch ownership, 120 Hz and the screenshot's profile. No real screenshot has gone through the blend tool. L2 steps 3 to 10 are the check.
+  - **Visible to a user.** Both Metal layers have an explicit sRGB color space, so the shell's colors may look slightly less saturated.
+  - **Notes left** in the briefs of L2, L5 (M5.1), L6 (M6.1 and M6.5) and L10 (M10.2).
+  - **Review.** The one independent review, at `d15e785`, found no high, one medium and seven low findings. Fixed: steps 5, 6, 7 and 10 of this brief, the duties of every layer owner in section 3 of the design, the measured time in the result, a limit on frames without a drawable, the CI README and this log. No unit test runs the limit, because `RenderLoop` needs UIKit. Left for later: the readout summarizes the whole frame history twice a second, and its live rate reads 0 after 2^18 frames, about 36 minutes at 120 Hz.
+  - **Left.** The merge, and the device run of L2.
+  - **Correction to M2.2's entry of 2026-12-03, which comes with [#60](https://github.com/recelilious/Paneport/pull/60).** It says that recelilious reruns L1's step 13 "and then the four-hour gate" on #60's package. A four-hour run on that package is an early check only. The gate's run is the one on the integration branch, after M2.1 to M2.4 are Done, as this brief's acceptance steps and its integration session ask.
 
 ## M2.2 Signal dispatcher
 

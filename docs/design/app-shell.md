@@ -172,7 +172,7 @@ The titles were invented for Paneport and carry no game artwork or other game ma
 - **Loads of pages that are gone.** Only a newer section cancels a load (section 5). Leaving the first Library page or a pushed page lets its load run to its end, which costs nothing with today's fakes. When M7.1 makes the Library's load a Steam request, it decides whether leaving a page cancels its load, for example through a token that the shell cancels when it drops the page.
 - **The locale in a session.** Whether Wine needs another form of the tag, such as `de_DE.UTF-8`, is for the session flow of M6.5, which converts it.
 - **Larger libraries.** The Library realizes every title. When the library comes from Steam (M7.1), it moves to a virtualizing panel, and download progress needs change notifications, which `TitleViewModel` does not raise yet.
-- **The phone.** The layout works at phone width on the headless platform. The iOS head keeps the shell out of the safe area (ios-app-head.md section 2); L1 checks it on the device, and the on-screen keyboard and the overlay come with M2.1.
+- **The phone.** The layout works at phone width on the headless platform. The iOS head keeps the shell out of the safe area (ios-app-head.md section 2); L1 checks it on the device, and L2 the overlay of M2.1 (game-view-and-overlay.md). No page has a text box yet, so the on-screen keyboard is for the stage that adds the first one.
 
 ## 11. Sources
 

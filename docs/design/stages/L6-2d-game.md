@@ -285,6 +285,10 @@ Out:
 
 **Hands over to.** M6.6 (input settings for the test title, the layout field it adds to the schema, and the input sink that M6.5's in-game menu holds back while it is open), L6 (play with a controller and the on-screen gamepad, and S6.0.1), L7 and L8 (games started from Steam use the same input). Haptics and the layout editor stay in the backlog.
 
+**Notes from earlier stages.**
+
+- M2.1 ([L2 brief](L2-phase-0-gates.md), session log of 2026-12-03): `RootViewController.TouchReporter` reports the touches of the game view and the overlay to one observer, in points of the root view; touch-to-mouse takes the game view's touches from there. On-screen controls are the content of `RootViewController.ShowOverlay`; `TouchPassThrough` gives every touch outside a hit-testable control to the game view. The gate page measures the drag rate of both owners and of Avalonia's pointer moves, for the choice of the stick's path.
+
 **Session log.**
 
 _No sessions yet._
@@ -720,6 +724,7 @@ Out:
 - M6.4 ([M6.4 brief](#m64-compatibility-database-core), session log of 2026-11-10): C-0008 section 5 forbids `arguments` that skip a launcher or an ownership check, and review checks that only in `compat/titles/`, never in a device file. The reviewed-program rule looks at the program and not at its arguments (C-0008 1.1 section 1), so a device entry that changes only the arguments keeps the reviewed classification. The app therefore takes no device `arguments` from free text without a check; if this stage lets the user set arguments, its design document says how that check works (`compat-db.md` section 8).
 - M1.3 ([L1 brief](L1-app-on-iphone.md), session log of 2026-11-15): `StorageBootstrap.MarkAgain` renews the backup mark of a folder that says "No" after files in it were replaced, as C-0004 section 4 asks; a stage that writes into `prefixes/`, `library/`, `downloads/` or `runtime/` calls it. The bundle does not carry `compat/` yet (`docs/design/ios-app-head.md` section 9).
 - M4.3 ([L4 brief](L4-first-windows-program.md), session log of 2026-11-24): the drive letters. A launch whose `pp_process_config_t` names a `program_folder` maps that folder as `D:` through the prefix's `dosdevices/d:` before the process starts, and the program runs as `D:\<program>`, in that folder. The session's start removes every drive letter that maps `/` and the `d:` of an earlier launch, and the boot step publishes the prefix's letters as `\??\X:` links, which `GetLogicalDrives` lists ([single-process-wine.md](../single-process-wine.md) sections 5 and 9).
+- M2.1 ([L2 brief](L2-phase-0-gates.md), session log of 2026-12-03): the menu and the HUD are overlays over the game view (`RootViewController.ShowOverlay` and `HideOverlay`, `docs/design/game-view-and-overlay.md` section 2), and `FrameStatistics` gives the median and the 1% low. Touches near the screen's edges can be delayed or cancelled by the system's gestures; whether the session screen defers them and hides the home indicator is for this stage.
 
 **Session log.**
 

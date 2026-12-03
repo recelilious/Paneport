@@ -249,7 +249,7 @@ explain() {
 
 # Each plant, the limit of its launch in seconds, how its outcome must start, and for the page that
 # blocks the UI thread the seconds it may stay open. The first launch after the boot of a new device
-# can take more than a minute.
+# took up to 172 seconds.
 planted() {
     local plant=$1
     local seconds=$2
@@ -267,7 +267,7 @@ planted() {
 }
 
 started=$SECONDS
-planted load-error 300 "failed pages: Planted load-error: load error: "
+planted load-error 480 "failed pages: Planted load-error: load error: "
 planted creation-error 120 "failed pages: Developer > Planted creation-error: FAIL: System.InvalidOperationException"
 planted no-view 120 "failed pages: Planted no-view: no view template matches "
 planted layout-throw 120 "the app ended before the final line; the last page opened: Planted layout-throw"

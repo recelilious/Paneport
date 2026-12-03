@@ -50,7 +50,8 @@ endif()
 # is left in a PE module or in generated code fails the cases (runtime-ios.md section 6). The
 # test presets build it only to compile and analyze it.
 add_executable(paneport_harness harness/main.c harness/single_child.c)
-target_link_libraries(paneport_harness PRIVATE paneport_harness_core paneport_host paneport_trap)
+target_link_libraries(paneport_harness PRIVATE paneport_harness_core paneport_layer_host
+    paneport_host paneport_trap)
 
 if(PANEPORT_TESTS)
     # One test program per part, with one CTest case per check, as in tests/native, whose
@@ -73,6 +74,7 @@ if(PANEPORT_TESTS)
     paneport_harness_test(test_case_file CASES
         valid_case environment_and_runs environment_and_runs_refused environment_of_the_runs
         inherited_environment session_cases session_cases_refused arguments_are_optional
+        displays
         missing_or_repeated_member unknown_member wrong_type_or_range file_names_only malformed
         error_names_the_line)
     paneport_harness_test(test_expected CASES

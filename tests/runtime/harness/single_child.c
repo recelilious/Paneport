@@ -20,6 +20,8 @@
 #include "address_map.h"
 #include "address_space.h"
 #include "case_file.h"
+#include "layer_host.h"
+#include "paneport/display.h"
 #include "paneport/host.h"
 #include "paneport/jit.h"
 #include "paneport/session.h"
@@ -53,7 +55,23 @@
 // section 6).
 #define PP_CHILD_WINDOW_PREFIX "address space: "
 
-// What the host's event thread hands to the child's main thread: the events so far, and the
+// How a line of a display case's program starts that says which image it painted: "window:
+// painted <number> with <red> <green> <blue>".
+#define PP_CHILD_PAINTED_PREFIX "window: painted "
+
+// The line of the runtime's log that says the session shows its windows with the driver.
+#define PP_CHILD_DRIVER_LINE "display driver: wineios.drv"
+
+// How long a display case waits for an image to arrive, in seconds, and how long it sleeps between
+// two readings, in nanoseconds: 20 ms.
+#define PP_CHILD_IMAGE_SECONDS 10
+#define PP_CHILD_IMAGE_STEP_NANOSECONDS 20000000L
+
+// The file that a display case makes once it detached the display, at the program's drive C:
+// (tests/win32/programs/window.c). The program polls for it.
+#define PP_CHILD_DETACHED_FILE "drive_c/paneport-tests/detached"
+
+// // What the host's event thread hands to the child's main thread: the events so far, and the
 // counters of the JIT code pool once the runtime logged them.
 typedef struct child_t {
     pthread_mutex_t mutex;
@@ -65,6 +83,11 @@ typedef struct child_t {
     char pool[PP_RESULT_TEXT_SIZE];
     bool window_seen;
     char window[PP_RESULT_TEXT_SIZE];
+    // The last image that a display case's program painted, by its number, and whether the
+    // runtime said which driver shows it.
+    uint32_t painted;
+    pp_layer_color_t painted_color;
+    bool driver_seen;
 } child_t;
 
 // What one run works with: its paths, its case, the session's block of variables, its deadline on
@@ -155,6 +178,8 @@ static const char *status_name(pp_status_t status) {
         return "PP_E_SESSION_EXISTS";
     case PP_E_NO_SESSION:
         return "PP_E_NO_SESSION";
+    case PP_E_NO_DISPLAY:
+        return "PP_E_NO_DISPLAY";
     default:
         return "an unknown status";
     }
@@ -188,6 +213,34 @@ static void on_event(const pp_event_t *event, void *user_data) {
     (void)pthread_mutex_unlock(&child->mutex);
 }
 
+// Takes the number and the color of an image from a line of the program, when it names one.
+static void note_painted(child_t *child, const char *text) {
+    const size_t prefix = sizeof PP_CHILD_PAINTED_PREFIX - 1U;
+    if (strncmp(text, PP_CHILD_PAINTED_PREFIX, prefix) != 0) {
+        return;
+    }
+    // The number, then the word "with", then the color's three channels.
+    const char *next = text + prefix;
+    unsigned long values[4] = {0UL, 0UL, 0UL, 0UL};
+    for (size_t index = 0U; index < 4U; index++) {
+        char *end = NULL;
+        values[index] = strtoul(next, &end, 10);
+        if (end == next || values[index] > UINT8_MAX) {
+            return;
+        }
+        next = end;
+        if (index == 0U && strncmp(next, " with", 5U) == 0) {
+            next += 5;
+        }
+    }
+    (void)pthread_mutex_lock(&child->mutex);
+    child->painted = (uint32_t)values[0];
+    child->painted_color =
+        (pp_layer_color_t){(uint8_t)values[1], (uint8_t)values[2], (uint8_t)values[3], 255U};
+    (void)pthread_cond_broadcast(&child->changed);
+    (void)pthread_mutex_unlock(&child->mutex);
+}
+
 // The program's output goes to standard output, which the parent compares; everything else goes
 // to standard error, the run's error output, where the host's own lines are marked.
 static void on_log(const pp_log_line_t *line, void *user_data) {
@@ -197,6 +250,7 @@ static void on_log(const pp_log_line_t *line, void *user_data) {
     const uint32_t source = line->struct_size >= source_end ? line->source : PP_LOG_SOURCE_HOST;
     if (source == PP_LOG_SOURCE_GUEST_OUTPUT) {
         write_line(STDOUT_FILENO, "", text);
+        note_painted(child, text);
     } else if (source == PP_LOG_SOURCE_HOST) {
         write_line(STDERR_FILENO, "paneport host: ", text);
     } else {
@@ -213,6 +267,10 @@ static void on_log(const pp_log_line_t *line, void *user_data) {
             (void)pthread_mutex_lock(&child->mutex);
             (void)snprintf(child->window, sizeof child->window, "%s", text + window);
             child->window_seen = true;
+            (void)pthread_mutex_unlock(&child->mutex);
+        } else if (source == PP_LOG_SOURCE_RUNTIME && strcmp(text, PP_CHILD_DRIVER_LINE) == 0) {
+            (void)pthread_mutex_lock(&child->mutex);
+            child->driver_seen = true;
             (void)pthread_mutex_unlock(&child->mutex);
         }
     }
@@ -538,6 +596,150 @@ static bool prepare_address_map(run_t *run) {
     return true;
 }
 
+// --- The display cases ------------------------------------------------------------------------
+
+// The size of a display case's display, as the host's interface takes it.
+static pp_display_size_t display_size(const pp_case_display_t *display) {
+    return (pp_display_size_t){
+        .struct_size = (uint32_t)sizeof(pp_display_size_t),
+        .width = display->width,
+        .height = display->height,
+        .scale = display->scale,
+        .refresh_rate = display->refresh_rate,
+    };
+}
+
+// Makes the harness's layer and attaches it before the session starts, as the app attaches its
+// game view's. Returns NULL after a failure.
+static pp_layer_host_t *attach_display(run_t *run) {
+    const pp_case_display_t *display = &run->test->display;
+    char error[PP_RESULT_TEXT_SIZE];
+    pp_layer_host_t *layer =
+        pp_layer_host_create(display->width, display->height, display->scale, error, sizeof error);
+    if (layer == NULL) {
+        fail(run, "the harness's layer could not be made: %s", error);
+        return NULL;
+    }
+    char line[PP_RESULT_TEXT_SIZE];
+    (void)snprintf(line, sizeof line,
+                   "the layer is %ux%u points at scale %u on the Metal device %s", display->width,
+                   display->height, display->scale, pp_layer_host_device(layer));
+    write_line(STDERR_FILENO, "paneport_harness: ", line);
+    const pp_display_size_t size = display_size(display);
+    if (!expect(run, "pp_display_attach", pp_display_attach(pp_layer_host_layer(layer), &size),
+                PP_OK)) {
+        pp_layer_host_free(layer);
+        return NULL;
+    }
+    return layer;
+}
+
+// Waits for the program's line of an image and returns its color; fails the run when the process
+// ended or the run's deadline passed without one.
+static bool wait_for_painted(run_t *run, uint32_t number, pp_layer_color_t *color) {
+    child_t *child = run->child;
+    pp_event_t exited;
+    bool arrived = false;
+    bool ended = false;
+    (void)pthread_mutex_lock(&child->mutex);
+    while (!arrived && !ended && getppid() == run->parent && !past(&run->deadline)) {
+        struct timespec until;
+        (void)clock_gettime(CLOCK_REALTIME, &until);
+        until.tv_sec += PP_CHILD_WAIT_STEP_SECONDS;
+        (void)pthread_cond_timedwait(&child->changed, &child->mutex, &until);
+        arrived = child->painted >= number;
+        ended = find_event(child, PP_EVENT_PROCESS_EXITED, &exited);
+    }
+    *color = child->painted_color;
+    (void)pthread_mutex_unlock(&child->mutex);
+    if (!arrived) {
+        fail(run, "the program painted no image %u", number);
+    }
+    return arrived;
+}
+
+static bool near(uint8_t left, uint8_t right) { return abs((int)left - (int)right) <= 2; }
+
+// Whether an image has the size and, within 2 of 255 at every point, the color.
+static bool shows(const pp_layer_image_t *image, uint32_t width, uint32_t height,
+                  const pp_layer_color_t *color) {
+    if (image->count == 0U || image->width != width || image->height != height) {
+        return false;
+    }
+    for (size_t index = 0U; index < PP_LAYER_POINTS; index++) {
+        if (!near(image->colors[index].red, color->red) ||
+            !near(image->colors[index].green, color->green) ||
+            !near(image->colors[index].blue, color->blue)) {
+            return false;
+        }
+    }
+    return true;
+}
+
+// Waits for the program's image of the given number and its arrival in the layer, and fails the
+// run with what the layer shows instead.
+static bool expect_image(run_t *run, pp_layer_host_t *layer, uint32_t number,
+                         const pp_case_display_t *display) {
+    pp_layer_color_t color;
+    if (!wait_for_painted(run, number, &color)) {
+        return false;
+    }
+    const uint32_t width = (uint32_t)display->width * display->scale;
+    const uint32_t height = (uint32_t)display->height * display->scale;
+    struct timespec deadline;
+    (void)clock_gettime(CLOCK_MONOTONIC, &deadline);
+    deadline.tv_sec += PP_CHILD_IMAGE_SECONDS;
+    pp_layer_image_t image;
+    pp_layer_host_read(layer, &image);
+    while (!shows(&image, width, height, &color) && !past(&deadline)) {
+        const struct timespec step = {0, PP_CHILD_IMAGE_STEP_NANOSECONDS};
+        (void)nanosleep(&step, NULL);
+        pp_layer_host_read(layer, &image);
+    }
+    const pp_layer_color_t *read = image.colors;
+    char text[PP_RESULT_TEXT_SIZE];
+    (void)snprintf(text, sizeof text,
+                   "image %u: %u presents, %ux%u, presentedTime %.3f, read %u %u %u, %u %u %u, "
+                   "%u %u %u, %u %u %u, %u %u %u, the program painted %u %u %u at %ux%u",
+                   number, image.count, image.width, image.height, image.presented_time,
+                   read[0].red, read[0].green, read[0].blue, read[1].red, read[1].green,
+                   read[1].blue, read[2].red, read[2].green, read[2].blue, read[3].red,
+                   read[3].green, read[3].blue, read[4].red, read[4].green, read[4].blue, color.red,
+                   color.green, color.blue, width, height);
+    write_line(STDERR_FILENO, "paneport_harness: ", text);
+    if (shows(&image, width, height, &color)) {
+        return true;
+    }
+    fail(run, "the layer does not show the image: %s", text);
+    return false;
+}
+
+// Tells the program, through the prefix's drive C:, that the display is detached.
+static void mark_detached(run_t *run) {
+    char path[PATH_MAX];
+    (void)snprintf(path, sizeof path, "%s/" PP_CHILD_DETACHED_FILE, run->paths->prefix);
+    FILE *file = fopen(path, "wb");
+    if (file == NULL || fclose(file) != 0) {
+        fail(run, "cannot make the file that says the display is detached");
+    }
+}
+
+// What the harness does while the program runs: it reads the program's first image, resizes the
+// layer and the display, reads the second image, and detaches the display while the program still
+// runs. The program ends by itself once the file of mark_detached is there.
+static void follow_display(run_t *run, pp_layer_host_t *layer) {
+    const pp_case_display_t *resized = &run->test->resize;
+    if (expect_image(run, layer, 1U, &run->test->display)) {
+        pp_layer_host_resize(layer, resized->width, resized->height, resized->scale);
+        const pp_display_size_t size = display_size(resized);
+        if (expect(run, "pp_display_resize", pp_display_resize(&size), PP_OK)) {
+            (void)expect_image(run, layer, 2U, resized);
+        }
+    }
+    (void)expect(run, "pp_display_detach", pp_display_detach(), PP_OK);
+    mark_detached(run);
+}
+
 // A program case: the session starts, the program runs in it with its output captured, and the
 // session ends after the program's end, as it does after its one process.
 static void run_program(run_t *run) {
@@ -559,9 +761,21 @@ static void run_program(run_t *run) {
         free(arguments);
         return;
     }
+    pp_layer_host_t *layer = NULL;
+    if (test->has_display) {
+        layer = attach_display(run);
+        if (layer == NULL) {
+            free(arguments);
+            return;
+        }
+    }
     pp_status_t status = start_session(run);
     if (!expect(run, "pp_session_start", status, PP_OK)) {
         free(arguments);
+        if (layer != NULL) {
+            (void)pp_display_detach();
+            pp_layer_host_free(layer);
+        }
         return;
     }
     char program[PATH_MAX];
@@ -581,6 +795,9 @@ static void run_program(run_t *run) {
     // may come before the program fails to load its DLLs, and its exit code then says why, which
     // the comparison of exit codes names; the order of the two events says nothing about the run.
     if (process != 0U) {
+        if (layer != NULL) {
+            follow_display(run, layer);
+        }
         pp_event_t exited;
         if (wait_for_event(run, PP_EVENT_PROCESS_EXITED, "process-exited", &exited)) {
             run->result->has_exit_code = true;
@@ -590,6 +807,12 @@ static void run_program(run_t *run) {
     }
     status = pp_session_stop();
     (void)expect(run, "pp_session_stop", status, PP_OK);
+    if (layer != NULL) {
+        if (process == 0U) {
+            (void)pp_display_detach();
+        }
+        pp_layer_host_free(layer);
+    }
 }
 
 // start_stop: a session with no program starts, stops and ends with 0 (S4.3.2).
@@ -764,6 +987,14 @@ static void run_case(run_t *run) {
     status = pp_shutdown();
     (void)expect(run, "pp_shutdown", status, PP_OK);
     check_pool(run);
+    (void)pthread_mutex_lock(&run->child->mutex);
+    const bool driver_seen = run->child->driver_seen;
+    (void)pthread_mutex_unlock(&run->child->mutex);
+    // Every line has arrived by now. A case without a display must run without the driver.
+    if (run->test->has_display != driver_seen) {
+        fail(run, driver_seen ? "the runtime loaded the display driver without a display"
+                              : "the runtime did not load the display driver");
+    }
     if (run->child->events_lost) {
         fail(run, "more than %u events arrived", PP_CHILD_EVENTS);
     }

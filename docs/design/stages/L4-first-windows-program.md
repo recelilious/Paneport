@@ -10,16 +10,16 @@ Back to the [development plan](../development-plan.md).
 
 | Stage | Title | Level | Status | Branch or PR | Last session |
 |---|---|---|---|---|---|
-| L4 | First Windows program on the iPhone | Large | In progress | `feat/l4-first-windows-program` | 2026-12-03 |
+| L4 | First Windows program on the iPhone | Large | In progress | [#65](https://github.com/recelilious/Paneport/pull/65) | 2026-12-03 |
 | M4.1 | Forks, submodules and toolchains | Medium | Done | [#17](https://github.com/recelilious/Paneport/pull/17) | 2026-11-11 |
 | M4.2 | ARM64EC Wine with FEX on macOS | Medium | Done | [#22](https://github.com/recelilious/Paneport/pull/22) | 2026-11-22 |
 | M4.3 | Single-process Wine on macOS | Medium | Done | [#39](https://github.com/recelilious/Paneport/pull/39) | 2026-11-26 |
 | M4.4 | Runtime on iOS | Medium | Done | [#53](https://github.com/recelilious/Paneport/pull/53) | 2026-12-03 |
 | M4.5 | Shared user data for x86-64 guests | Medium | Done | [#38](https://github.com/recelilious/Paneport/pull/38) | 2026-11-24 |
-| S4.0.1 | Safe session API of Paneport.Interop | Small | In progress | `feat/l4-first-windows-program` | 2026-12-03 |
-| S4.0.2 | Console in Paneport.Core and Paneport.UI | Small | In progress | `feat/l4-first-windows-program` | 2026-12-03 |
-| S4.0.3 | Device wiring and the check of the test programs | Small | In progress | `feat/l4-first-windows-program` | 2026-12-03 |
-| S4.0.4 | Evidence record template and device steps | Small | In progress | `feat/l4-first-windows-program` | 2026-12-03 |
+| S4.0.1 | Safe session API of Paneport.Interop | Small | Done | [#65](https://github.com/recelilious/Paneport/pull/65) | 2026-12-03 |
+| S4.0.2 | Console in Paneport.Core and Paneport.UI | Small | Done | [#65](https://github.com/recelilious/Paneport/pull/65) | 2026-12-03 |
+| S4.0.3 | Device wiring and the check of the test programs | Small | Done | [#65](https://github.com/recelilious/Paneport/pull/65) | 2026-12-03 |
+| S4.0.4 | Evidence record template and device steps | Small | Done | [#65](https://github.com/recelilious/Paneport/pull/65) | 2026-12-03 |
 | S4.1.1 | Fork repositories and integration branches | Small | Done | [#17](https://github.com/recelilious/Paneport/pull/17) | 2026-11-11 |
 | S4.1.2 | Submodules | Small | Done | [#17](https://github.com/recelilious/Paneport/pull/17) | 2026-11-11 |
 | S4.1.3 | Toolchain pins and Mac bootstrap update | Small | Done | [#17](https://github.com/recelilious/Paneport/pull/17) | 2026-11-11 |
@@ -112,7 +112,15 @@ The readiness check after M4.4 found S4.0.1 too big for one Small stage, because
 
 **Session log.**
 
-_No sessions yet._
+- **2026-12-03 (session 1).** The integration code, from main `8478171`, in [#65](https://github.com/recelilious/Paneport/pull/65).
+  - **Done.**
+    - The split of the console stage into S4.0.1 to S4.0.4.
+    - **S4.0.1.** `HostSession` of Paneport.Interop, with its options, states and event kinds ([interop.md](../interop.md) sections 3 and 4). No host function was needed.
+    - **S4.0.2.** `IGuestSession`, `HostFeed`, `ConsoleViewModel` and `ConsolePage` ([app-shell.md](../app-shell.md) sections 3 and 5). `App.axaml` has no template for the page.
+    - **S4.0.3.** The session in `tests/device`, the Console entry of the developer menu, and the check of the test programs at launch and between the `runtime` and the `ios` job. The programs are linked with `--no-insert-timestamp`, so that both jobs build the same bytes. The JIT pool layout page shows what lies at `0x140000000` and the map's last line ([ios-app-head.md](../ios-app-head.md) section 10).
+    - **S4.0.4.** The steps for the phone and the record's template: [2026-12-03-l4-first-program.md](../../evidence/2026-12-03-l4-first-program.md).
+  - **Verification.** On the workstation: the build without a warning, 883 tests of `tests/Paneport.Core.Tests`, 143 of `tests/Paneport.UI.Tests` and `dotnet format`. The iOS projects and the tests of Paneport.Interop build and run only in CI, whose runs on the final head are in [#65](https://github.com/recelilious/Paneport/pull/65). Nothing has run on a device: everything that only a device shows is **not yet verified on device**.
+  - **Left.** recelilious decides which L2 gates the device run waits for. Then the run, the filled record and the verdict.
 
 ## M4.1 Forks, submodules and toolchains
 

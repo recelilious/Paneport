@@ -7,7 +7,7 @@
 
 cmake_minimum_required(VERSION 3.28)
 
-project(paneport_native VERSION 1.0.0 LANGUAGES C CXX)
+project(paneport_native VERSION 1.0.0 LANGUAGES C CXX OBJC)
 
 if(NOT APPLE)
     message(FATAL_ERROR "The native host builds for Apple platforms only: iOS, and macOS for tests.")
@@ -30,10 +30,14 @@ set(PANEPORT_FRAMEWORK_IDENTIFIER "io.github.recelilious.paneport.host" CACHE ST
 set(CMAKE_C_STANDARD 17)
 set(CMAKE_C_STANDARD_REQUIRED ON)
 set(CMAKE_C_EXTENSIONS OFF)
+set(CMAKE_OBJC_STANDARD 17)
+set(CMAKE_OBJC_STANDARD_REQUIRED ON)
+set(CMAKE_OBJC_EXTENSIONS OFF)
 set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 set(CMAKE_CXX_EXTENSIONS OFF)
 set(CMAKE_C_VISIBILITY_PRESET hidden)
+set(CMAKE_OBJC_VISIBILITY_PRESET hidden)
 set(CMAKE_CXX_VISIBILITY_PRESET hidden)
 set(CMAKE_POSITION_INDEPENDENT_CODE ON)
 set(CMAKE_EXPORT_COMPILE_COMMANDS ON)
@@ -56,6 +60,7 @@ set(PANEPORT_HOST_SOURCES
     host/crash_record.c
     host/crash_record_writer.c
     host/device.c
+    host/display.c
     host/error.c
     host/event_queue.c
     host/event_thread.c

@@ -24,6 +24,11 @@
       "required": true
     },
     {
+      "name": "wine_wineios.framework",
+      "required": true,
+      "note": "The display driver of single-process mode (S5.1.1, docs/design/display-driver.md)."
+    },
+    {
       "name": "wine_winemetal.framework",
       "required": true,
       "note": "The Unix side of DXMT (docs/design/graphics-dxmt.md)."
@@ -50,6 +55,7 @@
         "kernelbase.dll",
         "win32u.dll",
         "ws2_32.dll",
+        "wineios.drv",
         "ucrtbase.dll",
         "libarm64ecfex.dll",
         "d3d10core.dll",
@@ -85,7 +91,8 @@
       "pool.exe",
       "seh.exe",
       "shared_data.exe",
-      "threads.exe"
+      "threads.exe",
+      "window.exe"
     ]
   },
   "prefixTemplate": {

@@ -8,6 +8,7 @@
 // together, as a C caller does.
 
 #include "paneport/common.h"
+#include "paneport/display.h"
 #include "paneport/host.h"
 #include "paneport/memory.h"
 #include "paneport/paneport.h"

@@ -21,6 +21,7 @@
 #include <unistd.h>
 
 #include "address_space.h"
+#include "display_state.h"
 #include "error.h"
 #include "event_thread.h"
 #include "guest_output.h"
@@ -485,6 +486,8 @@ static const pp_wine_bridge_t k_bridge = {
     .process_started = bridge_process_started,
     .process_exited = bridge_process_exited,
     .get_jit_pool = bridge_get_jit_pool,
+    .get_display = pp_display_bridge_get,
+    .set_display_handler = pp_display_bridge_set_handler,
 };
 
 // --- Checks of the arguments -------------------------------------------------------------------

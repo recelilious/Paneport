@@ -58,4 +58,16 @@ const char *fake_fork_user_report(void);
 // pool's number of regions to an array that holds none; else 0.
 int fake_fork_pool_argument_checks(void);
 
+// Registers the fake's display handler through the bridge's set_display_handler, and returns its
+// status. The handler records every call, as fake_fork_display_report tells.
+int fake_fork_display_register(void);
+
+// What the display handler heard, one entry for each call, as text: "attached=<0 or 1>
+// size=<width>x<height> scale=<scale> rate=<rate> layer=<pointer> serial=<serial> same=<1 when
+// get_display inside the handler read the same display, else 0>;".
+const char *fake_fork_display_report(void);
+
+// Reads the display with the bridge's get_display, and returns its status.
+int fake_fork_display_read(pp_wine_display_t *display);
+
 #endif // PANEPORT_TESTS_FAKE_WINE_FORK_EXPORTS_H

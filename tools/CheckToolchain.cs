@@ -353,6 +353,21 @@ internal static partial class Probes
     private static partial Regex FlexVersion();
 }
 
+// Pins of source releases. No installed program answers for them: a build script downloads the
+// archive, checks its SHA-256 against the pin and builds it, as eng/mac/build-llvm.sh does for
+// llvm-15. What is left to check is that the version and the download name the same release.
+internal static class SourceReleases
+{
+    public static readonly string[] Tools = ["llvm-15"];
+
+    public static List<string> Check(IEnumerable<ToolPin> pins) => pins
+        .Where(pin => Tools.Contains(pin.Name)
+            && !(pin.Downloads.Count == 1 && pin.Downloads[0].Url.Contains(pin.Version, StringComparison.Ordinal)))
+        .Select(pin => $"{ToolchainJson.FilePath} pins {pin.Name} {pin.Version}, but not exactly one download whose "
+            + "address holds that version.")
+        .ToList();
+}
+
 internal static class Checks
 {
     // Returns the problems; an empty list means that the SDK matches its pin.
@@ -423,7 +438,9 @@ internal static class Checks
 
     // The pins that no option of this tool checks. They fail every run.
     public static List<string> Unchecked(IEnumerable<ToolPin> pins) => pins
-        .Where(pin => !Probes.ByTool.ContainsKey(pin.Name) && pin.Name != RunnerImage.Tool)
+        .Where(pin => !Probes.ByTool.ContainsKey(pin.Name)
+            && pin.Name != RunnerImage.Tool
+            && !SourceReleases.Tools.Contains(pin.Name))
         .Select(pin => $"{ToolchainJson.FilePath} pins {pin.Name}, but tools/CheckToolchain.cs cannot check it yet.")
         .ToList();
 
@@ -738,6 +755,11 @@ internal static class ToolchainCheck
         foreach (var problem in Checks.Unchecked(pins))
         {
             failed += Report("a pin without a check", [problem]);
+        }
+
+        foreach (var problem in SourceReleases.Check(pins))
+        {
+            failed += Report("a source release", [problem]);
         }
 
         var image = pins.FirstOrDefault(pin => pin.Name == RunnerImage.Tool);
@@ -1079,6 +1101,18 @@ internal static class SelfTest
             Checks.Tool(new ToolPin("unchecked-tool", "1.0.0", "https://example.com/", []), installed).Count == 1,
             "a pinned tool without a version check fails");
         tally.Expect(Checks.Unchecked(pins).Count == 0, "every pin of the fixture has a check");
+        var sourceRelease = new ToolPin(
+            "llvm-15",
+            "15.0.7",
+            "https://example.com/",
+            [new Download("osx-arm64", "https://example.com/llvm-project-15.0.7.src.tar.xz", new string('0', 64))]);
+        tally.Expect(
+            Checks.Unchecked([sourceRelease]).Count == 0 && SourceReleases.Check([sourceRelease]).Count == 0,
+            "a source release whose download names its version passes");
+        tally.Expect(
+            SourceReleases.Check([sourceRelease with { Version = "15.0.8" }]).Count == 1
+                && SourceReleases.Check([sourceRelease with { Downloads = [] }]).Count == 1,
+            "a source release whose download names another version, or is missing, fails");
         tally.Expect(
             Checks.Unchecked([new ToolPin("unchecked-tool", "1.0.0", "https://example.com/", [])]).Count == 1,
             "a pin without a check fails every run, whatever the options");

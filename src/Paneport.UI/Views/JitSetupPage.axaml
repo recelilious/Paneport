@@ -25,8 +25,9 @@ SPDX-License-Identifier: MIT
     <StackPanel Margin="16" MaxWidth="560" HorizontalAlignment="Left" Spacing="20">
       <TextBlock x:Name="Intro" Text="{Binding Intro}" TextWrapping="Wrap" />
 
+      <!-- Bold in the theme's own text color: calmer than the red of errors, in light and dark alike. -->
       <TextBlock x:Name="BuildWarning"
-                 Classes="warning"
+                 FontWeight="SemiBold"
                  Text="{Binding BuildWarning}"
                  TextWrapping="Wrap"
                  IsVisible="{Binding BuildWarning, Converter={x:Static ObjectConverters.IsNotNull}}" />

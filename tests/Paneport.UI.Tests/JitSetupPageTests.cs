@@ -157,6 +157,8 @@ public sealed class JitSetupPageTests
         var warning = Control<TextBlock>(page, "BuildWarning");
         Assert.True(warning.IsEffectivelyVisible);
         Assert.Equal("JIT has not been verified on iOS 26.1 (build 23B85). You can go on, but it may not work.", warning.Text);
+        Assert.Equal(Control<TextBlock>(page, "Intro").Foreground, warning.Foreground);
+        Assert.NotEqual(Control<TextBlock>(page, "FailureText").Foreground, warning.Foreground);
         Assert.True(Control<Button>(page, "EnableButton").IsEffectivelyEnabled);
         Assert.Empty(warnings.Entries);
     }

@@ -87,12 +87,17 @@ The record and its attachments must never contain personal data or secrets: no U
     - Both flavors bundle `compat/ios-builds.json`. The page warns on an iOS build that no entry of the list names, whatever the entry's device model, because C-0006 section 6 speaks of the build only. An unreadable list counts as empty.
     - **S3.0.2.** `pp_test_jit_self_test`, interface version 1.7, in test builds only ([jit.md](../jit.md) section 7.1), and the page "JIT self-test" in the developer menu. It runs a loop of our own on the first page of every region, inside the probe's window, so a fault is reported and does not end the app.
     - The steps for the phone with what to send back, and the record's template: [2026-12-03-l3-jit.md](../../evidence/2026-12-03-l3-jit.md).
-  - **Verification.** On the workstation: the build without a warning, 682 tests of `tests/Paneport.Core.Tests`, 102 of `tests/Paneport.UI.Tests` and `dotnet format`. `JitSetupPageTests` drives the page through each of the seven states and each failure reason. The runs of CI on the final head are in [#62](https://github.com/recelilious/Paneport/pull/62). Nothing has run on a device: everything that needs StikDebug is **not yet verified on device**.
+  - **Verification.** On the workstation: the build without a warning, 682 tests of `tests/Paneport.Core.Tests`, 103 of `tests/Paneport.UI.Tests` and `dotnet format`. `JitSetupPageTests` drives the page through each of the seven states and each failure reason. The runs of CI on the final head are in [#62](https://github.com/recelilious/Paneport/pull/62). Nothing has run on a device: everything that needs StikDebug is **not yet verified on device**.
   - **Decisions.**
     - The page opens from Settings and not from the navigation bar, where a fourth entry, or a fifth in the device test flavor, has too little room on a phone.
     - The Enable JIT button stays available while a foreign debugger is attached, because the host never sends that debugger a command, and the user needs the button once it has detached.
     - The state timeline takes its entries from the host's events only, since a reading can overtake the events that are still queued.
-  - **Left.** recelilious's device run, then S3.0.3. The look of the page is recelilious's choice; this is a plain first version.
+  - **recelilious's decisions on the look**, 2026-12-03, after seeing images of the page: "都按推荐" ("All as recommended").
+    - JIT setup opens from Settings. The game-start flow may open it later.
+    - The details and the timeline stay visible until the device runs are done, and are then folded away.
+    - The warning for an unverified iOS build gets a calmer color than the red of errors. It is now bold in the theme's own text color.
+  - **Navigation bar.** recelilious's device run of #33 on 2026-12-03 showed that the bar cut the last letter of "Diagnostics" and "Developer" off. At 402 points with four entries a name got 62 points, and "Diagnostics" needs 80 in Inter SemiBold. The space beside the names is smaller now, and `MainViewTests` checks the room. The fix is **not yet verified on device**.
+  - **Left.** recelilious's device run, then S3.0.3. After the device runs, fold the details and the timeline of the JIT setup page away.
   - **Notes left.** One for L4, in its brief.
   - **For the next session.** The pool's 60 seconds run on `CLOCK_MONOTONIC`, which goes on while iOS suspends the app. If the device run ends in "pool timeout" after a long stay in StikDebug, start there.
 

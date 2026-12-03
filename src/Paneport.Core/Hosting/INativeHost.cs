@@ -1,6 +1,8 @@
 // SPDX-FileCopyrightText: 2026 recelilious and the Paneport contributors
 // SPDX-License-Identifier: MIT
 
+using Paneport.Core.Jit;
+
 namespace Paneport.Core.Hosting;
 
 /// <summary>
@@ -64,4 +66,22 @@ public interface INativeHost
     /// </summary>
     /// <returns>The model identifier.</returns>
     string ReadDeviceModel();
+
+    /// <summary>Reads the JIT provider's status (<c>pp_jit_get_state</c>). Any thread.</summary>
+    /// <returns>The status.</returns>
+    JitStatus GetJitStatus();
+
+    /// <summary>
+    /// Tells the host that the app is about to open the enabler's URL, or that iOS refused to
+    /// (<c>pp_jit_set_enabler_opened</c>). Main thread only.
+    /// </summary>
+    /// <param name="opened">True right before the app opens the URL; false when iOS refused to open it.</param>
+    void SetJitEnablerOpened(bool opened);
+
+    /// <summary>Tells the host that the app returned to the foreground (<c>pp_jit_note_foreground</c>). Main thread only.</summary>
+    void NoteJitForeground();
+
+    /// <summary>Asks the host for the executable pool (<c>pp_jit_request_pool</c>). Main thread only.</summary>
+    /// <param name="sizeMiB">The pool size in MiB.</param>
+    void RequestJitPool(uint sizeMiB);
 }

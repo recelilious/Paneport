@@ -293,7 +293,61 @@ typedef struct seen_t {
     bool timeout;
     bool exit_code;
     bool expected;
+    bool session;
+    bool pool_mib;
+    bool pool_check;
+    bool display;
+    bool resize;
 } seen_t;
+
+// The kinds of session case, by the value of their "session" member.
+static const struct {
+    const char *name;
+    pp_case_kind_t kind;
+} k_session_kinds[] = {
+    {"start_stop", PP_CASE_START_STOP},
+    {"second_start", PP_CASE_SECOND_START},
+    {"jit_not_ready", PP_CASE_JIT_NOT_READY},
+    {"dispatcher_check", PP_CASE_DISPATCHER_CHECK},
+};
+
+#define PP_SESSION_KIND_COUNT (sizeof k_session_kinds / sizeof k_session_kinds[0])
+
+bool pp_case_needs_pool(const pp_case_t *test) {
+    if (test->pool_mib != 0U) {
+        return true;
+    }
+    return test->pool_check != PP_POOL_CHECK_NONE;
+}
+
+const char *pp_case_kind_name(pp_case_kind_t kind) {
+    for (size_t index = 0; index < PP_SESSION_KIND_COUNT; index++) {
+        if (k_session_kinds[index].kind == kind) {
+            return k_session_kinds[index].name;
+        }
+    }
+    return "program";
+}
+
+// Reads the value of "session" into the case's kind.
+static void read_session(reader_t *reader, pp_case_t *result) {
+    char *name = read_string(reader);
+    if (name == NULL) {
+        return;
+    }
+    bool known = false;
+    for (size_t index = 0; index < PP_SESSION_KIND_COUNT && !known; index++) {
+        if (strcmp(name, k_session_kinds[index].name) == 0) {
+            result->kind = k_session_kinds[index].kind;
+            known = true;
+        }
+    }
+    if (!known) {
+        fail_at(reader, "\"session\" must be start_stop, second_start, jit_not_ready or "
+                        "dispatcher_check");
+    }
+    free(name);
+}
 
 // Marks a member as seen, and fails the parse when it was seen before.
 static bool first_time(reader_t *reader, bool *flag) {
@@ -311,13 +365,106 @@ static void read_bounded(reader_t *reader, long low, long high, long *value, con
     }
 }
 
-// Reads one member; a failure shows in reader->failed.
-static void read_member(reader_t *reader, pp_case_t *result, seen_t *seen) {
+// Reads the value of "pool_check" into the case.
+static void read_pool_check(reader_t *reader, pp_case_t *result) {
     char *name = read_string(reader);
-    if (name == NULL || !take(reader, ':', "expected : after a member's name")) {
-        free(name);
+    if (name == NULL) {
         return;
     }
+    if (strcmp(name, "refusal") == 0) {
+        result->pool_check = PP_POOL_CHECK_REFUSAL;
+    } else if (strcmp(name, "evict") == 0) {
+        result->pool_check = PP_POOL_CHECK_EVICT;
+    } else {
+        fail_at(reader, "\"pool_check\" must be refusal or evict");
+    }
+    free(name);
+}
+
+// Reads one of the integers of a display into place, when name is one of its members; a
+// repeated or unknown member, or a value out of range, fails the parse.
+static void read_display_integer(reader_t *reader, const char *name, pp_case_display_t *display,
+                                 unsigned *seen) {
+    const struct {
+        const char *name;
+        long high;
+        unsigned *value;
+    } members[] = {
+        {"width", 4096, &display->width},
+        {"height", 4096, &display->height},
+        {"scale", 4, &display->scale},
+        {"refresh_rate", 240, &display->refresh_rate},
+    };
+    for (size_t index = 0; index < sizeof members / sizeof members[0]; index++) {
+        if (strcmp(name, members[index].name) != 0) {
+            continue;
+        }
+        if ((*seen & (1U << index)) != 0U) {
+            fail_at(reader, "a member appears twice");
+            return;
+        }
+        *seen |= 1U << index;
+        long number = 0;
+        read_bounded(reader, 1, members[index].high, &number,
+                     "a display's member is out of its range");
+        *members[index].value = (unsigned)number;
+        return;
+    }
+    fail_at(reader, "a display has width, height, scale and refresh_rate");
+}
+
+// Reads the value of "display" or "resize": an object with all four integers.
+static void read_display(reader_t *reader, pp_case_display_t *display) {
+    unsigned seen = 0U;
+    if (!take(reader, '{', "a display is an object of integers")) {
+        return;
+    }
+    while (!reader->failed) {
+        char *name = read_string(reader);
+        if (name == NULL || !take(reader, ':', "expected : after a member's name")) {
+            free(name);
+            return;
+        }
+        read_display_integer(reader, name, display, &seen);
+        free(name);
+        if (reader->failed) {
+            return;
+        }
+        if (at(reader, '}')) {
+            reader->position++;
+            if (seen != 15U) {
+                fail_at(reader, "a display needs width, height, scale and refresh_rate");
+            }
+            return;
+        }
+        (void)take(reader, ',', "expected , or } after a member of a display");
+    }
+}
+
+// Reads a member of pool mode, when name is one: pool_mib or pool_check. Returns whether it was
+// one; a failure shows in reader->failed.
+static bool read_pool_member(reader_t *reader, const char *name, pp_case_t *result, seen_t *seen) {
+    long number = 0;
+    if (strcmp(name, "pool_mib") == 0) {
+        if (first_time(reader, &seen->pool_mib)) {
+            read_bounded(reader, PP_CASE_MIN_POOL_MIB, PP_CASE_MAX_POOL_MIB, &number,
+                         "\"pool_mib\" must be from 256 to 896");
+            result->pool_mib = (unsigned)number;
+        }
+    } else if (strcmp(name, "pool_check") == 0) {
+        if (first_time(reader, &seen->pool_check)) {
+            read_pool_check(reader, result);
+        }
+    } else {
+        return false;
+    }
+    return true;
+}
+
+// Reads a member that describes the program, when name is one: program, arguments, exit_code or
+// expected. Returns whether it was one; a failure shows in reader->failed.
+static bool read_program_member(reader_t *reader, const char *name, pp_case_t *result,
+                                seen_t *seen) {
     long number = 0;
     if (strcmp(name, "program") == 0) {
         if (first_time(reader, &seen->program)) {
@@ -326,6 +473,29 @@ static void read_member(reader_t *reader, pp_case_t *result, seen_t *seen) {
     } else if (strcmp(name, "arguments") == 0) {
         if (first_time(reader, &seen->arguments)) {
             (void)read_arguments(reader, result);
+        }
+    } else if (strcmp(name, "exit_code") == 0) {
+        if (first_time(reader, &seen->exit_code)) {
+            read_bounded(reader, 0, 255, &number, "\"exit_code\" must be from 0 to 255");
+            result->exit_code = (int)number;
+        }
+    } else if (strcmp(name, "expected") == 0) {
+        if (first_time(reader, &seen->expected)) {
+            result->expected = read_string(reader);
+        }
+    } else {
+        return false;
+    }
+    return true;
+}
+
+// Reads a member that describes the runs, when name is one: session, environment, runs or
+// timeout_seconds. Returns whether it was one; a failure shows in reader->failed.
+static bool read_run_member(reader_t *reader, const char *name, pp_case_t *result, seen_t *seen) {
+    long number = 0;
+    if (strcmp(name, "session") == 0) {
+        if (first_time(reader, &seen->session)) {
+            read_session(reader, result);
         }
     } else if (strcmp(name, "environment") == 0) {
         if (first_time(reader, &seen->environment)) {
@@ -341,23 +511,65 @@ static void read_member(reader_t *reader, pp_case_t *result, seen_t *seen) {
             read_bounded(reader, 1, 3600, &number, "\"timeout_seconds\" must be from 1 to 3600");
             result->timeout_seconds = (unsigned)number;
         }
-    } else if (strcmp(name, "exit_code") == 0) {
-        if (first_time(reader, &seen->exit_code)) {
-            read_bounded(reader, 0, 255, &number, "\"exit_code\" must be from 0 to 255");
-            result->exit_code = (int)number;
+    } else {
+        return false;
+    }
+    return true;
+}
+
+// Reads a member of a display case, when name is one: display or resize. Returns whether it was
+// one; a failure shows in reader->failed.
+static bool read_display_member(reader_t *reader, const char *name, pp_case_t *result,
+                                seen_t *seen) {
+    if (strcmp(name, "display") == 0) {
+        if (first_time(reader, &seen->display)) {
+            result->has_display = true;
+            read_display(reader, &result->display);
         }
-    } else if (strcmp(name, "expected") == 0) {
-        if (first_time(reader, &seen->expected)) {
-            result->expected = read_string(reader);
+    } else if (strcmp(name, "resize") == 0) {
+        if (first_time(reader, &seen->resize)) {
+            result->has_resize = true;
+            read_display(reader, &result->resize);
         }
     } else {
+        return false;
+    }
+    return true;
+}
+
+// Reads one member; a failure shows in reader->failed.
+static void read_member(reader_t *reader, pp_case_t *result, seen_t *seen) {
+    char *name = read_string(reader);
+    if (name == NULL || !take(reader, ':', "expected : after a member's name")) {
+        free(name);
+        return;
+    }
+    if (!read_program_member(reader, name, result, seen) &&
+        !read_run_member(reader, name, result, seen) &&
+        !read_pool_member(reader, name, result, seen) &&
+        !read_display_member(reader, name, result, seen)) {
         fail_at(reader, "unknown member; a case has program, arguments, environment, runs, "
-                        "timeout_seconds, exit_code and expected");
+                        "timeout_seconds, exit_code, expected, session, pool_mib, pool_check, "
+                        "display and resize");
     }
     free(name);
 }
 
 static void check_complete(reader_t *reader, const pp_case_t *result, const seen_t *seen) {
+    if (seen->session) {
+        if (seen->program || seen->arguments || seen->exit_code || seen->expected ||
+            seen->pool_check || seen->display || seen->resize) {
+            fail_at(reader, "a session case runs no program, so it has no program, arguments, "
+                            "exit_code, expected, pool_check, display or resize");
+        } else if (!seen->timeout) {
+            fail_at(reader, "a session case needs timeout_seconds");
+        }
+        return;
+    }
+    if (seen->resize && !seen->display) {
+        fail_at(reader, "\"resize\" needs \"display\"");
+        return;
+    }
     if (!seen->program || !seen->timeout || !seen->exit_code || !seen->expected) {
         fail_at(reader, "a case needs program, timeout_seconds, exit_code and expected");
     } else if (!is_file_name(result->program, ".exe")) {
@@ -372,7 +584,9 @@ bool pp_case_parse(const char *text, size_t length, pp_case_t *result, char *err
     memset(result, 0, sizeof *result);
     reader_t reader = {text, length, 0U, 1U, error, error_size, false};
     result->runs = 1U;
-    seen_t seen = {false, false, false, false, false, false, false};
+    result->kind = PP_CASE_PROGRAM;
+    seen_t seen;
+    memset(&seen, 0, sizeof seen);
     if (take(&reader, '{', "a case is a JSON object")) {
         if (at(&reader, '}')) {
             reader.position++;
@@ -409,7 +623,8 @@ bool pp_case_parse(const char *text, size_t length, pp_case_t *result, char *err
 }
 
 // Whether an entry of an environment, "NAME=value", names WINEPREFIX or a variable that the
-// case sets, so that the case's environment holds the case's value instead.
+// case sets, which the environment of the case's runs does not inherit: multi mode puts the
+// case's values in their place, and single mode hands them to the session.
 static bool replaced(const char *entry, const pp_case_t *test) {
     const char *equals = strchr(entry, '=');
     size_t length = equals == NULL ? strlen(entry) : (size_t)(equals - entry);
@@ -453,6 +668,25 @@ char **pp_case_environment(const pp_case_t *test, char *const base[], const char
         used++;
     }
     result[used] = *owned;
+    return result;
+}
+
+char **pp_case_inherited_environment(const pp_case_t *test, char *const base[]) {
+    size_t count = 0;
+    while (base[count] != NULL && count < PP_CASE_MAX_ENVIRONMENT) {
+        count++;
+    }
+    char **result = (char **)calloc(count + 1U, sizeof *result);
+    if (result == NULL) {
+        return NULL;
+    }
+    size_t used = 0;
+    for (size_t index = 0; index < count; index++) {
+        if (!replaced(base[index], test)) {
+            result[used] = base[index];
+            used++;
+        }
+    }
     return result;
 }
 

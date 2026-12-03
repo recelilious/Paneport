@@ -21,6 +21,11 @@
       "note": "The runtime's configuration, which the build writes from the head's project, the build stamp included."
     },
     {
+      "path": "compat/ios-builds.json",
+      "components": ["Paneport"],
+      "note": "The list of iOS builds on which the JIT request protocol was verified (C-0006 section 6), which the app reads at launch; its own data, from compat/."
+    },
+    {
       "path": "Paneport.*",
       "components": ["Paneport"],
       "note": "Our assemblies, those of the head and of the device test flavor among them, and their ahead-of-time data."
@@ -29,6 +34,71 @@
       "path": "Frameworks/paneport_host.framework/**",
       "components": ["Paneport"],
       "note": "The native host (C-0009 section 4)."
+    },
+    {
+      "path": "Frameworks/wine_*.framework/**",
+      "components": ["Wine"],
+      "note": "The Unix libraries of the Wine fork, one framework each (C-0009 section 4, docs/design/runtime-ios.md section 2): ntdll, the server's library, win32u, ws2_32 and the display driver wineios, under the LGPL-2.1-or-later. Each is a library of its own, so that each is replaceable by itself (C-0003 section 3)."
+    },
+    {
+      "path": "wine/aarch64-windows/libarm64ecfex.dll",
+      "components": [
+        "FEX-Emu",
+        "fmt 12.2.1",
+        "xxHash",
+        "range-v3",
+        "unordered_dense",
+        "rpmalloc",
+        "cpp-optparse",
+        "tiny-json",
+        "VIXL's utilities",
+        "SoftFloat 3e",
+        "Cephes (FEX-Emu's copy)",
+        "musl's libm and C library code"
+      ],
+      "note": "FEX's ARM64EC module, the emulator of x86-64 code, which Wine loads by name. It comes before the rule for the folder, since the first rule that matches a file attributes it. It carries the third-party code that C-0003 section 6 registers for FEX-Emu (fmt, xxHash, range-v3, unordered_dense, rpmalloc, cpp-optparse, tiny-json, VIXL's utilities, SoftFloat, Cephes and the musl code), each with the notices that its texts hold; a notice too many is the accepted way to err, as in the main executable's rule. The texts of the submodules come from the folders that the ios job fetches. The public-domain and CC0 parts (LoadConfig.S, SplitMix64) need no notice. The runtime libraries that llvm-mingw links into it come with the coverage review of M9.1 and the register rows of C-0003 section 6 (LLVM runtime libraries, mingw-w64 runtime)."
+    },
+    {
+      "path": "wine/aarch64-windows/**",
+      "components": [
+        "Wine",
+        "Capstone",
+        "FAudio",
+        "FFmpeg 8.1.1",
+        "FluidSynth",
+        "GSM",
+        "ICU",
+        "jxrlib",
+        "libjpeg",
+        "libpng",
+        "libtiff",
+        "libxml2",
+        "libxslt",
+        "Little CMS",
+        "LLVM's libc++, libc++abi, libunwind and compiler-rt as Wine bundles them",
+        "mpg123",
+        "musl's libm and C library code",
+        "OpenLDAP",
+        "SymCrypt",
+        "vkd3d",
+        "zlib"
+      ],
+      "note": "Wine's PE modules, the ARM64 and ARM64X files of its build, which the runtime job tested (C-0009 section 4). They carry the code of the libraries that Wine builds for its PE side, the components of C-0003 section 6 that its rows put in Wine's libs folders, each with the notices that its texts hold; a module holds some of them, and a notice too many is the accepted way to err, as in the main executable's rule. SQLite is public domain, and its blessing asks for no notice. The runtime libraries of llvm-mingw, whose notices the coverage review of M9.1 adds as components of their own, are not here yet."
+    },
+    {
+      "path": "wine/nls/**",
+      "components": ["Wine"],
+      "note": "Wine's NLS files, the tables of Windows' locales, code pages and character data, which the build generates from the Unicode Character Database."
+    },
+    {
+      "path": "wine/prefix-template/**",
+      "components": ["Wine"],
+      "note": "The template prefix (C-0009 section 4, S4.4.6), which the runtime job's template step makes with the Wine fork's build and wineboot: the registry files, the files that wineboot writes under drive_c, the folders of the user paneport and the version marker paneport-template.json. It holds no PE module that wine/aarch64-windows holds too: the marker lists those for the installer to copy (S4.4.6). Its files come from Wine and carry its license; the marker and the .paneport-keep files, which only keep an empty folder in the bundle, are data of Paneport's own build."
+    },
+    {
+      "path": "test-programs/**",
+      "components": ["Paneport"],
+      "note": "Only in the device test flavor: the Win32 test programs of tests/win32, our own C code under the MIT license, and the list of their SHA-256 hashes (C-0009 section 4). llvm-mingw links the start-up code of the mingw-w64 runtime into each program, whose notice (ZPL-2.1, docs/design/forks.md section 9) the coverage review of M9.1 adds as a component of its own."
     },
     {
       "path": "Avalonia.*",
@@ -64,6 +134,26 @@
       "path": "Frameworks/libHarfBuzzSharp.framework/**",
       "components": ["HarfBuzzSharp"],
       "note": "The native library of HarfBuzzSharp.NativeAssets.iOS, HarfBuzz among its contents."
+    },
+    {
+      "path": "SteamKit2.*",
+      "components": ["SteamKit2"],
+      "note": "SteamKit2's assembly and its ahead-of-time data."
+    },
+    {
+      "path": "protobuf-net.*",
+      "components": ["protobuf-net"],
+      "note": "The assemblies of protobuf-net and protobuf-net.Core and their ahead-of-time data."
+    },
+    {
+      "path": "ZstdSharp.*",
+      "components": ["ZstdSharp (ZstdSharp.Port)"],
+      "note": "The assembly of ZstdSharp.Port and its ahead-of-time data."
+    },
+    {
+      "path": "QrCodeGenerator.*",
+      "components": ["QR code generator (Net.Codecrete.QrCodeGenerator)"],
+      "note": "Its assembly and its ahead-of-time data."
     },
     {
       "path": "Microsoft.iOS.*",
@@ -188,6 +278,10 @@
         { "package": "CommunityToolkit.Mvvm", "file": "ThirdPartyNotices.txt" }
       ]
     },
+    "FEX-Emu": {
+      "texts": [{ "repository": "external/Paneport-FEX/LICENSE" }],
+      "note": "FEX-Emu is MIT-licensed; its license file is that of our fork, which keeps it."
+    },
     "HarfBuzzSharp": {
       "texts": [
         { "package": "HarfBuzzSharp", "file": "LICENSE.txt" },
@@ -199,12 +293,272 @@
       "texts": [{ "package": "MicroCom.Runtime", "license": "MIT" }],
       "note": "It declares MIT and ships no license file."
     },
+    "protobuf-net": {
+      "texts": [
+        {
+          "upstream": "https://raw.githubusercontent.com/protobuf-net/protobuf-net/3aa672eaaf7763b86d62bec9ed7d7896b0511a8b/Licence.txt",
+          "sha256": "2054377b5c04fb70c67fe91ca12417e9d413e533169f1270ef69bd815f3053f3"
+        },
+        {
+          "upstream": "https://raw.githubusercontent.com/kubernetes/kubernetes/d30db1f9a915aa95402e1190461469a1889d92be/LICENSE",
+          "sha256": "cfc7749b96f63bd31c3c42b5c471bf756814053e847c10f3eb003417bc523d30",
+          "terms": "Apache-2.0"
+        }
+      ],
+      "note": "protobuf-net and protobuf-net.Core declare Apache-2.0 and ship neither a license file nor a NOTICE file, and the copyright of their description only points to the repository. Their nuspecs record the repository commit 3aa672e, whose Licence.txt holds protobuf-net's copyright notice and its short Apache-2.0 notice, as upstream wrote it; the repository has no NOTICE file at that commit. The full Apache-2.0 text follows from the pinned copy of the .NET runtime's entry, marked as carrying Apache-2.0."
+    },
+    "QR code generator (Net.Codecrete.QrCodeGenerator)": {
+      "texts": [
+        {
+          "upstream": "https://raw.githubusercontent.com/manuelbl/QrCodeGenerator/6d9546ee4c8fd514e9aa4a5a65ea7133ab9c19e4/LICENSE",
+          "sha256": "0b779e4665125a151b77b93a636bfec5ceb2c9ce656408f46a4f312e80745c35"
+        },
+        {
+          "upstream": "https://raw.githubusercontent.com/nayuki/QR-Code-generator/720f62bddb7226106071d4728c292cb1df519ceb/java/src/main/java/io/nayuki/qrcodegen/QrCode.java",
+          "sha256": "ab2d9f05bef0c2bedfaa888256f09987b2dbef5a4f432c540b9e549801c030ec",
+          "lines": [1, 22]
+        }
+      ],
+      "note": "Net.Codecrete.QrCodeGenerator declares MIT and ships no license file; its nuspec records the repository commit 6d9546e, whose LICENSE is the library's own, as upstream wrote it. The library began as a C# port of the Java version of Project Nayuki's QR Code generator library, which is MIT too, and its register row keeps Nayuki's notice beside its own (C-0003 section 6): lines 1 to 22 of that version's QrCode.java at the release v1.8.0, its leading comment, hold the notice and the license."
+    },
     "SkiaSharp": {
       "texts": [
         { "package": "SkiaSharp", "file": "LICENSE.txt" },
         { "package": "SkiaSharp.NativeAssets.iOS", "file": "THIRD-PARTY-NOTICES.txt" }
       ],
       "note": "The native-asset package lists the further components of the native library in its THIRD-PARTY-NOTICES.txt (C-0003 section 6)."
+    },
+    "Capstone": {
+      "texts": [
+        { "repository": "external/Paneport-wine/libs/capstone/LICENSE.TXT" },
+        { "repository": "external/Paneport-wine/libs/capstone/LICENSE_LLVM.TXT" }
+      ],
+      "note": "The disassembly library in Wine's libs/capstone: its own BSD-3-Clause license, and the NCSA license of the 28 files that come from LLVM, whose notice and disclaimers go into the documentation that comes with a binary (C-0003 section 5)."
+    },
+    "FAudio": {
+      "texts": [{ "repository": "external/Paneport-wine/libs/faudio/LICENSE" }],
+      "note": "The Zlib license of the XAudio2 implementation in Wine's libs/faudio."
+    },
+    "FFmpeg 8.1.1": {
+      "texts": [
+        { "repository": "external/Paneport-wine/libs/ffmpeg/LICENSE.md" },
+        { "repository": "external/Paneport-wine/COPYING.LIB" },
+        { "repository": "external/Paneport-wine/libs/ffmpeg/libavutil/avsscanf.c", "lines": [1, 22] },
+        { "repository": "external/Paneport-wine/libs/ffmpeg/libavutil/fixed_dsp.c", "lines": [1, 46] },
+        { "repository": "external/Paneport-wine/libs/ffmpeg/libavutil/uuid.c", "lines": [22, 50] },
+        { "repository": "external/Paneport-wine/libs/ffmpeg/libavutil/adler32.c", "lines": [1, 22] },
+        { "repository": "external/Paneport-wine/libs/ffmpeg/libavutil/libm.h", "lines": [94, 122] }
+      ],
+      "note": "FFmpeg is LGPL-2.1-or-later, whose full terms are Wine's COPYING.LIB (C-0003 section 3). The notices of the files that keep their authors' own come from their headers: MIT for avsscanf.c (musl), BSD-3-Clause for fixed_dsp.c, whose notice in fixed_dsp.h is the same text, and for the code of uuid.c that is Theodore Ts'o's, Zlib for adler32.c, and BSL-1.0 for the code of libm.h that is Boost's. x86/x86inc.asm, whose ISC notice the register names, is x86 assembler, which the ARM64 and ARM64EC builds do not assemble. libavutil/aarch64/crc.S is not in the build (C-0003 section 4)."
+    },
+    "FluidSynth": {
+      "texts": [
+        { "repository": "external/Paneport-wine/libs/fluidsynth/COPYING.md" },
+        { "repository": "external/Paneport-wine/COPYING.LIB" }
+      ],
+      "note": "LGPL-2.1-or-later; Wine's COPYING.LIB holds the full terms (C-0003 section 3)."
+    },
+    "GSM": {
+      "texts": [{ "repository": "external/Paneport-wine/libs/gsm/COPYRIGHT" }],
+      "note": "The TU-Berlin-2.0 notice of the speech codec in Wine's libs/gsm, which stays in all copies."
+    },
+    "ICU": {
+      "texts": [
+        { "repository": "external/Paneport-wine/libs/icucommon/LICENSE" },
+        { "repository": "external/Paneport-wine/libs/icui18n/LICENSE" }
+      ],
+      "note": "The Unicode-DFS-2016 and ICU notices of Wine's libs/icucommon and libs/icui18n; the second also holds the BSD-3-Clause notice of Google's double-conversion."
+    },
+    "jxrlib": {
+      "texts": [{ "repository": "external/Paneport-wine/libs/jxr/LICENSE" }],
+      "note": "The BSD-2-Clause license of the JPEG XR library in Wine's libs/jxr."
+    },
+    "libjpeg": {
+      "texts": [{ "repository": "external/Paneport-wine/libs/jpeg/LICENSE" }],
+      "credit": "This software is based in part on the work of the Independent JPEG Group.",
+      "note": "The license of the Independent JPEG Group in Wine's libs/jpeg. Its condition for a distribution of executables only is that the accompanying documentation states that the software is based in part on the work of the Independent JPEG Group, which the credit does; no author's or company's name is used in advertising."
+    },
+    "libpng": {
+      "texts": [{ "repository": "external/Paneport-wine/libs/png/LICENSE" }],
+      "note": "The libpng-2.0 license of Wine's libs/png."
+    },
+    "libtiff": {
+      "texts": [
+        { "repository": "external/Paneport-wine/libs/tiff/COPYRIGHT" },
+        { "repository": "external/Paneport-wine/libs/tiff/libtiff/tif_luv.c", "lines": [1, 23] },
+        { "repository": "external/Paneport-wine/libs/tiff/libtiff/tif_pixarlog.c", "lines": [1, 23] },
+        { "repository": "external/Paneport-wine/libs/tiff/libtiff/tif_hash_set.c", "lines": [1, 27] },
+        { "repository": "external/Paneport-wine/libs/tiff/libtiff/tif_lzw.c", "lines": [1444, 1463] }
+      ],
+      "credit": "This product includes software developed by the University of California, Berkeley.",
+      "note": "The libtiff license of Wine's libs/tiff, with the two files that add the names of Greg Ward Larson and Pixar (tif_luv.c and tif_pixarlog.c), the MIT notice of tif_hash_set.c and tif_hash_set.h, and the notice of the University of California in tif_lzw.c, whose acknowledgment that the University of California, Berkeley developed the software is kept here (C-0003 section 6; for advertising materials Paneport relies on the University's withdrawal of its advertising clause). tif_fax3.c says that it derives, with permission, from Frank Cringle's code, with no license text."
+    },
+    "libxml2": {
+      "texts": [
+        { "repository": "external/Paneport-wine/libs/xml2/COPYING" },
+        { "repository": "external/Paneport-wine/libs/xml2/list.c", "lines": [1, 16] },
+        { "repository": "external/Paneport-wine/libs/xml2/dict.c", "lines": [1, 17] },
+        { "repository": "external/Paneport-wine/libs/xml2/timsort.h", "lines": [1, 32] }
+      ],
+      "note": "The MIT license of Wine's libs/xml2, the ISC-style notices of list.c and dict.c, and the MIT notice of timsort.h."
+    },
+    "libxslt": {
+      "texts": [
+        { "repository": "external/Paneport-wine/libs/xslt/COPYING" },
+        { "repository": "external/Paneport-wine/libs/xslt/libxslt/trio.h", "lines": [1, 20] },
+        { "repository": "external/Paneport-wine/libs/xslt/libxslt/triodef.h", "lines": [1, 16] }
+      ],
+      "note": "The license of Wine's libs/xslt, and the notices of Bjorn Reese and Daniel Stenberg in trio.h and triodef.h."
+    },
+    "Little CMS": {
+      "texts": [{ "repository": "external/Paneport-wine/libs/lcms2/COPYING" }],
+      "note": "The MIT license of Wine's libs/lcms2."
+    },
+    "LLVM's libc++, libc++abi, libunwind and compiler-rt as Wine bundles them": {
+      "texts": [
+        { "repository": "external/Paneport-wine/libs/c++/LICENSE.TXT" },
+        { "repository": "external/Paneport-wine/libs/c++/CREDITS.TXT" },
+        { "repository": "external/Paneport-wine/libs/c++abi/LICENSE.TXT" },
+        { "repository": "external/Paneport-wine/libs/c++abi/CREDITS.TXT" },
+        { "repository": "external/Paneport-wine/libs/unwind/LICENSE.TXT" },
+        { "repository": "external/Paneport-wine/libs/compiler-rt/LICENSE.TXT" }
+      ],
+      "note": "The licenses and credits of the LLVM libraries that Wine's libs/c++, libs/c++abi, libs/unwind and libs/compiler-rt carry, used under the MIT license. The libraries that llvm-mingw links in are another component, which the coverage review of M9.1 adds."
+    },
+    "mpg123": {
+      "texts": [
+        { "repository": "external/Paneport-wine/libs/mpg123/LICENSE" },
+        { "repository": "external/Paneport-wine/COPYING.LIB" }
+      ],
+      "note": "LGPL-2.1-only; Wine's COPYING.LIB holds the full terms (C-0003 section 3)."
+    },
+    "musl's libm and C library code": {
+      "texts": [{ "repository": "external/Paneport-wine/libs/musl/COPYRIGHT" }],
+      "note": "The COPYRIGHT file of the musl code in Wine's libs/musl, which holds musl's MIT text, the SunPro notice and the BSD-2-Clause notice. FEX-Emu's copy in Source/Windows/Common/CRT/Musl is MIT and takes the MIT text from this file."
+    },
+    "OpenLDAP": {
+      "texts": [
+        { "repository": "external/Paneport-wine/libs/ldap/LICENSE" },
+        { "repository": "external/Paneport-wine/libs/ldap/COPYRIGHT" },
+        { "repository": "external/Paneport-wine/libs/ldap/libldap/modrdn.c", "lines": [1, 25] },
+        { "repository": "external/Paneport-wine/libs/ldap/include/ldap_queue.h", "lines": [1, 55] }
+      ],
+      "credit": "This product includes software developed by the University of California, Berkeley and its contributors, and by the University of Michigan at Ann Arbor.",
+      "note": "The OpenLDAP Public License 2.8 of Wine's libs/ldap and its COPYRIGHT, which holds the University of Michigan's notice (the notice is preserved and due credit is given to the University of Michigan at Ann Arbor), the notice of Juan C. Gomez in libldap/modrdn.c, and the four-clause BSD text of the University of California in include/ldap_queue.h, whose acknowledgment is kept, under the University's withdrawal of its advertising clause (C-0003 section 6)."
+    },
+    "SymCrypt": {
+      "texts": [{ "repository": "external/Paneport-wine/libs/symcrypt/LICENSE.txt" }],
+      "note": "The MIT license of Wine's libs/symcrypt."
+    },
+    "vkd3d": {
+      "texts": [
+        { "repository": "external/Paneport-wine/libs/vkd3d/COPYING" },
+        { "repository": "external/Paneport-wine/COPYING.LIB" },
+        { "repository": "external/Paneport-wine/libs/vkd3d/include/vulkan/spirv.h", "lines": [1, 25] },
+        { "repository": "external/Paneport-wine/libs/vkd3d/include/vulkan/GLSL.std.450.h", "lines": [1, 25] },
+        { "repository": "external/Paneport-wine/libs/vkd3d/include/private/spirv_grammar.h", "lines": [1, 29] },
+        { "repository": "external/Paneport-wine/libs/vkd3d/libs/vkd3d-shader/hlsl.h", "lines": [27, 51] }
+      ],
+      "note": "vkd3d in Wine's libs/vkd3d, not vkd3d-proton: LGPL-2.1-or-later with Wine's COPYING.LIB as the full terms (C-0003 section 3), the MIT-Khronos-old notices of the SPIR-V headers and grammar, and the MIT notice of Intel in hlsl.h."
+    },
+    "zlib": {
+      "texts": [{ "repository": "external/Paneport-wine/libs/zlib/LICENSE" }],
+      "note": "The Zlib license of Wine's libs/zlib."
+    },
+    "fmt 12.2.1": {
+      "texts": [{ "repository": "external/Paneport-FEX/External/fmt/LICENSE" }],
+      "note": "FEX-Emu's submodule External/fmt, which the ios job fetches."
+    },
+    "xxHash": {
+      "texts": [{ "repository": "external/Paneport-FEX/External/xxhash/LICENSE" }],
+      "note": "FEX-Emu's submodule External/xxhash, which the ios job fetches. The LICENSE file holds the BSD-2-Clause text of the library; the GPL-2.0 files of its cli/ and tests/ are not built and not shipped (C-0003 section 4)."
+    },
+    "range-v3": {
+      "texts": [{ "repository": "external/Paneport-FEX/External/range-v3/LICENSE.txt" }],
+      "note": "FEX-Emu's submodule External/range-v3, which the ios job fetches. Its LICENSE.txt holds the Boost Software License, the libc++ license (NCSA and MIT) and the notices of Stepanov and McJones, of Hewlett-Packard and of Silicon Graphics."
+    },
+    "unordered_dense": {
+      "texts": [{ "repository": "external/Paneport-FEX/External/unordered_dense/LICENSE" }],
+      "note": "FEX-Emu's submodule External/unordered_dense, which the ios job fetches."
+    },
+    "rpmalloc": {
+      "texts": [{ "repository": "external/Paneport-FEX/External/rpmalloc/LICENSE" }],
+      "note": "FEX-Emu's submodule External/rpmalloc, which the ios job fetches; used under the 0BSD terms of its LICENSE."
+    },
+    "cpp-optparse": {
+      "texts": [{ "repository": "external/Paneport-FEX/Source/Common/cpp-optparse/LICENSE" }],
+      "note": "FEX-Emu's submodule Source/Common/cpp-optparse, which the ios job fetches."
+    },
+    "tiny-json": {
+      "texts": [{ "repository": "external/Paneport-FEX/External/tiny-json/LICENSE" }],
+      "note": "The MIT license of the copy of tiny-json in FEX-Emu's External/tiny-json."
+    },
+    "VIXL's utilities": {
+      "texts": [{ "repository": "external/Paneport-FEX/CodeEmitter/CodeEmitter/VixlUtils.inl", "lines": [1, 27] }],
+      "note": "The BSD-3-Clause notice of VIXL's authors, which FEX-Emu's VixlUtils.inl carries."
+    },
+    "SoftFloat 3e": {
+      "texts": [{ "repository": "external/Paneport-FEX/External/SoftFloat-3e/include/SoftFloat-3e/softfloat.h", "lines": [2, 35] }],
+      "note": "The BSD-3-Clause notice of John R. Hauser and the University of California in the header of FEX-Emu's copy of SoftFloat."
+    },
+    "Cephes (FEX-Emu's copy)": {
+      "texts": [{ "repository": "external/Paneport-FEX/External/cephes/LICENSE" }],
+      "note": "The permission of Cephes' author and its readme text that FEX-Emu's External/cephes/LICENSE holds (C-0003 section 5)."
+    },
+    "Wine": {
+      "texts": [
+        { "repository": "external/Paneport-wine/LICENSE" },
+        { "repository": "external/Paneport-wine/COPYING.LIB" }
+      ],
+      "note": "Wine is LGPL-2.1-or-later: its LICENSE says so and COPYING.LIB is the full text, which both the Unix libraries and the PE modules of the fork carry (C-0003 section 3)."
+    },
+    "SteamKit2": {
+      "texts": [
+        { "package": "SteamKit2", "file": "license.txt" },
+        { "package": "SteamKit2", "file": "3rd party.txt" },
+        { "repository": "external/Paneport-wine/COPYING.LIB" }
+      ],
+      "source": {
+        "repository": "https://github.com/SteamRE/SteamKit",
+        "tag": "4.0.0-Beta.2",
+        "commit": "082594a0d52fb8b3db112a5ed2e1587b85bab963",
+        "package": "SteamKit2",
+        "archive": "SteamKit2-4.0.0-Beta.2-source.tar.gz",
+        "paths": [
+          ".editorconfig",
+          ".github/workflows/steamkit2-build.yaml",
+          ".github/workflows/steamkit2-release.yaml",
+          ".github/workflows/update-protobufs.yaml",
+          ".gitmodules",
+          "Directory.Build.props",
+          "LICENSE",
+          "Resources/Misc/package_readme.md",
+          "Resources/Misc/steamkit.ico",
+          "Resources/Misc/steamkit_logo_128.png",
+          "Resources/ProtobufGen",
+          "Resources/SteamLanguage",
+          "Resources/SteamLanguageParser",
+          "SteamKit.snk",
+          "SteamKit2/SteamKit2",
+          "global.json"
+        ],
+        "submodules": ["Resources/Protobufs"],
+        "note": "C-0003 section 3 and C-0009 section 6: the library's complete source at the commit of the release tag 4.0.0-Beta.2, which the package's nuspec names too. It holds the library, the definitions in the submodule Resources/Protobufs and in Resources/SteamLanguage that its generated code comes from, the generators ProtobufGen and SteamLanguageParser, the files that build and pack it (the root's build files, its strong-name key, the three files of Resources/Misc that the package and the generators take) and the upstream's workflows that build, pack and regenerate it. NetHook2, whose headers come from the Steamworks SDK that C-0003 section 5 forbids, NetHookAnalyzer2, ProtobufDumper, Resources/Structs, the other files of Resources/Misc, the samples, the tests and the solution files of the root and the samples stay out. Moving the pin is a reviewed change of its own."
+      },
+      "note": "The package's license.txt is a short LGPL notice and not the LGPL-2.1 text, so the full text follows from external/Paneport-wine/COPYING.LIB, at the commit that this repository records, which the ios job checks out before the notices step. Its 3rd party.txt names protobuf-net, whose texts are in that component's entry. The part of the LZMA SDK that its register row names is in the public domain and needs no text. SteamKit2 is the one LGPL component that full ahead-of-time compilation puts into the executable (C-0003 section 3)."
+    },
+    "ZstdSharp (ZstdSharp.Port)": {
+      "texts": [
+        {
+          "upstream": "https://raw.githubusercontent.com/oleg-st/ZstdSharp/2cd0c019693bc786a5fe5c3be94e107b24e7267e/LICENSE",
+          "sha256": "9a6a7216e532c4ee4f78881d31fb641c27148eb01b2d0e8e3235ffe9a70a662c"
+        },
+        {
+          "upstream": "https://raw.githubusercontent.com/facebook/zstd/f8745da6ff1ad1e7bab384bd1f9d742439278e99/LICENSE",
+          "sha256": "7055266497633c9025b777c78eb7235af13922117480ed5c674677adc381c9d8"
+        }
+      ],
+      "note": "ZstdSharp.Port declares MIT and ships no license file; its nuspec records the repository commit 2cd0c01, whose LICENSE is the port's MIT license with the porter's copyright, as upstream wrote it. The port is based on Zstandard v1.5.7, which is BSD-3-Clause or GPL-2.0-only; the ported code is used under BSD-3-Clause, and its register row keeps Zstandard's notice beside the port's (C-0003 section 6): the LICENSE of facebook/zstd at the release v1.5.7."
     }
   }
 }

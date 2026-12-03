@@ -4,17 +4,41 @@
 
 # Runs the cases of tests/runtime on the macOS harness (docs/design/runtime-macos-harness.md):
 # builds what is missing, prepares a template prefix, then runs each case in a fresh harness
-# process with a fresh copy of that prefix, writes a summary, and exits non-zero on any
-# failure.
+# process, writes a summary, and exits non-zero on any failure.
 #
-#   eng/mac/run-harness.sh [--mode multi] [--planted] [--no-build] [<case> ...]
+#   eng/mac/run-harness.sh [--mode single|pool|multi] [--address-map small|small-unbounded]
+#                          [--template <folder>] [--planted] [--no-build] [<case> ...]
 #
-#   --mode multi  Wine as upstream runs it, with the wineserver and every Windows process as
-#                 processes of their own; the only mode until M4.3 adds single
-#   --planted     run the planted cases of tests/runtime/planted instead: each has one wrong
-#                 expectation, so the run fails and names them, which CI checks
-#   --no-build    use what is built, and fail when something is missing
-#   <case>        the names of the cases to run, such as console; all of them by default
+#   --mode single  the default: the wineserver as a thread and the program as a group of threads
+#                  in one process, the harness's child, started through the native host's session
+#                  API, with a fresh copy of the template prefix for each run (M4.3)
+#   --mode pool    single mode with the JIT code pool (M4.4): the harness's child requests the
+#                  pool from the native host's simulated broker, the Wine fork serves the
+#                  translator's code from it, and nothing else is executable, as on iOS. It
+#                  also runs the cases that have pool_mib or pool_check, which the other modes
+#                  skip, and prints the pool's counters of each program
+#   --mode multi   Wine as upstream runs it, with the wineserver and every Windows process as
+#                  processes of their own and a copy of the template prefix for each case, for
+#                  comparisons; it skips the session cases
+#   --address-map small
+#                  pool mode only: the harness's child maps inaccessible memory over every free
+#                  range from 512 GiB up before it starts the host, and tells the session that
+#                  its addresses end there, which leaves about as many free addresses as the
+#                  map of an iOS app (M4.4). The cases must
+#                  pass as they do in the process's own map
+#   --address-map small-unbounded
+#                  the planted map: the small map, with a session that may reserve all of it,
+#                  as the Wine fork reserved every free range before M4.4. The session's start must refuse
+#                  it, so every case fails, which CI checks
+#   --template     single and pool mode: run each case from a fresh copy of this template prefix,
+#                  such as the one eng/mac/make-template-prefix.sh makes, which the runtime job
+#                  makes once, checks, runs the cases from and hands to the ios job (S4.4.6).
+#                  Without it the runner makes a template of its own with that script, in the
+#                  build's runtime folder
+#   --planted      run the planted cases of tests/runtime/planted instead: each has one wrong
+#                  expectation, so the run fails and names them, which CI checks
+#   --no-build     use what is built, and fail when something is missing
+#   <case>         the names of the cases to run, such as console; all of them by default
 #
 # Build output lives under $PANEPORT_BUILD_DIR, by default build/ in the repository, and the
 # logs under $PANEPORT_BUILD_DIR/runtime/logs. The fork tools come from eng/mac/bootstrap.sh
@@ -34,7 +58,9 @@ fail() {
     exit 1
 }
 
-mode=multi
+mode=single
+template_option=
+address_map=
 planted=false
 build=true
 names=()
@@ -45,6 +71,16 @@ while [ $# -gt 0 ]; do
             mode=$2
             shift 2
             ;;
+        --address-map)
+            [ $# -ge 2 ] || fail "--address-map needs a value."
+            address_map=$2
+            shift 2
+            ;;
+        --template)
+            [ $# -ge 2 ] || fail "--template needs a value."
+            template_option=$2
+            shift 2
+            ;;
         --planted) planted=true; shift ;;
         --no-build) build=false; shift ;;
         -*) fail "unknown option $1." ;;
@@ -52,11 +88,35 @@ while [ $# -gt 0 ]; do
     esac
 done
 case "$mode" in
-    multi) ;;
-    single) fail "single-process mode comes with M4.3." ;;
-    pool) fail "pool mode comes with M4.4." ;;
+    single | pool | multi) ;;
     *) fail "unknown mode $mode." ;;
 esac
+# Single mode and pool mode run the session in the harness's child; pool mode differs only in
+# where the child's code memory comes from.
+in_process=false
+if [ "$mode" = single ] || [ "$mode" = pool ]; then
+    in_process=true
+fi
+if [ -n "$template_option" ] && [ "$in_process" = false ]; then
+    fail "--template needs --mode single or --mode pool."
+fi
+map_options=()
+if [ -n "$address_map" ]; then
+    case "$address_map" in
+        small | small-unbounded) ;;
+        *) fail "unknown address map $address_map." ;;
+    esac
+    [ "$mode" = pool ] || fail "--address-map needs --mode pool."
+    map_options=(--address-map "$address_map")
+fi
+
+# Prints the value of a counter from a text of names and values in turn, or a dash.
+counter() {
+    printf '%s\n' "$1" | tr ' ' '\n' | awk -v name="$2" '
+        found { print; printed = 1; exit }
+        $0 == name { found = 1 }
+        END { if (!printed) print "-" }'
+}
 
 build_dir=${PANEPORT_BUILD_DIR:-$repo/build}
 case $build_dir in
@@ -73,6 +133,37 @@ logs="$runtime/logs"
 # Ends the wineserver of the current case's prefix, with every Wine process that uses it.
 end_case_server() {
     WINEPREFIX="$prefix" "$server" -k > /dev/null 2>&1 || true
+}
+
+# Ends the harness child of the current case in single mode, by its command line, which names
+# the case's file.
+end_case_child() {
+    pkill -KILL -f -- "--run-single $case_file " > /dev/null 2>&1 || true
+}
+
+# Prints the end of a failed case's error output and output, those of its last run, so that the
+# failure can be read in the job's log without its artifact; under GitHub Actions in a group of
+# its own, which the log shows folded. The planted cases fail on purpose, so their logs stay out.
+show_case_logs() {
+    local folder="$logs/$1"
+    local file
+    local lines
+    if [ -n "${GITHUB_ACTIONS:-}" ]; then
+        printf '::group::The end of the logs of %s\n' "$1"
+    fi
+    for file in stderr.txt stdout.txt; do
+        lines=100
+        if [ "$file" = stdout.txt ]; then
+            lines=40
+        fi
+        if [ -s "$folder/$file" ]; then
+            printf -- '--- the last %s lines of %s/%s\n' "$lines" "$1" "$file"
+            tail -n "$lines" "$folder/$file"
+        fi
+    done
+    if [ -n "${GITHUB_ACTIONS:-}" ]; then
+        printf '::endgroup::\n'
+    fi
 }
 
 # Runs a command and ends it after the given number of seconds; returns 124 then.
@@ -136,24 +227,75 @@ unset DISPLAY
 
 # --- The template prefix --------------------------------------------------------------------
 
-template="$runtime/prefix-template"
-rm -rf "$template"
-say "creating the template prefix with wineboot"
 started=$(date +%s)
-status=0
-WINEPREFIX="$template" with_timeout 900 "$loader" wineboot --init > "$logs/prefix.log" 2>&1 || status=$?
-WINEPREFIX="$template" with_timeout 120 "$server" -w >> "$logs/prefix.log" 2>&1 || true
-if [ "$status" -ne 0 ] || [ ! -d "$template/drive_c/windows/system32" ]; then
-    tail -n 40 "$logs/prefix.log" >&2
-    fail "wineboot did not create the prefix (status $status); the end of its log is above."
+if [ "$in_process" = true ]; then
+    # Single mode and pool mode run each case from a fresh copy of the template that
+    # eng/mac/make-template-prefix.sh makes: the one that the app ships, with a fixed user name,
+    # no host name, no link to the host and a version marker (S4.4.6). The runtime job makes it
+    # once and passes it with --template; a run without that option makes its own. The cases
+    # export no USER: the host's session adds USER=paneport to the session's environment
+    # (src/native/host/session.c), and Wine takes the user's name from it (dlls/ntdll/unix/
+    # loader.c, set_home_dir), so a case that finds the user folder of the template proves it.
+    if [ -n "$template_option" ]; then
+        case $template_option in
+            /*) template=$template_option ;;
+            *) template="$repo/$template_option" ;;
+        esac
+        [ -f "$template/paneport-template.json" ] || fail "there is no template with a marker at $template_option."
+        say "using the template prefix at $template_option"
+    else
+        template="$runtime/prefix-template"
+        eng/mac/make-template-prefix.sh --wine "$wine_install" --out "$template" --logs "$logs" ||
+            fail "the template prefix could not be made."
+    fi
+else
+    # Multi mode runs Wine as upstream does, with wineboot and a wineserver for each case, so
+    # its template is the plain result of wineboot under the runner's user, with the drive of the
+    # host's root.
+    template="$runtime/prefix-template"
+    rm -rf "$template"
+    # The cases of file_io expect the user paneport, which no host session names here.
+    export USER=paneport
+    say "creating the template prefix with wineboot"
+    status=0
+    WINEPREFIX="$template" with_timeout 900 "$loader" wineboot --init > "$logs/prefix.log" 2>&1 || status=$?
+    WINEPREFIX="$template" with_timeout 120 "$server" -w >> "$logs/prefix.log" 2>&1 || true
+    if [ "$status" -ne 0 ] || [ ! -d "$template/drive_c/windows/system32" ]; then
+        tail -n 40 "$logs/prefix.log" >&2
+        fail "wineboot did not create the prefix (status $status); the end of its log is above."
+    fi
+    # FEX's module is the emulator of x86-64 code, as Wine reads it from the registry
+    # (dlls/ntdll/loader.c, load_arm64ec_module), and the null driver is the display driver.
+    WINEPREFIX="$template" "$loader" reg add 'HKLM\Software\Microsoft\Wow64\amd64' /ve /t REG_SZ \
+        /d libarm64ecfex.dll /f >> "$logs/prefix.log" 2>&1 || fail "reg add for the emulator failed."
+    WINEPREFIX="$template" "$loader" reg add 'HKCU\Software\Wine\Drivers' /v Graphics /t REG_SZ \
+        /d null /f >> "$logs/prefix.log" 2>&1 || fail "reg add for the display driver failed."
+    WINEPREFIX="$template" with_timeout 120 "$server" -w >> "$logs/prefix.log" 2>&1 || true
 fi
-# FEX's module is the emulator of x86-64 code, as Wine reads it from the registry
-# (dlls/ntdll/loader.c, load_arm64ec_module), and the null driver is the display driver.
-WINEPREFIX="$template" "$loader" reg add 'HKLM\Software\Microsoft\Wow64\amd64' /ve /t REG_SZ \
-    /d libarm64ecfex.dll /f >> "$logs/prefix.log" 2>&1 || fail "reg add for the emulator failed."
-WINEPREFIX="$template" "$loader" reg add 'HKCU\Software\Wine\Drivers' /v Graphics /t REG_SZ \
-    /d null /f >> "$logs/prefix.log" 2>&1 || fail "reg add for the display driver failed."
-WINEPREFIX="$template" with_timeout 120 "$server" -w >> "$logs/prefix.log" 2>&1 || true
+if [ "$in_process" = true ]; then
+    # The shipped template does not hold the PE modules that the app holds in wine/aarch64-windows;
+    # its marker lists them in materialize, and the app's installer copies them into the prefix
+    # (runtime-ios.md section 7). The harness does the same once, into a copy of the template, from
+    # the modules of the runtime that it runs, with a clone where the file system makes one, and
+    # then clones that copy for each case, so that the cases run a prefix as the installer makes it.
+    materialized="$runtime/prefix-materialized"
+    rm -rf "$materialized"
+    cp -Rc "$template" "$materialized" 2> /dev/null || cp -R "$template" "$materialized"
+    count=0
+    tab=$(printf '\t')
+    while IFS="$tab" read -r destination source; do
+        [ -n "$destination" ] || continue
+        [ -f "$wine/lib/wine/$source" ] || fail "the template's marker lists the source $source, and the runtime has none."
+        mkdir -p "$(dirname "$materialized/$destination")"
+        cp -c "$wine/lib/wine/$source" "$materialized/$destination" 2> /dev/null ||
+            cp "$wine/lib/wine/$source" "$materialized/$destination" || fail "a file of the template could not be materialized."
+        count=$((count + 1))
+    done < <(grep -o '"path": "[^"]*", "from": "[^"]*"' "$template/paneport-template.json" |
+        sed "s/^\"path\": \"\\(.*\\)\", \"from\": \"\\(.*\\)\"\$/\\1${tab}\\2/")
+    [ "$count" -gt 0 ] || fail "the template's marker lists no file to materialize."
+    template=$materialized
+    say "materialized $count files of the template from the runtime's modules"
+fi
 say "template prefix ready in $(($(date +%s) - started)) s"
 
 # --- The cases ------------------------------------------------------------------------------
@@ -177,43 +319,153 @@ if [ ${#names[@]} -eq 0 ]; then
     done
 fi
 
+# M4.4: the case session_bundle_layout starts its session from a folder tree shaped like the app,
+# made from this build with the packaging script of the ios job: each Unix library as a framework
+# in Frameworks/, and wine/ with the PE modules and the NLS files. The tree has no lib/wine, so
+# only the framework layout can start the session there (docs/design/runtime-ios.md section 2).
+app="$runtime/app"
+for name in "${names[@]}"; do
+    if [ "$name" = session_bundle_layout ] && [ "$in_process" = true ] && [ "$planted" = false ]; then
+        say "laying out the app's shape of the runtime"
+        rm -rf "$runtime/app-unix"
+        mkdir -p "$runtime/app-unix"
+        cp "$wine"/lib/wine/aarch64-unix/*.so "$wine/bin/wineserver.so" "$runtime/app-unix/"
+        # The PE modules lose their debug sections, as in the app: the case runs those files.
+        strip_args=()
+        if [ -n "${LLVM_MINGW:-}" ] && [ -x "$LLVM_MINGW/bin/llvm-strip" ]; then
+            strip_args=(--strip "$LLVM_MINGW/bin/llvm-strip")
+        fi
+        eng/mac/package-wine-frameworks.sh --platform macos --unix "$runtime/app-unix" \
+            ${strip_args[@]+"${strip_args[@]}"} --pe "$wine/lib/wine/aarch64-windows" --nls "$wine/share/wine/nls" \
+            --identifier io.github.recelilious.paneport --out "$app" > "$logs/app-shape.log" 2>&1 ||
+            { tail -n 30 "$logs/app-shape.log" >&2; fail "the app's shape of the runtime could not be made."; }
+        tail -n 3 "$logs/app-shape.log"
+        break
+    fi
+done
+
 summary="$logs/summary.md"
 {
-    printf '## Runtime harness, %s mode%s\n\n' "$mode" "$([ "$planted" = true ] && echo ', planted cases')"
+    printf '## Runtime harness, %s mode%s%s\n\n' "$mode" \
+        "$([ -n "$address_map" ] && echo ", address map $address_map")" \
+        "$([ "$planted" = true ] && echo ', planted cases')"
     printf '| Case | Result |\n|---|---|\n'
 } > "$summary"
 failed=0
 passed=0
+pool_rows="$logs/pool-rows.md"
+: > "$pool_rows"
+share_rows="$logs/share-rows.md"
+: > "$share_rows"
+address_rows="$logs/address-rows.md"
+: > "$address_rows"
 for name in "${names[@]}"; do
     case_file="$case_folder/$name.json"
     [ -f "$case_file" ] || fail "there is no case $name in $case_folder."
+    if [ "$name" = session_bundle_layout ] && [ "$in_process" = false ]; then
+        printf 'SKIP %s: the layout of the app is for the modes that run a session\n' "$name"
+        printf '| %s | SKIP: the layout of the app is for the modes that run a session |\n' "$name" >> "$summary"
+        continue
+    fi
     prefix="$runtime/prefixes/$name"
     rm -rf "$prefix"
     mkdir -p "$runtime/prefixes"
-    cp -Rc "$template" "$prefix" 2>/dev/null || cp -R "$template" "$prefix"
-    # A wineserver of the case's own, started before the program and outside its process
-    # group, so that the server does not hold the program's output, and ended with the case.
-    # The session's first program runs wineboot --init, whose helpers keep the case's error
-    # stream open until the server ends.
-    WINEPREFIX="$prefix" "$server" -p > "$logs/$name.wineserver.log" 2>&1 || true
-    # The server never ends by itself, and the program runs in a process group of its own that
-    # Ctrl-C does not reach, so an interrupted run ends them here.
-    trap end_case_server EXIT
-    trap 'end_case_server; exit 130' INT
-    trap 'end_case_server; exit 143' TERM
-    line=$("$harness" --mode "$mode" --case "$case_file" --programs "$programs" \
-        --expected "$expected" --prefix "$prefix" --loader "$loader" --logs "$logs") || true
-    end_case_server
-    trap - EXIT INT TERM
+    if [ "$in_process" = true ]; then
+        # The harness makes the prefix a fresh copy of the template before each run, and its
+        # child runs the session in a process of its own, with no wineserver beside it. The
+        # child's process group, which Ctrl-C does not reach, ends here when the run is
+        # interrupted.
+        trap 'end_case_child; exit 130' INT
+        trap 'end_case_child; exit 143' TERM
+        # The child takes the runtime folder from the loader's path, the folder above its bin/.
+        # The app's shape has no loader, but its wine/ folder is the runtime folder, so the path
+        # names where bin/wine would be.
+        case_loader=$loader
+        if [ "$name" = session_bundle_layout ]; then
+            case_loader="$app/wine/bin/wine"
+        fi
+        line=$("$harness" --mode "$mode" --case "$case_file" --programs "$programs" \
+            --expected "$expected" --template "$template" --prefix "$prefix" \
+            --loader "$case_loader" --logs "$logs" ${map_options[@]+"${map_options[@]}"}) || true
+        trap - INT TERM
+    else
+        cp -Rc "$template" "$prefix" 2>/dev/null || cp -R "$template" "$prefix"
+        # A wineserver of the case's own, started before the program and outside its process
+        # group, so that the server does not hold the program's output, and ended with the
+        # case. The session's first program runs wineboot --init, whose helpers keep the case's
+        # error stream open until the server ends.
+        WINEPREFIX="$prefix" "$server" -p > "$logs/$name.wineserver.log" 2>&1 || true
+        # The server never ends by itself, and the program runs in a process group of its own
+        # that Ctrl-C does not reach, so an interrupted run ends them here.
+        trap end_case_server EXIT
+        trap 'end_case_server; exit 130' INT
+        trap 'end_case_server; exit 143' TERM
+        line=$("$harness" --mode multi --case "$case_file" --programs "$programs" \
+            --expected "$expected" --prefix "$prefix" --loader "$loader" --logs "$logs") || true
+        end_case_server
+        trap - EXIT INT TERM
+    fi
     rm -rf "$prefix"
     printf '%s\n' "$line"
+    # In pool mode the result of a program's last run holds the counters of the JIT code pool.
+    if [ "$mode" = pool ] && [ -f "$logs/$name/run-result.txt" ]; then
+        pool_counters=$(sed -n 's/^pool //p' "$logs/$name/run-result.txt")
+        if [ -n "$pool_counters" ]; then
+            printf '    pool: %s\n' "$pool_counters"
+            printf '| %s | %s |\n' "$name" "$pool_counters" >> "$pool_rows"
+            # What the images of the native machine take of the pool, beside the translator.
+            printf '| %s | %s | %s | %s | %s | %s | %s |\n' "$name" \
+                "$(counter "$pool_counters" pool_bytes)" \
+                "$(counter "$pool_counters" pool_pe_bytes)" \
+                "$(counter "$pool_counters" pool_pe_code_bytes)" \
+                "$(counter "$pool_counters" pool_pe_images)" \
+                "$(counter "$pool_counters" pool_fex_peak_bytes)" \
+                "$(counter "$pool_counters" image_exec_pages_outside_pool)" >> "$share_rows"
+        fi
+        # And what the child's walk of the address map found, with the session's window.
+        address_numbers=$(sed -n 's/^address //p' "$logs/$name/run-result.txt")
+        if [ -n "$address_numbers" ]; then
+            printf '    address: %s\n' "$address_numbers"
+            printf '| %s | %s |\n' "$name" "$address_numbers" >> "$address_rows"
+        fi
+    fi
+    # A session case has no session to run in multi mode, so it neither passes nor fails there.
     case "$line" in
         "PASS "*) passed=$((passed + 1)) ;;
-        *) failed=$((failed + 1)) ;;
+        "SKIP "*) ;;
+        *)
+            failed=$((failed + 1))
+            if [ "$planted" = false ]; then
+                show_case_logs "$name"
+            fi
+            ;;
     esac
     printf '| %s | %s |\n' "$name" "$(printf '%s' "$line" | sed 's/|/\\|/g')" >> "$summary"
 done
 printf '\n%s passed, %s failed.\n' "$passed" "$failed" >> "$summary"
+if [ -s "$pool_rows" ]; then
+    {
+        printf '\n### The JIT code pool\n\n'
+        printf '| Case | Counters when the program ended |\n|---|---|\n'
+        cat "$pool_rows"
+    } >> "$summary"
+fi
+if [ -s "$share_rows" ]; then
+    {
+        printf '\n### The images in the pool\n\n'
+        printf 'Bytes, at their largest while the program ran: the spans of the images of the native machine, the host pages of their native code, and the translator'"'"'s code.\n\n'
+        printf '| Case | Pool | Image spans | Native code | Images | Generated code | Executable image pages outside |\n|---|---|---|---|---|---|---|\n'
+        cat "$share_rows"
+    } >> "$summary"
+fi
+if [ -s "$address_rows" ]; then
+    {
+        printf '\n### The address map\n\n'
+        printf '| Case | The walk when the session had ended, and the session'"'"'s window |\n|---|---|\n'
+        cat "$address_rows"
+    } >> "$summary"
+fi
+rm -f "$pool_rows" "$share_rows" "$address_rows"
 if [ -n "${GITHUB_STEP_SUMMARY:-}" ]; then
     cat "$summary" >> "$GITHUB_STEP_SUMMARY"
 fi

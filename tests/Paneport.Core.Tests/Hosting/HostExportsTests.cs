@@ -59,4 +59,27 @@ public sealed class HostExportsTests
     [Fact]
     public void TheResultPassesThrough() =>
         Assert.Equal("iPhone18,1", HostExports.Call(new HostAbiVersion(1, 1), () => "iPhone18,1"));
+
+    [Fact]
+    public void AFunctionWithNoResultThatTheHostLacksFailsAsUnsupported()
+    {
+        var exception = Assert.Throws<NativeHostException>(() =>
+            HostExports.Call(new HostAbiVersion(1, 3), () => throw new EntryPointNotFoundException("pp_jit_note_foreground")));
+
+        Assert.Equal(HostExports.UnsupportedStatus, exception.Status);
+        Assert.Equal("The host predates interface 1.3, which added this function.", exception.Message);
+    }
+
+    [Fact]
+    public void AFunctionWithNoResultRunsAndOtherFailuresPassThrough()
+    {
+        var calls = 0;
+        HostExports.Call(new HostAbiVersion(1, 3), () => { calls++; });
+        var failure = new NativeHostException("Busy", "The state does not take it.", null);
+
+        var exception = Assert.Throws<NativeHostException>(() => HostExports.Call(new HostAbiVersion(1, 3), () => throw failure));
+
+        Assert.Equal(1, calls);
+        Assert.Same(failure, exception);
+    }
 }

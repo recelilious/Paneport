@@ -5,8 +5,8 @@ using System.Runtime.InteropServices;
 
 namespace Paneport.Interop;
 
-// The source-generated bindings of every export of paneport/host.h, paneport/jit.h,
-// paneport/memory.h and paneport/testing.h (C-0005 section 1). Only blittable types cross: integers, pointers,
+// The source-generated bindings of every export of paneport/display.h, paneport/host.h,
+// paneport/jit.h, paneport/memory.h, paneport/session.h and paneport/testing.h (C-0005 section 1). Only blittable types cross: integers, pointers,
 // function pointers and the structs of this assembly; strings go in as UTF-8 through the
 // generated code. A test export exists only in the host's test builds, and the runtime looks
 // it up when it is first called, so binding it costs the main app nothing.
@@ -52,6 +52,29 @@ internal static unsafe partial class NativeMethods
 
     [LibraryImport(NativeHost.LibraryName, EntryPoint = "pp_jit_request_pool")]
     internal static partial int JitRequestPool(uint sizeMiB);
+    [LibraryImport(NativeHost.LibraryName, EntryPoint = "pp_session_start")]
+    internal static partial int SessionStart(NativeSessionConfig* config);
+
+    [LibraryImport(NativeHost.LibraryName, EntryPoint = "pp_session_stop")]
+    internal static partial int SessionStop();
+
+    [LibraryImport(NativeHost.LibraryName, EntryPoint = "pp_process_launch")]
+    internal static partial int ProcessLaunch(NativeProcessConfig* config, ulong* process);
+
+    [LibraryImport(NativeHost.LibraryName, EntryPoint = "pp_process_get_state")]
+    internal static partial int ProcessGetState(ulong process, NativeProcessState* state);
+
+    [LibraryImport(NativeHost.LibraryName, EntryPoint = "pp_process_terminate")]
+    internal static partial int ProcessTerminate(ulong process, uint exitCode);
+
+    [LibraryImport(NativeHost.LibraryName, EntryPoint = "pp_display_attach")]
+    internal static partial int DisplayAttach(void* layer, NativeDisplaySize* size);
+
+    [LibraryImport(NativeHost.LibraryName, EntryPoint = "pp_display_resize")]
+    internal static partial int DisplayResize(NativeDisplaySize* size);
+
+    [LibraryImport(NativeHost.LibraryName, EntryPoint = "pp_display_detach")]
+    internal static partial int DisplayDetach();
 
     [LibraryImport(NativeHost.LibraryName, EntryPoint = "pp_test_get_layout_table")]
     internal static partial int TestGetLayoutTable(NativeLayoutStruct** table, uint* count);
@@ -71,6 +94,12 @@ internal static unsafe partial class NativeMethods
     [LibraryImport(NativeHost.LibraryName, EntryPoint = "pp_test_log", StringMarshalling = StringMarshalling.Utf8)]
     internal static partial int TestLog(int level, string text);
 
+    [LibraryImport(NativeHost.LibraryName, EntryPoint = "pp_test_log_with_source", StringMarshalling = StringMarshalling.Utf8)]
+    internal static partial int TestLogWithSource(int level, uint source, ulong process, string text);
+
+    [LibraryImport(NativeHost.LibraryName, EntryPoint = "pp_test_log_with_flags", StringMarshalling = StringMarshalling.Utf8)]
+    internal static partial int TestLogWithFlags(int level, uint source, ulong process, uint flags, ulong dropped, string text);
+
     [LibraryImport(NativeHost.LibraryName, EntryPoint = "pp_test_duplicate_text", StringMarshalling = StringMarshalling.Utf8)]
     internal static partial int TestDuplicateText(string text, byte** copy);
 
@@ -85,4 +114,16 @@ internal static unsafe partial class NativeMethods
 
     [LibraryImport(NativeHost.LibraryName, EntryPoint = "pp_test_signal_harness_read")]
     internal static partial int TestSignalHarnessRead(NativeSignalCounters* counters);
+
+    [LibraryImport(NativeHost.LibraryName, EntryPoint = "pp_test_jit_set_ready")]
+    internal static partial int TestJitSetReady(byte ready);
+
+    [LibraryImport(NativeHost.LibraryName, EntryPoint = "pp_test_jit_layout_probe")]
+    internal static partial int TestJitLayoutProbe(uint probe, uint* outcome, long* detail);
+
+    [LibraryImport(NativeHost.LibraryName, EntryPoint = "pp_test_jit_self_test")]
+    internal static partial int TestJitSelfTest(uint* outcome, long* detail, uint* regions);
+
+    [LibraryImport(NativeHost.LibraryName, EntryPoint = "pp_test_log_address_map")]
+    internal static partial int TestLogAddressMap(ulong limit, ulong* freeBytes, ulong* otherExecutablePages);
 }

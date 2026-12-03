@@ -38,4 +38,18 @@ public static class HostExports
             throw new NativeHostException(UnsupportedStatus, $"The host predates interface {addedIn}, which added this function.", exception);
         }
     }
+
+    /// <summary>Calls a host function that returns nothing and that the given version of the interface added.</summary>
+    /// <param name="addedIn">The version of the interface that added the function.</param>
+    /// <param name="call">The call through the bindings.</param>
+    /// <exception cref="NativeHostException">The host predates the function, or the call failed.</exception>
+    public static void Call(HostAbiVersion addedIn, Action call)
+    {
+        ArgumentNullException.ThrowIfNull(call);
+        Call(addedIn, () =>
+        {
+            call();
+            return true;
+        });
+    }
 }

@@ -8,10 +8,22 @@
 #include <stdatomic.h>
 #include <stdio.h>
 #include <string.h>
+#include <time.h>
 
 #include "event_queue.h"
 #include "platform.h"
 #include "thread_role.h"
+
+// How long the thread waits, before it delivers an event, for a line that a producer claimed
+// below the event's lines_end but has not published yet (drain).
+#define PP_LINE_WAIT_NANOSECONDS (UINT64_C(100) * 1000U * 1000U)
+
+// An event as it waits in its queue: the event, and the log queue's tail as its post read it.
+// Every line whose post returned before the event's post lies below lines_end.
+typedef struct queued_event_t {
+    pp_event_t event;
+    uint64_t lines_end;
+} queued_event_t;
 
 // The event thread, its queues and its callbacks: a process-wide singleton (C-0010
 // section 3), which pp_init starts and pp_shutdown stops.
@@ -24,6 +36,10 @@ static struct {
     // stopping waits for a producer that saw it true before it turned false.
     _Atomic(bool) accepting;
     _Atomic(uint32_t) posting;
+
+    // How many lines of Windows programs' output wait in the log queue, counted from their post
+    // until the thread has taken them out (pp_event_thread_try_post_guest_line).
+    _Atomic(uint32_t) guest_lines;
 
     // The thread delivers what is queued and ends once stop_requested is true. A new log
     // callback sets flush_requested, so that the buffered lines arrive without waiting for
@@ -53,6 +69,11 @@ static struct {
     uint64_t pending_dropped;
     bool events_overflow_reported;
     bool logs_overflow_reported;
+
+    // Used by the event thread only: the position of the log queue whose unpublished line kept
+    // an event waiting until the wait ended, so that it does not hold the next one too.
+    bool line_wait_ended;
+    uint64_t line_wait_position;
 } s_thread = {
     .wake_mutex = PTHREAD_MUTEX_INITIALIZER,
     .wake_condition = PTHREAD_COND_INITIALIZER,
@@ -106,13 +127,22 @@ static void deliver_line(const pp_log_entry_t *entry) {
         .level = entry->level,
         .thread_id = entry->thread_id,
         .text = entry->text,
+        .source = entry->source,
+        .process = entry->process,
+        .flags = entry->flags,
+        .dropped = entry->dropped,
     };
     s_thread.log_callback(&line, s_thread.log_user_data);
 }
 
 static void make_notice(pp_log_entry_t *entry, const char *text) {
     entry->level = PP_LOG_WARNING;
+    entry->source = PP_LOG_SOURCE_HOST;
     entry->thread_id = pp_platform_thread_id();
+    entry->process = 0U;
+    entry->flags = 0U;
+    entry->counted = false;
+    entry->dropped = 0U;
     (void)snprintf(entry->text, sizeof entry->text, "%s", text);
 }
 
@@ -130,7 +160,12 @@ static void flush_pending(void) {
     if (s_thread.pending_dropped > 0U) {
         pp_log_entry_t notice;
         notice.level = PP_LOG_WARNING;
+        notice.source = PP_LOG_SOURCE_HOST;
         notice.thread_id = pp_platform_thread_id();
+        notice.process = 0U;
+        notice.flags = 0U;
+        notice.counted = false;
+        notice.dropped = 0U;
         (void)snprintf(notice.text, sizeof notice.text,
                        "%llu host log lines that came before a log callback was set were "
                        "dropped, because the buffer for them holds %u.",
@@ -163,6 +198,10 @@ static void receive_line(const pp_log_entry_t *entry) {
     (void)pthread_mutex_lock(&s_thread.callback_mutex);
     handle_line(entry);
     (void)pthread_mutex_unlock(&s_thread.callback_mutex);
+    if (entry->counted) {
+        // The line is delivered, held for a callback or dropped: its place is free again.
+        (void)atomic_fetch_sub(&s_thread.guest_lines, 1U);
+    }
 }
 
 static void receive_event(const pp_event_t *event) {
@@ -201,16 +240,78 @@ static void report_overflow(void) {
                        "counted, not logged.");
 }
 
-static void drain(void) {
-    pp_event_t event;
+static uint64_t monotonic_nanoseconds(void) {
+    struct timespec now;
+    (void)clock_gettime(CLOCK_MONOTONIC, &now);
+    return ((uint64_t)now.tv_sec * UINT64_C(1000000000)) + (uint64_t)now.tv_nsec;
+}
+
+#ifdef PANEPORT_TEST_BUILD
+// How many waits for an unpublished line the drain began, which the test builds report.
+static _Atomic(uint64_t) s_line_waits;
+
+uint64_t pp_event_thread_line_waits(void) { return atomic_load(&s_line_waits); }
+#endif
+
+// Counts a wait of the drain for the test builds. Nothing in the shipped builds.
+static void count_line_wait(void) {
+#ifdef PANEPORT_TEST_BUILD
+    (void)atomic_fetch_add(&s_line_waits, 1U);
+#endif
+}
+
+// Delivers the log lines below lines_end, which an event carries: every line whose post
+// returned before the event's post lies there, so it arrives before the event, and lines
+// posted later do not hold the event back. A slot below lines_end that a producer claimed but
+// has not published yet holds the event back for at most PP_LINE_WAIT_NANOSECONDS. A producer
+// is inside a push for a few instructions, unless the system preempts it there, which can last
+// any time (thread control never holds a guest thread there, single-process-wine.md section 7);
+// so past the wait the event goes first, before the slot's line and every line behind it, since
+// the log queue delivers its lines in the order of their positions: lines that other producers
+// posted, and whose posts returned, before the event's post follow it too. The same slot does not
+// hold another event.
+static void deliver_lines_before(uint64_t lines_end) {
     pp_log_entry_t entry;
+    bool waiting = false;
+    uint64_t deadline = 0U;
+    while (pp_queue_head(&s_thread.logs) < lines_end) {
+        if (pp_queue_pop(&s_thread.logs, &entry)) {
+            receive_line(&entry);
+            waiting = false;
+            continue;
+        }
+        const uint64_t position = pp_queue_head(&s_thread.logs);
+        if (s_thread.line_wait_ended && s_thread.line_wait_position == position) {
+            return;
+        }
+        const uint64_t now = monotonic_nanoseconds();
+        if (!waiting) {
+            waiting = true;
+            deadline = now + PP_LINE_WAIT_NANOSECONDS;
+            count_line_wait();
+        } else if (now >= deadline) {
+            s_thread.line_wait_ended = true;
+            s_thread.line_wait_position = position;
+            return;
+        }
+        (void)sched_yield();
+    }
+}
+
+// Delivers events and log lines in turn, each event after the lines posted before it, but for the
+// exception of deliver_lines_before: the lines of a Windows program come before its
+// process-exited event (paneport/session.h).
+static void drain(void) {
     bool delivered = true;
     while (delivered) {
         delivered = false;
-        if (pp_queue_pop(&s_thread.events, &event)) {
-            receive_event(&event);
+        queued_event_t queued;
+        if (pp_queue_pop(&s_thread.events, &queued)) {
+            deliver_lines_before(queued.lines_end);
+            receive_event(&queued.event);
             delivered = true;
         }
+        pp_log_entry_t entry;
         if (pp_queue_pop(&s_thread.logs, &entry)) {
             receive_line(&entry);
             delivered = true;
@@ -242,7 +343,7 @@ static void *thread_main(void *argument) {
 
 pp_status_t pp_event_thread_start(void) {
     pp_status_t status =
-        pp_queue_init(&s_thread.events, PP_EVENT_QUEUE_CAPACITY, (uint32_t)sizeof(pp_event_t));
+        pp_queue_init(&s_thread.events, PP_EVENT_QUEUE_CAPACITY, (uint32_t)sizeof(queued_event_t));
     if (status != PP_OK) {
         return status;
     }
@@ -255,11 +356,14 @@ pp_status_t pp_event_thread_start(void) {
     atomic_store(&s_thread.stop_requested, false);
     atomic_store(&s_thread.flush_requested, false);
     atomic_store(&s_thread.sleeping, 0);
+    atomic_store(&s_thread.guest_lines, 0U);
     s_thread.wake_pending = false;
     s_thread.pending_count = 0U;
     s_thread.pending_dropped = 0U;
     s_thread.events_overflow_reported = false;
     s_thread.logs_overflow_reported = false;
+    s_thread.line_wait_ended = false;
+    s_thread.line_wait_position = 0U;
 
     if (pthread_create(&s_thread.thread, NULL, thread_main, NULL) != 0) {
         pp_queue_destroy(&s_thread.logs);
@@ -322,13 +426,19 @@ static void run_post_hook(void) {
 #endif
 }
 
-static pp_status_t post(pp_queue_t *queue, const void *entry) {
+// Queues an entry. For an event, lines_end names its member that receives the log queue's tail,
+// which is read once the thread accepts the post, while both queues exist.
+static pp_status_t post(pp_queue_t *queue, const void *entry, uint64_t *lines_end) {
     (void)atomic_fetch_add(&s_thread.posting, 1U);
     pp_status_t status = PP_OK;
     if (!atomic_load(&s_thread.accepting)) {
         status = PP_E_NOT_INITIALIZED;
     } else {
         run_post_hook();
+        if (lines_end != NULL) {
+            // Every line whose post returned before this post claimed a position below the tail.
+            *lines_end = pp_queue_tail(&s_thread.logs);
+        }
         if (!pp_queue_push(queue, entry)) {
             status = PP_E_BUSY;
         } else {
@@ -340,11 +450,61 @@ static pp_status_t post(pp_queue_t *queue, const void *entry) {
 }
 
 pp_status_t pp_event_thread_post_event(const pp_event_t *event) {
-    return post(&s_thread.events, event);
+    queued_event_t queued = {.event = *event, .lines_end = 0U};
+    return post(&s_thread.events, &queued, &queued.lines_end);
 }
 
 pp_status_t pp_event_thread_post_log(const pp_log_entry_t *entry) {
-    return post(&s_thread.logs, entry);
+    return post(&s_thread.logs, entry, NULL);
+}
+
+// One try to queue a line without waiting: PP_OK, PP_E_BUSY when the queue is full, or
+// PP_E_NOT_INITIALIZED. With a limit other than 0, the line counts as a guest line, and is
+// refused while limit guest lines wait.
+static pp_status_t try_post_log(const pp_log_entry_t *entry, uint32_t limit) {
+    (void)atomic_fetch_add(&s_thread.posting, 1U);
+    pp_status_t status = PP_OK;
+    if (!atomic_load(&s_thread.accepting)) {
+        status = PP_E_NOT_INITIALIZED;
+    } else {
+        run_post_hook();
+        pp_log_entry_t counted = *entry;
+        bool posted = false;
+        if (limit == 0U) {
+            posted = pp_queue_try_push(&s_thread.logs, entry);
+        } else if (atomic_fetch_add(&s_thread.guest_lines, 1U) < limit) {
+            counted.counted = true;
+            posted = pp_queue_try_push(&s_thread.logs, &counted);
+            if (!posted) {
+                (void)atomic_fetch_sub(&s_thread.guest_lines, 1U);
+            }
+        } else {
+            (void)atomic_fetch_sub(&s_thread.guest_lines, 1U);
+        }
+        if (!posted) {
+            status = PP_E_BUSY;
+        }
+        // Wake the thread either way: a full queue needs draining too.
+        wake_if_sleeping();
+    }
+    (void)atomic_fetch_sub(&s_thread.posting, 1U);
+    return status;
+}
+
+pp_status_t pp_event_thread_post_log_waiting(const pp_log_entry_t *entry) {
+    const struct timespec pause = {.tv_sec = 0, .tv_nsec = 1000000L};
+    for (;;) {
+        const pp_status_t status = try_post_log(entry, 0U);
+        if (status != PP_E_BUSY) {
+            return status;
+        }
+        (void)nanosleep(&pause, NULL);
+    }
+}
+
+pp_status_t pp_event_thread_try_post_guest_line(const pp_log_entry_t *entry, uint32_t limit) {
+    // A limit of 0 would make try_post_log skip the count, so no line fits under it.
+    return limit == 0U ? PP_E_BUSY : try_post_log(entry, limit);
 }
 
 void pp_event_thread_set_event_callback(pp_event_callback_t callback, void *user_data) {

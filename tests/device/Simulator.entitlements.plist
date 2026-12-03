@@ -1,0 +1,20 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<!--
+SPDX-FileCopyrightText: 2026 recelilious and the Paneport contributors
+SPDX-License-Identifier: MIT
+
+What the simulator build of the device test flavor declares in a section of its executable, where
+the iOS simulator reads it, so that the keychain works there. It names no team: the simulator checks
+none. No signature holds it, and no device build has it (docs/design/ios-app-head.md section 10).
+-->
+<plist version="1.0">
+<dict>
+  <key>application-identifier</key>
+  <string>io.github.recelilious.paneport</string>
+  <key>keychain-access-groups</key>
+  <array>
+    <string>io.github.recelilious.paneport</string>
+  </array>
+</dict>
+</plist>

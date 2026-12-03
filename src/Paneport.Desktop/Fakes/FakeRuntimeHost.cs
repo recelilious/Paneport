@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: MIT
 
 using Paneport.Core.Hosting;
+using Paneport.Core.Jit;
 
 namespace Paneport.Desktop.Fakes;
 
@@ -30,6 +31,20 @@ internal sealed class FakeRuntimeHost : IRuntimeHost
     public int EventCount => 0;
 
     public HostEventInfo? LastEvent => null;
+
+    // The desktop head has no JIT: it loads no native host, and no debugger or StikDebug exists on
+    // the desktop. The status cannot be read, which the JIT setup screen says, and the calls that
+    // change the host's state fail as a host without the JIT group would.
+    public JitStatus GetJitStatus() => throw NoJit();
+
+    public void SetJitEnablerOpened(bool opened) => throw NoJit();
+
+    public void NoteJitForeground() => throw NoJit();
+
+    public void RequestJitPool(uint sizeMiB) => throw NoJit();
+
+    private static NativeHostException NoJit() =>
+        new(HostExports.UnsupportedStatus, "The desktop head has no JIT.", null);
 
     public MemoryBudget GetMemoryBudget() => new(
         limitBytes: 6_144 * BytesPerMegabyte,

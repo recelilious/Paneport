@@ -166,7 +166,22 @@ jobs:
         if: ${{ !cancelled() }}
         run: dotnet run tools/ArchiveSources.cs -- --self-test
 
-      # Its fixtures break one rule each, and each must fail naming that rule (M3.1).
+      # Its fixtures, built in a temporary folder from headers that the test writes, break one rule
+      # of the bundle layout each, and each must fail naming the file; the clean bundles must pass
+      # (S4.4.8). This job makes the links that the cases of the template prefix need.
+      - name: Self-test the bundle layout check
+        if: ${{ !cancelled() }}
+        run: dotnet run tools/CheckBundle.cs -- --self-test
+
+      # It builds PNG screenshots of the probe board in memory: correct blends in sRGB and Display P3
+      # must pass; a veil, a tint, a fringe, a shifted panel and a blend in linear light must fail,
+      # and a file that cannot be judged must end with exit code 2 (S2.1.7).
+      - name: Self-test the overlay blend check
+        if: ${{ !cancelled() }}
+        run: dotnet run tools/CheckOverlayBlend.cs -- --self-test
+
+      # Its fixtures, in the tool and in tests/compat, break one rule each, and each must fail
+      # naming that rule; its valid fixtures must pass (M3.1, M8.3).
       - name: Self-test the compatibility check
         if: ${{ !cancelled() }}
         run: dotnet run tools/CheckCompat.cs -- --self-test
@@ -230,8 +245,8 @@ jobs:
         if: ${{ !cancelled() }}
         run: lychee --offline --no-progress --extensions md docs/research
 
-      # compat/ios-builds.json against its schema (C-0006 section 6); the title files join with
-      # M8.3.
+      # The title files of compat/titles against the title schema and the rules of C-0008
+      # (M8.3), and compat/ios-builds.json against its schema (C-0006 section 6).
       - name: Check the compatibility data
         if: ${{ !cancelled() }}
         run: dotnet run tools/CheckCompat.cs
@@ -272,38 +287,13 @@ jobs:
       - name: Select the Xcode that eng/toolchain.json pins (eng/mac/select-xcode.sh)
         run: eng/mac/select-xcode.sh
 
-      # The keys of C-0011 section 4. The build tools: their pins in eng/toolchain.json and the
-      # bootstrap. A fork's build: the fork's commit; the pins of the macOS image and of the
-      # tools that build the forks; the fork's build script; the bootstrap; and select-xcode.sh.
-      # A pin that no fork build uses, such as gitleaks', is in no key, so that moving it
-      # rebuilds nothing. A key names its fork's commit in full; the rest is a SHA-256 prefix.
-      # The build steps only fetch a fork and call its script, with no option or environment of
-      # their own: every option that shapes a build lives in the keyed scripts.
-      - name: Compute the cache keys
+      # The keys of C-0011 section 4, computed by eng/mac/cache-keys.sh, whose comment says what
+      # each follows; the ios job computes the same keys with it, to restore what this job built.
+      - name: Compute the cache keys (eng/mac/cache-keys.sh)
         id: keys
         run: |
           set -o pipefail
-          pins() {
-            for tool in "$@"; do
-              printf '%s ' "$tool"
-              if ! plutil -extract "tools.$tool" json -o - eng/toolchain.json; then
-                echo "::error title=Cache keys::eng/toolchain.json has no pin for $tool." >&2
-                exit 1
-              fi
-              echo
-            done
-          }
-          digest() { shasum -a 256 | cut -c1-16; }
-          tools=$({ pins cmake python llvm-mingw meson ninja bison; cat eng/mac/bootstrap.sh; } | digest)
-          forks=$({ pins macos-runner-image xcode llvm-mingw cmake ninja python bison flex
-            cat eng/mac/bootstrap.sh eng/mac/select-xcode.sh; } | digest)
-          wine=$({ echo "$forks"; cat eng/mac/build-wine.sh; } | digest)
-          fex=$({ echo "$forks"; cat eng/mac/build-fex.sh; } | digest)
-          {
-            echo "tools=runtime-tools-$tools"
-            echo "wine=runtime-wine-$(git rev-parse HEAD:external/Paneport-wine)-$wine"
-            echo "fex=runtime-fex-$(git rev-parse HEAD:external/Paneport-FEX)-$fex"
-          } | tee -a "$GITHUB_OUTPUT"
+          eng/mac/cache-keys.sh | tee -a "$GITHUB_OUTPUT"
 
       # Only an exact key restores anything, so that a stale build is never used.
       - name: Restore the build tools of the forks from the cache
@@ -326,6 +316,15 @@ jobs:
         with:
           path: ~/Library/Caches/paneport-tools
           key: ${{ steps.keys.outputs.tools }}
+
+      # S4.4.5: the checks that the build scripts run on the native PE modules of the forks, for
+      # uses of x18, TLS directories and the symbol of FFmpeg's crc.S. Its self-test builds small
+      # modules with the pinned llvm-mingw and passes only if the checks fail on each planted
+      # one, with its name, and pass on a clean one. It runs on every run, because the builds
+      # themselves, and so their checks, come from the cache on most.
+      - name: Check that the PE module checks fail on planted modules (eng/mac/check-pe-modules.sh --self-test)
+        if: ${{ !cancelled() && steps.tools.outcome == 'success' }}
+        run: eng/mac/check-pe-modules.sh --self-test
 
       - name: Restore Wine's build from the cache
         id: wine-cache
@@ -376,6 +375,16 @@ jobs:
           path: build/fex/install
           key: ${{ steps.keys.outputs.fex }}
 
+      # M4.5: the FEX fork's test of the decoder that emulates the guest loads of the shared user
+      # data that fault (C-0011 section 1, fork unit tests). Its run.sh builds the test with the
+      # pinned Xcode's clang under AddressSanitizer and UndefinedBehaviorSanitizer and runs it.
+      # Only the build step fetches the fork, so a module from the cache leaves that to this step.
+      - name: Run the FEX fork's unit tests (unittests/Paneport/SharedUserData/run.sh)
+        if: ${{ !cancelled() && steps.tools.outcome == 'success' }}
+        run: |
+          git submodule update --init --depth 1 external/Paneport-FEX
+          sh external/Paneport-FEX/unittests/Paneport/SharedUserData/run.sh
+
       # S4.2.4: the Win32 test programs, which the device test flavor bundles from M4.4 on. They
       # build with the pinned llvm-mingw, with every compiler warning an error and every link
       # warning an error but the expected one that eng/mac/build-win32-tests.sh names.
@@ -395,6 +404,13 @@ jobs:
           PATH="$LLVM_MINGW/bin:$PATH" dotnet run tools/CheckToolchain.cs -- --llvm
           PATH="$LLVM_MINGW/bin:$PATH" eng/mac/check-native-style.sh tidy build/win32/x86_64
 
+      # The Wine fork's entry header include/wine/paneport.h, the only header of Wine that the
+      # host includes (C-0005 section 3), at the commit that this repository records for the fork,
+      # for the builds of the host below that do not check out the fork.
+      - name: Fetch the Wine fork's entry header (eng/fetch-wine-header.sh)
+        if: ${{ !cancelled() }}
+        run: eng/fetch-wine-header.sh
+
       - name: Build the harness (CMake preset macos-harness)
         id: harness
         if: ${{ !cancelled() && steps.tools.outcome == 'success' }}
@@ -403,12 +419,60 @@ jobs:
           cmake --preset macos-harness
           cmake --build --preset macos-harness --parallel
 
-      # S4.2.5: every case passes. The runner makes a template prefix with wineboot, runs each
-      # case in a fresh harness process with a fresh copy of it, and writes a summary.
-      - name: Run the harness's cases (eng/mac/run-harness.sh --mode multi)
+      # S4.4.6: the template prefix that the app ships, made once with the Wine build that this job
+      # tested and handed to the ios job through the cache. Its key follows the Wine fork's commit,
+      # the template's version in eng/template-version.txt and the script (eng/mac/cache-keys.sh).
+      - name: Restore the template prefix from the cache
+        id: template-cache
+        if: ${{ !cancelled() }}
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: build/prefix-template
+          key: ${{ steps.keys.outputs.template }}
+
+      # Wine's wineboot makes the prefix under the fixed user name paneport and an empty home, the
+      # script gives it a fixed computer name, removes the drive links, adds the version marker and
+      # checks it with tools/CheckBundle.cs against the values of this runner. It fails on a host
+      # name, a path of the runner, another user name or a link to the host.
+      - name: Make the template prefix (eng/mac/make-template-prefix.sh)
+        id: template
+        if: ${{ !cancelled() && steps.template-cache.outputs.cache-hit != 'true' && (steps.wine-cache.outputs.cache-hit == 'true' || steps.wine.outcome == 'success') && (steps.fex-cache.outputs.cache-hit == 'true' || steps.fex.outcome == 'success') }}
+        run: eng/mac/make-template-prefix.sh
+
+      # Right after the make, so that a failing harness or a cancelled run keeps it.
+      - name: Save the template prefix to the cache
+        if: ${{ always() && steps.template.outcome == 'success' }}
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: build/prefix-template
+          key: ${{ steps.keys.outputs.template }}
+
+      # The check runs on a template from the cache too. Its self-test plants a host name of this
+      # runner, an absolute path of it, another user name and folder, a link that maps the host's
+      # root, a missing marker and a state file that lets wineboot update the prefix in copies of the
+      # template, and passes only if the check fails on each with its rule and names no value.
+      - name: Check the template prefix, and that the check fails on planted host values
+        id: template-check
+        if: ${{ !cancelled() && (steps.template-cache.outputs.cache-hit == 'true' || steps.template.outcome == 'success') }}
+        run: |
+          eng/mac/make-template-prefix.sh --check build/prefix-template
+          eng/mac/make-template-prefix.sh --self-test build/prefix-template
+
+      - name: Keep the log of the template prefix
+        if: ${{ always() && steps.template.outcome != 'skipped' }}
+        run: |
+          if [ -f build/runtime/logs/template-prefix.log ]; then
+            mkdir -p build/runtime-logs/template
+            cp build/runtime/logs/template-prefix.log build/runtime-logs/template/
+          fi
+
+      # S4.2.5 and S4.4.6: every case passes, each in a fresh harness process with a fresh
+      # copy of the shippable template prefix above, so console.exe runs in a session started from a
+      # copy of it. The runner writes a summary.
+      - name: Run the harness's cases from a copy of the template prefix (eng/mac/run-harness.sh --mode single)
         id: cases
-        if: ${{ !cancelled() && (steps.wine-cache.outputs.cache-hit == 'true' || steps.wine.outcome == 'success') && (steps.fex-cache.outputs.cache-hit == 'true' || steps.fex.outcome == 'success') && steps.win32.outcome == 'success' && steps.harness.outcome == 'success' }}
-        run: eng/mac/run-harness.sh --mode multi --no-build
+        if: ${{ !cancelled() && (steps.wine-cache.outputs.cache-hit == 'true' || steps.wine.outcome == 'success') && (steps.fex-cache.outputs.cache-hit == 'true' || steps.fex.outcome == 'success') && steps.win32.outcome == 'success' && steps.harness.outcome == 'success' && steps.template-check.outcome == 'success' }}
+        run: eng/mac/run-harness.sh --mode single --no-build --template build/prefix-template
 
       # Each run of the runner replaces its logs, so the cases' logs are kept before the next.
       - name: Keep the logs of the cases
@@ -419,14 +483,80 @@ jobs:
             cp -R build/runtime/logs build/runtime-logs/cases
           fi
 
-      # S4.2.5: each planted case has one wrong expectation, so the run must fail and name both.
-      # The job's summary keeps the table of the real cases only.
+      # S4.4.3: every case passes in pool mode too, in which the harness's child requests the JIT
+      # code pool from the host's simulated broker and the Wine fork serves the translator's code
+      # from it. The pool's execute view is not writable and nothing else is executable, so a
+      # write of the translator that misses the alias faults here. The cases pool_refusal and
+      # pool_evict run in this mode only (docs/design/runtime-ios.md section 4).
+      - name: Run the harness's cases with the JIT code pool (eng/mac/run-harness.sh --mode pool)
+        id: pool
+        if: ${{ !cancelled() && steps.cases.outcome != 'skipped' }}
+        run: eng/mac/run-harness.sh --mode pool --no-build --template build/prefix-template
+
+      - name: Keep the logs of the cases of pool mode
+        if: ${{ always() && steps.pool.outcome != 'skipped' }}
+        run: |
+          if [ -d build/runtime/logs ]; then
+            mkdir -p build/runtime-logs
+            cp -R build/runtime/logs build/runtime-logs/pool
+          fi
+
+      # S4.4.5: console and threads pass in pool mode with the small address map, in which the
+      # harness's child leaves nothing free from 512 GiB up and tells the session that its
+      # addresses end there, which leaves about as many free addresses as the map of an iOS app
+      # that ends at 63 GiB. The Wine fork then reserves a bounded
+      # window of addresses, not every free range (docs/design/runtime-ios.md section 6).
+      - name: Run console and threads with the small address map (eng/mac/run-harness.sh --mode pool --address-map small)
+        id: small-map
+        if: ${{ !cancelled() && steps.cases.outcome != 'skipped' }}
+        run: eng/mac/run-harness.sh --mode pool --address-map small --no-build --template build/prefix-template console threads
+
+      - name: Keep the logs of the cases with the small address map
+        if: ${{ always() && steps.small-map.outcome != 'skipped' }}
+        run: |
+          if [ -d build/runtime/logs ]; then
+            mkdir -p build/runtime-logs
+            cp -R build/runtime/logs build/runtime-logs/small-map
+          fi
+
+      # S4.4.5: the planted map gives the session a budget of every address below the limit, as
+      # the Wine fork reserved every free range before M4.4. In the small map that would leave the host
+      # nothing to allocate from, so the session's start must refuse it, and the case fails
+      # with the refusal's status.
+      - name: Run console with the planted unbounded reservation, which must fail and be named
+        id: planted-map
+        if: ${{ !cancelled() && steps.cases.outcome != 'skipped' }}
+        run: |
+          status=0
+          output=$(GITHUB_STEP_SUMMARY= eng/mac/run-harness.sh --mode pool --address-map small-unbounded --no-build --template build/prefix-template console 2>&1) || status=$?
+          echo "$output"
+          if [ "$status" -eq 0 ]; then
+            echo "::error title=Planted reservation::The case passed with an unbounded reservation in the small address map."
+            exit 1
+          fi
+          if ! grep -q "^FAIL console: .*pp_session_start returned PP_E_OUT_OF_MEMORY, not PP_OK: " <<< "$output"; then
+            echo "::error title=Planted reservation::The run did not fail with the refusal of the session's start."
+            exit 1
+          fi
+          echo "The planted reservation failed the case at the session's start, as expected."
+
+      - name: Keep the logs of the planted reservation
+        if: ${{ always() && steps.planted-map.outcome != 'skipped' }}
+        run: |
+          if [ -d build/runtime/logs ]; then
+            mkdir -p build/runtime-logs
+            cp -R build/runtime/logs build/runtime-logs/planted-map
+          fi
+
+      # S4.2.5: each planted case has one wrong expectation, so the run must fail and name all three.
+      # The job's summary keeps the table of the real cases only. It runs in the mode of the cases
+      # above, which name it, since the runner's default became single mode in M4.3.
       - name: Run the planted cases, which must fail and be named
         id: planted
         if: ${{ !cancelled() && steps.cases.outcome != 'skipped' }}
         run: |
           status=0
-          output=$(GITHUB_STEP_SUMMARY= eng/mac/run-harness.sh --planted --no-build 2>&1) || status=$?
+          output=$(GITHUB_STEP_SUMMARY= eng/mac/run-harness.sh --planted --mode single --no-build --template build/prefix-template 2>&1) || status=$?
           echo "$output"
           if [ "$status" -eq 0 ]; then
             echo "::error title=Planted cases::The planted cases passed."
@@ -440,6 +570,12 @@ jobs:
           fi
           if ! grep -qxF "FAIL wrong_exit_code: exited with 3, not 4" <<< "$output"; then
             echo "::error title=Planted cases::The run did not name wrong_exit_code and its exit code."
+            exit 1
+          fi
+          # S5.1.6: the program paints another color than its line says, which the readback finds.
+          # The case also fails for want of the resize; only its message about the layer counts.
+          if ! grep -qE "^FAIL display_wrong_color: .*the layer does not show the image: image 1: .*read 120 120 0," <<< "$output"; then
+            echo "::error title=Planted cases::The run did not name display_wrong_color and the image that the layer does not show."
             exit 1
           fi
           echo "The planted cases failed with their names, as expected."
@@ -506,6 +642,13 @@ jobs:
           cmake --version | head -n 1
           clang-format --version
           clang-tidy --version
+
+      # The Wine fork's entry header include/wine/paneport.h, the only header of Wine that the
+      # host includes (C-0005 section 3), at the commit that this repository records for the fork,
+      # for the builds of the host below that do not check out the fork.
+      - name: Fetch the Wine fork's entry header (eng/fetch-wine-header.sh)
+        if: ${{ !cancelled() }}
+        run: eng/fetch-wine-header.sh
 
       - name: Check the format of the native code (clang-format)
         if: ${{ !cancelled() }}
@@ -600,10 +743,15 @@ jobs:
   # commit, because a group keeps one pending run and a newer run would cancel it.
   ios:
     if: github.event_name == 'pull_request' || (github.event_name == 'push' && github.ref == 'refs/heads/main')
+    # The app embeds the PE modules and FEX's module that the runtime job built and tested, from
+    # the caches that it saved (S4.4.1), so this job waits for it. A run in which the runtime job
+    # does not run, or fails, skips this one too.
+    needs: runtime
     # eng/toolchain.json pins this image as macos-runner-image, and tools/CheckToolchain.cs
     # fails when the two differ.
     runs-on: xcode-27
-    timeout-minutes: 45
+    # The Unix side of Wine for iOS builds here when its cache has no entry: 5 to 10 minutes.
+    timeout-minutes: 60
     concurrency:
       group: ios-${{ github.event.pull_request.number || github.sha }}
       cancel-in-progress: ${{ github.event_name == 'pull_request' }}
@@ -628,6 +776,14 @@ jobs:
       # rejects a version-named folder that resolves to a release candidate or a beta.
       - name: Select the Xcode that eng/toolchain.json pins (eng/mac/select-xcode.sh)
         run: eng/mac/select-xcode.sh
+
+      # The runtime job's keys, to restore its builds of Wine and FEX, and the key of the Unix
+      # side of Wine for iOS, which this job builds (eng/mac/cache-keys.sh).
+      - name: Compute the cache keys (eng/mac/cache-keys.sh)
+        id: keys
+        run: |
+          set -o pipefail
+          eng/mac/cache-keys.sh | tee -a "$GITHUB_OUTPUT"
 
       # It checks the SDK and Xcode against their pins, installs the iOS workload from the
       # pinned workload set, and CMake and the build tools of the forks from their pinned
@@ -721,6 +877,13 @@ jobs:
           fi
           echo "--fork-tools exited with $status and named both, as expected."
 
+      # The Wine fork's entry header include/wine/paneport.h, the only header of Wine that the
+      # host includes (C-0005 section 3), at the commit that this repository records for the fork,
+      # for the builds of the host below that do not check out the fork.
+      - name: Fetch the Wine fork's entry header (eng/fetch-wine-header.sh)
+        if: ${{ !cancelled() }}
+        run: eng/fetch-wine-header.sh
+
       # S1.2.10: paneport_host.framework from both iOS presets, the one that the main app embeds
       # and the one with the test exports that the device test flavor embeds (M1.3).
       - name: Build the host frameworks (presets ios-device and ios-device-test)
@@ -780,6 +943,79 @@ jobs:
           make -C "$RUNNER_TEMP/wine" -j"$(sysctl -n hw.ncpu)" libs/winecrt0/i386-windows/libwinecrt0.a \
             dlls/ntdll/i386-windows/libntdll.a dlls/dbghelp/i386-windows/libdbghelp.a
 
+      # S4.4.1: the app embeds the PE modules and FEX's module from the entries that the runtime
+      # job saved, which are the files that its cases ran, and the Unix libraries of the Wine
+      # fork that this job builds for iOS: ntdll, the server, win32u, ws2_32 and wineios, by name,
+      # against the tools of the macOS build above. A missing entry fails the job: the runtime
+      # job is its predecessor, so it has saved them.
+      - name: Restore Wine's build from the cache (the runtime job's)
+        if: ${{ !cancelled() }}
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: build/wine/install
+          key: ${{ steps.keys.outputs.wine }}
+          fail-on-cache-miss: true
+
+      - name: Restore FEX's module from the cache (the runtime job's)
+        if: ${{ !cancelled() }}
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: build/fex/install
+          key: ${{ steps.keys.outputs.fex }}
+          fail-on-cache-miss: true
+
+      # S4.4.6: the template prefix that the runtime job made, checked and ran its cases from, which
+      # both apps embed as wine/prefix-template. A missing entry fails the job, as for the builds.
+      - name: Restore the template prefix from the cache (the runtime job's)
+        if: ${{ !cancelled() }}
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: build/prefix-template
+          key: ${{ steps.keys.outputs.template }}
+          fail-on-cache-miss: true
+
+      - name: Restore the Unix side of Wine for iOS from the cache
+        id: wine-ios-cache
+        if: ${{ !cancelled() }}
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: build/wine-ios/unix
+          key: ${{ steps.keys.outputs.wine_ios }}
+
+      - name: Build the Unix side of Wine for iOS (eng/mac/build-wine-ios.sh)
+        id: wine-ios
+        if: ${{ !cancelled() && steps.wine-ios-cache.outputs.cache-hit != 'true' }}
+        run: |
+          export PATH="$LLVM_MINGW/bin:$PATH"
+          eng/mac/build-wine-ios.sh --tools "$RUNNER_TEMP/wine"
+
+      # Right after the build, so that a failing later step keeps it.
+      - name: Save the Unix side of Wine for iOS to the cache
+        if: ${{ always() && steps.wine-ios.outcome == 'success' }}
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: build/wine-ios/unix
+          key: ${{ steps.keys.outputs.wine_ios }}
+
+      # The embedding of both flavors (C-0009 section 4): each Unix library as a framework, the PE
+      # modules with FEX's, and the NLS files, in build/wine-bundle, which AppHead.props bundles
+      # before the app is signed. The script checks every library of the app as eng/mac/check-app.sh
+      # does at the end: arm64, platform iOS, iOS 26.0, the install names.
+      - name: Lay out the Wine runtime of the app (eng/mac/package-wine-frameworks.sh)
+        id: wine-bundle
+        if: ${{ !cancelled() }}
+        run: |
+          eng/mac/package-wine-frameworks.sh --unix build/wine-ios/unix \
+            --pe build/wine/install/lib/wine/aarch64-windows --nls build/wine/install/share/wine/nls \
+            --fex build/fex/install/libarm64ecfex.dll --identifier io.github.recelilious.paneport \
+            --strip "$LLVM_MINGW/bin/llvm-strip" --template build/prefix-template --out build/wine-bundle
+
+      - name: Check the frameworks of the Wine runtime (eng/mac/check-framework.sh)
+        if: ${{ !cancelled() && steps.wine-bundle.outcome == 'success' }}
+        run: |
+          eng/mac/check-framework.sh build/native/ios-device/paneport_host.framework \
+            build/native/ios-device-test/paneport_host.framework build/wine-bundle/Frameworks
+
       - name: Configure FEX for arm64ec-w64-mingw32
         if: ${{ !cancelled() }}
         run: |
@@ -831,6 +1067,17 @@ jobs:
             echo "::error title=Lock files::A lock file was created or changed. Commit each project's lock file (C-0009 section 2)."
             exit 1
           fi
+
+      # S4.4.8: the device test flavor bundles the x86-64 Win32 test programs of tests/win32 as
+      # test-programs/ with their SHA-256 list (C-0009 section 4). The script of the runtime job
+      # builds them here too, with the llvm-mingw that the bootstrap named in LLVM_MINGW, and the
+      # staging script copies the programs and writes the list. The flavor's project then bundles
+      # them and fails the build without them; the main app never does.
+      - name: Build and stage the Win32 test programs (eng/mac/build-win32-tests.sh, eng/mac/stage-test-programs.sh)
+        if: ${{ !cancelled() }}
+        run: |
+          eng/mac/build-win32-tests.sh x86_64
+          eng/mac/stage-test-programs.sh
 
       # Release with full ahead-of-time compilation and the interpreter off (C-0009 section 3),
       # without signing. The build stamp gets the pull request's head commit, because the job
@@ -933,6 +1180,21 @@ jobs:
           done <<< "$list"
           exit "$status"
 
+      # C-0003 section 3, C-0009 section 6: the archive of the exact corresponding source of each LGPL
+      # component that is neither this repository nor a fork, today SteamKit2, which the build compiles
+      # into the app. The self-test runs on repositories of its own. The script then checks each pin of
+      # eng/release/bundle-components.json against the nuspec of the restored package and against the
+      # upstream's release tag, fetches the commit over https and makes the archive with git archive,
+      # with the files of the listed submodules, into build/sources/ (docs/design/release-engineering.md
+      # section 6).
+      - name: Self-test the source archives (eng/mac/make-source-archives.sh)
+        if: ${{ !cancelled() }}
+        run: eng/mac/make-source-archives.sh --self-test
+
+      - name: Make the source archives of the LGPL components (eng/mac/make-source-archives.sh)
+        if: ${{ !cancelled() }}
+        run: eng/mac/make-source-archives.sh build/sources
+
       # S9.1.1: THIRD_PARTY_NOTICES.md, the license texts and their index in licenses/ at the root
       # of each bundle, before it is signed, so that the signature seals them (C-0003 section 3,
       # C-0009 section 6), and a copy in build/notices/, never in git. The generator attributes
@@ -1009,6 +1271,26 @@ jobs:
           fi
           if [ -n "$TEST_APP" ]; then
             eng/mac/check-app.sh "$TEST_APP" test || status=1
+          fi
+          exit "$status"
+
+      # S4.4.8: each app against eng/bundle-layout.json, which holds only what the bundle holds so
+      # far and gets stricter as the runtime lands: architectures and folders of frameworks and PE
+      # modules, nothing that C-0009 section 4 excludes, test programs only in the device test
+      # flavor, and a clean template prefix. The size report of each app goes to the job summary.
+      # It goes on with the other flavor after a failure, as the steps above do.
+      - name: Check the layout and size of both apps (tools/CheckBundle.cs)
+        if: ${{ !cancelled() && (steps.apps.outputs.main != '' || steps.apps.outputs.test != '') }}
+        env:
+          MAIN_APP: ${{ steps.apps.outputs.main }}
+          TEST_APP: ${{ steps.apps.outputs.test }}
+        run: |
+          status=0
+          if [ -n "$MAIN_APP" ]; then
+            dotnet run tools/CheckBundle.cs -- --app "$MAIN_APP" --flavor main --summary "$GITHUB_STEP_SUMMARY" || status=1
+          fi
+          if [ -n "$TEST_APP" ]; then
+            dotnet run tools/CheckBundle.cs -- --app "$TEST_APP" --flavor test --summary "$GITHUB_STEP_SUMMARY" || status=1
           fi
           exit "$status"
 
@@ -1105,6 +1387,18 @@ jobs:
           done
           exit "$status"
 
+      # Beside the apps, and kept as long as they are, since neither sets its own retention
+      # (C-0009 section 6). Each app's THIRD_PARTY_NOTICES.md says that the archive comes with the CI
+      # run that built it. It goes first: an app is uploaded only once its source archive is, so a
+      # run that is cancelled or fails between the uploads never offers an app without it.
+      - name: Upload the source archives of the LGPL components
+        if: ${{ success() && (steps.packages.outputs.main != '' || steps.packages.outputs.test != '') }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: Paneport-lgpl-sources-${{ steps.apps.outputs.commit }}
+          path: build/sources/
+          if-no-files-found: error
+
       # Only when every earlier step passed. The .ipa keeps the bundle's name and the
       # executable's file mode, which an artifact of the bare folder would lose.
       - name: Upload the main app
@@ -1122,3 +1416,32 @@ jobs:
           name: Paneport-test-${{ steps.apps.outputs.commit }}
           path: ${{ steps.packages.outputs.test }}
           if-no-files-found: error
+
+      # The simulator walk of C-0011 section 4 (M2.5): the device test flavor opens every page of its
+      # shell and its developer menu in the iOS simulator. Its steps come after all others, so that
+      # the simulator build cannot change the device builds. It is never signed with an identity,
+      # packaged or uploaded.
+      - name: Build the host for the iOS simulator (preset ios-simulator-test)
+        id: simulator-host
+        if: ${{ !cancelled() }}
+        working-directory: src/native
+        run: |
+          cmake --preset ios-simulator-test
+          cmake --build --preset ios-simulator-test --parallel
+
+      - name: Build the device test flavor for iossimulator-arm64
+        id: simulator-app
+        if: ${{ !cancelled() && steps.simulator-host.outcome == 'success' }}
+        env:
+          HEAD_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
+          RUN_NUMBER: ${{ github.run_number }}
+        run: |
+          dotnet build tests/device/Paneport.DeviceTest.csproj -c Release --no-restore \
+            -p:PaneportSimulator=true -p:PaneportCommit="$HEAD_SHA" -p:PaneportBuildNumber="$RUN_NUMBER"
+
+      # The script plants six broken pages first, each of which must fail the walk and be named, and
+      # then walks the real ones. Its verdict is the app's final line within a time limit.
+      - name: Walk the pages in the iOS simulator (eng/mac/walk-pages.sh)
+        if: ${{ !cancelled() && steps.simulator-app.outcome == 'success' }}
+        timeout-minutes: 30
+        run: eng/mac/walk-pages.sh tests/device/bin/Release/net10.0-ios/iossimulator-arm64/Paneport.DeviceTest.app

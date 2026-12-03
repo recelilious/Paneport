@@ -8,8 +8,10 @@ using Foundation;
 using Paneport.Core;
 using Paneport.Core.Diagnostics;
 using Paneport.Core.Hosting;
+using Paneport.Core.Jit;
 using Paneport.Core.Library;
 using Paneport.Core.Logging;
+using Paneport.Core.Prefixes;
 using Paneport.Core.Security;
 using Paneport.Core.Settings;
 using Paneport.Core.Steam;
@@ -81,11 +83,29 @@ internal static partial class CompositionRoot
             return AppComposition.Failed(start.FailureMessage ?? "Paneport cannot start.", log);
         }
 
+        // The template prefix is a folder tree in the bundle (C-0009 section 4). The install runs on a
+        // worker thread and the main thread never waits for it; a bundle without a template, such as
+        // today's, makes it report that and do nothing.
+        var prefixes = new PrefixInstaller(
+            root,
+            Path.Combine(NSBundle.MainBundle.BundlePath, "wine", "prefix-template"),
+            new PhysicalPrefixFiles(),
+            new BackupMarks(),
+            log);
+        var prefixInstall = prefixes.InstallAsync(PrefixNames.Shared, CancellationToken.None);
+
         var device = new DeviceInfo(nativeHost, log);
         var memory = new MemoryMonitor(host, device, TimeProvider.System, log);
         var entitlements = EntitlementReport.Read(OpenExecutable, ReadEmbeddedProfile, log);
         var diagnostics = new DiagnosticsSources(
             memory, device, BuildInfo.Read(), entitlements, crashRecords, storage.Inspect, crashChaining);
+        // The list of verified iOS builds ships in the bundle as compat/ios-builds.json (C-0006 section 6);
+        // a missing or unreadable one counts as empty. The bundle identifier is null only if the system
+        // gives none, which makes Enable JIT fail without ending startup.
+        var verifiedBuilds = VerifiedIosBuilds.Load(
+            Path.Combine(NSBundle.MainBundle.BundlePath, "compat", "ios-builds.json"), log);
+        var jit = new JitFlow(
+            host, new UrlOpener(), verifiedBuilds, NSBundle.MainBundle.BundleIdentifier, Environment.ProcessId, TimeProvider.System, log);
         var services = new AppServices(
             host: host,
             library: new EmptyLibraryService(),
@@ -93,18 +113,27 @@ internal static partial class CompositionRoot
             settings: new FileSettingsStore(storage.PathOf(StorageLayout.Settings), files, log),
             tokens: new SecureTokenStore(new KeychainItemStore(), log),
             log: log,
-            diagnostics: diagnostics);
+            diagnostics: diagnostics,
+            jit: jit);
 
+        // The Steam service of SteamKit2 stays out of the main app's launch until its sign-in pages
+        // come (M7.1); the device test flavor creates it for the Steam gate page (steam-service.md).
+        var lifecycle = new AppLifecycle();
+
+        // The host reads the debugger flags again on every entry into the foreground, which is how the
+        // app sees StikDebug attach while it was away (C-0006 section 3 step 1).
+        lifecycle.EnteredForeground += (_, _) => jit.NoteForeground();
+        var context = new DeveloperContext(services, lifecycle, storage.PathOf(StorageLayout.Downloads));
         Func<INavigator, PageViewModel>? developerPage = null;
-        AddDeveloperMenu(services, ref developerPage);
+        AddDeveloperMenu(context, ref developerPage);
         var shell = new ShellViewModel(services, developerPage);
         var run = new AppStart(shell, memory, (tick, interval) => DispatcherTimer.Run(tick, interval));
-        return AppComposition.Running(shell, run, log);
+        return AppComposition.Running(shell, run, prefixInstall, log, lifecycle);
     }
 
     // The device test flavor's developer menu (tests/device). The main app has no implementation,
     // so the call compiles to nothing there.
-    static partial void AddDeveloperMenu(AppServices services, ref Func<INavigator, PageViewModel>? developerPage);
+    static partial void AddDeveloperMenu(DeveloperContext context, ref Func<INavigator, PageViewModel>? developerPage);
 
     // The log file below Library/Caches/Paneport/, or the console when it cannot be opened.
     private static ILog OpenLog(string root)

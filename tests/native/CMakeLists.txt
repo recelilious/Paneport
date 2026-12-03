@@ -32,6 +32,9 @@ paneport_native_test(test_status CASES
 paneport_native_test(test_event_queue CASES
     full_queue_refuses many_producers)
 paneport_native_test(test_event_thread CASES
+    lines_before_an_event_arrive_first event_after_a_line_does_not_wait
+    event_during_a_flood_arrives_soon
+    no_event_dropped_during_a_flood held_producer_keeps_the_order held_producer_holds_an_event_once
     events_reach_event_thread none_after_shutdown post_in_progress_is_delivered
     event_overflow_logged_once second_init_fails wrong_thread replaced_callback_finished)
 paneport_native_test(test_log CASES
@@ -89,16 +92,72 @@ paneport_native_test(test_jit_mapping CASES
     alias_is_coherent no_view_is_writable_and_executable writable_executable_is_found
     commands_per_region pool_of_a_title pool_limited_to_an_eighth below_the_minimum_fails
     region_refused_fails debugger_lost_fails)
+paneport_native_test(test_address_map CASES
+    writable_executable_pages_are_counted writable_maximum_of_a_pool_view_is_counted
+    walk_finds_a_writable_executable_page)
 paneport_native_test(test_jit_probe CASES
     probed_offsets healthy_pool_passes fault_on_first_page fault_on_last_page
     fault_on_interval_page fault_off_the_probed_pages routine_of_another_page_fails
     routine_of_another_region_fails handler_takes_only_its_window fault_on_the_alias
     provider_fails_on_a_planted_fault)
+paneport_native_test(test_jit_self_test CASES
+    routine_words refused_before_ready passes_in_every_region runs_twice
+    view_without_access_is_named alias_that_is_read_only_is_named
+    view_that_is_not_executable_is_named view_without_routine_faults
+    routine_of_another_region_fails)
 paneport_native_test(test_jit_provider CASES
     simulated_broker_reaches_ready event_on_every_change pool_timeout_fails detach_timeout_fails
     ready_refuses_another_request failed_refuses_everything enabler_taken_back_is_reported
     commands_after_shutdown nothing_kept_after_shutdown shutdown_between_commands
     shutdown_stops_the_supervisor)
+# The session and process groups (M4.3), against a fake of the Wine fork's Unix library that the
+# host loads from a runtime folder, as it loads the fork, and the splitter of a program's output.
+add_library(fake_wine_fork MODULE fake_wine_fork.c)
+target_include_directories(fake_wine_fork PRIVATE
+    "${CMAKE_CURRENT_SOURCE_DIR}"
+    "${PANEPORT_REPOSITORY_ROOT}/src/native/include")
+# The fork's entry header is a system header, as for the host (C-0010 section 3).
+target_include_directories(fake_wine_fork SYSTEM PRIVATE "${PANEPORT_WINE_ENTRY_INCLUDE}")
+target_link_libraries(fake_wine_fork PRIVATE Threads::Threads)
+paneport_native_test(test_session CASES
+    start_needs_host_and_jit fork_receives_the_bridge events_arrive_on_event_thread
+    output_lines_arrive_before_the_exit second_session_refused replaced_handler_fails_session
+    launch_check_fails_the_session launch_check_fails_a_quick_program
+    started_hook_runs_before_check runtime_refusal_fails_session
+    launch_needs_a_session terminate_sets_the_exit_code get_state_asks_the_fork
+    stop_ends_a_running_process stop_during_a_launch stop_counts_an_unreported_end
+    stop_wakes_a_reader_without_an_end failed_start_is_reported launch_refusal_is_reported
+    refusal_overrides_a_reported_exit refusal_overrides_a_reported_exit_captured
+    shutdown_refused_while_a_launch_runs stop_waits_for_a_launch_in_the_runtime
+    quick_program_still_started a_flood_of_lines_loses_none exit_waits_for_the_last_line
+    four_threads_at_most stopping_session_gets_no_thread unfinished_start_fails_the_launch
+    late_start_check_ends_the_process start_accepts_the_providers_ready_state
+    fork_receives_the_pools_regions fork_receives_no_region_without_a_pool
+    shutdown_refused_while_a_session_runs shutdown_collects_a_session_that_ended
+    load_failure_counts_as_run configuration_checks session_sets_the_template_user
+    session_keeps_the_callers_other_variables session_keeps_the_callers_user
+    install_layout_names_no_folder
+    framework_layout_names_the_folders runtime_folder_may_end_in_slashes
+    wrong_thread)
+target_compile_definitions(test_session PRIVATE "FAKE_FORK_PATH=\"$<TARGET_FILE:fake_wine_fork>\"")
+add_dependencies(test_session fake_wine_fork)
+# The display group (M5.1, S5.1.5): the first two cases run against the fake fork above, which
+# receives the bridge at the session's start, and the others call the bridge's two display
+# functions directly.
+paneport_native_test(test_display CASES
+    changes_reach_the_fork_in_order handler_stays_after_the_session another_thread_is_refused
+    refused_without_a_host invalid_arguments_change_nothing
+    pixels_and_limits busy_and_no_display
+    display_is_readable_inside_the_handler removing_the_handler_waits shutdown_detaches
+    shutdown_without_a_layer_calls_nothing)
+target_compile_definitions(test_display PRIVATE "FAKE_FORK_PATH=\"$<TARGET_FILE:fake_wine_fork>\"")
+add_dependencies(test_display fake_wine_fork)
+paneport_native_test(test_guest_output CASES
+    every_chunking_gives_the_same_lines piece_ends_at_a_character carriage_returns
+    empty_lines_and_the_end wake_ends_a_reader_whose_pipes_stay_open
+    woken_reader_takes_at_most_64_kib nul_bytes_become_replacements
+    a_long_line_splits_into_marked_pieces long_line_pieces_reach_the_callback_marked
+    a_burst_reports_the_dropped_lines normal_output_loses_nothing)
 
 # The main-thread rule of the shipped builds, on the host that src/native/CMakeLists.txt builds
 # without the test exports and without PANEPORT_TEST_BUILD.
@@ -119,7 +178,7 @@ foreach(header IN LISTS PANEPORT_PUBLIC_HEADERS)
 "// Generated by tests/native/CMakeLists.txt: paneport/${header_name}.h alone.
 #include \"paneport/${header_name}.h\"
 int paneport_header_${header_name}_${extension}(void);
-int paneport_header_${header_name}_${extension}(void) { return PP_OK; }
+int paneport_header_${header_name}_${extension}(void) { return 0; }
 ")
         list(APPEND header_sources "${source}")
     endforeach()

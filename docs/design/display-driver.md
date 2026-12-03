@@ -17,7 +17,7 @@ Nothing here has run on a device. What only a device can show is **not yet verif
 | Display API | `src/native/include/paneport/display.h`, `src/native/host/display.c` | The app attaches, resizes and detaches a `CAMetalLayer` ([native-host.md](native-host.md) section 7.1) |
 | Bridge, version 3 | `paneport/wine_bridge.h` | `get_display` and `set_display_handler`, through which the fork reads the display and hears of its changes |
 | Driver | `dlls/wineios.drv` of the fork | The monitor, its modes, the windows and the presents |
-| Selection | `dlls/win32u/driver.c` and `winstation.c`, `dlls/ntdll/unix/paneport.c` of the fork | Which driver a session gets, and the desktop window |
+| Selection | `dlls/win32u/driver.c`, `winstation.c` and `window.c`, `dlls/ntdll/unix/paneport.c` of the fork | Which driver a session gets, and the desktop window |
 | Layer host | `tests/runtime/harness/layer_host.m` | The harness's layer and its readback |
 | Cases | `window.exe`, `tests/runtime/cases/display_*.json`, `tests/runtime/planted/display_wrong_color.json` | The checks of section 8 |
 
@@ -32,7 +32,7 @@ In single-process mode, `win32u` does not read the driver's name from the regist
 
 **The rule for what a prefix lacks.** An update of the template never rewrites the registry of an installed prefix ([runtime-ios.md](runtime-ios.md) section 7). What a version of the runtime needs is therefore set by the session when it starts, and never by a registry value that only a new template has. The template keeps `Graphics=null`, which `wineboot` needs while CI makes the template, and single-process mode ignores it. The template's version is 2, because the template's `drive_c/windows` gains the file `wineios.drv`, which an update copies into an installed prefix.
 
-**The desktop window.** Upstream starts `explorer.exe`, which owns the desktop window. One Windows process runs per session, so `win32u` asks the server to create the desktop window without an owner, as it does for services. The driver gives it the monitor's size, at the start and after each change.
+**The desktop window.** Upstream starts `explorer.exe`, which owns the desktop window. One Windows process runs per session, so `win32u` asks the server to create the desktop window without an owner, as it does for services. The driver gives it the monitor's size, at the start and after each change. Its handle names the creating process, which has no window structure for it, so `get_win_ptr` in `window.c` answers that it is the desktop window. Without this `GetAncestor` with `GA_ROOT` failed for every top-level window, and a swapchain got no view (run 47144934199).
 
 ## 3. The monitor and its modes
 
@@ -69,7 +69,7 @@ Each top-level window keeps a copy of its pixels, which its surface's flush upda
 
 The driver sets every property that it relies on at each present: the device, `BGRA8Unorm`, the sRGB color space, `framebufferOnly` off, and the drawable's size, which is the mode's size.
 
-**A swapchain's view (S5.2.2).** The driver exports the table `iosdrv_metal_functions` (`iosdrv_metal.h`, `metal_ios.m`), which DXMT's Unix side finds with `dlsym`. Not yet run. A view is a swapchain's claim on the layer:
+**A swapchain's view (S5.2.2).** The driver exports the table `iosdrv_metal_functions` (`iosdrv_metal.h`, `metal_ios.m`), which DXMT's Unix side finds with `dlsym`. The runner found the table in run 47144934199; no image has been presented through it yet. A view is a swapchain's claim on the layer:
 
 - **Claim.** The view joins the driver's list as the last step of its creation, so a failed creation leaves nothing behind.
 - **Who has the layer.** The newest view whose top-level window is visible. A second swapchain therefore takes the layer and gives it back, and a swapchain of a hidden window takes nothing. The driver presents no window meanwhile.

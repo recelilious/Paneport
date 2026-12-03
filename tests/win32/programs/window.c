@@ -228,6 +228,7 @@ int main(int argc, char **argv) {
     if (!pp_test_check(&run, window != NULL, "CreateWindowExW works")) {
         return pp_test_finish(&run, 0);
     }
+    pp_test_check(&run, GetAncestor(window, GA_ROOT) == window, "the window is its own root");
     pump();
     picture.resized = false;
     report_client(&run, window);

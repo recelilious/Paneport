@@ -1358,3 +1358,32 @@ jobs:
           name: Paneport-test-${{ steps.apps.outputs.commit }}
           path: ${{ steps.packages.outputs.test }}
           if-no-files-found: error
+
+      # The simulator walk of C-0011 section 4 (M2.5): the device test flavor opens every page of its
+      # shell and its developer menu in the iOS simulator. Its steps come after all others, so that
+      # the simulator build cannot change the device builds. It is never signed with an identity,
+      # packaged or uploaded.
+      - name: Build the host for the iOS simulator (preset ios-simulator-test)
+        id: simulator-host
+        if: ${{ !cancelled() }}
+        working-directory: src/native
+        run: |
+          cmake --preset ios-simulator-test
+          cmake --build --preset ios-simulator-test --parallel
+
+      - name: Build the device test flavor for iossimulator-arm64
+        id: simulator-app
+        if: ${{ !cancelled() && steps.simulator-host.outcome == 'success' }}
+        env:
+          HEAD_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
+          RUN_NUMBER: ${{ github.run_number }}
+        run: |
+          dotnet build tests/device/Paneport.DeviceTest.csproj -c Release --no-restore \
+            -p:PaneportSimulator=true -p:PaneportCommit="$HEAD_SHA" -p:PaneportBuildNumber="$RUN_NUMBER"
+
+      # The script plants six broken pages first, each of which must fail the walk and be named, and
+      # then walks the real ones. Its verdict is the app's final line within a time limit.
+      - name: Walk the pages in the iOS simulator (eng/mac/walk-pages.sh)
+        if: ${{ !cancelled() && steps.simulator-app.outcome == 'success' }}
+        timeout-minutes: 20
+        run: eng/mac/walk-pages.sh tests/device/bin/Release/net10.0-ios/iossimulator-arm64/Paneport.DeviceTest.app

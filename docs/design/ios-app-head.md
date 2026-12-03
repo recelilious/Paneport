@@ -2,7 +2,7 @@
 
 | Author | Timestamp (UTC) |
 |---|---|
-| Claude (Anthropic), for the Paneport project | 2026-11-30T15:50Z |
+| Claude (Anthropic), for the Paneport project | 2026-12-03T09:30Z |
 
 Back to the [design index](README.md).
 
@@ -122,6 +122,18 @@ M4.4 added the **JIT pool layout** page: the layout probes P1 to P3 on the last 
 M2.2 added the **Signal gate** page of L2 steps 11 to 13: the startup check of the crash-chaining call and of the dispatcher's six signals, a run of four hours or of ten minutes with the host's stress harness, a managed null-reference loop that also reads through a null pointer, garbage collection pressure and a heartbeat, live counters, and the result with the verdict ([signals.md](signals.md) section 9). A menu entry now makes any page, not only an action page. The menu keeps one signal gate page for the life of the app, so a run goes on when the tester leaves the page, and the page opened next shows it. Each opening builds a new view, which follows the page only while it is shown, so views of earlier openings are not kept alive.
 
 M2.1 added the **Overlay gate** page of L2 steps 3 to 10: a moving test pattern in the game view under a transparent overlay with controls and probe panels, the touch log, the ledger's counters and the frame statistics ([game-view-and-overlay.md](game-view-and-overlay.md) section 8). Its files are in `tests/device/OverlayGate/`.
+
+### The simulator walk
+
+M2.5 added the walk of C-0011 section 4, with which the `ios` job opens every page of the flavor in the iOS simulator.
+
+- **The walk** (`PageWalk.cs`). It runs only when the launch has the argument `--page-walk`, which a launch from the home screen cannot pass. `AddDeveloperMenu` arms it, and it starts when the shell's view has loaded and the shell's first page too. It opens each entry of `ShellViewModel.Sections`, and from the developer menu each of its entries, and goes back. So a page added later is walked without a change. It opens the pages of gates and starts nothing on them.
+- **What it checks.** It opens a page through the shell's own command, waits until its load ends and its view is measured, arranged and visible, keeps it open for 1.2 seconds, and reads `PageViewModel.LoadError`. A page that no view template matches fails too, because Avalonia shows its type's name in place of a view. So does a page of the developer menu whose result starts with `FAIL:`, with which the menu shows that a page could not be made.
+- **What it prints.** To standard output, with the prefix `page-walk: `: `opening <page>`, then `ok <page>` or `FAIL <page>: <reason>`, and at the end `done: <n> pages, <n> failed`. An exception is printed as `ExceptionReport` describes it. The walk never handles an exception of a layout pass or of the dispatcher, so such a page ends the app, as in a normal launch.
+- **The simulator build.** `tests/device` with `-p:PaneportSimulator=true`: `iossimulator-arm64`, the host's preset `ios-simulator-test`, Mono's interpreter instead of ahead-of-time compilation, trimmed as on the device, without the Wine runtime and the test programs. The linker puts `Simulator.entitlements.plist` into a section of its executable, where the simulator reads what an app declares, because the keychain refuses an app that declares nothing and the Steam gate page reads it when it is made. The lock file covers both runtime identifiers, which only the restore sees. The build is never signed with an identity, packaged or uploaded, and `check-framework.sh`, `check-app.sh` and `tools/CheckBundle.cs` do not run on it.
+- **The runner** (`eng/mac/walk-pages.sh`). It signs the app ad hoc, without entitlements in the signature, because the build strips the runtime's libraries after their linker signed them. It makes a simulated iPhone from an installed runtime, never downloading one, and deletes it at the end. Its verdict is the final line within a time limit, never the exit status of `simctl`. When the walk fails, it names the last page that was opened and prints the app's output, its log and parts of the crash report, with the home folder, the user and host names and UUIDs taken out.
+- **The planted pages** (`PlantedPageViewModel.cs`). Before the walk, the runner launches the app with `--page-walk-plant=<plant>` for a load error, a page whose creation throws, a missing view template, an exception in a layout pass, an early end with exit status 0, and a blocked UI thread. Each must fail in its own way and be named.
+- **What it does not find.** Failures of the ahead-of-time compiled build, of signing and entitlements, and of the Wine and FEX runtime; pages that only another page opens; and what happens after a button is tapped. It replaces no device check and no gate (C-0011 section 4).
 
 ## 11. Packaging, signing and the scan
 

@@ -50,6 +50,10 @@ Back to the [development plan](../development-plan.md).
 | S2.4.5 | The record on Diagnostics | Small | Planned | | |
 | S2.4.6 | Developer page of exception probes | Small | Planned | | |
 | S2.4.7 | Managed exception record design document | Small | In progress: in #52, which merges after #51 | [#52](https://github.com/recelilious/Paneport/pull/52) | 2026-11-27 |
+| M2.5 | Simulator walk | Medium | In progress | `feat/m2-5-simulator-walk` | 2026-12-03 |
+| S2.5.1 | Simulator builds of the host and the test flavor | Small | In progress | `feat/m2-5-simulator-walk` | 2026-12-03 |
+| S2.5.2 | The page walk | Small | In progress | `feat/m2-5-simulator-walk` | 2026-12-03 |
+| S2.5.3 | The runner and the steps of the `ios` job | Small | In progress | `feat/m2-5-simulator-walk` | 2026-12-03 |
 
 ## L2 Phase 0 gates
 
@@ -729,3 +733,48 @@ The design's section 2 records the sweep's findings on exceptions that these not
 - **2026-11-27 (UTC), third session (the answers).** Through the coordinating session, recelilious accepted C-0005 1.1 and C-0010 1.3 and answered the seven questions of their review as recommended.
   - **Where the work is.** The contract pull request is [#55](https://github.com/recelilious/Paneport/pull/55). The design (#52) now states the seven choices and keeps only layout A on Diagnostics. This brief records the answers, drops the marks of scope that waited for them, and sets the status.
   - **Left.** Phase B, the implementation, starts after #24, #33 and #37 have merged; #44 has merged. Its first session sets S2.4.7 to Done once #52 has merged.
+
+## M2.5 Simulator walk
+
+| Field | Value |
+|---|---|
+| Level | Medium |
+| Parent | L2 |
+| Depends on | M1.3 |
+| Decisions needed | None. recelilious agreed to the walk on 2026-12-03 and accepted C-0011 1.6 for it (#61). |
+| Size | S |
+| Branch | `feat/m2-5-simulator-walk` |
+| Design documents | Updates `docs/design/ios-app-head.md` section 10, `docs/design/native-host.md` section 10 and `docs/design/repository-checks.md` section 6. |
+
+**Goal.** Find in CI, before a device run, a page of the device test flavor that does not open (C-0011 section 4).
+
+**Scope.**
+
+In: a simulator build of the host and of the test flavor; the walk inside the test flavor; its runner with planted pages; the steps of the `ios` job.
+
+Out: the main app, which has the same pages but no walk; pages that only another page opens, such as a title's details; starting a gate; anything that needs ahead-of-time compilation, signing with entitlements, or the Wine and FEX runtime.
+
+**Small stages.**
+
+| ID | Module | Location | Independent check |
+|---|---|---|---|
+| S2.5.1 | Simulator builds of the host and the test flavor | `eng/cmake/ios.cmake`, `src/native/CMakePresets.json`, `tests/device/`, `src/Paneport.iOS/AppHead.props` | The `ios` job builds both after its other steps, and one locked restore covers both runtime identifiers. |
+| S2.5.2 | The page walk | `tests/device/` | The walk's lines in the `ios` job's log. |
+| S2.5.3 | The runner and the steps of the `ios` job | `eng/mac/walk-pages.sh`, `.github/workflows/ci.yml` | Six planted pages each fail the walk and are named: a load error, a page whose creation throws, a missing view template, an exception in a layout pass, an early end with exit status 0, and a blocked UI thread. |
+
+**Verification.** The `ios` job passes with the walk's lines in its log and the planted pages' outcomes before them.
+
+**Done when.** The verification passes, the documents are updated, the branch is merged, the status is Done and the session log is updated.
+
+**Notes for later stages.** A page added to `ShellViewModel.Sections` or to the developer menu is walked without a change to the walk. A page that fails in the walk is a finding for the stage that owns the page.
+
+**Session log.**
+
+- **2026-12-03 (UTC), first session.** The session built the stage on a throwaway branch, `ci/m2-5-probe`, and then moved it to the stage branch.
+  - **The runner.** Under Xcode 27.1 the image has the iOS runtimes 27.0 and 27.2 with an iPhone 18 Pro, and 27.1 with an iPhone Duo only. The runner takes the newest runtime that is not newer than the SDK and has an iPhone that Paneport supports: today an iPhone 18 Pro with iOS 27.0. It downloads none.
+  - **No ahead-of-time compilation.** .NET for iOS compiles a Release build for `iossimulator-arm64` ahead of time by default, which took 7.5 minutes. With Mono's interpreter and without IL stripping the build takes one minute.
+  - **Signatures.** The first app was ended at its launch with an invalid code signature, because the build strips the runtime's libraries after their linker signed them. The runner signs the app ad hoc, and no signature holds entitlements.
+  - **The probe run** [47069829920](https://github.com/recelilious/Paneport/actions/runs/47069829920): the five planted pages failed as they must, and the nine pages of the flavor passed in 26 seconds. Booting took 92 seconds, installing 172 and the planted pages 138, of which the first launch took 82.
+  - **The keychain.** The Steam gate page reads the keychain when it is made. Without entitlements the simulator's keychain answered `MissingEntitlement` to a read and to a write. The build now puts `tests/device/Simulator.entitlements.plist` into the section `__TEXT,__entitlements` of its executable, where the simulator reads what an app declares, and no signature holds it. In the probe run [47075247089](https://github.com/recelilious/Paneport/actions/runs/47075247089) a read and a write then worked with iOS 27.0 and 27.2.
+  - **The stack.** The stage was first built on #33 and then moved onto L3's branch (#62), so that the walk opens the Steam gate, Overlay gate, JIT setup and JIT self-test pages.
+  - **Left.** The pull request's `ios` job, the review and the merge.

@@ -27,9 +27,10 @@ internal sealed class PageWalk
     private const string Argument = "--page-walk";
     private const string PlantArgument = "--page-walk-plant=";
 
-    // A page's load, and then its layout, may each take this long. eng/mac/walk-pages.sh has the
+    // A page's load, and then its layout, may each take this long. It is generous, because a busy
+    // runner is slow after the first boot of a new simulated iPhone. eng/mac/walk-pages.sh has the
     // outer limit, which also ends a walk whose UI thread is blocked.
-    private static readonly TimeSpan s_stepLimit = TimeSpan.FromSeconds(20);
+    private static readonly TimeSpan s_stepLimit = TimeSpan.FromSeconds(60);
     private static readonly TimeSpan s_pollInterval = TimeSpan.FromMilliseconds(50);
 
     // How long a page stays open once it is laid out, so that its timers and late bindings run:

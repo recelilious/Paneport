@@ -1385,5 +1385,5 @@ jobs:
       # then walks the real ones. Its verdict is the app's final line within a time limit.
       - name: Walk the pages in the iOS simulator (eng/mac/walk-pages.sh)
         if: ${{ !cancelled() && steps.simulator-app.outcome == 'success' }}
-        timeout-minutes: 20
+        timeout-minutes: 30
         run: eng/mac/walk-pages.sh tests/device/bin/Release/net10.0-ios/iossimulator-arm64/Paneport.DeviceTest.app

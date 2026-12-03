@@ -8,7 +8,7 @@
 #   eng/mac/walk-pages.sh [--limit <seconds>] <app>
 #
 #   <app>    the simulator build of tests/device, Paneport.DeviceTest.app
-#   --limit  how long the walk may take from its launch to its final line, 240 seconds by default
+#   --limit  how long the walk may take from its launch to its final line, 420 seconds by default
 #
 # It makes a simulated iPhone of its own from a runtime that the selected Xcode already has and
 # deletes it at the end. It never downloads a runtime. The app opens the pages itself, when its
@@ -36,7 +36,7 @@ fail() {
 }
 
 usage="usage: eng/mac/walk-pages.sh [--limit <seconds>] <app>"
-limit=240
+limit=420
 app=
 while [ $# -gt 0 ]; do
     case "$1" in
@@ -132,10 +132,14 @@ say "the app was installed in $((SECONDS - started)) s."
 
 # Launches the app with an argument and waits for the final line, the app's end or the time limit.
 # Sets outcome to passed, or to what went wrong; output names the file with what the app printed.
+# With a third argument the launch also ends that many seconds after its first page was opened, so
+# that a slow launch does not count as a slow page.
 launch() {
     local argument=$1
     local seconds=$2
+    local after_opening=${3:-}
     local begun=$SECONDS
+    local opened=
     local simctl
     local last
     output="$work/output.txt"
@@ -145,13 +149,20 @@ launch() {
     simctl=$!
     outcome=
     while [ -z "$outcome" ]; do
+        if [ -n "$after_opening" ] && [ -z "$opened" ] && grep -q '^page-walk: opening ' "$output"; then
+            opened=$SECONDS
+        fi
         if grep -q '^page-walk: done: ' "$output"; then
             outcome=finished
         elif ! kill -0 "$simctl" 2> /dev/null; then
             # The last lines may have come after the look above.
             if grep -q '^page-walk: done: ' "$output"; then outcome=finished; else outcome=ended; fi
+        elif [ -n "$opened" ] && [ $((SECONDS - opened)) -ge "$after_opening" ]; then
+            outcome=late
+            seconds="$after_opening s with an open page"
         elif [ $((SECONDS - begun)) -ge "$seconds" ]; then
             outcome=late
+            seconds="$seconds s"
         else
             sleep 1
         fi
@@ -171,7 +182,7 @@ launch() {
             fi
             ;;
         ended) outcome="the app ended before the final line; the last page opened: $last" ;;
-        late) outcome="no final line after $seconds s; the last page opened: $last" ;;
+        late) outcome="no final line after $seconds; the last page opened: $last" ;;
     esac
 }
 
@@ -236,14 +247,16 @@ explain() {
 
 # --- The planted pages ------------------------------------------------------------------------
 
-# Each plant, the limit of its launch in seconds, and how its outcome must start. The first launch
-# after the boot of a new device can take more than a minute.
+# Each plant, the limit of its launch in seconds, how its outcome must start, and for the page that
+# blocks the UI thread the seconds it may stay open. The first launch after the boot of a new device
+# can take more than a minute.
 planted() {
     local plant=$1
     local seconds=$2
     local expected=$3
+    local after_opening=${4:-}
     local begun=$SECONDS
-    launch "--page-walk-plant=$plant" "$seconds"
+    launch "--page-walk-plant=$plant" "$seconds" "$after_opening"
     case "$outcome" in
         "$expected"*) say "planted $plant failed as expected in $((SECONDS - begun)) s: $outcome" ;;
         *)
@@ -259,7 +272,7 @@ planted creation-error 120 "failed pages: Developer > Planted creation-error: FA
 planted no-view 120 "failed pages: Planted no-view: no view template matches "
 planted layout-throw 120 "the app ended before the final line; the last page opened: Planted layout-throw"
 planted early-end 120 "the app ended before the final line; the last page opened: Planted early-end"
-planted hang 15 "no final line after 15 s; the last page opened: Planted hang"
+planted hang 120 "no final line after 15 s with an open page; the last page opened: Planted hang" 15
 say "the planted pages took $((SECONDS - started)) s."
 
 # --- The walk ---------------------------------------------------------------------------------

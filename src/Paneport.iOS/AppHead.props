@@ -168,6 +168,20 @@ SPDX-License-Identifier: MIT
   </Target>
 
   <!--
+  Every project that an app head references is built with PaneportIosApp set, so that a library can
+  tell that it goes into the bundle; each reference gets the same value, so that MSBuild builds each
+  library once. Paneport.UI then builds without symbols: Avalonia's XAML compiler rewrites it through
+  Mono.Cecil, whose PDB writer puts the absolute path of the new PDB into the assembly, past the path
+  map of ContinuousIntegrationBuild, and the full package scan of C-0009 section 6 fails on that
+  path (docs/design/release-engineering.md).
+  -->
+  <ItemDefinitionGroup>
+    <ProjectReference>
+      <AdditionalProperties>PaneportIosApp=true</AdditionalProperties>
+    </ProjectReference>
+  </ItemDefinitionGroup>
+
+  <!--
   protobuf-net and protobuf-net.Core are not marked trimmable, so the SDK keeps them whole and the
   trimmer analyzes all their code, which reflects over types known only at run time. recelilious
   approved the list of their warnings in eng/trimming/ (docs/design/repository-checks.md

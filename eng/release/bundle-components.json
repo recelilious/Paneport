@@ -54,9 +54,10 @@
         "VIXL's utilities",
         "SoftFloat 3e",
         "Cephes (FEX-Emu's copy)",
-        "musl's libm and C library code"
+        "musl's libm and C library code",
+        "LLVM runtime libraries (compiler-rt, libunwind, libc++, libc++abi)"
       ],
-      "note": "FEX's ARM64EC module, the emulator of x86-64 code, which Wine loads by name. It comes before the rule for the folder, since the first rule that matches a file attributes it. It carries the third-party code that C-0003 section 6 registers for FEX-Emu (fmt, xxHash, range-v3, unordered_dense, rpmalloc, cpp-optparse, tiny-json, VIXL's utilities, SoftFloat, Cephes and the musl code), each with the notices that its texts hold; a notice too many is the accepted way to err, as in the main executable's rule. The texts of the submodules come from the folders that the ios job fetches. The public-domain and CC0 parts (LoadConfig.S, SplitMix64) need no notice. The runtime libraries that llvm-mingw links into it come with the coverage review of M9.1 and the register rows of C-0003 section 6 (LLVM runtime libraries, mingw-w64 runtime)."
+      "note": "FEX's ARM64EC module, the emulator of x86-64 code, which Wine loads by name. It comes before the rule for the folder, since the first rule that matches a file attributes it. It carries the third-party code that C-0003 section 6 registers for FEX-Emu (fmt, xxHash, range-v3, unordered_dense, rpmalloc, cpp-optparse, tiny-json, VIXL's utilities, SoftFloat, Cephes and the musl code), each with the notices that its texts hold; a notice too many is the accepted way to err, as in the main executable's rule. The texts of the submodules come from the folders that the ios job fetches. The public-domain and CC0 parts (LoadConfig.S, SplitMix64) need no notice. The LLVM runtime libraries that llvm-mingw links into it are a component too. No object of the mingw-w64 runtime is in it, which eng/mac/build-fex.sh checks on the linker map."
     },
     {
       "path": "wine/aarch64-windows/**",
@@ -83,7 +84,7 @@
         "vkd3d",
         "zlib"
       ],
-      "note": "Wine's PE modules, the ARM64 and ARM64X files of its build, which the runtime job tested (C-0009 section 4). They carry the code of the libraries that Wine builds for its PE side, the components of C-0003 section 6 that its rows put in Wine's libs folders, each with the notices that its texts hold; a module holds some of them, and a notice too many is the accepted way to err, as in the main executable's rule. SQLite is public domain, and its blessing asks for no notice. The runtime libraries of llvm-mingw, whose notices the coverage review of M9.1 adds as components of their own, are not here yet."
+      "note": "Wine's PE modules, the ARM64 and ARM64X files of its build, which the runtime job tested (C-0009 section 4). They carry the code of the libraries that Wine builds for its PE side, the components of C-0003 section 6 that its rows put in Wine's libs folders, each with the notices that its texts hold; a module holds some of them, and a notice too many is the accepted way to err, as in the main executable's rule. SQLite is public domain, and its blessing asks for no notice. The modules are linked against Wine's own winecrt0 and compiler-rt and none of the mingw-w64 runtime (docs/design/forks.md section 10)."
     },
     {
       "path": "wine/nls/**",
@@ -97,8 +98,8 @@
     },
     {
       "path": "test-programs/**",
-      "components": ["Paneport"],
-      "note": "Only in the device test flavor: the Win32 test programs of tests/win32, our own C code under the MIT license, and the list of their SHA-256 hashes (C-0009 section 4). llvm-mingw links the start-up code of the mingw-w64 runtime into each program, whose notice (ZPL-2.1, docs/design/forks.md section 9) the coverage review of M9.1 adds as a component of its own."
+      "components": ["Paneport", "LLVM runtime libraries (compiler-rt, libunwind, libc++, libc++abi)", "mingw-w64 runtime"],
+      "note": "Only in the device test flavor: the Win32 test programs of tests/win32, our own C code under the MIT license, and the list of their SHA-256 hashes (C-0009 section 4). llvm-mingw links the start-up code of the mingw-w64 runtime into each program (ZPL-2.1, docs/design/forks.md section 9) and may link parts of compiler-rt, so both are components of the folder."
     },
     {
       "path": "Avalonia.*",
@@ -212,6 +213,10 @@
           "sha256": "dd6f80852d16320c865a2e403ffd1a8b07a0e34c5b37122c0bc2343639ff68e6"
         },
         {
+          "upstream": "https://raw.githubusercontent.com/kekekeks/XamlX/d7e37ca63dc9b13cdc95ca165938d4904fa0eddf/LICENSE",
+          "sha256": "b94c10b1fc90fc0b49328c56605ef1f4af45201f80953e2ceb508def09d00743"
+        },
+        {
           "upstream": "https://raw.githubusercontent.com/AvaloniaUI/Avalonia/2d79ba55fae1b1e71c69f93a668080c9029e6a31/src/Avalonia.Base/Media/TextFormatting/Unicode/BiDiAlgorithm.cs",
           "sha256": "245d9e90d33ff619f0507993ba41ca2670ec278ee40152e4a04c6f311929aa5b",
           "lines": [1, 3]
@@ -257,10 +262,11 @@
       "missing": [
         {
           "text": "the notice of the Stack Overflow answer https://stackoverflow.com/a/15994225, whose computation and comments PinchGestureRecognizer.cs in Avalonia.Base takes",
-          "note": "Stack Overflow publishes its answers under CC BY-SA, which C-0003 section 5 does not list, and no file on raw.githubusercontent.com holds the notice; the coverage review of M9.1 decides with recelilious whether and how it ships (docs/design/release-engineering.md section 10)."
+          "note": "Stack Overflow publishes its answers under CC BY-SA, which C-0003 section 5 does not list, and no file on raw.githubusercontent.com holds the notice. The coordinating session decided on 2026-11-23, for M9.1, to guard the text: it counts only while the bundle's Avalonia.Base.dll defines Avalonia.Input.PinchGestureRecognizer, which trimming removes from both flavors today, and when that assembly is missing or cannot be read. How the notice would ship stays open until a build keeps the type (docs/design/release-engineering.md sections 4 and 10).",
+          "whileDefined": { "assembly": "Avalonia.Base.dll", "type": "Avalonia.Input.PinchGestureRecognizer" }
         }
       ],
-      "note": "Avalonia's packages declare MIT and ship no license or notice file; their nuspecs record the repository commit 2d79ba55 of 12.1.4. The texts come from that commit and from the projects that its code names as sources. licence.md is Avalonia's own license as upstream wrote it. NOTICE.md holds the notices of the third-party code in Avalonia's repository, part of which is inside the shipped assemblies, such as Avalonia.Base, Avalonia.Controls and Avalonia.Skia: WPF, the Silverlight Toolkit under Ms-PL, wayland-protocols, Metsys.Bson, RichTextKit under Apache-2.0, Mono, Collections.Pooled, EllipticalArc.java, WinUI, Chromium, Flutter and Reactive Extensions; Metsys.Bson is in Avalonia.Remote.Protocol, which neither bundle holds. Lines 1 to 3 of BiDiAlgorithm.cs hold the notice of Six Labors, another holder of Apache-2.0 code in Avalonia.Base besides Ascora GmbH below, which NOTICE.md does not list. Lines 1 to 26 of SpringSolver.cs hold Apple's BSD-2-Clause notice of the WebKit code that it ports, and lines 1 to 38 of fribidi/linear-reorder's linear-reorder.c Google's notice of the reordering that BidiReorderer.cs ports; its terms ask for a notice in the documentation that the code was modified, which the credit gives. The full Apache-2.0 text comes from a pinned copy that is byte for byte the text at apache.org/licenses/LICENSE-2.0.txt, since RichTextKit's license.txt holds only the short notice; it is marked as carrying Apache-2.0, as in the .NET runtime's entry. LottieSharp's LICENSE at ab704fa, of 2018-09-19, is Apache-2.0 with the copyright of Ascora GmbH; ColorAnimator.cs already carried its comment on LottieSharp's color interpolation in Avalonia's commit 00167d61 of 2018-12-08, within that Apache-2.0 period, which ended when LottieSharp moved to MIT in 2022. LineBreak.cs and UnicodeTrie.cs are ported from foliojs/linebreak and foliojs/unicode-trie, and RelativePanel.cs in Avalonia.Controls from HandyControl, so their MIT licenses follow. The last text is the Unicode License V3 of unicode-org/cldr at e0748bce, with the copyright years 2004-2026 of Unicode, Inc., for the data that Avalonia.Base generates from the Unicode Character Database 17.0.0, whose files carry a copyright of 2025; the .NET runtime's notice of the Unicode data ends in 2024. It is marked as carrying Unicode-3.0, since cldr is not a source of Avalonia's code. docs/design/release-engineering.md section 4 records the scan of the shipped assemblies' source that found these notices."
+      "note": "Avalonia's packages declare MIT and ship no license or notice file; their nuspecs record the repository commit 2d79ba55 of 12.1.4. The texts come from that commit and from the projects that its code names as sources. licence.md is Avalonia's own license as upstream wrote it. NOTICE.md holds the notices of the third-party code in Avalonia's repository, part of which is inside the shipped assemblies, such as Avalonia.Base, Avalonia.Controls and Avalonia.Skia: WPF, the Silverlight Toolkit under Ms-PL, wayland-protocols, Metsys.Bson, RichTextKit under Apache-2.0, Mono, Collections.Pooled, EllipticalArc.java, WinUI, Chromium, Flutter and Reactive Extensions; Metsys.Bson is in Avalonia.Remote.Protocol, which neither bundle holds. Lines 1 to 3 of BiDiAlgorithm.cs hold the notice of Six Labors, another holder of Apache-2.0 code in Avalonia.Base besides Ascora GmbH below, which NOTICE.md does not list. Lines 1 to 26 of SpringSolver.cs hold Apple's BSD-2-Clause notice of the WebKit code that it ports, and lines 1 to 38 of fribidi/linear-reorder's linear-reorder.c Google's notice of the reordering that BidiReorderer.cs ports; its terms ask for a notice in the documentation that the code was modified, which the credit gives. The full Apache-2.0 text comes from a pinned copy that is byte for byte the text at apache.org/licenses/LICENSE-2.0.txt, since RichTextKit's license.txt holds only the short notice; it is marked as carrying Apache-2.0, as in the .NET runtime's entry. LottieSharp's LICENSE at ab704fa, of 2018-09-19, is Apache-2.0 with the copyright of Ascora GmbH; ColorAnimator.cs already carried its comment on LottieSharp's color interpolation in Avalonia's commit 00167d61 of 2018-12-08, within that Apache-2.0 period, which ended when LottieSharp moved to MIT in 2022. LineBreak.cs and UnicodeTrie.cs are ported from foliojs/linebreak and foliojs/unicode-trie, and RelativePanel.cs in Avalonia.Controls from HandyControl, so their MIT licenses follow. The last text is the Unicode License V3 of unicode-org/cldr at e0748bce, with the copyright years 2004-2026 of Unicode, Inc., for the data that Avalonia.Base generates from the Unicode Character Database 17.0.0, whose files carry a copyright of 2025; the .NET runtime's notice of the Unicode data ends in 2024. It is marked as carrying Unicode-3.0, since cldr is not a source of Avalonia's code. XamlX's MIT license is that of the XAML compiler whose output is in Paneport.UI and in Avalonia's assemblies, at the commit that Avalonia's repository records for its submodule; whether the output owes the notice is open, and a notice too many is the accepted way to err. docs/design/release-engineering.md section 4 records the scan of the shipped assemblies' source that found these notices."
     },
     "Avalonia.BuildServices": {
       "texts": [
@@ -422,7 +428,25 @@
         { "repository": "external/Paneport-wine/libs/unwind/LICENSE.TXT" },
         { "repository": "external/Paneport-wine/libs/compiler-rt/LICENSE.TXT" }
       ],
-      "note": "The licenses and credits of the LLVM libraries that Wine's libs/c++, libs/c++abi, libs/unwind and libs/compiler-rt carry, used under the MIT license. The libraries that llvm-mingw links in are another component, which the coverage review of M9.1 adds."
+      "note": "The licenses and credits of the LLVM libraries that Wine's libs/c++, libs/c++abi, libs/unwind and libs/compiler-rt carry, used under the MIT license. The libraries that llvm-mingw links in are a component of their own."
+    },
+    "LLVM runtime libraries (compiler-rt, libunwind, libc++, libc++abi)": {
+      "texts": [
+        { "upstream": "https://raw.githubusercontent.com/llvm/llvm-project/392dfff97d29b59d77e5cac6d4b6ef2585fe7117/libcxx/LICENSE.TXT", "sha256": "539dd7aed86e8a4f12cbdd0e6c50c189c7d74847e4fecc64ce2c6ee3a01da38b" },
+        { "upstream": "https://raw.githubusercontent.com/llvm/llvm-project/392dfff97d29b59d77e5cac6d4b6ef2585fe7117/libcxx/CREDITS.TXT", "sha256": "f39081875d1c5c35aab256b676e94003b453ecb2a1cae14026dfd23804dc97b2" },
+        { "upstream": "https://raw.githubusercontent.com/llvm/llvm-project/392dfff97d29b59d77e5cac6d4b6ef2585fe7117/libcxxabi/LICENSE.TXT", "sha256": "e2b35be49f7284a45b7baca8fc7b3ab7440e7902392b2528a457816b5bb2a15c" },
+        { "upstream": "https://raw.githubusercontent.com/llvm/llvm-project/392dfff97d29b59d77e5cac6d4b6ef2585fe7117/libcxxabi/CREDITS.TXT", "sha256": "a259fff28a51623f14917dd68f97f3af7804984087ddc1bfd8196d08ebb75b83" },
+        { "upstream": "https://raw.githubusercontent.com/llvm/llvm-project/392dfff97d29b59d77e5cac6d4b6ef2585fe7117/libunwind/LICENSE.TXT", "sha256": "b5efebcaca80879234098e52d1725e6d9eb8fb96a19fce625d39184b705f7b6d" },
+        { "upstream": "https://raw.githubusercontent.com/llvm/llvm-project/392dfff97d29b59d77e5cac6d4b6ef2585fe7117/compiler-rt/LICENSE.TXT", "sha256": "1a8f1058753f1ba890de984e48f0242a3a5c29a6a8f2ed9fd813f36985387e8d" },
+        { "upstream": "https://raw.githubusercontent.com/llvm/llvm-project/392dfff97d29b59d77e5cac6d4b6ef2585fe7117/compiler-rt/CREDITS.TXT", "sha256": "a9901f47a089da41e4690682d00ce4cedaa2baf41fedbe79beee366d43ac2461" }
+      ],
+      "note": "The runtime libraries that llvm-mingw 20261104 links into Windows-side binaries, at the LLVM commit that its clang names. libarm64ecfex.dll holds parts of libc++abi, as the paths in the log of eng/mac/build-fex.sh show; the other libraries are listed with it, since a notice too many is the accepted way to err. The licenses are Apache-2.0 WITH LLVM-exception and LLVM's legacy NCSA-or-MIT license, used under MIT; they name the contributors that the CREDITS files list. libunwind has no CREDITS file."
+    },
+    "mingw-w64 runtime": {
+      "texts": [
+        { "upstream": "https://raw.githubusercontent.com/mingw-w64/mingw-w64/ee9bd87644156c41072a11ad957d1e11831a72df/COPYING.MinGW-w64-runtime/COPYING.MinGW-w64-runtime.txt", "sha256": "1db8da07b436c68833c0673ffee3d9fcb2526047f3820b81661865dfedc79a1f" }
+      ],
+      "note": "The start-up code that llvm-mingw links into the test programs of the device test flavor, from mingw-w64 at the commit that docs/design/forks.md section 9 reviewed. The file holds the \"Overall copyright notice\" and the gdtoa notice, which C-0003 section 6 has a release carry, and the notices of other parts of the runtime; it ships whole, since a notice too many is the accepted way to err. The main app holds none of it: eng/mac/build-fex.sh fails when an object of this runtime is linked into libarm64ecfex.dll, and Wine's modules link none."
     },
     "mpg123": {
       "texts": [

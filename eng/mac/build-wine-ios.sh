@@ -69,6 +69,11 @@ case $repo in
     *[[:space:]]*) fail "the repository's path holds a space, which Wine's CFLAGS cannot carry." ;;
 esac
 
+# Source paths are mapped to relative ones (C-0009 section 6): configure is called by its full path,
+# so __FILE__, which Wine's assertions print, would name this machine's checkout in what the app
+# ships, and the release scan fails on that (docs/design/release-engineering.md section 9.7).
+maps="-ffile-prefix-map=$repo/="
+
 build_dir=${PANEPORT_BUILD_DIR:-$repo/build}
 case $build_dir in
     /*) ;;
@@ -113,7 +118,7 @@ if ! "$source/configure" --host=aarch64-apple-darwin --build="$build_triple" \
     --with-mingw=clang --disable-tests \
     CC="$cc_path -target $target -isysroot $sdk" \
     CXX="$cxx_path -target $target -isysroot $sdk" \
-    CFLAGS="-g -O2 -I$repo/src/native/include" LDFLAGS="-Wl,-headerpad_max_install_names" \
+    CFLAGS="-g -O2 $maps -I$repo/src/native/include" LDFLAGS="-Wl,-headerpad_max_install_names" \
     --without-alsa --without-capi --without-coreaudio --without-cups --without-dbus \
     --without-ffmpeg --without-fontconfig --without-freetype --without-gettext \
     --without-gettextpo --without-gphoto --without-gnutls --without-gssapi \

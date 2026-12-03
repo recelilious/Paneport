@@ -1,0 +1,67 @@
+// SPDX-FileCopyrightText: 2026 recelilious and the Paneport contributors
+// SPDX-License-Identifier: MIT
+
+namespace Paneport.Interop;
+
+/// <summary>
+/// The display group of version 1.7 (<c>paneport/display.h</c>, C-0005 section 2): the game
+/// view's <c>CAMetalLayer</c> and its size, which the host hands to the Wine fork's display driver
+/// and the graphics layers. Every call runs on the main thread, and the host tells the fork before
+/// the call returns, so that the fork no longer uses the layer once <see cref="Detach"/> returned.
+/// </summary>
+public static unsafe class HostDisplay
+{
+    /// <summary>
+    /// Hands the game view's layer to the host (<c>pp_display_attach</c>). The caller keeps the
+    /// layer alive, and gives it to no other owner, until <see cref="Detach"/> returned; the host
+    /// never touches it. Main thread only.
+    /// </summary>
+    /// <param name="layer">The <c>CAMetalLayer</c>, as a pointer. Not 0.</param>
+    /// <param name="size">The view's size.</param>
+    /// <exception cref="HostException">
+    /// The layer is 0, the size is outside the limits of <see cref="HostDisplaySize"/> or not finite,
+    /// a layer is attached already (<see cref="HostStatus.Busy"/>), the host is not running, or the
+    /// thread is not the main thread.
+    /// </exception>
+    public static void Attach(nint layer, HostDisplaySize size)
+    {
+        var native = ToNative(size);
+        HostCalls.Check(NativeMethods.DisplayAttach((void*)layer, &native));
+    }
+
+    /// <summary>
+    /// Reports a new size, scale or refresh rate of the attached layer (<c>pp_display_resize</c>).
+    /// Main thread only.
+    /// </summary>
+    /// <param name="size">The new size.</param>
+    /// <exception cref="HostException">
+    /// The size is outside the limits, no layer is attached (<see cref="HostStatus.NoDisplay"/>), the
+    /// host is not running, or the thread is not the main thread.
+    /// </exception>
+    public static void Resize(HostDisplaySize size)
+    {
+        var native = ToNative(size);
+        HostCalls.Check(NativeMethods.DisplayResize(&native));
+    }
+
+    /// <summary>
+    /// Takes the layer back (<c>pp_display_detach</c>). The caller may release it once the call
+    /// returned. <c>pp_shutdown</c> detaches a layer that is still attached. Main thread only.
+    /// </summary>
+    /// <exception cref="HostException">
+    /// No layer is attached (<see cref="HostStatus.NoDisplay"/>), the host is not running, or the
+    /// thread is not the main thread.
+    /// </exception>
+    public static void Detach() => HostCalls.Check(NativeMethods.DisplayDetach());
+
+    private static NativeDisplaySize ToNative(HostDisplaySize size) =>
+        new()
+        {
+            StructSize = (uint)sizeof(NativeDisplaySize),
+            Reserved = 0,
+            Width = size.Width,
+            Height = size.Height,
+            Scale = size.Scale,
+            RefreshRate = size.RefreshRate,
+        };
+}

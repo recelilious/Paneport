@@ -7,7 +7,8 @@ namespace Paneport.Interop;
 /// The status codes of the host interface (<c>pp_status_t</c>, C-0005 section 1), as
 /// <c>paneport/common.h</c> defines them in version 1.0, the code of the JIT group that
 /// <c>paneport/jit.h</c> adds in version 1.3, and the codes of the session group that
-/// <c>paneport/session.h</c> adds in version 1.4.
+/// <c>paneport/session.h</c> adds in version 1.4, and the code of the display group that
+/// <c>paneport/display.h</c> adds in version 1.7.
 /// </summary>
 public enum HostStatus
 {
@@ -51,4 +52,7 @@ public enum HostStatus
 
     /// <summary>The call needs a running session (<c>PP_E_NO_SESSION</c>).</summary>
     NoSession = -13,
+
+    /// <summary>The call needs an attached layer (<c>PP_E_NO_DISPLAY</c>), which version 1.7 added.</summary>
+    NoDisplay = -14,
 }

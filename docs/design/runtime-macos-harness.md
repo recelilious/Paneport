@@ -111,6 +111,7 @@ FEX-darwin carries such changes, but since 2026-11-08 its Darwin support is five
 
 - **The C runtime.** `-D__USE_MINGW_ANSI_STDIO=0` keeps the UCRT's formatting, as in the C program of the runtime review, so that no gdtoa code is linked ([forks.md](forks.md) section 9).
 - **Sections.** `-Wl,--section-alignment,16384`, as the brief's risks propose ([x86_to_arm_translation.md](../research/x86_to_arm_translation.md) KQ2).
+- **Reproducible bytes.** `-Wl,--no-insert-timestamp`, since S4.0.3, so that the `runtime` and the `ios` job build the same test programs and the `ios` job can compare their hashes. FEX's module and Wine's modules do not have the flag and are not compared.
 
 ## 5. The harness
 

@@ -9,4 +9,15 @@ namespace Paneport.Core.Hosting;
 /// <param name="Level">How important the line is.</param>
 /// <param name="ThreadId">The system's identifier of the thread that logged it.</param>
 /// <param name="Text">The text, which never holds a password, token or other secret (C-0010 section 2).</param>
-public readonly record struct HostLogEntry(LogLevel Level, ulong ThreadId, string Text);
+/// <param name="Source">Where the line came from.</param>
+/// <param name="Process">The process that a program's line belongs to, or 0.</param>
+/// <param name="IsContinuation">Whether the line goes on from the one before it of the same source and process, because that one was cut.</param>
+/// <param name="DroppedLines">For a report that lines were dropped, how many; otherwise 0.</param>
+public readonly record struct HostLogEntry(
+    LogLevel Level,
+    ulong ThreadId,
+    string Text,
+    HostLineSource Source = HostLineSource.Host,
+    ulong Process = 0,
+    bool IsContinuation = false,
+    ulong DroppedLines = 0);

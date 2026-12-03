@@ -10,13 +10,16 @@
 
 #include <mach/mach.h>
 #include <mach/vm_map.h>
+#include <stdatomic.h>
 #include <stdbool.h>
 #include <stdint.h>
 #include <stdio.h>
+#include <string.h>
 #include <sys/mman.h>
 #include <unistd.h>
 
 #include "address_space.h"
+#include "log.h"
 #include "pp_check.h"
 #include "test_support.h"
 
@@ -128,11 +131,67 @@ static void walk_finds_a_writable_executable_page(void) {
     PP_CHECK_EQUAL(pp_shutdown(), PP_OK);
 }
 
+typedef struct blocked_log_t {
+    _Atomic(bool) open;
+    _Atomic(bool) walking;
+    _Atomic(bool) walked;
+    uint32_t map_lines;
+    bool totals;
+} blocked_log_t;
+
+// Holds the event thread until the test lets it go, so that the queue stays full.
+static void blocked_line(const pp_log_line_t *line, void *user_data) {
+    blocked_log_t *log = user_data;
+    while (!atomic_load(&log->open)) {
+        pp_sleep_milliseconds(1);
+    }
+    if (strncmp(line->text, "address map: ", strlen("address map: ")) == 0) {
+        log->map_lines++;
+        if (strstr(line->text, "max_address") != NULL) {
+            log->totals = true;
+        }
+    }
+}
+
+static void *walk_and_log(void *argument) {
+    const pp_thread_argument_t *thread = argument;
+    blocked_log_t *log = thread->context;
+    pp_address_map_t map;
+    atomic_store(&log->walking, true);
+    PP_CHECK(pp_address_map_walk(0U, true, &map));
+    atomic_store(&log->walked, true);
+    return NULL;
+}
+
+// With the queue full, a walk on a thread of its own waits for room, and its lines all arrive.
+static void logged_walk_waits_for_room(void) {
+    blocked_log_t log = {.open = false};
+    pp_start_host(NULL);
+    PP_CHECK_EQUAL(pp_set_log_callback(blocked_line, &log), PP_OK);
+    uint32_t filled = 0U;
+    while (pp_log(PP_LOG_INFO, "filler") == PP_OK) {
+        filled++;
+        PP_CHECK(filled < 100000U);
+    }
+    pthread_t thread;
+    pp_thread_argument_t argument;
+    pp_start_threads(&thread, &argument, 1U, walk_and_log, &log);
+    pp_wait_for_flag(&log.walking);
+    pp_sleep_milliseconds(200);
+    PP_CHECK(!atomic_load(&log.walked));
+    atomic_store(&log.open, true);
+    pp_join_thread(thread);
+    PP_CHECK_EQUAL(pp_shutdown(), PP_OK);
+    PP_CHECK(log.map_lines > 1U);
+    PP_CHECK(log.totals);
+}
+
 int main(int argc, char **argv) {
     static const pp_test_case_t cases[] = {
         {"writable_executable_pages_are_counted", writable_executable_pages_are_counted},
         {"writable_maximum_of_a_pool_view_is_counted", writable_maximum_of_a_pool_view_is_counted},
         {"walk_finds_a_writable_executable_page", walk_finds_a_writable_executable_page},
+        {"logged_walk_waits_for_room", logged_walk_waits_for_room},
     };
     return pp_run_case(argc, argv, cases, PP_CASE_COUNT(cases));
 }

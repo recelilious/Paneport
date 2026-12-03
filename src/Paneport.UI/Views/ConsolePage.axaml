@@ -1,0 +1,107 @@
+<!--
+SPDX-FileCopyrightText: 2026 recelilious and the Paneport contributors
+SPDX-License-Identifier: MIT
+-->
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:vm="using:Paneport.Core.ViewModels"
+             xmlns:sessions="using:Paneport.Core.Sessions"
+             x:Class="Paneport.UI.Views.ConsolePage"
+             x:DataType="vm:ConsoleViewModel">
+  <!--
+  The console of the device test flavor (stage S4.0.2): what is going on, the buttons that run a
+  Windows program, the reasons a run did not start, what the program wrote, and the summary of the
+  run. Every text wraps, so that the page fits a phone held upright. The main app does not have it.
+  -->
+  <UserControl.DataTemplates>
+    <DataTemplate DataType="vm:DiagnosticsRow">
+      <Grid Classes="row" ColumnDefinitions="Auto,*">
+        <TextBlock Classes="label" Text="{Binding Label}" />
+        <TextBlock Grid.Column="1" Text="{Binding Value}" TextWrapping="Wrap" />
+      </Grid>
+    </DataTemplate>
+  </UserControl.DataTemplates>
+
+  <ScrollViewer x:Name="Scroll" HorizontalScrollBarVisibility="Disabled">
+    <StackPanel Margin="16" MaxWidth="560" HorizontalAlignment="Left" Spacing="16">
+      <StackPanel Spacing="8">
+        <TextBlock x:Name="Status" FontWeight="SemiBold" Text="{Binding Status}" TextWrapping="Wrap" />
+        <TextBlock x:Name="Unavailable"
+                   Classes="warning"
+                   Text="{Binding UnavailableText}"
+                   TextWrapping="Wrap"
+                   IsVisible="{Binding UnavailableText, Converter={x:Static ObjectConverters.IsNotNull}}" />
+        <TextBlock x:Name="PrefixText" Classes="secondary" Text="{Binding PrefixText}" TextWrapping="Wrap" />
+        <Button x:Name="RunSampleButton"
+                HorizontalAlignment="Left"
+                Content="Run sample program"
+                Command="{Binding RunSampleCommand}" />
+
+        <StackPanel x:Name="JitOffer" Spacing="8" IsVisible="{Binding JitOfferVisible}">
+          <TextBlock x:Name="JitOfferText" Text="{Binding JitOfferText}" TextWrapping="Wrap" />
+          <Button x:Name="OpenJitSetupButton"
+                  HorizontalAlignment="Left"
+                  Content="Open JIT setup"
+                  Command="{Binding OpenJitSetupCommand}" />
+        </StackPanel>
+        <TextBlock x:Name="RelaunchMessage"
+                   Classes="warning"
+                   Text="{Binding RelaunchMessage}"
+                   TextWrapping="Wrap"
+                   IsVisible="{Binding RelaunchMessage, Converter={x:Static ObjectConverters.IsNotNull}}" />
+        <TextBlock x:Name="FailureText"
+                   Classes="error"
+                   Margin="0"
+                   Text="{Binding FailureText}"
+                   TextWrapping="Wrap"
+                   IsVisible="{Binding FailureText, Converter={x:Static ObjectConverters.IsNotNull}}" />
+        <WrapPanel>
+          <Button x:Name="TerminateButton"
+                  Margin="0,0,8,0"
+                  Content="Terminate"
+                  Command="{Binding TerminateCommand}" />
+          <Button x:Name="StopButton"
+                  Content="Stop session"
+                  Command="{Binding StopSessionCommand}" />
+        </WrapPanel>
+      </StackPanel>
+
+      <StackPanel Spacing="8">
+        <TextBlock Classes="section" Text="Programs" />
+        <ItemsControl x:Name="Programs" ItemsSource="{Binding Programs}">
+          <ItemsControl.ItemsPanel>
+            <ItemsPanelTemplate>
+              <StackPanel Spacing="8" />
+            </ItemsPanelTemplate>
+          </ItemsControl.ItemsPanel>
+          <ItemsControl.ItemTemplate>
+            <DataTemplate x:DataType="sessions:GuestProgram">
+              <Button Classes="title"
+                      Command="{Binding $parent[ItemsControl].((vm:ConsoleViewModel)DataContext).RunCommand}"
+                      CommandParameter="{Binding}"
+                      AutomationProperties.Name="{Binding Name}">
+                <StackPanel Spacing="4">
+                  <TextBlock Classes="name" Text="{Binding Name}" TextWrapping="Wrap" />
+                  <TextBlock Classes="secondary" Text="{Binding Description}" TextWrapping="Wrap" />
+                </StackPanel>
+              </Button>
+            </DataTemplate>
+          </ItemsControl.ItemTemplate>
+        </ItemsControl>
+      </StackPanel>
+
+      <StackPanel Spacing="8">
+        <TextBlock Classes="section" Text="Output" />
+        <SelectableTextBlock x:Name="OutputText"
+                             Classes="timeline"
+                             Text="{Binding Output}"
+                             TextWrapping="Wrap" />
+      </StackPanel>
+
+      <StackPanel x:Name="Summary" Spacing="8" IsVisible="{Binding SummaryVisible}">
+        <TextBlock Classes="section" Text="Summary" />
+        <ItemsControl x:Name="SummaryRows" ItemsSource="{Binding SummaryRows}" />
+      </StackPanel>
+    </StackPanel>
+  </ScrollViewer>
+</UserControl>

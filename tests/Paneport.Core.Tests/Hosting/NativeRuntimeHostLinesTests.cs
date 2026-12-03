@@ -1,0 +1,75 @@
+// SPDX-FileCopyrightText: 2026 recelilious and the Paneport contributors
+// SPDX-License-Identifier: MIT
+
+using Paneport.Core.Hosting;
+using Paneport.Core.Logging;
+using Paneport.Tests.Fakes;
+using Xunit;
+
+namespace Paneport.Core.Tests.Hosting;
+
+// The adapter hands the host's lines and events to the UI thread through one queue: in order with
+// each other, in batches, and with each line also in the log.
+public sealed class NativeRuntimeHostLinesTests
+{
+    private readonly FakeNativeHost _native = new();
+    private readonly FakeUiDispatcher _dispatcher = new();
+    private readonly RecordingLog _log = new();
+    private readonly NativeRuntimeHost _host;
+    private readonly List<string> _seen = [];
+
+    public NativeRuntimeHostLinesTests()
+    {
+        _host = new NativeRuntimeHost(_native, new HostAbiVersion(1, 4), _dispatcher, _log);
+        _host.LinesReceived += (_, lines) => _seen.AddRange(lines.Select(line => $"line:{line.Source}:{line.Text}"));
+        _host.EventReceived += (_, hostEvent) => _seen.Add($"event:{hostEvent.Kind}");
+        _host.Attach();
+    }
+
+    [Fact]
+    public void LinesAndEventsReachTheUiThreadInTheOrderTheHostSentThem()
+    {
+        var worker = new Thread(() =>
+        {
+            _native.LogHandler!(new HostLogEntry(LogLevel.Information, 5, "one", HostLineSource.GuestOutput, 3));
+            _native.EventHandler!(new HostEventInfo(3, 0, 3, 0));
+            _native.LogHandler!(new HostLogEntry(LogLevel.Warning, 5, "two", HostLineSource.GuestErrors, 3));
+            _native.LogHandler!(new HostLogEntry(LogLevel.Information, 5, "three", HostLineSource.Runtime));
+            _native.EventHandler!(new HostEventInfo(4, 1, 3, 0));
+        });
+        worker.Start();
+        worker.Join();
+        Assert.Empty(_seen);
+
+        _dispatcher.RunPending();
+
+        Assert.Equal(
+            ["line:GuestOutput:one", "event:3", "line:GuestErrors:two", "line:Runtime:three", "event:4"],
+            _seen);
+        Assert.Equal(2, _host.EventCount);
+        Assert.Equal(new HostEventInfo(4, 1, 3, 0), _host.LastEvent);
+    }
+
+    [Fact]
+    public void ManyLinesPostOneDrainAtATime()
+    {
+        for (var index = 0; index < 700; index++)
+        {
+            _native.LogHandler!(new HostLogEntry(LogLevel.Information, 5, $"{index}"));
+        }
+
+        Assert.Equal(1, _dispatcher.Pending);
+        _dispatcher.RunPending();
+        Assert.Equal(700, _seen.Count);
+    }
+
+    [Fact]
+    public void EachLineStillGoesToTheLog()
+    {
+        _native.LogHandler!(new HostLogEntry(LogLevel.Warning, 5, "to the log", HostLineSource.Runtime));
+
+        var line = Assert.Single(_log.Lines);
+        Assert.Equal(LogLevel.Warning, line.Level);
+        Assert.Equal("to the log", line.Message);
+    }
+}

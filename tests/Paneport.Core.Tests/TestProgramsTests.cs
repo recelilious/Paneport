@@ -1,0 +1,110 @@
+// SPDX-FileCopyrightText: 2026 recelilious and the Paneport contributors
+// SPDX-License-Identifier: MIT
+
+using System.Security.Cryptography;
+using System.Text;
+using Paneport.DeviceTest;
+using Xunit;
+
+namespace Paneport.Core.Tests;
+
+// The check of the bundled Windows test programs (tests/device/TestPrograms.cs).
+public sealed class TestProgramsTests : IDisposable
+{
+    private readonly string _folder = Directory.CreateTempSubdirectory("paneport-test-programs-").FullName;
+
+    public void Dispose() => Directory.Delete(_folder, recursive: true);
+
+    [Fact]
+    public void ReadsTheProgramsInThePagesOrder()
+    {
+        Put("threads.exe", "pool.exe", "console.exe", "extra.exe");
+
+        var programs = TestPrograms.Read(_folder);
+
+        Assert.Null(programs.Problem);
+        Assert.Equal(
+            ["console.exe", "threads.exe", "pool.exe requests", "pool.exe generated", "extra.exe"],
+            programs.Programs.Select(program => program.Name));
+        Assert.Equal("console.exe", programs.Sample?.Name);
+        Assert.Equal(["requests"], programs.Programs[2].Arguments);
+        Assert.Equal("pool.exe", programs.Programs[2].File);
+    }
+
+    [Fact]
+    public void AChangedProgramMakesTheListUnusable()
+    {
+        Put("console.exe", "seh.exe");
+        File.AppendAllText(Path.Combine(_folder, "seh.exe"), "x");
+
+        AssertUnusable("seh.exe differs from its SHA-256 in SHA256SUMS.");
+    }
+
+    [Fact]
+    public void AMissingProgramMakesTheListUnusable()
+    {
+        Put("console.exe", "seh.exe");
+        File.Delete(Path.Combine(_folder, "seh.exe"));
+
+        AssertUnusable("seh.exe is missing.");
+    }
+
+    [Theory]
+    [InlineData("not a hash")]
+    [InlineData("0000000000000000000000000000000000000000000000000000000000000000  ../console.exe")]
+    [InlineData("0000000000000000000000000000000000000000000000000000000000000000  ")]
+    public void AMalformedListIsUnusable(string line)
+    {
+        File.WriteAllText(Path.Combine(_folder, TestPrograms.SumsFile), line + "\n");
+
+        AssertUnusable("SHA256SUMS is malformed.");
+    }
+
+    [Fact]
+    public void ANameThatTheListRepeatsIsMalformed()
+    {
+        Put("console.exe");
+        var sums = Path.Combine(_folder, TestPrograms.SumsFile);
+        File.AppendAllText(sums, File.ReadAllText(sums));
+
+        AssertUnusable("SHA256SUMS is malformed.");
+    }
+
+    [Fact]
+    public void AnEmptyListNamesNoProgram()
+    {
+        Put();
+
+        AssertUnusable("SHA256SUMS names no program.");
+    }
+
+    [Fact]
+    public void ABuildWithoutProgramsSaysSo()
+    {
+        AssertUnusable("This build has no Windows test programs.");
+        Directory.Delete(_folder);
+        AssertUnusable("This build has no Windows test programs.");
+        Directory.CreateDirectory(_folder);
+    }
+
+    private void AssertUnusable(string problem)
+    {
+        var programs = TestPrograms.Read(_folder);
+        Assert.Equal(problem, programs.Problem);
+        Assert.Empty(programs.Programs);
+        Assert.Null(programs.Sample);
+    }
+
+    private void Put(params string[] names)
+    {
+        var sums = new StringBuilder();
+        foreach (var name in names)
+        {
+            var content = Encoding.ASCII.GetBytes(name);
+            File.WriteAllBytes(Path.Combine(_folder, name), content);
+            sums.Append(Convert.ToHexStringLower(SHA256.HashData(content))).Append("  ").Append(name).Append('\n');
+        }
+
+        File.WriteAllText(Path.Combine(_folder, TestPrograms.SumsFile), sums.ToString());
+    }
+}

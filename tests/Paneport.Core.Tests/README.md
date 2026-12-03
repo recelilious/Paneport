@@ -14,6 +14,7 @@ Tests of [Paneport.Core](../../src/Paneport.Core/README.md).
 | `SecretTests.cs` | The secret value type's text forms, and a log line that holds one, never contain the secret. |
 | `SettingsModelTests.cs`, `AppServicesTests.cs`, `SignedOutSteamServiceTests.cs` | The settings and locales, the services record, and the Steam stub. |
 | `PageViewModelTests.cs`, `ShellViewModelTests.cs` | Page loading and its failures; navigating to every page and back; choosing the marked section; and a newer navigation while a page loads, whose cancelled load ends quietly. |
+| `DeveloperMenuTests.cs` | The device test flavor's developer menu, compiled into this project: a page that cannot be made shows why instead of ending the app. |
 | `AppStartTests.cs` | The run starts once per process: the first start samples the memory timeline, starts its timer and loads the shell, and a later start, such as from a scene that iOS connected again, does nothing. |
 | `LibraryViewModelTests.cs`, `TitleViewModelTests.cs`, `TitleDetailsViewModelTests.cs` | Listing, choosing and showing titles, with exact download percentages. |
 | `SteamGateViewModelTests.cs` | S2.3.9: the Steam gate page over fake services: each sign-in, the password dropped at once, the code passed on, the QR challenge kept for drawing only, every step's result and its problem, status changes through the UI dispatcher while the page is shown, and the summary. |

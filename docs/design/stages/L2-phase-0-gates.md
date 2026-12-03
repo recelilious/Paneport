@@ -13,14 +13,14 @@ Back to the [development plan](../development-plan.md).
 | L2 | Phase 0 gates | Large | Planned | | |
 | S2.0.1 | Evidence index and record template | Small | Planned | | |
 | S2.0.2 | Gate metrics and results summary | Small | Planned | | |
-| M2.1 | Overlay gate | Medium | In progress | `feat/m2-1-overlay-gate` | 2026-12-03 |
-| S2.1.1 | Metal test pattern and frame pacing | Small | Planned | | |
-| S2.1.2 | Transparent overlay style | Small | Planned | | |
-| S2.1.3 | Pass-through hit testing | Small | Planned | | |
-| S2.1.4 | Touch routing and logger | Small | Planned | | |
-| S2.1.5 | Game view and overlay design document | Small | Planned | | |
-| S2.1.6 | Overlay gate page | Small | Planned | | |
-| S2.1.7 | Screenshot blend check | Small | Planned | | |
+| M2.1 | Overlay gate | Medium | Done | [#59](https://github.com/recelilious/Paneport/pull/59) | 2026-12-03 |
+| S2.1.1 | Metal test pattern and frame pacing | Small | Done | [#59](https://github.com/recelilious/Paneport/pull/59) | 2026-12-03 |
+| S2.1.2 | Transparent overlay style | Small | Done | [#59](https://github.com/recelilious/Paneport/pull/59) | 2026-12-03 |
+| S2.1.3 | Pass-through hit testing | Small | Done | [#59](https://github.com/recelilious/Paneport/pull/59) | 2026-12-03 |
+| S2.1.4 | Touch routing and logger | Small | Done | [#59](https://github.com/recelilious/Paneport/pull/59) | 2026-12-03 |
+| S2.1.5 | Game view and overlay design document | Small | Done | [#59](https://github.com/recelilious/Paneport/pull/59) | 2026-12-03 |
+| S2.1.6 | Overlay gate page | Small | Done | [#59](https://github.com/recelilious/Paneport/pull/59) | 2026-12-03 |
+| S2.1.7 | Screenshot blend check | Small | Done | [#59](https://github.com/recelilious/Paneport/pull/59) | 2026-12-03 |
 | M2.2 | Signal dispatcher | Medium | Done | [#27](https://github.com/recelilious/Paneport/pull/27) | 2026-11-17 |
 | S2.2.1 | Install, save and chain | Small | Done | [#27](https://github.com/recelilious/Paneport/pull/27) | 2026-11-17 |
 | S2.2.2 | Routing registries | Small | Done | [#27](https://github.com/recelilious/Paneport/pull/27) | 2026-11-17 |

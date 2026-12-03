@@ -75,6 +75,17 @@ git -C "$source" submodule update --init --depth 1 -- include/native/directx
 
 commit=$(git -C "$source" rev-parse HEAD)
 say "DXMT fork at $commit, for $platform"
+
+# xcrun metal records the absolute path of each Metal source in the AIR that the shader converter
+# embeds, whatever path Meson gives it, and the scan of the apps fails on this checkout's path
+# (C-0009 section 6). So Meson builds from a copy of the fork in a fixed folder that names no
+# machine and is the same on every one; two builds of DXMT on one Mac cannot run at once. The
+# version that DXMT prints still comes from the fork's history, through GIT_DIR.
+copy=/tmp/paneport-dxmt-source
+git_dir=$(git -C "$source" rev-parse --absolute-git-dir)
+rm -rf "$copy"
+mkdir -p "$copy"
+(cd "$source" && tar --exclude .git -cf - .) | (cd "$copy" && tar -xf -)
 say "meson $(meson --version); ninja $(ninja --version); $(xcrun metal --version | head -n 1)"
 
 pe_check="$repo/eng/mac/check-pe-modules.sh"
@@ -134,14 +145,14 @@ fi
 rm -rf "$work" "$out"
 mkdir -p "$work" "$out"
 started=$(date +%s)
-if ! meson setup "$@" "-Dnative_llvm_path=$llvm" --buildtype release "$work" "$source" \
+if ! GIT_DIR="$git_dir" meson setup "$@" "-Dnative_llvm_path=$llvm" --buildtype release "$work" "$copy" \
     > "$work/../setup.log" 2>&1; then
     tail -n 60 "$work/../setup.log" >&2
     fail "Meson's setup failed; the end of its output is above."
 fi
 # Which link arguments Meson's tests refused, since a refused one is left out without a word.
 grep -E 'supports link arguments? .*: NO' "$work/../setup.log" | sed 's/^/build-dxmt: /' || true
-if ! ninja -C "$work" -j "$jobs" > "$work/../build.log" 2>&1; then
+if ! GIT_DIR="$git_dir" ninja -C "$work" -j "$jobs" > "$work/../build.log" 2>&1; then
     grep -n -E 'error:|undefined symbol|Undefined symbols' "$work/../build.log" | head -n 60 >&2 || true
     tail -n 40 "$work/../build.log" >&2
     fail "the build failed; its first errors and the end of its output are above."
@@ -149,16 +160,20 @@ fi
 say "built in $(($(date +%s) - started)) s"
 
 # The paths below a home or temporary folder that a file still names, for the log, as in
-# eng/mac/build-fex.sh, with the text around each path of this checkout. What is left should come
-# from llvm-mingw's prebuilt C++ runtime, which its own release build compiled; the scan of the
-# apps decides (docs/design/release-engineering.md section 9.5).
+# eng/mac/build-fex.sh. What is left comes from llvm-mingw's prebuilt C++ runtime and mingw-w64's
+# runtime, which llvm-mingw's own release build compiled on a GitHub runner; the scan of the apps
+# decides (docs/design/release-engineering.md section 9.5). A path of this checkout fails, with
+# the text around it, since no allow-list entry can excuse it.
 report_paths() {
     local file=$1 label=$2 pattern
-    LC_ALL=C grep -a -o -E '(/Users/|/home/|/var/folders/|/private/var/|[A-Za-z]:[\][Uu]sers[\])[A-Za-z0-9_./+-]+' "$file" \
-        | sort -u | sed "s|^|build-dxmt: $label names the path |" || true
+    LC_ALL=C grep -a -o -i -E '[ -~]{0,40}([a-z]:[\/]+(users|documents and settings)[\/]+[^\/ "<>|:*?]+|/users/[^/ "<>]+|/home/[^/ "<>]+|/var/folders/[^ "<>]+|/private/var/[^ "<>]+)[ -~]{0,40}' "$file" \
+        | sort -u | sed "s|^|build-dxmt: $label names a path in: |" || true
     pattern=$(printf '%s' "$repo" | sed 's/[.[\*^$()+?{|]/\&/g')
-    LC_ALL=C grep -a -o -E "[ -~]{0,60}$pattern[ -~]{0,100}" "$file" | sort -u \
-        | sed "s|^|build-dxmt: $label holds this checkout's path in: |" || true
+    if LC_ALL=C grep -a -q -E "$pattern" "$file"; then
+        LC_ALL=C grep -a -o -E "[ -~]{0,60}$pattern[ -~]{0,100}" "$file" | sort -u \
+            | sed "s|^|build-dxmt: $label holds this checkout's path in: |" >&2 || true
+        fail "$label holds this checkout's path $repo; see above."
+    fi
 }
 
 # winemetal.so: arm64 code for the platform, and an install name that package-wine-frameworks.sh

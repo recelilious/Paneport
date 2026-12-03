@@ -336,6 +336,7 @@
         { "repository": "external/Paneport-wine/libs/tiff/libtiff/tif_hash_set.c", "lines": [1, 27] },
         { "repository": "external/Paneport-wine/libs/tiff/libtiff/tif_lzw.c", "lines": [1444, 1463] }
       ],
+      "credit": "This product includes software developed by the University of California, Berkeley.",
       "note": "The libtiff license of Wine's libs/tiff, with the two files that add the names of Greg Ward Larson and Pixar (tif_luv.c and tif_pixarlog.c), the MIT notice of tif_hash_set.c and tif_hash_set.h, and the notice of the University of California in tif_lzw.c, whose acknowledgment that the University of California, Berkeley developed the software is kept here (C-0003 section 6; for advertising materials Paneport relies on the University's withdrawal of its advertising clause). tif_fax3.c says that it derives, with permission, from Frank Cringle's code, with no license text."
     },
     "libxml2": {
@@ -388,6 +389,7 @@
         { "repository": "external/Paneport-wine/libs/ldap/libldap/modrdn.c", "lines": [1, 25] },
         { "repository": "external/Paneport-wine/libs/ldap/include/ldap_queue.h", "lines": [1, 55] }
       ],
+      "credit": "This product includes software developed by the University of California, Berkeley and its contributors, and by the University of Michigan at Ann Arbor.",
       "note": "The OpenLDAP Public License 2.8 of Wine's libs/ldap and its COPYRIGHT, which holds the University of Michigan's notice (the notice is preserved and due credit is given to the University of Michigan at Ann Arbor), the notice of Juan C. Gomez in libldap/modrdn.c, and the four-clause BSD text of the University of California in include/ldap_queue.h, whose acknowledgment is kept, under the University's withdrawal of its advertising clause (C-0003 section 6)."
     },
     "SymCrypt": {

@@ -50,10 +50,10 @@ Back to the [development plan](../development-plan.md).
 | S2.4.5 | The record on Diagnostics | Small | Planned | | |
 | S2.4.6 | Developer page of exception probes | Small | Planned | | |
 | S2.4.7 | Managed exception record design document | Small | In progress: in #52, which merges after #51 | [#52](https://github.com/recelilious/Paneport/pull/52) | 2026-11-27 |
-| M2.5 | Simulator walk | Medium | In progress | `feat/m2-5-simulator-walk` | 2026-12-03 |
-| S2.5.1 | Simulator builds of the host and the test flavor | Small | In progress | `feat/m2-5-simulator-walk` | 2026-12-03 |
-| S2.5.2 | The page walk | Small | In progress | `feat/m2-5-simulator-walk` | 2026-12-03 |
-| S2.5.3 | The runner and the steps of the `ios` job | Small | In progress | `feat/m2-5-simulator-walk` | 2026-12-03 |
+| M2.5 | Simulator walk | Medium | Done | [#64](https://github.com/recelilious/Paneport/pull/64) | 2026-12-03 |
+| S2.5.1 | Simulator builds of the host and the test flavor | Small | Done | [#64](https://github.com/recelilious/Paneport/pull/64) | 2026-12-03 |
+| S2.5.2 | The page walk | Small | Done | [#64](https://github.com/recelilious/Paneport/pull/64) | 2026-12-03 |
+| S2.5.3 | The runner and the steps of the `ios` job | Small | Done | [#64](https://github.com/recelilious/Paneport/pull/64) | 2026-12-03 |
 
 ## L2 Phase 0 gates
 
@@ -780,4 +780,4 @@ Out: the main app, which has the same pages but no walk; pages that only another
   - **The stack.** The stage was first built on #33 and then moved onto L3's branch (#62), so that the walk opens the Steam gate, Overlay gate, JIT setup and JIT self-test pages.
   - **The first run of the pull request** [47080097182](https://github.com/recelilious/Paneport/actions/runs/47080097182) (#877): six planted pages failed as they must, 12 of 13 pages passed, among them the Steam gate, JIT setup and JIT self-test pages, and the Overlay gate's page failed with "its view was not laid out". Opening that page starts its run, which hides the shell, so the walk could never see the page. The walk now lets that run start, judges the overlay and its status, and ends it with Done.
   - **The review** at 0feb70f had two medium and two low findings. The fixes are the Overlay gate's run, a limit for the page that blocks the UI thread that counts from its opening, a failure of the Signal gate page whose dispatcher was not checked, and a failure of a walk that opened no page of the developer menu.
-  - **Left.** The next run, which first runs the new check, and the merge.
+  - **Left.** The merge, which needs the `ios` job with this walk green.

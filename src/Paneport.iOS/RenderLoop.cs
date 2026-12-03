@@ -17,6 +17,10 @@ namespace Paneport.IOS;
 // handler, which Metal calls on a thread of its own.
 internal sealed class RenderLoop
 {
+    // NextDrawable can block the main thread for up to a second each time, so a layer that never
+    // gives a drawable must not be asked for long.
+    private const int MaximumMissedDrawables = 5;
+
     private readonly GameView _view;
     private readonly FrameStatistics _statistics;
     private readonly ILog _log;
@@ -32,6 +36,7 @@ internal sealed class RenderLoop
     private bool _presentedUnavailable;
     private (int Width, int Height) _size;
     private int _generation;
+    private int _missedDrawables;
 
     public RenderLoop(GameView view, FrameStatistics statistics, ILog log)
     {
@@ -99,6 +104,7 @@ internal sealed class RenderLoop
         _renderer = renderer;
         _size = (0, 0);
         _presentedUnavailable = false;
+        _missedDrawables = 0;
         FailureType = null;
         try
         {
@@ -264,6 +270,8 @@ internal sealed class RenderLoop
         link.Paused = !run;
         if (!run)
         {
+            _missedDrawables = 0;
+
             // A pause ends the sequence of frame times; a handler that arrives later is stale.
             Interlocked.Increment(ref _generation);
             _statistics.Pause();
@@ -322,12 +330,21 @@ internal sealed class RenderLoop
 
     private void Frame(IGameRenderer renderer, CAMetalLayer layer, IMTLCommandQueue queue, double targetTime)
     {
-        // NextDrawable can wait for up to a second and return nothing: the frame is skipped.
+        // NextDrawable can wait for up to a second and return nothing: the frame is skipped, and
+        // several in a row end the loop through Fail.
         var drawable = layer.NextDrawable();
         if (drawable is null)
         {
+            _missedDrawables++;
+            if (_missedDrawables >= MaximumMissedDrawables)
+            {
+                throw new TimeoutException("The layer gave no drawable.");
+            }
+
             return;
         }
+
+        _missedDrawables = 0;
 
         IMTLCommandBuffer? buffer = null;
         IMTLTexture? texture = null;

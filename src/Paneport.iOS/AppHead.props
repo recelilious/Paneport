@@ -103,6 +103,16 @@ SPDX-License-Identifier: MIT
                     Link="wine/%(RecursiveDir)%(Filename)%(Extension)" />
   </ItemGroup>
 
+  <!--
+  The list of iOS builds on which JIT was verified (C-0006 section 6, docs/design/jit.md section 9)
+  ships as compat/ios-builds.json, which the JIT setup screen reads at launch. It is a bundle
+  resource, linked into a folder of its own as the Wine bundle is.
+  -->
+  <ItemGroup>
+    <BundleResource Include="$(MSBuildThisFileDirectory)../../compat/ios-builds.json"
+                    Link="compat/ios-builds.json" />
+  </ItemGroup>
+
   <Target Name="PaneportRequireWineBundle" BeforeTargets="BeforeBuild"
           Condition="'$(GITHUB_ACTIONS)' == 'true' And !Exists('$(PaneportWineBundleDir)/Frameworks/wine_ntdll.framework/wine_ntdll')">
     <Error Text="The app embeds the Wine runtime, and $(PaneportWineBundleDir) holds none. Run eng/mac/package-wine-frameworks.sh first." />

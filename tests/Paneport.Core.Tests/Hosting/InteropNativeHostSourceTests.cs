@@ -3,6 +3,7 @@
 
 using System.Text.RegularExpressions;
 using Paneport.Core.Diagnostics;
+using Paneport.Core.Jit;
 using Xunit;
 
 namespace Paneport.Core.Tests.Hosting;
@@ -26,6 +27,10 @@ public sealed class InteropNativeHostSourceTests
     private static readonly (string Binding, string AddedIn)[] s_laterBindings =
     [
         ("ReadDeviceModel", nameof(DeviceModel) + "." + nameof(DeviceModel.AddedIn)),
+        ("GetJitStatus", nameof(JitStatus) + "." + nameof(JitStatus.AddedIn)),
+        ("SetJitEnablerOpened", nameof(JitStatus) + "." + nameof(JitStatus.AddedIn)),
+        ("NoteJitForeground", nameof(JitStatus) + "." + nameof(JitStatus.AddedIn)),
+        ("RequestJitPool", nameof(JitStatus) + "." + nameof(JitStatus.AddedIn)),
     ];
 
     public static TheoryData<string, string> LaterBindings { get; } = new(s_laterBindings);
@@ -36,7 +41,8 @@ public sealed class InteropNativeHostSourceTests
     {
         var source = Source();
 
-        var guarded = $@"=>\s*HostExports\.Call\(\s*{Regex.Escape(addedIn)}\s*,\s*\(\)\s*=>\s*Call\(\s*NativeHost\.{binding}\s*\)\s*\)";
+        // The call is a method group, or a lambda that passes the arguments on.
+        var guarded = $@"HostExports\.Call\(\s*{Regex.Escape(addedIn)}\s*,\s*\(\)\s*=>\s*Call\(\s*(?:NativeHost\.{binding}|\(\)\s*=>\s*NativeHost\.{binding}\([^)]*\))\s*\)\s*\)";
         Assert.Single(Regex.Matches(source, guarded));
         Assert.Single(Regex.Matches(source, $@"\bNativeHost\.{binding}\b"));
     }

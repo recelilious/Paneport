@@ -32,9 +32,10 @@ internal sealed class SceneDelegate : UIResponder, IUIWindowSceneDelegate
     }
 
     // UIKit calls it when the scene returns from the background, and also once when the scene
-    // connects (Apple's scene life cycle). Today nothing listens that early: the Steam service
-    // subscribes only when the Steam gate page first opens. A stage that subscribes at launch must
-    // expect that first call, which is no return from the background.
+    // connects (Apple's scene life cycle). The JIT flow listens from launch, and that first call
+    // only has the host read the debugger flags, which is harmless. The Steam service subscribes
+    // only when the Steam gate page first opens. Another stage that subscribes at launch must expect
+    // the first call, which is no return from the background.
     [Export("sceneWillEnterForeground:")]
     public void WillEnterForeground(UIScene scene) => AppDelegate.Composition?.Lifecycle.NotifyEnteredForeground();
 }

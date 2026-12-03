@@ -3,6 +3,8 @@
 
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
+using Paneport.Core.Diagnostics;
+using Paneport.Core.Jit;
 using Paneport.Core.Logging;
 using Paneport.Core.Settings;
 using Paneport.Core.Steam;
@@ -16,19 +18,38 @@ public sealed partial class SettingsViewModel : PageViewModel
 {
     private readonly ISettingsStore _store;
     private readonly ISteamService _steam;
+    private readonly JitFlow _jit;
+    private readonly DiagnosticsSources _diagnostics;
+    private readonly INavigator _navigator;
     private AppSettings _settings = AppSettings.Default;
 
     /// <summary>Creates the page.</summary>
     /// <param name="store">The settings store that the page reads and writes.</param>
     /// <param name="steam">The Steam service, whose sign-in state the page shows.</param>
+    /// <param name="jit">The JIT flow, whose state the page shows.</param>
+    /// <param name="diagnostics">What the JIT setup page reads besides the flow.</param>
+    /// <param name="navigator">Opens the JIT setup page.</param>
     /// <param name="log">The log.</param>
-    public SettingsViewModel(ISettingsStore store, ISteamService steam, ILog log)
+    public SettingsViewModel(
+        ISettingsStore store,
+        ISteamService steam,
+        JitFlow jit,
+        DiagnosticsSources diagnostics,
+        INavigator navigator,
+        ILog log)
         : base(log)
     {
         ArgumentNullException.ThrowIfNull(store);
         ArgumentNullException.ThrowIfNull(steam);
+        ArgumentNullException.ThrowIfNull(jit);
+        ArgumentNullException.ThrowIfNull(diagnostics);
+        ArgumentNullException.ThrowIfNull(navigator);
         _store = store;
         _steam = steam;
+        _jit = jit;
+        _diagnostics = diagnostics;
+        _navigator = navigator;
+        JitStateText = JitTexts.State(jit.Status);
     }
 
     /// <summary>Gets the page's heading.</summary>
@@ -55,12 +76,28 @@ public sealed partial class SettingsViewModel : PageViewModel
     /// <summary>Gets whether the user is signed in to Steam, as text.</summary>
     public string SteamAccountText => _steam.SignInState == SteamSignInState.SignedIn ? "Signed in" : "Signed out";
 
+    /// <summary>Gets the JIT state in plain words with the contract's name; it follows the JIT flow while the page is shown.</summary>
+    [ObservableProperty]
+    public partial string JitStateText { get; private set; }
+
+    /// <inheritdoc />
+    protected override void OnShown()
+    {
+        _jit.Changed += OnJitChanged;
+        JitStateText = JitTexts.State(_jit.Status);
+    }
+
+    /// <inheritdoc />
+    protected override void OnHidden() => _jit.Changed -= OnJitChanged;
+
     /// <inheritdoc />
     protected override async Task OnLoadAsync(CancellationToken cancellationToken)
     {
         _settings = await _store.LoadAsync(cancellationToken);
         SelectedLocale = LocaleOption.Find(_settings.Locale);
     }
+
+    private void OnJitChanged(object? sender, EventArgs e) => JitStateText = JitTexts.State(_jit.Status);
 
     partial void OnSelectedLocaleChanged(LocaleOption? value)
     {
@@ -74,6 +111,13 @@ public sealed partial class SettingsViewModel : PageViewModel
         _settings = _settings with { Locale = value.Tag };
         SaveCommand.Execute(null);
     }
+
+    /// <summary>Opens the JIT setup page.</summary>
+    /// <param name="cancellationToken">Cancels the page's load.</param>
+    /// <returns>A task that completes when the page is shown.</returns>
+    [RelayCommand]
+    private Task OpenJitSetupAsync(CancellationToken cancellationToken) =>
+        _navigator.PushAsync(new JitSetupViewModel(_jit, _diagnostics.Device, _diagnostics.Memory, Log), cancellationToken);
 
     /// <summary>Saves the settings as the page shows them.</summary>
     /// <param name="cancellationToken">Cancels the save.</param>

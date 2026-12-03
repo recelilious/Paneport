@@ -3,6 +3,7 @@
 
 using Paneport.Core.Diagnostics;
 using Paneport.Core.Hosting;
+using Paneport.Core.Jit;
 
 namespace Paneport.Tests.Fakes;
 
@@ -89,6 +90,32 @@ internal sealed class FakeNativeHost : INativeHost
     public string ReadDeviceModel() => HostExports.Call(
         DeviceModel.AddedIn,
         () => Version.Minor >= DeviceModel.AddedIn.Minor ? Model : throw new EntryPointNotFoundException("pp_device_get_model"));
+
+    // The JIT group is in interface 1.3, so an older host lacks these functions and the bindings'
+    // call throws EntryPointNotFoundException, which HostExports turns into a NativeHostException.
+    public JitStatus JitStatus { get; set; }
+
+    public JitStatus GetJitStatus() => HostExports.Call(JitStatus.AddedIn, () => JitGroup(nameof(GetJitStatus), () => JitStatus));
+
+    public void SetJitEnablerOpened(bool opened) =>
+        HostExports.Call(JitStatus.AddedIn, () => JitGroup($"{nameof(SetJitEnablerOpened)}({opened})", () => true));
+
+    public void NoteJitForeground() =>
+        HostExports.Call(JitStatus.AddedIn, () => JitGroup(nameof(NoteJitForeground), () => true));
+
+    public void RequestJitPool(uint sizeMiB) =>
+        HostExports.Call(JitStatus.AddedIn, () => JitGroup($"{nameof(RequestJitPool)}({sizeMiB})", () => true));
+
+    private T JitGroup<T>(string call, Func<T> result)
+    {
+        if (Version.Minor < JitStatus.AddedIn.Minor)
+        {
+            throw new EntryPointNotFoundException(call);
+        }
+
+        Record(call);
+        return result();
+    }
 
     private void Record(string call)
     {

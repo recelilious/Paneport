@@ -3,15 +3,20 @@
 
 using Paneport.Core;
 using Paneport.Core.Diagnostics;
+using Paneport.Core.Jit;
 using Paneport.Core.Storage;
+using Paneport.Core.ViewModels;
 
 namespace Paneport.Tests.Fakes;
 
 // One fake for each service the shell needs, so that a test can set them up and check them after.
 internal sealed class FakeServices
 {
+    private JitFlow? _jit;
+
     public FakeServices()
     {
+        UrlOpener = new FakeUrlOpener(Host);
         Memory = new MemoryMonitor(Host, Device, Time, Log);
     }
 
@@ -33,6 +38,15 @@ internal sealed class FakeServices
 
     public MemoryMonitor Memory { get; }
 
+    public FakeUrlOpener UrlOpener { get; }
+
+    // The iOS builds that count as verified; set it before the first use of Jit.
+    public VerifiedIosBuilds VerifiedBuilds { get; set; } = VerifiedIosBuilds.Empty;
+
+    // The JIT flow, made on first use, so that a test can set the host's status and the verified
+    // builds first. Its bundle identifier and process identifier are test values.
+    public JitFlow Jit => _jit ??= new JitFlow(Host, UrlOpener, VerifiedBuilds, "com.example.test", 4242, Time, Log);
+
     public BuildStamp Build { get; set; } = new(
         Commit: "0123456789abcdef0123456789abcdef01234567",
         Version: "0.1.0 (7)",
@@ -51,6 +65,10 @@ internal sealed class FakeServices
     public DiagnosticsSources ToDiagnosticsSources() =>
         new(Memory, Device, Build, Entitlements, CrashRecords, () => Folders);
 
+    // The Settings page over these fakes, with the navigator that opens the JIT setup page.
+    public SettingsViewModel ToSettingsViewModel(INavigator navigator) =>
+        new(Settings, Steam, Jit, ToDiagnosticsSources(), navigator, Log);
+
     public AppServices ToAppServices() =>
-        new(Host, Library, Steam, Settings, Tokens, Log, ToDiagnosticsSources());
+        new(Host, Library, Steam, Settings, Tokens, Log, ToDiagnosticsSources(), Jit);
 }

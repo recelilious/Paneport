@@ -12,7 +12,8 @@ The Avalonia views, styles and in-game overlay controls that the desktop and iOS
 | `App.axaml`, `App.axaml.cs` | The application class with the Fluent theme, the shell's styles, the style that makes the root of an embedded view transparent, and the data templates that match each page view model to its view. Each head creates its own application lifetime and its own top-level view, because the desktop head shows a window and the iOS head shows a single main view. |
 | `Views/MainView.axaml` | The shell's view: the navigation bar, the Back button and heading, and the page shown. Each head hosts it as its main view. |
 | `Views/LibraryPage.axaml`, `Views/TitleDetailsPage.axaml` | The Library page, which lists the titles, and the Title details page. |
-| `Views/SettingsPage.axaml`, `Views/DiagnosticsPage.axaml` | The Settings page and the Diagnostics page. |
+| `Views/SettingsPage.axaml`, `Views/DiagnosticsPage.axaml` | The Settings page, with its JIT block, and the Diagnostics page. |
+| `Views/JitSetupPage.axaml` | The JIT setup page: the steps, the Enable JIT button, the state with a progress bar, the failure reason, the foreign-debugger message, the unverified-build warning and the figures of the evidence record. Settings opens it. |
 | `Views/SteamGatePage.axaml` | The Steam gate page of L2 steps 16 to 28, which only the developer entries of the heads open (M2.3). |
 | `Controls/QrCodeView.cs` | Draws a text as a QR code with Net.Codecrete.QrCodeGenerator, black on white inside the quiet zone, and never shows the text (plan decision D13). |
 | `Views/ScreenView.cs` | The one content of the iOS head's Avalonia view: the opaque shell with the safe area as padding, or an overlay over the game view, with no background of its own ([game-view-and-overlay.md](../../docs/design/game-view-and-overlay.md) section 2). |

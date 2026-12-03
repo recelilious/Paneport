@@ -28,6 +28,9 @@ SPDX-License-Identifier: MIT
     <DataTemplate DataType="vm:SteamGateViewModel">
       <views:SteamGatePage />
     </DataTemplate>
+    <DataTemplate DataType="vm:JitSetupViewModel">
+      <views:JitSetupPage />
+    </DataTemplate>
   </Application.DataTemplates>
 
   <Application.Styles>

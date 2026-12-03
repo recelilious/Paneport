@@ -22,8 +22,8 @@ The domain model, the view models, the settings, the compatibility database read
 | `Gates/` | The verdict of the signal gate, with the criteria of L2 step 13, the hang threshold and the heartbeat |
 | `Display/` | The frame statistics of the render loop: the presented times, and their summary with the median and the 1% low |
 | `Input/` | The touches of the game view and the overlay: their owner, phase and position, the observer interface, and the ledger that counts swallowed and lost touches |
-| `Jit/` | The request with which the app asks StikDebug for JIT: the URL that names StikDebug's built-in script with the app's bundle identifier and process identifier (C-0006 section 3 step 2) |
-| `ViewModels/` | The shell, its navigation and the Library, Title details, Settings and Diagnostics pages, made with the CommunityToolkit.Mvvm generators |
+| `Jit/` | The request with which the app asks StikDebug for JIT: the URL that names StikDebug's built-in script with the app's bundle identifier and process identifier (C-0006 section 3 step 2); the JIT state, failure and status that mirror the host's; the URL opener interface; `JitFlow`, which opens StikDebug, follows the state and asks for the pool; and the list of verified iOS builds with its strict reader |
+| `ViewModels/` | The shell, its navigation and the Library, Title details, Settings, Diagnostics and JIT setup pages, made with the CommunityToolkit.Mvvm generators |
 | `AppServices.cs` | The services that an app head provides to the shell |
 | `AppStart.cs` | The start of the run, once per process: the memory timeline's first sample and timer, then the shell's first load |
 

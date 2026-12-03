@@ -39,6 +39,7 @@ SPDX-License-Identifier: MIT
     <None Include="..\..\compat\titles\*.json;..\..\compat\titles\README.md" LinkBase="Repository\compat\titles" CopyToOutputDirectory="PreserveNewest" />
     <None Include="..\..\docs\design\compat-db.md" Link="Repository\docs\design\compat-db.md" CopyToOutputDirectory="PreserveNewest" />
     <None Include="..\..\docs\contracts\C-0004-architecture-and-layout.md" Link="Repository\docs\contracts\C-0004-architecture-and-layout.md" CopyToOutputDirectory="PreserveNewest" />
+    <None Include="..\..\compat\ios-builds.json" Link="Repository\compat\ios-builds.json" CopyToOutputDirectory="PreserveNewest" />
     <None Include="..\..\src\Paneport.iOS\InteropNativeHost.cs" Link="Repository\src\Paneport.iOS\InteropNativeHost.cs" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
 </Project>

@@ -449,8 +449,8 @@ static void check_pool(run_t *run) {
 // executable page lies outside the pool's execute views, the images that the system's loader
 // mapped and the memory that the system shares between processes; this is the check that does
 // not rely on the fork's own counters. No page is writable and executable at once, the pool's
-// views included, and none of the views keeps the write bit in its maximum protection (C-0006
-// section 1.2). In the small map, the session left the host its room
+// views included, and none of the executable pages of the views keeps the write bit in its
+// maximum protection (C-0006 section 1.2). In the small map, the session left the host its room
 // below the limit.
 static void check_addresses(run_t *run) {
     if (!run->paths->pool) {
@@ -494,7 +494,7 @@ static void check_addresses(run_t *run) {
     }
     if (map.pool_max_writable_pages != 0U) {
         fail(run,
-             "%llu pages of the pool's execute views could be made writable, because their "
+             "%llu executable pages of the pool's views could be made writable, because their "
              "maximum protection allows it",
              (unsigned long long)map.pool_max_writable_pages);
     }

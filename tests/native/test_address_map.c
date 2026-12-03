@@ -71,8 +71,22 @@ static void writable_maximum_of_a_pool_view_is_counted(void) {
                               PAGE);
     PP_CHECK_EQUAL(partly.pool_max_writable_pages, 1U);
     pp_address_map_t ordinary = {0};
-    pp_address_map_add_region(&ordinary, PLANTED, 4U * PAGE, false, READ_WRITE, ALL, 0U, PAGE);
+    pp_address_map_add_region(&ordinary, PLANTED, 4U * PAGE, false, READ_EXECUTE, ALL, 0U, PAGE);
     PP_CHECK_EQUAL(ordinary.pool_max_writable_pages, 0U);
+
+    // The data pages of an image in the pool, which the fork maps as ordinary memory in place
+    // of the view's pages: readable and writable, not executable, and a maximum that allows
+    // writing and executing. They are not code, so they pass; the same pages made executable
+    // fail.
+    pp_address_map_t data = {0};
+    pp_address_map_add_region(&data, PLANTED, 4U * PAGE, false, READ_WRITE, ALL, 4U * PAGE, PAGE);
+    PP_CHECK_EQUAL(data.pool_max_writable_pages, 0U);
+    PP_CHECK_EQUAL(data.wx_pages, 0U);
+    PP_CHECK_EQUAL(data.exec_pages, 0U);
+    pp_address_map_t made_executable = {0};
+    pp_address_map_add_region(&made_executable, PLANTED, 4U * PAGE, false, READ_EXECUTE, ALL,
+                              4U * PAGE, PAGE);
+    PP_CHECK_EQUAL(made_executable.pool_max_writable_pages, 4U);
 
     // A view with its maximum lowered, as the pool maps it, does not.
     pp_address_map_t lowered = {0};
@@ -84,6 +98,8 @@ static void writable_maximum_of_a_pool_view_is_counted(void) {
 // Maps memory that is writable and executable at once, as the kernel allows it for a mapping
 // that asks to hold JIT code. Returns NULL when this system gives none.
 static void *map_writable_executable(size_t size) {
+    // The test plants exactly the mapping that the analyzer warns about.
+    // NOLINTNEXTLINE(clang-analyzer-security.MmapWriteExec)
     void *memory = mmap(NULL, size, PROT_READ | PROT_WRITE | PROT_EXEC,
                         MAP_PRIVATE | MAP_ANON | MAP_JIT, -1, 0);
     return memory == MAP_FAILED ? NULL : memory;

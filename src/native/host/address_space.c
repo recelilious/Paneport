@@ -39,9 +39,10 @@ void pp_address_space_reserve_early(void) {
         // mapping of its image, and native code never lives here (it goes to the pool), so the
         // range can never become executable, nor writable and executable at once.
         vm_address_t address = (vm_address_t)PP_ADDRESS_EXE_BASE;
-        const kern_return_t result = vm_map(
-            mach_task_self(), &address, (vm_size_t)size, 0U, VM_FLAGS_FIXED, MEMORY_OBJECT_NULL,
-            0U, FALSE, VM_PROT_NONE, VM_PROT_READ | VM_PROT_WRITE, VM_INHERIT_NONE);
+        const kern_return_t result =
+            vm_map(mach_task_self(), &address, (vm_size_t)size, 0U, VM_FLAGS_FIXED,
+                   MEMORY_OBJECT_NULL, 0U, FALSE, VM_PROT_NONE, VM_PROT_READ | VM_PROT_WRITE,
+                   VM_INHERIT_NONE);
         if (result == KERN_SUCCESS) {
             atomic_store(&s_reserved_size, size);
             return;
@@ -190,9 +191,11 @@ void pp_address_map_add_region(pp_address_map_t *map, uint64_t start, uint64_t s
         }
     }
     // The pool's execute views have their maximum protection lowered (jit_map.c), so that
-    // nothing can make them writable later. A view that kept the write bit in its maximum is
-    // not what the pool maps.
-    if (((unsigned)max_protection & (unsigned)VM_PROT_WRITE) != 0U) {
+    // nothing can make them writable later. An executable page of a view that kept the write
+    // bit in its maximum is not what the pool maps. The pages that are not executable are
+    // not counted: the fork replaces the data pages of an image in the pool with ordinary
+    // memory, readable and writable, whose maximum allows everything, and they are no code.
+    if (executable && ((unsigned)max_protection & (unsigned)VM_PROT_WRITE) != 0U) {
         map->pool_max_writable_pages += pool / page_size;
     }
 }
@@ -275,12 +278,9 @@ bool pp_address_map_walk(uint64_t limit, bool log_regions, pp_address_map_t *map
         const bool shared = depth != 0U;
         map->regions++;
         count_free(map, last_end, start, free_limit);
-        // The bytes in the pool's execute views matter when the region is executable, and when
-        // its maximum protection allows writing, which the views' do not.
+        // The bytes in the pool's execute views matter only for an executable region.
         const bool executable = ((unsigned)info.protection & (unsigned)VM_PROT_EXECUTE) != 0U;
-        const bool max_writable = ((unsigned)info.max_protection & (unsigned)VM_PROT_WRITE) != 0U;
-        const uint64_t pool =
-            executable || max_writable ? pool_overlap(start, start + (uint64_t)size) : 0U;
+        const uint64_t pool = executable ? pool_overlap(start, start + (uint64_t)size) : 0U;
         pp_address_map_add_region(map, start, (uint64_t)size, shared, (int)info.protection,
                                   (int)info.max_protection, pool, page_size);
         if (log_regions) {

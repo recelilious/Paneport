@@ -73,9 +73,11 @@ typedef struct pp_address_map_t {
     uint64_t first_other_address;
     uint64_t first_other_size;
     // The host pages whose current protection is writable and executable at once, wherever they
-    // lie (none may), and the first region that holds such pages; 0 without one. The pages of
-    // the pool's execute views whose maximum protection still allows writing (none may either,
-    // because the pool lowers the maxima).
+    // lie (none may), and the first region that holds such pages; 0 without one. The
+    // executable pages of the pool's execute views whose maximum protection still allows
+    // writing (none may either, because the pool lowers the maxima). The data pages of an
+    // image, which the fork maps as ordinary memory in the view's place, are not executable
+    // and are not counted, though their maximum allows writing.
     uint64_t wx_pages;
     uint64_t first_wx_address;
     uint64_t first_wx_size;
@@ -83,10 +85,10 @@ typedef struct pp_address_map_t {
 } pp_address_map_t;
 
 // Adds one region to the counts of a map: its executable pages by where they lie, its pages
-// that are writable and executable, and its pages in the pool's execute views whose maximum
-// protection allows writing. pool is how many bytes of the region lie in an execute view of the
-// pool; protection and max_protection are the Mach bits. The walk calls it for every region;
-// the tests call it with regions that no system would map.
+// that are writable and executable, and its executable pages in the pool's execute views whose
+// maximum protection allows writing. pool is how many bytes of the region lie in an execute
+// view of the pool; protection and max_protection are the Mach bits. The walk calls it for every
+// region; the tests call it with regions that no system would map.
 void pp_address_map_add_region(pp_address_map_t *map, uint64_t start, uint64_t size, bool shared,
                                int protection, int max_protection, uint64_t pool,
                                uint64_t page_size);

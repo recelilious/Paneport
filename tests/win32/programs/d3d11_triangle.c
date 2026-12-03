@@ -83,7 +83,7 @@
 // The frame times that the statistics use: the capacity starts small, doubles when it is full,
 // and stops at the maximum, after which a frame still counts but is not timed.
 #define FRAME_TIMES_FIRST_CAPACITY 4096U
-#define FRAME_TIMES_MAX ((size_t)1U << 20)
+#define FRAME_TIMES_MAX 1048576U
 
 // The vertex shader turns the corner by the angle (z and w of the constants hold its cosine and
 // sine) and scales the two axes to NDC; the pixel shader returns one constant color.
@@ -100,7 +100,10 @@ static const char shader_source[] =
 
 // The unit triangle that the vertex shader turns and scales, clockwise as the front face is.
 static const float triangle_vertices[3][2] = {
-    {0.0F, 1.0F}, {0.8660254F, -0.5F}, {-0.8660254F, -0.5F}};
+    {0.0F, 1.0F},
+    {0.8660254F, -0.5F},
+    {-0.8660254F, -0.5F},
+};
 
 // What the vertex shader reads from its constant buffer.
 struct transform {
@@ -269,8 +272,10 @@ static bool compute_frame_stats(struct frame_times *times, struct frame_stats *s
         return false;
     }
     qsort(times->values, count, sizeof times->values[0], compare_times);
-    const double lower = (double)times->values[(count - 1U) / 2U];
-    const double upper = (double)times->values[count / 2U];
+    const size_t lower_index = (count - 1U) / 2U;
+    const size_t upper_index = count / 2U;
+    const double lower = (double)times->values[lower_index];
+    const double upper = (double)times->values[upper_index];
     const double middle = (lower + upper) / 2.0;
     size_t slowest = count / 100U;
     if (slowest < 1U) {
@@ -416,9 +421,12 @@ static bool create_device(struct app *app) {
     const D3D_FEATURE_LEVEL levels[] = {D3D_FEATURE_LEVEL_11_0};
     D3D_FEATURE_LEVEL achieved = D3D_FEATURE_LEVEL_11_0;
     const DXGI_SWAP_CHAIN_DESC description = {
-        .BufferDesc = {.Width = app->width,
-                       .Height = app->height,
-                       .Format = DXGI_FORMAT_B8G8R8A8_UNORM},
+        .BufferDesc =
+            {
+                .Width = app->width,
+                .Height = app->height,
+                .Format = DXGI_FORMAT_B8G8R8A8_UNORM,
+            },
         .SampleDesc = {.Count = 1U, .Quality = 0U},
         .BufferUsage = DXGI_USAGE_RENDER_TARGET_OUTPUT,
         .BufferCount = BUFFER_COUNT,
@@ -482,8 +490,10 @@ static bool compile_shader(struct app *app, const char *entry, const char *targe
 static bool create_shaders(struct app *app) {
     ID3D10Blob *vertex_code = NULL;
     ID3D10Blob *pixel_code = NULL;
-    bool created = compile_shader(app, "vs_main", "vs_4_0", &vertex_code) &&
-                   compile_shader(app, "ps_main", "ps_4_0", &pixel_code);
+    bool created = compile_shader(app, "vs_main", "vs_4_0", &vertex_code);
+    if (created) {
+        created = compile_shader(app, "ps_main", "ps_4_0", &pixel_code);
+    }
     if (created) {
         created = succeeded(app, "ID3D11Device::CreateVertexShader",
                             ID3D11Device_CreateVertexShader(
@@ -561,7 +571,10 @@ static struct transform make_transform(const struct app *app, float angle) {
 static void draw_triangle(struct app *app, float angle) {
     const struct transform transform = make_transform(app, angle);
     const D3D11_VIEWPORT viewport = {
-        .Width = (float)app->width, .Height = (float)app->height, .MaxDepth = 1.0F};
+        .Width = (float)app->width,
+        .Height = (float)app->height,
+        .MaxDepth = 1.0F,
+    };
     const UINT stride = sizeof triangle_vertices[0];
     const UINT offset = 0U;
     ID3D11DeviceContext *context = app->context;
@@ -612,12 +625,14 @@ static bool check_pixels(const struct app *app, const D3D11_MAPPED_SUBRESOURCE *
     const unsigned inset_corner_x[4] = {inset_x, right - inset_x, inset_x, right - inset_x};
     const unsigned inset_corner_y[4] = {inset_y, inset_y, bottom - inset_y, bottom - inset_y};
     for (unsigned index = 0U; index < 4U; index++) {
-        passed = pixel_matches(mapped, corner_x[index], corner_y[index], CLEAR_RED, CLEAR_GREEN,
-                               CLEAR_BLUE, "corner") &&
-                 passed;
-        passed = pixel_matches(mapped, inset_corner_x[index], inset_corner_y[index], CLEAR_RED,
-                               CLEAR_GREEN, CLEAR_BLUE, "inset corner") &&
-                 passed;
+        if (!pixel_matches(mapped, corner_x[index], corner_y[index], CLEAR_RED, CLEAR_GREEN,
+                           CLEAR_BLUE, "corner")) {
+            passed = false;
+        }
+        if (!pixel_matches(mapped, inset_corner_x[index], inset_corner_y[index], CLEAR_RED,
+                           CLEAR_GREEN, CLEAR_BLUE, "inset corner")) {
+            passed = false;
+        }
     }
     return passed;
 }
@@ -656,8 +671,12 @@ static LONGLONG now_ticks(void) {
 // Draws and presents one frame. The self-check of the last frame reads the back buffer before
 // the Present, after which a flip-model back buffer holds nothing defined.
 static bool render_frame(struct app *app, float angle, bool last) {
-    static const float clear_color[4] = {(float)CLEAR_RED / 255.0F, (float)CLEAR_GREEN / 255.0F,
-                                         (float)CLEAR_BLUE / 255.0F, 1.0F};
+    static const float clear_color[4] = {
+        (float)CLEAR_RED / 255.0F,
+        (float)CLEAR_GREEN / 255.0F,
+        (float)CLEAR_BLUE / 255.0F,
+        1.0F,
+    };
     ID3D11DeviceContext_OMSetRenderTargets(app->context, 1U, &app->target, NULL);
     ID3D11DeviceContext_ClearRenderTargetView(app->context, app->target, clear_color);
     if (!app->options->clear_only) {
@@ -765,12 +784,21 @@ static void run_program(struct app *app) {
     app->frequency = frequency.QuadPart;
     app->self_check_passed = true;
 
-    bool ready = create_window(app) && create_device(app) && create_target(app);
+    bool ready = create_window(app);
+    if (ready) {
+        ready = create_device(app);
+    }
+    if (ready) {
+        ready = create_target(app);
+    }
     if (ready && options->self_check) {
         ready = create_staging(app);
     }
     if (ready && !options->clear_only) {
-        ready = create_shaders(app) && create_geometry(app);
+        ready = create_shaders(app);
+        if (ready) {
+            ready = create_geometry(app);
+        }
     }
     if (ready) {
         pp_test_line(app->run, "info: window %ux%u", app->width, app->height);

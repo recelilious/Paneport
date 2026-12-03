@@ -750,9 +750,13 @@ static int run_single(const options_t *options, const char *name, const pp_case_
     // A case with an image runs with Metal's API validation, which ends the child at an error. It
     // reads its variable when Metal loads, so the child gets it at its start. The harness has one
     // thread and runs one case.
-    const bool validated =
-        !test->has_image || setenv("MTL_DEBUG_LAYER", "1", 1) == 0; // NOLINT(concurrency-mt-unsafe)
-    char **environment = validated ? pp_case_inherited_environment(test, environ) : NULL;
+    if (test->has_image &&
+        setenv("MTL_DEBUG_LAYER", "1", 1) != 0) { // NOLINT(concurrency-mt-unsafe)
+        (void)printf("ERROR %s: cannot turn Metal's API validation on\n", name);
+        remove_shader_cache(&single);
+        return 2;
+    }
+    char **environment = pp_case_inherited_environment(test, environ);
     if (environment == NULL) {
         (void)printf("ERROR %s: out of memory\n", name);
         remove_shader_cache(&single);

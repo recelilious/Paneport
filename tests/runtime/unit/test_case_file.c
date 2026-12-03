@@ -305,6 +305,7 @@ static void displays(void) {
                    "\"timeout_seconds\": 60, \"exit_code\": 0, \"expected\": \"a.txt\"}",
                    &result, error, sizeof error));
     PP_CHECK(result.has_display);
+    PP_CHECK(result.has_resize);
     PP_CHECK_EQUAL(result.display.width, 874);
     PP_CHECK_EQUAL(result.display.height, 402);
     PP_CHECK_EQUAL(result.display.scale, 3);
@@ -312,10 +313,17 @@ static void displays(void) {
     PP_CHECK_EQUAL(result.resize.width, 402);
     PP_CHECK_EQUAL(result.resize.scale, 2);
     pp_case_free(&result);
-    refused("{\"program\": \"window.exe\", \"display\": {\"width\": 874, \"height\": 402, "
+    PP_CHECK(parse("{\"program\": \"window.exe\", \"display\": {\"width\": 874, \"height\": 402, "
+                   "\"scale\": 3, \"refresh_rate\": 120}, \"timeout_seconds\": 60, "
+                   "\"exit_code\": 7, \"expected\": \"a.txt\"}",
+                   &result, error, sizeof error));
+    PP_CHECK(result.has_display);
+    PP_CHECK(!result.has_resize);
+    pp_case_free(&result);
+    refused("{\"program\": \"window.exe\", \"resize\": {\"width\": 874, \"height\": 402, "
             "\"scale\": 3, \"refresh_rate\": 120}, \"timeout_seconds\": 60, \"exit_code\": 0, "
             "\"expected\": \"a.txt\"}",
-            "come together");
+            "needs \"display\"");
     refused("{\"program\": \"window.exe\", \"display\": {\"width\": 874, \"height\": 402, "
             "\"scale\": 3}",
             "needs width");

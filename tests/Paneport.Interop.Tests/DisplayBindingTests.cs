@@ -1,6 +1,7 @@
 // SPDX-FileCopyrightText: 2026 recelilious and the Paneport contributors
 // SPDX-License-Identifier: MIT
 
+using System.Collections.Concurrent;
 using Xunit;
 
 namespace Paneport.Interop.Tests;
@@ -12,6 +13,8 @@ namespace Paneport.Interop.Tests;
 // hears, and the layout of pp_display_size_t is in the conformance test.
 public sealed class DisplayBindingTests(HostFixture host)
 {
+    private const int WaitMilliseconds = 10000;
+
     private static readonly nint s_layer = 0x1000;
     private static readonly HostDisplaySize s_portrait = new(390, 844, 3, 120);
     private static readonly HostDisplaySize s_landscape = new(844, 390, 3, 60);
@@ -31,6 +34,35 @@ public sealed class DisplayBindingTests(HostFixture host)
                 HostDisplay.Detach();
             }
         });
+    }
+
+    // Width, height, scale and rate differ, so a swapped member of the struct changes the line.
+    [Fact]
+    public void TheHostGetsEachValueOfTheSize()
+    {
+        const string Expected = "The display layer was attached: 1170x2532 pixels at scale 3.00, 120.0 Hz.";
+        using var lines = new BlockingCollection<string>();
+        host.Main.Run(() => NativeHost.SetLogHandler(line => lines.Add(line.Text)));
+        try
+        {
+            host.Main.Run(() =>
+            {
+                HostDisplay.Attach(s_layer, s_portrait);
+                HostDisplay.Detach();
+            });
+
+            // Lines of the other tests may come first.
+            string? text;
+            do
+            {
+                Assert.True(lines.TryTake(out text, WaitMilliseconds, TestContext.Current.CancellationToken));
+            }
+            while (text != Expected);
+        }
+        finally
+        {
+            host.Main.Run(() => NativeHost.SetLogHandler(null));
+        }
     }
 
     [Fact]

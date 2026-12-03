@@ -9,7 +9,8 @@
 // Its argument says who follows it. With "follow", the harness does: the program waits for the
 // resize, and then for the file C:\paneport-tests\detached, which says that the display is gone,
 // and paints once more without one. "wrong-color" does the same and paints another color than its
-// lines say, for the planted case. Without an argument it shows each color for five seconds, for
+// lines say, for the planted case. "repaint" paints the first image again and again until the
+// harness ends the program. Without an argument it shows each color for five seconds, for
 // a run by hand.
 
 #include <stdbool.h>
@@ -36,7 +37,10 @@ struct picture {
 };
 
 static COLORREF color_of(unsigned number) {
-    return number == 1U ? RGB(200, 30, 60) : RGB(20, 120, 220);
+    if (number == 1U) {
+        return RGB(200, 30, 60);
+    }
+    return number == 2U ? RGB(20, 120, 220) : RGB(40, 200, 80);
 }
 
 static LRESULT CALLBACK window_procedure(HWND window, UINT message, WPARAM wparam, LPARAM lparam) {
@@ -129,6 +133,17 @@ static void paint(struct pp_test_run *run, HWND window, struct picture *picture,
                  (unsigned)GetBValue(picture->color));
 }
 
+// Paints without a pause until the harness ends the process, for a minute at most.
+static void repaint_until_ended(HWND window) {
+    const ULONGLONG end = GetTickCount64() + WAIT_MILLISECONDS;
+    while (GetTickCount64() < end) {
+        (void)InvalidateRect(window, NULL, FALSE);
+        (void)UpdateWindow(window);
+        (void)GdiFlush();
+        pump();
+    }
+}
+
 static void report_client(struct pp_test_run *run, HWND window) {
     RECT area = {0, 0, 0, 0};
     pp_test_check(run, GetClientRect(window, &area) != 0, "GetClientRect works");
@@ -192,9 +207,10 @@ int main(int argc, char **argv) {
     if (wrong_color) {
         follow = true;
     }
-    if (!follow) {
+    const bool repaint = strcmp(argument, "repaint") == 0;
+    if (!follow && !repaint) {
         pp_test_check(&run, strlen(argument) == 0U,
-                      "the argument is follow or wrong-color, or there is none");
+                      "the argument is follow, wrong-color or repaint, or there is none");
     }
     report_display(&run);
 
@@ -216,6 +232,9 @@ int main(int argc, char **argv) {
     picture.resized = false;
     report_client(&run, window);
     paint(&run, window, &picture, 1U);
+    if (repaint) {
+        repaint_until_ended(window);
+    }
 
     if (follow) {
         (void)wait_until(is_resized, &picture, WAIT_MILLISECONDS);

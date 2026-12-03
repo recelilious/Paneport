@@ -20,6 +20,6 @@
 = display: mode 1572x1092, 60 Hz
 = display: mode 1180x820, 60 Hz
 = display: mode 786x546, 60 Hz
-= window: painted 3 with 20 120 220
+= window: painted 3 with 40 200 80
 = window: client 2360x1640
 = result: pass

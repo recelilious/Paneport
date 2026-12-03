@@ -1,0 +1,11 @@
+= display: monitor 2048x1536
+= display: screen metrics 2048x1536
+= display: current 2048x1536, 60 Hz, 32 bits
+= display: 5 modes
+= display: mode 2048x1536, 60 Hz
+= display: mode 1536x1152, 60 Hz
+= display: mode 1364x1024, 60 Hz
+= display: mode 1024x768, 60 Hz
+= display: mode 682x512, 60 Hz
+= window: client 2048x1536
+= window: painted 1 with 200 30 60

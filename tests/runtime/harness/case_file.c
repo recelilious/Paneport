@@ -528,6 +528,7 @@ static bool read_display_member(reader_t *reader, const char *name, pp_case_t *r
         }
     } else if (strcmp(name, "resize") == 0) {
         if (first_time(reader, &seen->resize)) {
+            result->has_resize = true;
             read_display(reader, &result->resize);
         }
     } else {
@@ -565,8 +566,8 @@ static void check_complete(reader_t *reader, const pp_case_t *result, const seen
         }
         return;
     }
-    if (seen->display != seen->resize) {
-        fail_at(reader, "\"display\" and \"resize\" come together");
+    if (seen->resize && !seen->display) {
+        fail_at(reader, "\"resize\" needs \"display\"");
         return;
     }
     if (!seen->program || !seen->timeout || !seen->exit_code || !seen->expected) {

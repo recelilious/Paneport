@@ -30,8 +30,10 @@
 //                      height, in points from 1 to 4096, scale, from 1 to 4, and refresh_rate, in
 //                      Hz from 1 to 240. The case then also follows the program's lines that start
 //                      with "window: painted" (single_child.c)
-//   "resize"           with "display": the size that the harness reports once it saw the first
-//                      painted image, an object of the same members
+//   "resize"           optional, with "display": the size that the harness reports once it saw the
+//                      first painted image, an object of the same members. Without it the harness
+//                      ends the program after its first image, with exit_code as its exit code, and
+//                      then detaches the display
 //
 // A case with a display needs a session, so multi mode skips it. A case with pool_mib or pool_check
 // runs in pool mode only; the other modes skip it.
@@ -114,6 +116,7 @@ typedef struct pp_case_t {
     // false for a case without one.
     bool has_display;
     pp_case_display_t display;
+    bool has_resize;
     pp_case_display_t resize;
 } pp_case_t;
 

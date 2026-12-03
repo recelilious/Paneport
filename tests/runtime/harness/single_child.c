@@ -67,8 +67,11 @@
 #define PP_CHILD_IMAGE_SECONDS 10
 #define PP_CHILD_IMAGE_STEP_NANOSECONDS 20000000L
 
-// How long a detached display waits for the handlers of its last presents, in nanoseconds: 300 ms.
-#define PP_CHILD_SETTLE_NANOSECONDS 300000000L
+// The step between two counts of the presents while they settle, in nanoseconds: 50 ms.
+#define PP_CHILD_SETTLE_NANOSECONDS 50000000L
+
+// How long pp_display_detach may take, in seconds, after the program that painted has ended.
+#define PP_CHILD_DETACH_SECONDS 5
 
 // The file that a display case makes once it detached the display, at the program's drive C:
 // (tests/win32/programs/window.c). The program polls for it.
@@ -727,6 +730,23 @@ static void mark_detached(run_t *run) {
     }
 }
 
+// Waits until no presented handler has added an image for a while, for five seconds at most, and
+// returns how many images the layer got.
+static uint32_t settled_count(pp_layer_host_t *layer) {
+    pp_layer_image_t image;
+    pp_layer_host_read(layer, &image);
+    uint32_t count = image.count;
+    uint32_t same = 0U;
+    for (uint32_t reads = 0U; reads < 100U && same < 10U; reads++) {
+        const struct timespec step = {0, PP_CHILD_SETTLE_NANOSECONDS};
+        (void)nanosleep(&step, NULL);
+        pp_layer_host_read(layer, &image);
+        same = image.count == count ? same + 1U : 0U;
+        count = image.count;
+    }
+    return count;
+}
+
 // Detaches the display and attaches the same layer again while the program still shows its second
 // image, as the app does when its scene deactivates and is active again (display-driver.md section
 // 4): the driver must present the windows anew, without the program painting anything.
@@ -734,15 +754,28 @@ static void reattach_display(run_t *run, pp_layer_host_t *layer) {
     if (!expect(run, "pp_display_detach before another attach", pp_display_detach(), PP_OK)) {
         return;
     }
-    // The handlers of the last presents run by now, so that the count below holds them.
-    const struct timespec settle = {0, PP_CHILD_SETTLE_NANOSECONDS};
-    (void)nanosleep(&settle, NULL);
-    pp_layer_image_t before;
-    pp_layer_host_read(layer, &before);
+    const uint32_t before = settled_count(layer);
     const pp_display_size_t size = display_size(&run->test->resize);
     if (expect(run, "pp_display_attach after a detach",
                pp_display_attach(pp_layer_host_layer(layer), &size), PP_OK)) {
-        (void)expect_image(run, layer, 2U, &run->test->resize, before.count);
+        (void)expect_image(run, layer, 2U, &run->test->resize, before);
+    }
+}
+
+// A case without a resize: the program paints without a pause, so that its thread nearly always
+// holds the driver's lock, and the harness ends it there. The detach must return all the same.
+static void end_painting(run_t *run, pp_layer_host_t *layer, uint64_t process) {
+    (void)expect_image(run, layer, 1U, &run->test->display, 0U);
+    (void)expect(run, "pp_process_terminate",
+                 pp_process_terminate(process, (uint32_t)run->test->exit_code), PP_OK);
+    pp_event_t exited;
+    (void)wait_for_event(run, PP_EVENT_PROCESS_EXITED, "process-exited", &exited);
+    struct timespec deadline;
+    (void)clock_gettime(CLOCK_MONOTONIC, &deadline);
+    deadline.tv_sec += PP_CHILD_DETACH_SECONDS;
+    (void)expect(run, "pp_display_detach", pp_display_detach(), PP_OK);
+    if (past(&deadline)) {
+        fail(run, "pp_display_detach took more than %d seconds", PP_CHILD_DETACH_SECONDS);
     }
 }
 
@@ -760,7 +793,16 @@ static void follow_display(run_t *run, pp_layer_host_t *layer) {
         }
     }
     (void)expect(run, "pp_display_detach", pp_display_detach(), PP_OK);
+    // The program paints its third image without a display: none of it may reach the layer.
+    const uint32_t detached = settled_count(layer);
     mark_detached(run);
+    pp_layer_color_t color;
+    if (wait_for_painted(run, 3U, &color)) {
+        const uint32_t after = settled_count(layer);
+        if (after != detached) {
+            fail(run, "the driver presented %u images after pp_display_detach", after - detached);
+        }
+    }
 }
 
 // A program case: the session starts, the program runs in it with its output captured, and the
@@ -819,7 +861,11 @@ static void run_program(run_t *run) {
     // the comparison of exit codes names; the order of the two events says nothing about the run.
     if (process != 0U) {
         if (layer != NULL) {
-            follow_display(run, layer);
+            if (test->has_resize) {
+                follow_display(run, layer);
+            } else {
+                end_painting(run, layer, process);
+            }
         }
         pp_event_t exited;
         if (wait_for_event(run, PP_EVENT_PROCESS_EXITED, "process-exited", &exited)) {

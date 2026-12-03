@@ -10,13 +10,16 @@ Back to the [development plan](../development-plan.md).
 
 | Stage | Title | Level | Status | Branch or PR | Last session |
 |---|---|---|---|---|---|
-| L4 | First Windows program on the iPhone | Large | Planned | | |
+| L4 | First Windows program on the iPhone | Large | In progress | `feat/l4-first-windows-program` | 2026-12-03 |
 | M4.1 | Forks, submodules and toolchains | Medium | Done | [#17](https://github.com/recelilious/Paneport/pull/17) | 2026-11-11 |
 | M4.2 | ARM64EC Wine with FEX on macOS | Medium | Done | [#22](https://github.com/recelilious/Paneport/pull/22) | 2026-11-22 |
 | M4.3 | Single-process Wine on macOS | Medium | Done | [#39](https://github.com/recelilious/Paneport/pull/39) | 2026-11-26 |
 | M4.4 | Runtime on iOS | Medium | Done | [#53](https://github.com/recelilious/Paneport/pull/53) | 2026-12-03 |
 | M4.5 | Shared user data for x86-64 guests | Medium | Done | [#38](https://github.com/recelilious/Paneport/pull/38) | 2026-11-24 |
-| S4.0.1 | In-app console and the Run sample program action | Small | Planned | | |
+| S4.0.1 | Safe session API of Paneport.Interop | Small | In progress | `feat/l4-first-windows-program` | 2026-12-03 |
+| S4.0.2 | Console in Paneport.Core and Paneport.UI | Small | In progress | `feat/l4-first-windows-program` | 2026-12-03 |
+| S4.0.3 | Device wiring and the check of the test programs | Small | In progress | `feat/l4-first-windows-program` | 2026-12-03 |
+| S4.0.4 | Evidence record template and device steps | Small | In progress | `feat/l4-first-windows-program` | 2026-12-03 |
 | S4.1.1 | Fork repositories and integration branches | Small | Done | [#17](https://github.com/recelilious/Paneport/pull/17) | 2026-11-11 |
 | S4.1.2 | Submodules | Small | Done | [#17](https://github.com/recelilious/Paneport/pull/17) | 2026-11-11 |
 | S4.1.3 | Toolchain pins and Mac bootstrap update | Small | Done | [#17](https://github.com/recelilious/Paneport/pull/17) | 2026-11-11 |
@@ -93,9 +96,14 @@ The record and its attachments never contain personal data or secrets: no UDID, 
 
 **Small stages directly under this stage.**
 
+The readiness check after M4.4 found S4.0.1 too big for one Small stage, because Paneport.Interop had no public session API, so the first session split it in four. They land in one pull request.
+
 | ID | Module | Location | Independent check |
 |---|---|---|---|
-| S4.0.1 | In-app console and the Run sample program action: the program list, the button for `console.exe`, the JIT check, guest output, process and session events, the relaunch message, and a session summary (peak footprint from `pp_memory_get_budget`, thermal states from host events) | view model in `src/Paneport.Core` behind a Core session interface, view in `src/Paneport.UI`, shown only by the device test flavor in `tests/device`, which implements the interface over Paneport.Interop | Headless UI tests in `tests/Paneport.UI.Tests` with a fake session: lines keep their order, the exit code shows, `PP_E_JIT_NOT_READY` leads to the JIT setup offer, `PP_E_SESSION_EXISTS` to the relaunch message, and the summary shows the fake's highest footprint |
+| S4.0.1 | Safe session API: start, launch, read the state of, terminate and stop, with the event kinds, over the internal `SessionCalls` | `src/Paneport.Interop` | `tests/Paneport.Interop.Tests` against the host test library in the `native` job |
+| S4.0.2 | In-app console and the Run sample program action: the program list, the button for `console.exe`, the JIT check, guest output, process and session events, the relaunch message, and a session summary (peak footprint from `pp_memory_get_budget`, thermal states) | view model in `src/Paneport.Core` behind a Core session interface, view in `src/Paneport.UI` | Headless UI tests in `tests/Paneport.UI.Tests` with a fake session: lines keep their order, the exit code shows, `PP_E_JIT_NOT_READY` leads to the JIT setup offer, `PP_E_SESSION_EXISTS` to the relaunch message, and the summary shows the fake's highest footprint |
+| S4.0.3 | Device wiring: the Core session interface over Paneport.Interop, the page in the developer menu, and the SHA-256 check that the bundled test programs are the files that the `runtime` job ran | `tests/device`, `src/Paneport.iOS`, `eng/mac`, the `runtime` and `ios` jobs | The `ios` job: the simulator walk opens the page, the hashes match, and `tools/CheckBundle.cs` finds no test program in the main app |
+| S4.0.4 | Evidence record template and the device steps, with what M4.4 hands over: probes P1 to P3, the address map, `0x140000000` and the TSD self-check | `docs/evidence` | Review against this brief and C-0012 section 4; the links check |
 
 **Notes from earlier stages.**
 

@@ -323,4 +323,7 @@ Every new file carries the SPDX lines of C-0010 section 6 or is covered by `REUS
     - The scan takes NuGet's packages folder and the SDK's folder as build paths in both jobs; the self-test has three more checks.
     - `release.yml` makes the app as the `ios` job does since M4.4: the Wine runtime from the caches of `main` or built, the bundle check, and the source archives of the LGPL components (`release-engineering.md` section 9.1).
     - `eng/mac/build-wine.sh`, `eng/mac/build-wine-ios.sh` and `eng/mac/build-fex.sh` map source paths (`release-engineering.md` section 9.7).
-  - **Left.** The allow-list for the notices of #33 and #53 and for the Wine runtime, from the first full scan of these apps in CI; the review; the dry run, its clean-up and the coverage review.
+    - The review of #37 at 32272bd found 1 medium and 5 low findings. The planted path of `eng/release/plant-scan-failures.sh` must now be found by its own hash, a release below 0.1.0 and a refused tag stop the release job at once, and `docs/releases/README.md` asks for green CI before the tag.
+    - The first full scan of the apps with the Wine runtime: 144 entries in the allow-list, each new one traced to its source but that of `libarm64ecfex.dll`, whose source the next `runtime` log must confirm; the prefix `/usr` for Wine, whose install folder was in three modules; and two more build paths, for the fork tools and the runner's temporary folder.
+  - **Left.** The dry run, its clean-up and the coverage review.
+  - **Left for later.** Before the second release, release mode compares the version and the history with the earlier release tags. The scan does not see a path or an address right behind a printable length byte in a binary (`release-engineering.md` section 9.4).

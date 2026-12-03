@@ -1273,8 +1273,9 @@ jobs:
       # S9.1.1: the texts that no package ships, which eng/release/bundle-components.json names by
       # a raw.githubusercontent.com URL at a full commit and a SHA-256. The generator, which never
       # uses the network, prints the list from the mapping; the step fetches each text over https
-      # only, with a size limit, into build/upstream/<sha256>, and fails on a hash that differs,
-      # naming the URL and both hashes. The generator checks each hash again when it reads the file.
+      # only, with a size limit of 4 MiB, into build/upstream/<sha256>, and fails on a hash that
+      # differs, naming the URL and both hashes. The largest text, LLVM's table of Unicode names, is
+      # 1.5 MB. The generator checks each hash again when it reads the file.
       - name: Fetch the license texts that no package ships
         if: ${{ !cancelled() && (steps.apps.outputs.main != '' || steps.apps.outputs.test != '') }}
         run: |
@@ -1284,7 +1285,7 @@ jobs:
           while read -r hash url; do
             [ -n "$hash" ] || continue
             file="build/upstream/$hash"
-            if ! curl --proto '=https' --proto-redir '=https' -fsSL --retry 3 --max-filesize 1048576 \
+            if ! curl --proto '=https' --proto-redir '=https' -fsSL --retry 3 --max-filesize 4194304 \
                 -o "$file.part" "$url"; then
               echo "::error title=Upstream texts::$url could not be fetched."
               rm -f "$file.part"

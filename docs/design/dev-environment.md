@@ -114,11 +114,11 @@ The `ios` and `native` jobs in `.github/workflows/ci.yml` are the macOS build ho
 - **Routes that are not supported yet.** SideStore 0.7.0 is reported to drop `increased-memory-limit` for free accounts ([SideStore issue 1616](https://github.com/SideStore/SideStore/issues/1616), open), and Sideloadly is untested. Neither is supported until a device test measures the memory limit after installing with it (C-0009 section 5, C-0012). AltServer's Sideload .ipa is not used either: on L1's first device run, on 2026-11-24, it installed Paneport without `increased-memory-limit`, in the code signature and in the profile alike, and the memory limit stayed somewhat over 3,000 MB.
 - **JIT.** StikDebug, a pairing file and LocalDevVPN come with L3 (C-0006).
 
-**The install route from Windows (S1.0.2).** It comes from AltStore's documentation and the documents of M1.1 and M1.3, and L1's first device run, on 2026-11-24, settled its path: AltStore's My Apps keeps `increased-memory-limit`, and with Game Mode the memory limit rose above 8,000 MB, while AltServer's Sideload .ipa dropped the entitlement. recelilious keeps this route during development. The session that records L1's acceptance run completes it with the versions of the tools. L2 and L6 install through the route recorded here ([L1 brief](stages/L1-app-on-iphone.md), S1.0.2).
+**The install route from Windows (S1.0.2).** It comes from AltStore's documentation and the documents of M1.1 and M1.3, and L1's first device run, on 2026-11-24, settled its path: AltStore's My Apps keeps `increased-memory-limit`, and with Game Mode the memory limit rose above 8,000 MB, while AltServer's Sideload .ipa dropped the entitlement. recelilious keeps this route during development. L1's acceptance run, on 2026-11-30, used it in its second pass, and section 8 says what is still open. L2 and L6 install through the route recorded here ([L1 brief](stages/L1-app-on-iphone.md), S1.0.2).
 
 | Item | Value |
 |---|---|
-| Tools | AltStore Classic 2.2 or later on the iPhone, the first release whose notes state support for sideloading apps with the increased memory limit entitlement, and AltServer for Windows. On 2026-11-16 the newest releases were AltStore 2.3.1, of 2026-10-21, and AltServer 1.7.4 for Windows, of 2026-03-24 ([AltStore release notes](https://faq.altstore.io/release-notes/altstore), [AltServer release notes](https://faq.altstore.io/release-notes/altserver)). |
+| Tools | AltStore Classic 2.2 or later on the iPhone, the first release whose notes state support for sideloading apps with the increased memory limit entitlement, and AltServer for Windows. On 2026-11-16 the newest releases were AltStore 2.3.1, of 2026-10-21, and AltServer 1.7.4 for Windows, of 2026-03-24 ([AltStore release notes](https://faq.altstore.io/release-notes/altstore), [AltServer release notes](https://faq.altstore.io/release-notes/altserver)). L1's acceptance run, on 2026-11-30, used AltStore 2.3.3. |
 | Account | A free Apple account, which signs as a Personal Team (D2). Its Apple ID is entered only into iTunes, iCloud, AltServer and AltStore, and never into this repository, a record or a chat. |
 | Limits of the free account | Three active sideloaded apps, AltStore among them; ten App IDs, each held for a week; and profiles that expire after seven days ([activating apps](https://faq.altstore.io/altstore-classic/activating-apps), [App IDs](https://faq.altstore.io/altstore-classic/app-ids)). Both flavors share one bundle identifier, so they use one App ID and one app slot (D12). |
 
@@ -153,7 +153,7 @@ An app installed over another with the same bundle identifier replaces it and ke
 ## 8. Open items
 
 - **The preview mark of `xcode-27`.** The image list still marks the image as a preview after GitHub's changelog announced it as generally available (section 2). If GitHub changes the image or its label, the pins move in a reviewed change.
-- **The install route of section 6.** A draft until L1's acceptance run, which shows whether AltServer's Sideload .ipa keeps `increased-memory-limit` and whether AltStore's My Apps offers its own path; the session that records the run completes the route (S1.0.2).
+- **The install route of section 6.** L1's device runs of 2026-11-24 and 2026-11-30 settled it: AltStore's My Apps. AltServer's version was not noted on either run; a later run through this route notes it, which completes S1.0.2.
 
 ## 9. Sources
 

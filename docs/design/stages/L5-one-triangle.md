@@ -11,17 +11,17 @@ Back to the [development plan](../development-plan.md).
 | Stage | Title | Level | Status | Branch or PR | Last session |
 |---|---|---|---|---|---|
 | L5 | One triangle | Large | Planned | | |
-| M5.1 | iOS display driver | Medium | In progress | `feat/m5-1-ios-display-driver` | 2026-12-03 |
+| M5.1 | iOS display driver | Medium | In progress | [#63](https://github.com/recelilious/Paneport/pull/63) | 2026-12-03 |
 | M5.2 | DXMT on the runtime | Medium | Planned | | |
 | S5.0.1 | W^X region scanner and the 10-minute and background checks | Small | Planned | | |
 | S5.0.2 | Diagnostics export for evidence | Small | Planned | | |
 | S5.0.3 | Verified iOS build entry for the phase 1 gate | Small | Planned | | |
-| S5.1.1 | Driver skeleton and registration | Small | Planned | | |
-| S5.1.2 | Virtual monitor and display modes | Small | Planned | | |
-| S5.1.3 | Window to layer mapping | Small | Planned | | |
-| S5.1.4 | Event processing for display changes | Small | Planned | | |
-| S5.1.5 | Host display API | Small | Planned | | |
-| S5.1.6 | Harness layer host and readback | Small | Planned | | |
+| S5.1.1 | Driver skeleton and registration | Small | In progress | [#63](https://github.com/recelilious/Paneport/pull/63) | 2026-12-03 |
+| S5.1.2 | Virtual monitor and display modes | Small | In progress | [#63](https://github.com/recelilious/Paneport/pull/63) | 2026-12-03 |
+| S5.1.3 | Window to layer mapping | Small | In progress | [#63](https://github.com/recelilious/Paneport/pull/63) | 2026-12-03 |
+| S5.1.4 | Event processing for display changes | Small | In progress | [#63](https://github.com/recelilious/Paneport/pull/63) | 2026-12-03 |
+| S5.1.5 | Host display API | Small | In progress | [#63](https://github.com/recelilious/Paneport/pull/63) | 2026-12-03 |
+| S5.1.6 | Harness layer host and readback | Small | In progress | [#63](https://github.com/recelilious/Paneport/pull/63) | 2026-12-03 |
 | S5.2.1 | DXMT build integration | Small | Planned | | |
 | S5.2.2 | Swapchain to layer | Small | Planned | | |
 | S5.2.3 | Shader library targeting and cache paths | Small | Planned | | |
@@ -178,7 +178,22 @@ Out: keyboard, mouse, gamepad, touch and the cursor image (M6.1); several monito
 
 **Session log.**
 
-_No sessions yet._
+- **2026-12-03 (UTC), the stage's session.** Branch `feat/m5-1-ios-display-driver`, cut from `main` f486a02, [#63](https://github.com/recelilious/Paneport/pull/63). Wine fork: `paneport/M5.1`.
+  - **Permission.** recelilious allowed one depth-1 clone of the Wine fork at 4ab3f3b on 2026-12-03, to be deleted when the fork work ends.
+  - **Done.**
+    - S5.1.6 first: the layer host and its self-test. `CARenderer` read an empty layer (run [47063875326](https://github.com/recelilious/Paneport/actions/runs/47063875326)), so the harness reads each presented drawable's image in its presented handler. The self-test passed in both sanitizer presets (run [47065704724](https://github.com/recelilious/Paneport/actions/runs/47065704724)).
+    - S5.1.5: interface 1.7, bridge version 3, the bindings and CTest cases.
+    - S5.1.1 to S5.1.4: `wineios.drv`, its selection in `win32u`, the desktop window that `win32u` has the server create, the display modes and the handling of a resize and a detach. The template prefix is at version 2.
+    - `window.exe`, the cases `display_landscape` and `display_tablet`, and the planted case `display_wrong_color`.
+    - Packaging of `wineios.so` and `wineios.drv`, with the check against UIKit and AppKit.
+    - `docs/design/display-driver.md`.
+  - **Fork commits.** Wine `paneport/M5.1` from 4ab3f3b to c602580: 7ff108f for `win32u` and `ntdll`, c602580 for the driver.
+  - **Compile rounds.** Two runs on the throwaway branch `ci/m5-1-compile`: [47067303488](https://github.com/recelilious/Paneport/actions/runs/47067303488) compiled the changed modules, and [47069663475](https://github.com/recelilious/Paneport/actions/runs/47069663475) ran the display cases on `main`'s cached Wine with the rebuilt modules in it. The driver compiled and the cases passed without a change to the fork; only test and style findings were fixed.
+  - **What the checks show.** `presentedTime` was 0.000 in every image on the runner (`Apple Paravirtual device`). The cases rest on the drawable's own image and not on a screen ([display-driver.md](../display-driver.md) section 7). The screen's part is **not yet verified on device** and is step 9 of L5's device steps.
+  - **For M5.2.** `iosdrv_client_surface_acquire_layer` gives the layer to a client surface; whether DXMT needs another entry point is open. The driver presents nothing while a client surface holds the layer.
+  - **For M6.1.** `event.c` has `pProcessEvents` and a pipe to wake each GUI thread, which the input queue can use. The virtual monitor is in pixels, 96 DPI; a touch at a point maps to the point times the scale, times the mode's size, divided by the native size.
+  - **For M6.6.** The mode list holds the native size and 3/4, 2/3, 1/2 and 1/3 of it, not 1280x720 and the like.
+  - **Left.** The CI run of the last commit, the review and recelilious's merge. After the merge, fast-forward the fork's `paneport/integration` to c602580 and delete `paneport/M5.1` ([forks.md](../forks.md) section 4.2).
 
 ## M5.2 DXMT on the runtime
 

@@ -80,6 +80,14 @@ public static class LayoutConformance
             .Member("state", (ref NativeProcessState value) => ref value.State)
             .Member("exit_code", (ref NativeProcessState value) => ref value.ExitCode)
             .Build(),
+        new StructLayoutBuilder<NativeDisplaySize>("pp_display_size_t")
+            .Member("struct_size", (ref NativeDisplaySize value) => ref value.StructSize)
+            .Member("reserved", (ref NativeDisplaySize value) => ref value.Reserved)
+            .Member("width", (ref NativeDisplaySize value) => ref value.Width)
+            .Member("height", (ref NativeDisplaySize value) => ref value.Height)
+            .Member("scale", (ref NativeDisplaySize value) => ref value.Scale)
+            .Member("refresh_rate", (ref NativeDisplaySize value) => ref value.RefreshRate)
+            .Build(),
         new StructLayoutBuilder<NativeLayoutMember>("pp_test_layout_member_t")
             .Member("struct_size", (ref NativeLayoutMember value) => ref value.StructSize)
             .Member("name", (ref NativeLayoutMember value) => ref value.Name)

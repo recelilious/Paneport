@@ -1,0 +1,1 @@
+{"program": "window.exe", "arguments": ["follow"], "display": {"width": 874, "height": 402, "scale": 3, "refresh_rate": 120}, "resize": {"width": 402, "height": 874, "scale": 3, "refresh_rate": 120}, "timeout_seconds": 300, "exit_code": 0, "expected": "display_landscape.txt"}

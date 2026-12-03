@@ -24,6 +24,11 @@
       "required": true
     },
     {
+      "name": "wine_wineios.framework",
+      "required": true,
+      "note": "The display driver of single-process mode (S5.1.1, docs/design/display-driver.md)."
+    },
+    {
       "name": "libSkiaSharp.framework",
       "required": false,
       "note": "SkiaSharp.NativeAssets.iOS; the first build in CI that holds it sets this to true."
@@ -45,6 +50,7 @@
         "kernelbase.dll",
         "win32u.dll",
         "ws2_32.dll",
+        "wineios.drv",
         "ucrtbase.dll",
         "libarm64ecfex.dll"
       ],
@@ -75,7 +81,8 @@
       "pool.exe",
       "seh.exe",
       "shared_data.exe",
-      "threads.exe"
+      "threads.exe",
+      "window.exe"
     ]
   },
   "prefixTemplate": {

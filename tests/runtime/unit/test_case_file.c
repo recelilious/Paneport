@@ -295,6 +295,46 @@ static void file_names_only(void) {
             "file name");
 }
 
+// S5.1.6: the display of a case, and the size that the harness resizes it to.
+static void displays(void) {
+    pp_case_t result;
+    char error[256] = "";
+    PP_CHECK(parse("{\"program\": \"window.exe\", \"display\": {\"width\": 874, \"height\": 402, "
+                   "\"scale\": 3, \"refresh_rate\": 120}, \"resize\": {\"width\": 402, "
+                   "\"height\": 874, \"scale\": 2, \"refresh_rate\": 60}, "
+                   "\"timeout_seconds\": 60, \"exit_code\": 0, \"expected\": \"a.txt\"}",
+                   &result, error, sizeof error));
+    PP_CHECK(result.has_display);
+    PP_CHECK(result.has_resize);
+    PP_CHECK_EQUAL(result.display.width, 874);
+    PP_CHECK_EQUAL(result.display.height, 402);
+    PP_CHECK_EQUAL(result.display.scale, 3);
+    PP_CHECK_EQUAL(result.display.refresh_rate, 120);
+    PP_CHECK_EQUAL(result.resize.width, 402);
+    PP_CHECK_EQUAL(result.resize.scale, 2);
+    pp_case_free(&result);
+    PP_CHECK(parse("{\"program\": \"window.exe\", \"display\": {\"width\": 874, \"height\": 402, "
+                   "\"scale\": 3, \"refresh_rate\": 120}, \"timeout_seconds\": 60, "
+                   "\"exit_code\": 7, \"expected\": \"a.txt\"}",
+                   &result, error, sizeof error));
+    PP_CHECK(result.has_display);
+    PP_CHECK(!result.has_resize);
+    pp_case_free(&result);
+    refused("{\"program\": \"window.exe\", \"resize\": {\"width\": 874, \"height\": 402, "
+            "\"scale\": 3, \"refresh_rate\": 120}, \"timeout_seconds\": 60, \"exit_code\": 0, "
+            "\"expected\": \"a.txt\"}",
+            "needs \"display\"");
+    refused("{\"program\": \"window.exe\", \"display\": {\"width\": 874, \"height\": 402, "
+            "\"scale\": 3}",
+            "needs width");
+    refused("{\"program\": \"window.exe\", \"display\": {\"width\": 874, \"width\": 874}", "twice");
+    refused("{\"program\": \"window.exe\", \"display\": {\"depth\": 3}", "a display has");
+    refused("{\"program\": \"window.exe\", \"display\": {\"scale\": 9}", "range");
+    refused("{\"session\": \"start_stop\", \"timeout_seconds\": 5, \"display\": {\"width\": 8, "
+            "\"height\": 8, \"scale\": 1, \"refresh_rate\": 60}}",
+            "runs no program");
+}
+
 static void malformed(void) {
     refused("[]", "object");
     refused("{\"program\": \"a.exe\",}", "string");
@@ -329,6 +369,7 @@ int main(int argc, char **argv) {
         {"unknown_member", unknown_member},
         {"wrong_type_or_range", wrong_type_or_range},
         {"file_names_only", file_names_only},
+        {"displays", displays},
         {"malformed", malformed},
         {"error_names_the_line", error_names_the_line},
     };

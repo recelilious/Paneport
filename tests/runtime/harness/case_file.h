@@ -25,8 +25,18 @@
 //                      from 256 to 896, the default pool of 512 MiB when it is left out
 //   "pool_check"       optional, for a program: what the run also checks of the pool's counters
 //                      in pool mode, "refusal" or "evict" (pp_pool_check_t)
+//   "display"          optional, for a program: the display that the harness attaches before the
+//                      session starts (pp_display_attach), as an object of the integers width and
+//                      height, in points from 1 to 4096, scale, from 1 to 4, and refresh_rate, in
+//                      Hz from 1 to 240. The case then also follows the program's lines that start
+//                      with "window: painted" (single_child.c)
+//   "resize"           optional, with "display": the size that the harness reports once it saw the
+//                      first painted image, an object of the same members. Without it the harness
+//                      ends the program after its first image, with exit_code as its exit code, and
+//                      then detaches the display
 //
-// A case with pool_mib or pool_check runs in pool mode only; the other modes skip it.
+// A case with a display needs a session, so multi mode skips it. A case with pool_mib or pool_check
+// runs in pool mode only; the other modes skip it.
 //
 // Any other member, a missing one or a value of another type is an error, so that a typo fails
 // the case instead of being ignored. Strings are ASCII; the reader refuses the JSON escape of a
@@ -77,6 +87,14 @@ typedef enum pp_pool_check_t {
     PP_POOL_CHECK_EVICT,
 } pp_pool_check_t;
 
+// A display of a case, as pp_display_size_t takes it.
+typedef struct pp_case_display_t {
+    unsigned width;
+    unsigned height;
+    unsigned scale;
+    unsigned refresh_rate;
+} pp_case_display_t;
+
 // One case. The strings are owned by the case and freed by pp_case_free. A session case has no
 // program and no expected output, so both are NULL.
 typedef struct pp_case_t {
@@ -94,6 +112,12 @@ typedef struct pp_case_t {
     // The pool's size in MiB, or 0 for the default; and the pool check.
     unsigned pool_mib;
     pp_pool_check_t pool_check;
+    // The display that the harness attaches, and the one that it resizes to; has_display is
+    // false for a case without one.
+    bool has_display;
+    pp_case_display_t display;
+    bool has_resize;
+    pp_case_display_t resize;
 } pp_case_t;
 
 // Whether a case runs in pool mode only: it has pool_mib or pool_check.

@@ -14,7 +14,7 @@
 # - Frameworks/paneport_host.framework: present, with the bundle identifier derived from D3, and
 #   the host build of the flavor: no pp_test_ export in the main app, the test exports in the
 #   device test flavor.
-# - Frameworks/wine_<module>.framework for ntdll, wineserver, win32u and ws2_32 (S4.4.2): the
+# - Frameworks/wine_<module>.framework for ntdll, wineserver, win32u, ws2_32 and wineios (S4.4.2, S5.1.1): the
 #   identifier derived from D3, arm64 code for iOS with iOS 26.0 as the oldest version, the
 #   install name of the framework, dependencies only on frameworks of the bundle, the one run
 #   path @loader_path/.., and no link from the executable; and the PE modules and NLS files that
@@ -123,7 +123,7 @@ fi
 # _), arm64 code for iOS devices with iOS 26.0 as the oldest version, the install name of its
 # framework, every dependency on another of them in Frameworks/, and the one run path
 # @loader_path/... The executable links none of them: the app loads them with dlopen.
-wine_modules="ntdll wineserver win32u ws2_32"
+wine_modules="ntdll wineserver win32u ws2_32 wineios"
 executable_links=""
 if [ -f "$executable" ]; then
     executable_links=$(otool -L "$executable" || true)
@@ -165,7 +165,8 @@ done
 # The PE modules and NLS files that the session starts from, and FEX's module among the PE ones.
 for file in wine/aarch64-windows/ntdll.dll wine/aarch64-windows/kernel32.dll \
     wine/aarch64-windows/kernelbase.dll wine/aarch64-windows/win32u.dll \
-    wine/aarch64-windows/ws2_32.dll wine/aarch64-windows/libarm64ecfex.dll \
+    wine/aarch64-windows/ws2_32.dll wine/aarch64-windows/wineios.drv \
+    wine/aarch64-windows/libarm64ecfex.dll \
     wine/nls/locale.nls wine/nls/l_intl.nls wine/nls/sortdefault.nls; do
     [ -f "$app/$file" ] || problem "the bundle has no $file."
 done

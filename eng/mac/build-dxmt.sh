@@ -240,7 +240,10 @@ docs/design/forks.md section 9 does not cover:$unreviewed."
 say "objects of mingw-w64's runtime: $(printf '%s\n' "$objects" | wc -l | tr -d ' '), all reviewed:"
 printf '%s\n' "$objects" | sed 's/^/build-dxmt:   /'
 
-# The rules of docs/design/runtime-ios.md section 6: no use of x18 and no TLS directory.
-"$pe_check" "$out/aarch64-windows" \
+# The rules of docs/design/runtime-ios.md section 6: no use of x18 and no TLS directory. The
+# function that is allowed belongs to the libunwind that llvm-mingw ships built: it saves the whole
+# register context, x18 among it, and reads nothing through it.
+"$pe_check" --allow 'd3d11.dll:unw_getcontext' --allow 'dxgi.dll:unw_getcontext' \
+    --allow 'd3d10core.dll:unw_getcontext' "$out/aarch64-windows" \
     || fail "DXMT's PE modules failed the checks of eng/mac/check-pe-modules.sh; see above."
 say "ready: $out"

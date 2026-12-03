@@ -2,7 +2,7 @@
 
 | Author | Timestamp (UTC) |
 |---|---|
-| Claude (Anthropic), for the Paneport project | 2026-12-03T13:53Z |
+| Claude (Anthropic), for the Paneport project | 2026-12-03T15:37Z |
 
 Back to the [design index](README.md).
 
@@ -54,7 +54,8 @@ Measured in CI run 47106713392 of 2026-12-03 on a runner with three cores: 14 mi
 
 ## 4. Other changes in the fork
 
-- **x18.** iOS zeroes x18, through which native ARM64 code reaches the TEB ([runtime-ios.md](runtime-ios.md) section 6). Three things of the PE side used it. A `thread_local` variable became an atomic. libc++abi's exception state is replaced by one in a fiber-local slot (`cxa_globals_win32.cpp`). The toolchain's startup object for DLLs is replaced by `dllcrt_win32.c`, which runs the same initializers. In run 47114003130, `eng/mac/check-pe-modules.sh` found no use of x18 and no TLS directory in the four modules.
+- **x18.** iOS zeroes x18, through which native ARM64 code reaches the TEB ([runtime-ios.md](runtime-ios.md) section 6). Three things of the PE side used it. A `thread_local` variable became an atomic. libc++abi's exception state is replaced by one in a fiber-local slot (`cxa_globals_win32.cpp`). The toolchain's startup object for DLLs is replaced by `dllcrt_win32.c`, which runs the same initializers. `eng/mac/check-pe-modules.sh` finds no TLS directory and one use of x18 in the four modules: libunwind's `unw_getcontext`, which saves the whole register context and is allowed by name in `build-dxmt.sh`.
+- **The C++ runtime.** Meson's test of link arguments refuses `-static` for arm64ec (run 47136108449), and leaves a refused argument out without a word. The modules then imported `libc++.dll` and `libunwind.dll`, and the first program on DXMT ended with STATUS_DLL_NOT_FOUND (run 47132998869). The fork passes `-static` itself, and `build-dxmt.sh` fails on an import that neither Wine nor DXMT has.
 - **Pages.** Sections are aligned to 16 KiB, and `DXMT_PAGE_SIZE` is 16 KiB on arm64, because Metal takes memory without a copy only in whole host pages.
 - **Storage.** iOS has no managed storage mode, so the Unix side uses shared storage there.
 - **Absent on iOS for now.** The HUD, shared textures and calls over Mach ports are stubs. Binary archives stay off, because the code that uses them is compiled only where `__MAC_OS_X_VERSION_MAX_ALLOWED` is defined.

@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: MIT
 
 using System.Diagnostics;
+using System.Text;
 using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Controls.Presenters;
@@ -22,9 +23,10 @@ namespace Paneport.DeviceTest;
 // asks for it with the argument --page-walk, which no launch from the home screen can pass, and the
 // ios job asks for it in the iOS simulator (eng/mac/walk-pages.sh). Pages of gates are opened, not
 // started, except the Overlay gate's, which opening starts on a device too. A page is announced
-// before it opens, so that the last line names the page that ended the app. The walk never handles
-// an exception of the dispatcher or of a layout pass: those end the app, as they do in a normal
-// launch (C-0010 section 2).
+// before it opens, so that the last line names the page that ended the app. Each line goes to a file,
+// from which eng/mac/walk-pages.sh takes its verdict, while it can be written, and to standard output.
+// The walk never handles an exception of the dispatcher or of a layout pass: those end the app, as
+// they do in a normal launch (C-0010 section 2).
 internal sealed class PageWalk
 {
     private const string Argument = "--page-walk";
@@ -40,17 +42,26 @@ internal sealed class PageWalk
     // Diagnostics follows a sample a second.
     private static readonly TimeSpan s_stay = TimeSpan.FromMilliseconds(1200);
 
+    // The file of the walk's lines, in the app's caches folder (C-0004 section 4). What the app writes
+    // to standard output just before it ends with exit status 0 can be lost on its way through
+    // `simctl launch --console`, so eng/mac/walk-pages.sh reads this file instead.
+    private const string LinesFileName = "page-walk.txt";
+
     private readonly SignalGateRecordStore _signalGateRecords;
     private readonly ILog _log;
     private readonly string? _plant;
     private readonly Action<string> _write;
+    private readonly string _linesPath;
+    private Action<byte[]>? _appendLine;
+    private bool _linesFileFailed;
     private bool _started;
     private bool _signalGateRecordPlanted;
     private int _pages;
     private int _failed;
 
-    private PageWalk(SignalGateRecordStore signalGateRecords, ILog log, string? plant)
+    private PageWalk(string cachesFolder, SignalGateRecordStore signalGateRecords, ILog log, string? plant)
     {
+        _linesPath = Path.Combine(cachesFolder, LinesFileName);
         _signalGateRecords = signalGateRecords;
         _log = log;
         _plant = plant;
@@ -62,7 +73,8 @@ internal sealed class PageWalk
     }
 
     // Starts the walk with the shell's view when the launch asks for one; otherwise does nothing.
-    public static void StartIfAsked(Application application, SignalGateRecordStore signalGateRecords, ILog log)
+    public static void StartIfAsked(
+        Application application, string cachesFolder, SignalGateRecordStore signalGateRecords, ILog log)
     {
         var arguments = NSProcessInfo.ProcessInfo.Arguments;
         var plant = arguments
@@ -77,7 +89,7 @@ internal sealed class PageWalk
             PlantedPageViewModel.Register(application, plant);
         }
 
-        var walk = new PageWalk(signalGateRecords, log, plant);
+        var walk = new PageWalk(cachesFolder, signalGateRecords, log, plant);
 
         Control.LoadedEvent.AddClassHandler<MainView>((view, _) => walk.Start(view));
     }
@@ -332,5 +344,43 @@ internal sealed class PageWalk
 
     private static string OneLine(string text) => text.ReplaceLineEndings(" ");
 
-    private void Print(string line) => _write($"page-walk: {line}");
+    // To the file first, then to standard output. Once the file's Write has returned, the line is in
+    // the kernel, and the app's end cannot take it back.
+    private void Print(string line)
+    {
+        var text = $"page-walk: {line}";
+        AppendToLinesFile(text);
+        _write(text);
+    }
+
+    // The walk makes the file, empty, at its first line, and keeps it open for the life of the app, as
+    // it keeps standard output. The stream has no buffer, so each line goes to the kernel in its Write.
+    // A failure ends the file's lines: the walk logs it and prints it on standard output, and the runner
+    // reports it as the cause and fails the walk. The lines on standard output go on.
+    private void AppendToLinesFile(string text)
+    {
+        if (_linesFileFailed)
+        {
+            return;
+        }
+
+        try
+        {
+            if (_appendLine is null)
+            {
+                Directory.CreateDirectory(Path.GetDirectoryName(_linesPath)!);
+                var stream = new FileStream(_linesPath, FileMode.Create, FileAccess.Write, FileShare.ReadWrite, bufferSize: 0);
+                _appendLine = bytes => stream.Write(bytes);
+            }
+
+            _appendLine(Encoding.UTF8.GetBytes(text + "\n"));
+        }
+        catch (Exception exception)
+        {
+            _linesFileFailed = true;
+            var problem = OneLine($"{exception.GetType().Name}: {exception.Message}");
+            _log.Write(LogLevel.Warning, nameof(PageWalk), $"Writing the walk's lines to {LinesFileName} failed with {problem}");
+            _write($"page-walk: the walk's lines could not be written to {LinesFileName}: {problem}");
+        }
+    }
 }

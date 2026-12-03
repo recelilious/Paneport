@@ -1,0 +1,83 @@
+# Direct3D 11 on Metal through DXMT
+
+| Author | Timestamp (UTC) |
+|---|---|
+| Claude (Anthropic), for the Paneport project | 2026-12-03T13:24Z |
+
+Back to the [design index](README.md).
+
+This document records how Paneport builds DXMT and ships it: what is built for which platform, what the fork changes, how DXMT's modules take the place of Wine's, and which Metal versions its shaders name. It belongs to stage M5.2 of the [L5 brief](stages/L5-one-triangle.md). DXMT is LGPL-2.1-or-later (C-0003 section 6), and its fork is `external/Paneport-dxmt` on `paneport/M5.2` ([forks.md](forks.md)).
+
+**State on 2026-12-03.** The fork builds for macOS, as ARM64X and for iOS. Nothing has run yet, neither in the harness nor on an iPhone. Swapchains (S5.2.2), the cache paths (S5.2.3) and the pixel check (S5.2.5) wait for the display driver of M5.1.
+
+## 1. What is built
+
+| Part | Files | Built with | Goes to |
+|---|---|---|---|
+| PE side | `d3d11.dll`, `dxgi.dll`, `d3d10core.dll` and `winemetal.dll`, each an ARM64X file | The pinned llvm-mingw, through the fork's `build-arm64ec.txt` | `wine/aarch64-windows/` |
+| Unix side for macOS | `winemetal.so` | Xcode | The harness's Wine |
+| Unix side for iOS | `winemetal.so` for iOS 26.0 | Xcode's iPhoneOS SDK, through the fork's `build-ios.txt` | `Frameworks/wine_winemetal.framework` |
+
+`eng/mac/build-dxmt.sh` builds the first two, and the third with `--platform ios`. Both links take static libraries of LLVM 15 (section 2).
+
+The brief named `wine/arm64ec-windows/`. C-0009 1.5 has no such folder: the 64-bit modules of Wine are ARM64X files in `wine/aarch64-windows/`, and DXMT's join them there.
+
+**In place of Wine's modules.** Wine builds its own `d3d11.dll`, `dxgi.dll` and `d3d10core.dll`. DXMT's files overwrite them in the harness's copy of Wine's install, in the copy from which `wineboot` makes the template prefix, and in the app. They are marked as builtins of Wine (`winebuild --builtin`), so no DLL override is needed, and the template prefix and the bundle's PE folder hold the same files.
+
+## 2. LLVM 15
+
+DXMT's shader converter writes AIR, Metal's bitcode, through LLVM's C++ interfaces. Its build asks for exactly LLVM 15 (graphics_directx_to_metal.md KQ3). `eng/toolchain.json` pins LLVM 15.0.7's source release as `llvm-15`, and `eng/mac/build-llvm.sh` builds only the 34 static libraries that DXMT links, once for macOS 14 and once for iOS 26. No LLVM target, tool or test is built but `llvm-tblgen`, which the iOS build runs.
+
+Measured in CI run 47106713392 of 2026-12-03 on a runner with three cores: 14 min 50 s for macOS and 11 min 31 s for iOS. Both compress to 38 MB together. The `runtime` job builds both and saves each to the cache as soon as it is done. The `ios` job restores the iOS build. These libraries end up inside `winemetal.so`, which the proposed C-0003 1.12 registers.
+
+## 3. Metal versions
+
+| Shaders | On macOS | On iOS |
+|---|---|---|
+| DXMT's own functions, compiled at build time | Metal 3.1 for macOS 14 | Metal 3.1 for iOS 17 |
+| Shaders converted at run time, Metal 3.1 | AIR 2.6, macOS 14 | AIR 2.6, iOS 17 |
+| Shaders converted at run time, Metal 3.2 | AIR 2.7, macOS 15 | AIR 2.7, iOS 18 |
+
+- iOS 26 and iOS 27 are newer than every target in the table, so one build should serve both (C-0001 section 2). Not yet verified on device.
+- The values for iOS are in the fork's `src/airconv/air_platform.hpp`. They come from what Apple's compiler of Xcode 27.1 wrote in CI run 47114003130 for the same Metal function:
+
+| Target | Platform | Library version | OS | OS version | AIR |
+|---|---|---|---|---|---|
+| macOS 14, Metal 3.1 | `0x8001` | 2.7 | `0x81` | 14.0 | 2.6 |
+| macOS 15, Metal 3.2 | `0x8001` | 2.8 | `0x81` | 15.0 | 2.7 |
+| iOS 17, Metal 3.1 | `0x0001` | 2.7 | `0x82` | 17.0 | 2.6 |
+| iOS 18, Metal 3.2 | `0x0001` | 2.8 | `0x82` | 18.0 | 2.7 |
+| iOS 26, Metal 3.2 | `0x0001` | 2.9 | `0x82` | 26.0 | 2.8 |
+
+- DXMT writes the library version 2.7 for both Metal versions, on macOS with the OS version 14.4. The fork keeps that and writes 17.0 on iOS.
+- The library of DXMT's own functions was embedded in the PE modules. A library names one platform and the PE modules are the same files on both, so the fork moved it into `winemetal.so`.
+
+## 4. Other changes in the fork
+
+- **x18.** iOS zeroes x18, through which native ARM64 code reaches the TEB ([runtime-ios.md](runtime-ios.md) section 6). Three things of the PE side used it. A `thread_local` variable became an atomic. libc++abi's exception state is replaced by one in a fiber-local slot (`cxa_globals_win32.cpp`). The toolchain's startup object for DLLs is replaced by `dllcrt_win32.c`, which runs the same initializers. In run 47114003130, `eng/mac/check-pe-modules.sh` found no use of x18 and no TLS directory in the four modules.
+- **Pages.** Sections are aligned to 16 KiB, and `DXMT_PAGE_SIZE` is 16 KiB on arm64, because Metal takes memory without a copy only in whole host pages.
+- **Storage.** iOS has no managed storage mode, so the Unix side uses shared storage there.
+- **Absent on iOS for now.** The Unix side returns no view for a window until S5.2.2. The HUD, shared textures and calls over Mach ports are stubs. Binary archives stay off, because the code that uses them is compiled only where `__MAC_OS_X_VERSION_MAX_ALLOWED` is defined.
+- **SHA-256.** A file without a license was replaced by LLVM's own SHA-256.
+
+## 5. Checks
+
+- `eng/mac/build-dxmt.sh` checks the platform, oldest system and install name of `winemetal.so`; the machine type, the section alignment and the builtin mark of each PE module; the objects of mingw-w64's runtime in their linker maps ([forks.md](forks.md) section 9); and the rules for native PE modules.
+- `eng/bundle-layout.json` requires the framework and the four modules in both apps.
+- `tests/win32/programs/d3d11_triangle.c` draws a triangle and checks pixels of its back buffer.
+
+## 6. Open points
+
+- The runtime's behavior: nothing has run on DXMT yet.
+- `winemetal.so` is about 27 MB, most of it LLVM.
+- `execute_on_main` of the Unix side uses `dispatch_sync` to the main thread, which must not meet a main thread that waits for the driver (S5.2.2).
+
+## 7. Sources
+
+Public material consulted (C-0001 section 6):
+
+- DXMT's own sources and build files, at the fork's base: <https://github.com/3Shain/dxmt>
+- LLVM 15.0.7: <https://github.com/llvm/llvm-project/tree/llvmorg-15.0.7>
+- mingw-w64's runtime at `ee9bd876`: <https://github.com/mingw-w64/mingw-w64>
+- The exception handling part of the Itanium C++ ABI: <https://itanium-cxx-abi.github.io/cxx-abi/abi-eh.html>
+- The output of Apple's Metal compiler, as printed by the CI runs named above

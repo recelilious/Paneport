@@ -1,0 +1,195 @@
+#!/bin/bash
+# SPDX-FileCopyrightText: 2026 recelilious and the Paneport contributors
+# SPDX-License-Identifier: MIT
+
+# Builds DXMT, which implements Direct3D 10 and 11 on Metal, from the fork in
+# external/Paneport-dxmt (S5.2.1, docs/design/graphics-dxmt.md).
+#
+#   eng/mac/build-dxmt.sh [--platform macos|ios] [--jobs <n>]
+#
+#   macos  the PE modules d3d11.dll, dxgi.dll, d3d10core.dll and winemetal.dll as ARM64X files,
+#          with their linker maps, and the Unix side winemetal.so for macOS. Needs Wine's install
+#          in $PANEPORT_BUILD_DIR/wine/install and LLVM 15 for macOS (eng/mac/build-llvm.sh).
+#          They go to $PANEPORT_BUILD_DIR/dxmt/install/aarch64-windows and aarch64-unix.
+#   ios    only the Unix side winemetal.so, for iOS devices. Needs the Unix side of Wine for iOS
+#          in $PANEPORT_BUILD_DIR/wine-ios/unix (eng/mac/build-wine-ios.sh) and LLVM 15 for iOS.
+#          It goes to $PANEPORT_BUILD_DIR/dxmt-ios/unix.
+#
+# $PANEPORT_BUILD_DIR is build/ in the repository by default. Each run starts from an empty build
+# tree. The fork tools come from eng/mac/bootstrap.sh --forks: Meson, Ninja and Python on the
+# PATH, and llvm-mingw's folder in LLVM_MINGW. Xcode's Metal toolchain compiles DXMT's own Metal
+# functions. The script fetches the fork's submodule of DirectX headers. Bash 3.2 (C-0010
+# section 1).
+
+set -euo pipefail
+
+repo=$(cd "$(dirname "$0")/../.." && pwd)
+
+say() {
+    printf 'build-dxmt: %s\n' "$*"
+}
+
+fail() {
+    printf 'build-dxmt: %s\n' "$*" >&2
+    exit 1
+}
+
+jobs=$(sysctl -n hw.ncpu 2>/dev/null || echo 4)
+platform=macos
+usage="Usage: eng/mac/build-dxmt.sh [--platform macos|ios] [--jobs <n>]"
+while [ $# -gt 0 ]; do
+    case "$1" in
+        --jobs)
+            [ $# -ge 2 ] || fail "--jobs needs a number."
+            jobs=$2
+            shift 2
+            ;;
+        --platform)
+            [ $# -ge 2 ] || fail "--platform needs a value. $usage"
+            case "$2" in
+                macos|ios) platform=$2 ;;
+                *) fail "unknown platform $2. $usage" ;;
+            esac
+            shift 2
+            ;;
+        *) fail "unknown option $1. $usage" ;;
+    esac
+done
+
+[ "$(uname -s)" = Darwin ] || fail "this script builds for Apple platforms and needs macOS."
+source="$repo/external/Paneport-dxmt"
+[ -f "$source/meson.build" ] || fail "the DXMT fork is not checked out. Fetch it with: git \
+submodule update --init --depth 1 external/Paneport-dxmt"
+build_dir=${PANEPORT_BUILD_DIR:-$repo/build}
+case $build_dir in
+    /*) ;;
+    *) fail "PANEPORT_BUILD_DIR must be an absolute path, not $build_dir." ;;
+esac
+llvm="$build_dir/llvm/install/$platform"
+[ -f "$llvm/lib/libLLVMCore.a" ] || fail "LLVM 15 is not built for $platform. Run: eng/mac/build-llvm.sh --platform $platform"
+xcrun metal --version > /dev/null 2>&1 \
+    || fail "Xcode has no Metal toolchain. Install it with: xcodebuild -downloadComponent MetalToolchain"
+
+# The other submodules of the fork stay unfetched (docs/design/forks.md section 7).
+git -C "$source" submodule update --init --depth 1 -- include/native/directx
+
+commit=$(git -C "$source" rev-parse HEAD)
+say "DXMT fork at $commit, for $platform"
+say "meson $(meson --version); ninja $(ninja --version); $(xcrun metal --version | head -n 1)"
+
+if [ "$platform" = macos ]; then
+    [ -n "${LLVM_MINGW:-}" ] || fail "LLVM_MINGW is not set. Run eng/mac/bootstrap.sh --forks and the \
+export lines it prints."
+    [ -x "$LLVM_MINGW/bin/arm64ec-w64-mingw32-clang" ] || fail "LLVM_MINGW does not name an llvm-mingw folder."
+    wine="$build_dir/wine/install"
+    [ -x "$wine/bin/winebuild" ] || fail "Wine is not built. Run: eng/mac/build-wine.sh"
+    # As in eng/mac/build-fex.sh: the script's hash makes the cache key follow the checks below.
+    pe_check="$repo/eng/mac/check-pe-modules.sh"
+    pe_check_sha256=22cb98cb633109352e152e002c94fd3aa3530550431ed0e8497cfc69e9da1598
+    [ "$(shasum -a 256 "$pe_check" | cut -d ' ' -f 1)" = "$pe_check_sha256" ] \
+        || fail "eng/mac/check-pe-modules.sh has changed: write its new SHA-256 into pe_check_sha256 \
+in this script, in eng/mac/build-fex.sh and in eng/mac/build-wine.sh, so that the caches of the \
+fork builds follow it."
+    work="$build_dir/dxmt/build"
+    out="$build_dir/dxmt/install"
+    export PATH="$LLVM_MINGW/bin:$PATH"
+    # The Unix side is built for the Mac that builds, so this sets its oldest macOS.
+    export MACOSX_DEPLOYMENT_TARGET=14.0
+    set -- --cross-file "$source/build-arm64ec.txt" "-Dwine_install_path=$wine"
+else
+    wine_unix="$build_dir/wine-ios/unix"
+    [ -f "$wine_unix/ntdll.so" ] || fail "the Unix side of Wine for iOS is not built. Run: eng/mac/build-wine-ios.sh"
+    work="$build_dir/dxmt-ios/build"
+    out="$build_dir/dxmt-ios/unix"
+    set -- --cross-file "$source/build-ios.txt" "-Dwine_ios_unix_path=$wine_unix"
+fi
+
+rm -rf "$work" "$out"
+mkdir -p "$work" "$out"
+started=$(date +%s)
+if ! meson setup "$@" "-Dnative_llvm_path=$llvm" --buildtype release "$work" "$source" \
+    > "$work/../setup.log" 2>&1; then
+    tail -n 60 "$work/../setup.log" >&2
+    fail "Meson's setup failed; the end of its output is above."
+fi
+if ! ninja -C "$work" -j "$jobs" > "$work/../build.log" 2>&1; then
+    grep -n -E 'error:|undefined symbol|Undefined symbols' "$work/../build.log" | head -n 60 >&2 || true
+    tail -n 40 "$work/../build.log" >&2
+    fail "the build failed; its first errors and the end of its output are above."
+fi
+say "built in $(($(date +%s) - started)) s"
+
+# winemetal.so: arm64 code for the platform, and an install name that package-wine-frameworks.sh
+# can change.
+check_unix() {
+    local file=$1 expected_platform=$2 expected_minos=$3 build found minos
+    [ "$(lipo -archs "$file")" = arm64 ] || fail "winemetal.so holds $(lipo -archs "$file"), not arm64 alone."
+    build=$(vtool -show-build "$file")
+    found=$(printf '%s\n' "$build" | awk '$1 == "platform" { print $2; exit }')
+    minos=$(printf '%s\n' "$build" | awk '$1 == "minos" { print $2; exit }')
+    [ "$found" = "$expected_platform" ] || fail "winemetal.so is built for platform ${found:-none}, not $expected_platform."
+    [ "$minos" = "$expected_minos" ] || fail "winemetal.so names the minimum ${minos:-none}, not $expected_minos."
+    otool -D "$file" | grep -qx '@rpath/winemetal.so' || fail "winemetal.so's install name is not @rpath/winemetal.so."
+    say "winemetal.so: platform $found, minimum $minos, $(wc -c < "$file" | tr -d ' ') bytes"
+    otool -L "$file" | tail -n +2 | awk '{ print $1 }' | sed 's/^/build-dxmt: winemetal.so links /'
+}
+
+if [ "$platform" = ios ]; then
+    cp "$work/src/winemetal/unix/winemetal.so" "$out/winemetal.so"
+    check_unix "$out/winemetal.so" IOS 26.0
+    say "ready: $out"
+    exit 0
+fi
+
+mkdir -p "$out/aarch64-windows" "$out/aarch64-unix"
+cp "$work/src/winemetal/unix/winemetal.so" "$out/aarch64-unix/winemetal.so"
+check_unix "$out/aarch64-unix/winemetal.so" MACOS 14.0
+
+readobj="$LLVM_MINGW/bin/llvm-readobj"
+runtime=""
+for module in d3d11:d3d11 dxgi:dxgi d3d10:d3d10core winemetal:winemetal; do
+    name=${module#*:}
+    file="$out/aarch64-windows/$name.dll"
+    cp "$work/src/${module%%:*}/$name.dll" "$file"
+    cp "$work/src/${module%%:*}/$name.map" "$out/$name.map"
+    headers=$("$readobj" --file-headers "$file")
+    machine=$(printf '%s\n' "$headers" | sed -n 's/^ *Machine: \([A-Z0-9_]*\).*/\1/p' | head -n 1)
+    alignment=$(printf '%s\n' "$headers" | sed -n 's/^ *SectionAlignment: \([0-9]*\).*/\1/p' | head -n 1)
+    [ "$machine" = IMAGE_FILE_MACHINE_ARM64X ] \
+        || fail "$name.dll has the machine type ${machine:-unknown}, not IMAGE_FILE_MACHINE_ARM64X."
+    [ "$alignment" = 16384 ] || fail "$name.dll has the section alignment ${alignment:-unknown}, not 16384."
+    # Wine takes a module of its own folders only with this signature, which winebuild --builtin
+    # writes after the DOS header.
+    [ "$(dd if="$file" bs=1 skip=64 count=16 2> /dev/null)" = "Wine builtin DLL" ] \
+        || fail "$name.dll is not marked as a builtin of Wine."
+    # As in eng/mac/build-fex.sh: the members of mingw-w64's runtime that the link took.
+    inputs=$(sed -n -E 's/^[0-9A-Fa-f]+ +[0-9A-Fa-f]+ +[0-9]+ +([^ ].*):\([^)]*\)$/\1/p' "$out/$name.map" \
+        | sed 's|.*/||' | sort -u)
+    [ -n "$inputs" ] || fail "the linker map of $name.dll names no input file."
+    runtime="$runtime
+$(printf '%s\n' "$inputs" | grep -E '^lib[a-z0-9]*_lib[a-z0-9_]*_a-' || true)"
+    say "$name.dll: $machine, $(wc -c < "$file" | tr -d ' ') bytes, $(printf '%s\n' "$inputs" | wc -l | tr -d ' ') input files"
+done
+# The objects that the review of docs/design/forks.md section 9 covers: public domain, but for
+# cinitexe.o, dllmain.o and uuid.o, which are under ZPL-2.1. Another one needs its notice first.
+reviewed=" libmingw32_a-cinitexe.o libmingw32_a-gccmain.o libmingw32_a-pseudo-reloc-list.o \
+libmingw32_a-pseudo-reloc.o libmingwex_a-arm64ec_icall.o libmingwex_a-chpe.o libmingwex_a-dllmain.o \
+libmingwex_a-loadcfg.o libmingwex_a-mingw_cfguard_support.o libucrt_extra_a-ucrt___local_stdio_printf_options.o \
+libucrt_extra_a-ucrt_fprintf.o libucrt_extra_a-ucrt_snprintf.o libucrt_extra_a-ucrt_swprintf.o \
+libucrt_extra_a-ucrt_vfprintf.o libuuid_a-uuid.o "
+unreviewed=""
+objects=$(printf '%s\n' "$runtime" | sed '/^$/d' | sort -u)
+for object in $objects; do
+    case "$reviewed" in
+        *" ${object#lib*_} "*) ;;
+        *) unreviewed="$unreviewed $object" ;;
+    esac
+done
+[ -z "$unreviewed" ] || fail "the links took objects of mingw-w64's runtime that the review of \
+docs/design/forks.md section 9 does not cover:$unreviewed."
+say "objects of mingw-w64's runtime: $(printf '%s\n' "$objects" | wc -l | tr -d ' '), all reviewed"
+
+# The rules of docs/design/runtime-ios.md section 6: no use of x18 and no TLS directory.
+"$pe_check" "$out/aarch64-windows" \
+    || fail "DXMT's PE modules failed the checks of eng/mac/check-pe-modules.sh; see above."
+say "ready: $out"

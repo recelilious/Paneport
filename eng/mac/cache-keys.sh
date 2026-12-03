@@ -25,10 +25,18 @@
 # the script, and the header of the bridge, which that build includes too. Bash 3.2 (C-0010
 # section 1).
 #
+# The keys llvm_macos and llvm_ios are the static libraries of LLVM 15 that DXMT links
+# (eng/mac/build-llvm.sh): the pins of LLVM 15 and of the tools that build them, the script, the
+# bootstrap and select-xcode.sh. The key dxmt is DXMT's PE modules and its Unix side for macOS
+# (eng/mac/build-dxmt.sh): the fork's commit, the keys of LLVM for macOS and of Wine's build, the
+# pins of llvm-mingw and Meson, and the script, which also runs check-pe-modules.sh. The key
+# dxmt_ios is the Unix side for iOS, with the keys of LLVM for iOS and of wine_ios instead.
+#
 # The key template is the template prefix of eng/mac/make-template-prefix.sh (S4.4.6), which the
 # runtime job makes and the ios job embeds: the Wine fork's commit, the template's version in
-# eng/template-version.txt, and a digest of the keys of Wine and FEX, whose module system32 holds, and of the script. Raising the version
-# by hand makes a new template, as does any change of the script or of Wine's build.
+# eng/template-version.txt, and a digest of the keys of Wine, FEX and DXMT, whose modules system32
+# holds, and of the script. Raising the version by hand makes a new template, as does any change
+# of the script or of one of those builds.
 
 set -euo pipefail
 
@@ -42,7 +50,7 @@ if ! grep -qxF "bridge_sha256=$bridge" eng/mac/build-wine.sh; then
     exit 1
 fi
 pe_check=$(shasum -a 256 eng/mac/check-pe-modules.sh | cut -d ' ' -f 1)
-for script in eng/mac/build-wine.sh eng/mac/build-fex.sh; do
+for script in eng/mac/build-wine.sh eng/mac/build-fex.sh eng/mac/build-dxmt.sh; do
     if ! grep -qxF "pe_check_sha256=$pe_check" "$script"; then
         echo "::error title=Cache keys::eng/mac/check-pe-modules.sh has changed: update" \
             "pe_check_sha256 in $script to its SHA-256, $pe_check, so that the cache key of" \
@@ -67,12 +75,22 @@ forks=$({ pins macos-runner-image xcode llvm-mingw cmake ninja python bison flex
 wine=$({ echo "$forks"; cat eng/mac/build-wine.sh; } | digest)
 fex=$({ echo "$forks"; cat eng/mac/build-fex.sh; } | digest)
 wine_ios=$({ echo "$forks"; cat eng/mac/build-wine-ios.sh; echo "$bridge"; } | digest)
+llvm=$({ pins llvm-15 macos-runner-image xcode cmake ninja python
+    cat eng/mac/build-llvm.sh eng/mac/bootstrap.sh eng/mac/select-xcode.sh; } | digest)
+wine_commit=$(git rev-parse HEAD:external/Paneport-wine)
+dxmt_commit=$(git rev-parse HEAD:external/Paneport-dxmt)
+dxmt=$({ echo "$llvm $wine_commit $wine"; pins llvm-mingw meson; cat eng/mac/build-dxmt.sh; } | digest)
+dxmt_ios=$({ echo "$llvm $wine_commit $wine_ios"; pins meson; cat eng/mac/build-dxmt.sh; } | digest)
 template_version=$(tr -d '[:space:]' < eng/template-version.txt)
-template=$({ echo "$wine"; echo "$fex"; git rev-parse HEAD:external/Paneport-FEX; cat eng/mac/make-template-prefix.sh; } | digest)
+template=$({ echo "$wine"; echo "$fex"; echo "$dxmt_commit $dxmt"; git rev-parse HEAD:external/Paneport-FEX; cat eng/mac/make-template-prefix.sh; } | digest)
 {
     echo "tools=runtime-tools-$tools"
     echo "wine=runtime-wine-$(git rev-parse HEAD:external/Paneport-wine)-$wine"
     echo "fex=runtime-fex-$(git rev-parse HEAD:external/Paneport-FEX)-$fex"
     echo "wine_ios=ios-wine-unix-$(git rev-parse HEAD:external/Paneport-wine)-$wine_ios"
+    echo "llvm_macos=runtime-llvm-macos-$llvm"
+    echo "llvm_ios=runtime-llvm-ios-$llvm"
+    echo "dxmt=runtime-dxmt-$dxmt_commit-$dxmt"
+    echo "dxmt_ios=ios-dxmt-unix-$dxmt_commit-$dxmt_ios"
     echo "template=runtime-template-$(git rev-parse HEAD:external/Paneport-wine)-v$template_version-$template"
 }

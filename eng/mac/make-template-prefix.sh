@@ -5,12 +5,14 @@
 # Makes the template prefix that the app ships (C-0009 section 4, S4.4.6) with the Wine build
 # that the runtime job tested, and checks it (docs/design/runtime-ios.md section 7).
 #
-#   eng/mac/make-template-prefix.sh [--wine <install>] [--fex <file>] [--out <folder>] [--logs <folder>]
+#   eng/mac/make-template-prefix.sh [--wine <install>] [--fex <file>] [--dxmt <folder>] \
+#                                      [--out <folder>] [--logs <folder>]
 #   eng/mac/make-template-prefix.sh --check <folder>
 #   eng/mac/make-template-prefix.sh --self-test <folder>
 #
 #   --wine       Wine's install, build/wine/install under $PANEPORT_BUILD_DIR by default
 #   --fex        FEX's libarm64ecfex.dll, build/fex/install by default
+#   --dxmt       DXMT's PE modules, build/dxmt/install/aarch64-windows by default
 #   --out        the folder that gets the template, build/prefix-template by default; it is
 #                removed first
 #   --logs       the folder for wineboot's log, build/runtime/logs by default
@@ -34,8 +36,8 @@
 #    the app's bundle has no use for links), and .update-timestamp says disable, as M4.3 needs.
 #    An empty folder gets a file .paneport-keep, which Wine hides, because the app's bundle
 #    holds files and no empty folder. A symbolic link anywhere else fails the step.
-#    wineboot runs from a clone of Wine's install with FEX's module beside Wine's own, which
-#    wineboot copies into system32 where Wine's ARM64EC loader reads it, and it also copies Wine's
+#    wineboot runs from a clone of Wine's install with FEX's module beside Wine's own and DXMT's
+#    modules in place of Wine's modules of the same names, which wineboot copies into system32 where Wine's ARM64EC loader reads it, and it also copies Wine's
 #    PE modules there, whose debug sections this step strips with llvm-strip from LLVM_MINGW. The
 #    app holds those modules in wine/aarch64-windows already, so each file of the template that
 #    is byte-identical (SHA-256) to one of them, stripped the same way, is removed and listed in
@@ -72,6 +74,7 @@ case $build_dir in
 esac
 wine_install="$build_dir/wine/install"
 fex="$build_dir/fex/install/libarm64ecfex.dll"
+dxmt="$build_dir/dxmt/install/aarch64-windows"
 out="$build_dir/prefix-template"
 logs="$build_dir/runtime/logs"
 mode=make
@@ -80,6 +83,7 @@ while [ $# -gt 0 ]; do
     case "$1" in
         --wine) [ $# -ge 2 ] || fail "--wine needs a value."; wine_install=$2; shift 2 ;;
         --fex) [ $# -ge 2 ] || fail "--fex needs a value."; fex=$2; shift 2 ;;
+        --dxmt) [ $# -ge 2 ] || fail "--dxmt needs a value."; dxmt=$2; shift 2 ;;
         --out) [ $# -ge 2 ] || fail "--out needs a value."; out=$2; shift 2 ;;
         --logs) [ $# -ge 2 ] || fail "--logs needs a value."; logs=$2; shift 2 ;;
         --check) [ $# -ge 2 ] || fail "--check needs a folder."; mode=check; subject=$2; shift 2 ;;
@@ -88,7 +92,7 @@ while [ $# -gt 0 ]; do
     esac
 done
 
-for name in wine_install fex out logs subject; do
+for name in wine_install fex dxmt out logs subject; do
     value=${!name}
     case $value in
         '' | /*) ;;
@@ -150,18 +154,20 @@ if [ -n "${LLVM_MINGW:-}" ] && [ -x "$LLVM_MINGW/bin/llvm-strip" ]; then
 fi
 
 # The PE modules that the bundle's wine/aarch64-windows holds, as the packaging script makes them
-# from this Wine install and FEX's module: copies without their debug sections, in
+# from this Wine install, FEX's module and DXMT's modules: copies without their debug sections, in
 # $bundle_wine/aarch64-windows, which stands for the bundle's wine folder. The template must hold
 # none of them, and the marker's sources name them.
 bundle_wine="$scratch/bundle-wine"
 prepare_modules() {
     [ -d "$bundle_wine/aarch64-windows" ] && return 0
     [ -f "$fex" ] || fail "FEX is not built; run eng/mac/build-fex.sh."
+    [ -f "$dxmt/d3d11.dll" ] || fail "DXMT is not built; run eng/mac/build-dxmt.sh."
     mkdir -p "$bundle_wine/aarch64-windows"
     local module
-    for module in "$wine_install"/lib/wine/aarch64-windows/* "$fex"; do
+    # DXMT's modules come last and replace Wine's modules of the same names.
+    for module in "$wine_install"/lib/wine/aarch64-windows/* "$fex" "$dxmt"/*.dll; do
         [ -f "$module" ] || continue
-        cp "$module" "$bundle_wine/aarch64-windows/"
+        cp -f "$module" "$bundle_wine/aarch64-windows/"
         if [ -n "$strip_tool" ]; then
             "$strip_tool" --strip-debug "$bundle_wine/aarch64-windows/$(basename "$module")" 2> /dev/null || true
         fi
@@ -254,6 +260,7 @@ fi
 [ -x "$wine_install/bin/wine" ] || fail "Wine is not built; run eng/mac/build-wine.sh."
 fex_name=libarm64ecfex.dll
 [ -f "$fex" ] || fail "FEX is not built; run eng/mac/build-fex.sh."
+[ -f "$dxmt/d3d11.dll" ] || fail "DXMT is not built; run eng/mac/build-dxmt.sh."
 # Wine's ARM64EC loader reads FEX's module by name from C:\windows\system32, where wineboot
 # copies the PE modules that it finds beside Wine's own, so the install that runs wineboot is a
 # clone with FEX's module among them, as the harness's runtime is (run-harness.sh). The clone is
@@ -261,6 +268,7 @@ fex_name=libarm64ecfex.dll
 clone="$scratch/wine"
 cp -Rc "$wine_install" "$clone" 2> /dev/null || cp -R "$wine_install" "$clone"
 cp "$fex" "$clone/lib/wine/aarch64-windows/$fex_name"
+cp -f "$dxmt"/*.dll "$clone/lib/wine/aarch64-windows/"
 loader="$clone/bin/wine"
 server="$clone/bin/wineserver"
 mkdir -p "$logs"

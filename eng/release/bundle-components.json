@@ -36,6 +36,16 @@
       "note": "The native host (C-0009 section 4)."
     },
     {
+      "path": "Frameworks/wine_winemetal.framework/**",
+      "components": [
+        "DXMT",
+        "LLVM 15.0.7",
+        "DXBCParser",
+        "mingw-w64 DirectX headers (misyltoad/mingw-directx-headers)"
+      ],
+      "note": "The Unix side of DXMT, winemetal.so, under the LGPL-2.1-or-later, a library of its own like Wine's (C-0003 section 3, docs/design/graphics-dxmt.md). It comes before the rule for Wine's libraries, since the first rule that matches a file attributes it. It holds DXMT's shader converter and the static libraries of LLVM 15 that the converter links."
+    },
+    {
       "path": "Frameworks/wine_*.framework/**",
       "components": ["Wine"],
       "note": "The Unix libraries of the Wine fork, one framework each (C-0009 section 4, docs/design/runtime-ios.md section 2): ntdll, the server's library, win32u and ws2_32, under the LGPL-2.1-or-later. Each is a library of its own, so that each is replaceable by itself (C-0003 section 3)."
@@ -57,6 +67,54 @@
         "musl's libm and C library code"
       ],
       "note": "FEX's ARM64EC module, the emulator of x86-64 code, which Wine loads by name. It comes before the rule for the folder, since the first rule that matches a file attributes it. It carries the third-party code that C-0003 section 6 registers for FEX-Emu (fmt, xxHash, range-v3, unordered_dense, rpmalloc, cpp-optparse, tiny-json, VIXL's utilities, SoftFloat, Cephes and the musl code), each with the notices that its texts hold; a notice too many is the accepted way to err, as in the main executable's rule. The texts of the submodules come from the folders that the ios job fetches. The public-domain and CC0 parts (LoadConfig.S, SplitMix64) need no notice. The runtime libraries that llvm-mingw links into it come with the coverage review of M9.1 and the register rows of C-0003 section 6 (LLVM runtime libraries, mingw-w64 runtime)."
+    },
+    {
+      "path": "wine/aarch64-windows/d3d10core.dll",
+      "components": [
+        "DXMT",
+        "DXBCParser",
+        "DXVK-derived utilities in DXMT",
+        "dxbc-spirv's MD5 and small vector in DXMT",
+        "GUID parser of Alexander Bessonov",
+        "mingw-w64 DirectX headers (misyltoad/mingw-directx-headers)"
+      ],
+      "note": "One of DXMT's ARM64X modules, which take the place of Wine's modules of the same names; winemetal.dll is DXMT's own. The rule comes before the one for the folder. Steve Reid's SHA-1, the packing headers and tl::generator (CC0-1.0) need no notice. The runtime libraries that llvm-mingw links in come with the coverage review of M9.1, as for FEX's module."
+    },
+    {
+      "path": "wine/aarch64-windows/d3d11.dll",
+      "components": [
+        "DXMT",
+        "DXBCParser",
+        "DXVK-derived utilities in DXMT",
+        "dxbc-spirv's MD5 and small vector in DXMT",
+        "GUID parser of Alexander Bessonov",
+        "mingw-w64 DirectX headers (misyltoad/mingw-directx-headers)"
+      ],
+      "note": "One of DXMT's ARM64X modules, which take the place of Wine's modules of the same names; winemetal.dll is DXMT's own. The rule comes before the one for the folder. Steve Reid's SHA-1, the packing headers and tl::generator (CC0-1.0) need no notice. The runtime libraries that llvm-mingw links in come with the coverage review of M9.1, as for FEX's module."
+    },
+    {
+      "path": "wine/aarch64-windows/dxgi.dll",
+      "components": [
+        "DXMT",
+        "DXBCParser",
+        "DXVK-derived utilities in DXMT",
+        "dxbc-spirv's MD5 and small vector in DXMT",
+        "GUID parser of Alexander Bessonov",
+        "mingw-w64 DirectX headers (misyltoad/mingw-directx-headers)"
+      ],
+      "note": "One of DXMT's ARM64X modules, which take the place of Wine's modules of the same names; winemetal.dll is DXMT's own. The rule comes before the one for the folder. Steve Reid's SHA-1, the packing headers and tl::generator (CC0-1.0) need no notice. The runtime libraries that llvm-mingw links in come with the coverage review of M9.1, as for FEX's module."
+    },
+    {
+      "path": "wine/aarch64-windows/winemetal.dll",
+      "components": [
+        "DXMT",
+        "DXBCParser",
+        "DXVK-derived utilities in DXMT",
+        "dxbc-spirv's MD5 and small vector in DXMT",
+        "GUID parser of Alexander Bessonov",
+        "mingw-w64 DirectX headers (misyltoad/mingw-directx-headers)"
+      ],
+      "note": "One of DXMT's ARM64X modules, which take the place of Wine's modules of the same names; winemetal.dll is DXMT's own. The rule comes before the one for the folder. Steve Reid's SHA-1, the packing headers and tl::generator (CC0-1.0) need no notice. The runtime libraries that llvm-mingw links in come with the coverage review of M9.1, as for FEX's module."
     },
     {
       "path": "wine/aarch64-windows/**",
@@ -277,9 +335,46 @@
         { "package": "CommunityToolkit.Mvvm", "file": "ThirdPartyNotices.txt" }
       ]
     },
+    "DXBCParser": {
+      "texts": [
+        {
+          "upstream": "https://raw.githubusercontent.com/microsoft/D3D12TranslationLayer/81f92db74cfc8d358db7c77d71ee88caab2eef75/LICENSE",
+          "sha256": "903df5512f7d02609fed0c780a9b704f5a3eeb6e4d84ebe42a29845c81899a3c"
+        }
+      ],
+      "note": "DXMT's libs/DXBCParser, whose files name Microsoft and the MIT License without its text; the text is the LICENSE of microsoft/D3D12TranslationLayer, which holds the parser as DxbcParser."
+    },
+    "dxbc-spirv's MD5 and small vector in DXMT": {
+      "texts": [
+        {
+          "upstream": "https://raw.githubusercontent.com/doitsujin/dxbc-spirv/ffb2ce3d07acbeebcc0599a6de97c6972a5cea4e/LICENSE",
+          "sha256": "0f8a5e687bea942a30a8e39b9915294fbe44eca866e71307a9b7083ee0e69ad8"
+        }
+      ],
+      "note": "The files in DXMT's src/util name their source and its MIT license without the text, which is the LICENSE of doitsujin/dxbc-spirv."
+    },
+    "DXMT": {
+      "texts": [
+        { "repository": "external/Paneport-dxmt/LICENSE" },
+        { "repository": "external/Paneport-dxmt/COPYING.LIB" },
+        { "repository": "external/Paneport-dxmt/LICENSE.OLD" }
+      ],
+      "note": "DXMT is under the LGPL-2.1-or-later; LICENSE.OLD is the license of its releases up to v0.80. The source archives of a release hold the fork (C-0003 section 3)."
+    },
+    "DXVK-derived utilities in DXMT": {
+      "texts": [{ "repository": "external/Paneport-dxmt/src/util/dxvk.LICENSE" }],
+      "note": "The zlib license of DXVK, from which parts of DXMT's src/util derive."
+    },
     "FEX-Emu": {
       "texts": [{ "repository": "external/Paneport-FEX/LICENSE" }],
       "note": "FEX-Emu is MIT-licensed; its license file is that of our fork, which keeps it."
+    },
+    "GUID parser of Alexander Bessonov": {
+      "texts": [
+        { "repository": "external/Paneport-dxmt/src/util/com/com_guid.hpp", "lines": [31, 36] },
+        { "repository": "LICENSES/MIT.txt", "lines": [5, 21] }
+      ],
+      "note": "The notice in DXMT's com_guid.hpp names the author and the MIT license without its terms, so the terms follow from this repository's copy of the MIT license, without its copyright line."
     },
     "HarfBuzzSharp": {
       "texts": [
@@ -413,6 +508,17 @@
       "texts": [{ "repository": "external/Paneport-wine/libs/lcms2/COPYING" }],
       "note": "The MIT license of Wine's libs/lcms2."
     },
+    "LLVM 15.0.7": {
+      "texts": [
+        { "upstream": "https://raw.githubusercontent.com/llvm/llvm-project/8dfdcc7b7bf66834a761bd8de445840ef68e4d1a/llvm/LICENSE.TXT", "sha256": "8d85c1057d742e597985c7d4e6320b015a9139385cff4cbae06ffc0ebe89afee" },
+        { "upstream": "https://raw.githubusercontent.com/llvm/llvm-project/8dfdcc7b7bf66834a761bd8de445840ef68e4d1a/llvm/lib/Support/COPYRIGHT.regex", "sha256": "0424e57d4303164dc59a8509c20dae0518b853692e5c2b0e98b11816fdbc97c7" },
+        { "upstream": "https://raw.githubusercontent.com/llvm/llvm-project/8dfdcc7b7bf66834a761bd8de445840ef68e4d1a/llvm/lib/Support/regstrlcpy.c", "sha256": "b717e3355fdca040c161a7a179de9db1c9253da6519e60b77a074cbf5f7d423f", "lines": [1, 17] },
+        { "upstream": "https://raw.githubusercontent.com/llvm/llvm-project/8dfdcc7b7bf66834a761bd8de445840ef68e4d1a/llvm/lib/Support/xxhash.cpp", "sha256": "36192f51c165724e49e709ec3ad8d00df6a40fa077a46a78213f0e981ecb052e", "lines": [1, 33] },
+        { "upstream": "https://raw.githubusercontent.com/llvm/llvm-project/8dfdcc7b7bf66834a761bd8de445840ef68e4d1a/llvm/include/llvm/Support/ConvertUTF.h", "sha256": "bf9dd4d0b31bd4df563fe48d17f35706e3a84ec675f38aa3752944c24896283a", "lines": [8, 28] },
+        { "upstream": "https://raw.githubusercontent.com/llvm/llvm-project/8dfdcc7b7bf66834a761bd8de445840ef68e4d1a/llvm/lib/Support/UnicodeNameToCodepointGenerated.cpp", "sha256": "5cf5f0c3e90c98dab65adb594ce69b5eb04ab465ddfa1bad59e8862026b29109", "lines": [16, 63] }
+      ],
+      "note": "The libraries of LLVM 15.0.7 that eng/mac/build-llvm.sh builds from the pinned source release, at the commit of the tag llvmorg-15.0.7. The further texts are the notices that files of its Support library carry (C-0003 section 6): the regular expression code of Henry Spencer and the University of California, regstrlcpy.c, xxHash, ConvertUTF and the table of Unicode names. BLAKE3, used under CC0-1.0, and the public-domain hashes need no notice."
+    },
     "LLVM's libc++, libc++abi, libunwind and compiler-rt as Wine bundles them": {
       "texts": [
         { "repository": "external/Paneport-wine/libs/c++/LICENSE.TXT" },
@@ -423,6 +529,10 @@
         { "repository": "external/Paneport-wine/libs/compiler-rt/LICENSE.TXT" }
       ],
       "note": "The licenses and credits of the LLVM libraries that Wine's libs/c++, libs/c++abi, libs/unwind and libs/compiler-rt carry, used under the MIT license. The libraries that llvm-mingw links in are another component, which the coverage review of M9.1 adds."
+    },
+    "mingw-w64 DirectX headers (misyltoad/mingw-directx-headers)": {
+      "texts": [{ "repository": "external/Paneport-dxmt/COPYING.LIB" }],
+      "note": "The headers that DXMT compiles against, a submodule of the fork, under the LGPL-2.1, whose text DXMT's COPYING.LIB holds."
     },
     "mpg123": {
       "texts": [

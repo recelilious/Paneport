@@ -335,6 +335,80 @@ static void displays(void) {
             "runs no program");
 }
 
+// The members of the triangle cases: the image that the harness reads after the program ended,
+// and the shader cache folder that the runs share.
+static void images_and_shader_cache(void) {
+    pp_case_t result;
+    char error[256] = "";
+    PP_CHECK(parse("{\"program\": \"d3d11_triangle.exe\", \"arguments\": [\"--frames\", \"1000\"], "
+                   "\"runs\": 2, \"display\": {\"width\": 874, \"height\": 402, \"scale\": 3, "
+                   "\"refresh_rate\": 120}, \"image\": {\"center\": [230, 120, 20], "
+                   "\"corners\": [20, 40, 90]}, \"shader_cache\": true, \"timeout_seconds\": 300, "
+                   "\"exit_code\": 0, \"expected\": \"a.txt\"}",
+                   &result, error, sizeof error));
+    PP_CHECK(result.has_display);
+    PP_CHECK(!result.has_resize);
+    PP_CHECK(result.has_image);
+    PP_CHECK_EQUAL(result.image.center[0], 230);
+    PP_CHECK_EQUAL(result.image.center[1], 120);
+    PP_CHECK_EQUAL(result.image.center[2], 20);
+    PP_CHECK_EQUAL(result.image.corners[0], 20);
+    PP_CHECK_EQUAL(result.image.corners[1], 40);
+    PP_CHECK_EQUAL(result.image.corners[2], 90);
+    PP_CHECK(result.shader_cache);
+    pp_case_free(&result);
+    // Both are optional, and the cache may be named and off.
+    PP_CHECK(parse("{\"program\": \"a.exe\", \"display\": {\"width\": 8, \"height\": 8, "
+                   "\"scale\": 1, \"refresh_rate\": 60}, \"shader_cache\": false, "
+                   "\"timeout_seconds\": 60, \"exit_code\": 0, \"expected\": \"a.txt\"}",
+                   &result, error, sizeof error));
+    PP_CHECK(!result.has_image);
+    PP_CHECK(!result.shader_cache);
+    pp_case_free(&result);
+    PP_CHECK(parse("{\"program\": \"a.exe\", \"timeout_seconds\": 60, \"exit_code\": 0, "
+                   "\"expected\": \"a.txt\"}",
+                   &result, error, sizeof error));
+    PP_CHECK(!result.has_image);
+    PP_CHECK(!result.shader_cache);
+    pp_case_free(&result);
+}
+
+#define PP_TAIL_DISPLAY                                                                            \
+    "\"display\": {\"width\": 8, \"height\": 8, \"scale\": 1, \"refresh_rate\": 60}, "             \
+    "\"timeout_seconds\": 60, \"exit_code\": 0, \"expected\": \"a.txt\"}"
+
+static void images_and_shader_cache_refused(void) {
+    refused("{\"program\": \"a.exe\", \"image\": {\"center\": [1, 2, 3], \"corners\": [1, 2, 3]}, "
+            "\"timeout_seconds\": 60, \"exit_code\": 0, \"expected\": \"a.txt\"}",
+            "need \"display\"");
+    refused("{\"program\": \"a.exe\", \"shader_cache\": true, \"timeout_seconds\": 60, "
+            "\"exit_code\": 0, \"expected\": \"a.txt\"}",
+            "need \"display\"");
+    refused("{\"session\": \"start_stop\", \"timeout_seconds\": 5, \"shader_cache\": true}",
+            "runs no program");
+    refused("{\"program\": \"a.exe\", \"image\": {\"center\": [1, 2, 3]}, " PP_TAIL_DISPLAY,
+            "needs center and corners");
+    refused("{\"program\": \"a.exe\", \"image\": {\"center\": [1, 2, 3], \"center\": [1, 2, "
+            "3]}, " PP_TAIL_DISPLAY,
+            "twice");
+    refused("{\"program\": \"a.exe\", \"image\": {\"middle\": [1, 2, 3]}, " PP_TAIL_DISPLAY,
+            "center and corners");
+    refused("{\"program\": \"a.exe\", \"image\": {\"center\": [1, 2], \"corners\": [1, 2, "
+            "3]}, " PP_TAIL_DISPLAY,
+            "array of three");
+    refused("{\"program\": \"a.exe\", \"image\": {\"center\": [1, 2, 256], \"corners\": [1, 2, "
+            "3]}, " PP_TAIL_DISPLAY,
+            "0 to 255");
+    refused("{\"program\": \"a.exe\", \"image\": {\"center\": [1, 2, 3, 4], \"corners\": [1, 2, "
+            "3]}, " PP_TAIL_DISPLAY,
+            "array of three");
+    refused("{\"program\": \"a.exe\", \"image\": [1, 2, 3], " PP_TAIL_DISPLAY, "object");
+    refused("{\"program\": \"a.exe\", \"shader_cache\": 1, " PP_TAIL_DISPLAY, "true or false");
+    refused(
+        "{\"program\": \"a.exe\", \"shader_cache\": true, \"shader_cache\": true, " PP_TAIL_DISPLAY,
+        "twice");
+}
+
 static void malformed(void) {
     refused("[]", "object");
     refused("{\"program\": \"a.exe\",}", "string");
@@ -370,6 +444,8 @@ int main(int argc, char **argv) {
         {"wrong_type_or_range", wrong_type_or_range},
         {"file_names_only", file_names_only},
         {"displays", displays},
+        {"images_and_shader_cache", images_and_shader_cache},
+        {"images_and_shader_cache_refused", images_and_shader_cache_refused},
         {"malformed", malformed},
         {"error_names_the_line", error_names_the_line},
     };

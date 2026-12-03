@@ -102,6 +102,27 @@ static void control_characters_quoted(void) {
     holds(comparison.message, "printed a.[31mb");
 }
 
+// A case with an image leaves out the output lines that start with the ignored prefix, at the
+// start of a line only, and counts the lines that remain.
+static void info_lines_ignored(void) {
+    pp_expected_t expected = parsed("= a\n= b\n");
+    pp_comparison_t comparison;
+    const char *output = "info: one\na\ninfo: two\r\nb\nhas info: inside\n";
+    pp_expected_compare_ignoring(&expected, output, strlen(output), "info: ", &comparison);
+    PP_CHECK(!comparison.matches);
+    PP_CHECK_EQUAL(comparison.first_difference, 3);
+    holds(comparison.message, "more than the 2 expected lines");
+    output = "info: one\na\ninfo: two\r\nb\ninfo: three";
+    pp_expected_compare_ignoring(&expected, output, strlen(output), "info: ", &comparison);
+    PP_CHECK(comparison.matches);
+    PP_CHECK_EQUAL(comparison.output_count, 2);
+    output = "info: one\na\ninfo: two\n";
+    pp_expected_compare_ignoring(&expected, output, strlen(output), "info: ", &comparison);
+    PP_CHECK(!comparison.matches);
+    holds(comparison.message, "the output ends after 1 lines");
+    pp_expected_free(&expected);
+}
+
 static void bad_expected_files(void) {
     pp_expected_t expected;
     char error[256] = "";
@@ -130,6 +151,20 @@ static void unhandled_reported(void) {
     PP_CHECK(pp_wine_reported_unhandled(debugger, strlen(debugger), line, sizeof line));
 }
 
+static void graphics_error_reported(void) {
+    char line[256] = "";
+    const char *quiet =
+        "info:  Found config file\nwarn:  a warning\n0024:err:module:x a Wine line\n";
+    PP_CHECK(!pp_graphics_reported_error(quiet, strlen(quiet), line, sizeof line));
+    const char *error = "info:  ready\nerr:   Failed to create compute PSO: why\n";
+    PP_CHECK(pp_graphics_reported_error(error, strlen(error), line, sizeof line));
+    holds(line, "Failed to create compute PSO");
+    const char *cache = "2026-12-03 12:00:00.000 h[1:2] [CacheWriter] Failed to open DB: why\n";
+    PP_CHECK(pp_graphics_reported_error(cache, strlen(cache), line, sizeof line));
+    const char *metal = "-[MTLDebugDevice newBufferWithLength:options:]:1: failed assertion `x'\n";
+    PP_CHECK(pp_graphics_reported_error(metal, strlen(metal), line, sizeof line));
+}
+
 int main(int argc, char **argv) {
     static const pp_test_case_t cases[] = {
         {"literal_and_pattern_lines", literal_and_pattern_lines},
@@ -143,6 +178,8 @@ int main(int argc, char **argv) {
         {"bad_expected_files", bad_expected_files},
         {"crossed_parentheses_refused", crossed_parentheses_refused},
         {"unhandled_reported", unhandled_reported},
+        {"info_lines_ignored", info_lines_ignored},
+        {"graphics_error_reported", graphics_error_reported},
     };
     return pp_run_case(argc, argv, cases, PP_CASE_COUNT(cases));
 }

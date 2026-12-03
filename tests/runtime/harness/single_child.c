@@ -381,6 +381,7 @@ static pp_status_t start_session(const run_t *run) {
         .prefix_folder = run->paths->prefix,
         .runtime_folder = run->paths->runtime,
         .environment = run->environment,
+        .shader_cache_folder = run->paths->shader_cache,
     };
     return pp_session_start(&config);
 }
@@ -783,6 +784,56 @@ static void end_painting(run_t *run, pp_layer_host_t *layer, uint64_t process) {
     }
 }
 
+// The first point of the last image whose color is not within 2 of the case's, as the name of the
+// point, or NULL when all five are. A case's image says one color for the center and one for the
+// four corners.
+static const char *image_mismatch(const pp_layer_image_t *image, const pp_case_image_t *wanted,
+                                  size_t *index, const unsigned **expected) {
+    static const char *const k_names[PP_LAYER_POINTS] = {"center", "corner 1", "corner 2",
+                                                         "corner 3", "corner 4"};
+    for (size_t point = 0U; point < PP_LAYER_POINTS; point++) {
+        const unsigned *color = point == 0U ? wanted->center : wanted->corners;
+        const pp_layer_color_t *read = &image->colors[point];
+        if (abs((int)read->red - (int)color[0]) > 2 || abs((int)read->green - (int)color[1]) > 2 ||
+            abs((int)read->blue - (int)color[2]) > 2) {
+            *index = point;
+            *expected = color;
+            return k_names[point];
+        }
+    }
+    return NULL;
+}
+
+// A case with an image: once the program ended, reads the last image that reached the layer and
+// fails the run when one of its five points differs from the case's colors by more than 2. The
+// presents are asynchronous, so it waits for the images to stop coming, then reads for up to
+// PP_CHILD_IMAGE_SECONDS until the image matches.
+static void check_final_image(run_t *run, pp_layer_host_t *layer) {
+    (void)settled_count(layer);
+    struct timespec deadline;
+    (void)clock_gettime(CLOCK_MONOTONIC, &deadline);
+    deadline.tv_sec += PP_CHILD_IMAGE_SECONDS;
+    pp_layer_image_t image;
+    size_t point = 0U;
+    const unsigned *expected = NULL;
+    pp_layer_host_read(layer, &image);
+    const char *wrong = image_mismatch(&image, &run->test->image, &point, &expected);
+    while ((image.count == 0U || wrong != NULL) && !past(&deadline)) {
+        const struct timespec step = {0, PP_CHILD_IMAGE_STEP_NANOSECONDS};
+        (void)nanosleep(&step, NULL);
+        pp_layer_host_read(layer, &image);
+        wrong = image_mismatch(&image, &run->test->image, &point, &expected);
+    }
+    if (image.count == 0U) {
+        fail(run, "the layer got no image");
+    } else if (wrong != NULL) {
+        const pp_layer_color_t *read = &image.colors[point];
+        fail(run, "the image's %s is %u %u %u, not %u %u %u (%u presents, %ux%u)", wrong, read->red,
+             read->green, read->blue, expected[0], expected[1], expected[2], image.count,
+             image.width, image.height);
+    }
+}
+
 // What the harness does while the program runs: it reads the program's first image, resizes the
 // layer and the display, reads the second image, and detaches the display while the program still
 // runs. The program ends by itself once the file of mark_detached is there.
@@ -867,7 +918,7 @@ static void run_program(run_t *run) {
         if (layer != NULL) {
             if (test->has_resize) {
                 follow_display(run, layer);
-            } else {
+            } else if (!test->has_image) {
                 end_painting(run, layer, process);
             }
         }
@@ -875,6 +926,14 @@ static void run_program(run_t *run) {
         if (wait_for_event(run, PP_EVENT_PROCESS_EXITED, "process-exited", &exited)) {
             run->result->has_exit_code = true;
             run->result->exit_code = (uint32_t)exited.code;
+        }
+        // A case with an image runs the program to its end, then reads the layer; a case that
+        // also resizes has detached the display already.
+        if (layer != NULL && test->has_image) {
+            check_final_image(run, layer);
+            if (!test->has_resize) {
+                (void)expect(run, "pp_display_detach", pp_display_detach(), PP_OK);
+            }
         }
         expect_session_end(run, PP_OK);
     }

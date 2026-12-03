@@ -605,7 +605,7 @@ jobs:
             cp -R build/runtime/logs build/runtime-logs/planted-map
           fi
 
-      # S4.2.5: each planted case has one wrong expectation, so the run must fail and name all three.
+      # S4.2.5: each planted case has one wrong expectation, so the run must fail and name all four.
       # The job's summary keeps the table of the real cases only. It runs in the mode of the cases
       # above, which name it, since the runner's default became single mode in M4.3.
       - name: Run the planted cases, which must fail and be named
@@ -633,6 +633,12 @@ jobs:
           # The case also fails for want of the resize; only its message about the layer counts.
           if ! grep -qE "^FAIL display_wrong_color: .*the layer does not show the image: image 1: .*read 120 120 0," <<< "$output"; then
             echo "::error title=Planted cases::The run did not name display_wrong_color and the image that the layer does not show."
+            exit 1
+          fi
+          # S5.2.5: the case expects another center color than Direct3D 11 draws, which the
+          # readback of the layer finds.
+          if ! grep -qE "^FAIL d3d11_wrong_color: the harness child found: the image's center is [0-9]+ [0-9]+ [0-9]+, not 200 40 90 " <<< "$output"; then
+            echo "::error title=Planted cases::The run did not name d3d11_wrong_color and the color of its center."
             exit 1
           fi
           echo "The planted cases failed with their names, as expected."

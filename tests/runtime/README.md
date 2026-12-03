@@ -9,11 +9,11 @@ The runtime harness: our own C17 code under MIT that runs the Win32 test program
 
 | Folder | What it holds |
 |---|---|
-| [harness/](harness/) | The harness: the case reader, the expected outputs and their comparison, the child process, the prefixes and the result file of single mode, its child role, the small address map of pool mode, the layer host of the display cases, and `main.c` |
+| [harness/](harness/) | The harness: the case reader, the expected outputs and their comparison, the child process, the prefixes and the result file of single mode, the shader cache folder of a case, its child role, the small address map of pool mode, the layer host of the display cases, and `main.c` |
 | [trap/](trap/) | The fork and exec trap of single mode, `libpaneport_trap.dylib` |
 | [cases/](cases/) | One JSON file per case |
 | [expected/](expected/) | The expected outputs that the cases name |
-| [planted/](planted/) | Three cases that must fail: one with a wrong expected line, one with a wrong exit code, and one whose window has another color than its output says |
+| [planted/](planted/) | Four cases that must fail: one with a wrong expected line, one with a wrong exit code, one whose window has another color than its output says, and one whose Direct3D 11 image has another center color than the case expects |
 | [unit/](unit/) | The CTest cases of the harness's own parts, and `fake_single_child.c`, a fake of single mode's child role, with which one of them runs the harness's parent role |
 
 ## Cases
@@ -45,6 +45,12 @@ A display case attaches a layer of the harness before the session starts and rea
 
 ```json
 {"program": "window.exe", "arguments": ["follow"], "display": {"width": 1024, "height": 768, "scale": 2, "refresh_rate": 60}, "resize": {"width": 1180, "height": 820, "scale": 2, "refresh_rate": 60}, "timeout_seconds": 300, "exit_code": 0, "expected": "display_tablet.txt"}
+```
+
+Two optional members make the case a check of the graphics layer's image instead of a walk through the window's steps, and both need `display`. `image` names the colors that the last image of the layer must show once the program ended: `{"center": [r, g, b], "corners": [r, g, b]}`, each channel from 0 to 255. The harness reads the layer at its five points (the center and one near each corner), waits until the images stop coming, and fails the case when a point differs from its color by more than 2 in a channel, naming the point (`center`, or `corner 1` to `corner 4`), the expected color and the one that it read. A case with `image` and no `resize` runs its program to its own end, without the colors and the steps of `window.exe`, and its output comparison leaves out the lines that start with `info: `, which the Direct3D 11 program prints with values that vary from run to run. The harness gives the child of such a case `MTL_DEBUG_LAYER=1`, Metal's API validation, and fails the case when its error output holds an error of DXMT's log (`err:   `), of its shader cache, or an assertion of the validation. `shader_cache`, `true` or `false`, gives every run of the case one temporary folder as the session's `shader_cache_folder` and deletes it afterwards: after the first run it must hold a compiled Metal library, and no later run may change a file's size or modification time, or add or remove a file, which shows that the run found the entries of the first. The files that SQLite makes for a connection (`-shm`, and an empty `-wal`) do not count. Single and pool mode run such a case; multi mode prints `SKIP`:
+
+```json
+{"program": "d3d11_triangle.exe", "arguments": ["--frames", "1000", "--self-check"], "runs": 2, "display": {"width": 874, "height": 402, "scale": 3, "refresh_rate": 120}, "image": {"center": [230, 120, 20], "corners": [20, 40, 90]}, "shader_cache": true, "timeout_seconds": 300, "exit_code": 0, "expected": "d3d11_triangle.txt"}
 ```
 
 ## Expected outputs
@@ -81,6 +87,7 @@ It copies the program into the prefix at `C:\paneport-tests` and runs it there w
 The CTest presets `asan-ubsan` and `tsan` of `src/native` build the harness and run the cases of `unit/` with the native host's tests:
 
 - the case reader, the comparison, and the child process with its timeout;
+- the temporary shader cache folder of a case, the listing of its files, and the comparison that names a file that a run changed, added or removed;
 - the copy and removal of single mode's prefixes. The copy runs both as a run makes it, cloning each file on macOS, and without clones, as a file system that cannot clone takes it and the runner's APFS never does, and it must refuse a folder that it cannot read and an entry that is not a folder, a file or a symbolic link;
 - single mode's result file;
 - the parent's judgement of a run of single mode, which compares the program's whole exit code, against `fake_single_child.c`, a fake of the child role that reports the exit code that its case's argument names, above 255 too, as no Win32 test program can;

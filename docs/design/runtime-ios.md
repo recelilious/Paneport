@@ -2,7 +2,7 @@
 
 | Author | Timestamp (UTC) |
 |---|---|
-| Claude (Anthropic), for the Paneport project | 2026-12-03T15:37Z |
+| Claude (Anthropic), for the Paneport project | 2026-12-01T01:01Z |
 
 Back to the [design index](README.md).
 

@@ -84,6 +84,10 @@ say "FEX fork at $commit, built as $version"
 say "$(arm64ec-w64-mingw32-clang --version | head -n 1)"
 say "$(cmake --version | head -n 1); ninja $(ninja --version); $(python3 --version)"
 
+# Source paths are mapped to relative ones (C-0009 section 6), as in build-wine.sh, so that no
+# __FILE__ names this machine's folders in the module that the app ships.
+maps="-ffile-prefix-map=$repo/= -ffile-prefix-map=$LLVM_MINGW=llvm-mingw"
+
 # Sections are aligned to 16 KiB, the page size of Apple silicon, so that no host page holds
 # both code and writable data. The linker map serves the check of docs/design/forks.md
 # section 9.
@@ -95,6 +99,7 @@ if ! cmake -S "$source" -B "$work" -G Ninja \
     -DENABLE_CCACHE=False -DTUNE_CPU=none -DTUNE_ARCH=generic \
     -DOVERRIDE_VERSION="$version" -DOVERRIDE_HASH="$commit" \
     -DPython_EXECUTABLE="$(command -v python3)" \
+    -DCMAKE_C_FLAGS="$maps" -DCMAKE_CXX_FLAGS="$maps" \
     -DCMAKE_SHARED_LINKER_FLAGS="-Wl,--section-alignment,16384 -Wl,-Map=$install/libarm64ecfex.map" \
     > "$work/../configure.log" 2>&1; then
     tail -n 80 "$work/../configure.log" >&2

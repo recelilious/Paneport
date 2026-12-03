@@ -73,9 +73,14 @@ bridge_sha256=10e5273ffb35d24301f9d7999509f7aaed62e3a6f96a7494ff1b8743f90d1b63
 [ "$(shasum -a 256 "$bridge_header" | cut -d ' ' -f 1)" = "$bridge_sha256" ] \
     || fail "src/native/include/paneport/wine_bridge.h has changed: write its new SHA-256 into \
 bridge_sha256 in this script, so that the cache of the Wine build follows it."
-case $repo in
-    *[[:space:]]*) fail "the repository's path holds a space, which Wine's CFLAGS cannot carry." ;;
+case $repo$LLVM_MINGW in
+    *[[:space:]]*) fail "the path of the repository or of llvm-mingw holds a space, which Wine's CFLAGS cannot carry." ;;
 esac
+
+# Source paths are mapped to relative ones (C-0009 section 6): configure is called by its full path,
+# so __FILE__, which Wine's assertions print, would name this machine's checkout in what the app
+# ships, and the release scan fails on that (docs/design/release-engineering.md section 9.7).
+maps="-ffile-prefix-map=$repo/= -ffile-prefix-map=$LLVM_MINGW=llvm-mingw"
 
 # The checks of the PE modules below are a script of their own, which build-fex.sh runs too. Its
 # SHA-256 is written here for the same reason as the bridge header's: a build that passed an
@@ -98,7 +103,8 @@ cd "$work"
 started=$(date +%s)
 say "configuring"
 if ! "$source/configure" --prefix="$install" --enable-archs=arm64ec,aarch64,i386 \
-    --with-mingw=clang --disable-tests CFLAGS="-g -O2 -I$repo/src/native/include" \
+    --with-mingw=clang --disable-tests CFLAGS="-g -O2 $maps -I$repo/src/native/include" \
+    CROSSCFLAGS="-g -O2 $maps" \
     LDFLAGS="-Wl,-headerpad_max_install_names" \
     --without-alsa --without-capi --without-cups --without-dbus --without-ffmpeg \
     --without-fontconfig --without-freetype --without-gettext --without-gettextpo \

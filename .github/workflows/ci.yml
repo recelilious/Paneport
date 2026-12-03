@@ -531,7 +531,7 @@ jobs:
             cp -R build/runtime/logs build/runtime-logs/planted-map
           fi
 
-      # S4.2.5: each planted case has one wrong expectation, so the run must fail and name both.
+      # S4.2.5: each planted case has one wrong expectation, so the run must fail and name all three.
       # The job's summary keeps the table of the real cases only. It runs in the mode of the cases
       # above, which name it, since the runner's default became single mode in M4.3.
       - name: Run the planted cases, which must fail and be named
@@ -553,6 +553,11 @@ jobs:
           fi
           if ! grep -qxF "FAIL wrong_exit_code: exited with 3, not 4" <<< "$output"; then
             echo "::error title=Planted cases::The run did not name wrong_exit_code and its exit code."
+            exit 1
+          fi
+          # S5.1.6: the program paints another color than its line says, which the readback finds.
+          if ! grep -qE "^FAIL display_wrong_color: the layer does not show the image: image 1:" <<< "$output"; then
+            echo "::error title=Planted cases::The run did not name display_wrong_color and the image that the layer does not show."
             exit 1
           fi
           echo "The planted cases failed with their names, as expected."
@@ -922,7 +927,7 @@ jobs:
 
       # S4.4.1: the app embeds the PE modules and FEX's module from the entries that the runtime
       # job saved, which are the files that its cases ran, and the Unix libraries of the Wine
-      # fork that this job builds for iOS: only ntdll, the server, win32u and ws2_32, by name,
+      # fork that this job builds for iOS: ntdll, the server, win32u, ws2_32 and wineios, by name,
       # against the tools of the macOS build above. A missing entry fails the job: the runtime
       # job is its predecessor, so it has saved them.
       - name: Restore Wine's build from the cache (the runtime job's)

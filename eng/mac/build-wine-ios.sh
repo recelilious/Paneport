@@ -132,7 +132,7 @@ ios=$(sed -n 's/^checking whether the target is iOS\.\.\. //p' configure.log | h
 say "configured in $(($(date +%s) - started)) s"
 
 # Only the Unix libraries, by name. No loader, no PE module, no install.
-targets="dlls/ntdll/ntdll.so server/wineserver.so dlls/win32u/win32u.so dlls/ws2_32/ws2_32.so"
+targets="dlls/ntdll/ntdll.so server/wineserver.so dlls/win32u/win32u.so dlls/ws2_32/ws2_32.so dlls/wineios.drv/wineios.so"
 built=$(date +%s)
 say "building $targets with $jobs jobs"
 # shellcheck disable=SC2086 # The target names are words of their own.
@@ -161,7 +161,7 @@ for target_path in $targets; do
     [ "$minos" = 26.0 ] || { say "$name names the minimum ${minos:-none}, not 26.0." >&2; problems=1; }
     linked=$(otool -L "$file" | tail -n +2 | awk '{ print $1 }')
     printf '%s\n' "$linked" | sed "s|^|build-wine-ios: $name links |"
-    if printf '%s\n' "$linked" | grep -E -q 'IOKit|CoreServices|AppKit|DiskArbitration|ApplicationServices|CoreAudio'; then
+    if printf '%s\n' "$linked" | grep -E -q 'IOKit|CoreServices|AppKit|UIKit|DiskArbitration|ApplicationServices|CoreAudio'; then
         say "$name links a framework that the iPhoneOS SDK lacks or the app does not use." >&2
         problems=1
     fi

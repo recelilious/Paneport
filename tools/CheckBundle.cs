@@ -1967,7 +1967,7 @@ internal static class SelfTest
         string[] rows =
         [
             "| Frameworks/paneport_host.framework | 1 |", "| wine/aarch64-windows | 2 |", "| wine/prefix-template | 6 |",
-            "| test-programs | 9 |", "| main executable | 1 |", "| .NET assemblies | 1 |", "| licenses | 1 |", "| **Total** |",
+            "| test-programs | 10 |", "| main executable | 1 |", "| .NET assemblies | 1 |", "| licenses | 1 |", "| **Total** |",
         ];
         Check("the size report has a row for each part of the bundle",
             rows.All(row => table.Contains(row, StringComparison.Ordinal)), table);
@@ -2033,7 +2033,7 @@ internal static class SelfTest
     // Every program that the repository's layout and the self-test's own layout require.
     private static readonly string[] s_allTestPrograms =
     [
-        "checksum.exe", "console.exe", "cpu_features.exe", "file_io.exe", "pool.exe", "seh.exe", "shared_data.exe", "threads.exe",
+        "checksum.exe", "console.exe", "cpu_features.exe", "file_io.exe", "pool.exe", "seh.exe", "shared_data.exe", "threads.exe", "window.exe",
     ];
 
     // Writes the programs and lists every .exe of the folder in the hash list, those from earlier calls included.
@@ -2066,12 +2066,12 @@ internal static class SelfTest
         {
             // What the repository's layout file requires of the runtime that M4.4 brings: the
             // Unix libraries as frameworks, the 64-bit PE modules with FEX's, and the NLS files.
-            foreach (var module in new[] { "ntdll", "wineserver", "win32u", "ws2_32" })
+            foreach (var module in new[] { "ntdll", "wineserver", "win32u", "ws2_32", "wineios" })
             {
                 Put(app, $"Frameworks/wine_{module}.framework/wine_{module}", MachO(Images.CpuArm64, BuildVersion(2)));
             }
 
-            foreach (var module in new[] { "ntdll.dll", "kernel32.dll", "kernelbase.dll", "win32u.dll", "ws2_32.dll", "ucrtbase.dll" })
+            foreach (var module in new[] { "ntdll.dll", "kernel32.dll", "kernelbase.dll", "win32u.dll", "ws2_32.dll", "wineios.drv", "ucrtbase.dll" })
             {
                 Put(app, $"wine/aarch64-windows/{module}", Pe(0xA64E, wine: true));
             }

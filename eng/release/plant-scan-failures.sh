@@ -42,11 +42,12 @@ fi
 unzip -p "$ipa" "$app/Info.plist" > "$work/Info.plist"
 executable=$(plutil -extract CFBundleExecutable raw -o - "$work/Info.plist")
 
-# Scans one copy and checks that the scan exits with 1 and names <entry> with <rule>.
+# Scans one copy and checks that the scan exits with 1 and names <entry> with <rule>. The allow-list
+# keeps the hits that it excuses in the same file out of the output.
 expect_finding() {
     local copy=$1 entry=$2 rule=$3 output status
     status=0
-    output=$(dotnet run tools/ScanPackage.cs -- "$copy" 2>&1) || status=$?
+    output=$(dotnet run tools/ScanPackage.cs -- --allow-list eng/release/scan-allowlist.json "$copy" 2>&1) || status=$?
     if [ "$status" -ne 1 ]; then
         problem "the scan of $(basename "$copy") exited with $status, not 1."
     elif ! grep -F -q ": $entry: $rule" <<< "$output"; then
@@ -72,7 +73,8 @@ mkdir -p "$work/path/$app"
 unzip -p "$ipa" "$app/$executable" > "$work/path/$app/$executable"
 printf '\000/Users/planted-name/build/planted.o\000' >> "$work/path/$app/$executable"
 (cd "$work/path" && zip -q "$path_copy" "$app/$executable")
-expect_finding "$path_copy" "$app/$executable" local-path
+planted=$(printf '/Users/planted-name' | shasum -a 256 | cut -d ' ' -f 1)
+expect_finding "$path_copy" "$app/$executable" "local-path: sha256 $planted"
 
 if [ "$problems" -ne 0 ]; then
     exit 1

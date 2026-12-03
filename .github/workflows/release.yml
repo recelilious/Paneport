@@ -85,7 +85,10 @@ jobs:
           fi
           dotnet run tools/ReleaseVersion.cs -- "${options[@]}"
 
+      # A refused tag ends the run here: the later steps, which go on after a failure of each other,
+      # need this one.
       - name: Check that the checkout is the tagged commit
+        id: tag
         env:
           COMMIT: ${{ steps.version.outputs.commit }}
         run: |
@@ -112,7 +115,7 @@ jobs:
 
       # The tools check themselves on this runner before the job uses them (M9.1 verification).
       - name: Self-test the notices generator, the source archivers, the bundle check and the package scan
-        if: ${{ !cancelled() }}
+        if: ${{ !cancelled() && steps.tag.outcome == 'success' }}
         run: |
           status=0
           dotnet run tools/GenerateNotices.cs -- --self-test || status=1
@@ -124,11 +127,11 @@ jobs:
 
       # The Wine fork's entry header, as in the ios job, for the builds of the host below.
       - name: Fetch the Wine fork's entry header (eng/fetch-wine-header.sh)
-        if: ${{ !cancelled() }}
+        if: ${{ !cancelled() && steps.tag.outcome == 'success' }}
         run: eng/fetch-wine-header.sh
 
       - name: Build the host frameworks (presets ios-device and ios-device-test)
-        if: ${{ !cancelled() }}
+        if: ${{ !cancelled() && steps.tag.outcome == 'success' }}
         working-directory: src/native
         run: |
           for preset in ios-device ios-device-test; do
@@ -137,7 +140,7 @@ jobs:
           done
 
       - name: Check the host frameworks (eng/mac/check-framework.sh)
-        if: ${{ !cancelled() }}
+        if: ${{ !cancelled() && steps.tag.outcome == 'success' }}
         run: |
           eng/mac/check-framework.sh build/native/ios-device/paneport_host.framework \
             build/native/ios-device-test/paneport_host.framework
@@ -149,7 +152,7 @@ jobs:
       # entry is missing, the same script builds the piece here. This job saves no cache.
       - name: Restore Wine's build from the cache
         id: wine-cache
-        if: ${{ !cancelled() }}
+        if: ${{ !cancelled() && steps.tag.outcome == 'success' }}
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: build/wine/install
@@ -157,7 +160,7 @@ jobs:
 
       - name: Restore FEX's module from the cache
         id: fex-cache
-        if: ${{ !cancelled() }}
+        if: ${{ !cancelled() && steps.tag.outcome == 'success' }}
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: build/fex/install
@@ -165,7 +168,7 @@ jobs:
 
       - name: Restore the template prefix from the cache
         id: template-cache
-        if: ${{ !cancelled() }}
+        if: ${{ !cancelled() && steps.tag.outcome == 'success' }}
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: build/prefix-template
@@ -173,35 +176,35 @@ jobs:
 
       - name: Restore the Unix side of Wine for iOS from the cache
         id: wine-ios-cache
-        if: ${{ !cancelled() }}
+        if: ${{ !cancelled() && steps.tag.outcome == 'success' }}
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: build/wine-ios/unix
           key: ${{ steps.keys.outputs.wine_ios }}
 
       - name: Build Wine, if the cache has no build (eng/mac/build-wine.sh)
-        if: ${{ !cancelled() && steps.toolchain.outcome == 'success' && steps.wine-cache.outputs.cache-hit != 'true' }}
+        if: ${{ !cancelled() && steps.tag.outcome == 'success' && steps.toolchain.outcome == 'success' && steps.wine-cache.outputs.cache-hit != 'true' }}
         run: |
           git submodule update --init --depth 1 external/Paneport-wine
           eng/mac/build-wine.sh
 
       - name: Build FEX's ARM64EC module, if the cache has none (eng/mac/build-fex.sh)
-        if: ${{ !cancelled() && steps.toolchain.outcome == 'success' && steps.fex-cache.outputs.cache-hit != 'true' }}
+        if: ${{ !cancelled() && steps.tag.outcome == 'success' && steps.toolchain.outcome == 'success' && steps.fex-cache.outputs.cache-hit != 'true' }}
         run: |
           git submodule update --init --depth 1 external/Paneport-FEX
           eng/mac/build-fex.sh
 
       - name: Make the template prefix, if the cache has none (eng/mac/make-template-prefix.sh)
-        if: ${{ !cancelled() && steps.toolchain.outcome == 'success' && steps.template-cache.outputs.cache-hit != 'true' }}
+        if: ${{ !cancelled() && steps.tag.outcome == 'success' && steps.toolchain.outcome == 'success' && steps.template-cache.outputs.cache-hit != 'true' }}
         run: eng/mac/make-template-prefix.sh
 
       - name: Check the template prefix (eng/mac/make-template-prefix.sh --check)
-        if: ${{ !cancelled() }}
+        if: ${{ !cancelled() && steps.tag.outcome == 'success' }}
         run: eng/mac/make-template-prefix.sh --check build/prefix-template
 
       # As in the ios job: Wine's tools for macOS first, which the build for iOS uses.
       - name: Build the Unix side of Wine for iOS, if the cache has none (eng/mac/build-wine-ios.sh)
-        if: ${{ !cancelled() && steps.toolchain.outcome == 'success' && steps.wine-ios-cache.outputs.cache-hit != 'true' }}
+        if: ${{ !cancelled() && steps.tag.outcome == 'success' && steps.toolchain.outcome == 'success' && steps.wine-ios-cache.outputs.cache-hit != 'true' }}
         run: |
           export PATH="$LLVM_MINGW/bin:$PATH"
           git submodule update --init --depth 1 external/Paneport-wine
@@ -221,7 +224,7 @@ jobs:
 
       - name: Lay out the Wine runtime of the app (eng/mac/package-wine-frameworks.sh)
         id: wine-bundle
-        if: ${{ !cancelled() && steps.toolchain.outcome == 'success' }}
+        if: ${{ !cancelled() && steps.tag.outcome == 'success' && steps.toolchain.outcome == 'success' }}
         run: |
           eng/mac/package-wine-frameworks.sh --unix build/wine-ios/unix \
             --pe build/wine/install/lib/wine/aarch64-windows --nls build/wine/install/share/wine/nls \
@@ -229,17 +232,17 @@ jobs:
             --strip "$LLVM_MINGW/bin/llvm-strip" --template build/prefix-template --out build/wine-bundle
 
       - name: Check the frameworks of the Wine runtime (eng/mac/check-framework.sh)
-        if: ${{ !cancelled() && steps.wine-bundle.outcome == 'success' }}
+        if: ${{ !cancelled() && steps.tag.outcome == 'success' && steps.wine-bundle.outcome == 'success' }}
         run: |
           eng/mac/check-framework.sh build/native/ios-device/paneport_host.framework \
             build/native/ios-device-test/paneport_host.framework build/wine-bundle/Frameworks
 
       - name: Restore Paneport.iOS from its lock file
-        if: ${{ !cancelled() }}
+        if: ${{ !cancelled() && steps.tag.outcome == 'success' }}
         run: dotnet restore src/Paneport.iOS/Paneport.iOS.csproj --locked-mode
 
       - name: Check that no lock file was written
-        if: ${{ !cancelled() }}
+        if: ${{ !cancelled() && steps.tag.outcome == 'success' }}
         run: |
           written=$(git status --porcelain --untracked-files=all -- '*.lock.json')
           if [ -n "$written" ]; then
@@ -252,7 +255,7 @@ jobs:
       # stripped (AppHead.props) and without signing, with the version and the build number of the
       # tag. The build stamp gets the tagged commit.
       - name: Build the main app for ios-arm64 in Release, without signing
-        if: ${{ !cancelled() }}
+        if: ${{ !cancelled() && steps.tag.outcome == 'success' }}
         env:
           VERSION: ${{ steps.version.outputs.version }}
           BUILD: ${{ steps.version.outputs.build }}
@@ -264,7 +267,7 @@ jobs:
 
       - name: Find the app
         id: app
-        if: ${{ !cancelled() }}
+        if: ${{ !cancelled() && steps.tag.outcome == 'success' }}
         run: |
           app=$(find src/Paneport.iOS/bin/Release -maxdepth 4 -type d -name 'Paneport.iOS.app' | head -n 1)
           if [ -z "$app" ]; then
@@ -274,7 +277,7 @@ jobs:
           echo "path=$app" >> "$GITHUB_OUTPUT"
 
       - name: Check the version and the build number in the app's Info.plist (tools/ReleaseVersion.cs)
-        if: ${{ !cancelled() && steps.app.outputs.path != '' }}
+        if: ${{ !cancelled() && steps.tag.outcome == 'success' && steps.app.outputs.path != '' }}
         env:
           APP: ${{ steps.app.outputs.path }}
           VERSION: ${{ steps.version.outputs.version }}
@@ -285,7 +288,7 @@ jobs:
       # limit, into build/upstream/<sha256>, failing on a hash that differs. The generator checks
       # each hash again when it reads the file.
       - name: Fetch the license texts that no package ships
-        if: ${{ !cancelled() && steps.app.outputs.path != '' }}
+        if: ${{ !cancelled() && steps.tag.outcome == 'success' && steps.app.outputs.path != '' }}
         run: |
           list=$(dotnet run tools/GenerateNotices.cs -- --list-upstream)
           mkdir -p build/upstream
@@ -316,7 +319,7 @@ jobs:
       # fail too (docs/design/release-engineering.md section 3). The report is the coverage report
       # of the run summary.
       - name: Place the third-party notices in the app (tools/GenerateNotices.cs --mode release)
-        if: ${{ !cancelled() && steps.app.outputs.path != '' }}
+        if: ${{ !cancelled() && steps.tag.outcome == 'success' && steps.app.outputs.path != '' }}
         env:
           APP: ${{ steps.app.outputs.path }}
         run: |
@@ -327,25 +330,25 @@ jobs:
 
       # Release device builds are stripped of symbols (C-0009 section 6), as in the ios job.
       - name: Strip the app (eng/release/strip-binaries.sh)
-        if: ${{ !cancelled() && steps.app.outputs.path != '' }}
+        if: ${{ !cancelled() && steps.tag.outcome == 'success' && steps.app.outputs.path != '' }}
         env:
           APP: ${{ steps.app.outputs.path }}
         run: eng/release/strip-binaries.sh "$APP"
 
       - name: Sign the app ad hoc (eng/mac/sign-adhoc.sh)
-        if: ${{ !cancelled() && steps.app.outputs.path != '' }}
+        if: ${{ !cancelled() && steps.tag.outcome == 'success' && steps.app.outputs.path != '' }}
         env:
           APP: ${{ steps.app.outputs.path }}
         run: eng/mac/sign-adhoc.sh "$APP" src/Paneport.iOS/Entitlements.plist
 
       - name: Check the app (eng/mac/check-app.sh)
-        if: ${{ !cancelled() && steps.app.outputs.path != '' }}
+        if: ${{ !cancelled() && steps.tag.outcome == 'success' && steps.app.outputs.path != '' }}
         env:
           APP: ${{ steps.app.outputs.path }}
         run: eng/mac/check-app.sh "$APP" main
 
       - name: Check the layout and size of the app (tools/CheckBundle.cs)
-        if: ${{ !cancelled() && steps.app.outputs.path != '' }}
+        if: ${{ !cancelled() && steps.tag.outcome == 'success' && steps.app.outputs.path != '' }}
         env:
           APP: ${{ steps.app.outputs.path }}
         run: dotnet run tools/CheckBundle.cs -- --app "$APP" --flavor main --summary "$GITHUB_STEP_SUMMARY"
@@ -353,7 +356,7 @@ jobs:
       # For the record of the dry run and of the release: each signature is ad hoc with no team
       # identifier, and the app's entitlements are those of Entitlements.plist (C-0009 section 6).
       - name: Show the signatures and the entitlements
-        if: ${{ !cancelled() && steps.app.outputs.path != '' }}
+        if: ${{ !cancelled() && steps.tag.outcome == 'success' && steps.app.outputs.path != '' }}
         env:
           APP: ${{ steps.app.outputs.path }}
         run: |
@@ -370,7 +373,7 @@ jobs:
 
       - name: Package the app as an .ipa (eng/mac/package-ipa.sh)
         id: package
-        if: ${{ !cancelled() && steps.app.outputs.path != '' }}
+        if: ${{ !cancelled() && steps.tag.outcome == 'success' && steps.app.outputs.path != '' }}
         env:
           APP: ${{ steps.app.outputs.path }}
         run: |
@@ -382,7 +385,7 @@ jobs:
       # The package itself: its Info.plist carries the version and the build number, and it holds
       # the notices, the index and every text that the index names.
       - name: Check the package's version and notices
-        if: ${{ !cancelled() && steps.package.outputs.path != '' }}
+        if: ${{ !cancelled() && steps.tag.outcome == 'success' && steps.package.outputs.path != '' }}
         env:
           IPA: ${{ steps.package.outputs.path }}
           VERSION: ${{ steps.version.outputs.version }}
@@ -417,13 +420,13 @@ jobs:
       # today SteamKit2, with the checks of the ios job, straight into the assets. The source archiver
       # below fails when an archive that the mapping pins is missing there.
       - name: Make the source archives of the LGPL components (eng/mac/make-source-archives.sh)
-        if: ${{ !cancelled() && steps.package.outputs.path != '' }}
+        if: ${{ !cancelled() && steps.tag.outcome == 'success' && steps.package.outputs.path != '' }}
         run: eng/mac/make-source-archives.sh build/release/assets
 
       # S9.1.2: this repository at the tag and every submodule at its recorded revision, each
       # fetched without credentials in release mode, with the source list for the notes.
       - name: Make the source archives (tools/ArchiveSources.cs)
-        if: ${{ !cancelled() && steps.package.outputs.path != '' }}
+        if: ${{ !cancelled() && steps.tag.outcome == 'success' && steps.package.outputs.path != '' }}
         env:
           MODE: ${{ steps.version.outputs.mode }}
         run: |
@@ -433,7 +436,7 @@ jobs:
       # C-0009 section 6: THIRD_PARTY_NOTICES.md and the full license texts, as the app holds them in
       # licenses/: the notices file on its own, and the folder with the index and the texts.
       - name: Add the notices and the license texts to the assets
-        if: ${{ !cancelled() && steps.package.outputs.path != '' }}
+        if: ${{ !cancelled() && steps.tag.outcome == 'success' && steps.package.outputs.path != '' }}
         run: |
           cp build/release/notices/THIRD_PARTY_NOTICES.md build/release/assets/THIRD_PARTY_NOTICES.md
           rm -rf "$RUNNER_TEMP/licenses"
@@ -442,7 +445,7 @@ jobs:
           (cd "$RUNNER_TEMP/licenses" && zip -q -r -X "$GITHUB_WORKSPACE/build/release/assets/Paneport-$TAG-licenses.zip" licenses)
 
       - name: Compute the checksums of the assets
-        if: ${{ !cancelled() && steps.package.outputs.path != '' }}
+        if: ${{ !cancelled() && steps.tag.outcome == 'success' && steps.package.outputs.path != '' }}
         run: |
           (cd build/release/assets && find . -maxdepth 1 -type f ! -name SHA256SUMS -print | sed 's|^\./||' | LC_ALL=C sort \
             | while IFS= read -r file; do shasum -a 256 "$file"; done) > build/release/SHA256SUMS
@@ -454,7 +457,7 @@ jobs:
       # tool also refuses a gate in scope that has not passed or been waived in
       # docs/evidence/README.md, an empty list of known issues and a placeholder left in the notes.
       - name: Compose the release notes (tools/ReleaseVersion.cs --compose)
-        if: ${{ !cancelled() && steps.package.outputs.path != '' }}
+        if: ${{ !cancelled() && steps.tag.outcome == 'success' && steps.package.outputs.path != '' }}
         env:
           MODE: ${{ steps.version.outputs.mode }}
           VERSION: ${{ steps.version.outputs.version }}
@@ -467,22 +470,23 @@ jobs:
             --checksums build/release/SHA256SUMS --out build/release/body.md
 
       # S9.1.3: the whole scan of C-0009 section 6 on the package and on the composed notes, with the
-      # allow-list that the ios job uses too; the job's own checkout path, NuGet's packages folder and
-      # the SDK's folder are never allowed.
+      # allow-list that the ios job uses too; the folders of the job itself, as in the ios job, are
+      # never allowed.
       - name: Scan the package and the notes (tools/ScanPackage.cs)
-        if: ${{ !cancelled() && steps.package.outputs.path != '' }}
+        if: ${{ !cancelled() && steps.tag.outcome == 'success' && steps.package.outputs.path != '' }}
         env:
           IPA: ${{ steps.package.outputs.path }}
         run: |
           set -o pipefail
           dotnet run tools/ScanPackage.cs -- --allow-list eng/release/scan-allowlist.json \
             --entitlements src/Paneport.iOS/Entitlements.plist --build-path "$GITHUB_WORKSPACE"             --build-path "${NUGET_PACKAGES:-$HOME/.nuget/packages}" --build-path "${DOTNET_ROOT:?}" \
+            --build-path "${PANEPORT_TOOLS_DIR:-$HOME/Library/Caches/paneport-tools}" --build-path "${RUNNER_TEMP:?}" \
             --text build/release/body.md "$IPA" | tee build/release/scan.txt
 
       # The planted failures of the scan, on copies of the package in a temporary folder that
       # leave the runner with nothing (M9.1 verification).
       - name: Check that planted findings fail the scan (eng/release/plant-scan-failures.sh)
-        if: ${{ !cancelled() && steps.package.outputs.path != '' }}
+        if: ${{ !cancelled() && steps.tag.outcome == 'success' && steps.package.outputs.path != '' }}
         env:
           IPA: ${{ steps.package.outputs.path }}
         run: eng/release/plant-scan-failures.sh "$IPA"

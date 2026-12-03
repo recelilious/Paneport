@@ -651,6 +651,12 @@ internal static class TagCheck
                     + "accepts only a dry-run tag, one with a pre-release part such as v0.0.0-dryrun.1");
         }
 
+        // C-0009 section 6: versions start at 0.1.0.
+        if (tag.Mode == Mode.Release && tag.Version.StartsWith("0.0.", StringComparison.Ordinal))
+        {
+            report.Fail($"tag \"{name}\": a release starts at version 0.1.0 (C-0009 section 6)");
+        }
+
         var root = Root(options.Repository, io);
         var shallow = io.Git.Text(root, "rev-parse", "--is-shallow-repository") switch
         {
@@ -1900,6 +1906,8 @@ internal static partial class SelfTest
         Expect(tally, fixture.Invoke("--tag", "v0.0.0-dryrun.2", "--repository", "repository"), 1,
             "a dry-run tag without the template in its commit fails",
             "tag \"v0.0.0-dryrun.2\"", $"{TagCheck.Template} is not in the tagged commit");
+        Expect(tally, fixture.Invoke("--tag", "v0.0.1", "--repository", "repository"), 1,
+            "a release tag below 0.1.0 fails", "tag \"v0.0.1\"", "a release starts at version 0.1.0");
         Expect(tally, fixture.Invoke("--tag", "v9.9.9", "--repository", "repository"), 1, "a missing tag fails",
             "tag \"v9.9.9\"", "no such tag");
         Expect(tally, fixture.Invoke("--tag", "v0.1.0", "--repository", "repository", "--main", "refs/heads/gone"),

@@ -20,6 +20,8 @@ This document records how Paneport builds DXMT and ships it: what is built for w
 
 `eng/mac/build-dxmt.sh` builds the first two, and the third with `--platform ios`. Both links take static libraries of LLVM 15 (section 2).
 
+No built file may name the job's checkout, which the full scan of the apps refuses (C-0009 section 6). The script gives every compiler `-ffile-prefix-map` for the checkout, and for llvm-mingw in the PE build. `xcrun metal` records the absolute path of each Metal source in the AIR that the shader converter embeds, whatever path Meson gives it, so Meson builds from a copy of the fork in `/tmp/paneport-dxmt-source`, the same on every machine, and the build fails if a file still names the checkout. The script prints the paths below a home folder that the files still name. In the ARM64X modules these are only llvm-mingw's own build paths, `/Users/runner/work/llvm-mingw`, from its prebuilt libc++abi, libunwind and mingw-w64 runtime. The scan also reads DXMT's game profiles in `src/util/config/config.cpp`, such as `\\OMORI\.exe$`, as network shares. `eng/release/scan-allowlist.json` excuses both by their SHA-256.
+
 The brief named `wine/arm64ec-windows/`. C-0009 1.5 has no such folder: the 64-bit modules of Wine are ARM64X files in `wine/aarch64-windows/`, and DXMT's join them there.
 
 **In place of Wine's modules.** Wine builds its own `d3d11.dll`, `dxgi.dll` and `d3d10core.dll`. DXMT's files overwrite them in the harness's copy of Wine's install, in the copy from which `wineboot` makes the template prefix, and in the app. They are marked as builtins of Wine (`winebuild --builtin`), so no DLL override is needed, and the template prefix and the bundle's PE folder hold the same files.

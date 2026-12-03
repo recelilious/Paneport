@@ -1274,6 +1274,84 @@
       "reason": "An address in libs/zlib/LICENSE of the Wine fork, a license text of zlib; the notices keep it as upstream wrote it (C-0003 section 5)."
     },
     {
+      "file": "wine/aarch64-windows/d3d10core.dll",
+      "rule": "local-path",
+      "sha256": "9a09ac3910170055d9de7a25ac97f23402295686d31cd3e6f70765fe40872b4d",
+      "reason": "The home folder of the user of a GitHub-hosted macOS runner, in source paths of llvm-mingw's prebuilt C++ runtime libraries (libc++abi and libunwind) and of its mingw-w64 runtime, which are linked into DXMT's ARM64X modules and which llvm-mingw's own release build compiles on such a runner. eng/mac/build-dxmt.sh maps our own folders and prints the paths that are left, and its log of run 47221849764 showed only /Users/runner/work/llvm-mingw paths; the build-path rule checks every folder of this job that a build uses (docs/design/release-engineering.md section 9.5). It names no person."
+    },
+    {
+      "file": "wine/aarch64-windows/d3d11.dll",
+      "rule": "local-path",
+      "sha256": "02610eda97edf6bcd247ae00fdffa77c1b552c1bb386c2c3adc2d572941962dd",
+      "reason": "Not a path: the regular expression of DXMT's profile for SotTR.exe in src/util/config/config.cpp of the DXMT fork, which matches the end of a program's path and which the rule reads as a network share because it starts with two backslashes. It names no person and no machine."
+    },
+    {
+      "file": "wine/aarch64-windows/d3d11.dll",
+      "rule": "local-path",
+      "sha256": "5897ff301c02a6ee90424b1bd67aab1205de1d61c03abb753894ef354d8b2186",
+      "reason": "Not a path: the regular expression of DXMT's profile for helldivers2.exe in src/util/config/config.cpp of the DXMT fork, which matches the end of a program's path and which the rule reads as a network share because it starts with two backslashes. It names no person and no machine."
+    },
+    {
+      "file": "wine/aarch64-windows/d3d11.dll",
+      "rule": "local-path",
+      "sha256": "7f70d57e527486bb68d82aaa62099252e4ea8aad18beff1732c55f7b540fa81e",
+      "reason": "Not a path: the regular expression of DXMT's profile for O2-Win64-Shipping.exe in src/util/config/config.cpp of the DXMT fork, which matches the end of a program's path and which the rule reads as a network share because it starts with two backslashes. It names no person and no machine."
+    },
+    {
+      "file": "wine/aarch64-windows/d3d11.dll",
+      "rule": "local-path",
+      "sha256": "9a09ac3910170055d9de7a25ac97f23402295686d31cd3e6f70765fe40872b4d",
+      "reason": "The home folder of the user of a GitHub-hosted macOS runner, in source paths of llvm-mingw's prebuilt C++ runtime libraries (libc++abi and libunwind) and of its mingw-w64 runtime, which are linked into DXMT's ARM64X modules and which llvm-mingw's own release build compiles on such a runner. eng/mac/build-dxmt.sh maps our own folders and prints the paths that are left, and its log of run 47221849764 showed only /Users/runner/work/llvm-mingw paths; the build-path rule checks every folder of this job that a build uses (docs/design/release-engineering.md section 9.5). It names no person."
+    },
+    {
+      "file": "wine/aarch64-windows/d3d11.dll",
+      "rule": "local-path",
+      "sha256": "b5e3e7918f6dd4e8528fe7df407a63d231aa282416bca243559859f48e09ceb6",
+      "reason": "Not a path: the regular expression of DXMT's profile for OMORI.exe in src/util/config/config.cpp of the DXMT fork, which matches the end of a program's path and which the rule reads as a network share because it starts with two backslashes. It names no person and no machine."
+    },
+    {
+      "file": "wine/aarch64-windows/d3d11.dll",
+      "rule": "local-path",
+      "sha256": "ca2908edf7b44210387b521b18bc3f9f9464078c3e378f96b8f52a0a3a451884",
+      "reason": "Not a path: the regular expression of DXMT's profile for SONIC_X_SHADOW_GENERATIONS.exe in src/util/config/config.cpp of the DXMT fork, which matches the end of a program's path and which the rule reads as a network share because it starts with two backslashes. It names no person and no machine."
+    },
+    {
+      "file": "wine/aarch64-windows/dxgi.dll",
+      "rule": "local-path",
+      "sha256": "02610eda97edf6bcd247ae00fdffa77c1b552c1bb386c2c3adc2d572941962dd",
+      "reason": "Not a path: the regular expression of DXMT's profile for SotTR.exe in src/util/config/config.cpp of the DXMT fork, which matches the end of a program's path and which the rule reads as a network share because it starts with two backslashes. It names no person and no machine."
+    },
+    {
+      "file": "wine/aarch64-windows/dxgi.dll",
+      "rule": "local-path",
+      "sha256": "5897ff301c02a6ee90424b1bd67aab1205de1d61c03abb753894ef354d8b2186",
+      "reason": "Not a path: the regular expression of DXMT's profile for helldivers2.exe in src/util/config/config.cpp of the DXMT fork, which matches the end of a program's path and which the rule reads as a network share because it starts with two backslashes. It names no person and no machine."
+    },
+    {
+      "file": "wine/aarch64-windows/dxgi.dll",
+      "rule": "local-path",
+      "sha256": "7f70d57e527486bb68d82aaa62099252e4ea8aad18beff1732c55f7b540fa81e",
+      "reason": "Not a path: the regular expression of DXMT's profile for O2-Win64-Shipping.exe in src/util/config/config.cpp of the DXMT fork, which matches the end of a program's path and which the rule reads as a network share because it starts with two backslashes. It names no person and no machine."
+    },
+    {
+      "file": "wine/aarch64-windows/dxgi.dll",
+      "rule": "local-path",
+      "sha256": "9a09ac3910170055d9de7a25ac97f23402295686d31cd3e6f70765fe40872b4d",
+      "reason": "The home folder of the user of a GitHub-hosted macOS runner, in source paths of llvm-mingw's prebuilt C++ runtime libraries (libc++abi and libunwind) and of its mingw-w64 runtime, which are linked into DXMT's ARM64X modules and which llvm-mingw's own release build compiles on such a runner. eng/mac/build-dxmt.sh maps our own folders and prints the paths that are left, and its log of run 47221849764 showed only /Users/runner/work/llvm-mingw paths; the build-path rule checks every folder of this job that a build uses (docs/design/release-engineering.md section 9.5). It names no person."
+    },
+    {
+      "file": "wine/aarch64-windows/dxgi.dll",
+      "rule": "local-path",
+      "sha256": "b5e3e7918f6dd4e8528fe7df407a63d231aa282416bca243559859f48e09ceb6",
+      "reason": "Not a path: the regular expression of DXMT's profile for OMORI.exe in src/util/config/config.cpp of the DXMT fork, which matches the end of a program's path and which the rule reads as a network share because it starts with two backslashes. It names no person and no machine."
+    },
+    {
+      "file": "wine/aarch64-windows/dxgi.dll",
+      "rule": "local-path",
+      "sha256": "ca2908edf7b44210387b521b18bc3f9f9464078c3e378f96b8f52a0a3a451884",
+      "reason": "Not a path: the regular expression of DXMT's profile for SONIC_X_SHADOW_GENERATIONS.exe in src/util/config/config.cpp of the DXMT fork, which matches the end of a program's path and which the rule reads as a network share because it starts with two backslashes. It names no person and no machine."
+    },
+    {
       "file": "wine/aarch64-windows/libarm64ecfex.dll",
       "rule": "local-path",
       "sha256": "9a09ac3910170055d9de7a25ac97f23402295686d31cd3e6f70765fe40872b4d",

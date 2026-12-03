@@ -1326,7 +1326,8 @@ jobs:
       # section 4). It also checks that every signature is ad hoc and not the linker's, that the
       # executable carries exactly the entitlements of Entitlements.plist, that nothing keeps debug
       # symbols, that nothing is of a kind that C-0009 section 4 excludes, and that no file holds
-      # this job's checkout path. Both flavors are scanned together, so an allow-list entry that
+      # this job's checkout path, NuGet's packages folder or the SDK's folder, which setup-dotnet names
+      # in DOTNET_ROOT. Both flavors are scanned together, so an allow-list entry that
       # excuses nothing in either fails.
       - name: Scan both packages (tools/ScanPackage.cs)
         if: ${{ !cancelled() && (steps.packages.outputs.main != '' || steps.packages.outputs.test != '') }}
@@ -1335,7 +1336,8 @@ jobs:
           TEST_IPA: ${{ steps.packages.outputs.test }}
         run: |
           options=(--allow-list eng/release/scan-allowlist.json --strict-allow-list
-            --entitlements src/Paneport.iOS/Entitlements.plist --build-path "$GITHUB_WORKSPACE")
+            --entitlements src/Paneport.iOS/Entitlements.plist --build-path "$GITHUB_WORKSPACE"
+            --build-path "${NUGET_PACKAGES:-$HOME/.nuget/packages}" --build-path "${DOTNET_ROOT:?}")
           if [ "$PANEPORT_EXTENDED_VIRTUAL_ADDRESSING" = true ]; then
             options+=(--extended-virtual-addressing)
           fi

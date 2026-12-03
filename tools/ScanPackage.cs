@@ -2788,6 +2788,33 @@ internal static class SelfTest
             ["build-path: holds the build path /Users/fixture/work/Paneport in UTF-8", "a.ipa: 1 hits excused"],
             [": local-path:", "obj/Release"],
             leaks: false);
+
+        // NuGet's packages folder and the SDK's lie below the same home folder as the build agent's paths that
+        // the allow-list excuses in the executables, so each is a build path of its own.
+        string[] buildPaths =
+        [
+            "--allow-list", "list.json", "--build-path", "/Users/fixture/work/Paneport",
+            "--build-path", "/Users/fixture/.nuget/packages", "--build-path", "/Users/fixture/.dotnet", "a.ipa",
+        ];
+        Dictionary<string, byte[]> executable(string path) => new()
+        {
+            ["list.json"] = ListOf(EntryOf("Paneport.Core.aotdata.arm64", "local-path", Sha("/Users/fixture"))),
+            ["a.ipa"] = Files(("Paneport.Core.aotdata.arm64", AotData(Encoding.UTF8.GetBytes(path)))),
+        };
+        ExpectRun("a path in NuGet's folder fails although the list excuses its home folder", buildPaths,
+            executable("/Users/fixture/.nuget/packages/sample/1.0.0/a.c"), 1,
+            ["build-path: holds the build path /Users/fixture/.nuget/packages in UTF-8", "a.ipa: 1 hits excused"],
+            [": local-path:", "sample/1.0.0"],
+            leaks: false);
+        ExpectRun("a path in the SDK's folder fails although the list excuses its home folder", buildPaths,
+            executable("/Users/fixture/.dotnet/packs/sample/a.c"), 1,
+            ["build-path: holds the build path /Users/fixture/.dotnet in UTF-8", "a.ipa: 1 hits excused"],
+            [": local-path:", "packs/sample"],
+            leaks: false);
+        ExpectRun("a path elsewhere below the excused home folder stays excused", buildPaths,
+            executable("/Users/fixture/work/1/s/a.c"), 0,
+            ["a.ipa: 0 findings.", "a.ipa: 1 hits excused"],
+            ["build-path", ": local-path:"]);
         var entitlements = Xml(Entitlements(string.Empty));
         ExpectRun("--entitlements reads Entitlements.plist and a clean package passes",
             ["--entitlements", "Entitlements.plist", "a.ipa"],

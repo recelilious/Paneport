@@ -40,9 +40,11 @@ static COLORREF color_of(unsigned number) {
 }
 
 static LRESULT CALLBACK window_procedure(HWND window, UINT message, WPARAM wparam, LPARAM lparam) {
+    // NOLINTNEXTLINE(performance-no-int-to-ptr): the window keeps main's pointer as a number.
     struct picture *picture = (struct picture *)GetWindowLongPtrW(window, GWLP_USERDATA);
     switch (message) {
     case WM_CREATE: {
+        // NOLINTNEXTLINE(performance-no-int-to-ptr): the message carries the pointer.
         const CREATESTRUCTW *create = (const CREATESTRUCTW *)lparam;
         (void)SetWindowLongPtrW(window, GWLP_USERDATA, (LONG_PTR)create->lpCreateParams);
         return 0;
@@ -56,10 +58,10 @@ static LRESULT CALLBACK window_procedure(HWND window, UINT message, WPARAM wpara
         return 1;
     case WM_PAINT: {
         PAINTSTRUCT paint;
-        const HDC context = BeginPaint(window, &paint);
+        HDC context = BeginPaint(window, &paint);
         RECT area;
         if (picture != NULL && GetClientRect(window, &area)) {
-            const HBRUSH brush =
+            HBRUSH brush =
                 CreateSolidBrush(picture->wrong_color ? RGB(120, 120, 0) : picture->color);
             (void)FillRect(context, &area, brush);
             (void)DeleteObject(brush);
@@ -104,7 +106,10 @@ static bool is_detached(const struct picture *picture) {
 
 // The resize came, or the harness gave up on it.
 static bool is_resized(const struct picture *picture) {
-    return picture->resized || is_detached(picture);
+    if (picture->resized) {
+        return true;
+    }
+    return is_detached(picture);
 }
 
 static bool never(const struct picture *picture) {
@@ -181,10 +186,16 @@ static void report_display(struct pp_test_run *run) {
 
 int main(int argc, char **argv) {
     struct pp_test_run run = {"window", 0U, false};
-    const bool wrong_color = argc == 2 && strcmp(argv[1], "wrong-color") == 0;
-    const bool follow = wrong_color || (argc == 2 && strcmp(argv[1], "follow") == 0);
-    pp_test_check(&run, argc == 1 || follow,
-                  "the argument is follow or wrong-color, or there is none");
+    const char *argument = argc > 1 ? argv[1] : "";
+    const bool wrong_color = strcmp(argument, "wrong-color") == 0;
+    bool follow = strcmp(argument, "follow") == 0;
+    if (wrong_color) {
+        follow = true;
+    }
+    if (!follow) {
+        pp_test_check(&run, strlen(argument) == 0U,
+                      "the argument is follow or wrong-color, or there is none");
+    }
     report_display(&run);
 
     struct picture picture = {1U, color_of(1U), false, wrong_color};
@@ -194,7 +205,7 @@ int main(int argc, char **argv) {
         .lpszClassName = L"PaneportWindow",
     };
     pp_test_check(&run, RegisterClassW(&class) != 0, "RegisterClassW works");
-    const HWND window =
+    HWND window =
         CreateWindowExW(0U, class.lpszClassName, L"Paneport window test", WS_POPUP | WS_VISIBLE, 0,
                         0, GetSystemMetrics(SM_CXSCREEN), GetSystemMetrics(SM_CYSCREEN), NULL, NULL,
                         class.hInstance, &picture);

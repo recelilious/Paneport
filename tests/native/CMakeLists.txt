@@ -142,7 +142,7 @@ add_dependencies(test_session fake_wine_fork)
 paneport_native_test(test_display CASES
     changes_reach_the_fork_in_order handler_stays_after_the_session another_thread_is_refused
     refused_without_a_host invalid_arguments_change_nothing
-    pixels_are_rounded_and_limits_are_inclusive busy_and_no_display
+    pixels_and_limits busy_and_no_display
     display_is_readable_inside_the_handler removing_the_handler_waits shutdown_detaches
     shutdown_without_a_layer_calls_nothing)
 target_compile_definitions(test_display PRIVATE "FAKE_FORK_PATH=\"$<TARGET_FILE:fake_wine_fork>\"")

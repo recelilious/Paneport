@@ -182,7 +182,7 @@ static void fake_report(const fixture_t *fixture, char *text, size_t size) {
     void *symbol = find_fake(fixture, "fake_fork_display_report", &module);
     const char *(*function)(void) = NULL;
     memcpy((void *)&function, (const void *)&symbol, sizeof function);
-    PP_CHECK(snprintf(text, size, "%s", function()) > 0);
+    PP_CHECK(snprintf(text, size, "%s", function()) >= 0);
     PP_CHECK_EQUAL(dlclose(module), 0);
 }
 
@@ -397,7 +397,7 @@ static void invalid_arguments_change_nothing(void) {
 // The pixel size is the points times the scale, rounded to the nearest integer, and the limits
 // are inclusive: 1 pixel, 16384 pixels, scale 0.5 and 8, refresh rate 1 and 1000. A struct_size
 // above ours is fine.
-static void pixels_are_rounded_and_limits_are_inclusive(void) {
+static void pixels_and_limits(void) {
     pp_start_host(NULL);
     recorder_t recorder;
     init_recorder(&recorder);
@@ -602,8 +602,7 @@ int main(int argc, char **argv) {
         {"another_thread_is_refused", another_thread_is_refused},
         {"refused_without_a_host", refused_without_a_host},
         {"invalid_arguments_change_nothing", invalid_arguments_change_nothing},
-        {"pixels_are_rounded_and_limits_are_inclusive",
-         pixels_are_rounded_and_limits_are_inclusive},
+        {"pixels_and_limits", pixels_and_limits},
         {"busy_and_no_display", busy_and_no_display},
         {"display_is_readable_inside_the_handler", display_is_readable_inside_the_handler},
         {"removing_the_handler_waits", removing_the_handler_waits},

@@ -1,6 +1,8 @@
 // SPDX-FileCopyrightText: 2026 recelilious and the Paneport contributors
 // SPDX-License-Identifier: MIT
 
+using System.Reflection;
+using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Controls.Embedding;
 using Avalonia.Controls.Platform;
@@ -14,9 +16,21 @@ namespace Paneport.UI.Tests;
 // headless window's implementation.
 internal static class EmbeddedRoot
 {
-    public static EmbeddableControlRoot Show(Control content)
+    public static EmbeddableControlRoot Show(Control content) => Show(content, null);
+
+    // A size gives the root a client area of that size in place of the headless window's default.
+    public static EmbeddableControlRoot Show(Control content, Size? size)
     {
-        var root = new EmbeddableControlRoot(PlatformManager.CreateWindow());
+        var window = PlatformManager.CreateWindow();
+        if (size is { } clientSize)
+        {
+            // The method is not public; the window implementation reads its size from here.
+            window.GetType()
+                .GetMethod("Resize", BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic, [typeof(Size), typeof(WindowResizeReason)])
+                ?.Invoke(window, [clientSize, WindowResizeReason.Unspecified]);
+        }
+
+        var root = new EmbeddableControlRoot(window);
         root.Prepare();
         root.StartRendering();
         root.Content = content;

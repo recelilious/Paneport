@@ -23,6 +23,7 @@ internal static class DeveloperViews
         application.DataTemplates.Add(ViewTemplates.For<DeveloperMenuViewModel>(Menu));
         application.DataTemplates.Add(ViewTemplates.For<DeveloperToolViewModel>(Tool));
         application.DataTemplates.Add(ViewTemplates.For<SignalGateViewModel>(SignalGatePage));
+        application.DataTemplates.Add(ViewTemplates.For<OverlayGateViewModel>(OverlayGatePageView.Build));
     }
 
     private static ScrollViewer Menu(DeveloperMenuViewModel menu)

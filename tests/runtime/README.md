@@ -9,11 +9,11 @@ The runtime harness: our own C17 code under MIT that runs the Win32 test program
 
 | Folder | What it holds |
 |---|---|
-| [harness/](harness/) | The harness: the case reader, the expected outputs and their comparison, the child process, the prefixes and the result file of single mode, its child role, the small address map of pool mode, and `main.c` |
+| [harness/](harness/) | The harness: the case reader, the expected outputs and their comparison, the child process, the prefixes and the result file of single mode, its child role, the small address map of pool mode, the layer host of the display cases, and `main.c` |
 | [trap/](trap/) | The fork and exec trap of single mode, `libpaneport_trap.dylib` |
 | [cases/](cases/) | One JSON file per case |
 | [expected/](expected/) | The expected outputs that the cases name |
-| [planted/](planted/) | Two cases that must fail, one with a wrong expected line and one with a wrong exit code |
+| [planted/](planted/) | Three cases that must fail: one with a wrong expected line, one with a wrong exit code, and one whose window has another color than its output says |
 | [unit/](unit/) | The CTest cases of the harness's own parts, and `fake_single_child.c`, a fake of single mode's child role, with which one of them runs the harness's parent role |
 
 ## Cases
@@ -40,6 +40,12 @@ In pool mode the harness's child gets the JIT state ready with a real pool, as a
 ```
 
 In pool mode the child also walks the address map when the session has ended, and fails the case when an executable page lies outside the pool and the system's own images. With `--address-map small` it first maps inaccessible memory over every free range from 512 GiB up and tells the session that its addresses end there, which leaves about as many free addresses as the map of an iOS app; `--address-map small-unbounded` is the planted map, in which the session may reserve every address below the limit and its start must fail ([runtime-macos-harness.md](../../docs/design/runtime-macos-harness.md) section 5.6).
+
+A display case attaches a layer of the harness before the session starts and reads back what the display driver presents ([display-driver.md](../../docs/design/display-driver.md) sections 7 and 8). It names two sizes, `display` and `resize`, in points with the scale and the refresh rate; the harness attaches the first, reads the layer, resizes to the second, reads it again and detaches the display. Without `resize` the harness ends the program after its first image, with `exit_code`, and then detaches the display, which must return in time (`display_terminated`). Multi mode prints `SKIP` for it:
+
+```json
+{"program": "window.exe", "arguments": ["follow"], "display": {"width": 1024, "height": 768, "scale": 2, "refresh_rate": 60}, "resize": {"width": 1180, "height": 820, "scale": 2, "refresh_rate": 60}, "timeout_seconds": 300, "exit_code": 0, "expected": "display_tablet.txt"}
+```
 
 ## Expected outputs
 
@@ -79,4 +85,5 @@ The CTest presets `asan-ubsan` and `tsan` of `src/native` build the harness and 
 - single mode's result file;
 - the parent's judgement of a run of single mode, which compares the program's whole exit code, against `fake_single_child.c`, a fake of the child role that reports the exit code that its case's argument names, above 255 too, as no Win32 test program can;
 - a check that every case and expected output here parses and names a program and an expected output that exist, with every kind of session case there;
+- on macOS, the layer host without Wine: a known image is presented into the layer and read back at the five points (S5.1.6);
 - the trap (S4.3.9). The trap and its test are built without the sanitizers, whose runtimes interpose some of the same calls.

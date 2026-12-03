@@ -19,6 +19,7 @@
 #include "jit_state.h"
 #include "log.h"
 #include "memory_budget.h"
+#include "paneport/display.h"
 #include "paneport/host.h"
 #include "paneport/jit.h"
 #include "paneport/memory.h"
@@ -76,6 +77,12 @@ static const pp_test_layout_member_t k_memory_budget_members[] = {
     PP_MEMBER(pp_memory_budget_t, limit_bytes),
     PP_MEMBER(pp_memory_budget_t, available_bytes),
     PP_MEMBER(pp_memory_budget_t, footprint_bytes),
+};
+
+static const pp_test_layout_member_t k_display_size_members[] = {
+    PP_MEMBER(pp_display_size_t, struct_size), PP_MEMBER(pp_display_size_t, reserved),
+    PP_MEMBER(pp_display_size_t, width),       PP_MEMBER(pp_display_size_t, height),
+    PP_MEMBER(pp_display_size_t, scale),       PP_MEMBER(pp_display_size_t, refresh_rate),
 };
 
 static const pp_test_layout_member_t k_layout_member_members[] = {
@@ -142,6 +149,7 @@ static const pp_test_layout_struct_t k_layout_table[] = {
     PP_STRUCT(pp_session_config_t, k_session_config_members),
     PP_STRUCT(pp_process_config_t, k_process_config_members),
     PP_STRUCT(pp_process_state_t, k_process_state_members),
+    PP_STRUCT(pp_display_size_t, k_display_size_members),
     PP_STRUCT(pp_test_layout_member_t, k_layout_member_members),
     PP_STRUCT(pp_test_layout_struct_t, k_layout_struct_members),
     PP_STRUCT(pp_test_signal_harness_config_t, k_harness_config_members),

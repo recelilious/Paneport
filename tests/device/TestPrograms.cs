@@ -30,6 +30,7 @@ internal sealed record TestPrograms(IReadOnlyList<GuestProgram> Programs, string
         ("shared_data.exe", [], "The shared user data at its fixed address, 0x7ffe0000."),
         ("pool.exe", ["requests"], "Requests for executable memory that the JIT code pool serves or refuses."),
         ("pool.exe", ["generated"], "40000 functions that the program generates itself, called in two passes."),
+        ("window.exe", [], "The window of the display driver's cases. The console attaches no display, so L4 does not need it."),
     ];
 
     public GuestProgram? Sample => Programs.FirstOrDefault(program => program.File == SampleFile);

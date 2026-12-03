@@ -11,17 +11,17 @@ Back to the [development plan](../development-plan.md).
 | Stage | Title | Level | Status | Branch or PR | Last session |
 |---|---|---|---|---|---|
 | L5 | One triangle | Large | Planned | | |
-| M5.1 | iOS display driver | Medium | Planned | | |
+| M5.1 | iOS display driver | Medium | In progress | [#63](https://github.com/recelilious/Paneport/pull/63) | 2026-12-03 |
 | M5.2 | DXMT on the runtime | Medium | Planned | | |
 | S5.0.1 | W^X region scanner and the 10-minute and background checks | Small | Planned | | |
 | S5.0.2 | Diagnostics export for evidence | Small | Planned | | |
 | S5.0.3 | Verified iOS build entry for the phase 1 gate | Small | Planned | | |
-| S5.1.1 | Driver skeleton and registration | Small | Planned | | |
-| S5.1.2 | Virtual monitor and display modes | Small | Planned | | |
-| S5.1.3 | Window to layer mapping | Small | Planned | | |
-| S5.1.4 | Event processing for display changes | Small | Planned | | |
-| S5.1.5 | Host display API | Small | Planned | | |
-| S5.1.6 | Harness layer host and readback | Small | Planned | | |
+| S5.1.1 | Driver skeleton and registration | Small | In progress | [#63](https://github.com/recelilious/Paneport/pull/63) | 2026-12-03 |
+| S5.1.2 | Virtual monitor and display modes | Small | In progress | [#63](https://github.com/recelilious/Paneport/pull/63) | 2026-12-03 |
+| S5.1.3 | Window to layer mapping | Small | In progress | [#63](https://github.com/recelilious/Paneport/pull/63) | 2026-12-03 |
+| S5.1.4 | Event processing for display changes | Small | In progress | [#63](https://github.com/recelilious/Paneport/pull/63) | 2026-12-03 |
+| S5.1.5 | Host display API | Small | In progress | [#63](https://github.com/recelilious/Paneport/pull/63) | 2026-12-03 |
+| S5.1.6 | Harness layer host and readback | Small | In progress | [#63](https://github.com/recelilious/Paneport/pull/63) | 2026-12-03 |
 | S5.2.1 | DXMT build integration | Small | Planned | | |
 | S5.2.2 | Swapchain to layer | Small | Planned | | |
 | S5.2.3 | Shader library targeting and cache paths | Small | Planned | | |
@@ -53,7 +53,7 @@ Back to the [development plan](../development-plan.md).
 | G2. Authorization of the default pool succeeds, the debugger detaches, and the pool is verified | 4 |
 | G3. No mapping that is both writable and executable during the run | 5, 6, 7, 8 |
 | G4. Translated code runs for at least 10 minutes after the detach, including a background trip | 6, 7, 8 |
-| G5. The record states the pool size, the authorization time and the iOS build, and the build is added to `compat/ios-builds.json` | 2, 4, 10 |
+| G5. The record states the pool size, the authorization time and the iOS build, and the build is added to `compat/ios-builds.json` | 2, 4, 11 |
 | G6. The native host framework resolves as C-0009 section 4 describes | 2 |
 
 1. **Preconditions.** The device test flavor of this stage's build is installed from a development-signed or re-signed build, so `get-task-allow` is present (C-0009 section 4). StikDebug is paired and LocalDevVPN runs. Expected: StikDebug lists Paneport in its JIT list.
@@ -64,8 +64,9 @@ Back to the [development plan](../development-plan.md).
 6. **Background trip.** When the status line shows at least 3 minutes since the detach, go to the Home screen, wait at least one minute, and return to Paneport. Expected: within a few seconds the triangle rotates again; the frame count continues from where it stopped; it is the same session, with the JIT state still `ready`; the next scan reports no finding.
 7. **Long run.** Leave the program running until the status line shows at least 10:00 since the detach. Expected: the triangle still rotates and every scan reports no finding. The program ends by itself at 12 minutes.
 8. **Results.** Expected: the console shows exit code 0; the frames rendered with the median and 1% low frame rate (C-0011 section 1); the scan summary with the number of scans and zero findings; the time from detach to the last heartbeat line, at least 10 minutes; and the peak memory footprint and thermal states over time.
-9. **Export.** Export the diagnostics (S5.0.2) through the share sheet and copy the file to Windows. Expected: it opens as text and contains none of the items the evidence record must never contain.
-10. **Record and list.** Fill in the evidence record. On a Pass, add the iOS build to `compat/ios-builds.json` (S5.0.3, C-0006 section 6), and update the phase 1 row of the gate table in `docs/evidence/README.md` (C-0012 section 3).
+9. **The display driver (M5.1).** The harness's readback shows only what the driver handed to the system, so this step checks the rest. Run `window.exe` from the console's program list, without an argument. Expected: the whole screen, edge to edge, is red (200, 30, 60) for five seconds and then blue (20, 120, 220) for five seconds, with no border, stretching or wrong color, and exit code 0. The console's line `display: monitor` equals the device's native pixels in the current orientation. The modes are 1/1, 3/4, 2/3, 1/2 and 1/3 of that size, the scaled ones rounded down to even numbers, each at the screen's refresh rate and, when that is above 60 Hz, also at 60 Hz. Rotate the device once during the run. Expected: the window follows the new size without a crash, and no scan reports a finding.
+10. **Export.** Export the diagnostics (S5.0.2) through the share sheet and copy the file to Windows. Expected: it opens as text and contains none of the items the evidence record must never contain.
+11. **Record and list.** Fill in the evidence record. On a Pass, add the iOS build to `compat/ios-builds.json` (S5.0.3, C-0006 section 6), and update the phase 1 row of the gate table in `docs/evidence/README.md` (C-0012 section 3).
 
 **Evidence record.** File `docs/evidence/YYYY-MM-DD-l5-one-triangle.md`, date in UTC (C-0012 section 4). The integration session writes the template; recelilious fills in the results or hands over notes and the export. It records:
 
@@ -80,7 +81,7 @@ Back to the [development plan](../development-plan.md).
 
 The record and its attachments never contain personal data or secrets: no UDID, ECID, serial number, device name, Apple ID, team identifier, application-identifier prefix, re-signed bundle identifier, Steam account name, Steam ID, IP address, access or refresh token, depot key, manifest request code, real name or local path (C-0012 section 4). The device model identifier is allowed. Screenshots are cropped so that no status bar or device name shows. No Steam and no Valve binary is involved.
 
-**Integration session.** The L5 session starts once M5.1 and M5.2 are Done. It wires the display path into the device test flavor. When the in-app console runs a window program, the game view of Paneport.iOS, which owns the `CAMetalLayer` (C-0004 section 2), goes full screen. Its layer is handed over with `pp_display_attach`, size changes go through `pp_display_resize`, and the layer is released with `pp_display_detach` when the program ends (C-0005 section 2). If no stage this one depends on has created the game view yet, the session adds a minimal full-screen view backed by a `CAMetalLayer` in Paneport.iOS. With the design documents of M5.1 and M5.2, it decides how presentation pauses while the app is in the background; whether iOS rejects GPU work submitted in the background is to be confirmed in this stage. It adds the 12-minute entry for `d3d11_triangle.exe` to the console's list and makes sure the JIT flow requests the default pool. It builds S5.0.1 to S5.0.3. It runs the `dotnet`, `native`, `ios`, `runtime` and `checks` jobs, including every earlier harness case and `tools/CheckBundle.cs`, and checks by SHA-256 that the bundled triangle program is the one the `runtime` job ran. It prepares the acceptance steps and the evidence record template (C-0012 section 2). After the gate run it completes the record, adds the iOS build entry and updates the gate table, creating the table if no earlier record has (plan section 7.7).
+**Integration session.** The L5 session starts once M5.1 and M5.2 are Done. It wires the display path into the device test flavor. When the in-app console runs a window program, the game view of Paneport.iOS, which owns the `CAMetalLayer` (C-0004 section 2), goes full screen. Its layer is handed over with `pp_display_attach`, size changes go through `pp_display_resize`, and the layer is released with `pp_display_detach` when the program ends (C-0005 section 2). The game view exists already ([ios-app-head.md](../ios-app-head.md)). With the design documents of M5.1 and M5.2, it decides how presentation pauses while the app is in the background; whether iOS rejects GPU work submitted in the background is to be confirmed in this stage. It adds the 12-minute entry for `d3d11_triangle.exe` to the console's list and makes sure the JIT flow requests the default pool. It builds S5.0.1 to S5.0.3. It runs the `dotnet`, `native`, `ios`, `runtime` and `checks` jobs, including every earlier harness case and `tools/CheckBundle.cs`, and checks by SHA-256 that the bundled triangle program is the one the `runtime` job ran. It prepares the acceptance steps and the evidence record template (C-0012 section 2). After the gate run it completes the record, adds the iOS build entry and updates the gate table, creating the table if no earlier record has (plan section 7.7).
 
 **Small stages directly under this stage.**
 
@@ -117,9 +118,9 @@ _No sessions yet._
 In:
 
 - `wineios.drv` in the Wine fork, in C and Objective-C under LGPL-2.1-or-later, kept in separate iOS files where Wine's structure allows (C-0010 section 4). It implements the subset of Wine's user driver interface (`struct user_driver_funcs`, `WINE_GDI_DRIVER_VERSION` 110 in the research, to be confirmed against the D5 Wine version) that a minimal driver needs: window life cycle, window and client surfaces, event processing and display modes (wine_on_ios.md KQ3). Upstream `winemac.drv` may be adapted, since Wine is an upstream component (C-0001 section 6). Juice ships a driver with the same name; its code is never read or copied.
-- Registration (S5.1.1): the session loads the driver as its graphics driver, the template prefix build of M4.4 names it, its Unix side is packaged like the other Wine Unix modules, and `eng/bundle-layout.json` lists it. Its Mach-O links no UIKit and no AppKit.
+- Registration (S5.1.1): the session loads the driver as its graphics driver, `win32u` selects it when a display is attached (the registry of an installed prefix is never rewritten; [display-driver.md](../display-driver.md) section 2), its Unix side is packaged like the other Wine Unix modules, and `eng/bundle-layout.json` lists it. Its Mach-O links no UIKit and no AppKit.
 - One virtual monitor (S5.1.2) with the size, scale and refresh rate the host reports through the bridge (C-0005 section 2). Display modes come from the screen: the native mode plus scaled modes of the same aspect ratio, listed in the design document. A mode change by the program changes the size the graphics layer renders at, while the layer stays full screen.
-- Window to layer mapping (S5.1.3). The top-level window that covers the monitor, the game window, is mapped to the layer. Its client surface is the `CAMetalLayer` that DXMT presents into (M5.2). A minimal window surface copies the game window's GDI content into the layer while no client surface presents, which makes plain windows visible and gives the harness a solid fill to read back; full GDI support is not a goal. The design document says how other top-level windows, such as a message box, are shown.
+- Window to layer mapping (S5.1.3). The top-level window that covers the monitor, the game window, is mapped to the layer. Its client surface is the `CAMetalLayer` that DXMT presents into; the client surface itself moved to M5.2 after the review of #63 ([display-driver.md](../display-driver.md) section 6). A minimal window surface copies the game window's GDI content into the layer while no client surface presents, which makes plain windows visible and gives the harness a solid fill to read back; full GDI support is not a goal. The design document says how other top-level windows, such as a message box, are shown.
 - The Vulkan entry maps `VK_KHR_win32_surface` to `VK_EXT_metal_surface` on the same layer, following `winemac.drv` (wine_on_ios.md KQ3 and KQ6). No Vulkan implementation is bundled yet, since MoltenVK is optional in C-0003 section 6, so the entry is built and reviewed but not run; a harness case comes with the first Vulkan implementation.
 - Event processing (S5.1.4): the driver's event entry point turns the host's display changes (attach, resize, detach) into the window messages a program expects. Input comes with M6.1, which adds the host's input queue and the bridge members that drain it (the L6 brief); the design leaves a place for them.
 - The host display API (S5.1.5): `pp_display_attach`, `pp_display_resize` and `pp_display_detach`, all [main] (C-0005 section 2), and the members of `pp_wine_bridge_t` in `src/native/include/paneport/wine_bridge.h` through which the fork reaches the layer and the display values (C-0005 section 3). Bindings in Paneport.Interop and conformance entries for the new structs (C-0005 section 5).
@@ -163,14 +164,14 @@ Out: keyboard, mouse, gamepad, touch and the cursor image (M6.1); several monito
 **Risks and fallbacks.**
 
 - `user_driver_funcs` changes between Wine versions. The driver follows the D5 version, and each rebase reviews the interface again.
-- Whether a `CAMetalLayer` on a GitHub runner vends drawables and presents is to be confirmed in this stage. The fallback runs the display cases on the local Mac (D1), with the output in the pull request (C-0011 section 3).
+- Whether a `CAMetalLayer` on a GitHub runner vends drawables and presents was open. In run 47063875326 the runner gave drawables and completed the presents, but showed them on no screen, and a `CARenderer` read an empty layer. The harness therefore reads each presented drawable's image ([display-driver.md](../display-driver.md) section 7). There is no local Mac to fall back on.
 - If the readback cannot see the presented image, the fallback is the guest's own back-buffer readback in M5.2's triangle program, and later stages are told that only that check exists.
 - If the desktop window needs a second process, the fallback is in-process code that creates it, never a second pseudo-process before M8.1.
 - Coordinates in points and pixels can drift apart with the screen scale. The design document fixes which one the monitor reports and how touches will map in M6.1.
 
 **Hands over to.**
 
-- M5.2: the client surface and layer that DXMT presents into, and the layer host with its readback.
+- M5.2: the layer that DXMT presents into, with the rules that the client surface must follow ([display-driver.md](../display-driver.md) section 6), and the layer host with its readback. The client surface and the Vulkan entry are not handed over: they were taken out after the review.
 - M6.1: the driver for keyboard and mouse, the event entry point and the virtual monitor that touches map to (the L6 brief).
 - M6.5 and M6.6: the display path and the readback at fixed points that the render-scale checks use (the L6 brief).
 - L5: the display path on the device.
@@ -181,7 +182,33 @@ Out: keyboard, mouse, gamepad, touch and the cursor image (M6.1); several monito
 
 **Session log.**
 
-_No sessions yet._
+- **2026-12-03 (UTC), the stage's session.** Branch `feat/m5-1-ios-display-driver`, cut from `main` f486a02, [#63](https://github.com/recelilious/Paneport/pull/63). Wine fork: `paneport/M5.1`.
+  - **Permission.** recelilious allowed one depth-1 clone of the Wine fork at 4ab3f3b on 2026-12-03, to be deleted when the fork work ends.
+  - **Done.**
+    - S5.1.6 first: the layer host and its self-test. `CARenderer` read an empty layer (run [47063875326](https://github.com/recelilious/Paneport/actions/runs/47063875326)), so the harness reads each presented drawable's image in its presented handler. The self-test passed in both sanitizer presets (run [47065704724](https://github.com/recelilious/Paneport/actions/runs/47065704724)).
+    - S5.1.5: interface 1.8 (1.7 until the merge of L3, which took that number), bridge version 3, the bindings and CTest cases.
+    - S5.1.1 to S5.1.4: `wineios.drv`, its selection in `win32u`, the desktop window that `win32u` has the server create, the display modes and the handling of a resize and a detach. The template prefix is at version 2.
+    - `window.exe`, the cases `display_landscape` and `display_tablet`, and the planted case `display_wrong_color`.
+    - Packaging of `wineios.so` and `wineios.drv`, with the check against UIKit and AppKit.
+    - `docs/design/display-driver.md`.
+  - **Fork commits.** Wine `paneport/M5.1` from 4ab3f3b to 0e3ac4d: 7ff108f for `win32u` and `ntdll`, c602580 for the driver, 10db107, which waits for the GPU before a drawable of another size, and 0e3ac4d with the fixes of the review.
+  - **Compile rounds.** Three runs on the throwaway branch `ci/m5-1-compile`: [47067303488](https://github.com/recelilious/Paneport/actions/runs/47067303488) compiled the changed modules, and [47069663475](https://github.com/recelilious/Paneport/actions/runs/47069663475) ran the display cases on `main`'s cached Wine with the rebuilt modules in it. The driver compiled and the cases passed without a change to the fork; only test and style findings were fixed. Then M2.1's new rule for layer owners led to 10db107 and to the cases' detach and attach, which passed in [47073679664](https://github.com/recelilious/Paneport/actions/runs/47073679664).
+  - **What the checks show.** `presentedTime` was 0.000 in every image on the runner (`Apple Paravirtual device`). The cases rest on the drawable's own image and not on a screen ([display-driver.md](../display-driver.md) section 7). The screen's part is **not yet verified on device** and is step 9 of L5's device steps.
+  - **For L5.** The app's side of the layer rules of [game-view-and-overlay.md](../game-view-and-overlay.md) section 3: take the layer, attach, follow `GameView.SizeChanged` with `pp_display_resize`, detach on deactivation and on `RootViewController.Replaced`, attach again when active ([display-driver.md](../display-driver.md) section 4).
+  - **For M5.2.** The driver has no client surface and no Vulkan entry any more (fix round below). [display-driver.md](../display-driver.md) section 6 lists what M5.2 adds; the removed code is in the fork's history at 10db107.
+  - **For M6.1.** `event.c` has `pProcessEvents` and a pipe to wake each GUI thread, which the input queue can use. The virtual monitor is in pixels, 96 DPI; a touch at a point maps to the point times the scale, times the mode's size, divided by the native size.
+  - **For M6.6.** The mode list holds the native size and 3/4, 2/3, 1/2 and 1/3 of it, not 1280x720 and the like.
+  - **Fix round after the review** (1 high, 4 medium and 10 low findings on 4a037f3 and fork 10db107).
+    - The driver's mutex and its calls of the bridge block the signals of thread control, with the case `display_terminated`.
+    - A window that stops being top-level loses its entry.
+    - The client surface, `iosdrv_client_surface_acquire_layer` and `vulkan.c` are gone. The coordinator left the choice between a repair and the removal to this session.
+    - The cases fail when the driver presents after a detach, and image 3 has a color of its own.
+    - The binding tests check the values that reach the host, and the small findings on the documents are fixed.
+    - Run [47081639406](https://github.com/recelilious/Paneport/actions/runs/47081639406) passed the display cases with fork 0e3ac4d, in pool mode and, for `display_landscape` and `display_terminated`, in single mode; `display_terminated` ran five times in each. One unit test failed, because the expected output of the new case did not end with the result line; `window.exe` prints it now before it repaints.
+    - Run [47084083501](https://github.com/recelilious/Paneport/actions/runs/47084083501) ran the cases, with that change, on the driver before the fix (fork 10db107): `display_terminated` timed out in its first run in both modes, and the other cases passed. All 60 unit tests passed.
+    - Run [47076303308](https://github.com/recelilious/Paneport/actions/runs/47076303308) on 4a037f3, with fork 10db107: `dotnet`, `native` and `runtime` passed. The `ios` job built `wineios.so` for iOS, without UIKit or AppKit, and both apps passed the bundle check and the package scan; the job failed because its bootstrap could not resolve api.nuget.org. `checks` failed in the link check.
+    - Not done: a retry after a present that failed.
+  - **Left.** The CI run of the last commit and recelilious's merge. After the merge, fast-forward the fork's `paneport/integration` to 0e3ac4d and delete `paneport/M5.1` ([forks.md](../forks.md) section 4.2).
 
 ## M5.2 DXMT on the runtime
 
@@ -247,7 +274,7 @@ Out: Direct3D 9, 10 and 12 (D11, plan section 10); the i686 triangle (L7); graph
 - DXMT needs exactly LLVM 15 (graphics_directx_to_metal.md KQ3), which may differ from the LLVM in llvm-mingw. The two are pinned and installed side by side.
 - DXMT targets macOS. Metal or QuartzCore calls it makes that iOS lacks are to be confirmed in this stage. An existing iOS port shows the work is possible, but its changes are GPL and are never read or used (C-0001 section 6).
 - If the chosen Metal version lacks a feature DXMT needs, the design document picks the lowest version that works on iOS 26.
-- Whether GitHub's macOS runners give the harness a Metal device that can render is to be confirmed in this stage. The fallback runs the triangle cases on the local Mac (D1), with the output in the pull request.
+- Whether GitHub's macOS runners give the harness a Metal device that can render is to be confirmed in this stage. M5.1 saw the device `Apple Paravirtual device` complete copies into drawables; rendering with shaders is not tried yet. There is no local Mac to fall back on.
 - If the layer readback of M5.1 is not available, the pixel check uses the program's own self-check, and the pull request says so.
 
 **Hands over to.**

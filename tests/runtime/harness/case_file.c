@@ -296,6 +296,8 @@ typedef struct seen_t {
     bool session;
     bool pool_mib;
     bool pool_check;
+    bool display;
+    bool resize;
 } seen_t;
 
 // The kinds of session case, by the value of their "session" member.
@@ -379,6 +381,66 @@ static void read_pool_check(reader_t *reader, pp_case_t *result) {
     free(name);
 }
 
+// Reads one of the integers of a display into place, when name is one of its members; a
+// repeated or unknown member, or a value out of range, fails the parse.
+static void read_display_integer(reader_t *reader, const char *name, pp_case_display_t *display,
+                                 unsigned *seen) {
+    const struct {
+        const char *name;
+        long high;
+        unsigned *value;
+    } members[] = {
+        {"width", 4096, &display->width},
+        {"height", 4096, &display->height},
+        {"scale", 4, &display->scale},
+        {"refresh_rate", 240, &display->refresh_rate},
+    };
+    for (size_t index = 0; index < sizeof members / sizeof members[0]; index++) {
+        if (strcmp(name, members[index].name) != 0) {
+            continue;
+        }
+        if ((*seen & (1U << index)) != 0U) {
+            fail_at(reader, "a member appears twice");
+            return;
+        }
+        *seen |= 1U << index;
+        long number = 0;
+        read_bounded(reader, 1, members[index].high, &number,
+                     "a display's member is out of its range");
+        *members[index].value = (unsigned)number;
+        return;
+    }
+    fail_at(reader, "a display has width, height, scale and refresh_rate");
+}
+
+// Reads the value of "display" or "resize": an object with all four integers.
+static void read_display(reader_t *reader, pp_case_display_t *display) {
+    unsigned seen = 0U;
+    if (!take(reader, '{', "a display is an object of integers")) {
+        return;
+    }
+    while (!reader->failed) {
+        char *name = read_string(reader);
+        if (name == NULL || !take(reader, ':', "expected : after a member's name")) {
+            free(name);
+            return;
+        }
+        read_display_integer(reader, name, display, &seen);
+        free(name);
+        if (reader->failed) {
+            return;
+        }
+        if (at(reader, '}')) {
+            reader->position++;
+            if (seen != 15U) {
+                fail_at(reader, "a display needs width, height, scale and refresh_rate");
+            }
+            return;
+        }
+        (void)take(reader, ',', "expected , or } after a member of a display");
+    }
+}
+
 // Reads a member of pool mode, when name is one: pool_mib or pool_check. Returns whether it was
 // one; a failure shows in reader->failed.
 static bool read_pool_member(reader_t *reader, const char *name, pp_case_t *result, seen_t *seen) {
@@ -455,6 +517,26 @@ static bool read_run_member(reader_t *reader, const char *name, pp_case_t *resul
     return true;
 }
 
+// Reads a member of a display case, when name is one: display or resize. Returns whether it was
+// one; a failure shows in reader->failed.
+static bool read_display_member(reader_t *reader, const char *name, pp_case_t *result,
+                                seen_t *seen) {
+    if (strcmp(name, "display") == 0) {
+        if (first_time(reader, &seen->display)) {
+            result->has_display = true;
+            read_display(reader, &result->display);
+        }
+    } else if (strcmp(name, "resize") == 0) {
+        if (first_time(reader, &seen->resize)) {
+            result->has_resize = true;
+            read_display(reader, &result->resize);
+        }
+    } else {
+        return false;
+    }
+    return true;
+}
+
 // Reads one member; a failure shows in reader->failed.
 static void read_member(reader_t *reader, pp_case_t *result, seen_t *seen) {
     char *name = read_string(reader);
@@ -464,9 +546,11 @@ static void read_member(reader_t *reader, pp_case_t *result, seen_t *seen) {
     }
     if (!read_program_member(reader, name, result, seen) &&
         !read_run_member(reader, name, result, seen) &&
-        !read_pool_member(reader, name, result, seen)) {
+        !read_pool_member(reader, name, result, seen) &&
+        !read_display_member(reader, name, result, seen)) {
         fail_at(reader, "unknown member; a case has program, arguments, environment, runs, "
-                        "timeout_seconds, exit_code, expected, session, pool_mib and pool_check");
+                        "timeout_seconds, exit_code, expected, session, pool_mib, pool_check, "
+                        "display and resize");
     }
     free(name);
 }
@@ -474,12 +558,16 @@ static void read_member(reader_t *reader, pp_case_t *result, seen_t *seen) {
 static void check_complete(reader_t *reader, const pp_case_t *result, const seen_t *seen) {
     if (seen->session) {
         if (seen->program || seen->arguments || seen->exit_code || seen->expected ||
-            seen->pool_check) {
+            seen->pool_check || seen->display || seen->resize) {
             fail_at(reader, "a session case runs no program, so it has no program, arguments, "
-                            "exit_code, expected or pool_check");
+                            "exit_code, expected, pool_check, display or resize");
         } else if (!seen->timeout) {
             fail_at(reader, "a session case needs timeout_seconds");
         }
+        return;
+    }
+    if (seen->resize && !seen->display) {
+        fail_at(reader, "\"resize\" needs \"display\"");
         return;
     }
     if (!seen->program || !seen->timeout || !seen->exit_code || !seen->expected) {
@@ -497,7 +585,8 @@ bool pp_case_parse(const char *text, size_t length, pp_case_t *result, char *err
     reader_t reader = {text, length, 0U, 1U, error, error_size, false};
     result->runs = 1U;
     result->kind = PP_CASE_PROGRAM;
-    seen_t seen = {false, false, false, false, false, false, false, false, false, false};
+    seen_t seen;
+    memset(&seen, 0, sizeof seen);
     if (take(&reader, '{', "a case is a JSON object")) {
         if (at(&reader, '}')) {
             reader.position++;

@@ -295,4 +295,21 @@ Out: Direct3D 9, 10 and 12 (D11, plan section 10); the i686 triangle (L7); graph
 
 **Session log.**
 
-_No sessions yet._
+- **2026-12-03 (UTC), M5.2 session.** Branch `feat/m5-2-dxmt-runtime`, [#66](https://github.com/recelilious/Paneport/pull/66).
+  - **Permission.** recelilious allowed one depth-1 clone of the DXMT fork at 03d8683 on 2026-12-03, to be deleted when the fork work ends. The Wine fork was changed through GitHub's API, without a clone.
+  - **Done.**
+    - S5.2.1: `eng/mac/build-llvm.sh` builds the 34 static libraries of LLVM 15.0.7 that DXMT links, for macOS and iOS, and `eng/mac/build-dxmt.sh` builds DXMT's ARM64X modules and its Unix side for both. The modules link the C++ runtime statically, their sections are aligned to 16 KiB, x18 is left alone, and the objects of mingw-w64's runtime are reviewed ([graphics-dxmt.md](../graphics-dxmt.md), [forks.md](../forks.md) section 9).
+    - S5.2.2: `wineios.drv` exports `iosdrv_metal_functions`, through which DXMT's swapchain claims the layer ([display-driver.md](../display-driver.md) section 6).
+    - S5.2.3: the shader library names Metal 3.1 and AIR 2.6, which `build-dxmt.sh` checks, and interface 1.9 adds `shader_cache_folder`, from which the host alone sets DXMT's cache variables. The device test flavor's console passes `Library/Caches/Paneport/shaders`.
+    - S5.2.4: `d3d11_triangle.exe`, with `--self-check` and `--hold`.
+    - S5.2.5: the cases `d3d11_clear` and `d3d11_triangle`, with Metal's API validation and the shader cache check, and the planted case `d3d11_wrong_color`.
+  - **Fork commits.** DXMT `paneport/M5.2` from 03d8683 to 048200b: f014d13, e5c9d8a, 59c02c8, 2dbc422, 4f2e160, a5bde11, 4c50ebc, cf7ce7e, 0cd1520 and 048200b. Wine `paneport/M5.2` from 0e3ac4d to fb39d71: 5b4be0b, the swapchain's view, and fb39d71, the desktop window that `get_win_ptr` did not know in single-process mode, so that `GetAncestor` with `GA_ROOT` failed for every top-level window and no swapchain got a view.
+  - **What the runs show.**
+    - A cold run of `runtime` took 75 min 44 s (run [47118294588](https://github.com/recelilious/Paneport/actions/runs/47118294588)): Wine 39 min, LLVM 11 and 9 min, DXMT 3 min. C-0011 1.7 proposes 120 minutes for the job (D14).
+    - Run [47149377635](https://github.com/recelilious/Paneport/actions/runs/47149377635) was the first in which DXMT drew: 1,000 frames with a passed self-check, a median of 113 to 121 frames per second with the API validation on, on `Apple Paravirtual device`. The harness read black, because it read the layer after the swapchain was released and the driver had presented the windows again; `--hold` makes it read before.
+    - Run [47159853968](https://github.com/recelilious/Paneport/actions/runs/47159853968): `runtime` passed, with both cases in single and pool mode, the shader cache reused by the second run, and the planted case failing with the color it read.
+  - **Left.**
+    - The `checks` and `ios` jobs fail until C-0003 1.12, which registers LLVM 15.0.7 and four parts of DXMT, is in `main`.
+    - The `ios` job's simulator walk failed at a planted page also on `main` (run [47157572431](https://github.com/recelilious/Paneport/actions/runs/47157572431)).
+    - Everything on iOS is **not yet verified on device**.
+    - After the merge, fast-forward the forks' `paneport/integration` to 048200b and fb39d71 and delete `paneport/M5.2` ([forks.md](../forks.md) section 4.2).

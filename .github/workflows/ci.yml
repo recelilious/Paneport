@@ -163,6 +163,13 @@ jobs:
         if: ${{ !cancelled() }}
         run: dotnet run tools/CheckBundle.cs -- --self-test
 
+      # It builds PNG screenshots of the probe board in memory: correct blends in sRGB and Display P3
+      # must pass; a veil, a tint, a fringe, a shifted panel and a blend in linear light must fail,
+      # and a file that cannot be judged must end with exit code 2 (S2.1.7).
+      - name: Self-test the overlay blend check
+        if: ${{ !cancelled() }}
+        run: dotnet run tools/CheckOverlayBlend.cs -- --self-test
+
       # Its fixtures, in the tool and in tests/compat, break one rule each, and each must fail
       # naming that rule; its valid fixtures must pass (M3.1, M8.3).
       - name: Self-test the compatibility check

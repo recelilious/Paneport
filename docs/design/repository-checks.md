@@ -21,6 +21,7 @@ This document records how the repository rules of C-0011 section 2 are checked: 
 | Links in Markdown | lychee | `checks`: lychee | `eng/lychee.toml` |
 | Compatibility data (C-0011 section 1) | `tools/CheckCompat.cs` | `checks`: Self-test the compatibility check; Check the compatibility data | `compat/schema/title.schema.json`, `compat/schema/ios-builds.schema.json` |
 | Bundle layout and size (C-0009 section 4) | `tools/CheckBundle.cs` | `checks`: Self-test the bundle layout check; `ios`: Check the layout and size of both apps | `eng/bundle-layout.json` |
+| Overlay blend (S2.1.7) | `tools/CheckOverlayBlend.cs` | `checks`: Self-test the overlay blend check | `tools/Shared/OverlayBoard.cs` |
 | Dependency licenses | `tools/CheckLicenses.cs` | `checks`: dependency licenses | `eng/license-map.json` |
 | Toolchain pins (C-0009 section 2) | `tools/CheckToolchain.cs` | `dotnet`: the SDK and the runner image; `checks`: also the CI tools; `ios`: also Xcode, the iOS workload set, CMake and the build tools of the forks, through `eng/mac/bootstrap.sh --ios --forks`; `native`: also Xcode, CMake, clang-format and clang-tidy, through `eng/mac/bootstrap.sh --native`; `runtime`: also Xcode, CMake and the build tools of the forks, through `eng/mac/bootstrap.sh --forks`, and llvm-mingw's clang-format and clang-tidy against the llvm pin, with `--llvm` in Analyze the Win32 test programs | `global.json`, `eng/toolchain.json`, `.github/workflows/` |
 | C# formatting of Paneport.iOS | `dotnet format` | `ios`: Check the formatting of Paneport.iOS | `.editorconfig` |
@@ -203,7 +204,7 @@ gitleaks 8.30.1, released on 2026-03-21, and lychee 0.24.2, released on 2026-05-
 1. Check out the whole history, which gitleaks scans, and install the SDK that `global.json` pins, which runs the tools.
 2. Install the CI tools that `eng/toolchain.json` pins: REUSE with pipx; gitleaks and lychee from their GitHub releases, each download checked against its pinned SHA-256 before it is unpacked.
 3. Self-test the toolchain check, then check the SDK and the CI tools against their pins.
-4. Self-test the personal-data scanner, the license checker, the package scan, the bundle layout check and the compatibility check.
+4. Self-test the personal-data scanner, the license checker, the package scan, the bundle layout check, the overlay blend check and the compatibility check.
 5. REUSE: `reuse lint`.
 6. gitleaks over the whole history: `gitleaks git --config eng/gitleaks.toml --redact --ignore-gitleaks-allow`, with a JSON report. The step fails first if a `.gitleaksignore` exists.
 7. The personal-data and forbidden-file check.
@@ -289,7 +290,7 @@ From the repository root, with the SDK that `global.json` pins. Setting `DOTNET_
 
 | Check | Command |
 |---|---|
-| Self-tests | `dotnet run tools/ScanPersonalData.cs -- --self-test`, and the same for `CheckLicenses.cs`, `CheckToolchain.cs`, `ScanPackage.cs`, `CheckBundle.cs`, `GenerateNotices.cs` and `CheckCompat.cs` |
+| Self-tests | `dotnet run tools/ScanPersonalData.cs -- --self-test`, and the same for `CheckLicenses.cs`, `CheckToolchain.cs`, `ScanPackage.cs`, `CheckBundle.cs`, `CheckOverlayBlend.cs`, `GenerateNotices.cs` and `CheckCompat.cs` |
 | Personal data and forbidden files | `dotnet run tools/ScanPersonalData.cs` |
 | Compatibility data | `dotnet run tools/CheckCompat.cs` |
 | Dependency licenses | `dotnet run tools/CheckLicenses.cs` |

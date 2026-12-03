@@ -13,7 +13,7 @@ Back to the [development plan](../development-plan.md).
 | L9 | First release | Large | Planned |  |  |
 | S9.0.1 | Open-source licenses screen | Small | Planned |  |  |
 | S9.0.2 | About section with version and source link | Small | Planned |  |  |
-| M9.1 | Release workflow and compliance artifacts | Medium | In progress | `ci/m9-1-release-workflow` | 2026-11-23 |
+| M9.1 | Release workflow and compliance artifacts | Medium | In progress | [#37](https://github.com/recelilious/Paneport/pull/37) | 2026-12-03 |
 | S9.1.1 | Notices generator | Small | Done | [#30](https://github.com/recelilious/Paneport/pull/30) | 2026-11-19 |
 | S9.1.2 | Source archiver | Small | Planned |  |  |
 | S9.1.3 | Full .ipa scanner | Small | Planned |  |  |
@@ -318,3 +318,9 @@ Every new file carries the SPDX lines of C-0010 section 6 or is covered by `REUS
     - Confirmed: GitHub runs `workflow_dispatch` only when the workflow file is on the default branch, so the first dry runs come from tag pushes; a release holds up to 1000 assets, each under 2 GiB.
   - **Left.** `tools/ReleaseVersion.cs` (S9.1.6 and the notes composition), `tools/ArchiveSources.cs` (S9.1.2) and the full scan in `tools/ScanPackage.cs` with `eng/release/scan-allowlist.json` (S9.1.3), whose interfaces `release-engineering.md` section 9 fixes; then the `ci.yml` changes, kept in the worktree until those tools exist (the new self-tests in `checks` and `ios`, and the full scan in `ios`); the pull request; the allow-list from the first full scan of the `ios` job; the rebase onto `main` after #33, with the step of `eng/mac/make-source-archives.sh` in the release job; the dry run, its clean-up and the coverage review; the mutants of the guard.
   - **Not yet verified on device.** The AltStore install of the ad-hoc release `.ipa`, and whether a sideloading tool installs a release over a development build with a higher `CFBundleVersion` (`release-engineering.md` section 9.2).
+- **2026-12-03 (UTC), M9.1 after #33.** `main` came in with one merge commit instead of the rebase that the first session planned. recelilious decided on 2026-11-26 to close the gap that the excused home folder leaves with more build paths, and that the notice of the Stack Overflow answer is decided when a build keeps the type.
+  - **Done.**
+    - The scan takes NuGet's packages folder and the SDK's folder as build paths in both jobs; the self-test has three more checks.
+    - `release.yml` makes the app as the `ios` job does since M4.4: the Wine runtime from the caches of `main` or built, the bundle check, and the source archives of the LGPL components (`release-engineering.md` section 9.1).
+    - `eng/mac/build-wine.sh`, `eng/mac/build-wine-ios.sh` and `eng/mac/build-fex.sh` map source paths (`release-engineering.md` section 9.7).
+  - **Left.** The allow-list for the notices of #33 and #53 and for the Wine runtime, from the first full scan of these apps in CI; the review; the dry run, its clean-up and the coverage review.

@@ -505,7 +505,13 @@ static void check_addresses(run_t *run) {
              (unsigned long long)map.exec_pages_other, (unsigned long long)map.first_other_address,
              (unsigned long long)map.first_other_size);
     }
-    if (run->paths->address_map == PP_ADDRESS_MAP_SMALL && window_seen &&
+    // The walk's free count does not need the fork's line; the line itself is the fork's report
+    // of the window, and a session of the small map that logged none is not the session that
+    // this case means to check.
+    if (small && !window_seen) {
+        fail(run, "the runtime logged no line about the window of addresses that it reserved");
+    }
+    if (run->paths->address_map == PP_ADDRESS_MAP_SMALL &&
         map.free_below_limit < PP_ADDRESS_MAP_MIN_FREE) {
         fail(run,
              "the session left only %llu MiB of addresses free below the limit of the small map",

@@ -120,6 +120,12 @@ module=$(find "$work" -name libarm64ecfex.dll -type f | head -n 1)
 [ -n "$module" ] || fail "the build made no libarm64ecfex.dll."
 cp "$module" "$install/libarm64ecfex.dll"
 
+# The paths below a home folder that the module still names, for the log. Our own sources are mapped,
+# so what is left should come from llvm-mingw's prebuilt C++ runtime, which its own release build compiled
+# (docs/design/release-engineering.md section 9.5).
+LC_ALL=C grep -a -o -E '/Users/[A-Za-z0-9_./+-]+' "$install/libarm64ecfex.dll" | sort -u \
+    | sed 's/^/build-fex: names the path /' || true
+
 # llvm-readobj reports an ARM64EC module as IMAGE_FILE_MACHINE_ARM64EC, and the CHPE metadata
 # of its load configuration describes its ARM64EC code. The dump is read whole before it is
 # searched, because a pipe into grep -q would end llvm-readobj early under pipefail.

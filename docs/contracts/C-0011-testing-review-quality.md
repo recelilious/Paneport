@@ -94,6 +94,34 @@ The compatibility check of section 1 uses no schema library. Its validator is ou
 
 Not allowed: FluentAssertions 8 and later. They are under Xceed's proprietary Community License, which is free only for non-commercial use (it counts open-source development as non-commercial) and needs a paid license for any commercial use. That makes it a non-commercial-only license, which C-0003 section 5 forbids.
 
+## Proposed changes for 1.6
+
+**Not yet accepted.** Version 1.5 above stays binding until recelilious approves these changes. They come from recelilious's answer of 2026-12-03 to a question about CI, and from stage M4.4. Twice, a run of the device test flavor on the iPhone ended when a page was opened. On 2026-11-24 it was the Settings page (the L1 brief's session log, #42). On 2026-12-03 it was the Steam gate page of stage M2.3, which is not merged yet; the likely cause is an API that .NET does not support on iOS. No CI job starts that flavor: the headless UI tests run on Windows and Linux, without .NET for iOS, and none of them opens the developer menu. Asked whether CI should open the flavor's pages one by one in the iOS simulator, recelilious agreed and asked for the contract change first. Section 4 lists every job's steps, so the walk needs this change.
+
+Item 4 takes up what stage M4.4 (#53) left for the next change of this contract. It describes the `runtime` job as #53 has it at `c96a9d2`, so #53 must merge before these changes are accepted.
+
+1. **Section 1, a new row before the device tests.** Add a test level:
+
+   | Level | What it covers | Tools | Runs on |
+   |---|---|---|---|
+   | Simulator walk | Every page of the device test flavor opens: the shell's pages and the pages of its developer menu | A page walk inside the test app of `tests/device`, started with `xcrun simctl` | The iOS simulator on macOS in CI |
+
+2. **Section 4, the row of the `ios` job.** At its end, add: "After these steps, the job builds the device test flavor for the iOS simulator and starts it there. The app opens every page that its shell and its developer menu list, waits until each one is laid out, and prints a line per page and a final line. The job fails if a page reports an error, if the app ends early, or if the final line has not come when the walk's time limit ends."
+
+3. **Section 4, the list under the table.** Before "Device tests cannot run in CI.", add two bullets:
+
+   - "The simulator walk of the `ios` job is a smoke check, not a device test, and replaces no gate of C-0012. The simulator build is compiled without ahead-of-time compilation and starts no Wine session. The walk therefore finds pages that fail to open, missing view templates and calls that iOS does not support. It does not find failures of the ahead-of-time compiled build, of signing or of the Wine and FEX runtime."
+   - "The simulator build is not one of the builds of C-0009 section 3, and the check of a built app in C-0009 section 4 does not apply to it. It is never signed with an Apple identity, packaged or uploaded, and it is built after the device builds, so that it cannot change them. The job downloads no iOS simulator runtime; it uses one that the runner's image already has."
+
+4. **Section 4, the row of the `runtime` job.** Every present sentence stays, because each is still true. Two additions name what the job also does since M4.4:
+
+   - After "Saves each fork's build to the cache as soon as it is built.", add: "The build script of each fork ends with the checks of `eng/mac/check-pe-modules.sh` on the native PE modules that it built: no instruction names the register x18, outside the functions that the build script allows by name; no module has a TLS directory; and in Wine's build, no module, object file or archive has the symbol of FFmpeg's `crc.S` (C-0003 section 4). Runs the self-test of `eng/mac/check-pe-modules.sh` on every run, because most runs restore the builds from the cache: the checks must fail on each planted module, with its name, and pass on a clean one."
+   - At the end of the row, add: "Every case of the harness, planted or not, runs from a fresh copy of the template prefix of C-0009 section 4. The job makes the template prefix with `eng/mac/make-template-prefix.sh`, restoring it from a cache whose key follows the keys of both fork builds, the template's version in `eng/template-version.txt` and the script, and saves it to the cache as soon as it is made. On every run, the job checks the template prefix, and checks that this check fails on host values and other faults planted in copies of it. The cases run in single-process mode, and again with the JIT code pool, where the pool's own cases run too; `console` and `threads` run once more with the pool and the small address map (`docs/design/runtime-ios.md` sections 4.5 and 6.3). The planted cases run in single-process mode. One more planted case is `console` with a reservation of every address of the small address map, which the session's start must refuse."
+
+5. **Change log.** On acceptance, add a row for 1.6, dated the day of acceptance, with the notes "Accepted by recelilious. Comes from recelilious's answer of 2026-12-03 to the question whether CI should open the pages of the device test flavor in the iOS simulator, after two device runs that ended when a page was opened, and from stage M4.4. Section 1 adds the simulator walk. Section 4 has the `ios` job build the device test flavor for the iOS simulator after its other steps and walk its pages there, says what the walk finds and what it does not find, and keeps the simulator build apart from the builds of C-0009 section 3. In the row of the `runtime` job, section 4 also names what M4.4 added to that job: the checks of the native PE modules with their self-test, the template prefix, the harness's cases with the JIT code pool and with the small address map, and the planted reservation."
+
+No other section changes. Section 3 already makes a merge wait for the `ios` job, so a merge waits for the walk too.
+
 ## Change log
 
 | Version | Date | Notes |

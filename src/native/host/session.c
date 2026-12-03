@@ -673,28 +673,92 @@ bool pp_wine_find_runtime(const char *runtime_folder, pp_wine_runtime_t *runtime
 // account would name a folder that the template does not have.
 #define PP_DEFAULT_USER "USER=paneport"
 
+// The variables of the graphics layer's shader cache, which the host decides for the session. A
+// title's environment never sets them: the host drops the caller's entries of both names.
+#define PP_SHADER_CACHE_ON "DXMT_SHADER_CACHE=1"
+#define PP_SHADER_CACHE_OFF "DXMT_SHADER_CACHE=0"
+#define PP_SHADER_CACHE_PATH_NAME "DXMT_SHADER_CACHE_PATH="
+
+// The size of the buffer that build_environment fills: the caller's block, the added USER entry,
+// the longest pair of shader cache entries, and the closing empty string.
+#define PP_ENVIRONMENT_BUFFER                                                                      \
+    (PP_ENVIRONMENT_MAX + sizeof PP_DEFAULT_USER + sizeof PP_SHADER_CACHE_ON +                     \
+     sizeof PP_SHADER_CACHE_PATH_NAME + (size_t)PATH_MAX + 1U)
+
+// Whether the entry is "<name>=..." for the name, which includes its equals sign when it ends one.
+static bool entry_has_name(const char *entry, const char *name) {
+    return strncmp(entry, name, strlen(name)) == 0;
+}
+
+// Appends the string, with its NUL, at out + *length.
+static void append_entry(char *out, size_t *length, const char *text) {
+    const size_t size = strlen(text) + 1U;
+    memcpy(out + *length, text, size);
+    *length += size;
+}
+
 // Copies the caller's environment block into out and adds USER=paneport to it, unless the caller
-// names USER itself. The block was checked: it ends with an empty string within
-// PP_ENVIRONMENT_MAX bytes, and out holds that and the added entry. HOME is left as it is: the
+// names USER itself, and the shader cache's variables, which the caller's block never sets: they
+// are dropped from the copy, and the host adds DXMT_SHADER_CACHE=1 with DXMT_SHADER_CACHE_PATH
+// when a shader cache folder is given, else DXMT_SHADER_CACHE=0. The block and the folder were
+// checked: the block ends with an empty string within PP_ENVIRONMENT_MAX bytes, the folder is
+// shorter than PATH_MAX, and out holds PP_ENVIRONMENT_BUFFER bytes. HOME is left as it is: the
 // fork keeps it for WINEHOMEDIR of the processes' environment and writes it into no file of the
 // prefix, since the session runs no wineboot.
-static void build_environment(const char *block, char *out) {
+static void build_environment(const char *block, const char *shader_cache_folder, char *out) {
     size_t length = 0U;
     bool has_user = false;
     if (block != NULL) {
-        while (block[length] != '\0') {
-            if (strncmp(block + length, "USER=", 5U) == 0) {
+        for (const char *entry = block; *entry != '\0'; entry += strlen(entry) + 1U) {
+            if (entry_has_name(entry, "USER=")) {
                 has_user = true;
             }
-            length += strlen(block + length) + 1U;
+            if (entry_has_name(entry, "DXMT_SHADER_CACHE=") ||
+                entry_has_name(entry, PP_SHADER_CACHE_PATH_NAME)) {
+                continue;
+            }
+            append_entry(out, &length, entry);
         }
-        memcpy(out, block, length);
     }
     if (!has_user) {
-        memcpy(out + length, PP_DEFAULT_USER, sizeof PP_DEFAULT_USER);
-        length += sizeof PP_DEFAULT_USER;
+        append_entry(out, &length, PP_DEFAULT_USER);
+    }
+    if (shader_cache_folder != NULL) {
+        append_entry(out, &length, PP_SHADER_CACHE_ON);
+        const size_t name_length = strlen(PP_SHADER_CACHE_PATH_NAME);
+        memcpy(out + length, PP_SHADER_CACHE_PATH_NAME, name_length);
+        length += name_length;
+        append_entry(out, &length, shader_cache_folder);
+    } else {
+        append_entry(out, &length, PP_SHADER_CACHE_OFF);
     }
     out[length] = '\0';
+}
+
+// The shader cache folder of the caller's configuration, NULL when the caller's struct is too
+// small to hold the member.
+static const char *shader_cache_folder_of(const pp_session_config_t *config) {
+    const size_t end =
+        offsetof(pp_session_config_t, shader_cache_folder) + sizeof config->shader_cache_folder;
+    return config->struct_size >= end ? config->shader_cache_folder : NULL;
+}
+
+// Checks the shader cache folder: NULL, or an absolute path shorter than PATH_MAX. The host
+// creates nothing, so the folder need not exist.
+static pp_status_t check_shader_cache_folder(const char *path) {
+    if (path == NULL) {
+        return PP_OK;
+    }
+    if (path[0] != '/') {
+        return pp_error_set(PP_E_INVALID_ARGUMENT,
+                            "pp_session_start needs an absolute path in shader_cache_folder.");
+    }
+    if (strnlen(path, PATH_MAX) >= PATH_MAX) {
+        return pp_error_set(PP_E_INVALID_ARGUMENT,
+                            "pp_session_start needs a shader_cache_folder shorter than %d bytes.",
+                            PATH_MAX);
+    }
+    return PP_OK;
 }
 
 PP_EXPORT pp_status_t pp_session_start(const pp_session_config_t *config) {
@@ -716,10 +780,10 @@ PP_EXPORT pp_status_t pp_session_start(const pp_session_config_t *config) {
     if (config == NULL) {
         return pp_error_set(PP_E_INVALID_ARGUMENT, "pp_session_start needs a configuration.");
     }
-    if (config->struct_size < sizeof(pp_session_config_t)) {
-        return pp_error_set(PP_E_INVALID_ARGUMENT,
-                            "pp_session_start needs a struct_size of at least %zu, not %u.",
-                            sizeof(pp_session_config_t), (unsigned)config->struct_size);
+    if (config->struct_size < offsetof(pp_session_config_t, shader_cache_folder)) {
+        return pp_error_set(
+            PP_E_INVALID_ARGUMENT, "pp_session_start needs a struct_size of at least %zu, not %u.",
+            offsetof(pp_session_config_t, shader_cache_folder), (unsigned)config->struct_size);
     }
     if (config->architecture == PP_ARCHITECTURE_I686) {
         return pp_error_set(PP_E_UNSUPPORTED, "32-bit programs do not run in this build.");
@@ -736,6 +800,10 @@ PP_EXPORT pp_status_t pp_session_start(const pp_session_config_t *config) {
     if (status == PP_OK) {
         status = check_block("pp_session_start", "environment", config->environment,
                              PP_ENVIRONMENT_MAX, true);
+    }
+    const char *const shader_cache_folder = shader_cache_folder_of(config);
+    if (status == PP_OK) {
+        status = check_shader_cache_folder(shader_cache_folder);
     }
     if (status != PP_OK) {
         return status;
@@ -799,8 +867,8 @@ PP_EXPORT pp_status_t pp_session_start(const pp_session_config_t *config) {
     pp_address_space_session_limits(&address_limit, &address_budget);
 #endif
     // The environment that the fork applies, valid until the call returns.
-    static char environment[PP_ENVIRONMENT_MAX + sizeof PP_DEFAULT_USER + 1U];
-    build_environment(config->environment, environment);
+    static char environment[PP_ENVIRONMENT_BUFFER];
+    build_environment(config->environment, shader_cache_folder, environment);
     const struct wine_paneport_session session = {
         .struct_size = (uint32_t)sizeof(struct wine_paneport_session),
         .architecture = WINE_PANEPORT_ARCH_X86_64,

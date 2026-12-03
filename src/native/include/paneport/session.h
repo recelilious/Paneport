@@ -105,9 +105,21 @@ typedef struct pp_session_config_t {
      * NUL-terminated, ending with an empty string, UTF-8; or NULL for none. A name holds
      * capital letters, digits and underscores, and does not start with a digit. The host copies
      * the block. At most 64 KiB. The host adds USER=paneport, the user of the template prefix
-     * (docs/design/runtime-ios.md section 7), unless the block names USER itself.
+     * (docs/design/runtime-ios.md section 7), unless the block names USER itself. The host
+     * decides DXMT_SHADER_CACHE and DXMT_SHADER_CACHE_PATH (see shader_cache_folder) and drops
+     * the block's entries of both names, since a title's environment never sets them.
      */
     const char *environment;
+    /**
+     * The absolute path of the folder for the graphics layer's shader cache, UTF-8 and
+     * NUL-terminated, such as a folder below Library/Caches/Paneport/ (C-0004 section 4); or NULL
+     * for no shader cache. With a folder, the host adds DXMT_SHADER_CACHE=1 and
+     * DXMT_SHADER_CACHE_PATH=<folder> to the session's environment, and without one
+     * DXMT_SHADER_CACHE=0. The host creates nothing and copies the path; the graphics layer
+     * creates the folder. Shorter than PATH_MAX. A caller whose struct_size ends before this
+     * member counts as NULL.
+     */
+    const char *shader_cache_folder;
 } pp_session_config_t;
 
 /** The settings of pp_process_launch. */
@@ -162,13 +174,14 @@ typedef struct pp_process_state_t {
  * ends the session, with the session-ended event carrying the start's status, and another start
  * needs a relaunch.
  *
- * @param config The settings. Must not be NULL, and struct_size must cover every member that
- *               this version declares.
+ * @param config The settings. Must not be NULL, and struct_size must cover every member up to
+ *               environment; shader_cache_folder counts as NULL when it lies past struct_size.
  * @return PP_OK; PP_E_NOT_INITIALIZED; PP_E_WRONG_THREAD; PP_E_JIT_NOT_READY unless the JIT
  *         state is ready; PP_E_SESSION_EXISTS when a session has already run in this process,
  *         also one whose start failed; PP_E_INVALID_ARGUMENT for a missing or malformed member,
  *         a path that is relative, too long or not a folder, a runtime folder without the
- *         runtime's library, or an environment block that is malformed or too long;
+ *         runtime's library, an environment block that is malformed or too long, or a
+ *         shader_cache_folder that is relative or too long;
  *         PP_E_UNSUPPORTED for an architecture that this build does not run; PP_E_IO when the
  *         runtime cannot be loaded or lacks one of its entry points; when the runtime refuses to
  *         start the session, its own negative status, a PP_WINE_E_ code of

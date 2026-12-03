@@ -11,12 +11,18 @@ namespace Paneport.Interop;
 // safe API of the session builds on them once the app runs one.
 internal static unsafe class SessionCalls
 {
-    // pp_session_start with UTF-8 copies of the two folders, which the bindings free once the
-    // call returns, and no environment block. Main thread only.
-    internal static void Start(uint architecture, string prefixFolder, string runtimeFolder)
+    // pp_session_start with UTF-8 copies of the two folders and of the shader cache folder, which
+    // the bindings free once the call returns, and no environment block. A null shader cache
+    // folder means no shader cache. Main thread only.
+    internal static void Start(
+        uint architecture,
+        string prefixFolder,
+        string runtimeFolder,
+        string? shaderCacheFolder = null)
     {
         var prefix = Utf8StringMarshaller.ConvertToUnmanaged(prefixFolder);
         var runtime = Utf8StringMarshaller.ConvertToUnmanaged(runtimeFolder);
+        var shaderCache = Utf8StringMarshaller.ConvertToUnmanaged(shaderCacheFolder);
         try
         {
             var config = new NativeSessionConfig
@@ -26,6 +32,7 @@ internal static unsafe class SessionCalls
                 PrefixFolder = (nint)prefix,
                 RuntimeFolder = (nint)runtime,
                 Environment = 0,
+                ShaderCacheFolder = (nint)shaderCache,
             };
             HostCalls.Check(NativeMethods.SessionStart(&config));
         }
@@ -33,6 +40,7 @@ internal static unsafe class SessionCalls
         {
             Utf8StringMarshaller.Free(prefix);
             Utf8StringMarshaller.Free(runtime);
+            Utf8StringMarshaller.Free(shaderCache);
         }
     }
 

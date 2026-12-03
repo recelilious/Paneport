@@ -1280,6 +1280,86 @@ static void session_keeps_the_callers_user(void) {
     stop_host();
 }
 
+// What the fake read of the shader cache's variables in the session's environment.
+static void fake_shader_report(const fixture_t *fixture, char *report, size_t size) {
+    void *module = dlopen(fixture->library, RTLD_NOW | RTLD_NOLOAD);
+    PP_CHECK(module != NULL);
+    void *symbol = dlsym(module, "fake_fork_shader_report");
+    PP_CHECK(symbol != NULL);
+    const char *(*function)(void) = NULL;
+    memcpy((void *)&function, (const void *)&symbol, sizeof function);
+    PP_CHECK(snprintf(report, size, "%s", function()) > 0);
+    PP_CHECK_EQUAL(dlclose(module), 0);
+}
+
+// Starts a session with the environment and the shader cache folder, and checks the fork's report.
+static void check_shader_environment(const char *environment, const char *folder,
+                                     const char *expected) {
+    fixture_t fixture;
+    make_fixture(&fixture);
+    start_host();
+    PP_CHECK_EQUAL(pp_test_jit_set_ready(1U), PP_OK);
+    pp_session_config_t config = session_config(&fixture, environment);
+    config.shader_cache_folder = folder;
+    PP_CHECK_EQUAL(pp_session_start(&config), PP_OK);
+    char report[PATH_MAX + 128];
+    fake_shader_report(&fixture, report, sizeof report);
+    PP_CHECK(strcmp(report, expected) == 0);
+    stop_host();
+}
+
+// With a shader cache folder the session's environment holds DXMT_SHADER_CACHE=1 and the path.
+static void session_sets_the_shader_cache(void) {
+    check_shader_environment(NULL, "/var/cache/paneport/shaders",
+                             "cache=1:1 path=1:/var/cache/paneport/shaders");
+}
+
+// Without one it holds DXMT_SHADER_CACHE=0 and no path, also for a caller whose struct ends
+// before the member.
+static void session_turns_the_shader_cache_off(void) {
+    check_shader_environment(NULL, NULL, "cache=1:0 path=0:-");
+    fixture_t fixture;
+    make_fixture(&fixture);
+    start_host();
+    PP_CHECK_EQUAL(pp_test_jit_set_ready(1U), PP_OK);
+    pp_session_config_t config = session_config(&fixture, NULL);
+    config.shader_cache_folder = "/var/cache/paneport/shaders";
+    config.struct_size = (uint32_t)offsetof(pp_session_config_t, shader_cache_folder);
+    PP_CHECK_EQUAL(pp_session_start(&config), PP_OK);
+    char report[PATH_MAX + 128];
+    fake_shader_report(&fixture, report, sizeof report);
+    PP_CHECK(strcmp(report, "cache=1:0 path=0:-") == 0);
+    stop_host();
+}
+
+// A title's environment never sets either variable: the host drops both entries.
+static void session_drops_the_callers_shader_variables(void) {
+    static const char k_block[] = "DXMT_SHADER_CACHE=1\0DXMT_SHADER_CACHE_PATH=/title\0OTHER=1\0";
+    check_shader_environment(k_block, NULL, "cache=1:0 path=0:-");
+    check_shader_environment(k_block, "/var/cache/paneport/shaders",
+                             "cache=1:1 path=1:/var/cache/paneport/shaders");
+}
+
+// A shader cache folder that is relative or too long fails the start, before a session runs.
+static void session_refuses_a_bad_shader_cache_folder(void) {
+    fixture_t fixture;
+    make_fixture(&fixture);
+    start_host();
+    PP_CHECK_EQUAL(pp_test_jit_set_ready(1U), PP_OK);
+    pp_session_config_t config = session_config(&fixture, NULL);
+    config.shader_cache_folder = "relative/shaders";
+    PP_CHECK_EQUAL(pp_session_start(&config), PP_E_INVALID_ARGUMENT);
+    char long_folder[PATH_MAX + 2];
+    memset(long_folder, 'a', sizeof long_folder - 1U);
+    long_folder[0] = '/';
+    long_folder[sizeof long_folder - 1U] = '\0';
+    config.shader_cache_folder = long_folder;
+    PP_CHECK_EQUAL(pp_session_start(&config), PP_E_INVALID_ARGUMENT);
+    config.shader_cache_folder = "/var/cache/paneport/shaders";
+    PP_CHECK_EQUAL(pp_session_start(&config), PP_OK);
+    stop_host();
+}
+
 // A runtime folder that is a Wine install gives the fork the install layout and no folder: the
 // fork finds them from the path of its own library.
 static void install_layout_names_no_folder(void) {
@@ -1392,6 +1472,10 @@ int main(int argc, char **argv) {
         {"session_sets_the_template_user", session_sets_the_template_user},
         {"session_keeps_the_callers_other_variables", session_keeps_the_callers_other_variables},
         {"session_keeps_the_callers_user", session_keeps_the_callers_user},
+        {"session_sets_the_shader_cache", session_sets_the_shader_cache},
+        {"session_turns_the_shader_cache_off", session_turns_the_shader_cache_off},
+        {"session_drops_the_callers_shader_variables", session_drops_the_callers_shader_variables},
+        {"session_refuses_a_bad_shader_cache_folder", session_refuses_a_bad_shader_cache_folder},
         {"install_layout_names_no_folder", install_layout_names_no_folder},
         {"framework_layout_names_the_folders", framework_layout_names_the_folders},
         {"runtime_folder_may_end_in_slashes", runtime_folder_may_end_in_slashes},

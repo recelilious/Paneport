@@ -127,8 +127,8 @@ internal static partial class CompositionRoot
             services,
             lifecycle,
             storage.PathOf(StorageLayout.Downloads),
+            storage.PathOf(StorageLayout.Caches),
             prefixes.PathOf(PrefixNames.Shared),
-            Path.Combine(storage.PathOf(StorageLayout.Caches), "shaders"),
             prefixInstall);
         Func<INavigator, PageViewModel>? developerPage = null;
         AddDeveloperMenu(context, ref developerPage);

@@ -8,12 +8,13 @@ namespace Paneport.IOS;
 
 // What the composition root gives the device test flavor's developer menu: the app's services, the
 // app's lifecycle, the downloads folder of C-0004 section 4, below which the Steam gate's test
-// downloads go, the shared prefix with the launch's run of its installer, which the console awaits
-// before it starts a session, and the folder of the session's shader cache, which DXMT creates.
+// downloads go, the folder Library/Caches/Paneport, where the Signal gate page keeps its record and
+// DXMT its shader cache, and the shared prefix with the launch's run of its installer, which the
+// console awaits before it starts a session.
 internal sealed record DeveloperContext(
     AppServices Services,
     AppLifecycle Lifecycle,
     string DownloadsFolder,
+    string CachesFolder,
     string PrefixFolder,
-    string ShaderCacheFolder,
     Task<PrefixInstallResult> PrefixInstall);

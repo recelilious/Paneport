@@ -60,6 +60,7 @@ set(PANEPORT_HOST_SOURCES
     host/crash_record.c
     host/crash_record_writer.c
     host/device.c
+    host/display.c
     host/error.c
     host/event_queue.c
     host/event_thread.c

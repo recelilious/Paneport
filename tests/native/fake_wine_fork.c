@@ -58,6 +58,8 @@
 // fake_fork_pool_copy gives the pool regions that the bridge listed at the session's start, and
 // fake_fork_pool_argument_checks reports whether get_jit_pool checks its arguments.
 // fake_fork_session_report tells which layout and folders the session named.
+// fake_fork_display_register sets the fake's display handler, fake_fork_display_report tells what
+// the handler heard, and fake_fork_display_read reads the display through the bridge.
 
 #include <pthread.h>
 #include <signal.h>
@@ -112,6 +114,8 @@ static struct {
     // and whether the test opened it.
     bool at_gate;
     bool gate_open;
+    // What the display handler heard, one entry for each call, as fake_fork_display_report says.
+    char display_report[1024];
 } s_fake = {
     .mutex = PTHREAD_MUTEX_INITIALIZER,
     .changed = PTHREAD_COND_INITIALIZER,
@@ -566,6 +570,8 @@ FAKE_EXPORT int fake_fork_bridge_ok(void) {
         (const void *)bridge->process_started,
         (const void *)bridge->process_exited,
         (const void *)bridge->get_jit_pool,
+        (const void *)bridge->get_display,
+        (const void *)bridge->set_display_handler,
     };
     for (size_t index = 0U; index < sizeof members / sizeof members[0]; index++) {
         if (members[index] == NULL) {
@@ -604,4 +610,33 @@ FAKE_EXPORT int fake_fork_pool_argument_checks(void) {
         return 0;
     }
     return 1;
+}
+
+// The fork's display handler: it records what it was given and what get_display says inside it,
+// as the fork's would read the layer, and calls nothing else of the bridge, as the header allows.
+static void record_display(const pp_wine_display_t *display, void *user_data) {
+    (void)user_data;
+    pp_wine_display_t inside = {.struct_size = (uint32_t)sizeof inside};
+    const int32_t status = s_fake.bridge->get_display(&inside);
+    const bool same = status == PP_WINE_OK && inside.serial == display->serial &&
+                      inside.attached == display->attached && inside.layer == display->layer;
+    (void)pthread_mutex_lock(&s_fake.mutex);
+    const size_t length = strlen(s_fake.display_report);
+    (void)snprintf(s_fake.display_report + length, sizeof s_fake.display_report - length,
+                   "attached=%u size=%ux%u scale=%g rate=%g layer=%p serial=%llu same=%d;",
+                   (unsigned)display->attached, (unsigned)display->width, (unsigned)display->height,
+                   display->scale, display->refresh_rate, display->layer,
+                   (unsigned long long)display->serial, same ? 1 : 0);
+    (void)pthread_mutex_unlock(&s_fake.mutex);
+}
+
+FAKE_EXPORT int fake_fork_display_register(void) {
+    return s_fake.bridge->set_display_handler(record_display, NULL);
+}
+
+FAKE_EXPORT const char *fake_fork_display_report(void) { return s_fake.display_report; }
+
+FAKE_EXPORT int fake_fork_display_read(pp_wine_display_t *display) {
+    display->struct_size = (uint32_t)sizeof *display;
+    return s_fake.bridge->get_display(display);
 }

@@ -7,8 +7,9 @@
  * function pointers, pp_wine_bridge_t, that the host passes the fork when a session starts.
  * Through it the fork logs its diagnostics, has the host create the wineserver's thread,
  * marks its threads and registers its guest address reservations and its guest fault handler
- * with the signal dispatcher (C-0005 section 4), and reports its process events. Later stages
- * append the members they need: M4.4 appended the JIT code pool, and M5.1 appends the display.
+ * with the signal dispatcher (C-0005 section 4), reports its process events, and reads the
+ * display that the app attached and hears of its changes. Later stages append the members they
+ * need: M4.4 appended the JIT code pool, and M5.1 appended the display.
  *
  * This header includes no other Paneport header, so that the Wine fork's build can add
  * src/native/include to its include path and use it alone; the header is never copied into
@@ -31,9 +32,9 @@ extern "C" {
 /**
  * The version of the bridge's members. It grows by one whenever a stage appends members. The
  * fork refuses a table whose version is older than the one it was built with. Version 2 (M4.4)
- * appended get_jit_pool.
+ * appended get_jit_pool. Version 3 (M5.1) appended get_display and set_display_handler.
  */
-#define PP_WINE_BRIDGE_VERSION 2
+#define PP_WINE_BRIDGE_VERSION 3
 
 /**
  * The results of the bridge's members and of the fork's entry points: 0, or a negative status.
@@ -157,6 +158,44 @@ typedef struct pp_wine_jit_region_t {
     /** The size of the region in bytes, a multiple of the page size. */
     uint64_t size;
 } pp_wine_jit_region_t;
+
+/**
+ * The display that the app attached through pp_display_attach (C-0005 section 2), as get_display
+ * reads it and as the display handler receives it. Version 3 (M5.1) added it. While nothing is
+ * attached, attached is 0 and every other member but serial is 0 or NULL.
+ */
+typedef struct pp_wine_display_t {
+    /** sizeof(pp_wine_display_t): set by the caller of get_display, and by the host in the handler.
+     */
+    uint32_t struct_size;
+    /** 1 while a layer is attached, else 0. */
+    uint32_t attached;
+    /** The width in pixels: the app's width in points times the scale, rounded. */
+    uint32_t width;
+    /** The height in pixels. */
+    uint32_t height;
+    /** The pixels per point. */
+    double scale;
+    /** The highest refresh rate that the screen does, in Hz. */
+    double refresh_rate;
+    /** The CAMetalLayer, which the app keeps alive until the detach call returned. */
+    void *layer;
+    /** Starts at 0 and grows by one with each attach, resize and detach, so that a reader can
+     * tell whether the display changed between two reads. */
+    uint64_t serial;
+} pp_wine_display_t;
+
+/**
+ * Receives each change of the display, on the host's main thread, synchronously inside
+ * pp_display_attach, pp_display_resize and pp_display_detach, so that after pp_display_detach
+ * returned the fork no longer uses the layer. It must return quickly, must not wait for the main
+ * thread, and may call only get_display and log of the bridge; set_display_handler from inside
+ * it fails with PP_WINE_E_BUSY.
+ *
+ * @param display The display after the change. Host memory, valid until the handler returns.
+ * @param user_data The value given to set_display_handler.
+ */
+typedef void (*pp_wine_display_handler_t)(const pp_wine_display_t *display, void *user_data);
 
 /**
  * The body of a thread that the host creates for the fork.
@@ -288,6 +327,38 @@ typedef struct pp_wine_bridge_t {
      * capacity above 0.
      */
     int32_t (*get_jit_pool)(pp_wine_jit_region_t *regions, uint32_t capacity, uint32_t *count);
+
+    /**
+     * Reads the display that the app attached, which may be nothing. It works on any thread, and
+     * also inside the display handler, and it reads the values of one change together. Version 3
+     * appended this member.
+     *
+     * Memory: the host writes the caller's struct, up to its own size.
+     *
+     * @param display The caller's struct, with struct_size set to at least
+     * sizeof(pp_wine_display_t) of version 3. The host leaves struct_size as it is.
+     * @return PP_WINE_OK; PP_WINE_E_INVALID_ARGUMENT for NULL, or for a struct_size smaller than
+     * the struct of version 3.
+     */
+    int32_t (*get_display)(pp_wine_display_t *display);
+
+    /**
+     * Sets the display handler, or removes it with NULL. The host calls it on its main thread
+     * inside each of pp_display_attach, pp_display_resize and pp_display_detach, so a layer that
+     * is attached before the call is not reported: the fork reads it with get_display. When
+     * set_display_handler returns, no call of the handler that it replaced is running. The
+     * handler stays registered when the session ends, because the fork's library stays loaded.
+     * Version 3 appended this member.
+     *
+     * Lock order: the host holds the handler's lock while a handler runs, and takes the lock of
+     * the display's values inside it, so a handler may call get_display but never
+     * set_display_handler.
+     *
+     * @param handler The handler, or NULL.
+     * @param user_data A value passed to every call of the handler.
+     * @return PP_WINE_OK; PP_WINE_E_BUSY when called from inside the handler.
+     */
+    int32_t (*set_display_handler)(pp_wine_display_handler_t handler, void *user_data);
 } pp_wine_bridge_t;
 
 #ifdef __cplusplus

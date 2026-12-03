@@ -9,6 +9,7 @@
 
 #include "address_space.h"
 #include "crash_record.h"
+#include "display_state.h"
 #include "error.h"
 #include "event_thread.h"
 #include "host_state.h"
@@ -139,6 +140,9 @@ PP_EXPORT pp_status_t pp_shutdown(void) {
                             "inside the runtime: call pp_session_stop first, and let the launch "
                             "return.");
     }
+    // The fork must stop using the layer before the host goes, so an attached layer is detached
+    // first, and the fork's display handler hears of it as of any detach (paneport/display.h).
+    pp_display_detach_for_shutdown();
     // A session that ended by itself may still owe its process's last lines, its process's end
     // and its own, and have threads to join: they come while the event thread still delivers.
     pp_session_collect();

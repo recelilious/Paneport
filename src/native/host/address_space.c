@@ -39,10 +39,9 @@ void pp_address_space_reserve_early(void) {
         // mapping of its image, and native code never lives here (it goes to the pool), so the
         // range can never become executable, nor writable and executable at once.
         vm_address_t address = (vm_address_t)PP_ADDRESS_EXE_BASE;
-        const kern_return_t result =
-            vm_map(mach_task_self(), &address, (vm_size_t)size, 0U, VM_FLAGS_FIXED,
-                   MEMORY_OBJECT_NULL, 0U, FALSE, VM_PROT_NONE, VM_PROT_READ | VM_PROT_WRITE,
-                   VM_INHERIT_NONE);
+        const kern_return_t result = vm_map(
+            mach_task_self(), &address, (vm_size_t)size, 0U, VM_FLAGS_FIXED, MEMORY_OBJECT_NULL, 0U,
+            FALSE, VM_PROT_NONE, VM_PROT_READ | VM_PROT_WRITE, VM_INHERIT_NONE);
         if (result == KERN_SUCCESS) {
             atomic_store(&s_reserved_size, size);
             return;
@@ -180,7 +179,7 @@ void pp_address_map_add_region(pp_address_map_t *map, uint64_t start, uint64_t s
     if (executable) {
         count_executable(map, start, size, shared, pool, page_size);
     }
-    // C-0006 section 1.2: no mapping is writable and executable at once. The walk counts these
+    // C-0006 section 3 step 4: no mapping is writable and executable at once. The walk counts these
     // pages wherever they lie, the pool's execute views included, because it is the only check
     // that does not take the fork's word for it.
     if (writable && executable) {

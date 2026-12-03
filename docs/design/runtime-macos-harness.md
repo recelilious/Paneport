@@ -68,6 +68,7 @@ These changes are integration code, written from Wine's and FEX's own code and A
 - `-DBUILD_TESTING=False`, `-DENABLE_JEMALLOC_GLIBC_ALLOC=False`, `-DENABLE_LTO=False`, `-DENABLE_CCACHE=False`, `-DTUNE_CPU=none` and `-DTUNE_ARCH=generic`, as the `ios` job's first target configured it ([forks.md](forks.md) section 7).
 - `-DOVERRIDE_VERSION=FEX-2610-paneport-<commit>` and `-DOVERRIDE_HASH=<commit>`, because a checkout at depth 1 holds no tag for FEX's own version detection ([forks.md](forks.md) section 11).
 - `-Wl,--section-alignment,16384`, so that no 16 KB page holds both code and writable data.
+- `-Wl,--no-insert-timestamp`, since S4.0.3, so that the `runtime` and the `ios` job build the same bytes and the `ios` job can compare their hashes.
 - `-Wl,-Map=`, for the check of the mingw-w64 runtime review ([forks.md](forks.md) section 9). FEX links its module with `-static -nostdlib -nostartfiles -nodefaultlibs` and LLVM's libc++, libc++abi, libunwind and compiler-rt, with a C library of its own, so the map should show LLVM's runtime libraries and no object of mingw-w64's runtime. lld's map names an archive member without its archive, so the script lists the map's input files and names those of mingw-w64's runtime by the library prefix that mingw-w64 gives its members, such as `lib64_libmingwex_a-strtod.o`.
 - The only submodules it fetches are the six that the MinGW build needs (forks.md section 5.3).
 

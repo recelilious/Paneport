@@ -3,6 +3,7 @@
 
 using System.Globalization;
 using System.Security.Cryptography;
+using Paneport.Core.Hosting;
 using Paneport.Core.Logging;
 using Paneport.Interop;
 using Paneport.IOS;
@@ -18,6 +19,8 @@ internal static class DeveloperTools
     public const string TestItemKey = "developer-test-item";
 
     private const int TestItemLength = 32;
+
+    private static readonly TimeSpan s_mapLimit = TimeSpan.FromSeconds(10);
 
     // The class that tests/Paneport.Interop.Tests runs on macOS, here against the framework of the
     // ios-device-test build.
@@ -91,22 +94,50 @@ internal static class DeveloperTools
     // The probes P1 to P3 of M4.4 (docs/design/runtime-ios.md section 5.4) and the print of the
     // address map, for the L4 evidence record. A probe changes the JIT code pool for good, so the
     // launch that runs one starts no session afterwards.
-    public static DeveloperToolViewModel JitLayout(ILog log) => new(
+    public static DeveloperToolViewModel JitLayout(IRuntimeHost host, ILog log) => new(
         "JIT pool layout",
         "Tries the three ways to hold the native code of PE images in the JIT code pool, on the pool's last region, and logs the address map. The pool must be ready. A probe changes the pool for good: relaunch the app before a session.",
         [
             new DeveloperAction("P1: replace a range", _ => Task.FromResult(RunLayoutProbe(1))),
             new DeveloperAction("P2: map a page twice", _ => Task.FromResult(RunLayoutProbe(2))),
             new DeveloperAction("P3: writable and back", _ => Task.FromResult(RunLayoutProbe(3))),
-            new DeveloperAction("Log the address map", _ =>
-            {
-                var (freeBytes, otherExecutablePages) = HostTestExports.LogAddressMap(0);
-                return Task.FromResult(string.Create(
-                    CultureInfo.InvariantCulture,
-                    $"Logged. {freeBytes / (1024 * 1024)} MiB of addresses are free; {otherExecutablePages} executable pages lie outside the pool and the system's images."));
-            }),
+            new DeveloperAction("Log the address map", cancellationToken => LogAddressMapAsync(host, cancellationToken)),
         ],
         log);
+
+    // The walk's lines come back through the host's log, and the page shows the two that the evidence
+    // asks for. A line that the host had no room for never comes, hence the limit.
+    private static async Task<string> LogAddressMapAsync(IRuntimeHost host, CancellationToken cancellationToken)
+    {
+        var map = new AddressMapLines();
+        var complete = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        EventHandler<IReadOnlyList<HostLogEntry>> follow = (_, lines) =>
+        {
+            foreach (var line in lines)
+            {
+                map.Add(line.Text);
+            }
+
+            if (map.Complete)
+            {
+                complete.TrySetResult();
+            }
+        };
+
+        host.LinesReceived += follow;
+        try
+        {
+            var (freeBytes, otherExecutablePages) = HostTestExports.LogAddressMap(0);
+            await Task.WhenAny(complete.Task, Task.Delay(s_mapLimit, cancellationToken));
+            return string.Create(
+                CultureInfo.InvariantCulture,
+                $"Logged. {freeBytes / (1024 * 1024)} MiB of addresses are free; {otherExecutablePages} executable pages lie outside the pool and the system's images.\n{map.Describe()}");
+        }
+        finally
+        {
+            host.LinesReceived -= follow;
+        }
+    }
 
     private static string RunLayoutProbe(uint probe)
     {

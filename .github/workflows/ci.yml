@@ -263,6 +263,9 @@ jobs:
     concurrency:
       group: runtime-${{ github.event.pull_request.number || github.sha }}
       cancel-in-progress: false
+    # The list of SHA-256 hashes of the test programs that this job ran, for the ios job.
+    outputs:
+      test-programs: ${{ steps.program-hashes.outputs.sums }}
     steps:
       - name: Check out
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -463,6 +466,19 @@ jobs:
         id: cases
         if: ${{ !cancelled() && (steps.wine-cache.outputs.cache-hit == 'true' || steps.wine.outcome == 'success') && (steps.fex-cache.outputs.cache-hit == 'true' || steps.fex.outcome == 'success') && steps.win32.outcome == 'success' && steps.harness.outcome == 'success' && steps.template-check.outcome == 'success' }}
         run: eng/mac/run-harness.sh --mode single --no-build --template build/prefix-template
+
+      # S4.0.3: the hashes of the programs that the cases ran, which the ios job compares with those
+      # that it bundles into the device test flavor. The harness ran the files of build/win32/x86_64.
+      - name: List the SHA-256 hashes of the test programs that the cases ran (eng/mac/stage-test-programs.sh)
+        id: program-hashes
+        if: ${{ !cancelled() && steps.cases.outcome == 'success' }}
+        run: |
+          eng/mac/stage-test-programs.sh
+          {
+            echo 'sums<<PANEPORT_SUMS'
+            cat build/test-programs/SHA256SUMS
+            echo 'PANEPORT_SUMS'
+          } >> "$GITHUB_OUTPUT"
 
       # Each run of the runner replaces its logs, so the cases' logs are kept before the next.
       - name: Keep the logs of the cases
@@ -1062,6 +1078,24 @@ jobs:
         run: |
           eng/mac/build-win32-tests.sh x86_64
           eng/mac/stage-test-programs.sh
+
+      # S4.0.3: the bundled programs are the files that the runtime job ran, hash by hash. Both jobs
+      # build them from one commit with one llvm-mingw, and the link leaves the time out.
+      - name: Check that the test programs are the files that the runtime job ran
+        if: ${{ !cancelled() }}
+        env:
+          RUNTIME_SUMS: ${{ needs.runtime.outputs.test-programs }}
+        run: |
+          if [ -z "$RUNTIME_SUMS" ]; then
+            echo "::error title=Test programs::The runtime job passed no list of hashes."
+            exit 1
+          fi
+          printf '%s\n' "$RUNTIME_SUMS" > "$RUNNER_TEMP/runtime-sums"
+          if ! diff -u "$RUNNER_TEMP/runtime-sums" build/test-programs/SHA256SUMS; then
+            echo "::error title=Test programs::The bundled test programs are not the files that the runtime job ran."
+            exit 1
+          fi
+          cat build/test-programs/SHA256SUMS
 
       # Release with full ahead-of-time compilation and the interpreter off (C-0009 section 3),
       # without signing. The build stamp gets the pull request's head commit, because the job

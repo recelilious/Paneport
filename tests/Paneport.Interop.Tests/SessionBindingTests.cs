@@ -15,7 +15,6 @@ namespace Paneport.Interop.Tests;
 public sealed class SessionBindingTests(HostFixture host)
 {
     private const int WaitMilliseconds = 30_000;
-    private const uint ArchitectureX8664 = 1;
 
     [Fact]
     public void TheJitStandInCrossesTheInterface()
@@ -27,7 +26,7 @@ public sealed class SessionBindingTests(HostFixture host)
     [Fact]
     public void StoppingWithoutASessionFails()
     {
-        var exception = Assert.Throws<HostException>(() => host.Main.Run(SessionCalls.Stop));
+        var exception = Assert.Throws<HostException>(() => host.Main.Run(HostSession.Stop));
 
         Assert.Equal(HostStatus.NoSession, exception.Status);
         Assert.Contains("pp_session_stop", exception.Message, StringComparison.Ordinal);
@@ -36,7 +35,7 @@ public sealed class SessionBindingTests(HostFixture host)
     [Fact]
     public void LaunchingWithoutASessionFails()
     {
-        var exception = Assert.Throws<HostException>(() => SessionCalls.Launch("C:\\tests\\none.exe", captureOutput: true));
+        var exception = Assert.Throws<HostException>(() => HostSession.Launch(new HostProcessOptions { Program = "C:\\tests\\none.exe" }));
 
         Assert.Equal(HostStatus.NoSession, exception.Status);
         Assert.Contains("running session", exception.Message, StringComparison.Ordinal);
@@ -45,10 +44,10 @@ public sealed class SessionBindingTests(HostFixture host)
     [Fact]
     public void HandleZeroNamesNoProcess()
     {
-        var state = Assert.Throws<HostException>(() => SessionCalls.GetState(0));
+        var state = Assert.Throws<HostException>(() => HostSession.GetState(0));
         Assert.Equal(HostStatus.InvalidArgument, state.Status);
 
-        var terminate = Assert.Throws<HostException>(() => SessionCalls.Terminate(0, 1));
+        var terminate = Assert.Throws<HostException>(() => HostSession.Terminate(0, 1));
         Assert.Equal(HostStatus.InvalidArgument, terminate.Status);
     }
 
@@ -63,8 +62,11 @@ public sealed class SessionBindingTests(HostFixture host)
             ? HostStatus.InvalidArgument
             : HostStatus.JitNotReady;
 
-        var exception = Assert.Throws<HostException>(() => host.Main.Run(() => SessionCalls.Start(
-            ArchitectureX8664, "/nonexistent-paneport-prefix", "/nonexistent-paneport-runtime")));
+        var exception = Assert.Throws<HostException>(() => host.Main.Run(() => HostSession.Start(new HostSessionOptions
+        {
+            PrefixFolder = "/nonexistent-paneport-prefix",
+            RuntimeFolder = "/nonexistent-paneport-runtime",
+        })));
 
         Assert.Equal(expected, exception.Status);
     }

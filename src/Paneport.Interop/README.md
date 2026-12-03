@@ -23,5 +23,6 @@ Source-generated bindings to the native host interface (C-0004 section 2, C-0005
 | `HostEvent.cs`, `HostLogLine.cs`, `HostLogLevel.cs`, `HostLogSource.cs`, `HostMemoryBudget.cs`, `SignalHarnessCounters.cs` | What the host reports, as records, a log line's level, and its source, which version 1.4 added |
 | `HostJit.cs`, `HostJitState.cs`, `HostJitFailure.cs`, `HostJitStatus.cs` | The JIT group's constants (the event kind, the pool sizes and the timeouts), its states and failure reasons, and its status as a record (C-0006) |
 | `NativeMethods.cs`, `HostCalls.cs` | The `LibraryImport` declarations, and turning a status into an exception |
-| `SessionCalls.cs` | The session and process groups of version 1.4 without pointers, internal until the session gets a safe API; the binding tests call them, as the project file makes the internals visible to them |
+| `HostSession.cs`, `HostSessionOptions.cs`, `HostProcessOptions.cs`, `HostProcessStatus.cs`, `HostProcessState.cs`, `HostArchitecture.cs` | The safe API of the session and process groups of version 1.4: the launch's one session, its one program, their settings and states, and the kinds of their events |
+| `SessionCalls.cs`, `StringBlock.cs` | The calls behind `HostSession`, without pointers for their callers, and the environment and argument blocks as bytes; both are internal, and the project file makes the internals visible to the binding tests |
 | `Native*.cs` | The blittable structs that cross the interface, member by member as the C headers declare them |

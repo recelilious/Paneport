@@ -2,7 +2,6 @@
 // SPDX-License-Identifier: MIT
 
 using System.Diagnostics;
-using System.Runtime.InteropServices;
 using System.Text;
 using Avalonia;
 using Avalonia.Controls;
@@ -25,9 +24,9 @@ namespace Paneport.DeviceTest;
 // ios job asks for it in the iOS simulator (eng/mac/walk-pages.sh). Pages of gates are opened, not
 // started, except the Overlay gate's, which opening starts on a device too. A page is announced
 // before it opens, so that the last line names the page that ended the app. Each line goes to a file,
-// from which eng/mac/walk-pages.sh takes its verdict, and to standard output. The walk never handles
-// an exception of the dispatcher or of a layout pass: those end the app, as they do in a normal
-// launch (C-0010 section 2).
+// from which eng/mac/walk-pages.sh takes its verdict, while it can be written, and to standard output.
+// The walk never handles an exception of the dispatcher or of a layout pass: those end the app, as
+// they do in a normal launch (C-0010 section 2).
 internal sealed class PageWalk
 {
     private const string Argument = "--page-walk";
@@ -53,7 +52,7 @@ internal sealed class PageWalk
     private readonly string? _plant;
     private readonly Action<string> _write;
     private readonly string _linesPath;
-    private int _linesFile = -1;
+    private Action<byte[]>? _appendLine;
     private bool _linesFileFailed;
     private bool _started;
     private bool _signalGateRecordPlanted;
@@ -345,8 +344,8 @@ internal sealed class PageWalk
 
     private static string OneLine(string text) => text.ReplaceLineEndings(" ");
 
-    // To the file first, whose line the app's end cannot take back once the call has returned, then to
-    // standard output.
+    // To the file first, then to standard output. Once the file's Write has returned, the line is in
+    // the kernel, and the app's end cannot take it back.
     private void Print(string line)
     {
         var text = $"page-walk: {line}";
@@ -354,9 +353,10 @@ internal sealed class PageWalk
         _write(text);
     }
 
-    // One write(2) of the whole line to the file, opened with O_APPEND. The walk makes the file, empty,
-    // at its first line, so the runner reads a missing file as a walk that wrote nothing. A failure
-    // ends the file's lines and is printed, and the runner then fails the walk for the missing lines.
+    // The walk makes the file, empty, at its first line, and keeps it open for the life of the app, as
+    // it keeps standard output. The stream has no buffer, so each line goes to the kernel in its Write.
+    // A failure ends the file's lines: the walk logs it and prints it on standard output, and the runner
+    // reports it as the cause and fails the walk. The lines on standard output go on.
     private void AppendToLinesFile(string text)
     {
         if (_linesFileFailed)
@@ -366,14 +366,14 @@ internal sealed class PageWalk
 
         try
         {
-            if (_linesFile < 0)
+            if (_appendLine is null)
             {
                 Directory.CreateDirectory(Path.GetDirectoryName(_linesPath)!);
-                File.Create(_linesPath).Dispose();
-                _linesFile = LinesFile.Open(_linesPath);
+                var stream = new FileStream(_linesPath, FileMode.Create, FileAccess.Write, FileShare.ReadWrite, bufferSize: 0);
+                _appendLine = bytes => stream.Write(bytes);
             }
 
-            LinesFile.Write(_linesFile, Encoding.UTF8.GetBytes(text + "\n"));
+            _appendLine(Encoding.UTF8.GetBytes(text + "\n"));
         }
         catch (Exception exception)
         {
@@ -382,52 +382,5 @@ internal sealed class PageWalk
             _log.Write(LogLevel.Warning, nameof(PageWalk), $"Writing the walk's lines to {LinesFileName} failed with {problem}");
             _write($"page-walk: the walk's lines could not be written to {LinesFileName}: {problem}");
         }
-    }
-
-    // The two calls of the C library that the file needs. The file stays open for the life of the app,
-    // as standard output does.
-    private static class LinesFile
-    {
-        // The values of Darwin's fcntl.h and errno.h.
-        private const int WriteOnly = 0x0001;
-        private const int Append = 0x0008;
-        private const int CloseOnExec = 0x0100_0000;
-        private const int Interrupted = 4;
-
-        private const string Library = "/usr/lib/libc.dylib";
-
-        public static int Open(string path)
-        {
-            var descriptor = OpenFile(Encoding.UTF8.GetBytes(path + "\0"), WriteOnly | Append | CloseOnExec);
-            return descriptor >= 0
-                ? descriptor
-                : throw new IOException($"open failed with errno {Marshal.GetLastPInvokeError()}.");
-        }
-
-        public static void Write(int descriptor, byte[] bytes)
-        {
-            nint written;
-            do
-            {
-                written = WriteFile(descriptor, bytes, bytes.Length);
-            }
-            while (written < 0 && Marshal.GetLastPInvokeError() == Interrupted);
-
-            if (written != bytes.Length)
-            {
-                throw new IOException(written < 0
-                    ? $"write failed with errno {Marshal.GetLastPInvokeError()}."
-                    : $"write wrote {written} of {bytes.Length} bytes.");
-            }
-        }
-
-        // int open(const char *path, int oflag, ...): without O_CREAT it reads no mode, so the call
-        // passes none, and the variadic part, which Apple's arm64 passes on the stack, stays empty.
-        [DllImport(Library, EntryPoint = "open", SetLastError = true)]
-        private static extern int OpenFile(byte[] path, int flags);
-
-        // ssize_t write(int fildes, const void *buf, size_t nbyte)
-        [DllImport(Library, EntryPoint = "write", SetLastError = true)]
-        private static extern nint WriteFile(int descriptor, byte[] buffer, nint count);
     }
 }

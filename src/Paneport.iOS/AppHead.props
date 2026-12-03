@@ -90,7 +90,8 @@ SPDX-License-Identifier: MIT
   native references: the app loads them with dlopen and links none, so they are in the bundle and
   never in the executable's load commands. eng/mac/sign-adhoc.sh signs the frameworks with the
   others. Outside CI the folder may be missing, and the app then builds without the runtime; in CI
-  the build fails without it.
+  the build fails without it. The simulator build of the device test flavor, for which its project
+  sets PaneportSimulator, never holds it (C-0011 section 4).
   -->
   <PropertyGroup>
     <PaneportWineBundleDir Condition="'$(PaneportWineBundleDir)' == ''">$(MSBuildThisFileDirectory)../../build/wine-bundle</PaneportWineBundleDir>
@@ -114,7 +115,7 @@ SPDX-License-Identifier: MIT
   </ItemGroup>
 
   <Target Name="PaneportRequireWineBundle" BeforeTargets="BeforeBuild"
-          Condition="'$(GITHUB_ACTIONS)' == 'true' And !Exists('$(PaneportWineBundleDir)/Frameworks/wine_ntdll.framework/wine_ntdll')">
+          Condition="'$(GITHUB_ACTIONS)' == 'true' And '$(PaneportSimulator)' != 'true' And !Exists('$(PaneportWineBundleDir)/Frameworks/wine_ntdll.framework/wine_ntdll')">
     <Error Text="The app embeds the Wine runtime, and $(PaneportWineBundleDir) holds none. Run eng/mac/package-wine-frameworks.sh first." />
   </Target>
 

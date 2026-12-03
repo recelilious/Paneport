@@ -191,7 +191,7 @@ Out: keyboard, mouse, gamepad, touch and the cursor image (M6.1); several monito
     - `window.exe`, the cases `display_landscape` and `display_tablet`, and the planted case `display_wrong_color`.
     - Packaging of `wineios.so` and `wineios.drv`, with the check against UIKit and AppKit.
     - `docs/design/display-driver.md`.
-  - **Fork commits.** Wine `paneport/M5.1` from 4ab3f3b to 10db107: 7ff108f for `win32u` and `ntdll`, c602580 for the driver, and 10db107, which waits for the GPU before a drawable of another size.
+  - **Fork commits.** Wine `paneport/M5.1` from 4ab3f3b to 0e3ac4d: 7ff108f for `win32u` and `ntdll`, c602580 for the driver, 10db107, which waits for the GPU before a drawable of another size, and 0e3ac4d with the fixes of the review.
   - **Compile rounds.** Three runs on the throwaway branch `ci/m5-1-compile`: [47067303488](https://github.com/recelilious/Paneport/actions/runs/47067303488) compiled the changed modules, and [47069663475](https://github.com/recelilious/Paneport/actions/runs/47069663475) ran the display cases on `main`'s cached Wine with the rebuilt modules in it. The driver compiled and the cases passed without a change to the fork; only test and style findings were fixed. Then M2.1's new rule for layer owners led to 10db107 and to the cases' detach and attach, which passed in [47073679664](https://github.com/recelilious/Paneport/actions/runs/47073679664).
   - **What the checks show.** `presentedTime` was 0.000 in every image on the runner (`Apple Paravirtual device`). The cases rest on the drawable's own image and not on a screen ([display-driver.md](../display-driver.md) section 7). The screen's part is **not yet verified on device** and is step 9 of L5's device steps.
   - **For L5.** The app's side of the layer rules of [game-view-and-overlay.md](../game-view-and-overlay.md) section 3: take the layer, attach, follow `GameView.SizeChanged` with `pp_display_resize`, detach on deactivation and on `RootViewController.Replaced`, attach again when active ([display-driver.md](../display-driver.md) section 4).
@@ -206,8 +206,9 @@ Out: keyboard, mouse, gamepad, touch and the cursor image (M6.1); several monito
     - The binding tests check the values that reach the host, and the small findings on the documents are fixed.
     - Run [47081639406](https://github.com/recelilious/Paneport/actions/runs/47081639406) passed the display cases with fork 0e3ac4d, in pool mode and, for `display_landscape` and `display_terminated`, in single mode; `display_terminated` ran five times in each. One unit test failed, because the expected output of the new case did not end with the result line; `window.exe` prints it now before it repaints.
     - Run [47084083501](https://github.com/recelilious/Paneport/actions/runs/47084083501) ran the cases, with that change, on the driver before the fix (fork 10db107): `display_terminated` timed out in its first run in both modes, and the other cases passed. All 60 unit tests passed.
+    - Run [47076303308](https://github.com/recelilious/Paneport/actions/runs/47076303308) on 4a037f3, with fork 10db107: `dotnet`, `native` and `runtime` passed. The `ios` job built `wineios.so` for iOS, without UIKit or AppKit, and both apps passed the bundle check and the package scan; the job failed because its bootstrap could not resolve api.nuget.org. `checks` failed in the link check.
     - Not done: a retry after a present that failed.
-  - **Left.** The CI run of the last commit and recelilious's merge. After the merge, fast-forward the fork's `paneport/integration` to the fork head of the pull request and delete `paneport/M5.1` ([forks.md](../forks.md) section 4.2).
+  - **Left.** The CI run of the last commit and recelilious's merge. After the merge, fast-forward the fork's `paneport/integration` to 0e3ac4d and delete `paneport/M5.1` ([forks.md](../forks.md) section 4.2).
 
 ## M5.2 DXMT on the runtime
 

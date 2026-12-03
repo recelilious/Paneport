@@ -60,9 +60,15 @@ A swapchain presents into the layer itself. `iosdrv_client_surface_acquire_layer
 
 ## 7. The harness's readback
 
-**What was tried.** The GitHub macOS runner has a Metal device, `Apple Paravirtual device`. In run 47063875326 the layer's presents completed, every drawable's `presentedTime` was 0, and a `CARenderer` over the layer read 0 at all five points. Nothing shows that the runner composites the layer.
+**What was tried.** The GitHub macOS runner has a Metal device, `Apple Paravirtual device`. In run 47063875326 the layer's presents completed, every drawable's `presentedTime` was 0, and a `CARenderer` over the layer read 0 at all five points. Nothing shows that the runner composites the layer. This stage takes a `presentedTime` of 0 to mean that the system reported no time at which it showed the drawable; Metal's documentation was not consulted (section 9).
 
-**What is used.** The harness's layer is a `CAMetalLayer` subclass that adds a presented handler to each drawable and copies the drawable's image there. It sees what the driver handed to the system, at the size that the driver chose. It does not see the scaling to the layer, the color management or the screen, which are **not yet verified on device**.
+**What is used.** The harness's layer is a `CAMetalLayer` subclass that adds a presented handler to each drawable and copies the drawable's image there.
+
+| What the readback shows | What it does not show |
+|---|---|
+| The presented handler of each drawable runs, and the drawable's own image, at the size that the presenter chose, has the expected colors | That the system composites the image, its scaling to the layer, the color management and the screen: **not yet verified on device**, for the device steps of L5 |
+
+**What the runs printed.** The layer self-test of S5.1.6 presents known images without Wine, checked in both sanitizer presets in run 47065704724 (all three cases passed) and printed in run 47067303488. There the device was `Apple Paravirtual device`, the images were 800 x 400, 320 x 200 and 600 x 960 pixels, every point read exactly the expected value, and `presentedTime` was 0.000000 for every image. So the handler runs on the runner although no time of showing is reported.
 
 ## 8. The cases
 

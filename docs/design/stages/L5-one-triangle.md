@@ -53,7 +53,7 @@ Back to the [development plan](../development-plan.md).
 | G2. Authorization of the default pool succeeds, the debugger detaches, and the pool is verified | 4 |
 | G3. No mapping that is both writable and executable during the run | 5, 6, 7, 8 |
 | G4. Translated code runs for at least 10 minutes after the detach, including a background trip | 6, 7, 8 |
-| G5. The record states the pool size, the authorization time and the iOS build, and the build is added to `compat/ios-builds.json` | 2, 4, 10 |
+| G5. The record states the pool size, the authorization time and the iOS build, and the build is added to `compat/ios-builds.json` | 2, 4, 11 |
 | G6. The native host framework resolves as C-0009 section 4 describes | 2 |
 
 1. **Preconditions.** The device test flavor of this stage's build is installed from a development-signed or re-signed build, so `get-task-allow` is present (C-0009 section 4). StikDebug is paired and LocalDevVPN runs. Expected: StikDebug lists Paneport in its JIT list.
@@ -64,8 +64,9 @@ Back to the [development plan](../development-plan.md).
 6. **Background trip.** When the status line shows at least 3 minutes since the detach, go to the Home screen, wait at least one minute, and return to Paneport. Expected: within a few seconds the triangle rotates again; the frame count continues from where it stopped; it is the same session, with the JIT state still `ready`; the next scan reports no finding.
 7. **Long run.** Leave the program running until the status line shows at least 10:00 since the detach. Expected: the triangle still rotates and every scan reports no finding. The program ends by itself at 12 minutes.
 8. **Results.** Expected: the console shows exit code 0; the frames rendered with the median and 1% low frame rate (C-0011 section 1); the scan summary with the number of scans and zero findings; the time from detach to the last heartbeat line, at least 10 minutes; and the peak memory footprint and thermal states over time.
-9. **Export.** Export the diagnostics (S5.0.2) through the share sheet and copy the file to Windows. Expected: it opens as text and contains none of the items the evidence record must never contain.
-10. **Record and list.** Fill in the evidence record. On a Pass, add the iOS build to `compat/ios-builds.json` (S5.0.3, C-0006 section 6), and update the phase 1 row of the gate table in `docs/evidence/README.md` (C-0012 section 3).
+9. **The display driver (M5.1).** The harness's readback shows only what the driver handed to the system, so this step checks the rest. Run `window.exe` from the console's program list, without an argument. Expected: the whole screen, edge to edge, is red (200, 30, 60) for five seconds and then blue (20, 120, 220) for five seconds, with no border, stretching or wrong color, and the console shows the monitor size and the mode list of this device, and exit code 0. Rotate the device once during the run. Expected: the window follows the new size without a crash, and no scan reports a finding.
+10. **Export.** Export the diagnostics (S5.0.2) through the share sheet and copy the file to Windows. Expected: it opens as text and contains none of the items the evidence record must never contain.
+11. **Record and list.** Fill in the evidence record. On a Pass, add the iOS build to `compat/ios-builds.json` (S5.0.3, C-0006 section 6), and update the phase 1 row of the gate table in `docs/evidence/README.md` (C-0012 section 3).
 
 **Evidence record.** File `docs/evidence/YYYY-MM-DD-l5-one-triangle.md`, date in UTC (C-0012 section 4). The integration session writes the template; recelilious fills in the results or hands over notes and the export. It records:
 

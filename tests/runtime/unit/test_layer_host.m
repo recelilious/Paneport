@@ -31,6 +31,15 @@ typedef struct present_t {
     const pp_layer_color_t *colors;
 } present_t;
 
+// Which of the five areas of an image holds a pixel, by the index of the area's point.
+static size_t area_of(size_t x, size_t y, size_t width, size_t height) {
+    if (x >= width / 4U && x < width - (width / 4U) && y >= height / 4U &&
+        y < height - (height / 4U)) {
+        return 0U;
+    }
+    return (x < width / 2U ? 1U : 2U) + (y < height / 2U ? 0U : 2U);
+}
+
 // Presents an image of five areas, a middle and four quarters, each in the color of its point.
 static void *present(void *argument) {
     @autoreleasepool {
@@ -49,10 +58,7 @@ static void *present(void *argument) {
         uint8_t *pixels = buffer.contents;
         for (NSUInteger y = 0U; y < height; y++) {
             for (NSUInteger x = 0U; x < width; x++) {
-                const bool middle = x >= width / 4U && x < width - (width / 4U) &&
-                                    y >= height / 4U && y < height - (height / 4U);
-                const size_t corner = (x < width / 2U ? 1U : 2U) + (y < height / 2U ? 0U : 2U);
-                const pp_layer_color_t *color = &work->colors[middle ? 0U : corner];
+                const pp_layer_color_t *color = &work->colors[area_of(x, y, width, height)];
                 uint8_t *pixel = pixels + (y * pitch) + (x * 4U);
                 pixel[0] = color->blue;
                 pixel[1] = color->green;
@@ -73,9 +79,6 @@ static void *present(void *argument) {
                destinationLevel:0
               destinationOrigin:MTLOriginMake(0, 0, 0)];
         [blit endEncoding];
-        [drawable addPresentedHandler:^(id<MTLDrawable> shown) {
-          (void)fprintf(stderr, "presented handler: presentedTime %f\n", shown.presentedTime);
-        }];
         [commands presentDrawable:drawable];
         [commands commit];
         [commands waitUntilCompleted];
@@ -93,34 +96,39 @@ static void present_on_a_thread(pp_layer_host_t *host, const pp_layer_color_t *c
 
 static bool near(uint8_t left, uint8_t right) { return abs((int)left - (int)right) <= 2; }
 
-// Reads until the image arrives, for two seconds at most: a presented drawable reaches the layer
-// when the system took it, not when the command buffer completed.
-static void expect_colors(pp_layer_host_t *host, const pp_layer_color_t *expected) {
-    pp_layer_color_t colors[PP_LAYER_POINTS] = {{0U, 0U, 0U, 0U}};
-    bool found = false;
-    for (int attempt = 0; attempt < 40 && !found; attempt++) {
-        char error[256] = "";
-        if (!pp_layer_host_read(host, colors, error, sizeof error)) {
-            (void)fprintf(stderr, "%s\n", error);
-            abort();
-        }
-        found = true;
-        for (size_t index = 0U; index < PP_LAYER_POINTS; index++) {
-            found = found && near(colors[index].red, expected[index].red) &&
-                    near(colors[index].green, expected[index].green) &&
-                    near(colors[index].blue, expected[index].blue);
-        }
-        if (!found) {
-            [NSThread sleepForTimeInterval:0.05];
+static bool matches(const pp_layer_image_t *image, const pp_layer_color_t *expected) {
+    for (size_t index = 0U; index < PP_LAYER_POINTS; index++) {
+        if (!near(image->colors[index].red, expected[index].red) ||
+            !near(image->colors[index].green, expected[index].green) ||
+            !near(image->colors[index].blue, expected[index].blue)) {
+            return false;
         }
     }
+    return true;
+}
+
+// Waits for the image, for five seconds at most: the system takes a presented drawable on its own
+// time, not when the command buffer completes.
+static void expect_image(pp_layer_host_t *host, uint32_t count, uint32_t width, uint32_t height,
+                         const pp_layer_color_t *expected) {
+    pp_layer_image_t image;
+    pp_layer_host_read(host, &image);
+    for (int attempt = 0; attempt < 100 && image.count < count; attempt++) {
+        [NSThread sleepForTimeInterval:0.05];
+        pp_layer_host_read(host, &image);
+    }
+    (void)fprintf(stderr, "image %u of %u: %u x %u, presentedTime %f\n", image.count, count,
+                  image.width, image.height, image.presented_time);
     for (size_t index = 0U; index < PP_LAYER_POINTS; index++) {
         (void)fprintf(stderr, "point %zu: read %u %u %u %u, expected %u %u %u\n", index,
-                      colors[index].red, colors[index].green, colors[index].blue,
-                      colors[index].alpha, expected[index].red, expected[index].green,
+                      image.colors[index].red, image.colors[index].green, image.colors[index].blue,
+                      image.colors[index].alpha, expected[index].red, expected[index].green,
                       expected[index].blue);
     }
-    PP_CHECK(found);
+    PP_CHECK_EQUAL(image.count, count);
+    PP_CHECK_EQUAL(image.width, width);
+    PP_CHECK_EQUAL(image.height, height);
+    PP_CHECK(matches(&image, expected));
 }
 
 static pp_layer_host_t *make_host(double width, double height, double scale) {
@@ -137,7 +145,7 @@ static pp_layer_host_t *make_host(double width, double height, double scale) {
 static void known_image(void) {
     pp_layer_host_t *host = make_host(400.0, 200.0, 2.0);
     present_on_a_thread(host, s_known);
-    expect_colors(host, s_known);
+    expect_image(host, 1U, 800U, 400U, s_known);
     pp_layer_host_free(host);
 }
 
@@ -148,19 +156,19 @@ static void last_image(void) {
     for (int image = 0; image < 10; image++) {
         present_on_a_thread(host, image % 2 == 0 ? s_known : s_plain);
     }
-    expect_colors(host, s_plain);
+    expect_image(host, 10U, 320U, 200U, s_plain);
     present_on_a_thread(host, s_known);
-    expect_colors(host, s_known);
+    expect_image(host, 11U, 320U, 200U, s_known);
     pp_layer_host_free(host);
 }
 
 static void resized(void) {
     pp_layer_host_t *host = make_host(320.0, 200.0, 1.0);
     present_on_a_thread(host, s_plain);
-    expect_colors(host, s_plain);
+    expect_image(host, 1U, 320U, 200U, s_plain);
     pp_layer_host_resize(host, 200.0, 320.0, 3.0);
     present_on_a_thread(host, s_known);
-    expect_colors(host, s_known);
+    expect_image(host, 2U, 600U, 960U, s_known);
     pp_layer_host_free(host);
 }
 

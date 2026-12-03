@@ -48,6 +48,10 @@ internal sealed class AppComposition
 
     public AppLifecycle Lifecycle { get; }
 
+    // The root view controller that shows the app now, set by the controller in ViewDidLoad, so that
+    // a page reaches the screen lazily (game-view-and-overlay.md section 8).
+    public RootViewController? Screen { get; set; }
+
     public static AppComposition Running(
         ShellViewModel shell,
         AppStart start,

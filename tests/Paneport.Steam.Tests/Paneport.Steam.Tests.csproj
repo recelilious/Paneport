@@ -18,6 +18,10 @@ SPDX-License-Identifier: MIT
   </ItemGroup>
 
   <ItemGroup>
+    <None Include="../../eng/trimming/substitutions/ios-unsupported.xml" Link="ios-unsupported.xml" CopyToOutputDirectory="PreserveNewest" />
+  </ItemGroup>
+
+  <ItemGroup>
     <Compile Include="..\Shared\ProjectReferences.cs" Link="Shared\ProjectReferences.cs" />
     <Compile Include="..\Shared\Fakes\FakeSecureItemStore.cs" Link="Shared\Fakes\FakeSecureItemStore.cs" />
     <Compile Include="..\Shared\Fakes\FakeTimeProvider.cs" Link="Shared\Fakes\FakeTimeProvider.cs" />

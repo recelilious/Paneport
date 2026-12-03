@@ -52,4 +52,7 @@ SPDX-License-Identifier: MIT
   <ItemGroup>
     <_ILLinkSuppressions Include="$(MSBuildThisFileDirectory)../../eng/trimming/*.xml" />
   </ItemGroup>
+
+  <!-- The iOS heads' stubs, so that the dotnet job also checks that the trimmer applies them. -->
+  <Import Project="../../eng/trimming/Substitutions.props" />
 </Project>

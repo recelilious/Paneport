@@ -171,6 +171,13 @@ SPDX-License-Identifier: MIT
   </ItemGroup>
 
   <!--
+  SteamKit2's client reads Process.StartTime in its constructor, and .NET does not support that on
+  iOS: it throws PlatformNotSupportedException, which ended the app when the Steam gate page opened.
+  The trimmer stubs the getter, so SteamKit2 itself stays unchanged.
+  -->
+  <Import Project="$(MSBuildThisFileDirectory)../../eng/trimming/Substitutions.props" />
+
+  <!--
   The runtime's switch System.ComponentModel.DefaultValueAttribute.IsSupported, off as in every
   other trimmed app. The SDK turns it off only when PublishTrimmed is true as the project is read,
   and .NET for iOS sets PublishTrimmed later, in a target, so on iOS the switch stays unset. Unset,

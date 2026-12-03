@@ -2,7 +2,7 @@
 
 | Author | Timestamp (UTC) |
 |---|---|
-| Claude (Anthropic), for the Paneport project | 2026-12-03T13:40Z |
+| Claude (Anthropic), for the Paneport project | 2026-12-03T13:53Z |
 
 Back to the [design index](README.md).
 
@@ -65,6 +65,7 @@ Measured in CI run 47106713392 of 2026-12-03 on a runner with three cores: 14 mi
 - **The layer.** DXMT's Unix side presents through the table that `wineios.drv` exports, on macOS as on iOS ([display-driver.md](display-driver.md) section 6, the fork's `src/winemetal/unix/iosdrv_metal.h`). It never asks the host for the layer (C-0004 section 2) and never waits for the main thread. Another driver keeps the upstream path.
 - **No drawable.** The presenter then draws an empty pass, so that its fences stay in order, and presents nothing.
 - **No view.** In a session without a display, making a swapchain fails with `DXGI_ERROR_NOT_CURRENTLY_AVAILABLE`. Upstream calls `abort`, which would end the app.
+- **The shader cache.** DXMT keeps its compiled libraries in an SQLite database, `shaders_<Metal version>.db`, in the folder of `DXMT_SHADER_CACHE_PATH`. The host alone sets that variable and `DXMT_SHADER_CACHE`, from `shader_cache_folder` of `pp_session_config_t` ([native-host.md](native-host.md), version 1.9); without a folder the cache is off. The app will pass a folder below `Library/Caches/Paneport/` (C-0004 section 4) once it starts sessions (L5). Metal's own pipeline cache is the system's, which DXMT does not place.
 - **The runner's GPU.** On the GitHub runner, `Apple Paravirtual device` supports Apple family 5, argument buffers tier 2 and shared events, and drew and read back a pixel (run on branch `ci/m5-2-llvm15` at `d4c6e1b`). Whether DXMT runs on it is not shown yet.
 
 ## 6. Checks
@@ -72,6 +73,7 @@ Measured in CI run 47106713392 of 2026-12-03 on a runner with three cores: 14 mi
 - `eng/mac/build-dxmt.sh` checks the header of DXMT's shader library, which names the platform and its version, and that each of its functions names Metal 3.1 and AIR 2.6; that `winemetal.so` holds that library; the platform, oldest system and install name of `winemetal.so`; the machine type, the section alignment and the builtin mark of each PE module; the objects of mingw-w64's runtime in their linker maps ([forks.md](forks.md) section 9); and the rules for native PE modules.
 - `eng/bundle-layout.json` requires the framework and the four modules in both apps.
 - `tests/win32/programs/d3d11_triangle.c` draws a triangle and checks pixels of its back buffer.
+- The harness cases `d3d11_clear` (60 frames of the clear color) and `d3d11_triangle` (1,000 frames, run twice on one cache folder) read the layer's center and corners after the program ended, with Metal's API validation on ([tests/runtime/README.md](../../tests/runtime/README.md)). The first run must leave a compiled library in the cache and the second must write nothing. The planted case `d3d11_wrong_color` must fail with the color it read.
 
 ## 7. Open points
 
@@ -79,7 +81,7 @@ Measured in CI run 47106713392 of 2026-12-03 on a runner with three cores: 14 mi
 - `winemetal.so` is about 27 MB, most of it LLVM.
 - `execute_on_main` of the Unix side uses `dispatch_sync` to the main thread, which must not meet a main thread that waits for the driver (S5.2.2).
 
-## 7. Sources
+## 8. Sources
 
 Public material consulted (C-0001 section 6):
 

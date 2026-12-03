@@ -19,7 +19,39 @@ SPDX-License-Identifier: MIT
     <PaneportFlavor>device test flavor</PaneportFlavor>
   </PropertyGroup>
 
+  <!--
+  The simulator build (C-0011 section 4, docs/design/ios-app-head.md section 10): the same flavor
+  with -p:PaneportSimulator=true, for the page walk that the ios job runs in the iOS simulator. It
+  has the host's simulator build and neither the Wine runtime nor the test programs, and it is never
+  signed with an identity, packaged or uploaded. Mono has no just-in-time compiler in the simulator of
+  a Mac with Apple silicon, so without ahead-of-time compilation, which takes minutes, its code runs
+  in Mono's interpreter, which needs the assemblies' IL. The code is trimmed as on the device.
+  The linker puts Simulator.entitlements.plist into a section of the executable, where the simulator
+  reads what an app declares, because the Steam gate page reads the keychain when it is made.
+  -->
+  <PropertyGroup Condition="'$(PaneportSimulator)' == 'true'">
+    <PaneportHostPreset>ios-simulator-test</PaneportHostPreset>
+    <PaneportFlavor>device test flavor, simulator</PaneportFlavor>
+    <PaneportWineBundleDir>$(MSBuildThisFileDirectory)obj/no-wine-bundle</PaneportWineBundleDir>
+    <PaneportTestProgramsDir>$(MSBuildThisFileDirectory)obj/no-test-programs</PaneportTestProgramsDir>
+  </PropertyGroup>
+
   <Import Project="../../src/Paneport.iOS/AppHead.props" />
+
+  <PropertyGroup Condition="'$(PaneportSimulator)' == 'true'">
+    <RuntimeIdentifier>iossimulator-arm64</RuntimeIdentifier>
+    <UseInterpreter>true</UseInterpreter>
+    <EnableAssemblyILStripping>false</EnableAssemblyILStripping>
+    <MtouchExtraArgs>$(MtouchExtraArgs) --gcc_flags "-sectcreate __TEXT __entitlements $(MSBuildThisFileDirectory)Simulator.entitlements.plist"</MtouchExtraArgs>
+  </PropertyGroup>
+
+  <!--
+  One restore covers both builds, so that the lock file pins the packages of both (C-0009 section 2).
+  Only the restore sees the two identifiers: a build that saw them could be one for both.
+  -->
+  <PropertyGroup Condition="'$(MSBuildIsRestoring)' == 'true'">
+    <RuntimeIdentifiers>ios-arm64;iossimulator-arm64</RuntimeIdentifiers>
+  </PropertyGroup>
 
   <ItemGroup>
     <Compile Include="../../src/Paneport.iOS/**/*.cs"
@@ -47,7 +79,7 @@ SPDX-License-Identifier: MIT
   </ItemGroup>
 
   <Target Name="PaneportRequireTestPrograms" BeforeTargets="BeforeBuild"
-          Condition="'$(GITHUB_ACTIONS)' == 'true' And !Exists('$(PaneportTestProgramsDir)/SHA256SUMS')">
+          Condition="'$(GITHUB_ACTIONS)' == 'true' And '$(PaneportSimulator)' != 'true' And !Exists('$(PaneportTestProgramsDir)/SHA256SUMS')">
     <Error Text="The device test flavor bundles the Win32 test programs, and $(PaneportTestProgramsDir) holds none. Run eng/mac/build-win32-tests.sh x86_64 and eng/mac/stage-test-programs.sh first." />
   </Target>
 </Project>

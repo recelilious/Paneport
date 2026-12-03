@@ -24,6 +24,7 @@ internal static partial class CompositionRoot
         if (Application.Current is { } application)
         {
             DeveloperViews.Register(application);
+            PageWalk.StartIfAsked(application, context.Services.Log);
         }
 
         var services = context.Services;

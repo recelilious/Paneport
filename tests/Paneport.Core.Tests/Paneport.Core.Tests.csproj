@@ -10,6 +10,7 @@ SPDX-License-Identifier: MIT
   </PropertyGroup>
 
   <ItemGroup>
+    <PackageReference Include="CommunityToolkit.Mvvm" />
     <PackageReference Include="xunit.v3" />
   </ItemGroup>
 
@@ -20,6 +21,7 @@ SPDX-License-Identifier: MIT
   <ItemGroup>
     <Compile Include="..\Shared\ProjectReferences.cs" Link="Shared\ProjectReferences.cs" />
     <Compile Include="..\Shared\Fakes\*.cs" LinkBase="Shared\Fakes" />
+    <Compile Include="../device/DeveloperAction.cs;../device/DeveloperEntry.cs;../device/DeveloperMenuViewModel.cs;../device/DeveloperToolViewModel.cs;../device/ExceptionReport.cs" LinkBase="Device" />
   </ItemGroup>
 
   <!--

@@ -10,8 +10,9 @@ The device test flavor of the iOS app head (plan section 7.3): the full app plus
 | File | What it is |
 |---|---|
 | `Paneport.DeviceTest.csproj` | The project. It imports the head's build from `src/Paneport.iOS/AppHead.props` and compiles the head's sources and Info.plist, instead of referencing the head's project, on which nothing may depend (C-0004 section 2). |
-| `DeveloperMenu.cs` | The flavor's part of the composition root: it adds the Developer section with its menu. |
-| `DeveloperMenuViewModel.cs`, `DeveloperEntry.cs` | The menu, one entry per developer page. |
+| `DeveloperMenu.cs` | The flavor's part of the composition root: it adds the Developer section with its menu, among it the Steam gate page of L2 steps 16 to 28, whose view model and view live in Paneport.Core and Paneport.UI. The Steam service starts with that page's first opening, with the installation's machine identity from the keychain, and follows the app's returns to the foreground. |
+| `DeveloperMenuViewModel.cs`, `DeveloperEntry.cs` | The menu, one entry per developer page. A page that cannot be made shows why, in a page of its own. |
+| `ExceptionReport.cs` | What a developer page and the log show of an exception: types and method names, and a message only from the runtime's own refusals of code. `DeveloperMenuTests` in Paneport.Core.Tests compiles it with the menu. |
 | `DeveloperToolViewModel.cs`, `DeveloperAction.cs` | A developer page: a description, its actions and the result of the last one. |
 | `DeveloperTools.cs` | The first pages: Interface conformance, Token store and Crash record; and JIT pool layout, which runs the layout probes P1 to P3 of M4.4 on the JIT code pool and logs the address map ([runtime-ios.md](../../docs/design/runtime-ios.md) sections 5.4 and 6.3). |
 | `SignalGateViewModel.cs`, `SignalGateRun.cs` | The signal gate page of L2 steps 11 to 13: the startup check, a run of four hours or ten minutes with live counters, and the verdict; and the run itself, with the host's stress harness, a managed null-reference loop that also reads through a null pointer, garbage collection pressure and a heartbeat ([signals.md](../../docs/design/signals.md) section 9). |

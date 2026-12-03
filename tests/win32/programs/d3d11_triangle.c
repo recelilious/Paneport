@@ -794,7 +794,7 @@ static void hold_last_frame(struct app *app) {
     pp_test_line(app->run, "info: the last frame stays until the harness read the layer");
     for (unsigned waited = 0U; waited < HOLD_MILLISECONDS; waited += HOLD_STEP_MILLISECONDS) {
         pump_messages();
-        if (GetFileAttributesA("C:\paneport-tests\read") != INVALID_FILE_ATTRIBUTES) {
+        if (GetFileAttributesA("C:\\paneport-tests\\read") != INVALID_FILE_ATTRIBUTES) {
             return;
         }
         Sleep(HOLD_STEP_MILLISECONDS);

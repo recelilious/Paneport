@@ -45,6 +45,7 @@ Tests of [Paneport.Core](../../src/Paneport.Core/README.md).
 | `Compat/Fixtures/` | Not tests. Synthetic title files, valid and invalid, for each layer, with made-up titles and values only (C-0008 section 5). `TitleEntryJsonTests` lists each invalid one with the rule it breaks. |
 | `Compat/TestEntries.cs`, `Compat/CompatTestFiles.cs`, `Compat/TemporaryFolder.cs` | Not tests. Entries made in code, the places of the fixtures and of the repository files that the project copies into its output, and a temporary folder. |
 | `Gates/SignalGateTests.cs`, `Gates/HeartbeatMonitorTests.cs` | S2.2.6: on synthetic counters the signal gate's verdict is PASS only when every criterion of L2 step 13 holds, and each criterion alone fails it, named; the heartbeat keeps its longest gap, an open one included. |
+| `Gates/SignalGateRecordTests.cs` | The file that keeps a signal gate run: a run that ended, one that was stopped, one still running, a damaged file and every cut of a whole one, no file, failed reads and writes, and a storage that hangs. |
 | `Diagnostics/CrashChainingStateTests.cs` | S2.2.5: every outcome of the call that turns off Mono's crash chaining is recorded and logged, none ends the startup, and a head without the call says so. |
 | `DependencyDirectionTests.cs` | Paneport.Core references no other project of the solution, and this test project references Paneport.Core only (C-0004 section 2). |
 

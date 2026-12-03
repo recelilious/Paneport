@@ -3,6 +3,8 @@
 
 using Avalonia;
 using Foundation;
+using Paneport.Core.Gates;
+using Paneport.Core.Storage;
 using Paneport.Core.ViewModels;
 using Paneport.DeviceTest;
 using Paneport.Steam;
@@ -22,20 +24,22 @@ internal static partial class CompositionRoot
 
     static partial void AddDeveloperMenu(DeveloperContext context, ref Func<INavigator, PageViewModel>? developerPage)
     {
+        var services = context.Services;
+        var log = services.Log;
+        var signalGateRecords = new SignalGateRecordStore(context.CachesFolder, new PhysicalFileSystem(), log);
         if (Application.Current is { } application)
         {
             DeveloperViews.Register(application);
-            PageWalk.StartIfAsked(application, context.Services.Log);
+            PageWalk.StartIfAsked(application, signalGateRecords, log);
         }
 
-        var services = context.Services;
-        var log = services.Log;
         var keychain = new KeychainItemStore();
 
         // One signal gate page for the life of the app: a run outlives the page that started it,
         // so the page opened next shows that run, its Stop and its verdict, instead of a new page
         // that cannot reach it (signals.md section 9).
-        var signalGate = new SignalGateViewModel(services.Diagnostics.CrashChaining, log);
+        var signalGate = new SignalGateViewModel(
+            services.Diagnostics.CrashChaining, services.Diagnostics.Build, signalGateRecords, log);
 
         // The Steam service starts with the Steam gate page's first opening, never at launch, and
         // follows the app's returns to the foreground from then on (steam-service.md). One page for

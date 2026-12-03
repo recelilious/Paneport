@@ -175,6 +175,10 @@ Out: keyboard, mouse, gamepad, touch and the cursor image (M6.1); several monito
 - M6.5 and M6.6: the display path and the readback at fixed points that the render-scale checks use (the L6 brief).
 - L5: the display path on the device.
 
+**Notes from earlier stages.**
+
+- M2.1 ([L2 brief](L2-phase-0-gates.md), session log of 2026-12-03): section 3 of `docs/design/game-view-and-overlay.md` is the rule for the layer. Detach the render loop, take the layer with `GameView.TakeLayer`, set every property that the driver relies on, and only then call `pp_display_attach`; after `pp_display_detach` return it with `ReturnLayer`. The game view is visible only while `RootViewController.ShowOverlay` shows an overlay. The gate page's frame statistics come from presented handlers of the drawables, which the driver has to add for its own.
+
 **Session log.**
 
 _No sessions yet._

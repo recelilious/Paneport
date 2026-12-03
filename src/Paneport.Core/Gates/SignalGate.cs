@@ -42,12 +42,23 @@ public static class SignalGate
                 $"{Clock(counters.Duration)} of at least {Clock(requiredDuration)}"),
             Equal("Managed null references", counters.ExceptionsThrown, "thrown", counters.ExceptionsCaught, "caught"),
 
-            // Each null reference must reach the runtime as a fault through the dispatcher; code that
-            // checked for null explicitly would throw without one.
+            Equal(
+                "Reads through a null pointer",
+                counters.NullPointerReads,
+                "made",
+                counters.NullPointerReadsCaught,
+                "caught"),
+
+            // Each read must reach the runtime as a fault through the dispatcher. The run makes one for
+            // each exception of the loop, whose own null references the compiled code may check for
+            // null and throw without a fault (docs/design/signals.md section 5).
             new(
                 "Faults passed to the runtime",
-                counters.RuntimeFaults > 0 && counters.RuntimeFaults >= counters.ExceptionsThrown,
-                $"{Count(counters.RuntimeFaults)} passed, {Count(counters.ExceptionsThrown)} thrown"),
+                counters.RuntimeFaults > 0
+                    && counters.RuntimeFaults >= counters.ExceptionsThrown
+                    && counters.RuntimeFaults >= counters.NullPointerReads,
+                $"{Count(counters.RuntimeFaults)} passed, {Count(counters.ExceptionsThrown)} thrown, "
+                    + $"{Count(counters.NullPointerReads)} reads made"),
             Equal(
                 "Guest faults by mark",
                 counters.GuestFaultsRaisedByMark,

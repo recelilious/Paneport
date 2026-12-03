@@ -285,7 +285,17 @@ Scripts this stage creates: `tools/CheckOverlayBlend.cs`. The device gate is L2 
 
 **Session log.**
 
-_No sessions yet._
+- **2026-12-03 (UTC), first session.** Pull request: [#59](https://github.com/recelilious/Paneport/pull/59). The session paused for the usage window and resumed after rebasing onto `main` at `f486a02` (#61).
+  - **Done.** S2.1.1 to S2.1.7, with the design in `docs/design/game-view-and-overlay.md`. The dependency row names M1.3 instead of L1, because nothing in this stage needs L1's open device step.
+  - The brief's open questions:
+    - The frame statistics use the presented times of the drawables, not the display link's timestamps.
+    - The pattern has no shaders: its pixels are computed on the CPU and copied by blits, because C-0010 does not list the Metal Shading Language.
+    - The blend tool accepts sRGB and Display P3 with a tolerance of 6 levels, and reads PNG with the .NET libraries alone. Which profile an iPhone's screenshot embeds is for the device run.
+  - **Verified.** The pull_request run #828 on `12337e5`: `dotnet` on Windows and Ubuntu, `native`, `runtime` and `ios` passed, and so did the blend tool's self-test in `checks`. The `checks` job itself failed, only in the link check: patchew.org, which C-0003 links, answered 502 three times.
+  - **Not yet verified on device** (C-0012 section 1 item 9): transparency, blending, pass-through, touch ownership, 120 Hz and the screenshot's profile. No real screenshot has gone through the blend tool. L2 steps 3 to 10 are the check.
+  - **Visible to a user.** Both Metal layers have an explicit sRGB color space, so the shell's colors may look slightly less saturated.
+  - **Left.** The independent review that the coordinating session orders, its fixes, and the merge.
+  - **Correction to M2.2's entry of 2026-12-03, which comes with [#60](https://github.com/recelilious/Paneport/pull/60).** It says that recelilious reruns L1's step 13 "and then the four-hour gate" on #60's package. A four-hour run on that package is an early check only. The gate's run is the one on the integration branch, after M2.1 to M2.4 are Done, as this brief's acceptance steps and its integration session ask.
 
 ## M2.2 Signal dispatcher
 

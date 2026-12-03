@@ -13,11 +13,16 @@ namespace Paneport.Core.Display;
 /// <param name="OnePercentLowFramesPerSecond">
 /// The reciprocal of the mean of the slowest 1% of the frame times, or null without frame times.
 /// </param>
+/// <param name="MeasuredSeconds">
+/// The sum of the frame times. Pauses and forgotten frame times are not in it, so it can be shorter
+/// than the run.
+/// </param>
 public readonly record struct FrameStatisticsSummary(
     int Frames,
     long Skipped,
     double MedianFramesPerSecond,
-    double? OnePercentLowFramesPerSecond)
+    double? OnePercentLowFramesPerSecond,
+    double MeasuredSeconds)
 {
     /// <summary>
     /// Works out the summary of a list of frame times. The median of an even count is the mean of
@@ -33,13 +38,15 @@ public readonly record struct FrameStatisticsSummary(
         var count = frameTimesSeconds.Count;
         if (count == 0)
         {
-            return new FrameStatisticsSummary(0, skipped, 0, null);
+            return new FrameStatisticsSummary(0, skipped, 0, null, 0);
         }
 
+        double measured = 0;
         var sorted = new double[count];
         for (var i = 0; i < count; i++)
         {
             sorted[i] = frameTimesSeconds[i];
+            measured += sorted[i];
         }
 
         Array.Sort(sorted);
@@ -55,6 +62,6 @@ public readonly record struct FrameStatisticsSummary(
             sum += sorted[i];
         }
 
-        return new FrameStatisticsSummary(count, skipped, 1 / median, 1 / (sum / slowest));
+        return new FrameStatisticsSummary(count, skipped, 1 / median, 1 / (sum / slowest), measured);
     }
 }

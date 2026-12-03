@@ -19,6 +19,7 @@ public sealed class FrameStatisticsTests
         Assert.Equal(0, summary.Frames);
         Assert.Equal(0, summary.MedianFramesPerSecond);
         Assert.Null(summary.OnePercentLowFramesPerSecond);
+        Assert.Equal(0, summary.MeasuredSeconds);
     }
 
     [Fact]
@@ -121,8 +122,9 @@ public sealed class FrameStatisticsTests
 
         var summary = statistics.Summarize();
 
-        // The hundred seconds in the background are no frame time.
+        // The hundred seconds in the background are no frame time and were not measured.
         Assert.Equal(2, summary.Frames);
+        Assert.Equal(2, summary.MeasuredSeconds, Precision);
         Assert.Equal(1, summary.OnePercentLowFramesPerSecond!.Value, Precision);
     }
 

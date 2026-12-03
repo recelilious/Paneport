@@ -422,7 +422,14 @@ internal sealed class OverlayGateSession : ITouchObserver
 
         var text = new StringBuilder();
         text.Append(CultureInfo.InvariantCulture, $"Overlay gate result ({reason})\n");
-        text.Append(CultureInfo.InvariantCulture, $"Run: {snapshot.Seconds:0.0} s\n");
+        text.Append(CultureInfo.InvariantCulture, $"Run: {snapshot.Seconds:0.0} s");
+        if (snapshot.StatisticsAvailable)
+        {
+            // Pauses are not measured, so a run that was in the background shows the difference.
+            text.Append(CultureInfo.InvariantCulture, $", frames measured over {summary.MeasuredSeconds:0.0} s");
+        }
+
+        text.Append('\n');
         if (snapshot.Message is not null)
         {
             text.Append(CultureInfo.InvariantCulture, $"Pattern: {snapshot.Message}\n");
@@ -431,8 +438,8 @@ internal sealed class OverlayGateSession : ITouchObserver
         if (snapshot.StatisticsAvailable)
         {
             text.Append(CultureInfo.InvariantCulture, $"Frames: {summary.Frames:N0}, skipped {summary.Skipped:N0}\n");
-            text.Append(CultureInfo.InvariantCulture, $"Median: {Fps(summary.MedianFramesPerSecond)} fps\n");
-            text.Append(CultureInfo.InvariantCulture, $"1% low: {(summary.OnePercentLowFramesPerSecond is { } low ? Fps(low) : "n/a")} fps\n");
+            text.Append(CultureInfo.InvariantCulture, $"Median from presented times: {Fps(summary.MedianFramesPerSecond)} fps\n");
+            text.Append(CultureInfo.InvariantCulture, $"1% low from presented times: {(summary.OnePercentLowFramesPerSecond is { } low ? Fps(low) : "n/a")} fps\n");
         }
         else
         {

@@ -470,6 +470,12 @@
       "reason": "An address in compiler-rt/CREDITS.TXT of llvm/llvm-project at 392dfff9, a license text of the LLVM runtime libraries; the notices keep it as upstream wrote it (C-0003 section 5)."
     },
     {
+      "file": "licenses/THIRD_PARTY_NOTICES.md",
+      "rule": "email",
+      "sha256": "a7221863fd1791198d9d88bc27d74327c7e8e4c8e2e55e090b5fdf7429d864ea",
+      "reason": "An address in COPYING.MinGW-w64-runtime.txt of mingw-w64 at ee9bd876, a license text of the mingw-w64 runtime; the notices keep it as upstream wrote it (C-0003 section 5)."
+    },
+    {
       "file": "licenses/texts/02-net-runtime.txt",
       "rule": "email",
       "sha256": "0794ca94ae63e7e9336f3e693108930a88d7f21b2ae9ee6cc366c2236723292c",
@@ -1164,6 +1170,12 @@
       "rule": "email",
       "sha256": "27fed54899e0c40c38b60072f69fb2c50d83251054d89e0fda30380fb85424f9",
       "reason": "An address in libs/c++abi/CREDITS.TXT of the Wine fork, a license text of LLVM's libc++, libc++abi, libunwind and compiler-rt as Wine bundles them; the notices keep it as upstream wrote it (C-0003 section 5)."
+    },
+    {
+      "file": "licenses/texts/27-mingw-w64-runtime.txt",
+      "rule": "email",
+      "sha256": "a7221863fd1791198d9d88bc27d74327c7e8e4c8e2e55e090b5fdf7429d864ea",
+      "reason": "An address in COPYING.MinGW-w64-runtime.txt of mingw-w64 at ee9bd876, a license text of the mingw-w64 runtime; the notices keep it as upstream wrote it (C-0003 section 5)."
     },
     {
       "file": "licenses/texts/34-skiasharp.txt",

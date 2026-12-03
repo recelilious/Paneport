@@ -444,10 +444,9 @@
     },
     "mingw-w64 runtime": {
       "texts": [
-        { "upstream": "https://raw.githubusercontent.com/mingw-w64/mingw-w64/ee9bd87644156c41072a11ad957d1e11831a72df/COPYING.MinGW-w64-runtime/COPYING.MinGW-w64-runtime.txt", "sha256": "1db8da07b436c68833c0673ffee3d9fcb2526047f3820b81661865dfedc79a1f", "lines": [1, 51] },
-        { "upstream": "https://raw.githubusercontent.com/mingw-w64/mingw-w64/ee9bd87644156c41072a11ad957d1e11831a72df/COPYING.MinGW-w64-runtime/COPYING.MinGW-w64-runtime.txt", "sha256": "1db8da07b436c68833c0673ffee3d9fcb2526047f3820b81661865dfedc79a1f", "lines": [105, 184] }
+        { "upstream": "https://raw.githubusercontent.com/mingw-w64/mingw-w64/ee9bd87644156c41072a11ad957d1e11831a72df/COPYING.MinGW-w64-runtime/COPYING.MinGW-w64-runtime.txt", "sha256": "1db8da07b436c68833c0673ffee3d9fcb2526047f3820b81661865dfedc79a1f" }
       ],
-      "note": "The start-up code that llvm-mingw links into the test programs of the device test flavor, from mingw-w64 at the commit that docs/design/forks.md section 9 reviewed. The lines hold the \"Overall copyright notice\" and the gdtoa notice, which C-0003 section 6 has a release carry. The main app holds none of it: eng/mac/build-fex.sh fails when an object of this runtime is linked into libarm64ecfex.dll, and Wine's modules link none."
+      "note": "The start-up code that llvm-mingw links into the test programs of the device test flavor, from mingw-w64 at the commit that docs/design/forks.md section 9 reviewed. The file holds the \"Overall copyright notice\" and the gdtoa notice, which C-0003 section 6 has a release carry, and the notices of other parts of the runtime; it ships whole, since a notice too many is the accepted way to err. The main app holds none of it: eng/mac/build-fex.sh fails when an object of this runtime is linked into libarm64ecfex.dll, and Wine's modules link none."
     },
     "mpg123": {
       "texts": [

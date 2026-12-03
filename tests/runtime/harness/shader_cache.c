@@ -85,7 +85,10 @@ static bool is_connection_file(const char *name, const struct stat *status) {
     if (ends_with(name, "-shm")) {
         return true;
     }
-    return status->st_size == 0 ? ends_with(name, "-wal") : false;
+    if (status->st_size != 0) {
+        return false;
+    }
+    return ends_with(name, "-wal");
 }
 
 // Adds an entry of the tree when it is a regular file that counts. Its path below the folder

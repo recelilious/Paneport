@@ -223,7 +223,10 @@ libmingwex_a-dmisc.o libmingwex_a-dtoa.o libmingwex_a-g__fmt.o libmingwex_a-g_df
 libmingwex_a-g_ffmt.o libmingwex_a-g_xfmt.o libmingwex_a-gdtoa.o libmingwex_a-gethex.o \
 libmingwex_a-gmisc.o libmingwex_a-hd_init.o libmingwex_a-hexnan.o libmingwex_a-misc.o \
 libmingwex_a-smisc.o libmingwex_a-strtodg.o libmingwex_a-strtodnrp.o libmingwex_a-strtof.o \
-libmingwex_a-strtopx.o libmingwex_a-sum.o libmingwex_a-ulp.o "
+libmingwex_a-strtopx.o libmingwex_a-sum.o libmingwex_a-ulp.o \
+libmingwex_a-btowc.o libmingwex_a-wctob.o libmingwex_a-wcstof.o libmingwex_a-wcstold.o \
+libmingwex_a-mingw_wcstold.o libucrt_extra_a-ucrt___local_stdio_scanf_options.o \
+libucrt_extra_a-ucrt_sscanf.o libucrt_extra_a-ucrt_vsnprintf.o "
 unreviewed=""
 objects=$(printf '%s\n' "$runtime" | sed '/^$/d' | sort -u)
 for object in $objects; do
@@ -234,7 +237,8 @@ for object in $objects; do
 done
 [ -z "$unreviewed" ] || fail "the links took objects of mingw-w64's runtime that the review of \
 docs/design/forks.md section 9 does not cover:$unreviewed."
-say "objects of mingw-w64's runtime: $(printf '%s\n' "$objects" | wc -l | tr -d ' '), all reviewed"
+say "objects of mingw-w64's runtime: $(printf '%s\n' "$objects" | wc -l | tr -d ' '), all reviewed:"
+printf '%s\n' "$objects" | sed 's/^/build-dxmt:   /'
 
 # The rules of docs/design/runtime-ios.md section 6: no use of x18 and no TLS directory.
 "$pe_check" "$out/aarch64-windows" \

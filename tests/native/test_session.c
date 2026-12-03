@@ -1320,7 +1320,7 @@ static void session_turns_the_shader_cache_off(void) {
 }
 
 // So it does for a caller whose struct ends before the member.
-static void session_takes_the_struct_without_a_shader_cache(void) {
+static void session_takes_the_older_struct(void) {
     fixture_t fixture;
     make_fixture(&fixture);
     start_host();
@@ -1343,7 +1343,7 @@ static void session_drops_the_callers_shader_variables(void) {
     check_shader_environment(k_shader_block, NULL, "cache=1:0 path=0:-");
 }
 
-static void session_replaces_the_callers_shader_variables(void) {
+static void session_replaces_shader_variables(void) {
     check_shader_environment(k_shader_block, "/var/cache/paneport/shaders",
                              "cache=1:1 path=1:/var/cache/paneport/shaders");
 }
@@ -1482,10 +1482,8 @@ int main(int argc, char **argv) {
         {"session_keeps_the_callers_user", session_keeps_the_callers_user},
         {"session_sets_the_shader_cache", session_sets_the_shader_cache},
         {"session_turns_the_shader_cache_off", session_turns_the_shader_cache_off},
-        {"session_takes_the_struct_without_a_shader_cache",
-         session_takes_the_struct_without_a_shader_cache},
-        {"session_replaces_the_callers_shader_variables",
-         session_replaces_the_callers_shader_variables},
+        {"session_takes_the_older_struct", session_takes_the_older_struct},
+        {"session_replaces_shader_variables", session_replaces_shader_variables},
         {"session_drops_the_callers_shader_variables", session_drops_the_callers_shader_variables},
         {"session_refuses_a_bad_shader_cache_folder", session_refuses_a_bad_shader_cache_folder},
         {"install_layout_names_no_folder", install_layout_names_no_folder},

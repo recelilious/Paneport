@@ -10,6 +10,10 @@ namespace Paneport.Interop;
 // public face of these calls; the pointers stay here.
 internal static unsafe class SessionCalls
 {
+    // The call that receives the configuration: pp_session_start, or a test's stand-in, which reads
+    // the configuration while the call runs.
+    internal delegate int StartCall(NativeSessionConfig config);
+
     // pp_session_start with UTF-8 copies of the folders, which are freed once the call returns, and
     // an environment block, or none for an empty list. A null shader cache folder means no shader
     // cache. Main thread only.
@@ -18,7 +22,23 @@ internal static unsafe class SessionCalls
         string prefixFolder,
         string runtimeFolder,
         IReadOnlyList<KeyValuePair<string, string>>? environment = null,
-        string? shaderCacheFolder = null)
+        string? shaderCacheFolder = null) =>
+        Start(
+            static config => NativeMethods.SessionStart(&config),
+            architecture,
+            prefixFolder,
+            runtimeFolder,
+            environment,
+            shaderCacheFolder);
+
+    // The same with the call given, so that a test can see what crosses the interface.
+    internal static void Start(
+        StartCall call,
+        uint architecture,
+        string prefixFolder,
+        string runtimeFolder,
+        IReadOnlyList<KeyValuePair<string, string>>? environment,
+        string? shaderCacheFolder)
     {
         StringBlock.RequireNoNul(prefixFolder, nameof(prefixFolder));
         StringBlock.RequireNoNul(runtimeFolder, nameof(runtimeFolder));
@@ -48,7 +68,7 @@ internal static unsafe class SessionCalls
                     Environment = (nint)variables,
                     ShaderCacheFolder = (nint)shaderCache,
                 };
-                HostCalls.Check(NativeMethods.SessionStart(&config));
+                HostCalls.Check(call(config));
             }
         }
         finally

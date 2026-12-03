@@ -569,11 +569,14 @@ internal sealed record TextSource(
 // A text that a component needs and that no source provides yet, with the reason.
 internal sealed record MissingText(string Text, string Note);
 
+// Release is the file name of a component's source archive as its upstream released it, which
+// eng/toolchain.json pins by its SHA-256 and a step of the ios job puts beside the build unchanged.
 internal sealed record ComponentTexts(
     IReadOnlyList<TextSource> Texts,
     string? Credit,
     IReadOnlyList<MissingText> Missing,
-    SourceArchive? Source = null);
+    SourceArchive? Source = null,
+    string? Release = null);
 
 // The archive of the exact corresponding source of an LGPL component that is neither this
 // repository nor a fork (C-0003 section 3, C-0009 section 6): the paths of the upstream's repository
@@ -656,7 +659,11 @@ internal sealed record Mapping(
                     throw new InvalidDataException($"\"components\" cannot hold \"{property.Name}\".");
                 }
 
-                var entry = Object(property.Value, property.Name, ["texts"], ["credit", "missing", "note", "source"]);
+                var entry = Object(
+                    property.Value,
+                    property.Name,
+                    ["texts"],
+                    ["credit", "missing", "note", "release", "source"]);
                 if (entry["texts"].ValueKind != JsonValueKind.Array || entry["texts"].GetArrayLength() == 0)
                 {
                     throw new InvalidDataException($"{property.Name}: \"texts\" must list at least one text.");
@@ -673,7 +680,15 @@ internal sealed record Mapping(
 
                 var missing = entry.TryGetValue("missing", out var gaps) ? Missing(gaps, property.Name) : [];
                 var source = entry.TryGetValue("source", out var archive) ? Archive(archive, property.Name) : null;
-                if (!components.TryAdd(property.Name, new ComponentTexts(texts, credit, missing, source)))
+                var release = entry.TryGetValue("release", out var released) ? Release(released, property.Name) : null;
+                if (source is not null && release is not null)
+                {
+                    throw new InvalidDataException(
+                        $"{property.Name}: a component names either the archive that the ios job makes (\"source\") "
+                            + "or the one that its upstream released (\"release\"), not both.");
+                }
+
+                if (!components.TryAdd(property.Name, new ComponentTexts(texts, credit, missing, source, release)))
                 {
                     throw new InvalidDataException($"\"components\" lists {property.Name} twice.");
                 }
@@ -851,6 +866,17 @@ internal sealed record Mapping(
         element.ValueKind == JsonValueKind.String && element.GetString() is { } text && !string.IsNullOrWhiteSpace(text)
             ? text
             : throw new InvalidDataException($"{where} must be a text that is not empty.");
+
+    // The file name of a source archive that the upstream released: a .tar.xz or .tar.gz file.
+    private static string Release(JsonElement element, string component)
+    {
+        var name = Text(element, $"{component}: \"release\"");
+        return SourcePins.IsRelease(name)
+            ? name
+            : throw new InvalidDataException(
+                $"{component}: \"release\" must be the file name of a .tar.xz or .tar.gz archive, such as "
+                    + "llvm-project-15.0.7.src.tar.xz.");
+    }
 
     // A component's source archive: a repository over https, the release tag and its full commit, the
     // package that names that commit, the archive's file name, and the literal paths of the upstream's
@@ -1717,13 +1743,17 @@ internal sealed record ComponentNotice(
     string? Credit,
     IReadOnlyList<TextBlock> Texts,
     int Files,
-    SourceArchive? Source = null);
+    SourceArchive? Source = null,
+    string? Release = null);
 
 // The forms of a source archive's fields in the mapping: a repository over https with a host, an
 // owner and a name, a tag and a package of plain characters, and an archive's file name.
 internal static partial class SourcePins
 {
     private const string Https = "https://";
+
+    private const string Beside = "The archive comes beside this build: as an artifact of the CI run that built it, "
+        + "or as an asset of the release that it belongs to.";
 
     public static bool IsRepository(string url) =>
         Repository().IsMatch(url) && !url[Https.Length..].Split('/').Any(part => part is "." or "..");
@@ -1732,6 +1762,9 @@ internal static partial class SourcePins
 
     public static bool IsArchive(string name) =>
         Archive().IsMatch(name) && !name.Contains("..", StringComparison.Ordinal);
+
+    public static bool IsRelease(string name) =>
+        ReleaseArchive().IsMatch(name) && !name.Contains("..", StringComparison.Ordinal);
 
     // The sentence of the notices that names the archive, the commit and where the archive comes.
     public static string Sentence(SourceArchive source)
@@ -1744,9 +1777,13 @@ internal static partial class SourcePins
                 + "commit records",
         };
         return $"{source.Archive} holds the component's complete source from {source.Repository} at commit "
-            + $"{source.Commit} (tag {source.Tag}){submodules}. The archive comes beside this build: as an "
-            + "artifact of the CI run that built it, or as an asset of the release that it belongs to.";
+            + $"{source.Commit} (tag {source.Tag}){submodules}. {Beside}";
     }
+
+    // The sentence of the notices that names a source archive that the upstream released.
+    public static string ReleaseSentence(string archive) =>
+        $"{archive} holds the component's complete source as its upstream released it, unchanged: the file that "
+            + $"eng/toolchain.json pins by its SHA-256, which the build checks. {Beside}";
 
     // \z, not $, which would also match before a final line break.
     [GeneratedRegex(@"\Ahttps://[A-Za-z0-9.-]+(/[A-Za-z0-9._-]+){2,}\z")]
@@ -1757,6 +1794,9 @@ internal static partial class SourcePins
 
     [GeneratedRegex(@"\A[A-Za-z0-9][A-Za-z0-9._-]*\.tar\.gz\z")]
     private static partial Regex Archive();
+
+    [GeneratedRegex(@"\A[A-Za-z0-9][A-Za-z0-9._-]*\.tar\.(gz|xz)\z")]
+    private static partial Regex ReleaseArchive();
 }
 
 internal sealed record NoticeOutputs(string Notices, string Index, IReadOnlyList<(string Path, string Content)> Texts);
@@ -2025,7 +2065,7 @@ internal static partial class Notices
         }
 
         return failures.Count == before
-            ? new ComponentNotice(name, row, [.. sources], entry.Credit, texts, files, entry.Source)
+            ? new ComponentNotice(name, row, [.. sources], entry.Credit, texts, files, entry.Source, entry.Release)
             : null;
     }
 
@@ -2394,6 +2434,11 @@ internal static partial class Notices
             builder.Append("Source: ").Append(SourcePins.Sentence(source)).Append('\n');
         }
 
+        if (component.Release is { } release)
+        {
+            builder.Append("Source: ").Append(SourcePins.ReleaseSentence(release)).Append('\n');
+        }
+
         foreach (var text in component.Texts)
         {
             builder.Append("\n===== ").Append(text.Title).Append(" =====\n\n").Append(text.Text);
@@ -2437,6 +2482,11 @@ internal static partial class Notices
             if (component.Source is { } source)
             {
                 builder.Append("- Source: ").Append(Inline(SourcePins.Sentence(source))).Append('\n');
+            }
+
+            if (component.Release is { } release)
+            {
+                builder.Append("- Source: ").Append(Inline(SourcePins.ReleaseSentence(release))).Append('\n');
             }
 
             builder.Append(CultureInfo.InvariantCulture, $"- Text: [{paths[index]}]({paths[index]})\n");
@@ -4068,6 +4118,47 @@ internal static partial class SelfTest
                 && listing.ToString() == $"SteamKit2|SteamKit2|https://github.com/example/steamkit|1.0.0|{Commit}|"
                     + $"{Archive}|lib build.props|defs\n",
             "--list-sources prints one line for each component with a source archive");
+
+        const string Release = "steamkit-1.0.0.src.tar.xz";
+        static string withRelease(string release) => EditMapping(Key, $"{Key}\n      \"release\": {release},");
+        static bool refusedRelease(string release) => Rejects(() => Mapping.Parse(withRelease(release)));
+        tally.Expect(
+            Mapping.Parse(withRelease($"\"{Release}\"")).Components["SteamKit2"].Release == Release
+                && Mapping.Parse(withRelease("\"steamkit-1.0.0.tar.gz\"")).Components["SteamKit2"].Release is not null
+                && refusedRelease("\"steamkit.zip\"") && refusedRelease("\"../steamkit.tar.xz\"")
+                && refusedRelease("\"\"") && refusedRelease("[]")
+                && Rejects(() => Mapping.Parse(EditMapping(
+                    Key,
+                    $"{Key}\n      \"release\": \"{Release}\",\n      \"source\": {Sample},"))),
+            "reads the file name of an archive that the upstream released, a .tar.xz or .tar.gz file, and refuses it "
+                + "beside a source archive");
+
+        var released = Fixture.Create(root, "released");
+        released.MappingText = withRelease($"\"{Release}\"");
+        if (released.Generate(Mode.Ios).Outputs is not { } releasedOutputs)
+        {
+            tally.Expect(false, "the fixture with an archive that the upstream released generates its notices");
+            return;
+        }
+
+        var releasedSteam = releasedOutputs.Texts.Select(text => text.Content)
+            .Single(text => text.StartsWith("SteamKit2\n", StringComparison.Ordinal));
+        string[] releaseSentence =
+        [
+            $"{Release} holds the component's complete source as its upstream released it, unchanged",
+            "the file that eng/toolchain.json pins by its SHA-256",
+            "as an artifact of the CI run that built it, or as an asset of the release that it belongs to",
+        ];
+        released.WriteRepository();
+        using var releasedListing = new StringWriter { NewLine = "\n" };
+        tally.Expect(
+            Holds(releasedOutputs.Notices, [.. releaseSentence.Prepend("- Source: ")])
+                && Holds(releasedSteam, [.. releaseSentence.Prepend("Source: ")])
+                && releasedOutputs.Notices.Split("- Source: ").Length == 2
+                && Cli.ListSources(released.Repository, releasedListing) == 0
+                && releasedListing.ToString().Length == 0,
+            "the notices and the component's text say where the released archive is, once, and --list-sources leaves "
+                + "it out");
     }
 
     private static void FullyRegistered(Tally tally, string root)

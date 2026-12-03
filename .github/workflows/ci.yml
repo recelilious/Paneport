@@ -829,7 +829,9 @@ jobs:
     # eng/toolchain.json pins this image as macos-runner-image, and tools/CheckToolchain.cs
     # fails when the two differ.
     runs-on: xcode-27
-    # The Unix side of Wine for iOS builds here when its cache has no entry: 5 to 10 minutes.
+    # The Unix sides of Wine and DXMT for iOS build here when their caches have no entry: Wine's
+    # in 5 to 10 minutes, DXMT's in 1 min 30 s (run 47159853968, with LLVM's iOS libraries from
+    # the cache that the runtime job saves).
     timeout-minutes: 60
     concurrency:
       group: ios-${{ github.event.pull_request.number || github.sha }}
@@ -1319,6 +1321,20 @@ jobs:
         if: ${{ !cancelled() }}
         run: eng/mac/make-source-archives.sh build/sources
 
+      # C-0003 section 3 (1.12, item 1): beside them, the source release of LLVM that
+      # eng/toolchain.json pins as llvm-15, unchanged, the complete source of the LLVM libraries in
+      # DXMT's winemetal.so. The script downloads it over https into build/sources/, checks its
+      # SHA-256 against the pin, and checks that eng/release/bundle-components.json names it as LLVM
+      # 15.0.7's "release", so that the notices say where it is. The self-test runs on files of its
+      # own, and covers a missing archive and one whose SHA-256 differs.
+      - name: Self-test the staging of LLVM's source (eng/mac/stage-llvm-source.sh)
+        if: ${{ !cancelled() }}
+        run: eng/mac/stage-llvm-source.sh --self-test
+
+      - name: Put LLVM's pinned source release beside the apps (eng/mac/stage-llvm-source.sh)
+        if: ${{ !cancelled() }}
+        run: eng/mac/stage-llvm-source.sh build/sources
+
       # S9.1.1: THIRD_PARTY_NOTICES.md, the license texts and their index in licenses/ at the root
       # of each bundle, before it is signed, so that the signature seals them (C-0003 section 3,
       # C-0009 section 6), and a copy in build/notices/, never in git. The generator attributes
@@ -1485,6 +1501,10 @@ jobs:
       # (C-0009 section 6). Each app's THIRD_PARTY_NOTICES.md says that the archive comes with the CI
       # run that built it. It goes first: an app is uploaded only once its source archive is, so a
       # run that is cancelled or fails between the uploads never offers an app without it.
+      - name: Check LLVM's source release before the upload (eng/mac/stage-llvm-source.sh)
+        if: ${{ success() && (steps.packages.outputs.main != '' || steps.packages.outputs.test != '') }}
+        run: eng/mac/stage-llvm-source.sh --check build/sources
+
       - name: Upload the source archives of the LGPL components
         if: ${{ success() && (steps.packages.outputs.main != '' || steps.packages.outputs.test != '') }}
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2

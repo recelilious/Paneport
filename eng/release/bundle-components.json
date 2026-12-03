@@ -521,7 +521,8 @@
         { "upstream": "https://raw.githubusercontent.com/llvm/llvm-project/8dfdcc7b7bf66834a761bd8de445840ef68e4d1a/llvm/include/llvm/Support/ConvertUTF.h", "sha256": "bf9dd4d0b31bd4df563fe48d17f35706e3a84ec675f38aa3752944c24896283a", "lines": [8, 28] },
         { "upstream": "https://raw.githubusercontent.com/llvm/llvm-project/8dfdcc7b7bf66834a761bd8de445840ef68e4d1a/llvm/lib/Support/UnicodeNameToCodepointGenerated.cpp", "sha256": "5cf5f0c3e90c98dab65adb594ce69b5eb04ab465ddfa1bad59e8862026b29109", "lines": [16, 63] }
       ],
-      "note": "The libraries of LLVM 15.0.7 that eng/mac/build-llvm.sh builds from the pinned source release, at the commit of the tag llvmorg-15.0.7. The further texts are the notices that files of its Support library carry (C-0003 section 6): the regular expression code of Henry Spencer and the University of California, regstrlcpy.c, xxHash, ConvertUTF and the table of Unicode names. BLAKE3, used under CC0-1.0, and the public-domain hashes need no notice."
+      "release": "llvm-project-15.0.7.src.tar.xz",
+      "note": "The libraries of LLVM 15.0.7 that eng/mac/build-llvm.sh builds from the pinned source release, at the commit of the tag llvmorg-15.0.7. That release, unchanged, is the component's complete source (C-0003 section 3): eng/mac/stage-llvm-source.sh puts it beside the build in the ios job, and the notices say where it is. The further texts are the notices that files of its Support library carry (C-0003 section 6): the regular expression code of Henry Spencer and the University of California, regstrlcpy.c, xxHash, ConvertUTF and the table of Unicode names. BLAKE3, used under CC0-1.0, and the public-domain hashes need no notice."
     },
     "LLVM's libc++, libc++abi, libunwind and compiler-rt as Wine bundles them": {
       "texts": [

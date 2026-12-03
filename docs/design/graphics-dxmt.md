@@ -2,13 +2,13 @@
 
 | Author | Timestamp (UTC) |
 |---|---|
-| Claude (Anthropic), for the Paneport project | 2026-12-03T15:37Z |
+| Claude (Anthropic), for the Paneport project | 2026-12-03T19:31Z |
 
 Back to the [design index](README.md).
 
 This document records how Paneport builds DXMT and ships it: what is built for which platform, what the fork changes, how DXMT's modules take the place of Wine's, and which Metal versions its shaders name. It belongs to stage M5.2 of the [L5 brief](stages/L5-one-triangle.md). DXMT is LGPL-2.1-or-later (C-0003 section 6), and its fork is `external/Paneport-dxmt` on `paneport/M5.2` ([forks.md](forks.md)).
 
-**State on 2026-12-03.** The fork built for macOS, as ARM64X and for iOS at `4f2e160`. What came after it, the swapchains among it, is not built yet, and nothing has run, neither in the harness nor on an iPhone.
+**State on 2026-12-03.** The fork builds for macOS, as ARM64X and for iOS, from `048200b` on. On the macOS runner DXMT drew through the harness: `d3d11_clear` and `d3d11_triangle` passed in single and pool mode with the layer read back, the second run of the triangle wrote nothing to the shader cache, and the planted `d3d11_wrong_color` failed with the color it read (CI run 47159853968). Nothing has run on an iPhone yet.
 
 ## 1. What is built
 
@@ -28,7 +28,7 @@ The brief named `wine/arm64ec-windows/`. C-0009 1.5 has no such folder: the 64-b
 
 DXMT's shader converter writes AIR, Metal's bitcode, through LLVM's C++ interfaces. Its build asks for exactly LLVM 15 (graphics_directx_to_metal.md KQ3). `eng/toolchain.json` pins LLVM 15.0.7's source release as `llvm-15`, and `eng/mac/build-llvm.sh` builds only the 34 static libraries that DXMT links, once for macOS 14 and once for iOS 26. No LLVM target, tool or test is built but `llvm-tblgen`, which the iOS build runs.
 
-Measured in CI run 47106713392 of 2026-12-03 on a runner with three cores: 14 min 50 s for macOS and 11 min 31 s for iOS. Both compress to 38 MB together. The `runtime` job builds both and saves each to the cache as soon as it is done. The `ios` job restores the iOS build. These libraries end up inside `winemetal.so`, which the proposed C-0003 1.12 registers.
+Measured in CI run 47106713392 of 2026-12-03 on a runner with three cores: 14 min 50 s for macOS and 11 min 31 s for iOS. Both compress to 38 MB together. The `runtime` job builds both and saves each to the cache as soon as it is done. The `ios` job restores the iOS build. These libraries end up inside `winemetal.so`, which the proposed C-0003 1.12 registers. Their complete source is the pinned release itself: the `ios` job puts `llvm-project-15.0.7.src.tar.xz`, unchanged and checked against the pin, beside the apps in `Paneport-lgpl-sources-<commit>`, and LLVM's section of the notices says where it is ([release-engineering.md](release-engineering.md) section 6).
 
 ## 3. Metal versions
 

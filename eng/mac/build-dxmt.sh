@@ -77,6 +77,10 @@ commit=$(git -C "$source" rev-parse HEAD)
 say "DXMT fork at $commit, for $platform"
 say "meson $(meson --version); ninja $(ninja --version); $(xcrun metal --version | head -n 1)"
 
+pe_check="$repo/eng/mac/check-pe-modules.sh"
+# eng/mac/cache-keys.sh looks for this line as it is, without an indent.
+pe_check_sha256=22cb98cb633109352e152e002c94fd3aa3530550431ed0e8497cfc69e9da1598
+
 if [ "$platform" = macos ]; then
     [ -n "${LLVM_MINGW:-}" ] || fail "LLVM_MINGW is not set. Run eng/mac/bootstrap.sh --forks and the \
 export lines it prints."
@@ -84,8 +88,6 @@ export lines it prints."
     wine="$build_dir/wine/install"
     [ -x "$wine/bin/winebuild" ] || fail "Wine is not built. Run: eng/mac/build-wine.sh"
     # As in eng/mac/build-fex.sh: the script's hash makes the cache key follow the checks below.
-    pe_check="$repo/eng/mac/check-pe-modules.sh"
-    pe_check_sha256=22cb98cb633109352e152e002c94fd3aa3530550431ed0e8497cfc69e9da1598
     [ "$(shasum -a 256 "$pe_check" | cut -d ' ' -f 1)" = "$pe_check_sha256" ] \
         || fail "eng/mac/check-pe-modules.sh has changed: write its new SHA-256 into pe_check_sha256 \
 in this script, in eng/mac/build-fex.sh and in eng/mac/build-wine.sh, so that the caches of the \
@@ -134,9 +136,31 @@ check_unix() {
     otool -L "$file" | tail -n +2 | awk '{ print $1 }' | sed 's/^/build-dxmt: winemetal.so links /'
 }
 
+# The library of DXMT's own Metal functions, in winemetal.so: its platform and oldest system, and
+# the AIR and Metal language versions of each function (docs/design/graphics-dxmt.md section 3).
+# The numbers are little-endian: the header's are the platform, the library's version, the type,
+# the system and its version; those of a VERS tag are its size, AIR 2.6 and Metal 3.1.
+check_shader_library() {
+    local file=$1 header=$2 library
+    library=$(find "$work" -name dxmt_command.metallib | head -n 1)
+    [ -n "$library" ] || fail "the build made no dxmt_command.metallib."
+    perl -e '
+        use strict;
+        my ($library, $module, $header) = @ARGV;
+        my ($bytes, $holder) = map { local $/; open(my $in, "<:raw", $_) or die "cannot read $_\n"; <$in> } $library, $module;
+        die "its header is " . unpack("H32", $bytes) . ", not $header\n" if unpack("H32", $bytes) ne $header;
+        my @versions = map { unpack("H*", $_) } $bytes =~ /VERS(.{10})/gs;
+        die "it has no function with a version\n" if !@versions;
+        for (@versions) { die "a function has the versions $_\n" if $_ ne "08000200060003000100"; }
+        die "winemetal.so does not hold it\n" if index($holder, $bytes) < 0;
+        printf "build-dxmt: the shader library names Metal 3.1 and AIR 2.6 in %d functions\n", scalar @versions;
+    ' "$library" "$file" "$header" || fail "DXMT's shader library is not the recorded one; see above."
+}
+
 if [ "$platform" = ios ]; then
     cp "$work/src/winemetal/unix/winemetal.so" "$out/winemetal.so"
     check_unix "$out/winemetal.so" IOS 26.0
+    check_shader_library "$out/winemetal.so" 4d544c42010002000700008211000000
     say "ready: $out"
     exit 0
 fi
@@ -144,6 +168,7 @@ fi
 mkdir -p "$out/aarch64-windows" "$out/aarch64-unix"
 cp "$work/src/winemetal/unix/winemetal.so" "$out/aarch64-unix/winemetal.so"
 check_unix "$out/aarch64-unix/winemetal.so" MACOS 14.0
+check_shader_library "$out/aarch64-unix/winemetal.so" 4d544c4201800200070000810e000000
 
 readobj="$LLVM_MINGW/bin/llvm-readobj"
 runtime=""

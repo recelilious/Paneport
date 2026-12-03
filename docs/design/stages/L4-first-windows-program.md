@@ -14,7 +14,7 @@ Back to the [development plan](../development-plan.md).
 | M4.1 | Forks, submodules and toolchains | Medium | Done | [#17](https://github.com/recelilious/Paneport/pull/17) | 2026-11-11 |
 | M4.2 | ARM64EC Wine with FEX on macOS | Medium | Done | [#22](https://github.com/recelilious/Paneport/pull/22) | 2026-11-22 |
 | M4.3 | Single-process Wine on macOS | Medium | Done | [#39](https://github.com/recelilious/Paneport/pull/39) | 2026-11-26 |
-| M4.4 | Runtime on iOS | Medium | In progress | [#53](https://github.com/recelilious/Paneport/pull/53) | 2026-12-01 |
+| M4.4 | Runtime on iOS | Medium | Done | [#53](https://github.com/recelilious/Paneport/pull/53) | 2026-12-03 |
 | M4.5 | Shared user data for x86-64 guests | Medium | Done | [#38](https://github.com/recelilious/Paneport/pull/38) | 2026-11-24 |
 | S4.0.1 | In-app console and the Run sample program action | Small | Planned | | |
 | S4.1.1 | Fork repositories and integration branches | Small | Done | [#17](https://github.com/recelilious/Paneport/pull/17) | 2026-11-11 |
@@ -800,6 +800,19 @@ Out: display, input and audio (M5.1, M6.1, M6.2); DXMT (M5.2); 32-bit pieces (M7
     - The set-back check of `threads.exe` still fails now and then ([runtime-ios.md](../runtime-ios.md) section 10).
     - C-0011 section 4's `runtime` row names neither the PE-module check nor pool mode.
     - On the device, at L4: probes P1 to P3, the address map with `max_address`, whether `0x140000000` is free at `pp_init`, the TSD self-check, and whether `File.Copy` clones the materialized files.
+- **2026-12-01 to 2026-12-03 (UTC), fix round of [#53](https://github.com/recelilious/Paneport/pull/53).** The independent review of `791b8d2` found no high finding. It found five mediums, all fixed, and lows, fixed but for one.
+  - **Native.**
+    - The harness's walk of the address map fails a case on a page that is writable and executable at once, and on an executable page of a pool view whose maximum protection allows writing.
+    - Both counts are 0 in all 22 walks of run [47024957429](https://github.com/recelilious/Paneport/actions/runs/47024957429).
+    - The reservation of the EXE base has a maximum of read and write, and a small-map case fails without the fork's line about its window.
+  - **Forks.**
+    - FEX's `winnt.h` has its notice line, and FEX caps a code buffer at 32 MiB, or lower when three buffers and a 4 MiB reserve do not fit (`7b67ae8`, `a4e60be` and `7f25c3d`).
+    - Wine's notice dates are corrected (`4ab3f3b`).
+  - **Build and installer.**
+    - The notices hold the texts and credits of the third-party code in the PE modules and FEX's module.
+    - A template update removes only what the previous template's list held.
+    - `tools/CheckBundle.cs` fails closed on a missing template version file and on a missing test program.
+  - **Left.** R53NATIVE-4: no planted run shows that the harness's own pool and address checks fail a case. `tests/native/test_address_map.c` covers the walk's counts of writable pages only.
 
 ## M4.5 Shared user data for x86-64 guests
 

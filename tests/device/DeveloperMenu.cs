@@ -43,6 +43,10 @@ internal static partial class CompositionRoot
                     "Writes a crash record marked as a test, which Diagnostics shows after the next launch.",
                     () => DeveloperTools.CrashRecord(log)),
                 new DeveloperEntry(
+                    "JIT pool layout",
+                    "Runs the layout probes P1 to P3 on the JIT code pool and logs the address map, for the L4 evidence.",
+                    () => DeveloperTools.JitLayout(log)),
+                new DeveloperEntry(
                     "Signal gate",
                     "Runs the signal dispatcher's stress test for four hours, or for ten minutes, and gives the verdict of L2 step 13.",
                     () => signalGate),

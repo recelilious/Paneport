@@ -6,7 +6,8 @@
 // eng/mac/run-harness.sh runs each case in a fresh harness process.
 //
 //   paneport_harness --case <file> --programs <folder> --expected <folder> --prefix <folder>
-//                    --loader <file> --logs <folder> [--mode single|multi] [--template <folder>]
+//                    --loader <file> --logs <folder> [--mode single|pool|multi]
+//                    [--template <folder>] [--address-map small|small-unbounded]
 //
 // Both modes copy the program into the prefix's drive C:, at C:\paneport-tests, and run it as
 // C:\paneport-tests\<program> with the case's arguments and variables, once for each of the
@@ -21,6 +22,9 @@
 //   process, with WINEPREFIX naming the prefix, and the runs share the prefix. A session case
 //   is skipped.
 //
+// "--address-map" gives the child of pool mode the small address map of address_map.h, or the
+// planted one whose session must not start; the other modes refuse it.
+//
 // It prints one line: "PASS <case> (<seconds> s)", with ", <n> runs" after the seconds for a
 // case of more than one run; "FAIL <case>: <why>", which names the failed run in such a case; or
 // "SKIP <case>: <why>". It writes the last run's output, its error output and the result into
@@ -30,6 +34,7 @@
 // The child role, which only the harness itself starts:
 //
 //   paneport_harness --run-single <case file> --prefix <folder> --runtime <folder> --logs <folder>
+//                    [--jit pool] [--address-map small|small-unbounded]
 
 #include <errno.h>
 #include <fcntl.h>
@@ -41,8 +46,10 @@
 #include <sys/stat.h>
 #include <unistd.h>
 
+#include "address_map.h"
 #include "case_file.h"
 #include "child.h"
+#include "crash_copy.h"
 #include "expected.h"
 #include "prefix.h"
 #include "run_result.h"
@@ -65,6 +72,12 @@ typedef struct options_t {
     const char *template_folder;
     const char *run_single;
     const char *runtime;
+    // "pool" when the child gets its code memory from the JIT code pool; the parent passes it
+    // to the child in pool mode.
+    const char *jit;
+    // "small" or "small-unbounded" for the child's address map in pool mode, which the parent
+    // passes on to the child; NULL for the process's own map.
+    const char *address_map;
     // The harness's own path, as it was started, which single mode starts its children with.
     const char *self;
 } options_t;
@@ -72,7 +85,8 @@ typedef struct options_t {
 static int usage(void) {
     (void)fprintf(stderr, "usage: paneport_harness --case <file> --programs <folder> --expected "
                           "<folder> --prefix <folder> --loader <file> --logs <folder> "
-                          "[--mode single|multi] [--template <folder>]\n");
+                          "[--mode single|pool|multi] [--template <folder>] "
+                          "[--address-map small|small-unbounded]\n");
     return 2;
 }
 
@@ -107,6 +121,12 @@ static const char **option_slot(options_t *options, const char *name) {
     }
     if (strcmp(name, "--runtime") == 0) {
         return &options->runtime;
+    }
+    if (strcmp(name, "--jit") == 0) {
+        return &options->jit;
+    }
+    if (strcmp(name, "--address-map") == 0) {
+        return &options->address_map;
     }
     return NULL;
 }
@@ -289,6 +309,8 @@ typedef struct single_run_t {
     pp_run_result_t result;
     bool result_read;
     char result_error[PP_HARNESS_ERROR_SIZE];
+    // The name of the crash record that the run left in the case's log folder, or "".
+    char crash_record[PP_CRASH_COPY_NAME_SIZE];
 } single_run_t;
 
 // Appends text to a reason of PP_HARNESS_REASONS_SIZE bytes, cut where it would not fit.
@@ -490,12 +512,22 @@ static int run_multi(const options_t *options, const char *name, const pp_case_t
     return status;
 }
 
-// A session case in multi mode, which has no session API: its line says so, and so does its log.
+// Whether the mode is pool mode: single mode with the JIT code pool.
+static bool is_pool_mode(const options_t *options) { return strcmp(options->mode, "pool") == 0; }
+
+// A session case in multi mode, which has no session API, or a case of pool mode in another
+// mode: its line says so, and so does its log.
 static int skip(const options_t *options, const char *name, const pp_case_t *test) {
     char summary[256];
-    (void)snprintf(summary, sizeof summary,
-                   "SKIP %s: %s is a session case, which runs in single mode only\n", name,
-                   pp_case_kind_name(test->kind));
+    if (pp_case_needs_pool(test) && !is_pool_mode(options)) {
+        (void)snprintf(
+            summary, sizeof summary,
+            "SKIP %s: the case has pool_mib or pool_check, so it runs in pool mode only\n", name);
+    } else {
+        (void)snprintf(summary, sizeof summary,
+                       "SKIP %s: %s is a session case, which runs in single mode only\n", name,
+                       pp_case_kind_name(test->kind));
+    }
     (void)fputs(summary, stdout);
     pp_child_result_t nothing;
     memset(&nothing, 0, sizeof nothing);
@@ -573,7 +605,8 @@ static bool prepare_single(const options_t *options, const char *name, single_t 
 // harness child that runs it. Returns false, with a message in error, when the run could not
 // start.
 static bool run_single_once(const options_t *options, const single_t *single, const pp_case_t *test,
-                            char *const environment[], single_run_t *run, char *error) {
+                            char *const environment[], unsigned number, single_run_t *run,
+                            char *error) {
     if (!pp_prefix_remove(options->prefix, error, PP_HARNESS_ERROR_SIZE) ||
         !pp_prefix_copy(options->template_folder, options->prefix, error, PP_HARNESS_ERROR_SIZE)) {
         return false;
@@ -590,11 +623,37 @@ static bool run_single_once(const options_t *options, const single_t *single, co
         (void)snprintf(error, PP_HARNESS_ERROR_SIZE, "cannot remove the last run's result");
         return false;
     }
+    // The child gives the host this folder for its crash record, so the record that is there
+    // after the run is the run's own.
+    if (!pp_crash_copy_clear(single->logs, error, PP_HARNESS_ERROR_SIZE)) {
+        return false;
+    }
+    // In pool mode the child takes its code memory from the JIT code pool; "--jit pool" says so,
+    // and "--address-map" goes on to the child as it came.
     char *arguments[] = {
-        (char *)single->self,    "--run-single", (char *)options->case_path, "--prefix",
-        (char *)options->prefix, "--runtime",    (char *)single->runtime,    "--logs",
-        (char *)single->logs,    NULL,
+        (char *)single->self,
+        "--run-single",
+        (char *)options->case_path,
+        "--prefix",
+        (char *)options->prefix,
+        "--runtime",
+        (char *)single->runtime,
+        "--logs",
+        (char *)single->logs,
+        NULL,
+        NULL,
+        NULL,
+        NULL,
+        NULL,
     };
+    if (is_pool_mode(options)) {
+        arguments[9] = "--jit";
+        arguments[10] = "pool";
+        if (options->address_map != NULL) {
+            arguments[11] = "--address-map";
+            arguments[12] = (char *)options->address_map;
+        }
+    }
     if (!pp_child_run(arguments, environment, directory, test->timeout_seconds,
                       PP_HARNESS_OUTPUT_LIMIT, &run->child)) {
         (void)snprintf(error, PP_HARNESS_ERROR_SIZE, "%s", run->child.message);
@@ -602,7 +661,9 @@ static bool run_single_once(const options_t *options, const single_t *single, co
     }
     run->result_read = pp_run_result_read(single->result, &run->result, run->result_error,
                                           sizeof run->result_error);
-    return true;
+    bool found = false;
+    return pp_crash_copy_collect(single->logs, number, &found, run->crash_record,
+                                 sizeof run->crash_record, error, PP_HARNESS_ERROR_SIZE);
 }
 
 static int run_single(const options_t *options, const char *name, const pp_case_t *test,
@@ -629,11 +690,17 @@ static int run_single(const options_t *options, const char *name, const pp_case_
         pp_child_result_free(&run.child);
         pp_run_result_init(&run.result);
         run.result_read = false;
-        started = run_single_once(options, &single, test, environment, &run, error);
+        run.crash_record[0] = '\0';
+        started = run_single_once(options, &single, test, environment, runs_done + 1U, &run, error);
         if (started) {
             runs_done++;
             seconds += run.child.seconds;
             judge_single(test, expected, &run, reasons);
+            if (reasons[0] != '\0' && run.crash_record[0] != '\0') {
+                char named[PP_HARNESS_ERROR_SIZE];
+                (void)snprintf(named, sizeof named, "the crash record is %s", run.crash_record);
+                add_reason(reasons, named);
+            }
         }
     }
     free((void *)environment);
@@ -656,7 +723,8 @@ static int run_case(const options_t *options, const char *name, bool single) {
         (void)printf("ERROR %s: %s: %s\n", name, options->case_path, error);
         return 2;
     }
-    if (!single && test.kind != PP_CASE_PROGRAM) {
+    if ((!single && test.kind != PP_CASE_PROGRAM) ||
+        (pp_case_needs_pool(&test) && !is_pool_mode(options))) {
         const int skipped = skip(options, name, &test);
         pp_case_free(&test);
         return skipped;
@@ -692,11 +760,21 @@ int main(int argc, char **argv) {
         if (options.prefix == NULL || options.runtime == NULL || options.logs == NULL) {
             return usage();
         }
+        if (options.jit != NULL && strcmp(options.jit, "pool") != 0) {
+            return usage();
+        }
+        pp_address_map_kind_t address_map = PP_ADDRESS_MAP_FULL;
+        if (!pp_address_map_kind(options.address_map, &address_map) ||
+            (address_map != PP_ADDRESS_MAP_FULL && options.jit == NULL)) {
+            return usage();
+        }
         const pp_single_child_t child = {
             .case_path = options.run_single,
             .prefix = options.prefix,
             .runtime = options.runtime,
             .logs = options.logs,
+            .pool = options.jit != NULL,
+            .address_map = address_map,
         };
         return pp_single_child_run(&child);
     }
@@ -706,12 +784,19 @@ int main(int argc, char **argv) {
     char name[256];
     case_name(options.case_path, name, sizeof name);
     int status = 2;
-    if (strcmp(options.mode, "single") == 0) {
+    pp_address_map_kind_t address_map = PP_ADDRESS_MAP_FULL;
+    if (!pp_address_map_kind(options.address_map, &address_map)) {
+        (void)printf("ERROR %s: there is no address map %s; the maps are small and "
+                     "small-unbounded\n",
+                     name, options.address_map);
+    } else if (address_map != PP_ADDRESS_MAP_FULL && !is_pool_mode(&options)) {
+        (void)printf("ERROR %s: --address-map needs --mode pool\n", name);
+    } else if (strcmp(options.mode, "single") == 0 || is_pool_mode(&options)) {
         status = run_case(&options, name, true);
     } else if (strcmp(options.mode, "multi") == 0) {
         status = run_case(&options, name, false);
     } else {
-        (void)printf("ERROR %s: there is no mode %s; the modes are single and multi\n", name,
+        (void)printf("ERROR %s: there is no mode %s; the modes are single, pool and multi\n", name,
                      options.mode);
     }
     (void)fflush(stdout);

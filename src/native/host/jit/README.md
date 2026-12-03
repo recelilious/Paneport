@@ -17,6 +17,7 @@ The JIT provider of C-0006: the app side of the JIT request protocol, which obta
 | `jit_backend_macos.c` | The macOS backend of the tests and the harness: a simulated broker, and regions of anonymous memory that is readable and executable. Built for macOS only |
 | `jit_map.h`, `jit_map.c` | The writable alias of each region, made with `vm_remap` and `vm_protect`, and the check that no view is ever writable and executable |
 | `jit_probe.h`, `jit_probe.c` | The verification probe of C-0006 section 3 step 6, through the signal dispatcher's JIT probe route |
+| `jit_layout_probe.h`, `jit_layout_probe.c` | The layout probes of the device test flavor, which try three ways to hold the native code of PE images in the pool on its last region, with the verification probe's routine. Test builds only |
 | `jit_probe_handler.c` | The probe handler, which runs in signal context, in a file of its own so that a CTest test can list its calls with `nm` |
 
 Everything here is our own code under the MIT License (C-0003 section 4), written from C-0006, StikJIT's `INTEGRATION.md` for the convention of the two commands, and Apple's and Arm's documentation; nothing comes from StikDebug or any other product's JIT helper (C-0001 section 6, C-0003 section 9). It holds no mutable global state except the documented process-wide singletons: the provider's state in `jit_provider.c` (`s_jit`), the probe's window `pp_jit_probe_window`, and the simulated broker of `jit_backend_macos.c` (`s_broker`).

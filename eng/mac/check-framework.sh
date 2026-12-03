@@ -6,7 +6,10 @@
 # preset, which the main app embeds, and the one of ios-device-test, which the device test
 # flavor embeds.
 #
-#   eng/mac/check-framework.sh <ios-device framework> <ios-device-test framework>
+#   eng/mac/check-framework.sh <ios-device framework> <ios-device-test framework> [<folder>]
+#
+# With a folder, also each wine_<module>.framework in it, the frameworks of the Wine fork's
+# Unix libraries that eng/mac/package-wine-frameworks.sh makes (S4.4.2).
 #
 # For each build: the bundle's Info.plist, a binary with arm64 code for iOS devices only, and
 # the install name @rpath/paneport_host.framework/paneport_host that the .NET bindings import
@@ -17,12 +20,13 @@
 
 set -euo pipefail
 
-if [ $# -ne 2 ]; then
-    echo "usage: eng/mac/check-framework.sh <ios-device framework> <ios-device-test framework>" >&2
+if [ $# -ne 2 ] && [ $# -ne 3 ]; then
+    echo "usage: eng/mac/check-framework.sh <ios-device framework> <ios-device-test framework> [<folder of the wine_ frameworks>]" >&2
     exit 2
 fi
 release=$1
 test_build=$2
+wine_frameworks=${3:-}
 headers="$(cd "$(dirname "$0")/../.." && pwd)/src/native/include/paneport"
 
 problems=0
@@ -84,6 +88,59 @@ check_bundle() {
 
 check_bundle "$release"
 check_bundle "$test_build"
+
+# A framework of the Wine fork's runtime (S4.4.2): wine_<module>.framework with the binary
+# wine_<module>, its identifier derived from the app's, arm64 code for iOS with iOS 26.0 as the
+# oldest version, the install name of its framework, no dependency but on the system and on a
+# sibling in the same folder, and the one run path @loader_path/..
+check_wine_framework() {
+    framework=$1
+    name=$(basename "$framework" .framework)
+    module=${name#wine_}
+    binary="$framework/$name"
+    plist="$framework/Info.plist"
+    echo "Checking $framework"
+    if [ ! -f "$binary" ] || [ ! -f "$plist" ]; then
+        problem "$framework has no binary $name or no Info.plist."
+        return
+    fi
+    plutil -lint "$plist" > /dev/null || problem "$plist is not a valid property list."
+    for pair in "CFBundleExecutable=$name" CFBundlePackageType=FMWK MinimumOSVersion=26.0 \
+        CFBundleSupportedPlatforms.0=iPhoneOS \
+        "CFBundleIdentifier=io.github.recelilious.paneport.wine.${module//_/-}"; do
+        key=${pair%%=*}
+        expected=${pair#*=}
+        found=$(plutil -extract "$key" raw -o - "$plist" 2> /dev/null || echo "(none)")
+        [ "$found" = "$expected" ] || problem "$plist sets $key to $found, not $expected."
+    done
+    install_name=$(otool -D "$binary" | sed -n '2p')
+    [ "$install_name" = "@rpath/$name.framework/$name" ] || problem "$binary has the install name $install_name."
+    architectures=$(lipo -archs "$binary")
+    [ "$architectures" = arm64 ] || problem "$binary holds $architectures, not arm64 alone."
+    build=$(vtool -show-build "$binary")
+    platform=$(awk '$1 == "platform" { print $2; exit }' <<< "$build")
+    minos=$(awk '$1 == "minos" { print $2; exit }' <<< "$build")
+    echo "  platform: $platform, minimum: $minos, architectures: $architectures"
+    [ "$platform" = IOS ] || problem "$binary is built for platform $platform, not IOS."
+    [ "$minos" = 26.0 ] || problem "$binary names the minimum $minos, not 26.0."
+    links=$(otool -L "$binary" | tail -n +2 | awk '{ print $1 }')
+    for dependency in $(grep -E '^@rpath/' <<< "$links" || true); do
+        [ -f "$(dirname "$framework")/${dependency#@rpath/}" ] \
+            || problem "$binary links $dependency, which is not in the folder of the frameworks."
+    done
+    rpaths=$(otool -l "$binary" | awk '$1 == "cmd" { rpath = ($2 == "LC_RPATH") } rpath && $1 == "path" { print $2 }')
+    [ "$rpaths" = "@loader_path/.." ] || problem "the run paths of $binary are not exactly @loader_path/..."
+}
+
+if [ -n "$wine_frameworks" ]; then
+    wine_count=0
+    for framework in "$wine_frameworks"/wine_*.framework; do
+        [ -d "$framework" ] || continue
+        wine_count=$((wine_count + 1))
+        check_wine_framework "$framework"
+    done
+    [ "$wine_count" -gt 0 ] || problem "$wine_frameworks holds no wine_ framework."
+fi
 
 expected_release=$(declared "$headers"/common.h "$headers"/host.h "$headers"/jit.h \
     "$headers"/memory.h "$headers"/session.h)

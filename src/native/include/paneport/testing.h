@@ -158,6 +158,25 @@ PP_EXPORT pp_status_t pp_test_log_with_source(int32_t level, uint32_t source, ui
                                               const char *text);
 
 /**
+ * Logs a line as pp_test_log_with_source() does, with the flags and the dropped-line count that
+ * version 1.5 appended to pp_log_line_t, so that a binding test can read them. Version 1.5
+ * added it.
+ *
+ * Thread rule: [any]. Memory: the caller keeps ownership of text.
+ *
+ * @param level One of the PP_LOG_ values.
+ * @param source One of the PP_LOG_SOURCE_ values.
+ * @param process The handle of the process that the line names, or 0.
+ * @param flags A combination of the PP_LOG_FLAG_ values.
+ * @param dropped The count that a PP_LOG_FLAG_DROPPED line carries.
+ * @param text The line, UTF-8 and NUL-terminated; a line too long for the pipeline is cut.
+ * @return PP_OK; PP_E_INVALID_ARGUMENT for NULL, an unknown level, source or flag;
+ *         PP_E_NOT_INITIALIZED; PP_E_BUSY when the log queue is full, which the queue counts.
+ */
+PP_EXPORT pp_status_t pp_test_log_with_flags(int32_t level, uint32_t source, uint64_t process,
+                                             uint32_t flags, uint64_t dropped, const char *text);
+
+/**
  * Copies a text into host memory, so that a caller can test pp_free().
  *
  * Thread rule: [any]. Memory: the caller frees *copy with pp_free().
@@ -275,6 +294,59 @@ PP_EXPORT pp_status_t pp_test_signal_harness_read(pp_test_signal_counters_t *cou
  * @return PP_OK; PP_E_INVALID_ARGUMENT for another value.
  */
 PP_EXPORT pp_status_t pp_test_jit_set_ready(uint8_t ready);
+
+/** The layout probes of pp_test_jit_layout_probe(). */
+#define PP_TEST_JIT_LAYOUT_REPLACE 1U
+#define PP_TEST_JIT_LAYOUT_REMAP 2U
+#define PP_TEST_JIT_LAYOUT_PROTECT 3U
+
+/** The outcomes of pp_test_jit_layout_probe(). */
+#define PP_TEST_JIT_LAYOUT_PASSED 0U
+#define PP_TEST_JIT_LAYOUT_REFUSED 1U
+#define PP_TEST_JIT_LAYOUT_FAULTED 2U
+#define PP_TEST_JIT_LAYOUT_WRONG_VALUE 3U
+
+/**
+ * Runs one layout probe on the last region of the JIT code pool, for the device test flavor:
+ * each tries one way to hold the native code of PE images in the pool and runs a test routine
+ * there. PP_TEST_JIT_LAYOUT_REPLACE replaces a range in the middle of the region by ordinary
+ * memory and runs the pages before and after it; PP_TEST_JIT_LAYOUT_REMAP maps one prepared
+ * page a second time, readable and executable, and runs it there; PP_TEST_JIT_LAYOUT_PROTECT
+ * makes one prepared page writable, writes it, makes it executable again and runs it. A probe
+ * changes the pool for good, so it runs in a launch that starts no session afterwards. Version
+ * 1.6 added it.
+ *
+ * Thread rule: [any], one call at a time. Memory: none.
+ *
+ *  probe One of the PP_TEST_JIT_LAYOUT_ probes.
+ *  outcome Receives PP_TEST_JIT_LAYOUT_PASSED, or what stopped the probe:
+ *        PP_TEST_JIT_LAYOUT_REFUSED when the system refused a step,
+ *        PP_TEST_JIT_LAYOUT_FAULTED when a routine faulted, PP_TEST_JIT_LAYOUT_WRONG_VALUE when
+ *        one returned another value.
+ *  detail Receives the kern_return_t of the refused step, the signal of the fault, or
+ *        the value; 0 for a probe that passed.
+ *  PP_OK; PP_E_INVALID_ARGUMENT for another probe or a NULL output; PP_E_JIT_NOT_READY
+ *         without a ready pool; PP_E_BUSY while a session runs.
+ */
+PP_EXPORT pp_status_t pp_test_jit_layout_probe(uint32_t probe, uint32_t *outcome, int64_t *detail);
+
+/**
+ * Walks the address map of the process and logs it through the host's log, one line for each
+ * run of regions with the same protection and a last line of totals, for the evidence record
+ * of a device: where the map ends, how much is free, and how many executable pages lie in the
+ * JIT code pool, in the images of the system's loader, in the system's shared memory and
+ * elsewhere. Version 1.6 added it.
+ *
+ * Thread rule: [any]. Memory: none.
+ *
+ *  limit Where the count of free addresses ends, or 0 for the end of the map.
+ *  free_bytes Receives the free addresses from 4 GiB up to the limit; may be NULL.
+ *  other_executable_pages Receives the executable pages that lie neither in the pool nor
+ *        in an image nor in shared memory; may be NULL.
+ *  PP_OK; PP_E_NOT_INITIALIZED; PP_E_SYSTEM when the system refuses the walk.
+ */
+PP_EXPORT pp_status_t pp_test_log_address_map(uint64_t limit, uint64_t *free_bytes,
+                                              uint64_t *other_executable_pages);
 
 PP_EXTERN_C_END
 

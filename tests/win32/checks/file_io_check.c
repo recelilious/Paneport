@@ -219,6 +219,34 @@ static bool check_drive_and_folder(struct pp_test_run *run, const char *area, wc
         pp_test_line(run, "%s: temporary folder not on drive C:", area);
     }
     pp_test_check(run, on_c, "GetTempPath gives a folder on drive C:");
+
+    // The user of the template prefix (S4.4.6): the host's session names it, so USERNAME is
+    // paneport and USERPROFILE is its profile folder on drive C:, which ends in that name.
+    wchar_t name[PP_FILE_IO_PATH_MAX];
+    wchar_t profile[PP_FILE_IO_PATH_MAX];
+    DWORD name_length = GetEnvironmentVariableW(L"USERNAME", name, PP_FILE_IO_PATH_MAX);
+    DWORD profile_length = GetEnvironmentVariableW(L"USERPROFILE", profile, PP_FILE_IO_PATH_MAX);
+    bool user = false;
+    if (name_length > 0U && name_length < PP_FILE_IO_PATH_MAX && profile_length > 9U &&
+        profile_length < PP_FILE_IO_PATH_MAX) {
+        unsigned matches = 0U;
+        if (_wcsicmp(name, L"paneport") == 0) {
+            matches++;
+        }
+        if (towupper(profile[0]) == L'C' && profile[1] == L':') {
+            matches++;
+        }
+        if (_wcsicmp(profile + profile_length - 9U, L"\\paneport") == 0) {
+            matches++;
+        }
+        user = matches == 3U;
+    }
+    if (user) {
+        pp_test_line(run, "%s: the user is paneport, with its profile folder", area);
+    } else {
+        pp_test_line(run, "%s: the user is not paneport, or its profile folder is wrong", area);
+    }
+    pp_test_check(run, user, "USERNAME is paneport and USERPROFILE is its folder on drive C:");
     return run->failures == failures;
 }
 

@@ -24,6 +24,8 @@
 #include "event_thread.h"
 #include "fake_wine_fork.h"
 #include "guest_output.h"
+#include "jit/jit_machine.h"
+#include "jit/jit_provider.h"
 #include "paneport/host.h"
 #include "paneport/jit.h"
 #include "paneport/session.h"
@@ -169,22 +171,53 @@ static void settle(void) {
 
 // The folders that a session needs: a runtime folder whose ntdll.so is the fake, and a prefix.
 typedef struct fixture_t {
+    char root[PATH_MAX];
     char runtime[PATH_MAX];
     char prefix[PATH_MAX];
     char library[PATH_MAX];
 } fixture_t;
 
+// Makes the folders below base, each after the one before it.
+static void make_folders(const char *base, const char *const *folders, size_t count) {
+    for (size_t index = 0U; index < count; index++) {
+        char path[PATH_MAX];
+        PP_CHECK(snprintf(path, sizeof path, "%s/%s", base, folders[index]) > 0);
+        PP_CHECK_EQUAL(mkdir(path, 0755), 0);
+    }
+}
+
 static void make_fixture(fixture_t *fixture) {
     pp_make_folder(fixture->runtime, sizeof fixture->runtime);
     pp_make_folder(fixture->prefix, sizeof fixture->prefix);
+    PP_CHECK(snprintf(fixture->root, sizeof fixture->root, "%s", fixture->runtime) > 0);
     static const char *const k_folders[] = {"lib", "lib/wine", "lib/wine/aarch64-unix"};
-    for (size_t index = 0U; index < sizeof k_folders / sizeof k_folders[0]; index++) {
-        char path[PATH_MAX];
-        PP_CHECK(snprintf(path, sizeof path, "%s/%s", fixture->runtime, k_folders[index]) > 0);
-        PP_CHECK_EQUAL(mkdir(path, 0755), 0);
-    }
+    make_folders(fixture->runtime, k_folders, sizeof k_folders / sizeof k_folders[0]);
     PP_CHECK(snprintf(fixture->library, sizeof fixture->library, "%s/%s", fixture->runtime,
-                      PP_WINE_LIBRARY_PATH) > 0);
+                      PP_WINE_INSTALL_LIBRARY_PATH) > 0);
+    PP_CHECK_EQUAL(symlink(FAKE_FORK_PATH, fixture->library), 0);
+}
+
+// The app's layout of the runtime: wine/ is the runtime folder, and the fork's library is the
+// framework wine_ntdll in the Frameworks/ beside it. The runtime folder also has the install
+// layout's library, which the host must not prefer.
+static void make_framework_fixture(fixture_t *fixture) {
+    pp_make_folder(fixture->root, sizeof fixture->root);
+    pp_make_folder(fixture->prefix, sizeof fixture->prefix);
+    PP_CHECK(snprintf(fixture->runtime, sizeof fixture->runtime, "%s/wine", fixture->root) > 0);
+    static const char *const k_folders[] = {
+        "wine",
+        "Frameworks",
+        "Frameworks/wine_ntdll.framework",
+    };
+    make_folders(fixture->root, k_folders, sizeof k_folders / sizeof k_folders[0]);
+    static const char *const k_install[] = {"lib", "lib/wine", "lib/wine/aarch64-unix"};
+    make_folders(fixture->runtime, k_install, sizeof k_install / sizeof k_install[0]);
+    char install_library[PATH_MAX];
+    PP_CHECK(snprintf(install_library, sizeof install_library, "%s/%s", fixture->runtime,
+                      PP_WINE_INSTALL_LIBRARY_PATH) > 0);
+    PP_CHECK_EQUAL(symlink(FAKE_FORK_PATH, install_library), 0);
+    PP_CHECK(snprintf(fixture->library, sizeof fixture->library, "%s/Frameworks/%s", fixture->root,
+                      PP_WINE_FRAMEWORK_LIBRARY) > 0);
     PP_CHECK_EQUAL(symlink(FAKE_FORK_PATH, fixture->library), 0);
 }
 
@@ -1011,6 +1044,65 @@ static void start_accepts_the_providers_ready_state(void) {
     stop_host();
 }
 
+// The fork receives exactly the registry's regions through the bridge's get_jit_pool (C-0005
+// section 3, C-0006 section 3): the same number, and for each the addresses of both views and
+// the size, in the registry's order.
+static void fork_receives_the_pools_regions(void) {
+    fixture_t fixture;
+    make_fixture(&fixture);
+    start_host();
+    PP_CHECK_EQUAL(pp_test_set_memory_stub(UINT64_C(8192) * 1024U * 1024U, 0U), PP_OK);
+    PP_CHECK_EQUAL(pp_jit_set_enabler_opened(1U), PP_OK);
+    wait_for_jit_state(PP_JIT_STATE_DEBUGGER_ATTACHED);
+    PP_CHECK_EQUAL(pp_jit_request_pool(PP_JIT_POOL_DEFAULT_MIB), PP_OK);
+    wait_for_jit_state(PP_JIT_STATE_READY);
+    const pp_session_config_t config = session_config(&fixture, NULL);
+    PP_CHECK_EQUAL(pp_session_start(&config), PP_OK);
+
+    pp_jit_pool_region_t registry[PP_JIT_MAX_REGIONS];
+    uint32_t registry_count = 0U;
+    pp_jit_pool_copy(registry, PP_JIT_MAX_REGIONS, &registry_count);
+    PP_CHECK_EQUAL(registry_count, 4U);
+
+    void *module = dlopen(fixture.library, RTLD_NOW | RTLD_NOLOAD);
+    PP_CHECK(module != NULL);
+    void *symbol = dlsym(module, "fake_fork_pool_copy");
+    PP_CHECK(symbol != NULL);
+    int (*copy)(pp_wine_jit_region_t *, uint32_t) = NULL;
+    memcpy((void *)&copy, (const void *)&symbol, sizeof copy);
+    pp_wine_jit_region_t received[FAKE_FORK_POOL_CAPACITY];
+    memset(received, 0, sizeof received);
+    PP_CHECK_EQUAL(copy(received, FAKE_FORK_POOL_CAPACITY), (int)registry_count);
+    PP_CHECK_EQUAL(dlclose(module), 0);
+    for (uint32_t index = 0U; index < registry_count; index++) {
+        PP_CHECK(received[index].exec_address == registry[index].exec_address);
+        PP_CHECK(received[index].write_address == registry[index].write_address);
+        PP_CHECK(received[index].size == registry[index].size);
+        PP_CHECK(received[index].exec_address != received[index].write_address);
+    }
+    PP_CHECK_EQUAL(call_fake(&fixture, "fake_fork_pool_argument_checks"), 1);
+    stop_host();
+}
+
+// A host whose JIT state is ready only by the answer of the test builds has no pool, and the fork
+// receives no region.
+static void fork_receives_no_region_without_a_pool(void) {
+    fixture_t fixture;
+    make_fixture(&fixture);
+    start_host();
+    start_session(&fixture, NULL);
+    void *module = dlopen(fixture.library, RTLD_NOW | RTLD_NOLOAD);
+    PP_CHECK(module != NULL);
+    void *symbol = dlsym(module, "fake_fork_pool_copy");
+    PP_CHECK(symbol != NULL);
+    int (*copy)(pp_wine_jit_region_t *, uint32_t) = NULL;
+    memcpy((void *)&copy, (const void *)&symbol, sizeof copy);
+    pp_wine_jit_region_t received[FAKE_FORK_POOL_CAPACITY];
+    PP_CHECK_EQUAL(copy(received, FAKE_FORK_POOL_CAPACITY), 0);
+    PP_CHECK_EQUAL(dlclose(module), 0);
+    stop_host();
+}
+
 // pp_shutdown refuses while a session runs, which it could not stop afterwards, and leaves the
 // host and the session as they were; once the session stopped, the host stops.
 static void shutdown_refused_while_a_session_runs(void) {
@@ -1126,6 +1218,118 @@ static void configuration_checks(void) {
     stop_host();
 }
 
+// What the fake read of the session's folders, as its report says (fake_wine_fork.c).
+static void fake_report(const fixture_t *fixture, char *report, size_t size) {
+    void *module = dlopen(fixture->library, RTLD_NOW | RTLD_NOLOAD);
+    PP_CHECK(module != NULL);
+    void *symbol = dlsym(module, "fake_fork_session_report");
+    PP_CHECK(symbol != NULL);
+    const char *(*function)(void) = NULL;
+    memcpy((void *)&function, (const void *)&symbol, sizeof function);
+    PP_CHECK(snprintf(report, size, "%s", function()) > 0);
+    PP_CHECK_EQUAL(dlclose(module), 0);
+}
+
+// What the fake read of USER in the session's environment (fake_wine_fork.c).
+static void fake_user_report(const fixture_t *fixture, char *report, size_t size) {
+    void *module = dlopen(fixture->library, RTLD_NOW | RTLD_NOLOAD);
+    PP_CHECK(module != NULL);
+    void *symbol = dlsym(module, "fake_fork_user_report");
+    PP_CHECK(symbol != NULL);
+    const char *(*function)(void) = NULL;
+    memcpy((void *)&function, (const void *)&symbol, sizeof function);
+    PP_CHECK(snprintf(report, size, "%s", function()) > 0);
+    PP_CHECK_EQUAL(dlclose(module), 0);
+}
+
+// The session's environment holds USER=paneport, the user of the template prefix, when the caller
+// gives none: for no environment at all, and beside the caller's other variables, which stay.
+// The fork's set_home_dir takes the profile folder's name from it, and the device's account
+// would name one that the template lacks.
+static void session_sets_the_template_user(void) {
+    fixture_t fixture;
+    make_fixture(&fixture);
+    start_host();
+    start_session(&fixture, NULL);
+    char report[128];
+    fake_user_report(&fixture, report, sizeof report);
+    PP_CHECK(strcmp(report, "count=1 value=paneport") == 0);
+    stop_host();
+}
+
+static void session_keeps_the_callers_other_variables(void) {
+    fixture_t fixture;
+    make_fixture(&fixture);
+    start_host();
+    start_session(&fixture, "FAKE_FORK_MODE=normal\0OTHER=1\0");
+    char report[128];
+    fake_user_report(&fixture, report, sizeof report);
+    PP_CHECK(strcmp(report, "count=1 value=paneport") == 0);
+    stop_host();
+}
+
+// A caller that names USER keeps its own, and the host adds no second one.
+static void session_keeps_the_callers_user(void) {
+    fixture_t fixture;
+    make_fixture(&fixture);
+    start_host();
+    start_session(&fixture, "USER=tester\0");
+    char report[128];
+    fake_user_report(&fixture, report, sizeof report);
+    PP_CHECK(strcmp(report, "count=1 value=tester") == 0);
+    stop_host();
+}
+
+// A runtime folder that is a Wine install gives the fork the install layout and no folder: the
+// fork finds them from the path of its own library.
+static void install_layout_names_no_folder(void) {
+    fixture_t fixture;
+    make_fixture(&fixture);
+    start_host();
+    start_session(&fixture, NULL);
+    char report[2048];
+    fake_report(&fixture, report, sizeof report);
+    PP_CHECK(strcmp(report, "layout=0 pe=- unix=- nls=-") == 0);
+    stop_host();
+}
+
+// A runtime folder with a Frameworks/ folder beside it that holds wine_ntdll.framework gives the
+// fork the framework layout, also when the runtime folder holds the install layout's library
+// too, and names the three folders: the runtime folder itself, the frameworks and the NLS files.
+static void framework_layout_names_the_folders(void) {
+    fixture_t fixture;
+    make_framework_fixture(&fixture);
+    start_host();
+    start_session(&fixture, NULL);
+    char report[2048];
+    fake_report(&fixture, report, sizeof report);
+    char expected[2048];
+    PP_CHECK(snprintf(expected, sizeof expected, "layout=1 pe=%s unix=%s/Frameworks nls=%s/nls",
+                      fixture.runtime, fixture.root, fixture.runtime) > 0);
+    PP_CHECK(strcmp(report, expected) == 0);
+    stop_host();
+}
+
+// Slashes at the end of the runtime folder change nothing.
+static void runtime_folder_may_end_in_slashes(void) {
+    fixture_t fixture;
+    make_framework_fixture(&fixture);
+    start_host();
+    PP_CHECK_EQUAL(pp_test_jit_set_ready(1U), PP_OK);
+    char folder[PATH_MAX];
+    PP_CHECK(snprintf(folder, sizeof folder, "%s//", fixture.runtime) > 0);
+    pp_session_config_t config = session_config(&fixture, NULL);
+    config.runtime_folder = folder;
+    PP_CHECK_EQUAL(pp_session_start(&config), PP_OK);
+    char report[2048];
+    fake_report(&fixture, report, sizeof report);
+    char expected[2048];
+    PP_CHECK(snprintf(expected, sizeof expected, "layout=1 pe=%s unix=%s/Frameworks nls=%s/nls",
+                      fixture.runtime, fixture.root, fixture.runtime) > 0);
+    PP_CHECK(strcmp(report, expected) == 0);
+    stop_host();
+}
+
 static void *start_elsewhere(void *argument) {
     const fixture_t *fixture = argument;
     const pp_session_config_t config = session_config(fixture, NULL);
@@ -1179,10 +1383,18 @@ int main(int argc, char **argv) {
         {"unfinished_start_fails_the_launch", unfinished_start_fails_the_launch},
         {"late_start_check_ends_the_process", late_start_check_ends_the_process},
         {"start_accepts_the_providers_ready_state", start_accepts_the_providers_ready_state},
+        {"fork_receives_the_pools_regions", fork_receives_the_pools_regions},
+        {"fork_receives_no_region_without_a_pool", fork_receives_no_region_without_a_pool},
         {"shutdown_refused_while_a_session_runs", shutdown_refused_while_a_session_runs},
         {"shutdown_collects_a_session_that_ended", shutdown_collects_a_session_that_ended},
         {"load_failure_counts_as_run", load_failure_counts_as_run},
         {"configuration_checks", configuration_checks},
+        {"session_sets_the_template_user", session_sets_the_template_user},
+        {"session_keeps_the_callers_other_variables", session_keeps_the_callers_other_variables},
+        {"session_keeps_the_callers_user", session_keeps_the_callers_user},
+        {"install_layout_names_no_folder", install_layout_names_no_folder},
+        {"framework_layout_names_the_folders", framework_layout_names_the_folders},
+        {"runtime_folder_may_end_in_slashes", runtime_folder_may_end_in_slashes},
         {"wrong_thread", wrong_thread},
     };
     return pp_run_case(argc, argv, k_cases, PP_CASE_COUNT(k_cases));

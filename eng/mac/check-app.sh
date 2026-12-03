@@ -14,6 +14,11 @@
 # - Frameworks/paneport_host.framework: present, with the bundle identifier derived from D3, and
 #   the host build of the flavor: no pp_test_ export in the main app, the test exports in the
 #   device test flavor.
+# - Frameworks/wine_<module>.framework for ntdll, wineserver, win32u and ws2_32 (S4.4.2): the
+#   identifier derived from D3, arm64 code for iOS with iOS 26.0 as the oldest version, the
+#   install name of the framework, dependencies only on frameworks of the bundle, the one run
+#   path @loader_path/.., and no link from the executable; and the PE modules and NLS files that
+#   a session starts from in wine/.
 # - Signatures: every one ad hoc, with no team identifier, none merely the linker's, and each
 #   verifies; no provisioning profile in the bundle.
 # - Entitlements: exactly com.apple.developer.kernel.increased-memory-limit, set to the Boolean
@@ -112,6 +117,59 @@ if [ -f "$framework/paneport_host" ]; then
 else
     problem "the bundle has no Frameworks/paneport_host.framework."
 fi
+
+# The Wine runtime (S4.4.2, docs/design/runtime-ios.md section 2): each Unix library of the fork
+# as a framework of its own, with the identifier derived from D3 (the module's name with - for
+# _), arm64 code for iOS devices with iOS 26.0 as the oldest version, the install name of its
+# framework, every dependency on another of them in Frameworks/, and the one run path
+# @loader_path/... The executable links none of them: the app loads them with dlopen.
+wine_modules="ntdll wineserver win32u ws2_32"
+executable_links=""
+if [ -f "$executable" ]; then
+    executable_links=$(otool -L "$executable" || true)
+fi
+for module in $wine_modules; do
+    wine_framework="$app/Frameworks/wine_$module.framework"
+    wine_binary="$wine_framework/wine_$module"
+    if [ ! -f "$wine_binary" ]; then
+        problem "the bundle has no Frameworks/wine_$module.framework/wine_$module."
+        continue
+    fi
+    expect "$wine_framework/Info.plist" CFBundleIdentifier "$bundle_id.wine.${module//_/-}"
+    expect "$wine_framework/Info.plist" CFBundleExecutable "wine_$module"
+    expect "$wine_framework/Info.plist" CFBundlePackageType FMWK
+    expect "$wine_framework/Info.plist" MinimumOSVersion 26.0
+    if architectures=$(lipo -archs "$wine_binary"); then
+        [ "$architectures" = arm64 ] || problem "wine_$module holds $architectures, not arm64 alone."
+    else
+        problem "lipo cannot read wine_$module."
+    fi
+    build=$(vtool -show-build "$wine_binary" 2>/dev/null || true)
+    wine_platform=$(awk '$1 == "platform" { print $2; exit }' <<< "$build")
+    wine_minos=$(awk '$1 == "minos" { print $2; exit }' <<< "$build")
+    [ "$wine_platform" = IOS ] || problem "wine_$module is built for platform ${wine_platform:-none}, not IOS."
+    [ "$wine_minos" = 26.0 ] || problem "wine_$module names the minimum ${wine_minos:-none}, not 26.0."
+    [ "$(otool -D "$wine_binary" | sed -n '2p')" = "@rpath/wine_$module.framework/wine_$module" ] \
+        || problem "wine_$module has another install name than @rpath/wine_$module.framework/wine_$module."
+    wine_links=$(otool -L "$wine_binary" | tail -n +2 | awk '{ print $1 }')
+    for dependency in $(grep -E '^@rpath/' <<< "$wine_links" || true); do
+        [ -f "$app/Frameworks/${dependency#@rpath/}" ] \
+            || problem "wine_$module links $dependency, which is not in Frameworks/."
+    done
+    wine_rpaths=$(otool -l "$wine_binary" | awk '$1 == "cmd" { rpath = ($2 == "LC_RPATH") } rpath && $1 == "path" { print $2 }')
+    [ "$wine_rpaths" = "@loader_path/.." ] || problem "the run paths of wine_$module are not exactly @loader_path/..."
+    if grep -F -q "wine_$module" <<< "$executable_links"; then
+        problem "the executable links wine_$module, which the app loads with dlopen."
+    fi
+done
+# The PE modules and NLS files that the session starts from, and FEX's module among the PE ones.
+for file in wine/aarch64-windows/ntdll.dll wine/aarch64-windows/kernel32.dll \
+    wine/aarch64-windows/kernelbase.dll wine/aarch64-windows/win32u.dll \
+    wine/aarch64-windows/ws2_32.dll wine/aarch64-windows/libarm64ecfex.dll \
+    wine/nls/locale.nls wine/nls/l_intl.nls wine/nls/sortdefault.nls; do
+    [ -f "$app/$file" ] || problem "the bundle has no $file."
+done
+echo "Wine runtime: $(find "$app/wine/aarch64-windows" -type f 2> /dev/null | wc -l | tr -d ' ') PE modules, $(find "$app/wine/nls" -type f 2> /dev/null | wc -l | tr -d ' ') NLS files."
 
 [ ! -e "$app/embedded.mobileprovision" ] || problem "the bundle holds a provisioning profile."
 

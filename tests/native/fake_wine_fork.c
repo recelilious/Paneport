@@ -55,6 +55,9 @@
 // returned during the stop of the mode late_thread, 1 until then. fake_fork_reached_gate waits up
 // to a minute until the fake waits at its gate, and fake_fork_open_gate opens the gate. Its
 // terminate refuses a process that is not running.
+// fake_fork_pool_copy gives the pool regions that the bridge listed at the session's start, and
+// fake_fork_pool_argument_checks reports whether get_jit_pool checks its arguments.
+// fake_fork_session_report tells which layout and folders the session named.
 
 #include <pthread.h>
 #include <signal.h>
@@ -77,7 +80,16 @@ static struct {
     pthread_mutex_t mutex;
     pthread_cond_t changed;
     const pp_wine_bridge_t *bridge;
+    // What the bridge's get_jit_pool returned at the session's start: its status, the regions and
+    // their number as the bridge reported it.
+    int32_t pool_status;
+    pp_wine_jit_region_t pool[FAKE_FORK_POOL_CAPACITY];
+    uint32_t pool_count;
     char mode[32];
+    // What the session named of the runtime's folders, as fake_fork_session_report says.
+    char folders[2048];
+    // What the session's environment said of USER, as fake_fork_user_report says.
+    char user[128];
     bool stop_server;
     bool process_running;
     bool terminate;
@@ -111,9 +123,20 @@ static struct {
 
 static void read_mode(const char *environment) {
     (void)snprintf(s_fake.mode, sizeof s_fake.mode, "%s", "normal");
+    (void)snprintf(s_fake.user, sizeof s_fake.user, "count=0 value=-");
     if (environment == NULL) {
         return;
     }
+    // USER, which the fork's set_home_dir reads for the name of the user's profile folder.
+    unsigned users = 0U;
+    const char *user_value = "-";
+    for (const char *entry = environment; *entry != '\0'; entry += strlen(entry) + 1U) {
+        if (strncmp(entry, "USER=", 5U) == 0) {
+            users++;
+            user_value = entry + 5U;
+        }
+    }
+    (void)snprintf(s_fake.user, sizeof s_fake.user, "count=%u value=%s", users, user_value);
     static const char k_name[] = "FAKE_FORK_MODE=";
     for (const char *entry = environment; *entry != '\0'; entry += strlen(entry) + 1U) {
         if (strncmp(entry, k_name, sizeof k_name - 1U) == 0) {
@@ -329,6 +352,14 @@ FAKE_EXPORT int32_t __wine_paneport_session_start(const pp_wine_bridge_t *bridge
     }
     s_fake.bridge = bridge;
     read_mode(session->environment);
+    (void)snprintf(s_fake.folders, sizeof s_fake.folders, "layout=%u pe=%s unix=%s nls=%s",
+                   (unsigned)session->layout, session->pe_folder != NULL ? session->pe_folder : "-",
+                   session->unix_folder != NULL ? session->unix_folder : "-",
+                   session->nls_folder != NULL ? session->nls_folder : "-");
+    // The fork reads the pool once, at the session's start; the fake keeps what it got for the
+    // test.
+    s_fake.pool_status =
+        bridge->get_jit_pool(s_fake.pool, FAKE_FORK_POOL_CAPACITY, &s_fake.pool_count);
     if (mode_is("refuse")) {
         bridge->log(PP_WINE_LOG_ERROR, "fake runtime: refusing the session");
         return PP_WINE_E_SYSTEM;
@@ -534,11 +565,43 @@ FAKE_EXPORT int fake_fork_bridge_ok(void) {
         (const void *)bridge->set_guest_fault_handler,
         (const void *)bridge->process_started,
         (const void *)bridge->process_exited,
+        (const void *)bridge->get_jit_pool,
     };
     for (size_t index = 0U; index < sizeof members / sizeof members[0]; index++) {
         if (members[index] == NULL) {
             return 0;
         }
+    }
+    return 1;
+}
+
+FAKE_EXPORT int fake_fork_pool_copy(pp_wine_jit_region_t *regions, uint32_t capacity) {
+    if (s_fake.pool_status != PP_WINE_OK) {
+        return -1;
+    }
+    for (uint32_t index = 0U;
+         index < s_fake.pool_count && index < capacity && index < FAKE_FORK_POOL_CAPACITY;
+         index++) {
+        regions[index] = s_fake.pool[index];
+    }
+    return (int)s_fake.pool_count;
+}
+
+FAKE_EXPORT const char *fake_fork_session_report(void) { return s_fake.folders; }
+
+FAKE_EXPORT const char *fake_fork_user_report(void) { return s_fake.user; }
+
+FAKE_EXPORT int fake_fork_pool_argument_checks(void) {
+    const pp_wine_bridge_t *bridge = s_fake.bridge;
+    pp_wine_jit_region_t one;
+    uint32_t count = UINT32_MAX;
+    if (bridge == NULL || bridge->get_jit_pool(&one, 1U, NULL) != PP_WINE_E_INVALID_ARGUMENT ||
+        bridge->get_jit_pool(NULL, 1U, &count) != PP_WINE_E_INVALID_ARGUMENT) {
+        return 0;
+    }
+    // An array that is too small still learns how many regions the pool has.
+    if (bridge->get_jit_pool(NULL, 0U, &count) != PP_WINE_OK || count != s_fake.pool_count) {
+        return 0;
     }
     return 1;
 }

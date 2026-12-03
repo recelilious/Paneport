@@ -34,13 +34,13 @@
 //                      first painted image, an object of the same members. Without it the harness
 //                      ends the program after its first image, with exit_code as its exit code, and
 //                      then detaches the display
-//   "image"            optional, with "display": what the harness reads from the last image of its
-//                      layer once the program ended: an object with "center" and "corners", each
+//   "image"            optional, with "display" and without "resize": what the harness reads from
+//                      the last image of its layer while the program keeps its last frame (--hold
+//                      of d3d11_triangle.exe): an object with "center" and "corners", each
 //                      an array of three integers from 0 to 255, the red, green and blue of the
 //                      center and of every one of the four corners. Each must be within 2 of that
-//                      per channel. A case with "image" and no "resize" lets the program run and
-//                      end by itself, and the comparison of its output ignores the lines that
-//                      start with "info: "
+//                      per channel. The program then ends by itself, and the comparison of its
+//                      output ignores the lines that start with "info: "
 //   "shader_cache"     optional, with "display": true makes the harness give every run of the
 //                      case one temporary shader cache folder (shader_cache_folder of
 //                      pp_session_config_t) and delete it afterwards. The folder must hold a
@@ -138,8 +138,8 @@ typedef struct pp_case_t {
     pp_case_display_t display;
     bool has_resize;
     pp_case_display_t resize;
-    // The image that the harness reads after the program ended; has_image is false for a case
-    // without one.
+    // The image that the harness reads while the program keeps its last frame; has_image is false
+    // for a case without one.
     bool has_image;
     pp_case_image_t image;
     // Whether the runs share a temporary shader cache folder.

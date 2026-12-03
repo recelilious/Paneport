@@ -664,6 +664,10 @@ static void check_complete(reader_t *reader, const pp_case_t *result, const seen
         fail_at(reader, "\"image\" and \"shader_cache\" need \"display\"");
         return;
     }
+    if (seen->image && seen->resize) {
+        fail_at(reader, "\"image\" and \"resize\" do not go together");
+        return;
+    }
     if (!seen->program || !seen->timeout || !seen->exit_code || !seen->expected) {
         fail_at(reader, "a case needs program, timeout_seconds, exit_code and expected");
     } else if (!is_file_name(result->program, ".exe")) {

@@ -18,6 +18,9 @@
 //                  color with --clear-only) and the corners, and the points 2% in from them, with
 //                  the clear color
 //   --no-vsync     presents with a sync interval of 0 instead of 1
+//   --hold         keeps the last frame, with the swap chain, until the harness made the file
+//                  C:\paneport-tests\read, which says that it read the layer, and for a minute at
+//                  most
 //
 // The lines that say what the program did, such as "self-check = passed", are the same on every
 // run of the same arguments. The lines that start with "info: " (the window size, heartbeats,
@@ -105,6 +108,10 @@ static const float triangle_vertices[3][2] = {
     {-0.8660254F, -0.5F},
 };
 
+// How long --hold waits for the harness, and the pause between two looks.
+#define HOLD_MILLISECONDS 60000U
+#define HOLD_STEP_MILLISECONDS 20U
+
 // What the vertex shader reads from its constant buffer.
 struct transform {
     float scale_x;
@@ -119,6 +126,7 @@ struct options {
     bool clear_only;
     bool self_check;
     bool no_vsync;
+    bool hold;
 };
 
 // The frame times, in microseconds, in a growable array with a maximum capacity.
@@ -219,6 +227,8 @@ static bool parse_options(int argc, char *const *argv, struct options *options) 
             options->self_check = true;
         } else if (strcmp(argument, "--no-vsync") == 0) {
             options->no_vsync = true;
+        } else if (strcmp(argument, "--hold") == 0) {
+            options->hold = true;
         } else {
             return bad_argument("unknown argument", argument);
         }
@@ -775,6 +785,23 @@ static void report_run(struct app *app, const struct frame_stats *stats, unsigne
                  stats->low_fps, (unsigned)stats->samples);
 }
 
+// With --hold, keeps the last frame until the harness read the layer. The harness knows the start
+// of the line (tests/runtime/harness/single_child.c).
+static void hold_last_frame(struct app *app) {
+    if (!app->options->hold) {
+        return;
+    }
+    pp_test_line(app->run, "info: the last frame stays until the harness read the layer");
+    for (unsigned waited = 0U; waited < HOLD_MILLISECONDS; waited += HOLD_STEP_MILLISECONDS) {
+        pump_messages();
+        if (GetFileAttributesA("C:\paneport-tests\read") != INVALID_FILE_ATTRIBUTES) {
+            return;
+        }
+        Sleep(HOLD_STEP_MILLISECONDS);
+    }
+    pp_test_check(app->run, false, "the harness read the layer");
+}
+
 // Creates the window, the device and every object a frame needs, runs the frames and reports.
 static void run_program(struct app *app) {
     const struct options *options = app->options;
@@ -807,13 +834,14 @@ static void run_program(struct app *app) {
     struct frame_stats stats = {0.0, 0.0, 0U};
     if (ready && run_frames(app, &times, &frames_done) && compute_frame_stats(&times, &stats)) {
         report_run(app, &stats, frames_done);
+        hold_last_frame(app);
     }
     free(times.values);
     release_all(app);
 }
 
 int main(int argc, char **argv) {
-    struct options options = {0U, 0U, false, false, false};
+    struct options options = {0U, 0U, false, false, false, false};
     if (!parse_options(argc, argv, &options)) {
         return 2;
     }

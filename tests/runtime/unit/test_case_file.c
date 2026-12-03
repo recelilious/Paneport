@@ -384,6 +384,10 @@ static void images_and_shader_cache_refused(void) {
     refused("{\"program\": \"a.exe\", \"shader_cache\": true, \"timeout_seconds\": 60, "
             "\"exit_code\": 0, \"expected\": \"a.txt\"}",
             "need \"display\"");
+    refused("{\"program\": \"a.exe\", \"image\": {\"center\": [1, 2, 3], \"corners\": [1, 2, 3]}, "
+            "\"resize\": {\"width\": 8, \"height\": 8, \"scale\": 1, "
+            "\"refresh_rate\": 60}, " PP_TAIL_DISPLAY,
+            "do not go together");
     refused("{\"session\": \"start_stop\", \"timeout_seconds\": 5, \"shader_cache\": true}",
             "runs no program");
     refused("{\"program\": \"a.exe\", \"image\": {\"center\": [1, 2, 3]}, " PP_TAIL_DISPLAY,

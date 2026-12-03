@@ -69,7 +69,7 @@ Each top-level window keeps a copy of its pixels, which its surface's flush upda
 
 The driver sets every property that it relies on at each present: the device, `BGRA8Unorm`, the sRGB color space, `framebufferOnly` off, and the drawable's size, which is the mode's size.
 
-**A swapchain's view (S5.2.2).** The driver exports the table `iosdrv_metal_functions` (`iosdrv_metal.h`, `metal_ios.m`), which DXMT's Unix side finds with `dlsym`. The runner found the table in run 47144934199; no image has been presented through it yet. A view is a swapchain's claim on the layer:
+**A swapchain's view (S5.2.2).** The driver exports the table `iosdrv_metal_functions` (`iosdrv_metal.h`, `metal_ios.m`), which DXMT's Unix side finds with `dlsym`. The runner presented through it in run 47149377635 (macOS; iOS is not yet verified on device). A view is a swapchain's claim on the layer:
 
 - **Claim.** The view joins the driver's list as the last step of its creation, so a failed creation leaves nothing behind.
 - **Who has the layer.** The newest view whose top-level window is visible. A second swapchain therefore takes the layer and gives it back, and a swapchain of a hidden window takes nothing. The driver presents no window meanwhile.

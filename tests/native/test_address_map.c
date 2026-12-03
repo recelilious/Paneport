@@ -147,7 +147,9 @@ static void blocked_line(const pp_log_line_t *line, void *user_data) {
     }
     if (strncmp(line->text, "address map: ", strlen("address map: ")) == 0) {
         log->map_lines++;
-        log->totals = log->totals || strstr(line->text, "max_address") != NULL;
+        if (strstr(line->text, "max_address") != NULL) {
+            log->totals = true;
+        }
     }
 }
 
@@ -163,7 +165,7 @@ static void *walk_and_log(void *argument) {
 
 // With the queue full, a walk on a thread of its own waits for room, and its lines all arrive.
 static void logged_walk_waits_for_room(void) {
-    blocked_log_t log = {0};
+    blocked_log_t log = {.open = false};
     pp_start_host(NULL);
     PP_CHECK_EQUAL(pp_set_log_callback(blocked_line, &log), PP_OK);
     uint32_t filled = 0U;

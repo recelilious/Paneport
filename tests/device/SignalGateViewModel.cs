@@ -23,7 +23,8 @@ internal sealed class SignalGateViewModel : PageViewModel
 {
     private const string LogSource = "SignalGate";
 
-    // The null-reference exceptions that each refresh throws on the main thread.
+    // The null-reference exceptions that each refresh throws on the main thread, each with its read
+    // through a null pointer.
     private const int MainThreadExceptions = 64;
 
     private static readonly TimeSpan s_refreshInterval = TimeSpan.FromSeconds(1);
@@ -50,10 +51,10 @@ internal sealed class SignalGateViewModel : PageViewModel
     public override string Header => "Signal gate";
 
     public static string Description =>
-        "Runs the signal dispatcher's stress test: a managed null-reference loop, marked native threads "
-            + "that fault on a guard page and a read-only page, unmarked threads that fault in a guest "
-            + "reservation, garbage collections and a heartbeat. Start the run, leave the app in the "
-            + "foreground without touching it, and read the result when the timer ends.";
+        "Runs the signal dispatcher's stress test: a managed null-reference loop that also reads through a "
+            + "null pointer, marked native threads that fault on a guard page and a read-only page, unmarked "
+            + "threads that fault in a guest reservation, garbage collections and a heartbeat. Start the run, "
+            + "leave the app in the foreground without touching it, and read the result when the timer ends.";
 
     public RelayCommand StartGateRunCommand { get; }
 
@@ -106,6 +107,7 @@ internal sealed class SignalGateViewModel : PageViewModel
             '\n',
             $"Elapsed: {SignalGate.Clock(counters.Duration)} of {SignalGate.Clock(run.Target)}",
             $"Null-reference exceptions: {Count(counters.ExceptionsThrown)} thrown, {Count(counters.ExceptionsCaught)} caught",
+            $"Reads through a null pointer: {Count(counters.NullPointerReads)} made, {Count(counters.NullPointerReadsCaught)} caught",
             $"Guest faults by mark: {Count(counters.GuestFaultsRaisedByMark)} raised, {Count(counters.GuestFaultsHandledByMark)} handled",
             $"Guest faults by address: {Count(counters.GuestFaultsRaisedByAddress)} raised, {Count(counters.GuestFaultsHandledByAddress)} handled",
             $"Faults passed to the runtime's handler: {Count(counters.RuntimeFaults)}",

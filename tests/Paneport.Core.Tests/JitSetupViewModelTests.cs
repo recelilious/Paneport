@@ -285,7 +285,32 @@ public sealed class JitSetupViewModelTests
         Assert.Equal(["NoteJitForeground"], _fakes.Host.JitCalls);
     }
 
-    // A mapped region and a foreign debugger raise no event, so the memory timeline's tick reads them.
+    // The host reads the debugger flags only when it is told to while JIT is not enabled, as the
+    // fake's JitStatusOnForeground shows, so the tick tells it, and only then.
+    [Fact]
+    public void TheMemoryTimelinesTickShowsAForeignDebuggerThatComesAndLeaves()
+    {
+        var page = Create(Status(JitState.NotDebugged));
+        page.NotifyShown();
+        Assert.Null(page.ForeignDebuggerText);
+
+        _fakes.Host.JitStatusOnForeground = Status(JitState.NotDebugged) with { ForeignDebugger = true, AttachedNow = true };
+        _fakes.Memory.Sample();
+        Assert.NotNull(page.ForeignDebuggerText);
+
+        _fakes.Host.JitStatusOnForeground = Status(JitState.NotDebugged);
+        _fakes.Memory.Sample();
+        Assert.Null(page.ForeignDebuggerText);
+
+        _fakes.Host.JitStatusOnForeground = null;
+        Move(JitState.Ready);
+        _fakes.Memory.Sample();
+        var calls = _fakes.Host.JitCalls.Count;
+        _fakes.Memory.Sample();
+        Assert.Equal(calls, _fakes.Host.JitCalls.Count);
+    }
+
+    // A mapped region raises no event, so the memory timeline's tick reads it.
     [Fact]
     public void TheMemoryTimelinesTickReadsTheStateWhileShown()
     {

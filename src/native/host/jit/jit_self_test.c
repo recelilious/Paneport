@@ -28,7 +28,7 @@ void pp_jit_self_test_routine(uint32_t index, uint32_t *words) {
                ((index & PP_JIT_SELF_TEST_TAG_MASK) << PP_JIT_SELF_TEST_TAG_SHIFT);
     words[2] = PP_JIT_SELF_TEST_ADD_X0_X0_X1;
     words[3] = PP_JIT_SELF_TEST_SUBS_X1_X1_1;
-    words[4] = PP_JIT_SELF_TEST_BNE_BACK_ONE;
+    words[4] = PP_JIT_SELF_TEST_BNE_TO_ADD;
     words[5] = PP_JIT_SELF_TEST_RET;
 }
 

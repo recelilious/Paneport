@@ -53,7 +53,7 @@ public sealed class NativeRuntimeHostJitTests
 
         Assert.Null(flow.Status);
         Assert.Empty(opener.Opened);
-        Assert.True(flow.OpenFailed);
+        Assert.False(flow.OpenFailed);
     }
 
     private NativeRuntimeHost Create() =>

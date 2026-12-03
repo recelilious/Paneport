@@ -84,7 +84,7 @@ static void routine_words(void) {
     uint32_t words[PP_JIT_SELF_TEST_WORDS];
     pp_jit_self_test_routine(0U, words);
     // Assembled with clang for arm64: mov x1, x0; mov x0, #0; add x0, x0, x1; subs x1, x1, #1;
-    // b.ne back to the add; ret.
+    // b.ne to the add, two words back; ret.
     PP_CHECK_EQUAL(words[0], 0xAA0003E1U);
     PP_CHECK_EQUAL(words[1], 0xD2800000U);
     PP_CHECK_EQUAL(words[2], 0x8B010000U);

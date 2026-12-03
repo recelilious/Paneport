@@ -41,6 +41,7 @@ public sealed class JitFlow
     private readonly List<JitTimelineEntry> _timeline = [];
     private bool _poolRequested;
     private bool _readFailureLogged;
+    private bool _noteFailureLogged;
 
     /// <summary>Creates the flow, reads the state once and follows the host's events.</summary>
     /// <param name="host">The runtime host.</param>
@@ -90,7 +91,10 @@ public sealed class JitFlow
     /// <summary>Gets whether Enable JIT is asking the system to open StikDebug.</summary>
     public bool Opening { get; private set; }
 
-    /// <summary>Gets whether the last attempt to open StikDebug failed: the system refused, or the attempt could not start.</summary>
+    /// <summary>
+    /// Gets whether the last attempt to open StikDebug failed: the system refused, or the request
+    /// could not be built. A host that refuses the call leaves it false, because iOS was not asked.
+    /// </summary>
     public bool OpenFailed { get; private set; }
 
     /// <summary>
@@ -118,6 +122,7 @@ public sealed class JitFlow
         RaiseChanged();
         var opened = false;
         var told = false;
+        var refusedByHost = false;
         try
         {
             var url = StikDebugRequest.Build(_bundleIdentifier ?? string.Empty, _processId);
@@ -125,8 +130,9 @@ public sealed class JitFlow
             told = true;
             opened = await _opener.OpenAsync(url);
         }
-        catch (NativeHostException exception)
+        catch (NativeHostException exception) when (!told)
         {
+            refusedByHost = true;
             _log.Write(LogLevel.Warning, LogSource, $"Telling the host about the enabler failed ({exception.Status}).");
         }
         catch (ArgumentException)
@@ -143,7 +149,7 @@ public sealed class JitFlow
             TakeBack();
         }
 
-        OpenFailed = !opened;
+        OpenFailed = !opened && !refusedByHost;
         if (OpenFailed)
         {
             _log.Write(LogLevel.Warning, LogSource, "StikDebug was not opened.");
@@ -155,25 +161,32 @@ public sealed class JitFlow
     }
 
     /// <summary>
-    /// Tells the host that the app returned to the foreground, so that it reads the debugger flags
-    /// again, then reads the state (C-0006 section 3 step 1).
+    /// Tells the host that the app is in the foreground, so that it reads the debugger flags again,
+    /// then reads the state (C-0006 section 3 step 1). The JIT setup page calls it once a second
+    /// while the state is not enabled; a refusal is logged once until a call works again.
     /// </summary>
     public void NoteForeground()
     {
         try
         {
             _host.NoteJitForeground();
+            _noteFailureLogged = false;
         }
         catch (NativeHostException exception)
         {
-            LogRefused("Noting the foreground", exception);
+            if (!_noteFailureLogged)
+            {
+                _noteFailureLogged = true;
+                LogRefused("Noting the foreground", exception);
+            }
         }
 
         Refresh();
     }
 
     /// <summary>
-    /// Reads the state. It raises <see cref="Changed"/> when the reading differs from the last one,
+    /// Reads the state as the host last recorded it; the host reads the debugger flags afresh in
+    /// <see cref="NoteForeground"/>. It raises <see cref="Changed"/> when the reading differs from the last one,
     /// and asks for the pool when the reading is <see cref="JitState.DebuggerAttached"/> and the
     /// flow has not asked for this entry. A reading that fails leaves <see cref="Status"/> null.
     /// </summary>

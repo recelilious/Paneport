@@ -47,6 +47,9 @@ internal sealed class FakeRuntimeHost : IRuntimeHost
     // The JIT status that GetJitStatus returns; a test sets it as the host's state moves.
     public JitStatus JitStatus { get; set; }
 
+    // When set, NoteJitForeground puts it into JitStatus, as the host reads the debugger flags.
+    public JitStatus? JitStatusOnForeground { get; set; }
+
     // Makes GetJitStatus fail as a host older than interface 1.3 does.
     public bool JitUnreadable { get; set; }
 
@@ -71,7 +74,11 @@ internal sealed class FakeRuntimeHost : IRuntimeHost
 
     public void SetJitEnablerOpened(bool opened) => RecordJitCall($"SetJitEnablerOpened({opened})");
 
-    public void NoteJitForeground() => RecordJitCall(nameof(NoteJitForeground));
+    public void NoteJitForeground()
+    {
+        RecordJitCall(nameof(NoteJitForeground));
+        JitStatus = JitStatusOnForeground ?? JitStatus;
+    }
 
     public void RequestJitPool(uint sizeMiB) => RecordJitCall($"RequestJitPool({sizeMiB})");
 

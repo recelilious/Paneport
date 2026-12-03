@@ -32,7 +32,7 @@
 #define PP_JIT_SELF_TEST_MOVZ_X0 0xD2800000U      // movz x0, #tag; the tag goes in bits 5 to 20
 #define PP_JIT_SELF_TEST_ADD_X0_X0_X1 0x8B010000U // add x0, x0, x1
 #define PP_JIT_SELF_TEST_SUBS_X1_X1_1 0xF1000421U // subs x1, x1, #1
-#define PP_JIT_SELF_TEST_BNE_BACK_ONE 0x54FFFFC1U // b.ne to the add, one word back
+#define PP_JIT_SELF_TEST_BNE_TO_ADD 0x54FFFFC1U   // b.ne to the add, two words back
 #define PP_JIT_SELF_TEST_RET 0xD65F03C0U          // ret
 
 // The number of words of the routine: even, as pp_jit_probe_routine needs.

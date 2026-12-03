@@ -20,9 +20,9 @@ namespace Paneport.Core.ViewModels;
 /// <para>
 /// While the page is shown it follows <see cref="JitFlow.Changed"/> and the memory timeline's
 /// samples, which the app head takes once a second on the UI thread: a mapped region and a debugger
-/// that is not StikDebug raise no host event, so the timeline's tick is what reads them. Showing the
-/// page also tells the host that the app is in the foreground, so that it reads the debugger flags
-/// afresh.
+/// that is not StikDebug raise no host event, so the timeline's tick is what reads them. The host
+/// reads the debugger flags on its own only once StikDebug was asked for, so while the state is not
+/// enabled, the tick, like showing the page, has the host read them afresh.
 /// </para>
 /// <para>
 /// The page never shows or logs the bundle identifier or the process identifier, which the request
@@ -139,8 +139,20 @@ public sealed partial class JitSetupViewModel : PageViewModel
 
     private void OnFlowChanged(object? sender, EventArgs e) => Update();
 
-    // The sample comes once a second; reading the state then shows the regions and a foreign debugger.
-    private void OnSampled(object? sender, EventArgs e) => _flow.Refresh();
+    // The sample comes once a second; reading the state then shows the regions. While JIT is not
+    // enabled, the host reads the debugger flags only when it is told to, so the tick tells it, and
+    // a foreign debugger shows that came or left while the page is open.
+    private void OnSampled(object? sender, EventArgs e)
+    {
+        if (_flow.Status is { State: JitState.NotDebugged })
+        {
+            _flow.NoteForeground();
+        }
+        else
+        {
+            _flow.Refresh();
+        }
+    }
 
     private static string? BuildWarningOf(IDeviceInfo device, VerifiedIosBuilds verified) =>
         verified.IsVerified(device.SystemBuild)

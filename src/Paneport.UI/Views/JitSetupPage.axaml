@@ -8,7 +8,7 @@ SPDX-License-Identifier: MIT
              x:Class="Paneport.UI.Views.JitSetupPage"
              x:DataType="vm:JitSetupViewModel">
   <!--
-  The JIT setup screen (docs/design/app-shell.md section 3): what to do, the Enable JIT button, the
+  The JIT setup screen (docs/design/app-shell.md section 5): what to do, the Enable JIT button, the
   state with a progress indicator, and the reasons that need the user's attention. Every text wraps,
   so that the page fits a phone held upright. The detail rows share the Diagnostics page's look.
   -->

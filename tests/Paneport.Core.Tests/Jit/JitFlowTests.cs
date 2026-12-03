@@ -75,8 +75,25 @@ public sealed class JitFlowTests
 
         Assert.Equal(["SetJitEnablerOpened(True)"], _host.JitCalls);
         Assert.Empty(_opener.Opened);
-        Assert.True(flow.OpenFailed);
+        Assert.False(flow.OpenFailed);
+        Assert.False(flow.Opening);
         Assert.Contains(_log.Lines, line => line.Message.Contains("Unsupported", StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public void ARefusedForegroundNoteIsLoggedOnceUntilACallWorks()
+    {
+        var flow = Create();
+        _host.JitCallFailure = new NativeHostException("WrongThread", "The test host refuses.", null);
+        flow.NoteForeground();
+        flow.NoteForeground();
+        Assert.Single(_log.Lines, line => line.Message.Contains("WrongThread", StringComparison.Ordinal));
+
+        _host.JitCallFailure = null;
+        flow.NoteForeground();
+        _host.JitCallFailure = new NativeHostException("WrongThread", "The test host refuses.", null);
+        flow.NoteForeground();
+        Assert.Equal(2, _log.Lines.Count(line => line.Message.Contains("WrongThread", StringComparison.Ordinal)));
     }
 
     [Fact]

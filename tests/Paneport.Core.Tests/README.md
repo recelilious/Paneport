@@ -30,6 +30,8 @@ Tests of [Paneport.Core](../../src/Paneport.Core/README.md).
 | `Logging/` | The log file in a temporary folder: lines from many threads, the previous run's file, the size limit, and a failed write that stops the log and drops the lines queued while it was in progress. |
 | `Library/` | The empty library of the iOS head. |
 | `Jit/` | S3.1.6: the URL that asks StikDebug for JIT, exactly, with its three query items in order; a bundle identifier's own characters kept; every character outside RFC 3986's unreserved set escaped as UTF-8, with `_` and `~` kept, among them those that could end the value, a line feed and a character beyond the Basic Multilingual Plane; no trimming; and an empty bundle identifier and a process identifier that is not above 0 refused. |
+| `Display/` | S2.1.1: the median and the 1% low of synthetic frame times against hand-computed values, for odd and even counts and below, at and above 100 frames; skipped frames, a pause, and the bound on the kept frame times. |
+| `Input/` | S2.1.4: the touch ledger on synthetic sequences: up to five touches with interleaved phases and any order of lifting keep their owners; swallowed, lost and cancelled touches, and touches whose beginning was not seen. |
 | `FakeNavigator.cs` | Not a test. A navigator that records the pages it shows. |
 | `Compat/TitleSchemaTests.cs` | The title schema read as plain JSON: draft 2020-12, the fields of C-0008, no `Steam` variable on the environment allow-list, the target devices of `compat-db.md`, and the lists, ranges, defaults and names that the code checks. |
 | `Compat/TitleEntryJsonTests.cs` | Every valid fixture loads, every invalid fixture is rejected for the rule it breaks, and loading, writing and loading again keeps every value. |

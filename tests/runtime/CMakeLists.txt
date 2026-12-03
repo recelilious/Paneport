@@ -14,8 +14,10 @@ endif()
 # The harness's parts that need no host: the case files, the expected outputs and their
 # comparison, the child process, the prefixes of single mode and the result of its runs.
 add_library(paneport_harness_core STATIC
+    harness/address_map.c
     harness/case_file.c
     harness/child.c
+    harness/crash_copy.c
     harness/expected.c
     harness/prefix.c
     harness/run_result.c
@@ -34,15 +36,13 @@ if(PANEPORT_SANITIZERS)
     target_link_options(paneport_trap PRIVATE -fno-sanitize=all)
 endif()
 
-# The harness, which in single mode is the process's main executable and runs Wine's code, so it
-# is linked as built against the macOS 12 SDK, as Wine's loader is: macOS keeps x18, which holds
-# the TEB, only for such a main executable (sections 2.1 and 9). The test presets build it only to
-# compile and analyze it.
+# The harness, which in single mode is the process's main executable and runs Wine's code. It is
+# linked with the SDK that builds it, as an app is, so macOS zeroes x18 on every return to user
+# mode, as iOS does: the forks keep the TEB pointer in the thread's TSD, and a use of x18 that
+# is left in a PE module or in generated code fails the cases (runtime-ios.md section 6). The
+# test presets build it only to compile and analyze it.
 add_executable(paneport_harness harness/main.c harness/single_child.c)
 target_link_libraries(paneport_harness PRIVATE paneport_harness_core paneport_host paneport_trap)
-if(PANEPORT_HARNESS)
-    target_link_options(paneport_harness PRIVATE "LINKER:-platform_version,macos,12.0,12.0")
-endif()
 
 if(PANEPORT_TESTS)
     # One test program per part, with one CTest case per check, as in tests/native, whose
@@ -75,6 +75,9 @@ if(PANEPORT_TESTS)
         output_and_exit_code input_is_empty directory_is_used timeout_ends_the_group
         signal_reported output_cut_at_the_limit errors_keep_their_tail errors_cut_on_the_last_read
         leftover_does_not_hold missing_program)
+    paneport_harness_test(test_crash_copy CASES
+        record_kept_with_run_number summary_decoded stale_record_cleared no_record_no_file
+        odd_sized_record_kept)
     paneport_harness_test(test_files CASES cases_are_valid expected_outputs_are_valid)
     target_compile_definitions(test_files PRIVATE
         "PP_REPOSITORY_ROOT=\"${PANEPORT_REPOSITORY_ROOT}\"")

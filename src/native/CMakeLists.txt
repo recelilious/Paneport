@@ -52,6 +52,7 @@ if(PANEPORT_SANITIZERS)
 endif()
 
 set(PANEPORT_HOST_SOURCES
+    host/address_space.c
     host/crash_record.c
     host/crash_record_writer.c
     host/device.c
@@ -85,7 +86,8 @@ else()
     list(APPEND PANEPORT_HOST_SOURCES host/jit/jit_backend_macos.c)
 endif()
 set(PANEPORT_HOST_TEST_SOURCES
-    host/signal_harness.c host/signal_harness_handler.c host/test_exports.c)
+    host/jit/jit_layout_probe.c host/signal_harness.c host/signal_harness_handler.c
+    host/test_exports.c)
 
 find_package(Threads REQUIRED)
 

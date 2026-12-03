@@ -92,6 +92,9 @@ paneport_native_test(test_jit_mapping CASES
     alias_is_coherent no_view_is_writable_and_executable writable_executable_is_found
     commands_per_region pool_of_a_title pool_limited_to_an_eighth below_the_minimum_fails
     region_refused_fails debugger_lost_fails)
+paneport_native_test(test_address_map CASES
+    writable_executable_pages_are_counted writable_maximum_of_a_pool_view_is_counted
+    walk_finds_a_writable_executable_page)
 paneport_native_test(test_jit_probe CASES
     probed_offsets healthy_pool_passes fault_on_first_page fault_on_last_page
     fault_on_interval_page fault_off_the_probed_pages routine_of_another_page_fails
@@ -124,15 +127,21 @@ paneport_native_test(test_session CASES
     quick_program_still_started a_flood_of_lines_loses_none exit_waits_for_the_last_line
     four_threads_at_most stopping_session_gets_no_thread unfinished_start_fails_the_launch
     late_start_check_ends_the_process start_accepts_the_providers_ready_state
+    fork_receives_the_pools_regions fork_receives_no_region_without_a_pool
     shutdown_refused_while_a_session_runs shutdown_collects_a_session_that_ended
-    load_failure_counts_as_run configuration_checks
+    load_failure_counts_as_run configuration_checks session_sets_the_template_user
+    session_keeps_the_callers_other_variables session_keeps_the_callers_user
+    install_layout_names_no_folder
+    framework_layout_names_the_folders runtime_folder_may_end_in_slashes
     wrong_thread)
 target_compile_definitions(test_session PRIVATE "FAKE_FORK_PATH=\"$<TARGET_FILE:fake_wine_fork>\"")
 add_dependencies(test_session fake_wine_fork)
 paneport_native_test(test_guest_output CASES
     every_chunking_gives_the_same_lines piece_ends_at_a_character carriage_returns
     empty_lines_and_the_end wake_ends_a_reader_whose_pipes_stay_open
-    woken_reader_takes_at_most_64_kib nul_bytes_become_replacements)
+    woken_reader_takes_at_most_64_kib nul_bytes_become_replacements
+    a_long_line_splits_into_marked_pieces long_line_pieces_reach_the_callback_marked
+    a_burst_reports_the_dropped_lines normal_output_loses_nothing)
 
 # The main-thread rule of the shipped builds, on the host that src/native/CMakeLists.txt builds
 # without the test exports and without PANEPORT_TEST_BUILD.

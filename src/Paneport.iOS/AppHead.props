@@ -83,6 +83,32 @@ SPDX-License-Identifier: MIT
   </ItemGroup>
 
   <!--
+  The Wine runtime (C-0009 section 4, docs/design/runtime-ios.md section 2): each Unix library of
+  the Wine fork as a framework in Frameworks/, and wine/ with the PE modules and the NLS files.
+  eng/mac/package-wine-frameworks.sh lays them out in build/wine-bundle, which the ios job fills
+  from the caches of the forks' builds before the app is built. They are bundle resources, not
+  native references: the app loads them with dlopen and links none, so they are in the bundle and
+  never in the executable's load commands. eng/mac/sign-adhoc.sh signs the frameworks with the
+  others. Outside CI the folder may be missing, and the app then builds without the runtime; in CI
+  the build fails without it.
+  -->
+  <PropertyGroup>
+    <PaneportWineBundleDir Condition="'$(PaneportWineBundleDir)' == ''">$(MSBuildThisFileDirectory)../../build/wine-bundle</PaneportWineBundleDir>
+  </PropertyGroup>
+
+  <ItemGroup Condition="Exists('$(PaneportWineBundleDir)/Frameworks') And Exists('$(PaneportWineBundleDir)/wine')">
+    <BundleResource Include="$(PaneportWineBundleDir)/Frameworks/**"
+                    Link="Frameworks/%(RecursiveDir)%(Filename)%(Extension)" />
+    <BundleResource Include="$(PaneportWineBundleDir)/wine/**"
+                    Link="wine/%(RecursiveDir)%(Filename)%(Extension)" />
+  </ItemGroup>
+
+  <Target Name="PaneportRequireWineBundle" BeforeTargets="BeforeBuild"
+          Condition="'$(GITHUB_ACTIONS)' == 'true' And !Exists('$(PaneportWineBundleDir)/Frameworks/wine_ntdll.framework/wine_ntdll')">
+    <Error Text="The app embeds the Wine runtime, and $(PaneportWineBundleDir) holds none. Run eng/mac/package-wine-frameworks.sh first." />
+  </Target>
+
+  <!--
   The build stamp of Diagnostics (ios-app-head.md section 6), as values of the runtime's
   configuration, which AppContext.GetData reads; the trimmer of iOS builds removes every
   AssemblyMetadataAttribute, so assembly metadata would be lost (IL2045). CI passes the

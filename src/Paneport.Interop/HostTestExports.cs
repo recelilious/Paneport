@@ -116,6 +116,23 @@ public static unsafe class HostTestExports
     }
 
     /// <summary>
+    /// Logs a line with a source, a process and the flags and dropped-line count that version 1.5 appended
+    /// (<c>pp_test_log_with_flags</c>, version 1.5).
+    /// </summary>
+    /// <param name="level">How important the line is.</param>
+    /// <param name="source">Where the line comes from.</param>
+    /// <param name="process">The handle of the process that the line names, or 0.</param>
+    /// <param name="flags">What more the line says.</param>
+    /// <param name="droppedLines">The count that a <see cref="HostLogMarks.Dropped"/> line carries.</param>
+    /// <param name="text">The line; the host cuts a line that is too long.</param>
+    public static void LogWithFlags(
+        HostLogLevel level, HostLogSource source, ulong process, HostLogMarks flags, ulong droppedLines, string text)
+    {
+        ArgumentNullException.ThrowIfNull(text);
+        HostCalls.Check(NativeMethods.TestLogWithFlags((int)level, (uint)source, process, (uint)flags, droppedLines, text));
+    }
+
+    /// <summary>
     /// Copies a text into host memory and back, freeing the host's copy with <c>pp_free</c>
     /// (<c>pp_test_duplicate_text</c>).
     /// </summary>
@@ -208,4 +225,40 @@ public static unsafe class HostTestExports
     /// </summary>
     /// <param name="ready">True for ready.</param>
     public static void SetJitReady(bool ready) => HostCalls.Check(NativeMethods.TestJitSetReady(ready ? (byte)1 : (byte)0));
+
+    /// <summary>
+    /// Runs one layout probe on the last region of the JIT code pool
+    /// (<c>pp_test_jit_layout_probe</c>, version 1.6): 1 replaces a range in the middle of the region
+    /// by ordinary memory, 2 maps a prepared page a second time, 3 makes a prepared page writable
+    /// and executable again. A probe changes the pool for good. Any thread, one call at a time.
+    /// </summary>
+    /// <param name="probe">The probe, 1 to 3.</param>
+    /// <returns>
+    /// The outcome, 0 for passed, 1 for a step that the system refused, 2 for a fault and 3 for a
+    /// wrong value; and its detail, the system's result, the signal or the value.
+    /// </returns>
+    public static (uint Outcome, long Detail) RunJitLayoutProbe(uint probe)
+    {
+        uint outcome = 0;
+        long detail = 0;
+        HostCalls.Check(NativeMethods.TestJitLayoutProbe(probe, &outcome, &detail));
+        return (outcome, detail);
+    }
+
+    /// <summary>
+    /// Walks the address map of the process and logs it through the host's log
+    /// (<c>pp_test_log_address_map</c>, version 1.6). Any thread.
+    /// </summary>
+    /// <param name="limit">Where the count of free addresses ends, or 0 for the end of the map.</param>
+    /// <returns>
+    /// The free addresses from 4 GiB up to the limit, in bytes, and the executable pages that lie
+    /// neither in the JIT code pool nor in an image nor in the system's shared memory.
+    /// </returns>
+    public static (ulong FreeBytes, ulong OtherExecutablePages) LogAddressMap(ulong limit)
+    {
+        ulong freeBytes = 0;
+        ulong otherExecutablePages = 0;
+        HostCalls.Check(NativeMethods.TestLogAddressMap(limit, &freeBytes, &otherExecutablePages));
+        return (freeBytes, otherExecutablePages);
+    }
 }

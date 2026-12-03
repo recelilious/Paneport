@@ -69,7 +69,7 @@ say "$(bison --version | head -n 1); $(flex --version)"
 # side's CROSSCFLAGS (C-0005 section 3). The header's SHA-256 is written here, so that the
 # runtime job's cache key, which covers this script, follows the header.
 bridge_header="$repo/src/native/include/paneport/wine_bridge.h"
-bridge_sha256=a596fa9b01753dc863e6a847f411957c2a3fba683506b1b431e5416bf8700c52
+bridge_sha256=dc16b791fe090d8e568b520590c7f47c01334c34f62fc1523cba8d07d0842e4a
 [ "$(shasum -a 256 "$bridge_header" | cut -d ' ' -f 1)" = "$bridge_sha256" ] \
     || fail "src/native/include/paneport/wine_bridge.h has changed: write its new SHA-256 into \
 bridge_sha256 in this script, so that the cache of the Wine build follows it."
@@ -77,17 +77,29 @@ case $repo in
     *[[:space:]]*) fail "the repository's path holds a space, which Wine's CFLAGS cannot carry." ;;
 esac
 
+# The checks of the PE modules below are a script of their own, which build-fex.sh runs too. Its
+# SHA-256 is written here for the same reason as the bridge header's: a build that passed an
+# older check must not be restored from the cache.
+pe_check="$repo/eng/mac/check-pe-modules.sh"
+pe_check_sha256=22cb98cb633109352e152e002c94fd3aa3530550431ed0e8497cfc69e9da1598
+[ "$(shasum -a 256 "$pe_check" | cut -d ' ' -f 1)" = "$pe_check_sha256" ] \
+    || fail "eng/mac/check-pe-modules.sh has changed: write its new SHA-256 into pe_check_sha256 \
+in this script and in eng/mac/build-fex.sh, so that the caches of the fork builds follow it."
+
 rm -rf "$work" "$install"
 mkdir -p "$work"
 cd "$work"
 
 # Only what macOS itself provides is used, so the build is the same on every Mac: the optional
 # libraries that would come from Homebrew or similar are left out, and Wine builds its bundled
-# copies of the libraries that its PE side needs. The tests of Wine are not built.
+# copies of the libraries that its PE side needs. The tests of Wine are not built. The Unix
+# libraries keep room in their headers for longer install names, because the harness's case of
+# the app's layout renames them (eng/mac/package-wine-frameworks.sh).
 started=$(date +%s)
 say "configuring"
 if ! "$source/configure" --prefix="$install" --enable-archs=arm64ec,aarch64,i386 \
     --with-mingw=clang --disable-tests CFLAGS="-g -O2 -I$repo/src/native/include" \
+    LDFLAGS="-Wl,-headerpad_max_install_names" \
     --without-alsa --without-capi --without-cups --without-dbus --without-ffmpeg \
     --without-fontconfig --without-freetype --without-gettext --without-gettextpo \
     --without-gphoto --without-gnutls --without-gssapi --without-gstreamer --without-hwloc \
@@ -147,9 +159,11 @@ done
 say "bin/wineserver.so exports the five entry points of single-process mode"
 
 # bin/wine is Wine's launcher, which execs the loader in lib/wine/aarch64-unix as the program's
-# process. macOS kills an arm64 executable whose segments are not aligned to its 16 KiB pages,
-# and keeps x18, which holds the Windows TEB, only for a main executable that names the macOS 12
-# SDK or an older one (docs/design/runtime-macos-harness.md section 2.1).
+# process. macOS kills an arm64 executable whose segments are not aligned to its 16 KiB pages.
+# It zeroes x18 on every return to user mode, as iOS does, unless the main executable names the
+# macOS 12 SDK or an older one. The loader must not name such an SDK: the fork keeps the TEB
+# pointer in the thread's TSD, and the cases of multi mode must run under the rule of the device,
+# so that a use of x18 that is left in a PE module shows (docs/design/runtime-ios.md section 6).
 for loader in "$install/bin/wine" "$install/lib/wine/aarch64-unix/wine"; do
     [ -f "$loader" ] || fail "${loader#"$install/"} is missing."
     name=${loader#"$install/"}
@@ -166,8 +180,11 @@ for loader in "$install/bin/wine" "$install/lib/wine/aarch64-unix/wine"; do
     say "$name: SDK version ${sdk:-unknown}, $misaligned segments not aligned to 16 KiB"
     [ "$misaligned" -eq 0 ] || fail "$name has segments that macOS will not map."
 done
-[ -n "$sdk" ] && [ "${sdk%%.*}" -le 12 ] \
-    || fail "lib/wine/aarch64-unix/wine names SDK ${sdk:-unknown}, so macOS will not keep x18."
+case ${sdk%%.*} in
+    '' | *[!0-9]*) fail "vtool shows no SDK version of lib/wine/aarch64-unix/wine." ;;
+esac
+[ "${sdk%%.*}" -ge 13 ] \
+    || fail "lib/wine/aarch64-unix/wine names SDK $sdk, so macOS would keep x18 for it, which iOS never does."
 
 # S4.2.2: every module that the build made for a PE architecture is installed in that
 # architecture's folder, and a sample of modules has the machine type of its folder. The folders
@@ -233,4 +250,15 @@ for arch in aarch64-windows i386-windows; do
     done
 done
 [ "$problems" -eq 0 ] || fail "the installed PE modules are incomplete or of the wrong machine type; see above."
+
+# S4.4.5: no native PE module names x18 or has a TLS directory, since iOS zeroes x18 and the
+# fork keeps the TEB pointer in the thread's TSD (docs/design/runtime-ios.md section 6). The one
+# function that is allowed saves x18 with the other registers of a context. And no object,
+# archive or module holds the symbol of FFmpeg's crc.S for ARM64, which is under the GPL and
+# which the fork leaves out (docs/design/runtime-macos-harness.md section 10).
+checked=$(date +%s)
+"$pe_check" --allow 'ntdll.dll:RtlCaptureContext' \
+    --forbid-symbol ff_crc32_aarch64 --objects "$work" "$install/lib/wine/aarch64-windows" \
+    || fail "the PE modules failed the checks of eng/mac/check-pe-modules.sh; see above."
+say "checked the native PE modules in $(($(date +%s) - checked)) s"
 say "ready"

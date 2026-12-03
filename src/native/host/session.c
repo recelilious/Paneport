@@ -20,10 +20,13 @@
 #include <time.h>
 #include <unistd.h>
 
+#include "address_space.h"
 #include "error.h"
 #include "event_thread.h"
 #include "guest_output.h"
 #include "host_state.h"
+#include "jit/jit_machine.h"
+#include "jit/jit_provider.h"
 #include "jit_state.h"
 #include "log.h"
 #include "paneport/host.h"
@@ -445,6 +448,29 @@ static void output_ended(uint64_t process) {
     (void)pthread_mutex_unlock(&s_session.mutex);
 }
 
+// Lists the pool's regions for the fork, without the dispatcher's handles, which stay with the
+// host. The registry is complete, and no longer changes, only in the provider's ready state; a
+// test build that reports ready without a pool lists nothing, and the fork then maps its
+// translator's code as it does without a pool.
+static int32_t bridge_get_jit_pool(pp_wine_jit_region_t *regions, uint32_t capacity,
+                                   uint32_t *count) {
+    if (count == NULL || (regions == NULL && capacity > 0U)) {
+        return PP_WINE_E_INVALID_ARGUMENT;
+    }
+    pp_jit_pool_region_t pool[PP_JIT_MAX_REGIONS];
+    uint32_t pool_count = 0U;
+    if (pp_jit_is_ready()) {
+        pp_jit_pool_copy(pool, PP_JIT_MAX_REGIONS, &pool_count);
+    }
+    for (uint32_t index = 0U; index < pool_count && index < capacity; index++) {
+        regions[index].exec_address = pool[index].exec_address;
+        regions[index].write_address = pool[index].write_address;
+        regions[index].size = pool[index].size;
+    }
+    *count = pool_count;
+    return PP_WINE_OK;
+}
+
 // The table that the fork receives; it stays valid until the process ends.
 static const pp_wine_bridge_t k_bridge = {
     .struct_size = (uint32_t)sizeof(pp_wine_bridge_t),
@@ -458,6 +484,7 @@ static const pp_wine_bridge_t k_bridge = {
     .set_guest_fault_handler = bridge_set_guest_fault_handler,
     .process_started = bridge_process_started,
     .process_exited = bridge_process_exited,
+    .get_jit_pool = bridge_get_jit_pool,
 };
 
 // --- Checks of the arguments -------------------------------------------------------------------
@@ -576,6 +603,97 @@ static bool find_entry(void *library, const char *name, void *entry, size_t size
     return true;
 }
 
+// Whether the file at path exists and is a regular file.
+static bool is_regular_file(const char *path) {
+    struct stat status;
+    if (stat(path, &status) != 0) {
+        return false;
+    }
+    return S_ISREG(status.st_mode) != 0;
+}
+
+// Writes "<first>/<second>" into out, which holds size bytes; false when it does not fit.
+static bool join_paths(char *out, size_t size, const char *first, const char *second) {
+    const int length = snprintf(out, size, "%s/%s", first, second);
+    if (length <= 0) {
+        return false;
+    }
+    return (size_t)length < size;
+}
+
+bool pp_wine_find_runtime(const char *runtime_folder, pp_wine_runtime_t *runtime) {
+    memset(runtime, 0, sizeof *runtime);
+    // The folder without trailing slashes, which a caller may leave on it.
+    char folder[PATH_MAX];
+    const int copied = snprintf(folder, sizeof folder, "%s", runtime_folder);
+    if (copied <= 0 || (size_t)copied >= sizeof folder) {
+        return false;
+    }
+    size_t length = (size_t)copied;
+    while (length > 1U && folder[length - 1U] == '/') {
+        length--;
+    }
+    folder[length] = '\0';
+
+    // The framework layout: the runtime folder is the bundle's wine/, and the frameworks are in
+    // the Frameworks/ beside it.
+    const char *slash = strrchr(folder, '/');
+    if (slash != NULL) {
+        const int parent_length = (int)(slash - folder);
+        const int written = snprintf(runtime->unix_folder, sizeof runtime->unix_folder, "%.*s/%s",
+                                     parent_length, folder, PP_WINE_FRAMEWORKS_FOLDER);
+        if (written > 0 && (size_t)written < sizeof runtime->unix_folder &&
+            join_paths(runtime->library, sizeof runtime->library, runtime->unix_folder,
+                       PP_WINE_FRAMEWORK_LIBRARY) &&
+            is_regular_file(runtime->library)) {
+            const int kept = snprintf(runtime->pe_folder, sizeof runtime->pe_folder, "%s", folder);
+            if (kept <= 0 || (size_t)kept >= sizeof runtime->pe_folder ||
+                !join_paths(runtime->nls_folder, sizeof runtime->nls_folder, folder, "nls")) {
+                return false;
+            }
+            runtime->framework_layout = true;
+            return true;
+        }
+    }
+
+    // The install layout: the runtime folder is a Wine install.
+    memset(runtime, 0, sizeof *runtime);
+    if (!join_paths(runtime->library, sizeof runtime->library, folder,
+                    PP_WINE_INSTALL_LIBRARY_PATH)) {
+        return false;
+    }
+    return is_regular_file(runtime->library);
+}
+
+// The user name that the template prefix holds (docs/design/runtime-ios.md section 7): the Wine
+// fork takes the name of the user's profile folder from USER (set_home_dir), and the device's own
+// account would name a folder that the template does not have.
+#define PP_DEFAULT_USER "USER=paneport"
+
+// Copies the caller's environment block into out and adds USER=paneport to it, unless the caller
+// names USER itself. The block was checked: it ends with an empty string within
+// PP_ENVIRONMENT_MAX bytes, and out holds that and the added entry. HOME is left as it is: the
+// fork keeps it for WINEHOMEDIR of the processes' environment and writes it into no file of the
+// prefix, since the session runs no wineboot.
+static void build_environment(const char *block, char *out) {
+    size_t length = 0U;
+    bool has_user = false;
+    if (block != NULL) {
+        while (block[length] != '\0') {
+            if (strncmp(block + length, "USER=", 5U) == 0) {
+                has_user = true;
+            }
+            length += strlen(block + length) + 1U;
+        }
+        memcpy(out, block, length);
+    }
+    if (!has_user) {
+        memcpy(out + length, PP_DEFAULT_USER, sizeof PP_DEFAULT_USER);
+        length += sizeof PP_DEFAULT_USER;
+    }
+    out[length] = '\0';
+}
+
 PP_EXPORT pp_status_t pp_session_start(const pp_session_config_t *config) {
     pp_error_clear();
     pp_status_t status = pp_host_check_main_call("pp_session_start");
@@ -619,15 +737,13 @@ PP_EXPORT pp_status_t pp_session_start(const pp_session_config_t *config) {
     if (status != PP_OK) {
         return status;
     }
-    char library_path[PATH_MAX];
-    const int length = snprintf(library_path, sizeof library_path, "%s/%s", config->runtime_folder,
-                                PP_WINE_LIBRARY_PATH);
-    struct stat library_status;
-    if (length <= 0 || (size_t)length >= sizeof library_path ||
-        stat(library_path, &library_status) != 0 || !S_ISREG(library_status.st_mode)) {
+    pp_wine_runtime_t runtime;
+    if (!pp_wine_find_runtime(config->runtime_folder, &runtime)) {
         return pp_error_set(PP_E_INVALID_ARGUMENT,
-                            "pp_session_start needs a runtime folder that holds %s.",
-                            PP_WINE_LIBRARY_PATH);
+                            "pp_session_start needs a runtime folder that holds %s, or whose "
+                            "neighbor folder %s holds %s.",
+                            PP_WINE_INSTALL_LIBRARY_PATH, PP_WINE_FRAMEWORKS_FOLDER,
+                            PP_WINE_FRAMEWORK_LIBRARY);
     }
 
     (void)pthread_mutex_lock(&s_session.mutex);
@@ -641,7 +757,7 @@ PP_EXPORT pp_status_t pp_session_start(const pp_session_config_t *config) {
     (void)pthread_mutex_unlock(&s_session.mutex);
 
     // The runtime stays loaded until the process ends: its threads and state outlive the session.
-    void *library = dlopen(library_path, RTLD_NOW | RTLD_LOCAL);
+    void *library = dlopen(runtime.library, RTLD_NOW | RTLD_LOCAL);
     if (library == NULL) {
         // dlerror names the path, which the host never logs.
         return fail_started_session(pp_error_set(PP_E_IO, "The Wine runtime could not be loaded."));
@@ -668,11 +784,33 @@ PP_EXPORT pp_status_t pp_session_start(const pp_session_config_t *config) {
     s_session.query = query;
     (void)pthread_mutex_unlock(&s_session.mutex);
 
+    // The range that pp_init reserved at the preferred base of an EXE goes to the fork, which
+    // keeps it for the session's main image; a list without it is empty. The fork reads the
+    // end of the address space from the system and takes its default budget for the
+    // session's window of addresses, unless a test set them.
+    struct wine_paneport_reservation reservations[2] = {{0U, 0U}, {0U, 0U}};
+    (void)pp_address_space_reservation(&reservations[0].address, &reservations[0].size);
+    uint64_t address_limit = 0U;
+    uint64_t address_budget = 0U;
+#ifdef PANEPORT_TEST_BUILD
+    pp_address_space_session_limits(&address_limit, &address_budget);
+#endif
+    // The environment that the fork applies, valid until the call returns.
+    static char environment[PP_ENVIRONMENT_MAX + sizeof PP_DEFAULT_USER + 1U];
+    build_environment(config->environment, environment);
     const struct wine_paneport_session session = {
         .struct_size = (uint32_t)sizeof(struct wine_paneport_session),
         .architecture = WINE_PANEPORT_ARCH_X86_64,
         .prefix_folder = config->prefix_folder,
-        .environment = config->environment,
+        .environment = environment,
+        .address_limit = address_limit,
+        .address_budget = address_budget,
+        .reservations = reservations,
+        .layout = runtime.framework_layout ? WINE_PANEPORT_LAYOUT_FRAMEWORKS
+                                           : WINE_PANEPORT_LAYOUT_INSTALL,
+        .pe_folder = runtime.framework_layout ? runtime.pe_folder : NULL,
+        .unix_folder = runtime.framework_layout ? runtime.unix_folder : NULL,
+        .nls_folder = runtime.framework_layout ? runtime.nls_folder : NULL,
     };
     const int32_t started = start(&k_bridge, &session);
     if (started != PP_WINE_OK) {

@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: MIT
 
 using Avalonia;
+using Foundation;
 using Paneport.Core.ViewModels;
 using Paneport.DeviceTest;
 using Paneport.Steam;
@@ -61,46 +62,64 @@ internal static partial class CompositionRoot
             new AvaloniaUiDispatcher(),
             log));
 
-        developerPage = navigator => new DeveloperMenuViewModel(
-            navigator,
-            [
-                new DeveloperEntry(
-                    "Interface conformance",
-                    "Compares every struct of the host interface between the host and Paneport.Interop (C-0005 section 5).",
-                    () => DeveloperTools.InterfaceConformance(log)),
-                new DeveloperEntry(
-                    "Token store",
-                    "Writes, reads and deletes a test item in the keychain, under a key that is never the sign-in's.",
-                    () => DeveloperTools.TokenStore(keychain, log)),
-                new DeveloperEntry(
-                    "Crash record",
-                    "Writes a crash record marked as a test, which Diagnostics shows after the next launch.",
-                    () => DeveloperTools.CrashRecord(log)),
-                new DeveloperEntry(
-                    "JIT setup",
-                    "Opens the main app's JIT setup screen, which the Settings page opens too.",
-                    () => new JitSetupViewModel(services.Jit, services.Diagnostics.Device, services.Diagnostics.Memory, log)),
-                new DeveloperEntry(
-                    "JIT pool layout",
-                    "Runs the layout probes P1 to P3 on the JIT code pool and logs the address map, for the L4 evidence.",
-                    () => DeveloperTools.JitLayout(log)),
-                new DeveloperEntry(
-                    "JIT self-test",
-                    "Runs a routine of the host's own from the first page of each region of the JIT code pool, once JIT is enabled.",
-                    () => DeveloperTools.JitSelfTest(log)),
-                new DeveloperEntry(
-                    "Signal gate",
-                    "Runs the signal dispatcher's stress test for four hours, or for ten minutes, and gives the verdict of L2 step 13.",
-                    () => signalGate),
-                new DeveloperEntry(
-                    "Steam gate",
-                    "Signs in to Steam by approval, by code or by QR code, then reads licenses and app information, gets a depot key and a manifest request code, and downloads a manifest and verified chunks (L2 steps 16 to 28).",
-                    () => steamGate.Value),
-                new DeveloperEntry(
-                    "Overlay gate",
-                    "Shows a moving test pattern with an Avalonia overlay over it, for the blend, touch and frame-rate checks of L2 steps 3 to 10.",
-                    () => new OverlayGateViewModel(log)),
-            ],
-            log);
+        // One console for the life of the app, made at launch: it follows the host's lines from the start,
+        // and its output and summary stay when the tester looks elsewhere (S4.0.3).
+        var lateNavigator = new LateNavigator();
+        var console = new ConsoleViewModel(
+            new GuestSession(NSBundle.MainBundle.BundlePath, context.PrefixFolder, context.PrefixInstall),
+            services,
+            lateNavigator,
+            TimeProvider.System,
+            new AvaloniaUiDispatcher());
+
+        developerPage = navigator =>
+        {
+            lateNavigator.Shell = navigator;
+            return new DeveloperMenuViewModel(
+                navigator,
+                [
+                    new DeveloperEntry(
+                        "Console",
+                        "Runs a Windows test program in the launch's one session and shows its output, for L4.",
+                        () => console),
+                    new DeveloperEntry(
+                        "Interface conformance",
+                        "Compares every struct of the host interface between the host and Paneport.Interop (C-0005 section 5).",
+                        () => DeveloperTools.InterfaceConformance(log)),
+                    new DeveloperEntry(
+                        "Token store",
+                        "Writes, reads and deletes a test item in the keychain, under a key that is never the sign-in's.",
+                        () => DeveloperTools.TokenStore(keychain, log)),
+                    new DeveloperEntry(
+                        "Crash record",
+                        "Writes a crash record marked as a test, which Diagnostics shows after the next launch.",
+                        () => DeveloperTools.CrashRecord(log)),
+                    new DeveloperEntry(
+                        "JIT setup",
+                        "Opens the main app's JIT setup screen, which the Settings page opens too.",
+                        () => new JitSetupViewModel(services.Jit, services.Diagnostics.Device, services.Diagnostics.Memory, log)),
+                    new DeveloperEntry(
+                        "JIT pool layout",
+                        "Runs the layout probes P1 to P3 on the JIT code pool and logs the address map, for the L4 evidence.",
+                        () => DeveloperTools.JitLayout(services.Host, log)),
+                    new DeveloperEntry(
+                        "JIT self-test",
+                        "Runs a routine of the host's own from the first page of each region of the JIT code pool, once JIT is enabled.",
+                        () => DeveloperTools.JitSelfTest(log)),
+                    new DeveloperEntry(
+                        "Signal gate",
+                        "Runs the signal dispatcher's stress test for four hours, or for ten minutes, and gives the verdict of L2 step 13.",
+                        () => signalGate),
+                    new DeveloperEntry(
+                        "Steam gate",
+                        "Signs in to Steam by approval, by code or by QR code, then reads licenses and app information, gets a depot key and a manifest request code, and downloads a manifest and verified chunks (L2 steps 16 to 28).",
+                        () => steamGate.Value),
+                    new DeveloperEntry(
+                        "Overlay gate",
+                        "Shows a moving test pattern with an Avalonia overlay over it, for the blend, touch and frame-rate checks of L2 steps 3 to 10.",
+                        () => new OverlayGateViewModel(log)),
+                ],
+                log);
+        };
     }
 }

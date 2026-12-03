@@ -21,6 +21,7 @@ Tests of [Paneport.Interop](../../src/Paneport.Interop/README.md), which run on 
 | `DisplayBindingTests.cs` | The display group of version 1.8 against the host test library, on the stand-in main thread: attach, resize and detach, a second attach that is busy, a resize or a detach without a layer that has no display, sizes outside the limits, and another thread, which each arrive as a `HostException` with the host's status; a made-up address stands in for the layer, which the host never touches |
 | `ManagedFaultTests.cs` | The signal gate's read through a null pointer throws a `NullReferenceException` on CoreCLR, at the smallest and the largest offset that it allows and at the gate's |
 | `SessionBindingTests.cs` | The session and process groups of version 1.4 without a session, which the host test library never runs: the five bindings answer `PP_E_NO_SESSION`, `PP_E_INVALID_ARGUMENT` or `PP_E_JIT_NOT_READY`, the JIT stand-in crosses, and a line's source and process reach the log handler |
+| `SessionOptionsTests.cs`, `StringBlockTests.cs` | The public session API: its values against `session.h`, its defaults, what it refuses before a call, the handle of a failed launch, and the environment and argument blocks byte by byte |
 
 Run them on a Mac from the repository root, once the library is built:
 

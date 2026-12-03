@@ -45,6 +45,8 @@ public sealed class PrefixInstallerTests
 
         Assert.Equal(PrefixInstallOutcome.Installed, result.Outcome);
         Assert.Equal(1, result.InstalledVersion);
+        Assert.Equal(0, result.MaterializedFiles);
+        Assert.Equal(TimeSpan.Zero, result.MaterializeTime);
         Assert.Equal("Library/Application Support/Paneport/prefixes/shared", result.PrefixFolder);
         Assert.Equal(PrefixWorkspace.Tree(workspace.Template), PrefixWorkspace.Tree(workspace.Prefix));
         Assert.Equal([PrefixNames.Shared], Directory.EnumerateDirectories(workspace.PrefixesFolder).Select(Path.GetFileName));
@@ -68,6 +70,7 @@ public sealed class PrefixInstallerTests
 
         Assert.Equal(PrefixInstallOutcome.AlreadyCurrent, result.Outcome);
         Assert.Equal(0, files.Copies);
+        Assert.Equal(0, result.MaterializedFiles);
         Assert.Equal(before, PrefixWorkspace.Tree(workspace.Prefix));
     }
 
@@ -287,6 +290,8 @@ public sealed class PrefixInstallerTests
 
         Assert.Equal(PrefixInstallOutcome.Installed, result.Outcome);
         Assert.Equal(2, files.Clones);
+        Assert.Equal(2, result.MaterializedFiles);
+        Assert.True(result.MaterializeTime >= TimeSpan.Zero);
         var tree = PrefixWorkspace.Tree(workspace.Prefix);
         Assert.Contains("drive_c/windows/system32/kernel32.dll=kernel32 v1", tree);
         Assert.Contains("drive_c/windows/syswow64/other name.dll=ntdll v1", tree);
@@ -367,6 +372,7 @@ public sealed class PrefixInstallerTests
         var result = await workspace.Install();
 
         Assert.Equal(PrefixInstallOutcome.Updated, result.Outcome);
+        Assert.True(result.MaterializedFiles > 0);
         var tree = PrefixWorkspace.Tree(workspace.Prefix);
         Assert.Contains("drive_c/windows/system32/kernel32.dll=kernel32 v2", tree);
         Assert.Contains("drive_c/windows/system32/added.dll=ntdll v2", tree);

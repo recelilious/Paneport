@@ -11,7 +11,7 @@ The domain model, the view models, the settings, the compatibility database read
 |---|---|
 | `Library/` | Titles: their identity, install state and launch path, the library service interface, and the empty library of the iOS head |
 | `Compat/` | The compatibility database core (C-0008): the typed model of title entries, the reader and writer of title files, the precedence rules and the launch rule, the bundled snapshot, the device layer store, and the database over both |
-| `Hosting/` | The runtime host interface, the host ABI version, the memory budget and iOS's thermal states; the native host's calls as an interface, the guard for functions that a later minor version added, the host adapter over them, the startup sequence and the UI dispatcher interface |
+| `Hosting/` | The runtime host interface, the host ABI version, the memory budget and iOS's thermal states; the native host's calls as an interface, the guard for functions that a later minor version added, the host adapter over them, the startup sequence and the UI dispatcher interface; and the queue that brings the host's lines and events to the UI thread in order |
 | `Steam/` | The Steam service interface and the signed-out stub that the heads use until M2.3 |
 | `Settings/` | The app settings, the locales on offer, the settings store interface, and the settings file of the device |
 | `Security/` | The secret value type, whose text form is redacted, the saved sign-in, the token store interface, and the token store over a secure-item interface that the keychain implements on the device |
@@ -23,7 +23,8 @@ The domain model, the view models, the settings, the compatibility database read
 | `Display/` | The frame statistics of the render loop: the presented times, and their summary with the median and the 1% low |
 | `Input/` | The touches of the game view and the overlay: their owner, phase and position, the observer interface, and the ledger that counts swallowed and lost touches |
 | `Jit/` | The request with which the app asks StikDebug for JIT: the URL that names StikDebug's built-in script with the app's bundle identifier and process identifier (C-0006 section 3 step 2); the JIT state, failure and status that mirror the host's; the URL opener interface; `JitFlow`, which opens StikDebug, follows the state and asks for the pool; and the list of verified iOS builds with its strict reader |
-| `ViewModels/` | The shell, its navigation and the Library, Title details, Settings, Diagnostics and JIT setup pages, made with the CommunityToolkit.Mvvm generators |
+| `Sessions/` | What the console needs of the launch's one Windows session: its interface, a program of its list, and the kinds of the host's session events (S4.0.2) |
+| `ViewModels/` | The shell, its navigation and the Library, Title details, Settings, Diagnostics, JIT setup and Console pages, made with the CommunityToolkit.Mvvm generators |
 | `AppServices.cs` | The services that an app head provides to the shell |
 | `AppStart.cs` | The start of the run, once per process: the memory timeline's first sample and timer, then the shell's first load |
 

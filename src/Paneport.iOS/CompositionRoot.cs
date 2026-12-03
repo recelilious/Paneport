@@ -123,7 +123,8 @@ internal static partial class CompositionRoot
         // The host reads the debugger flags again on every entry into the foreground, which is how the
         // app sees StikDebug attach while it was away (C-0006 section 3 step 1).
         lifecycle.EnteredForeground += (_, _) => jit.NoteForeground();
-        var context = new DeveloperContext(services, lifecycle, storage.PathOf(StorageLayout.Downloads));
+        var context = new DeveloperContext(
+            services, lifecycle, storage.PathOf(StorageLayout.Downloads), prefixes.PathOf(PrefixNames.Shared), prefixInstall);
         Func<INavigator, PageViewModel>? developerPage = null;
         AddDeveloperMenu(context, ref developerPage);
         var shell = new ShellViewModel(services, developerPage);

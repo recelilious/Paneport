@@ -10,13 +10,16 @@ Back to the [development plan](../development-plan.md).
 
 | Stage | Title | Level | Status | Branch or PR | Last session |
 |---|---|---|---|---|---|
-| L4 | First Windows program on the iPhone | Large | Planned | | |
+| L4 | First Windows program on the iPhone | Large | In progress | [#65](https://github.com/recelilious/Paneport/pull/65) | 2026-12-03 |
 | M4.1 | Forks, submodules and toolchains | Medium | Done | [#17](https://github.com/recelilious/Paneport/pull/17) | 2026-11-11 |
 | M4.2 | ARM64EC Wine with FEX on macOS | Medium | Done | [#22](https://github.com/recelilious/Paneport/pull/22) | 2026-11-22 |
 | M4.3 | Single-process Wine on macOS | Medium | Done | [#39](https://github.com/recelilious/Paneport/pull/39) | 2026-11-26 |
 | M4.4 | Runtime on iOS | Medium | Done | [#53](https://github.com/recelilious/Paneport/pull/53) | 2026-12-03 |
 | M4.5 | Shared user data for x86-64 guests | Medium | Done | [#38](https://github.com/recelilious/Paneport/pull/38) | 2026-11-24 |
-| S4.0.1 | In-app console and the Run sample program action | Small | Planned | | |
+| S4.0.1 | Safe session API of Paneport.Interop | Small | Done | [#65](https://github.com/recelilious/Paneport/pull/65) | 2026-12-03 |
+| S4.0.2 | Console in Paneport.Core and Paneport.UI | Small | Done | [#65](https://github.com/recelilious/Paneport/pull/65) | 2026-12-03 |
+| S4.0.3 | Device wiring and the check of the test programs | Small | Done | [#65](https://github.com/recelilious/Paneport/pull/65) | 2026-12-03 |
+| S4.0.4 | Evidence record template and device steps | Small | Done | [#65](https://github.com/recelilious/Paneport/pull/65) | 2026-12-03 |
 | S4.1.1 | Fork repositories and integration branches | Small | Done | [#17](https://github.com/recelilious/Paneport/pull/17) | 2026-11-11 |
 | S4.1.2 | Submodules | Small | Done | [#17](https://github.com/recelilious/Paneport/pull/17) | 2026-11-11 |
 | S4.1.3 | Toolchain pins and Mac bootstrap update | Small | Done | [#17](https://github.com/recelilious/Paneport/pull/17) | 2026-11-11 |
@@ -58,7 +61,7 @@ Back to the [development plan](../development-plan.md).
 | C-0012 gate | None. The phase 1 gate at L5 (C-0012 section 3) adds graphics, the scan for writable and executable mappings and the 10-minute run. |
 | Size | M |
 | Branch | `feat/l4-first-windows-program` |
-| Decisions needed | None new. D4 and D5 are made before M4.1. D2 (free or paid Apple account) sets the entitlement values the record states, and with them the address map the runtime gets. |
+| Decisions needed | None new. D4 and D5 are made before M4.1. D2 is the free account, so `extended-virtual-addressing` is absent, and the runtime gets the small address map. |
 
 **Goal.** Run a Windows x86-64 program inside Paneport on an iPhone 17 or 18 Pro for the first time. The Wine fork runs in single-process mode, FEX translates the program into the JIT pool that L3 proved (C-0006), and the program's console output appears in the app. Graphics come with L5. It starts after the phase 0 gates of L2, so the signal dispatcher has passed its four-hour run on the device before Wine relies on it.
 
@@ -70,40 +73,54 @@ Back to the [development plan](../development-plan.md).
 2. **First launch.** Launch the app and open the in-app console. Expected: the console reports once that the template prefix was installed into `Library/Application Support/Paneport/prefixes/` (plan section 7.4), showing the path relative to the app container only. The app stays responsive during the copy.
 3. **Run before JIT.** Tap Run sample program without enabling JIT. Expected: no session starts. The console says JIT is needed (`pp_session_start` refuses with `PP_E_JIT_NOT_READY`, C-0005 section 2) and offers the JIT setup screen of L3.
 4. **Enable JIT.** Tap Enable JIT there. Expected: the state reaches `ready` with the default pool of 512 MiB (C-0006 sections 4 and 5).
-5. **Run the sample program.** Return to the console and tap Run sample program. Expected, in order: a session-started line; the greeting naming x86-64; a CPU feature line with a vendor string and a list that includes SSE and SSE2; the checksum line, with the computed value equal to the expected value printed beside it and a throughput figure; the structured exception handling line, passed for an access violation, an integer divide by zero and a `RaiseException` call; the threads line, passed; the result line; a process-exited line with exit code 0; a session-ended line (C-0005 section 2).
+5. **Run the sample program.** Return to the console and tap Run sample program. Expected, in order: the console's own session-started line, since the host has no such event; the greeting naming x86-64; a CPU feature line with a vendor string and a list that includes SSE and SSE2; the checksum line, with the computed value equal to the expected value printed beside it and a throughput figure; the structured exception handling line, passed for an access violation, an integer divide by zero and a `RaiseException` call; the threads line, passed; the result line; a process-exited line with exit code 0; a session-ended line (C-0005 section 2).
 6. **The app survives the exit.** Open another screen and come back. Expected: the app responds and the console still shows the output. A Windows process exit is not an app exit (M4.3).
 7. **Second run.** Tap Run sample program again. Expected: refused with the relaunch message (`PP_E_SESSION_EXISTS`, C-0005 section 2). Nothing crashes.
 8. **Relaunch and run again.** Close Paneport in the app switcher, launch it, enable JIT and run the sample program. Expected: the JIT state starts at `not_debugged` (C-0006 section 1). The output matches step 5 line for line except the throughput, and the prefix is not installed again.
 9. **Another program (optional).** After one more relaunch and JIT, run `file_io.exe` from the list. Expected: every file operation passes, drive `C:` is seen, and the exit code is 0.
-10. **Record.** Note the session summary the console shows after each run (peak memory footprint, thermal states, memory limit), read the remaining values from the diagnostics page, and fill in the evidence record.
+10. **What M4.4 left to the device.** Before the first session of a launch, log the address map on the JIT pool layout page, with `max_address` and what lies at `0x140000000`. Run `threads.exe` in a launch of its own, which with the session's start is the check of the TSD. In another launch, which starts no session, run the probes P1 to P3. Note how many files the installer materialized, in what time, and the app's storage size. Expected: the [evidence record](../../evidence/2026-12-03-l4-first-program.md) has the fields.
+11. **Record.** Note the session summary the console shows after each run (peak memory footprint, thermal states, memory limit), read the remaining values from the diagnostics page, and fill in the evidence record.
 
 **Evidence record.** File `docs/evidence/YYYY-MM-DD-l4-first-program.md`, date in UTC (C-0012 section 4). The integration session writes the template; recelilious fills in the results or hands over notes. It records:
 
 - the feature (L4 First Windows program on the iPhone), the build (commit hash and app version) and the submodule commits of the Wine and FEX forks;
 - the device model identifier, and the iOS version and build;
-- the signing route (free or paid team), the sideloading tool and its version, and the values of `get-task-allow`, `com.apple.developer.kernel.increased-memory-limit` and `com.apple.developer.kernel.extended-virtual-addressing` in the installed app (C-0009 section 4);
+- the signing route (the free account, D2), the sideloading tool and its version, and the values of `get-task-allow`, `com.apple.developer.kernel.increased-memory-limit` and `com.apple.developer.kernel.extended-virtual-addressing` in the installed app (C-0009 section 4), of which the last reads absent with the free account;
 - the JIT enabler (StikDebug) and its version, whether Game Mode was active, and the memory limit read during the run;
 - the steps with expected and observed results, and these metrics: the pool size, the authorization time, the time from tapping Run to the first output line, the checksum value and throughput, and the peak memory footprint and thermal state over time (C-0011 section 1);
-- the complete console output of step 5, scrubbed, so that a later rerun can be compared with it (L10 does this);
+- the complete console output of step 5 (step 6 of the record), scrubbed, so that a later rerun can be compared with it (L10 does this);
 - scrubbed logs, the verdict, the tester as a project handle (`recelilious` or `Claude`) and the date.
 
 The record and its attachments never contain personal data or secrets: no UDID, ECID, serial number, device name, Apple ID, team identifier, application-identifier prefix, re-signed bundle identifier, Steam account name, Steam ID, IP address, access or refresh token, depot key, manifest request code, real name or local path (C-0012 section 4). The device model identifier is allowed. Screenshots are cropped to the console text. No Steam and no Valve binary is involved.
 
-**Integration session.** The L4 session starts once M4.1 to M4.4 are Done; L4 does not wait for M4.5. It builds the in-app console (S4.0.1) and wires it to the runtime: the console reads guest output and the process and session events through Paneport.Interop (C-0005 sections 1 and 2). The Run action reads `pp_jit_get_state`, offers the JIT setup screen when the state is not `ready`, then calls `pp_session_start` with the shared prefix and `pp_process_launch` for `console.exe` with output capture on. The session checks by SHA-256 that the test programs the device test flavor bundles are the files the `runtime` job ran. It runs the `dotnet`, `native`, `ios`, `runtime` and `checks` jobs, and `tools/CheckBundle.cs` confirms that the main app holds no test program. It prepares the acceptance steps and the evidence record template (C-0012 section 2), and after recelilious's run it completes the record, which recelilious merges.
+**Integration session.** The L4 session starts once M4.1 to M4.4 are Done; L4 does not wait for M4.5. It builds the in-app console (S4.0.2) and wires it to the runtime: the console reads guest output and the process and session events through Paneport.Interop (C-0005 sections 1 and 2). The Run action reads the JIT state through `AppServices.Jit`, offers the JIT setup screen when the state is not `ready`, then starts the session with the shared prefix and launches `console.exe` with output capture on, through `HostSession` of Paneport.Interop. The session checks by SHA-256 that the test programs the device test flavor bundles are the files the `runtime` job ran. It runs the `dotnet`, `native`, `ios`, `runtime` and `checks` jobs, and `tools/CheckBundle.cs` confirms that the main app holds no test program. It prepares the acceptance steps and the evidence record template (C-0012 section 2), and after recelilious's run it completes the record, which recelilious merges.
 
 **Small stages directly under this stage.**
 
+The readiness check after M4.4 found S4.0.1 too big for one Small stage, because Paneport.Interop had no public session API, so the first session split it in four. They land in one pull request.
+
 | ID | Module | Location | Independent check |
 |---|---|---|---|
-| S4.0.1 | In-app console and the Run sample program action: the program list, the button for `console.exe`, the JIT check, guest output, process and session events, the relaunch message, and a session summary (peak footprint from `pp_memory_get_budget`, thermal states from host events) | view model in `src/Paneport.Core` behind a Core session interface, view in `src/Paneport.UI`, shown only by the device test flavor in `tests/device`, which implements the interface over Paneport.Interop | Headless UI tests in `tests/Paneport.UI.Tests` with a fake session: lines keep their order, the exit code shows, `PP_E_JIT_NOT_READY` leads to the JIT setup offer, `PP_E_SESSION_EXISTS` to the relaunch message, and the summary shows the fake's highest footprint |
+| S4.0.1 | Safe session API: start, launch, read the state of, terminate and stop, with the event kinds, over the internal `SessionCalls` | `src/Paneport.Interop` | `tests/Paneport.Interop.Tests` against the host test library in the `native` job |
+| S4.0.2 | In-app console and the Run sample program action: the program list, the button for `console.exe`, the JIT check, guest output, process and session events, the relaunch message, and a session summary (peak footprint from `pp_memory_get_budget`, thermal states) | view model in `src/Paneport.Core` behind a Core session interface, view in `src/Paneport.UI` | Headless UI tests in `tests/Paneport.UI.Tests` with a fake session: lines keep their order, the exit code shows, `PP_E_JIT_NOT_READY` leads to the JIT setup offer, `PP_E_SESSION_EXISTS` to the relaunch message, and the summary shows the fake's highest footprint |
+| S4.0.3 | Device wiring: the Core session interface over Paneport.Interop, the page in the developer menu, and the SHA-256 check that the bundled test programs are the files that the `runtime` job ran | `tests/device`, `src/Paneport.iOS`, `eng/mac`, the `runtime` and `ios` jobs | The `ios` job: the simulator walk opens the page, the hashes match, and `tools/CheckBundle.cs` finds no test program in the main app |
+| S4.0.4 | Evidence record template and the device steps, with what M4.4 hands over: probes P1 to P3, the address map, `0x140000000` and the TSD self-check | `docs/evidence` | Review against this brief and C-0012 section 4; the links check |
 
 **Notes from earlier stages.**
 
-- For S4.0.1: the JIT setup page exists. `AppServices.Jit` is the one `JitFlow` of the app, whose state says whether JIT is `ready`, and the navigator opens `JitSetupViewModel` as Settings does ([app-shell.md](../app-shell.md) section 5; L3 session log of 2026-12-03).
+- For S4.0.2: the JIT setup page exists. `AppServices.Jit` is the one `JitFlow` of the app, whose state says whether JIT is `ready`, and the navigator opens `JitSetupViewModel` as Settings does ([app-shell.md](../app-shell.md) section 5; L3 session log of 2026-12-03).
 
 **Session log.**
 
-_No sessions yet._
+- **2026-12-03 (session 1).** The integration code, from main `8478171`, in [#65](https://github.com/recelilious/Paneport/pull/65).
+  - **Done.**
+    - The split of the console stage into S4.0.1 to S4.0.4.
+    - **S4.0.1.** `HostSession` of Paneport.Interop, with its options, states and event kinds ([interop.md](../interop.md) sections 3 and 4). No host function was needed.
+    - **S4.0.2.** `IGuestSession`, `HostFeed`, `ConsoleViewModel` and `ConsolePage` ([app-shell.md](../app-shell.md) sections 3 and 5). `App.axaml` has no template for the page.
+    - **S4.0.3.** The session in `tests/device`, the Console entry of the developer menu, and the check of the test programs at launch and between the `runtime` and the `ios` job. The programs are linked with `--no-insert-timestamp`, so that both jobs build the same bytes. The JIT pool layout page shows what lies at `0x140000000` and the map's last line ([ios-app-head.md](../ios-app-head.md) section 10).
+    - **S4.0.4.** The steps for the phone and the record's template: [2026-12-03-l4-first-program.md](../../evidence/2026-12-03-l4-first-program.md).
+  - **Verification.** On the workstation: the build without a warning, 887 tests of `tests/Paneport.Core.Tests`, 143 of `tests/Paneport.UI.Tests` and `dotnet format`. The iOS projects and the tests of Paneport.Interop build and run only in CI, whose runs on the final head are in [#65](https://github.com/recelilious/Paneport/pull/65). Nothing has run on a device: everything that only a device shows is **not yet verified on device**.
+  - **Left.** recelilious decides which L2 gates the device run waits for. Then the run, the filled record and the verdict.
 
 ## M4.1 Forks, submodules and toolchains
 
@@ -711,7 +728,7 @@ In:
 - The bundle check and size report (S4.4.8): `tools/CheckBundle.cs`, a C# file-based tool with a `--self-test` mode, compares a built app with `eng/bundle-layout.json`: architectures and folders of frameworks and PE modules, nothing missing or misplaced, nothing that C-0009 section 4 excludes, test programs only in the device test flavor, and a clean template. It writes a size report per component to the job summary.
 - `docs/design/runtime-ios.md`.
 
-Out: display, input and audio (M5.1, M6.1, M6.2); DXMT (M5.2); 32-bit pieces (M7.3); the in-app console itself (S4.0.1).
+Out: display, input and audio (M5.1, M6.1, M6.2); DXMT (M5.2); 32-bit pieces (M7.3); the in-app console itself (S4.0.2).
 
 **Read first.** C-0009 sections 3 and 4; C-0006 sections 1, 3, 4 and 7; C-0005 sections 1 to 4; C-0004 sections 1, 2 and 4; C-0003 sections 3, 6 and 8; C-0010 section 4; C-0011 sections 1 and 4; C-0012 sections 1 and 2. Research notes wine_on_ios.md (KQ1, KQ7 and KQ9), ios_platform_constraints.md (sections 1, 3, 4 and 5), x86_to_arm_translation.md (KQ2, KQ4 and KQ7) and process_and_memory_model.md (Q6). `docs/design/jit.md` (M3.1), `docs/design/single-process-wine.md`, `docs/design/runtime-macos-harness.md` and the design documents of M1.3.
 

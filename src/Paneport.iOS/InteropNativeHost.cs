@@ -29,7 +29,14 @@ internal sealed class InteropNativeHost : INativeHost
 
     // HostLogLevel has the values of Paneport.Core's LogLevel (interop.md section 4).
     public void SetLogHandler(Action<HostLogEntry>? handler) => Call(() => NativeHost.SetLogHandler(
-        handler is null ? null : line => handler(new HostLogEntry((LogLevel)(int)line.Level, line.ThreadId, line.Text))));
+        handler is null ? null : line => handler(new HostLogEntry(
+            (LogLevel)(int)line.Level,
+            line.ThreadId,
+            line.Text,
+            (HostLineSource)(int)line.Source,
+            line.Process,
+            line.IsContinuation,
+            line.DroppedLines))));
 
     public void SetCallbackFailureHandler(Action<Exception>? handler) => NativeHost.SetCallbackFailureHandler(handler);
 

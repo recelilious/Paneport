@@ -170,7 +170,7 @@ public sealed class PrefixInstaller : IPrefixInstaller, IDisposable
             copied.Add(entry);
         }
 
-        Materialize(template.MaterializedFiles, staging, replaceFiles: false, cancellationToken);
+        var (materializedCount, materializeTime) = Materialize(template.MaterializedFiles, staging, replaceFiles: false, cancellationToken);
 
         // The list of what the template put here goes in before the marker, so that a later update
         // removes nothing else. Then the marker, then the folder gets its name in one step: a prefix
@@ -181,7 +181,13 @@ public sealed class PrefixInstaller : IPrefixInstaller, IDisposable
         _files.WriteAllBytes(Path.Combine(staging, TemplateMarker.FileName), templateBytes);
         _files.MoveDirectory(staging, target);
         _log.Write(LogLevel.Information, LogSource, $"Installed {shown} from template version {template.Version}.");
-        return new PrefixInstallResult(PrefixInstallOutcome.Installed, shown, template.Version, template.Version);
+        return new PrefixInstallResult(
+            PrefixInstallOutcome.Installed,
+            shown,
+            template.Version,
+            template.Version,
+            MaterializedFiles: materializedCount,
+            MaterializeTime: materializeTime);
     }
 
     private PrefixInstallResult Existing(
@@ -227,17 +233,23 @@ public sealed class PrefixInstaller : IPrefixInstaller, IDisposable
             return new PrefixInstallResult(PrefixInstallOutcome.TemplateOlder, shown, template.Version, installed.Version);
         }
 
-        Update(target, template, templateBytes, cancellationToken);
+        var (materializedCount, materializeTime) = Update(target, template, templateBytes, cancellationToken);
         _log.Write(
             LogLevel.Information,
             LogSource,
             $"Updated {shown} from template version {installed.Version} to {template.Version}.");
-        return new PrefixInstallResult(PrefixInstallOutcome.Updated, shown, template.Version, template.Version);
+        return new PrefixInstallResult(
+            PrefixInstallOutcome.Updated,
+            shown,
+            template.Version,
+            template.Version,
+            MaterializedFiles: materializedCount,
+            MaterializeTime: materializeTime);
     }
 
     // Replaces what lies under the marker's folders, then rewrites the installed marker. The marker
     // is the last step, so an update that stops earlier still shows the old version and repeats.
-    private void Update(string target, TemplateMarker template, byte[] templateBytes, CancellationToken cancellationToken)
+    private (int Count, TimeSpan Time) Update(string target, TemplateMarker template, byte[] templateBytes, CancellationToken cancellationToken)
     {
         bool inScope(string path) => template.ReplaceOnUpdate.Any(folder => (path + "/").StartsWith(folder, StringComparison.Ordinal));
         var templateEntries = _files.List(_templateFolder).Where(entry => inScope(entry.Path)).ToList();
@@ -261,7 +273,7 @@ public sealed class PrefixInstaller : IPrefixInstaller, IDisposable
         }
 
         // The materialized files are copied again like the template's own, each through a temporary file.
-        Materialize(materialized, target, replaceFiles: true, cancellationToken);
+        var copied = Materialize(materialized, target, replaceFiles: true, cancellationToken);
 
         // What the previous template put here and the new one no longer has goes, and so do the
         // temporary files of an interrupted update. Nothing else under those folders is touched: the
@@ -308,6 +320,7 @@ public sealed class PrefixInstaller : IPrefixInstaller, IDisposable
         var installedMarker = Path.Combine(target, TemplateMarker.FileName);
         _files.WriteAllBytes(installedMarker + TemporarySuffix, templateBytes);
         _files.ReplaceFile(installedMarker + TemporarySuffix, installedMarker);
+        return copied;
     }
 
     // The paths that a template puts into a prefix: its entries (a folder with a trailing slash) and
@@ -349,11 +362,11 @@ public sealed class PrefixInstaller : IPrefixInstaller, IDisposable
     // Copies each materialized file from the bundle's wine folder into the prefix at root with the
     // platform's own copy, which clones on APFS where it can (to be confirmed on a device), and logs
     // how long it took. During an update a file goes through a temporary file, as the template's do.
-    private void Materialize(IReadOnlyList<MaterializedFile> files, string root, bool replaceFiles, CancellationToken cancellationToken)
+    private (int Count, TimeSpan Time) Materialize(IReadOnlyList<MaterializedFile> files, string root, bool replaceFiles, CancellationToken cancellationToken)
     {
         if (files.Count == 0)
         {
-            return;
+            return (0, TimeSpan.Zero);
         }
 
         var watch = System.Diagnostics.Stopwatch.StartNew();
@@ -376,6 +389,7 @@ public sealed class PrefixInstaller : IPrefixInstaller, IDisposable
         }
 
         _log.Write(LogLevel.Information, LogSource, $"Materialized {files.Count} files from the bundle in {watch.ElapsedMilliseconds} ms.");
+        return (files.Count, watch.Elapsed);
     }
 
     // Creates a folder or a link, or copies a file straight to its place (a first install's

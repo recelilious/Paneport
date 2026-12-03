@@ -9,12 +9,18 @@ namespace Paneport.Desktop.Fakes;
 // Stands in for the native host, which exists only on the device. The values are the ones that
 // docs/design/app-shell.md lists: the memory limit that C-0009 section 4 cites without Game Mode,
 // and a footprint and available memory that add up to it, as the host's estimate does. It reports
-// the interface version of the native host's headers, and sends no event.
+// the interface version of the native host's headers, and sends no event and no line.
 internal sealed class FakeRuntimeHost : IRuntimeHost
 {
     private const ulong BytesPerMegabyte = 1024 * 1024;
 
     public event EventHandler<HostEventInfo>? EventReceived
+    {
+        add { }
+        remove { }
+    }
+
+    public event EventHandler<IReadOnlyList<HostLogEntry>>? LinesReceived
     {
         add { }
         remove { }

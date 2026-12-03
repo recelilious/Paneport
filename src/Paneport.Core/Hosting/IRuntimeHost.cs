@@ -22,6 +22,14 @@ public interface IRuntimeHost
     event EventHandler<HostEventInfo>? EventReceived;
 
     /// <summary>
+    /// Raised on the UI thread with batches of the host's log lines, in the order the host sent them,
+    /// and in order with <see cref="EventReceived"/>: every line that the host delivered before an
+    /// event is raised before it, and the lines after it come after it. A report that lines were
+    /// dropped (<see cref="HostLogEntry.DroppedLines"/>) stands where the gap is.
+    /// </summary>
+    event EventHandler<IReadOnlyList<HostLogEntry>>? LinesReceived;
+
+    /// <summary>
     /// Gets the name of the implementation, such as a fake or the native host, so that a fake
     /// value is never mistaken for a device reading.
     /// </summary>

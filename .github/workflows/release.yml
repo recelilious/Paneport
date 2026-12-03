@@ -41,7 +41,8 @@ jobs:
     # eng/toolchain.json pins this image as macos-runner-image, and tools/CheckToolchain.cs fails
     # when the two differ (C-0009 sections 2 and 6).
     runs-on: xcode-27
-    timeout-minutes: 90
+    # A run that finds no build of the forks in the cache makes them all, Wine twice.
+    timeout-minutes: 180
     # The draft release is the only thing this job writes.
     permissions:
       contents: write
@@ -98,18 +99,33 @@ jobs:
       - name: Select the Xcode that eng/toolchain.json pins (eng/mac/select-xcode.sh)
         run: eng/mac/select-xcode.sh
 
-      - name: Check the toolchain and install the iOS workload and CMake (eng/mac/bootstrap.sh --ios)
-        run: eng/mac/bootstrap.sh --ios
+      # The keys of the runtime and ios jobs, whose builds of the forks this job restores.
+      - name: Compute the cache keys (eng/mac/cache-keys.sh)
+        id: keys
+        run: |
+          set -o pipefail
+          eng/mac/cache-keys.sh | tee -a "$GITHUB_OUTPUT"
+
+      - name: Check the toolchain and install the iOS workload, CMake and the fork tools (eng/mac/bootstrap.sh --ios --forks)
+        id: toolchain
+        run: eng/mac/bootstrap.sh --ios --forks
 
       # The tools check themselves on this runner before the job uses them (M9.1 verification).
-      - name: Self-test the notices generator, the source archiver and the package scan
+      - name: Self-test the notices generator, the source archivers, the bundle check and the package scan
         if: ${{ !cancelled() }}
         run: |
           status=0
           dotnet run tools/GenerateNotices.cs -- --self-test || status=1
           dotnet run tools/ArchiveSources.cs -- --self-test || status=1
+          eng/mac/make-source-archives.sh --self-test || status=1
+          dotnet run tools/CheckBundle.cs -- --self-test || status=1
           dotnet run tools/ScanPackage.cs -- --self-test || status=1
           exit "$status"
+
+      # The Wine fork's entry header, as in the ios job, for the builds of the host below.
+      - name: Fetch the Wine fork's entry header (eng/fetch-wine-header.sh)
+        if: ${{ !cancelled() }}
+        run: eng/fetch-wine-header.sh
 
       - name: Build the host frameworks (presets ios-device and ios-device-test)
         if: ${{ !cancelled() }}
@@ -125,6 +141,98 @@ jobs:
         run: |
           eng/mac/check-framework.sh build/native/ios-device/paneport_host.framework \
             build/native/ios-device-test/paneport_host.framework
+
+      # The Wine runtime of the app (C-0009 section 4): the PE modules, FEX's module, the template
+      # prefix and the Unix side for iOS. Each comes from the entry that the runtime or the ios job
+      # saved under the exact key of the tagged tree. A run of a tag reads only the caches of its own
+      # ref and of main, so a build that only a pull request made never reaches a release. Where an
+      # entry is missing, the same script builds the piece here. This job saves no cache.
+      - name: Restore Wine's build from the cache
+        id: wine-cache
+        if: ${{ !cancelled() }}
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: build/wine/install
+          key: ${{ steps.keys.outputs.wine }}
+
+      - name: Restore FEX's module from the cache
+        id: fex-cache
+        if: ${{ !cancelled() }}
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: build/fex/install
+          key: ${{ steps.keys.outputs.fex }}
+
+      - name: Restore the template prefix from the cache
+        id: template-cache
+        if: ${{ !cancelled() }}
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: build/prefix-template
+          key: ${{ steps.keys.outputs.template }}
+
+      - name: Restore the Unix side of Wine for iOS from the cache
+        id: wine-ios-cache
+        if: ${{ !cancelled() }}
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: build/wine-ios/unix
+          key: ${{ steps.keys.outputs.wine_ios }}
+
+      - name: Build Wine, if the cache has no build (eng/mac/build-wine.sh)
+        if: ${{ !cancelled() && steps.toolchain.outcome == 'success' && steps.wine-cache.outputs.cache-hit != 'true' }}
+        run: |
+          git submodule update --init --depth 1 external/Paneport-wine
+          eng/mac/build-wine.sh
+
+      - name: Build FEX's ARM64EC module, if the cache has none (eng/mac/build-fex.sh)
+        if: ${{ !cancelled() && steps.toolchain.outcome == 'success' && steps.fex-cache.outputs.cache-hit != 'true' }}
+        run: |
+          git submodule update --init --depth 1 external/Paneport-FEX
+          eng/mac/build-fex.sh
+
+      - name: Make the template prefix, if the cache has none (eng/mac/make-template-prefix.sh)
+        if: ${{ !cancelled() && steps.toolchain.outcome == 'success' && steps.template-cache.outputs.cache-hit != 'true' }}
+        run: eng/mac/make-template-prefix.sh
+
+      - name: Check the template prefix (eng/mac/make-template-prefix.sh --check)
+        if: ${{ !cancelled() }}
+        run: eng/mac/make-template-prefix.sh --check build/prefix-template
+
+      # As in the ios job: Wine's tools for macOS first, which the build for iOS uses.
+      - name: Build the Unix side of Wine for iOS, if the cache has none (eng/mac/build-wine-ios.sh)
+        if: ${{ !cancelled() && steps.toolchain.outcome == 'success' && steps.wine-ios-cache.outputs.cache-hit != 'true' }}
+        run: |
+          export PATH="$LLVM_MINGW/bin:$PATH"
+          git submodule update --init --depth 1 external/Paneport-wine
+          mkdir -p "$RUNNER_TEMP/wine"
+          cd "$RUNNER_TEMP/wine"
+          if ! "$GITHUB_WORKSPACE/external/Paneport-wine/configure" --enable-archs=arm64ec,aarch64,i386 \
+              --with-mingw=clang --without-freetype --disable-tests > configure.out 2>&1; then
+            tail -n 60 configure.out
+            exit 1
+          fi
+          if ! make -j"$(sysctl -n hw.ncpu)" __tooldeps__ > tools.out 2>&1; then
+            tail -n 80 tools.out
+            exit 1
+          fi
+          cd "$GITHUB_WORKSPACE"
+          eng/mac/build-wine-ios.sh --tools "$RUNNER_TEMP/wine"
+
+      - name: Lay out the Wine runtime of the app (eng/mac/package-wine-frameworks.sh)
+        id: wine-bundle
+        if: ${{ !cancelled() && steps.toolchain.outcome == 'success' }}
+        run: |
+          eng/mac/package-wine-frameworks.sh --unix build/wine-ios/unix \
+            --pe build/wine/install/lib/wine/aarch64-windows --nls build/wine/install/share/wine/nls \
+            --fex build/fex/install/libarm64ecfex.dll --identifier io.github.recelilious.paneport \
+            --strip "$LLVM_MINGW/bin/llvm-strip" --template build/prefix-template --out build/wine-bundle
+
+      - name: Check the frameworks of the Wine runtime (eng/mac/check-framework.sh)
+        if: ${{ !cancelled() && steps.wine-bundle.outcome == 'success' }}
+        run: |
+          eng/mac/check-framework.sh build/native/ios-device/paneport_host.framework \
+            build/native/ios-device-test/paneport_host.framework build/wine-bundle/Frameworks
 
       - name: Restore Paneport.iOS from its lock file
         if: ${{ !cancelled() }}
@@ -236,6 +344,12 @@ jobs:
           APP: ${{ steps.app.outputs.path }}
         run: eng/mac/check-app.sh "$APP" main
 
+      - name: Check the layout and size of the app (tools/CheckBundle.cs)
+        if: ${{ !cancelled() && steps.app.outputs.path != '' }}
+        env:
+          APP: ${{ steps.app.outputs.path }}
+        run: dotnet run tools/CheckBundle.cs -- --app "$APP" --flavor main --summary "$GITHUB_STEP_SUMMARY"
+
       # For the record of the dry run and of the release: each signature is ad hoc with no team
       # identifier, and the app's entitlements are those of Entitlements.plist (C-0009 section 6).
       - name: Show the signatures and the entitlements
@@ -298,6 +412,13 @@ jobs:
             fi
           done
           exit "$status"
+
+      # C-0009 section 6: the archive of each LGPL component that is neither this repository nor a fork,
+      # today SteamKit2, with the checks of the ios job, straight into the assets. The source archiver
+      # below fails when an archive that the mapping pins is missing there.
+      - name: Make the source archives of the LGPL components (eng/mac/make-source-archives.sh)
+        if: ${{ !cancelled() && steps.package.outputs.path != '' }}
+        run: eng/mac/make-source-archives.sh build/release/assets
 
       # S9.1.2: this repository at the tag and every submodule at its recorded revision, each
       # fetched without credentials in release mode, with the source list for the notes.

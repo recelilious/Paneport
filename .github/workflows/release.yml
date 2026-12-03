@@ -479,7 +479,8 @@ jobs:
         run: |
           set -o pipefail
           dotnet run tools/ScanPackage.cs -- --allow-list eng/release/scan-allowlist.json \
-            --entitlements src/Paneport.iOS/Entitlements.plist --build-path "$GITHUB_WORKSPACE"             --build-path "${NUGET_PACKAGES:-$HOME/.nuget/packages}" --build-path "${DOTNET_ROOT:?}" \
+            --entitlements src/Paneport.iOS/Entitlements.plist --build-path "$GITHUB_WORKSPACE" \
+            --build-path "${NUGET_PACKAGES:-$HOME/.nuget/packages}" --build-path "${DOTNET_ROOT:?}" \
             --build-path "${PANEPORT_TOOLS_DIR:-$HOME/Library/Caches/paneport-tools}" --build-path "${RUNNER_TEMP:?}" \
             --text build/release/body.md "$IPA" | tee build/release/scan.txt
 

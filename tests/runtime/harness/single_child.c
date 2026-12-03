@@ -70,6 +70,10 @@
 // The step between two counts of the presents while they settle, in nanoseconds: 50 ms.
 #define PP_CHILD_SETTLE_NANOSECONDS 50000000L
 
+// How many presents the layer must have got before the harness ends a program that paints without a
+// pause. The window's creation and its first image make fewer.
+#define PP_CHILD_REPAINTS 10U
+
 // How long pp_display_detach may take, in seconds, after the program that painted has ended.
 #define PP_CHILD_DETACH_SECONDS 5
 
@@ -765,7 +769,7 @@ static void reattach_display(run_t *run, pp_layer_host_t *layer) {
 // A case without a resize: the program paints without a pause, so that its thread nearly always
 // holds the driver's lock, and the harness ends it there. The detach must return all the same.
 static void end_painting(run_t *run, pp_layer_host_t *layer, uint64_t process) {
-    (void)expect_image(run, layer, 1U, &run->test->display, 0U);
+    (void)expect_image(run, layer, 1U, &run->test->display, PP_CHILD_REPAINTS);
     (void)expect(run, "pp_process_terminate",
                  pp_process_terminate(process, (uint32_t)run->test->exit_code), PP_OK);
     pp_event_t exited;

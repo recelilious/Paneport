@@ -233,7 +233,10 @@ int main(int argc, char **argv) {
     report_client(&run, window);
     paint(&run, window, &picture, 1U);
     if (repaint) {
+        // The harness ends the process from here on, so the result of the checks comes first.
+        (void)pp_test_finish(&run, 0);
         repaint_until_ended(window);
+        return 1;
     }
 
     if (follow) {

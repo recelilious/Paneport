@@ -9,3 +9,4 @@
 = display: mode 682x512, 60 Hz
 = window: client 2048x1536
 = window: painted 1 with 200 30 60
+= result: pass

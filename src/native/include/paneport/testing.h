@@ -330,6 +330,36 @@ PP_EXPORT pp_status_t pp_test_jit_set_ready(uint8_t ready);
  */
 PP_EXPORT pp_status_t pp_test_jit_layout_probe(uint32_t probe, uint32_t *outcome, int64_t *detail);
 
+/** The outcomes of pp_test_jit_self_test(). */
+#define PP_TEST_JIT_SELF_TEST_PASSED 0U
+#define PP_TEST_JIT_SELF_TEST_FAULTED 1U
+#define PP_TEST_JIT_SELF_TEST_WRONG_VALUE 2U
+#define PP_TEST_JIT_SELF_TEST_PROTECTION 3U
+
+/**
+ * Runs the self-test of the JIT code pool, for the device test flavor: on the first page of
+ * every region it checks that the executable view is readable and executable and the alias
+ * readable and writable, writes a small routine of the host's own through the alias, makes it
+ * visible to instruction fetches, runs it from the executable view with an argument, checks
+ * what it returns and the protections again, and wipes it with zero words. The routine adds the
+ * numbers from 1 up to an argument of its own in a loop, with a different argument and result
+ * for each region. A fault is reported and never ends the app. The test stops at the first
+ * region that fails. Version 1.7 added it.
+ *
+ * Thread rule: [any], one call at a time. Memory: none.
+ *
+ *  outcome Receives PP_TEST_JIT_SELF_TEST_PASSED, or what stopped the test:
+ *        PP_TEST_JIT_SELF_TEST_FAULTED when the routine faulted,
+ *        PP_TEST_JIT_SELF_TEST_WRONG_VALUE when it returned another value,
+ *        PP_TEST_JIT_SELF_TEST_PROTECTION when a view had the wrong protection.
+ *  detail Receives the signal of the fault, the value that the routine returned, or the
+ *        index of the region with the wrong protection; 0 for a test that passed.
+ *  regions Receives the number of regions that passed.
+ *  PP_OK; PP_E_INVALID_ARGUMENT for a NULL output; PP_E_JIT_NOT_READY without a ready pool;
+ *         PP_E_BUSY while a session runs.
+ */
+PP_EXPORT pp_status_t pp_test_jit_self_test(uint32_t *outcome, int64_t *detail, uint32_t *regions);
+
 /**
  * Walks the address map of the process and logs it through the host's log, one line for each
  * run of regions with the same protection and a last line of totals, for the evidence record

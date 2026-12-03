@@ -1,0 +1,21 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+SPDX-FileCopyrightText: 2026 recelilious and the Paneport contributors
+SPDX-License-Identifier: MIT
+-->
+<!--
+.NET methods that a dependency of ours calls and that .NET does not support on iOS, where they
+throw PlatformNotSupportedException. The trimmer replaces each body with the return of a default
+value (eng/trimming/README.md).
+-->
+<linker>
+  <assembly fullname="System.Diagnostics.Process">
+    <type fullname="System.Diagnostics.Process">
+      <!--
+      SteamKit2's SteamClient reads it in its constructor, so on iOS no client could be created.
+      The time only fills the start-time bits of its job IDs, whose sequence numbers tell them apart.
+      -->
+      <method signature="System.DateTime get_StartTime()" body="stub" />
+    </type>
+  </assembly>
+</linker>

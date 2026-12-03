@@ -1,6 +1,7 @@
 // SPDX-FileCopyrightText: 2026 recelilious and the Paneport contributors
 // SPDX-License-Identifier: MIT
 
+using Paneport.Core.Jit;
 using Paneport.Core.Logging;
 
 namespace Paneport.Core.Hosting;
@@ -64,6 +65,18 @@ public sealed class NativeRuntimeHost : IRuntimeHost
 
     /// <inheritdoc />
     public MemoryBudget GetMemoryBudget() => _host.GetMemoryBudget();
+
+    /// <inheritdoc />
+    public JitStatus GetJitStatus() => _host.GetJitStatus();
+
+    /// <inheritdoc />
+    public void SetJitEnablerOpened(bool opened) => _host.SetJitEnablerOpened(opened);
+
+    /// <inheritdoc />
+    public void NoteJitForeground() => _host.NoteJitForeground();
+
+    /// <inheritdoc />
+    public void RequestJitPool(uint sizeMiB) => _host.RequestJitPool(sizeMiB);
 
     /// <summary>
     /// Sets the host's handlers: failures and log lines go to the log, events to the UI thread.

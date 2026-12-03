@@ -1,0 +1,144 @@
+# Game View and Overlay
+
+| Author | Timestamp (UTC) |
+|---|---|
+| Claude (Anthropic), for the Paneport project | 2026-12-03T04:33Z |
+
+Back to the [design index](README.md).
+
+This document describes the two layers of the app's screen: the game view, which draws with Metal, and the transparent Avalonia view over it. It covers the view tree, who owns the Metal layer, the render loop and its statistics, the transparency, the pass-through of touches, the record of who owns each touch, and the overlay gate page with its blend check. It is the design record of stage M2.1 (S2.1.5). **Nothing in it is verified on a device yet** (C-0012 section 1 item 9); L2 steps 3 to 10 are the check.
+
+## 1. What the contracts ask
+
+- **The overlay gate** (C-0012 section 3): a transparent Avalonia view over the game view blends correctly pixel for pixel, lets touches outside its controls fall through to the game view, and routes multi-touch correctly.
+- **The fallback.** If the gate fails, recelilious decides on drawing the on-screen gamepad in the game's own Metal pass, and C-0004 changes first. This document prepares nothing for that case beyond the split of section 4, where a renderer draws what it likes.
+- **Components** (C-0004 section 2): statistics and the touch ledger are in Paneport.Core, the style, the screen's content and the pass-through decision in Paneport.UI, the views and the render loop in Paneport.iOS, and the gate page in `tests/device/`. The main app ships no test pattern.
+
+## 2. The view tree and the startup order
+
+```text
+RootViewController.View          black
+  GameView                       UIView with a CAMetalLayer, opaque
+  OverlayView : AvaloniaView     CAMetalLayer, not opaque
+    EmbeddableControlRoot        transparent by the style
+      ScreenView                 the opaque shell, or an overlay
+```
+
+There is one `AvaloniaView`, and its content never changes. `ScreenView` switches between two states:
+
+| State | What shows | Game view |
+|---|---|---|
+| Shell | The shell in a `Border` with the theme's region brush, padded by the safe area. It covers the screen. | Hidden |
+| Overlay | The overlay's content. `ScreenView` itself has no background, so it draws and catches nothing. | Visible |
+
+The order at startup matters, because `TopLevel` reads `TransparencyBackgroundFallback` when its template is applied, and `AvaloniaView` applies the template in its constructor. Later changes are ignored.
+
+1. `CompositionRoot` sets up Avalonia, which loads `App.axaml` with the style of section 5.
+2. `RootViewController.ViewDidLoad` adds the game view.
+3. Then it creates the `OverlayView` and adds it on top.
+
+## 3. Who owns the layer
+
+The game view's `CAMetalLayer` has **at most one owner at a time**. This is the rule for M5.1.
+
+- An owner takes the layer with `GameView.TakeLayer` and gives it back with `ReturnLayer`. Taking a layer that has another owner throws. Both run on the main thread.
+- **The render loop stops when its renderer detaches.** Detaching invalidates the display link, waits until the GPU has completed the last command buffer, and returns the layer. After that the loop holds no drawable and submits nothing.
+- The display driver takes the layer only then, and passes it to `pp_display_attach` (C-0005 section 2). After `pp_display_detach` it returns the layer, and a renderer may attach again.
+- An owner sets every layer property that it relies on (device, pixel format, color space, `FramebufferOnly`, drawable size) and expects nothing of the previous owner's values.
+- The game view owns the view's side: its frame, its scale and the events for a changed size. It never touches the layer's drawables.
+- What the render loop does for itself (section 4), every other owner does too: it follows `GameView.SizeChanged` and sets the drawable size after the GPU is done with the old one, it has its last command buffer scheduled before the scene deactivates and submits nothing until the scene is active again, and it detaches and returns the layer on `RootViewController.Replaced`.
+
+## 4. The render loop
+
+`RenderLoop` in Paneport.iOS drives an `IGameRenderer`. The renderer learns the size in pixels, and then encodes one frame at a time into a command buffer, for a target texture and a target time. The loop owns the device, the queue, the drawable and the presentation.
+
+- **Pacing.** One `CADisplayLink` on the main run loop, in the common modes, asks for 80 to 120 Hz and prefers 120. `CADisableMinimumFrameDurationOnPhone` allows that (C-0009 section 4). The range is a wish: Low Power Mode, heat and accessibility settings lower the rate.
+- **Pausing.** The link is paused while the game view is hidden or has no window, and from the moment the scene is deactivated until it is active again, so also under the Control Center. At that moment the loop waits until the last command buffer is scheduled, because iOS ends an app that submits work in the background.
+- **Skipping.** `NextDrawable` can wait for up to a second and return nothing. A frame without a drawable is skipped and not counted. Five in a row end the loop as a failed frame does, with a `TimeoutException`, because each one can block the main thread for a second. A frame that gets a drawable, a pause and a new `Attach` start the count again.
+- **A missing part.** `Attach` returns a message instead of throwing when the device, the queue or the layer is not available, and leaves the layer untaken. An iOS simulator may have no Metal device or no presented handlers; the loop then says so, or runs without statistics. A frame that fails detaches the renderer, logs the exception's type and raises an event. The device and the queue are made on the first `Attach`, so a launch creates neither.
+- **Objects.** Each frame disposes its drawable, command buffer and encoder wrappers, so that the pool of three drawables does not wait for the garbage collector.
+- **Color.** The layer is BGRA8Unorm with an explicit sRGB color space. Without one, Core Animation does not match the content's colors to the display. `OverlayView` sets the same space on Avalonia's layer, which Avalonia leaves unset, so both layers are converted alike. The shell's colors are then matched too, which can make them look slightly less saturated than before.
+
+**Frame statistics.** `FrameStatistics` in Paneport.Core collects the **presented time** of each drawable (`MTLDrawable.presentedTime`), not the display link's timestamps: a link's callback says when a frame was asked for, not whether it was shown. The handler runs on a thread of Metal's, so the collector locks.
+
+- A frame time is the difference between two consecutive presented times. A time of 0 means that the drawable was never shown; it counts as skipped. A pause ends the sequence, so the time spent in the background is no frame time.
+- The **median** frame rate is the reciprocal of the median frame time. With an even count, the median is the mean of the two middle values.
+- The **1% low** is the reciprocal of the mean of the slowest 1% of the frame times, with the count rounded up and at least one (C-0011 section 1 names the metric and leaves its formula open).
+
+## 5. Transparency
+
+Avalonia's Fluent theme paints the root of an embedded view with the theme's region brush, and `TopLevel` paints its fallback, white by default, behind it because the iOS platform reports no transparency level. A style in `App.axaml` for `EmbeddableControlRoot` sets `Background` and `TransparencyBackgroundFallback` to `Transparent`. Only the iOS head has such a root; the desktop head's window is not affected. The shell keeps its look through the region brush of its own `Border` (section 2).
+
+## 6. The pass-through rule
+
+`OverlayView` overrides `PointInside` and `HitTest`. Both ask one function in Paneport.UI, `TouchPassThrough.Keeps(root, point)`, which asks Avalonia's `InputHitTest` at that point:
+
+| The hit | The touch goes to |
+|---|---|
+| Nothing | The game view |
+| The root itself, or a part of the root's own template | The game view |
+| Anything else: a control, an opaque page, a popup or its light-dismiss layer | The overlay |
+
+- The hit test includes disabled controls. A tap on a disabled button must not reach the game under it.
+- Panels that only show something set `IsHitTestVisible` to false, and a container without a background catches nothing, as everywhere in Avalonia.
+- The function has no state and needs no UIKit, so headless tests cover it.
+
+## 7. Touches and who owns them
+
+UIKit chooses the view of a touch when the touch begins, and sends every later phase of that touch to the same view. That is what the research infers (`avalonia_ui_layer.md` section 3.1), and the gate confirms it. So a finger that begins on a control stays with the overlay when it leaves the control, and a finger that begins on the pattern stays with the game view. Both views set `MultipleTouchEnabled`, since a view otherwise gets only the first touch.
+
+**The ledger.** Both views report each touch, with its owner, phase and position, through one `TouchReporter`, which gives each touch a number of its own. `TouchLedger` in Paneport.Core records it from beginning to end:
+
+- **Swallowed**: the overlay received the beginning of a touch at a point that the pass-through rule gives to the game view.
+- **Lost**: a touch that changed its owner, or an open touch that a later event of UIKit no longer lists in any phase.
+- A cancelled touch has ended. A touch whose beginning was not seen, because it began before the ledger did, is ignored.
+
+Reporting costs nothing when nobody listens, and only the gate page listens for now. M6.1 takes the game view's touches for touch-to-mouse from the same place.
+
+## 8. The gate page
+
+The page is in `tests/device/OverlayGate/` and only in the device test flavor, in the developer menu. Opening it attaches the pattern to the render loop and shows the overlay; Done detaches it and returns to the shell. A controller of a scene that iOS connected again ends a run on the old one. Nothing throws out of opening the page: when a part is missing, as on a simulator without Metal, the page shows that part as text (C-0011 section 4, the simulator walk).
+
+**The pattern uses no shaders.** C-0010 section 1 does not list the Metal Shading Language, and adding a language needs a contract change. The pattern's pixels are computed on the CPU once for each size, kept in Metal buffers and copied into the drawable by blits, so `FramebufferOnly` is false while the pattern is attached. That also makes every pixel exact. It holds:
+
+- gradients that move, by a changing source offset into a periodic image;
+- a checkerboard and fine lines, which show an unwanted filter or a half-pixel shift;
+- the probe board of section 9;
+- a marker and a trail for every touch of the game view: a ring of 16 markers, which stay until the ring wraps or Reset, and a ring of 600 dots that fade. A blit cannot blend, so a round marker is copied as the spans of its rows.
+
+**The overlay** holds buttons with counters, a stick, the probe panels, a frame-rate readout, the touch log with number, owner and phase, the counters of the ledger, and the frame statistics. Readouts and probe panels take no touches. The page also records the rate of touch drags for the two owners and Avalonia's own animation rate, which are no criteria of the gate. S2.0.2 adds the memory and thermal samples and the copyable summary.
+
+The layout is a pure function of the size and the safe area. Its tests check, at iPhone sizes in both orientations, that nothing overlaps and that every probe edge falls on a whole pixel.
+
+## 9. The blend check
+
+`tools/CheckOverlayBlend.cs` checks a screenshot of the gate page (L2 step 5). `tools/Shared/OverlayBoard.cs` holds the board's geometry, colors and alphas once, for the tool, the gate page and the tests.
+
+- **The board** is a grid of square modules of a whole number of points. Four finder markers stand in its corners. Between them are bare patches, which show a veil or a tint over the game view, and patches under semi-transparent and rounded panels of the overlay, which show the blend and the fringes.
+- **The tool** finds the markers, derives the board's position and scale, and compares the pixels of each region with the expected color, `panel * alpha + patch * (1 - alpha)` on the encoded values. It prints PASS or FAIL for each region, never the file's path. Exit codes: 0 when every region passes, 1 when one fails, 2 when the file cannot be judged.
+- **PNG** is read with the .NET libraries alone, so the stage adds no dependency. Only PNG is accepted, since every other format loses pixels.
+- **The color space** is read from the file: sRGB and Display P3 are accepted, and the expected colors are converted. A file without a color space counts as sRGB, with a notice. An HDR screenshot or another space ends with exit code 2. The gate needs the SDR screenshot format in the iPhone's settings. Which profile iOS 27 embeds is not documented, so the device run confirms this.
+- **The tolerance** is 6 levels of 255 in each channel. Core Animation may blend in sRGB or in the display's space, and the public sources do not say which. The board's colors are chosen so that the two results differ by at most 3 levels, and the self-test asserts it. A blend in linear light differs by far more and fails.
+- Pixels within one pixel of a panel's edge may hold any value between the patch and the blend.
+
+The tool's self-test makes its PNG files at run time: correct blends pass; a grey veil, a tint, a white fringe and a shifted region each fail and name the region.
+
+## 10. What is not verified
+
+Until L2 has run the gate on the device, all of this is assumed from sources: that the style gives a transparent root on iOS, that Core Animation blends the two layers as section 9 expects, that UIKit honors the overrides of section 6 and keeps a touch's owner, that the loop reaches 120 Hz, and which color profile a screenshot carries.
+
+**Known limits.** Avalonia 12.1.4 delivers touch drags at about 60 Hz on ProMotion, and its display link never idles (`avalonia_ui_layer.md` section 3.1). The gate page only measures this; M6.1 chooses the stick's path. Touches near the edges of the screen can be delayed or cancelled by the system's gestures; deferring those is for M6.5.
+
+## 11. Sources
+
+Public material consulted (C-0001 section 6). Avalonia's and .NET for iOS's sources were read to learn their public API and behavior, not copied.
+
+- Avalonia 12.1.4, `AvaloniaView` and `EmbeddableControlRoot` with its Fluent theme: <https://github.com/AvaloniaUI/Avalonia/blob/12.1.4/src/iOS/Avalonia.iOS/AvaloniaView.cs> and <https://github.com/AvaloniaUI/Avalonia/blob/12.1.4/src/Avalonia.Themes.Fluent/Controls/EmbeddableControlRoot.xaml>
+- .NET for iOS, the bindings of Metal, Core Animation and UIKit: <https://github.com/dotnet/macios/tree/release/10.0.1xx/src>
+- Apple, the layer's color space and framebuffer-only textures: <https://developer.apple.com/documentation/quartzcore/cametallayer/colorspace> and <https://developer.apple.com/documentation/quartzcore/cametallayer/framebufferonly>
+- Apple, the presented time of a drawable: <https://developer.apple.com/documentation/metal/mtldrawable/presentedtime>
+- Apple, frame rates on ProMotion displays: <https://developer.apple.com/documentation/quartzcore/optimizing-iphone-and-ipad-apps-to-support-promotion-displays> and <https://developer.apple.com/documentation/quartzcore/cadisplaylink/preferredframeraterange>
+- Apple, Metal in the background: <https://developer.apple.com/documentation/metal/preparing-your-metal-app-to-run-in-the-background>
+- Apple, hit testing and touches: <https://developer.apple.com/documentation/uikit/uiview/hittest(_:with:)> and <https://developer.apple.com/documentation/uikit/handling-touches-in-your-view>
+- PNG specification, third edition: <https://www.w3.org/TR/png-3/>
+- Research note [avalonia_ui_layer.md](../research/avalonia_ui_layer.md), sections 2.1, 3.1 and 4

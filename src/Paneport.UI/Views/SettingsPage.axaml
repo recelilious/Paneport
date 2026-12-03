@@ -42,6 +42,15 @@ SPDX-License-Identifier: MIT
         <TextBlock Classes="section" Text="Steam account" />
         <TextBlock x:Name="SteamAccount" Text="{Binding SteamAccountText}" />
       </StackPanel>
+
+      <StackPanel Spacing="6">
+        <TextBlock Classes="section" Text="JIT" />
+        <TextBlock x:Name="JitState" Text="{Binding JitStateText}" TextWrapping="Wrap" />
+        <Button x:Name="OpenJitSetup"
+                HorizontalAlignment="Left"
+                Content="JIT setup"
+                Command="{Binding OpenJitSetupCommand}" />
+      </StackPanel>
     </StackPanel>
   </ScrollViewer>
 </UserControl>

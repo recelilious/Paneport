@@ -1,0 +1,25 @@
+<!--
+SPDX-FileCopyrightText: 2026 recelilious and the Paneport contributors
+SPDX-License-Identifier: MIT
+-->
+<Project>
+  <!--
+  The stubs of substitutions/ios-unsupported.xml (eng/trimming/README.md), for the iOS heads and the
+  trimmed test app. _ExtraTrimmerArgs is an internal property of the SDK, to which .NET for iOS only
+  appends. An entry that names no method fails the build (IL2007 to IL2009), and the target below
+  fails it when the trimmer got no stubs: only get_StartTime calls get_StartTimeCore, which throws
+  on iOS, so the stub takes it out of the assembly.
+  -->
+  <PropertyGroup>
+    <PaneportSubstitutions>$(MSBuildThisFileDirectory)substitutions/ios-unsupported.xml</PaneportSubstitutions>
+    <_ExtraTrimmerArgs>$(_ExtraTrimmerArgs) --substitutions "$(PaneportSubstitutions)"</_ExtraTrimmerArgs>
+  </PropertyGroup>
+
+  <Target Name="PaneportCheckSubstitutions" AfterTargets="ILLink">
+    <PropertyGroup>
+      <_PaneportLinkedProcess>$([MSBuild]::NormalizePath('$(MSBuildProjectDirectory)', '$(IntermediateLinkDir)', 'System.Diagnostics.Process.dll'))</_PaneportLinkedProcess>
+      <_PaneportStartTimeThrows Condition="Exists('$(_PaneportLinkedProcess)')">$([System.IO.File]::ReadAllText('$(_PaneportLinkedProcess)').Contains('get_StartTimeCore'))</_PaneportStartTimeThrows>
+    </PropertyGroup>
+    <Error Condition="'$(_PaneportStartTimeThrows)' == 'True'" Text="The trimmer did not stub Process.StartTime, which SteamKit2's client reads and which throws on iOS (eng/trimming/Substitutions.props)." />
+  </Target>
+</Project>

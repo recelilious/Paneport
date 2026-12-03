@@ -48,7 +48,7 @@ In single-process mode, `win32u` does not read the driver's name from the regist
 
 Every present holds the mutex. `pp_display_detach` therefore returns only when the driver has stopped using the layer, after waiting for the last command buffer. The size stays after a detach, so programs keep running; their images go nowhere until a layer is attached again. `nextDrawable` can block for up to one second, and a display call on the main thread then waits as long.
 
-**The layer's owner.** Section 3 of `game-view-and-overlay.md` (M2.1) says what every owner of the layer does. The driver and the app share it:
+**The layer's owner.** Section 3 of [game-view-and-overlay.md](game-view-and-overlay.md) (M2.1) says what every owner of the layer does. The driver and the app share it:
 
 | Rule | Who does it |
 |---|---|

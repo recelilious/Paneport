@@ -1943,15 +1943,17 @@ internal static class SelfTest
             [("Frameworks/paneport_host.framework", Rules.MissingFramework)]);
 
         // The runtime's pieces, in both flavors: a Unix library's framework, a PE module of the
-        // 64-bit folder and an NLS file.
+        // 64-bit folder and an NLS file; and the list of verified iOS builds.
         var runtime = Path.Combine(root, "todayRuntime", "Paneport.app");
         Directory.CreateDirectory(runtime);
         Write(runtime, Flavor.Main, true);
         Directory.Delete(P(runtime, "Frameworks/wine_win32u.framework"), true);
         File.Delete(P(runtime, "wine/aarch64-windows/kernelbase.dll"));
         File.Delete(P(runtime, "wine/nls/sortdefault.nls"));
+        File.Delete(P(runtime, "compat/ios-builds.json"));
         Expect("the layout file of the repository requires the runtime's pieces", runtime, Flavor.Main, layout,
             [
+                ("compat/ios-builds.json", Rules.MissingFile),
                 ("Frameworks/wine_win32u.framework", Rules.MissingFramework),
                 ("wine/aarch64-windows/kernelbase.dll", Rules.MissingModule),
                 ("wine/nls/sortdefault.nls", Rules.MissingFile),
@@ -2081,6 +2083,9 @@ internal static class SelfTest
             {
                 Put(app, $"wine/nls/{file}", "nls"u8.ToArray());
             }
+
+            // The list of verified iOS builds, which the JIT setup screen reads.
+            Put(app, "compat/ios-builds.json", "{}"u8.ToArray());
 
             WriteTemplate(app, RepositoryVersion());
         }

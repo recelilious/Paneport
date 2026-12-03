@@ -176,6 +176,10 @@ Out: keyboard, mouse, gamepad, touch and the cursor image (M6.1); several monito
 - M6.5 and M6.6: the display path and the readback at fixed points that the render-scale checks use (the L6 brief).
 - L5: the display path on the device.
 
+**Notes from earlier stages.**
+
+- M2.1 ([L2 brief](L2-phase-0-gates.md), session log of 2026-12-03): section 3 of `docs/design/game-view-and-overlay.md` is the rule for the layer. Detach the render loop, take the layer with `GameView.TakeLayer`, set every property that the driver relies on, and only then call `pp_display_attach`; after `pp_display_detach` return it with `ReturnLayer`. The game view is visible only while `RootViewController.ShowOverlay` shows an overlay. The gate page's frame statistics come from presented handlers of the drawables, which the driver has to add for its own.
+
 **Session log.**
 
 - **2026-12-03 (UTC), the stage's session.** Branch `feat/m5-1-ios-display-driver`, cut from `main` f486a02, [#63](https://github.com/recelilious/Paneport/pull/63). Wine fork: `paneport/M5.1`.
@@ -190,7 +194,7 @@ Out: keyboard, mouse, gamepad, touch and the cursor image (M6.1); several monito
   - **Fork commits.** Wine `paneport/M5.1` from 4ab3f3b to 10db107: 7ff108f for `win32u` and `ntdll`, c602580 for the driver, and 10db107, which waits for the GPU before a drawable of another size.
   - **Compile rounds.** Three runs on the throwaway branch `ci/m5-1-compile`: [47067303488](https://github.com/recelilious/Paneport/actions/runs/47067303488) compiled the changed modules, and [47069663475](https://github.com/recelilious/Paneport/actions/runs/47069663475) ran the display cases on `main`'s cached Wine with the rebuilt modules in it. The driver compiled and the cases passed without a change to the fork; only test and style findings were fixed. Then M2.1's new rule for layer owners led to 10db107 and to the cases' detach and attach, which passed in [47073679664](https://github.com/recelilious/Paneport/actions/runs/47073679664).
   - **What the checks show.** `presentedTime` was 0.000 in every image on the runner (`Apple Paravirtual device`). The cases rest on the drawable's own image and not on a screen ([display-driver.md](../display-driver.md) section 7). The screen's part is **not yet verified on device** and is step 9 of L5's device steps.
-  - **For L5.** The app's side of the layer rules of `game-view-and-overlay.md` section 3: take the layer, attach, follow `GameView.SizeChanged` with `pp_display_resize`, detach on deactivation and on `RootViewController.Replaced`, attach again when active ([display-driver.md](../display-driver.md) section 4).
+  - **For L5.** The app's side of the layer rules of [game-view-and-overlay.md](../game-view-and-overlay.md) section 3: take the layer, attach, follow `GameView.SizeChanged` with `pp_display_resize`, detach on deactivation and on `RootViewController.Replaced`, attach again when active ([display-driver.md](../display-driver.md) section 4).
   - **For M5.2.** The driver has no client surface and no Vulkan entry any more (fix round below). [display-driver.md](../display-driver.md) section 6 lists what M5.2 adds; the removed code is in the fork's history at 10db107.
   - **For M6.1.** `event.c` has `pProcessEvents` and a pipe to wake each GUI thread, which the input queue can use. The virtual monitor is in pixels, 96 DPI; a touch at a point maps to the point times the scale, times the mode's size, divided by the native size.
   - **For M6.6.** The mode list holds the native size and 3/4, 2/3, 1/2 and 1/3 of it, not 1280x720 and the like.

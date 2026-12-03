@@ -64,6 +64,7 @@
     }
   ],
   "requiredFiles": [
+    "compat/ios-builds.json",
     "wine/nls/locale.nls",
     "wine/nls/l_intl.nls",
     "wine/nls/sortdefault.nls"

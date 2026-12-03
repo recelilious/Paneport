@@ -6,7 +6,7 @@ using Avalonia.Controls;
 namespace Paneport.UI.Views;
 
 /// <summary>
-/// The Settings page: the locale for game sessions, and the Steam sign-in state.
+/// The Settings page: the locale for game sessions, the Steam sign-in state, and the JIT state with the button that opens the JIT setup page.
 /// </summary>
 /// <remarks>Its data context is a <see cref="Core.ViewModels.SettingsViewModel"/>.</remarks>
 public sealed partial class SettingsPage : UserControl

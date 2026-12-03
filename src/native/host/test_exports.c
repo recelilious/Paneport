@@ -15,6 +15,7 @@
 #include "host_state.h"
 #include "jit/jit_layout_probe.h"
 #include "jit/jit_provider.h"
+#include "jit/jit_self_test.h"
 #include "jit_state.h"
 #include "log.h"
 #include "memory_budget.h"
@@ -351,6 +352,11 @@ PP_EXPORT pp_status_t pp_test_jit_set_ready(uint8_t ready) {
 PP_EXPORT pp_status_t pp_test_jit_layout_probe(uint32_t probe, uint32_t *outcome, int64_t *detail) {
     pp_error_clear();
     return pp_jit_layout_probe(probe, outcome, detail);
+}
+
+PP_EXPORT pp_status_t pp_test_jit_self_test(uint32_t *outcome, int64_t *detail, uint32_t *regions) {
+    pp_error_clear();
+    return pp_jit_self_test(outcome, detail, regions);
 }
 
 PP_EXPORT pp_status_t pp_test_log_address_map(uint64_t limit, uint64_t *free_bytes,

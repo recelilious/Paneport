@@ -10,6 +10,7 @@ SPDX-License-Identifier: MIT
   </PropertyGroup>
 
   <ItemGroup>
+    <PackageReference Include="CommunityToolkit.Mvvm" />
     <PackageReference Include="xunit.v3" />
   </ItemGroup>
 
@@ -20,6 +21,9 @@ SPDX-License-Identifier: MIT
   <ItemGroup>
     <Compile Include="..\Shared\ProjectReferences.cs" Link="Shared\ProjectReferences.cs" />
     <Compile Include="..\Shared\Fakes\*.cs" LinkBase="Shared\Fakes" />
+    <Compile Include="../device/DeveloperAction.cs;../device/DeveloperEntry.cs;../device/DeveloperMenuViewModel.cs;../device/DeveloperToolViewModel.cs;../device/ExceptionReport.cs" LinkBase="Device" />
+    <Compile Include="..\device\OverlayGate\OverlayGateLayout.cs;..\device\OverlayGate\PixelRect.cs;..\device\OverlayGate\OverlayGatePattern.cs;..\device\OverlayGate\TouchTrail.cs;..\device\OverlayGate\BlitClip.cs;..\device\OverlayGate\MoveRateMeter.cs;..\device\OverlayGate\TouchLog.cs" LinkBase="OverlayGate\Linked" />
+    <Compile Include="..\..\tools\Shared\OverlayBoard.cs" Link="OverlayGate\Linked\OverlayBoard.cs" />
   </ItemGroup>
 
   <!--
@@ -35,6 +39,7 @@ SPDX-License-Identifier: MIT
     <None Include="..\..\compat\titles\*.json;..\..\compat\titles\README.md" LinkBase="Repository\compat\titles" CopyToOutputDirectory="PreserveNewest" />
     <None Include="..\..\docs\design\compat-db.md" Link="Repository\docs\design\compat-db.md" CopyToOutputDirectory="PreserveNewest" />
     <None Include="..\..\docs\contracts\C-0004-architecture-and-layout.md" Link="Repository\docs\contracts\C-0004-architecture-and-layout.md" CopyToOutputDirectory="PreserveNewest" />
+    <None Include="..\..\compat\ios-builds.json" Link="Repository\compat\ios-builds.json" CopyToOutputDirectory="PreserveNewest" />
     <None Include="..\..\src\Paneport.iOS\InteropNativeHost.cs" Link="Repository\src\Paneport.iOS\InteropNativeHost.cs" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
 </Project>

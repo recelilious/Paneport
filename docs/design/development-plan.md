@@ -152,7 +152,7 @@ The last column holds recelilious's answer and the date it was given. A stage se
 | D10 | Whether exporting saves to `Documents/` is enough while saves are not backed up | L7 | C-0004 section 4 open item. | Open. |
 | D11 | The paths for Direct3D 9, Direct3D 12 and 32-bit guests (FEX WoW64 or Box64) | M7.3, then after L6 | C-0004 section 2 open items. M7.3 settles 32-bit guests. | Open. |
 | D12 | Whether the device test app shares the main app's bundle identifier | M1.3 | Sharing it keeps the free account's three-app limit; recommended. | Shared (2026-10-29). |
-| D13 | How the Steam sign-in QR code is drawn | M2.3 (S2.3.10) | A QR code library registered under C-0003, or a small encoder of our own. | Open. |
+| D13 | How the Steam sign-in QR code is drawn | M2.3 (S2.3.10) | A QR code library registered under C-0003, or a small encoder of our own. | Net.Codecrete.QrCodeGenerator, a library registered by C-0003 1.7 (2026-11-21). |
 | D14 | Whether the `runtime` CI job runs on every pull request, and whether a merge waits for it | M4.2 (S4.2.6) | The brief of M4.2 leaves both to recelilious; C-0011 1.3 settles both. | Every pull request and every push to `main`, and a merge waits for it (2026-11-17). Other branch pushes skip the job, because the pull request's run covers them. Each fork build is saved to the cache as soon as it is built, so that a failing harness, a timeout or a cancelled run keeps it; the job times out after 90 minutes; and NuGet caches are saved only on `main`, because the repository's caches are limited to 10 GB and held 11 GB on 2026-11-17, mostly NuGet caches saved for each branch and pull request. The repository has no branch protection or rulesets, so a merge waits for the job by process, as for the `ios` job. A cold build of Wine takes about 30 minutes of the job (scratch run 43936699061 of M4.2). |
 
 ## 5. Stage map
@@ -183,7 +183,7 @@ The last column holds recelilious's answer and the date it was given. A stage se
 | M1.1 | macOS build environment and the iOS CI job | L1 | L0; D1, D7 | M | The `ios` CI job produces an app |
 | M1.2 | Native host skeleton and interface conformance | L1 | M1.1 | L | CTest with sanitizers; the interface conformance test |
 | M1.3 | iOS app head | L1 | M1.1, M1.2, M0.3; D3, D12 | L | The `ios` CI job produces an ad-hoc-signed `.ipa` |
-| M2.1 | Overlay gate | L2 | L1 | M | Hit-test unit tests; the device gate |
+| M2.1 | Overlay gate | L2 | M1.3 | M | Hit-test unit tests; the device gate |
 | M2.2 | Signal dispatcher | L2 | M1.2, M1.3 | L | Routing and Mach tests with CTest on macOS; the device gate |
 | M2.3 | SteamKit2 on the device | L2 | M1.3, M0.3; D13; merges after S9.1.1 | L | Unit tests with fakes; a desktop run; the device gate |
 | M2.4 | Managed exception record | L2 | M2.2, M1.3; starts after #24, #33, #37 and #44 | M | Unit tests of the record; headless UI tests of the dispatcher's entry point; CTest of the host's record of an abort; a device check |

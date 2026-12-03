@@ -13,14 +13,14 @@ Back to the [development plan](../development-plan.md).
 | L9 | First release | Large | Planned |  |  |
 | S9.0.1 | Open-source licenses screen | Small | Planned |  |  |
 | S9.0.2 | About section with version and source link | Small | Planned |  |  |
-| M9.1 | Release workflow and compliance artifacts | Medium | In progress | [#37](https://github.com/recelilious/Paneport/pull/37) | 2026-12-03 |
+| M9.1 | Release workflow and compliance artifacts | Medium | Done | [#37](https://github.com/recelilious/Paneport/pull/37) | 2026-12-03 |
 | S9.1.1 | Notices generator | Small | Done | [#30](https://github.com/recelilious/Paneport/pull/30) | 2026-11-19 |
-| S9.1.2 | Source archiver | Small | Planned |  |  |
-| S9.1.3 | Full .ipa scanner | Small | Planned |  |  |
-| S9.1.4 | Release workflow | Small | Planned |  |  |
-| S9.1.5 | Release notes template and checklist | Small | Planned |  |  |
-| S9.1.6 | Version rules | Small | Planned |  |  |
-| S9.1.7 | mingw-w64 runtime review | Small | Planned |  |  |
+| S9.1.2 | Source archiver | Small | Done | [#37](https://github.com/recelilious/Paneport/pull/37) | 2026-12-03 |
+| S9.1.3 | Full .ipa scanner | Small | Done | [#37](https://github.com/recelilious/Paneport/pull/37) | 2026-12-03 |
+| S9.1.4 | Release workflow | Small | Done | [#37](https://github.com/recelilious/Paneport/pull/37) | 2026-12-03 |
+| S9.1.5 | Release notes template and checklist | Small | Done | [#37](https://github.com/recelilious/Paneport/pull/37) | 2026-12-03 |
+| S9.1.6 | Version rules | Small | Done | [#37](https://github.com/recelilious/Paneport/pull/37) | 2026-12-03 |
+| S9.1.7 | mingw-w64 runtime review | Small | Done | [#17](https://github.com/recelilious/Paneport/pull/17) | 2026-11-11 |
 
 ## L9 First release
 
@@ -324,6 +324,10 @@ Every new file carries the SPDX lines of C-0010 section 6 or is covered by `REUS
     - `release.yml` makes the app as the `ios` job does since M4.4: the Wine runtime from the caches of `main` or built, the bundle check, and the source archives of the LGPL components (`release-engineering.md` section 9.1).
     - `eng/mac/build-wine.sh`, `eng/mac/build-wine-ios.sh` and `eng/mac/build-fex.sh` map source paths (`release-engineering.md` section 9.7).
     - The review of #37 at 32272bd found 1 medium and 5 low findings. The planted path of `eng/release/plant-scan-failures.sh` must now be found by its own hash, a release below 0.1.0 and a refused tag stop the release job at once, and `docs/releases/README.md` asks for green CI before the tag.
-    - The first full scan of the apps with the Wine runtime: 144 entries in the allow-list, each new one traced to its source but that of `libarm64ecfex.dll`, whose source the next `runtime` log must confirm; the prefix `/usr` for Wine, whose install folder was in three modules; and two more build paths, for the fork tools and the runner's temporary folder.
-  - **Left.** The dry run, its clean-up and the coverage review.
+    - The first full scan of the apps with the Wine runtime: 144 entries in the allow-list, each new one traced to its source, that of `libarm64ecfex.dll` by the `runtime` log of run 47144177866; the prefix `/usr` for Wine, whose install folder was in three modules; and two more build paths, for the fork tools and the runner's temporary folder.
+    - The coverage review found two components missing from the mapping, which its notes had left to it: the LLVM runtime libraries in `libarm64ecfex.dll`, and the mingw-w64 runtime in the test programs of the device test flavor. Both are in, with XamlX's license in Avalonia's entry, and the allow-list has the new addresses and text numbers. The notices of the device test flavor take the whole `COPYING.MinGW-w64-runtime.txt`, since the generator keeps line ranges for comments in source files; the allow-list has 222 entries.
+    - S9.1.7 was done in M4.1 ([#17](https://github.com/recelilious/Paneport/pull/17)): `docs/design/forks.md` section 9 matched the linked runtime objects to their notices, and C-0003 section 6 has the entry as Allowed since 2026-11-10.
+    - Dry run 1 on f215288 was cancelled when the coverage review found the missing components. Dry run 2, `v0.0.0-dryrun.2` on 85234c0 ([run 47159139442](https://github.com/recelilious/Paneport/actions/runs/47159139442)), passed every check of Verification step 2: the draft held the `.ipa`, `SHA256SUMS`, `THIRD_PARTY_NOTICES.md`, the license texts and the source archives of this repository, the three forks, with the submodules that a build uses inside them, and SteamKit2; the scan found nothing that the allow-list does not cover, with 211 hits excused; the coverage report attributed all 1189 files to 45 components, each with its row in C-0003 section 6, Allowed or Conditional; every uploaded asset matched `SHA256SUMS`; the `Info.plist` had 0.0.0 and build 827; and every signature was ad hoc without a team identifier, with `increased-memory-limit` as the only entitlement. Both planted failures failed the scan. Its draft and tag were deleted on 2026-12-03.
+    - Not yet verified on device: the AltStore install of the dry-run `.ipa` (Verification step 7) did not run. L9 step 13 repeats it on the complete app.
+  - **Left for recelilious, before the first public release.** Whether C-0003 section 5 names the licenses of shipped notices that it does not list, above all the BSD notice with the advertising clause in the .NET runtime's notices. `release-engineering.md` section 10 has the component and the file of each, and the recommendation.
   - **Left for later.** Before the second release, release mode compares the version and the history with the earlier release tags. The scan does not see a path or an address right behind a printable length byte in a binary (`release-engineering.md` section 9.4).

@@ -103,7 +103,7 @@ The page is in `tests/device/OverlayGate/` and only in the device test flavor, i
 - gradients that move, by a changing source offset into a periodic image;
 - a checkerboard and fine lines, which show an unwanted filter or a half-pixel shift;
 - the probe board of section 9;
-- a marker and a trail for every touch of the game view, from a ring of a fixed number of dots.
+- a marker and a trail for every touch of the game view: a ring of 16 markers, which stay until the ring wraps or Reset, and a ring of 600 dots that fade. A blit cannot blend, so a round marker is copied as the spans of its rows.
 
 **The overlay** holds buttons with counters, a stick, the probe panels, a frame-rate readout, the touch log with number, owner and phase, the counters of the ledger, and the frame statistics. Readouts and probe panels take no touches. The page also records the rate of touch drags for the two owners and Avalonia's own animation rate, which are no criteria of the gate. S2.0.2 adds the memory and thermal samples and the copyable summary.
 

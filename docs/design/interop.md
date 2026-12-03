@@ -53,6 +53,7 @@ Every binding imports one name, `NativeHost.LibraryName`, which is `@rpath/panep
 | `HostTestExports` | The exports of `paneport/testing.h`, the signal dispatcher's installed check and the stress harness of version 1.2 among them | Any |
 | `HostAbi` | `PP_ABI_VERSION_MAJOR` and `PP_ABI_VERSION_MINOR` as these bindings know them, and how to unpack and compare versions | Any |
 | `MonoRuntime.TurnOffCrashChaining()` | `mono_set_crash_chaining(FALSE)`, a function of Mono (section 2) | Main, at startup |
+| `ManagedFault.ReadThroughNull(offset)` | None: a read in managed code that always faults, for the signal gate ([signals.md](signals.md) section 9) | Any |
 
 - **Errors.** A call that fails throws `HostException` with the `HostStatus` that the host returned and the host's message, which the bindings read with `pp_last_error` on the same thread before any other call into the host can replace it.
 - **The version check.** `Initialize` reads `pp_abi_version` and throws `HostAbiMismatchException` when the host's major version differs from `HostAbi.Major`, so the .NET side refuses to start on a mismatch (C-0005 section 1). M1.3 makes the same check before it calls `Initialize`, to show its message instead of the shell.

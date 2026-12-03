@@ -17,6 +17,8 @@ public sealed class SignalGateTests
         StayedInForeground = true,
         ExceptionsThrown = 1_000_000,
         ExceptionsCaught = 1_000_000,
+        NullPointerReads = 1_000_000,
+        NullPointerReadsCaught = 1_000_000,
         GuestFaultsRaisedByMark = 500_000,
         GuestFaultsHandledByMark = 500_000,
         GuestFaultsRaisedByAddress = 400_000,
@@ -34,8 +36,20 @@ public sealed class SignalGateTests
         { "Duration", s_passing with { Duration = TimeSpan.FromHours(4) - TimeSpan.FromSeconds(1) } },
         { "Managed null references", s_passing with { ExceptionsCaught = 999_999 } },
         { "Managed null references", s_passing with { ExceptionsThrown = 0, ExceptionsCaught = 0 } },
+        { "Reads through a null pointer", s_passing with { NullPointerReadsCaught = 999_999 } },
+        { "Reads through a null pointer", s_passing with { NullPointerReads = 0, NullPointerReadsCaught = 0 } },
         { "Faults passed to the runtime", s_passing with { RuntimeFaults = 999_999 } },
         { "Faults passed to the runtime", s_passing with { RuntimeFaults = 0 } },
+
+        // More reads than exceptions, and the other way round: the faults must match the higher count.
+        {
+            "Faults passed to the runtime",
+            s_passing with { NullPointerReads = 1_000_001, NullPointerReadsCaught = 1_000_001 }
+        },
+        {
+            "Faults passed to the runtime",
+            s_passing with { ExceptionsThrown = 1_000_001, ExceptionsCaught = 1_000_001 }
+        },
         { "Guest faults by mark", s_passing with { GuestFaultsHandledByMark = 499_999 } },
         { "Guest faults by mark", s_passing with { GuestFaultsRaisedByMark = 0, GuestFaultsHandledByMark = 0 } },
         { "Guest faults by address", s_passing with { GuestFaultsHandledByAddress = 399_999 } },
@@ -56,9 +70,9 @@ public sealed class SignalGateTests
         Assert.All(result.Criteria, criterion => Assert.True(criterion.Met, criterion.Name));
         Assert.Equal(
             [
-                "Valid run", "Duration", "Managed null references", "Faults passed to the runtime",
-                "Guest faults by mark", "Guest faults by address", "Unexpected faults", "Garbage collections",
-                "Longest heartbeat gap", "Dispatcher installed",
+                "Valid run", "Duration", "Managed null references", "Reads through a null pointer",
+                "Faults passed to the runtime", "Guest faults by mark", "Guest faults by address",
+                "Unexpected faults", "Garbage collections", "Longest heartbeat gap", "Dispatcher installed",
             ],
             result.Criteria.Select(criterion => criterion.Name));
     }
@@ -93,7 +107,10 @@ public sealed class SignalGateTests
             "1,000,000 thrown, 1,000,000 caught",
             criteria.Single(item => item.Name == "Managed null references").Observed);
         Assert.Equal(
-            "1,000,000 passed, 1,000,000 thrown",
+            "1,000,000 made, 1,000,000 caught",
+            criteria.Single(item => item.Name == "Reads through a null pointer").Observed);
+        Assert.Equal(
+            "1,000,000 passed, 1,000,000 thrown, 1,000,000 reads made",
             criteria.Single(item => item.Name == "Faults passed to the runtime").Observed);
         Assert.Equal(
             "0.350 s, below 2 s to pass",

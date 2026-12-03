@@ -17,7 +17,7 @@ using Xunit;
 
 namespace Paneport.UI.Tests;
 
-// S4.0.1: the console page of the device test flavor, rendered headless over a fake session and
+// S4.0.2: the console page of the device test flavor, rendered headless over a fake session and
 // opened through the developer section, as the flavor's developer menu opens it. The main app has
 // no template for it, so each test adds one and removes it again, as ViewTemplatesTests does.
 public sealed class ConsolePageTests
@@ -215,6 +215,7 @@ public sealed class ConsolePageTests
         Assert.True(Control<Button>(page, "StopButton").IsEffectivelyEnabled);
         rig.Harness.Click(Control<Button>(page, "TerminateButton"));
         rig.Harness.Click(Control<Button>(page, "StopButton"));
+        rig.Dispatcher.RunPending();
         Assert.Equal(["Start", "Launch(console.exe)", "Terminate(7)", "Stop"], rig.Session.Calls);
         Assert.Empty(warnings.Entries);
     }
@@ -233,6 +234,7 @@ public sealed class ConsolePageTests
         rig.Fakes.Host.RaiseLines(
             new HostLogEntry(LogLevel.Information, 1, new string('x', 400), HostLineSource.GuestOutput, 7),
             new HostLogEntry(LogLevel.Information, 1, string.Join(' ', Enumerable.Repeat("a long sentence of words", 30)), HostLineSource.Runtime));
+        rig.Fakes.Host.Raise(new HostEventInfo(SessionEvents.SessionEnded, 0, 0, 0));
         rig.Session.StartFailure = new NativeHostException("JitNotReady", "x", null);
         rig.Harness.Click(Control<Button>(page, "RunSampleButton"));
         rig.Session.StartFailure = new NativeHostException("SessionExists", "A session has already run.", null);
@@ -267,12 +269,14 @@ public sealed class ConsolePageTests
         public Rig()
         {
             Application.Current!.DataTemplates.Add(_template);
-            Harness = ShellHarness.Show(Fakes, 390, 844, navigator => Console ??= new ConsoleViewModel(Session, Fakes.ToAppServices(), navigator, Fakes.Time));
+            Harness = ShellHarness.Show(Fakes, 390, 844, navigator => Console ??= new ConsoleViewModel(Session, Fakes.ToAppServices(), navigator, Fakes.Time, Dispatcher));
         }
 
         public FakeServices Fakes { get; } = new();
 
         public FakeGuestSession Session { get; } = new();
+
+        public FakeUiDispatcher Dispatcher { get; } = new();
 
         public ShellHarness Harness { get; }
 

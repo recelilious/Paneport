@@ -106,7 +106,8 @@ internal static class DeveloperTools
         log);
 
     // The walk's lines come back through the host's log, and the page shows the two that the evidence
-    // asks for. A line that the host had no room for never comes, hence the limit.
+    // asks for. The walk runs off the UI thread, where the host waits for room in its log queue; a line
+    // that the feed dropped never comes, hence the limit.
     private static async Task<string> LogAddressMapAsync(IRuntimeHost host, CancellationToken cancellationToken)
     {
         var map = new AddressMapLines();
@@ -127,7 +128,7 @@ internal static class DeveloperTools
         host.LinesReceived += follow;
         try
         {
-            var (freeBytes, otherExecutablePages) = HostTestExports.LogAddressMap(0);
+            var (freeBytes, otherExecutablePages) = await Task.Run(() => HostTestExports.LogAddressMap(0), cancellationToken);
             await Task.WhenAny(complete.Task, Task.Delay(s_mapLimit, cancellationToken));
             return string.Create(
                 CultureInfo.InvariantCulture,

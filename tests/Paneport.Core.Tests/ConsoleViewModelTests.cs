@@ -12,13 +12,14 @@ using Xunit;
 
 namespace Paneport.Core.Tests;
 
-// S4.0.1: the console page's view model over a fake session and the fake host: the output, the
+// S4.0.2: the console page's view model over a fake session and the fake host: the output, the
 // prefix, each way a run can be refused or fail, the events, and the summary of the run.
 public sealed class ConsoleViewModelTests
 {
     private readonly FakeServices _fakes = new();
     private readonly FakeGuestSession _session = new();
     private readonly FakeNavigator _navigator = new();
+    private readonly FakeUiDispatcher _dispatcher = new();
     private ConsoleViewModel? _console;
 
     private ConsoleViewModel Console => _console ??= Create();
@@ -128,6 +129,18 @@ public sealed class ConsoleViewModelTests
         _fakes.Host.RaiseLines(Out("tail", continuation: true, process: 8));
         _fakes.Host.RaiseLines(new HostLogEntry(LogLevel.Information, 1, "more", HostLineSource.GuestErrors, 8, true));
         Assert.Equal("a long line that was cut and cut again\ntail\nstderr: more", Console.Output);
+    }
+
+    // A program that never ends its line cannot grow one kept line without end.
+    [Fact]
+    public void ALineStopsGrowingAtItsBound()
+    {
+        _ = Console;
+        var piece = new string('x', 511);
+        _fakes.Host.RaiseLines([Out(piece), .. Enumerable.Range(0, 19).Select(_ => Out(piece, continuation: true))]);
+
+        var lines = Console.Output.Split('\n');
+        Assert.Equal([8 * 511, 8 * 511, 4 * 511], lines.Select(line => line.Length));
     }
 
     [Fact]
@@ -345,6 +358,7 @@ public sealed class ConsoleViewModelTests
         Ready();
         _session.CompletePrefix();
         await Console.RunSampleCommand.ExecuteAsync(null);
+        _fakes.Host.Raise(Event(SessionEvents.SessionEnded));
         _fakes.Host.JitStatus = new JitStatus { State = JitState.Failed };
         _session.StartFailure = new NativeHostException("SessionExists", "A session has already run.", null);
 
@@ -424,6 +438,7 @@ public sealed class ConsoleViewModelTests
         await Console.RunSampleCommand.ExecuteAsync(null);
 
         Assert.Equal("Running the program failed (OperationCanceledException).", Console.FailureText);
+        _fakes.Host.Raise(Event(SessionEvents.SessionEnded));
         Assert.True(Console.RunSampleCommand.CanExecute(null));
     }
 
@@ -446,6 +461,7 @@ public sealed class ConsoleViewModelTests
         _session.LaunchGate.SetResult();
         await running;
 
+        _fakes.Host.Raise(Event(SessionEvents.SessionEnded));
         Assert.True(Console.RunSampleCommand.CanExecute(null));
         Assert.True(Console.RunCommand.CanExecute(FakeGuestSession.Pool));
     }
@@ -555,20 +571,45 @@ public sealed class ConsoleViewModelTests
     }
 
     [Fact]
+    public async Task NothingElseRunsWhileTheSessionRuns()
+    {
+        await RunSampleAsync();
+
+        Assert.False(Console.RunSampleCommand.CanExecute(null));
+        Assert.False(Console.RunCommand.CanExecute(FakeGuestSession.Pool));
+        await Console.RunCommand.ExecuteAsync(FakeGuestSession.Pool);
+        Assert.Equal(["Start", "Launch(console.exe)"], _session.Calls);
+        Assert.Null(Console.RelaunchMessage);
+
+        _fakes.Host.Raise(Event(SessionEvents.SessionEnded));
+        Assert.True(Console.RunSampleCommand.CanExecute(null));
+    }
+
+    [Fact]
     public async Task StopEndsTheSessionAndAFailureGoesToTheFailureText()
     {
         await RunSampleAsync();
 
         Console.StopSessionCommand.Execute(null);
+
+        // The page says it before the call that blocks, which a background post makes.
+        Assert.Equal("Stopping the session.", Console.Status);
+        Assert.False(Console.StopSessionCommand.CanExecute(null));
+        Assert.DoesNotContain("Stop", _session.Calls);
+        Assert.Equal(1, _dispatcher.BackgroundPosts);
+        _dispatcher.RunPending();
         Assert.Equal("Stop", _session.Calls[^1]);
+        Assert.True(Console.StopSessionCommand.CanExecute(null));
         Assert.Null(Console.FailureText);
 
         _session.StopFailure = new NativeHostException("NoSession", "No session runs.", null);
         Console.StopSessionCommand.Execute(null);
+        _dispatcher.RunPending();
         Assert.Equal("Stopping the session failed (NoSession): No session runs.", Console.FailureText);
 
         _session.StopFailure = new InvalidOperationException("secret");
         Console.StopSessionCommand.Execute(null);
+        _dispatcher.RunPending();
         Assert.Equal("Stopping the session failed (InvalidOperationException).", Console.FailureText);
     }
 
@@ -656,6 +697,7 @@ public sealed class ConsoleViewModelTests
     {
         await RunSampleAsync();
         _fakes.Host.Raise(Event(SessionEvents.ProcessExited, 0, 7));
+        _fakes.Host.Raise(Event(SessionEvents.SessionEnded));
         var summary = Console.SummaryRows;
         _session.StartFailure = new NativeHostException("SessionExists", "x", null);
         _fakes.Host.Budget = Budget(limit: 9_000, footprint: 9_000);
@@ -676,7 +718,7 @@ public sealed class ConsoleViewModelTests
         Assert.Equal("while hidden", Console.Output);
     }
 
-    private ConsoleViewModel Create() => new(_session, _fakes.ToAppServices(), _navigator, _fakes.Time);
+    private ConsoleViewModel Create() => new(_session, _fakes.ToAppServices(), _navigator, _fakes.Time, _dispatcher);
 
     // The JIT is ready, as after StikDebug's work.
     private void Ready(uint poolMiB = 512) =>

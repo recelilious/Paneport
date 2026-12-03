@@ -14,11 +14,12 @@ namespace Paneport.Core.Hosting;
 /// <para>
 /// The host event thread adds with <see cref="AddLine"/> and <see cref="AddEvent"/>, which never
 /// block for the UI thread. One drain at a time is posted to the UI thread. It takes at most
-/// <see cref="DrainLimit"/> items, so that a flood of lines does not hold the UI thread, and posts
-/// itself again while items are left.
+/// <see cref="DrainLimit"/> items and posts itself again while items are left. Drains are background
+/// work of the UI thread, so input and rendering go before the next one even in a flood of lines.
 /// </para>
 /// <para>
-/// The lines waiting are bounded by <see cref="LineLimit"/>. A line over the bound is dropped and
+/// The lines waiting are bounded by <see cref="LineLimit"/>, and for lines of the host and the runtime
+/// by <see cref="ReserveLines"/> more, so that a program's flood does not hide them. A line over the bound is dropped and
 /// counted for its source, and one entry reports the gap where it was: before the next line of that
 /// source that is accepted, and before the next event for every source. Events are never dropped.
 /// </para>
@@ -27,6 +28,9 @@ internal sealed class HostFeed
 {
     /// <summary>The most lines that wait for the UI thread.</summary>
     internal const int LineLimit = 2048;
+
+    /// <summary>How many more lines of the host and the runtime may wait.</summary>
+    internal const int ReserveLines = 512;
 
     /// <summary>The most items that one drain hands over.</summary>
     internal const int DrainLimit = 512;
@@ -65,9 +69,11 @@ internal sealed class HostFeed
         lock (_lock)
         {
             var source = SlotOf(line.Source);
-            if (_waitingLines >= LineLimit)
+            var guest = line.Source is HostLineSource.GuestOutput or HostLineSource.GuestErrors;
+            if (_waitingLines >= (guest ? LineLimit : LineLimit + ReserveLines))
             {
-                _dropped[source]++;
+                // A report of the host's own stands for the lines that it counts.
+                _dropped[source] += Math.Max(line.DroppedLines, 1UL);
                 _droppedProcess[source] = line.Process;
                 return;
             }
@@ -85,7 +91,7 @@ internal sealed class HostFeed
 
         if (post)
         {
-            _dispatcher.Post(Drain);
+            _dispatcher.PostBackground(Drain);
         }
     }
 
@@ -110,7 +116,7 @@ internal sealed class HostFeed
 
         if (post)
         {
-            _dispatcher.Post(Drain);
+            _dispatcher.PostBackground(Drain);
         }
     }
 
@@ -169,7 +175,7 @@ internal sealed class HostFeed
 
         if (again)
         {
-            _dispatcher.Post(Drain);
+            _dispatcher.PostBackground(Drain);
         }
 
         // Consecutive lines go out as one batch; an event ends the batch, so the order holds.

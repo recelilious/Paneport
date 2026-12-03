@@ -57,6 +57,7 @@ public sealed class HostFeedTests
 
         Assert.Empty(_seen);
         Assert.Equal(1, _dispatcher.Pending);
+        Assert.Equal(1, _dispatcher.BackgroundPosts);
     }
 
     [Fact]
@@ -123,28 +124,61 @@ public sealed class HostFeedTests
             _feed.AddLine(Line($"{index}"));
         }
 
-        // Five lines of the runtime find the queue full.
+        // Five lines of a program's errors find the queue full.
         for (var index = 0; index < 5; index++)
         {
-            _feed.AddLine(Line("lost", HostLineSource.Runtime, process: 9));
+            _feed.AddLine(Line("lost", HostLineSource.GuestErrors, process: 9));
         }
 
         _dispatcher.RunPending();
         Assert.Equal(HostFeed.LineLimit, _lines.Count);
         Assert.DoesNotContain(_lines, line => line.DroppedLines > 0);
 
-        // Room again: the runtime's next line is preceded by its report, and another source's line is not.
+        // Room again: the errors' next line is preceded by its report, and another source's line is not.
         _feed.AddLine(Line("guest", HostLineSource.GuestOutput));
-        _feed.AddLine(Line("runtime", HostLineSource.Runtime, process: 9));
+        _feed.AddLine(Line("errors", HostLineSource.GuestErrors, process: 9));
         _dispatcher.RunPending();
 
-        Assert.Equal(["line:guest", "report:Runtime:5", "line:runtime"], _seen.Skip(HostFeed.LineLimit));
+        Assert.Equal(["line:guest", "report:GuestErrors:5", "line:errors"], _seen.Skip(HostFeed.LineLimit));
         var report = _lines[HostFeed.LineLimit + 1];
         Assert.Equal("5 lines dropped", report.Text);
         Assert.Equal(LogLevel.Warning, report.Level);
-        Assert.Equal(HostLineSource.Runtime, report.Source);
+        Assert.Equal(HostLineSource.GuestErrors, report.Source);
         Assert.Equal(9UL, report.Process);
         Assert.Equal(5UL, report.DroppedLines);
+    }
+
+    // The native host's own report of 700 lines is worth 700 when it finds the queue full.
+    [Fact]
+    public void AReportThatFindsTheQueueFullAddsItsCount()
+    {
+        for (var index = 0; index < HostFeed.LineLimit; index++)
+        {
+            _feed.AddLine(Line($"{index}", HostLineSource.GuestOutput));
+        }
+
+        _feed.AddLine(Line("lost", HostLineSource.GuestOutput));
+        _feed.AddLine(Line("700 lines dropped", HostLineSource.GuestOutput) with { DroppedLines = 700 });
+        _feed.AddEvent(new HostEventInfo(4, 0, 1, 0));
+        _dispatcher.RunPending();
+
+        Assert.Equal(["report:GuestOutput:701", "event:4"], _seen.Skip(HostFeed.LineLimit));
+    }
+
+    // A program that floods its output cannot push out the lines that say what went wrong.
+    [Fact]
+    public void TheHostAndTheRuntimeHaveAReserveAboveTheProgramsBound()
+    {
+        for (var index = 0; index < HostFeed.LineLimit + 10; index++)
+        {
+            _feed.AddLine(Line($"{index}", HostLineSource.GuestOutput));
+        }
+
+        _feed.AddLine(Line("wine failed", HostLineSource.Runtime));
+        _feed.AddEvent(new HostEventInfo(4, 0, 1, 0));
+        _dispatcher.RunPending();
+
+        Assert.Equal(["line:wine failed", "report:GuestOutput:10", "event:4"], _seen.Skip(HostFeed.LineLimit));
     }
 
     [Fact]
@@ -250,6 +284,8 @@ public sealed class HostFeedTests
         public int Pending => _queue.Count;
 
         public void Post(Action action) => _queue.Enqueue(action);
+
+        public void PostBackground(Action action) => _queue.Enqueue(action);
 
         public void RunOne() => _queue.Dequeue()();
     }

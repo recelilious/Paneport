@@ -7,7 +7,7 @@ namespace Paneport.UI.Views;
 
 /// <summary>
 /// The console of the device test flavor: it runs a Windows test program, shows what the program
-/// and the runtime write, and sums up the run (stage S4.0.1).
+/// and the runtime write, and sums up the run (stage S4.0.2).
 /// </summary>
 /// <remarks>
 /// Its data context is a <see cref="Core.ViewModels.ConsoleViewModel"/>. The main app does not

@@ -69,7 +69,8 @@ internal static partial class CompositionRoot
             new GuestSession(NSBundle.MainBundle.BundlePath, context.PrefixFolder, context.PrefixInstall),
             services,
             lateNavigator,
-            TimeProvider.System);
+            TimeProvider.System,
+            new AvaloniaUiDispatcher());
 
         developerPage = navigator =>
         {

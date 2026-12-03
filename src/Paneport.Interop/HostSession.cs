@@ -97,8 +97,8 @@ public static class HostSession
 
     /// <summary>
     /// Stops the session (<c>pp_session_stop</c>): terminates its processes and stops its
-    /// wineserver. Thread rule: main thread. It can block for 30 s or more, so a caller keeps
-    /// the UI responsive around it. The session-ended event follows unless the session had
+    /// wineserver. Thread rule: main thread. It blocks the main thread, for 30 s or more at
+    /// worst, so a caller shows that it stops the session before the call. The session-ended event follows unless the session had
     /// already ended.
     /// </summary>
     /// <exception cref="HostException">No session has started.</exception>

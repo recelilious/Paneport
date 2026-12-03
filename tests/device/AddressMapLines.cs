@@ -45,14 +45,15 @@ internal sealed class AddressMapLines
     }
 
     // pp_init reserves the base with inaccessible memory, so any other protection there belongs to
-    // something that was mapped before it, and no memory at all means that the reservation failed.
+    // something that was mapped before it. A missing line does not tell whether nothing is mapped
+    // there or the line itself was dropped.
     public string Describe()
     {
         var exeBase = _atExeBase is null
-            ? "0x140000000: nothing is mapped there, so pp_init did not reserve it."
+            ? "0x140000000: no line for it arrived. Nothing is mapped there, or the line was dropped. Tap again."
             : _protection == "---"
                 ? $"0x140000000: reserved, as it should be before a session.\n{_atExeBase}"
                 : $"0x140000000: taken by something else before pp_init.\n{_atExeBase}";
-        return $"{exeBase}\n{_totals ?? "The map's last line did not arrive."}";
+        return $"{exeBase}\n{_totals ?? "The map's last line did not arrive. Tap again."}";
     }
 }

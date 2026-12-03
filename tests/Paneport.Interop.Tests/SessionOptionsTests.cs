@@ -88,4 +88,26 @@ public sealed class SessionOptionsTests
         Assert.Equal(0UL, exception.Process);
         Assert.False(string.IsNullOrEmpty(exception.Message));
     }
+
+    // The host checks the folder and the argument block before it looks for a session, so these
+    // two answers show that both pointers crossed.
+    [Fact]
+    public void ALaunchPassesItsFolderAndArgumentsToTheHost()
+    {
+        var folder = Directory.CreateTempSubdirectory("paneport-launch-");
+        try
+        {
+            var exception = Assert.Throws<HostException>(() => HostSession.Launch(
+                new HostProcessOptions { ProgramFolder = folder.FullName, Program = "a.exe", Arguments = ["one", "two"] }));
+            Assert.Equal(HostStatus.NoSession, exception.Status);
+
+            exception = Assert.Throws<HostException>(() => HostSession.Launch(
+                new HostProcessOptions { ProgramFolder = Path.Combine(folder.FullName, "missing"), Program = "a.exe", Arguments = ["one", "two"] }));
+            Assert.Equal(HostStatus.InvalidArgument, exception.Status);
+        }
+        finally
+        {
+            folder.Delete();
+        }
+    }
 }

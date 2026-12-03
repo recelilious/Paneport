@@ -94,7 +94,7 @@ paneport_native_test(test_jit_mapping CASES
     region_refused_fails debugger_lost_fails)
 paneport_native_test(test_address_map CASES
     writable_executable_pages_are_counted writable_maximum_of_a_pool_view_is_counted
-    walk_finds_a_writable_executable_page)
+    walk_finds_a_writable_executable_page logged_walk_waits_for_room)
 paneport_native_test(test_jit_probe CASES
     probed_offsets healthy_pool_passes fault_on_first_page fault_on_last_page
     fault_on_interval_page fault_off_the_probed_pages routine_of_another_page_fails

@@ -14,7 +14,7 @@ using Paneport.Core.Sessions;
 namespace Paneport.Core.ViewModels;
 
 /// <summary>
-/// The console of S4.0.1: it runs one Windows test program in the launch's session, shows what the
+/// The console of S4.0.2: it runs one Windows test program in the launch's session, shows what the
 /// program and the runtime write, and sums up the run for the evidence record. Only the device test
 /// flavor's developer menu opens it.
 /// </summary>
@@ -35,6 +35,9 @@ public sealed partial class ConsoleViewModel : PageViewModel
     /// <summary>The most lines that the output keeps; older ones go first.</summary>
     public const int MaxLines = 500;
 
+    /// <summary>How long a kept line grows by the pieces that continue it; the next piece starts a new one.</summary>
+    public const int MaxLineLength = 4096;
+
     /// <summary>The text that says a session has already run in this launch.</summary>
     public const string RelaunchText =
         "A session has already run in this launch. Close Paneport in the app switcher, open it again, enable JIT and run the program again.";
@@ -49,6 +52,7 @@ public sealed partial class ConsoleViewModel : PageViewModel
     private readonly AppServices _services;
     private readonly INavigator _navigator;
     private readonly TimeProvider _time;
+    private readonly IUiDispatcher _dispatcher;
     private readonly IDeviceInfo _device;
     private readonly MemoryMonitor _memory;
     private readonly List<OutputLine> _lines = [];
@@ -59,6 +63,7 @@ public sealed partial class ConsoleViewModel : PageViewModel
     private bool _starting;
     private bool _sessionRan;
     private bool _sessionRunning;
+    private bool _stopping;
     private ulong? _process;
     private bool _jitOffered;
     private string? _lastProgram;
@@ -68,16 +73,19 @@ public sealed partial class ConsoleViewModel : PageViewModel
     /// <param name="services">The app's services: the host, the JIT flow and the diagnostics sources.</param>
     /// <param name="navigator">Opens the JIT setup page.</param>
     /// <param name="time">The clock of the summary's times.</param>
-    public ConsoleViewModel(IGuestSession session, AppServices services, INavigator navigator, TimeProvider time)
+    /// <param name="dispatcher">Runs the blocking stop after the page has shown that it stops.</param>
+    public ConsoleViewModel(IGuestSession session, AppServices services, INavigator navigator, TimeProvider time, IUiDispatcher dispatcher)
         : base((services ?? throw new ArgumentNullException(nameof(services))).Log)
     {
         ArgumentNullException.ThrowIfNull(session);
         ArgumentNullException.ThrowIfNull(navigator);
         ArgumentNullException.ThrowIfNull(time);
+        ArgumentNullException.ThrowIfNull(dispatcher);
         _session = session;
         _services = services;
         _navigator = navigator;
         _time = time;
+        _dispatcher = dispatcher;
         _device = services.Diagnostics.Device;
         _memory = services.Diagnostics.Memory;
         services.Host.LinesReceived += OnLines;
@@ -171,6 +179,15 @@ public sealed partial class ConsoleViewModel : PageViewModel
     [RelayCommand(CanExecute = nameof(CanStop))]
     private void StopSession()
     {
+        // The host's stop blocks the UI thread, so the page shows the state first.
+        _stopping = true;
+        UpdateStatus();
+        NotifyStopCommands();
+        _dispatcher.PostBackground(StopNow);
+    }
+
+    private void StopNow()
+    {
         try
         {
             _session.Stop();
@@ -179,15 +196,21 @@ public sealed partial class ConsoleViewModel : PageViewModel
         {
             Fail("Stopping the session", exception);
         }
+        finally
+        {
+            _stopping = false;
+            UpdateStatus();
+            NotifyStopCommands();
+        }
     }
 
-    private bool CanRun() => _session.Unavailable is null && !_starting;
+    private bool CanRun() => _session.Unavailable is null && !_starting && !_sessionRunning;
 
     private bool CanRunSample() => CanRun() && _session.Sample is not null;
 
     private bool CanTerminate() => _process is not null;
 
-    private bool CanStop() => _sessionRunning;
+    private bool CanStop() => _sessionRunning && !_stopping;
 
     // Observes the installer's run once, so that its end is never an unobserved exception.
     private async Task ObservePrefixAsync()
@@ -305,6 +328,7 @@ public sealed partial class ConsoleViewModel : PageViewModel
         JitOfferVisible = false;
         SummaryVisible = true;
         TakeReading(run);
+        NotifyRunCommands();
         UpdateSummary();
         UpdateStatus();
         NotifyStopCommands();
@@ -391,6 +415,7 @@ public sealed partial class ConsoleViewModel : PageViewModel
                     : string.Create(CultureInfo.InvariantCulture, $"Session ended with status {hostEvent.Code}."));
                 _sessionRunning = false;
                 _process = null;
+                NotifyRunCommands();
                 if (_run is { Frozen: false } ended)
                 {
                     TakeReading(ended);
@@ -489,7 +514,8 @@ public sealed partial class ConsoleViewModel : PageViewModel
             _lines.Add(new OutputLine(string.Create(CultureInfo.InvariantCulture, $"{prefix}[{entry.DroppedLines} lines dropped]"), null, 0));
         }
         else if (entry.IsContinuation && _lines.Count > 0 && _lines[^1] is { Source: { } last } tail
-            && last == entry.Source && tail.Process == entry.Process)
+            && last == entry.Source && tail.Process == entry.Process
+            && tail.Text.Length + entry.Text.Length <= MaxLineLength)
         {
             _lines[^1] = tail with { Text = tail.Text + entry.Text };
         }
@@ -555,6 +581,10 @@ public sealed partial class ConsoleViewModel : PageViewModel
         if (_session.Unavailable is not null)
         {
             Status = "Programs cannot run in this build.";
+        }
+        else if (_stopping)
+        {
+            Status = "Stopping the session.";
         }
         else if (_starting)
         {

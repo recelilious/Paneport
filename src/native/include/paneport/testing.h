@@ -365,7 +365,8 @@ PP_EXPORT pp_status_t pp_test_jit_self_test(uint32_t *outcome, int64_t *detail, 
  * run of regions with the same protection and a last line of totals, for the evidence record
  * of a device: where the map ends, how much is free, and how many executable pages lie in the
  * JIT code pool, in the images of the system's loader, in the system's shared memory and
- * elsewhere. Version 1.6 added it.
+ * elsewhere. On a thread other than the main thread and the host event thread it waits for room in
+ * the log queue, so that no line of the map is lost. Version 1.6 added it.
  *
  * Thread rule: [any]. Memory: none.
  *

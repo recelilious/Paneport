@@ -14,7 +14,16 @@ internal sealed class FakeUiDispatcher : IUiDispatcher
 
     public int Pending => _queue.Count;
 
+    // How many of the posts were background ones; both kinds run in the order of their posts.
+    public int BackgroundPosts { get; private set; }
+
     public void Post(Action action) => _queue.Enqueue(action);
+
+    public void PostBackground(Action action)
+    {
+        BackgroundPosts++;
+        _queue.Enqueue(action);
+    }
 
     public int RunPending()
     {

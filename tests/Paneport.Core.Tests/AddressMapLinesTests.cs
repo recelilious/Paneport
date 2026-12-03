@@ -34,7 +34,7 @@ public sealed class AddressMapLinesTests
         map.Add("address map: 00013ff00000-000141000000 rw- 17408 KiB shared");
 
         Assert.StartsWith("0x140000000: taken by something else before pp_init.", map.Describe(), StringComparison.Ordinal);
-        Assert.EndsWith("The map's last line did not arrive.", map.Describe(), StringComparison.Ordinal);
+        Assert.EndsWith("The map's last line did not arrive. Tap again.", map.Describe(), StringComparison.Ordinal);
     }
 
     [Fact]
@@ -46,6 +46,6 @@ public sealed class AddressMapLinesTests
         map.Add("address map: 000130000000-000140000000 --- 262144 KiB");
         map.Add("address map: 000140004000-000150000000 --- 262128 KiB");
 
-        Assert.StartsWith("0x140000000: nothing is mapped there", map.Describe(), StringComparison.Ordinal);
+        Assert.StartsWith("0x140000000: no line for it arrived.", map.Describe(), StringComparison.Ordinal);
     }
 }

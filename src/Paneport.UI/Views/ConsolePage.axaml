@@ -9,7 +9,7 @@ SPDX-License-Identifier: MIT
              x:Class="Paneport.UI.Views.ConsolePage"
              x:DataType="vm:ConsoleViewModel">
   <!--
-  The console of the device test flavor (stage S4.0.1): what is going on, the buttons that run a
+  The console of the device test flavor (stage S4.0.2): what is going on, the buttons that run a
   Windows program, the reasons a run did not start, what the program wrote, and the summary of the
   run. Every text wraps, so that the page fits a phone held upright. The main app does not have it.
   -->

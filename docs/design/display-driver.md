@@ -57,17 +57,26 @@ Every present holds the mutex. `pp_display_detach` therefore returns only when t
 | `GameView.SizeChanged` is followed | The app calls `pp_display_resize` |
 | The layer is returned on `RootViewController.Replaced` | The app calls `pp_display_detach` and then `ReturnLayer` |
 
-The app's side is L5's integration, which the device checks. A graphics layer that presents into the layer itself (M5.2) must follow the same rules: today, a detach does not stop it.
+The app's side is L5's integration, which the device checks. A graphics layer that presents into the layer itself (M5.2) must follow the same rules (section 6).
+
+**Thread control and the mutex.** Thread control ends and suspends guest threads with SIGUSR1 and SIGUSR2, and the host's main thread takes the same mutex in the handler. A thread that ended inside the mutex would block the main thread for good. Every user therefore takes the mutex through `iosdrv_lock` and `iosdrv_unlock`, which block the signals of `server_block_set` before the mutex is taken and restore the mask after it is given back. The interruption then comes once the thread holds nothing. The driver's start blocks the same signals around its calls of the bridge ([single-process-wine.md](single-process-wine.md) section 7). The case `display_terminated` checks it (section 8).
 
 ## 5. Windows drawn with GDI
 
-Each top-level window keeps a copy of its pixels, which its surface's flush updates. The driver paints the visible windows from the bottom to the top into one image of the mode's size and presents it. Per-pixel alpha blends; the constant alpha and the color key of layered windows, and window regions, are not applied yet. A whole image is made for each flush, which is enough for launchers and message boxes and is not meant for games.
+Each top-level window keeps a copy of its pixels, which its surface's flush updates. A window that is destroyed, or that `SetParent` makes a child, loses its entry, and the driver composes the rest again. The driver paints the visible windows from the bottom to the top into one image of the mode's size and presents it. Per-pixel alpha blends; the constant alpha and the color key of layered windows, and window regions, are not applied yet. A whole image is made for each flush, which is enough for launchers and message boxes and is not meant for games.
 
 ## 6. The layer
 
 The driver sets every property that it relies on at each present: the device, `BGRA8Unorm`, the sRGB color space, `framebufferOnly` off, and the drawable's size, which is the mode's size.
 
-A swapchain presents into the layer itself. `iosdrv_client_surface_acquire_layer` gives the layer to a client surface until it is detached or destroyed, and the driver presents nothing meanwhile. Which entry point DXMT needs is open for M5.2. `vulkan.c` maps `VK_KHR_win32_surface` to `VK_EXT_metal_surface` on the same layer; the project bundles no Vulkan implementation, so nothing runs that code.
+**No client surface yet.** The driver has no client surface and no Vulkan entry, so nothing but the driver presents into the layer. The first version had both. The review found that its claim on the layer was never given back after a failed surface, and that the layer could be freed under a swapchain. No Vulkan implementation ships, so nothing ran that code, and it was taken out instead of repaired. It is in the fork's history at 10db107 (`window.c` and `vulkan.c`).
+
+**What M5.2 adds**, with the entry point that DXMT needs:
+
+- The claim on the layer comes only after the surface exists, and it retains the layer under the mutex.
+- The claim has an explicit release. For a Vulkan surface that needs a hook in `win32u` on `vkDestroySurfaceKHR`.
+- The driver presents nothing while a claim is held, and composes the windows again after the release.
+- A detach stops the swapchain's presents and waits for its last command buffer (section 4), and an attach gives it the new layer.
 
 ## 7. The harness's readback
 
@@ -83,7 +92,11 @@ A swapchain presents into the layer itself. `iosdrv_client_surface_acquire_layer
 
 ## 8. The cases
 
-`display_landscape` and `display_tablet` attach two sizes before the session starts. `window.exe` prints the monitor, the modes and its client size, and fills its window; the harness reads five points within 2 of 255 per channel, resizes the layer and the display, and reads the second fill. It then detaches the display and attaches it again, as the app does around a deactivation, and the second fill must arrive in a new present. At last it detaches the display and makes a file that the program polls, and the program paints once more and exits with 0. The harness also checks that the runtime logged `display driver: wineios.drv` for these cases and for no other. The planted case `display_wrong_color` paints another color than its line says and must fail. (The harness stops following a case whose image is wrong, so the program also fails for want of the resize; the check in CI looks for the color that was read.)
+`display_landscape` and `display_tablet` attach two sizes before the session starts. `window.exe` prints the monitor, the modes and its client size, and fills its window; the harness reads five points within 2 of 255 per channel, resizes the layer and the display, and reads the second fill. It then detaches the display and attaches it again, as the app does around a deactivation, and the second fill must arrive in a new present. At last it detaches the display, waits until the number of presents stays the same, and makes a file that the program polls. The program then paints a third image, in a color of its own, and exits with 0; the harness fails the case when the number of presents rose after the detach.
+
+`display_terminated` checks the mutex of section 4. `window.exe repaint` paints without a pause, the harness ends it with `pp_process_terminate` after the first image, and `pp_display_detach` must return within five seconds. A detach that never returns ends with the case's timeout. The case runs five times. `ExitProcess` on another thread has no case of its own: it ends the painting thread through the same signal.
+
+The harness also checks that the runtime logged `display driver: wineios.drv` for these cases and for no other. The planted case `display_wrong_color` paints another color than its line says and must fail. (The harness stops following a case whose image is wrong, so the program also fails for want of the resize; the check in CI looks for the color that was read.)
 
 **First run.** In run 47069663475 both cases passed in pool mode, and `display_landscape` in single mode too, on the modules of the branch put into `main`'s cached Wine install. Every point read exactly the painted color, at 2622 x 1206 and 1206 x 2622 pixels and at 2048 x 1536 and 2360 x 1640; `presentedTime` was 0.000 in every image; no fork or exec was trapped, and no executable page lay outside the pool. Run 47073679664 repeated that with the detach and attach of section 4: the second fill arrived again in a new present. Wine logs two errors of its own for such a session, which are harmless here: `Wine was built without Vulkan support`, and `Failed to create internal root context`, because the driver has no OpenGL.
 
@@ -91,6 +104,6 @@ The display cases need a session, so they run in single and pool mode and are sk
 
 ## 9. Public material consulted
 
-- The Wine 11.20 sources of this project's fork (LGPL-2.1-or-later). `winemac.drv` is adapted in `event.c`, `window.c` and `vulkan.c`, which keep its copyright lines; `winewayland.drv` was read for the driver interface.
+- The Wine 11.20 sources of this project's fork (LGPL-2.1-or-later). `winemac.drv` is adapted in `event.c` and `window.c`, which keep its copyright lines; `winewayland.drv` was read for the driver interface.
 - No page of Apple's documentation was opened for this stage. The use of `CAMetalLayer`, `MTLDrawable` and `CARenderer` was written from general knowledge and is checked by the harness's cases only.
 - No code of another product was read or copied (C-0001 section 6).

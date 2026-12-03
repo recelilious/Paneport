@@ -556,6 +556,7 @@ jobs:
             exit 1
           fi
           # S5.1.6: the program paints another color than its line says, which the readback finds.
+          # The case also fails for want of the resize; only its message about the layer counts.
           if ! grep -qE "^FAIL display_wrong_color: .*the layer does not show the image: image 1: .*read 120 120 0," <<< "$output"; then
             echo "::error title=Planted cases::The run did not name display_wrong_color and the image that the layer does not show."
             exit 1

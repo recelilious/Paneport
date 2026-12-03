@@ -3,7 +3,7 @@
 # SPDX-License-Identifier: MIT
 
 # Cross-builds the Unix side of the Wine fork in external/Paneport-wine for iOS devices
-# (S4.4.1): the libraries ntdll.so, wineserver.so, win32u.so and ws2_32.so, with Xcode's
+# (S4.4.1): the libraries ntdll.so, wineserver.so, win32u.so, ws2_32.so and wineios.so, with Xcode's
 # iPhoneOS SDK and the target arm64-apple-ios26.0. Nothing else of Wine is built for iOS: the PE
 # modules and FEX's module are the macOS job's files, and the loader has no use in an app
 # (docs/design/runtime-ios.md section 2).

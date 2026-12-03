@@ -106,6 +106,31 @@ else
     set -- --cross-file "$source/build-ios.txt" "-Dwine_ios_unix_path=$wine_unix"
 fi
 
+# This checkout's folders are mapped out of what the compilers write (C-0009 section 6): the scan of
+# the apps fails on the job's checkout, which the absolute paths of LLVM's installed headers and of
+# the Wine headers carry. An argument on Meson's command line replaces the cross file's value of the
+# same option, so the cross file's own arguments come first. The Unix side for macOS is built for
+# the build machine, whose options carry the prefix build.
+case $repo$LLVM_MINGW in
+    *[\'[:space:]]*) fail "the path of the repository or of llvm-mingw holds a quote or a space." ;;
+esac
+map="'-ffile-prefix-map=$repo/='"
+cross_args() {
+    local value
+    value=$(sed -n "s/^$1 = \[\(.*\)\]\$/\1/p" "$2")
+    [ -n "$value" ] || fail "$2 sets no $1, which this script extends."
+    printf '%s' "$value"
+}
+if [ "$platform" = macos ]; then
+    tools="'-ffile-prefix-map=$LLVM_MINGW=llvm-mingw'"
+    set -- "$@" "-Dc_args=[$(cross_args c_args "$source/build-arm64ec.txt"), $map, $tools]" \
+        "-Dcpp_args=[$(cross_args cpp_args "$source/build-arm64ec.txt"), $map, $tools]" \
+        "-Dbuild.c_args=[$map]" "-Dbuild.cpp_args=[$map]"
+else
+    set -- "$@" "-Dc_args=[$(cross_args c_args "$source/build-ios.txt"), $map]" \
+        "-Dcpp_args=[$(cross_args cpp_args "$source/build-ios.txt"), $map]"
+fi
+
 rm -rf "$work" "$out"
 mkdir -p "$work" "$out"
 started=$(date +%s)
@@ -122,6 +147,19 @@ if ! ninja -C "$work" -j "$jobs" > "$work/../build.log" 2>&1; then
     fail "the build failed; its first errors and the end of its output are above."
 fi
 say "built in $(($(date +%s) - started)) s"
+
+# The paths below a home or temporary folder that a file still names, for the log, as in
+# eng/mac/build-fex.sh, with the text around each path of this checkout. What is left should come
+# from llvm-mingw's prebuilt C++ runtime, which its own release build compiled; the scan of the
+# apps decides (docs/design/release-engineering.md section 9.5).
+report_paths() {
+    local file=$1 label=$2 pattern
+    LC_ALL=C grep -a -o -E '(/Users/|/home/|/var/folders/|/private/var/|[A-Za-z]:[\][Uu]sers[\])[A-Za-z0-9_./+-]+' "$file" \
+        | sort -u | sed "s|^|build-dxmt: $label names the path |" || true
+    pattern=$(printf '%s' "$repo" | sed 's/[.[\*^$()+?{|]/\&/g')
+    LC_ALL=C grep -a -o -E "[ -~]{0,60}$pattern[ -~]{0,100}" "$file" | sort -u \
+        | sed "s|^|build-dxmt: $label holds this checkout's path in: |" || true
+}
 
 # winemetal.so: arm64 code for the platform, and an install name that package-wine-frameworks.sh
 # can change.
@@ -163,6 +201,7 @@ if [ "$platform" = ios ]; then
     cp "$work/src/winemetal/unix/winemetal.so" "$out/winemetal.so"
     check_unix "$out/winemetal.so" IOS 26.0
     check_shader_library "$out/winemetal.so" 4d544c42010002000700008211000000
+    report_paths "$out/winemetal.so" winemetal.so
     say "ready: $out"
     exit 0
 fi
@@ -171,6 +210,7 @@ mkdir -p "$out/aarch64-windows" "$out/aarch64-unix"
 cp "$work/src/winemetal/unix/winemetal.so" "$out/aarch64-unix/winemetal.so"
 check_unix "$out/aarch64-unix/winemetal.so" MACOS 14.0
 check_shader_library "$out/aarch64-unix/winemetal.so" 4d544c4201800200070000810e000000
+report_paths "$out/aarch64-unix/winemetal.so" winemetal.so
 
 # DXMT's Unix side finds the functions of the display driver by this name in the process.
 nm -gU "$wine/lib/wine/aarch64-unix/wineios.so" | grep ' _iosdrv_metal_functions$' > /dev/null \
@@ -183,6 +223,7 @@ for module in d3d11:d3d11 dxgi:dxgi d3d10:d3d10core winemetal:winemetal; do
     file="$out/aarch64-windows/$name.dll"
     cp "$work/src/${module%%:*}/$name.dll" "$file"
     cp "$work/src/${module%%:*}/$name.map" "$out/$name.map"
+    report_paths "$file" "$name.dll"
     headers=$("$readobj" --file-headers "$file")
     machine=$(printf '%s\n' "$headers" | sed -n 's/^ *Machine: \([A-Z0-9_]*\).*/\1/p' | head -n 1)
     alignment=$(printf '%s\n' "$headers" | sed -n 's/^ *SectionAlignment: \([0-9]*\).*/\1/p' | head -n 1)

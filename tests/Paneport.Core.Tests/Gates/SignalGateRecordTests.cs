@@ -1,0 +1,249 @@
+// SPDX-FileCopyrightText: 2026 recelilious and the Paneport contributors
+// SPDX-License-Identifier: MIT
+
+using System.Text;
+using Paneport.Core.Gates;
+using Paneport.Core.Logging;
+using Paneport.Tests.Fakes;
+using Xunit;
+
+namespace Paneport.Core.Tests.Gates;
+
+// The file that keeps a run of the signal gate past the end of the app: what it holds, what a later
+// launch reads from it, and that no read or write ever throws into the page.
+public sealed class SignalGateRecordTests
+{
+    private const string Folder = "/container/Library/Caches/Paneport";
+    private const string File = Folder + "/" + SignalGateRecordStore.FileName;
+
+    private static readonly DateTimeOffset s_started = new(2026, 12, 3, 20, 0, 0, TimeSpan.FromHours(11));
+
+    private static readonly SignalGateCounters s_counters = new()
+    {
+        Duration = TimeSpan.FromHours(4) + TimeSpan.FromSeconds(1),
+        StayedInForeground = true,
+        ExceptionsThrown = 1_000,
+        ExceptionsCaught = 1_000,
+        NullPointerReads = 1_000,
+        NullPointerReadsCaught = 1_000,
+        GuestFaultsRaisedByMark = 500,
+        GuestFaultsHandledByMark = 500,
+        GuestFaultsRaisedByAddress = 400,
+        GuestFaultsHandledByAddress = 400,
+        RuntimeFaults = 1_000,
+        GarbageCollections = 30,
+        LongestHeartbeatGap = TimeSpan.FromMilliseconds(350),
+        DispatcherInstalled = true,
+    };
+
+    private readonly FakeFileSystem _files = new();
+    private readonly RecordingLog _log = new();
+    private readonly SignalGateRecordStore _store;
+
+    public SignalGateRecordTests() => _store = new SignalGateRecordStore(Folder, _files, _log);
+
+    private static CancellationToken Cancel => TestContext.Current.CancellationToken;
+
+    [Fact]
+    public async Task RunThatEndedKeepsItsVerdictAndEveryCriterion()
+    {
+        await _store.SaveAsync(Record(SignalGateRunStatus.Ended, s_counters));
+
+        var reading = await _store.ReadAsync(Cancel);
+
+        Assert.Equal(
+            "This record comes from an earlier launch of the app. Its run ended at its target. A new run replaces it.",
+            reading.Message);
+        Assert.Equal(
+            """
+            Paneport signal gate record, format 1
+            Status: Ended
+            Version: 0.1.0 (12), device test
+            Commit: 0123456789abcdef
+            Started (UTC): 2026-12-03T09:00:00Z
+            Written (UTC): 2026-12-03T13:00:01Z
+            Target: 4:00:00
+            Elapsed: 4:00:01 of 4:00:00
+            Null-reference exceptions: 1,000 thrown, 1,000 caught
+            Reads through a null pointer: 1,000 made, 1,000 caught
+            Guest faults by mark: 500 raised, 500 handled
+            Guest faults by address: 400 raised, 400 handled
+            Faults passed to the runtime's handler: 1,000
+            Unexpected faults: 0
+            Garbage collections: 30
+            Longest heartbeat gap: 0.350 s
+            Foreground: never left
+            Verdict: PASS
+            Run of 4:00:00
+            met: Valid run: the app never left the foreground
+            met: Duration: 4:00:01 of at least 4:00:00
+            met: Managed null references: 1,000 thrown, 1,000 caught
+            met: Reads through a null pointer: 1,000 made, 1,000 caught
+            met: Faults passed to the runtime: 1,000 passed, 1,000 thrown, 1,000 reads made
+            met: Guest faults by mark: 500 raised, 500 handled by the guest path
+            met: Guest faults by address: 400 raised, 400 handled by the guest path
+            met: Unexpected faults: 0
+            met: Garbage collections: 30
+            met: Longest heartbeat gap: 0.350 s, below 2 s to pass
+            met: Dispatcher installed: for SIGSEGV, SIGBUS, SIGILL, SIGFPE, SIGTRAP and SIGABRT
+            End of record
+            """.ReplaceLineEndings("\n"),
+            reading.Text);
+        Assert.Empty(_log.Lines);
+    }
+
+    [Fact]
+    public async Task RunStoppedEarlySaysSoAndKeepsItsFail()
+    {
+        await _store.SaveAsync(Record(SignalGateRunStatus.Stopped, s_counters with { Duration = TimeSpan.FromMinutes(90) }));
+
+        var reading = await _store.ReadAsync(Cancel);
+
+        Assert.Contains("was stopped before its target", reading.Message, StringComparison.Ordinal);
+        Assert.Contains("\nVerdict: FAIL\n", reading.Text, StringComparison.Ordinal);
+        Assert.Contains("\nNOT MET: Duration: 1:30:00 of at least 4:00:00\n", reading.Text, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task RecordStillRunningSaysThatTheAppEndedAndGivesTheLastWrite()
+    {
+        await _store.SaveAsync(Record(SignalGateRunStatus.Running, s_counters with { Duration = TimeSpan.FromMinutes(61) }));
+
+        var reading = await _store.ReadAsync(Cancel);
+
+        Assert.Contains("comes from an earlier launch", reading.Message, StringComparison.Ordinal);
+        Assert.Contains("The app ended during that run", reading.Message, StringComparison.Ordinal);
+        Assert.Contains("The last write was at 2026-12-03 10:01:00 UTC", reading.Message, StringComparison.Ordinal);
+        Assert.Contains("the Crash record section of Diagnostics", reading.Message, StringComparison.Ordinal);
+        Assert.Contains("\nElapsed: 1:01:00 of 4:00:00\n", reading.Text, StringComparison.Ordinal);
+        Assert.DoesNotContain("Verdict", reading.Text, StringComparison.Ordinal);
+    }
+
+    // The text is shown as it was written, also when its counters would give another verdict.
+    [Fact]
+    public async Task ReadingComputesNoVerdict()
+    {
+        var text = Record(SignalGateRunStatus.Ended, s_counters).ToText()
+            .Replace("Unexpected faults: 0", "Unexpected faults: 7", StringComparison.Ordinal);
+        _files.SetContent(File, Encoding.UTF8.GetBytes(text));
+
+        var reading = await _store.ReadAsync(Cancel);
+
+        Assert.Equal(text.TrimEnd('\n'), reading.Text);
+        Assert.Contains("\nVerdict: PASS\n", reading.Text, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task EveryCutOfARecordIsDamaged()
+    {
+        var bytes = Encoding.UTF8.GetBytes(Record(SignalGateRunStatus.Ended, s_counters).ToText());
+        for (var length = 0; length < bytes.Length; length++)
+        {
+            _files.SetContent(File, bytes[..length]);
+            Assert.Same(SignalGateRecordReading.Damaged, await _store.ReadAsync(Cancel));
+        }
+    }
+
+    [Theory]
+    [InlineData("format 1", "format 2")]
+    [InlineData("Status: Ended", "Status: 1")]
+    [InlineData("Written (UTC): 2026", "Written (UTC): then")]
+    [InlineData("Written (UTC)", "Saved (UTC)")]
+    public async Task ChangedRecordIsDamaged(string from, string to)
+    {
+        var text = Record(SignalGateRunStatus.Ended, s_counters).ToText();
+        Assert.Contains(from, text, StringComparison.Ordinal);
+        _files.SetContent(File, Encoding.UTF8.GetBytes(text.Replace(from, to, StringComparison.Ordinal)));
+
+        Assert.Same(SignalGateRecordReading.Damaged, await _store.ReadAsync(Cancel));
+    }
+
+    [Fact]
+    public async Task BytesThatAreNoTextAreDamaged()
+    {
+        _files.SetContent(File, [0xff, 0xfe, 0x00, 0x80]);
+
+        Assert.Same(SignalGateRecordReading.Damaged, await _store.ReadAsync(Cancel));
+    }
+
+    [Fact]
+    public async Task NoFileGivesNoReading()
+    {
+        Assert.Same(SignalGateRecordReading.None, await _store.ReadAsync(Cancel));
+        Assert.Empty(_log.Lines);
+    }
+
+    [Fact]
+    public async Task DeletedRecordGivesNoReading()
+    {
+        await _store.SaveAsync(Record(SignalGateRunStatus.Ended, s_counters));
+
+        _store.Delete();
+
+        Assert.Same(SignalGateRecordReading.None, await _store.ReadAsync(Cancel));
+    }
+
+    [Fact]
+    public async Task FailedReadIsLoggedWithoutItsMessage()
+    {
+        _files.SetContent(File, [1]);
+        _files.FailReads = true;
+
+        Assert.Same(SignalGateRecordReading.Damaged, await _store.ReadAsync(Cancel));
+
+        var line = Assert.Single(_log.Lines);
+        Assert.Equal(LogLevel.Warning, line.Level);
+        Assert.Equal("Reading the signal gate record failed with IOException.", line.Message);
+    }
+
+    [Fact]
+    public async Task FailedWriteIsLoggedKeepsTheLastRecordAndLetsTheNextWriteThrough()
+    {
+        await _store.SaveAsync(Record(SignalGateRunStatus.Running, s_counters));
+        var first = _files.Content(File);
+        _files.FailNextWrite = true;
+
+        await _store.SaveAsync(Record(SignalGateRunStatus.Stopped, s_counters));
+
+        Assert.Equal(first, _files.Content(File));
+        var line = Assert.Single(_log.Lines);
+        Assert.Equal(LogLevel.Warning, line.Level);
+        Assert.Equal("Writing the signal gate record failed with IOException.", line.Message);
+
+        await _store.SaveAsync(Record(SignalGateRunStatus.Ended, s_counters));
+        Assert.Contains("ended at its target", (await _store.ReadAsync(Cancel)).Message, StringComparison.Ordinal);
+    }
+
+    // The caller is the page's timer tick: a storage that hangs must not hold it, and the record of the
+    // run's end must not be overtaken by one of the run.
+    [Fact]
+    public async Task SaveReturnsWhileTheStorageHangsAndTheWritesKeepTheirOrder()
+    {
+        var hold = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        _files.HoldWrites = hold;
+
+        var running = _store.SaveAsync(Record(SignalGateRunStatus.Running, s_counters));
+        var ended = _store.SaveAsync(Record(SignalGateRunStatus.Ended, s_counters));
+
+        Assert.False(running.IsCompleted);
+        Assert.False(ended.IsCompleted);
+        Assert.Null(_files.Content(File));
+
+        hold.SetResult();
+        await ended.WaitAsync(TimeSpan.FromSeconds(30), Cancel);
+
+        Assert.True(running.IsCompletedSuccessfully);
+        Assert.Equal([File, File], _files.Replacements);
+        Assert.Contains("ended at its target", (await _store.ReadAsync(Cancel)).Message, StringComparison.Ordinal);
+    }
+
+    private static SignalGateRecord Record(SignalGateRunStatus status, SignalGateCounters counters) => new(
+        "0.1.0 (12), device test",
+        "0123456789abcdef",
+        s_started,
+        s_started + counters.Duration,
+        SignalGate.GateDuration,
+        status,
+        counters,
+        status == SignalGateRunStatus.Running ? null : SignalGate.Evaluate(counters, SignalGate.GateDuration));
+}

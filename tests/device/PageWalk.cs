@@ -10,6 +10,7 @@ using Avalonia.Interactivity;
 using Avalonia.VisualTree;
 using Foundation;
 using Microsoft.Win32.SafeHandles;
+using Paneport.Core.Gates;
 using Paneport.Core.Logging;
 using Paneport.Core.ViewModels;
 using Paneport.UI.Views;
@@ -39,15 +40,18 @@ internal sealed class PageWalk
     // Diagnostics follows a sample a second.
     private static readonly TimeSpan s_stay = TimeSpan.FromMilliseconds(1200);
 
+    private readonly SignalGateRecordStore _signalGateRecords;
     private readonly ILog _log;
     private readonly string? _plant;
     private readonly Action<string> _write;
     private bool _started;
+    private bool _signalGateRecordPlanted;
     private int _pages;
     private int _failed;
 
-    private PageWalk(ILog log, string? plant)
+    private PageWalk(SignalGateRecordStore signalGateRecords, ILog log, string? plant)
     {
+        _signalGateRecords = signalGateRecords;
         _log = log;
         _plant = plant;
 
@@ -58,7 +62,7 @@ internal sealed class PageWalk
     }
 
     // Starts the walk with the shell's view when the launch asks for one; otherwise does nothing.
-    public static void StartIfAsked(Application application, ILog log)
+    public static void StartIfAsked(Application application, SignalGateRecordStore signalGateRecords, ILog log)
     {
         var arguments = NSProcessInfo.ProcessInfo.Arguments;
         var plant = arguments
@@ -73,7 +77,7 @@ internal sealed class PageWalk
             PlantedPageViewModel.Register(application, plant);
         }
 
-        var walk = new PageWalk(log, plant);
+        var walk = new PageWalk(signalGateRecords, log, plant);
 
         Control.LoadedEvent.AddClassHandler<MainView>((view, _) => walk.Start(view));
     }
@@ -161,18 +165,49 @@ internal sealed class PageWalk
 
         foreach (var entry in menu.Entries)
         {
-            await VisitAsync(shell, topLevel, $"{name} > {entry.Title}", () => menu.OpenCommand.ExecuteAsync(entry));
-            while (!ReferenceEquals(shell.CurrentPage, menu) && shell.CanGoBack)
+            var entryName = $"{name} > {entry.Title}";
+            await VisitAsync(shell, topLevel, entryName, () => menu.OpenCommand.ExecuteAsync(entry));
+            var isSignalGate = shell.CurrentPage is SignalGateViewModel;
+            GoBackTo(shell, menu);
+            if (isSignalGate)
             {
-                shell.GoBackCommand.Execute(null);
+                await VisitWithRecordAsync(shell, topLevel, entryName, () => menu.OpenCommand.ExecuteAsync(entry));
+                GoBackTo(shell, menu);
             }
         }
+    }
+
+    private static void GoBackTo(ShellViewModel shell, PageViewModel page)
+    {
+        while (!ReferenceEquals(shell.CurrentPage, page) && shell.CanGoBack)
+        {
+            shell.GoBackCommand.Execute(null);
+        }
+    }
+
+    // Opens the signal gate page a second time, with a planted record of a run that did not end, and takes
+    // the record away again. A record that is already there, as in a simulator of a developer, is kept:
+    // the first visit then showed it.
+    private async Task VisitWithRecordAsync(ShellViewModel shell, TopLevel topLevel, string name, Func<Task> open)
+    {
+        if (await _signalGateRecords.ReadAsync(CancellationToken.None) != SignalGateRecordReading.None)
+        {
+            return;
+        }
+
+        var now = TimeProvider.System.GetUtcNow();
+        await _signalGateRecords.SaveAsync(new SignalGateRecord(
+            "page walk", "page walk", now, now, SignalGate.ShortDuration, SignalGateRunStatus.Running, new SignalGateCounters(), null));
+        _signalGateRecordPlanted = true;
+        await VisitAsync(shell, topLevel, $"{name}, with a record", open);
+        _signalGateRecordPlanted = false;
+        _signalGateRecords.Delete();
     }
 
     // What is wrong with an open page, or null. A page without a view template gets Avalonia's
     // fallback, its type's name as text, and a view whose template throws inside the shell's binding
     // leaves the page blank with a warning in the log (ViewTemplates), so neither ends the app.
-    private static async Task<string?> InspectAsync(TopLevel topLevel, PageViewModel page)
+    private async Task<string?> InspectAsync(TopLevel topLevel, PageViewModel page)
     {
         ContentPresenter? presenterOf() => topLevel.GetVisualDescendants()
             .OfType<ContentPresenter>()
@@ -205,6 +240,13 @@ internal sealed class PageWalk
         if (page is SignalGateViewModel signals && signals.StartupCheck.Contains("Dispatcher: not checked", StringComparison.Ordinal))
         {
             return OneLine(signals.StartupCheck);
+        }
+
+        if (_signalGateRecordPlanted
+            && page is SignalGateViewModel gated
+            && !(gated.Status.Contains("earlier launch", StringComparison.Ordinal) && gated.Result.Length > 0))
+        {
+            return $"it does not show the planted record: {OneLine(gated.Status)}";
         }
 
         // The developer menu shows a page that could not be made as a page with this result.

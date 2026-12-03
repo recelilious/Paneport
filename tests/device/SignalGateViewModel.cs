@@ -2,7 +2,6 @@
 // SPDX-License-Identifier: MIT
 
 using System.Globalization;
-using System.Text;
 using Avalonia.Threading;
 using CommunityToolkit.Mvvm.Input;
 using Foundation;
@@ -18,7 +17,8 @@ namespace Paneport.DeviceTest;
 // The signal gate page (L2 steps 11 to 13, docs/design/signals.md section 9): the startup check,
 // a run of four hours or of ten minutes with live counters, and the result screen with the
 // verdict. While a run lasts the screen stays on, and the run turns invalid if the app leaves
-// the foreground. The page lives on the UI thread.
+// the foreground. The record store keeps the run in a file, so that its result outlives the app.
+// The page lives on the UI thread.
 internal sealed class SignalGateViewModel : PageViewModel
 {
     private const string LogSource = "SignalGate";
@@ -29,8 +29,15 @@ internal sealed class SignalGateViewModel : PageViewModel
 
     private static readonly TimeSpan s_refreshInterval = TimeSpan.FromSeconds(1);
 
+    // How often the record of a run that goes on is written.
+    private static readonly TimeSpan s_recordInterval = TimeSpan.FromMinutes(1);
+
     private readonly CrashChainingState _crashChaining;
+    private readonly BuildStamp _build;
+    private readonly SignalGateRecordStore _records;
     private SignalGateRun? _run;
+    private DateTimeOffset _started;
+    private TimeSpan _recordedAt;
     private IDisposable? _timer;
     private NSObject? _backgroundObserver;
     private string _startupCheck = string.Empty;
@@ -38,10 +45,16 @@ internal sealed class SignalGateViewModel : PageViewModel
     private string _counters = string.Empty;
     private string _result = string.Empty;
 
-    public SignalGateViewModel(CrashChainingState crashChaining, ILog log)
+    public SignalGateViewModel(
+        CrashChainingState crashChaining,
+        BuildStamp build,
+        SignalGateRecordStore records,
+        ILog log)
         : base(log)
     {
         _crashChaining = crashChaining;
+        _build = build;
+        _records = records;
         StartGateRunCommand = new RelayCommand(() => Start(SignalGate.GateDuration), CanStart);
         StartShortRunCommand = new RelayCommand(() => Start(SignalGate.ShortDuration), CanStart);
         StopCommand = new RelayCommand(StopEarly, () => _run is { Finished: false });
@@ -82,7 +95,7 @@ internal sealed class SignalGateViewModel : PageViewModel
         private set => SetProperty(ref _counters, value);
     }
 
-    // L2 step 13: the verdict and every criterion.
+    // L2 step 13: the verdict and every criterion, or the record of an earlier launch as it was written.
     public string Result
     {
         get => _result;
@@ -100,40 +113,27 @@ internal sealed class SignalGateViewModel : PageViewModel
         _ => string.Create(CultureInfo.InvariantCulture, $"signal {signal}"),
     };
 
-    private static string Count(ulong value) => value.ToString("N0", CultureInfo.InvariantCulture);
-
-    private static string CountersText(SignalGateRun run, SignalGateCounters counters) =>
-        string.Join(
-            '\n',
-            $"Elapsed: {SignalGate.Clock(counters.Duration)} of {SignalGate.Clock(run.Target)}",
-            $"Null-reference exceptions: {Count(counters.ExceptionsThrown)} thrown, {Count(counters.ExceptionsCaught)} caught",
-            $"Reads through a null pointer: {Count(counters.NullPointerReads)} made, {Count(counters.NullPointerReadsCaught)} caught",
-            $"Guest faults by mark: {Count(counters.GuestFaultsRaisedByMark)} raised, {Count(counters.GuestFaultsHandledByMark)} handled",
-            $"Guest faults by address: {Count(counters.GuestFaultsRaisedByAddress)} raised, {Count(counters.GuestFaultsHandledByAddress)} handled",
-            $"Faults passed to the runtime's handler: {Count(counters.RuntimeFaults)}",
-            $"Unexpected faults: {Count(counters.UnexpectedFaults)}",
-            string.Create(CultureInfo.InvariantCulture, $"Garbage collections: {counters.GarbageCollections:N0}"),
-            string.Create(CultureInfo.InvariantCulture, $"Longest heartbeat gap: {counters.LongestHeartbeatGap.TotalSeconds:0.000} s"),
-            counters.StayedInForeground ? "Foreground: never left" : "Foreground: left, so the run is invalid");
-
-    private static string ResultText(SignalGateRun run, SignalGateResult result)
-    {
-        var text = new StringBuilder();
-        text.Append(CultureInfo.InvariantCulture, $"Verdict: {result.Verdict}\n");
-        text.Append(CultureInfo.InvariantCulture, $"Run of {SignalGate.Clock(run.Target)}\n");
-        foreach (var criterion in result.Criteria)
-        {
-            text.Append(CultureInfo.InvariantCulture, $"{(criterion.Met ? "met" : "NOT MET")}: {criterion.Name}: {criterion.Observed}\n");
-        }
-
-        return text.ToString().TrimEnd();
-    }
-
     protected override void OnShown()
     {
         if (_run is null)
         {
             CheckStartup();
+        }
+    }
+
+    // Until a run starts in this launch, the page shows what an earlier launch recorded.
+    protected override async Task OnLoadAsync(CancellationToken cancellationToken)
+    {
+        if (_run is not null)
+        {
+            return;
+        }
+
+        var reading = await _records.ReadAsync(cancellationToken);
+        if (_run is null && reading != SignalGateRecordReading.None)
+        {
+            Status = reading.Message;
+            Result = reading.Text;
         }
     }
 
@@ -159,14 +159,22 @@ internal sealed class SignalGateViewModel : PageViewModel
 
     private void Start(TimeSpan target)
     {
+        SignalGateRun run;
         try
         {
-            var run = new SignalGateRun(target, TimeProvider.System);
+            run = new SignalGateRun(target, TimeProvider.System);
             run.Start();
             _run = run;
+            _started = TimeProvider.System.GetUtcNow();
         }
         catch (Exception exception)
         {
+            if (_run is null)
+            {
+                // The text of an earlier launch must not stand under this line as its result.
+                Result = string.Empty;
+            }
+
             Status = $"FAIL: the run did not start ({exception.GetType().Name}: {exception.Message})";
             Log.Write(LogLevel.Warning, LogSource, $"The run did not start ({exception.GetType().Name}).");
             return;
@@ -179,6 +187,7 @@ internal sealed class SignalGateViewModel : PageViewModel
         Status = $"Running: leave the app in the foreground for {SignalGate.Clock(target)}.";
         Log.Write(LogLevel.Information, LogSource, $"A run of {SignalGate.Clock(target)} started.");
         UpdateCommands();
+        Save(run, SignalGateRunStatus.Running, run.Snapshot(), null);
         Refresh();
     }
 
@@ -191,12 +200,18 @@ internal sealed class SignalGateViewModel : PageViewModel
 
         if (run.Elapsed >= run.Target)
         {
-            Finish(run, "The run ended at its target.");
+            Finish(run, SignalGateRunStatus.Ended, "The run ended at its target.");
             return false;
         }
 
         run.ThrowOnCallingThread(MainThreadExceptions);
-        Counters = CountersText(run, run.Snapshot());
+        var counters = run.Snapshot();
+        Counters = SignalGateRecord.CountersText(counters, run.Target);
+        if (counters.Duration - _recordedAt >= s_recordInterval)
+        {
+            Save(run, SignalGateRunStatus.Running, counters, null);
+        }
+
         return true;
     }
 
@@ -204,25 +219,35 @@ internal sealed class SignalGateViewModel : PageViewModel
     {
         if (_run is { Finished: false } run)
         {
-            Finish(run, "The run was stopped before its target.");
+            Finish(run, SignalGateRunStatus.Stopped, "The run was stopped before its target.");
         }
     }
 
-    private void Finish(SignalGateRun run, string status)
+    private void Finish(SignalGateRun run, SignalGateRunStatus end, string status)
     {
         var counters = run.Stop();
+        var result = SignalGate.Evaluate(counters, run.Target);
+        Save(run, end, counters, result);
         _timer?.Dispose();
         _timer = null;
         _backgroundObserver?.Dispose();
         _backgroundObserver = null;
         UIApplication.SharedApplication.IdleTimerDisabled = false;
 
-        var result = SignalGate.Evaluate(counters, run.Target);
-        Counters = CountersText(run, counters);
-        Result = ResultText(run, result);
+        Counters = SignalGateRecord.CountersText(counters, run.Target);
+        Result = SignalGateRecord.ResultText(result, run.Target);
         Status = status;
         Log.Write(LogLevel.Information, LogSource, $"A run of {SignalGate.Clock(run.Target)} ended: {result.Verdict}.");
         UpdateCommands();
+    }
+
+    // Keeps the run in the record file. The store writes on a thread of the thread pool and logs a write
+    // that fails, so nothing here waits for the storage or changes the run.
+    private void Save(SignalGateRun run, SignalGateRunStatus status, SignalGateCounters counters, SignalGateResult? result)
+    {
+        _recordedAt = counters.Duration;
+        _ = _records.SaveAsync(new SignalGateRecord(
+            _build.Version, _build.Commit, _started, TimeProvider.System.GetUtcNow(), run.Target, status, counters, result));
     }
 
     private void UpdateCommands()

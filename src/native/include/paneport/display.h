@@ -3,7 +3,7 @@
 
 /**
  * @file
- * The display group of the host interface (C-0005 section 2), which version 1.7 added: the app
+ * The display group of the host interface (C-0005 section 2), which version 1.8 added: the app
  * hands the game view's CAMetalLayer to the host, and reports the view's size, scale and
  * refresh rate, so that the Wine fork's display driver and the graphics layers can present
  * into it. The host keeps the values and tells the fork through the bridge (paneport/wine_bridge.h,

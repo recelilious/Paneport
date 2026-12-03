@@ -6,7 +6,7 @@ using Xunit;
 
 namespace Paneport.Interop.Tests;
 
-// The display group of version 1.7 against the host test library: attach, resize and detach cross
+// The display group of version 1.8 against the host test library: attach, resize and detach cross
 // the interface on the stand-in main thread, and each refusal arrives as a HostException with its
 // status and the host's message. The host never touches the layer, so a made-up address stands in
 // for the CAMetalLayer; the CTest suite (tests/native/test_display.c) checks what a fork's handler

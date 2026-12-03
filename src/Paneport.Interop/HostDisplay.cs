@@ -4,7 +4,7 @@
 namespace Paneport.Interop;
 
 /// <summary>
-/// The display group of version 1.7 (<c>paneport/display.h</c>, C-0005 section 2): the game
+/// The display group of version 1.8 (<c>paneport/display.h</c>, C-0005 section 2): the game
 /// view's <c>CAMetalLayer</c> and its size, which the host hands to the Wine fork's display driver
 /// and the graphics layers. Every call runs on the main thread, and the host tells the fork before
 /// the call returns, so that the fork no longer uses the layer once <see cref="Detach"/> returned.

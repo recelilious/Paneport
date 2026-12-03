@@ -186,7 +186,7 @@ Out: keyboard, mouse, gamepad, touch and the cursor image (M6.1); several monito
   - **Permission.** recelilious allowed one depth-1 clone of the Wine fork at 4ab3f3b on 2026-12-03, to be deleted when the fork work ends.
   - **Done.**
     - S5.1.6 first: the layer host and its self-test. `CARenderer` read an empty layer (run [47063875326](https://github.com/recelilious/Paneport/actions/runs/47063875326)), so the harness reads each presented drawable's image in its presented handler. The self-test passed in both sanitizer presets (run [47065704724](https://github.com/recelilious/Paneport/actions/runs/47065704724)).
-    - S5.1.5: interface 1.7, bridge version 3, the bindings and CTest cases.
+    - S5.1.5: interface 1.8 (1.7 until the merge of L3, which took that number), bridge version 3, the bindings and CTest cases.
     - S5.1.1 to S5.1.4: `wineios.drv`, its selection in `win32u`, the desktop window that `win32u` has the server create, the display modes and the handling of a resize and a detach. The template prefix is at version 2.
     - `window.exe`, the cases `display_landscape` and `display_tablet`, and the planted case `display_wrong_color`.
     - Packaging of `wineios.so` and `wineios.drv`, with the check against UIKit and AppKit.

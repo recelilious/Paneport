@@ -1,3 +1,10 @@
+    if find_lines; then
+        for file in "$container"/Library/Caches/Paneport/logs/*; do
+            [ -f "$file" ] || continue
+            say "the end of the app's log $(basename "$file"):"
+            tail -n 80 "$file" | scrub
+        done
+    fi
 #!/bin/bash
 # SPDX-FileCopyrightText: 2026 recelilious and the Paneport contributors
 # SPDX-License-Identifier: MIT
@@ -13,10 +20,12 @@
 # It makes a simulated iPhone of its own from a runtime that the selected Xcode already has and
 # deletes it at the end. It never downloads a runtime. The app opens the pages itself, when its
 # launch has the argument --page-walk (tests/device/PageWalk.cs), and prints a line before a page
-# opens, a line with its result, and a final line. The verdict comes from these lines and the time
-# limit, never from the exit status of simctl: the walk fails when a page fails, when the app ends
-# early and when the final line does not come, and the script then names the last page that was
-# opened and prints what the simulator recorded about a crash.
+# opens, a line with its result, and a final line, to standard output and to the file
+# Library/Caches/Paneport/page-walk.txt in its data container. The verdict comes from the file's
+# lines and the time limit, never from the exit status of simctl or from the app's output, which can
+# lose its last lines when the app ends quickly. The walk fails when a page fails, when the app ends
+# early (simctl's end) and when the final line does not come, and the script then names the last page
+# that was opened and prints what the simulator recorded about a crash.
 #
 # Before the walk it launches the app with planted pages, each of which must fail in its own way
 # and be named, so that a walk that can no longer fail is found. Bash 3.2 (C-0010 section 1).
@@ -128,12 +137,35 @@ started=$SECONDS
 xcrun simctl install "$device" "$app"
 say "the app was installed in $((SECONDS - started)) s."
 
+# The file of the walk's lines in the app's data container (tests/device/PageWalk.cs). The container
+# stays the same for each launch of this install, but the simulator may make it only at the first
+# launch, so each launch looks it up until it is found. Sets container and lines, or returns 1.
+container=
+lines=
+find_lines() {
+    if [ -z "$container" ]; then
+        container=$(xcrun simctl get_app_container "$device" "$bundle" data 2> /dev/null || true)
+        if [ -z "$container" ] || [ ! -d "$container" ]; then
+            container=
+            return 1
+        fi
+        lines="$container/Library/Caches/Paneport/page-walk.txt"
+    fi
+}
+
+# The line that the walk prints on standard output when it cannot write the file.
+unwritable="page-walk: the walk's lines could not be written to "
+
 # --- One launch -------------------------------------------------------------------------------
 
 # Launches the app with an argument and waits for the final line, the app's end or the time limit.
-# Sets outcome to passed, or to what went wrong; output names the file with what the app printed.
-# With a third argument the launch also ends that many seconds after its first page was opened, so
-# that a slow launch does not count as a slow page.
+# Sets outcome to passed, or to what went wrong; output names the file with what the app printed, and
+# lines the file with the walk's lines, which is deleted before the launch. The app makes it with its
+# first line, so a missing file means that the walk wrote nothing. A line is in the file before the
+# app goes on, and simctl ends after the app, so the file is whole once simctl has ended. Standard
+# output only tells that the app could not write the file, which fails the launch; a pass comes only
+# from the file. With a third argument the launch also ends that many seconds after its first page
+# was opened, so that a slow launch does not count as a slow page.
 launch() {
     local argument=$1
     local seconds=$2
@@ -143,20 +175,28 @@ launch() {
     local simctl
     local last
     output="$work/output.txt"
+    if find_lines; then
+        rm -f "$lines"
+        [ ! -e "$lines" ] || fail "The file of the walk's lines could not be deleted."
+    fi
     touch "$work/launched"
+    launched_at=$(date -u '+%Y-%m-%d %H:%M:%S')
     xcrun simctl launch --console --terminate-running-process "$device" "$bundle" "$argument" \
         > "$output" 2>&1 &
     simctl=$!
     outcome=
     while [ -z "$outcome" ]; do
-        if [ -n "$after_opening" ] && [ -z "$opened" ] && grep -q '^page-walk: opening ' "$output"; then
+        find_lines || true
+        if [ -n "$after_opening" ] && [ -z "$opened" ] && grep -q '^page-walk: opening ' "$lines" 2> /dev/null; then
             opened=$SECONDS
         fi
-        if grep -q '^page-walk: done: ' "$output"; then
+        if grep -q '^page-walk: done: ' "$lines" 2> /dev/null; then
             outcome=finished
+        elif grep -qF "$unwritable" "$output"; then
+            outcome=unwritable
         elif ! kill -0 "$simctl" 2> /dev/null; then
             # The last lines may have come after the look above.
-            if grep -q '^page-walk: done: ' "$output"; then outcome=finished; else outcome=ended; fi
+            if grep -q '^page-walk: done: ' "$lines" 2> /dev/null; then outcome=finished; else outcome=ended; fi
         elif [ -n "$opened" ] && [ $((SECONDS - opened)) -ge "$after_opening" ]; then
             outcome=late
             seconds="$after_opening s with an open page"
@@ -171,14 +211,27 @@ launch() {
     kill "$simctl" 2> /dev/null || true
     wait "$simctl" 2> /dev/null || true
 
-    last=$(sed -n 's/^page-walk: opening //p' "$output" | tail -n 1)
+    # A failure to write the file is the cause of any outcome but a final line in the file.
+    if [ "$outcome" != finished ] && grep -qF "$unwritable" "$output"; then
+        outcome="the app could not write the walk's lines: $(grep -F -m 1 "$unwritable" "$output" | cut -c $((${#unwritable} + 1))-)"
+        return
+    fi
+    find_lines || true
+    if [ -z "$lines" ] || [ ! -f "$lines" ]; then
+        case "$outcome" in
+            ended) outcome="the app ended before the walk started" ;;
+            late) outcome="no final line after $seconds; the walk did not start" ;;
+        esac
+        return
+    fi
+    last=$(sed -n 's/^page-walk: opening //p' "$lines" | tail -n 1)
     last=${last:-none}
     case "$outcome" in
         finished)
-            if grep -q '^page-walk: done: [1-9][0-9]* pages, 0 failed$' "$output"; then
+            if grep -q '^page-walk: done: [1-9][0-9]* pages, 0 failed$' "$lines"; then
                 outcome=passed
             else
-                outcome="failed pages: $(sed -n 's/^page-walk: FAIL //p' "$output" | paste -s -d ';' -)"
+                outcome="failed pages: $(sed -n 's/^page-walk: FAIL //p' "$lines" | paste -s -d ';' -)"
             fi
             ;;
         ended) outcome="the app ended before the final line; the last page opened: $last" ;;
@@ -188,12 +241,14 @@ launch() {
 
 # --- What a failed launch recorded -------------------------------------------------------------
 
-# What the simulator recorded about a crash since the launch: the crash report's exception, its
+# What the simulator recorded about a crash since the launch: the crash report's time, exception and
 # termination and the frames of the thread that crashed, never the whole report, which names the
-# machine. The report can come some seconds after the crash.
+# machine. The report can come some seconds after the crash, so one of the launch before can be
+# among them; its time, against the launch's, tells.
 show_crash_reports() {
     local waited=0
     local reports
+    local written
     while :; do
         reports=$(find "$HOME/Library/Logs/DiagnosticReports" -name "$executable-*.ips" \
             -newer "$work/launched" 2> /dev/null || true)
@@ -208,7 +263,8 @@ show_crash_reports() {
         return
     fi
     while IFS= read -r report; do
-        say "the simulator's crash report:"
+        written=$(head -n 1 "$report" | jq -r '.timestamp // empty' 2> /dev/null || true)
+        say "the simulator's crash report, of ${written:-an unknown time}:"
         tail -n +2 "$report" | jq -r '
             def frames($images): .[0:40][] |
                 "  \($images[.imageIndex].name // "?") \(.symbol // "+\(.imageOffset)")";
@@ -222,17 +278,23 @@ show_crash_reports() {
     done <<< "$reports"
 }
 
-# The end of what the app printed and logged, and the crash reports, of a launch that failed.
+# The walk's lines, the end of what the app printed and logged, and the crash reports, of a launch
+# that failed.
 explain() {
-    local container
     local file
     if [ "${GITHUB_ACTIONS:-}" = true ]; then
         echo "::group::What the app and the simulator recorded"
     fi
+    say "the launch began at $launched_at UTC."
+    if [ -f "$lines" ]; then
+        say "the walk's lines:"
+        tail -n 120 "$lines" | scrub
+    else
+        say "the walk wrote no line."
+    fi
     say "the end of the app's output:"
     tail -n 120 "$output" | scrub
-    container=$(xcrun simctl get_app_container "$device" "$bundle" data 2> /dev/null || true)
-    if [ -n "$container" ]; then
+    if find_lines; then
         for file in "$container"/Library/Caches/Paneport/logs/*; do
             [ -f "$file" ] || continue
             say "the end of the app's log $(basename "$file"):"
@@ -279,8 +341,8 @@ say "the planted pages took $((SECONDS - started)) s."
 
 started=$SECONDS
 launch --page-walk "$limit"
-grep '^page-walk: ' "$output" | scrub || true
-if [ "$outcome" = passed ] && ! grep -q '^page-walk: ok Developer > ' "$output"; then
+grep '^page-walk: ' "$lines" 2> /dev/null | scrub || true
+if [ "$outcome" = passed ] && ! grep -q '^page-walk: ok Developer > ' "$lines"; then
     outcome="the walk opened no page of the developer menu"
 fi
 if [ "$outcome" = passed ]; then

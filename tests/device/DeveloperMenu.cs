@@ -30,7 +30,7 @@ internal static partial class CompositionRoot
         if (Application.Current is { } application)
         {
             DeveloperViews.Register(application);
-            PageWalk.StartIfAsked(application, signalGateRecords, log);
+            PageWalk.StartIfAsked(application, context.CachesFolder, signalGateRecords, log);
         }
 
         var keychain = new KeychainItemStore();

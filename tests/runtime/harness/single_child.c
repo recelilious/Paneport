@@ -754,10 +754,9 @@ static void follow_display(run_t *run, pp_layer_host_t *layer) {
     if (expect_image(run, layer, 1U, &run->test->display, 0U)) {
         pp_layer_host_resize(layer, resized->width, resized->height, resized->scale);
         const pp_display_size_t size = display_size(resized);
-        if (expect(run, "pp_display_resize", pp_display_resize(&size), PP_OK)) {
-            if (expect_image(run, layer, 2U, resized, 0U)) {
-                reattach_display(run, layer);
-            }
+        if (expect(run, "pp_display_resize", pp_display_resize(&size), PP_OK) &&
+            expect_image(run, layer, 2U, resized, 0U)) {
+            reattach_display(run, layer);
         }
     }
     (void)expect(run, "pp_display_detach", pp_display_detach(), PP_OK);

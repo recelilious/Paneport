@@ -200,6 +200,8 @@ Out: keyboard, mouse, gamepad, touch and the cursor image (M6.1); several monito
     - The client surface, `iosdrv_client_surface_acquire_layer` and `vulkan.c` are gone. The coordinator left the choice between a repair and the removal to this session.
     - The cases fail when the driver presents after a detach, and image 3 has a color of its own.
     - The binding tests check the values that reach the host, and the small findings on the documents are fixed.
+    - Run [47081639406](https://github.com/recelilious/Paneport/actions/runs/47081639406) passed the display cases with fork 0e3ac4d, in pool mode and, for `display_landscape` and `display_terminated`, in single mode; `display_terminated` ran five times in each. One unit test failed, because the expected output of the new case did not end with the result line; `window.exe` prints it now before it repaints.
+    - Run [47084083501](https://github.com/recelilious/Paneport/actions/runs/47084083501) ran the cases, with that change, on the driver before the fix (fork 10db107): `display_terminated` timed out in its first run in both modes, and the other cases passed. All 60 unit tests passed.
     - Not done: a retry after a present that failed.
   - **Left.** The CI run of the last commit and recelilious's merge. After the merge, fast-forward the fork's `paneport/integration` to the fork head of the pull request and delete `paneport/M5.1` ([forks.md](../forks.md) section 4.2).
 

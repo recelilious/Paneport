@@ -97,6 +97,10 @@ The record and its attachments never contain personal data or secrets: no UDID, 
 |---|---|---|---|
 | S4.0.1 | In-app console and the Run sample program action: the program list, the button for `console.exe`, the JIT check, guest output, process and session events, the relaunch message, and a session summary (peak footprint from `pp_memory_get_budget`, thermal states from host events) | view model in `src/Paneport.Core` behind a Core session interface, view in `src/Paneport.UI`, shown only by the device test flavor in `tests/device`, which implements the interface over Paneport.Interop | Headless UI tests in `tests/Paneport.UI.Tests` with a fake session: lines keep their order, the exit code shows, `PP_E_JIT_NOT_READY` leads to the JIT setup offer, `PP_E_SESSION_EXISTS` to the relaunch message, and the summary shows the fake's highest footprint |
 
+**Notes from earlier stages.**
+
+- For S4.0.1: the JIT setup page exists. `AppServices.Jit` is the one `JitFlow` of the app, whose state says whether JIT is `ready`, and the navigator opens `JitSetupViewModel` as Settings does ([app-shell.md](../app-shell.md) section 5; L3 session log of 2026-12-03).
+
 **Session log.**
 
 _No sessions yet._

@@ -6,6 +6,7 @@ using Avalonia.Logging;
 using Avalonia.Threading;
 using Paneport.Core;
 using Paneport.Core.Diagnostics;
+using Paneport.Core.Jit;
 using Paneport.Core.ViewModels;
 using Paneport.Desktop.Fakes;
 using Paneport.Steam;
@@ -51,6 +52,10 @@ internal static class CompositionRoot
             DeviceName = SteamDeviceName,
             DownloadsFolder = LocalFolders.Downloads,
         });
+
+        // No bundle identifier, no verified builds and no StikDebug: the flow reads no JIT state here,
+        // and the JIT setup screen says so.
+        var jit = new JitFlow(host, new DesktopUrlOpener(), VerifiedIosBuilds.Empty, null, Environment.ProcessId, TimeProvider.System, log);
         var services = new AppServices(
             host: host,
             library: new SampleLibrary(),
@@ -58,7 +63,8 @@ internal static class CompositionRoot
             settings: new InMemorySettingsStore(),
             tokens: tokens,
             log: log,
-            diagnostics: diagnostics);
+            diagnostics: diagnostics,
+            jit: jit);
 
         // The Developer section opens the Steam gate page; one page for the run keeps its results.
         SteamGateViewModel? steamGate = null;

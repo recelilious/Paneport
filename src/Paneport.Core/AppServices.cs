@@ -3,6 +3,7 @@
 
 using Paneport.Core.Diagnostics;
 using Paneport.Core.Hosting;
+using Paneport.Core.Jit;
 using Paneport.Core.Library;
 using Paneport.Core.Logging;
 using Paneport.Core.Security;
@@ -25,6 +26,7 @@ public sealed class AppServices
     /// <param name="tokens">The token store.</param>
     /// <param name="log">The log.</param>
     /// <param name="diagnostics">What the Diagnostics page reads besides the host.</param>
+    /// <param name="jit">The JIT flow, which the head creates once for the life of the app.</param>
     public AppServices(
         IRuntimeHost host,
         ILibraryService library,
@@ -32,7 +34,8 @@ public sealed class AppServices
         ISettingsStore settings,
         ITokenStore tokens,
         ILog log,
-        DiagnosticsSources diagnostics)
+        DiagnosticsSources diagnostics,
+        JitFlow jit)
     {
         ArgumentNullException.ThrowIfNull(host);
         ArgumentNullException.ThrowIfNull(library);
@@ -41,6 +44,7 @@ public sealed class AppServices
         ArgumentNullException.ThrowIfNull(tokens);
         ArgumentNullException.ThrowIfNull(log);
         ArgumentNullException.ThrowIfNull(diagnostics);
+        ArgumentNullException.ThrowIfNull(jit);
         Host = host;
         Library = library;
         Steam = steam;
@@ -48,6 +52,7 @@ public sealed class AppServices
         Tokens = tokens;
         Log = log;
         Diagnostics = diagnostics;
+        Jit = jit;
     }
 
     /// <summary>Gets the native runtime host.</summary>
@@ -72,4 +77,7 @@ public sealed class AppServices
 
     /// <summary>Gets what the Diagnostics page reads besides the host.</summary>
     public DiagnosticsSources Diagnostics { get; }
+
+    /// <summary>Gets the JIT flow, which the JIT setup page and the Settings page follow.</summary>
+    public JitFlow Jit { get; }
 }

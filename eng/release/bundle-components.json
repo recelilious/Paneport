@@ -21,6 +21,11 @@
       "note": "The runtime's configuration, which the build writes from the head's project, the build stamp included."
     },
     {
+      "path": "compat/ios-builds.json",
+      "components": ["Paneport"],
+      "note": "The list of iOS builds on which the JIT request protocol was verified (C-0006 section 6), which the app reads at launch; its own data, from compat/."
+    },
+    {
       "path": "Paneport.*",
       "components": ["Paneport"],
       "note": "Our assemblies, those of the head and of the device test flavor among them, and their ahead-of-time data."

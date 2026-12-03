@@ -100,6 +100,11 @@ paneport_native_test(test_jit_probe CASES
     fault_on_interval_page fault_off_the_probed_pages routine_of_another_page_fails
     routine_of_another_region_fails handler_takes_only_its_window fault_on_the_alias
     provider_fails_on_a_planted_fault)
+paneport_native_test(test_jit_self_test CASES
+    routine_words refused_before_ready passes_in_every_region runs_twice
+    view_without_access_is_named alias_that_is_read_only_is_named
+    view_that_is_not_executable_is_named view_without_routine_faults
+    routine_of_another_region_fails)
 paneport_native_test(test_jit_provider CASES
     simulated_broker_reaches_ready event_on_every_change pool_timeout_fails detach_timeout_fails
     ready_refuses_another_request failed_refuses_everything enabler_taken_back_is_reported

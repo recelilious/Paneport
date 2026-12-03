@@ -1,6 +1,7 @@
 // SPDX-FileCopyrightText: 2026 recelilious and the Paneport contributors
 // SPDX-License-Identifier: MIT
 
+using Paneport.Core.Jit;
 using Paneport.Core.Logging;
 using Paneport.Core.Settings;
 using Paneport.Core.Steam;
@@ -107,7 +108,7 @@ public sealed class SettingsViewModelTests
         var fakes = new FakeServices();
         fakes.Settings.Saved = new AppSettings { Locale = "de-DE" };
         fakes.Settings.LoadGate = new TaskCompletionSource();
-        var settings = new SettingsViewModel(fakes.Settings, fakes.Steam, fakes.Log);
+        var settings = fakes.ToSettingsViewModel(new FakeNavigator());
 
         var loading = settings.LoadAsync(TestContext.Current.CancellationToken);
         settings.SelectedLocale = LocaleOption.Find("fr-FR");
@@ -159,14 +160,58 @@ public sealed class SettingsViewModelTests
         var fakes = new FakeServices();
         fakes.Steam.SignInState = state;
 
-        var settings = new SettingsViewModel(fakes.Settings, fakes.Steam, fakes.Log);
+        var settings = fakes.ToSettingsViewModel(new FakeNavigator());
 
         Assert.Equal(expected, settings.SteamAccountText);
     }
 
+    [Fact]
+    public void TheJitBlockShowsTheStateAndFollowsTheFlowOnlyWhileShown()
+    {
+        var fakes = new FakeServices();
+        fakes.Host.JitStatus = new JitStatus { State = JitState.NotDebugged };
+        var settings = fakes.ToSettingsViewModel(new FakeNavigator());
+        Assert.Equal("Not enabled (not_debugged)", settings.JitStateText);
+        settings.NotifyShown();
+
+        fakes.Host.JitStatus = new JitStatus { State = JitState.Ready };
+        fakes.Jit.Refresh();
+        Assert.Equal("Ready (ready)", settings.JitStateText);
+
+        settings.NotifyHidden();
+        fakes.Host.JitStatus = new JitStatus { State = JitState.Failed };
+        fakes.Jit.Refresh();
+        Assert.Equal("Ready (ready)", settings.JitStateText);
+
+        settings.NotifyShown();
+        Assert.Equal("Failed (failed)", settings.JitStateText);
+    }
+
+    [Fact]
+    public void TheJitBlockSaysSoWhenTheStateCannotBeRead()
+    {
+        var fakes = new FakeServices();
+        fakes.Host.JitUnreadable = true;
+
+        Assert.Equal("Unknown (cannot be read)", fakes.ToSettingsViewModel(new FakeNavigator()).JitStateText);
+    }
+
+    [Fact]
+    public async Task OpeningTheJitSetupPushesItsPageThroughTheNavigator()
+    {
+        var fakes = new FakeServices();
+        var navigator = new FakeNavigator();
+        var settings = fakes.ToSettingsViewModel(navigator);
+
+        await settings.OpenJitSetupCommand.ExecuteAsync(null);
+
+        var page = Assert.IsType<JitSetupViewModel>(Assert.Single(navigator.Pushed));
+        Assert.Equal("JIT setup", page.Header);
+    }
+
     private static async Task<SettingsViewModel> LoadAsync(FakeServices fakes)
     {
-        var settings = new SettingsViewModel(fakes.Settings, fakes.Steam, fakes.Log);
+        var settings = fakes.ToSettingsViewModel(new FakeNavigator());
         await settings.LoadAsync(TestContext.Current.CancellationToken);
         return settings;
     }

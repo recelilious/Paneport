@@ -187,13 +187,14 @@ Out: keyboard, mouse, gamepad, touch and the cursor image (M6.1); several monito
     - `window.exe`, the cases `display_landscape` and `display_tablet`, and the planted case `display_wrong_color`.
     - Packaging of `wineios.so` and `wineios.drv`, with the check against UIKit and AppKit.
     - `docs/design/display-driver.md`.
-  - **Fork commits.** Wine `paneport/M5.1` from 4ab3f3b to c602580: 7ff108f for `win32u` and `ntdll`, c602580 for the driver.
+  - **Fork commits.** Wine `paneport/M5.1` from 4ab3f3b to 10db107: 7ff108f for `win32u` and `ntdll`, c602580 for the driver, and 10db107, which waits for the GPU before a drawable of another size.
   - **Compile rounds.** Two runs on the throwaway branch `ci/m5-1-compile`: [47067303488](https://github.com/recelilious/Paneport/actions/runs/47067303488) compiled the changed modules, and [47069663475](https://github.com/recelilious/Paneport/actions/runs/47069663475) ran the display cases on `main`'s cached Wine with the rebuilt modules in it. The driver compiled and the cases passed without a change to the fork; only test and style findings were fixed.
   - **What the checks show.** `presentedTime` was 0.000 in every image on the runner (`Apple Paravirtual device`). The cases rest on the drawable's own image and not on a screen ([display-driver.md](../display-driver.md) section 7). The screen's part is **not yet verified on device** and is step 9 of L5's device steps.
-  - **For M5.2.** `iosdrv_client_surface_acquire_layer` gives the layer to a client surface; whether DXMT needs another entry point is open. The driver presents nothing while a client surface holds the layer.
+  - **For L5.** The app's side of the layer rules of `game-view-and-overlay.md` section 3: take the layer, attach, follow `GameView.SizeChanged` with `pp_display_resize`, detach on deactivation and on `RootViewController.Replaced`, attach again when active ([display-driver.md](../display-driver.md) section 4).
+  - **For M5.2.** A detach does not stop a client surface that presents into the layer itself, which the rules of section 4 ask of it. `iosdrv_client_surface_acquire_layer` gives the layer to a client surface; whether DXMT needs another entry point is open. The driver presents nothing while a client surface holds the layer.
   - **For M6.1.** `event.c` has `pProcessEvents` and a pipe to wake each GUI thread, which the input queue can use. The virtual monitor is in pixels, 96 DPI; a touch at a point maps to the point times the scale, times the mode's size, divided by the native size.
   - **For M6.6.** The mode list holds the native size and 3/4, 2/3, 1/2 and 1/3 of it, not 1280x720 and the like.
-  - **Left.** The CI run of the last commit, the review and recelilious's merge. After the merge, fast-forward the fork's `paneport/integration` to c602580 and delete `paneport/M5.1` ([forks.md](../forks.md) section 4.2).
+  - **Left.** The CI run of the last commit, the review and recelilious's merge. After the merge, fast-forward the fork's `paneport/integration` to 10db107 and delete `paneport/M5.1` ([forks.md](../forks.md) section 4.2).
 
 ## M5.2 DXMT on the runtime
 

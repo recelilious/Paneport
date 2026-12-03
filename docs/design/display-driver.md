@@ -46,7 +46,18 @@ In single-process mode, `win32u` does not read the driver's name from the regist
 2. The handler takes the driver's one mutex, stores the values, changes the layer, and writes a byte to the pipe of every thread that has a window. It calls nothing of `win32u`.
 3. The pipe's read end is the file descriptor of the thread's message queue, so the thread runs `pProcessEvents`. The first thread to arrive handles the change: it has `win32u` read the devices again, resizes the desktop window, has the windows that covered the old monitor cover the new one, and broadcasts `WM_DISPLAYCHANGE`.
 
-Every present holds the mutex. `pp_display_detach` therefore returns only when the driver has stopped using the layer, after waiting for the last command buffer. The size stays after a detach, so programs keep running; their images go nowhere until a layer is attached again. This is the ownership rule of section 3 of `game-view-and-overlay.md` (M2.1). `nextDrawable` can block for up to one second, and a display call on the main thread then waits as long.
+Every present holds the mutex. `pp_display_detach` therefore returns only when the driver has stopped using the layer, after waiting for the last command buffer. The size stays after a detach, so programs keep running; their images go nowhere until a layer is attached again. `nextDrawable` can block for up to one second, and a display call on the main thread then waits as long.
+
+**The layer's owner.** Section 3 of `game-view-and-overlay.md` (M2.1) says what every owner of the layer does. The driver and the app share it:
+
+| Rule | Who does it |
+|---|---|
+| The drawable size changes only after the GPU is done with the old one | The driver waits for its last command buffer before a present of another size |
+| The last command buffer is scheduled before the scene deactivates, and nothing is submitted until it is active again | The app calls `pp_display_detach` when the scene deactivates, which waits for the last command buffer to complete, and `pp_display_attach` when it is active again. The driver then presents the windows anew without the program painting |
+| `GameView.SizeChanged` is followed | The app calls `pp_display_resize` |
+| The layer is returned on `RootViewController.Replaced` | The app calls `pp_display_detach` and then `ReturnLayer` |
+
+The app's side is L5's integration, which the device checks. A graphics layer that presents into the layer itself (M5.2) must follow the same rules: today, a detach does not stop it.
 
 ## 5. Windows drawn with GDI
 
@@ -72,7 +83,7 @@ A swapchain presents into the layer itself. `iosdrv_client_surface_acquire_layer
 
 ## 8. The cases
 
-`display_landscape` and `display_tablet` attach two sizes before the session starts. `window.exe` prints the monitor, the modes and its client size, and fills its window; the harness reads five points within 2 of 255 per channel, resizes the layer and the display, and reads the second fill. It then detaches the display and makes a file that the program polls, and the program paints once more and exits with 0. The harness also checks that the runtime logged `display driver: wineios.drv` for these cases and for no other. The planted case `display_wrong_color` paints another color than its line says and must fail. (The harness stops following a case whose image is wrong, so the program also fails for want of the resize; the check in CI looks for the color that was read.)
+`display_landscape` and `display_tablet` attach two sizes before the session starts. `window.exe` prints the monitor, the modes and its client size, and fills its window; the harness reads five points within 2 of 255 per channel, resizes the layer and the display, and reads the second fill. It then detaches the display and attaches it again, as the app does around a deactivation, and the second fill must arrive in a new present. At last it detaches the display and makes a file that the program polls, and the program paints once more and exits with 0. The harness also checks that the runtime logged `display driver: wineios.drv` for these cases and for no other. The planted case `display_wrong_color` paints another color than its line says and must fail. (The harness stops following a case whose image is wrong, so the program also fails for want of the resize; the check in CI looks for the color that was read.)
 
 **First run.** In run 47069663475 both cases passed in pool mode, and `display_landscape` in single mode too, on the modules of the branch put into `main`'s cached Wine install. Every point read exactly the painted color, at 2622 x 1206 and 1206 x 2622 pixels and at 2048 x 1536 and 2360 x 1640; `presentedTime` was 0.000 in every image; no fork or exec was trapped, and no executable page lay outside the pool. Wine logs two errors of its own for such a session, which are harmless here: `Wine was built without Vulkan support`, and `Failed to create internal root context`, because the driver has no OpenGL.
 

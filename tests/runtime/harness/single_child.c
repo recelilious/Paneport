@@ -67,6 +67,9 @@
 #define PP_CHILD_IMAGE_SECONDS 10
 #define PP_CHILD_IMAGE_STEP_NANOSECONDS 20000000L
 
+// How long a detached display waits for the handlers of its last presents, in nanoseconds: 300 ms.
+#define PP_CHILD_SETTLE_NANOSECONDS 300000000L
+
 // The file that a display case makes once it detached the display, at the program's drive C:
 // (tests/win32/programs/window.c). The program polls for it.
 #define PP_CHILD_DETACHED_FILE "drive_c/paneport-tests/detached"
@@ -676,10 +679,10 @@ static bool shows(const pp_layer_image_t *image, uint32_t width, uint32_t height
     return true;
 }
 
-// Waits for the program's image of the given number and its arrival in the layer, and fails the
-// run with what the layer shows instead.
+// Waits for the program's image of the given number and its arrival in the layer as a present after
+// the given count of them, and fails the run with what the layer shows instead.
 static bool expect_image(run_t *run, pp_layer_host_t *layer, uint32_t number,
-                         const pp_case_display_t *display) {
+                         const pp_case_display_t *display, uint32_t after) {
     pp_layer_color_t color;
     if (!wait_for_painted(run, number, &color)) {
         return false;
@@ -691,7 +694,7 @@ static bool expect_image(run_t *run, pp_layer_host_t *layer, uint32_t number,
     deadline.tv_sec += PP_CHILD_IMAGE_SECONDS;
     pp_layer_image_t image;
     pp_layer_host_read(layer, &image);
-    while (!shows(&image, width, height, &color) && !past(&deadline)) {
+    while ((image.count <= after || !shows(&image, width, height, &color)) && !past(&deadline)) {
         const struct timespec step = {0, PP_CHILD_IMAGE_STEP_NANOSECONDS};
         (void)nanosleep(&step, NULL);
         pp_layer_host_read(layer, &image);
@@ -707,7 +710,7 @@ static bool expect_image(run_t *run, pp_layer_host_t *layer, uint32_t number,
                    read[3].green, read[3].blue, read[4].red, read[4].green, read[4].blue, color.red,
                    color.green, color.blue, width, height);
     write_line(STDERR_FILENO, "paneport_harness: ", text);
-    if (shows(&image, width, height, &color)) {
+    if (image.count > after && shows(&image, width, height, &color)) {
         return true;
     }
     fail(run, "the layer does not show the image: %s", text);
@@ -724,16 +727,37 @@ static void mark_detached(run_t *run) {
     }
 }
 
+// Detaches the display and attaches the same layer again while the program still shows its second
+// image, as the app does when its scene deactivates and is active again (display-driver.md section
+// 4): the driver must present the windows anew, without the program painting anything.
+static void reattach_display(run_t *run, pp_layer_host_t *layer) {
+    if (!expect(run, "pp_display_detach before another attach", pp_display_detach(), PP_OK)) {
+        return;
+    }
+    // The handlers of the last presents run by now, so that the count below holds them.
+    const struct timespec settle = {0, PP_CHILD_SETTLE_NANOSECONDS};
+    (void)nanosleep(&settle, NULL);
+    pp_layer_image_t before;
+    pp_layer_host_read(layer, &before);
+    const pp_display_size_t size = display_size(&run->test->resize);
+    if (expect(run, "pp_display_attach after a detach",
+               pp_display_attach(pp_layer_host_layer(layer), &size), PP_OK)) {
+        (void)expect_image(run, layer, 2U, &run->test->resize, before.count);
+    }
+}
+
 // What the harness does while the program runs: it reads the program's first image, resizes the
 // layer and the display, reads the second image, and detaches the display while the program still
 // runs. The program ends by itself once the file of mark_detached is there.
 static void follow_display(run_t *run, pp_layer_host_t *layer) {
     const pp_case_display_t *resized = &run->test->resize;
-    if (expect_image(run, layer, 1U, &run->test->display)) {
+    if (expect_image(run, layer, 1U, &run->test->display, 0U)) {
         pp_layer_host_resize(layer, resized->width, resized->height, resized->scale);
         const pp_display_size_t size = display_size(resized);
         if (expect(run, "pp_display_resize", pp_display_resize(&size), PP_OK)) {
-            (void)expect_image(run, layer, 2U, resized);
+            if (expect_image(run, layer, 2U, resized, 0U)) {
+                reattach_display(run, layer);
+            }
         }
     }
     (void)expect(run, "pp_display_detach", pp_display_detach(), PP_OK);

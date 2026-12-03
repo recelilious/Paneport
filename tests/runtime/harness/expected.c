@@ -273,8 +273,12 @@ bool pp_wine_reported_unhandled(const char *errors, size_t length, char *line, s
 
 bool pp_graphics_reported_error(const char *errors, size_t length, char *line, size_t line_size) {
     // DXMT's log prefix of an error, the two classes of its shader cache, and Metal's validation.
-    static const char *const markers[] = {"err:   ", "[CacheReader] ", "[CacheWriter] ",
-                                          "failed assertion"};
+    static const char *const markers[] = {
+        "err:   ",
+        "[CacheReader] ",
+        "[CacheWriter] ",
+        "failed assertion",
+    };
     return find_marked_line(errors, length, markers, sizeof markers / sizeof markers[0], line,
                             line_size);
 }

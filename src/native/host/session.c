@@ -761,22 +761,8 @@ static pp_status_t check_shader_cache_folder(const char *path) {
     return PP_OK;
 }
 
-PP_EXPORT pp_status_t pp_session_start(const pp_session_config_t *config) {
-    pp_error_clear();
-    pp_status_t status = pp_host_check_main_call("pp_session_start");
-    if (status != PP_OK) {
-        return status;
-    }
-    (void)pthread_mutex_lock(&s_session.mutex);
-    const int state = s_session.state;
-    (void)pthread_mutex_unlock(&s_session.mutex);
-    if (state != PP_SESSION_NONE) {
-        return pp_error_set(PP_E_SESSION_EXISTS, "A session has already run in this launch; "
-                                                 "another one needs a relaunch of the app.");
-    }
-    if (!pp_jit_state_is_ready()) {
-        return pp_error_set(PP_E_JIT_NOT_READY, "pp_session_start needs the JIT state ready.");
-    }
+// Checks every member of the configuration of pp_session_start.
+static pp_status_t check_session_config(const pp_session_config_t *config) {
     if (config == NULL) {
         return pp_error_set(PP_E_INVALID_ARGUMENT, "pp_session_start needs a configuration.");
     }
@@ -793,7 +779,7 @@ PP_EXPORT pp_status_t pp_session_start(const pp_session_config_t *config) {
                             "pp_session_start does not know architecture %u.",
                             (unsigned)config->architecture);
     }
-    status = check_folder("pp_session_start", "prefix_folder", config->prefix_folder);
+    pp_status_t status = check_folder("pp_session_start", "prefix_folder", config->prefix_folder);
     if (status == PP_OK) {
         status = check_folder("pp_session_start", "runtime_folder", config->runtime_folder);
     }
@@ -801,10 +787,29 @@ PP_EXPORT pp_status_t pp_session_start(const pp_session_config_t *config) {
         status = check_block("pp_session_start", "environment", config->environment,
                              PP_ENVIRONMENT_MAX, true);
     }
-    const char *const shader_cache_folder = shader_cache_folder_of(config);
     if (status == PP_OK) {
-        status = check_shader_cache_folder(shader_cache_folder);
+        status = check_shader_cache_folder(shader_cache_folder_of(config));
     }
+    return status;
+}
+
+PP_EXPORT pp_status_t pp_session_start(const pp_session_config_t *config) {
+    pp_error_clear();
+    pp_status_t status = pp_host_check_main_call("pp_session_start");
+    if (status != PP_OK) {
+        return status;
+    }
+    (void)pthread_mutex_lock(&s_session.mutex);
+    const int state = s_session.state;
+    (void)pthread_mutex_unlock(&s_session.mutex);
+    if (state != PP_SESSION_NONE) {
+        return pp_error_set(PP_E_SESSION_EXISTS, "A session has already run in this launch; "
+                                                 "another one needs a relaunch of the app.");
+    }
+    if (!pp_jit_state_is_ready()) {
+        return pp_error_set(PP_E_JIT_NOT_READY, "pp_session_start needs the JIT state ready.");
+    }
+    status = check_session_config(config);
     if (status != PP_OK) {
         return status;
     }
@@ -868,7 +873,7 @@ PP_EXPORT pp_status_t pp_session_start(const pp_session_config_t *config) {
 #endif
     // The environment that the fork applies, valid until the call returns.
     static char environment[PP_ENVIRONMENT_BUFFER];
-    build_environment(config->environment, shader_cache_folder, environment);
+    build_environment(config->environment, shader_cache_folder_of(config), environment);
     const struct wine_paneport_session session = {
         .struct_size = (uint32_t)sizeof(struct wine_paneport_session),
         .architecture = WINE_PANEPORT_ARCH_X86_64,

@@ -114,6 +114,8 @@ if ! meson setup "$@" "-Dnative_llvm_path=$llvm" --buildtype release "$work" "$s
     tail -n 60 "$work/../setup.log" >&2
     fail "Meson's setup failed; the end of its output is above."
 fi
+# Which link arguments Meson's tests refused, since a refused one is left out without a word.
+grep -E 'supports link arguments? .*: NO' "$work/../setup.log" | sed 's/^/build-dxmt: /' || true
 if ! ninja -C "$work" -j "$jobs" > "$work/../build.log" 2>&1; then
     grep -n -E 'error:|undefined symbol|Undefined symbols' "$work/../build.log" | head -n 60 >&2 || true
     tail -n 40 "$work/../build.log" >&2
@@ -187,6 +189,17 @@ for module in d3d11:d3d11 dxgi:dxgi d3d10:d3d10core winemetal:winemetal; do
     # writes after the DOS header.
     [ "$(dd if="$file" bs=1 skip=64 count=16 2> /dev/null)" = "Wine builtin DLL" ] \
         || fail "$name.dll is not marked as a builtin of Wine."
+    # A module may import only what Wine or DXMT itself has. The C++ runtime is linked in.
+    imports=$("$readobj" --coff-imports "$file" | sed -n 's/^ *Name: \(.*\.[A-Za-z]*\)$/\1/p' | tr '[:upper:]' '[:lower:]' | sort -u)
+    [ -n "$imports" ] || fail "$name.dll imports nothing, or llvm-readobj changed its output."
+    say "$name.dll imports $(printf '%s' "$imports" | tr '\n' ' ')"
+    for import in $imports; do
+        case "$import" in
+            api-ms-win-crt-*) ;;
+            *) [ -f "$wine/lib/wine/aarch64-windows/$import" ] || [ -f "$work/src/${import%.dll}/$import" ] \
+                || fail "$name.dll imports $import, which neither Wine nor DXMT has." ;;
+        esac
+    done
     # As in eng/mac/build-fex.sh: the members of mingw-w64's runtime that the link took.
     inputs=$(sed -n -E 's/^[0-9A-Fa-f]+ +[0-9A-Fa-f]+ +[0-9]+ +([^ ].*):\([^)]*\)$/\1/p' "$out/$name.map" \
         | sed 's|.*/||' | sort -u)
@@ -196,12 +209,21 @@ $(printf '%s\n' "$inputs" | grep -E '^lib[a-z0-9]*_lib[a-z0-9_]*_a-' || true)"
     say "$name.dll: $machine, $(wc -c < "$file" | tr -d ' ') bytes, $(printf '%s\n' "$inputs" | wc -l | tr -d ' ') input files"
 done
 # The objects that the review of docs/design/forks.md section 9 covers: public domain, but for
-# cinitexe.o, dllmain.o and uuid.o, which are under ZPL-2.1. Another one needs its notice first.
+# cinitexe.o, dllmain.o and uuid.o, which are under ZPL-2.1, and gdtoa's objects under its notice,
+# which the statically linked C++ library takes with the printf family of mingw-w64. Another one
+# needs its notice first.
 reviewed=" libmingw32_a-cinitexe.o libmingw32_a-gccmain.o libmingw32_a-pseudo-reloc-list.o \
 libmingw32_a-pseudo-reloc.o libmingwex_a-arm64ec_icall.o libmingwex_a-chpe.o libmingwex_a-dllmain.o \
 libmingwex_a-loadcfg.o libmingwex_a-mingw_cfguard_support.o libucrt_extra_a-ucrt___local_stdio_printf_options.o \
 libucrt_extra_a-ucrt_fprintf.o libucrt_extra_a-ucrt_snprintf.o libucrt_extra_a-ucrt_swprintf.o \
-libucrt_extra_a-ucrt_vfprintf.o libuuid_a-uuid.o "
+libucrt_extra_a-ucrt_vfprintf.o libuuid_a-uuid.o \
+libmingwex_a-mingw_fprintf.o libmingwex_a-mingw_snprintf.o libmingwex_a-mingw_vfprintf.o \
+libmingwex_a-mingw_vsnprintf.o libmingwex_a-mingw_pformat.o \
+libmingwex_a-dmisc.o libmingwex_a-dtoa.o libmingwex_a-g__fmt.o libmingwex_a-g_dfmt.o \
+libmingwex_a-g_ffmt.o libmingwex_a-g_xfmt.o libmingwex_a-gdtoa.o libmingwex_a-gethex.o \
+libmingwex_a-gmisc.o libmingwex_a-hd_init.o libmingwex_a-hexnan.o libmingwex_a-misc.o \
+libmingwex_a-smisc.o libmingwex_a-strtodg.o libmingwex_a-strtodnrp.o libmingwex_a-strtof.o \
+libmingwex_a-strtopx.o libmingwex_a-sum.o libmingwex_a-ulp.o "
 unreviewed=""
 objects=$(printf '%s\n' "$runtime" | sed '/^$/d' | sort -u)
 for object in $objects; do

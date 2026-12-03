@@ -789,8 +789,9 @@ static void end_painting(run_t *run, pp_layer_host_t *layer, uint64_t process) {
 // four corners.
 static const char *image_mismatch(const pp_layer_image_t *image, const pp_case_image_t *wanted,
                                   size_t *index, const unsigned **expected) {
-    static const char *const k_names[PP_LAYER_POINTS] = {"center", "corner 1", "corner 2",
-                                                         "corner 3", "corner 4"};
+    static const char *const k_names[PP_LAYER_POINTS] = {
+        "center", "corner 1", "corner 2", "corner 3", "corner 4",
+    };
     for (size_t point = 0U; point < PP_LAYER_POINTS; point++) {
         const unsigned *color = point == 0U ? wanted->center : wanted->corners;
         const pp_layer_color_t *read = &image->colors[point];
@@ -860,6 +861,28 @@ static void follow_display(run_t *run, pp_layer_host_t *layer) {
     }
 }
 
+// What the harness does with the layer while the program runs, by the members of its case. A case
+// with an image and no resize lets the program run and end by itself.
+static void watch_layer(run_t *run, pp_layer_host_t *layer, uint64_t process) {
+    if (run->test->has_resize) {
+        follow_display(run, layer);
+    } else if (!run->test->has_image) {
+        end_painting(run, layer, process);
+    }
+}
+
+// After the program's end, a case with an image reads the layer. One that also resizes has
+// detached the display already.
+static void finish_layer(run_t *run, pp_layer_host_t *layer) {
+    if (!run->test->has_image) {
+        return;
+    }
+    check_final_image(run, layer);
+    if (!run->test->has_resize) {
+        (void)expect(run, "pp_display_detach", pp_display_detach(), PP_OK);
+    }
+}
+
 // A program case: the session starts, the program runs in it with its output captured, and the
 // session ends after the program's end, as it does after its one process.
 static void run_program(run_t *run) {
@@ -916,24 +939,15 @@ static void run_program(run_t *run) {
     // the comparison of exit codes names; the order of the two events says nothing about the run.
     if (process != 0U) {
         if (layer != NULL) {
-            if (test->has_resize) {
-                follow_display(run, layer);
-            } else if (!test->has_image) {
-                end_painting(run, layer, process);
-            }
+            watch_layer(run, layer, process);
         }
         pp_event_t exited;
         if (wait_for_event(run, PP_EVENT_PROCESS_EXITED, "process-exited", &exited)) {
             run->result->has_exit_code = true;
             run->result->exit_code = (uint32_t)exited.code;
         }
-        // A case with an image runs the program to its end, then reads the layer; a case that
-        // also resizes has detached the display already.
-        if (layer != NULL && test->has_image) {
-            check_final_image(run, layer);
-            if (!test->has_resize) {
-                (void)expect(run, "pp_display_detach", pp_display_detach(), PP_OK);
-            }
+        if (layer != NULL) {
+            finish_layer(run, layer);
         }
         expect_session_end(run, PP_OK);
     }

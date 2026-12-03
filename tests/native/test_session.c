@@ -1314,10 +1314,13 @@ static void session_sets_the_shader_cache(void) {
                              "cache=1:1 path=1:/var/cache/paneport/shaders");
 }
 
-// Without one it holds DXMT_SHADER_CACHE=0 and no path, also for a caller whose struct ends
-// before the member.
+// Without one it holds DXMT_SHADER_CACHE=0 and no path.
 static void session_turns_the_shader_cache_off(void) {
     check_shader_environment(NULL, NULL, "cache=1:0 path=0:-");
+}
+
+// So it does for a caller whose struct ends before the member.
+static void session_takes_the_struct_without_a_shader_cache(void) {
     fixture_t fixture;
     make_fixture(&fixture);
     start_host();
@@ -1333,10 +1336,15 @@ static void session_turns_the_shader_cache_off(void) {
 }
 
 // A title's environment never sets either variable: the host drops both entries.
+static const char k_shader_block[] =
+    "DXMT_SHADER_CACHE=1\0DXMT_SHADER_CACHE_PATH=/title\0OTHER=1\0";
+
 static void session_drops_the_callers_shader_variables(void) {
-    static const char k_block[] = "DXMT_SHADER_CACHE=1\0DXMT_SHADER_CACHE_PATH=/title\0OTHER=1\0";
-    check_shader_environment(k_block, NULL, "cache=1:0 path=0:-");
-    check_shader_environment(k_block, "/var/cache/paneport/shaders",
+    check_shader_environment(k_shader_block, NULL, "cache=1:0 path=0:-");
+}
+
+static void session_replaces_the_callers_shader_variables(void) {
+    check_shader_environment(k_shader_block, "/var/cache/paneport/shaders",
                              "cache=1:1 path=1:/var/cache/paneport/shaders");
 }
 
@@ -1474,6 +1482,10 @@ int main(int argc, char **argv) {
         {"session_keeps_the_callers_user", session_keeps_the_callers_user},
         {"session_sets_the_shader_cache", session_sets_the_shader_cache},
         {"session_turns_the_shader_cache_off", session_turns_the_shader_cache_off},
+        {"session_takes_the_struct_without_a_shader_cache",
+         session_takes_the_struct_without_a_shader_cache},
+        {"session_replaces_the_callers_shader_variables",
+         session_replaces_the_callers_shader_variables},
         {"session_drops_the_callers_shader_variables", session_drops_the_callers_shader_variables},
         {"session_refuses_a_bad_shader_cache_folder", session_refuses_a_bad_shader_cache_folder},
         {"install_layout_names_no_folder", install_layout_names_no_folder},

@@ -73,9 +73,14 @@ bridge_sha256=10e5273ffb35d24301f9d7999509f7aaed62e3a6f96a7494ff1b8743f90d1b63
 [ "$(shasum -a 256 "$bridge_header" | cut -d ' ' -f 1)" = "$bridge_sha256" ] \
     || fail "src/native/include/paneport/wine_bridge.h has changed: write its new SHA-256 into \
 bridge_sha256 in this script, so that the cache of the Wine build follows it."
-case $repo in
-    *[[:space:]]*) fail "the repository's path holds a space, which Wine's CFLAGS cannot carry." ;;
+case $repo$LLVM_MINGW in
+    *[[:space:]]*) fail "the path of the repository or of llvm-mingw holds a space, which Wine's CFLAGS cannot carry." ;;
 esac
+
+# Source paths are mapped to relative ones (C-0009 section 6): configure is called by its full path,
+# so __FILE__, which Wine's assertions print, would name this machine's checkout in what the app
+# ships, and the release scan fails on that (docs/design/release-engineering.md section 9.7).
+maps="-ffile-prefix-map=$repo/= -ffile-prefix-map=$LLVM_MINGW=llvm-mingw"
 
 # The checks of the PE modules below are a script of their own, which build-fex.sh runs too. Its
 # SHA-256 is written here for the same reason as the bridge header's: a build that passed an
@@ -86,7 +91,8 @@ pe_check_sha256=22cb98cb633109352e152e002c94fd3aa3530550431ed0e8497cfc69e9da1598
     || fail "eng/mac/check-pe-modules.sh has changed: write its new SHA-256 into pe_check_sha256 \
 in this script and in eng/mac/build-fex.sh, so that the caches of the fork builds follow it."
 
-rm -rf "$work" "$install"
+stage="$build_dir/wine/stage"
+rm -rf "$work" "$install" "$stage"
 mkdir -p "$work"
 cd "$work"
 
@@ -95,10 +101,15 @@ cd "$work"
 # copies of the libraries that its PE side needs. The tests of Wine are not built. The Unix
 # libraries keep room in their headers for longer install names, because the harness's case of
 # the app's layout renames them (eng/mac/package-wine-frameworks.sh).
+#
+# The prefix is /usr and not the install folder, because appwiz.cpl, mscoree.dll and mshtml.dll keep
+# its data folder as a string, which would name this machine's checkout in the app (C-0009 section 6).
+# Wine finds its own files relative to the library that runs, so the install moves freely.
 started=$(date +%s)
 say "configuring"
-if ! "$source/configure" --prefix="$install" --enable-archs=arm64ec,aarch64,i386 \
-    --with-mingw=clang --disable-tests CFLAGS="-g -O2 -I$repo/src/native/include" \
+if ! "$source/configure" --prefix=/usr --enable-archs=arm64ec,aarch64,i386 \
+    --with-mingw=clang --disable-tests CFLAGS="-g -O2 $maps -I$repo/src/native/include" \
+    CROSSCFLAGS="-g -O2 $maps" \
     LDFLAGS="-Wl,-headerpad_max_install_names" \
     --without-alsa --without-capi --without-cups --without-dbus --without-ffmpeg \
     --without-fontconfig --without-freetype --without-gettext --without-gettextpo \
@@ -132,10 +143,12 @@ fi
 built=$(date +%s)
 say "built in $((built - configured)) s"
 
-if ! make install > install.log 2>&1; then
+if ! make install DESTDIR="$stage" > install.log 2>&1; then
     tail -n 40 install.log >&2
     fail "make install failed; the end of its output is above."
 fi
+mv "$stage/usr" "$install"
+rm -rf "$stage"
 say "installed in $(($(date +%s) - built)) s into $install"
 
 # S4.2.1: the launcher and the loader start and print the version. bin/wine answers --version in

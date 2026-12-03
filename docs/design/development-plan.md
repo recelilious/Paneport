@@ -183,7 +183,7 @@ The last column holds recelilious's answer and the date it was given. A stage se
 | M1.1 | macOS build environment and the iOS CI job | L1 | L0; D1, D7 | M | The `ios` CI job produces an app |
 | M1.2 | Native host skeleton and interface conformance | L1 | M1.1 | L | CTest with sanitizers; the interface conformance test |
 | M1.3 | iOS app head | L1 | M1.1, M1.2, M0.3; D3, D12 | L | The `ios` CI job produces an ad-hoc-signed `.ipa` |
-| M2.1 | Overlay gate | L2 | L1 | M | Hit-test unit tests; the device gate |
+| M2.1 | Overlay gate | L2 | M1.3 | M | Hit-test unit tests; the device gate |
 | M2.2 | Signal dispatcher | L2 | M1.2, M1.3 | L | Routing and Mach tests with CTest on macOS; the device gate |
 | M2.3 | SteamKit2 on the device | L2 | M1.3, M0.3; D13; merges after S9.1.1 | L | Unit tests with fakes; a desktop run; the device gate |
 | M2.4 | Managed exception record | L2 | M2.2, M1.3; starts after #24, #33, #37 and #44 | M | Unit tests of the record; headless UI tests of the dispatcher's entry point; CTest of the host's record of an abort; a device check |

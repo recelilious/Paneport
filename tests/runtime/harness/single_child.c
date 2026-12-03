@@ -450,8 +450,8 @@ static void check_pool(run_t *run) {
 // mapped and the memory that the system shares between processes; this is the check that does
 // not rely on the fork's own counters. No page is writable and executable at once, the pool's
 // views included, and none of the executable pages of the views keeps the write bit in its
-// maximum protection (C-0006 section 1.2). In the small map, the session left the host its room
-// below the limit.
+// maximum protection (C-0006 section 3 step 4). In the small map, the session left the host its
+// room below the limit.
 static void check_addresses(run_t *run) {
     if (!run->paths->pool) {
         return;

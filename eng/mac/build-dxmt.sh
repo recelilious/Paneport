@@ -173,7 +173,7 @@ check_unix "$out/aarch64-unix/winemetal.so" MACOS 14.0
 check_shader_library "$out/aarch64-unix/winemetal.so" 4d544c4201800200070000810e000000
 
 # DXMT's Unix side finds the functions of the display driver by this name in the process.
-nm -gU "$wine/lib/wine/aarch64-unix/wineios.so" | grep -q ' _iosdrv_metal_functions$' \
+nm -gU "$wine/lib/wine/aarch64-unix/wineios.so" | grep ' _iosdrv_metal_functions$' > /dev/null \
     || fail "wineios.so does not export iosdrv_metal_functions."
 
 readobj="$LLVM_MINGW/bin/llvm-readobj"

@@ -462,7 +462,8 @@ Scripts this stage creates: the CTest cases and the native harness runner in `te
   - **Done.** `SignalGateRecord`, `SignalGateRecordReading` and `SignalGateRecordStore` in Paneport.Core write and read one text record in `Library/Caches/Paneport/`, at the start of a run, once a minute and at its end, replaced atomically and off the UI thread. The page shows the record of an earlier launch until a run starts. The criteria, the thresholds and the run itself are unchanged; the texts of the counters and of the result moved from the page to Paneport.Core with their wording. The simulator walk opens the page with and without a record. Step 13, the notes for the integration session and sections 9 and 10 of `signals.md` say so.
   - **Verification.** On the workstation: the build of `eng/ci.slnf` without a warning, the tests of `tests/Paneport.Core.Tests` and `tests/Paneport.UI.Tests`, and the format check. The page, its run and the walk also compile against stand-ins of the iOS types, which were never committed. The pull request records the CI run on the head.
   - **Not yet verified on device.** That the record outlives an app that iOS ended, and that the writes leave the longest heartbeat gap as it was.
-  - **Left.** The coordinating session reviews and merges the pull request.
+  - **Review.** The one review found six lows. Five are fixed: the write at the end has a background task, the sentence for a record without an end names no cause, the walk marks its planted record and only logs a failed delete, a record that is gone leaves the page, and the order test checks that a write starts after the one before it ended. Known limits: no size limit for the file that is read, no test for a stale temporary file and none for a culture other than the invariant one.
+  - **Left.** The coordinating session merges the pull request.
 
 ## M2.3 SteamKit2 on the device
 

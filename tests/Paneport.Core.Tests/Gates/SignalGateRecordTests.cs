@@ -105,16 +105,18 @@ public sealed class SignalGateRecordTests
     }
 
     [Fact]
-    public async Task RecordStillRunningSaysThatTheAppEndedAndGivesTheLastWrite()
+    public async Task RecordStillRunningSaysThatNoEndWasRecordedAndGivesTheLastWrite()
     {
         await _store.SaveAsync(Record(SignalGateRunStatus.Running, s_counters with { Duration = TimeSpan.FromMinutes(61) }));
 
         var reading = await _store.ReadAsync(Cancel);
 
-        Assert.Contains("comes from an earlier launch", reading.Message, StringComparison.Ordinal);
-        Assert.Contains("The app ended during that run", reading.Message, StringComparison.Ordinal);
-        Assert.Contains("The last write was at 2026-12-03 10:01:00 UTC", reading.Message, StringComparison.Ordinal);
-        Assert.Contains("the Crash record section of Diagnostics", reading.Message, StringComparison.Ordinal);
+        Assert.Equal(
+            "This record comes from an earlier launch of the app. The last write was at 2026-12-03 10:01:00 UTC, with the "
+                + "counters below. No end was recorded, so there is no verdict: either the app ended during the run, or the "
+                + "write at the end did not complete. See the Crash record section of Diagnostics and the log. "
+                + "A new run replaces it.",
+            reading.Message);
         Assert.Contains("\nElapsed: 1:01:00 of 4:00:00\n", reading.Text, StringComparison.Ordinal);
         Assert.DoesNotContain("Verdict", reading.Text, StringComparison.Ordinal);
     }
@@ -225,6 +227,10 @@ public sealed class SignalGateRecordTests
         var running = _store.SaveAsync(Record(SignalGateRunStatus.Running, s_counters));
         var ended = _store.SaveAsync(Record(SignalGateRunStatus.Ended, s_counters));
 
+        // The first write has started and hangs. A store that did not wait for it would start the second now.
+        Assert.True(SpinWait.SpinUntil(() => _files.WriteSteps.Count > 0, TimeSpan.FromSeconds(30)));
+        await Task.Delay(100, Cancel);
+        Assert.Equal([$"start {File}.tmp"], _files.WriteSteps);
         Assert.False(running.IsCompleted);
         Assert.False(ended.IsCompleted);
         Assert.Null(_files.Content(File));
@@ -233,7 +239,12 @@ public sealed class SignalGateRecordTests
         await ended.WaitAsync(TimeSpan.FromSeconds(30), Cancel);
 
         Assert.True(running.IsCompletedSuccessfully);
-        Assert.Equal([File, File], _files.Replacements);
+        Assert.Equal(
+            [
+                $"start {File}.tmp", $"end {File}.tmp", $"replace {File}",
+                $"start {File}.tmp", $"end {File}.tmp", $"replace {File}",
+            ],
+            _files.WriteSteps);
         Assert.Contains("ended at its target", (await _store.ReadAsync(Cancel)).Message, StringComparison.Ordinal);
     }
 

@@ -197,11 +197,36 @@ internal sealed class PageWalk
 
         var now = TimeProvider.System.GetUtcNow();
         await _signalGateRecords.SaveAsync(new SignalGateRecord(
-            "page walk", "page walk", now, now, SignalGate.ShortDuration, SignalGateRunStatus.Running, new SignalGateCounters(), null));
+            "planted by the page walk",
+            "planted by the page walk",
+            now,
+            now,
+            SignalGate.ShortDuration,
+            SignalGateRunStatus.Running,
+            new SignalGateCounters(),
+            null));
         _signalGateRecordPlanted = true;
-        await VisitAsync(shell, topLevel, $"{name}, with a record", open);
-        _signalGateRecordPlanted = false;
-        _signalGateRecords.Delete();
+        try
+        {
+            await VisitAsync(shell, topLevel, $"{name}, with a record", open);
+        }
+        finally
+        {
+            _signalGateRecordPlanted = false;
+            DeletePlantedRecord();
+        }
+    }
+
+    private void DeletePlantedRecord()
+    {
+        try
+        {
+            _signalGateRecords.Delete();
+        }
+        catch (Exception exception)
+        {
+            _log.Write(LogLevel.Warning, nameof(PageWalk), $"Deleting the planted signal gate record failed with {exception.GetType().Name}.");
+        }
     }
 
     // What is wrong with an open page, or null. A page without a view template gets Avalonia's

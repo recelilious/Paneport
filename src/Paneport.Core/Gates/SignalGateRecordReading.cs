@@ -52,9 +52,10 @@ public sealed record SignalGateRecordReading(string Message, string Text)
         {
             SignalGateRunStatus.Ended => "This record comes from an earlier launch of the app. Its run ended at its target.",
             SignalGateRunStatus.Stopped => "This record comes from an earlier launch of the app. Its run was stopped before its target.",
-            _ => "This record comes from an earlier launch of the app. The app ended during that run, so it has no verdict. "
-                + $"The last write was at {written} UTC, with the counters below. "
-                + "See the Crash record section of Diagnostics for what ended the app.",
+            _ => "This record comes from an earlier launch of the app. "
+                + $"The last write was at {written} UTC, with the counters below. No end was recorded, so there is no verdict: "
+                + "either the app ended during the run, or the write at the end did not complete. "
+                + "See the Crash record section of Diagnostics and the log.",
         };
         return new SignalGateRecordReading($"{message} A new run replaces it.", text.TrimEnd('\n'));
     }

@@ -22,6 +22,7 @@ namespace Paneport.DeviceTest;
 internal sealed class SignalGateViewModel : PageViewModel
 {
     private const string LogSource = "SignalGate";
+    private const string NoRunStatus = "No run yet.";
 
     // The null-reference exceptions that each refresh throws on the main thread, each with its read
     // through a null pointer.
@@ -41,7 +42,7 @@ internal sealed class SignalGateViewModel : PageViewModel
     private IDisposable? _timer;
     private NSObject? _backgroundObserver;
     private string _startupCheck = string.Empty;
-    private string _status = "No run yet.";
+    private string _status = NoRunStatus;
     private string _counters = string.Empty;
     private string _result = string.Empty;
 
@@ -130,9 +131,9 @@ internal sealed class SignalGateViewModel : PageViewModel
         }
 
         var reading = await _records.ReadAsync(cancellationToken);
-        if (_run is null && reading != SignalGateRecordReading.None)
+        if (_run is null)
         {
-            Status = reading.Message;
+            Status = reading == SignalGateRecordReading.None ? NoRunStatus : reading.Message;
             Result = reading.Text;
         }
     }
@@ -187,7 +188,7 @@ internal sealed class SignalGateViewModel : PageViewModel
         Status = $"Running: leave the app in the foreground for {SignalGate.Clock(target)}.";
         Log.Write(LogLevel.Information, LogSource, $"A run of {SignalGate.Clock(target)} started.");
         UpdateCommands();
-        Save(run, SignalGateRunStatus.Running, run.Snapshot(), null);
+        _ = SaveAsync(run, SignalGateRunStatus.Running, run.Snapshot(), null);
         Refresh();
     }
 
@@ -209,7 +210,7 @@ internal sealed class SignalGateViewModel : PageViewModel
         Counters = SignalGateRecord.CountersText(counters, run.Target);
         if (counters.Duration - _recordedAt >= s_recordInterval)
         {
-            Save(run, SignalGateRunStatus.Running, counters, null);
+            _ = SaveAsync(run, SignalGateRunStatus.Running, counters, null);
         }
 
         return true;
@@ -227,7 +228,7 @@ internal sealed class SignalGateViewModel : PageViewModel
     {
         var counters = run.Stop();
         var result = SignalGate.Evaluate(counters, run.Target);
-        Save(run, end, counters, result);
+        SaveEnd(run, end, counters, result);
         _timer?.Dispose();
         _timer = null;
         _backgroundObserver?.Dispose();
@@ -241,12 +242,40 @@ internal sealed class SignalGateViewModel : PageViewModel
         UpdateCommands();
     }
 
+    // Keeps the end of a run. iOS may suspend the app a moment after the lock button is pressed, so the write
+    // has a background task, which ends once: when the write completes, or when iOS takes the time back.
+    private void SaveEnd(SignalGateRun run, SignalGateRunStatus end, SignalGateCounters counters, SignalGateResult result)
+    {
+        var application = UIApplication.SharedApplication;
+        var task = UIApplication.BackgroundTaskInvalid;
+        var ended = 0;
+
+        void endTask()
+        {
+            if (Interlocked.Exchange(ref ended, 1) == 0 && task != UIApplication.BackgroundTaskInvalid)
+            {
+                application.EndBackgroundTask(task);
+            }
+        }
+
+        // iOS calls the handler on the main thread, where this method runs, so never before the
+        // assignment. EndBackgroundTask may be called on any thread.
+        task = application.BeginBackgroundTask(endTask);
+        _ = EndAfterAsync(SaveAsync(run, end, counters, result), endTask);
+    }
+
+    private static async Task EndAfterAsync(Task write, Action end)
+    {
+        await write.ConfigureAwait(false);
+        end();
+    }
+
     // Keeps the run in the record file. The store writes on a thread of the thread pool and logs a write
     // that fails, so nothing here waits for the storage or changes the run.
-    private void Save(SignalGateRun run, SignalGateRunStatus status, SignalGateCounters counters, SignalGateResult? result)
+    private Task SaveAsync(SignalGateRun run, SignalGateRunStatus status, SignalGateCounters counters, SignalGateResult? result)
     {
         _recordedAt = counters.Duration;
-        _ = _records.SaveAsync(new SignalGateRecord(
+        return _records.SaveAsync(new SignalGateRecord(
             _build.Version, _build.Commit, _started, TimeProvider.System.GetUtcNow(), run.Target, status, counters, result));
     }
 

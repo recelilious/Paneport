@@ -187,6 +187,7 @@ The last column holds recelilious's answer and the date it was given. A stage se
 | M2.2 | Signal dispatcher | L2 | M1.2, M1.3 | L | Routing and Mach tests with CTest on macOS; the device gate |
 | M2.3 | SteamKit2 on the device | L2 | M1.3, M0.3; D13; merges after S9.1.1 | L | Unit tests with fakes; a desktop run; the device gate |
 | M2.4 | Managed exception record | L2 | M2.2, M1.3; starts after #24, #33, #37 and #44 | M | Unit tests of the record; headless UI tests of the dispatcher's entry point; CTest of the host's record of an abort; a device check |
+| M2.5 | Simulator walk | L2 | M1.3 | S | The `ios` job walks the pages of the device test flavor in the iOS simulator, with planted pages that must fail |
 | M3.1 | JIT provider and broker script | L3 | M2.2, M1.3 | L | macOS tests with a simulated broker ([jit.md](jit.md) section 2); device acceptance |
 | M4.1 | Forks, submodules and toolchains | L4 | M1.1; D4, D5 | M | A fresh clone builds the first fork targets |
 | M4.2 | ARM64EC Wine with FEX on macOS | L4 | M4.1; D14 | XL | Win32 test programs pass on the macOS harness |
@@ -239,6 +240,7 @@ flowchart TD
     M0_3 --> M1_3
     M1_3 --> M2_1["M2.1"]
     M1_3 --> M2_4["M2.4"]
+    M1_3 --> M2_5["M2.5"]
   end
   subgraph Runtime["Native runtime"]
     M1_1 --> M1_2["M1.2"]
@@ -301,7 +303,7 @@ Stages in the same wave do not depend on each other and can run in parallel. A l
 | 5 | M1.2, M4.1 |
 | 6 | M1.3, M4.2 |
 | 7 | L1, M2.2, M2.3, S9.1.1 |
-| 8 | M2.1, M2.4, M3.1, M4.3, M4.5, M7.1, M8.3, M9.1 |
+| 8 | M2.1, M2.4, M2.5, M3.1, M4.3, M4.5, M7.1, M8.3, M9.1 |
 | 9 | L2, L3, M4.4, M8.1 |
 | 10 | L4, M5.1, M6.2, M6.3, M7.3 |
 | 11 | M5.2, M6.1 |
@@ -318,6 +320,8 @@ S9.1.1, the notices generator of M9.1, runs ahead of its stage as a session of i
 M4.5 was added on 2026-11-23. The review of #22 found that x86-64 guest code that reads the shared user data at its fixed address faults on Apple silicon, Wine's own x64 syscall thunks included, so every x86-64 program that calls an ntdll syscall export directly. recelilious decided that FEX's redirection of those reads is a stage of its own. It needs only M4.2, so it can run beside M4.3. L4's acceptance does not wait for it; M6.6, which plays the first imported game, does ([L4 brief](stages/L4-first-windows-program.md)).
 
 M2.4 was added on 2026-11-26. The review of #42, the fix of the device test flavor's Settings crash on L1's device run, found that neither flavor records a managed exception that ends the app: the host's crash record of the abort that follows names no exception, so on Diagnostics a managed exception looks like a native fault, while the phase 0 signal gate asks for no native crashes (C-0012 section 3). recelilious decided that the record is a stage of its own, added after the pull requests then open: its contract changes are drafted first for recelilious's approval, and its implementation starts once they are accepted, which recelilious did on 2026-11-27. It also starts after the pull requests that were open when recelilious chose this, on 2026-11-26: #24 (L1), #33 (M2.3), #37 (M9.1) and #44 (M8.3). That wait is an order of work, not a dependency. So, unlike the other stages of wave 8, M2.4's implementation does not run in parallel with those pull requests. It needs M2.2 and M1.3, both Done, and L2's integration waits for it ([L2 brief](stages/L2-phase-0-gates.md)).
+
+M2.5 was added on 2026-12-03. Two device runs of the test flavor had ended when a page was opened: the Settings page on 2026-11-24 (#42) and the Steam gate page of #33 on 2026-12-03. Each cost recelilious a device run. recelilious agreed to have CI open the pages in the iOS simulator and accepted C-0011 1.6 for it first (#61). It needs M1.3, whose test flavor it walks, and nothing waits for it ([L2 brief](stages/L2-phase-0-gates.md)).
 
 The critical path runs through the native runtime: M0.1, M1.1, M4.1, M4.2, M4.3, M4.4, M5.1, M5.2, M6.5, M6.6, L6, M7.2, L7, M8.2, M8.4, L8. M4.1 should start as soon as M1.1 is done, in parallel with the work on L1 to L3.
 

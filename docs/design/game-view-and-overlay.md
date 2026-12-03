@@ -52,8 +52,9 @@ The game view's `CAMetalLayer` has **at most one owner at a time**. This is the 
 `RenderLoop` in Paneport.iOS drives an `IGameRenderer`. The renderer learns the size in pixels, and then encodes one frame at a time into a command buffer, for a target texture and a target time. The loop owns the device, the queue, the drawable and the presentation.
 
 - **Pacing.** One `CADisplayLink` on the main run loop, in the common modes, asks for 80 to 120 Hz and prefers 120. `CADisableMinimumFrameDurationOnPhone` allows that (C-0009 section 4). The range is a wish: Low Power Mode, heat and accessibility settings lower the rate.
-- **Pausing.** The link is paused while the game view is hidden or has no window, and from the moment the scene resigns to the background until it returns. On the way to the background the loop waits until the last command buffer is scheduled, because iOS ends an app that submits work in the background.
+- **Pausing.** The link is paused while the game view is hidden or has no window, and from the moment the scene is deactivated until it is active again, so also under the Control Center. At that moment the loop waits until the last command buffer is scheduled, because iOS ends an app that submits work in the background.
 - **Skipping.** `NextDrawable` can wait for up to a second and return nothing. A frame without a drawable is skipped and not counted.
+- **A missing part.** `Attach` returns a message instead of throwing when the device, the queue or the layer is not available, and leaves the layer untaken. An iOS simulator may have no Metal device or no presented handlers; the loop then says so, or runs without statistics. A frame that fails detaches the renderer, logs the exception's type and raises an event. The device and the queue are made on the first `Attach`, so a launch creates neither.
 - **Objects.** Each frame disposes its drawable, command buffer and encoder wrappers, so that the pool of three drawables does not wait for the garbage collector.
 - **Color.** The layer is BGRA8Unorm with an explicit sRGB color space. Without one, Core Animation does not match the content's colors to the display. `OverlayView` sets the same space on Avalonia's layer, which Avalonia leaves unset, so both layers are converted alike. The shell's colors are then matched too, which can make them look slightly less saturated than before.
 
@@ -95,7 +96,7 @@ Reporting costs nothing when nobody listens, and only the gate page listens for 
 
 ## 8. The gate page
 
-The page is in `tests/device/` and only in the device test flavor, in the developer menu. Opening it attaches the pattern to the render loop and shows the overlay; Done detaches it and returns to the shell. A controller of a scene that iOS connected again ends a run on the old one.
+The page is in `tests/device/OverlayGate/` and only in the device test flavor, in the developer menu. Opening it attaches the pattern to the render loop and shows the overlay; Done detaches it and returns to the shell. A controller of a scene that iOS connected again ends a run on the old one. Nothing throws out of opening the page: when a part is missing, as on a simulator without Metal, the page shows that part as text (C-0011 section 4, the simulator walk).
 
 **The pattern uses no shaders.** C-0010 section 1 does not list the Metal Shading Language, and adding a language needs a contract change. The pattern's pixels are computed on the CPU once for each size, kept in Metal buffers and copied into the drawable by blits, so `FramebufferOnly` is false while the pattern is attached. That also makes every pixel exact. It holds:
 

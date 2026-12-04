@@ -94,6 +94,21 @@
 // PP_CHILD_HOLD_PREFIX polls.
 #define PP_CHILD_READ_FILE "drive_c/paneport-tests/read"
 
+// How the lines of the tier allocation program start that say that its blocks are committed and
+// written, and that they are freed (tests/win32/programs/tier.c).
+#define PP_CHILD_TIER_COMMITTED_PREFIX "tier: committed 256 MiB"
+#define PP_CHILD_TIER_FREED_PREFIX "tier: freed 256 MiB"
+
+// What the tier allocation program commits, in bytes.
+#define PP_CHILD_TIER_BYTES (UINT64_C(256) * 1024U * 1024U)
+
+// The file that a case with memory_tier makes once it read the tier's counters with the program's
+// blocks committed, for which the program polls when it has --handshake.
+#define PP_CHILD_TIER_FILE "drive_c/paneport-tests/tier-checked"
+
+// One MiB, the unit of a case's memory stub.
+#define PP_CHILD_MIB (UINT64_C(1024) * 1024U)
+
 // // What the host's event thread hands to the child's main thread: the events so far, and the
 // counters of the JIT code pool once the runtime logged them.
 typedef struct child_t {
@@ -117,6 +132,18 @@ typedef struct child_t {
     // once the program printed its first line. Only the host's event thread reads the flag.
     const char *logs;
     bool images_after_output;
+    // The file that a case with memory_tier makes, empty for another case; set before the session
+    // starts. Then the tier's counters as they were when the program said that its blocks were
+    // committed, and when it said that they were freed, and whether the file could not be made.
+    char tier_mark[PATH_MAX];
+    bool tier_committed_seen;
+    uint64_t tier_committed_mapped;
+    uint32_t tier_committed_refused;
+    bool tier_mark_failed;
+    bool tier_freed_seen;
+    uint64_t tier_freed_mapped;
+    uint32_t tier_freed_refused;
+    uint32_t tier_freed_punch_failures;
 } child_t;
 
 // What one run works with: its paths, its case, the session's block of variables, its deadline on
@@ -341,6 +368,46 @@ static void note_holding(child_t *child, const char *text) {
     (void)pthread_mutex_unlock(&child->mutex);
 }
 
+// Reads the tier's counters at the tier allocation program's two lines, and makes the file of
+// PP_CHILD_TIER_FILE after the first, which the program waits for before it reads its blocks back.
+static void note_tier(child_t *child, const char *text) {
+    if (child->tier_mark[0] == '\0') {
+        return;
+    }
+    const bool committed = strncmp(text, PP_CHILD_TIER_COMMITTED_PREFIX,
+                                   sizeof PP_CHILD_TIER_COMMITTED_PREFIX - 1U) == 0;
+    const bool freed =
+        strncmp(text, PP_CHILD_TIER_FREED_PREFIX, sizeof PP_CHILD_TIER_FREED_PREFIX - 1U) == 0;
+    if (!committed && !freed) {
+        return;
+    }
+    uint64_t mapped = 0U;
+    uint32_t refused = 0U;
+    uint32_t punch_failures = 0U;
+    (void)pp_test_memory_tier_read(&mapped, NULL, &refused, &punch_failures);
+    bool mark_failed = false;
+    if (committed) {
+        FILE *file = fopen(child->tier_mark, "wb");
+        if (file == NULL || fclose(file) != 0) {
+            mark_failed = true;
+        }
+    }
+    (void)pthread_mutex_lock(&child->mutex);
+    if (committed) {
+        child->tier_committed_seen = true;
+        child->tier_committed_mapped = mapped;
+        child->tier_committed_refused = refused;
+        child->tier_mark_failed = mark_failed;
+    } else {
+        child->tier_freed_seen = true;
+        child->tier_freed_mapped = mapped;
+        child->tier_freed_refused = refused;
+        child->tier_freed_punch_failures = punch_failures;
+    }
+    (void)pthread_cond_broadcast(&child->changed);
+    (void)pthread_mutex_unlock(&child->mutex);
+}
+
 // The program's output goes to standard output, which the parent compares; everything else goes
 // to standard error, the run's error output, where the host's own lines are marked.
 static void on_log(const pp_log_line_t *line, void *user_data) {
@@ -357,6 +424,7 @@ static void on_log(const pp_log_line_t *line, void *user_data) {
         }
         note_painted(child, text);
         note_holding(child, text);
+        note_tier(child, text);
     } else if (source == PP_LOG_SOURCE_HOST) {
         write_line(STDERR_FILENO, "paneport host: ", text);
     } else {
@@ -824,6 +892,107 @@ static bool expect_image(run_t *run, pp_layer_host_t *layer, uint32_t number,
     return false;
 }
 
+// Plants the case's memory stub, after the pool's in pool mode, so that the session derives the
+// physical memory that Windows sees from it.
+static bool plant_memory(run_t *run) {
+    const pp_case_t *test = run->test;
+    if (!test->has_memory) {
+        return true;
+    }
+    const pp_status_t status =
+        pp_test_set_memory_stub((uint64_t)test->memory_available_mib * PP_CHILD_MIB,
+                                (uint64_t)test->memory_footprint_mib * PP_CHILD_MIB);
+    return expect(run, "pp_test_set_memory_stub", status, PP_OK);
+}
+
+// Opens the memory tier of a case with memory_tier, with its file in the case's log folder: "on"
+// keeps no free space in reserve, and "refuse" keeps more than any volume has.
+static bool open_tier(run_t *run) {
+    const pp_case_tier_t tier = run->test->memory_tier;
+    child_t *child = run->child;
+    if (tier == PP_CASE_TIER_OFF) {
+        return true;
+    }
+    const int length = snprintf(child->tier_mark, sizeof child->tier_mark, "%s/%s",
+                                run->paths->prefix, PP_CHILD_TIER_FILE);
+    if (length <= 0 || (size_t)length >= sizeof child->tier_mark) {
+        child->tier_mark[0] = '\0';
+        fail(run, "the path of %s is too long", PP_CHILD_TIER_FILE);
+        return false;
+    }
+    // A file of an earlier run would let the program go on before the counters are read.
+    if (unlink(child->tier_mark) != 0 && errno != ENOENT) {
+        fail(run, "cannot remove %s from an earlier run", PP_CHILD_TIER_FILE);
+        return false;
+    }
+    const uint64_t reserve = tier == PP_CASE_TIER_ON ? 0U : UINT64_MAX;
+    return expect(run, "pp_test_memory_tier_open", pp_test_memory_tier_open(child->logs, reserve),
+                  PP_OK);
+}
+
+// Checks what the tier's counters said at the program's two lines: with the tier on, the program's
+// 256 MiB were in the tier and all came back; with a tier that refuses, none was. Every line of
+// the program has arrived once its process ended.
+static void check_tier(run_t *run) {
+    const pp_case_tier_t tier = run->test->memory_tier;
+    if (tier == PP_CASE_TIER_OFF) {
+        return;
+    }
+    child_t *child = run->child;
+    (void)pthread_mutex_lock(&child->mutex);
+    const bool committed_seen = child->tier_committed_seen;
+    const bool freed_seen = child->tier_freed_seen;
+    const bool mark_failed = child->tier_mark_failed;
+    const uint64_t committed = child->tier_committed_mapped;
+    const uint32_t committed_refused = child->tier_committed_refused;
+    const uint64_t freed = child->tier_freed_mapped;
+    const uint32_t refused = child->tier_freed_refused;
+    const uint32_t punch_failures = child->tier_freed_punch_failures;
+    (void)pthread_mutex_unlock(&child->mutex);
+    char line[PP_CHILD_LINE_SIZE];
+    (void)snprintf(line, sizeof line,
+                   "memory tier: mapped %" PRIu64 " with the blocks committed, %" PRIu64
+                   " once freed; refused %" PRIu32 "; punch failures %" PRIu32,
+                   committed, freed, refused, punch_failures);
+    write_line(STDERR_FILENO, "paneport_harness: ", line);
+    if (!committed_seen || !freed_seen) {
+        fail(run, "the program did not say that its blocks were committed and then freed");
+        return;
+    }
+    if (mark_failed) {
+        fail(run, "cannot make the file %s for the program", PP_CHILD_TIER_FILE);
+    }
+    if (tier == PP_CASE_TIER_REFUSE) {
+        if (committed != 0U || refused == 0U) {
+            fail(run,
+                 "the tier that refuses every commit backed %" PRIu64 " bytes and refused %" PRIu32
+                 " commits",
+                 committed, refused);
+        }
+        return;
+    }
+    if (committed < PP_CHILD_TIER_BYTES || committed - freed != PP_CHILD_TIER_BYTES) {
+        fail(run,
+             "the tier backed %" PRIu64 " bytes with the program's blocks committed and %" PRIu64
+             " once they were freed, not their %" PRIu64 " more",
+             committed, freed, PP_CHILD_TIER_BYTES);
+    }
+    if (committed_refused != 0U) {
+        fail(run, "the tier refused %" PRIu32 " commits", committed_refused);
+    }
+    if (punch_failures != 0U) {
+        fail(run, "the system did not free the blocks of %" PRIu32 " runs of the tier",
+             punch_failures);
+    }
+}
+
+// Closes the memory tier of a case with memory_tier, once nothing of the session runs.
+static void close_tier(run_t *run) {
+    if (run->test->memory_tier != PP_CASE_TIER_OFF) {
+        (void)expect(run, "pp_test_memory_tier_close", pp_test_memory_tier_close(), PP_OK);
+    }
+}
+
 // Makes an empty file in the prefix, for which the program polls: PP_CHILD_DETACHED_FILE once the
 // display is detached, or PP_CHILD_READ_FILE once the layer is read.
 static void make_mark(run_t *run, const char *name) {
@@ -1023,8 +1192,9 @@ static void run_program(run_t *run) {
         fail(run, "out of memory");
         return;
     }
-    if (!prepare_jit(run)) {
+    if (!prepare_jit(run) || !plant_memory(run) || !open_tier(run)) {
         free(arguments);
+        close_tier(run);
         return;
     }
     pp_layer_host_t *layer = NULL;
@@ -1032,6 +1202,7 @@ static void run_program(run_t *run) {
         layer = attach_display(run);
         if (layer == NULL) {
             free(arguments);
+            close_tier(run);
             return;
         }
     }
@@ -1042,6 +1213,7 @@ static void run_program(run_t *run) {
             (void)pp_display_detach();
             pp_layer_host_free(layer);
         }
+        close_tier(run);
         return;
     }
     char program[PATH_MAX];
@@ -1068,6 +1240,7 @@ static void run_program(run_t *run) {
         if (wait_for_event(run, PP_EVENT_PROCESS_EXITED, "process-exited", &exited)) {
             run->result->has_exit_code = true;
             run->result->exit_code = (uint32_t)exited.code;
+            check_tier(run);
         }
         // The other display cases detached it while the program ran.
         if (test->has_image) {
@@ -1077,6 +1250,7 @@ static void run_program(run_t *run) {
     }
     status = pp_session_stop();
     (void)expect(run, "pp_session_stop", status, PP_OK);
+    close_tier(run);
     if (layer != NULL) {
         if (process == 0U) {
             (void)pp_display_detach();

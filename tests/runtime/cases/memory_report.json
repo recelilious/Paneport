@@ -1,0 +1,1 @@
+{"program": "memory.exe", "memory": {"available_mib": 5000, "footprint_mib": 1144}, "timeout_seconds": 120, "exit_code": 0, "expected": "memory_report.txt"}

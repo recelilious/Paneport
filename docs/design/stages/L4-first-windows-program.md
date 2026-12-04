@@ -835,6 +835,20 @@ Out: display, input and audio (M5.1, M6.1, M6.2); DXMT (M5.2); 32-bit pieces (M7
     - A template update removes only what the previous template's list held.
     - `tools/CheckBundle.cs` fails closed on a missing template version file and on a missing test program.
   - **Left.** R53NATIVE-4: no planted run shows that the harness's own pool and address checks fail a case. `tests/native/test_address_map.c` covers the walk's counts of writable pages only.
+- **2026-12-04 (UTC), follow-up on the crash of `threads.exe`'s syscall-loop check, part 2.** Branch `fix/m4-4-thread-control`. Wine `paneport/M4.4-thread-control` from `paneport/M5.2` at 5ffba0e to a5d64f6. The coordinator lifted the one-Wine-PR rule for this fix while #66 waits for a CI round, so the Wine pointer also carries M5.2's Wine commits until #66 merges. The main loop ran on Claude Opus 5.5.
+  - **Evidence.**
+    - Occurrences 7 and 8 of the crash came on main's own code, in single and pool mode. Occurrences 5 to 7 exited with 0xc0000005 after Wine's "invalid frame 7ff4ad230008", which wrote no crash record. The fourth time had the same frame address.
+    - `syscall_dispatcher_return_slowpath` raises SIGUSR2 and assumes that the raise never returns. In single-process mode thread control raises SIGUSR2 too. A delivery that brought an interruption ran `usr1_handler` and returned without setting the frame, and the slowpath's and the trampoline's signals coalesce. When the raise returned, the dispatcher read its restore flags from x16, which the call clobbers, and returned with part of the frame.
+    - An empty SIGUSR2 set the frame of any thread inside a system call. A SIGUSR2 whose context held the trampoline's pc lost the interruption and left `injected` set, so that thread was never interrupted again.
+  - **Fork commits.**
+    - `20bf46a`: an invalid frame also prints the exception's code, flags and address, the unwind's control pc, the unwound context's Rip and Rsp, the emulator stack's limits, and the memory regions of the frame and of Rsp. Every last chance of `NtRaiseException` names the exception and its first two parameters.
+    - `a5d64f6`: in single-process mode the slowpath notes that it waits for its frame and raises SIGUSR2 until `usr2_handler` sets it, and ends the app after 256 tries. `usr2_handler` sets the frame only while that wait is noted and no trampoline is on its way.
+  - **Decisions.**
+    - No change for a starting thread without a syscall frame: `spawn_thread` blocks `server_block_set` around `pthread_create`, and the new thread unblocks it only at the end of `init_syscall_frame`, once the frame is set. An interruption before that waits and replays at the unblock.
+    - No change for `thread_abort_safely`'s ignored result: it fails only for a thread that is ending, and `thread_get_state` then fails too and takes the existing failure path. Logging there would run while the target is suspended, where the server's thread must take no lock.
+    - Rejected for the diagnostics: `WINEDEBUG=+seh`, which traces every cooperative suspension and changes the race's timing, and a region dump by the harness, which cannot see Wine's views.
+  - **Regression case.** `threads_stress`, in pool mode only, 3 runs: `threads.exe stress` suspends its syscall-looping thread 10000 times with the context read, while that thread and a second one do `lock xadd` on a counter that crosses 16 bytes, a host fault that FEX's handler serves each time. No addition may be lost. A draft PR of the case alone, on main's Wine, shows whether it catches the crash without the fix.
+  - **Left.** Merge main once #66 is in. The clone of the Wine fork on the workstation is deleted when the fork work ends.
 
 ## M4.5 Shared user data for x86-64 guests
 

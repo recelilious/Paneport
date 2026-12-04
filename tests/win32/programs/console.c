@@ -37,7 +37,8 @@ static void print_session(struct pp_test_run *run, int argc, char *const *argv) 
 
     char text[PP_SESSION_TEXT_SIZE];
     const DWORD length = GetCurrentDirectoryA((DWORD)sizeof text, text);
-    if (pp_test_check(run, length > 0U && length < sizeof text, "the working directory is read")) {
+    if (pp_test_check(run, length > 0U, "the working directory is read") &&
+        pp_test_check(run, length < sizeof text, "the working directory fits")) {
         pp_test_line(run, "session: working directory: %s", text);
     }
 

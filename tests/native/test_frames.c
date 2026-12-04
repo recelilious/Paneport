@@ -113,7 +113,7 @@ static _Atomic(uint32_t) s_writers_done;
 // Each writer records times that name it and count up, so that a reader can tell a torn or a
 // repeated value from a real one.
 static void *write_presents(void *argument) {
-    const uint64_t writer = (uint64_t)(uintptr_t)argument;
+    const uint64_t writer = *(const uint64_t *)argument;
     for (uint64_t i = 1U; i <= PRESENTS_PER_WRITER; i++) {
         pp_frames_record((writer << 32U) | i);
     }
@@ -123,8 +123,10 @@ static void *write_presents(void *argument) {
 
 static void concurrent_writes_and_reads(void) {
     pthread_t threads[WRITERS];
-    for (uintptr_t i = 0U; i < WRITERS; i++) {
-        PP_CHECK_EQUAL(pthread_create(&threads[i], NULL, write_presents, (void *)(i + 1U)), 0);
+    uint64_t writers[WRITERS];
+    for (uint32_t i = 0U; i < WRITERS; i++) {
+        writers[i] = i + 1U;
+        PP_CHECK_EQUAL(pthread_create(&threads[i], NULL, write_presents, &writers[i]), 0);
     }
 
     uint64_t times[512] = {0};
@@ -148,7 +150,7 @@ static void concurrent_writes_and_reads(void) {
         }
     }
 
-    for (uintptr_t i = 0U; i < WRITERS; i++) {
+    for (uint32_t i = 0U; i < WRITERS; i++) {
         PP_CHECK_EQUAL(pthread_join(threads[i], NULL), 0);
     }
     PP_CHECK_EQUAL(read_from(0U, NULL, 0U).total, (uint64_t)WRITERS * PRESENTS_PER_WRITER);

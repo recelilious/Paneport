@@ -163,7 +163,7 @@ Every entry point calls one recorder, `ManagedExceptionRecorder` in Paneport.Cor
 3. **The host's interface and record stay as they are.** Section 7 changes only how `signal_handler.c` handles a SIGABRT.
    - The interface gains no function and keeps its version (C-0005 section 1).
    - No managed text is handed to a signal handler.
-   - Its record keeps its 128 bytes, whose 63-byte message could not hold the names anyway (native-host.md section 8).
+   - Its record keeps its fixed size, whose 63-byte message could not hold the names anyway (native-host.md section 8).
 4. **Managed code has more room.** Outside signal context, the writer may allocate, format JSON through a source generator (C-0010 section 2) and use the file system's ordinary calls.
 
 The cost is that the host's record cannot say that a managed exception caused its abort, so Diagnostics pairs the two records by their times (section 8).

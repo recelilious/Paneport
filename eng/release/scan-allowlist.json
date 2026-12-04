@@ -548,727 +548,685 @@
       "reason": "An address in External/cephes/LICENSE of the FEX fork, a license text of Cephes (FEX-Emu's copy); the notices keep it as upstream wrote it (C-0003 section 5)."
     },
     {
-      "file": "licenses/texts/09-faudio.txt",
+      "file": "licenses/texts/13-faudio.txt",
       "rule": "email",
       "sha256": "de7c12fc956d3816b4d5586c96083de974b59374c79877610f1311f2ca91996b",
       "reason": "An address in libs/faudio/LICENSE of the Wine fork, a license text of FAudio; the notices keep it as upstream wrote it (C-0003 section 5)."
     },
     {
-      "file": "licenses/texts/10-fex-emu.txt",
+      "file": "licenses/texts/14-fex-emu.txt",
       "rule": "email",
       "sha256": "f5b32c942c7a4426d6784bf014901b6ef2feb36732ec683f5d6ab009440d4b4f",
       "reason": "An address in LICENSE of the FEX fork, a license text of FEX-Emu; the notices keep it as upstream wrote it (C-0003 section 5)."
     },
     {
-      "file": "licenses/texts/15-harfbuzzsharp.txt",
+      "file": "licenses/texts/20-harfbuzzsharp.txt",
       "rule": "email",
       "sha256": "012d6b2fab98c5e3cbecbd5e1f9758e8aa9db8bb72a7c7c2b48ba3190b977c2b",
       "reason": "An author's e-mail address in THIRD-PARTY-NOTICES.txt of the iOS native-asset packages of SkiaSharp 3.119.4 and HarfBuzzSharp 8.3.1.3, which list the same notices; the notices keep it as upstream wrote it (C-0003 section 5)."
     },
     {
-      "file": "licenses/texts/15-harfbuzzsharp.txt",
+      "file": "licenses/texts/20-harfbuzzsharp.txt",
       "rule": "email",
       "sha256": "1d3e1f1bd56db6a10c4a4783a0eb9b186778e8495277e19570ad825236883186",
       "reason": "An author's e-mail address in THIRD-PARTY-NOTICES.txt of the iOS native-asset packages of SkiaSharp 3.119.4 and HarfBuzzSharp 8.3.1.3, which list the same notices; the notices keep it as upstream wrote it (C-0003 section 5)."
     },
     {
-      "file": "licenses/texts/15-harfbuzzsharp.txt",
+      "file": "licenses/texts/20-harfbuzzsharp.txt",
       "rule": "email",
       "sha256": "c65c5c7dcc362bacdf1949e394a481ca3a6e7f3e0bb0bd8a408b90ba1d89c2bc",
       "reason": "An author's e-mail address in THIRD-PARTY-NOTICES.txt of the iOS native-asset packages of SkiaSharp 3.119.4 and HarfBuzzSharp 8.3.1.3, which list the same notices; the notices keep it as upstream wrote it (C-0003 section 5)."
     },
     {
-      "file": "licenses/texts/15-harfbuzzsharp.txt",
+      "file": "licenses/texts/20-harfbuzzsharp.txt",
       "rule": "email",
       "sha256": "94691f5b99ab8c54bc0d6ffc3d99436f661faf993cb787da3cffc8865235ff67",
       "reason": "An author's e-mail address in THIRD-PARTY-NOTICES.txt of the iOS native-asset packages of SkiaSharp 3.119.4 and HarfBuzzSharp 8.3.1.3, which list the same notices; the notices keep it as upstream wrote it (C-0003 section 5)."
     },
     {
-      "file": "licenses/texts/15-harfbuzzsharp.txt",
+      "file": "licenses/texts/20-harfbuzzsharp.txt",
       "rule": "email",
       "sha256": "b99d5ab97f6b8f2fafdfa9215bf2dc2661dfdd68b6ef8b71c0cb584157731619",
       "reason": "An author's e-mail address in THIRD-PARTY-NOTICES.txt of the iOS native-asset packages of SkiaSharp 3.119.4 and HarfBuzzSharp 8.3.1.3, which list the same notices; the notices keep it as upstream wrote it (C-0003 section 5)."
     },
     {
-      "file": "licenses/texts/21-libxml2.txt",
+      "file": "licenses/texts/26-libxml2.txt",
       "rule": "email",
       "sha256": "b4a4d3ad9c8d3a67d3fec0787815a01681e0fe9ce594baadf91928af72af6fbb",
       "reason": "An address in libs/xml2/list.c of the Wine fork, a license text of libxml2; the notices keep it as upstream wrote it (C-0003 section 5)."
     },
     {
-      "file": "licenses/texts/21-libxml2.txt",
+      "file": "licenses/texts/26-libxml2.txt",
       "rule": "email",
       "sha256": "40aa8c3727505fd071e270c5309d84759af598da062d5eb860ee07024d57feb0",
       "reason": "An address in libs/xml2/dict.c of the Wine fork, a license text of libxml2; the notices keep it as upstream wrote it (C-0003 section 5)."
     },
     {
-      "file": "licenses/texts/22-libxslt.txt",
+      "file": "licenses/texts/27-libxslt.txt",
       "rule": "email",
       "sha256": "643b24fd81c57b0174d55aae7d94dcbdc3b4a72eb8c886f39da6da35a6087385",
       "reason": "An address in libs/xslt/libxslt/triodef.h of the Wine fork, a license text of libxslt, and in libs/c++/CREDITS.TXT of the Wine fork, a license text of LLVM's libc++, libc++abi, libunwind and compiler-rt as Wine bundles them; the notices keep it as upstream wrote it (C-0003 section 5)."
     },
     {
-      "file": "licenses/texts/24-llvm-runtime-libraries-compiler-rt-libunwind-libc-libc-abi.txt",
+      "file": "licenses/texts/29-llvm-15-0-7.txt",
+      "rule": "email",
+      "sha256": "a7221863fd1791198d9d88bc27d74327c7e8e4c8e2e55e090b5fdf7429d864ea",
+      "reason": "Todd C. Miller's address in the license header of llvm/lib/Support/regstrlcpy.c of llvm-project at 8dfdcc7b (LLVM 15.0.7), which LLVM took from OpenBSD's libc, a license text of LLVM 15.0.7; the notices keep it as upstream wrote it (C-0003 section 5)."
+    },
+    {
+      "file": "licenses/texts/30-llvm-runtime-libraries-compiler-rt-libunwind-libc-libc-abi.txt",
       "rule": "email",
       "sha256": "13c586555ba6f93e7d5635e65701d612e6b9222184068c306e77f950d3aaafcd",
       "reason": "An address in libcxx/CREDITS.TXT of llvm/llvm-project at 392dfff9, a license text of the LLVM runtime libraries; the notices keep it as upstream wrote it (C-0003 section 5)."
     },
     {
-      "file": "licenses/texts/24-llvm-runtime-libraries-compiler-rt-libunwind-libc-libc-abi.txt",
+      "file": "licenses/texts/30-llvm-runtime-libraries-compiler-rt-libunwind-libc-libc-abi.txt",
       "rule": "email",
       "sha256": "d74ea5bdf8d57230abe9d7f9da9893b609f956633a50fe7410deeb5c3d0d8336",
       "reason": "An address in libcxx/CREDITS.TXT of llvm/llvm-project at 392dfff9, a license text of the LLVM runtime libraries; the notices keep it as upstream wrote it (C-0003 section 5)."
     },
     {
-      "file": "licenses/texts/24-llvm-runtime-libraries-compiler-rt-libunwind-libc-libc-abi.txt",
+      "file": "licenses/texts/30-llvm-runtime-libraries-compiler-rt-libunwind-libc-libc-abi.txt",
       "rule": "email",
       "sha256": "c91cc00f54f8feebfd99acf7c14c98ebb2c514b8cc2a98e9a82efea3540e9cd0",
       "reason": "An address in libcxx/CREDITS.TXT of llvm/llvm-project at 392dfff9, a license text of the LLVM runtime libraries; the notices keep it as upstream wrote it (C-0003 section 5)."
     },
     {
-      "file": "licenses/texts/24-llvm-runtime-libraries-compiler-rt-libunwind-libc-libc-abi.txt",
+      "file": "licenses/texts/30-llvm-runtime-libraries-compiler-rt-libunwind-libc-libc-abi.txt",
       "rule": "email",
       "sha256": "b8a1ba13e3e0cb94beccb97dfd2e6d745ba6c96286d67e8edbbf92cf60a5573c",
       "reason": "An address in libcxx/CREDITS.TXT of llvm/llvm-project at 392dfff9, a license text of the LLVM runtime libraries; the notices keep it as upstream wrote it (C-0003 section 5)."
     },
     {
-      "file": "licenses/texts/24-llvm-runtime-libraries-compiler-rt-libunwind-libc-libc-abi.txt",
+      "file": "licenses/texts/30-llvm-runtime-libraries-compiler-rt-libunwind-libc-libc-abi.txt",
       "rule": "email",
       "sha256": "7e72af863238f82dce0191ee5404fbf22865ba8f0a0b8deed670f004ed9247fb",
       "reason": "An address in libcxx/CREDITS.TXT of llvm/llvm-project at 392dfff9, a license text of the LLVM runtime libraries; the notices keep it as upstream wrote it (C-0003 section 5)."
     },
     {
-      "file": "licenses/texts/24-llvm-runtime-libraries-compiler-rt-libunwind-libc-libc-abi.txt",
+      "file": "licenses/texts/30-llvm-runtime-libraries-compiler-rt-libunwind-libc-libc-abi.txt",
       "rule": "email",
       "sha256": "9f6bf6bd116324681db9e45c23736f5e93f348681ec5bbdd3f7e4296f820cf7b",
       "reason": "An address in libcxx/CREDITS.TXT of llvm/llvm-project at 392dfff9, a license text of the LLVM runtime libraries; the notices keep it as upstream wrote it (C-0003 section 5)."
     },
     {
-      "file": "licenses/texts/24-llvm-runtime-libraries-compiler-rt-libunwind-libc-libc-abi.txt",
+      "file": "licenses/texts/30-llvm-runtime-libraries-compiler-rt-libunwind-libc-libc-abi.txt",
       "rule": "email",
       "sha256": "7132d27a0483bc3703bc11da339dd6037e3339dc1d7a75cc902216750a0d803c",
       "reason": "An address in libcxx/CREDITS.TXT of llvm/llvm-project at 392dfff9, a license text of the LLVM runtime libraries; the notices keep it as upstream wrote it (C-0003 section 5)."
     },
     {
-      "file": "licenses/texts/24-llvm-runtime-libraries-compiler-rt-libunwind-libc-libc-abi.txt",
+      "file": "licenses/texts/30-llvm-runtime-libraries-compiler-rt-libunwind-libc-libc-abi.txt",
       "rule": "email",
       "sha256": "13eb1fbaeaa14baf498e45bded802d940d260801758b18cb373469fa874d8111",
       "reason": "An address in libcxx/CREDITS.TXT of llvm/llvm-project at 392dfff9, a license text of the LLVM runtime libraries; the notices keep it as upstream wrote it (C-0003 section 5)."
     },
     {
-      "file": "licenses/texts/24-llvm-runtime-libraries-compiler-rt-libunwind-libc-libc-abi.txt",
+      "file": "licenses/texts/30-llvm-runtime-libraries-compiler-rt-libunwind-libc-libc-abi.txt",
       "rule": "email",
       "sha256": "92155f7649b639f4995606d7c96c2cf21bd78dbfb4a4f4dea49035546d19b2f9",
       "reason": "An address in libcxx/CREDITS.TXT of llvm/llvm-project at 392dfff9, a license text of the LLVM runtime libraries; the notices keep it as upstream wrote it (C-0003 section 5)."
     },
     {
-      "file": "licenses/texts/24-llvm-runtime-libraries-compiler-rt-libunwind-libc-libc-abi.txt",
+      "file": "licenses/texts/30-llvm-runtime-libraries-compiler-rt-libunwind-libc-libc-abi.txt",
       "rule": "email",
       "sha256": "105d1b808893f475aa46c055b3fc785b5c102424170bb5129768df1c31254a39",
       "reason": "An address in libcxx/CREDITS.TXT of llvm/llvm-project at 392dfff9, a license text of the LLVM runtime libraries; the notices keep it as upstream wrote it (C-0003 section 5)."
     },
     {
-      "file": "licenses/texts/24-llvm-runtime-libraries-compiler-rt-libunwind-libc-libc-abi.txt",
+      "file": "licenses/texts/30-llvm-runtime-libraries-compiler-rt-libunwind-libc-libc-abi.txt",
       "rule": "email",
       "sha256": "a2ab430dfc782df42f166aebb02999ba5ba0325f57bb37716a9f6e739621a022",
       "reason": "An address in libcxx/CREDITS.TXT of llvm/llvm-project at 392dfff9, a license text of the LLVM runtime libraries; the notices keep it as upstream wrote it (C-0003 section 5)."
     },
     {
-      "file": "licenses/texts/24-llvm-runtime-libraries-compiler-rt-libunwind-libc-libc-abi.txt",
+      "file": "licenses/texts/30-llvm-runtime-libraries-compiler-rt-libunwind-libc-libc-abi.txt",
       "rule": "email",
       "sha256": "4d6c8850de0043788182bb91a67e28fe927dccc1b1ecb19a368f529faf3d15da",
       "reason": "An address in libcxx/CREDITS.TXT of llvm/llvm-project at 392dfff9, a license text of the LLVM runtime libraries; the notices keep it as upstream wrote it (C-0003 section 5)."
     },
     {
-      "file": "licenses/texts/24-llvm-runtime-libraries-compiler-rt-libunwind-libc-libc-abi.txt",
+      "file": "licenses/texts/30-llvm-runtime-libraries-compiler-rt-libunwind-libc-libc-abi.txt",
       "rule": "email",
       "sha256": "e60ef73eebd156d636934d8d442627afd62a7788bea47b39c799138436e42a46",
       "reason": "An address in libcxx/CREDITS.TXT of llvm/llvm-project at 392dfff9, a license text of the LLVM runtime libraries; the notices keep it as upstream wrote it (C-0003 section 5)."
     },
     {
-      "file": "licenses/texts/24-llvm-runtime-libraries-compiler-rt-libunwind-libc-libc-abi.txt",
+      "file": "licenses/texts/30-llvm-runtime-libraries-compiler-rt-libunwind-libc-libc-abi.txt",
       "rule": "email",
       "sha256": "4b4d437b271fbbd3ada5e43af363bfe7697c46ebd2d56da64023f745014703e4",
       "reason": "An address in libcxx/CREDITS.TXT of llvm/llvm-project at 392dfff9, a license text of the LLVM runtime libraries; the notices keep it as upstream wrote it (C-0003 section 5)."
     },
     {
-      "file": "licenses/texts/24-llvm-runtime-libraries-compiler-rt-libunwind-libc-libc-abi.txt",
+      "file": "licenses/texts/30-llvm-runtime-libraries-compiler-rt-libunwind-libc-libc-abi.txt",
       "rule": "email",
       "sha256": "ca8d337c2560c89b38f588d6998eb2aff757aeea1e693f7bc17c5cccc591acb1",
       "reason": "An address in libcxx/CREDITS.TXT of llvm/llvm-project at 392dfff9, a license text of the LLVM runtime libraries; the notices keep it as upstream wrote it (C-0003 section 5)."
     },
     {
-      "file": "licenses/texts/24-llvm-runtime-libraries-compiler-rt-libunwind-libc-libc-abi.txt",
+      "file": "licenses/texts/30-llvm-runtime-libraries-compiler-rt-libunwind-libc-libc-abi.txt",
       "rule": "email",
       "sha256": "9bcac4f2558aa4c7180e9ff095c4ed517c9ce52409bf3cffbd920cf82e14429e",
       "reason": "An address in libcxx/CREDITS.TXT of llvm/llvm-project at 392dfff9, a license text of the LLVM runtime libraries; the notices keep it as upstream wrote it (C-0003 section 5)."
     },
     {
-      "file": "licenses/texts/24-llvm-runtime-libraries-compiler-rt-libunwind-libc-libc-abi.txt",
+      "file": "licenses/texts/30-llvm-runtime-libraries-compiler-rt-libunwind-libc-libc-abi.txt",
       "rule": "email",
       "sha256": "48227a58557536347a3e8eb7177d8769d3031148ef2225f9c54fe074156b3918",
       "reason": "An address in libcxx/CREDITS.TXT of llvm/llvm-project at 392dfff9, a license text of the LLVM runtime libraries; the notices keep it as upstream wrote it (C-0003 section 5)."
     },
     {
-      "file": "licenses/texts/24-llvm-runtime-libraries-compiler-rt-libunwind-libc-libc-abi.txt",
+      "file": "licenses/texts/30-llvm-runtime-libraries-compiler-rt-libunwind-libc-libc-abi.txt",
       "rule": "email",
       "sha256": "e729ea3b048afad02c6757909cbaeceaeb2d9eb4417fbd8057c94ed6b424316f",
       "reason": "An address in libcxx/CREDITS.TXT of llvm/llvm-project at 392dfff9, a license text of the LLVM runtime libraries; the notices keep it as upstream wrote it (C-0003 section 5)."
     },
     {
-      "file": "licenses/texts/24-llvm-runtime-libraries-compiler-rt-libunwind-libc-libc-abi.txt",
+      "file": "licenses/texts/30-llvm-runtime-libraries-compiler-rt-libunwind-libc-libc-abi.txt",
       "rule": "email",
       "sha256": "4ec4859ed4740ea484532b7b7206b639d8faf91dc7b0caa930496b82db9be0a1",
       "reason": "An address in libcxx/CREDITS.TXT of llvm/llvm-project at 392dfff9, a license text of the LLVM runtime libraries; the notices keep it as upstream wrote it (C-0003 section 5)."
     },
     {
-      "file": "licenses/texts/24-llvm-runtime-libraries-compiler-rt-libunwind-libc-libc-abi.txt",
+      "file": "licenses/texts/30-llvm-runtime-libraries-compiler-rt-libunwind-libc-libc-abi.txt",
       "rule": "email",
       "sha256": "37917fbdc77e7782b64e11f2d35da374c15b2f00d1491490e164d5fc105e807d",
       "reason": "An address in libcxx/CREDITS.TXT of llvm/llvm-project at 392dfff9, a license text of the LLVM runtime libraries; the notices keep it as upstream wrote it (C-0003 section 5)."
     },
     {
-      "file": "licenses/texts/24-llvm-runtime-libraries-compiler-rt-libunwind-libc-libc-abi.txt",
+      "file": "licenses/texts/30-llvm-runtime-libraries-compiler-rt-libunwind-libc-libc-abi.txt",
       "rule": "email",
       "sha256": "ea8bed3bfeb872b47d970f6420d414b669c2bea06512f83f0b629163ff3fe998",
       "reason": "An address in libcxx/CREDITS.TXT of llvm/llvm-project at 392dfff9, a license text of the LLVM runtime libraries; the notices keep it as upstream wrote it (C-0003 section 5)."
     },
     {
-      "file": "licenses/texts/24-llvm-runtime-libraries-compiler-rt-libunwind-libc-libc-abi.txt",
+      "file": "licenses/texts/30-llvm-runtime-libraries-compiler-rt-libunwind-libc-libc-abi.txt",
       "rule": "email",
       "sha256": "369d3d6261aa154b942436505d28b0585cbb4a34059289e4874b9140278c56aa",
       "reason": "An address in libcxx/CREDITS.TXT of llvm/llvm-project at 392dfff9, a license text of the LLVM runtime libraries; the notices keep it as upstream wrote it (C-0003 section 5)."
     },
     {
-      "file": "licenses/texts/24-llvm-runtime-libraries-compiler-rt-libunwind-libc-libc-abi.txt",
+      "file": "licenses/texts/30-llvm-runtime-libraries-compiler-rt-libunwind-libc-libc-abi.txt",
       "rule": "email",
       "sha256": "03c0d50b924972a875f087adda8e7b1497534549dd322d825c5c548c0b14f98e",
       "reason": "An address in libcxx/CREDITS.TXT of llvm/llvm-project at 392dfff9, a license text of the LLVM runtime libraries; the notices keep it as upstream wrote it (C-0003 section 5)."
     },
     {
-      "file": "licenses/texts/24-llvm-runtime-libraries-compiler-rt-libunwind-libc-libc-abi.txt",
+      "file": "licenses/texts/30-llvm-runtime-libraries-compiler-rt-libunwind-libc-libc-abi.txt",
       "rule": "email",
       "sha256": "2f88ff6e332b4efe10e5d91fa8ca60c0df534eb6eb25a94379629fb439eb4c5c",
       "reason": "An address in libcxx/CREDITS.TXT of llvm/llvm-project at 392dfff9, a license text of the LLVM runtime libraries; the notices keep it as upstream wrote it (C-0003 section 5)."
     },
     {
-      "file": "licenses/texts/24-llvm-runtime-libraries-compiler-rt-libunwind-libc-libc-abi.txt",
+      "file": "licenses/texts/30-llvm-runtime-libraries-compiler-rt-libunwind-libc-libc-abi.txt",
       "rule": "email",
       "sha256": "1e0fac589a6d4888c369102804359c0334a591ffad1fc9e16da3f85b4b1b4942",
       "reason": "An address in libcxx/CREDITS.TXT of llvm/llvm-project at 392dfff9, a license text of the LLVM runtime libraries; the notices keep it as upstream wrote it (C-0003 section 5)."
     },
     {
-      "file": "licenses/texts/24-llvm-runtime-libraries-compiler-rt-libunwind-libc-libc-abi.txt",
+      "file": "licenses/texts/30-llvm-runtime-libraries-compiler-rt-libunwind-libc-libc-abi.txt",
       "rule": "email",
       "sha256": "bf4f236ecfd50cd3e439ca446743708e2c453739703ed2d46f8a2e2b9c8946f1",
       "reason": "An address in libcxx/CREDITS.TXT of llvm/llvm-project at 392dfff9, a license text of the LLVM runtime libraries; the notices keep it as upstream wrote it (C-0003 section 5)."
     },
     {
-      "file": "licenses/texts/24-llvm-runtime-libraries-compiler-rt-libunwind-libc-libc-abi.txt",
+      "file": "licenses/texts/30-llvm-runtime-libraries-compiler-rt-libunwind-libc-libc-abi.txt",
       "rule": "email",
       "sha256": "643b24fd81c57b0174d55aae7d94dcbdc3b4a72eb8c886f39da6da35a6087385",
       "reason": "An address in libcxx/CREDITS.TXT of llvm/llvm-project at 392dfff9, a license text of the LLVM runtime libraries; the notices keep it as upstream wrote it (C-0003 section 5)."
     },
     {
-      "file": "licenses/texts/24-llvm-runtime-libraries-compiler-rt-libunwind-libc-libc-abi.txt",
+      "file": "licenses/texts/30-llvm-runtime-libraries-compiler-rt-libunwind-libc-libc-abi.txt",
       "rule": "email",
       "sha256": "c21bfe4fc986106ef29f0f45237c6463a9ebe87021e027d48de9c65491085f82",
       "reason": "An address in libcxx/CREDITS.TXT of llvm/llvm-project at 392dfff9, a license text of the LLVM runtime libraries; the notices keep it as upstream wrote it (C-0003 section 5)."
     },
     {
-      "file": "licenses/texts/24-llvm-runtime-libraries-compiler-rt-libunwind-libc-libc-abi.txt",
+      "file": "licenses/texts/30-llvm-runtime-libraries-compiler-rt-libunwind-libc-libc-abi.txt",
       "rule": "email",
       "sha256": "c30e0e2b1fefd0fa0fa4fa4b95e448191063af257827a889bf058ef6417a6c91",
       "reason": "An address in libcxx/CREDITS.TXT of llvm/llvm-project at 392dfff9, a license text of the LLVM runtime libraries; the notices keep it as upstream wrote it (C-0003 section 5)."
     },
     {
-      "file": "licenses/texts/24-llvm-runtime-libraries-compiler-rt-libunwind-libc-libc-abi.txt",
+      "file": "licenses/texts/30-llvm-runtime-libraries-compiler-rt-libunwind-libc-libc-abi.txt",
       "rule": "email",
       "sha256": "9176e697d33eec095a6863ff404cb9c63e865fb51b9ba30da689715e0ed2040b",
       "reason": "An address in libcxx/CREDITS.TXT of llvm/llvm-project at 392dfff9, a license text of the LLVM runtime libraries; the notices keep it as upstream wrote it (C-0003 section 5)."
     },
     {
-      "file": "licenses/texts/24-llvm-runtime-libraries-compiler-rt-libunwind-libc-libc-abi.txt",
+      "file": "licenses/texts/30-llvm-runtime-libraries-compiler-rt-libunwind-libc-libc-abi.txt",
       "rule": "email",
       "sha256": "892385d481b827d245b1b3553245b884b602ed219258b2134dd33a2d867c0bc2",
       "reason": "An address in libcxx/CREDITS.TXT of llvm/llvm-project at 392dfff9, a license text of the LLVM runtime libraries; the notices keep it as upstream wrote it (C-0003 section 5)."
     },
     {
-      "file": "licenses/texts/24-llvm-runtime-libraries-compiler-rt-libunwind-libc-libc-abi.txt",
+      "file": "licenses/texts/30-llvm-runtime-libraries-compiler-rt-libunwind-libc-libc-abi.txt",
       "rule": "email",
       "sha256": "c2278f2b7051b425293fbe9a0cfdc5c02d8dba238fc05c01db6efdb3c9237cd8",
       "reason": "An address in libcxx/CREDITS.TXT of llvm/llvm-project at 392dfff9, a license text of the LLVM runtime libraries; the notices keep it as upstream wrote it (C-0003 section 5)."
     },
     {
-      "file": "licenses/texts/24-llvm-runtime-libraries-compiler-rt-libunwind-libc-libc-abi.txt",
+      "file": "licenses/texts/30-llvm-runtime-libraries-compiler-rt-libunwind-libc-libc-abi.txt",
       "rule": "email",
       "sha256": "066b93b7940858c870481e8192dddf823ef3f8190db1fd5670fb0f4f7cb045ca",
       "reason": "An address in libcxx/CREDITS.TXT of llvm/llvm-project at 392dfff9, a license text of the LLVM runtime libraries; the notices keep it as upstream wrote it (C-0003 section 5)."
     },
     {
-      "file": "licenses/texts/24-llvm-runtime-libraries-compiler-rt-libunwind-libc-libc-abi.txt",
+      "file": "licenses/texts/30-llvm-runtime-libraries-compiler-rt-libunwind-libc-libc-abi.txt",
       "rule": "email",
       "sha256": "d2f84e6669e4718cdf4391be897c93a752200c5a9b8c8670720af9dc4863b457",
       "reason": "An address in libcxx/CREDITS.TXT of llvm/llvm-project at 392dfff9, a license text of the LLVM runtime libraries; the notices keep it as upstream wrote it (C-0003 section 5)."
     },
     {
-      "file": "licenses/texts/24-llvm-runtime-libraries-compiler-rt-libunwind-libc-libc-abi.txt",
+      "file": "licenses/texts/30-llvm-runtime-libraries-compiler-rt-libunwind-libc-libc-abi.txt",
       "rule": "email",
       "sha256": "ffab4bacf0fb58e27ebcb58d6b5822f3da4bf8f3a0da9257d8d6a165e17ebb3d",
       "reason": "An address in libcxx/CREDITS.TXT of llvm/llvm-project at 392dfff9, a license text of the LLVM runtime libraries; the notices keep it as upstream wrote it (C-0003 section 5)."
     },
     {
-      "file": "licenses/texts/24-llvm-runtime-libraries-compiler-rt-libunwind-libc-libc-abi.txt",
+      "file": "licenses/texts/30-llvm-runtime-libraries-compiler-rt-libunwind-libc-libc-abi.txt",
       "rule": "email",
       "sha256": "135c07bec3dc586a7af04bc1ad1c9904b84a73dcc7400e264d738c9006065109",
       "reason": "An address in libcxx/CREDITS.TXT of llvm/llvm-project at 392dfff9, a license text of the LLVM runtime libraries; the notices keep it as upstream wrote it (C-0003 section 5)."
     },
     {
-      "file": "licenses/texts/24-llvm-runtime-libraries-compiler-rt-libunwind-libc-libc-abi.txt",
+      "file": "licenses/texts/30-llvm-runtime-libraries-compiler-rt-libunwind-libc-libc-abi.txt",
       "rule": "email",
       "sha256": "095d529304749aa987aabc47793acdec22271c3f796840a86f4139abc604151e",
       "reason": "An address in libcxx/CREDITS.TXT of llvm/llvm-project at 392dfff9, a license text of the LLVM runtime libraries; the notices keep it as upstream wrote it (C-0003 section 5)."
     },
     {
-      "file": "licenses/texts/24-llvm-runtime-libraries-compiler-rt-libunwind-libc-libc-abi.txt",
+      "file": "licenses/texts/30-llvm-runtime-libraries-compiler-rt-libunwind-libc-libc-abi.txt",
       "rule": "email",
       "sha256": "d2be477a894a2a630d84476502ba3472a8e8ec61d0c474133ec72cb76d801124",
       "reason": "An address in libcxx/CREDITS.TXT of llvm/llvm-project at 392dfff9, a license text of the LLVM runtime libraries; the notices keep it as upstream wrote it (C-0003 section 5)."
     },
     {
-      "file": "licenses/texts/24-llvm-runtime-libraries-compiler-rt-libunwind-libc-libc-abi.txt",
+      "file": "licenses/texts/30-llvm-runtime-libraries-compiler-rt-libunwind-libc-libc-abi.txt",
       "rule": "email",
       "sha256": "ac288306baa3b697a5f1d70556b14b7e1958b27c2818a228e4d79a228ac2c305",
       "reason": "An address in libcxx/CREDITS.TXT of llvm/llvm-project at 392dfff9, a license text of the LLVM runtime libraries; the notices keep it as upstream wrote it (C-0003 section 5)."
     },
     {
-      "file": "licenses/texts/24-llvm-runtime-libraries-compiler-rt-libunwind-libc-libc-abi.txt",
+      "file": "licenses/texts/30-llvm-runtime-libraries-compiler-rt-libunwind-libc-libc-abi.txt",
       "rule": "email",
       "sha256": "f326f421f517bb0ac4d3bf1674f5f0b4d20eec96e52d47be4be443eac2531625",
       "reason": "An address in libcxxabi/CREDITS.TXT of llvm/llvm-project at 392dfff9, a license text of the LLVM runtime libraries; the notices keep it as upstream wrote it (C-0003 section 5)."
     },
     {
-      "file": "licenses/texts/24-llvm-runtime-libraries-compiler-rt-libunwind-libc-libc-abi.txt",
+      "file": "licenses/texts/30-llvm-runtime-libraries-compiler-rt-libunwind-libc-libc-abi.txt",
       "rule": "email",
       "sha256": "d14e6043be8c76343c683148b75ff63b69d905b3632092bdabe2844f4c005e95",
       "reason": "An address in libcxxabi/CREDITS.TXT of llvm/llvm-project at 392dfff9, a license text of the LLVM runtime libraries; the notices keep it as upstream wrote it (C-0003 section 5)."
     },
     {
-      "file": "licenses/texts/24-llvm-runtime-libraries-compiler-rt-libunwind-libc-libc-abi.txt",
+      "file": "licenses/texts/30-llvm-runtime-libraries-compiler-rt-libunwind-libc-libc-abi.txt",
       "rule": "email",
       "sha256": "d5cd6abc4e245035cf8eb410331148fbeb2a63e594798d26890875d718dd217c",
       "reason": "An address in libcxxabi/CREDITS.TXT of llvm/llvm-project at 392dfff9, a license text of the LLVM runtime libraries; the notices keep it as upstream wrote it (C-0003 section 5)."
     },
     {
-      "file": "licenses/texts/24-llvm-runtime-libraries-compiler-rt-libunwind-libc-libc-abi.txt",
+      "file": "licenses/texts/30-llvm-runtime-libraries-compiler-rt-libunwind-libc-libc-abi.txt",
       "rule": "email",
       "sha256": "6b37deede521e72bb6d527064aca09e3383ecf7bdb1d64e9ea8c6e60b8f4e7f5",
       "reason": "An address in libcxxabi/CREDITS.TXT of llvm/llvm-project at 392dfff9, a license text of the LLVM runtime libraries; the notices keep it as upstream wrote it (C-0003 section 5)."
     },
     {
-      "file": "licenses/texts/24-llvm-runtime-libraries-compiler-rt-libunwind-libc-libc-abi.txt",
+      "file": "licenses/texts/30-llvm-runtime-libraries-compiler-rt-libunwind-libc-libc-abi.txt",
       "rule": "email",
       "sha256": "919ea19baeac3567f161e92a3b4ffcf17c61e572a198b99a2de0175ea8be885a",
       "reason": "An address in libcxxabi/CREDITS.TXT of llvm/llvm-project at 392dfff9, a license text of the LLVM runtime libraries; the notices keep it as upstream wrote it (C-0003 section 5)."
     },
     {
-      "file": "licenses/texts/24-llvm-runtime-libraries-compiler-rt-libunwind-libc-libc-abi.txt",
+      "file": "licenses/texts/30-llvm-runtime-libraries-compiler-rt-libunwind-libc-libc-abi.txt",
       "rule": "email",
       "sha256": "788d8a37039f1ce85dff287ae01ac6cdcd600c7c9674d4743ec2f45ec569b24a",
       "reason": "An address in libcxxabi/CREDITS.TXT of llvm/llvm-project at 392dfff9, a license text of the LLVM runtime libraries; the notices keep it as upstream wrote it (C-0003 section 5)."
     },
     {
-      "file": "licenses/texts/24-llvm-runtime-libraries-compiler-rt-libunwind-libc-libc-abi.txt",
+      "file": "licenses/texts/30-llvm-runtime-libraries-compiler-rt-libunwind-libc-libc-abi.txt",
       "rule": "email",
       "sha256": "2422fed91f12b7d6b333ba59d1db46596d1d36254e4dacbffad4e765a2dc5dd4",
       "reason": "An address in libcxxabi/CREDITS.TXT of llvm/llvm-project at 392dfff9, a license text of the LLVM runtime libraries; the notices keep it as upstream wrote it (C-0003 section 5)."
     },
     {
-      "file": "licenses/texts/24-llvm-runtime-libraries-compiler-rt-libunwind-libc-libc-abi.txt",
+      "file": "licenses/texts/30-llvm-runtime-libraries-compiler-rt-libunwind-libc-libc-abi.txt",
       "rule": "email",
       "sha256": "bea500f01cc78e6e4e399c1d62704f9ca1e110034e04381928840e47e977ff23",
       "reason": "An address in libcxxabi/CREDITS.TXT of llvm/llvm-project at 392dfff9, a license text of the LLVM runtime libraries; the notices keep it as upstream wrote it (C-0003 section 5)."
     },
     {
-      "file": "licenses/texts/24-llvm-runtime-libraries-compiler-rt-libunwind-libc-libc-abi.txt",
+      "file": "licenses/texts/30-llvm-runtime-libraries-compiler-rt-libunwind-libc-libc-abi.txt",
       "rule": "email",
       "sha256": "feacf226db325925350df9d9f1ea516fcf3764d7f48aa23cf69b4042829271cb",
       "reason": "An address in libcxxabi/CREDITS.TXT of llvm/llvm-project at 392dfff9, a license text of the LLVM runtime libraries; the notices keep it as upstream wrote it (C-0003 section 5)."
     },
     {
-      "file": "licenses/texts/24-llvm-runtime-libraries-compiler-rt-libunwind-libc-libc-abi.txt",
+      "file": "licenses/texts/30-llvm-runtime-libraries-compiler-rt-libunwind-libc-libc-abi.txt",
       "rule": "email",
       "sha256": "19894b3428d177a8aa6be813ec4939edde7acec776277f25f941f3f08f7b2532",
       "reason": "An address in libcxxabi/CREDITS.TXT of llvm/llvm-project at 392dfff9, a license text of the LLVM runtime libraries; the notices keep it as upstream wrote it (C-0003 section 5)."
     },
     {
-      "file": "licenses/texts/24-llvm-runtime-libraries-compiler-rt-libunwind-libc-libc-abi.txt",
+      "file": "licenses/texts/30-llvm-runtime-libraries-compiler-rt-libunwind-libc-libc-abi.txt",
       "rule": "email",
       "sha256": "27fed54899e0c40c38b60072f69fb2c50d83251054d89e0fda30380fb85424f9",
       "reason": "An address in libcxxabi/CREDITS.TXT of llvm/llvm-project at 392dfff9, a license text of the LLVM runtime libraries; the notices keep it as upstream wrote it (C-0003 section 5)."
     },
     {
-      "file": "licenses/texts/24-llvm-runtime-libraries-compiler-rt-libunwind-libc-libc-abi.txt",
+      "file": "licenses/texts/30-llvm-runtime-libraries-compiler-rt-libunwind-libc-libc-abi.txt",
       "rule": "email",
       "sha256": "ff768aed0563a91882c8e7ee7cfef8d179f6d1ed46ef164eddb60bc0a644a10e",
       "reason": "An address in compiler-rt/CREDITS.TXT of llvm/llvm-project at 392dfff9, a license text of the LLVM runtime libraries; the notices keep it as upstream wrote it (C-0003 section 5)."
     },
     {
-      "file": "licenses/texts/24-llvm-runtime-libraries-compiler-rt-libunwind-libc-libc-abi.txt",
+      "file": "licenses/texts/30-llvm-runtime-libraries-compiler-rt-libunwind-libc-libc-abi.txt",
       "rule": "email",
       "sha256": "f0cfd5ce36873f937d808671799f2ac7030d8795d36e072e55998f9c1a45702e",
       "reason": "An address in compiler-rt/CREDITS.TXT of llvm/llvm-project at 392dfff9, a license text of the LLVM runtime libraries; the notices keep it as upstream wrote it (C-0003 section 5)."
     },
     {
-      "file": "licenses/texts/24-llvm-runtime-libraries-compiler-rt-libunwind-libc-libc-abi.txt",
+      "file": "licenses/texts/30-llvm-runtime-libraries-compiler-rt-libunwind-libc-libc-abi.txt",
       "rule": "email",
       "sha256": "7a34671a1b908e6cb7be159dd345c66cee843f0a636db34fb54be88232b967bc",
       "reason": "An address in compiler-rt/CREDITS.TXT of llvm/llvm-project at 392dfff9, a license text of the LLVM runtime libraries; the notices keep it as upstream wrote it (C-0003 section 5)."
     },
     {
-      "file": "licenses/texts/24-llvm-runtime-libraries-compiler-rt-libunwind-libc-libc-abi.txt",
+      "file": "licenses/texts/30-llvm-runtime-libraries-compiler-rt-libunwind-libc-libc-abi.txt",
       "rule": "email",
       "sha256": "1cc1cff7b74223dd2a5979e8e3c276e97408d40b4e5851b193f92e0340ec6091",
       "reason": "An address in compiler-rt/CREDITS.TXT of llvm/llvm-project at 392dfff9, a license text of the LLVM runtime libraries; the notices keep it as upstream wrote it (C-0003 section 5)."
     },
     {
-      "file": "licenses/texts/25-llvm-s-libc-libc-abi-libunwind-and-compiler-rt-as-wine-bundles-them.txt",
+      "file": "licenses/texts/31-llvm-s-libc-libc-abi-libunwind-and-compiler-rt-as-wine-bundles-them.txt",
       "rule": "email",
       "sha256": "13c586555ba6f93e7d5635e65701d612e6b9222184068c306e77f950d3aaafcd",
       "reason": "An address in libs/c++/CREDITS.TXT of the Wine fork, a license text of LLVM's libc++, libc++abi, libunwind and compiler-rt as Wine bundles them; the notices keep it as upstream wrote it (C-0003 section 5)."
     },
     {
-      "file": "licenses/texts/25-llvm-s-libc-libc-abi-libunwind-and-compiler-rt-as-wine-bundles-them.txt",
+      "file": "licenses/texts/31-llvm-s-libc-libc-abi-libunwind-and-compiler-rt-as-wine-bundles-them.txt",
       "rule": "email",
       "sha256": "c91cc00f54f8feebfd99acf7c14c98ebb2c514b8cc2a98e9a82efea3540e9cd0",
       "reason": "An address in libs/c++/CREDITS.TXT of the Wine fork, a license text of LLVM's libc++, libc++abi, libunwind and compiler-rt as Wine bundles them; the notices keep it as upstream wrote it (C-0003 section 5)."
     },
     {
-      "file": "licenses/texts/25-llvm-s-libc-libc-abi-libunwind-and-compiler-rt-as-wine-bundles-them.txt",
+      "file": "licenses/texts/31-llvm-s-libc-libc-abi-libunwind-and-compiler-rt-as-wine-bundles-them.txt",
       "rule": "email",
       "sha256": "b8a1ba13e3e0cb94beccb97dfd2e6d745ba6c96286d67e8edbbf92cf60a5573c",
       "reason": "An address in libs/c++/CREDITS.TXT of the Wine fork, a license text of LLVM's libc++, libc++abi, libunwind and compiler-rt as Wine bundles them; the notices keep it as upstream wrote it (C-0003 section 5)."
     },
     {
-      "file": "licenses/texts/25-llvm-s-libc-libc-abi-libunwind-and-compiler-rt-as-wine-bundles-them.txt",
+      "file": "licenses/texts/31-llvm-s-libc-libc-abi-libunwind-and-compiler-rt-as-wine-bundles-them.txt",
       "rule": "email",
       "sha256": "7e72af863238f82dce0191ee5404fbf22865ba8f0a0b8deed670f004ed9247fb",
       "reason": "An address in libs/c++/CREDITS.TXT of the Wine fork, a license text of LLVM's libc++, libc++abi, libunwind and compiler-rt as Wine bundles them; the notices keep it as upstream wrote it (C-0003 section 5)."
     },
     {
-      "file": "licenses/texts/25-llvm-s-libc-libc-abi-libunwind-and-compiler-rt-as-wine-bundles-them.txt",
+      "file": "licenses/texts/31-llvm-s-libc-libc-abi-libunwind-and-compiler-rt-as-wine-bundles-them.txt",
       "rule": "email",
       "sha256": "9f6bf6bd116324681db9e45c23736f5e93f348681ec5bbdd3f7e4296f820cf7b",
       "reason": "An address in libs/c++abi/CREDITS.TXT of the Wine fork, a license text of LLVM's libc++, libc++abi, libunwind and compiler-rt as Wine bundles them; the notices keep it as upstream wrote it (C-0003 section 5)."
     },
     {
-      "file": "licenses/texts/25-llvm-s-libc-libc-abi-libunwind-and-compiler-rt-as-wine-bundles-them.txt",
+      "file": "licenses/texts/31-llvm-s-libc-libc-abi-libunwind-and-compiler-rt-as-wine-bundles-them.txt",
       "rule": "email",
       "sha256": "7132d27a0483bc3703bc11da339dd6037e3339dc1d7a75cc902216750a0d803c",
       "reason": "An address in libs/c++abi/CREDITS.TXT of the Wine fork, a license text of LLVM's libc++, libc++abi, libunwind and compiler-rt as Wine bundles them; the notices keep it as upstream wrote it (C-0003 section 5)."
     },
     {
-      "file": "licenses/texts/25-llvm-s-libc-libc-abi-libunwind-and-compiler-rt-as-wine-bundles-them.txt",
+      "file": "licenses/texts/31-llvm-s-libc-libc-abi-libunwind-and-compiler-rt-as-wine-bundles-them.txt",
       "rule": "email",
       "sha256": "13eb1fbaeaa14baf498e45bded802d940d260801758b18cb373469fa874d8111",
       "reason": "An address in libs/c++/CREDITS.TXT of the Wine fork, a license text of LLVM's libc++, libc++abi, libunwind and compiler-rt as Wine bundles them; the notices keep it as upstream wrote it (C-0003 section 5)."
     },
     {
-      "file": "licenses/texts/25-llvm-s-libc-libc-abi-libunwind-and-compiler-rt-as-wine-bundles-them.txt",
+      "file": "licenses/texts/31-llvm-s-libc-libc-abi-libunwind-and-compiler-rt-as-wine-bundles-them.txt",
       "rule": "email",
       "sha256": "4d6c8850de0043788182bb91a67e28fe927dccc1b1ecb19a368f529faf3d15da",
       "reason": "An address in libs/c++/CREDITS.TXT of the Wine fork, a license text of LLVM's libc++, libc++abi, libunwind and compiler-rt as Wine bundles them; the notices keep it as upstream wrote it (C-0003 section 5)."
     },
     {
-      "file": "licenses/texts/25-llvm-s-libc-libc-abi-libunwind-and-compiler-rt-as-wine-bundles-them.txt",
+      "file": "licenses/texts/31-llvm-s-libc-libc-abi-libunwind-and-compiler-rt-as-wine-bundles-them.txt",
       "rule": "email",
       "sha256": "e60ef73eebd156d636934d8d442627afd62a7788bea47b39c799138436e42a46",
       "reason": "An address in libs/c++/CREDITS.TXT of the Wine fork, a license text of LLVM's libc++, libc++abi, libunwind and compiler-rt as Wine bundles them; the notices keep it as upstream wrote it (C-0003 section 5)."
     },
     {
-      "file": "licenses/texts/25-llvm-s-libc-libc-abi-libunwind-and-compiler-rt-as-wine-bundles-them.txt",
+      "file": "licenses/texts/31-llvm-s-libc-libc-abi-libunwind-and-compiler-rt-as-wine-bundles-them.txt",
       "rule": "email",
       "sha256": "4b4d437b271fbbd3ada5e43af363bfe7697c46ebd2d56da64023f745014703e4",
       "reason": "An address in libs/c++/CREDITS.TXT of the Wine fork, a license text of LLVM's libc++, libc++abi, libunwind and compiler-rt as Wine bundles them; the notices keep it as upstream wrote it (C-0003 section 5)."
     },
     {
-      "file": "licenses/texts/25-llvm-s-libc-libc-abi-libunwind-and-compiler-rt-as-wine-bundles-them.txt",
+      "file": "licenses/texts/31-llvm-s-libc-libc-abi-libunwind-and-compiler-rt-as-wine-bundles-them.txt",
       "rule": "email",
       "sha256": "92155f7649b639f4995606d7c96c2cf21bd78dbfb4a4f4dea49035546d19b2f9",
       "reason": "An address in libs/c++abi/CREDITS.TXT of the Wine fork, a license text of LLVM's libc++, libc++abi, libunwind and compiler-rt as Wine bundles them; the notices keep it as upstream wrote it (C-0003 section 5)."
     },
     {
-      "file": "licenses/texts/25-llvm-s-libc-libc-abi-libunwind-and-compiler-rt-as-wine-bundles-them.txt",
+      "file": "licenses/texts/31-llvm-s-libc-libc-abi-libunwind-and-compiler-rt-as-wine-bundles-them.txt",
       "rule": "email",
       "sha256": "ca8d337c2560c89b38f588d6998eb2aff757aeea1e693f7bc17c5cccc591acb1",
       "reason": "An address in libs/c++abi/CREDITS.TXT of the Wine fork, a license text of LLVM's libc++, libc++abi, libunwind and compiler-rt as Wine bundles them; the notices keep it as upstream wrote it (C-0003 section 5)."
     },
     {
-      "file": "licenses/texts/25-llvm-s-libc-libc-abi-libunwind-and-compiler-rt-as-wine-bundles-them.txt",
+      "file": "licenses/texts/31-llvm-s-libc-libc-abi-libunwind-and-compiler-rt-as-wine-bundles-them.txt",
       "rule": "email",
       "sha256": "48227a58557536347a3e8eb7177d8769d3031148ef2225f9c54fe074156b3918",
       "reason": "An address in libs/c++/CREDITS.TXT of the Wine fork, a license text of LLVM's libc++, libc++abi, libunwind and compiler-rt as Wine bundles them; the notices keep it as upstream wrote it (C-0003 section 5)."
     },
     {
-      "file": "licenses/texts/25-llvm-s-libc-libc-abi-libunwind-and-compiler-rt-as-wine-bundles-them.txt",
+      "file": "licenses/texts/31-llvm-s-libc-libc-abi-libunwind-and-compiler-rt-as-wine-bundles-them.txt",
       "rule": "email",
       "sha256": "e729ea3b048afad02c6757909cbaeceaeb2d9eb4417fbd8057c94ed6b424316f",
       "reason": "An address in libs/c++/CREDITS.TXT of the Wine fork, a license text of LLVM's libc++, libc++abi, libunwind and compiler-rt as Wine bundles them; the notices keep it as upstream wrote it (C-0003 section 5)."
     },
     {
-      "file": "licenses/texts/25-llvm-s-libc-libc-abi-libunwind-and-compiler-rt-as-wine-bundles-them.txt",
+      "file": "licenses/texts/31-llvm-s-libc-libc-abi-libunwind-and-compiler-rt-as-wine-bundles-them.txt",
       "rule": "email",
       "sha256": "03c0d50b924972a875f087adda8e7b1497534549dd322d825c5c548c0b14f98e",
       "reason": "An address in libs/c++abi/CREDITS.TXT of the Wine fork, a license text of LLVM's libc++, libc++abi, libunwind and compiler-rt as Wine bundles them; the notices keep it as upstream wrote it (C-0003 section 5)."
     },
     {
-      "file": "licenses/texts/25-llvm-s-libc-libc-abi-libunwind-and-compiler-rt-as-wine-bundles-them.txt",
+      "file": "licenses/texts/31-llvm-s-libc-libc-abi-libunwind-and-compiler-rt-as-wine-bundles-them.txt",
       "rule": "email",
       "sha256": "2f88ff6e332b4efe10e5d91fa8ca60c0df534eb6eb25a94379629fb439eb4c5c",
       "reason": "An address in libs/c++/CREDITS.TXT of the Wine fork, a license text of LLVM's libc++, libc++abi, libunwind and compiler-rt as Wine bundles them; the notices keep it as upstream wrote it (C-0003 section 5)."
     },
     {
-      "file": "licenses/texts/25-llvm-s-libc-libc-abi-libunwind-and-compiler-rt-as-wine-bundles-them.txt",
+      "file": "licenses/texts/31-llvm-s-libc-libc-abi-libunwind-and-compiler-rt-as-wine-bundles-them.txt",
       "rule": "email",
       "sha256": "1e0fac589a6d4888c369102804359c0334a591ffad1fc9e16da3f85b4b1b4942",
       "reason": "An address in libs/c++abi/CREDITS.TXT of the Wine fork, a license text of LLVM's libc++, libc++abi, libunwind and compiler-rt as Wine bundles them; the notices keep it as upstream wrote it (C-0003 section 5)."
     },
     {
-      "file": "licenses/texts/25-llvm-s-libc-libc-abi-libunwind-and-compiler-rt-as-wine-bundles-them.txt",
+      "file": "licenses/texts/31-llvm-s-libc-libc-abi-libunwind-and-compiler-rt-as-wine-bundles-them.txt",
       "rule": "email",
       "sha256": "bf4f236ecfd50cd3e439ca446743708e2c453739703ed2d46f8a2e2b9c8946f1",
       "reason": "An address in libs/c++/CREDITS.TXT of the Wine fork, a license text of LLVM's libc++, libc++abi, libunwind and compiler-rt as Wine bundles them; the notices keep it as upstream wrote it (C-0003 section 5)."
     },
     {
-      "file": "licenses/texts/25-llvm-s-libc-libc-abi-libunwind-and-compiler-rt-as-wine-bundles-them.txt",
+      "file": "licenses/texts/31-llvm-s-libc-libc-abi-libunwind-and-compiler-rt-as-wine-bundles-them.txt",
       "rule": "email",
       "sha256": "643b24fd81c57b0174d55aae7d94dcbdc3b4a72eb8c886f39da6da35a6087385",
       "reason": "An address in libs/xslt/libxslt/triodef.h of the Wine fork, a license text of libxslt, and in libs/c++/CREDITS.TXT of the Wine fork, a license text of LLVM's libc++, libc++abi, libunwind and compiler-rt as Wine bundles them; the notices keep it as upstream wrote it (C-0003 section 5)."
     },
     {
-      "file": "licenses/texts/25-llvm-s-libc-libc-abi-libunwind-and-compiler-rt-as-wine-bundles-them.txt",
+      "file": "licenses/texts/31-llvm-s-libc-libc-abi-libunwind-and-compiler-rt-as-wine-bundles-them.txt",
       "rule": "email",
       "sha256": "c21bfe4fc986106ef29f0f45237c6463a9ebe87021e027d48de9c65491085f82",
       "reason": "An address in libs/c++/CREDITS.TXT of the Wine fork, a license text of LLVM's libc++, libc++abi, libunwind and compiler-rt as Wine bundles them; the notices keep it as upstream wrote it (C-0003 section 5)."
     },
     {
-      "file": "licenses/texts/25-llvm-s-libc-libc-abi-libunwind-and-compiler-rt-as-wine-bundles-them.txt",
+      "file": "licenses/texts/31-llvm-s-libc-libc-abi-libunwind-and-compiler-rt-as-wine-bundles-them.txt",
       "rule": "email",
       "sha256": "c30e0e2b1fefd0fa0fa4fa4b95e448191063af257827a889bf058ef6417a6c91",
       "reason": "An address in libs/c++/CREDITS.TXT of the Wine fork, a license text of LLVM's libc++, libc++abi, libunwind and compiler-rt as Wine bundles them; the notices keep it as upstream wrote it (C-0003 section 5)."
     },
     {
-      "file": "licenses/texts/25-llvm-s-libc-libc-abi-libunwind-and-compiler-rt-as-wine-bundles-them.txt",
+      "file": "licenses/texts/31-llvm-s-libc-libc-abi-libunwind-and-compiler-rt-as-wine-bundles-them.txt",
       "rule": "email",
       "sha256": "892385d481b827d245b1b3553245b884b602ed219258b2134dd33a2d867c0bc2",
       "reason": "An address in libs/c++/CREDITS.TXT of the Wine fork, a license text of LLVM's libc++, libc++abi, libunwind and compiler-rt as Wine bundles them; the notices keep it as upstream wrote it (C-0003 section 5)."
     },
     {
-      "file": "licenses/texts/25-llvm-s-libc-libc-abi-libunwind-and-compiler-rt-as-wine-bundles-them.txt",
+      "file": "licenses/texts/31-llvm-s-libc-libc-abi-libunwind-and-compiler-rt-as-wine-bundles-them.txt",
       "rule": "email",
       "sha256": "c2278f2b7051b425293fbe9a0cfdc5c02d8dba238fc05c01db6efdb3c9237cd8",
       "reason": "An address in libs/c++/CREDITS.TXT of the Wine fork, a license text of LLVM's libc++, libc++abi, libunwind and compiler-rt as Wine bundles them; the notices keep it as upstream wrote it (C-0003 section 5)."
     },
     {
-      "file": "licenses/texts/25-llvm-s-libc-libc-abi-libunwind-and-compiler-rt-as-wine-bundles-them.txt",
+      "file": "licenses/texts/31-llvm-s-libc-libc-abi-libunwind-and-compiler-rt-as-wine-bundles-them.txt",
       "rule": "email",
       "sha256": "066b93b7940858c870481e8192dddf823ef3f8190db1fd5670fb0f4f7cb045ca",
       "reason": "An address in libs/c++/CREDITS.TXT of the Wine fork, a license text of LLVM's libc++, libc++abi, libunwind and compiler-rt as Wine bundles them; the notices keep it as upstream wrote it (C-0003 section 5)."
     },
     {
-      "file": "licenses/texts/25-llvm-s-libc-libc-abi-libunwind-and-compiler-rt-as-wine-bundles-them.txt",
+      "file": "licenses/texts/31-llvm-s-libc-libc-abi-libunwind-and-compiler-rt-as-wine-bundles-them.txt",
       "rule": "email",
       "sha256": "ffab4bacf0fb58e27ebcb58d6b5822f3da4bf8f3a0da9257d8d6a165e17ebb3d",
       "reason": "An address in libs/c++/CREDITS.TXT of the Wine fork, a license text of LLVM's libc++, libc++abi, libunwind and compiler-rt as Wine bundles them; the notices keep it as upstream wrote it (C-0003 section 5)."
     },
     {
-      "file": "licenses/texts/25-llvm-s-libc-libc-abi-libunwind-and-compiler-rt-as-wine-bundles-them.txt",
+      "file": "licenses/texts/31-llvm-s-libc-libc-abi-libunwind-and-compiler-rt-as-wine-bundles-them.txt",
       "rule": "email",
       "sha256": "135c07bec3dc586a7af04bc1ad1c9904b84a73dcc7400e264d738c9006065109",
       "reason": "An address in libs/c++/CREDITS.TXT of the Wine fork, a license text of LLVM's libc++, libc++abi, libunwind and compiler-rt as Wine bundles them; the notices keep it as upstream wrote it (C-0003 section 5)."
     },
     {
-      "file": "licenses/texts/25-llvm-s-libc-libc-abi-libunwind-and-compiler-rt-as-wine-bundles-them.txt",
+      "file": "licenses/texts/31-llvm-s-libc-libc-abi-libunwind-and-compiler-rt-as-wine-bundles-them.txt",
       "rule": "email",
       "sha256": "ac288306baa3b697a5f1d70556b14b7e1958b27c2818a228e4d79a228ac2c305",
       "reason": "An address in libs/c++/CREDITS.TXT of the Wine fork, a license text of LLVM's libc++, libc++abi, libunwind and compiler-rt as Wine bundles them; the notices keep it as upstream wrote it (C-0003 section 5)."
     },
     {
-      "file": "licenses/texts/25-llvm-s-libc-libc-abi-libunwind-and-compiler-rt-as-wine-bundles-them.txt",
+      "file": "licenses/texts/31-llvm-s-libc-libc-abi-libunwind-and-compiler-rt-as-wine-bundles-them.txt",
       "rule": "email",
       "sha256": "095d529304749aa987aabc47793acdec22271c3f796840a86f4139abc604151e",
       "reason": "An address in libs/c++/CREDITS.TXT of the Wine fork, a license text of LLVM's libc++, libc++abi, libunwind and compiler-rt as Wine bundles them; the notices keep it as upstream wrote it (C-0003 section 5)."
     },
     {
-      "file": "licenses/texts/25-llvm-s-libc-libc-abi-libunwind-and-compiler-rt-as-wine-bundles-them.txt",
+      "file": "licenses/texts/31-llvm-s-libc-libc-abi-libunwind-and-compiler-rt-as-wine-bundles-them.txt",
       "rule": "email",
       "sha256": "d2be477a894a2a630d84476502ba3472a8e8ec61d0c474133ec72cb76d801124",
       "reason": "An address in libs/c++/CREDITS.TXT of the Wine fork, a license text of LLVM's libc++, libc++abi, libunwind and compiler-rt as Wine bundles them; the notices keep it as upstream wrote it (C-0003 section 5)."
     },
     {
-      "file": "licenses/texts/25-llvm-s-libc-libc-abi-libunwind-and-compiler-rt-as-wine-bundles-them.txt",
+      "file": "licenses/texts/31-llvm-s-libc-libc-abi-libunwind-and-compiler-rt-as-wine-bundles-them.txt",
       "rule": "email",
       "sha256": "f326f421f517bb0ac4d3bf1674f5f0b4d20eec96e52d47be4be443eac2531625",
       "reason": "An address in libs/c++abi/CREDITS.TXT of the Wine fork, a license text of LLVM's libc++, libc++abi, libunwind and compiler-rt as Wine bundles them; the notices keep it as upstream wrote it (C-0003 section 5)."
     },
     {
-      "file": "licenses/texts/25-llvm-s-libc-libc-abi-libunwind-and-compiler-rt-as-wine-bundles-them.txt",
+      "file": "licenses/texts/31-llvm-s-libc-libc-abi-libunwind-and-compiler-rt-as-wine-bundles-them.txt",
       "rule": "email",
       "sha256": "d14e6043be8c76343c683148b75ff63b69d905b3632092bdabe2844f4c005e95",
       "reason": "An address in libs/c++abi/CREDITS.TXT of the Wine fork, a license text of LLVM's libc++, libc++abi, libunwind and compiler-rt as Wine bundles them; the notices keep it as upstream wrote it (C-0003 section 5)."
     },
     {
-      "file": "licenses/texts/25-llvm-s-libc-libc-abi-libunwind-and-compiler-rt-as-wine-bundles-them.txt",
+      "file": "licenses/texts/31-llvm-s-libc-libc-abi-libunwind-and-compiler-rt-as-wine-bundles-them.txt",
       "rule": "email",
       "sha256": "d5cd6abc4e245035cf8eb410331148fbeb2a63e594798d26890875d718dd217c",
       "reason": "An address in libs/c++abi/CREDITS.TXT of the Wine fork, a license text of LLVM's libc++, libc++abi, libunwind and compiler-rt as Wine bundles them; the notices keep it as upstream wrote it (C-0003 section 5)."
     },
     {
-      "file": "licenses/texts/25-llvm-s-libc-libc-abi-libunwind-and-compiler-rt-as-wine-bundles-them.txt",
+      "file": "licenses/texts/31-llvm-s-libc-libc-abi-libunwind-and-compiler-rt-as-wine-bundles-them.txt",
       "rule": "email",
       "sha256": "6b37deede521e72bb6d527064aca09e3383ecf7bdb1d64e9ea8c6e60b8f4e7f5",
       "reason": "An address in libs/c++abi/CREDITS.TXT of the Wine fork, a license text of LLVM's libc++, libc++abi, libunwind and compiler-rt as Wine bundles them; the notices keep it as upstream wrote it (C-0003 section 5)."
     },
     {
-      "file": "licenses/texts/25-llvm-s-libc-libc-abi-libunwind-and-compiler-rt-as-wine-bundles-them.txt",
+      "file": "licenses/texts/31-llvm-s-libc-libc-abi-libunwind-and-compiler-rt-as-wine-bundles-them.txt",
       "rule": "email",
       "sha256": "919ea19baeac3567f161e92a3b4ffcf17c61e572a198b99a2de0175ea8be885a",
       "reason": "An address in libs/c++abi/CREDITS.TXT of the Wine fork, a license text of LLVM's libc++, libc++abi, libunwind and compiler-rt as Wine bundles them; the notices keep it as upstream wrote it (C-0003 section 5)."
     },
     {
-      "file": "licenses/texts/25-llvm-s-libc-libc-abi-libunwind-and-compiler-rt-as-wine-bundles-them.txt",
+      "file": "licenses/texts/31-llvm-s-libc-libc-abi-libunwind-and-compiler-rt-as-wine-bundles-them.txt",
       "rule": "email",
       "sha256": "788d8a37039f1ce85dff287ae01ac6cdcd600c7c9674d4743ec2f45ec569b24a",
       "reason": "An address in libs/c++abi/CREDITS.TXT of the Wine fork, a license text of LLVM's libc++, libc++abi, libunwind and compiler-rt as Wine bundles them; the notices keep it as upstream wrote it (C-0003 section 5)."
     },
     {
-      "file": "licenses/texts/25-llvm-s-libc-libc-abi-libunwind-and-compiler-rt-as-wine-bundles-them.txt",
+      "file": "licenses/texts/31-llvm-s-libc-libc-abi-libunwind-and-compiler-rt-as-wine-bundles-them.txt",
       "rule": "email",
       "sha256": "2422fed91f12b7d6b333ba59d1db46596d1d36254e4dacbffad4e765a2dc5dd4",
       "reason": "An address in libs/c++abi/CREDITS.TXT of the Wine fork, a license text of LLVM's libc++, libc++abi, libunwind and compiler-rt as Wine bundles them; the notices keep it as upstream wrote it (C-0003 section 5)."
     },
     {
-      "file": "licenses/texts/25-llvm-s-libc-libc-abi-libunwind-and-compiler-rt-as-wine-bundles-them.txt",
+      "file": "licenses/texts/31-llvm-s-libc-libc-abi-libunwind-and-compiler-rt-as-wine-bundles-them.txt",
       "rule": "email",
       "sha256": "bea500f01cc78e6e4e399c1d62704f9ca1e110034e04381928840e47e977ff23",
       "reason": "An address in libs/c++abi/CREDITS.TXT of the Wine fork, a license text of LLVM's libc++, libc++abi, libunwind and compiler-rt as Wine bundles them; the notices keep it as upstream wrote it (C-0003 section 5)."
     },
     {
-      "file": "licenses/texts/25-llvm-s-libc-libc-abi-libunwind-and-compiler-rt-as-wine-bundles-them.txt",
+      "file": "licenses/texts/31-llvm-s-libc-libc-abi-libunwind-and-compiler-rt-as-wine-bundles-them.txt",
       "rule": "email",
       "sha256": "feacf226db325925350df9d9f1ea516fcf3764d7f48aa23cf69b4042829271cb",
       "reason": "An address in libs/c++abi/CREDITS.TXT of the Wine fork, a license text of LLVM's libc++, libc++abi, libunwind and compiler-rt as Wine bundles them; the notices keep it as upstream wrote it (C-0003 section 5)."
     },
     {
-      "file": "licenses/texts/25-llvm-s-libc-libc-abi-libunwind-and-compiler-rt-as-wine-bundles-them.txt",
+      "file": "licenses/texts/31-llvm-s-libc-libc-abi-libunwind-and-compiler-rt-as-wine-bundles-them.txt",
       "rule": "email",
       "sha256": "19894b3428d177a8aa6be813ec4939edde7acec776277f25f941f3f08f7b2532",
       "reason": "An address in libs/c++abi/CREDITS.TXT of the Wine fork, a license text of LLVM's libc++, libc++abi, libunwind and compiler-rt as Wine bundles them; the notices keep it as upstream wrote it (C-0003 section 5)."
     },
     {
-      "file": "licenses/texts/25-llvm-s-libc-libc-abi-libunwind-and-compiler-rt-as-wine-bundles-them.txt",
+      "file": "licenses/texts/31-llvm-s-libc-libc-abi-libunwind-and-compiler-rt-as-wine-bundles-them.txt",
       "rule": "email",
       "sha256": "27fed54899e0c40c38b60072f69fb2c50d83251054d89e0fda30380fb85424f9",
       "reason": "An address in libs/c++abi/CREDITS.TXT of the Wine fork, a license text of LLVM's libc++, libc++abi, libunwind and compiler-rt as Wine bundles them; the notices keep it as upstream wrote it (C-0003 section 5)."
     },
     {
-      "file": "licenses/texts/27-mingw-w64-runtime.txt",
+      "file": "licenses/texts/34-mingw-w64-runtime.txt",
       "rule": "email",
       "sha256": "a7221863fd1791198d9d88bc27d74327c7e8e4c8e2e55e090b5fdf7429d864ea",
       "reason": "An address in COPYING.MinGW-w64-runtime.txt of mingw-w64 at ee9bd876, a license text of the mingw-w64 runtime; the notices keep it as upstream wrote it (C-0003 section 5)."
     },
     {
-      "file": "licenses/texts/34-skiasharp.txt",
+      "file": "licenses/texts/42-skiasharp.txt",
       "rule": "email",
       "sha256": "012d6b2fab98c5e3cbecbd5e1f9758e8aa9db8bb72a7c7c2b48ba3190b977c2b",
       "reason": "An author's e-mail address in THIRD-PARTY-NOTICES.txt of the iOS native-asset packages of SkiaSharp 3.119.4 and HarfBuzzSharp 8.3.1.3, which list the same notices; the notices keep it as upstream wrote it (C-0003 section 5)."
     },
     {
-      "file": "licenses/texts/34-skiasharp.txt",
+      "file": "licenses/texts/42-skiasharp.txt",
       "rule": "email",
       "sha256": "1d3e1f1bd56db6a10c4a4783a0eb9b186778e8495277e19570ad825236883186",
       "reason": "An author's e-mail address in THIRD-PARTY-NOTICES.txt of the iOS native-asset packages of SkiaSharp 3.119.4 and HarfBuzzSharp 8.3.1.3, which list the same notices; the notices keep it as upstream wrote it (C-0003 section 5)."
     },
     {
-      "file": "licenses/texts/34-skiasharp.txt",
+      "file": "licenses/texts/42-skiasharp.txt",
       "rule": "email",
       "sha256": "c65c5c7dcc362bacdf1949e394a481ca3a6e7f3e0bb0bd8a408b90ba1d89c2bc",
       "reason": "An author's e-mail address in THIRD-PARTY-NOTICES.txt of the iOS native-asset packages of SkiaSharp 3.119.4 and HarfBuzzSharp 8.3.1.3, which list the same notices; the notices keep it as upstream wrote it (C-0003 section 5)."
     },
     {
-      "file": "licenses/texts/34-skiasharp.txt",
+      "file": "licenses/texts/42-skiasharp.txt",
       "rule": "email",
       "sha256": "94691f5b99ab8c54bc0d6ffc3d99436f661faf993cb787da3cffc8865235ff67",
       "reason": "An author's e-mail address in THIRD-PARTY-NOTICES.txt of the iOS native-asset packages of SkiaSharp 3.119.4 and HarfBuzzSharp 8.3.1.3, which list the same notices; the notices keep it as upstream wrote it (C-0003 section 5)."
     },
     {
-      "file": "licenses/texts/34-skiasharp.txt",
+      "file": "licenses/texts/42-skiasharp.txt",
       "rule": "email",
       "sha256": "b99d5ab97f6b8f2fafdfa9215bf2dc2661dfdd68b6ef8b71c0cb584157731619",
       "reason": "An author's e-mail address in THIRD-PARTY-NOTICES.txt of the iOS native-asset packages of SkiaSharp 3.119.4 and HarfBuzzSharp 8.3.1.3, which list the same notices; the notices keep it as upstream wrote it (C-0003 section 5)."
     },
     {
-      "file": "licenses/texts/35-skiasharp.txt",
-      "rule": "email",
-      "sha256": "012d6b2fab98c5e3cbecbd5e1f9758e8aa9db8bb72a7c7c2b48ba3190b977c2b",
-      "reason": "An author's e-mail address in THIRD-PARTY-NOTICES.txt of the iOS native-asset packages of SkiaSharp 3.119.4 and HarfBuzzSharp 8.3.1.3, which list the same notices; the notices keep it as upstream wrote it (C-0003 section 5)."
-    },
-    {
-      "file": "licenses/texts/35-skiasharp.txt",
-      "rule": "email",
-      "sha256": "1d3e1f1bd56db6a10c4a4783a0eb9b186778e8495277e19570ad825236883186",
-      "reason": "An author's e-mail address in THIRD-PARTY-NOTICES.txt of the iOS native-asset packages of SkiaSharp 3.119.4 and HarfBuzzSharp 8.3.1.3, which list the same notices; the notices keep it as upstream wrote it (C-0003 section 5)."
-    },
-    {
-      "file": "licenses/texts/35-skiasharp.txt",
-      "rule": "email",
-      "sha256": "c65c5c7dcc362bacdf1949e394a481ca3a6e7f3e0bb0bd8a408b90ba1d89c2bc",
-      "reason": "An author's e-mail address in THIRD-PARTY-NOTICES.txt of the iOS native-asset packages of SkiaSharp 3.119.4 and HarfBuzzSharp 8.3.1.3, which list the same notices; the notices keep it as upstream wrote it (C-0003 section 5)."
-    },
-    {
-      "file": "licenses/texts/35-skiasharp.txt",
-      "rule": "email",
-      "sha256": "94691f5b99ab8c54bc0d6ffc3d99436f661faf993cb787da3cffc8865235ff67",
-      "reason": "An author's e-mail address in THIRD-PARTY-NOTICES.txt of the iOS native-asset packages of SkiaSharp 3.119.4 and HarfBuzzSharp 8.3.1.3, which list the same notices; the notices keep it as upstream wrote it (C-0003 section 5)."
-    },
-    {
-      "file": "licenses/texts/35-skiasharp.txt",
-      "rule": "email",
-      "sha256": "b99d5ab97f6b8f2fafdfa9215bf2dc2661dfdd68b6ef8b71c0cb584157731619",
-      "reason": "An author's e-mail address in THIRD-PARTY-NOTICES.txt of the iOS native-asset packages of SkiaSharp 3.119.4 and HarfBuzzSharp 8.3.1.3, which list the same notices; the notices keep it as upstream wrote it (C-0003 section 5)."
-    },
-    {
-      "file": "licenses/texts/36-steamkit2.txt",
+      "file": "licenses/texts/44-steamkit2.txt",
       "rule": "email",
       "sha256": "fcb000d40a3df88e3c7886fdc2b6990080800ce535c8be5caba6efe7846c0711",
       "reason": "An address in SteamKit2 4.0.0-beta.2/3rd party.txt, a license text of SteamKit2; the notices keep it as upstream wrote it (C-0003 section 5)."
     },
     {
-      "file": "licenses/texts/37-steamkit2.txt",
-      "rule": "email",
-      "sha256": "fcb000d40a3df88e3c7886fdc2b6990080800ce535c8be5caba6efe7846c0711",
-      "reason": "An address in SteamKit2 4.0.0-beta.2/3rd party.txt, a license text of SteamKit2; the notices keep it as upstream wrote it (C-0003 section 5)."
-    },
-    {
-      "file": "licenses/texts/44-zlib.txt",
+      "file": "licenses/texts/52-zlib.txt",
       "rule": "email",
       "sha256": "59190f05e806055fb80ba57d062baab64c23be17986e0706de9b4b65638e6b23",
       "reason": "An address in libs/zlib/LICENSE of the Wine fork, a license text of zlib; the notices keep it as upstream wrote it (C-0003 section 5)."
     },
     {
-      "file": "licenses/texts/44-zlib.txt",
-      "rule": "email",
-      "sha256": "3c51116159b668a48b0d2fefd4e6e8ccad2d59450069253d7ff7b5424617f867",
-      "reason": "An address in libs/zlib/LICENSE of the Wine fork, a license text of zlib; the notices keep it as upstream wrote it (C-0003 section 5)."
-    },
-    {
-      "file": "licenses/texts/45-zlib.txt",
-      "rule": "email",
-      "sha256": "59190f05e806055fb80ba57d062baab64c23be17986e0706de9b4b65638e6b23",
-      "reason": "An address in libs/zlib/LICENSE of the Wine fork, a license text of zlib; the notices keep it as upstream wrote it (C-0003 section 5)."
-    },
-    {
-      "file": "licenses/texts/45-zlib.txt",
+      "file": "licenses/texts/52-zlib.txt",
       "rule": "email",
       "sha256": "3c51116159b668a48b0d2fefd4e6e8ccad2d59450069253d7ff7b5424617f867",
       "reason": "An address in libs/zlib/LICENSE of the Wine fork, a license text of zlib; the notices keep it as upstream wrote it (C-0003 section 5)."

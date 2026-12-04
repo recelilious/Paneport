@@ -29,22 +29,22 @@ static uint64_t read_le(const unsigned char *record, size_t offset, size_t size)
     return value;
 }
 
-// Reads the record of a folder; fails unless it has exactly 128 bytes.
+// Reads the record of a folder; fails unless it has exactly 160 bytes.
 static void read_record(const char *folder, unsigned char *record) {
     char path[1024];
     PP_CHECK(snprintf(path, sizeof path, "%s/crash-record.bin", folder) > 0);
     FILE *file = fopen(path, "rb");
     PP_CHECK(file != NULL);
     unsigned char extra = 0U;
-    PP_CHECK_EQUAL(fread(record, 1U, 128U, file), 128U);
+    PP_CHECK_EQUAL(fread(record, 1U, 160U, file), 160U);
     PP_CHECK_EQUAL(fread(&extra, 1U, 1U, file), 0U);
     PP_CHECK_EQUAL(fclose(file), 0);
 }
 
 static void check_header(const unsigned char *record) {
     PP_CHECK(memcmp(record, "PPCR", 4U) == 0);
-    PP_CHECK_EQUAL(read_le(record, 4U, 2U), 1U);   // Version.
-    PP_CHECK_EQUAL(read_le(record, 6U, 2U), 128U); // Size.
+    PP_CHECK_EQUAL(read_le(record, 4U, 2U), 2U);   // Version.
+    PP_CHECK_EQUAL(read_le(record, 6U, 2U), 160U); // Size.
     for (size_t index = 49U; index < 64U; index++) {
         PP_CHECK_EQUAL(record[index], 0U); // Reserved.
     }
@@ -63,11 +63,16 @@ static void encode_layout(void) {
         .code = 2,
         .fault_address = UINT64_C(0x1122334455667788),
         .program_counter = UINT64_C(0x0102030405060708),
+        .link_register = UINT64_C(0x2122232425262728),
         .thread_role = 2U,
         .is_test = 0U,
         .message = "fault in h\xC3\xA9llo",
+        .first_signal = 5,
+        .first_code = 1,
+        .first_fault_address = UINT64_C(0x3132333435363738),
+        .first_program_counter = UINT64_C(0x4142434445464748),
     };
-    unsigned char record[128];
+    unsigned char record[160];
     memset(record, 0xEE, sizeof record);
     pp_crash_record_encode(&info, INT64_C(0x0000000065432100), 123456789, record);
 
@@ -86,12 +91,21 @@ static void encode_layout(void) {
     for (size_t index = 64U + strlen("fault in h\xC3\xA9llo"); index < 128U; index++) {
         PP_CHECK_EQUAL(record[index], 0U);
     }
+    // Version 2's fields after the 128 bytes of version 1.
+    PP_CHECK_EQUAL(read_le(record, 128U, 8U), UINT64_C(0x2122232425262728));
+    PP_CHECK_EQUAL(read_le(record, 136U, 4U), 5U);
+    PP_CHECK_EQUAL(read_le(record, 140U, 4U), 1U);
+    PP_CHECK_EQUAL(read_le(record, 144U, 8U), UINT64_C(0x3132333435363738));
+    PP_CHECK_EQUAL(read_le(record, 152U, 8U), UINT64_C(0x4142434445464748));
 
-    // A negative signal code keeps its bits.
+    // A negative signal code keeps its bits, and a record without a first fault has zeros there.
     const pp_crash_info_t negative = {.signal = 6, .code = -1, .message = NULL};
     pp_crash_record_encode(&negative, 0, 0, record);
     PP_CHECK_EQUAL(read_le(record, 24U, 4U), 0xFFFFFFFFU);
     PP_CHECK_EQUAL(record[64], 0U);
+    for (size_t index = 128U; index < 160U; index++) {
+        PP_CHECK_EQUAL(record[index], 0U);
+    }
 }
 
 // A message longer than 63 bytes is cut at a character boundary, and the record keeps its
@@ -104,7 +118,7 @@ static void message_cut(void) {
     memset(message + 64, 'n', 10U);
     message[74] = '\0';
     const pp_crash_info_t info = {.signal = 0, .is_test = 1U, .message = message};
-    unsigned char record[128];
+    unsigned char record[160];
     pp_crash_record_encode(&info, 1, 2, record);
     PP_CHECK_EQUAL(strlen((const char *)record + 64), 62U);
     PP_CHECK_EQUAL(record[127], 0U);
@@ -166,7 +180,7 @@ static void written_in_signal_handler(void) {
     const time_t after = time(NULL);
     PP_CHECK_EQUAL(atomic_load(&s_write_status), PP_OK);
 
-    unsigned char record[128];
+    unsigned char record[160];
     read_record(folder, record);
     check_header(record);
     const int64_t seconds = (int64_t)read_le(record, 8U, 8U);
@@ -197,7 +211,7 @@ static void test_record_flag(void) {
 
     PP_CHECK_EQUAL(pp_test_write_crash_record("first record"), PP_OK);
     PP_CHECK_EQUAL(pp_test_write_crash_record("a test record"), PP_OK);
-    unsigned char record[128];
+    unsigned char record[160];
     read_record(folder, record);
     check_header(record);
     PP_CHECK_EQUAL(record[48], 1U);

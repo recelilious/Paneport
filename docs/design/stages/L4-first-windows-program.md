@@ -835,6 +835,31 @@ Out: display, input and audio (M5.1, M6.1, M6.2); DXMT (M5.2); 32-bit pieces (M7
     - A template update removes only what the previous template's list held.
     - `tools/CheckBundle.cs` fails closed on a missing template version file and on a missing test program.
   - **Left.** R53NATIVE-4: no planted run shows that the harness's own pool and address checks fail a case. `tests/native/test_address_map.c` covers the walk's counts of writable pages only.
+- **2026-12-04 (UTC), follow-up on the crash of `threads.exe`'s syscall-loop check, part 1.** Branch `fix/m4-4-crash-record-v2`, pull request [#70](https://github.com/recelilious/Paneport/pull/70). The main loop ran on Claude Opus 5.5, and Claude Sonnet 5.5 wrote the managed reader.
+  - **Evidence.**
+    - The cases are `threads_multiblock_off`, before or in "syscall loop: 1000 suspensions with the context read".
+    - Crash records version 1 of runs 46461532882, 46496427420 and 47080084910, all in pool mode: guest thread, signal 11, fault address 0x108, "A fault inside the guest fault handler.".
+    - Run 46508337987 (single mode): a failed call, which Wine's `nested exception on signal stack` and `abort_thread(1)` explain.
+    - Run 47197406045 (single mode): one more record of the same signature.
+    - Run 47225078910 (both modes): two runs that ended with 0xc0000005 after Wine's "invalid frame ... Exception frame is not in stack limits".
+    - The records name the nested fault only. They cannot tell which code faulted, or which fault opened the handler.
+  - **Done.**
+    - Crash record version 2: the link register, and the first fault's signal, code, address and program counter. The dispatcher stores them in the thread's slot before it marks the slot as inside the handler.
+    - Paneport.Core and the harness's summary read versions 1 and 2.
+    - The session's start logs the load addresses of the host's image and of `ntdll.so`.
+    - The `runtime` job keeps `nm -n` of the harness and `ntdll.so` under `symbols/` of its logs ([signals.md](../signals.md) section 6, [native-host.md](../native-host.md) section 8).
+  - **Decisions.**
+    - The record grows to 160 bytes instead of filling bytes 0x30 to 0x3f, because byte 0x30 holds the flags, and the 15 bytes left cannot hold the 32 new ones: 8 for the link register and 4, 4, 8 and 8 for the first fault's signal, code, address and program counter, at offsets 128 to 159. Section 8 already provided for a larger later version.
+    - No contract fixes the layout or the version, so there is no contract change.
+    - The load addresses come from `dladdr` on the host's side, so the Wine fork does not change.
+  - **Left.**
+    - Part 2, in the Wine fork, after #66 (M5.2) frees the fork's pull-request slot and recelilious allows a depth-1 clone:
+      - SIGUSR2's two users in `usr2_handler`;
+      - `is_inside_syscall` for a thread that is still starting;
+      - optionally, the ignored result of `thread_abort_safely`;
+      - a pool-mode case that loops the syscall-loop check while a second thread provokes FEX's fault recovery.
+    - The next crash with record version 2 and its `symbols/` places the nested and the first program counter.
+    - The device's builds have no symbol listing yet: a crash on the iPhone needs `nm` of the `ios` job's frameworks of the same commit.
 - **2026-12-04 (UTC), follow-up on the crash of `threads.exe`'s syscall-loop check, part 2.** Branch `fix/m4-4-thread-control`. Wine `paneport/M4.4-thread-control` from `paneport/M5.2` at 5ffba0e to a5d64f6. The coordinator lifted the one-Wine-PR rule for this fix while #66 waits for a CI round, so the Wine pointer also carries M5.2's Wine commits until #66 merges. The main loop ran on Claude Opus 5.5.
   - **Evidence.**
     - Occurrences 7 and 8 of the crash came on main's own code, in single and pool mode. Occurrences 5 to 7 exited with 0xc0000005 after Wine's "invalid frame 7ff4ad230008", which wrote no crash record. The fourth time had the same frame address.
@@ -848,6 +873,9 @@ Out: display, input and audio (M5.1, M6.1, M6.2); DXMT (M5.2); 32-bit pieces (M7
     - No change for `thread_abort_safely`'s ignored result: it fails only for a thread that is ending, and `thread_get_state` then fails too and takes the existing failure path. Logging there would run while the target is suspended, where the server's thread must take no lock.
     - Rejected for the diagnostics: `WINEDEBUG=+seh`, which traces every cooperative suspension and changes the race's timing, and a region dump by the harness, which cannot see Wine's views.
   - **Regression case.** `threads_stress`, in pool mode only, 3 runs: `threads.exe stress` suspends its syscall-looping thread 10000 times with the context read, while that thread and a second one do `lock xadd` on a counter that crosses 16 bytes, a host fault that FEX's handler serves each time. No addition may be lost. A draft PR of the case alone, on main's Wine, shows whether it catches the crash without the fix.
+  - **First CI round** (run 47275286271). Wine a5d64f6 built. `threads_stress` failed in pool mode in run 1 of 3: the output ends after the first line, the harness child ended by signal 11 with a crash record, and the error output is empty. The probe [#74](https://github.com/recelilious/Paneport/pull/74), the case alone on main's Wine, failed the same way in run 1 of 3 (run 47275291046). So the case reproduces the crash at once, and the slowpath fix alone does not stop it. Every other case passed.
+  - **Lead from #73's review.** `paneport_interrupt_thread` calls `thread_abort_safely`, then reads the thread's state and writes the trampoline's. A thread woken by the abort may run its kernel exit path between the read and the write: sigreturn's restore, a system call's result or restart, or a new signal frame. The write then puts stale registers back. The stress case's FEX faults keep the thread in signal handlers and sigreturn, where such a write lands.
+  - **Diagnostic round.** This branch merges #70's record version 2 and symbol listings, and the runner prints each crash record's summary in the job log, with its pc, link register and first-fault pc as symbols, from the load addresses that the session logs. The session also logs where `libsystem_kernel` and `libsystem_platform` are loaded.
   - **Left.** Merge main once #66 is in. The clone of the Wine fork on the workstation is deleted when the fork work ends.
 
 ## M4.5 Shared user data for x86-64 guests

@@ -203,6 +203,7 @@ static void child_guest_handler_faults(const char *folder) {
     pp_write_planted(folder, handler_page);
     PP_CHECK_EQUAL(pp_signals_set_guest_handler(faulting_handler, handler_page), PP_OK);
     child_fault_t fault = {.page = pp_map_pages(1U), .folder = folder};
+    pp_write_planted_file(folder, "first.txt", (uint64_t)(uintptr_t)fault.page);
     pp_run_on_thread(fault_into_faulting_handler, &fault);
 }
 
@@ -214,6 +215,7 @@ static void child_probe_handler_faults(const char *folder) {
     pp_write_planted(folder, handler_page);
     PP_CHECK_EQUAL(pp_signals_set_probe_handler(faulting_handler, handler_page), PP_OK);
     child_fault_t fault = {.page = pp_map_pages(1U), .folder = folder};
+    pp_write_planted_file(folder, "first.txt", (uint64_t)(uintptr_t)fault.page);
     uint64_t pool = 0U;
     PP_CHECK_EQUAL(
         pp_signals_add_pool_range((uint64_t)(uintptr_t)fault.page, pp_test_page_size(), &pool),
@@ -236,7 +238,8 @@ static void declined_fault_ends_with_record(void) { check_declined("declines"); 
 static void fault_without_handler_ends_with_record(void) { check_declined("without_handler"); }
 
 // A fault inside the handler reaches the dispatcher again and ends the app with a record of its
-// own. ThreadSanitizer blocks the signal inside every handler, so its run skips these cases.
+// own, which also names the fault that the handler was called for. ThreadSanitizer blocks the
+// signal inside every handler, so its run skips these cases.
 static void guest_handler_fault_ends_with_record(void) {
 #if PP_TEST_UNDER_TSAN
     (void)puts("Skipped: ThreadSanitizer blocks every signal inside a handler.");
@@ -245,6 +248,7 @@ static void guest_handler_fault_ends_with_record(void) {
         .signal = SIGBUS,
         .role = PP_THREAD_ROLE_GUEST,
         .message = PP_TEST_MESSAGE_GUEST_FAULTED,
+        .first_fault = true,
     };
     pp_check_child_end(s_program, "guest_handler_faults", &expected);
 #endif
@@ -258,6 +262,7 @@ static void probe_handler_fault_ends_with_record(void) {
         .signal = SIGBUS,
         .role = PP_THREAD_ROLE_GUEST,
         .message = PP_TEST_MESSAGE_PROBE_FAULTED,
+        .first_fault = true,
     };
     pp_check_child_end(s_program, "probe_handler_faults", &expected);
 #endif

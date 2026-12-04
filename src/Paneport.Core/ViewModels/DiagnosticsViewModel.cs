@@ -272,6 +272,8 @@ public sealed partial class DiagnosticsViewModel : PageViewModel
             : null;
     }
 
+    private static string Hex(ulong value) => string.Create(CultureInfo.InvariantCulture, $"0x{value:X16}");
+
     private void UpdateCrashRecord()
     {
         var reading = _sources.CrashRecords?.Current ?? CrashRecordReading.None;
@@ -282,16 +284,29 @@ public sealed partial class DiagnosticsViewModel : PageViewModel
                 CrashRecordSummary = record.IsTest
                     ? "A test record from the previous run."
                     : "The previous run ended with a fatal fault.";
-                CrashRecordRows =
+                List<DiagnosticsRow> rows =
                 [
                     new("Time", record.Time.ToString("yyyy-MM-dd HH:mm:ss 'UTC'", CultureInfo.InvariantCulture)),
                     new("Signal", string.Create(CultureInfo.InvariantCulture, $"{record.SignalName}, code {record.SignalCode}")),
                     new("Thread", record.ThreadRoleName),
-                    new("Fault address", string.Create(CultureInfo.InvariantCulture, $"0x{record.FaultAddress:X16}")),
-                    new("Program counter", string.Create(CultureInfo.InvariantCulture, $"0x{record.ProgramCounter:X16}")),
-                    new("Test record", record.IsTest ? "Yes" : "No"),
-                    new("Message", record.Message.Length == 0 ? "(none)" : record.Message),
+                    new("Fault address", Hex(record.FaultAddress)),
+                    new("Program counter", Hex(record.ProgramCounter)),
                 ];
+                if (record.LinkRegister is { } linkRegister)
+                {
+                    rows.Add(new("Link register", Hex(linkRegister)));
+                }
+
+                if (record.FirstFault is { } first)
+                {
+                    rows.Add(new("First fault signal", string.Create(CultureInfo.InvariantCulture, $"{first.SignalName}, code {first.SignalCode}")));
+                    rows.Add(new("First fault address", Hex(first.FaultAddress)));
+                    rows.Add(new("First fault program counter", Hex(first.ProgramCounter)));
+                }
+
+                rows.Add(new("Test record", record.IsTest ? "Yes" : "No"));
+                rows.Add(new("Message", record.Message.Length == 0 ? "(none)" : record.Message));
+                CrashRecordRows = rows;
                 break;
             case { Status: CrashRecordStatus.Malformed }:
                 CrashRecordSummary = $"A crash record was found, but it is malformed: {reading.Problem}";

@@ -1,11 +1,13 @@
 // SPDX-FileCopyrightText: 2026 recelilious and the Paneport contributors
 // SPDX-License-Identifier: MIT
 
-// The crash record of C-0005 section 2: a fixed binary layout of 128 bytes, little-endian,
+// The crash record of C-0005 section 2: a fixed binary layout of 160 bytes, little-endian,
 // which the app reads on its next launch. docs/design/native-host.md section 8 documents
-// every byte, and the reader in Paneport.Core follows that table, not this header. The
-// writer, in crash_record_writer.c, uses only async-signal-safe calls, so the signal
-// dispatcher (M2.2) can call it from a fault handler; crash_record.c prepares its folder.
+// every byte, and the reader in Paneport.Core follows that table, not this header. Version 2
+// keeps the 128 bytes of version 1 as its start and appends the link register and the first
+// fault of a fault inside a guest or probe handler. The writer, in crash_record_writer.c, uses
+// only async-signal-safe calls, so the signal dispatcher (M2.2) can call it from a fault
+// handler; crash_record.c prepares its folder.
 
 #ifndef PANEPORT_HOST_CRASH_RECORD_H
 #define PANEPORT_HOST_CRASH_RECORD_H
@@ -17,11 +19,14 @@
 #include "paneport/common.h"
 
 #define PP_CRASH_RECORD_MAGIC UINT32_C(0x52435050) // "PPCR" in file order.
-#define PP_CRASH_RECORD_VERSION 1U
-#define PP_CRASH_RECORD_SIZE 128U
+#define PP_CRASH_RECORD_VERSION 2U
+#define PP_CRASH_RECORD_SIZE 160U
 #define PP_CRASH_RECORD_MESSAGE_OFFSET 64U
 #define PP_CRASH_RECORD_MESSAGE_SIZE 64U // Including the NUL.
 #define PP_CRASH_RECORD_FLAG_TEST 1U
+// Where the fields that version 2 appends start: the link register, then the first fault.
+#define PP_CRASH_RECORD_LINK_REGISTER_OFFSET 128U
+#define PP_CRASH_RECORD_FIRST_FAULT_OFFSET 136U
 
 // The size of a path, including its NUL.
 #define PP_CRASH_RECORD_PATH_SIZE PATH_MAX
@@ -47,9 +52,16 @@ typedef struct pp_crash_info_t {
     int32_t code;             // The signal's si_code.
     uint64_t fault_address;   // si_addr.
     uint64_t program_counter; // The faulting instruction.
+    uint64_t link_register;   // The link register of the faulting context.
     uint32_t thread_role;     // A PP_THREAD_ROLE_ value.
     uint8_t is_test;          // 1 for a record that a test wrote.
     const char *message;      // A short UTF-8 text, or NULL.
+    // The fault whose guest or probe handler was running when this fault came, as the
+    // dispatcher saw it before it called the handler; a signal of 0 when there was none.
+    int32_t first_signal;
+    int32_t first_code;
+    uint64_t first_fault_address;
+    uint64_t first_program_counter;
 } pp_crash_info_t;
 
 // Checks the folder, which must be an absolute path, and hands the two paths in it to the

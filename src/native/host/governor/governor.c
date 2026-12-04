@@ -3,6 +3,7 @@
 
 #include "governor.h"
 
+#include <inttypes.h>
 #include <pthread.h>
 #include <stdbool.h>
 #include <stddef.h>
@@ -178,10 +179,9 @@ void pp_governor_fix_physical_memory(void) {
         return;
     }
     (void)pp_log(PP_LOG_INFO,
-                 "The session's physical memory size for Windows is %llu MiB, from a memory "
-                 "limit of %llu MiB.",
-                 (unsigned long long)(reported / PP_MIB),
-                 (unsigned long long)(budget.limit_bytes / PP_MIB));
+                 "The session's physical memory size for Windows is %" PRIu64
+                 " MiB, from a memory limit of %" PRIu64 " MiB.",
+                 reported / PP_MIB, budget.limit_bytes / PP_MIB);
 }
 
 // A caller built against an older header knows fewer members, and the host writes only those that

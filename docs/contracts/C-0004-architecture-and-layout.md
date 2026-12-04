@@ -3,8 +3,8 @@
 | Field | Value |
 |---|---|
 | Status | Accepted |
-| Version | 1.3 |
-| Date | 2026-11-26 |
+| Version | 1.4 |
+| Date | 2026-12-04 |
 | Owner | recelilious |
 
 This contract fixes how Paneport is split into components, who owns what at run time, and where every kind of file lives, both in the repository and on the device. Later contracts refine the individual interfaces. The reasoning behind these choices is in [the roadmap](../research/roadmap-2026-10.md).
@@ -150,7 +150,7 @@ All paths are inside the app container.
 | `Library/Application Support/Paneport/runtime/` | Components downloaded on the device, such as Valve client packages and Wine Mono (C-0003 section 8). | No |
 | `Library/Application Support/Paneport/compat/` | The device's own compatibility layer: computed classifications and the user's overrides (C-0008 section 1). | Yes |
 | `Library/Application Support/Paneport/settings/` | App settings. | Yes |
-| `Library/Caches/Paneport/` | Shader caches, logs and crash records that iOS may purge. | No |
+| `Library/Caches/Paneport/` | Shader caches, logs and crash records that iOS may purge. Also the backing file of the file-backed memory tier, which the host unlinks as soon as it creates it, so that no file remains after the process ends. | No |
 | `Documents/Import/` | Files the user brings in through the Files app, such as their own game copies or runtime installers. | User's choice |
 | Keychain | Steam refresh tokens and any other secret, stored with `kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly` and not synchronizable. | Never leaves the device |
 
@@ -158,16 +158,6 @@ All paths are inside the app container.
 - Logs never contain passwords, tokens or other credentials. Before the user exports logs, the app removes the personal data listed in C-0012 section 4.
 
 **Open item for recelilious.** Save files inside the prefixes are not backed up. Until cloud saves work (C-0007 section 7), the app tells the user so and offers to export a prefix's user folder to `Documents/`. Whether that is enough is recelilious's decision.
-
-## Proposed changes for 1.4
-
-**Not yet accepted.** Version 1.3 above stays binding until recelilious approves these changes. They come from stage M6.3, the memory governor and file-backed tier.
-
-The file-backed tier keeps large guest allocations in a shared mapping of a file, because the pages of such a mapping are reported not to count against the memory limit ([process_and_memory_model.md](../research/process_and_memory_model.md) Q6; not yet verified on device). Section 4 lists no such file. The proposal puts it in `Library/Caches/Paneport/`, which is not backed up, and has the host unlink it as soon as it is created, so that no file remains after the app's process ends, however it ends. While a session runs, the pages written to the file can take free space on the device. The tier is not built yet; its code merges only after this change is accepted, and it stays off until a device check confirms its accounting.
-
-1. **Section 4, the row of `Library/Caches/Paneport/`.** Replace "Shader caches, logs and crash records that iOS may purge." with "Shader caches, logs and crash records that iOS may purge. Also the backing file of the file-backed memory tier, which the host unlinks as soon as it creates it, so that no file remains after the process ends."
-
-2. **Change log.** On acceptance, add a row for 1.4, dated the day of acceptance, with the notes "Accepted by recelilious. Comes from stage M6.3. Section 4: `Library/Caches/Paneport/` also holds the unlinked backing file of the file-backed memory tier."
 
 ## Change log
 
@@ -178,3 +168,4 @@ The file-backed tier keeps large guest allocations in a shared mapping of a file
 | 1.1 | 2026-11-17 | Accepted by recelilious. Comes from stage M4.2, which adds the runtime harness in `tests/runtime/` and the Win32 test programs of our own in `tests/win32/` that it runs. Section 3 lists both in the tree, together with `Paneport.TrimTest/` and `Shared/`, which existed already, so that the tree shows every folder of `tests/`, and the row of `tests/` says what the new folders hold. Section 2 does not change: the harness and the test programs are tests, not components of the main app. |
 | 1.2 | 2026-11-23 | Accepted by recelilious, together with C-0003 1.9, C-0006 1.1, C-0009 1.3 and C-0010 1.2. Comes from stage M3.1 and from recelilious's decision of 2026-11-23 that Paneport names StikDebug's built-in `universal.js` in its JIT request and writes no broker script of its own (C-0006 1.1). Section 2 drops the JIT broker script component, and section 3 drops `src/jit-broker/` from the tree. |
 | 1.3 | 2026-11-26 | Accepted by recelilious, together with C-0003 1.10 and C-0011 1.5. Comes from stage M8.3, which adds the title files on which the compatibility check tests itself in `tests/compat/`. Section 3 lists the folder in the tree, which shows every folder of `tests/`, and the row of `tests/` says what it holds. Section 2 does not change: the files are test data, not a component. |
+| 1.4 | 2026-12-04 | Accepted by recelilious. Comes from stage M6.3. Section 4: `Library/Caches/Paneport/` also holds the unlinked backing file of the file-backed memory tier. |

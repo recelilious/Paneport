@@ -25,6 +25,8 @@ SPDX-License-Identifier: MIT
     <Compile Include="..\device\OverlayGate\OverlayGateLayout.cs;..\device\OverlayGate\PixelRect.cs;..\device\OverlayGate\OverlayGatePattern.cs;..\device\OverlayGate\TouchTrail.cs;..\device\OverlayGate\BlitClip.cs;..\device\OverlayGate\MoveRateMeter.cs;..\device\OverlayGate\TouchLog.cs" LinkBase="OverlayGate\Linked" />
     <Compile Include="..\..\tools\Shared\OverlayBoard.cs" Link="OverlayGate\Linked\OverlayBoard.cs" />
     <Compile Include="..\..\tools\Shared\SyntheticImage.cs" Link="Classification\Linked\SyntheticImage.cs" />
+    <Compile Include="..\..\tools\Shared\SessionReport.cs" Link="Sessions\Linked\SessionReport.cs" />
+    <Compile Include="..\..\tools\Shared\PersonalData.cs" Link="Sessions\Linked\PersonalData.cs" />
   </ItemGroup>
 
   <!--

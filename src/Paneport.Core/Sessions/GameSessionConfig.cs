@@ -44,6 +44,12 @@ public sealed record GameSessionConfig(
     GameGraphics Graphics)
 {
     /// <summary>
+    /// Gets the build of the title's files, which a session record names: the SHA-256 of a local
+    /// title's program, or null.
+    /// </summary>
+    public string? GameBuild { get; init; }
+
+    /// <summary>
     /// Makes the configuration of a title that may start, or says why it cannot. The launch path is
     /// checked by the caller.
     /// </summary>

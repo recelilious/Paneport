@@ -1,0 +1,92 @@
+// SPDX-FileCopyrightText: 2026 recelilious and the Paneport contributors
+// SPDX-License-Identifier: MIT
+
+using Paneport.Core.Sessions;
+using Xunit;
+
+namespace Paneport.Core.Tests.Sessions;
+
+// S6.5.8: no value that C-0012 section 4 forbids survives the redactor. Every planted value is put
+// together at run time, so that the repository itself holds none.
+public sealed class PersonalDataRedactorTests
+{
+    internal const string KnownDeviceName = "Quillfeather";
+
+    internal static readonly string[] s_planted =
+    [
+        KnownDeviceName,
+        "Tamsin" + "'s iPhone",
+        "tamsin.q" + "@" + "mailhost.org",
+        "/private/var/" + "mobile/Containers/Data/Application/9F1C2D3E",
+        "/var/" + "mobile/Containers/Data",
+        "C:" + @"\Users\" + "tamsin",
+        "/Us" + "ers/tamsin/Desktop",
+        "00008140-" + "001A2B3C4D5E6F70",
+        "9f1c2d3e-4b5a-4c6d-8e7f-" + "0123456789ab",
+        string.Concat(Enumerable.Repeat("3fa8", 10)),
+        "76561198" + "012345678",
+        "192.168." + "14.27",
+        "fe80::1c2b:" + "3d4e:5f60:7182",
+        "eyJhbGciOiJI" + "UzI1NiJ9.eyJzdWIiOiIxIn0.c2lnbmF0dXJl",
+        "AB12CD34EF." + "org.sample.app",
+        "18446744" + "07370955161",
+    ];
+
+    private readonly PersonalDataRedactor _redactor = new([KnownDeviceName]);
+
+    [Fact]
+    public void NoPlantedValueSurvives()
+    {
+        foreach (var value in s_planted)
+        {
+            var redacted = _redactor.Redact($"before {value} after");
+
+            Assert.DoesNotContain(value, redacted, StringComparison.OrdinalIgnoreCase);
+            Assert.StartsWith("before ", redacted, StringComparison.Ordinal);
+
+            // A Windows user's folder takes the rest of its line, since a name may hold spaces.
+            if (!value.StartsWith("C:", StringComparison.Ordinal))
+            {
+                Assert.EndsWith(" after", redacted, StringComparison.Ordinal);
+            }
+        }
+    }
+
+    [Fact]
+    public void TheRepositorysOwnDetectorsFindNothingInTheResult()
+    {
+        var text = string.Join(" ; ", s_planted.Select(value => "value: " + value))
+            + " ; serial number: " + "F2LXK0" + "ABCDEF ; team id = " + "AB12CD34EF"
+            + " ; udid: " + string.Concat(Enumerable.Repeat("a1b2", 10));
+
+        var redacted = _redactor.Redact(text);
+
+        Assert.All(PersonalData.Rules, rule => Assert.False(
+            rule.FiresOn(redacted, "export.jsonl"), $"{rule.Id} in: {redacted}"));
+        Assert.DoesNotContain("F2LXK0", redacted, StringComparison.Ordinal);
+        Assert.DoesNotContain("AB12CD34EF", redacted, StringComparison.Ordinal);
+    }
+
+    [Theory]
+    [InlineData(@"C:\us" + @"ers\paneport\AppData\Local\Orchard\save.dat")]
+    [InlineData("info:  D3D11CoreCreateDevice: Using feature level D3D_FEATURE_LEVEL_11_0")]
+    [InlineData("The game ended with exit code 0xC0000005 at 12:34:56.")]
+    [InlineData("wine: build 10.0." + "2.1")]
+    [InlineData(@"D:\game.exe -windowed")]
+    public void OrdinaryLinesOfAGameStay(string line)
+    {
+        var redacted = _redactor.Redact(line);
+
+        // A four-part version has the shape of an address and is taken for one.
+        var expected = line.Replace("10.0." + "2.1", "<ip>", StringComparison.Ordinal);
+        Assert.Equal(expected, redacted);
+    }
+
+    [Fact]
+    public void ShortAndEmptyKnownValuesAreIgnored()
+    {
+        var redactor = new PersonalDataRedactor(["", "  ", "ab"]);
+
+        Assert.Equal("about a cab", redactor.Redact("about a cab"));
+    }
+}

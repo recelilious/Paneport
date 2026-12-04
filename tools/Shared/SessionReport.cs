@@ -1,0 +1,381 @@
+// SPDX-FileCopyrightText: 2026 recelilious and the Paneport contributors
+// SPDX-License-Identifier: MIT
+
+// Reads the export of a game session and works out what an evidence record and a test report take
+// from it (docs/design/session-flow.md sections 8 and 9). Shared by tools/SessionMetrics.cs and the
+// unit tests.
+
+using System;
+using System.Collections.Generic;
+using System.Globalization;
+using System.IO;
+using System.Linq;
+using System.Text;
+using System.Text.Json;
+using System.Text.Json.Nodes;
+
+internal sealed record ThermalChange(double Seconds, string State);
+
+internal sealed record DeviceLine(double Seconds, string Text);
+
+// The frame rates of docs/design/session-flow.md section 7, as the app's GameFrameRates works them
+// out. A tool includes files of this folder only, so the rule is written here too; a unit test holds
+// the two together.
+internal sealed record FrameRates(int Frames, double Median, double? LowOnePercent, double? SlowestOnePercent)
+{
+    public static FrameRates Of(IReadOnlyCollection<double> frameTimesSeconds)
+    {
+        var count = frameTimesSeconds.Count;
+        if (count == 0)
+        {
+            return new FrameRates(0, 0, null, null);
+        }
+
+        var sorted = frameTimesSeconds.Order().ToArray();
+        var median = (sorted[(count - 1) / 2] + sorted[count / 2]) / 2;
+        var position = (int)(((99L * count) + 99) / 100);
+        var slowest = (count + 99) / 100;
+        return new FrameRates(count, 1 / median, 1 / sorted[position - 1], slowest / sorted.TakeLast(slowest).Sum());
+    }
+}
+
+internal sealed class SessionReport
+{
+    // The prefixes of the Direct3D translation layer's log lines, and what in such a line names the
+    // device that the game created (docs/design/session-flow.md section 9).
+    private static readonly string[] s_translatorPrefixes = ["info:  ", "warn:  ", "err:   "];
+    private static readonly string[] s_deviceWords = ["D3D11", "D3D10", "D3D_FEATURE_LEVEL", "DXGI"];
+    private static readonly string[] s_thermalOrder = ["nominal", "fair", "serious", "critical"];
+
+    private const int ShownProblems = 10;
+    private const int ShownDeviceLines = 20;
+
+    private readonly Dictionary<string, JsonNode?> _header;
+    private readonly List<double> _all = [];
+    private readonly List<double> _measured = [];
+    private bool _measuring;
+
+    private SessionReport(JsonObject header) =>
+        _header = header.ToDictionary(pair => pair.Key, pair => pair.Value, StringComparer.Ordinal);
+
+    public List<ThermalChange> Thermal { get; } = [];
+
+    public List<DeviceLine> DeviceLines { get; } = [];
+
+    public List<string> Errors { get; } = [];
+
+    public int ErrorCount { get; private set; }
+
+    public int WarningCount { get; private set; }
+
+    public int LogLines { get; private set; }
+
+    public long? PeakMemoryMiB { get; private set; }
+
+    public bool? GameMode { get; private set; }
+
+    // The length of the last measurement that began, in seconds, or null without one.
+    public double? MeasurementSeconds { get; private set; }
+
+    public string? EndReason { get; private set; }
+
+    public long? ExitCode { get; private set; }
+
+    public double Seconds { get; private set; }
+
+    public FrameRates All => FrameRates.Of(_all);
+
+    // The rates of the last measurement, or null when there was none.
+    public FrameRates? Measured => MeasurementSeconds is null ? null : FrameRates.Of(_measured);
+
+    public string? HighestThermal => Thermal.Count == 0
+        ? null
+        : Thermal.MaxBy(change => Array.IndexOf(s_thermalOrder, change.State))!.State;
+
+    public static SessionReport Read(IEnumerable<string> lines)
+    {
+        SessionReport? report = null;
+        var measurementStarted = 0.0;
+        var number = 0;
+        foreach (var line in lines)
+        {
+            number++;
+            if (line.Length == 0)
+            {
+                continue;
+            }
+
+            JsonObject entry;
+            try
+            {
+                entry = JsonNode.Parse(line) as JsonObject ?? throw new InvalidDataException($"Line {number} is not an object.");
+            }
+            catch (JsonException)
+            {
+                throw new InvalidDataException($"Line {number} is not JSON.");
+            }
+
+            var type = Text(entry, "type");
+            if (report is null)
+            {
+                if (type != "session" || Number(entry, "format") != 1)
+                {
+                    throw new InvalidDataException("The file is not a session export of format 1.");
+                }
+
+                report = new SessionReport(entry);
+                report.GameMode = Flag(entry, "gameMode");
+                continue;
+            }
+
+            if (Number(entry, "s") is { } seconds)
+            {
+                report.Seconds = Math.Max(report.Seconds, seconds);
+            }
+
+            switch (type)
+            {
+                case "frames" when entry["ms"] is JsonArray times:
+                    foreach (var time in times)
+                    {
+                        var frame = time!.GetValue<double>() / 1000;
+                        if (frame > 0)
+                        {
+                            report._all.Add(frame);
+                            if (report._measuring)
+                            {
+                                report._measured.Add(frame);
+                            }
+                        }
+                    }
+
+                    break;
+                case "measurement":
+                    report._measuring = Text(entry, "state") == "start";
+                    if (report._measuring)
+                    {
+                        report._measured.Clear();
+                        measurementStarted = Number(entry, "s") ?? 0;
+                        report.MeasurementSeconds = 0;
+                    }
+                    else
+                    {
+                        report.MeasurementSeconds = (Number(entry, "s") ?? 0) - measurementStarted;
+                    }
+
+                    break;
+                case "memory":
+                    report.AddMemory(entry);
+                    break;
+                case "log":
+                    report.AddLog(entry);
+                    break;
+                case "end":
+                    report.EndReason = Text(entry, "reason");
+                    report.ExitCode = Number(entry, "exitCode") is { } code ? (long)code : null;
+                    break;
+                default:
+                    break;
+            }
+        }
+
+        if (report is null)
+        {
+            throw new InvalidDataException("The file is empty.");
+        }
+
+        // A record that a crash cut short ends inside its measurement.
+        if (report._measuring)
+        {
+            report.MeasurementSeconds = report.Seconds - measurementStarted;
+        }
+
+        return report;
+    }
+
+    public string MetricsTable()
+    {
+        var rates = Measured ?? All;
+        var table = new StringBuilder("| Metric | Value |\n|---|---|\n");
+        row("Frame times counted", MeasurementSeconds is { } length
+            ? Invariant($"the measurement of {Clock(length)}")
+            : "the whole session: no measurement was made");
+        row("Frames", Invariant($"{rates.Frames}"));
+        row("Median frame rate", Rate(rates.Frames == 0 ? null : rates.Median));
+        row("1% low (99th percentile of frame times)", Rate(rates.LowOnePercent));
+        row("Mean of the slowest 1%", Rate(rates.SlowestOnePercent));
+        row("Peak memory footprint", PeakMemoryMiB is { } peak ? Invariant($"{peak} MiB") : "not read");
+        row("Highest thermal state", HighestThermal ?? "not read");
+        row("Thermal state over time", Thermal.Count == 0
+            ? "not read"
+            : string.Join(", ", Thermal.Select(change => Invariant($"{change.State} from {Clock(change.Seconds)}"))));
+        row("Session length", Clock(Seconds));
+        row("Build", Invariant($"{Header("paneportVersion")}, commit {Header("commit")}, {Header("configuration")}"));
+        row("Device model identifier", Header("device"));
+        row("iOS version and build", Invariant($"{Header("iosVersion")} ({Header("iosBuild")})"));
+        if (_header.GetValueOrDefault("entitlements") is JsonObject entitlements)
+        {
+            foreach (var (name, value) in entitlements)
+            {
+                row($"`{name}`", value is null ? "unknown" : value.ToJsonString());
+            }
+        }
+
+        row("Game Mode", GameMode switch { true => "active", false => "not active", null => "not read" });
+        row("Memory limit", Header("memoryLimitMiB", " MiB"));
+        row("JIT pool", Header("jitPoolMiB", " MiB"));
+        row("Locale", Header("locale"));
+        return table.ToString();
+
+        void row(string name, string value) => table.Append("| ").Append(name).Append(" | ").Append(value.Replace("|", "\\|", StringComparison.Ordinal)).Append(" |\n");
+    }
+
+    // The entry for the title file's reports (C-0008 section 4). What the app cannot know stays a
+    // placeholder unless the caller names it; the tool's checks of the title file reject those.
+    public string ReportEntry(string? rating, string? evidence)
+    {
+        var rates = Measured ?? All;
+        var started = Header("startedUtc");
+        var entry = new JsonObject
+        {
+            ["date"] = started.Length >= 10 ? started[..10] : started,
+            ["device"] = Header("device"),
+            ["iosVersion"] = Invariant($"{Header("iosVersion")} ({Header("iosBuild")})"),
+            ["paneportVersion"] = Header("commit"),
+            ["gameBuild"] = _header.GetValueOrDefault("gameBuild")?.ToString() ?? "<game build>",
+            ["rating"] = rating ?? "<rating>",
+            ["evidence"] = evidence ?? "docs/evidence/<date>-<topic>.md",
+        };
+        if (rates.Frames > 0)
+        {
+            entry["fpsMedian"] = Math.Round(rates.Median, 1);
+            entry["fpsLow1"] = Math.Round(rates.LowOnePercent!.Value, 1);
+        }
+
+        if (PeakMemoryMiB is { } peak)
+        {
+            entry["peakMemoryMiB"] = peak;
+        }
+
+        if (HighestThermal is { } thermal)
+        {
+            entry["thermalState"] = thermal;
+        }
+
+        return entry.ToJsonString(new JsonSerializerOptions
+        {
+            WriteIndented = true,
+            NewLine = "\n",
+            Encoder = System.Text.Encodings.Web.JavaScriptEncoder.UnsafeRelaxedJsonEscaping,
+        });
+    }
+
+    public string LogSummary()
+    {
+        var summary = new StringBuilder();
+        summary.Append(Invariant($"Log lines: {LogLines}; errors: {ErrorCount}; warnings: {WarningCount}\n"));
+        summary.Append(Invariant($"End: {EndReason ?? "the record ends without one"}"));
+        if (ExitCode is { } code)
+        {
+            summary.Append(Invariant($" (exit code {code})"));
+        }
+
+        summary.Append('\n');
+        summary.Append("Direct3D device lines:\n");
+        if (DeviceLines.Count == 0)
+        {
+            summary.Append("  none found\n");
+        }
+
+        foreach (var line in DeviceLines.Take(ShownDeviceLines))
+        {
+            summary.Append(Invariant($"  [{Clock(line.Seconds)}] {line.Text}\n"));
+        }
+
+        if (DeviceLines.Count > ShownDeviceLines)
+        {
+            summary.Append(Invariant($"  and {DeviceLines.Count - ShownDeviceLines} more\n"));
+        }
+
+        if (Errors.Count > 0)
+        {
+            summary.Append("First errors:\n");
+            foreach (var line in Errors)
+            {
+                summary.Append(Invariant($"  {line}\n"));
+            }
+        }
+
+        return summary.ToString();
+    }
+
+    private void AddMemory(JsonObject entry)
+    {
+        var peak = Number(entry, "peakFootprintMiB") ?? Number(entry, "footprintMiB");
+        if (peak is { } value)
+        {
+            PeakMemoryMiB = Math.Max(PeakMemoryMiB ?? 0, (long)value);
+        }
+
+        if (Text(entry, "thermal") is { } thermal && (Thermal.Count == 0 || Thermal[^1].State != thermal))
+        {
+            Thermal.Add(new ThermalChange(Number(entry, "s") ?? 0, thermal));
+        }
+
+        // Game Mode counts as active when any reading of the session saw it.
+        if (Flag(entry, "gameMode") is { } gameMode)
+        {
+            GameMode = gameMode || GameMode == true;
+        }
+    }
+
+    private void AddLog(JsonObject entry)
+    {
+        LogLines++;
+        var text = Text(entry, "text") ?? string.Empty;
+        var from = Text(entry, "from");
+        var level = Text(entry, "level");
+        if (level == "error")
+        {
+            ErrorCount++;
+            if (Errors.Count < ShownProblems)
+            {
+                Errors.Add(text);
+            }
+        }
+        else if (level == "warning")
+        {
+            WarningCount++;
+        }
+
+        // The translation layer writes to the game's own output.
+        if (from is "guestOutput" or "guestErrors"
+            && s_translatorPrefixes.Any(prefix => text.StartsWith(prefix, StringComparison.Ordinal))
+            && s_deviceWords.Any(word => text.Contains(word, StringComparison.Ordinal)))
+        {
+            DeviceLines.Add(new DeviceLine(Number(entry, "s") ?? 0, text));
+        }
+    }
+
+    private string Header(string name, string unit = "") =>
+        _header.GetValueOrDefault(name) is { } value ? value.ToString() + unit : "unknown";
+
+    private static string? Text(JsonObject entry, string name) =>
+        entry[name] is JsonValue value && value.TryGetValue<string>(out var text) ? text : null;
+
+    private static double? Number(JsonObject entry, string name) =>
+        entry[name] is JsonValue value && value.GetValueKind() == JsonValueKind.Number
+            ? double.Parse(value.ToJsonString(), CultureInfo.InvariantCulture)
+            : null;
+
+    private static bool? Flag(JsonObject entry, string name) =>
+        entry[name] is JsonValue value && value.TryGetValue<bool>(out var flag) ? flag : null;
+
+    private static string Rate(double? rate) =>
+        rate is { } value ? Invariant($"{value:0.0} fps") : "not measured";
+
+    private static string Clock(double seconds) =>
+        TimeSpan.FromSeconds(Math.Round(seconds)).ToString(@"h\:mm\:ss", CultureInfo.InvariantCulture);
+
+    private static string Invariant(FormattableString text) => FormattableString.Invariant(text);
+}

@@ -1,0 +1,312 @@
+// SPDX-FileCopyrightText: 2026 recelilious and the Paneport contributors
+// SPDX-License-Identifier: MIT
+
+using Paneport.Core.Diagnostics;
+using Paneport.Core.Hosting;
+using Paneport.Core.Jit;
+using Paneport.Core.Library;
+using Paneport.Core.Logging;
+using Paneport.Core.Memory;
+using Paneport.Core.Sessions;
+using Paneport.Core.Tests.Library;
+using Paneport.Tests.Fakes;
+using Xunit;
+
+namespace Paneport.Core.Tests.Sessions;
+
+// S6.5.7 and S6.5.8: the monitor's frame rates and measurement, the record of a session, its export
+// after a relaunch, and what tools/SessionMetrics.cs makes of the export. The session is the real
+// launch flow over fakes.
+public sealed class SessionMonitorTests : IDisposable
+{
+    private const string Commit = "0123456789abcdef0123456789abcdef01234567";
+
+    private readonly ImportWorkspace _workspace = new();
+    private readonly FakeRuntimeHost _host = new() { JitStatus = new JitStatus { State = JitState.Ready } };
+    private readonly FakeGameSession _session = new();
+    private readonly FakeUiDispatcher _dispatcher = new();
+    private readonly FakeTimeProvider _time = new();
+    private readonly FakeFrameSource _frames = new();
+    private readonly GameSessionController _controller;
+    private readonly SessionMonitor _monitor;
+    private readonly SessionRecordStore _records;
+    private readonly string _recordFolder;
+
+    public SessionMonitorTests()
+    {
+        var jit = new JitFlow(
+            _host, new FakeUrlOpener(), VerifiedIosBuilds.Empty, "test.paneport", 1, TimeProvider.System, _workspace.Log);
+        _controller = new GameSessionController(
+            _workspace.Compat,
+            _workspace.Importer,
+            _host,
+            jit,
+            new FakePrefixInstaller(),
+            _session,
+            _session,
+            new FakeSettingsStore(),
+            Path.Combine(_workspace.Root, "shader-caches"),
+            _dispatcher,
+            TimeProvider.System,
+            _workspace.Log);
+        _recordFolder = Path.Combine(_workspace.Root, "sessions");
+        _records = new SessionRecordStore(_recordFolder, _workspace.Log);
+        _monitor = new SessionMonitor(
+            _controller,
+            _frames,
+            new MemoryWatch(_host, _workspace.Log),
+            _host,
+            new FakeDeviceInfo(),
+            new BuildStamp(Commit, "0.1.0", "Release", "Mono", "AOT", "off", "framework"),
+            [new EntitlementReading(EntitlementNames.GetTaskAllow, true, EntitlementSourceState.Read, true, EntitlementSourceState.Read)],
+            _records,
+            _dispatcher,
+            _time,
+            _workspace.Log,
+            Timeout.InfiniteTimeSpan);
+    }
+
+    private static CancellationToken Token => TestContext.Current.CancellationToken;
+
+    public void Dispose()
+    {
+        _monitor.Dispose();
+        _workspace.Dispose();
+    }
+
+    [Fact]
+    public async Task TheRecentRatesCoverAboutFiveSecondsOfTheSessionsOwnFrames()
+    {
+        // A present from before the session is none of its frames.
+        _frames.Present(1000);
+        await RunAsync();
+
+        _frames.PresentMany(201, 40);
+        Tick();
+
+        // The first present of the session ends no frame; of the 200 frames of 40 ms, the last 125
+        // make five seconds.
+        Assert.Equal(125, _monitor.Recent.Frames);
+        Assert.Equal(25, _monitor.Recent.MedianFramesPerSecond, 9);
+
+        _frames.PresentMany(500, 10);
+        Tick();
+
+        Assert.Equal(500, _monitor.Recent.Frames);
+        Assert.Equal(100, _monitor.Recent.MedianFramesPerSecond, 9);
+    }
+
+    [Fact]
+    public async Task OverwrittenPresentsMakeNoFrameTimeAcrossTheGap()
+    {
+        _frames.Capacity = 4;
+        await RunAsync();
+        _frames.PresentMany(3, 10);
+        Tick();
+
+        // Ten presents of which the last four are kept: three frame times, and none for the gap.
+        _frames.PresentMany(10, 10);
+        Tick();
+
+        Assert.Equal(5, _monitor.Recent.Frames);
+        Assert.Equal(100, _monitor.Recent.MedianFramesPerSecond, 9);
+    }
+
+    [Fact]
+    public async Task AMeasurementEndsByItselfAfterTenMinutes()
+    {
+        await RunAsync();
+        _frames.PresentMany(3, 50);
+        Tick();
+
+        _monitor.StartMeasurement();
+        _frames.PresentMany(98, 20);
+        _frames.Present([30, 50]);
+        Tick();
+        _time.Advance(SessionMonitor.MeasurementSpan);
+        Tick();
+
+        Assert.False(_monitor.IsMeasuring);
+        Assert.Equal(100, _monitor.Measurement!.Value.Frames);
+        Assert.Equal(50, _monitor.Measurement.Value.MedianFramesPerSecond, 9);
+        Assert.Equal(1 / 0.030, _monitor.Measurement.Value.LowOnePercentFramesPerSecond!.Value, 9);
+
+        // Frames after it leave the result as it is.
+        _frames.PresentMany(10, 100);
+        Tick();
+        Assert.Equal(100, _monitor.Measurement.Value.Frames);
+    }
+
+    [Fact]
+    public async Task AnExportHoldsNoPersonalDataAndOutlivesTheRelaunch()
+    {
+        var id = await RunAsync();
+        var planted = PersonalDataRedactorTests.s_planted;
+        _host.RaiseLines([.. planted.Select(value => new HostLogEntry(LogLevel.Warning, 1, "saw " + value))]);
+        Tick();
+        End(0);
+
+        // The relaunch: another store over the same folder finds the record and exports it.
+        var relaunched = new SessionRecordStore(_recordFolder, _workspace.Log);
+        var record = Assert.Single(relaunched.List());
+        var export = await relaunched.ExportAsync(
+            record, new PersonalDataRedactor([PersonalDataRedactorTests.KnownDeviceName]), Token);
+        var text = await File.ReadAllTextAsync(export, Token);
+
+        foreach (var value in planted)
+        {
+            Assert.DoesNotContain(value, text, StringComparison.OrdinalIgnoreCase);
+            Assert.DoesNotContain(value.Replace(@"\", @"\\", StringComparison.Ordinal), text, StringComparison.OrdinalIgnoreCase);
+        }
+
+        foreach (var line in text.Split('\n', StringSplitOptions.RemoveEmptyEntries))
+        {
+            Assert.All(PersonalData.Rules, rule => Assert.False(rule.FiresOn(line, "export.jsonl"), rule.Id + ": " + line));
+        }
+
+        // The app's own long values stay, since a report needs them.
+        var report = SessionReport.Read(await File.ReadAllLinesAsync(export, Token));
+        var entry = report.ReportEntry(null, null);
+        Assert.Contains(Commit, entry, StringComparison.Ordinal);
+        Assert.Contains(_session.Config!.GameBuild!, entry, StringComparison.Ordinal);
+        Assert.Contains(id.ToString(), text, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task TheToolsNumbersAndLogSummaryMatchTheSession()
+    {
+        await RunAsync();
+        _host.RaiseLines(
+            new HostLogEntry(LogLevel.Information, 1, "info:  D3D11CoreCreateDevice: Using feature level D3D_FEATURE_LEVEL_11_0", HostLineSource.GuestErrors, 7),
+            new HostLogEntry(LogLevel.Information, 1, "D3D11 is only named by the host here"),
+            new HostLogEntry(LogLevel.Warning, 1, "a warning"),
+            new HostLogEntry(LogLevel.Error, 1, "an error"));
+        _frames.PresentMany(5, 100);
+        Tick();
+        _monitor.StartMeasurement();
+        _frames.PresentMany(98, 20);
+        _frames.Present([30, 50]);
+        _time.Advance(TimeSpan.FromSeconds(30));
+        _host.Budget = Budget(footprintMiB: 3000);
+        Tick();
+        _host.Thermal = ThermalState.Serious;
+        _host.Raise(new HostEventInfo(MemoryEvents.ThermalStateChanged, (long)ThermalState.Serious, 0, 0));
+        _time.Advance(TimeSpan.FromSeconds(30));
+        Tick();
+        _host.Budget = Budget(footprintMiB: 1500);
+        _monitor.StopMeasurement();
+        _frames.PresentMany(10, 200);
+        Tick();
+        End(3);
+
+        var export = await _records.ExportAsync(Assert.Single(_records.List()), new PersonalDataRedactor([]), Token);
+        var report = SessionReport.Read(await File.ReadAllLinesAsync(export, Token));
+
+        var measured = report.Measured!;
+        Assert.Equal(100, measured.Frames);
+        Assert.Equal(50, measured.Median, 3);
+        Assert.Equal(1 / 0.030, measured.LowOnePercent!.Value, 3);
+        // Two advances of 30 seconds and the two ticks after them.
+        Assert.Equal(61, report.MeasurementSeconds!.Value, 3);
+        Assert.Equal(4 + 100 + 10, report.All.Frames);
+        Assert.Equal(3000, report.PeakMemoryMiB);
+        Assert.Equal("serious", report.HighestThermal);
+        Assert.Equal(3, report.ExitCode);
+        Assert.Equal("The game ended with exit code 3.", report.EndReason);
+        Assert.Equal(1, report.ErrorCount);
+        Assert.Equal(1, report.WarningCount);
+        Assert.Equal(
+            "info:  D3D11CoreCreateDevice: Using feature level D3D_FEATURE_LEVEL_11_0",
+            Assert.Single(report.DeviceLines).Text);
+
+        var table = report.MetricsTable();
+        Assert.Contains("| Median frame rate | 50.0 fps |", table, StringComparison.Ordinal);
+        Assert.Contains("| 1% low (99th percentile of frame times) | 33.3 fps |", table, StringComparison.Ordinal);
+        Assert.Contains("| Peak memory footprint | 3000 MiB |", table, StringComparison.Ordinal);
+        Assert.Contains("| Highest thermal state | serious |", table, StringComparison.Ordinal);
+        Assert.Contains("| iOS version and build | 26.1 (23B85) |", table, StringComparison.Ordinal);
+        Assert.Contains("| `get-task-allow` | true |", table, StringComparison.Ordinal);
+
+        var entry = report.ReportEntry("runs", "docs/evidence/2026-12-05-orchard.md");
+        Assert.Contains("\"fpsMedian\": 50", entry, StringComparison.Ordinal);
+        Assert.Contains("\"fpsLow1\": 33.3", entry, StringComparison.Ordinal);
+        Assert.Contains("\"peakMemoryMiB\": 3000", entry, StringComparison.Ordinal);
+        Assert.Contains("\"iosVersion\": \"26.1 (23B85)\"", entry, StringComparison.Ordinal);
+        Assert.Contains("\"rating\": \"runs\"", entry, StringComparison.Ordinal);
+        Assert.Contains("D3D_FEATURE_LEVEL_11_0", report.LogSummary(), StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task ARecordCutShortByACrashStillReads()
+    {
+        await RunAsync();
+        _frames.PresentMany(11, 20);
+        Tick();
+        var record = Assert.Single(_records.List());
+
+        // The app is gone: no end line, and half a line after the last tick.
+        var lines = await ReadSharedAsync(record);
+        var copy = Path.Combine(_recordFolder, "cut.jsonl");
+        await File.WriteAllTextAsync(copy, lines + "{\"type\":\"fra", Token);
+        var export = await _records.ExportAsync(copy, new PersonalDataRedactor([]), Token);
+
+        var report = SessionReport.Read(await File.ReadAllLinesAsync(export, Token));
+        Assert.Equal(10, report.All.Frames);
+        Assert.Null(report.EndReason);
+        Assert.Null(report.Measured);
+    }
+
+    [Fact]
+    public async Task OnlyTheLatestRecordsAreKept()
+    {
+        Directory.CreateDirectory(_recordFolder);
+        for (var number = 0; number < SessionRecordStore.Kept + 3; number++)
+        {
+            await File.WriteAllTextAsync(Path.Combine(_recordFolder, $"20250101T0000{number:00}Z-old.jsonl"), "{}", Token);
+        }
+
+        await RunAsync();
+
+        var records = _records.List();
+        Assert.Equal(SessionRecordStore.Kept, records.Count);
+        Assert.EndsWith("-local-orchard.jsonl", records[0], StringComparison.Ordinal);
+    }
+
+    private static MemoryBudget Budget(ulong footprintMiB) => new(
+        limitBytes: 6144 * FakeRuntimeHost.BytesPerMegabyte,
+        availableBytes: (6144 - footprintMiB) * FakeRuntimeHost.BytesPerMegabyte,
+        footprintBytes: footprintMiB * FakeRuntimeHost.BytesPerMegabyte,
+        gameModeLevelReached: false);
+
+    private static async Task<string> ReadSharedAsync(string path)
+    {
+        // The recorder still holds the file open for writing.
+        await using var stream = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite);
+        using var reader = new StreamReader(stream);
+        return await reader.ReadToEndAsync(Token);
+    }
+
+    private async Task<TitleId> RunAsync()
+    {
+        var id = await _workspace.ImportAsync("Orchard", "clean");
+        await _workspace.Importer.DeclareNoCegAsync(id, true, Token);
+        await _controller.LaunchAsync(id, Token);
+        Assert.Equal(GameLaunchPhase.Running, _controller.Phase);
+        Assert.True(_monitor.IsRunning);
+        return id;
+    }
+
+    private void Tick()
+    {
+        _time.Advance(SessionMonitor.TickPeriod);
+        _monitor.Tick();
+    }
+
+    private void End(long exitCode)
+    {
+        _host.Raise(new HostEventInfo(SessionEvents.ProcessExited, exitCode, 7, 0));
+        _dispatcher.RunPending();
+        Assert.Equal(GameLaunchPhase.Ended, _controller.Phase);
+        Assert.False(_monitor.IsRunning);
+    }
+}

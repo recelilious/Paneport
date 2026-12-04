@@ -161,6 +161,12 @@ public sealed partial class GameSessionController : ObservableObject
     [ObservableProperty]
     public partial bool SessionUsed { get; private set; }
 
+    /// <summary>Gets what the latest launch that reached the session started with, or null.</summary>
+    public GameSessionConfig? Config { get; private set; }
+
+    /// <summary>Gets the exit code of the game's program, or null while none is known.</summary>
+    public long? ExitCode { get; private set; }
+
     /// <summary>Gets why no game runs in this build, or null.</summary>
     public string? Unavailable => _session.Unavailable;
 
@@ -290,11 +296,14 @@ public sealed partial class GameSessionController : ObservableObject
 
         cancellationToken.ThrowIfCancellationRequested();
         Directory.CreateDirectory(config.ShaderCacheFolder);
+        config = config with { GameBuild = title.Device.Entry?.Id.ExeSha256 is [var build, ..] ? build : null };
         return (config, _prefixes.PathOf(config.PrefixName));
     }
 
     private async Task StartAsync(GameSessionConfig config, string prefixFolder)
     {
+        Config = config;
+        ExitCode = null;
         Set(GameLaunchPhase.Starting, "Starting the Windows session.");
         _screenShown = true;
         await _screen.ShowAsync();
@@ -350,6 +359,7 @@ public sealed partial class GameSessionController : ObservableObject
         Started?.Invoke(this, config);
         if (_exitedEarly.Contains(process))
         {
+            ExitCode = _exitCodes[process];
             BeginStop(ExitMessage(_exitCodes[process]));
         }
     }
@@ -364,6 +374,7 @@ public sealed partial class GameSessionController : ObservableObject
                 _exitCodes[hostEvent.Handle] = hostEvent.Code;
                 if (Phase == GameLaunchPhase.Running && hostEvent.Handle == _process)
                 {
+                    ExitCode = hostEvent.Code;
                     BeginStop(ExitMessage(hostEvent.Code));
                 }
 

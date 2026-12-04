@@ -29,6 +29,11 @@
       "note": "The display driver of single-process mode (S5.1.1, docs/design/display-driver.md)."
     },
     {
+      "name": "wine_winemetal.framework",
+      "required": true,
+      "note": "The Unix side of DXMT (docs/design/graphics-dxmt.md)."
+    },
+    {
       "name": "libSkiaSharp.framework",
       "required": false,
       "note": "SkiaSharp.NativeAssets.iOS; the first build in CI that holds it sets this to true."
@@ -52,7 +57,11 @@
         "ws2_32.dll",
         "wineios.drv",
         "ucrtbase.dll",
-        "libarm64ecfex.dll"
+        "libarm64ecfex.dll",
+        "d3d10core.dll",
+        "d3d11.dll",
+        "dxgi.dll",
+        "winemetal.dll"
       ],
       "note": "Wine's 64-bit modules are ARM64X files (0xA64E), its programs plain ARM64 (0xAA64), and the ARM64EC images, FEX's module among them, carry 0x8664 or 0xA641. There is no wine/arm64ec-windows/ (C-0009 section 4, 1.5)."
     },
@@ -77,6 +86,7 @@
       "checksum.exe",
       "console.exe",
       "cpu_features.exe",
+      "d3d11_triangle.exe",
       "file_io.exe",
       "pool.exe",
       "seh.exe",

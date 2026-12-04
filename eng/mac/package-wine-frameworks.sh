@@ -7,14 +7,17 @@
 # files.
 #
 #   eng/mac/package-wine-frameworks.sh --unix <folder> --pe <folder> --nls <folder> \
-#       --identifier <bundle identifier> --out <folder> [--fex <file>] [--strip <llvm-strip>] \
-#       [--template <folder>] [--platform ios|macos]
+#       --identifier <bundle identifier> --out <folder> [--fex <file>] [--dxmt <folder>] \
+#       [--dxmt-unix <folder>] [--strip <llvm-strip>] [--template <folder>] [--platform ios|macos]
 #
 #   --unix    a folder of <module>.so files, such as eng/mac/build-wine-ios.sh's, or the
 #             lib/wine/aarch64-unix folder of a macOS install together with its wineserver.so
 #   --pe      the folder of the PE modules, such as lib/wine/aarch64-windows of a Wine install
 #   --nls     the folder of the NLS files, share/wine/nls of an install
 #   --fex     FEX's libarm64ecfex.dll, which goes among the PE modules
+#   --dxmt    the folder of DXMT's PE modules, build/dxmt/install/aarch64-windows, which replace
+#             Wine's modules of the same names
+#   --dxmt-unix  the folder of DXMT's winemetal.so for the platform, which joins those of --unix
 #   --strip   llvm-strip of the pinned llvm-mingw, which removes the debug sections of the PE
 #             modules in the copies (about 1.6 GB of 748 modules)
 #   --template  the template prefix that eng/mac/make-template-prefix.sh made, which becomes
@@ -52,11 +55,13 @@ fail() {
     exit 1
 }
 
-usage="Usage: eng/mac/package-wine-frameworks.sh --unix <folder> --pe <folder> --nls <folder> --identifier <id> --out <folder> [--fex <file>] [--strip <llvm-strip>] [--template <folder>] [--platform ios|macos]"
+usage="Usage: eng/mac/package-wine-frameworks.sh --unix <folder> --pe <folder> --nls <folder> --identifier <id> --out <folder> [--fex <file>] [--dxmt <folder>] [--dxmt-unix <folder>] [--strip <llvm-strip>] [--template <folder>] [--platform ios|macos]"
 unix=""
 pe=""
 nls=""
 template=""
+dxmt=""
+dxmt_unix=""
 fex=""
 strip=""
 identifier=""
@@ -70,6 +75,8 @@ while [ $# -gt 0 ]; do
         --nls) nls=$2 ;;
         --template) template=$2 ;;
         --fex) fex=$2 ;;
+        --dxmt) dxmt=$2 ;;
+        --dxmt-unix) dxmt_unix=$2 ;;
         --strip) strip=$2 ;;
         --identifier) identifier=$2 ;;
         --out) out=$2 ;;
@@ -90,6 +97,8 @@ esac
 [ -d "$pe" ] || fail "$pe is not a folder."
 [ -d "$nls" ] || fail "$nls is not a folder."
 [ -z "$fex" ] || [ -f "$fex" ] || fail "$fex is not a file."
+[ -z "$dxmt" ] || [ -f "$dxmt/d3d11.dll" ] || fail "$dxmt holds no d3d11.dll."
+[ -z "$dxmt_unix" ] || [ -f "$dxmt_unix/winemetal.so" ] || fail "$dxmt_unix holds no winemetal.so."
 [ -z "$template" ] || [ -f "$template/paneport-template.json" ] || fail "$template is no template prefix: it has no paneport-template.json."
 [ -z "$strip" ] || [ -x "$strip" ] || fail "$strip is not a program."
 case $identifier in
@@ -104,7 +113,7 @@ case $out in
 esac
 
 modules=""
-for library in "$unix"/*.so; do
+for library in "$unix"/*.so ${dxmt_unix:+"$dxmt_unix/winemetal.so"}; do
     [ -f "$library" ] || continue
     modules="$modules $(basename "$library" .so)"
 done
@@ -124,7 +133,11 @@ for module in $modules; do
     framework="$out/Frameworks/wine_$module.framework"
     binary="$framework/wine_$module"
     mkdir -p "$framework"
-    cp "$unix/$module.so" "$binary"
+    if [ "$module" = winemetal ] && [ -n "$dxmt_unix" ]; then
+        cp "$dxmt_unix/$module.so" "$binary"
+    else
+        cp "$unix/$module.so" "$binary"
+    fi
     chmod 755 "$binary"
 
     if ! install_name_tool -id "@rpath/wine_$module.framework/wine_$module" "$binary" 2> "$out/tool.err"; then
@@ -235,7 +248,14 @@ if [ -n "$fex" ]; then
     cp "$fex" "$out/wine/aarch64-windows/libarm64ecfex.dll"
     pe_count=$((pe_count + 1))
 fi
-say "$pe_count PE modules, with FEX's: $([ -n "$fex" ] && echo yes || echo no); $skipped other files left out"
+# DXMT's modules replace those that came from Wine's build; winemetal.dll is new.
+if [ -n "$dxmt" ]; then
+    for file in "$dxmt"/*.dll; do
+        [ -f "$out/wine/aarch64-windows/$(basename "$file")" ] || pe_count=$((pe_count + 1))
+        cp -f "$file" "$out/wine/aarch64-windows/"
+    done
+fi
+say "$pe_count PE modules, with FEX's: $([ -n "$fex" ] && echo yes || echo no), with DXMT's: $([ -n "$dxmt" ] && echo yes || echo no); $skipped other files left out"
 
 # The debug sections of the PE modules, which hold DWARF, are most of their size (1.6 GB for the
 # 748 modules of a Wine build, which an app cannot carry). With --strip, the tool removes them

@@ -298,6 +298,8 @@ typedef struct seen_t {
     bool pool_check;
     bool display;
     bool resize;
+    bool image;
+    bool shader_cache;
 } seen_t;
 
 // The kinds of session case, by the value of their "session" member.
@@ -441,6 +443,83 @@ static void read_display(reader_t *reader, pp_case_display_t *display) {
     }
 }
 
+// Reads an array of three integers from 0 to 255 into place.
+static void read_channels(reader_t *reader, unsigned channels[3]) {
+    if (!take(reader, '[', "a color is an array of three integers")) {
+        return;
+    }
+    for (size_t index = 0; index < 3U && !reader->failed; index++) {
+        long number = 0;
+        read_bounded(reader, 0, 255, &number, "a color's channel must be from 0 to 255");
+        channels[index] = (unsigned)number;
+        if (!reader->failed) {
+            (void)take(reader, index == 2U ? ']' : ',', "a color is an array of three integers");
+        }
+    }
+}
+
+// Reads the value of "image": an object with "center" and "corners", both colors.
+static void read_image(reader_t *reader, pp_case_image_t *image) {
+    unsigned seen = 0U;
+    if (!take(reader, '{', "\"image\" is an object with center and corners")) {
+        return;
+    }
+    while (!reader->failed) {
+        char *name = read_string(reader);
+        if (name == NULL || !take(reader, ':', "expected : after a member's name")) {
+            free(name);
+            return;
+        }
+        unsigned *channels = NULL;
+        unsigned bit = 0U;
+        if (strcmp(name, "center") == 0) {
+            channels = image->center;
+            bit = 1U;
+        } else if (strcmp(name, "corners") == 0) {
+            channels = image->corners;
+            bit = 2U;
+        }
+        if (channels == NULL) {
+            fail_at(reader, "an image has center and corners");
+        } else if ((seen & bit) != 0U) {
+            fail_at(reader, "a member appears twice");
+        } else {
+            seen |= bit;
+            read_channels(reader, channels);
+        }
+        free(name);
+        if (reader->failed) {
+            return;
+        }
+        if (at(reader, '}')) {
+            reader->position++;
+            if (seen != 3U) {
+                fail_at(reader, "an image needs center and corners");
+            }
+            return;
+        }
+        (void)take(reader, ',', "expected , or } after a member of an image");
+    }
+}
+
+// Reads true or false.
+static bool read_boolean(reader_t *reader, bool *value) {
+    skip_space(reader);
+    const size_t left = reader->length - reader->position;
+    const char *next = reader->text + reader->position;
+    if (left >= 4U && strncmp(next, "true", 4U) == 0) {
+        *value = true;
+        reader->position += 4U;
+    } else if (left >= 5U && strncmp(next, "false", 5U) == 0) {
+        *value = false;
+        reader->position += 5U;
+    } else {
+        fail_at(reader, "expected true or false");
+        return false;
+    }
+    return true;
+}
+
 // Reads a member of pool mode, when name is one: pool_mib or pool_check. Returns whether it was
 // one; a failure shows in reader->failed.
 static bool read_pool_member(reader_t *reader, const char *name, pp_case_t *result, seen_t *seen) {
@@ -531,6 +610,15 @@ static bool read_display_member(reader_t *reader, const char *name, pp_case_t *r
             result->has_resize = true;
             read_display(reader, &result->resize);
         }
+    } else if (strcmp(name, "image") == 0) {
+        if (first_time(reader, &seen->image)) {
+            result->has_image = true;
+            read_image(reader, &result->image);
+        }
+    } else if (strcmp(name, "shader_cache") == 0) {
+        if (first_time(reader, &seen->shader_cache)) {
+            (void)read_boolean(reader, &result->shader_cache);
+        }
     } else {
         return false;
     }
@@ -550,7 +638,7 @@ static void read_member(reader_t *reader, pp_case_t *result, seen_t *seen) {
         !read_display_member(reader, name, result, seen)) {
         fail_at(reader, "unknown member; a case has program, arguments, environment, runs, "
                         "timeout_seconds, exit_code, expected, session, pool_mib, pool_check, "
-                        "display and resize");
+                        "display, resize, image and shader_cache");
     }
     free(name);
 }
@@ -558,9 +646,11 @@ static void read_member(reader_t *reader, pp_case_t *result, seen_t *seen) {
 static void check_complete(reader_t *reader, const pp_case_t *result, const seen_t *seen) {
     if (seen->session) {
         if (seen->program || seen->arguments || seen->exit_code || seen->expected ||
-            seen->pool_check || seen->display || seen->resize) {
+            seen->pool_check || seen->display || seen->resize || seen->image ||
+            seen->shader_cache) {
             fail_at(reader, "a session case runs no program, so it has no program, arguments, "
-                            "exit_code, expected, pool_check, display or resize");
+                            "exit_code, expected, pool_check, display, resize, image or "
+                            "shader_cache");
         } else if (!seen->timeout) {
             fail_at(reader, "a session case needs timeout_seconds");
         }
@@ -568,6 +658,14 @@ static void check_complete(reader_t *reader, const pp_case_t *result, const seen
     }
     if (seen->resize && !seen->display) {
         fail_at(reader, "\"resize\" needs \"display\"");
+        return;
+    }
+    if ((seen->image || seen->shader_cache) && !seen->display) {
+        fail_at(reader, "\"image\" and \"shader_cache\" need \"display\"");
+        return;
+    }
+    if (seen->image && seen->resize) {
+        fail_at(reader, "\"image\" and \"resize\" do not go together");
         return;
     }
     if (!seen->program || !seen->timeout || !seen->exit_code || !seen->expected) {

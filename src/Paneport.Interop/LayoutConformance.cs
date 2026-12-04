@@ -92,6 +92,7 @@ public static class LayoutConformance
             .Member("prefix_folder", (ref NativeSessionConfig value) => ref value.PrefixFolder)
             .Member("runtime_folder", (ref NativeSessionConfig value) => ref value.RuntimeFolder)
             .Member("environment", (ref NativeSessionConfig value) => ref value.Environment)
+            .Member("shader_cache_folder", (ref NativeSessionConfig value) => ref value.ShaderCacheFolder)
             .Build(),
         new StructLayoutBuilder<NativeProcessConfig>("pp_process_config_t")
             .Member("struct_size", (ref NativeProcessConfig value) => ref value.StructSize)

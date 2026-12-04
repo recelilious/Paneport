@@ -218,12 +218,39 @@ void pp_expected_compare(const pp_expected_t *expected, const char *output, size
     (void)snprintf(result->message, sizeof result->message, "all %zu lines match", expected->count);
 }
 
-bool pp_wine_reported_unhandled(const char *errors, size_t length, char *line, size_t line_size) {
-    static const char *const markers[] = {"wine: Unhandled ", "Unhandled exception: "};
+void pp_expected_compare_ignoring(const pp_expected_t *expected, const char *output, size_t length,
+                                  const char *ignored, pp_comparison_t *result) {
+    char *kept = malloc(length + 1U);
+    if (kept == NULL) {
+        memset(result, 0, sizeof *result);
+        result->expected_count = expected->count;
+        (void)snprintf(result->message, sizeof result->message, "out of memory");
+        return;
+    }
+    const size_t prefix_length = strlen(ignored);
+    size_t used = 0;
+    size_t offset = 0;
+    while (offset < length) {
+        const char *start = output + offset;
+        const char *end = memchr(start, '\n', length - offset);
+        const size_t line = end == NULL ? length - offset : (size_t)(end - start) + 1U;
+        if (line < prefix_length || memcmp(start, ignored, prefix_length) != 0) {
+            memcpy(kept + used, start, line);
+            used += line;
+        }
+        offset += line;
+    }
+    pp_expected_compare(expected, kept, used, result);
+    free(kept);
+}
+
+// Copies the first line of the error output that holds one of the markers into line.
+static bool find_marked_line(const char *errors, size_t length, const char *const markers[],
+                             size_t marker_count, char *line, size_t line_size) {
     size_t offset = 0;
     while (offset < length) {
         line_t current = next_line(errors, length, &offset);
-        for (size_t index = 0; index < sizeof markers / sizeof markers[0]; index++) {
+        for (size_t index = 0; index < marker_count; index++) {
             size_t marker_length = strlen(markers[index]);
             bool found = false;
             for (size_t start = 0; !found && start + marker_length <= current.length; start++) {
@@ -236,4 +263,22 @@ bool pp_wine_reported_unhandled(const char *errors, size_t length, char *line, s
         }
     }
     return false;
+}
+
+bool pp_wine_reported_unhandled(const char *errors, size_t length, char *line, size_t line_size) {
+    static const char *const markers[] = {"wine: Unhandled ", "Unhandled exception: "};
+    return find_marked_line(errors, length, markers, sizeof markers / sizeof markers[0], line,
+                            line_size);
+}
+
+bool pp_graphics_reported_error(const char *errors, size_t length, char *line, size_t line_size) {
+    // DXMT's log prefix of an error, the two classes of its shader cache, and Metal's validation.
+    static const char *const markers[] = {
+        "err:   ",
+        "[CacheReader] ",
+        "[CacheWriter] ",
+        "failed assertion",
+    };
+    return find_marked_line(errors, length, markers, sizeof markers / sizeof markers[0], line,
+                            line_size);
 }

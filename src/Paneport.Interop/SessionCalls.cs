@@ -10,24 +10,53 @@ namespace Paneport.Interop;
 // public face of these calls; the pointers stay here.
 internal static unsafe class SessionCalls
 {
-    // pp_session_start with UTF-8 copies of the two folders, which are freed once the call
-    // returns, and an environment block, or none for an empty list. Main thread only.
+    // The call that receives the configuration: pp_session_start, or a test's stand-in, which reads
+    // the configuration while the call runs.
+    internal delegate int StartCall(NativeSessionConfig config);
+
+    // pp_session_start with UTF-8 copies of the folders, which are freed once the call returns, and
+    // an environment block, or none for an empty list. A null shader cache folder means no shader
+    // cache. Main thread only.
     internal static void Start(
         uint architecture,
         string prefixFolder,
         string runtimeFolder,
-        IReadOnlyList<KeyValuePair<string, string>>? environment = null)
+        IReadOnlyList<KeyValuePair<string, string>>? environment = null,
+        string? shaderCacheFolder = null) =>
+        Start(
+            static config => NativeMethods.SessionStart(&config),
+            architecture,
+            prefixFolder,
+            runtimeFolder,
+            environment,
+            shaderCacheFolder);
+
+    // The same with the call given, so that a test can see what crosses the interface.
+    internal static void Start(
+        StartCall call,
+        uint architecture,
+        string prefixFolder,
+        string runtimeFolder,
+        IReadOnlyList<KeyValuePair<string, string>>? environment,
+        string? shaderCacheFolder)
     {
         StringBlock.RequireNoNul(prefixFolder, nameof(prefixFolder));
         StringBlock.RequireNoNul(runtimeFolder, nameof(runtimeFolder));
+        if (shaderCacheFolder is not null)
+        {
+            StringBlock.RequireNoNul(shaderCacheFolder, nameof(shaderCacheFolder));
+        }
+
         var block = StringBlock.Environment(environment ?? []);
 
         byte* prefix = null;
         byte* runtime = null;
+        byte* shaderCache = null;
         try
         {
             prefix = Utf8StringMarshaller.ConvertToUnmanaged(prefixFolder);
             runtime = Utf8StringMarshaller.ConvertToUnmanaged(runtimeFolder);
+            shaderCache = Utf8StringMarshaller.ConvertToUnmanaged(shaderCacheFolder);
             fixed (byte* variables = block)
             {
                 var config = new NativeSessionConfig
@@ -37,14 +66,16 @@ internal static unsafe class SessionCalls
                     PrefixFolder = (nint)prefix,
                     RuntimeFolder = (nint)runtime,
                     Environment = (nint)variables,
+                    ShaderCacheFolder = (nint)shaderCache,
                 };
-                HostCalls.Check(NativeMethods.SessionStart(&config));
+                HostCalls.Check(call(config));
             }
         }
         finally
         {
             Utf8StringMarshaller.Free(prefix);
             Utf8StringMarshaller.Free(runtime);
+            Utf8StringMarshaller.Free(shaderCache);
         }
     }
 

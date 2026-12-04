@@ -36,6 +36,17 @@
       "note": "The native host (C-0009 section 4)."
     },
     {
+      "path": "Frameworks/wine_winemetal.framework/**",
+      "components": [
+        "DXMT",
+        "LLVM 15.0.7",
+        "DXBCParser",
+        "DXVK-derived utilities in DXMT",
+        "mingw-w64 DirectX headers (misyltoad/mingw-directx-headers)"
+      ],
+      "note": "The Unix side of DXMT, winemetal.so, under the LGPL-2.1-or-later, a library of its own like Wine's (C-0003 section 3, docs/design/graphics-dxmt.md). It comes before the rule for Wine's libraries, since the first rule that matches a file attributes it. It holds DXMT's shader converter and the static libraries of LLVM 15 that the converter links."
+    },
+    {
       "path": "Frameworks/wine_*.framework/**",
       "components": ["Wine"],
       "note": "The Unix libraries of the Wine fork, one framework each (C-0009 section 4, docs/design/runtime-ios.md section 2): ntdll, the server's library, win32u, ws2_32 and the display driver wineios, under the LGPL-2.1-or-later. Each is a library of its own, so that each is replaceable by itself (C-0003 section 3)."
@@ -58,6 +69,62 @@
         "LLVM runtime libraries (compiler-rt, libunwind, libc++, libc++abi)"
       ],
       "note": "FEX's ARM64EC module, the emulator of x86-64 code, which Wine loads by name. It comes before the rule for the folder, since the first rule that matches a file attributes it. It carries the third-party code that C-0003 section 6 registers for FEX-Emu (fmt, xxHash, range-v3, unordered_dense, rpmalloc, cpp-optparse, tiny-json, VIXL's utilities, SoftFloat, Cephes and the musl code), each with the notices that its texts hold; a notice too many is the accepted way to err, as in the main executable's rule. The texts of the submodules come from the folders that the ios job fetches. The public-domain and CC0 parts (LoadConfig.S, SplitMix64) need no notice. The LLVM runtime libraries that llvm-mingw links into it are a component too. No object of the mingw-w64 runtime is in it, which eng/mac/build-fex.sh checks on the linker map."
+    },
+    {
+      "path": "wine/aarch64-windows/d3d10core.dll",
+      "components": [
+        "DXMT",
+        "DXBCParser",
+        "DXVK-derived utilities in DXMT",
+        "dxbc-spirv's MD5 and small vector in DXMT",
+        "GUID parser of Alexander Bessonov",
+        "mingw-w64 DirectX headers (misyltoad/mingw-directx-headers)",
+        "LLVM runtime libraries (compiler-rt, libunwind, libc++, libc++abi)",
+        "mingw-w64 runtime"
+      ],
+      "note": "One of DXMT's ARM64X modules, which take the place of Wine's modules of the same names; winemetal.dll is DXMT's own. The rule comes before the one for the folder. Steve Reid's SHA-1, the packing headers and tl::generator (CC0-1.0) need no notice. llvm-mingw links libc++, libc++abi and libunwind in statically, and the objects of the mingw-w64 runtime that eng/mac/build-dxmt.sh lists from the linker maps and checks against the review of docs/design/forks.md section 9: start-up code, the printf family and gdtoa. Both are components of these modules."
+    },
+    {
+      "path": "wine/aarch64-windows/d3d11.dll",
+      "components": [
+        "DXMT",
+        "DXBCParser",
+        "DXVK-derived utilities in DXMT",
+        "dxbc-spirv's MD5 and small vector in DXMT",
+        "GUID parser of Alexander Bessonov",
+        "mingw-w64 DirectX headers (misyltoad/mingw-directx-headers)",
+        "LLVM runtime libraries (compiler-rt, libunwind, libc++, libc++abi)",
+        "mingw-w64 runtime"
+      ],
+      "note": "One of DXMT's ARM64X modules, which take the place of Wine's modules of the same names; winemetal.dll is DXMT's own. The rule comes before the one for the folder. Steve Reid's SHA-1, the packing headers and tl::generator (CC0-1.0) need no notice. llvm-mingw links libc++, libc++abi and libunwind in statically, and the objects of the mingw-w64 runtime that eng/mac/build-dxmt.sh lists from the linker maps and checks against the review of docs/design/forks.md section 9: start-up code, the printf family and gdtoa. Both are components of these modules."
+    },
+    {
+      "path": "wine/aarch64-windows/dxgi.dll",
+      "components": [
+        "DXMT",
+        "DXBCParser",
+        "DXVK-derived utilities in DXMT",
+        "dxbc-spirv's MD5 and small vector in DXMT",
+        "GUID parser of Alexander Bessonov",
+        "mingw-w64 DirectX headers (misyltoad/mingw-directx-headers)",
+        "LLVM runtime libraries (compiler-rt, libunwind, libc++, libc++abi)",
+        "mingw-w64 runtime"
+      ],
+      "note": "One of DXMT's ARM64X modules, which take the place of Wine's modules of the same names; winemetal.dll is DXMT's own. The rule comes before the one for the folder. Steve Reid's SHA-1, the packing headers and tl::generator (CC0-1.0) need no notice. llvm-mingw links libc++, libc++abi and libunwind in statically, and the objects of the mingw-w64 runtime that eng/mac/build-dxmt.sh lists from the linker maps and checks against the review of docs/design/forks.md section 9: start-up code, the printf family and gdtoa. Both are components of these modules."
+    },
+    {
+      "path": "wine/aarch64-windows/winemetal.dll",
+      "components": [
+        "DXMT",
+        "DXBCParser",
+        "DXVK-derived utilities in DXMT",
+        "dxbc-spirv's MD5 and small vector in DXMT",
+        "GUID parser of Alexander Bessonov",
+        "mingw-w64 DirectX headers (misyltoad/mingw-directx-headers)",
+        "LLVM runtime libraries (compiler-rt, libunwind, libc++, libc++abi)",
+        "mingw-w64 runtime"
+      ],
+      "note": "One of DXMT's ARM64X modules, which take the place of Wine's modules of the same names; winemetal.dll is DXMT's own. The rule comes before the one for the folder. Steve Reid's SHA-1, the packing headers and tl::generator (CC0-1.0) need no notice. llvm-mingw links libc++, libc++abi and libunwind in statically, and the objects of the mingw-w64 runtime that eng/mac/build-dxmt.sh lists from the linker maps and checks against the review of docs/design/forks.md section 9: start-up code, the printf family and gdtoa. Both are components of these modules."
     },
     {
       "path": "wine/aarch64-windows/**",
@@ -283,9 +350,49 @@
         { "package": "CommunityToolkit.Mvvm", "file": "ThirdPartyNotices.txt" }
       ]
     },
+    "DXBCParser": {
+      "texts": [
+        {
+          "upstream": "https://raw.githubusercontent.com/microsoft/D3D12TranslationLayer/81f92db74cfc8d358db7c77d71ee88caab2eef75/LICENSE",
+          "sha256": "903df5512f7d02609fed0c780a9b704f5a3eeb6e4d84ebe42a29845c81899a3c"
+        }
+      ],
+      "note": "DXMT's libs/DXBCParser, whose files name Microsoft and the MIT License without its text; the text is the LICENSE of microsoft/D3D12TranslationLayer, which holds the parser as DxbcParser."
+    },
+    "dxbc-spirv's MD5 and small vector in DXMT": {
+      "texts": [
+        {
+          "upstream": "https://raw.githubusercontent.com/doitsujin/dxbc-spirv/ffb2ce3d07acbeebcc0599a6de97c6972a5cea4e/LICENSE",
+          "sha256": "0f8a5e687bea942a30a8e39b9915294fbe44eca866e71307a9b7083ee0e69ad8"
+        }
+      ],
+      "note": "The files in DXMT's src/util name their source and its MIT license without the text, which is the LICENSE of doitsujin/dxbc-spirv."
+    },
+    "DXMT": {
+      "texts": [
+        { "repository": "external/Paneport-dxmt/LICENSE" },
+        { "repository": "external/Paneport-dxmt/COPYING.LIB" },
+        { "repository": "external/Paneport-dxmt/LICENSE.OLD" }
+      ],
+      "note": "DXMT is under the LGPL-2.1-or-later; LICENSE.OLD is the license of its releases up to v0.80. The source archives of a release hold the fork (C-0003 section 3)."
+    },
+    "DXVK-derived utilities in DXMT": {
+      "texts": [
+        { "repository": "external/Paneport-dxmt/src/util/dxvk.LICENSE" },
+        { "upstream": "https://raw.githubusercontent.com/doitsujin/dxvk/736e80bedeb48a74c882fef0f96745eacd694b4e/LICENSE", "sha256": "a5cb1a6ded7d2d7e92d550ba28edd21be2d1d4044662b399887351023e30ce64" }
+      ],
+      "note": "The zlib license of DXVK, from which parts of DXMT's src/util, the display mode functions of its src/dxgi/dxgi_output.cpp and its Windows type headers in include/native/windows derive. Only src/util holds a license file, so DXVK's own comes with it."
+    },
     "FEX-Emu": {
       "texts": [{ "repository": "external/Paneport-FEX/LICENSE" }],
       "note": "FEX-Emu is MIT-licensed; its license file is that of our fork, which keeps it."
+    },
+    "GUID parser of Alexander Bessonov": {
+      "texts": [
+        { "repository": "external/Paneport-dxmt/src/util/com/com_guid.hpp", "lines": [31, 36] },
+        { "repository": "eng/release/texts/MIT-Alexander-Bessonov.txt" }
+      ],
+      "note": "The notice in DXMT's com_guid.hpp names the author and the MIT license without its terms, so the terms follow from eng/release/texts/MIT-Alexander-Bessonov.txt: the MIT text of LICENSES/MIT.txt with the name that the file gives on its copyright line, as the register row asks."
     },
     "HarfBuzzSharp": {
       "texts": [
@@ -419,6 +526,18 @@
       "texts": [{ "repository": "external/Paneport-wine/libs/lcms2/COPYING" }],
       "note": "The MIT license of Wine's libs/lcms2."
     },
+    "LLVM 15.0.7": {
+      "texts": [
+        { "upstream": "https://raw.githubusercontent.com/llvm/llvm-project/8dfdcc7b7bf66834a761bd8de445840ef68e4d1a/llvm/LICENSE.TXT", "sha256": "8d85c1057d742e597985c7d4e6320b015a9139385cff4cbae06ffc0ebe89afee" },
+        { "upstream": "https://raw.githubusercontent.com/llvm/llvm-project/8dfdcc7b7bf66834a761bd8de445840ef68e4d1a/llvm/lib/Support/COPYRIGHT.regex", "sha256": "0424e57d4303164dc59a8509c20dae0518b853692e5c2b0e98b11816fdbc97c7" },
+        { "upstream": "https://raw.githubusercontent.com/llvm/llvm-project/8dfdcc7b7bf66834a761bd8de445840ef68e4d1a/llvm/lib/Support/regstrlcpy.c", "sha256": "b717e3355fdca040c161a7a179de9db1c9253da6519e60b77a074cbf5f7d423f", "lines": [1, 17] },
+        { "upstream": "https://raw.githubusercontent.com/llvm/llvm-project/8dfdcc7b7bf66834a761bd8de445840ef68e4d1a/llvm/lib/Support/xxhash.cpp", "sha256": "36192f51c165724e49e709ec3ad8d00df6a40fa077a46a78213f0e981ecb052e", "lines": [1, 33] },
+        { "upstream": "https://raw.githubusercontent.com/llvm/llvm-project/8dfdcc7b7bf66834a761bd8de445840ef68e4d1a/llvm/include/llvm/Support/ConvertUTF.h", "sha256": "bf9dd4d0b31bd4df563fe48d17f35706e3a84ec675f38aa3752944c24896283a", "lines": [8, 28] },
+        { "upstream": "https://raw.githubusercontent.com/llvm/llvm-project/8dfdcc7b7bf66834a761bd8de445840ef68e4d1a/llvm/lib/Support/UnicodeNameToCodepointGenerated.cpp", "sha256": "5cf5f0c3e90c98dab65adb594ce69b5eb04ab465ddfa1bad59e8862026b29109", "lines": [16, 63] }
+      ],
+      "release": "llvm-project-15.0.7.src.tar.xz",
+      "note": "The libraries of LLVM 15.0.7 that eng/mac/build-llvm.sh builds from the pinned source release, at the commit of the tag llvmorg-15.0.7. That release, unchanged, is the component's complete source (C-0003 section 3): eng/mac/stage-llvm-source.sh puts it beside the build in the ios job, and the notices say where it is. The further texts are the notices that files of its Support library carry (C-0003 section 6): the regular expression code of Henry Spencer and the University of California, regstrlcpy.c, xxHash, ConvertUTF and the table of Unicode names. BLAKE3, used under CC0-1.0, and the public-domain hashes need no notice."
+    },
     "LLVM's libc++, libc++abi, libunwind and compiler-rt as Wine bundles them": {
       "texts": [
         { "repository": "external/Paneport-wine/libs/c++/LICENSE.TXT" },
@@ -440,13 +559,17 @@
         { "upstream": "https://raw.githubusercontent.com/llvm/llvm-project/392dfff97d29b59d77e5cac6d4b6ef2585fe7117/compiler-rt/LICENSE.TXT", "sha256": "1a8f1058753f1ba890de984e48f0242a3a5c29a6a8f2ed9fd813f36985387e8d" },
         { "upstream": "https://raw.githubusercontent.com/llvm/llvm-project/392dfff97d29b59d77e5cac6d4b6ef2585fe7117/compiler-rt/CREDITS.TXT", "sha256": "a9901f47a089da41e4690682d00ce4cedaa2baf41fedbe79beee366d43ac2461" }
       ],
-      "note": "The runtime libraries that llvm-mingw 20261104 links into Windows-side binaries, at the LLVM commit that its clang names. libarm64ecfex.dll holds parts of libc++abi, as the paths in the log of eng/mac/build-fex.sh show; the other libraries are listed with it, since a notice too many is the accepted way to err. The licenses are Apache-2.0 WITH LLVM-exception and LLVM's legacy NCSA-or-MIT license, used under MIT; they name the contributors that the CREDITS files list. libunwind has no CREDITS file."
+      "note": "The runtime libraries that llvm-mingw 20261104 links into Windows-side binaries, at the LLVM commit that its clang names. libarm64ecfex.dll holds parts of libc++abi, as the paths in the log of eng/mac/build-fex.sh show; DXMT's ARM64X modules link libc++, libc++abi and libunwind statically; the other libraries are listed with it, since a notice too many is the accepted way to err. The licenses are Apache-2.0 WITH LLVM-exception and LLVM's legacy NCSA-or-MIT license, used under MIT; they name the contributors that the CREDITS files list. libunwind has no CREDITS file."
     },
     "mingw-w64 runtime": {
       "texts": [
         { "upstream": "https://raw.githubusercontent.com/mingw-w64/mingw-w64/ee9bd87644156c41072a11ad957d1e11831a72df/COPYING.MinGW-w64-runtime/COPYING.MinGW-w64-runtime.txt", "sha256": "1db8da07b436c68833c0673ffee3d9fcb2526047f3820b81661865dfedc79a1f" }
       ],
-      "note": "The start-up code that llvm-mingw links into the test programs of the device test flavor, from mingw-w64 at the commit that docs/design/forks.md section 9 reviewed. The file holds the \"Overall copyright notice\" and the gdtoa notice, which C-0003 section 6 has a release carry, and the notices of other parts of the runtime; it ships whole, since a notice too many is the accepted way to err. The main app holds none of it: eng/mac/build-fex.sh fails when an object of this runtime is linked into libarm64ecfex.dll, and Wine's modules link none."
+      "note": "The start-up code that llvm-mingw links into the test programs of the device test flavor and into DXMT's ARM64X modules, which also take the printf family and gdtoa, from mingw-w64 at the commit that docs/design/forks.md section 9 reviewed. The file holds the \"Overall copyright notice\" and the gdtoa notice, which C-0003 section 6 has a release carry, and the notices of other parts of the runtime; it ships whole, since a notice too many is the accepted way to err. In the main app only DXMT's modules hold it, and eng/mac/build-dxmt.sh fails on an object that the review does not cover; eng/mac/build-fex.sh fails when an object of this runtime is linked into libarm64ecfex.dll, and Wine's modules link none."
+    },
+    "mingw-w64 DirectX headers (misyltoad/mingw-directx-headers)": {
+      "texts": [{ "repository": "external/Paneport-dxmt/COPYING.LIB" }],
+      "note": "The headers that DXMT compiles against, a submodule of the fork, under the LGPL-2.1, whose text DXMT's COPYING.LIB holds."
     },
     "mpg123": {
       "texts": [

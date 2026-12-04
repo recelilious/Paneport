@@ -1,6 +1,8 @@
 // SPDX-FileCopyrightText: 2026 recelilious and the Paneport contributors
 // SPDX-License-Identifier: MIT
 
+using System.Runtime.InteropServices;
+using System.Text;
 using Xunit;
 
 namespace Paneport.Interop.Tests;
@@ -30,6 +32,7 @@ public sealed class SessionOptionsTests
 
         Assert.Equal(HostArchitecture.X8664, session.Architecture);
         Assert.Empty(session.Environment);
+        Assert.Null(session.ShaderCacheFolder);
         Assert.Null(process.ProgramFolder);
         Assert.Empty(process.Arguments);
         Assert.True(process.CaptureOutput);
@@ -69,6 +72,8 @@ public sealed class SessionOptionsTests
     {
         Assert.Throws<ArgumentException>(() => HostSession.Start(
             new HostSessionOptions { PrefixFolder = "/p\0", RuntimeFolder = "/r" }));
+        Assert.Throws<ArgumentException>(() => HostSession.Start(
+            new HostSessionOptions { PrefixFolder = "/p", RuntimeFolder = "/r", ShaderCacheFolder = "/c\0" }));
     }
 
     [Fact]
@@ -109,5 +114,63 @@ public sealed class SessionOptionsTests
         {
             folder.Delete();
         }
+    }
+
+    // What pp_session_start receives, read by a stand-in while the call runs: the shader cache
+    // folder as a NUL-terminated UTF-8 copy, here with two characters outside ASCII, next to the
+    // other folders, and a null pointer when there is no folder.
+    [Fact]
+    public void TheShaderCacheFolderCrossesAsUtf8()
+    {
+        var folder = "/Caches/Paneport/shaders-" + (char)0x00E9 + (char)0x6F22;
+        byte[]? bytes = null;
+        string? prefix = null;
+        uint size = 0;
+
+        SessionCalls.Start(
+            config =>
+            {
+                bytes = Bytes(config.ShaderCacheFolder);
+                prefix = Marshal.PtrToStringUTF8(config.PrefixFolder);
+                size = config.StructSize;
+                return 0;
+            },
+            1,
+            "/p",
+            "/r",
+            null,
+            folder);
+
+        Assert.Equal(Encoding.UTF8.GetBytes(folder), bytes);
+        Assert.Equal("/p", prefix);
+        Assert.Equal((uint)Marshal.SizeOf<NativeSessionConfig>(), size);
+
+        var none = nint.MaxValue;
+        SessionCalls.Start(
+            config =>
+            {
+                none = config.ShaderCacheFolder;
+                return 0;
+            },
+            1,
+            "/p",
+            "/r",
+            null,
+            null);
+
+        Assert.Equal(0, none);
+    }
+
+    // The bytes before the NUL at a UTF-8 copy.
+    private static byte[] Bytes(nint text)
+    {
+        Assert.NotEqual(0, text);
+        var bytes = new List<byte>();
+        for (var offset = 0; Marshal.ReadByte(text, offset) is var value && value != 0; offset++)
+        {
+            bytes.Add(value);
+        }
+
+        return [.. bytes];
     }
 }

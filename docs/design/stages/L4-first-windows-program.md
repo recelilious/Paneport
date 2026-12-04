@@ -860,7 +860,7 @@ Out: display, input and audio (M5.1, M6.1, M6.2); DXMT (M5.2); 32-bit pieces (M7
       - a pool-mode case that loops the syscall-loop check while a second thread provokes FEX's fault recovery.
     - The next crash with record version 2 and its `symbols/` places the nested and the first program counter.
     - The device's builds have no symbol listing yet: a crash on the iPhone needs `nm` of the `ios` job's frameworks of the same commit.
-- **2026-12-04 (UTC), follow-up on the crash of `threads.exe`'s syscall-loop check, part 2.** Branch `fix/m4-4-thread-control`. Wine `paneport/M4.4-thread-control` from `paneport/M5.2` at 5ffba0e to a5d64f6. The coordinator lifted the one-Wine-PR rule for this fix while #66 waited for a CI round. #66 has since merged, and main is merged in. The main loop ran on Claude Opus 5.5.
+- **2026-12-04 (UTC), follow-up on the crash of `threads.exe`'s syscall-loop check, part 2.** Branch `fix/m4-4-thread-control`. Wine `paneport/M4.4-thread-control` from `paneport/M5.2` at 5ffba0e to fcad92f. The coordinator lifted the one-Wine-PR rule for this fix while #66 waited for a CI round. #66 has since merged, and main is merged in. The main loop ran on Claude Opus 5.5.
   - **Evidence.**
     - Occurrences 7 and 8 of the crash came on main's own code. Occurrence 7 was in single mode: `threads_multiblock_off`, run 1 of 5, exit 0xc0000005, no crash record. Occurrence 8 was in pool mode: the rerun of #69 (run 47263256281, attempt 2), `threads_multiblock_off`, run 4 of 5, signal 11, no result file.
     - Occurrences 5 to 7 exited with 0xc0000005 after Wine's "invalid frame 7ff4ad230008", and none of them wrote a crash record. Each of the three named that same frame address.
@@ -871,6 +871,15 @@ Out: display, input and audio (M5.1, M6.1, M6.2); DXMT (M5.2); 32-bit pieces (M7
   - **Fork commits.**
     - `20bf46a`: an invalid frame also prints the exception's code, flags and address, the unwind's control pc, the unwound context's Rip and Rsp, the emulator stack's limits, and the memory regions of the frame and of Rsp. Every last chance of `NtRaiseException` names the exception and its first two parameters.
     - `a5d64f6`: in single-process mode the slowpath notes that it waits for its frame and raises SIGUSR2 until `usr2_handler` sets it, and ends the app after 256 tries. `usr2_handler` sets the frame only while that wait is noted and no trampoline is on its way. It does not stop the crash: `threads_stress` failed on it as on main's Wine.
+    - `77f7475`, the fix for the cause below:
+      - **Order.** `paneport_interrupt_thread` waits until the suspended thread is neither running nor waiting uninterruptibly in the kernel. It then reads the state and writes the trampoline's, and only after that aborts the system call.
+      - **Retries.** A thread that does not get there in about 100 ms runs for a moment and is suspended again, up to 20 rounds. After that, the interruption stays pending without a trampoline and a warning is logged.
+      - **Two checks that end the app**, each giving the signal stack's range and the sp it saw:
+        - the trampoline's, when Darwin says the thread runs on its signal stack but it stopped outside it;
+        - the fault handler's, when a fault signal's context lies off the signal stack.
+      - **A pending fault at the trampoline's entry.** Such a fault signal is let go once, and the faulting instruction runs again after the interruption.
+      - **Also in this commit:** the slowpath blocks `server_block_set` before it ends the app, and the stage's notice lines are merged.
+    - `fcad92f`: both checks block `server_block_set` before `paneport_fatal`, as section 7 of `single-process-wine.md` requires.
   - **Decisions.**
     - No change for a starting thread without a syscall frame. `spawn_thread` blocks `server_block_set` around `pthread_create`, and the new thread unblocks it only at the end of `init_syscall_frame`, once the frame is set. An interruption before that waits and replays at the unblock.
     - No change for `thread_abort_safely`'s ignored result. It fails only for a thread that is ending, and `thread_get_state` then fails too and takes the existing failure path. Logging there would run while the target is suspended, where the server's thread must take no lock.
@@ -882,13 +891,27 @@ Out: display, input and audio (M5.1, M6.1, M6.2); DXMT (M5.2); 32-bit pieces (M7
     - This branch merges #70's record version 2 and symbol listings, and main with #66.
     - The harness child writes `images.txt`: each loaded image's `__TEXT` range and its name.
     - For a failed case, the runner prints each crash record's summary in the job's log, with the image, offset and `atos` symbol of its pc, link register and first-fault pc.
+  - **The diagnostic round's record** (run 47283840116, on e66ca11, Wine a5d64f6): `threads_stress` failed in run 1 of 3.
+    - **The record.**
+      - Signal 11 with code 2 and fault address 0x108, on a guest thread, inside the guest fault handler.
+      - pc `setup_raise_exception` + 244 and link register + 216 in `ntdll.so`.
+      - The first fault was SIGBUS with `BUS_ADRALN` in FEX's JIT code, which is the stress case's `lock xadd`.
+    - **Mapped by reading.**
+      - On Darwin, `SP_sig` is `uc_mcontext->__ss.__sp`, at offset 0x108 of the machine context. +244 is the store of the exception frame's address into it, after the frame's copies, and `uc_mcontext` was NULL by then.
+      - The exception frame, 0x460 bytes below the faulting sp, had overwritten the kernel's signal context. So the kernel had put the SIGBUS frame on the guest's own stack, not on the signal stack.
+  - **Cause.**
+    - Darwin keeps whether a thread runs on its signal stack as a flag. A delivery sets it, and only the handler's sigreturn clears it.
+    - When the server read a thread's state before the kernel had finished delivering a signal, its write of the trampoline's state undid that delivery. The handler never ran and the flag stayed set.
+    - The thread's next fault signal then came on its own stack.
+    - The kernel side of this is inferred from XNU's design and was not observed. `77f7475`'s checks name the case if it recurs.
   - **Left.**
-    - **The crash is not fixed.** It stays open until `threads_stress` passes.
-    - **Open lead from #73's review**, rated medium: plausible, not verified, and older than this PR.
-      - `paneport_interrupt_thread` calls `thread_abort_safely`, then reads the thread's state and writes the trampoline's.
-      - `thread_suspend` returns once the thread is off its CPU. A thread that the abort woke, or that was preempted inside the kernel, can still run its kernel path between the read and the write: sigreturn's restore, a system call's result or restart, or a new signal frame. The write then puts stale registers back.
-      - A fork commit prepared in the workstation's clone, not pushed yet, waits until the thread is neither running nor waiting uninterruptibly in the kernel. Then it reads and writes, and only after that aborts the system call. The diagnostic round decides whether it goes in.
-    - Before the next pointer move, `single-process-wine.md` section 7 needs the slowpath's wait and the new order of the interruption.
+    - **The crash is not fixed.** It stays open until `threads_stress` passes 3 of 3 on fcad92f.
+    - **One known window stays open.**
+      - A thread that waits interruptibly in a system call reports `TH_STATE_WAITING`, as does a thread stopped at its user boundary.
+      - Its own event, or a signal, can still wake it between the read and the write.
+      - The coordinator accepted this window. If it happens, the two new checks end the app with a named message.
+      - If `threads_stress` still fails, or either check fires, the next step is the structural route: the server interrupts with `pthread_kill(SIGUSR2)`, which needs a change to C-0005 section 4.
+    - **After the 20 rounds,** the pending interruption is delivered only by the thread's next SIGUSR2: its next interruption, or `syscall_dispatcher_return_slowpath`.
     - The clone of the Wine fork on the workstation is deleted when the fork work ends.
 
 ## M4.5 Shared user data for x86-64 guests

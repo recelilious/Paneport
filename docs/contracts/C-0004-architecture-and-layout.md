@@ -159,6 +159,16 @@ All paths are inside the app container.
 
 **Open item for recelilious.** Save files inside the prefixes are not backed up. Until cloud saves work (C-0007 section 7), the app tells the user so and offers to export a prefix's user folder to `Documents/`. Whether that is enough is recelilious's decision.
 
+## Proposed changes for 1.4
+
+**Not yet accepted.** Version 1.3 above stays binding until recelilious approves these changes. They come from stage M6.3, the memory governor and file-backed tier.
+
+The file-backed tier keeps large guest allocations in a shared mapping of a file, because the pages of such a mapping are reported not to count against the memory limit ([process_and_memory_model.md](../research/process_and_memory_model.md) Q6; not yet verified on device). Section 4 lists no such file. The proposal puts it in `Library/Caches/Paneport/`, which is not backed up, and has the host unlink it as soon as it is created, so that no file remains after the app's process ends, however it ends. While a session runs, the pages written to the file can take free space on the device. The tier is not built yet; its code merges only after this change is accepted, and it stays off until a device check confirms its accounting.
+
+1. **Section 4, the row of `Library/Caches/Paneport/`.** Replace "Shader caches, logs and crash records that iOS may purge." with "Shader caches, logs and crash records that iOS may purge. Also the backing file of the file-backed memory tier, which the host unlinks as soon as it creates it, so that no file remains after the process ends."
+
+2. **Change log.** On acceptance, add a row for 1.4, dated the day of acceptance, with the notes "Accepted by recelilious. Comes from stage M6.3. Section 4: `Library/Caches/Paneport/` also holds the unlinked backing file of the file-backed memory tier."
+
 ## Change log
 
 | Version | Date | Notes |

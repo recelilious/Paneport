@@ -151,6 +151,23 @@ public sealed class DiagnosticsSectionsTests
     }
 
     [Fact]
+    public async Task AVersion2RecordShowsTheLinkRegisterAndTheFirstFault()
+    {
+        var files = new FakeFileSystem();
+        files.SetContent(
+            "/caches/crash-record.bin",
+            CrashRecordBytes.Build(version: 2, linkRegister: 0x10, firstSignal: 11, firstCode: 2, firstFaultAddress: 0x20, firstProgramCounter: 0x30));
+        var fakes = new FakeServices { CrashRecords = new CrashRecordStore("/caches", files, new RecordingLog()) };
+        await fakes.CrashRecords.ReadAtLaunchAsync(TestContext.Current.CancellationToken);
+        var page = new DiagnosticsViewModel(fakes.Host, fakes.ToDiagnosticsSources(), fakes.Log);
+
+        Assert.Contains(new DiagnosticsRow("Link register", "0x0000000000000010"), page.CrashRecordRows);
+        Assert.Contains(new DiagnosticsRow("First fault signal", "SIGSEGV, code 2"), page.CrashRecordRows);
+        Assert.Contains(new DiagnosticsRow("First fault address", "0x0000000000000020"), page.CrashRecordRows);
+        Assert.Contains(new DiagnosticsRow("First fault program counter", "0x0000000000000030"), page.CrashRecordRows);
+    }
+
+    [Fact]
     public async Task AMalformedRecordSaysWhy()
     {
         var files = new FakeFileSystem();
@@ -162,7 +179,7 @@ public sealed class DiagnosticsSectionsTests
 
         Assert.True(page.HasCrashRecord);
         Assert.Equal(
-            "A crash record was found, but it is malformed: The file has 3 bytes; a crash record has exactly 128.",
+            "A crash record was found, but it is malformed: The file has 3 bytes; a crash record has 128 or 160.",
             page.CrashRecordSummary);
     }
 

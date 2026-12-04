@@ -26,12 +26,12 @@ Back to the [development plan](../development-plan.md).
 | S6.2.3 | Endpoints | Small | Planned | | |
 | S6.2.4 | Tone test program | Small | Planned | | |
 | S6.2.5 | XAudio2 path | Small | Planned | | |
-| M6.3 | Memory governor and file-backed tier | Medium | In progress | `feat/m6-3-memory-governor` | 2026-12-04 |
-| S6.3.1 | Limit sampler | Small | Done | `feat/m6-3-memory-governor` | 2026-12-04 |
-| S6.3.2 | Reported physical memory | Small | In progress | `feat/m6-3-memory-governor` | 2026-12-04 |
+| M6.3 | Memory governor and file-backed tier | Medium | In progress | [#71](https://github.com/recelilious/Paneport/pull/71) | 2026-12-04 |
+| S6.3.1 | Limit sampler | Small | Done | [#71](https://github.com/recelilious/Paneport/pull/71) | 2026-12-04 |
+| S6.3.2 | Reported physical memory | Small | In progress | [#71](https://github.com/recelilious/Paneport/pull/71) | 2026-12-04 |
 | S6.3.3 | File-backed tier | Small | Planned | | |
-| S6.3.4 | Governor policy | Small | Done | `feat/m6-3-memory-governor` | 2026-12-04 |
-| S6.3.5 | Pressure and thermal events | Small | Done | `feat/m6-3-memory-governor` | 2026-12-04 |
+| S6.3.4 | Governor policy | Small | Done | [#71](https://github.com/recelilious/Paneport/pull/71) | 2026-12-04 |
+| S6.3.5 | Pressure and thermal events | Small | Done | [#71](https://github.com/recelilious/Paneport/pull/71) | 2026-12-04 |
 | M6.4 | Compatibility database core | Medium | Done | [#11](https://github.com/recelilious/Paneport/pull/11) | 2026-11-01 |
 | S6.4.1 | Title schema | Small | Done | [#11](https://github.com/recelilious/Paneport/pull/11) | 2026-11-01 |
 | S6.4.2 | Typed model and loader | Small | Done | [#11](https://github.com/recelilious/Paneport/pull/11) | 2026-11-01 |
@@ -379,7 +379,7 @@ Out:
 
 - S9.1.1 ([L9 brief](L9-first-release.md), M9.1 session log of 2026-11-19): every file that this stage adds to the bundle needs a rule in `eng/release/bundle-components.json`, or the `ios` job warns, and a rule for a new component needs its texts there, such as a fork's license files as `{ "repository": "external/..." }`, or the job fails; a new NuGet package of the app needs a row of `eng/license-map.json` and texts too. `licenses/` at the root of the bundle belongs to the notices generator (`docs/design/release-engineering.md` sections 1 and 5).
 - M9.1 ([L9 brief](L9-first-release.md), session log of 2026-11-23): the `release` job of `.github/workflows/release.yml` builds the main app with the steps of the `ios` job, the Wine runtime of M4.4 included since 2026-12-03. A stage that puts into the bundle files that a build step makes, such as the libraries of a fork or the Dock host, adds that step to both jobs in the same change. Both jobs run the full package scan on what ships: no debug symbols, no path of the job's checkout, no file of a kind that C-0009 section 4 excludes, and a reviewed entry in `eng/release/scan-allowlist.json` for every other hit (`docs/design/release-engineering.md` section 9).
-- M6.3 ([M6.3 brief](#m63-memory-governor-and-file-backed-tier), session log of 2026-12-04): one draft of C-0005 1.3, which waits for recelilious's review, adds to section 3 both what this stage needs (the fork reads whether audio is active) and what M6.3 needs, so that this stage drafts no second version. The interface's minor version 10 is M6.3's.
+- M6.3 ([M6.3 brief](#m63-memory-governor-and-file-backed-tier), session log of 2026-12-04): one draft of C-0005 1.3, which waits for recelilious's review, adds to section 3 both what this stage needs (the fork reads whether audio is active and hears of its changes) and what M6.3 needs, so that this stage drafts no second version. The interface's minor version 10 is M6.3's.
 
 **Session log.**
 
@@ -487,10 +487,10 @@ Out:
 
 **Session log.**
 
-- **2026-12-04 (UTC), first session.** Branch `feat/m6-3-memory-governor`. M4.4, the dependency, was Done. The coordinating session limited this session to the host-only work, because M5.2 (#66) holds the one Wine-fork slot.
+- **2026-12-04 (UTC), first session.** Branch `feat/m6-3-memory-governor`, pull request [#71](https://github.com/recelilious/Paneport/pull/71). M4.4, the dependency, was Done. The coordinating session limited this session to the host-only work, because M5.2 (#66) holds the one Wine-fork slot.
   - **Done.** S6.3.1, S6.3.4 and S6.3.5, and the host side of S6.3.2 (the formula, fixed at `pp_session_start`, with its CTest), with the design in `docs/design/memory.md`. Interface version 1.10; M5.2 takes 9.
   - The brief's open questions: the host does not wait for Game Mode before it fixes the physical memory size, and the launch check does instead (`memory.md` sections 3 and 6). iOS's memory pressure is used too, through a libdispatch memory pressure source (section 4); not yet verified on device.
-  - **Contract changes, drafted and not pushed**, for recelilious's review: C-0005 1.3 (section 3: the fork reads the derived memory size and the memory available, obtains file-backed memory for large commits and gives it back, and reads whether audio is active) and C-0004 1.4 (the tier's unlinked backing file in `Library/Caches/Paneport/`).
+  - **Contract changes, drafted and not pushed**, for recelilious's review: C-0005 1.3 (section 3: the fork reads the derived memory size and the memory available, obtains file-backed memory for large commits and gives it back, and reads whether audio is active and hears of its changes) and C-0004 1.4 (the tier's unlinked backing file in `Library/Caches/Paneport/`). They are on the local branches `contract/c-0005-memory-and-audio` and `contract/c-0004-tier-backing-file`.
   - **Left, waiting for the Wine fork** (a clone needs recelilious's approval) **and for C-0005 1.3:** the report of S6.3.2 in the fork with its harness case and memory report program, and S6.3.3's hook in `dlls/ntdll/unix/virtual.c`.
   - **Left otherwise:** the host side of the file-backed tier (S6.3.3), which also waits for C-0004 1.4; the memory developer screen with the tier canary in `tests/device/`; the tier allocation program. Nothing is verified on a device.
   - Paneport.Core owns no cache worth releasing yet; `MemoryWatch.ReleaseRequested` is where one subscribes.

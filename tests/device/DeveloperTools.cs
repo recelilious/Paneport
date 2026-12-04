@@ -180,9 +180,7 @@ internal static class DeveloperTools
 
     private static string DescribeMemory(MemoryStatus status) => string.Create(
         CultureInfo.InvariantCulture,
-        $"Limit {Mib(status.Budget.LimitBytes)} MiB, available {Mib(status.Budget.AvailableBytes)} MiB, footprint {Mib(status.Budget.FootprintBytes)} MiB, peak {Mib(status.PeakFootprintBytes)} MiB, highest limit {Mib(status.HighestLimitBytes)} MiB.
-Game Mode level: {(status.Budget.GameModeLevelReached ? "reached" : "not reached")}. Thermal state: {status.Thermal}. Pressure: {status.Pressure}.
-JIT pool {Mib(status.JitPoolBytes)} MiB; physical memory reported to Windows {Mib(status.PhysicalMemoryBytes)} MiB.");
+        $"Limit {Mib(status.Budget.LimitBytes)} MiB, available {Mib(status.Budget.AvailableBytes)} MiB, footprint {Mib(status.Budget.FootprintBytes)} MiB, peak {Mib(status.PeakFootprintBytes)} MiB, highest limit {Mib(status.HighestLimitBytes)} MiB.\nGame Mode level: {(status.Budget.GameModeLevelReached ? "reached" : "not reached")}. Thermal state: {status.Thermal}. Pressure: {status.Pressure}.\nJIT pool {Mib(status.JitPoolBytes)} MiB; physical memory reported to Windows {Mib(status.PhysicalMemoryBytes)} MiB.");
 
     private static string DescribeCanary(TierCanaryResult result) => string.Create(
         CultureInfo.InvariantCulture,

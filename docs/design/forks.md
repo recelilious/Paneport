@@ -181,7 +181,7 @@ The `ios` job builds the forks (C-0011 section 4). In this stage it runs their f
 2. Wine's `configure` for the macOS host with the PE architectures that the FEX wiki gives, `--enable-archs=arm64ec,aarch64,i386`, with llvm-mingw as the PE compiler, then Wine's build tools (`make __tooldeps__`).
 3. From the same Wine build, the i386 import libraries and `winecrt0` that DXMT's build looks for.
 4. FEX's CMake configuration for `arm64ec-w64-mingw32`, with FEX's MinGW toolchain file.
-5. DXMT's Meson setup for its 32-bit PE side, against that Wine build. The ARM64EC setup also compiles DXMT's shader converter for the Mac, which needs LLVM 15 with its headers and static libraries; M5.2 pinned that LLVM, whose libraries the draft of C-0003 1.12 registers (plan section 8), and `eng/mac/build-dxmt.sh` now builds both sides ([graphics-dxmt.md](graphics-dxmt.md)).
+5. DXMT's Meson setup for its 32-bit PE side, against that Wine build. The ARM64EC setup also compiles DXMT's shader converter for the Mac, which needs LLVM 15 with its headers and static libraries; M5.2 pinned that LLVM, whose libraries C-0003 1.12 registers (plan section 8), and `eng/mac/build-dxmt.sh` now builds both sides ([graphics-dxmt.md](graphics-dxmt.md)).
 
 Each step passes when it exits with 0. None of them builds a module that ships; building the forks for real starts with M4.2.
 

@@ -24,4 +24,11 @@
 // means that no reading exists. Pure; any thread.
 uint64_t pp_physical_memory_from_limit(uint64_t limit_bytes);
 
+// Returns the part of the reported size that Windows reports as available, in bytes: the reported
+// size less the app's footprint, so that what Windows sees in use is the footprint, and never more
+// than the memory still available; 0 when the footprint fills the reported size, and when the
+// reported size is 0. Pure; any thread.
+uint64_t pp_physical_memory_available(uint64_t physical_memory_bytes, uint64_t footprint_bytes,
+                                      uint64_t available_bytes);
+
 #endif // PANEPORT_HOST_GOVERNOR_PHYSICAL_MEMORY_H

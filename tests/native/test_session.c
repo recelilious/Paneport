@@ -1073,6 +1073,48 @@ static void session_fixes_the_memory_it_reports(void) {
     stop_host();
 }
 
+// Reads the memory through the fake fork's bridge.
+static pp_wine_memory_t fork_memory(const fixture_t *fixture) {
+    void *module = dlopen(fixture->library, RTLD_NOW | RTLD_NOLOAD);
+    PP_CHECK(module != NULL);
+    void *symbol = dlsym(module, "fake_fork_read_memory");
+    PP_CHECK(symbol != NULL);
+    int (*read_memory)(pp_wine_memory_t *) = NULL;
+    memcpy((void *)&read_memory, (const void *)&symbol, sizeof read_memory);
+    pp_wine_memory_t memory = {.struct_size = (uint32_t)sizeof(pp_wine_memory_t)};
+    PP_CHECK_EQUAL(read_memory(&memory), PP_WINE_OK);
+    PP_CHECK_EQUAL(dlclose(module), 0);
+    return memory;
+}
+
+// The fork reads through the bridge the size that the session fixed, and, at each reading, what
+// the budget leaves of it and the limit (S6.3.2, C-0005 section 3). The tier is off.
+static void fork_reads_the_memory_it_reports(void) {
+    const uint64_t mib = UINT64_C(1024) * 1024U;
+    fixture_t fixture;
+    make_fixture(&fixture);
+    start_host();
+    // A limit of 6,144 MiB, of which the app holds 1,144 MiB.
+    PP_CHECK_EQUAL(pp_test_set_memory_stub(5000U * mib, 1144U * mib), PP_OK);
+    start_session(&fixture, NULL);
+    pp_wine_memory_t memory = fork_memory(&fixture);
+    PP_CHECK_EQUAL(memory.physical_memory_bytes, 5632U * mib);
+    PP_CHECK_EQUAL(memory.available_physical_bytes, 4488U * mib);
+    PP_CHECK_EQUAL(memory.limit_bytes, 6144U * mib);
+    PP_CHECK_EQUAL(memory.available_bytes, 5000U * mib);
+
+    // The size stays; what is available follows the budget.
+    PP_CHECK_EQUAL(pp_test_set_memory_stub(3000U * mib, 2000U * mib), PP_OK);
+    memory = fork_memory(&fixture);
+    PP_CHECK_EQUAL(memory.physical_memory_bytes, 5632U * mib);
+    PP_CHECK_EQUAL(memory.available_physical_bytes, 3000U * mib);
+    PP_CHECK_EQUAL(memory.limit_bytes, 5000U * mib);
+    PP_CHECK_EQUAL(memory.available_bytes, 3000U * mib);
+
+    PP_CHECK_EQUAL(call_fake(&fixture, "fake_fork_memory_argument_checks"), 1);
+    stop_host();
+}
+
 // The fork receives exactly the registry's regions through the bridge's get_jit_pool (C-0005
 // section 3, C-0006 section 3): the same number, and for each the addresses of both views and
 // the size, in the registry's order.
@@ -1501,6 +1543,7 @@ int main(int argc, char **argv) {
         {"late_start_check_ends_the_process", late_start_check_ends_the_process},
         {"start_accepts_the_providers_ready_state", start_accepts_the_providers_ready_state},
         {"session_fixes_the_memory_it_reports", session_fixes_the_memory_it_reports},
+        {"fork_reads_the_memory_it_reports", fork_reads_the_memory_it_reports},
         {"fork_receives_the_pools_regions", fork_receives_the_pools_regions},
         {"fork_receives_no_region_without_a_pool", fork_receives_no_region_without_a_pool},
         {"shutdown_refused_while_a_session_runs", shutdown_refused_while_a_session_runs},

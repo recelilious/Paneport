@@ -107,6 +107,7 @@ C-0005 section 5 asks that every struct's size and member offsets match between 
 - **S4.0.1** did this: the public API of the session group, `HostSession` with its options, states and event kinds, over `SessionCalls`, and `HostException.Process`. No binding, struct or host function changed. The console of S4.0.2 uses it through the adapter of `tests/device` ([the L4 brief](stages/L4-first-windows-program.md)).
 - **M6.3** did this: the bindings of version 1.10, the governor's status and timeline with `NativeMemoryStatus` and `NativeMemorySample` in `ManagedLayouts`, `HostMemory`, and the two test exports of its stubs; `MemoryBindingTests` runs them against the library ([memory.md](memory.md) section 8).
 - **M5.1** did this: the bindings of version 1.8, the display group, with `NativeDisplaySize` in `ManagedLayouts`, the public `HostDisplay` and `HostDisplaySize`, and the status code `HostStatus.NoDisplay`; the layer crosses as a `nint`, which the app takes from its `CAMetalLayer`.
+- **M6.3** did this too, in its second session: the bindings of version 1.11, `HostTestExports.RunMemoryTierCanary` with the public `TierCanaryResult` and its verdict, and `NativeTierCanary` in `ManagedLayouts`, for the device test flavor's memory page. The tier's other three test exports have no binding, since only the runtime harness calls them ([memory.md](memory.md) section 9).
 - **Later groups** add their bindings here with their functions, their structs with their measurements in `ManagedLayouts`, and their event kinds.
 
 ## 10. Sources

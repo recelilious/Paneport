@@ -5,6 +5,7 @@ using System.Globalization;
 using System.Security.Cryptography;
 using Paneport.Core.Hosting;
 using Paneport.Core.Logging;
+using Paneport.Core.Memory;
 using Paneport.Interop;
 using Paneport.IOS;
 
@@ -19,6 +20,11 @@ internal static class DeveloperTools
     public const string TestItemKey = "developer-test-item";
 
     private const int TestItemLength = 32;
+
+    // What the memory page's canary writes through the memory tier: 512 MiB, the L6 brief's size.
+    private const ulong TierCanaryBytes = 512UL * Mebibyte;
+
+    private const ulong Mebibyte = 1024 * 1024;
 
     private static readonly TimeSpan s_mapLimit = TimeSpan.FromSeconds(10);
 
@@ -151,6 +157,36 @@ internal static class DeveloperTools
             _ => string.Create(CultureInfo.InvariantCulture, $"WRONG VALUE: a routine of probe {probe} returned {detail}."),
         };
     }
+
+    // The memory page of M6.3 (docs/design/memory.md sections 2 and 9): what the governor reads
+    // now, and the canary of the memory tier, which writes 512 MiB through the tier's file and
+    // reports how much the footprint grew. The tier is meant to keep that growth small, which is
+    // not yet verified on device; the page's verdict is what decides whether the tier may be
+    // turned on. The canary needs no session and must not run beside one.
+    public static DeveloperToolViewModel Memory(IRuntimeHost host, string cachesFolder, ILog log) => new(
+        "Memory",
+        "Shows the memory limit, the footprint, its peak, the Game Mode flag and the thermal state, and runs the memory tier's canary: 512 MiB written through the tier, read back and given back, with the footprint before, filled and after. Not yet verified on device: the canary passes when the footprint grows by less than an eighth of what was written. Run it with no session running.",
+        [
+            new DeveloperAction("Read the memory status", _ => Task.FromResult(DescribeMemory(host.GetMemoryStatus()))),
+            new DeveloperAction("Run the tier canary", async cancellationToken =>
+            {
+                var folder = Path.Combine(cachesFolder, "tier-canary");
+                Directory.CreateDirectory(folder);
+                var result = await Task.Run(() => HostTestExports.RunMemoryTierCanary(folder, TierCanaryBytes), cancellationToken);
+                return DescribeCanary(result);
+            }),
+        ],
+        log);
+
+    private static string DescribeMemory(MemoryStatus status) => string.Create(
+        CultureInfo.InvariantCulture,
+        $"Limit {Mib(status.Budget.LimitBytes)} MiB, available {Mib(status.Budget.AvailableBytes)} MiB, footprint {Mib(status.Budget.FootprintBytes)} MiB, peak {Mib(status.PeakFootprintBytes)} MiB, highest limit {Mib(status.HighestLimitBytes)} MiB.\nGame Mode level: {(status.Budget.GameModeLevelReached ? "reached" : "not reached")}. Thermal state: {status.Thermal}. Pressure: {status.Pressure}.\nJIT pool {Mib(status.JitPoolBytes)} MiB; physical memory reported to Windows {Mib(status.PhysicalMemoryBytes)} MiB.");
+
+    private static string DescribeCanary(TierCanaryResult result) => string.Create(
+        CultureInfo.InvariantCulture,
+        $"{(result.Passed ? "PASS" : "FAIL")}: {Mib(result.Bytes)} MiB in {result.Commits} commits; the footprint grew by {Mib(result.FootprintGrowthBytes)} MiB (from {Mib(result.FootprintBeforeBytes)} to {Mib(result.FootprintFilledBytes)}, {Mib(result.FootprintAfterBytes)} after); the file took {Mib(result.AllocatedBytes)} MiB; {result.MismatchedPages} pages did not read back; {Mib(result.MappedAfterBytes)} MiB stayed in the tier. Not yet verified on device.");
+
+    private static ulong Mib(ulong bytes) => bytes / Mebibyte;
 
     // The self-test of the JIT code pool (docs/design/jit.md section 7.1): the host writes a small
     // routine of its own into the first page of every region, runs it from the executable view and

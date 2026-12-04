@@ -3,7 +3,7 @@
 
 // S6.3.3: the host's side of the file-backed tier. Commits read back what was written, pages
 // given back become inaccessible reserved memory and free their blocks, and the counters return
-// to zero.
+// to zero. The test exports of version 1.11 open, read and close it, and run its canary.
 
 #include <signal.h>
 #include <stdatomic.h>
@@ -12,6 +12,7 @@
 #include <sys/mman.h>
 #include <unistd.h>
 
+#include "paneport/testing.h"
 #include "paneport/wine_bridge.h"
 #include "signals/signals.h"
 #include "test_support.h"
@@ -279,6 +280,89 @@ static void commits_from_many_threads(void) {
     close_tier(&test);
 }
 
+// The test exports open, read and close the tier as the runtime harness does, and a tier opened
+// with a reserve that no volume keeps refuses every commit.
+static void exports_open_read_and_close(void) {
+    char folder[64];
+    pp_make_folder(folder, sizeof folder);
+    void *range = mmap(NULL, (size_t)(2U * MIB), PROT_NONE, MAP_PRIVATE | MAP_ANON, -1, 0);
+    PP_CHECK(range != MAP_FAILED);
+    const uint64_t base = (uint64_t)(uintptr_t)range;
+    PP_CHECK_EQUAL(pp_test_memory_tier_open(NULL, 0U), PP_E_INVALID_ARGUMENT);
+    PP_CHECK_EQUAL(pp_test_memory_tier_open(folder, 0U), PP_OK);
+    PP_CHECK_EQUAL(pp_test_memory_tier_open(folder, 0U), PP_E_BUSY);
+    PP_CHECK_EQUAL(pp_tier_map(base, 2U * MIB), PP_OK);
+
+    uint64_t mapped = 0U;
+    uint32_t commits = 0U;
+    uint32_t refused = 1U;
+    uint32_t punch_failures = 1U;
+    PP_CHECK_EQUAL(pp_test_memory_tier_read(&mapped, &commits, &refused, &punch_failures), PP_OK);
+    PP_CHECK_EQUAL(mapped, 2U * MIB);
+    PP_CHECK_EQUAL(commits, 1U);
+    PP_CHECK_EQUAL(refused, 0U);
+    PP_CHECK_EQUAL(punch_failures, 0U);
+    PP_CHECK_EQUAL(pp_test_memory_tier_read(NULL, NULL, NULL, NULL), PP_OK);
+
+    // Closing gives the pages back and zeroes the counters, and a second close does nothing.
+    PP_CHECK_EQUAL(pp_test_memory_tier_close(), PP_OK);
+    PP_CHECK_EQUAL(pp_test_memory_tier_read(&mapped, &commits, NULL, NULL), PP_OK);
+    PP_CHECK_EQUAL(mapped, 0U);
+    PP_CHECK_EQUAL(commits, 0U);
+    PP_CHECK_EQUAL(pp_test_memory_tier_close(), PP_OK);
+
+    PP_CHECK_EQUAL(pp_test_memory_tier_open(folder, UINT64_MAX), PP_OK);
+    PP_CHECK_EQUAL(pp_tier_map(base, 2U * MIB), PP_E_OUT_OF_MEMORY);
+    PP_CHECK_EQUAL(pp_test_memory_tier_read(&mapped, &commits, &refused, NULL), PP_OK);
+    PP_CHECK_EQUAL(mapped, 0U);
+    PP_CHECK_EQUAL(refused, 1U);
+    PP_CHECK_EQUAL(pp_test_memory_tier_close(), PP_OK);
+    PP_CHECK_EQUAL(munmap(range, (size_t)(2U * MIB)), 0);
+    PP_CHECK_EQUAL(rmdir(folder), 0);
+}
+
+// The canary writes through the tier in commits of 64 MiB at most, reads every page back, gives
+// everything back and closes the tier, so that it can run again.
+static void canary_reads_back(void) {
+    char folder[64];
+    pp_make_folder(folder, sizeof folder);
+    pp_test_memory_tier_canary_t result = {.struct_size = (uint32_t)sizeof result};
+    PP_CHECK_EQUAL(pp_test_memory_tier_canary(folder, 72U * MIB, &result), PP_OK);
+    PP_CHECK_EQUAL(result.struct_size, sizeof result);
+    PP_CHECK_EQUAL(result.commits, 2U);
+    PP_CHECK_EQUAL(result.bytes, 72U * MIB);
+    PP_CHECK_EQUAL(result.mismatched_pages, 0U);
+    PP_CHECK_EQUAL(result.mapped_after_bytes, 0U);
+    PP_CHECK(result.footprint_before_bytes > 0U);
+    PP_CHECK(result.footprint_filled_bytes > 0U);
+    PP_CHECK(result.footprint_after_bytes > 0U);
+    PP_CHECK_EQUAL(stats_now().mapped_bytes, 0U);
+
+    PP_CHECK_EQUAL(pp_test_memory_tier_canary(folder, MIB, &result), PP_OK);
+    PP_CHECK_EQUAL(result.commits, 1U);
+    PP_CHECK_EQUAL(result.mismatched_pages, 0U);
+    PP_CHECK_EQUAL(rmdir(folder), 0);
+}
+
+// The canary refuses what it cannot run, and a tier that is open already.
+static void canary_refusals(void) {
+    char folder[64];
+    pp_make_folder(folder, sizeof folder);
+    pp_test_memory_tier_canary_t result = {.struct_size = (uint32_t)sizeof result};
+    PP_CHECK_EQUAL(pp_test_memory_tier_canary(NULL, MIB, &result), PP_E_INVALID_ARGUMENT);
+    PP_CHECK_EQUAL(pp_test_memory_tier_canary(folder, MIB, NULL), PP_E_INVALID_ARGUMENT);
+    PP_CHECK_EQUAL(pp_test_memory_tier_canary(folder, 0U, &result), PP_E_INVALID_ARGUMENT);
+    PP_CHECK_EQUAL(pp_test_memory_tier_canary(folder, MIB + 4096U, &result), PP_E_INVALID_ARGUMENT);
+    PP_CHECK_EQUAL(pp_test_memory_tier_canary(folder, 8192U * MIB, &result), PP_E_INVALID_ARGUMENT);
+    pp_test_memory_tier_canary_t small = {.struct_size = (uint32_t)sizeof small - 1U};
+    PP_CHECK_EQUAL(pp_test_memory_tier_canary(folder, MIB, &small), PP_E_INVALID_ARGUMENT);
+
+    PP_CHECK_EQUAL(pp_tier_open(folder, 0U), PP_OK);
+    PP_CHECK_EQUAL(pp_test_memory_tier_canary(folder, MIB, &result), PP_E_BUSY);
+    pp_tier_close();
+    PP_CHECK_EQUAL(rmdir(folder), 0);
+}
+
 int main(int argc, char **argv) {
     static const pp_test_case_t cases[] = {
         {"file_is_unlinked", file_is_unlinked},
@@ -288,6 +372,9 @@ int main(int argc, char **argv) {
         {"released_pages_fault_to_the_guest", released_pages_fault_to_the_guest},
         {"refusals", refusals},
         {"commits_from_many_threads", commits_from_many_threads},
+        {"exports_open_read_and_close", exports_open_read_and_close},
+        {"canary_reads_back", canary_reads_back},
+        {"canary_refusals", canary_refusals},
     };
     return pp_run_case(argc, argv, cases, PP_CASE_COUNT(cases));
 }

@@ -413,6 +413,76 @@ static void images_and_shader_cache_refused(void) {
         "twice");
 }
 
+#define PP_TAIL_PROGRAM "\"timeout_seconds\": 60, \"exit_code\": 0, \"expected\": \"a.txt\"}"
+
+// S6.3.2 and S6.3.3: the memory stub of a case, and what it does with the memory tier.
+static void memory_members(void) {
+    pp_case_t result;
+    char error[256] = "";
+    PP_CHECK(parse("{\"program\": \"memory.exe\", \"memory\": {\"available_mib\": 5000, "
+                   "\"footprint_mib\": 1144}, " PP_TAIL_PROGRAM,
+                   &result, error, sizeof error));
+    PP_CHECK(result.has_memory);
+    PP_CHECK_EQUAL(result.memory_available_mib, 5000);
+    PP_CHECK_EQUAL(result.memory_footprint_mib, 1144);
+    PP_CHECK_EQUAL(result.memory_tier, PP_CASE_TIER_OFF);
+    PP_CHECK(pp_case_needs_session(&result));
+    PP_CHECK(!pp_case_needs_pool(&result));
+    pp_case_free(&result);
+    PP_CHECK(parse("{\"program\": \"tier.exe\", \"memory_tier\": \"on\", " PP_TAIL_PROGRAM, &result,
+                   error, sizeof error));
+    PP_CHECK(!result.has_memory);
+    PP_CHECK_EQUAL(result.memory_tier, PP_CASE_TIER_ON);
+    PP_CHECK(pp_case_needs_pool(&result));
+    PP_CHECK(!pp_case_needs_session(&result));
+    pp_case_free(&result);
+    PP_CHECK(parse("{\"program\": \"tier.exe\", \"memory_tier\": \"refuse\", \"memory\": "
+                   "{\"footprint_mib\": 0, \"available_mib\": 1}, " PP_TAIL_PROGRAM,
+                   &result, error, sizeof error));
+    PP_CHECK_EQUAL(result.memory_tier, PP_CASE_TIER_REFUSE);
+    PP_CHECK_EQUAL(result.memory_available_mib, 1);
+    PP_CHECK_EQUAL(result.memory_footprint_mib, 0);
+    PP_CHECK(pp_case_needs_pool(&result));
+    PP_CHECK(pp_case_needs_session(&result));
+    pp_case_free(&result);
+    PP_CHECK(parse("{\"program\": \"a.exe\", " PP_TAIL_PROGRAM, &result, error, sizeof error));
+    PP_CHECK(!result.has_memory);
+    PP_CHECK_EQUAL(result.memory_tier, PP_CASE_TIER_OFF);
+    PP_CHECK(!pp_case_needs_session(&result));
+    pp_case_free(&result);
+}
+
+static void memory_members_refused(void) {
+    refused("{\"program\": \"a.exe\", \"memory\": {\"available_mib\": 0, "
+            "\"footprint_mib\": 1}, " PP_TAIL_PROGRAM,
+            "from 1 to 65536");
+    refused("{\"program\": \"a.exe\", \"memory\": {\"available_mib\": 1, "
+            "\"footprint_mib\": 65537}, " PP_TAIL_PROGRAM,
+            "from 0 to 65536");
+    refused("{\"program\": \"a.exe\", \"memory\": {\"available_mib\": 1}, " PP_TAIL_PROGRAM,
+            "needs available_mib and footprint_mib");
+    refused("{\"program\": \"a.exe\", \"memory\": {\"available_mib\": 1, "
+            "\"available_mib\": 1}, " PP_TAIL_PROGRAM,
+            "twice");
+    refused("{\"program\": \"a.exe\", \"memory\": {\"limit_mib\": 1}, " PP_TAIL_PROGRAM,
+            "has available_mib and footprint_mib");
+    refused("{\"program\": \"a.exe\", \"memory\": [1, 2], " PP_TAIL_PROGRAM, "is an object");
+    refused("{\"program\": \"a.exe\", \"memory\": {\"available_mib\": 1, \"footprint_mib\": 1}, "
+            "\"memory\": {\"available_mib\": 1, \"footprint_mib\": 1}, " PP_TAIL_PROGRAM,
+            "twice");
+    refused("{\"program\": \"a.exe\", \"memory_tier\": \"off\", " PP_TAIL_PROGRAM,
+            "must be on or refuse");
+    refused("{\"program\": \"a.exe\", \"memory_tier\": true, " PP_TAIL_PROGRAM, "string");
+    refused("{\"program\": \"a.exe\", \"memory_tier\": \"on\", \"memory_tier\": "
+            "\"on\", " PP_TAIL_PROGRAM,
+            "twice");
+    refused("{\"session\": \"start_stop\", \"timeout_seconds\": 5, \"memory\": "
+            "{\"available_mib\": 1, \"footprint_mib\": 1}}",
+            "runs no program");
+    refused("{\"session\": \"start_stop\", \"timeout_seconds\": 5, \"memory_tier\": \"on\"}",
+            "runs no program");
+}
+
 static void malformed(void) {
     refused("[]", "object");
     refused("{\"program\": \"a.exe\",}", "string");
@@ -450,6 +520,8 @@ int main(int argc, char **argv) {
         {"displays", displays},
         {"images_and_shader_cache", images_and_shader_cache},
         {"images_and_shader_cache_refused", images_and_shader_cache_refused},
+        {"memory_members", memory_members},
+        {"memory_members_refused", memory_members_refused},
         {"malformed", malformed},
         {"error_names_the_line", error_names_the_line},
     };

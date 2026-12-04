@@ -298,4 +298,29 @@ public static unsafe class HostTestExports
         HostCalls.Check(NativeMethods.TestLogAddressMap(limit, &freeBytes, &otherExecutablePages));
         return (freeBytes, otherExecutablePages);
     }
+
+    /// <summary>
+    /// Runs the canary of the memory tier (<c>pp_test_memory_tier_canary</c>, version 1.11): opens
+    /// the tier with its file in <paramref name="directory"/>, writes <paramref name="bytes"/>
+    /// through it, reads them back, gives every page back and closes the tier, and reports the
+    /// footprint on the way. It blocks for a while: never call it on the UI thread.
+    /// </summary>
+    /// <param name="directory">The folder of the tier's file.</param>
+    /// <param name="bytes">A multiple of 1 MiB from 1 MiB to 4 GiB.</param>
+    /// <returns>What the canary saw.</returns>
+    public static TierCanaryResult RunMemoryTierCanary(string directory, ulong bytes)
+    {
+        ArgumentNullException.ThrowIfNull(directory);
+        var result = new NativeTierCanary { StructSize = (uint)sizeof(NativeTierCanary) };
+        HostCalls.Check(NativeMethods.TestMemoryTierCanary(directory, bytes, &result));
+        return new TierCanaryResult(
+            result.Commits,
+            result.Bytes,
+            result.MismatchedPages,
+            result.FootprintBeforeBytes,
+            result.FootprintFilledBytes,
+            result.FootprintAfterBytes,
+            result.AllocatedBytes,
+            result.MappedAfterBytes);
+    }
 }

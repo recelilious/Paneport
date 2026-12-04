@@ -14,3 +14,12 @@ uint64_t pp_physical_memory_from_limit(uint64_t limit_bytes) {
     }
     return reported < limit_bytes ? reported : limit_bytes;
 }
+
+uint64_t pp_physical_memory_available(uint64_t physical_memory_bytes, uint64_t footprint_bytes,
+                                      uint64_t available_bytes) {
+    if (physical_memory_bytes <= footprint_bytes) {
+        return 0U;
+    }
+    const uint64_t rest = physical_memory_bytes - footprint_bytes;
+    return rest < available_bytes ? rest : available_bytes;
+}

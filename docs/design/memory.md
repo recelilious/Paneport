@@ -13,14 +13,14 @@ This document describes the memory and thermal governor of the host (C-0004 sect
 |---|---|---|
 | Limit sampler, with the peak and a timeline | S6.3.1 | Built |
 | Derivation of the physical memory size reported to Windows | S6.3.2 | Built in the host |
-| The fork's report of that size | S6.3.2 | Not built: it waits for the Wine fork |
-| File-backed tier in the host | S6.3.3 | Built, and not opened by anything (section 9) |
-| The fork's hook into the tier | S6.3.3 | Not built: it waits for the Wine fork |
+| The fork's report of that size | S6.3.2 | Built; checked by the harness case `memory_report` (section 3) |
+| File-backed tier in the host | S6.3.3 | Built, and not opened by the app (section 9) |
+| The fork's hook into the tier | S6.3.3 | Built, for single-process mode with the JIT code pool; checked by the harness cases `tier_on`, `tier_refused` and `tier_off` (section 9) |
 | Pressure levels in the host, launch check in Paneport.Core | S6.3.4 | Built |
 | Pressure and thermal events, and the data of the HUD | S6.3.5 | Built |
-| Memory developer screen with the tier canary | M6.3 | Not built (section 9) |
+| Memory developer screen with the tier canary | M6.3 | Built; the canary is not yet verified on device (section 9) |
 
-Nothing here is verified on a device yet (section 11).
+Nothing here is verified on a device yet (section 11). The fork's part is in the Wine fork's `dlls/ntdll/unix/` (`paneport.c`, `virtual.c` and `system.c`), through the bridge of [single-process-wine.md](single-process-wine.md).
 
 The host's code is in [src/native/host/governor/](../../src/native/host/governor/README.md), and the shell's in `src/Paneport.Core/Memory/`.
 
@@ -57,7 +57,20 @@ A limit of 0 gives 0, which means that the host has nothing to report. So does a
 - The 512 MiB left out is the upper end of the safety margin of `process_and_memory_model.md` Q7. Engines size their pools from this value, so M6.6 tunes it with the test title: too high makes games allocate too much, and too low makes some refuse to run.
 - **No wait for Game Mode in the host.** `pp_session_start` runs on the main thread, which must not block for seconds. The launch check waits instead, when Game Mode decides whether the title fits at all (section 6). A session that starts before Game Mode engaged reports the lower value for its whole life.
 
-The status carries the value (`physical_memory_bytes`), and the host logs it with the limit. The fork does not read it yet: C-0005 1.3, accepted on 2026-12-04, lists it among what the fork reads through the bridge; the bridge member and the fork's report wait for the Wine fork to be free (section 9).
+The status carries the value (`physical_memory_bytes`), and the host logs it with the limit.
+
+**What Windows sees.** The fork reads the memory through the bridge's `get_memory` (bridge version 4, C-0005 1.3): the size once, when the session starts, and the part of it that is available at each query of the system's performance. The memory manager therefore never calls the host. The available part is the size less the app's footprint, and never more than the memory still available (`pp_physical_memory_available`). In single-process mode the fork reports:
+
+| Where | Value |
+|---|---|
+| `NtQuerySystemInformation`, the basic class and its native and emulation forms | `MmNumberOfPhysicalPages`, the size in pages of 4 KiB |
+| `NtQuerySystemInformation`, the performance class | `AvailablePages`, the available part in pages; no swap, so the commit limit is the size and the one page that Wine adds so that the page file is larger than the memory |
+| `GlobalMemoryStatusEx`, `GlobalMemoryStatus`, `GetPhysicallyInstalledSystemMemory`, `GetPerformanceInfo` | From those two classes, as Wine computes them |
+| The shared user data (`KUSER_SHARED_DATA`), `NumberOfPhysicalPages` | `MmNumberOfPhysicalPages`, written once by `paneport_boot`, which runs after the session's start has read the size |
+
+- **An example.** A limit of 6,144 MiB with a footprint of 1,144 MiB gives 5,632 MiB, of which 4,488 MiB are available, and a memory load of 20 %. The harness case `memory_report` plants that reading and checks the values that `memory.exe` prints from the calls it reads (section 8).
+- **No size.** When the host had no limit at the session's start, as on a Mac without a planted reading, the size is 0, and the fork reports what upstream Wine reports of the host.
+- **No swap.** iOS has none, and a fixed answer keeps the values the same from run to run.
 
 ## 4. Pressure levels and thermal state
 
@@ -118,43 +131,51 @@ The timeline is bound in Paneport.Interop (`NativeHost.GetMemoryTimeline`) but n
 | `test_memory_tier` | The unlinked file, commits that read back and free, split commits, freed blocks, a released page's fault on the guest path, refusals and commits from many threads. The punched blocks are checked on the macOS volume of CI, not on iOS |
 | `test_governor` | Events from readings of many threads and from the governor's own thread arrive on the event thread; thermal and system changes; the status and the timeline with smaller and larger `struct_size`; invalid arguments; the fast cadence after another caller reads near the limit; no event or platform report after `pp_shutdown`; no memory size from a reading without available memory. Runs under `asan-ubsan` and `tsan` |
 | `test_session.session_fixes_the_memory_it_reports` | A session fixes the size at its start, and the status shows it beside the pool's |
-| `Paneport.Interop.Tests` | The layout of the two structs, the status, the timeline and the events through the bindings |
+| `test_session.fork_reads_the_memory_it_reports`, `test_physical_memory.available_follows_the_footprint` | The bridge's `get_memory` through the fake fork: the fixed size, the available part as the footprint changes, and its invalid arguments |
+| `test_memory_tier`, its export cases | The test exports of version 1.11: open, read and close, the canary's read-back and release, and its refusals |
+| `Paneport.Interop.Tests` | The layout of the three structs, the status, the timeline and the events through the bindings, and the tier's canary and its verdict |
+| Harness case `memory_report` | With a planted reading of 5,000 MiB available and 1,144 MiB of footprint, `memory.exe` prints 5,632 MiB, 4,488 MiB of it available, in single and pool mode. It reads `GlobalMemoryStatusEx`, `GlobalMemoryStatus`, `GetPhysicallyInstalledSystemMemory`, `GetPerformanceInfo` and the basic and performance classes of `NtQuerySystemInformation`; it does not read the basic class's native and emulation forms or the shared user data |
+| Harness cases `tier_on`, `tier_refused`, `tier_off` | `tier.exe` commits 256 MiB in blocks of 16 MiB, fills, reads back, protects, decommits and frees them. With the tier open, the tier backs the 256 MiB, gives back the reservation's 128 MiB when they are decommitted, and the rest when they are freed; with a tier that refuses every commit, it backs nothing and counts the refusals; with the tier closed, nothing changes. The program's output is the same in all three, and none of them faults. The first two run in pool mode only |
 | `Paneport.Core.Tests` (`Memory/`) | The launch check with fake budgets and estimates and its wait, and events that become the HUD's data |
 
 ## 9. The file-backed tier
 
-`host/tier/` puts large writable guest commits into a shared mapping of a file. iOS is reported to write the dirty pages of such a mapping back to the file and not to charge them to `phys_footprint` (`process_and_memory_model.md` Q6). That is not yet verified on device, so **nothing in the app opens the tier**.
+`host/tier/` puts large writable guest commits into a shared mapping of a file. iOS is reported to write the dirty pages of such a mapping back to the file and not to charge them to `phys_footprint` (`process_and_memory_model.md` Q6). That is not yet verified on device, so **nothing in the app opens the tier**: it is off by default. The runtime harness opens it for its tier cases, and the memory developer screen's canary opens one of its own and closes it again.
 
 - **Backing file.** `pp_tier_open` creates a file in the directory it is given, `Library/Caches/Paneport/` in the app (C-0004 section 4, version 1.4), and unlinks it at once, so that nothing remains after the process ends. The file is sparse. Its offsets are never used twice, so a new commit reads zeros whether or not the blocks of an old one could be freed.
-- **Which commits.** The fork decides: private commits that are writable and not executable, not guard pages, and never images, stacks or the JIT pool. The tier takes those of at least 1 MiB, aligned to the host's page (16 KiB on the iPhone), and maps them readable and writable.
+- **Which commits.** The fork decides (below). The tier takes those of at least 1 MiB, aligned to the host's page (16 KiB on the iPhone), and maps them readable and writable.
 - **Mapping.** The caller owns the address space. `pp_tier_map` replaces a range that the caller reserved with pages of the file. After any failure the caller commits the range as anonymous memory instead.
 - **Release.** `pp_tier_unmap` replaces the tier's pages inside a range with inaccessible anonymous memory, which stays reserved, then frees their blocks with `fcntl`'s `F_PUNCHHOLE`. A part of a commit may be given back, and pages of the range that are not the tier's stay as they are.
 - **Accounting.** The mapped bytes and their peak, the commits and runs of pages, what the file takes on the volume, refused commits and failed hole punches.
 - **Limits.** At most 512 commits at once. A commit is refused unless the volume's free space covers it, what earlier commits have not written yet, and a reserve of 1 GiB, because a write that finds the volume full would fault.
 - **Faults.** Each commit registers one guest reservation ([signals.md](signals.md) section 4), which goes when the last of its pages is given back.
 
-**When it is turned on.** The governor will open the tier at session start only after the device check has passed (L6 brief, M6.3: a canary writes 512 MiB through the tier and the footprint grows by less than 64 MiB) and the default has been switched on. The code that opens it comes with the fork's hook and the canary.
+**The fork's hook.** `dlls/ntdll/unix/virtual.c` of the Wine fork offers the tier a commit through the bridge's `tier_map` (bridge version 4) when all of these hold:
 
-**For the stage that builds the hook.**
+- The session runs in single-process mode with the JIT code pool, as every session on a device does. Nothing outside the pool is executable there, so the pages of a commit never need to run, and a later change of their protection, an executable one included, works on the file's mapping as on any other. The harness's single mode without a pool, where FEX maps its own executable memory, never offers the tier anything.
+- The commit is private memory of `NtAllocateVirtualMemory`, in a view that is not a system view, the pool, an image in the pool, ARM64EC memory, a placeholder or write-watched memory. Images, sections and thread stacks never come this way.
+- Its protection is readable and writable and nothing else: not executable, not copy-on-write, not a guard page.
+- It is fresh: the view was reserved and committed at once, or none of the commit's whole host pages was committed before. A commit into a range that holds committed pages stays ordinary memory, so a page is never moved while it holds data.
+- Its whole host pages, inward from its ends, come to at least `PP_WINE_TIER_MIN_COMMIT_BYTES`, 1 MiB. Only those pages go to the tier; the parts of host pages at the ends stay ordinary memory.
 
-- The fork must give pages back through the tier before it unmaps or remaps them itself, or the tier's records no longer match the address space.
-- A commit that is later given an executable protection needs a decision there: whether such pages may stay in the file's mapping is not yet verified on device.
+A view with pages in the tier is marked, and gives the tier its whole host pages back through `tier_unmap` before Wine decommits, frees or unmaps them itself, so that the tier's records always match the address space. When the tier is off or refuses the commit, the commit stays the ordinary memory that Wine had already mapped. When the system refused the tier's mapping, the fork maps ordinary memory over the range again, and ends the session if it cannot. At the end of a process the fork logs how many commits went to the tier, their bytes, and how many the tier refused or found off.
+
+**When it is turned on.** Only after the device check has passed (L6 brief, M6.3: a canary writes 512 MiB through the tier and the footprint grows by less than 64 MiB) and recelilious has decided to switch the default on. Until then nothing in the app opens the tier; the stage that turns it on opens it at session start.
+
+**The canary.** The device test flavor's developer page Memory shows the governor's status (limit, available memory, footprint, peak, highest limit, Game Mode flag, thermal state, pressure, JIT pool and the size reported to Windows) and runs `pp_test_memory_tier_canary` with 512 MiB in `Library/Caches/Paneport/tier-canary/`. The canary opens the tier there, reserves a range, commits it through the tier in pieces of at most 64 MiB, writes every word, reads every page back, gives every page back and closes the tier, and reports the footprint before, filled and after, what the file took on the volume, the pages that did not read back and what the tier still backed. The page says PASS when the footprint was read before and with every byte written, it grew by less than an eighth of what was written, every page read back and nothing stayed in the tier. A footprint that the system did not report reads as 0 and fails the canary.
 
 **Canary result:** not yet verified on device.
-
-**Not built yet.**
-
-- **The fork's report (S6.3.2).** The fork needs the derived size, and the memory still available for `GlobalMemoryStatusEx`; C-0005 1.3 adds both to the bridge's list. The fork then reports them through every call that reports physical memory. The harness case with the memory report program comes with it.
-- **The bridge members and the fork's hook (S6.3.3)**, with the tier allocation program and its harness case.
-- **The memory developer screen** in `tests/device/`, which holds the canary.
 
 ## 10. Interface
 
 See `paneport/memory.h`. `pp_memory_get_status` takes a reading and returns the governor's whole view. `pp_memory_get_timeline` copies the newest entries that fit, the oldest first, stepping through the caller's array by the `struct_size` of its first entry. Both work without `pp_init`, as `pp_memory_get_budget` does; only the thread and the events need it.
 
+The fork's side is in `paneport/wine_bridge.h`, version 4: `get_memory` with `pp_wine_memory_t`, and `tier_map` and `tier_unmap`. The test builds' tier exports of version 1.11 are in `paneport/testing.h` ([native-host.md](native-host.md) section 9).
+
 ## 11. Not yet verified
 
-- The file-backed tier on a device: how its pages are charged, whether `F_PUNCHHOLE` frees blocks there, and how it performs.
+- The file-backed tier on a device: how its pages are charged, whether `F_PUNCHHOLE` frees blocks there, and how it performs. The canary of section 9 answers the first.
+- The fork's report and its hook on a device. Both run in the harness on macOS only; how games size their pools from the reported memory is M6.6's question.
 - On a device: the readings under real pressure, when Game Mode raises the limit, the values of the libdispatch memory pressure source, the thermal state, and the start-up cost of a session.
 - The pressure thresholds, the margin and the reserve are choices from the research, not from measurements of Paneport.
 

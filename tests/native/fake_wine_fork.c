@@ -593,6 +593,9 @@ FAKE_EXPORT int fake_fork_bridge_ok(void) {
         (const void *)bridge->get_jit_pool,
         (const void *)bridge->get_display,
         (const void *)bridge->set_display_handler,
+        (const void *)bridge->get_memory,
+        (const void *)bridge->tier_map,
+        (const void *)bridge->tier_unmap,
     };
     for (size_t index = 0U; index < sizeof members / sizeof members[0]; index++) {
         if (members[index] == NULL) {
@@ -630,6 +633,30 @@ FAKE_EXPORT int fake_fork_pool_argument_checks(void) {
     }
     // An array that is too small still learns how many regions the pool has.
     if (bridge->get_jit_pool(NULL, 0U, &count) != PP_WINE_OK || count != s_fake.pool_count) {
+        return 0;
+    }
+    return 1;
+}
+
+FAKE_EXPORT int fake_fork_read_memory(pp_wine_memory_t *memory) {
+    const pp_wine_bridge_t *bridge = s_fake.bridge;
+    if (bridge == NULL) {
+        return PP_WINE_E_SYSTEM;
+    }
+    return bridge->get_memory(memory);
+}
+
+FAKE_EXPORT int fake_fork_memory_argument_checks(void) {
+    const pp_wine_bridge_t *bridge = s_fake.bridge;
+    pp_wine_memory_t memory = {.struct_size = (uint32_t)sizeof(pp_wine_memory_t) - 1U};
+    if (bridge == NULL || bridge->get_memory(NULL) != PP_WINE_E_INVALID_ARGUMENT ||
+        bridge->get_memory(&memory) != PP_WINE_E_INVALID_ARGUMENT) {
+        return 0;
+    }
+    // With the tier off, a commit stays ordinary memory, and giving pages back does nothing.
+    if (bridge->tier_map(UINT64_C(1) << 36U, PP_WINE_TIER_MIN_COMMIT_BYTES) !=
+            PP_WINE_E_UNSUPPORTED ||
+        bridge->tier_unmap(UINT64_C(1) << 36U, PP_WINE_TIER_MIN_COMMIT_BYTES) != PP_WINE_OK) {
         return 0;
     }
     return 1;

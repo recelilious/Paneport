@@ -1,7 +1,8 @@
 // SPDX-FileCopyrightText: 2026 recelilious and the Paneport contributors
 // SPDX-License-Identifier: MIT
 
-// S6.3.2: the formula of the physical memory size that a session reports to Windows.
+// S6.3.2: the formula of the physical memory size that a session reports to Windows, and of the
+// part of it that Windows reports as available.
 
 #include <stdint.h>
 
@@ -46,11 +47,27 @@ static void small_and_unknown_limits(void) {
                        PP_PHYSICAL_MEMORY_RESERVE_BYTES);
 }
 
+// The reported size less the footprint, at most what is still available, and 0 once the
+// footprint fills the reported size or no size is reported.
+static void available_follows_the_footprint(void) {
+    PP_CHECK_EQUAL(pp_physical_memory_available(5632U * MIB, 1144U * MIB, 5000U * MIB),
+                   4488U * MIB);
+    PP_CHECK_EQUAL(pp_physical_memory_available(5632U * MIB, 1144U * MIB, 3000U * MIB),
+                   3000U * MIB);
+    PP_CHECK_EQUAL(pp_physical_memory_available(5632U * MIB, 1144U * MIB, 4488U * MIB),
+                   4488U * MIB);
+    PP_CHECK_EQUAL(pp_physical_memory_available(5632U * MIB, 5632U * MIB, 5000U * MIB), 0U);
+    PP_CHECK_EQUAL(pp_physical_memory_available(5632U * MIB, 6000U * MIB, 5000U * MIB), 0U);
+    PP_CHECK_EQUAL(pp_physical_memory_available(0U, 0U, 5000U * MIB), 0U);
+    PP_CHECK_EQUAL(pp_physical_memory_available(UINT64_MAX, 0U, UINT64_MAX), UINT64_MAX);
+}
+
 int main(int argc, char **argv) {
     static const pp_test_case_t cases[] = {
         {"follows_the_limit", follows_the_limit},
         {"jitter_changes_nothing", jitter_changes_nothing},
         {"small_and_unknown_limits", small_and_unknown_limits},
+        {"available_follows_the_footprint", available_follows_the_footprint},
     };
     return pp_run_case(argc, argv, cases, PP_CASE_COUNT(cases));
 }

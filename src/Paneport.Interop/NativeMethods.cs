@@ -138,4 +138,7 @@ internal static unsafe partial class NativeMethods
 
     [LibraryImport(NativeHost.LibraryName, EntryPoint = "pp_test_log_address_map")]
     internal static partial int TestLogAddressMap(ulong limit, ulong* freeBytes, ulong* otherExecutablePages);
+
+    [LibraryImport(NativeHost.LibraryName, EntryPoint = "pp_test_memory_tier_canary", StringMarshalling = StringMarshalling.Utf8)]
+    internal static partial int TestMemoryTierCanary(string directory, ulong bytes, NativeTierCanary* result);
 }

@@ -75,7 +75,8 @@ if(PANEPORT_TESTS)
     paneport_harness_test(test_case_file CASES
         valid_case environment_and_runs environment_and_runs_refused environment_of_the_runs
         inherited_environment session_cases session_cases_refused arguments_are_optional
-        displays images_and_shader_cache images_and_shader_cache_refused
+        displays images_and_shader_cache images_and_shader_cache_refused memory_members
+        memory_members_refused
         missing_or_repeated_member unknown_member wrong_type_or_range file_names_only malformed
         error_names_the_line)
     paneport_harness_test(test_expected CASES

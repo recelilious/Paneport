@@ -8,8 +8,10 @@
  * Through it the fork logs its diagnostics, has the host create the wineserver's thread,
  * marks its threads and registers its guest address reservations and its guest fault handler
  * with the signal dispatcher (C-0005 section 4), reports its process events, and reads the
- * display that the app attached and hears of its changes. Later stages append the members they
- * need: M4.4 appended the JIT code pool, and M5.1 appended the display.
+ * display that the app attached and hears of its changes, reads the memory that the session
+ * reports to Windows, and puts large guest commits into the host's file-backed memory tier. Later
+ * stages append the members they need: M4.4 appended the JIT code pool, M5.1 the display, and
+ * M6.3 the memory and the tier.
  *
  * This header includes no other Paneport header, so that the Wine fork's build can add
  * src/native/include to its include path and use it alone; the header is never copied into
@@ -32,9 +34,15 @@ extern "C" {
 /**
  * The version of the bridge's members. It grows by one whenever a stage appends members. The
  * fork refuses a table whose version is older than the one it was built with. Version 2 (M4.4)
- * appended get_jit_pool. Version 3 (M5.1) appended get_display and set_display_handler.
+ * appended get_jit_pool. Version 3 (M5.1) appended get_display and set_display_handler. Version 4
+ * (M6.3) appended get_memory, tier_map and tier_unmap.
  */
-#define PP_WINE_BRIDGE_VERSION 3
+#define PP_WINE_BRIDGE_VERSION 4
+
+/**
+ * The smallest commit that tier_map takes, in bytes. The fork offers the tier no smaller one.
+ */
+#define PP_WINE_TIER_MIN_COMMIT_BYTES (UINT64_C(1) << 20U)
 
 /**
  * The results of the bridge's members and of the fork's entry points: 0, or a negative status.
@@ -198,6 +206,28 @@ typedef struct pp_wine_display_t {
 typedef void (*pp_wine_display_handler_t)(const pp_wine_display_t *display, void *user_data);
 
 /**
+ * The memory that the session reports to Windows, as get_memory reads it (C-0005 sections 2 and
+ * 3). Version 4 (M6.3) added it.
+ */
+typedef struct pp_wine_memory_t {
+    /** sizeof(pp_wine_memory_t): set by the caller of get_memory. */
+    uint32_t struct_size;
+    /** 0. */
+    uint32_t reserved;
+    /** The physical memory size that the host derived from the memory limit when the session
+     * started, in bytes, which Windows reports as the machine's memory. 0 when the host had no
+     * limit then, as on a Mac without a planted one. */
+    uint64_t physical_memory_bytes;
+    /** The part of it that Windows reports as available now: the physical memory size less the
+     * app's footprint, and never more than available_bytes. 0 when physical_memory_bytes is. */
+    uint64_t available_physical_bytes;
+    /** The memory limit now (C-0005 section 2). */
+    uint64_t limit_bytes;
+    /** The memory still available now: the limit less the app's footprint. */
+    uint64_t available_bytes;
+} pp_wine_memory_t;
+
+/**
  * The body of a thread that the host creates for the fork.
  *
  * @param argument The value given to start_thread.
@@ -359,6 +389,55 @@ typedef struct pp_wine_bridge_t {
      * @return PP_WINE_OK; PP_WINE_E_BUSY when called from inside the handler.
      */
     int32_t (*set_display_handler)(pp_wine_display_handler_t handler, void *user_data);
+
+    /**
+     * Reads the memory that the session reports to Windows: the physical memory size that the
+     * host fixed when the session started, and from a reading of the memory budget taken now, the
+     * part of it that is available, the memory limit and the memory still available. The reading
+     * counts as one of the governor's. Version 4 appended this member.
+     *
+     * Memory: the host writes the caller's struct, up to its own size.
+     *
+     * @param memory The caller's struct, with struct_size set to at least
+     * sizeof(pp_wine_memory_t) of version 4. The host leaves struct_size as it is.
+     * @return PP_WINE_OK; PP_WINE_E_INVALID_ARGUMENT for NULL, or for a struct_size smaller than
+     * the struct of version 4; PP_WINE_E_SYSTEM when the system did not report the budget.
+     */
+    int32_t (*get_memory)(pp_wine_memory_t *memory);
+
+    /**
+     * Puts fresh, zeroed, readable and writable pages of the host's file-backed tier at
+     * [address, address + size), which the fork has reserved and committed, in place of what is
+     * mapped there, and registers the range as a guest reservation (C-0005 sections 3 and 4).
+     * address and size are multiples of the host's page size, size is at least
+     * PP_WINE_TIER_MIN_COMMIT_BYTES, and the range holds no page of the tier yet. The tier is off
+     * unless the host opened it. The fork must give the pages back with tier_unmap before it
+     * maps anything else over them. Version 4 appended this member.
+     *
+     * @param address The first address of the range.
+     * @param size The size of the range in bytes.
+     * @return PP_WINE_OK; PP_WINE_E_UNSUPPORTED when the tier is off; PP_WINE_E_INVALID_ARGUMENT
+     * for a range that the tier cannot take; PP_WINE_E_OUT_OF_MEMORY when the tier has no room;
+     * PP_WINE_E_IO when its file cannot grow; PP_WINE_E_SYSTEM when the system refused the
+     * mapping, after which the range is inaccessible memory, or unmapped if the system refused
+     * that too. After any of them except PP_WINE_E_SYSTEM the range is as it was. In every case
+     * the fork commits the range as its own memory instead.
+     */
+    int32_t (*tier_map)(uint64_t address, uint64_t size);
+
+    /**
+     * Gives back the tier's pages inside [address, address + size): each becomes inaccessible
+     * memory, still reserved, and its space in the tier's file is freed. Pages of the range that
+     * are not the tier's stay as they are, so the fork may pass a range that mixes both. Version
+     * 4 appended this member.
+     *
+     * @param address The first address of the range, a multiple of the host's page size.
+     * @param size The size of the range in bytes, a multiple of the host's page size.
+     * @return PP_WINE_OK, also when the tier is off; PP_WINE_E_INVALID_ARGUMENT for a range that is
+     * not page-aligned; PP_WINE_E_OUT_OF_MEMORY with nothing changed; PP_WINE_E_SYSTEM when the
+     * system refused a mapping, with the pages before it given back.
+     */
+    int32_t (*tier_unmap)(uint64_t address, uint64_t size);
 } pp_wine_bridge_t;
 
 #ifdef __cplusplus

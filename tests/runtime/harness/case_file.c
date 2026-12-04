@@ -300,6 +300,8 @@ typedef struct seen_t {
     bool resize;
     bool image;
     bool shader_cache;
+    bool memory;
+    bool memory_tier;
 } seen_t;
 
 // The kinds of session case, by the value of their "session" member.
@@ -316,10 +318,17 @@ static const struct {
 #define PP_SESSION_KIND_COUNT (sizeof k_session_kinds / sizeof k_session_kinds[0])
 
 bool pp_case_needs_pool(const pp_case_t *test) {
-    if (test->pool_mib != 0U) {
+    if (test->pool_mib != 0U || test->memory_tier != PP_CASE_TIER_OFF) {
         return true;
     }
     return test->pool_check != PP_POOL_CHECK_NONE;
+}
+
+bool pp_case_needs_session(const pp_case_t *test) {
+    if (test->has_display) {
+        return true;
+    }
+    return test->has_memory;
 }
 
 const char *pp_case_kind_name(pp_case_kind_t kind) {
@@ -443,6 +452,60 @@ static void read_display(reader_t *reader, pp_case_display_t *display) {
     }
 }
 
+// Reads the value of "memory": an object with available_mib and footprint_mib.
+static void read_memory(reader_t *reader, pp_case_t *result) {
+    bool available = false;
+    bool footprint = false;
+    if (!take(reader, '{', "\"memory\" is an object of available_mib and footprint_mib")) {
+        return;
+    }
+    while (!reader->failed) {
+        char *name = read_string(reader);
+        if (name == NULL || !take(reader, ':', "expected : after a member's name")) {
+            free(name);
+            return;
+        }
+        long number = 0;
+        if (strcmp(name, "available_mib") == 0 && first_time(reader, &available)) {
+            read_bounded(reader, 1, 65536, &number, "\"available_mib\" must be from 1 to 65536");
+            result->memory_available_mib = (unsigned)number;
+        } else if (strcmp(name, "footprint_mib") == 0 && first_time(reader, &footprint)) {
+            read_bounded(reader, 0, 65536, &number, "\"footprint_mib\" must be from 0 to 65536");
+            result->memory_footprint_mib = (unsigned)number;
+        } else if (!reader->failed) {
+            fail_at(reader, "\"memory\" has available_mib and footprint_mib");
+        }
+        free(name);
+        if (reader->failed) {
+            return;
+        }
+        if (at(reader, '}')) {
+            reader->position++;
+            if (!available || !footprint) {
+                fail_at(reader, "\"memory\" needs available_mib and footprint_mib");
+            }
+            return;
+        }
+        (void)take(reader, ',', "expected , or } after a member of \"memory\"");
+    }
+}
+
+// Reads the value of "memory_tier" into the case.
+static void read_memory_tier(reader_t *reader, pp_case_t *result) {
+    char *name = read_string(reader);
+    if (name == NULL) {
+        return;
+    }
+    if (strcmp(name, "on") == 0) {
+        result->memory_tier = PP_CASE_TIER_ON;
+    } else if (strcmp(name, "refuse") == 0) {
+        result->memory_tier = PP_CASE_TIER_REFUSE;
+    } else {
+        fail_at(reader, "\"memory_tier\" must be on or refuse");
+    }
+    free(name);
+}
+
 // Reads an array of three integers from 0 to 255 into place.
 static void read_channels(reader_t *reader, unsigned channels[3]) {
     if (!take(reader, '[', "a color is an array of three integers")) {
@@ -520,8 +583,8 @@ static bool read_boolean(reader_t *reader, bool *value) {
     return true;
 }
 
-// Reads a member of pool mode, when name is one: pool_mib or pool_check. Returns whether it was
-// one; a failure shows in reader->failed.
+// Reads a member of pool mode or of memory, when name is one: pool_mib, pool_check, memory or
+// memory_tier. Returns whether it was one; a failure shows in reader->failed.
 static bool read_pool_member(reader_t *reader, const char *name, pp_case_t *result, seen_t *seen) {
     long number = 0;
     if (strcmp(name, "pool_mib") == 0) {
@@ -533,6 +596,15 @@ static bool read_pool_member(reader_t *reader, const char *name, pp_case_t *resu
     } else if (strcmp(name, "pool_check") == 0) {
         if (first_time(reader, &seen->pool_check)) {
             read_pool_check(reader, result);
+        }
+    } else if (strcmp(name, "memory") == 0) {
+        if (first_time(reader, &seen->memory)) {
+            result->has_memory = true;
+            read_memory(reader, result);
+        }
+    } else if (strcmp(name, "memory_tier") == 0) {
+        if (first_time(reader, &seen->memory_tier)) {
+            read_memory_tier(reader, result);
         }
     } else {
         return false;
@@ -638,7 +710,7 @@ static void read_member(reader_t *reader, pp_case_t *result, seen_t *seen) {
         !read_display_member(reader, name, result, seen)) {
         fail_at(reader, "unknown member; a case has program, arguments, environment, runs, "
                         "timeout_seconds, exit_code, expected, session, pool_mib, pool_check, "
-                        "display, resize, image and shader_cache");
+                        "display, resize, image, shader_cache, memory and memory_tier");
     }
     free(name);
 }
@@ -647,10 +719,10 @@ static void check_complete(reader_t *reader, const pp_case_t *result, const seen
     if (seen->session) {
         if (seen->program || seen->arguments || seen->exit_code || seen->expected ||
             seen->pool_check || seen->display || seen->resize || seen->image ||
-            seen->shader_cache) {
+            seen->shader_cache || seen->memory || seen->memory_tier) {
             fail_at(reader, "a session case runs no program, so it has no program, arguments, "
-                            "exit_code, expected, pool_check, display, resize, image or "
-                            "shader_cache");
+                            "exit_code, expected, pool_check, display, resize, image, "
+                            "shader_cache, memory or memory_tier");
         } else if (!seen->timeout) {
             fail_at(reader, "a session case needs timeout_seconds");
         }

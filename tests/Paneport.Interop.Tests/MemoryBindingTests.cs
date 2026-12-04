@@ -124,6 +124,8 @@ public sealed class MemoryBindingTests(HostFixture host)
         Assert.False((passed with { MismatchedPages = 1 }).Passed);
         Assert.False((passed with { MappedAfterBytes = Mebibyte }).Passed);
         Assert.False((passed with { Bytes = 0 }).Passed);
+        Assert.False((passed with { FootprintFilledBytes = 0 }).Passed);
+        Assert.False((passed with { FootprintBeforeBytes = 0, FootprintFilledBytes = 0 }).Passed);
         Assert.Equal(0UL, (passed with { FootprintFilledBytes = 800 * Mebibyte }).FootprintGrowthBytes);
     }
 

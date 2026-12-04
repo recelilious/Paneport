@@ -32,8 +32,15 @@ public readonly record struct TierCanaryResult(
         FootprintFilledBytes > FootprintBeforeBytes ? FootprintFilledBytes - FootprintBeforeBytes : 0;
 
     /// <summary>
-    /// Gets whether the tier passed: the footprint grew by less than an eighth of the bytes written,
-    /// every page read back, and nothing stayed in the tier (the L6 brief, M6.3).
+    /// Gets whether the tier passed: the footprint was read before and with every byte written, it
+    /// grew by less than an eighth of the bytes written, every page read back, and nothing stayed
+    /// in the tier (the L6 brief, M6.3). A footprint of 0 means that the system did not report it.
     /// </summary>
-    public bool Passed => Bytes > 0 && FootprintGrowthBytes < Bytes / 8 && MismatchedPages == 0 && MappedAfterBytes == 0;
+    public bool Passed =>
+        Bytes > 0
+        && FootprintBeforeBytes > 0
+        && FootprintFilledBytes > 0
+        && FootprintGrowthBytes < Bytes / 8
+        && MismatchedPages == 0
+        && MappedAfterBytes == 0;
 }

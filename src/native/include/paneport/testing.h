@@ -187,7 +187,8 @@ typedef struct pp_test_memory_tier_canary_t {
  * directory, writes bytes through it in commits of 64 MiB at most with a word that differs at
  * every offset, reads it all back, gives every page back and closes the tier. The tier passes
  * when the footprint grew by less than an eighth of bytes, every page read back and nothing is
- * still mapped; the caller judges. It takes a while and writes bytes to the volume. Version 1.11
+ * still mapped; the caller judges. A footprint that the system did not report is 0, and the
+ * caller then fails the tier. It takes a while and writes bytes to the volume. Version 1.11
  * added it.
  *
  * Thread rule: [any]. It blocks for a while, so never on the main thread. Memory: none.

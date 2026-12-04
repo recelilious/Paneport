@@ -1,6 +1,7 @@
 // SPDX-FileCopyrightText: 2026 recelilious and the Paneport contributors
 // SPDX-License-Identifier: MIT
 
+using System.Diagnostics;
 using System.Globalization;
 using System.Text;
 using System.Threading.Channels;
@@ -29,7 +30,7 @@ namespace Paneport.Core.Logging;
 /// memory.
 /// </para>
 /// </remarks>
-public sealed class FileLog : ILog, IDisposable
+public sealed class FileLog : IFlushableLog, IDisposable
 {
     /// <summary>The name of the current run's file.</summary>
     public const string FileName = "paneport.log";
@@ -45,6 +46,13 @@ public sealed class FileLog : ILog, IDisposable
     private readonly Channel<string> _lines = Channel.CreateUnbounded<string>(new UnboundedChannelOptions { SingleReader = true });
     private readonly TimeProvider _time;
     private readonly Task _writer;
+
+    // Lines queued, and lines the writer has taken from the queue and flushed. A flush waits for
+    // the second to reach the first as it was when the flush was called. A line is counted before
+    // it is queued, so that the count a flush reads covers the caller's own line and every line
+    // ahead of it in the queue, whichever threads wrote them.
+    private long _queued;
+    private long _flushed;
 
     /// <summary>Starts the log in a folder, which it creates if needed, and keeps the previous run's file once.</summary>
     /// <param name="folder">The logs folder.</param>
@@ -83,7 +91,46 @@ public sealed class FileLog : ILog, IDisposable
     public void Write(LogLevel level, string source, string message)
     {
         var time = _time.GetUtcNow().ToString("yyyy-MM-dd'T'HH:mm:ss.fff'Z'", CultureInfo.InvariantCulture);
-        _lines.Writer.TryWrite($"{time} {level} {source}: {message}");
+        Interlocked.Increment(ref _queued);
+        if (!_lines.Writer.TryWrite($"{time} {level} {source}: {message}"))
+        {
+            Interlocked.Decrement(ref _queued);
+        }
+    }
+
+    /// <inheritdoc />
+    /// <remarks>
+    /// It polls instead of waiting on a lock, because the managed exception recorder calls it where
+    /// an exception went unhandled, and the code that threw may hold a lock
+    /// (docs/design/managed-exception-record.md section 3).
+    /// </remarks>
+    public bool Flush(TimeSpan bound)
+    {
+        try
+        {
+            var target = Interlocked.Read(ref _queued);
+            var start = Stopwatch.GetTimestamp();
+            while (!_lines.Reader.Completion.IsCompleted)
+            {
+                if (Interlocked.Read(ref _flushed) >= target)
+                {
+                    return true;
+                }
+
+                if (Stopwatch.GetElapsedTime(start) >= bound)
+                {
+                    return false;
+                }
+
+                Thread.Sleep(1);
+            }
+
+            return false;
+        }
+        catch (Exception)
+        {
+            return false;
+        }
     }
 
     /// <summary>Writes the lines in the queue, and closes the file.</summary>
@@ -117,12 +164,14 @@ public sealed class FileLog : ILog, IDisposable
         await using var writerScope = writer.ConfigureAwait(false);
         long written = 0;
         var limitReached = false;
+        long taken = 0;
 
         // Each wake-up writes every line that is queued, then flushes once.
         while (await _lines.Reader.WaitToReadAsync().ConfigureAwait(false))
         {
             while (_lines.Reader.TryRead(out var line))
             {
+                taken++;
                 if (limitReached)
                 {
                     continue;
@@ -142,6 +191,7 @@ public sealed class FileLog : ILog, IDisposable
             }
 
             await writer.FlushAsync().ConfigureAwait(false);
+            Interlocked.Exchange(ref _flushed, taken);
         }
     }
 }

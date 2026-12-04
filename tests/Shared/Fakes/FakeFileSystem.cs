@@ -19,6 +19,14 @@ internal sealed class FakeFileSystem : IFileSystem
 
     public bool FailReads { get; set; }
 
+    // Makes every replacement, or every deletion, fail.
+    public bool FailReplacements { get; set; }
+
+    public bool FailDeletes { get; set; }
+
+    // Called with the path when a synchronous write starts, before it waits for HoldWrites.
+    public Action<string>? OnWriteStart { get; set; }
+
     public HashSet<string> FoldersThatFail { get; } = new(StringComparer.Ordinal);
 
     public TaskCompletionSource? HoldWrites { get; set; }
@@ -107,6 +115,22 @@ internal sealed class FakeFileSystem : IFileSystem
         }
     }
 
+    // The synchronous write: the same steps, hold and half-write failure as the asynchronous one.
+    public void WriteAllBytes(string path, ReadOnlySpan<byte> bytes)
+    {
+        AddStep($"start {Normalize(path)}");
+        try
+        {
+            OnWriteStart?.Invoke(path);
+            HoldWrites?.Task.Wait();
+            Store(path, bytes.ToArray());
+        }
+        finally
+        {
+            AddStep($"end {Normalize(path)}");
+        }
+    }
+
     private void AddStep(string step)
     {
         lock (_lock)
@@ -123,13 +147,19 @@ internal sealed class FakeFileSystem : IFileSystem
         }
 
         cancellationToken.ThrowIfCancellationRequested();
+        Store(path, bytes.ToArray());
+    }
+
+    // Stores a file, or half of it and then fails when the test asked for an interrupted write.
+    private void Store(string path, byte[] bytes)
+    {
         var normalized = Normalize(path);
         if (FailNextWrite)
         {
             FailNextWrite = false;
             lock (_lock)
             {
-                _files[normalized] = bytes[..(bytes.Length / 2)].ToArray();
+                _files[normalized] = bytes[..(bytes.Length / 2)];
             }
 
             throw new IOException("The test interrupts this write.");
@@ -137,12 +167,17 @@ internal sealed class FakeFileSystem : IFileSystem
 
         lock (_lock)
         {
-            _files[normalized] = bytes.ToArray();
+            _files[normalized] = bytes;
         }
     }
 
     public void ReplaceFile(string sourcePath, string destinationPath)
     {
+        if (FailReplacements)
+        {
+            throw new IOException("The test fails replacements.");
+        }
+
         lock (_lock)
         {
             var source = Normalize(sourcePath);
@@ -156,6 +191,11 @@ internal sealed class FakeFileSystem : IFileSystem
 
     public void DeleteFile(string path)
     {
+        if (FailDeletes)
+        {
+            throw new IOException("The test fails deletions.");
+        }
+
         lock (_lock)
         {
             _files.Remove(Normalize(path));

@@ -26,6 +26,7 @@ internal static class DeveloperViews
         application.DataTemplates.Add(ViewTemplates.For<DeveloperToolViewModel>(Tool));
         application.DataTemplates.Add(ViewTemplates.For<SignalGateViewModel>(SignalGatePage));
         application.DataTemplates.Add(ViewTemplates.For<OverlayGateViewModel>(OverlayGatePageView.Build));
+        application.DataTemplates.Add(ViewTemplates.For<ExceptionProbesViewModel>(ExceptionProbesPage));
 
         // The console's view is in Paneport.UI, but App.axaml leaves it out, so the main app has no console.
         application.DataTemplates.Add(ViewTemplates.For<ConsoleViewModel>(_ => new ConsolePage()));
@@ -94,6 +95,61 @@ internal static class DeveloperViews
                 },
             },
         };
+    }
+
+    // The exception probes page: one button for each probe, bound straight to the page's own
+    // command, never to the generic tool's, whose catch-all would keep the app alive. The probe
+    // control that the layout probes arm sits in the page's tree, where it measures to nothing.
+    // Like the signal gate's view, the page follows its model only while it is attached.
+    private static ScrollViewer ExceptionProbesPage(ExceptionProbesViewModel page)
+    {
+        var status = new TextBlock { TextWrapping = TextWrapping.Wrap, Classes = { "name" } };
+        PropertyChangedEventHandler follow = (_, e) =>
+        {
+            if (e.PropertyName == nameof(ExceptionProbesViewModel.Status))
+            {
+                status.Text = page.Status;
+            }
+        };
+
+        var buttons = new StackPanel { Spacing = 12 };
+        (string Label, System.Windows.Input.ICommand Command)[] probes =
+        [
+            ("Throw in a posted job", page.ThrowInPostedJobCommand),
+            ("Throw in a layout pass", page.ThrowInLayoutPassCommand),
+            ("Throw in this tap", page.ThrowInThisTapCommand),
+            ("Throw in a UIKit callback", page.ThrowInUiKitCallbackCommand),
+            ("Throw on the next rotation", page.ThrowOnNextRotationCommand),
+            ("Throw on a managed thread", page.ThrowOnManagedThreadCommand),
+            ("Fault a task that nothing awaits", page.FaultATaskNothingAwaitsCommand),
+        ];
+        foreach (var (label, command) in probes)
+        {
+            buttons.Children.Add(new Button { Content = label, Command = command });
+        }
+
+        var view = new ScrollViewer
+        {
+            Content = new StackPanel
+            {
+                Margin = new Thickness(16),
+                Spacing = 16,
+                Children =
+                {
+                    new TextBlock { Text = ExceptionProbesViewModel.Description, TextWrapping = TextWrapping.Wrap, Classes = { "secondary" } },
+                    page.LayoutProbe,
+                    buttons,
+                    status,
+                },
+            },
+        };
+        view.AttachedToVisualTree += (_, _) =>
+        {
+            status.Text = page.Status;
+            page.PropertyChanged += follow;
+        };
+        view.DetachedFromVisualTree += (_, _) => page.PropertyChanged -= follow;
+        return view;
     }
 
     // The signal gate page: the startup check, the buttons, the status, the live counters and the

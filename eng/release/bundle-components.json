@@ -390,9 +390,9 @@
     "GUID parser of Alexander Bessonov": {
       "texts": [
         { "repository": "external/Paneport-dxmt/src/util/com/com_guid.hpp", "lines": [31, 36] },
-        { "repository": "LICENSES/MIT.txt", "lines": [5, 21] }
+        { "repository": "eng/release/texts/MIT-Alexander-Bessonov.txt" }
       ],
-      "note": "The notice in DXMT's com_guid.hpp names the author and the MIT license without its terms, so the terms follow from this repository's copy of the MIT license, without its copyright line."
+      "note": "The notice in DXMT's com_guid.hpp names the author and the MIT license without its terms, so the terms follow from eng/release/texts/MIT-Alexander-Bessonov.txt: the MIT text of LICENSES/MIT.txt with the name that the file gives on its copyright line, as the register row asks."
     },
     "HarfBuzzSharp": {
       "texts": [

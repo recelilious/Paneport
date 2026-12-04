@@ -30,3 +30,10 @@ SPDX-License-Identifier = "MIT"
 path = "eng/template-version.txt"
 SPDX-FileCopyrightText = "2026 recelilious and the Paneport contributors"
 SPDX-License-Identifier = "MIT"
+
+# The MIT text of the GUID parser in DXMT's src/util/com/com_guid.hpp, with the author's name that
+# the file gives, which the notices take whole, so it cannot hold a comment.
+[[annotations]]
+path = "eng/release/texts/MIT-Alexander-Bessonov.txt"
+SPDX-FileCopyrightText = "Alexander Bessonov"
+SPDX-License-Identifier = "MIT"

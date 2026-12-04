@@ -40,6 +40,14 @@ typedef struct pp_signal_thread_slot_t {
     // The handler that the thread's own fault is in, a PP_SIGNAL_IN_ value; only the thread's
     // handler writes it, so a fault inside that handler finds it set.
     _Atomic(uint32_t) in_handler;
+    // The fault that the thread's handler is called for: its signal, code, address and program
+    // counter. The handler stores them before it sets in_handler, so that a fault inside the
+    // guest or probe handler can name the fault that opened it in the crash record (signals.md
+    // section 6). Only the thread's handler writes and reads them.
+    _Atomic(int32_t) first_signal;
+    _Atomic(int32_t) first_code;
+    _Atomic(uint64_t) first_fault_address;
+    _Atomic(uint64_t) first_program_counter;
     // The alternate signal stack that pp_signals_mark_thread allocated for the thread, or NULL;
     // only the thread itself reads and writes these.
     void *stack;

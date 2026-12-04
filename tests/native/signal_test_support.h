@@ -252,6 +252,12 @@ typedef struct pp_test_record_t {
     uint64_t fault_address;
     uint64_t program_counter;
     char message[64];
+    // Version 2 appends these.
+    uint64_t link_register;
+    int32_t first_signal;
+    int32_t first_code;
+    uint64_t first_fault_address;
+    uint64_t first_program_counter;
 } pp_test_record_t;
 
 static inline uint64_t pp_read_le(const unsigned char *bytes, size_t offset, size_t size) {
@@ -267,10 +273,13 @@ static inline void pp_read_crash_record(const char *folder, pp_test_record_t *re
     PP_CHECK(snprintf(path, sizeof path, "%s/crash-record.bin", folder) > 0);
     FILE *file = fopen(path, "rb");
     PP_CHECK(file != NULL);
-    unsigned char bytes[128];
-    PP_CHECK_EQUAL(fread(bytes, 1U, sizeof bytes, file), sizeof bytes);
+    // One byte more than a record, so that a longer file shows.
+    unsigned char bytes[161];
+    PP_CHECK_EQUAL(fread(bytes, 1U, sizeof bytes, file), 160U);
     PP_CHECK_EQUAL(fclose(file), 0);
     PP_CHECK(memcmp(bytes, "PPCR", 4U) == 0);
+    PP_CHECK_EQUAL(pp_read_le(bytes, 4U, 2U), 2U);   // Version.
+    PP_CHECK_EQUAL(pp_read_le(bytes, 6U, 2U), 160U); // Size.
     record->signal = (int32_t)pp_read_le(bytes, 20U, 4U);
     record->code = (int32_t)pp_read_le(bytes, 24U, 4U);
     record->thread_role = (uint32_t)pp_read_le(bytes, 28U, 4U);
@@ -278,6 +287,11 @@ static inline void pp_read_crash_record(const char *folder, pp_test_record_t *re
     record->program_counter = pp_read_le(bytes, 40U, 8U);
     memcpy(record->message, bytes + 64, sizeof record->message);
     record->message[sizeof record->message - 1U] = '\0';
+    record->link_register = pp_read_le(bytes, 128U, 8U);
+    record->first_signal = (int32_t)pp_read_le(bytes, 136U, 4U);
+    record->first_code = (int32_t)pp_read_le(bytes, 140U, 4U);
+    record->first_fault_address = pp_read_le(bytes, 144U, 8U);
+    record->first_program_counter = pp_read_le(bytes, 152U, 8U);
 }
 
 // Whether a folder holds a crash record.
@@ -311,15 +325,19 @@ static inline void pp_check_ended_by(int status, int signal_number) {
     PP_CHECK_EQUAL(WTERMSIG(status), signal_number);
 }
 
-// A child writes the address it is about to fault at into its folder, for its parent to compare
-// with the record.
-static inline void pp_write_planted_value(const char *folder, uint64_t address) {
+// A child writes the address it is about to fault at into a file of its folder, planted.txt
+// unless it names another, for its parent to compare with the record.
+static inline void pp_write_planted_file(const char *folder, const char *name, uint64_t address) {
     char path[1024];
-    PP_CHECK(snprintf(path, sizeof path, "%s/planted.txt", folder) > 0);
+    PP_CHECK(snprintf(path, sizeof path, "%s/%s", folder, name) > 0);
     FILE *file = fopen(path, "w");
     PP_CHECK(file != NULL);
     PP_CHECK(fprintf(file, "%llu\n", (unsigned long long)address) > 0);
     PP_CHECK_EQUAL(fclose(file), 0);
+}
+
+static inline void pp_write_planted_value(const char *folder, uint64_t address) {
+    pp_write_planted_file(folder, "planted.txt", address);
 }
 
 static inline void pp_write_planted(const char *folder, const volatile void *address) {
@@ -334,18 +352,23 @@ static inline const volatile void *pp_test_address(uint64_t address) {
     return pointer;
 }
 
-static inline uint64_t pp_read_planted(const char *folder) {
+// Reads, and removes, the address that a child wrote with pp_write_planted_file.
+static inline uint64_t pp_read_planted_file(const char *folder, const char *name) {
     char path[1024];
-    PP_CHECK(snprintf(path, sizeof path, "%s/planted.txt", folder) > 0);
+    PP_CHECK(snprintf(path, sizeof path, "%s/%s", folder, name) > 0);
     FILE *file = fopen(path, "r");
     PP_CHECK(file != NULL);
     char line[64] = {0};
     PP_CHECK(fgets(line, (int)sizeof line, file) != NULL);
     PP_CHECK_EQUAL(fclose(file), 0);
-    pp_remove_file(folder, "planted.txt");
+    pp_remove_file(folder, name);
     unsigned long long address = 0U;
     PP_CHECK(pp_read_number(line, "", &address, NULL));
     return (uint64_t)address;
+}
+
+static inline uint64_t pp_read_planted(const char *folder) {
+    return pp_read_planted_file(folder, "planted.txt");
 }
 
 // How far below a thread's stack a test accepts the fault of an overflow; the dispatcher's
@@ -365,6 +388,10 @@ typedef struct pp_child_end_t {
     const char *message; // The record's message.
     bool below_stack;    // Whether the planted address is the stack's, which the fault lies below.
     bool any_code;       // Whether the code goes unchecked: Darwin gives a breakpoint code 0.
+    // Whether the fault came inside the guest or probe handler, so that the record names the
+    // fault that the handler was called for: a SIGSEGV or SIGBUS at the address that the child
+    // wrote with pp_write_planted_file(folder, "first.txt", ...). Every other record names none.
+    bool first_fault;
 } pp_child_end_t;
 
 // Runs a child case in a folder of its own and checks how it ended and the record it left.
@@ -398,6 +425,22 @@ static inline void pp_check_child_end(const char *program, const char *child_cas
         PP_CHECK_EQUAL(record.fault_address, planted);
     }
     PP_CHECK(record.program_counter != 0U);
+    // Every fault here comes inside a function that a call reached, so its link register holds
+    // a return address.
+    PP_CHECK(record.link_register != 0U);
+    if (expected->first_fault) {
+        const uint64_t first = pp_read_planted_file(folder, "first.txt");
+        PP_CHECK(record.first_signal == SIGSEGV || record.first_signal == SIGBUS);
+        PP_CHECK(record.first_code > 0);
+        PP_CHECK_EQUAL(record.first_fault_address, first);
+        PP_CHECK(record.first_program_counter != 0U);
+        PP_CHECK(record.first_program_counter != record.program_counter);
+    } else {
+        PP_CHECK_EQUAL(record.first_signal, 0);
+        PP_CHECK_EQUAL(record.first_code, 0);
+        PP_CHECK_EQUAL(record.first_fault_address, 0U);
+        PP_CHECK_EQUAL(record.first_program_counter, 0U);
+    }
     PP_CHECK_TEXT(record.message, expected->message);
     pp_remove_record_folder(folder);
 }

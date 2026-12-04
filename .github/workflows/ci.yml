@@ -490,6 +490,18 @@ jobs:
           cmake --preset macos-harness
           cmake --build --preset macos-harness --parallel
 
+      # M4.4: the symbols of the harness, which holds the host, and of Wine's ntdll.so, in the
+      # order of their addresses, for the logs. With the load addresses that the host logs when a
+      # session starts, they name the functions at the program counters of a crash record
+      # (docs/design/signals.md section 6).
+      - name: Keep the symbols of the harness and of ntdll.so for the logs
+        if: ${{ !cancelled() && steps.harness.outcome == 'success' && (steps.wine-cache.outputs.cache-hit == 'true' || steps.wine.outcome == 'success') }}
+        run: |
+          mkdir -p build/runtime-logs/symbols
+          nm -n build/native/macos-harness/runtime/paneport_harness > build/runtime-logs/symbols/paneport_harness.txt
+          nm -n build/wine/install/lib/wine/aarch64-unix/ntdll.so > build/runtime-logs/symbols/ntdll.so.txt
+          wc -l build/runtime-logs/symbols/*.txt
+
       # S4.4.6: the template prefix that the app ships, made once with the Wine build that this job
       # tested and handed to the ios job through the cache. Its key follows the Wine fork's commit,
       # the template's version in eng/template-version.txt and the script (eng/mac/cache-keys.sh).

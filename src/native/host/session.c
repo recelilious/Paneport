@@ -9,6 +9,7 @@
 #include <dlfcn.h>
 #include <errno.h>
 #include <fcntl.h>
+#include <inttypes.h>
 #include <limits.h>
 #include <pthread.h>
 #include <signal.h>
@@ -606,6 +607,24 @@ static bool find_entry(void *library, const char *name, void *entry, size_t size
     return true;
 }
 
+// Logs where the image that holds address is loaded, by its file's base name, never its path:
+// with the nm listing of the same build, the address of a fault in a crash record then names
+// its function (signals.md section 6).
+static void log_image(const char *what, const void *address) {
+    Dl_info image;
+    if (address == NULL || dladdr(address, &image) == 0 || image.dli_fbase == NULL) {
+        (void)pp_log(PP_LOG_INFO, "The image of %s could not be found.", what);
+        return;
+    }
+    const char *name = "an unnamed file";
+    if (image.dli_fname != NULL) {
+        const char *slash = strrchr(image.dli_fname, '/');
+        name = slash != NULL ? slash + 1 : image.dli_fname;
+    }
+    (void)pp_log(PP_LOG_INFO, "The image of %s, %s, is loaded at 0x%" PRIxPTR ".", what, name,
+                 (uintptr_t)image.dli_fbase);
+}
+
 // Whether the file at path exists and is a regular file.
 static bool is_regular_file(const char *path) {
     struct stat status;
@@ -852,6 +871,10 @@ PP_EXPORT pp_status_t pp_session_start(const pp_session_config_t *config) {
         start == NULL) {
         return fail_started_session(PP_E_IO);
     }
+    // Once per launch, since a launch runs one session: the host's image, found by its own
+    // state, and the runtime's, by its start entry point.
+    log_image("the host", (const void *)&s_session);
+    log_image("the Wine runtime", dlsym(library, WINE_PANEPORT_SESSION_START));
     (void)pthread_mutex_lock(&s_session.mutex);
     s_session.library = library;
     s_session.stop = stop;

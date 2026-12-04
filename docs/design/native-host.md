@@ -123,16 +123,16 @@ The thread becomes known to the .NET runtime when it first runs a managed callba
 A fatal fault outside the guest path ends the app, so the host writes a crash record that the app reads on its next launch (C-0005 section 2). M2.2's signal dispatcher calls the writer; the reader is M1.3's, in Paneport.Core, and follows the table below, not the C code.
 
 - **Where.** `pp_init` takes the folder in `pp_init_config_t.crash_record_folder`, such as the `Library/Caches/Paneport/` folder of the app container (C-0004 section 4). The path must be absolute, because the writer opens it at fault time, whatever the working folder is then. `pp_init` checks that the folder exists and can be written, and composes the paths of `crash-record.bin` and `crash-record.tmp` in it. It does not touch an existing record, so the previous run's record waits for the reader whether the app reads it before or after `pp_init`. A folder of NULL means no crash record; the writer then reports `PP_E_NOT_INITIALIZED`. When `pp_init` fails after it prepared the folder, it takes the paths away again, so the writer reports the same.
-- **How.** The writer encodes the record into 128 bytes on the stack, writes them to `crash-record.tmp`, flushes it with `fsync`, closes it and renames it to `crash-record.bin`, so a reader never sees half a record and a newer record replaces an older one. It calls only `clock_gettime`, `open`, `write`, `fsync`, `close`, `rename` and `unlink`, which POSIX lists as async-signal-safe, keeps `errno`, never allocates and never sets `pp_last_error`. An atomic flag lets one thread write at a time; another gets `PP_E_BUSY`, and `pp_crash_record_writer_idle` tells it when the write in progress is done, so that the signal dispatcher can wait for it (signals.md section 3). Test builds add a write hook, which a test sets to hold a write between the temporary file and the rename. The writer lives in `crash_record_writer.c`, apart from the preparation in `crash_record.c`, so that a CTest test can list the undefined symbols of its object with `nm` and fail on any call outside an allowlist: those seven functions, `memcpy`, `memmove` and `memset`, which POSIX lists too, errno's accessor, the host's own `pp_utf8_cut`, the stack protector and the sanitizers' symbols. Since M2.2 the same check, `tests/native/check_signal_safe_calls.cmake`, covers the signal dispatcher's handler with a list of its own, and reads both as the test build and as the shipped build compile them ([signals.md](signals.md) section 10). ThreadSanitizer, which runs the test that writes a record from a handler, reports only allocation and deallocation inside a handler, not every call that is not async-signal-safe, so the allowlist and review keep the rest out.
+- **How.** The writer encodes the record into 160 bytes on the stack, writes them to `crash-record.tmp`, flushes it with `fsync`, closes it and renames it to `crash-record.bin`, so a reader never sees half a record and a newer record replaces an older one. It calls only `clock_gettime`, `open`, `write`, `fsync`, `close`, `rename` and `unlink`, which POSIX lists as async-signal-safe, keeps `errno`, never allocates and never sets `pp_last_error`. An atomic flag lets one thread write at a time; another gets `PP_E_BUSY`, and `pp_crash_record_writer_idle` tells it when the write in progress is done, so that the signal dispatcher can wait for it (signals.md section 3). Test builds add a write hook, which a test sets to hold a write between the temporary file and the rename. The writer lives in `crash_record_writer.c`, apart from the preparation in `crash_record.c`, so that a CTest test can list the undefined symbols of its object with `nm` and fail on any call outside an allowlist: those seven functions, `memcpy`, `memmove` and `memset`, which POSIX lists too, errno's accessor, the host's own `pp_utf8_cut`, the stack protector and the sanitizers' symbols. Since M2.2 the same check, `tests/native/check_signal_safe_calls.cmake`, covers the signal dispatcher's handler with a list of its own, and reads both as the test build and as the shipped build compile them ([signals.md](signals.md) section 10). ThreadSanitizer, which runs the test that writes a record from a handler, reports only allocation and deallocation inside a handler, not every call that is not async-signal-safe, so the allowlist and review keep the rest out.
 - **The thread role.** The caller passes the role. `pp_host_thread_role`, in `thread_role.c`, returns the event thread, the main thread or other, from atomics, `pthread_self` and `pthread_equal`, and in the shipped builds `pthread_main_np` for the main thread; the signal dispatcher passes guest or translator for a thread that carries that mark ([signals.md](signals.md) section 6).
 
-The record is little-endian, 128 bytes, version 1:
+The record is little-endian, 160 bytes, version 2. Version 2 keeps the 128 bytes of version 1 as its start, with only the version and the size changed, and appends the link register and the first fault ([signals.md](signals.md) section 6):
 
 | Offset | Size | Field |
 |---|---|---|
 | 0 | 4 | Magic: the bytes `P`, `P`, `C`, `R` (0x52435050 read as little-endian) |
-| 4 | 2 | Version: 1 |
-| 6 | 2 | Record size: 128 |
+| 4 | 2 | Version: 2 (1 for a record of a build before M4.4's follow-up) |
+| 6 | 2 | Record size: 160 (128 for version 1) |
 | 8 | 8 | Time: whole seconds since 1970-01-01 UTC, signed |
 | 16 | 4 | Time: nanoseconds, 0 to 999,999,999 |
 | 20 | 4 | Signal number, signed; 0 for a test record |
@@ -143,8 +143,13 @@ The record is little-endian, 128 bytes, version 1:
 | 48 | 1 | Flags: bit 0 is set for a record that a test wrote |
 | 49 | 15 | Reserved, zero |
 | 64 | 64 | Message: UTF-8, at most 63 bytes, cut at a character boundary, then NUL bytes to the end |
+| 128 | 8 | Version 2: the link register of the faulting context |
+| 136 | 4 | Version 2: the first fault's signal number, signed; 0 when the fault did not come inside the guest or the probe handler, and then the next three fields are zero too |
+| 140 | 4 | Version 2: the first fault's signal code, signed |
+| 144 | 8 | Version 2: the first fault's address |
+| 152 | 8 | Version 2: the first fault's program counter |
 
-A reader rejects a record whose magic, version or size differs, or whose file is not exactly 128 bytes long; a larger record of a later version keeps these 128 bytes as its start.
+A reader rejects a record whose magic differs, whose version it does not know, or whose size field or file length is not the size of its version: 128 bytes for version 1, 160 for version 2. Paneport.Core's reader and the harness's summary read both versions, because a record that an older build wrote can wait for the next launch of a newer app. A larger record of a later version keeps these 160 bytes as its start.
 
 ## 9. Test builds
 

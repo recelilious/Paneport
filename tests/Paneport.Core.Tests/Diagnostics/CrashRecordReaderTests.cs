@@ -72,7 +72,7 @@ public sealed class CrashRecordReaderTests
 
         Assert.Equal(CrashRecordStatus.Malformed, reading.Status);
         Assert.Null(reading.Record);
-        Assert.Equal("The file has 127 bytes; a crash record has exactly 128.", reading.Problem);
+        Assert.Equal("The file has 127 bytes; a version 1 crash record has exactly 128.", reading.Problem);
     }
 
     [Fact]
@@ -87,10 +87,10 @@ public sealed class CrashRecordReaderTests
     [Fact]
     public void AWrongVersionIsMalformed()
     {
-        var reading = CrashRecordReader.Parse(CrashRecordBytes.Build(version: 2));
+        var reading = CrashRecordReader.Parse(CrashRecordBytes.Build(version: 3, size: 160, length: 160));
 
         Assert.Equal(CrashRecordStatus.Malformed, reading.Status);
-        Assert.Equal("The record has version 2; this app reads version 1.", reading.Problem);
+        Assert.Equal("The record has version 3; this app reads versions 1 and 2.", reading.Problem);
     }
 
     [Fact]
@@ -99,7 +99,7 @@ public sealed class CrashRecordReaderTests
         var reading = CrashRecordReader.Parse([]);
 
         Assert.Equal(CrashRecordStatus.Malformed, reading.Status);
-        Assert.Equal("The file has 0 bytes; a crash record has exactly 128.", reading.Problem);
+        Assert.Equal("The file has 0 bytes; a crash record has 128 or 160.", reading.Problem);
     }
 
     [Fact]
@@ -115,7 +115,7 @@ public sealed class CrashRecordReaderTests
     public void AnotherSizeIsMalformed()
     {
         Assert.Equal(
-            "The record names a size of 64 bytes, not 128.",
+            "The record names a size of 64 bytes; a version 1 record has 128.",
             CrashRecordReader.Parse(CrashRecordBytes.Build(size: 64)).Problem);
     }
 
@@ -140,5 +140,78 @@ public sealed class CrashRecordReaderTests
     public void ATimeOutOfRangeIsMalformed()
     {
         Assert.Equal(CrashRecordStatus.Malformed, CrashRecordReader.Parse(CrashRecordBytes.Build(seconds: long.MaxValue)).Status);
+    }
+
+    [Fact]
+    public void AVersion2RecordWithAFirstFaultReadsEveryField()
+    {
+        var reading = CrashRecordReader.Parse(CrashRecordBytes.Build(
+            version: 2,
+            linkRegister: 0x1_0000_5008,
+            firstSignal: 10,
+            firstCode: 1,
+            firstFaultAddress: 0x7FFF_0000_1000,
+            firstProgramCounter: 0x1_0000_6000));
+
+        var record = Assert.IsType<CrashRecord>(reading.Record);
+        Assert.Equal(2, record.Version);
+        Assert.Equal(11, record.Signal);
+        Assert.Equal(0x1_0000_4000UL, record.ProgramCounter);
+        Assert.Equal("A fault outside the guest path.", record.Message);
+        Assert.Equal(0x1_0000_5008UL, record.LinkRegister);
+        var first = Assert.IsType<CrashFirstFault>(record.FirstFault);
+        Assert.Equal(10, first.Signal);
+        Assert.Equal("SIGBUS", first.SignalName);
+        Assert.Equal(1, first.SignalCode);
+        Assert.Equal(0x7FFF_0000_1000UL, first.FaultAddress);
+        Assert.Equal(0x1_0000_6000UL, first.ProgramCounter);
+    }
+
+    [Fact]
+    public void AVersion2RecordWithoutAFirstFaultHasOnlyTheLinkRegister()
+    {
+        var record = CrashRecordReader.Parse(CrashRecordBytes.Build(version: 2, linkRegister: 0xABCD)).Record;
+
+        Assert.NotNull(record);
+        Assert.Equal(0xABCDUL, record.LinkRegister);
+        Assert.Null(record.FirstFault);
+    }
+
+    [Fact]
+    public void AVersion1RecordStillReads()
+    {
+        var record = CrashRecordReader.Parse(CrashRecordBytes.Build(version: 1)).Record;
+
+        Assert.NotNull(record);
+        Assert.Equal(1, record.Version);
+        Assert.Null(record.LinkRegister);
+        Assert.Null(record.FirstFault);
+        Assert.Equal(11, record.Signal);
+    }
+
+    [Fact]
+    public void AVersion2RecordOf128BytesIsMalformed()
+    {
+        var reading = CrashRecordReader.Parse(CrashRecordBytes.Build(version: 2, length: 128));
+
+        Assert.Equal(CrashRecordStatus.Malformed, reading.Status);
+        Assert.Equal("The file has 128 bytes; a version 2 crash record has exactly 160.", reading.Problem);
+    }
+
+    [Fact]
+    public void AVersion1RecordOf160BytesIsMalformed()
+    {
+        var reading = CrashRecordReader.Parse(CrashRecordBytes.Build(version: 1, length: 160));
+
+        Assert.Equal(CrashRecordStatus.Malformed, reading.Status);
+        Assert.Equal("The file has 160 bytes; a version 1 crash record has exactly 128.", reading.Problem);
+    }
+
+    [Fact]
+    public void AVersion2SizeFieldOf128IsMalformed()
+    {
+        var reading = CrashRecordReader.Parse(CrashRecordBytes.Build(version: 2, size: 128));
+
+        Assert.Equal("The record names a size of 128 bytes; a version 2 record has 160.", reading.Problem);
     }
 }

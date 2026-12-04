@@ -92,6 +92,11 @@ void pp_crash_record_encode(const pp_crash_info_t *info, int64_t seconds, int32_
     put_u64(record + 40U, info->program_counter);
     record[48] = info->is_test != 0U ? (unsigned char)PP_CRASH_RECORD_FLAG_TEST : 0U;
     // Bytes 49 to 63 are reserved and stay zero.
+    put_u64(record + PP_CRASH_RECORD_LINK_REGISTER_OFFSET, info->link_register);
+    put_u32(record + PP_CRASH_RECORD_FIRST_FAULT_OFFSET, (uint32_t)info->first_signal);
+    put_u32(record + PP_CRASH_RECORD_FIRST_FAULT_OFFSET + 4U, (uint32_t)info->first_code);
+    put_u64(record + PP_CRASH_RECORD_FIRST_FAULT_OFFSET + 8U, info->first_fault_address);
+    put_u64(record + PP_CRASH_RECORD_FIRST_FAULT_OFFSET + 16U, info->first_program_counter);
 
     if (info->message == NULL) {
         return;

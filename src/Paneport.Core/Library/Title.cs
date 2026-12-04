@@ -50,4 +50,10 @@ public sealed record Title
 
     /// <summary>Gets the way the title starts.</summary>
     public LaunchPath LaunchPath { get; }
+
+    /// <summary>
+    /// Gets whether the app does not start the title: a local title that its classification refuses
+    /// (C-0007 section 5). Its page says why.
+    /// </summary>
+    public bool Refused { get; init; }
 }

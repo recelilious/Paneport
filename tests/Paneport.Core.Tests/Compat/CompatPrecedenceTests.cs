@@ -500,6 +500,11 @@ public sealed class CompatPrecedenceTests
         Assert.NotEmpty(TitleEntryJson.Validate(claimsYes, CompatLayer.Device));
         Assert.NotEqual(LaunchDecision.Direct, CompatPrecedence.Merge(id, null, claimsYes).Launch);
 
+        // The declaration is for one program, so an entry that lists two hashes makes none.
+        var two = declared with { Id = declared.Id with { ExeSha256 = [new string('1', 64), new string('2', 64)] } };
+        Assert.NotEmpty(TitleEntryJson.Validate(two, CompatLayer.Device));
+        Assert.Equal(LaunchDecision.Refused, CompatPrecedence.Merge(id, null, two).Launch);
+
         // A reviewed ceg for the reviewed build wins over the declaration.
         var bundled = TestEntries.ForId(id) with { Drm = new DrmClassification { Ceg = CegStatus.Unknown } };
         var settings = CompatPrecedence.Merge(id, bundled, declared);

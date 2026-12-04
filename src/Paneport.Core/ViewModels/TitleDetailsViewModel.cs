@@ -91,7 +91,7 @@ public sealed partial class TitleDetailsViewModel : PageViewModel
 
     /// <summary>Gets what the declaration says, in the words the user agrees to.</summary>
     public string DeclarationText { get; } =
-        "Files cannot show Steam's copy protection (CEG). If you got this game outside Steam and it has no Steam copy protection, you can say so, and Paneport starts it.";
+        "Files cannot show Steam's copy protection (CEG). If you got this game outside Steam and its main program has no Steam copy protection, you can say so, and Paneport starts it.";
 
     /// <inheritdoc/>
     protected override Task OnLoadAsync(CancellationToken cancellationToken) => RefreshAsync(cancellationToken);

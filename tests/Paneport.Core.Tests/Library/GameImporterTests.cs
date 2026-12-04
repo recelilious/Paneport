@@ -189,15 +189,23 @@ public sealed class GameImporterTests : IDisposable
     }
 
     [Fact]
-    public async Task AMarkerAddedAfterADeclarationRefusesTheTitle()
+    public async Task AMarkerAddedAfterADeclarationRefusesTheTitleAndKeepsTheDeclaration()
     {
         var id = await _workspace.ImportAsync("Orchard", "clean");
         await _workspace.Importer.DeclareNoCegAsync(id, true, Token);
-        File.WriteAllText(Path.Combine(_workspace.Importer.InstallFolderOf(id), "steam_api.dll"), "x");
+        var marker = Path.Combine(_workspace.Importer.InstallFolderOf(id), "steam_api.dll");
+        File.WriteAllText(marker, "x");
 
         await _workspace.Importer.RefreshAsync(id, Token);
 
         Assert.Equal(LaunchDecision.Refused, await _workspace.DecisionAsync(id));
+        Assert.Equal(CegStatus.No, (await _workspace.Compat.Device.LoadAsync(id, Token)).Entry!.Drm!.Ceg);
+
+        // The main program is the same file, so the declaration counts again without the marker.
+        File.Delete(marker);
+        await _workspace.Importer.RefreshAsync(id, Token);
+
+        Assert.Equal(LaunchDecision.Direct, await _workspace.DecisionAsync(id));
     }
 
     [Fact]

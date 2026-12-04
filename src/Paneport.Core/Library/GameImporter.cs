@@ -158,7 +158,8 @@ public sealed class GameImporter : IDisposable
 
     /// <summary>
     /// Classifies a title's files again and writes the result to its device entry, as before each
-    /// launch. A declaration of <c>ceg</c> stays only while the main program is the same file.
+    /// launch. The program's hash is taken anew, and a declaration of <c>ceg</c> stays only while
+    /// the main program is the same file, whatever else the classification finds.
     /// </summary>
     /// <param name="id">A local title's identity.</param>
     /// <param name="cancellationToken">Cancels the classification.</param>
@@ -414,8 +415,7 @@ public sealed class GameImporter : IDisposable
         var classified = FolderClassifier.Classify(folder, program, cancellationToken);
         var hash = await HashAsync(Path.Combine(folder, program), cancellationToken).ConfigureAwait(false);
         var same = old.Id.ExeSha256 is { Count: 1 } hashes && hashes[0] == hash;
-        var declared = same && old.Drm?.Ceg == CegStatus.No
-            && classified.Drm.SteamApi == false && classified.Drm.SteamStub == false;
+        var declared = same && old.Drm?.Ceg == CegStatus.No;
         var drm = classified.Drm with { Ceg = declared ? CegStatus.No : CegStatus.Unknown };
         await _compat.Device.UpdateAsync(
             id,

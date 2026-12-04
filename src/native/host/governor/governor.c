@@ -163,8 +163,10 @@ void pp_governor_stop(void) {
 void pp_governor_fix_physical_memory(void) {
     pp_memory_budget_t budget;
     (void)pthread_mutex_lock(&s_governor.mutex);
-    const bool read = sample_locked(&budget) == PP_OK;
-    const uint64_t reported = read ? pp_physical_memory_from_limit(budget.limit_bytes) : 0U;
+    uint64_t reported = 0U;
+    if (sample_locked(&budget) == PP_OK) {
+        reported = pp_physical_memory_from_limit(budget.limit_bytes);
+    }
     s_governor.physical_memory_bytes = reported;
     (void)pthread_mutex_unlock(&s_governor.mutex);
     pp_error_clear();

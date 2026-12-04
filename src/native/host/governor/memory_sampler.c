@@ -85,7 +85,10 @@ bool pp_memory_sampler_add(pp_memory_sampler_t *sampler, uint64_t now_ms,
 }
 
 uint32_t pp_memory_sampler_interval_ms(const pp_memory_sampler_t *sampler) {
-    return sampler->near_limit ? PP_SAMPLER_NEAR_INTERVAL_MS : PP_SAMPLER_NORMAL_INTERVAL_MS;
+    if (sampler->near_limit) {
+        return PP_SAMPLER_NEAR_INTERVAL_MS;
+    }
+    return PP_SAMPLER_NORMAL_INTERVAL_MS;
 }
 
 const pp_memory_sample_t *pp_memory_sampler_entry(const pp_memory_sampler_t *sampler,

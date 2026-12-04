@@ -290,14 +290,13 @@ static void timeline_follows_struct_size(void) {
 
     // Entries that are shorter: only the members that lie entirely inside them.
     const size_t stride = offsetof(pp_memory_sample_t, elapsed_ms);
-    _Alignas(pp_memory_sample_t) unsigned char shorter[3U * sizeof(pp_memory_sample_t)];
+    pp_memory_sample_t shorter[3];
+    const unsigned char *bytes = (const unsigned char *)shorter;
     memset(shorter, 0xAB, sizeof shorter);
-    const uint32_t struct_size = (uint32_t)stride;
-    memcpy(shorter, &struct_size, sizeof struct_size);
-    PP_CHECK_EQUAL(pp_memory_get_timeline((pp_memory_sample_t *)(void *)shorter, 2U, &count),
-                   PP_OK);
+    shorter[0].struct_size = (uint32_t)stride;
+    PP_CHECK_EQUAL(pp_memory_get_timeline(shorter, 2U, &count), PP_OK);
     for (size_t index = 0U; index < 2U; index++) {
-        const unsigned char *entry = shorter + (index * stride);
+        const unsigned char *entry = bytes + (index * stride);
         uint32_t written = 0U;
         memcpy(&written, entry, sizeof written);
         PP_CHECK_EQUAL(written, stride);
@@ -306,8 +305,9 @@ static void timeline_follows_struct_size(void) {
                sizeof thermal_state);
         PP_CHECK_EQUAL(thermal_state, PP_THERMAL_STATE_NOMINAL);
     }
-    for (size_t index = 2U * stride; index < sizeof shorter; index++) {
-        PP_CHECK_EQUAL(shorter[index], 0xABU);
+    const size_t size = sizeof shorter;
+    for (size_t index = 2U * stride; index < size; index++) {
+        PP_CHECK_EQUAL(bytes[index], 0xABU);
     }
 }
 

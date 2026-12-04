@@ -3,8 +3,8 @@
 | Field | Value |
 |---|---|
 | Status | Accepted |
-| Version | 1.2 |
-| Date | 2026-11-30 |
+| Version | 1.3 |
+| Date | 2026-12-04 |
 | Owner | recelilious |
 
 This contract defines the C interface between the .NET side (`Paneport.Interop`) and the native host (`src/native/host`), the bridge between the native host and the Wine fork, and how signals are owned in the process. It fixes conventions and the initial function groups. Exact parameter lists are settled in the headers, and changing them follows the versioning rules in section 1.
@@ -55,10 +55,12 @@ Rules for these groups:
 
 - The host passes the Wine fork a table of C function pointers, `pp_wine_bridge_t`, when the session starts. Through it the fork:
   - reaches the game view's layer, polls the input queue and reports events;
-  - reads the memory limit;
+  - reads the memory limit, the physical memory size that the host derived from it (section 2) and the memory still available;
+  - obtains file-backed memory for large writable, non-executable guest commits, and gives it back;
   - obtains the authorized JIT code pool, as a list of regions each with its execute-only view, writable alias and size, allocates the translator's code and the native code of PE images from it, and gives the translator the writable address of each of its allocations (C-0006);
   - marks guest and translator threads, and registers guest address reservations;
   - registers its guest fault handler with the signal dispatcher (section 4);
+  - reads whether audio is active (`pp_audio_set_active`, section 2), and hears of its changes;
   - lets the Dock host take the Steam token once.
 - The table is declared in `paneport/wine_bridge.h`, an MIT header that includes no other Paneport header. The Wine fork's build adds this repository's `src/native/include` to its include path; the header is never copied into the fork.
 - The Wine fork declares its entry points (start and stop a session, launch, terminate and query a process) in a header that lives in the fork, under the fork's license. That header contains only declarations, constants, struct layouts and small macros. It is the only Wine header the host includes.
@@ -77,20 +79,6 @@ Rules for these groups:
 - A test in `tests/native` compiles every public header as C17 and as C++20.
 - In test builds the host exports a table of struct sizes and member offsets. `tests/Paneport.Interop.Tests` compares it with the C# definitions in the macOS CI job (C-0011 section 4) and on the device.
 
-## Proposed changes for 1.3
-
-**Not yet accepted.** Version 1.2 above stays binding until recelilious approves these changes. They come from stages M6.3, the memory governor and file-backed tier, and M6.2, the audio stack. One version covers both, so that M6.2 drafts none of its own.
-
-Section 3 lists what the Wine fork does through the bridge, and both stages need more there. For M6.3, the fork reports the physical memory size that the host derived from the memory limit (section 2) through the Windows calls that report physical memory, and some of those calls also report the memory still available. The fork's virtual memory code also takes eligible large commits from the file-backed tier, whose backing file and accounting belong to the host. The place of that file is proposed separately, as C-0004 1.4. For M6.2, the audio driver must learn that iOS interrupted the session. The M6.2 brief lets the host pass that state through the bridge or through the fork's entry header; item 3 takes the bridge.
-
-1. **Section 3, the list.** Replace "reads the memory limit;" with "reads the memory limit, the physical memory size that the host derived from it (section 2) and the memory still available;".
-
-2. **Section 3, the list.** After that item, add "obtains file-backed memory for large writable, non-executable guest commits, and gives it back;".
-
-3. **Section 3, the list.** Before "lets the Dock host take the Steam token once.", add "reads whether audio is active (`pp_audio_set_active`, section 2), and hears of its changes;".
-
-4. **Change log.** On acceptance, add a row for 1.3, dated the day of acceptance, with the notes "Accepted by recelilious. Comes from stages M6.3 and M6.2. Section 3: through the bridge, the Wine fork also reads the derived physical memory size and the memory still available, obtains file-backed memory for large commits and gives it back, and reads whether audio is active and hears of its changes."
-
 ## Change log
 
 | Version | Date | Notes |
@@ -99,3 +87,4 @@ Section 3 lists what the Wine fork does through the bridge, and both stages need
 | 1.0 | 2026-10-28 | Accepted by recelilious |
 | 1.1 | 2026-11-27 | Accepted by recelilious, together with C-0010 1.3. Comes from stage M2.4 and from recelilious's decision of 2026-11-26 that the managed exception record is a stage of its own. Section 2 says that an unhandled .NET exception leaves a managed exception record of its own beside the host's crash record, and that the app reads both on its next launch. The host's interface does not change. |
 | 1.2 | 2026-11-30 | Accepted by recelilious, together with C-0006 1.2. Comes from stage M4.4. Section 3: the Wine fork allocates the translator's code and the native code of PE images from the JIT pool, and gives the translator the writable address of each of its allocations. |
+| 1.3 | 2026-12-04 | Accepted by recelilious. Comes from stages M6.3 and M6.2. Section 3: through the bridge, the Wine fork also reads the derived physical memory size and the memory still available, obtains file-backed memory for large commits and gives it back, and reads whether audio is active and hears of its changes. |

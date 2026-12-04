@@ -18,4 +18,12 @@
 // check passed.
 bool pp_threads_report(struct pp_test_run *run, const char *area, bool detailed);
 
+// The stress form of the syscall-loop check, for the case threads_stress: the thread that loops
+// on a syscall is suspended 10000 times, with its context read, while it and a second thread add
+// to a counter that crosses 16 bytes with a locked instruction, which faults on the host under
+// FEX. Suspensions then meet the thread on its way through FEX's fault handler and the host's
+// signal dispatcher as well as through Wine's syscall dispatcher. Prints one line, and returns
+// whether every step passed and no addition was lost.
+bool pp_threads_stress(struct pp_test_run *run, const char *area);
+
 #endif

@@ -198,7 +198,11 @@ static pp_status_t map_locked(uint64_t address, uint64_t size) {
     }
     s_tier.next_offset = offset + size;
     s_tier.runs[s_tier.run_count++] = (pp_tier_run_t){
-        .start = address, .size = size, .file_offset = offset, .reservation = reservation};
+        .start = address,
+        .size = size,
+        .file_offset = offset,
+        .reservation = reservation,
+    };
     s_tier.stats.commits++;
     s_tier.stats.mapped_bytes += size;
     if (s_tier.stats.mapped_bytes > s_tier.stats.peak_mapped_bytes) {
@@ -236,10 +240,12 @@ static bool cut_run_locked(size_t index, uint64_t low, uint64_t high) {
 
     const uint64_t head = low - run.start;
     const uint64_t tail = run.start + run.size - high;
-    const pp_tier_run_t rest = {.start = high,
-                                .size = tail,
-                                .file_offset = run.file_offset + (high - run.start),
-                                .reservation = run.reservation};
+    const pp_tier_run_t rest = {
+        .start = high,
+        .size = tail,
+        .file_offset = run.file_offset + (high - run.start),
+        .reservation = run.reservation,
+    };
     if (head != 0U) {
         s_tier.runs[index].size = head;
         if (tail != 0U) {

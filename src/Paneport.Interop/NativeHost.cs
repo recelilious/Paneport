@@ -80,7 +80,7 @@ public static unsafe class NativeHost
     /// <summary>
     /// Stops the host (<c>pp_shutdown</c>). Once it returns, no handler runs again. Main thread only.
     /// </summary>
-    /// <exception cref="HostException">The host is not running, or this is not the main thread.</exception>
+    /// <exception cref="HostException">The host is not running, or this is not the main thread, or a Wine session is starting, running or stopping, or a process launch is still inside the Wine runtime (<see cref="HostStatus.Busy"/>): stop the session first and let the launch return.</exception>
     public static void Shutdown()
     {
         HostCalls.Check(NativeMethods.Shutdown());
@@ -270,13 +270,29 @@ public static unsafe class NativeHost
         }
     }
 
+    // Where the members that version 1.4 appended to pp_log_line_t end. The conformance test
+    // checks the offsets that they rest on, 24 for source and 32 for process.
+    private const uint SourceEnd = 28;
+    private const uint ProcessEnd = 40;
+
+    // Where the members that version 1.5 appended end, 44 for flags and 56 for dropped.
+    private const uint FlagsEnd = 44;
+    private const uint DroppedEnd = 56;
+
     [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
     private static void OnLogLine(NativeLogLine* line, void* userData)
     {
         try
         {
             var handler = (Action<HostLogLine>?)GCHandle.FromIntPtr((nint)userData).Target;
-            handler?.Invoke(new HostLogLine((HostLogLevel)line->Level, line->ThreadId, HostCalls.Text(line->Text)));
+            // A host older than version 1.4 sends a shorter line, without its source and process.
+            var source = line->StructSize >= SourceEnd ? (HostLogSource)line->Source : HostLogSource.Host;
+            var process = line->StructSize >= ProcessEnd ? line->Process : 0;
+            // A host older than version 1.5 sends a line without its flags and its count.
+            var marks = line->StructSize >= FlagsEnd ? (HostLogMarks)line->Flags : HostLogMarks.None;
+            var dropped = line->StructSize >= DroppedEnd ? line->Dropped : 0;
+            handler?.Invoke(new HostLogLine(
+                (HostLogLevel)line->Level, line->ThreadId, HostCalls.Text(line->Text), source, process, marks, dropped));
         }
         catch (Exception exception)
         {

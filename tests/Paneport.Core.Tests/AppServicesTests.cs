@@ -22,6 +22,7 @@ public sealed class AppServicesTests
         Assert.Same(fakes.Tokens, services.Tokens);
         Assert.Same(fakes.Log, services.Log);
         Assert.Same(fakes.Memory, services.Diagnostics.Memory);
+        Assert.Same(fakes.Jit, services.Jit);
     }
 
     [Fact]
@@ -30,13 +31,14 @@ public sealed class AppServicesTests
         var fakes = new FakeServices();
         var diagnostics = fakes.ToDiagnosticsSources();
 
-        AssertRejects("host", () => new AppServices(null!, fakes.Library, fakes.Steam, fakes.Settings, fakes.Tokens, fakes.Log, diagnostics));
-        AssertRejects("library", () => new AppServices(fakes.Host, null!, fakes.Steam, fakes.Settings, fakes.Tokens, fakes.Log, diagnostics));
-        AssertRejects("steam", () => new AppServices(fakes.Host, fakes.Library, null!, fakes.Settings, fakes.Tokens, fakes.Log, diagnostics));
-        AssertRejects("settings", () => new AppServices(fakes.Host, fakes.Library, fakes.Steam, null!, fakes.Tokens, fakes.Log, diagnostics));
-        AssertRejects("tokens", () => new AppServices(fakes.Host, fakes.Library, fakes.Steam, fakes.Settings, null!, fakes.Log, diagnostics));
-        AssertRejects("log", () => new AppServices(fakes.Host, fakes.Library, fakes.Steam, fakes.Settings, fakes.Tokens, null!, diagnostics));
-        AssertRejects("diagnostics", () => new AppServices(fakes.Host, fakes.Library, fakes.Steam, fakes.Settings, fakes.Tokens, fakes.Log, null!));
+        AssertRejects("host", () => new AppServices(null!, fakes.Library, fakes.Steam, fakes.Settings, fakes.Tokens, fakes.Log, diagnostics, fakes.Jit));
+        AssertRejects("library", () => new AppServices(fakes.Host, null!, fakes.Steam, fakes.Settings, fakes.Tokens, fakes.Log, diagnostics, fakes.Jit));
+        AssertRejects("steam", () => new AppServices(fakes.Host, fakes.Library, null!, fakes.Settings, fakes.Tokens, fakes.Log, diagnostics, fakes.Jit));
+        AssertRejects("settings", () => new AppServices(fakes.Host, fakes.Library, fakes.Steam, null!, fakes.Tokens, fakes.Log, diagnostics, fakes.Jit));
+        AssertRejects("tokens", () => new AppServices(fakes.Host, fakes.Library, fakes.Steam, fakes.Settings, null!, fakes.Log, diagnostics, fakes.Jit));
+        AssertRejects("log", () => new AppServices(fakes.Host, fakes.Library, fakes.Steam, fakes.Settings, fakes.Tokens, null!, diagnostics, fakes.Jit));
+        AssertRejects("diagnostics", () => new AppServices(fakes.Host, fakes.Library, fakes.Steam, fakes.Settings, fakes.Tokens, fakes.Log, null!, fakes.Jit));
+        AssertRejects("jit", () => new AppServices(fakes.Host, fakes.Library, fakes.Steam, fakes.Settings, fakes.Tokens, fakes.Log, diagnostics, null!));
     }
 
     private static void AssertRejects(string parameter, Func<AppServices> create)

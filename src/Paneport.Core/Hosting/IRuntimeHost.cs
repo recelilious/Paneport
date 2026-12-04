@@ -1,6 +1,8 @@
 // SPDX-FileCopyrightText: 2026 recelilious and the Paneport contributors
 // SPDX-License-Identifier: MIT
 
+using Paneport.Core.Jit;
+
 namespace Paneport.Core.Hosting;
 
 /// <summary>
@@ -18,6 +20,14 @@ public interface IRuntimeHost
     /// (C-0005 section 2).
     /// </summary>
     event EventHandler<HostEventInfo>? EventReceived;
+
+    /// <summary>
+    /// Raised on the UI thread with batches of the host's log lines, in the order the host sent them,
+    /// and in order with <see cref="EventReceived"/>: every line that the host delivered before an
+    /// event is raised before it, and the lines after it come after it. A report that lines were
+    /// dropped (<see cref="HostLogEntry.DroppedLines"/>) stands where the gap is.
+    /// </summary>
+    event EventHandler<IReadOnlyList<HostLogEntry>>? LinesReceived;
 
     /// <summary>
     /// Gets the name of the implementation, such as a fake or the native host, so that a fake
@@ -46,4 +56,34 @@ public interface IRuntimeHost
     /// <summary>Reads the current memory budget (<c>pp_memory_get_budget</c>). Any thread may call it.</summary>
     /// <returns>The memory figures at the time of the call.</returns>
     MemoryBudget GetMemoryBudget();
+
+    /// <summary>
+    /// Reads the JIT provider's status (<c>pp_jit_get_state</c>). Any thread may call it.
+    /// </summary>
+    /// <returns>The status at the time of the call.</returns>
+    /// <exception cref="NativeHostException">The host cannot tell: it predates interface 1.3, or it is not a device host.</exception>
+    JitStatus GetJitStatus();
+
+    /// <summary>
+    /// Tells the host that the app is about to open the enabler's URL, or that iOS refused to
+    /// (<c>pp_jit_set_enabler_opened</c>, C-0006 section 3 step 2). Main thread only.
+    /// </summary>
+    /// <param name="opened">True right before the app opens the URL; false when iOS refused to open it.</param>
+    /// <exception cref="NativeHostException">The host refused the call.</exception>
+    void SetJitEnablerOpened(bool opened);
+
+    /// <summary>
+    /// Tells the host that the app returned to the foreground, so that it reads the debugger flags
+    /// again (<c>pp_jit_note_foreground</c>). Main thread only.
+    /// </summary>
+    /// <exception cref="NativeHostException">The host refused the call.</exception>
+    void NoteJitForeground();
+
+    /// <summary>
+    /// Asks the host for the executable pool (<c>pp_jit_request_pool</c>), which it does after the
+    /// <see cref="JitState.DebuggerAttached"/> event. Main thread only.
+    /// </summary>
+    /// <param name="sizeMiB">The pool size in MiB; <see cref="JitPool.DefaultMiB"/> unless a title says otherwise.</param>
+    /// <exception cref="NativeHostException">The state is not <see cref="JitState.DebuggerAttached"/>, or the host refused the call.</exception>
+    void RequestJitPool(uint sizeMiB);
 }

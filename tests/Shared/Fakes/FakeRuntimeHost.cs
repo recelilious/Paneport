@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: MIT
 
 using Paneport.Core.Hosting;
+using Paneport.Core.Jit;
 
 namespace Paneport.Tests.Fakes;
 
@@ -11,7 +12,11 @@ internal sealed class FakeRuntimeHost : IRuntimeHost
 {
     public const ulong BytesPerMegabyte = 1024 * 1024;
 
+    private readonly List<string> _jitCalls = [];
+
     public event EventHandler<HostEventInfo>? EventReceived;
+
+    public event EventHandler<IReadOnlyList<HostLogEntry>>? LinesReceived;
 
     public string ImplementationName { get; init; } = "Fake host for tests";
 
@@ -41,10 +46,63 @@ internal sealed class FakeRuntimeHost : IRuntimeHost
         return FailReads ? throw new NativeHostException("SystemFailure", "The test fails the read.", null) : Budget;
     }
 
+    // The JIT status that GetJitStatus returns; a test sets it as the host's state moves.
+    public JitStatus JitStatus { get; set; }
+
+    // When set, NoteJitForeground puts it into JitStatus, as the host reads the debugger flags.
+    public JitStatus? JitStatusOnForeground { get; set; }
+
+    // Makes GetJitStatus fail as a host older than interface 1.3 does.
+    public bool JitUnreadable { get; set; }
+
+    // Makes every JIT call fail, as the host does when its state does not take the call; null for none.
+    public NativeHostException? JitCallFailure { get; set; }
+
+    // Decides for each JIT call, by its text, whether it fails; it may also move the host's state, as
+    // a call that races with the host's own thread would see it. Null fails by JitCallFailure alone.
+    public Func<string, NativeHostException?>? JitCallFailureFor { get; set; }
+
+    public int JitReads { get; private set; }
+
+    // The JIT calls in order, such as "SetJitEnablerOpened(True)", "NoteJitForeground" and
+    // "RequestJitPool(512)". FakeUrlOpener adds "OpenAsync", so that a test can check the order.
+    public IReadOnlyList<string> JitCalls => _jitCalls;
+
+    public JitStatus GetJitStatus()
+    {
+        JitReads++;
+        return JitUnreadable ? throw new NativeHostException("Unsupported", "The test host has no JIT group.", null) : JitStatus;
+    }
+
+    public void SetJitEnablerOpened(bool opened) => RecordJitCall($"SetJitEnablerOpened({opened})");
+
+    public void NoteJitForeground()
+    {
+        RecordJitCall(nameof(NoteJitForeground));
+        JitStatus = JitStatusOnForeground ?? JitStatus;
+    }
+
+    public void RequestJitPool(uint sizeMiB) => RecordJitCall($"RequestJitPool({sizeMiB})");
+
+    // Records a call that did not come through the host, in the order of the others.
+    public void Record(string call) => _jitCalls.Add(call);
+
+    // Raises a batch of lines, as the adapter does on the UI thread.
+    public void RaiseLines(params HostLogEntry[] lines) => LinesReceived?.Invoke(this, lines);
+
     public void Raise(HostEventInfo hostEvent)
     {
         EventCount++;
         LastEvent = hostEvent;
         EventReceived?.Invoke(this, hostEvent);
+    }
+
+    private void RecordJitCall(string call)
+    {
+        _jitCalls.Add(call);
+        if ((JitCallFailureFor?.Invoke(call) ?? JitCallFailure) is { } failure)
+        {
+            throw failure;
+        }
     }
 }

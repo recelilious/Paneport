@@ -11,18 +11,24 @@ The iOS app head (C-0004 section 2): .NET for iOS on Mono (C-0010 section 1), bu
 |---|---|
 | `Program.cs` | The entry point, which starts UIKit with the app delegate. |
 | `AppDelegate.cs` | The application delegate, which composes the app at launch. It owns no window, because apps built with Xcode 27 must use the scene life cycle. |
-| `SceneDelegate.cs` | The delegate of the window scene, registered as `PaneportSceneDelegate`, which Info.plist names. It gives the scene a window with the root view controller. |
-| `RootViewController.cs` | The root view controller: the game view under one `AvaloniaView` with the shell, kept out of the safe area, or the startup's message when the host did not start. |
-| `GameView.cs` | The full-screen view whose layer is an opaque, idle `CAMetalLayer`. |
-| `CompositionRoot.cs`, `AppComposition.cs` | The startup on the main thread and what it made: storage, log, crash record, Avalonia's platform, the call that turns off Mono's crash chaining, the native host and the shell. |
-| `InteropNativeHost.cs` | Paneport.Core's `INativeHost` over the bindings of Paneport.Interop. |
+| `SceneDelegate.cs` | The delegate of the window scene, registered as `PaneportSceneDelegate`, which Info.plist names. It gives the scene a window with the root view controller, and tells the JIT flow of every return to the foreground. |
+| `RootViewController.cs` | The root view controller: the game view, hidden while the shell shows, under one `OverlayView` whose content is a `ScreenView` with the shell or an overlay, kept out of the safe area, or the startup's message when the host did not start. Pages reach it through `AppComposition.Screen` ([game-view-and-overlay.md](../../docs/design/game-view-and-overlay.md)). |
+| `GameView.cs` | The full-screen view whose layer is an opaque `CAMetalLayer` with one owner at a time, its size and visibility events and its touch reports. |
+| `OverlayView.cs` | The `AvaloniaView` over the game view: it claims touches by the pass-through rule, sets the sRGB color space on its layer and reports touches. |
+| `RenderLoop.cs`, `IGameRenderer.cs` | The display-link loop that presents a renderer's frames on the game view's layer and feeds the frame statistics, and the interface of a renderer. Nothing Metal exists until a page attaches. |
+| `TouchReporter.cs` | Numbers each touch and reports it to one `ITouchObserver`, for both views. |
+| `DisplayColorSpace.cs` | The sRGB color space of both layers. |
+| `CompositionRoot.cs`, `AppComposition.cs` | The startup on the main thread and what it made: storage, log, crash record, Avalonia's platform, the call that turns off Mono's crash chaining, the native host, the JIT flow with the list of verified iOS builds, and the shell. |
+| `AppLifecycle.cs`, `DeveloperContext.cs` | The scene's returns to the foreground, after which the JIT flow has the host read the debugger flags and the Steam service logs on again; and what the composition root gives the device test flavor's developer menu, the prefix's folder and the prefix installer's run among it. |
+| `InteropNativeHost.cs` | Paneport.Core's `INativeHost` over the bindings of Paneport.Interop, the JIT group included. |
+| `UrlOpener.cs` | Paneport.Core's `IUrlOpener` over UIKit's `OpenUrl`, which opens StikDebug's request. It never logs the URL. |
 | `AvaloniaUiDispatcher.cs` | Runs the host's events on the UI thread. |
 | `KeychainItemStore.cs` | The secure items of the token store in the keychain. |
 | `BackupMarks.cs` | The backup marks of the storage folders. |
 | `DeviceInfo.cs` | The model identifier, the iOS version and build, and the thermal state. |
 | `BuildInfo.cs` | The build stamp of Diagnostics. |
 | `ContainerFolders.cs`, `ConsoleLog.cs` | The app container's root, and the log when the log file cannot be opened. |
-| `AppHead.props` | The build of the head, which the device test flavor in `tests/device` imports too: the target, the bundle identifier, the versions, the signing settings, the embedded host framework, the build stamp and the references. |
+| `AppHead.props` | The build of the head, which the device test flavor in `tests/device` imports too: the target, the bundle identifier, the versions, the signing settings, the embedded host framework, the Wine runtime, the bundled `compat/ios-builds.json`, the build stamp and the references. |
 | `Info.plist` | The scene manifest, the launch screen, the device family, the orientations and the keys of C-0009 section 4. The build adds the bundle identifier, the name, the versions and the minimum iOS version. |
 | `Entitlements.plist` | The entitlements that the app declares: `increased-memory-limit`. `eng/mac/sign-adhoc.sh` signs the app with it. |
 | `packages.lock.json` | The lock file. Only a restore with the iOS workload can write it: on a Mac, or in the `ios` job, which prints it when the file is missing. To renew it without a Mac, follow [dev-environment.md](../../docs/design/dev-environment.md) section 5. |

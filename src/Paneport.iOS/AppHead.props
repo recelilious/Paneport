@@ -83,6 +83,43 @@ SPDX-License-Identifier: MIT
   </ItemGroup>
 
   <!--
+  The Wine runtime (C-0009 section 4, docs/design/runtime-ios.md section 2): each Unix library of
+  the Wine fork as a framework in Frameworks/, and wine/ with the PE modules and the NLS files.
+  eng/mac/package-wine-frameworks.sh lays them out in build/wine-bundle, which the ios job fills
+  from the caches of the forks' builds before the app is built. They are bundle resources, not
+  native references: the app loads them with dlopen and links none, so they are in the bundle and
+  never in the executable's load commands. eng/mac/sign-adhoc.sh signs the frameworks with the
+  others. Outside CI the folder may be missing, and the app then builds without the runtime; in CI
+  the build fails without it. The simulator build of the device test flavor, for which its project
+  sets PaneportSimulator, never holds it (C-0011 section 4).
+  -->
+  <PropertyGroup>
+    <PaneportWineBundleDir Condition="'$(PaneportWineBundleDir)' == ''">$(MSBuildThisFileDirectory)../../build/wine-bundle</PaneportWineBundleDir>
+  </PropertyGroup>
+
+  <ItemGroup Condition="Exists('$(PaneportWineBundleDir)/Frameworks') And Exists('$(PaneportWineBundleDir)/wine')">
+    <BundleResource Include="$(PaneportWineBundleDir)/Frameworks/**"
+                    Link="Frameworks/%(RecursiveDir)%(Filename)%(Extension)" />
+    <BundleResource Include="$(PaneportWineBundleDir)/wine/**"
+                    Link="wine/%(RecursiveDir)%(Filename)%(Extension)" />
+  </ItemGroup>
+
+  <!--
+  The list of iOS builds on which JIT was verified (C-0006 section 6, docs/design/jit.md section 9)
+  ships as compat/ios-builds.json, which the JIT setup screen reads at launch. It is a bundle
+  resource, linked into a folder of its own as the Wine bundle is.
+  -->
+  <ItemGroup>
+    <BundleResource Include="$(MSBuildThisFileDirectory)../../compat/ios-builds.json"
+                    Link="compat/ios-builds.json" />
+  </ItemGroup>
+
+  <Target Name="PaneportRequireWineBundle" BeforeTargets="BeforeBuild"
+          Condition="'$(GITHUB_ACTIONS)' == 'true' And '$(PaneportSimulator)' != 'true' And !Exists('$(PaneportWineBundleDir)/Frameworks/wine_ntdll.framework/wine_ntdll')">
+    <Error Text="The app embeds the Wine runtime, and $(PaneportWineBundleDir) holds none. Run eng/mac/package-wine-frameworks.sh first." />
+  </Target>
+
+  <!--
   The build stamp of Diagnostics (ios-app-head.md section 6), as values of the runtime's
   configuration, which AppContext.GetData reads; the trimmer of iOS builds removes every
   AssemblyMetadataAttribute, so assembly metadata would be lost (IL2045). CI passes the
@@ -127,6 +164,83 @@ SPDX-License-Identifier: MIT
       <ResolvedFileToPublish Condition="'%(ResolvedFileToPublish.Filename)%(ResolvedFileToPublish.Extension)' == 'Avalonia.iOS.dll'">
         <TrimMode>copy</TrimMode>
       </ResolvedFileToPublish>
+    </ItemGroup>
+  </Target>
+
+  <!--
+  Every project that an app head references is built with PaneportIosApp set, so that a library can
+  tell that it goes into the bundle; each reference gets the same value, so that MSBuild builds each
+  library once. Paneport.UI then builds without symbols: Avalonia's XAML compiler rewrites it through
+  Mono.Cecil, whose PDB writer puts the absolute path of the new PDB into the assembly, past the path
+  map of ContinuousIntegrationBuild, and the full package scan of C-0009 section 6 fails on that
+  path (docs/design/release-engineering.md).
+  -->
+  <ItemDefinitionGroup>
+    <ProjectReference>
+      <AdditionalProperties>PaneportIosApp=true</AdditionalProperties>
+    </ProjectReference>
+  </ItemDefinitionGroup>
+
+  <!--
+  protobuf-net and protobuf-net.Core are not marked trimmable, so the SDK keeps them whole and the
+  trimmer analyzes all their code, which reflects over types known only at run time. recelilious
+  approved the list of their warnings in eng/trimming/ (docs/design/repository-checks.md
+  section 7). The SDK passes each file of _ILLinkSuppressions, an internal item of its own, to the
+  trimmer as link attributes; if the item ever goes, the warnings come back and fail the build.
+  TrimmerSingleWarn=false on the two assemblies, the metadata that the SDK also sets on project
+  references, lists each of their warnings by code and method instead of one IL2104 per assembly,
+  so a warning outside the list names itself.
+  -->
+  <ItemGroup>
+    <_ILLinkSuppressions Include="$(MSBuildThisFileDirectory)../../eng/trimming/*.xml" />
+  </ItemGroup>
+
+  <!--
+  SteamKit2's client reads Process.StartTime in its constructor, and .NET does not support that on
+  iOS: it throws PlatformNotSupportedException, which ended the app when the Steam gate page opened.
+  The trimmer stubs the getter, so SteamKit2 itself stays unchanged.
+  -->
+  <Import Project="$(MSBuildThisFileDirectory)../../eng/trimming/Substitutions.props" />
+
+  <!--
+  The runtime's switch System.ComponentModel.DefaultValueAttribute.IsSupported, off as in every
+  other trimmed app. The SDK turns it off only when PublishTrimmed is true as the project is read,
+  and .NET for iOS sets PublishTrimmed later, in a target, so on iOS the switch stays unset. Unset,
+  the trimmer keeps the attribute's conversion of a string through a TypeConverter, which needs
+  unreferenced code (IL2026 inside System.Private.CoreLib), for SteamKit2's
+  [DefaultValue(typeof(ulong), "...")] on 64-bit fields. Off, the attribute carries no value; the
+  fields have ShouldSerialize methods, which protobuf-net uses instead of a default.
+  _DefaultValueAttributeSupport is the SDK's internal property for the switch; if it ever goes, the
+  warning comes back and fails the build.
+  -->
+  <PropertyGroup>
+    <_DefaultValueAttributeSupport>false</_DefaultValueAttributeSupport>
+  </PropertyGroup>
+
+  <Target Name="PaneportListProtobufWarnings" BeforeTargets="_ComputeManagedAssemblyToLink">
+    <ItemGroup>
+      <ResolvedFileToPublish Condition="'%(ResolvedFileToPublish.Filename)%(ResolvedFileToPublish.Extension)' == 'protobuf-net.dll' Or '%(ResolvedFileToPublish.Filename)%(ResolvedFileToPublish.Extension)' == 'protobuf-net.Core.dll'">
+        <TrimmerSingleWarn>false</TrimmerSingleWarn>
+      </ResolvedFileToPublish>
+    </ItemGroup>
+  </Target>
+
+  <!--
+  SteamKit2 picks its machine-information provider at run time with RuntimeInformation.IsOSPlatform,
+  which the trimmer cannot decide, so it keeps the provider for macOS even when the app gives
+  SteamKit2 a provider of its own, as the test flavor does. That provider's P/Invokes name
+  DiskArbitration, a framework that only macOS has. .NET for iOS links every framework that a kept
+  P/Invoke names unless its own table marks the framework unavailable, and the table does not know
+  DiskArbitration, so the native link failed: "ld: framework 'DiskArbitration' not found". On iOS
+  the P/Invokes of an assembly outside the SDK are looked up at run time (dlsym), so no symbol needs
+  the framework when the app is linked, and the provider never runs on iOS. SteamKit2 itself stays
+  unchanged. _NativeExecutableFrameworks is the internal item that the native link takes its
+  frameworks from, the one .NET for iOS removes BrowserEngineKit from; if the item ever goes, the
+  link fails again with the same error.
+  -->
+  <Target Name="PaneportDropDiskArbitration" AfterTargets="_ComputeLinkNativeExecutableInputs">
+    <ItemGroup>
+      <_NativeExecutableFrameworks Remove="DiskArbitration" />
     </ItemGroup>
   </Target>
 

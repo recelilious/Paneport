@@ -62,6 +62,16 @@ case $build_dir in
 esac
 work="$build_dir/fex/build"
 install="$build_dir/fex/install"
+
+# The checks of the module below are a script of their own, which build-wine.sh runs too. Its
+# SHA-256 is written here, so that the runtime job's cache key, which covers this script,
+# follows it: a build that passed an older check must not be restored from the cache.
+pe_check="$repo/eng/mac/check-pe-modules.sh"
+pe_check_sha256=22cb98cb633109352e152e002c94fd3aa3530550431ed0e8497cfc69e9da1598
+[ "$(shasum -a 256 "$pe_check" | cut -d ' ' -f 1)" = "$pe_check_sha256" ] \
+    || fail "eng/mac/check-pe-modules.sh has changed: write its new SHA-256 into pe_check_sha256 \
+in this script and in eng/mac/build-wine.sh, so that the caches of the fork builds follow it."
+
 rm -rf "$work" "$install"
 mkdir -p "$work" "$install"
 
@@ -74,6 +84,10 @@ say "FEX fork at $commit, built as $version"
 say "$(arm64ec-w64-mingw32-clang --version | head -n 1)"
 say "$(cmake --version | head -n 1); ninja $(ninja --version); $(python3 --version)"
 
+# Source paths are mapped to relative ones (C-0009 section 6), as in build-wine.sh, so that no
+# __FILE__ names this machine's folders in the module that the app ships.
+maps="-ffile-prefix-map=$repo/= -ffile-prefix-map=$LLVM_MINGW=llvm-mingw"
+
 # Sections are aligned to 16 KiB, the page size of Apple silicon, so that no host page holds
 # both code and writable data. The linker map serves the check of docs/design/forks.md
 # section 9.
@@ -85,6 +99,7 @@ if ! cmake -S "$source" -B "$work" -G Ninja \
     -DENABLE_CCACHE=False -DTUNE_CPU=none -DTUNE_ARCH=generic \
     -DOVERRIDE_VERSION="$version" -DOVERRIDE_HASH="$commit" \
     -DPython_EXECUTABLE="$(command -v python3)" \
+    -DCMAKE_C_FLAGS="$maps" -DCMAKE_CXX_FLAGS="$maps" \
     -DCMAKE_SHARED_LINKER_FLAGS="-Wl,--section-alignment,16384 -Wl,-Map=$install/libarm64ecfex.map" \
     > "$work/../configure.log" 2>&1; then
     tail -n 80 "$work/../configure.log" >&2
@@ -104,6 +119,12 @@ say "built in $(($(date +%s) - configured)) s"
 module=$(find "$work" -name libarm64ecfex.dll -type f | head -n 1)
 [ -n "$module" ] || fail "the build made no libarm64ecfex.dll."
 cp "$module" "$install/libarm64ecfex.dll"
+
+# The paths below a home folder that the module still names, for the log. Our own sources are mapped,
+# so what is left should come from llvm-mingw's prebuilt C++ runtime, which its own release build compiled
+# (docs/design/release-engineering.md section 9.5).
+LC_ALL=C grep -a -o -E '/Users/[A-Za-z0-9_./+-]+' "$install/libarm64ecfex.dll" | sort -u \
+    | sed 's/^/build-fex: names the path /' || true
 
 # llvm-readobj reports an ARM64EC module as IMAGE_FILE_MACHINE_ARM64EC, and the CHPE metadata
 # of its load configuration describes its ARM64EC code. The dump is read whole before it is
@@ -142,4 +163,14 @@ if [ -n "$runtime" ]; then
     fail "the link took objects of mingw-w64's runtime, which the review of docs/design/forks.md section 9 does not cover for this module."
 fi
 say "no object of mingw-w64's runtime"
+
+# S4.4.5: the module's code does not name x18 and the module has no TLS directory, since iOS
+# zeroes x18 and FEX takes the TEB from the thread's TSD and from its own thread state
+# (docs/design/runtime-ios.md section 6). The two functions that are allowed belong to the
+# libc++abi that llvm-mingw ships built: they hold the state of a thrown C++ exception in a
+# thread_local variable, and run only when code throws. The module gives that variable no TLS
+# directory on any system, so a throw ends the process with or without x18.
+"$pe_check" --allow 'libarm64ecfex.dll:__cxa_get_globals' \
+    --allow 'libarm64ecfex.dll:__cxa_get_globals_fast' "$install/libarm64ecfex.dll" \
+    || fail "libarm64ecfex.dll failed the checks of eng/mac/check-pe-modules.sh; see above."
 say "ready"

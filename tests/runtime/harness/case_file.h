@@ -16,6 +16,27 @@
 //   "exit_code"        the exit code the program must return, from 0 to 255
 //   "expected"         the file name of its expected output in tests/runtime/expected, ending
 //                      in .txt
+//   "session"          optional: makes the case a session case, which runs no program and checks
+//                      the session API of single mode instead: "start_stop", "second_start",
+//                      "jit_not_ready" or "dispatcher_check" (pp_case_kind_t). A session case has
+//                      timeout_seconds and may have environment and runs, but has no program,
+//                      arguments, exit_code or expected
+//   "pool_mib"         optional: the size of the JIT code pool that the run requests in pool mode,
+//                      from 256 to 896, the default pool of 512 MiB when it is left out
+//   "pool_check"       optional, for a program: what the run also checks of the pool's counters
+//                      in pool mode, "refusal" or "evict" (pp_pool_check_t)
+//   "display"          optional, for a program: the display that the harness attaches before the
+//                      session starts (pp_display_attach), as an object of the integers width and
+//                      height, in points from 1 to 4096, scale, from 1 to 4, and refresh_rate, in
+//                      Hz from 1 to 240. The case then also follows the program's lines that start
+//                      with "window: painted" (single_child.c)
+//   "resize"           optional, with "display": the size that the harness reports once it saw the
+//                      first painted image, an object of the same members. Without it the harness
+//                      ends the program after its first image, with exit_code as its exit code, and
+//                      then detaches the display
+//
+// A case with a display needs a session, so multi mode skips it. A case with pool_mib or pool_check
+// runs in pool mode only; the other modes skip it.
 //
 // Any other member, a missing one or a value of another type is an error, so that a typo fails
 // the case instead of being ignored. Strings are ASCII; the reader refuses the JSON escape of a
@@ -32,9 +53,52 @@
 #define PP_CASE_MAX_RUNS 100
 #define PP_CASE_MAX_SIZE ((size_t)64U * 1024U)
 #define PP_CASE_MAX_ENVIRONMENT 4096U
+// The sizes of a JIT code pool, PP_JIT_POOL_MIN_MIB and PP_JIT_POOL_MAX_MIB of paneport/jit.h.
+#define PP_CASE_MIN_POOL_MIB 256
+#define PP_CASE_MAX_POOL_MIB 896
 
-// One case. The strings are owned by the case and freed by pp_case_free.
+// What a case runs (docs/design/runtime-macos-harness.md section 5.3).
+typedef enum pp_case_kind_t {
+    // A program, whose output and exit code are compared with the case's.
+    PP_CASE_PROGRAM = 0,
+    // "start_stop": a session starts and stops with no program; it must end with 0, and
+    // pp_session_stop must return PP_OK.
+    PP_CASE_START_STOP,
+    // "second_start": a second pp_session_start in the same process, while the first session runs
+    // and after it stopped, must return PP_E_SESSION_EXISTS.
+    PP_CASE_SECOND_START,
+    // "jit_not_ready": with the JIT test hook off, pp_session_start must return
+    // PP_E_JIT_NOT_READY.
+    PP_CASE_JIT_NOT_READY,
+    // "dispatcher_check": a SIGSEGV handler planted after the session's start must make
+    // pp_session_start fail with PP_E_SYSTEM and a message that names SIGSEGV.
+    PP_CASE_DISPATCHER_CHECK,
+} pp_case_kind_t;
+
+// What a program case of pool mode checks besides its output (docs/design/runtime-ios.md
+// section 4). Every program case of pool mode checks that the runtime logged the pool's counters
+// and that they count no executable page outside the pool.
+typedef enum pp_pool_check_t {
+    PP_POOL_CHECK_NONE = 0,
+    // "refusal": the pool refused at least one request.
+    PP_POOL_CHECK_REFUSAL,
+    // "evict": the pool handed out at least four ranges and got at least one back, as a
+    // translator does whose code buffer filled more than once.
+    PP_POOL_CHECK_EVICT,
+} pp_pool_check_t;
+
+// A display of a case, as pp_display_size_t takes it.
+typedef struct pp_case_display_t {
+    unsigned width;
+    unsigned height;
+    unsigned scale;
+    unsigned refresh_rate;
+} pp_case_display_t;
+
+// One case. The strings are owned by the case and freed by pp_case_free. A session case has no
+// program and no expected output, so both are NULL.
 typedef struct pp_case_t {
+    pp_case_kind_t kind;
     char *program;
     char *arguments[PP_CASE_MAX_ARGUMENTS];
     size_t argument_count;
@@ -45,7 +109,19 @@ typedef struct pp_case_t {
     unsigned timeout_seconds;
     int exit_code;
     char *expected;
+    // The pool's size in MiB, or 0 for the default; and the pool check.
+    unsigned pool_mib;
+    pp_pool_check_t pool_check;
+    // The display that the harness attaches, and the one that it resizes to; has_display is
+    // false for a case without one.
+    bool has_display;
+    pp_case_display_t display;
+    bool has_resize;
+    pp_case_display_t resize;
 } pp_case_t;
+
+// Whether a case runs in pool mode only: it has pool_mib or pool_check.
+bool pp_case_needs_pool(const pp_case_t *test);
 
 // Parses the text of a case file, length bytes long. On success it fills result, which the
 // caller frees with pp_case_free; on failure it writes a message with the line number into
@@ -56,19 +132,29 @@ bool pp_case_parse(const char *text, size_t length, pp_case_t *result, char *err
 // Reads and parses the case file at path, as pp_case_parse does.
 bool pp_case_read(const char *path, pp_case_t *result, char *error, size_t error_size);
 
-// The environment of a case's runs: the first PP_CASE_MAX_ENVIRONMENT entries of base, the
-// NULL-terminated environment that the harness got, without WINEPREFIX and without the variables
-// that the case sets; then the case's variables; then WINEPREFIX naming prefix. The caller frees
-// the array and the new WINEPREFIX, which owned returns; the other strings stay owned by base
-// and by the case. Returns NULL when out of memory.
+// The name that a session case gives its kind in its "session" member, such as "start_stop", or
+// "program" for PP_CASE_PROGRAM.
+const char *pp_case_kind_name(pp_case_kind_t kind);
+
+// The environment of a case's runs in multi mode: the first PP_CASE_MAX_ENVIRONMENT entries of
+// base, the NULL-terminated environment that the harness got, without WINEPREFIX and without the
+// variables that the case sets; then the case's variables; then WINEPREFIX naming prefix. The
+// caller frees the array and the new WINEPREFIX, which owned returns; the other strings stay
+// owned by base and by the case. Returns NULL when out of memory.
 char **pp_case_environment(const pp_case_t *test, char *const base[], const char *prefix,
                            char **owned);
+
+// The environment of the harness's child in single mode: the first PP_CASE_MAX_ENVIRONMENT
+// entries of base without WINEPREFIX and without the variables that the case sets, which reach
+// the session through its configuration instead, so that no inherited value competes with them.
+// The caller frees the array; the strings stay owned by base. Returns NULL when out of memory.
+char **pp_case_inherited_environment(const pp_case_t *test, char *const base[]);
 
 // Frees what pp_case_parse put in a case, and clears it.
 void pp_case_free(pp_case_t *value);
 
 // Reads the whole file at path into a NUL-terminated buffer of at most limit bytes, which the
-// caller frees. Shared with the reader of expected outputs.
+// caller frees. Shared with the reader of expected outputs and of the child's result.
 char *pp_read_file(const char *path, size_t limit, size_t *length, char *error, size_t error_size);
 
 #endif

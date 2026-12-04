@@ -140,7 +140,7 @@ public sealed class ShellViewModelTests
         fakes.Settings.LoadGate = new TaskCompletionSource();
         var shell = new ShellViewModel(fakes.ToAppServices());
         using var cancellation = new CancellationTokenSource();
-        var page = new SettingsViewModel(fakes.Settings, fakes.Steam, fakes.Log);
+        var page = fakes.ToSettingsViewModel(new FakeNavigator());
 
         var pushing = shell.PushAsync(page, cancellation.Token);
         await cancellation.CancelAsync();

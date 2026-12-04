@@ -4,7 +4,7 @@
 // S2.2.6: the native part of the signal gate's stress harness, the runner that the device page
 // uses, here with the stand-in for the runtime's handler. For 60 seconds, marked threads fault
 // on their pages, unmarked threads fault in the reservation, and a thread that stands for the
-// managed null-reference loop faults in the first page, as a null reference does, where the
+// gate's managed reads through a null pointer faults in the first page, as they do, where the
 // stand-in resolves it and no record is due. Every planted fault must be handled on its route,
 // and none may be unexpected (docs/design/signals.md section 9).
 
@@ -38,9 +38,9 @@ typedef struct runtime_loop_t {
     _Atomic(uint64_t) faults;
 } runtime_loop_t;
 
-// Stands for the managed null-reference loop: loads through a null reference, at a small
-// address, which the runtime resolves. Like the device's, they lie below Mono's 4 KiB limit, so
-// the dispatcher hands them on without writing a record first (signals.md section 5).
+// Stands for the managed loop of the gate: reads through a null pointer, at a small address,
+// which the runtime resolves. Like the device's, they lie below Mono's 4 KiB limit, so the
+// dispatcher hands them on without writing a record first (signals.md section 5).
 static void *fault_for_runtime(void *argument) {
     runtime_loop_t *loop = argument;
     while (!atomic_load(&loop->stop)) {

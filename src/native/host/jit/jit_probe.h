@@ -41,6 +41,9 @@
 // The value that x0 holds when a probed routine faulted.
 #define PP_JIT_PROBE_FAULTED UINT64_C(0xFFFFFFFF)
 
+// The most instruction words that pp_jit_probe_routine takes: one 64-byte line of the page.
+#define PP_JIT_PROBE_MAX_WORDS 16U
+
 // What the probe does at the moment, which tells the handler where a fault may come from.
 enum {
     PP_JIT_PROBE_IDLE = 0,  // Nothing: the handler declines every fault.
@@ -95,5 +98,20 @@ void pp_jit_probe_run(const pp_jit_pool_region_t *regions, uint32_t count,
 // runs it from the view at exec_address, inside the probe's window; the probe handler must be
 // set and the probe mode on. Returns what the routine returned, or PP_JIT_PROBE_FAULTED.
 uint64_t pp_jit_probe_page(uint64_t write_address, uint64_t exec_address, uint32_t value);
+
+// Writes a routine of count instruction words through the alias at write_address, makes it
+// visible to instruction fetches, runs it from the view at exec_address with argument in x0,
+// wipes it with zero words and returns the x0 that it left, or PP_JIT_PROBE_FAULTED after any
+// fault. It runs inside the probe's window, like pp_jit_probe_page, which calls it: the probe
+// handler must be set and the probe mode on, and the routine must lie in one page of the view.
+//
+// The routine must be a leaf that returns with ret and changes only x0, x1 and the flags; the
+// call declares no other register. count must be even, because the words are stored in pairs
+// (the handler skips a store of 8 bytes), and at most PP_JIT_PROBE_MAX_WORDS; any other count
+// runs nothing and returns PP_JIT_PROBE_FAULTED, as does a NULL words. A routine
+// whose own result is exactly PP_JIT_PROBE_FAULTED would pass for a fault. That cannot happen
+// here: the probe's routines return small values, and the self-test's largest is about 510,000.
+uint64_t pp_jit_probe_routine(uint64_t write_address, uint64_t exec_address, const uint32_t *words,
+                              uint32_t count, uint64_t argument);
 
 #endif // PANEPORT_HOST_JIT_PROBE_H

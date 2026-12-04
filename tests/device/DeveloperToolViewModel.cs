@@ -14,9 +14,10 @@ namespace Paneport.DeviceTest;
 // generators, as every view model is (C-0010 section 2).
 internal sealed partial class DeveloperToolViewModel : PageViewModel
 {
-    public DeveloperToolViewModel(string header, string description, IReadOnlyList<DeveloperAction> actions, ILog log)
+    public DeveloperToolViewModel(string header, string description, IReadOnlyList<DeveloperAction> actions, ILog log, string result = "No result yet.")
         : base(log)
     {
+        Result = result;
         Header = header;
         Description = description;
         Actions = actions;
@@ -29,7 +30,7 @@ internal sealed partial class DeveloperToolViewModel : PageViewModel
     public IReadOnlyList<DeveloperAction> Actions { get; }
 
     [ObservableProperty]
-    public partial string Result { get; private set; } = "No result yet.";
+    public partial string Result { get; private set; }
 
     [RelayCommand]
     private async Task RunAsync(DeveloperAction? action, CancellationToken cancellationToken)

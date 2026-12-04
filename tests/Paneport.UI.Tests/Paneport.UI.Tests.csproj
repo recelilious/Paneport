@@ -21,5 +21,7 @@ SPDX-License-Identifier: MIT
   <ItemGroup>
     <Compile Include="..\Shared\ProjectReferences.cs" Link="Shared\ProjectReferences.cs" />
     <Compile Include="..\Shared\Fakes\*.cs" LinkBase="Shared\Fakes" />
+    <Compile Include="..\device\OverlayGate\OverlayGateView.cs;..\device\OverlayGate\OverlayGateLayout.cs;..\device\OverlayGate\PixelRect.cs;..\device\OverlayGate\MoveRateMeter.cs" LinkBase="OverlayGate" />
+    <Compile Include="..\..\tools\Shared\OverlayBoard.cs" Link="OverlayGate\OverlayBoard.cs" />
   </ItemGroup>
 </Project>

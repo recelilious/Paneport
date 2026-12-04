@@ -7,7 +7,9 @@
 #include <stddef.h>
 #include <stdlib.h>
 
+#include "address_space.h"
 #include "crash_record.h"
+#include "display_state.h"
 #include "error.h"
 #include "event_thread.h"
 #include "host_state.h"
@@ -17,6 +19,7 @@
 #include "platform.h"
 #include "signals/signals.h"
 #include "thread_role.h"
+#include "wine_session.h"
 
 enum {
     PP_HOST_NOT_STARTED = 0,
@@ -55,6 +58,9 @@ pp_status_t pp_host_check_main_call(const char *function) {
 
 PP_EXPORT pp_status_t pp_init(const pp_init_config_t *config) {
     pp_error_clear();
+    // Before anything else maps memory: the range at the preferred base of an x86-64 EXE,
+    // which the session hands to the Wine fork (docs/design/native-host.md section 3).
+    pp_address_space_reserve_early();
 #ifndef PANEPORT_TEST_BUILD
     if (!pp_platform_is_main_thread()) {
         return pp_error_set(PP_E_WRONG_THREAD, "pp_init runs only on the main thread.");
@@ -125,6 +131,21 @@ PP_EXPORT pp_status_t pp_shutdown(void) {
     if (status != PP_OK) {
         return status;
     }
+    // The session's threads and its Windows process would outlive the event thread, and the
+    // session could no longer be stopped; a launch still inside the runtime would post its
+    // process's end and the session's after the event thread stopped.
+    if (pp_session_is_active()) {
+        return pp_error_set(PP_E_BUSY,
+                            "pp_shutdown needs the Wine session stopped and no pp_process_launch "
+                            "inside the runtime: call pp_session_stop first, and let the launch "
+                            "return.");
+    }
+    // The fork must stop using the layer before the host goes, so an attached layer is detached
+    // first, and the fork's display handler hears of it as of any detach (paneport/display.h).
+    pp_display_detach_for_shutdown();
+    // A session that ended by itself may still owe its process's last lines, its process's end
+    // and its own, and have threads to join: they come while the event thread still delivers.
+    pp_session_collect();
 
     (void)pp_log(PP_LOG_INFO, "The native host is stopping.");
     // The JIT provider's last events still reach the callback, before the event thread stops.

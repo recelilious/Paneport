@@ -12,4 +12,11 @@ public interface IUiDispatcher
     /// <summary>Queues an action to run on the UI thread, and returns at once. Any thread.</summary>
     /// <param name="action">The action.</param>
     void Post(Action action);
+
+    /// <summary>
+    /// Queues an action to run on the UI thread after input, layout and rendering, and returns at once.
+    /// Any thread. Work that can repeat without an end, such as the host's lines, goes here.
+    /// </summary>
+    /// <param name="action">The action.</param>
+    void PostBackground(Action action);
 }

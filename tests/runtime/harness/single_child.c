@@ -1,0 +1,1134 @@
+// SPDX-FileCopyrightText: 2026 recelilious and the Paneport contributors
+// SPDX-License-Identifier: MIT
+
+#include "single_child.h"
+
+#include <errno.h>
+#include <limits.h>
+#include <pthread.h>
+#include <signal.h>
+#include <stdarg.h>
+#include <stdbool.h>
+#include <stddef.h>
+#include <stdint.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <time.h>
+#include <unistd.h>
+
+#include "address_map.h"
+#include "address_space.h"
+#include "case_file.h"
+#include "layer_host.h"
+#include "paneport/display.h"
+#include "paneport/host.h"
+#include "paneport/jit.h"
+#include "paneport/session.h"
+#include "paneport/testing.h"
+#include "run_result.h"
+#include "trap.h"
+#include "wine_session.h"
+
+// How many events a run keeps; a run has three at most.
+#define PP_CHILD_EVENTS 16U
+
+// The longest line that the child writes for a log line, with its prefix and its line feed.
+#define PP_CHILD_LINE_SIZE 1024U
+
+// How long a wait for an event sleeps between its checks of the deadline and of the parent.
+#define PP_CHILD_WAIT_STEP_SECONDS 1
+
+// How long a wait for a JIT state sleeps between two readings, in nanoseconds: 10 ms.
+#define PP_CHILD_JIT_STEP_NANOSECONDS 10000000L
+
+// The memory limit that pool mode plants, in bytes: one eighth of 8 GiB leaves room for the
+// largest pool (C-0006 section 4).
+#define PP_CHILD_MEMORY_LIMIT (UINT64_C(8192) * 1024U * 1024U)
+
+// How a line of the runtime's log starts that holds the counters of the JIT code pool, which
+// the Wine fork logs when the program ends (docs/design/runtime-ios.md section 4).
+#define PP_CHILD_POOL_PREFIX "jit pool: "
+
+// How a line of the runtime's log starts that says what the session reserved of the address
+// space, which the Wine fork logs when the session starts (docs/design/runtime-ios.md
+// section 6).
+#define PP_CHILD_WINDOW_PREFIX "address space: "
+
+// How a line of a display case's program starts that says which image it painted: "window:
+// painted <number> with <red> <green> <blue>".
+#define PP_CHILD_PAINTED_PREFIX "window: painted "
+
+// The line of the runtime's log that says the session shows its windows with the driver.
+#define PP_CHILD_DRIVER_LINE "display driver: wineios.drv"
+
+// How long a display case waits for an image to arrive, in seconds, and how long it sleeps between
+// two readings, in nanoseconds: 20 ms.
+#define PP_CHILD_IMAGE_SECONDS 10
+#define PP_CHILD_IMAGE_STEP_NANOSECONDS 20000000L
+
+// The step between two counts of the presents while they settle, in nanoseconds: 50 ms.
+#define PP_CHILD_SETTLE_NANOSECONDS 50000000L
+
+// How many presents the layer must have got before the harness ends a program that paints without a
+// pause. The window's creation and its first image make fewer.
+#define PP_CHILD_REPAINTS 10U
+
+// How long pp_display_detach may take, in seconds, after the program that painted has ended.
+#define PP_CHILD_DETACH_SECONDS 5
+
+// The file that a display case makes once it detached the display, at the program's drive C:
+// (tests/win32/programs/window.c). The program polls for it.
+#define PP_CHILD_DETACHED_FILE "drive_c/paneport-tests/detached"
+
+// // What the host's event thread hands to the child's main thread: the events so far, and the
+// counters of the JIT code pool once the runtime logged them.
+typedef struct child_t {
+    pthread_mutex_t mutex;
+    pthread_cond_t changed;
+    pp_event_t events[PP_CHILD_EVENTS];
+    uint32_t event_count;
+    bool events_lost;
+    bool pool_seen;
+    char pool[PP_RESULT_TEXT_SIZE];
+    bool window_seen;
+    char window[PP_RESULT_TEXT_SIZE];
+    // The last image that a display case's program painted, by its number, and whether the
+    // runtime said which driver shows it.
+    uint32_t painted;
+    pp_layer_color_t painted_color;
+    bool driver_seen;
+} child_t;
+
+// What one run works with: its paths, its case, the session's block of variables, its deadline on
+// the monotonic clock, the harness's parent, the events and the result that it builds.
+typedef struct run_t {
+    const pp_single_child_t *paths;
+    const pp_case_t *test;
+    const char *environment;
+    struct timespec deadline;
+    pid_t parent;
+    child_t *child;
+    pp_run_result_t *result;
+    // The bytes that the small address map made inaccessible, 0 for the process's own map.
+    uint64_t blocked;
+} run_t;
+
+static void write_all(int descriptor, const char *data, size_t length) {
+    while (length > 0U) {
+        const ssize_t written = write(descriptor, data, length);
+        if (written < 0 && errno == EINTR) {
+            continue;
+        }
+        if (written <= 0) {
+            return;
+        }
+        data += written;
+        length -= (size_t)written;
+    }
+}
+
+// Writes prefix, text and a line feed with one write, so that lines from different threads stay
+// whole; a text that does not fit is cut.
+static void write_line(int descriptor, const char *prefix, const char *text) {
+    char line[PP_CHILD_LINE_SIZE];
+    size_t used = 0U;
+    for (const char *part = prefix; *part != '\0' && used + 1U < sizeof line; part++) {
+        line[used] = *part;
+        used++;
+    }
+    for (const char *part = text; *part != '\0' && used + 1U < sizeof line; part++) {
+        line[used] = *part;
+        used++;
+    }
+    line[used] = '\n';
+    used++;
+    write_all(descriptor, line, used);
+}
+
+static void fail(run_t *run, const char *format, ...) __attribute__((format(printf, 2, 3)));
+
+// Adds a failure to the run's result, and writes it to standard error at once, where it lands
+// among the runtime's lines.
+static void fail(run_t *run, const char *format, ...) {
+    char text[PP_RESULT_TEXT_SIZE];
+    va_list list;
+    va_start(list, format);
+    (void)vsnprintf(text, sizeof text, format, list);
+    va_end(list);
+    pp_run_result_add_failure(run->result, "%s", text);
+    write_line(STDERR_FILENO, "paneport_harness: ", text);
+}
+
+static const char *status_name(pp_status_t status) {
+    switch (status) {
+    case PP_OK:
+        return "PP_OK";
+    case PP_E_INVALID_ARGUMENT:
+        return "PP_E_INVALID_ARGUMENT";
+    case PP_E_WRONG_THREAD:
+        return "PP_E_WRONG_THREAD";
+    case PP_E_NOT_INITIALIZED:
+        return "PP_E_NOT_INITIALIZED";
+    case PP_E_ALREADY_INITIALIZED:
+        return "PP_E_ALREADY_INITIALIZED";
+    case PP_E_OUT_OF_MEMORY:
+        return "PP_E_OUT_OF_MEMORY";
+    case PP_E_IO:
+        return "PP_E_IO";
+    case PP_E_UNSUPPORTED:
+        return "PP_E_UNSUPPORTED";
+    case PP_E_BUSY:
+        return "PP_E_BUSY";
+    case PP_E_SYSTEM:
+        return "PP_E_SYSTEM";
+    case PP_E_JIT_NOT_READY:
+        return "PP_E_JIT_NOT_READY";
+    case PP_E_SESSION_EXISTS:
+        return "PP_E_SESSION_EXISTS";
+    case PP_E_NO_SESSION:
+        return "PP_E_NO_SESSION";
+    case PP_E_NO_DISPLAY:
+        return "PP_E_NO_DISPLAY";
+    default:
+        return "an unknown status";
+    }
+}
+
+// Checks the status that a call into the host returned against the one that the run expects,
+// and fails the run otherwise, with the host's message. The caller calls it right after the
+// call, before the thread's next call into the host replaces the message.
+static bool expect(run_t *run, const char *call, pp_status_t status, pp_status_t expected) {
+    if (status == expected) {
+        return true;
+    }
+    const char *message = status == PP_OK ? "" : pp_last_error();
+    fail(run, "%s returned %s, not %s%s%s", call, status_name(status), status_name(expected),
+         message[0] == '\0' ? "" : ": ", message);
+    return false;
+}
+
+// --- Events and lines from the host event thread ---------------------------------------------
+
+static void on_event(const pp_event_t *event, void *user_data) {
+    child_t *child = user_data;
+    (void)pthread_mutex_lock(&child->mutex);
+    if (child->event_count < PP_CHILD_EVENTS) {
+        child->events[child->event_count] = *event;
+        child->event_count++;
+    } else {
+        child->events_lost = true;
+    }
+    (void)pthread_cond_broadcast(&child->changed);
+    (void)pthread_mutex_unlock(&child->mutex);
+}
+
+// Takes the number and the color of an image from a line of the program, when it names one.
+static void note_painted(child_t *child, const char *text) {
+    const size_t prefix = sizeof PP_CHILD_PAINTED_PREFIX - 1U;
+    if (strncmp(text, PP_CHILD_PAINTED_PREFIX, prefix) != 0) {
+        return;
+    }
+    // The number, then the word "with", then the color's three channels.
+    const char *next = text + prefix;
+    unsigned long values[4] = {0UL, 0UL, 0UL, 0UL};
+    for (size_t index = 0U; index < 4U; index++) {
+        char *end = NULL;
+        values[index] = strtoul(next, &end, 10);
+        if (end == next || values[index] > UINT8_MAX) {
+            return;
+        }
+        next = end;
+        if (index == 0U && strncmp(next, " with", 5U) == 0) {
+            next += 5;
+        }
+    }
+    (void)pthread_mutex_lock(&child->mutex);
+    child->painted = (uint32_t)values[0];
+    child->painted_color =
+        (pp_layer_color_t){(uint8_t)values[1], (uint8_t)values[2], (uint8_t)values[3], 255U};
+    (void)pthread_cond_broadcast(&child->changed);
+    (void)pthread_mutex_unlock(&child->mutex);
+}
+
+// The program's output goes to standard output, which the parent compares; everything else goes
+// to standard error, the run's error output, where the host's own lines are marked.
+static void on_log(const pp_log_line_t *line, void *user_data) {
+    child_t *child = user_data;
+    const char *text = line->text == NULL ? "" : line->text;
+    const size_t source_end = offsetof(pp_log_line_t, source) + sizeof line->source;
+    const uint32_t source = line->struct_size >= source_end ? line->source : PP_LOG_SOURCE_HOST;
+    if (source == PP_LOG_SOURCE_GUEST_OUTPUT) {
+        write_line(STDOUT_FILENO, "", text);
+        note_painted(child, text);
+    } else if (source == PP_LOG_SOURCE_HOST) {
+        write_line(STDERR_FILENO, "paneport host: ", text);
+    } else {
+        write_line(STDERR_FILENO, "", text);
+        const size_t prefix = sizeof PP_CHILD_POOL_PREFIX - 1U;
+        const size_t window = sizeof PP_CHILD_WINDOW_PREFIX - 1U;
+        if (source == PP_LOG_SOURCE_RUNTIME && strncmp(text, PP_CHILD_POOL_PREFIX, prefix) == 0) {
+            (void)pthread_mutex_lock(&child->mutex);
+            (void)snprintf(child->pool, sizeof child->pool, "%s", text + prefix);
+            child->pool_seen = true;
+            (void)pthread_mutex_unlock(&child->mutex);
+        } else if (source == PP_LOG_SOURCE_RUNTIME &&
+                   strncmp(text, PP_CHILD_WINDOW_PREFIX, window) == 0) {
+            (void)pthread_mutex_lock(&child->mutex);
+            (void)snprintf(child->window, sizeof child->window, "%s", text + window);
+            child->window_seen = true;
+            (void)pthread_mutex_unlock(&child->mutex);
+        } else if (source == PP_LOG_SOURCE_RUNTIME && strcmp(text, PP_CHILD_DRIVER_LINE) == 0) {
+            (void)pthread_mutex_lock(&child->mutex);
+            child->driver_seen = true;
+            (void)pthread_mutex_unlock(&child->mutex);
+        }
+    }
+}
+
+static bool past(const struct timespec *deadline) {
+    struct timespec now;
+    (void)clock_gettime(CLOCK_MONOTONIC, &now);
+    if (now.tv_sec != deadline->tv_sec) {
+        return now.tv_sec > deadline->tv_sec;
+    }
+    return now.tv_nsec >= deadline->tv_nsec;
+}
+
+// Looks for an event of the kind among those so far. The caller holds the mutex.
+static bool find_event(const child_t *child, uint32_t kind, pp_event_t *found) {
+    for (uint32_t index = 0U; index < child->event_count; index++) {
+        if (child->events[index].kind == kind) {
+            *found = child->events[index];
+            return true;
+        }
+    }
+    return false;
+}
+
+// Waits for an event of the kind until the run's deadline, or until the harness's parent has
+// gone, so that an orphaned child ends by itself; fails the run when the event did not arrive.
+static bool wait_for_event(run_t *run, uint32_t kind, const char *name, pp_event_t *found) {
+    child_t *child = run->child;
+    bool arrived = false;
+    bool orphaned = false;
+    (void)pthread_mutex_lock(&child->mutex);
+    for (;;) {
+        arrived = find_event(child, kind, found);
+        orphaned = getppid() != run->parent;
+        if (arrived || orphaned || past(&run->deadline)) {
+            break;
+        }
+        struct timespec until;
+        (void)clock_gettime(CLOCK_REALTIME, &until);
+        until.tv_sec += PP_CHILD_WAIT_STEP_SECONDS;
+        (void)pthread_cond_timedwait(&child->changed, &child->mutex, &until);
+    }
+    (void)pthread_mutex_unlock(&child->mutex);
+    if (arrived) {
+        return true;
+    }
+    if (orphaned) {
+        fail(run, "the harness's parent went away before the %s event arrived", name);
+    } else {
+        fail(run, "the %s event did not arrive within %u s", name, run->test->timeout_seconds);
+    }
+    return false;
+}
+
+// Waits for the session's end, which must come with code.
+static void expect_session_end(run_t *run, int64_t code) {
+    pp_event_t event;
+    if (wait_for_event(run, PP_EVENT_SESSION_ENDED, "session-ended", &event) &&
+        event.code != code) {
+        fail(run, "the session ended with %lld, not %lld", (long long)event.code, (long long)code);
+    }
+}
+
+// --- The kinds of run ------------------------------------------------------------------------
+
+// Joins strings into a block of NUL-terminated strings that ends with an empty one, as
+// pp_session_start and pp_process_launch take them. Returns NULL for no strings, with *failed
+// false, and NULL with *failed true when memory ran out.
+static char *make_block(char *const strings[], size_t count, bool *failed) {
+    *failed = false;
+    if (count == 0U) {
+        return NULL;
+    }
+    size_t size = 1U;
+    for (size_t index = 0; index < count; index++) {
+        size += strlen(strings[index]) + 1U;
+    }
+    char *block = malloc(size);
+    if (block == NULL) {
+        *failed = true;
+        return NULL;
+    }
+    size_t used = 0U;
+    for (size_t index = 0; index < count; index++) {
+        const size_t length = strlen(strings[index]) + 1U;
+        memcpy(block + used, strings[index], length);
+        used += length;
+    }
+    block[used] = '\0';
+    return block;
+}
+
+static pp_status_t start_session(const run_t *run) {
+    const pp_session_config_t config = {
+        .struct_size = (uint32_t)sizeof(pp_session_config_t),
+        .architecture = PP_ARCHITECTURE_X86_64,
+        .prefix_folder = run->paths->prefix,
+        .runtime_folder = run->paths->runtime,
+        .environment = run->environment,
+    };
+    return pp_session_start(&config);
+}
+
+// Waits until the JIT state is wanted, reading it every 10 ms until the run's deadline; fails the
+// run when the state becomes failed first, or does not come in time.
+static bool wait_for_jit_state(run_t *run, pp_jit_state_t wanted, const char *name) {
+    for (;;) {
+        pp_jit_status_t status;
+        memset(&status, 0, sizeof status);
+        status.struct_size = (uint32_t)sizeof status;
+        if (!expect(run, "pp_jit_get_state", pp_jit_get_state(&status), PP_OK)) {
+            return false;
+        }
+        if (status.state == wanted) {
+            return true;
+        }
+        if (status.state == PP_JIT_STATE_FAILED) {
+            fail(run, "the JIT state became failed, with failure %d, before it became %s",
+                 (int)status.failure, name);
+            return false;
+        }
+        if (past(&run->deadline)) {
+            fail(run, "the JIT state did not become %s within %u s", name,
+                 run->test->timeout_seconds);
+            return false;
+        }
+        const struct timespec step = {0, PP_CHILD_JIT_STEP_NANOSECONDS};
+        (void)nanosleep(&step, NULL);
+    }
+}
+
+// Makes the JIT state ready, the precondition of pp_session_start (C-0005 section 2). Single
+// mode sets the answer of the test builds, because its FEX maps its code with MAP_JIT and no pool
+// exists. Pool mode runs the sequence of C-0006 section 3 against the macOS backend's simulated
+// broker (docs/design/jit.md sections 2, 6 and 11): it plants the memory limit, which the
+// provider reads for the pool's size, opens the enabler, which makes the simulated broker attach,
+// requests the pool once the state is debugger_attached, and waits for ready, after which the
+// provider has mapped every region twice, verified it, and the debugger is gone.
+static bool prepare_jit(run_t *run) {
+    if (!run->paths->pool) {
+        (void)pp_test_jit_set_ready(1U);
+        return true;
+    }
+    const uint32_t pool_mib =
+        run->test->pool_mib != 0U ? (uint32_t)run->test->pool_mib : PP_JIT_POOL_DEFAULT_MIB;
+    pp_status_t status = pp_test_set_memory_stub(PP_CHILD_MEMORY_LIMIT, 0U);
+    if (!expect(run, "pp_test_set_memory_stub", status, PP_OK)) {
+        return false;
+    }
+    status = pp_jit_set_enabler_opened(1U);
+    if (!expect(run, "pp_jit_set_enabler_opened", status, PP_OK) ||
+        !wait_for_jit_state(run, PP_JIT_STATE_DEBUGGER_ATTACHED, "debugger_attached")) {
+        return false;
+    }
+    status = pp_jit_request_pool(pool_mib);
+    if (!expect(run, "pp_jit_request_pool", status, PP_OK)) {
+        return false;
+    }
+    return wait_for_jit_state(run, PP_JIT_STATE_READY, "ready");
+}
+
+// Reads a counter of the pool, and fails the run when the runtime's line has none of that name.
+static bool pool_counter(run_t *run, const char *counters, const char *name, uint64_t *value) {
+    if (pp_pool_counter(counters, name, value)) {
+        return true;
+    }
+    fail(run, "the runtime's counters of the JIT code pool have no %s", name);
+    return false;
+}
+
+// In pool mode, after a program ran and the host stopped, so that every log line has arrived:
+// puts the pool's counters into the result and checks them. The translator's code came from the
+// pool, at least its dispatcher and one code buffer, no host page outside the pool became
+// executable besides the native PE images, which the fork counts apart until their code moves
+// into the pool, and the case's pool check holds.
+static void check_pool(run_t *run) {
+    if (!run->paths->pool || run->test->kind != PP_CASE_PROGRAM || !run->result->has_exit_code) {
+        return;
+    }
+    char counters[PP_RESULT_TEXT_SIZE];
+    (void)pthread_mutex_lock(&run->child->mutex);
+    const bool seen = run->child->pool_seen;
+    (void)snprintf(counters, sizeof counters, "%s", run->child->pool);
+    (void)pthread_mutex_unlock(&run->child->mutex);
+    if (!seen) {
+        fail(run, "the runtime logged no counters of the JIT code pool");
+        return;
+    }
+    pp_run_result_set_pool(run->result, counters);
+    uint64_t allocations = 0U;
+    uint64_t frees = 0U;
+    uint64_t refusals = 0U;
+    uint64_t outside = 0U;
+    uint64_t image_outside = 0U;
+    uint64_t image_code = 0U;
+    if (!pool_counter(run, counters, "allocations", &allocations) ||
+        !pool_counter(run, counters, "frees", &frees) ||
+        !pool_counter(run, counters, "refusals", &refusals) ||
+        !pool_counter(run, counters, "exec_pages_outside_pool", &outside) ||
+        !pool_counter(run, counters, "image_exec_pages_outside_pool", &image_outside) ||
+        !pool_counter(run, counters, "pool_pe_code_bytes", &image_code)) {
+        return;
+    }
+    if (image_outside != 0U) {
+        fail(run, "%llu host pages of images outside the JIT code pool became executable",
+             (unsigned long long)image_outside);
+    }
+    if (image_code == 0U) {
+        fail(run, "the JIT code pool holds no native code of an image");
+    }
+    if (allocations < 2U) {
+        fail(run, "the JIT code pool handed out %llu ranges, fewer than the translator's two",
+             (unsigned long long)allocations);
+    }
+    if (outside != 0U) {
+        fail(run, "%llu host pages outside the JIT code pool became executable",
+             (unsigned long long)outside);
+    }
+    if (run->test->pool_check == PP_POOL_CHECK_REFUSAL && refusals == 0U) {
+        fail(run, "the JIT code pool refused no request");
+    }
+    if (run->test->pool_check == PP_POOL_CHECK_EVICT && (allocations < 4U || frees == 0U)) {
+        fail(run,
+             "the JIT code pool handed out %llu ranges and got %llu back, which is not what "
+             "a code buffer that filled more than once leaves",
+             (unsigned long long)allocations, (unsigned long long)frees);
+    }
+}
+
+// In pool mode, once the session has ended and before the host stops, so that the pool's
+// regions are still known: walks the address map with the host's test build, puts what it found
+// and what the runtime logged of the session's window into the result, and checks it. No
+// executable page lies outside the pool's execute views, the images that the system's loader
+// mapped and the memory that the system shares between processes; this is the check that does
+// not rely on the fork's own counters. No page is writable and executable at once, the pool's
+// views included, and none of the executable pages of the views keeps the write bit in its
+// maximum protection (C-0006 section 3 step 4). In the small map, the session left the host its
+// room below the limit.
+static void check_addresses(run_t *run) {
+    if (!run->paths->pool) {
+        return;
+    }
+    const bool small = run->paths->address_map != PP_ADDRESS_MAP_FULL;
+    const uint64_t limit = small ? PP_ADDRESS_MAP_SMALL_LIMIT : 0U;
+    pp_address_map_t map;
+    if (!pp_address_map_walk(limit, false, &map)) {
+        fail(run, "the system refused the walk of the address map");
+        return;
+    }
+    uint64_t reserved_address = 0U;
+    uint64_t reserved_size = 0U;
+    (void)pp_address_space_reservation(&reserved_address, &reserved_size);
+    char window[PP_RESULT_TEXT_SIZE];
+    (void)pthread_mutex_lock(&run->child->mutex);
+    const bool window_seen = run->child->window_seen;
+    (void)snprintf(window, sizeof window, "%s", run->child->window);
+    (void)pthread_mutex_unlock(&run->child->mutex);
+    char numbers[PP_RESULT_TEXT_SIZE];
+    (void)snprintf(
+        numbers, sizeof numbers,
+        "exec_pages_other %llu exec_pages_pool %llu exec_pages_images %llu "
+        "exec_pages_shared %llu free_below_limit %llu largest_free %llu "
+        "max_address %llu blocked %llu reserved_exe_bytes %llu wx_pages %llu "
+        "pool_max_writable_pages %llu%s%s",
+        (unsigned long long)map.exec_pages_other, (unsigned long long)map.exec_pages_pool,
+        (unsigned long long)map.exec_pages_images, (unsigned long long)map.exec_pages_shared,
+        (unsigned long long)map.free_below_limit, (unsigned long long)map.largest_free_below_limit,
+        (unsigned long long)map.max_address, (unsigned long long)run->blocked,
+        (unsigned long long)reserved_size, (unsigned long long)map.wx_pages,
+        (unsigned long long)map.pool_max_writable_pages, window_seen ? " " : "", window);
+    pp_run_result_set_address(run->result, numbers);
+    if (map.wx_pages != 0U) {
+        fail(run,
+             "%llu host pages are writable and executable at once, the first in the region at "
+             "%llx of %llu bytes",
+             (unsigned long long)map.wx_pages, (unsigned long long)map.first_wx_address,
+             (unsigned long long)map.first_wx_size);
+    }
+    if (map.pool_max_writable_pages != 0U) {
+        fail(run,
+             "%llu executable pages of the pool's views could be made writable, because their "
+             "maximum protection allows it",
+             (unsigned long long)map.pool_max_writable_pages);
+    }
+    if (map.exec_pages_other != 0U) {
+        fail(run,
+             "%llu executable host pages lie outside the JIT code pool and the system's images, "
+             "the first in the region at %llx of %llu bytes",
+             (unsigned long long)map.exec_pages_other, (unsigned long long)map.first_other_address,
+             (unsigned long long)map.first_other_size);
+    }
+    // The walk's free count does not need the fork's line; the line itself is the fork's report
+    // of the window, and a session of the small map that logged none is not the session that
+    // this case means to check.
+    if (small && !window_seen) {
+        fail(run, "the runtime logged no line about the window of addresses that it reserved");
+    }
+    if (run->paths->address_map == PP_ADDRESS_MAP_SMALL &&
+        map.free_below_limit < PP_ADDRESS_MAP_MIN_FREE) {
+        fail(run,
+             "the session left only %llu MiB of addresses free below the limit of the small map",
+             map.free_below_limit / (UINT64_C(1024) * 1024U));
+    }
+}
+
+// For a small address map, before the host starts: maps inaccessible memory over every free
+// range from the small map's limit up, and plants the limit for the session, with the budget of the
+// planted map when the case is the planted one.
+static bool prepare_address_map(run_t *run) {
+    if (run->paths->address_map == PP_ADDRESS_MAP_FULL) {
+        return true;
+    }
+    char error[PP_RESULT_TEXT_SIZE];
+    if (!pp_address_map_block(PP_ADDRESS_MAP_SMALL_LIMIT, &run->blocked, error, sizeof error)) {
+        fail(run, "the small address map could not be made: %s", error);
+        return false;
+    }
+    const uint64_t budget = run->paths->address_map == PP_ADDRESS_MAP_SMALL_UNBOUNDED
+                                ? PP_ADDRESS_MAP_UNBOUNDED_BUDGET
+                                : PP_ADDRESS_MAP_SMALL_BUDGET;
+    pp_address_space_set_session_limits(PP_ADDRESS_MAP_SMALL_LIMIT, budget);
+    return true;
+}
+
+// --- The display cases ------------------------------------------------------------------------
+
+// The size of a display case's display, as the host's interface takes it.
+static pp_display_size_t display_size(const pp_case_display_t *display) {
+    return (pp_display_size_t){
+        .struct_size = (uint32_t)sizeof(pp_display_size_t),
+        .width = display->width,
+        .height = display->height,
+        .scale = display->scale,
+        .refresh_rate = display->refresh_rate,
+    };
+}
+
+// Makes the harness's layer and attaches it before the session starts, as the app attaches its
+// game view's. Returns NULL after a failure.
+static pp_layer_host_t *attach_display(run_t *run) {
+    const pp_case_display_t *display = &run->test->display;
+    char error[PP_RESULT_TEXT_SIZE];
+    pp_layer_host_t *layer =
+        pp_layer_host_create(display->width, display->height, display->scale, error, sizeof error);
+    if (layer == NULL) {
+        fail(run, "the harness's layer could not be made: %s", error);
+        return NULL;
+    }
+    char line[PP_RESULT_TEXT_SIZE];
+    (void)snprintf(line, sizeof line,
+                   "the layer is %ux%u points at scale %u on the Metal device %s", display->width,
+                   display->height, display->scale, pp_layer_host_device(layer));
+    write_line(STDERR_FILENO, "paneport_harness: ", line);
+    const pp_display_size_t size = display_size(display);
+    if (!expect(run, "pp_display_attach", pp_display_attach(pp_layer_host_layer(layer), &size),
+                PP_OK)) {
+        pp_layer_host_free(layer);
+        return NULL;
+    }
+    return layer;
+}
+
+// Waits for the program's line of an image and returns its color; fails the run when the process
+// ended or the run's deadline passed without one.
+static bool wait_for_painted(run_t *run, uint32_t number, pp_layer_color_t *color) {
+    child_t *child = run->child;
+    pp_event_t exited;
+    bool arrived = false;
+    bool ended = false;
+    (void)pthread_mutex_lock(&child->mutex);
+    while (!arrived && !ended && getppid() == run->parent && !past(&run->deadline)) {
+        struct timespec until;
+        (void)clock_gettime(CLOCK_REALTIME, &until);
+        until.tv_sec += PP_CHILD_WAIT_STEP_SECONDS;
+        (void)pthread_cond_timedwait(&child->changed, &child->mutex, &until);
+        arrived = child->painted >= number;
+        ended = find_event(child, PP_EVENT_PROCESS_EXITED, &exited);
+    }
+    *color = child->painted_color;
+    (void)pthread_mutex_unlock(&child->mutex);
+    if (!arrived) {
+        fail(run, "the program painted no image %u", number);
+    }
+    return arrived;
+}
+
+static bool near(uint8_t left, uint8_t right) { return abs((int)left - (int)right) <= 2; }
+
+// Whether an image has the size and, within 2 of 255 at every point, the color.
+static bool shows(const pp_layer_image_t *image, uint32_t width, uint32_t height,
+                  const pp_layer_color_t *color) {
+    if (image->count == 0U || image->width != width || image->height != height) {
+        return false;
+    }
+    for (size_t index = 0U; index < PP_LAYER_POINTS; index++) {
+        if (!near(image->colors[index].red, color->red) ||
+            !near(image->colors[index].green, color->green) ||
+            !near(image->colors[index].blue, color->blue)) {
+            return false;
+        }
+    }
+    return true;
+}
+
+// Waits for the program's image of the given number and its arrival in the layer as a present after
+// the given count of them, and fails the run with what the layer shows instead.
+static bool expect_image(run_t *run, pp_layer_host_t *layer, uint32_t number,
+                         const pp_case_display_t *display, uint32_t after) {
+    pp_layer_color_t color;
+    if (!wait_for_painted(run, number, &color)) {
+        return false;
+    }
+    const uint32_t width = (uint32_t)display->width * display->scale;
+    const uint32_t height = (uint32_t)display->height * display->scale;
+    struct timespec deadline;
+    (void)clock_gettime(CLOCK_MONOTONIC, &deadline);
+    deadline.tv_sec += PP_CHILD_IMAGE_SECONDS;
+    pp_layer_image_t image;
+    pp_layer_host_read(layer, &image);
+    while ((image.count <= after || !shows(&image, width, height, &color)) && !past(&deadline)) {
+        const struct timespec step = {0, PP_CHILD_IMAGE_STEP_NANOSECONDS};
+        (void)nanosleep(&step, NULL);
+        pp_layer_host_read(layer, &image);
+    }
+    const pp_layer_color_t *read = image.colors;
+    char text[PP_RESULT_TEXT_SIZE];
+    (void)snprintf(text, sizeof text,
+                   "image %u: %u presents, %ux%u, presentedTime %.3f, read %u %u %u, %u %u %u, "
+                   "%u %u %u, %u %u %u, %u %u %u, the program painted %u %u %u at %ux%u",
+                   number, image.count, image.width, image.height, image.presented_time,
+                   read[0].red, read[0].green, read[0].blue, read[1].red, read[1].green,
+                   read[1].blue, read[2].red, read[2].green, read[2].blue, read[3].red,
+                   read[3].green, read[3].blue, read[4].red, read[4].green, read[4].blue, color.red,
+                   color.green, color.blue, width, height);
+    write_line(STDERR_FILENO, "paneport_harness: ", text);
+    if (image.count > after && shows(&image, width, height, &color)) {
+        return true;
+    }
+    fail(run, "the layer does not show the image: %s", text);
+    return false;
+}
+
+// Tells the program, through the prefix's drive C:, that the display is detached.
+static void mark_detached(run_t *run) {
+    char path[PATH_MAX];
+    (void)snprintf(path, sizeof path, "%s/" PP_CHILD_DETACHED_FILE, run->paths->prefix);
+    FILE *file = fopen(path, "wb");
+    if (file == NULL || fclose(file) != 0) {
+        fail(run, "cannot make the file that says the display is detached");
+    }
+}
+
+// Waits until no presented handler has added an image for a while, for five seconds at most, and
+// returns how many images the layer got.
+static uint32_t settled_count(pp_layer_host_t *layer) {
+    pp_layer_image_t image;
+    pp_layer_host_read(layer, &image);
+    uint32_t count = image.count;
+    uint32_t same = 0U;
+    for (uint32_t reads = 0U; reads < 100U && same < 10U; reads++) {
+        const struct timespec step = {0, PP_CHILD_SETTLE_NANOSECONDS};
+        (void)nanosleep(&step, NULL);
+        pp_layer_host_read(layer, &image);
+        same = image.count == count ? same + 1U : 0U;
+        count = image.count;
+    }
+    return count;
+}
+
+// Detaches the display and attaches the same layer again while the program still shows its second
+// image, as the app does when its scene deactivates and is active again (display-driver.md section
+// 4): the driver must present the windows anew, without the program painting anything.
+static void reattach_display(run_t *run, pp_layer_host_t *layer) {
+    if (!expect(run, "pp_display_detach before another attach", pp_display_detach(), PP_OK)) {
+        return;
+    }
+    const uint32_t before = settled_count(layer);
+    const pp_display_size_t size = display_size(&run->test->resize);
+    if (expect(run, "pp_display_attach after a detach",
+               pp_display_attach(pp_layer_host_layer(layer), &size), PP_OK)) {
+        (void)expect_image(run, layer, 2U, &run->test->resize, before);
+    }
+}
+
+// A case without a resize: the program paints without a pause, so that its thread nearly always
+// holds the driver's lock, and the harness ends it there. The detach must return all the same.
+static void end_painting(run_t *run, pp_layer_host_t *layer, uint64_t process) {
+    (void)expect_image(run, layer, 1U, &run->test->display, PP_CHILD_REPAINTS);
+    (void)expect(run, "pp_process_terminate",
+                 pp_process_terminate(process, (uint32_t)run->test->exit_code), PP_OK);
+    pp_event_t exited;
+    (void)wait_for_event(run, PP_EVENT_PROCESS_EXITED, "process-exited", &exited);
+    struct timespec deadline;
+    (void)clock_gettime(CLOCK_MONOTONIC, &deadline);
+    deadline.tv_sec += PP_CHILD_DETACH_SECONDS;
+    (void)expect(run, "pp_display_detach", pp_display_detach(), PP_OK);
+    if (past(&deadline)) {
+        fail(run, "pp_display_detach took more than %d seconds", PP_CHILD_DETACH_SECONDS);
+    }
+}
+
+// What the harness does while the program runs: it reads the program's first image, resizes the
+// layer and the display, reads the second image, and detaches the display while the program still
+// runs. The program ends by itself once the file of mark_detached is there.
+static void follow_display(run_t *run, pp_layer_host_t *layer) {
+    const pp_case_display_t *resized = &run->test->resize;
+    if (expect_image(run, layer, 1U, &run->test->display, 0U)) {
+        pp_layer_host_resize(layer, resized->width, resized->height, resized->scale);
+        const pp_display_size_t size = display_size(resized);
+        if (expect(run, "pp_display_resize", pp_display_resize(&size), PP_OK) &&
+            expect_image(run, layer, 2U, resized, 0U)) {
+            reattach_display(run, layer);
+        }
+    }
+    (void)expect(run, "pp_display_detach", pp_display_detach(), PP_OK);
+    // The program paints its third image without a display: none of it may reach the layer.
+    const uint32_t detached = settled_count(layer);
+    mark_detached(run);
+    pp_layer_color_t color;
+    if (wait_for_painted(run, 3U, &color)) {
+        const uint32_t after = settled_count(layer);
+        if (after != detached) {
+            fail(run, "the driver presented %u images after pp_display_detach", after - detached);
+        }
+    }
+}
+
+// A program case: the session starts, the program runs in it with its output captured, and the
+// session ends after the program's end, as it does after its one process.
+static void run_program(run_t *run) {
+    const pp_case_t *test = run->test;
+    for (size_t index = 0; index < test->argument_count; index++) {
+        if (test->arguments[index][0] == '\0') {
+            fail(run, "argument %zu is empty, which the block of pp_process_launch cannot hold",
+                 index + 1U);
+            return;
+        }
+    }
+    bool failed = false;
+    char *arguments = make_block(test->arguments, test->argument_count, &failed);
+    if (failed) {
+        fail(run, "out of memory");
+        return;
+    }
+    if (!prepare_jit(run)) {
+        free(arguments);
+        return;
+    }
+    pp_layer_host_t *layer = NULL;
+    if (test->has_display) {
+        layer = attach_display(run);
+        if (layer == NULL) {
+            free(arguments);
+            return;
+        }
+    }
+    pp_status_t status = start_session(run);
+    if (!expect(run, "pp_session_start", status, PP_OK)) {
+        free(arguments);
+        if (layer != NULL) {
+            (void)pp_display_detach();
+            pp_layer_host_free(layer);
+        }
+        return;
+    }
+    char program[PATH_MAX];
+    (void)snprintf(program, sizeof program, "C:\\paneport-tests\\%s", test->program);
+    const pp_process_config_t config = {
+        .struct_size = (uint32_t)sizeof(pp_process_config_t),
+        .capture_output = 1U,
+        .program_folder = NULL,
+        .program = program,
+        .arguments = arguments,
+    };
+    uint64_t process = 0U;
+    status = pp_process_launch(&config, &process);
+    (void)expect(run, "pp_process_launch", status, PP_OK);
+    free(arguments);
+    // A process that got its handle reports its end, also after a launch that failed. Its start
+    // may come before the program fails to load its DLLs, and its exit code then says why, which
+    // the comparison of exit codes names; the order of the two events says nothing about the run.
+    if (process != 0U) {
+        if (layer != NULL) {
+            if (test->has_resize) {
+                follow_display(run, layer);
+            } else {
+                end_painting(run, layer, process);
+            }
+        }
+        pp_event_t exited;
+        if (wait_for_event(run, PP_EVENT_PROCESS_EXITED, "process-exited", &exited)) {
+            run->result->has_exit_code = true;
+            run->result->exit_code = (uint32_t)exited.code;
+        }
+        expect_session_end(run, PP_OK);
+    }
+    status = pp_session_stop();
+    (void)expect(run, "pp_session_stop", status, PP_OK);
+    if (layer != NULL) {
+        if (process == 0U) {
+            (void)pp_display_detach();
+        }
+        pp_layer_host_free(layer);
+    }
+}
+
+// start_stop: a session with no program starts, stops and ends with 0 (S4.3.2).
+static void run_start_stop(run_t *run) {
+    if (!prepare_jit(run)) {
+        return;
+    }
+    pp_status_t status = start_session(run);
+    if (!expect(run, "pp_session_start", status, PP_OK)) {
+        return;
+    }
+    status = pp_session_stop();
+    (void)expect(run, "pp_session_stop", status, PP_OK);
+    expect_session_end(run, PP_OK);
+}
+
+// second_start: a launch runs one session, while it runs and after it stopped (C-0004 section 1).
+static void run_second_start(run_t *run) {
+    if (!prepare_jit(run)) {
+        return;
+    }
+    pp_status_t status = start_session(run);
+    if (!expect(run, "pp_session_start", status, PP_OK)) {
+        return;
+    }
+    status = start_session(run);
+    (void)expect(run, "a second pp_session_start while the session runs", status,
+                 PP_E_SESSION_EXISTS);
+    status = pp_session_stop();
+    (void)expect(run, "pp_session_stop", status, PP_OK);
+    expect_session_end(run, PP_OK);
+    status = start_session(run);
+    (void)expect(run, "a second pp_session_start after the session stopped", status,
+                 PP_E_SESSION_EXISTS);
+}
+
+// jit_not_ready: the session needs the JIT state ready (C-0005 section 2).
+static void run_jit_not_ready(run_t *run) {
+    (void)pp_test_jit_set_ready(0U);
+    pp_status_t status = start_session(run);
+    (void)expect(run, "pp_session_start with the JIT test hook off", status, PP_E_JIT_NOT_READY);
+    status = pp_session_stop();
+    (void)expect(run, "pp_session_stop after the refused start", status, PP_E_NO_SESSION);
+}
+
+// The dispatcher's action for SIGSEGV while the dispatcher check's case replaces it: a
+// process-wide singleton of the child (C-0010 section 3), saved before the replacement is
+// installed and read only by the replacement, which hands every fault on to it, so that a fault
+// in the short time until the session fails still reaches the dispatcher.
+static struct sigaction s_dispatcher_segv;
+
+static void forward_segv(int signal_number, siginfo_t *info, void *context) {
+    s_dispatcher_segv.sa_sigaction(signal_number, info, context);
+}
+
+// The started hook of the host's test builds (wine_session.h): it replaces the dispatcher's
+// SIGSEGV handler after the fork started the session and before the host checks the dispatcher.
+static void plant_segv_handler(void *argument) {
+    bool *planted = argument;
+    if (sigaction(SIGSEGV, NULL, &s_dispatcher_segv) != 0 ||
+        ((unsigned)s_dispatcher_segv.sa_flags & (unsigned)SA_SIGINFO) == 0U) {
+        return;
+    }
+    struct sigaction replacement = s_dispatcher_segv;
+    replacement.sa_sigaction = forward_segv;
+    *planted = sigaction(SIGSEGV, &replacement, NULL) == 0;
+}
+
+// dispatcher_check: a SIGSEGV handler planted after the session's start fails the start with
+// PP_E_SYSTEM and a message that names SIGSEGV, and the failed session counts as run (S4.3.4).
+// The dispatcher's handler comes back afterwards, for the child's own check.
+static void run_dispatcher_check(run_t *run) {
+    if (!prepare_jit(run)) {
+        return;
+    }
+    bool planted = false;
+    pp_session_set_started_hook(plant_segv_handler, &planted);
+    const pp_status_t status = start_session(run);
+    char message[PP_RESULT_TEXT_SIZE];
+    (void)snprintf(message, sizeof message, "%s", pp_last_error());
+    pp_session_set_started_hook(NULL, NULL);
+    if (planted) {
+        (void)sigaction(SIGSEGV, &s_dispatcher_segv, NULL);
+    } else {
+        fail(run, "the started hook could not replace the dispatcher's SIGSEGV handler");
+    }
+    if (status == PP_OK) {
+        fail(run, "pp_session_start returned PP_OK although a SIGSEGV handler was planted after "
+                  "the start");
+        const pp_status_t stopped = pp_session_stop();
+        (void)expect(run, "pp_session_stop", stopped, PP_OK);
+        expect_session_end(run, PP_OK);
+    } else if (status != PP_E_SYSTEM) {
+        fail(run, "pp_session_start returned %s, not PP_E_SYSTEM: %s", status_name(status),
+             message);
+    } else {
+        if (strstr(message, "SIGSEGV") == NULL) {
+            fail(run, "pp_session_start failed, but its message does not name SIGSEGV: %s",
+                 message);
+        }
+        expect_session_end(run, PP_E_SYSTEM);
+    }
+    const pp_status_t again = start_session(run);
+    (void)expect(run, "pp_session_start after the failed session", again, PP_E_SESSION_EXISTS);
+}
+
+static void *idle(void *argument) { return argument; }
+
+// After the session and the host's shutdown, the harness keeps running and checks itself: the
+// dispatcher, which pp_shutdown leaves in place, still holds its six signals, and the process can
+// still start and join a thread (S4.3.6).
+static void check_self(run_t *run) {
+    const pp_status_t status = pp_test_signals_check_installed(NULL);
+    if (status != PP_OK) {
+        fail(run, "after the session, the check of the signal dispatcher failed: %s",
+             pp_last_error());
+    }
+    pthread_t thread;
+    if (pthread_create(&thread, NULL, idle, NULL) != 0 || pthread_join(thread, NULL) != 0) {
+        fail(run, "after the session, the harness could not start and join a thread");
+    }
+}
+
+static void run_kind(run_t *run) {
+    switch (run->test->kind) {
+    case PP_CASE_START_STOP:
+        run_start_stop(run);
+        break;
+    case PP_CASE_SECOND_START:
+        run_second_start(run);
+        break;
+    case PP_CASE_JIT_NOT_READY:
+        run_jit_not_ready(run);
+        break;
+    case PP_CASE_DISPATCHER_CHECK:
+        run_dispatcher_check(run);
+        break;
+    case PP_CASE_PROGRAM:
+    default:
+        run_program(run);
+        break;
+    }
+}
+
+// Runs the host and the session for a case that was read, stops the host, then makes the child's
+// own check.
+static void run_case(run_t *run) {
+    if (!prepare_address_map(run)) {
+        return;
+    }
+    const pp_init_config_t config = {
+        .struct_size = (uint32_t)sizeof(pp_init_config_t),
+        .crash_record_folder = run->paths->logs,
+    };
+    pp_status_t status = pp_init(&config);
+    if (!expect(run, "pp_init", status, PP_OK)) {
+        return;
+    }
+    status = pp_set_event_callback(on_event, run->child);
+    bool callbacks = expect(run, "pp_set_event_callback", status, PP_OK);
+    if (callbacks) {
+        status = pp_set_log_callback(on_log, run->child);
+        callbacks = expect(run, "pp_set_log_callback", status, PP_OK);
+    }
+    if (callbacks) {
+        // From here on nothing in the process may fork, exec or spawn, or send SIGUSR1 or
+        // SIGQUIT.
+        pp_trap_arm();
+        run_kind(run);
+        check_addresses(run);
+    }
+    status = pp_shutdown();
+    (void)expect(run, "pp_shutdown", status, PP_OK);
+    check_pool(run);
+    (void)pthread_mutex_lock(&run->child->mutex);
+    const bool driver_seen = run->child->driver_seen;
+    (void)pthread_mutex_unlock(&run->child->mutex);
+    // Every line has arrived by now. A case without a display must run without the driver.
+    if (run->test->has_display != driver_seen) {
+        fail(run, driver_seen ? "the runtime loaded the display driver without a display"
+                              : "the runtime did not load the display driver");
+    }
+    if (run->child->events_lost) {
+        fail(run, "more than %u events arrived", PP_CHILD_EVENTS);
+    }
+    check_self(run);
+}
+
+int pp_single_child_run(const pp_single_child_t *paths) {
+    pp_run_result_t result;
+    pp_run_result_init(&result);
+    child_t child;
+    memset(&child, 0, sizeof child);
+    run_t run = {
+        .paths = paths,
+        .test = NULL,
+        .environment = NULL,
+        .parent = getppid(),
+        .child = &child,
+        .result = &result,
+        .blocked = 0U,
+    };
+    char result_path[PATH_MAX];
+    const int length =
+        snprintf(result_path, sizeof result_path, "%s/%s", paths->logs, PP_RESULT_FILE);
+    if (length <= 0 || (size_t)length >= sizeof result_path) {
+        write_line(STDERR_FILENO, "paneport_harness: ", "the path of the run's result is too long");
+        return 1;
+    }
+    pp_case_t test;
+    char error[512];
+    if (pp_case_read(paths->case_path, &test, error, sizeof error)) {
+        run.test = &test;
+        bool failed = false;
+        char *environment = make_block(test.variables, test.variable_count, &failed);
+        run.environment = environment;
+        (void)clock_gettime(CLOCK_MONOTONIC, &run.deadline);
+        run.deadline.tv_sec += (time_t)test.timeout_seconds;
+        if (failed) {
+            fail(&run, "out of memory");
+        } else if (pthread_mutex_init(&child.mutex, NULL) != 0 ||
+                   pthread_cond_init(&child.changed, NULL) != 0) {
+            fail(&run, "cannot make the lock of the run's events");
+        } else {
+            run_case(&run);
+            (void)pthread_cond_destroy(&child.changed);
+            (void)pthread_mutex_destroy(&child.mutex);
+        }
+        free(environment);
+        pp_case_free(&test);
+    } else {
+        fail(&run, "cannot read the case: %s", error);
+    }
+    result.trap_count = pp_trap_count();
+    for (uint32_t index = 0U; index < result.trap_count && index < PP_TRAP_REPORTS; index++) {
+        char report[PP_TRAP_REPORT_SIZE];
+        if (pp_trap_report(index, report, sizeof report)) {
+            pp_run_result_add_trap(&result, report);
+        }
+    }
+    if (!pp_run_result_write(&result, result_path)) {
+        write_line(STDERR_FILENO, "paneport_harness: ", "cannot write the run's result");
+        return 1;
+    }
+    return result.failure_count == 0U && result.trap_count == 0U ? 0 : 1;
+}

@@ -100,6 +100,10 @@ public sealed class JitBindingTests(HostFixture host)
         var wrongThread = Assert.Throws<HostException>(() => NativeHost.SetJitEnablerOpened(true));
         Assert.Equal(HostStatus.WrongThread, wrongThread.Status);
 
+        // The self-test needs a ready pool (version 1.7).
+        var notReady = Assert.Throws<HostException>(() => HostTestExports.RunJitSelfTest());
+        Assert.Equal(HostStatus.JitNotReady, notReady.Status);
+
         using var states = new BlockingCollection<HostJitState>();
         host.Main.Run(() => NativeHost.SetEventHandler(hostEvent =>
         {
@@ -131,6 +135,16 @@ public sealed class JitBindingTests(HostFixture host)
             Assert.False(status.AttachedNow);
             Assert.True(status.EnablerOpened);
             Assert.False(status.ForeignDebugger);
+
+            // A routine of the host's own runs from the first page of each of the four regions,
+            // twice, and leaves nothing behind.
+            for (var round = 0; round < 2; round++)
+            {
+                var (outcome, detail, regions) = HostTestExports.RunJitSelfTest();
+                Assert.Equal(0U, outcome);
+                Assert.Equal(0L, detail);
+                Assert.Equal(4U, regions);
+            }
 
             // The pool is fixed for the life of the process (C-0006 section 3 step 8).
             host.Main.Run(NativeHost.NoteJitForeground);

@@ -10,7 +10,7 @@ The native host (C-0004 sections 2 and 3): a CMake project in C17 that the app l
 | Path | What it holds |
 |---|---|
 | `CMakeLists.txt` | The project: the host's sources, its three forms (the framework, the shared test library and the static library of the tests), the compiler warnings, the sanitizers, and the CTest suite of [tests/native](../../tests/native/README.md) |
-| `CMakePresets.json` | The presets `ios-device`, `ios-device-test`, `macos-test`, `asan-ubsan` and `tsan`, on top of the shared presets and toolchain files in `eng/cmake/` |
+| `CMakePresets.json` | The presets `ios-device`, `ios-device-test`, `ios-simulator-test`, `macos-test`, `asan-ubsan` and `tsan`, on top of the shared presets and toolchain files in `eng/cmake/` |
 | [include/paneport/](include/paneport/README.md) | The public headers of the host interface |
 | [host/](host/README.md) | The host's code |
 

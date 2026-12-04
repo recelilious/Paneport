@@ -147,13 +147,14 @@ The last column holds recelilious's answer and the date it was given. A stage se
 | D5 | The upstream versions of Wine, FEX-Emu and DXMT to start from | M4.1 | M4.1 proposes versions with reasons; recelilious approves. | The newest versions that work together (2026-10-29). recelilious approved (2026-11-10): Wine 11.20; FEX-2610 with two fixes of FEX-2611 to the bounds check of `CheckCall`; DXMT `main` at `6e69d0f94290`; llvm-mingw 20261104. Wine 11.20 with FEX-2610 is the newest pairing reported working on Apple silicon; [forks.md](forks.md) section 2 gives the reasons. |
 | D6 | Test titles from recelilious's own library | M6.6, L7, L8 | A 2D or indie DX11 game (L6); a DRM-free Steam game and a 32-bit or fixed-base game (L7); a SteamStub-protected AAA game from the 2010s and a game that needs a launcher service (L8). | Open. |
 | D7 | Whether the `ios` CI job runs on every pull request or only before merging | M1.1 | C-0011 section 4 leaves it to recelilious once the job's run time is known. | Every pull request (2026-11-01) and every push to `main` (2026-11-04). It replaces "only before merging" (2026-10-29), which M1.1 applied with a label: a job that runs only with a label is skipped without it, GitHub counts a skipped job as passed, and C-0011 section 3 requires the `ios` job to pass on the last commit. An iOS build of `main` catches two pull requests that pass alone and break together, and direct commits. Other branch pushes skip the job, because the pull request's run covers them. In M1.1 the job took 1.5 to 3 minutes (2026-10-31). recelilious kept the decision unchanged on 2026-11-16, when the job took 16 to 18 minutes with both flavors of the app that M1.3 added: 18 minutes on M1.3's pull request (2026-11-15) and 16.5 minutes on `main` (2026-11-16). |
-| D8 | Whether the JsonSchema.Net license terms are acceptable | M8.3 | If not, another validator is chosen (C-0011 section 5). | Open. |
+| D8 | Whether the JsonSchema.Net license terms are acceptable | M8.3 | If not, another validator is chosen (C-0011 section 5). | Our own validator (2026-11-23): asked "For D8, use our own small JSON Schema validator instead of JsonSchema.Net?", recelilious answered "Use our own". Paneport does not use JsonSchema.Net. The compatibility check, `tools/CheckCompat.cs`, validates with a small validator of our own, written for the JSON Schema keywords that the schemas in `compat/schema/` use, and fails on any other keyword. |
 | D9 | How the app asks the user to relaunch after a session | M6.5 | C-0004 section 1 leaves it to a design document. | Open. |
 | D10 | Whether exporting saves to `Documents/` is enough while saves are not backed up | L7 | C-0004 section 4 open item. | Open. |
 | D11 | The paths for Direct3D 9, Direct3D 12 and 32-bit guests (FEX WoW64 or Box64) | M7.3, then after L6 | C-0004 section 2 open items. M7.3 settles 32-bit guests. | Open. |
 | D12 | Whether the device test app shares the main app's bundle identifier | M1.3 | Sharing it keeps the free account's three-app limit; recommended. | Shared (2026-10-29). |
-| D13 | How the Steam sign-in QR code is drawn | M2.3 (S2.3.10) | A QR code library registered under C-0003, or a small encoder of our own. | Open. |
+| D13 | How the Steam sign-in QR code is drawn | M2.3 (S2.3.10) | A QR code library registered under C-0003, or a small encoder of our own. | Net.Codecrete.QrCodeGenerator, a library registered by C-0003 1.7 (2026-11-21). |
 | D14 | Whether the `runtime` CI job runs on every pull request, and whether a merge waits for it | M4.2 (S4.2.6) | The brief of M4.2 leaves both to recelilious; C-0011 1.3 settles both. | Every pull request and every push to `main`, and a merge waits for it (2026-11-17). Other branch pushes skip the job, because the pull request's run covers them. Each fork build is saved to the cache as soon as it is built, so that a failing harness, a timeout or a cancelled run keeps it; the job times out after 90 minutes; and NuGet caches are saved only on `main`, because the repository's caches are limited to 10 GB and held 11 GB on 2026-11-17, mostly NuGet caches saved for each branch and pull request. The repository has no branch protection or rulesets, so a merge waits for the job by process, as for the `ios` job. A cold build of Wine takes about 30 minutes of the job (scratch run 43936699061 of M4.2). |
+| D15 | Whether Claude may push and delete the test tags `v0.0.0-dryrun.<n>` and delete their draft releases | M9.1 (its dry run) | C-0009 section 6 gives release tags to recelilious; without this permission recelilious pushes and deletes the test tags and deletes the drafts. | Allowed (2026-11-23): Claude may push and delete test tags of the form `v0.0.0-dryrun.<n>` and delete their draft releases. Release tags, and publishing a release, stay recelilious's (C-0009 section 6). |
 
 ## 5. Stage map
 
@@ -183,9 +184,11 @@ The last column holds recelilious's answer and the date it was given. A stage se
 | M1.1 | macOS build environment and the iOS CI job | L1 | L0; D1, D7 | M | The `ios` CI job produces an app |
 | M1.2 | Native host skeleton and interface conformance | L1 | M1.1 | L | CTest with sanitizers; the interface conformance test |
 | M1.3 | iOS app head | L1 | M1.1, M1.2, M0.3; D3, D12 | L | The `ios` CI job produces an ad-hoc-signed `.ipa` |
-| M2.1 | Overlay gate | L2 | L1 | M | Hit-test unit tests; the device gate |
+| M2.1 | Overlay gate | L2 | M1.3 | M | Hit-test unit tests; the device gate |
 | M2.2 | Signal dispatcher | L2 | M1.2, M1.3 | L | Routing and Mach tests with CTest on macOS; the device gate |
 | M2.3 | SteamKit2 on the device | L2 | M1.3, M0.3; D13; merges after S9.1.1 | L | Unit tests with fakes; a desktop run; the device gate |
+| M2.4 | Managed exception record | L2 | M2.2, M1.3; starts after #24, #33, #37 and #44 | M | Unit tests of the record; headless UI tests of the dispatcher's entry point; CTest of the host's record of an abort; a device check |
+| M2.5 | Simulator walk | L2 | M1.3 | S | The `ios` job walks the pages of the device test flavor in the iOS simulator, with planted pages that must fail |
 | M3.1 | JIT provider and broker script | L3 | M2.2, M1.3 | L | macOS tests with a simulated broker ([jit.md](jit.md) section 2); device acceptance |
 | M4.1 | Forks, submodules and toolchains | L4 | M1.1; D4, D5 | M | A fresh clone builds the first fork targets |
 | M4.2 | ARM64EC Wine with FEX on macOS | L4 | M4.1; D14 | XL | Win32 test programs pass on the macOS harness |
@@ -237,6 +240,8 @@ flowchart TD
     M1_1["M1.1"] --> M1_3["M1.3"]
     M0_3 --> M1_3
     M1_3 --> M2_1["M2.1"]
+    M1_3 --> M2_4["M2.4"]
+    M1_3 --> M2_5["M2.5"]
   end
   subgraph Runtime["Native runtime"]
     M1_1 --> M1_2["M1.2"]
@@ -278,6 +283,7 @@ flowchart TD
   M6_5 --> M6_6
   M4_5 --> M6_6
   M2_1 --> M6_1
+  M2_2 --> M2_4
   M2_1 --> M6_5
   M6_3 --> M8_4
   L0n["L0"] --> M1_1
@@ -298,7 +304,7 @@ Stages in the same wave do not depend on each other and can run in parallel. A l
 | 5 | M1.2, M4.1 |
 | 6 | M1.3, M4.2 |
 | 7 | L1, M2.2, M2.3, S9.1.1 |
-| 8 | M2.1, M3.1, M4.3, M4.5, M7.1, M8.3, M9.1 |
+| 8 | M2.1, M2.4, M2.5, M3.1, M4.3, M4.5, M7.1, M8.3, M9.1 |
 | 9 | L2, L3, M4.4, M8.1 |
 | 10 | L4, M5.1, M6.2, M6.3, M7.3 |
 | 11 | M5.2, M6.1 |
@@ -313,6 +319,10 @@ Stages in the same wave do not depend on each other and can run in parallel. A l
 S9.1.1, the notices generator of M9.1, runs ahead of its stage as a session of its own. recelilious decided this on 2026-11-17, after the post-merge review of M1.3 found that the public artifacts of the `ios` job carry third-party binaries without their notices. S9.1.1 places the notices in every app bundle that the `ios` job builds, and M2.3 merges only after it ([L9 brief](stages/L9-first-release.md)).
 
 M4.5 was added on 2026-11-23. The review of #22 found that x86-64 guest code that reads the shared user data at its fixed address faults on Apple silicon, Wine's own x64 syscall thunks included, so every x86-64 program that calls an ntdll syscall export directly. recelilious decided that FEX's redirection of those reads is a stage of its own. It needs only M4.2, so it can run beside M4.3. L4's acceptance does not wait for it; M6.6, which plays the first imported game, does ([L4 brief](stages/L4-first-windows-program.md)).
+
+M2.4 was added on 2026-11-26. The review of #42, the fix of the device test flavor's Settings crash on L1's device run, found that neither flavor records a managed exception that ends the app: the host's crash record of the abort that follows names no exception, so on Diagnostics a managed exception looks like a native fault, while the phase 0 signal gate asks for no native crashes (C-0012 section 3). recelilious decided that the record is a stage of its own, added after the pull requests then open: its contract changes are drafted first for recelilious's approval, and its implementation starts once they are accepted, which recelilious did on 2026-11-27. It also starts after the pull requests that were open when recelilious chose this, on 2026-11-26: #24 (L1), #33 (M2.3), #37 (M9.1) and #44 (M8.3). That wait is an order of work, not a dependency. So, unlike the other stages of wave 8, M2.4's implementation does not run in parallel with those pull requests. It needs M2.2 and M1.3, both Done, and L2's integration waits for it ([L2 brief](stages/L2-phase-0-gates.md)).
+
+M2.5 was added on 2026-12-03. Two device runs of the test flavor had ended when a page was opened: the Settings page on 2026-11-24 (#42) and the Steam gate page of #33 on 2026-12-03. Each cost recelilious a device run. recelilious agreed to have CI open the pages in the iOS simulator and accepted C-0011 1.6 for it first (#61). It needs M1.3, whose test flavor it walks, and nothing waits for it ([L2 brief](stages/L2-phase-0-gates.md)).
 
 The critical path runs through the native runtime: M0.1, M1.1, M4.1, M4.2, M4.3, M4.4, M5.1, M5.2, M6.5, M6.6, L6, M7.2, L7, M8.2, M8.4, L8. M4.1 should start as soon as M1.1 is done, in parallel with the work on L1 to L3.
 
@@ -361,6 +371,7 @@ Each of these goes through the contract process (C-0012 section 2) when its stag
 | M0.1, M0.2 | C-0003 | Register any package or GitHub Action that the register does not list yet, before it is added. |
 | M1.3 | C-0011 | Clarify that the `ios` job may ad-hoc sign the `.ipa` it uploads, with no Apple identity, so that CI builds can be sideloaded with their entitlements. C-0009 section 6 already describes the same signing for releases. |
 | M2.3 | C-0003 | Register the SteamKit2 dependencies that have no row yet, such as ZstdSharp.Port, and a QR code library if one is chosen. |
+| M2.4 | C-0005, C-0010 | Say in C-0005 section 2 that an unhandled .NET exception leaves a managed exception record of its own beside the host's crash record, which the app reads with it on its next launch; and in C-0010 section 2 what that record may hold, the type and method names but never the message, what an unhandled exception is, and that nothing goes on after one. |
 | M4.1 | C-0003 | Register the build tools the forks need, such as Python, bison, flex and autoconf, record llvm-mingw's license, and record the mingw-w64 runtime review. |
 | M4.2 | C-0011 | Add a `runtime` CI job that builds the forks and runs the macOS harness. |
 | M4.2 | C-0004 | Add `tests/runtime/` and `tests/win32/` to the repository layout. |
@@ -371,7 +382,7 @@ Each of these goes through the contract process (C-0012 section 2) when its stag
 | M6.3 | C-0004 | Give the file-backed tier's backing file a place in section 4, if it needs one. |
 | M7.3 | C-0004 | Record the decision on 32-bit guests (D11). |
 | After L6 | C-0004 | Settle the Direct3D 9 and Direct3D 12 open items (D11). |
-| M8.3 | C-0003 | Record the JsonSchema.Net decision (D8). |
+| M8.3 | C-0003, C-0011, C-0004 | Record the JsonSchema.Net decision (D8): drop its row from the register of C-0003 and its paragraph from section 5 of C-0011. Add `tests/compat/`, the title files on which the compatibility check tests itself, to the tree of C-0004 section 3. |
 | M9.1, L9 | C-0003 | Register any shipped component that the release dry run finds missing from the register. |
 | M10.1 | C-0005, C-0010 | Signal handling and the runtime on CoreCLR. |
 

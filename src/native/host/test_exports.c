@@ -8,16 +8,22 @@
 #include <stdlib.h>
 #include <string.h>
 
+#include "address_space.h"
 #include "crash_record.h"
 #include "error.h"
 #include "event_thread.h"
 #include "host_state.h"
+#include "jit/jit_layout_probe.h"
 #include "jit/jit_provider.h"
+#include "jit/jit_self_test.h"
+#include "jit_state.h"
 #include "log.h"
 #include "memory_budget.h"
+#include "paneport/display.h"
 #include "paneport/host.h"
 #include "paneport/jit.h"
 #include "paneport/memory.h"
+#include "paneport/session.h"
 #include "paneport/testing.h"
 #include "signals/signals.h"
 #include "thread_role.h"
@@ -41,10 +47,28 @@ static const pp_test_layout_member_t k_event_members[] = {
 };
 
 static const pp_test_layout_member_t k_log_line_members[] = {
-    PP_MEMBER(pp_log_line_t, struct_size),
-    PP_MEMBER(pp_log_line_t, level),
-    PP_MEMBER(pp_log_line_t, thread_id),
-    PP_MEMBER(pp_log_line_t, text),
+    PP_MEMBER(pp_log_line_t, struct_size), PP_MEMBER(pp_log_line_t, level),
+    PP_MEMBER(pp_log_line_t, thread_id),   PP_MEMBER(pp_log_line_t, text),
+    PP_MEMBER(pp_log_line_t, source),      PP_MEMBER(pp_log_line_t, process),
+    PP_MEMBER(pp_log_line_t, flags),       PP_MEMBER(pp_log_line_t, dropped),
+};
+
+static const pp_test_layout_member_t k_session_config_members[] = {
+    PP_MEMBER(pp_session_config_t, struct_size),   PP_MEMBER(pp_session_config_t, architecture),
+    PP_MEMBER(pp_session_config_t, prefix_folder), PP_MEMBER(pp_session_config_t, runtime_folder),
+    PP_MEMBER(pp_session_config_t, environment),
+};
+
+static const pp_test_layout_member_t k_process_config_members[] = {
+    PP_MEMBER(pp_process_config_t, struct_size),    PP_MEMBER(pp_process_config_t, capture_output),
+    PP_MEMBER(pp_process_config_t, program_folder), PP_MEMBER(pp_process_config_t, program),
+    PP_MEMBER(pp_process_config_t, arguments),
+};
+
+static const pp_test_layout_member_t k_process_state_members[] = {
+    PP_MEMBER(pp_process_state_t, struct_size),
+    PP_MEMBER(pp_process_state_t, state),
+    PP_MEMBER(pp_process_state_t, exit_code),
 };
 
 static const pp_test_layout_member_t k_memory_budget_members[] = {
@@ -53,6 +77,12 @@ static const pp_test_layout_member_t k_memory_budget_members[] = {
     PP_MEMBER(pp_memory_budget_t, limit_bytes),
     PP_MEMBER(pp_memory_budget_t, available_bytes),
     PP_MEMBER(pp_memory_budget_t, footprint_bytes),
+};
+
+static const pp_test_layout_member_t k_display_size_members[] = {
+    PP_MEMBER(pp_display_size_t, struct_size), PP_MEMBER(pp_display_size_t, reserved),
+    PP_MEMBER(pp_display_size_t, width),       PP_MEMBER(pp_display_size_t, height),
+    PP_MEMBER(pp_display_size_t, scale),       PP_MEMBER(pp_display_size_t, refresh_rate),
 };
 
 static const pp_test_layout_member_t k_layout_member_members[] = {
@@ -116,6 +146,10 @@ static const pp_test_layout_struct_t k_layout_table[] = {
     PP_STRUCT(pp_log_line_t, k_log_line_members),
     PP_STRUCT(pp_memory_budget_t, k_memory_budget_members),
     PP_STRUCT(pp_jit_status_t, k_jit_status_members),
+    PP_STRUCT(pp_session_config_t, k_session_config_members),
+    PP_STRUCT(pp_process_config_t, k_process_config_members),
+    PP_STRUCT(pp_process_state_t, k_process_state_members),
+    PP_STRUCT(pp_display_size_t, k_display_size_members),
     PP_STRUCT(pp_test_layout_member_t, k_layout_member_members),
     PP_STRUCT(pp_test_layout_struct_t, k_layout_struct_members),
     PP_STRUCT(pp_test_signal_harness_config_t, k_harness_config_members),
@@ -256,6 +290,35 @@ PP_EXPORT pp_status_t pp_test_log(int32_t level, const char *text) {
     return posted(pp_log(level, "%s", text), "log");
 }
 
+PP_EXPORT pp_status_t pp_test_log_with_source(int32_t level, uint32_t source, uint64_t process,
+                                              const char *text) {
+    pp_error_clear();
+    if (text == NULL || level < PP_LOG_DEBUG || level > PP_LOG_ERROR ||
+        source > PP_LOG_SOURCE_GUEST_ERRORS) {
+        return pp_error_set(PP_E_INVALID_ARGUMENT, "pp_test_log_with_source needs a text, a known "
+                                                   "level and a known source.");
+    }
+    pp_log_entry_t entry;
+    pp_log_text(&entry, level, source, process, text, strlen(text));
+    return posted(pp_event_thread_post_log(&entry), "log");
+}
+
+PP_EXPORT pp_status_t pp_test_log_with_flags(int32_t level, uint32_t source, uint64_t process,
+                                             uint32_t flags, uint64_t dropped, const char *text) {
+    pp_error_clear();
+    if (text == NULL || level < PP_LOG_DEBUG || level > PP_LOG_ERROR ||
+        source > PP_LOG_SOURCE_GUEST_ERRORS ||
+        (flags & ~((uint32_t)PP_LOG_FLAG_CONTINUATION | (uint32_t)PP_LOG_FLAG_DROPPED)) != 0U) {
+        return pp_error_set(PP_E_INVALID_ARGUMENT, "pp_test_log_with_flags needs a text, a known "
+                                                   "level, a known source and known flags.");
+    }
+    pp_log_entry_t entry;
+    pp_log_text(&entry, level, source, process, text, strlen(text));
+    entry.flags = flags;
+    entry.dropped = dropped;
+    return posted(pp_event_thread_post_log(&entry), "log");
+}
+
 PP_EXPORT pp_status_t pp_test_duplicate_text(const char *text, char **copy) {
     pp_error_clear();
     if (text == NULL || copy == NULL) {
@@ -275,4 +338,43 @@ PP_EXPORT pp_status_t pp_test_duplicate_text(const char *text, char **copy) {
 PP_EXPORT pp_status_t pp_test_signals_check_installed(int32_t *replaced_signal) {
     pp_error_clear();
     return pp_signals_check_installed(replaced_signal);
+}
+
+PP_EXPORT pp_status_t pp_test_jit_set_ready(uint8_t ready) {
+    pp_error_clear();
+    if (ready > 1U) {
+        return pp_error_set(PP_E_INVALID_ARGUMENT, "pp_test_jit_set_ready needs 0 or 1.");
+    }
+    pp_jit_state_set_ready_for_tests(ready == 1U);
+    return PP_OK;
+}
+
+PP_EXPORT pp_status_t pp_test_jit_layout_probe(uint32_t probe, uint32_t *outcome, int64_t *detail) {
+    pp_error_clear();
+    return pp_jit_layout_probe(probe, outcome, detail);
+}
+
+PP_EXPORT pp_status_t pp_test_jit_self_test(uint32_t *outcome, int64_t *detail, uint32_t *regions) {
+    pp_error_clear();
+    return pp_jit_self_test(outcome, detail, regions);
+}
+
+PP_EXPORT pp_status_t pp_test_log_address_map(uint64_t limit, uint64_t *free_bytes,
+                                              uint64_t *other_executable_pages) {
+    pp_error_clear();
+    if (!pp_host_is_running()) {
+        return pp_error_set(PP_E_NOT_INITIALIZED,
+                            "pp_test_log_address_map needs a running host: call pp_init first.");
+    }
+    pp_address_map_t map;
+    if (!pp_address_map_walk(limit, true, &map)) {
+        return pp_error_set(PP_E_SYSTEM, "The system refused the walk of the address map.");
+    }
+    if (free_bytes != NULL) {
+        *free_bytes = map.free_below_limit;
+    }
+    if (other_executable_pages != NULL) {
+        *other_executable_pages = map.exec_pages_other;
+    }
+    return PP_OK;
 }

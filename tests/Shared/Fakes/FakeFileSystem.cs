@@ -13,6 +13,7 @@ internal sealed class FakeFileSystem : IFileSystem
     private readonly Dictionary<string, byte[]> _files = new(StringComparer.Ordinal);
     private readonly HashSet<string> _folders = new(StringComparer.Ordinal);
     private readonly Lock _lock = new();
+    private readonly List<string> _writeSteps = [];
 
     public bool FailNextWrite { get; set; }
 
@@ -23,6 +24,18 @@ internal sealed class FakeFileSystem : IFileSystem
     public TaskCompletionSource? HoldWrites { get; set; }
 
     public List<string> Replacements { get; } = [];
+
+    // The start and the end of every write, a failed one too, and every replacement, in their order.
+    public IReadOnlyList<string> WriteSteps
+    {
+        get
+        {
+            lock (_lock)
+            {
+                return [.. _writeSteps];
+            }
+        }
+    }
 
     public IReadOnlyCollection<string> Folders
     {
@@ -83,6 +96,27 @@ internal sealed class FakeFileSystem : IFileSystem
 
     public async Task WriteAllBytesAsync(string path, ReadOnlyMemory<byte> bytes, CancellationToken cancellationToken)
     {
+        AddStep($"start {Normalize(path)}");
+        try
+        {
+            await WriteAsync(path, bytes, cancellationToken);
+        }
+        finally
+        {
+            AddStep($"end {Normalize(path)}");
+        }
+    }
+
+    private void AddStep(string step)
+    {
+        lock (_lock)
+        {
+            _writeSteps.Add(step);
+        }
+    }
+
+    private async Task WriteAsync(string path, ReadOnlyMemory<byte> bytes, CancellationToken cancellationToken)
+    {
         if (HoldWrites is { } hold)
         {
             await hold.Task.WaitAsync(cancellationToken);
@@ -116,6 +150,7 @@ internal sealed class FakeFileSystem : IFileSystem
             _files.Remove(source);
             _files[Normalize(destinationPath)] = bytes;
             Replacements.Add(Normalize(destinationPath));
+            _writeSteps.Add($"replace {Normalize(destinationPath)}");
         }
     }
 

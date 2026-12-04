@@ -285,6 +285,10 @@ Out:
 
 **Hands over to.** M6.6 (input settings for the test title, the layout field it adds to the schema, and the input sink that M6.5's in-game menu holds back while it is open), L6 (play with a controller and the on-screen gamepad, and S6.0.1), L7 and L8 (games started from Steam use the same input). Haptics and the layout editor stay in the backlog.
 
+**Notes from earlier stages.**
+
+- M2.1 ([L2 brief](L2-phase-0-gates.md), session log of 2026-12-03): `RootViewController.TouchReporter` reports the touches of the game view and the overlay to one observer, in points of the root view; touch-to-mouse takes the game view's touches from there. On-screen controls are the content of `RootViewController.ShowOverlay`; `TouchPassThrough` gives every touch outside a hit-testable control to the game view. The gate page measures the drag rate of both owners and of Avalonia's pointer moves, for the choice of the stick's path.
+
 **Session log.**
 
 _No sessions yet._
@@ -374,6 +378,7 @@ Out:
 **Notes from earlier stages.**
 
 - S9.1.1 ([L9 brief](L9-first-release.md), M9.1 session log of 2026-11-19): every file that this stage adds to the bundle needs a rule in `eng/release/bundle-components.json`, or the `ios` job warns, and a rule for a new component needs its texts there, such as a fork's license files as `{ "repository": "external/..." }`, or the job fails; a new NuGet package of the app needs a row of `eng/license-map.json` and texts too. `licenses/` at the root of the bundle belongs to the notices generator (`docs/design/release-engineering.md` sections 1 and 5).
+- M9.1 ([L9 brief](L9-first-release.md), session log of 2026-11-23): the `release` job of `.github/workflows/release.yml` builds the main app with the steps of the `ios` job, the Wine runtime of M4.4 included since 2026-12-03. A stage that puts into the bundle files that a build step makes, such as the libraries of a fork or the Dock host, adds that step to both jobs in the same change. Both jobs run the full package scan on what ships: no debug symbols, no path of the job's checkout, no file of a kind that C-0009 section 4 excludes, and a reviewed entry in `eng/release/scan-allowlist.json` for every other hit (`docs/design/release-engineering.md` section 9).
 
 **Session log.**
 
@@ -719,6 +724,8 @@ Out:
 - M6.4 ([M6.4 brief](#m64-compatibility-database-core), session log of 2026-11-10): where the device runs an unreviewed build, only `drm` stops counting; the rating, the reports and the other reviewed settings still come from the bundled entry (C-0008 1.1 section 1). This stage decides whether the title's page says that they belong to another build (`compat-db.md` section 10).
 - M6.4 ([M6.4 brief](#m64-compatibility-database-core), session log of 2026-11-10): C-0008 section 5 forbids `arguments` that skip a launcher or an ownership check, and review checks that only in `compat/titles/`, never in a device file. The reviewed-program rule looks at the program and not at its arguments (C-0008 1.1 section 1), so a device entry that changes only the arguments keeps the reviewed classification. The app therefore takes no device `arguments` from free text without a check; if this stage lets the user set arguments, its design document says how that check works (`compat-db.md` section 8).
 - M1.3 ([L1 brief](L1-app-on-iphone.md), session log of 2026-11-15): `StorageBootstrap.MarkAgain` renews the backup mark of a folder that says "No" after files in it were replaced, as C-0004 section 4 asks; a stage that writes into `prefixes/`, `library/`, `downloads/` or `runtime/` calls it. The bundle does not carry `compat/` yet (`docs/design/ios-app-head.md` section 9).
+- M4.3 ([L4 brief](L4-first-windows-program.md), session log of 2026-11-24): the drive letters. A launch whose `pp_process_config_t` names a `program_folder` maps that folder as `D:` through the prefix's `dosdevices/d:` before the process starts, and the program runs as `D:\<program>`, in that folder. The session's start removes every drive letter that maps `/` and the `d:` of an earlier launch, and the boot step publishes the prefix's letters as `\??\X:` links, which `GetLogicalDrives` lists ([single-process-wine.md](../single-process-wine.md) sections 5 and 9).
+- M2.1 ([L2 brief](L2-phase-0-gates.md), session log of 2026-12-03): the menu and the HUD are overlays over the game view (`RootViewController.ShowOverlay` and `HideOverlay`, `docs/design/game-view-and-overlay.md` section 2), and `FrameStatistics` gives the median and the 1% low. Touches near the screen's edges can be delayed or cancelled by the system's gestures; whether the session screen defers them and hides the home indicator is for this stage.
 
 **Session log.**
 
@@ -821,6 +828,7 @@ Out:
 - M4.1 ([L4 brief](L4-first-windows-program.md), session log of 2026-11-11): fork branches, pointer moves and the fast-forward of `paneport/integration` after a merge are in `docs/design/forks.md` section 4.2. The `CLAUDE.md` and `AGENTS.md` of the FEX fork and the `AGENTS.md` of the DXMT fork are their upstreams' contribution policy, which this stage's work in the forks leaves untouched (forks.md section 4.3).
 - M4.5 ([L4 brief](L4-first-windows-program.md), session log of 2026-11-25): recelilious gave this stage two follow-ups of #38 on 2026-11-25. Native ARM64EC code that is given the fixed address of the shared user data, `0x7ffe0000`, such as a CRT function called with a pointer into the page, still faults, because FEX redirects only guest instructions to the page where Wine places it (`runtime-macos-harness.md` section 3.1); this stage handles it only if its game needs it. A check that tells a load that FEX redirects as it translates it from one that its fault path emulates, such as a FEX statistic of emulated loads that the harness expects to stay 0 for the thunk calls, is part of this stage's performance work: both paths give the same values, and only the emulated one costs an exception per read.
 - M6.4 ([M6.4 brief](#m64-compatibility-database-core), session log of 2026-11-10): the test title's reviewed `drm`, with `ceg` set to `no` by hand, counts only while the device runs a build that the entry lists (C-0008 1.1 section 1). The entry's `exeSha256` (S6.6.5) therefore lists the hash of the copy on the device, as M6.5's import computes it; otherwise the merge gives `UnreviewedBuild`, and the title is refused once classified (`compat-db.md` section 4).
+- M8.3 ([L8 brief](L8-dock-alpha.md#m83-compatibility-checks-and-reports), session log of 2026-11-23): the `checks` job runs `tools/CheckCompat.cs` on `compat/titles/`. The test title's entry is named after its id, and each report names an evidence record that the same change adds or that is merged already. While every report names a commit hash, the computed `rating` is `untested`, so the entry states `untested` or no `rating` (`compat-db.md` sections 2.2 and 8.1).
 
 **Session log.**
 

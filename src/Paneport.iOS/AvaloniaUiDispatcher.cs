@@ -11,4 +11,6 @@ namespace Paneport.IOS;
 internal sealed class AvaloniaUiDispatcher : IUiDispatcher
 {
     public void Post(Action action) => Dispatcher.UIThread.Post(action);
+
+    public void PostBackground(Action action) => Dispatcher.UIThread.Post(action, DispatcherPriority.Background);
 }

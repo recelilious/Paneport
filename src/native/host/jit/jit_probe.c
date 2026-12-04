@@ -36,15 +36,17 @@ static void flush_line(uint64_t write_address, uint64_t exec_address) {
                      : "memory");
 }
 
-// Calls the routine at exec_address and returns its x0. The routine is ours and changes only
-// x0, and the probe handler's recovery only x0 and the program counter.
-static uint64_t run_routine(uint64_t exec_address) {
+// Calls the routine at exec_address with argument in x0 and returns its x0. The routine is a
+// leaf of ours that changes only x0, x1 and the flags, and the probe handler's recovery only x0
+// and the program counter; the call changes x30.
+static uint64_t run_routine(uint64_t exec_address, uint64_t argument) {
     uint64_t returned = 0U;
-    __asm__ volatile("blr %1\n"
+    __asm__ volatile("mov x0, %2\n"
+                     "blr %1\n"
                      "mov %0, x0\n"
-                     : "=r"(returned)
-                     : "r"(exec_address)
-                     : "x0", "x30", "cc", "memory");
+                     : "=&r"(returned)
+                     : "r"(exec_address), "r"(argument)
+                     : "x0", "x1", "x30", "cc", "memory");
     return returned;
 }
 
@@ -52,32 +54,51 @@ static void set_phase(uint32_t phase) {
     atomic_store_explicit(&pp_jit_probe_window.phase, phase, memory_order_release);
 }
 
-uint64_t pp_jit_probe_page(uint64_t write_address, uint64_t exec_address, uint32_t value) {
+// Stores the words through the alias in pairs, each pair under the window's write_start, which
+// the probe handler checks for 8 bytes, and flushes each pair for instruction fetches.
+static void store_and_flush(uint64_t write_address, uint64_t exec_address, const uint32_t *words,
+                            uint32_t count) {
+    pp_jit_probe_window_t *window = &pp_jit_probe_window;
+    for (uint32_t index = 0U; index < count; index += 2U) {
+        const uint64_t offset = (uint64_t)index * sizeof(uint32_t);
+        atomic_store_explicit(&window->write_start, write_address + offset, memory_order_relaxed);
+        set_phase(PP_JIT_PROBE_STORE);
+        store_routine(write_address + offset, words[index], words[index + 1U]);
+        set_phase(PP_JIT_PROBE_FLUSH);
+        flush_line(write_address + offset, exec_address + offset);
+    }
+}
+
+uint64_t pp_jit_probe_routine(uint64_t write_address, uint64_t exec_address, const uint32_t *words,
+                              uint32_t count, uint64_t argument) {
+    if (words == NULL || count == 0U || count > PP_JIT_PROBE_MAX_WORDS || (count % 2U) != 0U) {
+        return PP_JIT_PROBE_FAULTED;
+    }
     pp_jit_probe_window_t *window = &pp_jit_probe_window;
     const uint32_t before = atomic_load_explicit(&window->faults, memory_order_acquire);
     atomic_store_explicit(&window->first_signal, 0, memory_order_relaxed);
     atomic_store_explicit(&window->write_start, write_address, memory_order_relaxed);
     atomic_store_explicit(&window->exec_start, exec_address, memory_order_relaxed);
 
-    set_phase(PP_JIT_PROBE_STORE);
-    store_routine(write_address, PP_JIT_MOVZ_W0 | ((value & 0xFFFFU) << 5U), PP_JIT_RET);
-    set_phase(PP_JIT_PROBE_FLUSH);
-    flush_line(write_address, exec_address);
+    store_and_flush(write_address, exec_address, words, count);
     set_phase(PP_JIT_PROBE_RUN);
-    const uint64_t returned = run_routine(exec_address);
+    const uint64_t returned = run_routine(exec_address, argument);
 
     // Nothing of the probe stays in the pool: zero words are permanently undefined
     // instructions, which is what an unused page of the pool holds anyway.
-    set_phase(PP_JIT_PROBE_STORE);
-    store_routine(write_address, 0U, 0U);
-    set_phase(PP_JIT_PROBE_FLUSH);
-    flush_line(write_address, exec_address);
+    const uint32_t zeros[PP_JIT_PROBE_MAX_WORDS] = {0U};
+    store_and_flush(write_address, exec_address, zeros, count);
     set_phase(PP_JIT_PROBE_IDLE);
 
     if (atomic_load_explicit(&window->faults, memory_order_acquire) != before) {
         return PP_JIT_PROBE_FAULTED;
     }
     return returned;
+}
+
+uint64_t pp_jit_probe_page(uint64_t write_address, uint64_t exec_address, uint32_t value) {
+    const uint32_t words[2] = {PP_JIT_MOVZ_W0 | ((value & 0xFFFFU) << 5U), PP_JIT_RET};
+    return pp_jit_probe_routine(write_address, exec_address, words, 2U, 0U);
 }
 
 uint32_t pp_jit_probe_offsets(uint64_t region_size, uint64_t page_size, uint64_t *offsets,

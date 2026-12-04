@@ -3,6 +3,7 @@
 
 using Paneport.Core.Diagnostics;
 using Paneport.Core.Hosting;
+using Paneport.Core.Jit;
 using Paneport.Core.Logging;
 using Paneport.Interop;
 
@@ -28,7 +29,14 @@ internal sealed class InteropNativeHost : INativeHost
 
     // HostLogLevel has the values of Paneport.Core's LogLevel (interop.md section 4).
     public void SetLogHandler(Action<HostLogEntry>? handler) => Call(() => NativeHost.SetLogHandler(
-        handler is null ? null : line => handler(new HostLogEntry((LogLevel)(int)line.Level, line.ThreadId, line.Text))));
+        handler is null ? null : line => handler(new HostLogEntry(
+            (LogLevel)(int)line.Level,
+            line.ThreadId,
+            line.Text,
+            (HostLineSource)(int)line.Source,
+            line.Process,
+            line.IsContinuation,
+            line.DroppedLines))));
 
     public void SetCallbackFailureHandler(Action<Exception>? handler) => NativeHost.SetCallbackFailureHandler(handler);
 
@@ -39,6 +47,38 @@ internal sealed class InteropNativeHost : INativeHost
     }
 
     public string ReadDeviceModel() => HostExports.Call(DeviceModel.AddedIn, () => Call(NativeHost.ReadDeviceModel));
+
+    // The JIT group is in interface 1.3 (JitStatus.AddedIn). Its enums have the values of Paneport.Core's
+    // (jit.md section 8), and the status's members are the same, in the same order.
+    public JitStatus GetJitStatus()
+    {
+        var status = HostExports.Call(JitStatus.AddedIn, () => Call(NativeHost.GetJitStatus));
+        return new JitStatus(
+            (JitState)(int)status.State,
+            (JitFailure)(int)status.Failure,
+            status.DebuggedSinceLaunch,
+            status.AttachedNow,
+            status.EnablerOpened,
+            status.ForeignDebugger,
+            status.RequestedMiB,
+            status.PoolMiB,
+            status.RegionsPlanned,
+            status.RegionsMapped,
+            status.InStateMilliseconds,
+            status.DebuggerAttachedMilliseconds,
+            status.RequestingMilliseconds,
+            status.WaitingDetachMilliseconds,
+            status.VerifyingMilliseconds,
+            status.AuthorizationMilliseconds);
+    }
+
+    public void SetJitEnablerOpened(bool opened) =>
+        HostExports.Call(JitStatus.AddedIn, () => Call(() => NativeHost.SetJitEnablerOpened(opened)));
+
+    public void NoteJitForeground() => HostExports.Call(JitStatus.AddedIn, () => Call(NativeHost.NoteJitForeground));
+
+    public void RequestJitPool(uint sizeMiB) =>
+        HostExports.Call(JitStatus.AddedIn, () => Call(() => NativeHost.RequestJitPool(sizeMiB)));
 
     private static void Call(Action call)
     {

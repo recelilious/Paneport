@@ -44,3 +44,5 @@ Every record has a row here. The commit that fills in a record gives its row the
 |---|---|---|---|
 | [2026-10-30-l0-foundation.md](2026-10-30-l0-foundation.md) | L0 Foundation | None | Pass |
 | [2026-11-30-l1-app-on-iphone.md](2026-11-30-l1-app-on-iphone.md) | L1 Paneport on the iPhone | None | Pending: step 13 failed on 2026-11-30 and passed when it ran again on 2026-12-04, with the build of #60; the verdict is still to come |
+| [2026-12-03-l3-jit.md](2026-12-03-l3-jit.md) | L3 JIT on the iPhone | None | Template; the acceptance run is pending |
+| [2026-12-03-l4-first-program.md](2026-12-03-l4-first-program.md) | L4 First Windows program on the iPhone | None | Template; the acceptance run is pending |

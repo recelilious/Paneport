@@ -10,13 +10,16 @@ Back to the [development plan](../development-plan.md).
 
 | Stage | Title | Level | Status | Branch or PR | Last session |
 |---|---|---|---|---|---|
-| L4 | First Windows program on the iPhone | Large | Planned | | |
+| L4 | First Windows program on the iPhone | Large | In progress | [#65](https://github.com/recelilious/Paneport/pull/65) | 2026-12-03 |
 | M4.1 | Forks, submodules and toolchains | Medium | Done | [#17](https://github.com/recelilious/Paneport/pull/17) | 2026-11-11 |
 | M4.2 | ARM64EC Wine with FEX on macOS | Medium | Done | [#22](https://github.com/recelilious/Paneport/pull/22) | 2026-11-22 |
-| M4.3 | Single-process Wine on macOS | Medium | Planned | | |
-| M4.4 | Runtime on iOS | Medium | Planned | | |
+| M4.3 | Single-process Wine on macOS | Medium | Done | [#39](https://github.com/recelilious/Paneport/pull/39) | 2026-11-26 |
+| M4.4 | Runtime on iOS | Medium | Done | [#53](https://github.com/recelilious/Paneport/pull/53) | 2026-12-03 |
 | M4.5 | Shared user data for x86-64 guests | Medium | Done | [#38](https://github.com/recelilious/Paneport/pull/38) | 2026-11-24 |
-| S4.0.1 | In-app console and the Run sample program action | Small | Planned | | |
+| S4.0.1 | Safe session API of Paneport.Interop | Small | Done | [#65](https://github.com/recelilious/Paneport/pull/65) | 2026-12-03 |
+| S4.0.2 | Console in Paneport.Core and Paneport.UI | Small | Done | [#65](https://github.com/recelilious/Paneport/pull/65) | 2026-12-03 |
+| S4.0.3 | Device wiring and the check of the test programs | Small | Done | [#65](https://github.com/recelilious/Paneport/pull/65) | 2026-12-03 |
+| S4.0.4 | Evidence record template and device steps | Small | Done | [#65](https://github.com/recelilious/Paneport/pull/65) | 2026-12-03 |
 | S4.1.1 | Fork repositories and integration branches | Small | Done | [#17](https://github.com/recelilious/Paneport/pull/17) | 2026-11-11 |
 | S4.1.2 | Submodules | Small | Done | [#17](https://github.com/recelilious/Paneport/pull/17) | 2026-11-11 |
 | S4.1.3 | Toolchain pins and Mac bootstrap update | Small | Done | [#17](https://github.com/recelilious/Paneport/pull/17) | 2026-11-11 |
@@ -28,23 +31,23 @@ Back to the [development plan](../development-plan.md).
 | S4.2.4 | Win32 test programs | Small | Done | [#22](https://github.com/recelilious/Paneport/pull/22) | 2026-11-22 |
 | S4.2.5 | Harness, runner and expected outputs | Small | Done | [#22](https://github.com/recelilious/Paneport/pull/22) | 2026-11-22 |
 | S4.2.6 | Runtime CI job, layout proposal and build caching | Small | Done | [#22](https://github.com/recelilious/Paneport/pull/22) | 2026-11-22 |
-| S4.3.1 | Single-process design document | Small | Planned | | |
-| S4.3.2 | wineserver thread and in-process connections | Small | Planned | | |
-| S4.3.3 | In-process start of the first process | Small | Planned | | |
-| S4.3.4 | Signal integration through the bridge | Small | Planned | | |
-| S4.3.5 | Mach thread control in the fork | Small | Planned | | |
-| S4.3.6 | Teardown and exit semantics | Small | Planned | | |
-| S4.3.7 | Prefix bootstrap and drive letters | Small | Planned | | |
-| S4.3.8 | Bridge header and the host session API | Small | Planned | | |
-| S4.3.9 | Fork and exec trap | Small | Planned | | |
-| S4.4.1 | iOS cross-build | Small | Planned | | |
-| S4.4.2 | Framework packaging and loader paths | Small | Planned | | |
-| S4.4.3 | FEX pool allocator hook | Small | Planned | | |
-| S4.4.4 | PE code pages from the pool | Small | Planned | | |
-| S4.4.5 | Address-space, register and TLS constraints | Small | Planned | | |
-| S4.4.6 | Template prefix generation and install | Small | Planned | | |
-| S4.4.7 | Guest console capture on iOS | Small | Planned | | |
-| S4.4.8 | Bundle layout check and size report | Small | Planned | | |
+| S4.3.1 | Single-process design document | Small | Done | [#39](https://github.com/recelilious/Paneport/pull/39) | 2026-11-26 |
+| S4.3.2 | wineserver thread and in-process connections | Small | Done | [#39](https://github.com/recelilious/Paneport/pull/39) | 2026-11-26 |
+| S4.3.3 | In-process start of the first process | Small | Done | [#39](https://github.com/recelilious/Paneport/pull/39) | 2026-11-26 |
+| S4.3.4 | Signal integration through the bridge | Small | Done | [#39](https://github.com/recelilious/Paneport/pull/39) | 2026-11-26 |
+| S4.3.5 | Mach thread control in the fork | Small | Done | [#39](https://github.com/recelilious/Paneport/pull/39) | 2026-11-26 |
+| S4.3.6 | Teardown and exit semantics | Small | Done | [#39](https://github.com/recelilious/Paneport/pull/39) | 2026-11-26 |
+| S4.3.7 | Prefix bootstrap and drive letters | Small | Done | [#39](https://github.com/recelilious/Paneport/pull/39) | 2026-11-26 |
+| S4.3.8 | Bridge header and the host session API | Small | Done | [#39](https://github.com/recelilious/Paneport/pull/39) | 2026-11-26 |
+| S4.3.9 | Fork and exec trap | Small | Done | [#39](https://github.com/recelilious/Paneport/pull/39) | 2026-11-26 |
+| S4.4.1 | iOS cross-build | Small | Done | [#53](https://github.com/recelilious/Paneport/pull/53) | 2026-12-01 |
+| S4.4.2 | Framework packaging and loader paths | Small | Done | [#53](https://github.com/recelilious/Paneport/pull/53) | 2026-12-01 |
+| S4.4.3 | FEX pool allocator hook | Small | Done | [#53](https://github.com/recelilious/Paneport/pull/53) | 2026-12-01 |
+| S4.4.4 | PE code pages from the pool | Small | Done | [#53](https://github.com/recelilious/Paneport/pull/53) | 2026-12-01 |
+| S4.4.5 | Address-space, register and TLS constraints | Small | Done | [#53](https://github.com/recelilious/Paneport/pull/53) | 2026-12-01 |
+| S4.4.6 | Template prefix generation and install | Small | Done | [#53](https://github.com/recelilious/Paneport/pull/53) | 2026-12-01 |
+| S4.4.7 | Guest console capture on iOS | Small | Done | [#53](https://github.com/recelilious/Paneport/pull/53) | 2026-12-01 |
+| S4.4.8 | Bundle layout check and size report | Small | Done | [#53](https://github.com/recelilious/Paneport/pull/53) | 2026-12-01 |
 | S4.5.1 | FEX's redirection of guest reads of the shared user data | Small | Done | [#38](https://github.com/recelilious/Paneport/pull/38) | 2026-11-24 |
 | S4.5.2 | x86-64 check of the shared user data and ntdll's syscall exports | Small | Done | [#38](https://github.com/recelilious/Paneport/pull/38) | 2026-11-24 |
 | S4.5.3 | Record in the design document, and notes for M4.4 and M7.3 | Small | Done | [#38](https://github.com/recelilious/Paneport/pull/38) | 2026-11-24 |
@@ -58,7 +61,7 @@ Back to the [development plan](../development-plan.md).
 | C-0012 gate | None. The phase 1 gate at L5 (C-0012 section 3) adds graphics, the scan for writable and executable mappings and the 10-minute run. |
 | Size | M |
 | Branch | `feat/l4-first-windows-program` |
-| Decisions needed | None new. D4 and D5 are made before M4.1. D2 (free or paid Apple account) sets the entitlement values the record states, and with them the address map the runtime gets. |
+| Decisions needed | None new. D4 and D5 are made before M4.1. D2 is the free account, so `extended-virtual-addressing` is absent, and the runtime gets the small address map. |
 
 **Goal.** Run a Windows x86-64 program inside Paneport on an iPhone 17 or 18 Pro for the first time. The Wine fork runs in single-process mode, FEX translates the program into the JIT pool that L3 proved (C-0006), and the program's console output appears in the app. Graphics come with L5. It starts after the phase 0 gates of L2, so the signal dispatcher has passed its four-hour run on the device before Wine relies on it.
 
@@ -70,36 +73,54 @@ Back to the [development plan](../development-plan.md).
 2. **First launch.** Launch the app and open the in-app console. Expected: the console reports once that the template prefix was installed into `Library/Application Support/Paneport/prefixes/` (plan section 7.4), showing the path relative to the app container only. The app stays responsive during the copy.
 3. **Run before JIT.** Tap Run sample program without enabling JIT. Expected: no session starts. The console says JIT is needed (`pp_session_start` refuses with `PP_E_JIT_NOT_READY`, C-0005 section 2) and offers the JIT setup screen of L3.
 4. **Enable JIT.** Tap Enable JIT there. Expected: the state reaches `ready` with the default pool of 512 MiB (C-0006 sections 4 and 5).
-5. **Run the sample program.** Return to the console and tap Run sample program. Expected, in order: a session-started line; the greeting naming x86-64; a CPU feature line with a vendor string and a list that includes SSE and SSE2; the checksum line, with the computed value equal to the expected value printed beside it and a throughput figure; the structured exception handling line, passed for an access violation, an integer divide by zero and a `RaiseException` call; the threads line, passed; the result line; a process-exited line with exit code 0; a session-ended line (C-0005 section 2).
+5. **Run the sample program.** Return to the console and tap Run sample program. Expected, in order: the console's own session-started line, since the host has no such event; the greeting naming x86-64; a CPU feature line with a vendor string and a list that includes SSE and SSE2; the checksum line, with the computed value equal to the expected value printed beside it and a throughput figure; the structured exception handling line, passed for an access violation, an integer divide by zero and a `RaiseException` call; the threads line, passed; the result line; a process-exited line with exit code 0; a session-ended line (C-0005 section 2).
 6. **The app survives the exit.** Open another screen and come back. Expected: the app responds and the console still shows the output. A Windows process exit is not an app exit (M4.3).
 7. **Second run.** Tap Run sample program again. Expected: refused with the relaunch message (`PP_E_SESSION_EXISTS`, C-0005 section 2). Nothing crashes.
 8. **Relaunch and run again.** Close Paneport in the app switcher, launch it, enable JIT and run the sample program. Expected: the JIT state starts at `not_debugged` (C-0006 section 1). The output matches step 5 line for line except the throughput, and the prefix is not installed again.
 9. **Another program (optional).** After one more relaunch and JIT, run `file_io.exe` from the list. Expected: every file operation passes, drive `C:` is seen, and the exit code is 0.
-10. **Record.** Note the session summary the console shows after each run (peak memory footprint, thermal states, memory limit), read the remaining values from the diagnostics page, and fill in the evidence record.
+10. **What M4.4 left to the device.** Before the first session of a launch, log the address map on the JIT pool layout page, with `max_address` and what lies at `0x140000000`. Run `threads.exe` in a launch of its own, which with the session's start is the check of the TSD. In another launch, which starts no session, run the probes P1 to P3. Note how many files the installer materialized, in what time, and the app's storage size. Expected: the [evidence record](../../evidence/2026-12-03-l4-first-program.md) has the fields.
+11. **Record.** Note the session summary the console shows after each run (peak memory footprint, thermal states, memory limit), read the remaining values from the diagnostics page, and fill in the evidence record.
 
 **Evidence record.** File `docs/evidence/YYYY-MM-DD-l4-first-program.md`, date in UTC (C-0012 section 4). The integration session writes the template; recelilious fills in the results or hands over notes. It records:
 
 - the feature (L4 First Windows program on the iPhone), the build (commit hash and app version) and the submodule commits of the Wine and FEX forks;
 - the device model identifier, and the iOS version and build;
-- the signing route (free or paid team), the sideloading tool and its version, and the values of `get-task-allow`, `com.apple.developer.kernel.increased-memory-limit` and `com.apple.developer.kernel.extended-virtual-addressing` in the installed app (C-0009 section 4);
+- the signing route (the free account, D2), the sideloading tool and its version, and the values of `get-task-allow`, `com.apple.developer.kernel.increased-memory-limit` and `com.apple.developer.kernel.extended-virtual-addressing` in the installed app (C-0009 section 4), of which the last reads absent with the free account;
 - the JIT enabler (StikDebug) and its version, whether Game Mode was active, and the memory limit read during the run;
 - the steps with expected and observed results, and these metrics: the pool size, the authorization time, the time from tapping Run to the first output line, the checksum value and throughput, and the peak memory footprint and thermal state over time (C-0011 section 1);
-- the complete console output of step 5, scrubbed, so that a later rerun can be compared with it (L10 does this);
+- the complete console output of step 5 (step 6 of the record), scrubbed, so that a later rerun can be compared with it (L10 does this);
 - scrubbed logs, the verdict, the tester as a project handle (`recelilious` or `Claude`) and the date.
 
 The record and its attachments never contain personal data or secrets: no UDID, ECID, serial number, device name, Apple ID, team identifier, application-identifier prefix, re-signed bundle identifier, Steam account name, Steam ID, IP address, access or refresh token, depot key, manifest request code, real name or local path (C-0012 section 4). The device model identifier is allowed. Screenshots are cropped to the console text. No Steam and no Valve binary is involved.
 
-**Integration session.** The L4 session starts once M4.1 to M4.4 are Done; L4 does not wait for M4.5. It builds the in-app console (S4.0.1) and wires it to the runtime: the console reads guest output and the process and session events through Paneport.Interop (C-0005 sections 1 and 2). The Run action reads `pp_jit_get_state`, offers the JIT setup screen when the state is not `ready`, then calls `pp_session_start` with the shared prefix and `pp_process_launch` for `console.exe` with output capture on. The session checks by SHA-256 that the test programs the device test flavor bundles are the files the `runtime` job ran. It runs the `dotnet`, `native`, `ios`, `runtime` and `checks` jobs, and `tools/CheckBundle.cs` confirms that the main app holds no test program. It prepares the acceptance steps and the evidence record template (C-0012 section 2), and after recelilious's run it completes the record, which recelilious merges.
+**Integration session.** The L4 session starts once M4.1 to M4.4 are Done; L4 does not wait for M4.5. It builds the in-app console (S4.0.2) and wires it to the runtime: the console reads guest output and the process and session events through Paneport.Interop (C-0005 sections 1 and 2). The Run action reads the JIT state through `AppServices.Jit`, offers the JIT setup screen when the state is not `ready`, then starts the session with the shared prefix and launches `console.exe` with output capture on, through `HostSession` of Paneport.Interop. The session checks by SHA-256 that the test programs the device test flavor bundles are the files the `runtime` job ran. It runs the `dotnet`, `native`, `ios`, `runtime` and `checks` jobs, and `tools/CheckBundle.cs` confirms that the main app holds no test program. It prepares the acceptance steps and the evidence record template (C-0012 section 2), and after recelilious's run it completes the record, which recelilious merges.
 
 **Small stages directly under this stage.**
 
+The readiness check after M4.4 found S4.0.1 too big for one Small stage, because Paneport.Interop had no public session API, so the first session split it in four. They land in one pull request.
+
 | ID | Module | Location | Independent check |
 |---|---|---|---|
-| S4.0.1 | In-app console and the Run sample program action: the program list, the button for `console.exe`, the JIT check, guest output, process and session events, the relaunch message, and a session summary (peak footprint from `pp_memory_get_budget`, thermal states from host events) | view model in `src/Paneport.Core` behind a Core session interface, view in `src/Paneport.UI`, shown only by the device test flavor in `tests/device`, which implements the interface over Paneport.Interop | Headless UI tests in `tests/Paneport.UI.Tests` with a fake session: lines keep their order, the exit code shows, `PP_E_JIT_NOT_READY` leads to the JIT setup offer, `PP_E_SESSION_EXISTS` to the relaunch message, and the summary shows the fake's highest footprint |
+| S4.0.1 | Safe session API: start, launch, read the state of, terminate and stop, with the event kinds, over the internal `SessionCalls` | `src/Paneport.Interop` | `tests/Paneport.Interop.Tests` against the host test library in the `native` job |
+| S4.0.2 | In-app console and the Run sample program action: the program list, the button for `console.exe`, the JIT check, guest output, process and session events, the relaunch message, and a session summary (peak footprint from `pp_memory_get_budget`, thermal states) | view model in `src/Paneport.Core` behind a Core session interface, view in `src/Paneport.UI` | Headless UI tests in `tests/Paneport.UI.Tests` with a fake session: lines keep their order, the exit code shows, `PP_E_JIT_NOT_READY` leads to the JIT setup offer, `PP_E_SESSION_EXISTS` to the relaunch message, and the summary shows the fake's highest footprint |
+| S4.0.3 | Device wiring: the Core session interface over Paneport.Interop, the page in the developer menu, and the SHA-256 check that the bundled test programs are the files that the `runtime` job ran | `tests/device`, `src/Paneport.iOS`, `eng/mac`, the `runtime` and `ios` jobs | The `ios` job: the simulator walk opens the page, the hashes match, and `tools/CheckBundle.cs` finds no test program in the main app |
+| S4.0.4 | Evidence record template and the device steps, with what M4.4 hands over: probes P1 to P3, the address map, `0x140000000` and the TSD self-check | `docs/evidence` | Review against this brief and C-0012 section 4; the links check |
+
+**Notes from earlier stages.**
+
+- For S4.0.2: the JIT setup page exists. `AppServices.Jit` is the one `JitFlow` of the app, whose state says whether JIT is `ready`, and the navigator opens `JitSetupViewModel` as Settings does ([app-shell.md](../app-shell.md) section 5; L3 session log of 2026-12-03).
 
 **Session log.**
 
-_No sessions yet._
+- **2026-12-03 (session 1).** The integration code, from main `8478171`, in [#65](https://github.com/recelilious/Paneport/pull/65).
+  - **Done.**
+    - The split of the console stage into S4.0.1 to S4.0.4.
+    - **S4.0.1.** `HostSession` of Paneport.Interop, with its options, states and event kinds ([interop.md](../interop.md) sections 3 and 4). No host function was needed.
+    - **S4.0.2.** `IGuestSession`, `HostFeed`, `ConsoleViewModel` and `ConsolePage` ([app-shell.md](../app-shell.md) sections 3 and 5). `App.axaml` has no template for the page.
+    - **S4.0.3.** The session in `tests/device`, the Console entry of the developer menu, and the check of the test programs at launch and between the `runtime` and the `ios` job. The programs are linked with `--no-insert-timestamp`, so that both jobs build the same bytes. The JIT pool layout page shows what lies at `0x140000000` and the map's last line ([ios-app-head.md](../ios-app-head.md) section 10).
+    - **S4.0.4.** The steps for the phone and the record's template: [2026-12-03-l4-first-program.md](../../evidence/2026-12-03-l4-first-program.md).
+  - **Verification.** On the workstation: the build without a warning, 887 tests of `tests/Paneport.Core.Tests`, 143 of `tests/Paneport.UI.Tests` and `dotnet format`. The iOS projects and the tests of Paneport.Interop build and run only in CI, whose runs on the final head are in [#65](https://github.com/recelilious/Paneport/pull/65). Nothing has run on a device: everything that only a device shows is **not yet verified on device**.
+  - **Left.** recelilious decides which L2 gates the device run waits for. Then the run, the filled record and the verdict.
 
 ## M4.1 Forks, submodules and toolchains
 
@@ -415,7 +436,7 @@ Out: single-process mode, the native host and the bridge (M4.3); iOS builds (M4.
     - The build scripts: `build-win32-tests.sh` searches a copy of each image without zero bytes and with forward slashes, so that UTF-16 and backslash forms of a local path show too, and handles an unset or empty `HOME` (H2); `build-wine.sh` fails when otool lists no segment of the loader (K3), or when a PE architecture folder that `--enable-archs` names is missing (KV1).
     - The documents, as decided: K1, K2, K4 to K7, KV2, H3, C2 to C6, CV1, CV4, R22CD8, R22CD13, R22CD14 and the nits.
   - **Found.**
-    - Setting the context that it had read, the check of the syscall loop met a separate race on the fixed build: in 1 of the 10 runs of `threads_multiblock_off` in run [45049881895](https://github.com/recelilious/Paneport/actions/runs/45049881895), the thread resumed at its x86-64 RIP as its native PC and crashed. The check now reads the context only, and M4.3's thread control settles the race (runtime-macos-harness.md section 11, the notes of M4.3).
+    - Setting the context that it had read, the check of the syscall loop met a separate race on the fixed build: in 1 of the 10 runs of `threads_multiblock_off` in run [45049881895](https://github.com/recelilious/Paneport/actions/runs/45049881895), the thread resumed at its x86-64 RIP as its native PC and crashed. The check now reads the context only, and M4.3's thread control settles the race (runtime-macos-harness.md section 11, the notes of M4.3). M4.3 found that it does not settle it by itself (single-process-wine.md sections 7 and 13).
     - Windows 11 reads the divisor again after a divide error to choose the exception code, so a division whose divisor the other thread has just changed from 0 to 1 raises `EXCEPTION_INT_OVERFLOW`, which ended seh.exe natively there (H1).
   - **Verification.**
     - K1, with `FEX_MULTIBLOCK=0`: in run [45049881895](https://github.com/recelilious/Paneport/actions/runs/45049881895), whose check also set the context back, threads.exe hung in 20 of 20 runs with an `ntdll.so` built from `0a3519e` and passed 20 of 20 with `51a6336`; in run [45061785316](https://github.com/recelilious/Paneport/actions/runs/45061785316), reading the context only, it hung in 20 of 20 runs with `0a3519e` and passed 60 of 60 with `51a6336`.
@@ -530,13 +551,154 @@ Out: a second Windows process, `CreateProcess` from a guest and helper programs 
 - M4.2 (fix round of 2026-11-22): in single mode the harness is the process's main executable, so it must be linked with `-platform_version macos 12.0 12.0`, as Wine's loader is, for macOS to keep x18, which holds the TEB; otherwise the TEB has to be found without x18, which M4.2 found no way to do for PE code (runtime-macos-harness.md sections 2.1 and 9).
 - M4.2 (fix round of 2026-11-22): the runner, a virtual M1, keeps `MAP_JIT` memory writable and executable for every thread, so the `runtime` job cannot catch a missing write scope in FEX through the hardware. Only FEX's handler for misaligned accesses has a check that stands in for it: a depth of its write scope, which the `threads` case fails on when the scope is missing (FEX `379b052`, `bddc603` and `aa8f7a6`). This stage verifies on the same runner, so a missing scope anywhere else still passes here; the first run that enforces the protection is the device check of L4's acceptance, or a run on a Mac with Apple silicon (runtime-macos-harness.md section 3.1).
 - M4.2 (fix round 2 of 2026-11-22): from this stage on, thread control uses Mach calls and the in-process wineserver sends no SIGUSR1 (C-0005 section 4), so `usr1_handler`'s rebuilding of the syscall frame belongs to M4.2's multi-process mode. The Mach-based context code meets threads inside Wine's syscall dispatchers too, before they switch to the kernel stack, and must read and set their state there. Wine 11.20's prologues, which the fork restored in `51a6336`, keep it readable at every instruction: sp stays the user stack pointer, x8 and x9 hold the syscall number and the return address and x30 the stub's return, and nothing is called. A change to the prologues must keep that, and the check of threads.exe that suspends a thread in a syscall loop shows a break on macOS (runtime-macos-harness.md sections 2.1 and 4).
-- M4.2 (fix round 2 of 2026-11-22): a race in Wine's ARM64EC suspension is open. In run [45049881895](https://github.com/recelilious/Paneport/actions/runs/45049881895), with Wine `51a6336`, FEX `aa8f7a6` and `FEX_MULTIBLOCK=0`, the check of a thread suspended in a syscall loop, which then set the context that it had read back with `SetThreadContext`, crashed in 1 of the 10 runs of `threads_multiblock_off`: the thread resumed at its x86-64 RIP, `0x140007D21` in threads.exe, as its native PC ("Unhandled page fault on execute access to 0000000140007D21"), after the same check had passed 20 of 20 runs in the job's diagnosis step. `context_x64_to_arm` keeps Lr, Sp and Pc, so a round trip of the thread's own context cannot do that; M4.2's reading is a race on the doorbell path of the suspension, while the thread enters or leaves simulation, in which the x86-64 context is applied as the native one. M4.2's check reads the context without setting it, and passed 70 of 70 runs that way in run [45061785316](https://github.com/recelilious/Paneport/actions/runs/45061785316). This stage's thread control by Mach calls reads and sets the contexts of ARM64EC threads, so it settles the race, and the check can then set the context again (runtime-macos-harness.md sections 4 and 11).
+- M4.2 (fix round 2 of 2026-11-22): a race in Wine's ARM64EC suspension is open. In run [45049881895](https://github.com/recelilious/Paneport/actions/runs/45049881895), with Wine `51a6336`, FEX `aa8f7a6` and `FEX_MULTIBLOCK=0`, the check of a thread suspended in a syscall loop, which then set the context that it had read back with `SetThreadContext`, crashed in 1 of the 10 runs of `threads_multiblock_off`: the thread resumed at its x86-64 RIP, `0x140007D21` in threads.exe, as its native PC ("Unhandled page fault on execute access to 0000000140007D21"), after the same check had passed 20 of 20 runs in the job's diagnosis step. `context_x64_to_arm` keeps Lr, Sp and Pc, so a round trip of the thread's own context cannot do that; M4.2's reading is a race on the doorbell path of the suspension, while the thread enters or leaves simulation, in which the x86-64 context is applied as the native one. M4.2's check reads the context without setting it, and passed 70 of 70 runs that way in run [45061785316](https://github.com/recelilious/Paneport/actions/runs/45061785316). This stage's thread control by Mach calls reads and sets the contexts of ARM64EC threads, so it settles the race, and the check can then set the context again (runtime-macos-harness.md sections 4 and 11). M4.3 found that it does not settle it by itself (single-process-wine.md sections 7 and 13).
 - M3.1 (session log of 2026-11-23): `paneport/jit.h` adds the first status code of a later group, `PP_E_JIT_STATE` (-10), and the first event kind, `PP_EVENT_JIT_STATE_CHANGED` (1), and raises `PP_ABI_VERSION_MINOR` and `HostAbi.Minor` to 3. The session group's `PP_E_JIT_NOT_READY` and `PP_E_SESSION_EXISTS` and its event kinds go beside them; whichever of M3.1 and M4.3 merges second renumbers its own. `pp_jit_is_ready` in `src/native/host/jit/jit_provider.h` is the precondition of `pp_session_start` ([jit.md](../jit.md) section 8).
 - M4.5 (session log of 2026-11-23): the case `shared_data` reads the version fields of the shared user data at its fixed address and compares them with `RtlGetVersion`. Wine fills `NtMajorVersion`, `NtMinorVersion`, `NtBuildNumber`, `NtProductType`, `ProductTypeIsValid`, `SuiteMask` and `NtSystemRoot` only in wineboot's `create_user_shared_data` (`programs/wineboot/wineboot.c`), and it does so at every session start, not only when it makes a prefix: each wineserver maps a fresh page (`server/mapping.c`), and for the first process of a session ntdll's `run_wineboot` (`dlls/ntdll/unix/env.c`) starts `wineboot --init`, whose every run calls `create_user_shared_data`. `run_wineboot` also calls `virtual_init_user_shared_data` (`dlls/ntdll/unix/virtual.c`), which sets `TickCountMultiplier`, which the case needs, `SystemCall` and the processor fields. So single mode, which starts no `wineboot` process, must fill those fields at every session start, as `wineboot --init` does, whichever way the prefix is made, and keep the call of `virtual_init_user_shared_data`, or the case fails there, as programs that read them would. FEX's redirection of the page's reads takes the access violations of generated code through Wine's exception dispatch to FEX's `ResetToConsistentState`, as FEX's other faults go, so single mode keeps that path (runtime-macos-harness.md section 3.1).
 
 **Session log.**
 
-_No sessions yet._
+- **2026-11-23 (UTC), first session.** Branch `feat/m4-3-single-process-wine`, draft pull request [#39](https://github.com/recelilious/Paneport/pull/39). M4.2 and M2.2, the stage's dependencies, are Done.
+  - **Decisions.** recelilious allowed, on 2026-11-23, checkouts of the Wine fork at `51a6336` (depth 1) and of the FEX fork at `aa8f7a6`, both without submodules, as source only, deleted when the stage's fork work ends. They are in the session's scratchpad.
+  - **Done.**
+    - S4.3.8, host side.
+      - `paneport/wine_bridge.h` holds the bridge table: logging, a host thread for the wineserver, thread marks, reservations, the guest fault handler, and process reports. The guest fault types moved there from `signals.h`.
+      - `paneport/session.h` holds the session and process groups, three status codes and three event kinds. `pp_log_line_t` gains its source and process. These make interface version 1.3.
+      - `session.c`, the guest output reader and the JIT stand-in of the test builds.
+      - Ordering: a program's lines reach the log callback before its exit event, and the session's end comes after that.
+      - The Interop bindings and conformance entries.
+      - CTest runs the session against a fake fork (`fake_wine_fork.c`, 15 cases) and the output splitter alone (4 cases).
+    - The Wine fork's `paneport/M4.3` adds the entry header `include/wine/paneport.h` (`96ef4b8`). `eng/fetch-wine-header.sh` fetches it for the `native`, `ios` and `runtime` jobs.
+  - **Found.** Wine's source, read for the design:
+    - The server's process-wide side effects and exits, and the fixes for each.
+    - `__wine_main`'s steps, and the hook for an already-connected socket (`WINESERVERSOCKET`).
+    - A console program started with pipes gets no conhost.
+    - `GetLogicalDrives` lists `\??\X:` symlinks that only mountmgr creates.
+    - `run_wineboot` starts `wineboot.exe` for every parentless process.
+    - The likely cause of the race in the M4.2 notes: FEX's `ExitFunctionEC` keeps a value in x23 while neither `InSimulation` nor `InSyscallCallback` is set. A suspension there takes the plain signal path, and the x86-64 context round trip zeroes x23. That makes the callee run natively and return natively to its x86-64 return address.
+    - The session's notes folder keeps the facts with their file and line references for the next sessions.
+  - **Verification.** On the workstation:
+    - The personal-data and license checks pass.
+    - Paneport.Interop and its tests build with no warning, and `dotnet format` passes.
+    - clang-format 22 is applied.
+    - WSL's clang 22 compiles every new C file with `-fsyntax-only` and the project's warnings as errors.
+    - CI on #39 was still running when this entry was written; the pull request records its result.
+  - **Left.**
+    - S4.3.1: the design document. The decisions so far are the template prefix with an in-process boot step for the drive letters, the shared user data and the volatile keys; the wineserver as a library on a host thread; Mach thread control by in-process delivery of Wine's handlers; and the FEX fix of the x23 race.
+    - The fork's single-process changes, S4.3.2 to S4.3.7.
+    - S4.3.9: the trap.
+    - The harness's single mode, as a child per run.
+    - The brief's verification.
+  - **For later sessions.**
+    - The fork's build will need `src/native/include` on its include path. `eng/mac/build-wine.sh` then records the bridge header's hash, so that the cache key of the `runtime` job follows the header.
+    - The `macos-harness` preset needs `PANEPORT_TEST_BUILD` for single mode.
+    - Each move of the Wine pointer builds Wine cold in the `runtime` job, so fork changes are best batched.
+- **2026-11-23 (UTC), second session.**
+  - **Done.**
+    - The native job's failures on the first session's head: a launch whose process started and ended before `pp_process_launch` looked counted as a failed start, and clang-tidy 23 found 29 points in the new host code and tests (`5977062`). The bridge's `start_thread` gives its threads 8 MiB stacks, because the wineserver runs on one, which upstream runs on a process's main thread (`adab7de`).
+    - S4.3.2 to S4.3.7 in the Wine fork, on `paneport/M4.3` at `d7044ab`: the server library's entry points (`8fb790b`), ntdll's single-process mode with the process's start, the boot step and thread control (`c34c925`), the wineserver as a thread (`05a1612`), and the umask, read once before the server's thread starts (`d7044ab`). The FEX fork's new branch `paneport/M4.3` at `cb6781e`, now `ab5a40b` after its rebase onto M4.5, keeps `ExitFunctionEC`'s entry thunk offset in x5 instead of x23, which may remove the likely cause of the race in the notes of M4.2.
+    - Both pointers moved (`b140765`). `eng/mac/build-wine.sh` passes the bridge header's folder to Wine's compiler, records the header's SHA-256, refuses a repository path with spaces, and checks that `bin/wineserver.so` exports the server's five entry points.
+    - threads.exe's check of the syscall loop sets the context back again (`481f18f`).
+    - The harness's single mode, the fork and exec trap (S4.3.9) and the session cases, by a subagent (`7c720c7`); the third session reviewed it.
+  - **Verification.** CI built the fork cold on macOS, the first build of its Apple-only code, on the commit of threads.exe's check, now `481f18f` (run 45182938197), and multi mode passed every case there and on the harness's commit, now `7c720c7` (run 45183281260), `threads_multiblock_off` with the context set back. The harness's commit failed the `native` job, on the trap's caller and seven findings of clang-tidy 23, which the third session fixed.
+  - **Left.** The review of the harness's work, single mode in CI, the design document and the documentation updates, and the rebase.
+- **2026-11-24 (UTC), third session.**
+  - **Done.**
+    - The review of the harness's work, line by line, and the native job's two failures in it (`bd8962a`): the trap named itself as `execl`'s caller, because the replacements of the forms of exec that take their arguments one by one held a 1024-entry array, so their prologue called the stack probe, whose call overwrote the return address before the trap read it; a helper that is never inlined holds the array now. And seven findings of clang-tidy 23.
+    - CI runs the cases and the planted cases in single mode, and prints the end of a failed case's error output and output into the job's log (`7197a3d`).
+    - The Wine fork's fixes for what single mode's runs found, on `paneport/M4.3` at `45216b4`: a program not at its base runs relocated, and any other failure to load it ends the process instead of falling back to `start.exe` (`6f8ad14`); a fatal error ends the app through the dispatcher (`2659a71`); the boot step writes the volatile keys of `HKLM\Hardware\Description\System` (`c5bd94e`) and makes their missing parents one at a time (`6e36f4a`); and `perform_relocations` changes a section's whole span up to its section alignment and restores only the protections that it changed (`45216b4`). The pointer moved three times: `68ff0c1` for `6f8ad14`, `2659a71` and `c5bd94e`, `bde5e1b` for `6e36f4a`, and `cad1daa` for `45216b4`.
+    - S4.3.1: [single-process-wine.md](../single-process-wine.md) (`894847a`, `4038479`, `117e2a8` and `1ed8a48`); signals.md section 12 on how thread control uses Mach (`21a3434`); runtime-macos-harness.md sections 5 to 7, 9 and 11; native-host.md; and the READMEs of `include/paneport`, `host` and `tests/native`.
+    - The rebases onto `main` after #42, after #40 (M3.1) and after #43 (S3.1.6). The session's codes and events follow M3.1's (`029a79d`): `PP_E_JIT_NOT_READY` (-11), `PP_E_SESSION_EXISTS` (-12), `PP_E_NO_SESSION` (-13), the event kinds 2 to 4, and interface version 1.4. The session's start reads M3.1's `pp_jit_is_ready`, and the test hook only adds to it.
+    - The checkouts of the forks that recelilious allowed on 2026-11-23 are deleted, since this stage's fork work is finished.
+  - **Found.**
+    - In the first run of single mode, run [45418731618](https://github.com/recelilious/Paneport/actions/runs/45418731618), every x86-64 program ended before its first line with `0xC000001D`: FEX's ARM64EC module found no `CentralProcessor\0` key, a volatile key that `wineboot` writes and the template cannot hold. A program not at its base fell back to `start.exe`, whose `CreateProcess` forked, which the trap refused and named. The wineserver creates only the last level of a key's path.
+    - The fault before a program's first line that #40 met once in multi mode is a fault of relocated programs: on 16 KiB host pages, `perform_relocations` asked for a host page that would be writable and executable, macOS refused, and the restore applied a stale `PAGE_NOACCESS` to the code section. Single mode met it often, since the harness's own mappings may hold the programs' base. `main`'s multi mode keeps it until this branch merges; a rerun of the job is the workaround (runtime-macos-harness.md section 11).
+    - Thread control by Mach calls does not settle M4.2's race by itself; the FEX fork's `cb6781e`, now `ab5a40b`, may remove its likely cause, and the check that sets the context back passes in both modes, though too few times to show that the cause is gone ([single-process-wine.md](../single-process-wine.md) section 13).
+  - **Verification.** Run [45453104970](https://github.com/recelilious/Paneport/actions/runs/45453104970) on `2005b89`, now `cad1daa`, with Wine `45216b4` built cold and FEX `cb6781e`, now `ab5a40b`: all six jobs passed, and in single mode all 14 cases passed, `console_repeated` with 20 runs in fresh harness processes, with no refused call; the planted cases failed with exactly their two lines. The pull request records CI on the branch's last commit.
+  - **Left.** The merge. If [#38](https://github.com/recelilious/Paneport/pull/38) (M4.5) merges first, the FEX fork's `paneport/M4.3` is rebased onto its `paneport/integration` and the pointer moves ([forks.md](../forks.md) section 4.2).
+  - **For later sessions.** Notes left in the sections of M4.4, of M6.5 in the [L6 brief](L6-2d-game.md) and of M8.1 in the [L8 brief](L8-dock-alpha.md).
+- **2026-11-25 (UTC), fix round 1 of #39.** The independent review of `eb8b86e`, now `1ed8a48` (workflow `wf_004fba9f-086`), found seven medium defects, R39HD-1, R39HD-5, R39RD-1, R39FD-1, R39FD-2, R39FD-3 and R39FD-4, and the rest low. The coordinator decided to fix all of them.
+  - **Done.**
+    - The rebases. [#38](https://github.com/recelilious/Paneport/pull/38) (M4.5) merged first, so the FEX fork's `paneport/M4.3` was rebased onto `paneport/integration` `a73652b` as `ab5a40b`. Its old tip `cb6781e` is tagged `paneport/archive/M4.3-aa8f7a6`, and its message now gives the iOS reason and says that the change may remove the race's likely cause. This branch was rebased onto `main` `4ad40c8`, the 15 commits without a `Stage: M4.3` line gained one (plan section 3.4), and `b140765` moves the FEX pointer to `ab5a40b`.
+    - The Wine fork's `paneport/M4.3`, `af8ea28` to `7911818` (pointer `cf6a084`):
+      - the start folder counted in WCHARs (R39FD-2);
+      - the query of a process as the fifth entry point, which keeps C-0005 section 3 as it is (R39HD-5);
+      - the launch's descriptors closed when its thread cannot start, and that thread created detached (R39HD-6, R39HV-2);
+      - every `exit` call that single mode reaches replaced by `paneport_fatal`, so S4.3.6 stays Done without a deferral (R39FD-4);
+      - the server's fatal errors written to standard error first (R39FD-7);
+      - corrected comments and wineboot.c's copyright lines (R39FD-10, R39FD-13, R39FV-2). The last commit's message also gives the iOS reasons of `d7044ab`, `c5bd94e`, `6e36f4a` and `45216b4`.
+    - The host, `79e99eb` to `bc980a5` and `900a88f`:
+      - each event delivered after the lines posted before it only, with a bounded wait for a held slot (R39HD-1, R39HD-2). The queue's tail is read when the event is posted, not after its pop, since the tail read at the pop still let a flood refuse events;
+      - `pp_process_get_state` asks the fork's query (R39HD-5);
+      - the stop's wait for the output reader bounded by a wake pipe (R39HD-6);
+      - the session checked again before a launch calls the fork (R39HD-3);
+      - the session ended with `PP_E_SYSTEM` when the check after a launch fails (R39HD-4);
+      - NUL bytes of a program's output replaced with U+FFFD (R39HD-7);
+      - `pp_shutdown` refused with `PP_E_BUSY` during a session (R39HV-1);
+      - the session's codes documented (R39HD-8);
+      - the fork's entry header included as a system header (R39RV-1);
+      - the session bindings called without a session (R39HD-9);
+      - a case for each surviving mutant that a case can catch;
+      - the output reader's non-blocking flag combined from unsigned values, which clang-tidy 23 asked for (`900a88f`).
+    - The harness and CI, `6ec9cc5` to `d0161ac`:
+      - `bridge_sha256` checked on every run before Wine's cache restore (R39RD-1);
+      - the whole exit code compared in single mode (R39RD-5);
+      - the result file's `trap_count` rules (R39RD-4, R39RV-2);
+      - a prefix made only from a template folder (R39RD-6);
+      - armed cases for the trap's five unpinned refusals (R39RD-3);
+      - cases for the surviving mutants;
+      - the documents of the harness and of the checks (R39RD-2, R39RD-7).
+    - The documents (`0a62bf7` and `fe16f90`): [single-process-wine.md](../single-process-wine.md) for the fork's changes, the launch check, the stop and `pp_shutdown`, the current folder, the priorities and the sources; the commit IDs after the rebase; the three pointer moves of the third session (R39FD-6); the M4.4 and M8.1 notes; and [forks.md](../forks.md)'s row for the archive tag of a stage branch.
+  - **Found.** Every `exit` call that single mode reaches could take `paneport_fatal`, because the debug channels read `WINEDEBUG` lazily, after the session's start has set the bridge. Not caught by any case: the bridge's `start_thread` refusing a stopping session, which today's fork never reaches, the 120 s launch timeout, and, in the harness, fts errors that only an allocation failure gives, `O_EXCL` on a name that the copy just made, and the copy's fallback from cloning, which APFS never takes on the runner.
+  - **Verification.** Run [45556411980](https://github.com/recelilious/Paneport/actions/runs/45556411980) on `f11badd`, now `cf6a084`, with Wine `7911818` built cold and FEX `ab5a40b`: every job that ran passed, and in single mode all 15 cases passed, M4.5's `shared_data` among them; its `ios` job gave way to a newer push. The pull request records CI on the branch's last commit.
+  - **Left.** The coordinator's fix check and the merge. After the merge the coordinator fast-forwards both forks' `paneport/integration`, Wine to `7911818` and FEX to `ab5a40b`, and deletes both `paneport/M4.3` branches ([forks.md](../forks.md) section 4.2).
+- **2026-11-26 (UTC), fix round 2 of #39.** The coordinator's fix check of round 1 (workflow `wf_23f7ad0e-98b`, on `4216893`, now `900a88f`) found every fix holding or holding partly, and sixteen new lows: R39CH-1 to R39CH-5, R39CHV-1, R39CHV-2, R39CR-1, R39CR-2, R39CRV-1, R39CF-1 to R39CF-4, R39CFV-1 and R39CFV-2, with four open questions. The coordinator decided to fix all of them and to answer the questions.
+  - **Done.**
+    - The rebase onto `main` `53c36ae` (#45, #46 with C-0011 1.4, and #47), which met no conflict and keeps #47's step of the FEX fork's unit tests and #45's notes. `481f18f`, which was `f1dd106`, now hedges the x23 cause, and `c1c0445`, which was `e0ffeb9`, names the launch race without a commit ID. The documents cite the new IDs (`ce17173`).
+    - The host, `8ba5998` to `734a259`:
+      - the launch check in the bridge's `process_started`, which records the session's failure before the start is reported, so that a program that ends at once still fails the session (R39CH-1);
+      - a launch that the fork refuses gives its process exit code 1 even when the fork reported an end of its own during the call, since the exit event waits while the launch runs (the check's question 2);
+      - `pp_shutdown` collects a session that ended by itself, as `pp_session_stop` does (question 3);
+      - the woken reader's limit of 64 KiB per stream made exact (R39CHV-1);
+      - a test hook for the launch's wait for the start, and cases for `start_thread` during a stop, the launch's timeout, an event after a line (R39CHV-2), the exact limit and the refused launch;
+      - the order of lines and events past the line wait, in session.h, event_thread.h, event_thread.c and native-host.md (R39CH-2, question 4), the race named in words (R39CH-3), two checks that could not fail removed (R39CH-4), and `NativeHost.Shutdown`'s busy refusal (R39CH-5).
+    - The harness and CI, `e19f945` to `51fa54c`:
+      - every copy case of `test_prefix` also runs through `pp_prefix_copy_without_clones`, so the runner tests the copy of a file's data;
+      - `copy_names_what_it_cannot_read` (R39CRV-1);
+      - `test_single_parent`, which runs `main.c` against a fake of the child role and pins the comparison of the whole exit code end to end;
+      - `run-harness.sh` fails when the template keeps `z:` or lacks `disable` after the scrub;
+      - repository-checks.md's bridge check (R39CR-1), the workflows README (R39CR-2), and the include path that `bridge_sha256` covers.
+    - The check's questions 1 and 2, by reading the Wine fork at `7911818`. No thread ends inside a call of the bridge's `log`, since the fork calls it only where thread control cannot reach the caller. On the fork's failed `pthread_create`, the server reports the process's end itself, with exit code 1 on macOS. No fork commit was needed: Wine stays at `7911818` and FEX at `ab5a40b`.
+    - The planted run of the bridge check, from the scratch draft pull request [#48](https://github.com/recelilious/Paneport/pull/48), closed without merging and its branch deleted: run [45788528217](https://github.com/recelilious/Paneport/actions/runs/45788528217) failed in the step that computes the cache keys, before any restore (repository-checks.md section 9).
+    - The documents (`05d826d` and this entry's commit): [single-process-wine.md](../single-process-wine.md)'s exit calls (R39CF-4), sources (R39CFV-1), case times, bridge's log, launch check, reports, refused launch, `pp_shutdown` and reader's limit; the race's new crash in runtime-macos-harness.md section 11; the counts of native-host.md; and this log (R39CF-2).
+  - **Found.**
+    - The check of the syscall loop, which set the context back, crashed with a signature of its own. In run [45787039425](https://github.com/recelilious/Paneport/actions/runs/45787039425) on `ce17173`, whose code is that of the runs that passed before it, run 2 of 5 of `threads_multiblock_off` ended the harness child with SIGILL, with no report from Wine and no refused fork. That is one crash in the 57 runs of the case in single mode with the FEX change, up to the run on `6a3f3ab`, since the crashed job stopped the case at its second run. Its cause may be M4.2's race or single mode's own thread control, so the FEX change did not remove every cause of a crash of the set-back (runtime-macos-harness.md section 11).
+    - Not caught by any case:
+      - fts errors that only an allocation failure gives, and a failing `close`, which need fault injection;
+      - `O_EXCL` and `O_NOFOLLOW` on a name that the copy just made;
+      - the default waits of 120 s and 30 s, which the cases shorten through their hooks;
+      - the fork's order of its signal setup and its report of the start, which only the fork holds.
+  - **Verification.** The pull request records CI on the branch's last commit. The harness's new cases first passed on macOS in run [45794203211](https://github.com/recelilious/Paneport/actions/runs/45794203211) on `51fa54c`, whose `checks` job failed only in lychee, on patchew.org's 502 and a timeout of gnu.org.
+  - **Left.** The coordinator's check of round 2 and the merge, then the fast-forwards of both forks' `paneport/integration`, Wine to `7911818` and FEX to `ab5a40b`, and the deletion of both `paneport/M4.3` branches ([forks.md](../forks.md) section 4.2). A note for M4.4 on the crash of the set-back.
+- **2026-11-26 (UTC), fix round 3 of #39.** The coordinator's fix check of round 2 (workflow `wf_058e1354-289`, on `6a3f3ab`) found most fixes holding, no medium or high finding, and twelve new lows: R39C2H-1 to R39C2H-3, R39C2HV-1, R39C2HV-2, R39C2R-1, R39C2R-2, R39C2F-1 to R39C2F-4 and R39C2FV-1, several of them one defect seen from two parts. The coordinator decided to fix all of them, and that threads.exe's check reads the context only again. `main` moved to `a0ea186` with contracts only, so this branch was not rebased.
+  - **Done.**
+    - threads.exe's check of the syscall loop reads the context only again, as on `main`, and its comment and the programs' README say why (`d3226da`). Single mode prints M4.2's lines again.
+    - The host:
+      - `pp_session_stop` also waits, within its bounded wait, for a launch that is still inside the fork, whose hold of the process-exited event round 2 added, and `pp_shutdown` answers `PP_E_BUSY` until the launch returns, so that both events still arrive (R39C2H-2, `3f69ac5`);
+      - a start that the fork reports after the launch's wait, and that fails the launch check, has the report itself log the error, naming the signal, and ask the fork to terminate the process with exit code 1. The report blocks SIGUSR2 while it holds the session's mutex, posts and asks (R39C2HV-1, `73b3ce0`, and two findings of clang-tidy in `eb8f584`);
+      - the fake fork's modes `launch_hold_reported` and `late_sigsegv`, the cases `shutdown_refused_while_a_launch_runs`, `stop_waits_for_a_launch_in_the_runtime` and `late_start_check_ends_the_process`, and a check in both launch-check cases that the report logs no error of its own while a launch waits;
+      - the host's documents (`0829452` and this entry's commit): the example of the 100 ms exception (R39C2HV-2), and the stop's wait, `pp_shutdown`'s refusal and the late start in native-host.md, signals.md, the READMEs and `NativeHost.Shutdown`'s documentation.
+    - The documents (`9035350` and this entry's commit):
+      - the reasons of "The bridge's log" in [single-process-wine.md](../single-process-wine.md) section 7 (R39C2H-1, R39C2F-2);
+      - the time range in runtime-macos-harness.md section 9 (R39C2R-2, R39C2F-3);
+      - the record of the set-back's crash: one crash in 57 runs, its own signature, its uncertain cause, the check that reads only, and M4.2's two notes amended (R39C2H-3, R39C2R-1, R39C2F-1, R39C2FV-1);
+      - the note for M4.4 moved from round 2's entry into M4.4's section (R39C2F-4).
+  - **Found.**
+    - The report of a process's start runs on the process's first thread once the server knows it. Before this round it held the session's mutex and posted its event with SIGUSR2 unblocked, so a stop's termination that came at that moment could have ended the thread with the mutex held or inside the event's push. The SIGUSR2 block that R39C2HV-1's termination needs closes that too.
+    - Not caught by any case:
+      - the SIGUSR2 block in the report, which needs the fork's thread control and an interruption that lands inside the report;
+      - the report's error line when the fork refuses the termination, since the fake refuses only a process that is not running and the report ends only a running one.
+  - **Verification.** Local stand-in runs in WSL of the host's three programs, under ASan with UBSan and under TSan: 35 of the 36 session cases, without the one that needs the macOS backend, 13 of the event thread and 7 of the output, on the final code and on `3f69ac5` alone. Each of the round's six mutants fails its case. The pull request records CI on the branch's last commit.
+  - **Left.** The coordinator's check of round 3 and the merge, then the fast-forwards of both forks' `paneport/integration`, Wine to `7911818` and FEX to `ab5a40b`, and the deletion of both `paneport/M4.3` branches ([forks.md](../forks.md) section 4.2). M4.4 takes up the set-back together with the race.
 
 ## M4.4 Runtime on iOS
 
@@ -566,7 +728,7 @@ In:
 - The bundle check and size report (S4.4.8): `tools/CheckBundle.cs`, a C# file-based tool with a `--self-test` mode, compares a built app with `eng/bundle-layout.json`: architectures and folders of frameworks and PE modules, nothing missing or misplaced, nothing that C-0009 section 4 excludes, test programs only in the device test flavor, and a clean template. It writes a size report per component to the job summary.
 - `docs/design/runtime-ios.md`.
 
-Out: display, input and audio (M5.1, M6.1, M6.2); DXMT (M5.2); 32-bit pieces (M7.3); the in-app console itself (S4.0.1).
+Out: display, input and audio (M5.1, M6.1, M6.2); DXMT (M5.2); 32-bit pieces (M7.3); the in-app console itself (S4.0.2).
 
 **Read first.** C-0009 sections 3 and 4; C-0006 sections 1, 3, 4 and 7; C-0005 sections 1 to 4; C-0004 sections 1, 2 and 4; C-0003 sections 3, 6 and 8; C-0010 section 4; C-0011 sections 1 and 4; C-0012 sections 1 and 2. Research notes wine_on_ios.md (KQ1, KQ7 and KQ9), ios_platform_constraints.md (sections 1, 3, 4 and 5), x86_to_arm_translation.md (KQ2, KQ4 and KQ7) and process_and_memory_model.md (Q6). `docs/design/jit.md` (M3.1), `docs/design/single-process-wine.md`, `docs/design/runtime-macos-harness.md` and the design documents of M1.3.
 
@@ -628,11 +790,51 @@ Out: display, input and audio (M5.1, M6.1, M6.2); DXMT (M5.2); 32-bit pieces (M7
 - M4.2 (session log of 2026-11-16): the Wine fork's `map_jit_view` and `__wine_jit_write_protect` (`dlls/ntdll/unix/virtual.c`, `53cf7fa`) are compiled for every Apple aarch64 target, iOS included, and map FEX's code with `MAP_JIT` and switch it with `pthread_jit_write_protect_np`. On iOS that memory comes from the JIT pool of M3.1 instead, so this stage replaces the `mmap` there and checks how the pool switches between writing and running; FEX's write scopes call the same export (runtime-macos-harness.md sections 2.1 and 3.1).
 - M4.2 (fix round of 2026-11-22): the runner keeps `MAP_JIT` memory writable and executable for every thread, so CI cannot catch a missing write scope in FEX through the hardware; only the handler for misaligned accesses checks a depth of its scope instead (FEX `379b052`, `bddc603` and `aa8f7a6`). This stage verifies on the same runner, so the first run that enforces the protection is the device check of L4's acceptance, or a run on a Mac with Apple silicon: read a fault on a write to FEX's code buffer there as a missing scope first, and keep the depth check whatever way the pool switches (runtime-macos-harness.md section 3.1).
 - M3.1 (session logs of 2026-11-23 and 2026-11-24): the pool registry is `pp_jit_pool_copy` in `src/native/host/jit/jit_provider.h`: for each region, which is 128 MiB but for the last one, which takes the rest of the pool, `exec_address`, readable and executable, `write_address`, readable and writable, both with maxima lowered where the system allows it (best effort, logged otherwise; jit.md section 6), `size`, and the signal dispatcher's handles of both views, which stay registered. The bridge member declares a struct of its own, because `paneport/wine_bridge.h` includes no other Paneport header. On the harness, the macOS backend's simulated broker, whose regions are anonymous readable and executable memory and not `MAP_JIT` memory ([jit.md](../jit.md) section 2), reaches `ready` after `pp_jit_set_enabler_opened(1)` and `pp_jit_request_pool`, with the memory stub set ([jit.md](../jit.md) sections 2, 6 and 11). M3.1 is Done with the pull request of S3.1.6, [#43](https://github.com/recelilious/Paneport/pull/43), so this stage no longer waits for M3.1.
+- M9.1 ([L9 brief](L9-first-release.md), session log of 2026-11-23): the `release` job of `.github/workflows/release.yml` builds the main app with the steps of the `ios` job, the Wine runtime of M4.4 included since 2026-12-03. A stage that puts into the bundle files that a build step makes, such as the libraries of a fork or the Dock host, adds that step to both jobs in the same change. Both jobs run the full package scan on what ships: no debug symbols, no path of the job's checkout, no file of a kind that C-0009 section 4 excludes, and a reviewed entry in `eng/release/scan-allowlist.json` for every other hit (`docs/design/release-engineering.md` section 9).
 - M4.5 (session log of 2026-11-23): FEX redirects x86-64 guest reads of the shared user data at `0x7ffe0000` to where Wine maps it (FEX `01b877e`, `b2ad56d` and `72b7ac6`, runtime-macos-harness.md section 3.1). iOS apps keep a page zero too, so the iOS build needs the same path: the ARM64EC frontend reads the page's address from ntdll's `__wine_get_user_shared_data` at process start, the constant-address loads that go through `LoadSource_WithOpSize` read the copy as the JIT translates them, and other reads, among them `movhps` and `movlps` even at a constant address, fault and are emulated. Check on iOS that such a fault reaches FEX's `ResetToConsistentState` with its fault address, as on macOS, and run the `shared_data` case in pool mode; the JIT writes the copy's address into generated code as a constant. Native ARM64EC code that is given the fixed address still faults.
+- M4.3 (session logs of 2026-11-24 and 2026-11-25): no path of single mode that the host reaches calls `exit`. The failures of a broken start that did, the shared user data's mappings, the ARM64EC code map and the help texts of `WINEDEBUG=help` and `WINEDLLOVERRIDES=help`, call `paneport_fatal` instead (the Wine fork's `8876264`), so they end the app with a crash record; the harness's trap does not intercept `exit`, so a new call would show only in review ([single-process-wine.md](../single-process-wine.md) section 8).
+- M4.3 (session logs of 2026-11-24 and 2026-11-25): Wine sets state of the host's process, which this stage checks against the app's own use: the environment, which holds the session's variables and `WINEPREFIX`, the locale through `setlocale`, the descriptor limit, the umask, SIGPIPE ignored, the SIGUSR2 handler, unbuffered standard output and error, the current folder, which `NtQueryDirectoryFile` changes with `fchdir` during each listing of a folder and sets to `/` when it cannot change it back, and the scheduling policies of the guest's threads, which the server sets with `thread_policy_set` for a guest's priorities, realtime ones included ([single-process-wine.md](../single-process-wine.md) sections 4 and 11).
+- M4.3 (session log of 2026-11-24): on 16 KiB host pages, ntdll's `perform_relocations` must change whole host pages, or the system refuses one that would be writable and executable and the restore loses the old protection; the Wine fork's `45216b4` changes each section's span up to its section alignment. A program or DLL that is not at its base takes that path on the device too (runtime-macos-harness.md section 11).
+- M4.3 (session log of 2026-11-24): FEX's ARM64EC module ends every x86-64 process with `0xC000001D` before any x86-64 code runs when `HKLM\Hardware\Description\System\CentralProcessor\0` is missing. The boot step writes that volatile key at every start from ntdll's SMBIOS table, so a first run on the device that ends that way points at the table there ([single-process-wine.md](../single-process-wine.md) section 9).
+- M4.3 (session log of 2026-11-26): threads.exe's check of a thread suspended in a syscall loop, when it also set the context that it had read back, crashed once in the 57 runs of the case in single mode with the FEX fork's change of `ExitFunctionEC` (run [45787039425](https://github.com/recelilious/Paneport/actions/runs/45787039425)): the harness child, which is the app, ended by SIGILL inside the check, with no report from Wine and no refused fork. Its cause may be M4.2's race in the suspension of ARM64EC threads or single mode's own thread control ([single-process-wine.md](../single-process-wine.md) sections 7 and 13); the case's crash record and logs in that run's artifact, unread, would tell which. Since fix round 3 of #39 the check reads the context only, and this stage takes up the set-back together with the race. A device run that sets the context back can meet the crash too, as an app crash with a crash record rather than as a guest exception (runtime-macos-harness.md section 11).
 
 **Session log.**
 
-_No sessions yet._
+- **2026-11-27 to 2026-12-01 (UTC), first session.** Branch `feat/m4-4-runtime-ios`, pull request [#53](https://github.com/recelilious/Paneport/pull/53). M4.1, M4.2, M4.3, M4.5, M3.1 and M1.3 are Done. The main loop ran on Claude Opus 5.5. It handed the design and the hardest fork work to Claude Fable 5.2 and the rest to Claude Sonnet 5.5. Each commit names the model that wrote it.
+  - **Decisions.**
+    - recelilious accepted C-0009 1.4 (the template's and test programs' bundle locations, [#54](https://github.com/recelilious/Paneport/pull/54)) on 2026-11-27.
+    - On 2026-11-30 recelilious accepted three more contract changes: C-0006 1.2 with C-0005 1.2 (native code in the pool, [#56](https://github.com/recelilious/Paneport/pull/56)), C-0009 1.5 (Wine's bundle folders, [#57](https://github.com/recelilious/Paneport/pull/57)) and C-0003 1.11 (the licenses of the shipped PE modules, [#58](https://github.com/recelilious/Paneport/pull/58)). Under C-0003 1.11, the LGPL libraries inside the Wine fork are covered under section 3, and the University of California's advertising clauses are handled under its withdrawal of that clause.
+    - recelilious allowed depth-1 clones of both forks on 2026-11-27, deleted when the fork work ends. On 2026-11-30 they also allowed the `runtime-logs` artifacts of runs 46001477328 and 45957395451, which were read and deleted.
+    - D2 decides nothing for M4.4.
+  - **Done.**
+    - S4.4.5 first: iOS zeroes x18 on every return to user mode. So both forks read the TEB from TSD slot 6, the harness links with the current SDK, and `eng/mac/check-pe-modules.sh` fails a native PE module that uses x18 or implicit TLS. FFmpeg's GPL `crc.S` left the build.
+    - S4.4.3: bridge version 2's `get_jit_pool`, Wine's pool allocator, FEX's writes through the alias, and `--mode pool`.
+    - S4.4.4: native images in the pool. In every pool case no executable page lies outside it.
+    - S4.4.5: a bounded address window and the early reservation of the EXE base.
+    - S4.4.1 and S4.4.2: Wine's Unix side for iOS, `wine_<module>.framework`, the loader's folders, and the `ios` job.
+    - S4.4.6: the installer, and the template made in CI and shipped at 25.73 MiB, with the PE module copies materialized from the bundle at install.
+    - S4.4.7: bounded capture with marked pieces and drop reports, interface 1.5.
+    - S4.4.8: `tools/CheckBundle.cs`.
+    - The harness keeps each crashed run's crash record. `docs/design/runtime-ios.md` records it all.
+  - **Fork commits.** Wine `paneport/M4.4` from 7911818 to 4ab3f3b, and FEX `paneport/M4.4` from ab5a40b to 7f25c3d. The iOS commits were rebased onto the pool work, and their old tip is tagged `paneport/archive/M4.4-ios-0dbf596`.
+  - **Left.**
+    - The review, its fixes and recelilious's merge. After the merge, fast-forward both forks' `paneport/integration` and delete their `paneport/M4.4` branches (forks.md section 4.2).
+    - The set-back check of `threads.exe` still fails now and then ([runtime-ios.md](../runtime-ios.md) section 10).
+    - C-0011 section 4's `runtime` row names neither the PE-module check nor pool mode.
+    - On the device, at L4: probes P1 to P3, the address map with `max_address`, whether `0x140000000` is free at `pp_init`, the TSD self-check, and whether `File.Copy` clones the materialized files.
+- **2026-12-01 to 2026-12-03 (UTC), fix round of [#53](https://github.com/recelilious/Paneport/pull/53).** The independent review of `791b8d2` found no high finding. It found five mediums, all fixed, and lows, fixed but for one.
+  - **Native.**
+    - The harness's walk of the address map fails a case on a page that is writable and executable at once, and on an executable page of a pool view whose maximum protection allows writing.
+    - Both counts are 0 in all 22 walks of run [47024957429](https://github.com/recelilious/Paneport/actions/runs/47024957429).
+    - The reservation of the EXE base has a maximum of read and write, and a small-map case fails without the fork's line about its window.
+  - **Forks.**
+    - FEX's `winnt.h` has its notice line, and FEX caps a code buffer at 32 MiB, or lower when three buffers and a 4 MiB reserve do not fit (`7b67ae8`, `a4e60be` and `7f25c3d`).
+    - Wine's notice dates are corrected (`4ab3f3b`).
+  - **Build and installer.**
+    - The notices hold the texts and credits of the third-party code in the PE modules and FEX's module.
+    - A template update removes only what the previous template's list held.
+    - `tools/CheckBundle.cs` fails closed on a missing template version file and on a missing test program.
+  - **Left.** R53NATIVE-4: no planted run shows that the harness's own pool and address checks fail a case. `tests/native/test_address_map.c` covers the walk's counts of writable pages only.
 
 ## M4.5 Shared user data for x86-64 guests
 

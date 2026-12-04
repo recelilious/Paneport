@@ -2,7 +2,9 @@
 // SPDX-License-Identifier: MIT
 
 using Avalonia.Controls;
+using Avalonia.Controls.Presenters;
 using Avalonia.Headless.XUnit;
+using Avalonia.VisualTree;
 using Paneport.Core.ViewModels;
 using Paneport.UI.Views;
 using Xunit;
@@ -29,6 +31,34 @@ public sealed class MainViewTests
         Assert.Empty(warnings.Entries);
     }
 
+    // "Diagnostics", the longest name, is 80.1 wide in Inter SemiBold at the buttons' 14. The
+    // headless platform's stub font gives every glyph the same width, 14, so the test compares the
+    // room that a name gets with this figure instead of measuring the text. 402 is the width of an
+    // iPhone 17 Pro or 18 Pro in portrait, in points.
+    [AvaloniaFact]
+    public void TheFourNamesFitTheNavigationBarOfAPhone()
+    {
+        const double LongestName = 80.1;
+        using var warnings = AvaloniaWarnings.Record();
+        using var harness = ShellHarness.Show(
+            width: 402,
+            height: 874,
+            developerPage: _ => throw new InvalidOperationException("The test opens no section."));
+
+        var entries = harness.NavigationButtons();
+        Assert.Equal(["Library", "Settings", "Diagnostics", "Developer"], entries.Select(entry => entry.Content));
+        Assert.All(entries, entry =>
+        {
+            var name = entry.GetVisualDescendants().OfType<TextBlock>().Single();
+            Assert.Equal(14, name.FontSize);
+
+            var presenter = entry.GetVisualDescendants().OfType<ContentPresenter>().First();
+            var room = presenter.Bounds.Deflate(presenter.Padding).Deflate(presenter.BorderThickness).Width;
+            Assert.True(room >= LongestName, $"{entry.Content} has {room} for its name.");
+        });
+        Assert.Empty(warnings.Entries);
+    }
+
     [AvaloniaFact]
     public void EveryPageViewModelHasItsView()
     {
@@ -40,7 +70,7 @@ public sealed class MainViewTests
         [
             library,
             new TitleDetailsViewModel(library.Titles[0], harness.Fakes.Log),
-            new SettingsViewModel(harness.Fakes.Settings, harness.Fakes.Steam, harness.Fakes.Log),
+            harness.Fakes.ToSettingsViewModel(harness.Shell),
             new DiagnosticsViewModel(harness.Fakes.Host, harness.Fakes.ToDiagnosticsSources(), harness.Fakes.Log),
         ];
         Type[] views = [typeof(LibraryPage), typeof(TitleDetailsPage), typeof(SettingsPage), typeof(DiagnosticsPage)];

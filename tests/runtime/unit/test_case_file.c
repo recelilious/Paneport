@@ -43,8 +43,92 @@ static void valid_case(void) {
     PP_CHECK_TEXT(result.expected, "console.txt");
     PP_CHECK_EQUAL(result.variable_count, 0);
     PP_CHECK_EQUAL(result.runs, 1);
+    PP_CHECK_EQUAL(result.kind, PP_CASE_PROGRAM);
+    PP_CHECK(!pp_case_needs_pool(&result));
     pp_case_free(&result);
     PP_CHECK(result.program == NULL);
+
+    // The members of pool mode: the pool's size and the pool check, each of which makes the case
+    // one of pool mode only.
+    PP_CHECK(parse("{\"program\": \"pool.exe\", \"pool_mib\": 256, \"pool_check\": \"evict\", "
+                   "\"timeout_seconds\": 60, \"exit_code\": 0, \"expected\": \"pool_evict.txt\"}",
+                   &result, error, sizeof error));
+    PP_CHECK_EQUAL(result.pool_mib, 256);
+    PP_CHECK_EQUAL(result.pool_check, PP_POOL_CHECK_EVICT);
+    PP_CHECK(pp_case_needs_pool(&result));
+    pp_case_free(&result);
+    PP_CHECK(parse("{\"session\": \"start_stop\", \"pool_mib\": 896, \"timeout_seconds\": 60}",
+                   &result, error, sizeof error));
+    PP_CHECK(pp_case_needs_pool(&result));
+    pp_case_free(&result);
+    PP_CHECK(!parse("{\"program\": \"pool.exe\", \"pool_mib\": 128, \"timeout_seconds\": 60, "
+                    "\"exit_code\": 0, \"expected\": \"pool_evict.txt\"}",
+                    &result, error, sizeof error));
+    PP_CHECK(
+        !parse("{\"program\": \"pool.exe\", \"pool_check\": \"other\", \"timeout_seconds\": 60, "
+               "\"exit_code\": 0, \"expected\": \"pool_evict.txt\"}",
+               &result, error, sizeof error));
+    PP_CHECK(
+        !parse("{\"session\": \"start_stop\", \"pool_check\": \"evict\", \"timeout_seconds\": 60}",
+               &result, error, sizeof error));
+}
+
+// A session case names its kind and runs no program, so it has no program, arguments, exit code
+// or expected output; it may set variables and repeat.
+static void session_cases(void) {
+    static const struct {
+        const char *name;
+        pp_case_kind_t kind;
+    } k_kinds[] = {
+        {"start_stop", PP_CASE_START_STOP},
+        {"second_start", PP_CASE_SECOND_START},
+        {"jit_not_ready", PP_CASE_JIT_NOT_READY},
+        {"dispatcher_check", PP_CASE_DISPATCHER_CHECK},
+    };
+    for (size_t index = 0; index < sizeof k_kinds / sizeof k_kinds[0]; index++) {
+        char text[256];
+        (void)snprintf(text, sizeof text, "{\"session\": \"%s\", \"timeout_seconds\": 60}",
+                       k_kinds[index].name);
+        pp_case_t result;
+        char error[256] = "";
+        PP_CHECK(parse(text, &result, error, sizeof error));
+        PP_CHECK_EQUAL(result.kind, k_kinds[index].kind);
+        PP_CHECK_TEXT(pp_case_kind_name(result.kind), k_kinds[index].name);
+        PP_CHECK(result.program == NULL && result.expected == NULL);
+        PP_CHECK_EQUAL(result.runs, 1);
+        PP_CHECK_EQUAL(result.timeout_seconds, 60);
+        pp_case_free(&result);
+    }
+    PP_CHECK_TEXT(pp_case_kind_name(PP_CASE_PROGRAM), "program");
+    pp_case_t result;
+    char error[256] = "";
+    PP_CHECK(parse("{\"session\": \"start_stop\", \"runs\": 20, \"environment\": "
+                   "{\"WINEDEBUG\": \"-all\"}, \"timeout_seconds\": 120}",
+                   &result, error, sizeof error));
+    PP_CHECK_EQUAL(result.kind, PP_CASE_START_STOP);
+    PP_CHECK_EQUAL(result.runs, 20);
+    PP_CHECK_EQUAL(result.variable_count, 1);
+    PP_CHECK_TEXT(result.variables[0], "WINEDEBUG=-all");
+    pp_case_free(&result);
+    PP_CHECK_EQUAL(result.kind, PP_CASE_PROGRAM);
+}
+
+static void session_cases_refused(void) {
+    refused("{\"session\": \"restart\", \"timeout_seconds\": 5}", "\"session\" must be");
+    refused("{\"session\": \"program\", \"timeout_seconds\": 5}", "\"session\" must be");
+    refused("{\"session\": 1, \"timeout_seconds\": 5}", "string");
+    refused("{\"session\": \"start_stop\", \"session\": \"start_stop\", \"timeout_seconds\": 5}",
+            "twice");
+    refused("{\"session\": \"start_stop\"}", "needs timeout_seconds");
+    refused("{\"session\": \"start_stop\", \"program\": \"a.exe\", \"timeout_seconds\": 5}",
+            "runs no program");
+    refused("{\"session\": \"start_stop\", \"arguments\": [], \"timeout_seconds\": 5}",
+            "runs no program");
+    refused("{\"session\": \"start_stop\", \"exit_code\": 0, \"timeout_seconds\": 5}",
+            "runs no program");
+    refused("{\"session\": \"start_stop\", \"expected\": \"a.txt\", \"timeout_seconds\": 5}",
+            "runs no program");
+    refused("{\"timeout_seconds\": 5, \"exit_code\": 0, \"expected\": \"a.txt\"}", "needs");
 }
 
 static void environment_and_runs(void) {
@@ -102,23 +186,54 @@ static void environment_of_the_runs(void) {
                    "\"timeout_seconds\": 9, \"exit_code\": 0, \"expected\": \"seh.txt\"}",
                    &result, error, sizeof error));
     char path[] = "PATH=/bin";
+    // A name that starts the case's own, or that the case's starts, is another variable.
+    char shorter[] = "FEX=1";
     char inherited[] = "FEX_MULTIBLOCK=1";
     char longer[] = "FEX_MULTIBLOCKS=1";
     char prefix[] = "WINEPREFIX=/old";
-    char *const base[] = {path, inherited, longer, prefix, NULL};
+    char *const base[] = {path, shorter, inherited, longer, prefix, NULL};
     char *owned = NULL;
     char **environment = pp_case_environment(&result, base, "/new", &owned);
     PP_CHECK(environment != NULL);
     if (environment != NULL) {
         PP_CHECK_TEXT(environment[0], "PATH=/bin");
-        PP_CHECK_TEXT(environment[1], "FEX_MULTIBLOCKS=1");
-        PP_CHECK_TEXT(environment[2], "FEX_MULTIBLOCK=0");
-        PP_CHECK_TEXT(environment[3], "WINEPREFIX=/new");
-        PP_CHECK(environment[4] == NULL);
-        PP_CHECK(environment[3] == owned);
+        PP_CHECK_TEXT(environment[1], "FEX=1");
+        PP_CHECK_TEXT(environment[2], "FEX_MULTIBLOCKS=1");
+        PP_CHECK_TEXT(environment[3], "FEX_MULTIBLOCK=0");
+        PP_CHECK_TEXT(environment[4], "WINEPREFIX=/new");
+        PP_CHECK(environment[5] == NULL);
+        PP_CHECK(environment[4] == owned);
     }
     free((void *)environment);
     free(owned);
+    pp_case_free(&result);
+}
+
+// The child of single mode inherits neither WINEPREFIX nor the case's variables, which reach the
+// session through its configuration instead.
+static void inherited_environment(void) {
+    pp_case_t result;
+    char error[256] = "";
+    PP_CHECK(parse("{\"program\": \"seh.exe\", \"environment\": {\"FEX_MULTIBLOCK\": \"0\"}, "
+                   "\"timeout_seconds\": 9, \"exit_code\": 0, \"expected\": \"seh.txt\"}",
+                   &result, error, sizeof error));
+    char path[] = "PATH=/bin";
+    char shorter[] = "FEX=1";
+    char inherited[] = "FEX_MULTIBLOCK=1";
+    char longer[] = "FEX_MULTIBLOCKS=1";
+    char prefix[] = "WINEPREFIX=/old";
+    char debug[] = "WINEDEBUG=err+all";
+    char *const base[] = {path, shorter, inherited, longer, prefix, debug, NULL};
+    char **environment = pp_case_inherited_environment(&result, base);
+    PP_CHECK(environment != NULL);
+    if (environment != NULL) {
+        PP_CHECK_TEXT(environment[0], "PATH=/bin");
+        PP_CHECK_TEXT(environment[1], "FEX=1");
+        PP_CHECK_TEXT(environment[2], "FEX_MULTIBLOCKS=1");
+        PP_CHECK_TEXT(environment[3], "WINEDEBUG=err+all");
+        PP_CHECK(environment[4] == NULL);
+    }
+    free((void *)environment);
     pp_case_free(&result);
 }
 
@@ -180,6 +295,46 @@ static void file_names_only(void) {
             "file name");
 }
 
+// S5.1.6: the display of a case, and the size that the harness resizes it to.
+static void displays(void) {
+    pp_case_t result;
+    char error[256] = "";
+    PP_CHECK(parse("{\"program\": \"window.exe\", \"display\": {\"width\": 874, \"height\": 402, "
+                   "\"scale\": 3, \"refresh_rate\": 120}, \"resize\": {\"width\": 402, "
+                   "\"height\": 874, \"scale\": 2, \"refresh_rate\": 60}, "
+                   "\"timeout_seconds\": 60, \"exit_code\": 0, \"expected\": \"a.txt\"}",
+                   &result, error, sizeof error));
+    PP_CHECK(result.has_display);
+    PP_CHECK(result.has_resize);
+    PP_CHECK_EQUAL(result.display.width, 874);
+    PP_CHECK_EQUAL(result.display.height, 402);
+    PP_CHECK_EQUAL(result.display.scale, 3);
+    PP_CHECK_EQUAL(result.display.refresh_rate, 120);
+    PP_CHECK_EQUAL(result.resize.width, 402);
+    PP_CHECK_EQUAL(result.resize.scale, 2);
+    pp_case_free(&result);
+    PP_CHECK(parse("{\"program\": \"window.exe\", \"display\": {\"width\": 874, \"height\": 402, "
+                   "\"scale\": 3, \"refresh_rate\": 120}, \"timeout_seconds\": 60, "
+                   "\"exit_code\": 7, \"expected\": \"a.txt\"}",
+                   &result, error, sizeof error));
+    PP_CHECK(result.has_display);
+    PP_CHECK(!result.has_resize);
+    pp_case_free(&result);
+    refused("{\"program\": \"window.exe\", \"resize\": {\"width\": 874, \"height\": 402, "
+            "\"scale\": 3, \"refresh_rate\": 120}, \"timeout_seconds\": 60, \"exit_code\": 0, "
+            "\"expected\": \"a.txt\"}",
+            "needs \"display\"");
+    refused("{\"program\": \"window.exe\", \"display\": {\"width\": 874, \"height\": 402, "
+            "\"scale\": 3}",
+            "needs width");
+    refused("{\"program\": \"window.exe\", \"display\": {\"width\": 874, \"width\": 874}", "twice");
+    refused("{\"program\": \"window.exe\", \"display\": {\"depth\": 3}", "a display has");
+    refused("{\"program\": \"window.exe\", \"display\": {\"scale\": 9}", "range");
+    refused("{\"session\": \"start_stop\", \"timeout_seconds\": 5, \"display\": {\"width\": 8, "
+            "\"height\": 8, \"scale\": 1, \"refresh_rate\": 60}}",
+            "runs no program");
+}
+
 static void malformed(void) {
     refused("[]", "object");
     refused("{\"program\": \"a.exe\",}", "string");
@@ -206,11 +361,15 @@ int main(int argc, char **argv) {
         {"environment_and_runs", environment_and_runs},
         {"environment_and_runs_refused", environment_and_runs_refused},
         {"environment_of_the_runs", environment_of_the_runs},
+        {"inherited_environment", inherited_environment},
+        {"session_cases", session_cases},
+        {"session_cases_refused", session_cases_refused},
         {"arguments_are_optional", arguments_are_optional},
         {"missing_or_repeated_member", missing_or_repeated_member},
         {"unknown_member", unknown_member},
         {"wrong_type_or_range", wrong_type_or_range},
         {"file_names_only", file_names_only},
+        {"displays", displays},
         {"malformed", malformed},
         {"error_names_the_line", error_names_the_line},
     };

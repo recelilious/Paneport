@@ -7,7 +7,7 @@
 
 cmake_minimum_required(VERSION 3.28)
 
-project(paneport_native VERSION 1.0.0 LANGUAGES C CXX)
+project(paneport_native VERSION 1.0.0 LANGUAGES C CXX OBJC)
 
 if(NOT APPLE)
     message(FATAL_ERROR "The native host builds for Apple platforms only: iOS, and macOS for tests.")
@@ -30,10 +30,14 @@ set(PANEPORT_FRAMEWORK_IDENTIFIER "io.github.recelilious.paneport.host" CACHE ST
 set(CMAKE_C_STANDARD 17)
 set(CMAKE_C_STANDARD_REQUIRED ON)
 set(CMAKE_C_EXTENSIONS OFF)
+set(CMAKE_OBJC_STANDARD 17)
+set(CMAKE_OBJC_STANDARD_REQUIRED ON)
+set(CMAKE_OBJC_EXTENSIONS OFF)
 set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 set(CMAKE_CXX_EXTENSIONS OFF)
 set(CMAKE_C_VISIBILITY_PRESET hidden)
+set(CMAKE_OBJC_VISIBILITY_PRESET hidden)
 set(CMAKE_CXX_VISIBILITY_PRESET hidden)
 set(CMAKE_POSITION_INDEPENDENT_CODE ON)
 set(CMAKE_EXPORT_COMPILE_COMMANDS ON)
@@ -52,12 +56,15 @@ if(PANEPORT_SANITIZERS)
 endif()
 
 set(PANEPORT_HOST_SOURCES
+    host/address_space.c
     host/crash_record.c
     host/crash_record_writer.c
     host/device.c
+    host/display.c
     host/error.c
     host/event_queue.c
     host/event_thread.c
+    host/guest_output.c
     host/host.c
     host/jit/jit_flags.c
     host/jit/jit_machine.c
@@ -65,9 +72,11 @@ set(PANEPORT_HOST_SOURCES
     host/jit/jit_probe.c
     host/jit/jit_probe_handler.c
     host/jit/jit_provider.c
+    host/jit_state.c
     host/log.c
     host/memory_budget.c
     host/platform_darwin.c
+    host/session.c
     host/signals/signal_handler.c
     host/signals/signal_install.c
     host/signals/signal_registry.c
@@ -82,9 +91,35 @@ else()
     list(APPEND PANEPORT_HOST_SOURCES host/jit/jit_backend_macos.c)
 endif()
 set(PANEPORT_HOST_TEST_SOURCES
-    host/signal_harness.c host/signal_harness_handler.c host/test_exports.c)
+    host/jit/jit_layout_probe.c host/jit/jit_self_test.c host/signal_harness.c
+    host/signal_harness_handler.c host/test_exports.c)
 
 find_package(Threads REQUIRED)
+
+# The Wine fork's entry header, include/wine/paneport.h: declarations only, under the fork's
+# license, and the only header of Wine that the host includes (C-0005 section 3). It is copied
+# alone into the build tree, so that no other header of Wine reaches the host's include path.
+# Builds without a checkout of the fork take it from build/wine-header, where
+# eng/fetch-wine-header.sh puts it at the commit that this repository records for the fork.
+set(PANEPORT_WINE_ENTRY_HEADER "" CACHE FILEPATH
+    "The Wine fork's include/wine/paneport.h; empty to look in external/ and build/wine-header.")
+if(NOT PANEPORT_WINE_ENTRY_HEADER)
+    foreach(candidate IN ITEMS
+            "${PANEPORT_REPOSITORY_ROOT}/external/Paneport-wine/include/wine/paneport.h"
+            "${PANEPORT_REPOSITORY_ROOT}/build/wine-header/include/wine/paneport.h")
+        if(EXISTS "${candidate}")
+            set(PANEPORT_WINE_ENTRY_HEADER "${candidate}")
+            break()
+        endif()
+    endforeach()
+endif()
+if(NOT PANEPORT_WINE_ENTRY_HEADER OR NOT EXISTS "${PANEPORT_WINE_ENTRY_HEADER}")
+    message(FATAL_ERROR "The Wine fork's entry header include/wine/paneport.h is missing: check "
+        "out external/Paneport-wine, or run eng/fetch-wine-header.sh.")
+endif()
+configure_file("${PANEPORT_WINE_ENTRY_HEADER}" "${CMAKE_BINARY_DIR}/wine-entry/wine/paneport.h"
+    COPYONLY)
+set(PANEPORT_WINE_ENTRY_INCLUDE "${CMAKE_BINARY_DIR}/wine-entry")
 
 # The host's code, compiled once for the library and for the tests. Test builds add the
 # exports of paneport/testing.h.
@@ -96,6 +131,9 @@ endif()
 target_include_directories(paneport_host_objects
     PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}/include"
     PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/host")
+# The fork's headers are system headers, so that the project's warnings apply to our own code
+# alone (C-0010 section 3).
+target_include_directories(paneport_host_objects SYSTEM PRIVATE "${PANEPORT_WINE_ENTRY_INCLUDE}")
 if(PANEPORT_TEST_BUILD)
     target_compile_definitions(paneport_host_objects PUBLIC PANEPORT_TEST_BUILD=1)
 endif()
@@ -146,6 +184,8 @@ if(PANEPORT_TESTS)
     target_include_directories(paneport_host_shipped
         PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}/include"
         PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/host")
+    target_include_directories(paneport_host_shipped SYSTEM PRIVATE
+        "${PANEPORT_WINE_ENTRY_INCLUDE}")
     target_link_libraries(paneport_host_shipped PUBLIC Threads::Threads)
 
     enable_testing()

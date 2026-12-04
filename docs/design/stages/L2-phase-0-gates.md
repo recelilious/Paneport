@@ -13,14 +13,14 @@ Back to the [development plan](../development-plan.md).
 | L2 | Phase 0 gates | Large | Planned | | |
 | S2.0.1 | Evidence index and record template | Small | Planned | | |
 | S2.0.2 | Gate metrics and results summary | Small | Planned | | |
-| M2.1 | Overlay gate | Medium | Planned | | |
-| S2.1.1 | Metal test pattern and frame pacing | Small | Planned | | |
-| S2.1.2 | Transparent overlay style | Small | Planned | | |
-| S2.1.3 | Pass-through hit testing | Small | Planned | | |
-| S2.1.4 | Touch routing and logger | Small | Planned | | |
-| S2.1.5 | Game view and overlay design document | Small | Planned | | |
-| S2.1.6 | Overlay gate page | Small | Planned | | |
-| S2.1.7 | Screenshot blend check | Small | Planned | | |
+| M2.1 | Overlay gate | Medium | Done | [#59](https://github.com/recelilious/Paneport/pull/59) | 2026-12-03 |
+| S2.1.1 | Metal test pattern and frame pacing | Small | Done | [#59](https://github.com/recelilious/Paneport/pull/59) | 2026-12-03 |
+| S2.1.2 | Transparent overlay style | Small | Done | [#59](https://github.com/recelilious/Paneport/pull/59) | 2026-12-03 |
+| S2.1.3 | Pass-through hit testing | Small | Done | [#59](https://github.com/recelilious/Paneport/pull/59) | 2026-12-03 |
+| S2.1.4 | Touch routing and logger | Small | Done | [#59](https://github.com/recelilious/Paneport/pull/59) | 2026-12-03 |
+| S2.1.5 | Game view and overlay design document | Small | Done | [#59](https://github.com/recelilious/Paneport/pull/59) | 2026-12-03 |
+| S2.1.6 | Overlay gate page | Small | Done | [#59](https://github.com/recelilious/Paneport/pull/59) | 2026-12-03 |
+| S2.1.7 | Screenshot blend check | Small | Done | [#59](https://github.com/recelilious/Paneport/pull/59) | 2026-12-03 |
 | M2.2 | Signal dispatcher | Medium | Done | [#27](https://github.com/recelilious/Paneport/pull/27) | 2026-11-17 |
 | S2.2.1 | Install, save and chain | Small | Done | [#27](https://github.com/recelilious/Paneport/pull/27) | 2026-11-17 |
 | S2.2.2 | Routing registries | Small | Done | [#27](https://github.com/recelilious/Paneport/pull/27) | 2026-11-17 |
@@ -29,19 +29,31 @@ Back to the [development plan](../development-plan.md).
 | S2.2.5 | Crash-chaining call and installed check | Small | Done | [#27](https://github.com/recelilious/Paneport/pull/27) | 2026-11-17 |
 | S2.2.6 | Stress harness and screen | Small | Done | [#27](https://github.com/recelilious/Paneport/pull/27) | 2026-11-17 |
 | S2.2.7 | Signals design document | Small | Done | [#27](https://github.com/recelilious/Paneport/pull/27) | 2026-11-17 |
-| M2.3 | SteamKit2 on the device | Medium | Planned | | |
-| S2.3.1 | Connection | Small | Planned | | |
-| S2.3.2 | Sign-in flows | Small | Planned | | |
-| S2.3.3 | Token store integration | Small | Planned | | |
-| S2.3.4 | Licenses and app information | Small | Planned | | |
-| S2.3.5 | Depot key, manifest request code and manifest | Small | Planned | | |
-| S2.3.6 | Chunk download and verification | Small | Planned | | |
-| S2.3.7 | iOS networking | Small | Planned | | |
-| S2.3.8 | AOT and interpreter measurement | Small | Planned | | |
-| S2.3.9 | Developer test screen | Small | Planned | | |
-| S2.3.10 | QR code rendering | Small | Planned | | |
-| S2.3.11 | Secret-free logging | Small | Planned | | |
-| S2.3.12 | Steam service design document | Small | Planned | | |
+| M2.3 | SteamKit2 on the device | Medium | Done | [#33](https://github.com/recelilious/Paneport/pull/33) | 2026-12-03 |
+| S2.3.1 | Connection | Small | Done | [#33](https://github.com/recelilious/Paneport/pull/33) | 2026-12-03 |
+| S2.3.2 | Sign-in flows | Small | Done | [#33](https://github.com/recelilious/Paneport/pull/33) | 2026-12-03 |
+| S2.3.3 | Token store integration | Small | Done | [#33](https://github.com/recelilious/Paneport/pull/33) | 2026-12-03 |
+| S2.3.4 | Licenses and app information | Small | Done | [#33](https://github.com/recelilious/Paneport/pull/33) | 2026-12-03 |
+| S2.3.5 | Depot key, manifest request code and manifest | Small | Done | [#33](https://github.com/recelilious/Paneport/pull/33) | 2026-12-03 |
+| S2.3.6 | Chunk download and verification | Small | Done | [#33](https://github.com/recelilious/Paneport/pull/33) | 2026-12-03 |
+| S2.3.7 | iOS networking | Small | Done | [#33](https://github.com/recelilious/Paneport/pull/33) | 2026-12-03 |
+| S2.3.8 | AOT and interpreter measurement | Small | Done | [#33](https://github.com/recelilious/Paneport/pull/33) | 2026-12-03 |
+| S2.3.9 | Developer test screen | Small | Done | [#33](https://github.com/recelilious/Paneport/pull/33) | 2026-12-03 |
+| S2.3.10 | QR code rendering | Small | Done | [#33](https://github.com/recelilious/Paneport/pull/33) | 2026-12-03 |
+| S2.3.11 | Secret-free logging | Small | Done | [#33](https://github.com/recelilious/Paneport/pull/33) | 2026-12-03 |
+| S2.3.12 | Steam service design document | Small | Done | [#33](https://github.com/recelilious/Paneport/pull/33) | 2026-12-03 |
+| M2.4 | Managed exception record | Medium | Blocked: the implementation starts after #24, #33 and #37 have merged, an order of work that recelilious chose. recelilious accepted the contract drafts and answered the seven questions of their review on 2026-11-27 | [#51](https://github.com/recelilious/Paneport/pull/51), [#52](https://github.com/recelilious/Paneport/pull/52), [#55](https://github.com/recelilious/Paneport/pull/55) | 2026-11-27 |
+| S2.4.1 | The record, its writer and its store | Small | Planned | | |
+| S2.4.2 | Dispatcher and thread entry points | Small | Planned | | |
+| S2.4.3 | Entry point at the native boundary, and startup | Small | Planned | | |
+| S2.4.4 | The host's record of an abort | Small | Planned | | |
+| S2.4.5 | The record on Diagnostics | Small | Planned | | |
+| S2.4.6 | Developer page of exception probes | Small | Planned | | |
+| S2.4.7 | Managed exception record design document | Small | In progress: in #52, which merges after #51 | [#52](https://github.com/recelilious/Paneport/pull/52) | 2026-11-27 |
+| M2.5 | Simulator walk | Medium | Done | [#64](https://github.com/recelilious/Paneport/pull/64) | 2026-12-03 |
+| S2.5.1 | Simulator builds of the host and the test flavor | Small | Done | [#64](https://github.com/recelilious/Paneport/pull/64) | 2026-12-03 |
+| S2.5.2 | The page walk | Small | Done | [#64](https://github.com/recelilious/Paneport/pull/64) | 2026-12-03 |
+| S2.5.3 | The runner and the steps of the `ios` job | Small | Done | [#64](https://github.com/recelilious/Paneport/pull/64) | 2026-12-03 |
 
 ## L2 Phase 0 gates
 
@@ -77,7 +89,7 @@ Before you start:
 
 - Install a Release build of the device test flavor, built from the head of the integration branch on Mono with full AOT (C-0009 section 3). Use the install route recorded for L1 (C-0009 section 5). The test flavor replaces the main app, because both share one bundle identifier (D12).
 - Put the iPhone on a charger and turn Low Power Mode off. Start the app from the home screen only. No debugger may be attached, because an attached debugger intercepts exceptions (C-0006 section 1).
-- For the Steam gate you need your own Steam account with the Steam mobile app on the iPhone, a second device with the Steam mobile app signed in to the same account (to scan the QR code, C-0007 section 3), and an app you own that has a Windows depot. You type the credentials yourself; they never go to Claude or into a record.
+- For the Steam gate you need your own Steam account with the Steam mobile app on the iPhone, a second device with the Steam mobile app signed in to the same account (to scan the QR code, C-0007 section 3), and an app you own whose Windows depot has a public manifest. A second such app helps, though it is not a must: steps 23 and 25 go on with it when the first gives no information or its depots have fewer than 10 chunks. You type the credentials yourself; they never go to Claude or into a record.
 - On Windows you need a clone of the repository at the build's commit and the .NET 10 SDK, to run the blend check tool.
 
 Build and device:
@@ -89,36 +101,36 @@ Overlay gate:
 
 3. Open the overlay gate page. **Expected:** a full-screen test pattern that moves smoothly; overlay buttons, a stick and semi-transparent probe panels on top; a frame-rate readout; an empty touch log.
 4. Look closely at the screen. **Expected:** outside the controls the pattern shows with no white, grey or tinted layer over it; the probe panels show the pattern through them; control edges have no white fringe.
-5. Take a screenshot with the iPhone's buttons and copy it to the Windows machine. Run `dotnet run tools/CheckOverlayBlend.cs -- <screenshot file>` from the repository root. **Expected:** every probe region is reported as PASS and the tool exits with code 0. Keep the tool's output for the record, without the file path.
-6. Tap the pattern 20 times at spread-out points outside the controls, including the gaps between controls and points just outside their edges. **Expected:** each tap draws a marker on the game view under the finger; the log lists each touch with the owner "game view"; the swallowed counter stays at 0.
-7. Tap each overlay control once. **Expected:** each control reacts and its counter goes up; the log shows the owner "overlay"; no marker appears on the game view.
+5. Set the iPhone's screenshot format to SDR in Settings, under General, Screen Capture, Format (the exact menu path is to be confirmed in the integration session). Take a screenshot with the iPhone's buttons and copy it to the Windows machine. Check that the copied file is still a `.png`: some ways of copying convert it. Run `dotnet run tools/CheckOverlayBlend.cs -- <screenshot file>` from the repository root. **Expected:** every probe region is reported as PASS and the tool exits with code 0. Keep the tool's output for the record, without the file path.
+6. Tap the pattern 20 times at spread-out points outside the controls, including the gaps between controls and points just outside their edges. **Expected:** each tap draws a marker on the game view under the finger; the log shows the newest touches, as many as fit, each with the owner "game view"; Began and Ended each go up by 20 in total; the swallowed counter stays at 0.
+7. Tap A, B, C and D once each, then press the stick and move it. Leave Reset and Done for step 10: Reset clears the counts, the log and the frame statistics, and Done ends the run. **Expected:** the counter on each of A to D goes up by one; the stick follows the finger; the log shows the owner "overlay"; no marker appears on the game view.
 8. Hold the stick with one finger and draw on the pattern with a second finger, then lift both. **Expected:** two touches with different identifiers; the stick follows the first finger while the game view draws a trail under the second; each touch keeps its owner from start to end; the lost counter stays at 0.
 9. Repeat step 8 with the fingers in the opposite order. Then put four fingers down at once, two on controls and two on the pattern, move them and lift them in any order. **Expected:** the same as in step 8, for every finger.
-10. Read the page summary. **Expected:** the median and 1% low frame rates, the peak memory footprint and the thermal state over time (C-0011 section 1). Copy the summary into the record.
+10. Tap Done, which ends the run and returns to the page, and read the page summary. **Expected:** the median and 1% low frame rates, the peak memory footprint and the thermal state over time (C-0011 section 1). Copy the summary into the record. Only then tap Start, which begins a new run and replaces the summary, tap A and then Reset. **Expected:** the counter on A goes back to 0, and the log holds no touch older than the tap on Reset. Tap Done.
 
 Signal dispatcher gate:
 
 11. Open the signal gate page. **Expected:** the startup check shows that the call to `mono_set_crash_chaining(FALSE)` resolved and returned during startup (C-0005 section 4), and that the dispatcher is installed for SIGSEGV, SIGBUS, SIGILL, SIGFPE, SIGTRAP and SIGABRT.
-12. Start the four-hour run and leave the app in the foreground without touching it. The page keeps the screen on. **Expected:** the counters rise: managed NullReferenceExceptions thrown and caught, guest faults raised and handled by the guest path (by thread mark and by address), faults passed to the runtime handler, and garbage collections; the elapsed time advances.
-13. After at least 4 hours, read the result screen. **Expected:** the verdict PASS; the run is valid (the app never left the foreground); the duration is at least 4:00:00; exceptions thrown equal exceptions caught; the faults passed to the runtime handler are at least the exceptions thrown; guest faults raised equal guest faults handled by the guest path; unexpected faults are 0; garbage collections are above 0; the longest heartbeat gap is below the hang threshold that `docs/design/signals.md` sets; the dispatcher is still installed for all six signals.
+12. Start the four-hour run and leave the app in the foreground without touching it. The page keeps the screen on. **Expected:** the counters rise: managed NullReferenceExceptions thrown and caught, reads through a null pointer made and caught, guest faults raised and handled by the guest path (by thread mark and by address), faults passed to the runtime handler, and garbage collections; the elapsed time advances.
+13. After at least 4 hours, read the result screen. **Expected:** the verdict PASS; the run is valid (the app never left the foreground); the duration is at least 4:00:00; exceptions thrown equal exceptions caught; reads through a null pointer made equal those caught; the faults passed to the runtime handler are at least the exceptions thrown, and at least the reads made, one for each exception of the loop, whose own null references the compiled code may check for null without a fault (`docs/design/signals.md` section 5); guest faults raised equal guest faults handled by the guest path; unexpected faults are 0; garbage collections are above 0; the longest heartbeat gap is below the hang threshold that `docs/design/signals.md` sets; the dispatcher is still installed for all six signals. **If the app ended during the run,** relaunch it, open Diagnostics, and copy its crash record section into the record before tapping Dismiss; the run has failed. Then open the signal gate page and copy its text too: it gives the counters and the time of the last write before the app ended. **If the app ended after the run,** for example because the phone locked, relaunch it and open the signal gate page before starting another run: it shows the record of the earlier launch, with the verdict and every criterion, to copy into the evidence (`docs/design/signals.md` section 9).
 14. Open the iPhone's analytics data in Settings, under Privacy & Security (the exact menu path is to be confirmed in the integration session). **Expected:** no crash report from Paneport dated during the run.
 15. Copy the result summary, with the peak memory footprint and the thermal state over time, into the record.
 
-SteamKit2 gate:
+SteamKit2 gate (in steps 16 to 28, text in quotation marks is what Paneport shows, word for word; N stands for a number, and a word in angle brackets for a value that the step names):
 
-16. Open the Steam gate page. **Expected:** it shows Release, Mono, full AOT and the interpreter setting; the state is Signed out and "token stored" is no. If a token is stored, tap Sign out first.
-17. Enter your account name and password, keep the default confirmation and tap Sign in. When the Steam mobile app asks, switch to it, approve the sign-in and return to Paneport. **Expected:** the state is Logged on; "token stored" is yes and the token is never shown; the sign-in times are shown (total time, and the time spent waiting for your approval).
-18. Tap Sign out. **Expected:** "token stored" is no.
-19. Sign in again and choose to enter a code instead. Enter the Steam Guard code from the Steam mobile app, or from email if your account uses email codes. **Expected:** Logged on, with sign-in times.
-20. Sign out, then choose QR sign-in. Scan the code with the Steam mobile app on the second device and approve. **Expected:** Logged on, with sign-in times. If the code changes while it is shown, the page redraws it.
-21. Close the app in the app switcher, open it again and open the Steam gate page. **Expected:** it logs on with the stored token and asks for no password. This is not a gate criterion; it checks the token store.
-22. Tap Licenses. **Expected:** a license count above zero.
-23. Enter the app ID of your test app and tap App info. **Expected:** the app's name and its Windows depots with their sizes.
-24. Choose the smallest Windows depot, then tap Depot key and Manifest code. **Expected:** "depot key: obtained" and "manifest request code: obtained". Neither value is ever shown.
-25. Tap Manifest. **Expected:** the manifest is downloaded and parsed; its file count, chunk count and size are shown, with the manifest download time.
-26. Tap Chunks. **Expected:** at least 10 chunks are downloaded and each one is checked against the hash in the manifest (C-0007 section 4); 0 are rejected; the bytes and time are shown.
-27. Read the page summary. **Expected:** the interpreter setting, the sign-in times, the manifest download time, the chunk results, the connection transport used, any system permission prompt seen, the peak memory footprint and the thermal state. Copy it into the record.
-28. Tap Delete test data, then Sign out. **Expected:** the downloaded test files are gone and "token stored" is no. Keychain items survive the switch between the test flavor and the main app (plan section 7.3), so no token may be left behind.
+16. Open Developer and tap "Steam gate". **Expected:** Build reads "Release, Mono, Full ahead-of-time, interpreter: Off": Release, Mono, full AOT and the interpreter setting. In Session, State reads "Signed out", Token stored "no" and Token kept "in the keychain". If Token stored reads "yes", tap Sign out first. If a page with "This page could not be made." opens instead, copy its text, which starts with "FAIL:", into the record and stop here.
+17. If a third-party keyboard is installed, check the boxes before you type anything, and type nothing real with it: credentials go only to Valve, and a third-party keyboard with full access could send what is typed to its vendor. With the third-party keyboard selected, tap Account name, then Password, then Account name again; Apple's keyboard must appear for Password, and the third-party keyboard must come back for Account name. Then switch to Apple's keyboard. Apple's own keyboards, such as other languages or emoji, are not third-party keyboards for this check. If Account name also gets Apple's keyboard, the check shows nothing: note it. With no third-party keyboard installed, the record says so. Then enter your account name and password, leave "Enter a code instead of approving in the Steam mobile app" unticked and tap Sign in. When the Steam mobile app asks, switch to it, approve the sign-in and return to Paneport. If the page asks for a code when you come back, enter the code as step 19 says and tap Send the code; the sign-in times then read "Logged on with a code: total N s, waiting for you N s." Note in the record that the page asked for a code, with the sign-in times line that the page then shows, since step 19's code sign-in replaces it in the summary. **Expected:** while you typed the password, the box showed only asterisks (*), and the keyboard offered no suggestions above its keys; State reads "Logged on" and Token stored "yes", and the token is never shown; the sign-in times read "Logged on with an approval: total N s, waiting for you N s.", the total time and the time spent waiting for your approval. This step checks the mask and the keyboard without suggestions. The page's headless test and Avalonia.iOS's sources show the secure field, and so does the check with a third-party keyboard, since iOS gives a secure text field its own keyboard in place of a third-party one. The Passwords (key) bar above either box offers saved credentials and is no suggestion: note whether it appeared and above which box, and whether AutoFill Passwords is on in Settings.
+18. Tap Sign out. **Expected:** State reads "Signed out" and Token stored "no".
+19. Sign in again and choose to enter a code instead: tick "Enter a code instead of approving in the Steam mobile app" before you tap Sign in, or tap Enter a code instead while the page waits for your approval. Enter the Steam Guard code from the Steam mobile app, or from email if your account uses email codes, and tap Send the code. Keep Paneport in the foreground while it waits for the code, since iOS may close its connection while another app is in front: if the Steam Guard authenticator is on the second device, read the code there; if it is on this iPhone, read the code in the Steam mobile app and come back at once. The code changes every 30 seconds; if it changed before Steam got it, the page reads "Steam refused the code. Enter the new one.": enter the new one. If the page reads "The sign-in failed. The connection to Steam ended during the sign-in. Start it again." after you send the code, note that in the record and sign in again. **Expected:** the password box showed only asterisks (*), and the keyboard offered no suggestions for the password or the code; State reads "Logged on", and the sign-in times read "Logged on with a code: total N s, waiting for you N s."
+20. Tap Sign out, then Sign in with a QR code. Scan the code with the Steam mobile app on the second device and approve, and note in the record whether the code changed while it was shown. **Expected:** State reads "Logged on", and the sign-in times read "Logged on with a QR code: total N s, waiting for you N s." If the code changed while it was shown, the page drew the new one at once. Then copy the page summary into the record: it holds the sign-in times of steps 17, 19 and 20, or after step 17's fallback those of steps 19 and 20, which the relaunch of step 21 clears. If you cannot select and copy the summary, type its lines into the record from the screen. You may take a screenshot to read from only while iCloud Photos is off; delete it afterwards, from Recently Deleted too, and do not attach it to the record or give it to anyone: the page around the summary shows your account name and, from step 23 on, your test app's name, ID and depots. With iCloud Photos on, type the lines from the screen without a screenshot. Note in the record that the summary was typed from the screen.
+21. Close the app in the app switcher, open it again, open Developer and tap "Steam gate". **Expected:** it logs on with the stored token and asks for no password: State reads "Logged on", and the sign-in times read "Logged on with the saved sign-in: total N s, waiting for you N s." This is not a gate criterion; it checks the token store. If State does not read "Logged on" within about a minute, note State, Token stored, the sign-in times line (or that there is none) and any problem text. Then sign in as in step 17 and repeat step 21 once. If that relaunch resumes, the token store works, and the QR token's life was the cause, since a QR sign-in asks for no persistence. If it does not resume either, note it as a failure of the token store or of the resume, and sign in again as in step 17. Then go on with step 22.
+22. Tap Licenses. **Expected:** "N licenses", with N above 0.
+23. Enter the app ID of your test app in the box App ID and tap App info. **Expected:** "<name>, N Windows depots.", with the app's name, and the depot box below lists the Windows depots, each as "N: <name>, N bytes", with its architecture after it where Steam gives one, such as ", 64-bit". Where Steam's information leaves something out, the line goes on with " Missing: <problems>", such as "Depot N names no public manifest." or "Depot N gives no size.", and the depot's row ends with ", no public manifest", or reads "size unknown" for its size or "no name" for its name. None of these is a failure; step 24 uses a depot with a public manifest. If the line reads "an app without a name, 0 Windows depots. Missing: Steam returned no information for the app.", Steam may have offered the app's information over HTTP, which the page does not fetch yet (`steam-service.md` section 15), or the ID names no app of yours: note the line in the record and try the ID of another app you own. If no app gives its information, note that; steps 24 to 26 cannot run then.
+24. Keep the depot that the page chose, the smallest one with a public manifest, then tap Depot key and Manifest code. **Expected:** "depot key: obtained" and "manifest request code: obtained". Neither value is ever shown.
+25. Tap Manifest. **Expected:** the manifest is downloaded and parsed: "N files, N chunks, N bytes, downloaded in N s". If it has fewer than 10 chunks, choose the next larger depot with a public manifest, tap Depot key and Manifest code, then Manifest, because step 26 needs 10. If no depot with a public manifest has 10, enter another app's ID and go on from step 23.
+26. Tap Chunks. **Expected:** 10 chunks are downloaded and each one is checked against the hash in the manifest (C-0007 section 4): "10 verified, 0 rejected, 0 failed of 10; N bytes downloaded, N bytes verified, in N s".
+27. If iOS showed a system permission prompt during the run, such as Local Network, tick "A system permission prompt appeared, such as Local Network". Read the page summary. **Expected:** the interpreter setting in "Build: Release, Mono, Full ahead-of-time, interpreter: Off"; the connection transport used at the end of "Session: Logged on; sign-in saved: yes; kept: in the keychain; transport: <transport>", where the transport is "WebSocket" or "TCP"; the time of the sign-in with the saved token in "Sign-in with the saved sign-in: LoggedOn, total N s, waiting for you N s", or, after step 21's fallback, "Sign-in with the saved sign-in: Failed, total N s, waiting for you 0.0 s" (or no such line) followed by the new sign-in's line, while the record still takes the other sign-in times from step 20's copy; the manifest download time in "Manifest: N files, N chunks, N bytes, downloaded in N s"; the chunk results in "Chunks: 10 verified, 0 rejected, 0 failed of 10; N bytes downloaded, N bytes verified, in N s"; "System permission prompt seen: yes" or "System permission prompt seen: no"; "Peak memory footprint: N MB"; and the thermal state in "Highest thermal state: <state>", where the state is "nominal", "fair", "serious" or "critical". Copy it into the record beside the copy of step 20, or type it from the screen as in step 20. The record takes the sign-in times of steps 17, 19 and 20 from step 20's copy, or after step 17's fallback step 17's from its note, and the higher peak memory footprint and thermal state of the two copies.
+28. Tap Delete test data, then Sign out. **Expected:** the downloaded test files are gone, and the chunk results read "The test data was deleted."; State reads "Signed out" and Token stored "no". Keychain items survive the switch between the test flavor and the main app (plan section 7.3), so no token may be left behind.
 
 Records:
 
@@ -145,7 +157,7 @@ Records:
 | SteamKit2 on the device | The record states the interpreter setting it needed | 1, 27 |
 | SteamKit2 on the device | The record states the time for sign-in and for the manifest download | 17, 19, 20, 25, 27 |
 
-If a gate fails, its record says Fail and what failed, and L2 becomes Blocked. recelilious decides what to adopt; the fallbacks the research proposes are in the table of C-0012 section 3: drawing the on-screen gamepad in the game's own Metal pass (C-0004), moving the shell to Swift (C-0001 section 4, C-0003 section 3, C-0004, C-0007, C-0010), or writing our own Steam protocol client (C-0003, C-0004, C-0007). The decision is recorded through contract changes first, and then new stages in the plan. Only recelilious can waive a gate, with a new evidence record that states the reason (C-0012 section 3).
+If a gate fails, its record says Fail and what failed, and L2 becomes Blocked. When the app's end cut a signal gate run short, the record copies what Diagnostics shows after the next launch (step 13). When M2.4's managed exception record was written, that tells a native crash from an unhandled managed exception; an abort without one reads "ended with an abort", and a kill by the system leaves no record at all. recelilious decides what to adopt; the fallbacks the research proposes are in the table of C-0012 section 3: drawing the on-screen gamepad in the game's own Metal pass (C-0004), moving the shell to Swift (C-0001 section 4, C-0003 section 3, C-0004, C-0007, C-0010), or writing our own Steam protocol client (C-0003, C-0004, C-0007). The decision is recorded through contract changes first, and then new stages in the plan. Only recelilious can waive a gate, with a new evidence record that states the reason (C-0012 section 3).
 
 **Evidence record.**
 
@@ -160,7 +172,7 @@ If a gate fails, its record says Fail and what failed, and L2 becomes Blocked. r
 - Gate metrics: for the overlay, the median and 1% low frame rates, the blend check output and the touch counters; for the signal dispatcher, the duration, every counter, the longest heartbeat gap, the crash-chaining confirmation and the installed check; for SteamKit2, the interpreter setting, the sign-in and manifest download times, the chunk results and the transport. Every record adds the peak memory footprint and the thermal state over time (C-0011 section 1).
 - A record and its attachments never contain a UDID, ECID, serial number, device name, Apple ID, team identifier, application-identifier prefix, re-signed bundle identifier, Steam account name, Steam ID, IP address, access or refresh token, depot key, manifest request code, real name or local path (C-0012 section 4). Attach the blend check output, not the screenshot. Name the Steam test app only if recelilious agrees.
 
-**Integration session.** It starts when M2.1, M2.2 and M2.3 are Done, from `main` with all three merged.
+**Integration session.** It starts when M2.1, M2.2, M2.3 and M2.4 are Done, from `main` with all four merged.
 
 1. Do S2.0.1 and S2.0.2.
 2. Make sure the developer screen opens all three gate pages and shows the build and device information of steps 1 and 2.
@@ -181,7 +193,11 @@ If a gate fails, its record says Fail and what failed, and L2 becomes Blocked. r
 
 - L0 ([L0 brief](L0-foundation.md), session log of 2026-10-30): S0.0.1 created `docs/evidence/README.md` with the gate table, every gate at "No record yet" where S2.0.1 names "Not run", and with the fields and forbidden items of C-0012 section 4 as a list. S2.0.1 builds its record template on that file; the verdicts still come from step 30 and integration step 7.
 - M2.2 (session log of 2026-11-17): the signal gate page is "Signal gate" in the device test flavor's developer menu. Its startup check is step 11; its ten-minute run serves the smoke run of integration step 4; its result screen and counters can be selected and copied into the record. The hang threshold of step 13 is 2 seconds ([signals.md](../signals.md) section 9).
+- M2.2 (session log of 2026-12-03): the page keeps the last run in a file and shows it in a later launch until a run starts, so the formal run does not depend on the app staying alive after it. The smoke run of integration step 4 can check this: after the ten minutes, close the app in the app switcher, open it again and look at the page. A new run replaces the record, so copy the four-hour result before any other run.
 - M2.2 (session log of 2026-11-17, fix check): the signal gate raises no fault that Mono chains or ends in its crash path, so a passing gate does not show that Mono chains a native SIGSEGV or SIGBUS to the last-resort handler, nor that it ends a SIGILL or a managed fault above 4 KiB in its crash path with the dispatcher's record still in place. A device check is proposed for the integration session, which decides whether to add it to the steps: in the test flavor, raise one such fault per launch on an unmarked thread, a native load from an unmapped address, a SIGILL and a managed load above 4 KiB, and read the record that the next launch shows on Diagnostics ([signals.md](../signals.md) section 5).
+- M2.3 (session log of 2026-12-03): the run of steps 16 to 28 takes the times of all three sign-ins, since S2.3.8 recorded only the approval's and C-0012 section 3 asks for them; step 20's summary must be copied before the relaunch of step 21. Before that run, let the gate page also take some of the manifest's largest chunks: it takes the ten smallest, so S2.3.8 shows no full-size chunk decompressed under full ahead-of-time compilation.
+- M2.4 (session log of 2026-11-26, review round 1 of #51 and #52; recelilious accepted the page of exception probes on 2026-11-27): integration step 4 can tap each probe once, one per launch, and read Diagnostics after each. The native boundary's entry point then has run on the device before the signal gate relies on its record. Whether to add this to step 4 is the integration session's decision.
+- M2.1 (session log of 2026-12-03): the overlay gate page is "Overlay gate" in the device test flavor's developer menu. Opening it starts the run, and Done shows the result as selectable text. S2.0.2 adds the memory and thermal samples and the copyable summary to `OverlayGateSession`. Only A to D have counters. The log shows only the newest touches, so Began and Ended give the totals. Reset and Done wait until step 10. The summary gives the time over which frames were measured next to the run's time: a pause, such as the Control Center, is not measured. Before step 3, turn Low Power Mode off. Step 5 needs the SDR screenshot format, which gives PNG; which color profile the screenshot embeds is not documented, and `tools/CheckOverlayBlend.cs` reports an unexpected one with exit code 2.
 
 **Session log.**
 
@@ -193,7 +209,7 @@ _No sessions yet._
 |---|---|
 | Level | Medium |
 | Parent | L2 |
-| Depends on | L1 |
+| Depends on | M1.3 |
 | Decisions needed | None before the session starts. If the gate fails in L2, recelilious decides on the fallback of C-0012 section 3. |
 | Size | M |
 | Branch | `feat/m2-1-overlay-gate` |
@@ -274,7 +290,19 @@ Scripts this stage creates: `tools/CheckOverlayBlend.cs`. The device gate is L2 
 
 **Session log.**
 
-_No sessions yet._
+- **2026-12-03 (UTC), first session.** Pull request: [#59](https://github.com/recelilious/Paneport/pull/59). The session paused for the usage window and resumed after rebasing onto `main` at `f486a02` (#61).
+  - **Done.** S2.1.1 to S2.1.7, with the design in `docs/design/game-view-and-overlay.md`. The dependency row names M1.3 instead of L1, because nothing in this stage needs L1's open device step.
+  - The brief's open questions:
+    - The frame statistics use the presented times of the drawables, not the display link's timestamps.
+    - The pattern has no shaders: its pixels are computed on the CPU and copied by blits, because C-0010 does not list the Metal Shading Language.
+    - The blend tool accepts sRGB and Display P3 with a tolerance of 6 levels, and reads PNG with the .NET libraries alone. Which profile an iPhone's screenshot embeds is for the device run.
+  - **Verified.** The pull_request run #828 on `12337e5`: `dotnet` on Windows and Ubuntu, `native`, `runtime` and `ios` passed, and so did the blend tool's self-test in `checks`. The `checks` job itself failed, only in the link check: patchew.org, which C-0003 links, answered 502 three times.
+  - **Not yet verified on device** (C-0012 section 1 item 9): transparency, blending, pass-through, touch ownership, 120 Hz and the screenshot's profile. No real screenshot has gone through the blend tool. L2 steps 3 to 10 are the check.
+  - **Visible to a user.** Both Metal layers have an explicit sRGB color space, so the shell's colors may look slightly less saturated.
+  - **Notes left** in the briefs of L2, L5 (M5.1), L6 (M6.1 and M6.5) and L10 (M10.2).
+  - **Review.** The one independent review, at `d15e785`, found no high, one medium and seven low findings. Fixed: steps 5, 6, 7 and 10 of this brief, the duties of every layer owner in section 3 of the design, the measured time in the result, a limit on frames without a drawable, the CI README and this log. No unit test runs the limit, because `RenderLoop` needs UIKit. Left for later: the readout summarizes the whole frame history twice a second, and its live rate reads 0 after 2^18 frames, about 36 minutes at 120 Hz.
+  - **Left.** The merge, and the device run of L2.
+  - **Correction to M2.2's entry of 2026-12-03, which comes with [#60](https://github.com/recelilious/Paneport/pull/60).** It says that recelilious reruns L1's step 13 "and then the four-hour gate" on #60's package. A four-hour run on that package is an early check only. The gate's run is the one on the integration branch, after M2.1 to M2.4 are Done, as this brief's acceptance steps and its integration session ask.
 
 ## M2.2 Signal dispatcher
 
@@ -356,7 +384,7 @@ Scripts this stage creates: the CTest cases and the native harness runner in `te
 
 **Hands over to.**
 
-- L2: the signal gate page and the startup check of step 11.
+- L2: the signal gate page, with the record of its last run, and the startup check of step 11.
 - M3.1 and L3: the JIT pool range registration, the probe route and its mode.
 - M4.3: guest handler registration, thread marks, reservations, the Mach helpers and the installed check after `pp_session_start`.
 - M6.3: guest reservations for the file-backed tier.
@@ -423,6 +451,19 @@ Scripts this stage creates: the CTest cases and the native harness runner in `te
     - A wrong mapping was planted in each helper at `KERN_TERMINATED`, `KERN_INVALID_ARGUMENT` and `MIG_SERVER_DIED`. It failed the new `ended_thread_fails` for every helper and step, in 2 to 5 of 5 runs. The head's case missed every plant in `get_state` and `set_state`.
     - The pull request records the CI runs on the head, and a throwaway branch that ran the planted paths on macOS.
   - **Left.** The coordinating session checks the fixes, and recelilious merges [#31](https://github.com/recelilious/Paneport/pull/31).
+- **2026-12-03 (UTC), the gate's managed faults.** Pull request: [#60](https://github.com/recelilious/Paneport/pull/60). L1's ten-minute run on the device, reported on 2026-11-30 (L1's record is on the branch of [#24](https://github.com/recelilious/Paneport/pull/24)), failed the signal gate on "Faults passed to the runtime": 0 passed, 33,858,624 thrown. Every other criterion held. The entry of 2026-11-17 on the review fixes expected from the sources that the null-reference loop faults under full AOT; that expectation is superseded.
+  - **Cause.** The iOS SDK compiles a Release build for the device through LLVM, and there Mono compares references with null in code, so the loop threw without a fault (`docs/design/signals.md` section 5).
+  - **Done.** `ManagedFault.ReadThroughNull` in Paneport.Interop loads 4 bytes at a small offset from null. The gate makes one such read beside each exception of the loop, on the loop's thread and on the main thread, and counts the reads made and caught; the loop and its counts stay as they were. "Faults passed to the runtime" still needs as many faults as exceptions thrown, and now also as many as reads made, and the new criterion "Reads through a null pointer" needs every read caught. Both additions only make the verdict stricter. Steps 12 and 13 and sections 5, 9, 10, 13 and 14 of `signals.md` say so. Main, with #53, was merged into the branch.
+  - **Verification.** On the workstation: 566 tests of `tests/Paneport.Core.Tests` pass, and the format and personal-data checks pass. On a throwaway CI branch, the compiler's arguments and the machine code of a device build show the cause and the read's load, and on macOS under Mono's JIT every read went through the dispatcher to Mono and came back as an exception (`signals.md` section 13). CI has no permanent check of the machine code; the gate's live counters would show a read that no longer faults within seconds. The pull request records the CI run on the head.
+  - **Review.** The one review found one medium, this missing entry, and two lows, on wording in `signals.md` and in the remark on `ManagedFault`; all three are fixed.
+  - **Not yet verified on device.** That `ReadThroughNull` faults in the LLVM-compiled code, and that Mono throws its exception to the caller's `catch`.
+  - **Left.** The coordinating session merges [#60](https://github.com/recelilious/Paneport/pull/60). recelilious reruns L1's step 13 and then the four-hour gate on the device test package of its run.
+- **2026-12-03 (UTC), the record of a signal gate run.** Branch `fix/signal-gate-result`. The page kept its result only in memory, so it was lost when iOS ended the app after a run, and nothing said how far a run came that the app did not survive.
+  - **Done.** `SignalGateRecord`, `SignalGateRecordReading` and `SignalGateRecordStore` in Paneport.Core write and read one text record in `Library/Caches/Paneport/`, at the start of a run, once a minute and at its end, replaced atomically and off the UI thread. The page shows the record of an earlier launch until a run starts. The criteria, the thresholds and the run itself are unchanged; the texts of the counters and of the result moved from the page to Paneport.Core with their wording. The simulator walk opens the page with and without a record. Step 13, the notes for the integration session and sections 9 and 10 of `signals.md` say so.
+  - **Verification.** On the workstation: the build of `eng/ci.slnf` without a warning, the tests of `tests/Paneport.Core.Tests` and `tests/Paneport.UI.Tests`, and the format check. The page, its run and the walk also compile against stand-ins of the iOS types, which were never committed. The pull request records the CI run on the head.
+  - **Not yet verified on device.** That the record outlives an app that iOS ended, and that the writes leave the longest heartbeat gap as it was.
+  - **Review.** The one review found six lows. Five are fixed: the write at the end has a background task, the sentence for a record without an end names no cause, the walk marks its planted record and only logs a failed delete, a record that is gone leaves the page, and the order test checks that a write starts after the one before it ended. Known limits: no size limit for the file that is read, no test for a stale temporary file and none for a culture other than the invariant one.
+  - **Left.** The coordinating session merges the pull request.
 
 ## M2.3 SteamKit2 on the device
 
@@ -448,7 +489,7 @@ In:
 - A refresh token for the platform type that Valve's client accepts (C-0007 section 3). SteamKit2's default is SteamClient (`avalonia_ui_layer.md` section 2.3); that Valve's client accepts it is to be confirmed in this stage, and M8.2 confirms it in use. The token and the account name go into M1.3's keychain token store on iOS and stay in memory on the desktop head. The token is dropped on logon results that mean it is invalid and deleted at sign-out; no other sign-in value is kept.
 - Licenses, app information with the Windows depots and their sizes, depot keys, manifest request codes, content servers, the manifest, and chunks, each checked against its manifest entry before use (C-0007 section 4) with SteamKit2's public chunk processing (`avalonia_ui_layer.md` section 2.3). Test downloads go to a test folder under `Library/Application Support/Paneport/downloads/` (C-0004 section 4), which the page deletes.
 - iOS networking as the research recommends: a `SocketsHttpHandler` client for the WebSocket connection, or TCP only, because the default iOS handler cannot upgrade to WebSocket, and a separate client for content (`avalonia_ui_layer.md` sections 2.3 and 3.4, experiment E11). The page reports the transport and any permission prompt.
-- AOT: Release on Mono with full AOT and the interpreter off first (C-0009 section 3). If a step fails, the smallest assembly list that makes it pass, such as `-all,protobuf-net`, goes into `eng/toolchain.json`. SteamKit2, protobuf-net and protobuf-net.Core are rooted for trimming if the device needs it (experiment E10). Suppressions stay in Paneport.Steam (C-0010 section 2).
+- AOT: Release on Mono with full AOT and the interpreter off first (C-0009 section 3). If a step fails, the smallest assembly list that makes it pass, such as `-all,protobuf-net`, goes into `eng/toolchain.json`. SteamKit2, protobuf-net and protobuf-net.Core are rooted for trimming if the device needs it (experiment E10). Suppressions stay in Paneport.Steam (C-0010 section 2). The warnings from inside protobuf-net and protobuf-net.Core are excused by the allow list under `eng/trimming/` that recelilious approved on 2026-11-21 and 2026-11-23 ([repository-checks.md](../repository-checks.md) section 7).
 - The Steam page: its view model in Paneport.Core and its view in Paneport.UI, opened only from the test flavor's developer menu and from a developer entry in Paneport.Desktop, so that the desktop head can sign in on Windows. It shows what L2 steps 16 to 28 name, and never a token, key, code or Steam ID.
 - Logs never hold a password, token, depot key, manifest request code, Steam ID or account name (C-0004 section 4, C-0010 section 2). SteamKit2's own debug output stays off unless it passes the same filter.
 - DepotDownloader's source is never opened; the research summary serves only for observable behavior (C-0007 section 2).
@@ -481,7 +522,7 @@ Out: the library manager, downloads, resume and background work (M7.1); classifi
 | S2.3.6 | Chunk download and verification | `src/Paneport.Steam/` | xUnit: a chunk that does not match its manifest entry is rejected and never written; a matching synthetic chunk passes. How the test builds one is to be confirmed in this stage. |
 | S2.3.7 | iOS networking | `src/Paneport.Steam/`, `src/Paneport.iOS/` | The `ios` job builds it. As a device check, the page reports the transport and any prompt. |
 | S2.3.8 | AOT and interpreter measurement | `eng/toolchain.json`, `src/Paneport.iOS/` | Device check by recelilious on a Release build: every step passes with the interpreter off, or the smallest list that makes them pass is recorded. |
-| S2.3.9 | Developer test screen | view model in `src/Paneport.Core/`, view in `src/Paneport.UI/`, entries in `tests/device/` and `src/Paneport.Desktop/` | Headless UI test with a fake service: every state of L2 steps 16 to 28 shows, and no token, key or code appears. |
+| S2.3.9 | Developer test screen | view model in `src/Paneport.Core/`, view in `src/Paneport.UI/`, entries in `tests/device/` and `src/Paneport.Desktop/` | Headless UI test with a fake service: the expected state of each of L2 steps 16 to 28 shows, and no token, key or code appears. The states that only a step's fallback reaches, such as a code after an approval wait, a failed resume or missing app information, are left to the device check. |
 | S2.3.10 | QR code rendering | `src/Paneport.UI/`, plus `src/Paneport.Core/` for an encoder of our own | Headless UI test: the code is drawn and redrawn on a challenge change. An encoder of our own also matches a worked example of the QR code standard; which one is to be confirmed in this stage. |
 | S2.3.11 | Secret-free logging | `src/Paneport.Steam/` | xUnit: a full fake run through a capturing logger shows no password, token, depot key, manifest request code, Steam ID or account name. |
 | S2.3.12 | Steam service design document | `docs/design/steam-service.md` | Review: the flows, platform type and device name, tokens, networking, threading, AOT and trimming, tests and sources, and that DepotDownloader's source was not read (C-0007 section 2). lychee passes. |
@@ -493,10 +534,10 @@ Out: the library manager, downloads, resume and background work (M7.1); classifi
 | `dotnet` job | The tests of S2.3.1 to S2.3.6 and S2.3.9 to S2.3.11 pass on Windows and Ubuntu, with no connection to Steam and only synthetic inputs (C-0011 section 1). The trimmed publish shows no warning from our code and only allowed suppressions, each justified (C-0010 section 2). |
 | `checks` job | After the C-0003 change, the license checker accepts SteamKit2 and its dependencies; the personal-data check finds nothing in `tests/`. |
 | `ios` job | Both flavors build in Release with full AOT and the interpreter setting from `eng/toolchain.json`, and their bundles hold the notices of S9.1.1, SteamKit2 and its dependencies included. |
-| Desktop run, manual, by recelilious on Windows | With `dotnet run --project src/Paneport.Desktop`, the developer Steam page signs in by approval, reads the licenses and app information, gets a depot key and a manifest request code, and downloads a manifest and at least 10 chunks, none rejected. It reports the token as held in memory only (C-0007 section 3). |
+| Desktop run, manual, by recelilious on Windows | With `dotnet run --project src/Paneport.Desktop`, Developer opens the Steam gate page, which signs in by approval, reads the licenses and app information, gets a depot key and a manifest request code, and downloads a manifest and 10 chunks, none rejected: "10 verified, 0 rejected, 0 failed of 10". Token kept reads "in memory only, for this run" (C-0007 section 3). |
 | Device check, by recelilious (S2.3.8) | A Release build of the test flavor runs every step on the iPhone; the interpreter setting it needed goes into `eng/toolchain.json` and `steam-service.md`. |
 
-This stage creates no script beyond its tests. The full gate run is L2 steps 16 to 28.
+Scripts this stage creates: `eng/mac/make-source-archives.sh` (C-0003 1.8, C-0009 1.2), besides its tests. The full gate run is L2 steps 16 to 28.
 
 **Done when.** The verification passes, `steam-service.md` is merged with the stage, the C-0003 change was accepted before the packages were added, recelilious has merged the branch, the status is Done and the session log is updated.
 
@@ -524,4 +565,229 @@ This stage creates no script beyond its tests. The full gate run is L2 steps 16 
 
 **Session log.**
 
-_No sessions yet._
+- 2026-11-21 (first session). C-0003 1.7, which registers ZstdSharp and the QR code generator and names protobuf-net.Core and the LZMA SDK part of SteamKit2, was proposed and accepted by recelilious the same day, with decision D13 (Net.Codecrete.QrCodeGenerator) and the download of six packages; it waits in #32 on #29's branch. Built on the stage branch, PR #33: the state machines of the session, the sign-in flows, the saved sign-in, the gate's steps, chunk verification and the log filter behind internal ports, with fakes and tests (S2.3.1 to S2.3.6, S2.3.11); SteamKit2 4.0.0-Beta.2 with its adapters, the factory, SocketsHttpHandler for every HTTP client and the installation's machine identity (S2.3.1, S2.3.7); the gate page's view model and view with the QR code control (S2.3.9, S2.3.10); the desktop head's Developer section and the device test flavor's Steam gate entry with the app's foreground returns; and [steam-service.md](../steam-service.md) (S2.3.12). recelilious approved an allow list for the trimming warnings of protobuf-net and protobuf-net.Core, which failed the trimmed test app and the iOS build. `eng/trimming/` excuses every warning that the two assemblies give when they are kept whole, as on iOS, in 127 entries by code and method ([repository-checks.md](../repository-checks.md) section 7). The first `ios` run with the list failed on two causes that the trimmed test app does not show, both now fixed. .NET for iOS removes every instance of `ObsoleteAttribute` and of five descriptive attributes of an assembly, which protobuf-net's Reflection.Emit code refers to: two IL2045 entries, which the approval covers. And .NET for iOS sets `PublishTrimmed` only in a target, so the SDK's default that turns off the runtime's switch for `DefaultValueAttribute` never applied, and SteamKit2's 64-bit defaults brought IL2026 inside System.Private.CoreLib; `AppHead.props` now turns the switch off ([ios-app-head.md](../ios-app-head.md) section 12). After #30 merged, the branch was rebased onto `main`, and `eng/release/bundle-components.json` got the texts and file rules of SteamKit2, protobuf-net, ZstdSharp and the QR code generator ([release-engineering.md](../release-engineering.md) section 4). Left: recelilious's decision on the LGPL source offer for SteamKit2; the desktop run and the device check (S2.3.8) by recelilious. Notes for M7.1 and M8.2 are in their briefs. The next session starts from steam-service.md section 15 and the pull request's body.
+- 2026-11-22. recelilious decided how the app offers SteamKit2's source. Releases and the public artifacts of the `ios` job will carry its exact corresponding source, which CI makes from a pinned upstream commit. That needs a change of C-0003 and C-0009, which waits for recelilious's review, and then a CI step. The first `ios` run with both trimming fixes built the main app. The device test flavor failed in the native link instead, on DiskArbitration: SteamKit2's machine-information provider for macOS names that framework, which iOS lacks, and the trimmer keeps the provider. `AppHead.props` now drops the framework from the link ([ios-app-head.md](../ios-app-head.md) section 12). A push run's Ubuntu job failed `ADeclinedApprovalFallsBackToACode` once. The fake authenticator offered its approval only after the flow showed the wait, so a test could answer before the approval existed. It now offers the approval when the session begins, as Steam does. Left: the CI step for SteamKit2's source, then the desktop run and the device check (S2.3.8) by recelilious.
+- 2026-11-23. recelilious accepted C-0003 1.8 and C-0009 1.2 as drafted (#34). The `ios` job now makes the archive of SteamKit2's exact corresponding source with `eng/mac/make-source-archives.sh`. The script checks the pin in `eng/release/bundle-components.json` against the restored package's nuspec and against the release tag 4.0.0-Beta.2. It archives the library, its generators and definitions, and the files of the submodule `Resources/Protobufs` with `git archive`, and the job uploads the archive beside the apps. The notices name the commit and say where the archive is ([release-engineering.md](../release-engineering.md) sections 1, 5 and 6). The `release` workflow of M9.1 attaches it (L9 brief, notes for M9.1). Left: the desktop run and the device check (S2.3.8) by recelilious.
+- 2026-11-23 (fix round 1 of #33). An independent review of #33 (three checkers, three skeptics) found 78 of 106 claims to hold, 25 to hold in part and 2 not to hold, and found defects; this round fixes every one that a skeptic confirmed or found, each with a test that fails without its fix where a test can show it. The Steam password box is now a secure text field on iOS, which steps 17 and 19 check. The session's reconnect limit also holds for connections that drop before the logon's answer and for logoffs by Steam; a sign-out just after a logon can no longer leave the token in the store; a dropped connection during the approval wait falls back to a code on a new connection; chunks are downloaded and processed apart, which also makes a flaky chunk test deterministic; and each logon sends a login ID instead of the device's private IP address. Step 20 now copies the summary before the relaunch of step 21, which clears the sign-in times. recelilious excused the two IL2045 entries of `eng/trimming/` ("Excuse both", 2026-11-23), and kept the `steam-machine-identity` keychain item across sign-outs ("Keep it"), for which a clarification of C-0007 follows before this stage merges. The source archive now holds what SteamKit2's generators need to build, and each of its files exactly as the pinned commit stores it.
+- 2026-11-24. Rebased onto main at `078bbfa`, after #42, which keeps every view template from matching null. The gate page needs that rule: its depot box looks up a template for null when the page first shows, and a probe on the workstation showed that the developer views' templates before #42 would have ended the test flavor there, at step 16. The page joined #42's test of the templates of every page. SteamKit2's generators, SteamLanguageParser and ProtobufGen, built with 0 warnings from the source archive of the `ios` job; the library's own build needs packages that are not on the workstation and was not run.
+- 2026-11-26. recelilious accepted C-0007 1.2 (#50), whose section 3 names the installation's identity in the keychain. Rebased onto main at `bb29223`, after #39, #49 and #50, with one conflict: both sides added a row to `docs/design/README.md`. For the device test package that recelilious asked for, steps 16 to 28 and the desktop run now quote the gate page word for word, as its sources give it. Step 25 says what to do when a manifest has fewer than 10 chunks, since the page downloads at most 10, and step 27 has the tester tick the page's box for a system permission prompt, which the summary reports.
+- 2026-11-27 (fix round 2 of #33). The fix check of round 1 (three checkers, three skeptics) found no high finding and two mediums; this round fixes them and every low, each code fix with a test that fails without it. A sign-in cancelled before its save could still write when the store's gate reached it after the cancel, which made a test fail in about one run in ten under load; the save now checks the cancel once it holds the gate, and the test's steps end cancelled with no write in 300 of 300 runs. A drop that SteamKit2 sees between two polls, a code submitted after a drop and a begin without a connection now end in `NoConnection` like a drop during a poll, so the approval falls back to a code, and QR and a code end with plain words; a job that Steam fails while connected says that Steam could not complete the sign-in, and a sign-out no longer waits for a pending poll. The session trusts a connection only while the client still has it and logs on only on a live one, so a code round right after a drop waits for the new connection, and the gate steps say in plain words when the connection ended. SteamKit2 tasks that a cancel leaves behind are observed, and the chunk download's buffer is its own. The 2026-11-23 entry says that a dropped connection during the approval wait falls back to a code; that held then only for a drop that cancels a pending poll, and since this round it holds for each drop that `steam-service.md` section 15 names. The log filter counts each value's registrations, and the attempt, the token store and the gate's steps each take theirs out when they drop a value, so the saved sign-in leaves the filter at sign-out. A sign-in that replaces one waiting to reconnect connects after the wait, and a chunked body that overruns SteamKit2's buffer is a download failure too, while what no server causes still fails the step with its type. The source archive keeps files in the encoding that the commit stores, and each guard of its self-test fails a planted case. Steps 17 to 27 now say what the page shows and what to record: asterisks in the password box, a third-party keyboard as the device's check of the secure field, the Passwords bar, a code after an approval that did not come, the forms of a depot without a public manifest or a size, the page's own choice of depot, one more relaunch when the first does not resume, and the summary typed from the screen when it cannot be copied, with no screenshot in the record. Two notes for M7.1 say how the log filter's registrations work and that a long session reaches the logoff limit. Left: recelilious's device check S2.3.8 and the desktop run. The next session must know that the steps in #33's body are the brief's, copied word for word.
+- 2026-11-27 (fix round 3 of #33). The fix check of round 2 (three checkers, three skeptics) found no medium or high finding. At recelilious's request for a lighter process, this round fixes the real defects, each with a test that fails without its fix, the device steps and the statements that were false; #33's body lists the rest under Left for later. A gate step whose job SteamKit2 cancels, because the connection ended while the job was out or Steam did not answer within 10 seconds, read "cancelled."; it now says that the connection ended or that Steam did not answer in time. A sign-in that starts during a sign-off, once SteamKit2 has dropped the client, now gets a connection when the sign-off ends instead of waiting until it is cancelled. After a failed save, the attempt's registration of the account name and the token no longer stays in the log filter after sign-out, and a sign-in cancelled before its begin no longer reaches SteamKit2. Round 2's entry says too much in three places: not every code fix of round 2 has a test that fails without it, since #33's Not pinned names those that have none; each attribute guard of the archive's self-test fails a planted case, while `core.autocrlf=false` fails none; and a job that Steam fails while connected ends a QR sign-in or a code round with words that say Steam could not complete the sign-in, while a wait for an approval falls back to a code instead, which comes on a new connection after a drop and on the same one after a timeout. Steps 17, 19, 20, 23 and 27 and the prerequisites now say what to note: the sign-in times of step 17's fallback, which step 19 replaces in the summary; a code that ends with the connection, and how to keep Paneport in the foreground while reading the code; whether the QR code changed while it was shown; a screenshot only with iCloud Photos off; app information that Steam does not give; and a second app as a help. The page's tests show the expected state of each of steps 16 to 28, not the states that only a fallback reaches. Every run of round 2's pushes from `e3ed2e7` to `6629adf` failed the checks job on an address literal in a test, which the personal-data scan finds; the scan now runs before every push. Left: recelilious's device check S2.3.8 and the desktop run.
+- 2026-12-03 (device check S2.3.8, stopped at step 16). Opening the Steam gate page ended the app every time, with run #695's package. SteamKit2's `SteamClient` reads `Process.StartTime` in its constructor, and .NET for iOS throws `PlatformNotSupportedException` there, as both sources show; the device gave no exception text to confirm it. The iOS heads' trimmer now stubs that getter, and the build fails when it did not (`eng/trimming/README.md`). A test compares the stubs with every call of Paneport.Steam and its packages into an API that .NET marks as unsupported on iOS; this was the only one. A developer page that cannot be made now shows the exception's type and frames instead of ending the app. Neither finds code that ahead-of-time compilation misses, which the rerun of S2.3.8 shows. Rebased onto main at `413d34e`. Left: a new package, S2.3.8 from step 16, and the desktop run.
+- 2026-12-03 (desktop run and device check, both by recelilious). **Desktop run**, in two runs on a Debug build: a QR sign-in, then licenses, app information, depot key, manifest code, a manifest of about 200 MB and 10 of 10 chunks verified, probably from `454ae19` (not confirmed; its `src` is that of `ee10e90`); and a sign-in by approval from `9ce045d`, which recelilious reports succeeded, without times. **S2.3.8** with run #805's package of `9ce045d`: recelilious reports every step fine. The page's summary shows Release, Mono, full ahead-of-time compilation with the interpreter off; WebSocket, the sign-in in the keychain; the approval in 11.0 s, 6.8 s of it waiting for the user; about 250 licenses; one Windows depot, no problems; key and code obtained; a manifest of about 2,200 files and 500 MB in 2.4 s; 10 chunks verified, none rejected or failed; no permission prompt, a peak of 210 MB and the thermal state nominal. The rest of steps 16 and 17, steps 18 to 21 with the code, the QR code and the saved sign-in, and step 28 rest on recelilious's report alone. Not recorded: the times of those three sign-ins, step 20's summary, whether the QR code changed, the notes of steps 17 and 19, and Diagnostics' Commit and Version. Figures that could identify a title are rounded. The ten chunks are the smallest of the manifest, so neither run shows a full-size chunk. L2's acceptance runs steps 16 to 28 again and takes the times. Left: nothing in this stage but the rebase, CI and the merge.
+
+## M2.4 Managed exception record
+
+| Field | Value |
+|---|---|
+| Level | Medium |
+| Parent | L2 |
+| Depends on | M2.2, M1.3. Its implementation starts after #24, #33, #37 and #44, an order of work (Decisions needed). |
+| Decisions needed | recelilious decided on 2026-11-26 that the record is a stage of its own, added to the plan after the pull requests then open, with its contract changes drafted first. On 2026-11-27 recelilious accepted the drafts, C-0005 1.1 and C-0010 1.3 ([#55](https://github.com/recelilious/Paneport/pull/55)), and answered the seven questions of their review as recommended: the record's own file, C-0010's new rule for the record only, nothing going on after an unhandled exception, the host's changes for a SIGABRT, one section on Diagnostics (layout A of the design), the page of exception probes, and a log line only for `UnobservedTaskException`. The implementation starts after the pull requests that were open on 2026-11-26, #24, #33, #37 and #44. That is an order of work that recelilious chose, not a dependency. |
+| Size | M |
+| Branch | `feat/m2-4-managed-exception-record` |
+| Design documents | `docs/design/managed-exception-record.md` (new, written in the first session). Updates `docs/design/ios-app-head.md` sections 3, 8, 9 and 13, and `docs/design/signals.md` sections 3 and 5. |
+
+**Goal.** Record a .NET exception that goes unhandled before it ends the app, and show it on Diagnostics at the next launch, beside the host's crash record of the abort that follows.
+- **Why.** Neither flavor has a managed hook for unhandled exceptions. An exception that escapes the UI thread or a managed thread ends the app through `abort()`, and Paneport's only trace is the host's last-resort record, "A fault that the runtime did not handle.", with no exception type and no frame. On Diagnostics a managed exception therefore looks like a native fault, and the phase 0 signal gate asks for no native crashes (C-0012 section 3).
+- **What the record holds.** The exception's type and the type and method names of its frames, with those of its inner exceptions, but never its message (C-0010 section 2).
+- **The app still ends.** No entry point marks an exception handled: after a handled layout or render exception, Avalonia 12.1.4 leaves the screen frozen.
+
+**Scope.**
+
+In:
+
+- **The record (S2.4.1),** in Paneport.Core:
+  - its model;
+  - a writer that never throws. It writes the record synchronously, on the thread that saw the exception, to a file of its own in `Library/Caches/Paneport/`, through a temporary file that is flushed to disk and renamed. Its size stays within 64 KiB, because the writer drops frames when it must;
+  - the rule that an exception which reaches two or three entry points is recorded once. Exceptions are compared by a key that the iOS head gives the recorder, so that the new `ObjCException` objects of an Objective-C exception's round trip count as the first one. A call that finds another thread writing waits for that write, at most 2 seconds;
+  - a flush of the log after the record, bounded in time;
+  - the reader, and the store, which reads the record at launch with the host's record and dismisses both together.
+- **The entry points (S2.4.2, S2.4.3).**
+  - Avalonia's `Dispatcher.UIThread.UnhandledExceptionFilter`, in Paneport.UI, for posted work, layout and rendering on the UI thread, async continuations and input. It leaves `RequestCatch` as it finds it, and nothing subscribes to `UnhandledException`.
+  - `ObjCRuntime.Runtime.MarshalManagedException`, in Paneport.iOS, for exceptions that leave managed code into native code: the head's UIKit overrides, and layout passes that UIKit starts, which never reach the dispatcher's events. It leaves the event's `ExceptionMode` as it is, so the build keeps the default `MarshalManagedExceptionMode`, and C-0009 section 3 does not change.
+  - `AppDomain.CurrentDomain.UnhandledException`, in Paneport.Core, for an exception that ends a managed thread other than the UI thread. It also sees a UI-thread exception after the native boundary, when its Objective-C exception reaches the catch around `UIApplicationMain` or goes uncaught. The record-once rule then skips it, so one UI-thread exception can reach three entry points.
+  - `TaskScheduler.UnobservedTaskException`, for a log line only, with the types of the task's inner exceptions and never their messages. A faulted task that nothing observed is not an unhandled exception, and it does not end the app.
+  - `CompositionRoot.Compose` installs them once the previous run's records are read.
+- **The host's record of an abort (S2.4.4).** A SIGABRT gets a message of its own, in place of "A fault that the runtime did not handle." and "A fault outside the guest path that nothing handled.". Its record is written before the runtime's handler gets the signal, as for the faults that Mono's crash path may end (`signals.md` section 5), and that first record carries the abort's message too. The host does not learn whether a managed exception caused the abort; Diagnostics pairs the two records by their times.
+- **Diagnostics (S2.4.5).** The crash record section shows the managed record together with the host's record of the abort, in one section, layout A of the design, with one Dismiss for both records and the newer record first.
+- **The test flavor (S2.4.6).** A developer page, "Exception probes", for the device check. Each probe but the last ends the app through one entry point, one per tap. The last faults a task that nothing observes, and the app goes on.
+- **Tests.** The sweep's headless probes become UI tests, the record gets unit tests, and the host's record of an abort gets CTest cases (C-0011 section 1).
+
+Out:
+
+- The sweep's other findings, which are not about the record: the app's `DispatcherTimer` ticks that stop silently when they throw, the head's unguarded UIKit overrides, and the signal gate's worker threads.
+- Changing `MarshalManagedExceptionMode` (C-0009 section 3).
+- A record in the desktop head, which has no crash record folder (`ios-app-head.md` section 8).
+- Exporting the record, which comes with the export of the log (C-0004 section 4).
+- CoreCLR (M10.1).
+
+**Read first.**
+
+- C-0001 section 6; C-0005 sections 1, 2 and 4; C-0004 sections 1 and 4; C-0009 section 3; C-0010 section 2; C-0011 section 1; C-0012 sections 3 and 4.
+- `docs/design/managed-exception-record.md`; `docs/design/signals.md` sections 3 and 5; `docs/design/native-host.md` section 8; `docs/design/ios-app-head.md` sections 3, 8 and 9; `docs/design/single-process-wine.md` section 6.
+- The notes below, from the coordinating session's sweep of the Settings crash.
+
+**Deliverables.**
+
+- `src/Paneport.Core/Diagnostics/`, `src/Paneport.Core/Logging/` and `src/Paneport.Core/Storage/`: the record, its writer, reader and store, the log's bounded flush, and the synchronous flushed write of `IFileSystem`. `src/Paneport.Core/ViewModels/DiagnosticsViewModel.cs`.
+- `src/Paneport.UI/`: the dispatcher's entry point and the Diagnostics view.
+- `src/Paneport.iOS/`: the entry point at the native boundary, and the startup.
+- `src/native/host/signals/signal_handler.c`: the abort's message and its first record.
+- `tests/Paneport.Core.Tests/`, `tests/Paneport.UI.Tests/`, `tests/Shared/` (the fake file system's new write) and `tests/native/`.
+- `tests/device/`: the probe page.
+- `docs/design/managed-exception-record.md` with its row in `docs/design/README.md`, and the updates of `ios-app-head.md` and `signals.md`.
+
+**Small stages.**
+
+| ID | Module | Location | Independent check |
+|---|---|---|---|
+| S2.4.1 | The record, its writer and its store | `src/Paneport.Core/Diagnostics/`, `src/Paneport.Core/Logging/`, `src/Paneport.Core/Storage/` | xUnit: a round trip; the limits, also a record at the size bound; a generic exception type without assembly names; the file holds none of a planted message, path or token; malformed files of each kind; an exception that reaches two or three entry points is written once, and two objects with one key give one record; a call that finds the gate held by another thread returns only after the rename or the bound; a file system that fails lets no exception out; the store dismisses both records |
+| S2.4.2 | Dispatcher and thread entry points | `src/Paneport.UI/`, `src/Paneport.Core/` | Headless UI tests: each of the sweep's probes (a posted job, an `async void` event handler, an async command, a queued layout pass, rendering on the UI thread, a tap) writes one record and still escapes; a direct layout pass outside any dispatcher operation and the render thread write none. xUnit: in a child process, a worker thread that throws leaves one record with the entry `thread`; after a collection, a faulted task that nothing observes leaves one log line with the inner exceptions' types and no record |
+| S2.4.3 | Entry point at the native boundary, and startup | `src/Paneport.iOS/`, `tests/Paneport.UI.Tests/` | A source test in the `dotnet` job, as `ViewTemplatesTests` does: it fails, under `src/` and `tests/device/`, on an assignment to `ExceptionMode` or to `RequestCatch`, a call to `SetObserved`, or a subscription to `Dispatcher.UnhandledException`. The `ios` job builds both flavors; the device check |
+| S2.4.4 | The host's record of an abort | `src/native/host/signals/` | CTest: a SIGABRT on an unmarked thread leaves the abort's message, through the last-resort handler and through the default action; with a stand-in runtime handler that does not chain, the first record stays and carries the abort's message; the signal-safe calls check passes unchanged |
+| S2.4.5 | The record on Diagnostics | `src/Paneport.Core/ViewModels/`, `src/Paneport.UI/Views/` | xUnit and headless: the text of each state, the pairing by time, one Dismiss for both records, the newer first |
+| S2.4.6 | Developer page of exception probes | `tests/device/` | The `ios` job builds the test flavor; the device check |
+| S2.4.7 | Managed exception record design document | `docs/design/managed-exception-record.md` | Review: the entry points, the record-once rule, the file and its limits, the abort's record, the pairing, the tests, what stays unverified, and the sources; lychee passes |
+
+**Verification.** All of it runs in CI unless marked as a device check.
+
+| Check | Passes when |
+|---|---|
+| `dotnet` job | The tests of S2.4.1, S2.4.2 and S2.4.5 and the source test of S2.4.3 pass on Windows and Linux, and the format check and the trimmed test app pass. |
+| `native` job | The cases of S2.4.4 pass with `asan-ubsan` and `tsan`. |
+| `runtime` job | Every case passes, and the planted cases fail with their names. Since M4.3 the harness's single mode links the host, so every single-mode case runs the dispatcher's SIGABRT path. |
+| `ios` job | Both flavors build, with the entry point at the native boundary and the probe page; `check-app.sh` passes. |
+| `checks` job | It passes, with the personal-data check over the new tests. |
+| Device check, optional, by recelilious | In the test flavor, each probe but the last ends the app, and the next launch's Diagnostics shows the exception's type, its entry point and the host's record of the abort, and never the probe's message. The last probe leaves a log line and the app goes on. It does not gate the merge; the pull request marks the device behavior "not yet verified on device". |
+
+Scripts this stage creates: none besides the tests and the page of exception probes.
+
+**Done when.** The verification passes, the contract changes were accepted before the code that needs them, `managed-exception-record.md` is merged with the stage, recelilious has merged the branch, the status is Done and the session log is updated.
+
+**Risks and fallbacks.**
+
+- **The native boundary is unverified offline.** The workstation has no iOS packs and no device. If .NET for iOS does not raise `MarshalManagedException` on a path, an exception there most likely still reaches `AppDomain.UnhandledException`, which records it with the entry `thread`; only if neither is raised does it leave only the host's record. The device check shows which path, and the fallback is a catch-all in the head's own UIKit overrides that writes the record.
+- **Frame names under full AOT.** If Mono's full ahead-of-time build gives no method names for the frames, the record keeps the exception's type and counts the unnamed frames. The device check shows it.
+- **A record without an abort.** An exception that crossed into native code and was caught there leaves a record although the app went on. Diagnostics then says that the run recorded the exception, not that the exception ended the run, and a later exception replaces the record. When Mono's handler does not chain, the first record of S2.4.4 still pairs with the managed record, and Diagnostics says that the run ended after the exception.
+- **A dying process.** Out of memory, the record is not written, and neither is it when the system kills the app during the write. The write's cost is not measured; it is expected to take milliseconds before the app ends, and the log's flush takes at most one second.
+
+**Hands over to.**
+
+- L2: when the managed record was written, the record of a signal gate run that the app's end cut short tells a native crash from an unhandled managed exception (C-0012 section 3).
+- The stage that exports the log (C-0004 section 4): the record goes with it.
+- M10.1: CoreCLR handles unhandled exceptions without Mono's chain to the last-resort handler, so the entry points and the abort's record are checked again on CoreCLR.
+
+**Notes from earlier stages.**
+
+The design's section 2 records the sweep's findings on exceptions that these notes rely on.
+
+- M1.3 ([L1 brief](L1-app-on-iphone.md), session log of 2026-11-24, review of #42; the coordinating session's sweep of `main` at `24908f0`): in Avalonia 12.1.4, `Dispatcher.UnhandledExceptionFilter` runs before the stack unwinds only for `Dispatcher.Send`, which carries input. For posted work, layout and UI-thread rendering through `MediaContext` and async continuations among it, `DispatcherOperation.InvokeCore` raises it from its catch block, after the throwing frames have unwound. The exception's own stack trace keeps the throw site's methods either way.
+- M1.3 ([L1 brief](L1-app-on-iphone.md), session log of 2026-11-24, review of #42): a layout pass outside any dispatcher operation never raises the dispatcher's events. Examples are the platform's resize pass (`TopLevel.HandleResized`, which `LayoutSubviews` starts) and a test's direct `UpdateLayout`. A direct pass inside a posted job, or inside input, reaches the filter through that job. On iOS such an exception surfaces only at the UIKit boundary, as one from the head's UIKit overrides does, so the entry point at the native boundary is required.
+- M1.3 ([L1 brief](L1-app-on-iphone.md), session log of 2026-11-24, review of #42): an input exception reaches the filter during `Dispatcher.Send` and then the UIKit boundary, so the same exception must be recorded once. `FileLog.Write` only queues its line, so the record is written synchronously.
+- M1.3 ([L1 brief](L1-app-on-iphone.md), session log of 2026-11-24, review of #42): Avalonia catches exceptions on its render thread and logs them ("Exception in render loop", "Exception when rendering"), so they reach the log through `AvaloniaLogForwarder` and never a hook; the sweep's skeptic probed this. `InvokeAsync` callbacks and `DispatcherTimer` ticks fault their task and never reach the hook, and the exception of every dispatcher operation also reaches `TaskScheduler.UnobservedTaskException` after a collection.
+- M1.3 ([L1 brief](L1-app-on-iphone.md), session log of 2026-11-24, review of #42): after one handled measure exception, queued layout stops, and with the single top level of the iOS shell the whole screen freezes. After one handled render exception, nothing renders again in any top level.
+- M1.3 ([L1 brief](L1-app-on-iphone.md), session log of 2026-11-24, review of #42): today the record of a managed abort is the host's last-resort record: SIGABRT, code 0 or `SI_USER`, address 0, "A fault that the runtime did not handle.". An `AppDomain.UnhandledException` handler is only notified, with `IsTerminating` true, and cannot keep the process alive (a probe on CoreCLR). That the app ends in `abort()`, and that Mono chains the SIGABRT to the last-resort handler, are reasoned from sources, not run.
+
+**Session log.**
+
+- **2026-11-26 (UTC), first session (phase A).** The session wrote the stage's plan, its design and its contract drafts. Both dependencies, M2.2 (#27) and M1.3 (#21), are Done.
+  - **Where the work is.**
+    - This plan change: branch `docs/m2-4-managed-exception-record`, pull request [#51](https://github.com/recelilious/Paneport/pull/51).
+    - The design: `docs/m2-4-managed-exception-design`, pull request [#52](https://github.com/recelilious/Paneport/pull/52).
+    - The contract drafts: the local branch `contract/m2-4-managed-exception-record`, not pushed (C-0012 section 2).
+  - **The parent.** L2, as the coordinating session proposed, because its signal gate must tell a native crash from a managed abort. The session found no stronger reason for another parent: L1's pull request was open with its scope set, and no other Large stage needs the record first.
+  - **The design** is `managed-exception-record.md`, in #52.
+    - Four entry points: Avalonia's dispatcher filter, `MarshalManagedException`, `AppDomain.UnhandledException`, and `UnobservedTaskException` for a log line only.
+    - One recorder, which writes each exception once.
+    - The record's own file, `managed-exception.json`, beside `crash-record.bin`. It was chosen over a host function with a flag, because it survives whatever the signal chain does, and leaves the host's interface and record as they are.
+    - Type and method names only, through `DiagnosticMethodInfo`.
+    - In the host, a message of its own for a SIGABRT, whose record is written first.
+    - At the next launch, the two records pair when the host's comes within 10 seconds after the managed one.
+  - **The contract drafts.**
+    - C-0005 1.1, section 2: an unhandled .NET exception leaves a managed exception record of its own beside the host's crash record, and the app reads both at the next launch.
+    - C-0010 1.3, section 2: what that record may hold, and that nothing goes on after an unhandled exception.
+    - C-0004, C-0011 and C-0012 need no change. The record is a crash record in the folder that C-0004 section 4 names. Its tests fit the levels of C-0011 section 1. The signal gate's criteria stay as they are, and its evidence tells a managed abort from a native crash.
+    - The build keeps the default `MarshalManagedExceptionMode`, so C-0009 section 3 does not change either.
+  - **Checked.**
+    - The personal-data scan found nothing.
+    - Microsoft's guide to exception marshaling confirms the default mode, `ThrowObjectiveCException`, and that a handler may change the mode. This design does not change it.
+    - The rest of the native boundary stays unverified until the device check (the design's section 12).
+  - **Left.**
+    - recelilious reviews the drafts and chooses the layout on Diagnostics (the design's section 9), through the coordinating session. recelilious also answers the questions that the drafts do not settle: the host's changes for a SIGABRT, the page of exception probes, and a log line only for `UnobservedTaskException`.
+    - Then the drafts are accepted and pushed, and the design takes in the answers.
+    - Phase B, the implementation, starts after the pull requests that were open on 2026-11-26, #24, #33, #37 and #44. This entry first named the pull requests of M4.3, M8.3 and M2.3; review round 1 corrected it (next entry).
+- **2026-11-26 (UTC), second session (review round 1 of #51 and #52).** The coordinating session's review found one medium and twenty-six lows. The session fixed each of them, and rebased both pull requests onto `main` at `bb29223`.
+  - **The medium,** in the design: the record-once rule lost the first cause when an Objective-C exception makes a round trip through managed code. The recorder now compares exceptions by a key that the iOS head gives it: the native handle of an `ObjCException`'s `NSException`.
+  - **The design** (#52) also takes in the lows:
+    - a bounded wait for a call that finds another thread writing;
+    - the main thread's routes to `AppDomain.UnhandledException`, and what each handler may do;
+    - the term "unhandled exception", which a faulted task is not;
+    - generic types named without assembly names, and a size bound that drops frames;
+    - the first record of a SIGABRT with the abort's message, and Wine's fatal aborts since M4.3;
+    - one Dismiss and the newer record first in every layout, with texts for the unpaired case and for the main thread's unhandled-exception event;
+    - the inner exceptions' types in the line of `UnobservedTaskException`;
+    - the sweep's findings in its section 2, the sections that wait for recelilious's answers, and its sources.
+  - **This brief** takes in these lows:
+    - the questions that the drafts do not settle, in Decisions needed and in the status;
+    - the wait for the pull requests open on 2026-11-26, an order of work, which no longer names M4.3, whose #39 merged on 2026-11-26;
+    - a source test of the rules of the design's section 4 in the `dotnet` job, the cases of the thread and task entry points, and the `runtime` job;
+    - the folders `Storage/` and `tests/Shared/`, and the notes cited to M1.3 without the sweep's finding IDs;
+    - for L2, step 13's relaunch before Dismiss, and a proposed tap of each probe in integration step 4.
+  - **The drafts,** still local: C-0010 1.3 defines "unhandled exception" and says what "file name" means. C-0005 1.1 is unchanged. Both are rebased onto `bb29223`.
+  - **Not read.** This session did not read the sources of .NET for iOS or Mono. The design takes the native paths from the review, and its section 12 keeps them unverified.
+  - **Left.** The coordinating session checks the round and puts the drafts and the seven questions to recelilious.
+- **2026-11-27 (UTC), third session (the answers).** Through the coordinating session, recelilious accepted C-0005 1.1 and C-0010 1.3 and answered the seven questions of their review as recommended.
+  - **Where the work is.** The contract pull request is [#55](https://github.com/recelilious/Paneport/pull/55). The design (#52) now states the seven choices and keeps only layout A on Diagnostics. This brief records the answers, drops the marks of scope that waited for them, and sets the status.
+  - **Left.** Phase B, the implementation, starts after #24, #33 and #37 have merged; #44 has merged. Its first session sets S2.4.7 to Done once #52 has merged.
+
+## M2.5 Simulator walk
+
+| Field | Value |
+|---|---|
+| Level | Medium |
+| Parent | L2 |
+| Depends on | M1.3 |
+| Decisions needed | None. recelilious agreed to the walk on 2026-12-03 and accepted C-0011 1.6 for it (#61). |
+| Size | S |
+| Branch | `feat/m2-5-simulator-walk` |
+| Design documents | Updates `docs/design/ios-app-head.md` section 10, `docs/design/native-host.md` section 10 and `docs/design/repository-checks.md` section 6. |
+
+**Goal.** Find in CI, before a device run, a page of the device test flavor that does not open (C-0011 section 4).
+
+**Scope.**
+
+In: a simulator build of the host and of the test flavor; the walk inside the test flavor; its runner with planted pages; the steps of the `ios` job.
+
+Out: the main app, which has the same pages but no walk; pages that only another page opens, such as a title's details; starting a gate, except the Overlay gate, whose page starts it when it opens; anything that needs ahead-of-time compilation, signing with entitlements, or the Wine and FEX runtime.
+
+**Small stages.**
+
+| ID | Module | Location | Independent check |
+|---|---|---|---|
+| S2.5.1 | Simulator builds of the host and the test flavor | `eng/cmake/ios.cmake`, `src/native/CMakePresets.json`, `tests/device/`, `src/Paneport.iOS/AppHead.props` | The `ios` job builds both after its other steps, and one locked restore covers both runtime identifiers. |
+| S2.5.2 | The page walk | `tests/device/` | The walk's lines in the `ios` job's log. |
+| S2.5.3 | The runner and the steps of the `ios` job | `eng/mac/walk-pages.sh`, `.github/workflows/ci.yml` | Six planted pages each fail the walk and are named: a load error, a page whose creation throws, a missing view template, an exception in a layout pass, an early end with exit status 0, and a blocked UI thread. |
+
+**Verification.** The `ios` job passes with the walk's lines in its log and the planted pages' outcomes before them.
+
+**Done when.** The verification passes, the documents are updated, the branch is merged, the status is Done and the session log is updated.
+
+**Notes for later stages.** A page added to `ShellViewModel.Sections` or to the developer menu is walked without a change to the walk. A page that fails in the walk is a finding for the stage that owns the page.
+
+**Session log.**
+
+- **2026-12-03 (UTC), first session.** The session built the stage on a throwaway branch, `ci/m2-5-probe`, and then moved it to the stage branch.
+  - **The runner.** Under Xcode 27.1 the image has the iOS runtimes 27.0 and 27.2 with an iPhone 18 Pro, and 27.1 with an iPhone Duo only. The runner takes the newest runtime that is not newer than the SDK and has an iPhone that Paneport supports: today an iPhone 18 Pro with iOS 27.0. It downloads none.
+  - **No ahead-of-time compilation.** .NET for iOS compiles a Release build for `iossimulator-arm64` ahead of time by default, which took 7.5 minutes. With Mono's interpreter and without IL stripping the build takes one minute.
+  - **Signatures.** The first app was ended at its launch with an invalid code signature, because the build strips the runtime's libraries after their linker signed them. The runner signs the app ad hoc, and no signature holds entitlements.
+  - **The probe run** [47069829920](https://github.com/recelilious/Paneport/actions/runs/47069829920): the five planted pages failed as they must, and the nine pages of the flavor passed in 26 seconds. Booting took 92 seconds, installing 172 and the planted pages 138, of which the first launch took 82.
+  - **The keychain.** The Steam gate page reads the keychain when it is made. Without entitlements the simulator's keychain answered `MissingEntitlement` to a read and to a write. The build now puts `tests/device/Simulator.entitlements.plist` into the section `__TEXT,__entitlements` of its executable, where the simulator reads what an app declares, and no signature holds it. In the probe run [47075247089](https://github.com/recelilious/Paneport/actions/runs/47075247089) a read and a write then worked with iOS 27.0 and 27.2.
+  - **An early boot does not pay.** In one job of the probe run 47075247089 the simulated iPhone was booted at the job's start. Its first boot then took seconds of the walk's step, which needed 1.5 minutes instead of 6 to 7.5, but the bootstrap step of that job took 5 minutes instead of half a minute, probably because of the load of that first boot. In this one measurement the whole job took 8 minutes 16 seconds, against 7 minutes 48 without the early boot, so the runner boots the device at the walk.
+  - **The stack.** The stage was first built on #33 and then moved onto L3's branch (#62), so that the walk opens the Steam gate, Overlay gate, JIT setup and JIT self-test pages.
+  - **The first run of the pull request** [47080097182](https://github.com/recelilious/Paneport/actions/runs/47080097182) (#877): six planted pages failed as they must, 12 of 13 pages passed, among them the Steam gate, JIT setup and JIT self-test pages, and the Overlay gate's page failed with "its view was not laid out". Opening that page starts its run, which hides the shell, so the walk could never see the page. The walk now lets that run start, judges the overlay and its status, and ends it with Done.
+  - **The review** at 0feb70f had two medium and two low findings. The fixes are the Overlay gate's run, a limit for the page that blocks the UI thread that counts from its opening, a failure of the Signal gate page whose dispatcher was not checked, and a failure of a walk that opened no page of the developer menu.
+  - **Left.** The merge, which needs the `ios` job with this walk green.
+- **2026-12-03 (UTC), the walk's lines in a file.** Branch `fix/page-walk-early-end`. After #67, the planted early-end check failed on `main` in run [47157572431](https://github.com/recelilious/Paneport/actions/runs/47157572431) (#929, `ios` job 144444941339) and in run 47159853968 (#934). Both said "the app ended before the final line; the last page opened: none" instead of "Planted early-end".
+  - **The cause.** The walk prints `opening <page>` to standard output, without a buffer, before it opens the page. The shell logs "Opened PlantedPageViewModel." after that, and only then does the page's load call `Environment.Exit(0)`. Run #929's log has that line, but the app's output that `simctl launch --console` passed on held only simctl's own line with the process id. So the line reached the app's standard output and was lost between the app and simctl when the app ended quickly with status 0. A crash, as in the layout-throw plant, takes long enough for the line to get through. #67 did not change the planted path. All four runs from #917 to #934 ran on the same image (`xcode-27-arm64` 20261123.0387.2, iOS 27.0), and the two that failed were slower: layout-throw took 24 and 14 seconds instead of 7 and 8, and the next app took about 9 seconds to start. The crash report printed with the failure was most likely layout-throw's, which came after the early-end launch began.
+  - **The fix.** The walk also writes each line to `Library/Caches/Paneport/page-walk.txt` before it prints it, through a `FileStream` without a buffer, so the line is in the kernel when the call returns. `eng/mac/walk-pages.sh` deletes the file before each launch, takes its verdict from it, and reads a missing file as a walk that wrote no line. When the walk cannot write the file, it prints why, and the runner fails the launch with that reason. The review of #68 replaced a first version, which called `open` and `write` of `/usr/lib/libc.dylib` through P/Invoke, because nothing showed that the path resolves in the simulator. The end of simctl still means that the app ended. It also prints the launch's time and each crash report's time.

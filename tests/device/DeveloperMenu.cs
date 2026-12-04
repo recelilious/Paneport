@@ -2,9 +2,12 @@
 // SPDX-License-Identifier: MIT
 
 using Avalonia;
-using Paneport.Core;
+using Foundation;
+using Paneport.Core.Gates;
+using Paneport.Core.Storage;
 using Paneport.Core.ViewModels;
 using Paneport.DeviceTest;
+using Paneport.Steam;
 
 namespace Paneport.IOS;
 
@@ -13,40 +16,114 @@ namespace Paneport.IOS;
 // root without this file, so it has no Developer section.
 internal static partial class CompositionRoot
 {
-    static partial void AddDeveloperMenu(AppServices services, ref Func<INavigator, PageViewModel>? developerPage)
+    // The name under which Steam lists the gate's sign-ins: fixed text, never the device's name.
+    private const string SteamDeviceName = "Paneport (iPhone)";
+
+    // Where the gate page says the saved sign-in is kept: M1.3's keychain token store.
+    private const string SteamTokenKept = "in the keychain";
+
+    static partial void AddDeveloperMenu(DeveloperContext context, ref Func<INavigator, PageViewModel>? developerPage)
     {
+        var services = context.Services;
+        var log = services.Log;
+        var signalGateRecords = new SignalGateRecordStore(context.CachesFolder, new PhysicalFileSystem(), log);
         if (Application.Current is { } application)
         {
             DeveloperViews.Register(application);
+            PageWalk.StartIfAsked(application, context.CachesFolder, signalGateRecords, log);
         }
 
-        var log = services.Log;
         var keychain = new KeychainItemStore();
 
         // One signal gate page for the life of the app: a run outlives the page that started it,
         // so the page opened next shows that run, its Stop and its verdict, instead of a new page
         // that cannot reach it (signals.md section 9).
-        var signalGate = new SignalGateViewModel(services.Diagnostics.CrashChaining, log);
-        developerPage = navigator => new DeveloperMenuViewModel(
-            navigator,
-            [
-                new DeveloperEntry(
-                    "Interface conformance",
-                    "Compares every struct of the host interface between the host and Paneport.Interop (C-0005 section 5).",
-                    () => DeveloperTools.InterfaceConformance(log)),
-                new DeveloperEntry(
-                    "Token store",
-                    "Writes, reads and deletes a test item in the keychain, under a key that is never the sign-in's.",
-                    () => DeveloperTools.TokenStore(keychain, log)),
-                new DeveloperEntry(
-                    "Crash record",
-                    "Writes a crash record marked as a test, which Diagnostics shows after the next launch.",
-                    () => DeveloperTools.CrashRecord(log)),
-                new DeveloperEntry(
-                    "Signal gate",
-                    "Runs the signal dispatcher's stress test for four hours, or for ten minutes, and gives the verdict of L2 step 13.",
-                    () => signalGate),
-            ],
-            log);
+        var signalGate = new SignalGateViewModel(
+            services.Diagnostics.CrashChaining, services.Diagnostics.Build, signalGateRecords, log);
+
+        // The Steam service starts with the Steam gate page's first opening, never at launch, and
+        // follows the app's returns to the foreground from then on (steam-service.md). One page for
+        // the life of the app keeps its results and its summary when the tester looks elsewhere.
+        var steam = new Lazy<SteamServices>(() =>
+        {
+            var created = SteamServices.Create(new SteamServiceOptions
+            {
+                Log = log,
+                Tokens = services.Tokens,
+                DeviceName = SteamDeviceName,
+                DownloadsFolder = context.DownloadsFolder,
+                MachineIdentity = MachineIdentity.LoadOrCreateAsync(keychain, CancellationToken.None).GetAwaiter().GetResult(),
+            });
+            context.Lifecycle.EnteredForeground += (_, _) => created.Service.NotifyForegroundReturned();
+            return created;
+        });
+        var steamGate = new Lazy<SteamGateViewModel>(() => new SteamGateViewModel(
+            steam.Value.Service,
+            steam.Value.Gate,
+            SteamTokenKept,
+            services.Diagnostics.Build,
+            services.Diagnostics.Memory,
+            new AvaloniaUiDispatcher(),
+            log));
+
+        // One console for the life of the app, made at launch: it follows the host's lines from the start,
+        // and its output and summary stay when the tester looks elsewhere (S4.0.3).
+        var lateNavigator = new LateNavigator();
+        var console = new ConsoleViewModel(
+            new GuestSession(NSBundle.MainBundle.BundlePath, context.PrefixFolder, context.PrefixInstall),
+            services,
+            lateNavigator,
+            TimeProvider.System,
+            new AvaloniaUiDispatcher());
+
+        developerPage = navigator =>
+        {
+            lateNavigator.Shell = navigator;
+            return new DeveloperMenuViewModel(
+                navigator,
+                [
+                    new DeveloperEntry(
+                        "Console",
+                        "Runs a Windows test program in the launch's one session and shows its output, for L4.",
+                        () => console),
+                    new DeveloperEntry(
+                        "Interface conformance",
+                        "Compares every struct of the host interface between the host and Paneport.Interop (C-0005 section 5).",
+                        () => DeveloperTools.InterfaceConformance(log)),
+                    new DeveloperEntry(
+                        "Token store",
+                        "Writes, reads and deletes a test item in the keychain, under a key that is never the sign-in's.",
+                        () => DeveloperTools.TokenStore(keychain, log)),
+                    new DeveloperEntry(
+                        "Crash record",
+                        "Writes a crash record marked as a test, which Diagnostics shows after the next launch.",
+                        () => DeveloperTools.CrashRecord(log)),
+                    new DeveloperEntry(
+                        "JIT setup",
+                        "Opens the main app's JIT setup screen, which the Settings page opens too.",
+                        () => new JitSetupViewModel(services.Jit, services.Diagnostics.Device, services.Diagnostics.Memory, log)),
+                    new DeveloperEntry(
+                        "JIT pool layout",
+                        "Runs the layout probes P1 to P3 on the JIT code pool and logs the address map, for the L4 evidence.",
+                        () => DeveloperTools.JitLayout(services.Host, log)),
+                    new DeveloperEntry(
+                        "JIT self-test",
+                        "Runs a routine of the host's own from the first page of each region of the JIT code pool, once JIT is enabled.",
+                        () => DeveloperTools.JitSelfTest(log)),
+                    new DeveloperEntry(
+                        "Signal gate",
+                        "Runs the signal dispatcher's stress test for four hours, or for ten minutes, and gives the verdict of L2 step 13.",
+                        () => signalGate),
+                    new DeveloperEntry(
+                        "Steam gate",
+                        "Signs in to Steam by approval, by code or by QR code, then reads licenses and app information, gets a depot key and a manifest request code, and downloads a manifest and verified chunks (L2 steps 16 to 28).",
+                        () => steamGate.Value),
+                    new DeveloperEntry(
+                        "Overlay gate",
+                        "Shows a moving test pattern with an Avalonia overlay over it, for the blend, touch and frame-rate checks of L2 steps 3 to 10.",
+                        () => new OverlayGateViewModel(log)),
+                ],
+                log);
+        };
     }
 }

@@ -6,7 +6,9 @@ using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Layout;
 using Avalonia.Media;
+using Paneport.Core.ViewModels;
 using Paneport.UI;
+using Paneport.UI.Views;
 
 namespace Paneport.DeviceTest;
 
@@ -23,6 +25,10 @@ internal static class DeveloperViews
         application.DataTemplates.Add(ViewTemplates.For<DeveloperMenuViewModel>(Menu));
         application.DataTemplates.Add(ViewTemplates.For<DeveloperToolViewModel>(Tool));
         application.DataTemplates.Add(ViewTemplates.For<SignalGateViewModel>(SignalGatePage));
+        application.DataTemplates.Add(ViewTemplates.For<OverlayGateViewModel>(OverlayGatePageView.Build));
+
+        // The console's view is in Paneport.UI, but App.axaml leaves it out, so the main app has no console.
+        application.DataTemplates.Add(ViewTemplates.For<ConsoleViewModel>(_ => new ConsolePage()));
     }
 
     private static ScrollViewer Menu(DeveloperMenuViewModel menu)

@@ -3,8 +3,8 @@
 | Field | Value |
 |---|---|
 | Status | Accepted |
-| Version | 1.1 |
-| Date | 2026-11-23 |
+| Version | 1.2 |
+| Date | 2026-11-30 |
 | Owner | recelilious |
 
 This contract defines how Paneport obtains executable memory for the x86 translator on iPhone 17 and 18 class devices running iOS 26 or 27. The facts behind it are collected in [ios_platform_constraints.md](../research/ios_platform_constraints.md) and [process_and_memory_model.md](../research/process_and_memory_model.md).
@@ -43,11 +43,11 @@ The pool is requested after the user has chosen a game, because each process run
    - "debugger attached now", from the process's traced flag `P_TRACED`, read with `sysctl`.
 2. **Ask for JIT.** When the user starts a game, the app opens StikDebug with `stikdebug://enable-jit`, naming StikDebug's built-in script `universal.js` and passing the app's bundle identifier and process identifier (section 1). The Trusted Execution Monitor is active on every target device, so the request always names the script. The host treats an attached debugger as the broker only if this launch opened that URL and `P_TRACED` became set afterwards. Any other debugger, such as Xcode's, is foreign: the state stays `not_debugged` and the host never executes `brk #0xf00d`. No Wine session can start before the state is `ready`.
 3. **Request the pool.** When the broker attaches, the state becomes `debugger_attached` and .NET receives a state-change event. .NET then calls `pp_jit_request_pool` with the size from section 4, and the state becomes `requesting`. The host executes `brk #0xf00d`, for commands 1 and 0, only in the `requesting` state and only while a debugger is attached now. It sends command 1 with a NULL address for each region until the pool is complete.
-4. **Map it.** For every region the host keeps the executable view and creates a writable alias. The translator writes code only through the alias and runs it only through the executable view, so no mapping is ever both writable and executable.
+4. **Map it.** For every region the host keeps the executable view and creates a writable alias. The Wine fork's memory manager is the only writer: it writes the translator's code and the native code sections of PE images only through the alias, and code runs only from the executable view, so no mapping is ever both writable and executable.
 5. **Detach.** The host sends command 0, and the broker script detaches the debugger. When command 0 returns, the state becomes `waiting_detach`, and the host waits until `P_TRACED` is clear.
 6. **Verify.** With no debugger attached, the host writes a small test routine through the alias into the first page, the last page and one page in every 16 MiB of each region, and runs it from the executable view under the dispatcher's JIT probe route (C-0005 section 4). Any fault means authorization failed.
-7. **Hand over.** The host passes the regions to the translator through the Wine bridge (C-0005 section 3). The translator allocates executable memory only from these regions and refuses any other executable allocation.
-8. **No growth.** The pool is fixed for the life of the process. If the translator's code cache fills up, it evicts and recompiles inside the pool. The host never asks for more memory after the session has started.
+7. **Hand over.** The host passes the regions to the Wine fork through the Wine bridge (C-0005 section 3). The fork's memory manager allocates every range that runs native code from these regions: the translator's code buffers and the PE images of native machine types, which its loader places there. It gives no other memory execute permission and refuses an executable allocation that the regions cannot serve. Ranges of a region that hold no native code, such as an image's data sections, may be replaced by ordinary memory.
+8. **No growth.** The pool is fixed for the life of the process. If the translator's code cache fills up, it evicts and recompiles inside the pool. The host never asks for more memory after the session has started. A PE image that does not fit fails to load. The fork keeps a part of the pool for images, so that the translator's code cache cannot starve the loader.
 
 Timeouts: if the pool is not complete within 60 seconds of entering `requesting`, or the debugger has not detached within 30 seconds of command 0, the state becomes `failed`.
 
@@ -98,3 +98,4 @@ Leaving `failed` always needs a relaunch.
 | 0.1 | 2026-10-28 | First draft |
 | 1.0 | 2026-10-28 | Accepted by recelilious |
 | 1.1 | 2026-11-23 | Accepted by recelilious, together with C-0003 1.9, C-0004 1.2, C-0009 1.3 and C-0010 1.2. Comes from stage M3.1: StikJIT's `INTEGRATION.md` documents the app's side of the convention and the URL, but not the interface that a broker script uses, and recelilious decided on 2026-11-23 that Paneport names StikDebug's built-in `universal.js` in its request and writes no script of its own. Sections 1, 2 and 3 say so, and section 7 states what Paneport no longer guarantees about the script. |
+| 1.2 | 2026-11-30 | Accepted by recelilious, together with C-0005 1.2. Comes from stage M4.4. Section 3 steps 4, 7 and 8: the Wine fork's memory manager allocates from the pool both the translator's code and the native code of PE images, and is the only writer of the pool; ranges without native code may be replaced by ordinary memory; a part of the pool is kept for images. |

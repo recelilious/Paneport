@@ -1,0 +1,73 @@
+// SPDX-FileCopyrightText: 2026 recelilious and the Paneport contributors
+// SPDX-License-Identifier: MIT
+
+// The functions that the fake Wine fork of fake_wine_fork.c exports, which the session tests
+// find with dlsym, as the host finds the fork's.
+
+#ifndef PANEPORT_TESTS_FAKE_WINE_FORK_EXPORTS_H
+#define PANEPORT_TESTS_FAKE_WINE_FORK_EXPORTS_H
+
+#include <stdint.h>
+
+#include "paneport/wine_bridge.h"
+#include "wine/paneport.h"
+
+// The entry points, under the names of the fork's header, which follow Wine's __wine_ prefix
+// for its exports; .clang-tidy allows these five reserved names.
+int32_t __wine_paneport_session_start(const pp_wine_bridge_t *bridge,
+                                      const struct wine_paneport_session *session);
+int32_t __wine_paneport_session_stop(void);
+int32_t __wine_paneport_process_launch(const struct wine_paneport_launch *launch);
+int32_t __wine_paneport_process_terminate(uint64_t process, uint32_t exit_code);
+int32_t __wine_paneport_process_query(uint64_t process, struct wine_paneport_process_state *state);
+
+// 1 when the bridge that the fake received is complete and of this version, else 0.
+int fake_fork_bridge_ok(void);
+
+// The stack size of the thread that the host created for the fake's server, in KiB.
+int fake_fork_server_stack_kib(void);
+
+// How often the host called the fake's launch.
+int fake_fork_launches(void);
+
+// What the bridge's start_thread returned when the fake's stop asked for a thread in the mode
+// late_thread, or 1 while the stop has not run.
+int fake_fork_late_thread_status(void);
+
+// Waits up to a minute until the fake waits at the gate of the modes launch_hold_reported and
+// late_sigsegv; 1 when it does, else 0.
+int fake_fork_reached_gate(void);
+
+// Opens the fake's gate, and returns 1.
+int fake_fork_open_gate(void);
+
+// Copies up to capacity of the pool regions that the bridge's get_jit_pool gave the fake at the
+// session's start, and returns their number as the bridge reported it, or -1 when the call
+// failed.
+int fake_fork_pool_copy(pp_wine_jit_region_t *regions, uint32_t capacity);
+
+// What the session named of the runtime's folders: "layout=<n> pe=<folder> unix=<folder>
+// nls=<folder>", with - for a folder that was not given.
+const char *fake_fork_session_report(void);
+
+// What the session's environment held of USER: "count=<number of USER entries> value=<the last>",
+// with - for no value.
+const char *fake_fork_user_report(void);
+
+// 1 when get_jit_pool refuses a NULL count and NULL regions with a capacity, and reports the
+// pool's number of regions to an array that holds none; else 0.
+int fake_fork_pool_argument_checks(void);
+
+// Registers the fake's display handler through the bridge's set_display_handler, and returns its
+// status. The handler records every call, as fake_fork_display_report tells.
+int fake_fork_display_register(void);
+
+// What the display handler heard, one entry for each call, as text: "attached=<0 or 1>
+// size=<width>x<height> scale=<scale> rate=<rate> layer=<pointer> serial=<serial> same=<1 when
+// get_display inside the handler read the same display, else 0>;".
+const char *fake_fork_display_report(void);
+
+// Reads the display with the bridge's get_display, and returns its status.
+int fake_fork_display_read(pp_wine_display_t *display);
+
+#endif // PANEPORT_TESTS_FAKE_WINE_FORK_EXPORTS_H

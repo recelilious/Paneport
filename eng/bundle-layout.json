@@ -1,0 +1,222 @@
+{
+  "version": 1,
+  "note": "What a built app must hold (C-0009 section 4), read by tools/CheckBundle.cs. An entry with \"required\": false is checked when the app holds it and not missed when it does not; the stage that brings its piece sets it to true. tools/README.md describes every key.",
+  "frameworks": [
+    {
+      "name": "paneport_host.framework",
+      "required": true
+    },
+    {
+      "name": "wine_ntdll.framework",
+      "required": true,
+      "note": "The Unix libraries of the Wine fork, one framework each (C-0009 section 4, runtime-ios.md section 2). eng/mac/package-wine-frameworks.sh makes them."
+    },
+    {
+      "name": "wine_wineserver.framework",
+      "required": true
+    },
+    {
+      "name": "wine_win32u.framework",
+      "required": true
+    },
+    {
+      "name": "wine_ws2_32.framework",
+      "required": true
+    },
+    {
+      "name": "wine_wineios.framework",
+      "required": true,
+      "note": "The display driver of single-process mode (S5.1.1, docs/design/display-driver.md)."
+    },
+    {
+      "name": "libSkiaSharp.framework",
+      "required": false,
+      "note": "SkiaSharp.NativeAssets.iOS; the first build in CI that holds it sets this to true."
+    },
+    {
+      "name": "libHarfBuzzSharp.framework",
+      "required": false,
+      "note": "HarfBuzzSharp.NativeAssets.iOS; the first build in CI that holds it sets this to true."
+    }
+  ],
+  "peFolders": [
+    {
+      "path": "wine/aarch64-windows",
+      "machines": ["0xAA64", "0xA64E", "0xA641", "0x8664"],
+      "required": true,
+      "requiredModules": [
+        "ntdll.dll",
+        "kernel32.dll",
+        "kernelbase.dll",
+        "win32u.dll",
+        "ws2_32.dll",
+        "wineios.drv",
+        "ucrtbase.dll",
+        "libarm64ecfex.dll"
+      ],
+      "note": "Wine's 64-bit modules are ARM64X files (0xA64E), its programs plain ARM64 (0xAA64), and the ARM64EC images, FEX's module among them, carry 0x8664 or 0xA641. There is no wine/arm64ec-windows/ (C-0009 section 4, 1.5)."
+    },
+    {
+      "path": "wine/i386-windows",
+      "machines": ["0x014C"],
+      "required": false,
+      "requiredModules": []
+    }
+  ],
+  "requiredFiles": [
+    "compat/ios-builds.json",
+    "wine/nls/locale.nls",
+    "wine/nls/l_intl.nls",
+    "wine/nls/sortdefault.nls"
+  ],
+  "testPrograms": {
+    "folder": "test-programs",
+    "sums": "SHA256SUMS",
+    "machines": ["0x8664"],
+    "names": [
+      "checksum.exe",
+      "console.exe",
+      "cpu_features.exe",
+      "file_io.exe",
+      "pool.exe",
+      "seh.exe",
+      "shared_data.exe",
+      "threads.exe",
+      "window.exe"
+    ]
+  },
+  "prefixTemplate": {
+    "path": "wine/prefix-template",
+    "required": true,
+    "userName": "paneport",
+    "allowedUserFolders": ["paneport", "Public"],
+    "computerName": "PANEPORT",
+    "hostPaths": [
+      "/Users/",
+      "/home/",
+      "/private/var/",
+      "/private/tmp/",
+      "/var/folders/",
+      "/tmp/",
+      "/Volumes/"
+    ],
+    "hostNamePatterns": [
+      "[A-Za-z0-9][A-Za-z0-9-]*\\.local\\b",
+      "[A-Za-z0-9][A-Za-z0-9-]*\\.lan\\b",
+      "[A-Za-z0-9][A-Za-z0-9-]*\\.localdomain\\b"
+    ],
+    "forbiddenStrings": [],
+    "marker": {
+      "file": "paneport-template.json",
+      "versionFile": "eng/template-version.txt",
+      "replaceOnUpdate": ["drive_c/windows/"]
+    },
+    "note": "The template's fixed user name is paneport, which eng/mac/make-template-prefix.sh sets through USER, and its computer name is PANEPORT (S4.4.6). forbiddenStrings holds names that must not appear in any text of the template; the template step adds the values of the machine that made it, such as its host name, through --forbid-file. marker is the version marker of docs/design/runtime-ios.md section 7: its version is the integer in versionFile."
+  },
+  "excluded": [
+    {
+      "pattern": "wine-mono*",
+      "reason": "Wine Mono (C-0003 section 8)"
+    },
+    {
+      "pattern": "wine-gecko*",
+      "reason": "Wine Gecko (C-0003 section 8)"
+    },
+    {
+      "pattern": "**/share/wine/mono/**",
+      "reason": "Wine Mono (C-0003 section 8)"
+    },
+    {
+      "pattern": "**/share/wine/gecko/**",
+      "reason": "Wine Gecko (C-0003 section 8)"
+    },
+    {
+      "pattern": "*.msi",
+      "reason": "a Windows Installer package, such as Wine Mono's and Wine Gecko's (C-0003 section 8)"
+    },
+    {
+      "pattern": "steam.exe",
+      "reason": "Valve's client (C-0003 section 8)"
+    },
+    {
+      "pattern": "steamclient*",
+      "reason": "Valve's client (C-0003 section 8)"
+    },
+    {
+      "pattern": "steamservice*",
+      "reason": "Valve's client (C-0003 section 8)"
+    },
+    {
+      "pattern": "steamwebhelper*",
+      "reason": "Valve's client (C-0003 section 8)"
+    },
+    {
+      "pattern": "gameoverlayrenderer*",
+      "reason": "Valve's client (C-0003 section 8)"
+    },
+    {
+      "pattern": "steam_api*.dll",
+      "reason": "Valve's Steamworks library, which games ship (C-0003 section 8)"
+    },
+    {
+      "pattern": "vcruntime*",
+      "unlessWineBuiltin": true,
+      "reason": "a Microsoft Visual C++ runtime (C-0003 section 8)"
+    },
+    {
+      "pattern": "msvcp*",
+      "unlessWineBuiltin": true,
+      "reason": "a Microsoft Visual C++ runtime (C-0003 section 8)"
+    },
+    {
+      "pattern": "msvcr*",
+      "unlessWineBuiltin": true,
+      "reason": "a Microsoft Visual C++ runtime (C-0003 section 8)"
+    },
+    {
+      "pattern": "concrt*",
+      "unlessWineBuiltin": true,
+      "reason": "a Microsoft Visual C++ runtime (C-0003 section 8)"
+    },
+    {
+      "pattern": "ucrtbase*.dll",
+      "unlessWineBuiltin": true,
+      "reason": "Microsoft's Universal C runtime (C-0003 section 8)"
+    },
+    {
+      "pattern": "api-ms-win-*.dll",
+      "unlessWineBuiltin": true,
+      "reason": "a Microsoft API set library (C-0003 section 8)"
+    },
+    {
+      "pattern": "d3dcompiler_*.dll",
+      "unlessWineBuiltin": true,
+      "reason": "Microsoft's shader compiler (C-0003 section 8)"
+    },
+    {
+      "pattern": "d3dx9_*.dll",
+      "unlessWineBuiltin": true,
+      "reason": "a Microsoft DirectX redistributable (C-0003 section 8)"
+    },
+    {
+      "pattern": "d3dx10_*.dll",
+      "unlessWineBuiltin": true,
+      "reason": "a Microsoft DirectX redistributable (C-0003 section 8)"
+    },
+    {
+      "pattern": "d3dx11_*.dll",
+      "unlessWineBuiltin": true,
+      "reason": "a Microsoft DirectX redistributable (C-0003 section 8)"
+    },
+    {
+      "pattern": "xinput1_*.dll",
+      "unlessWineBuiltin": true,
+      "reason": "a Microsoft DirectX redistributable (C-0003 section 8)"
+    },
+    {
+      "pattern": "xaudio2_*.dll",
+      "unlessWineBuiltin": true,
+      "reason": "a Microsoft DirectX redistributable (C-0003 section 8)"
+    }
+  ]
+}

@@ -3,6 +3,7 @@
 
 using System.Globalization;
 using System.Security.Cryptography;
+using Paneport.Core.Hosting;
 using Paneport.Core.Logging;
 using Paneport.Interop;
 using Paneport.IOS;
@@ -18,6 +19,8 @@ internal static class DeveloperTools
     public const string TestItemKey = "developer-test-item";
 
     private const int TestItemLength = 32;
+
+    private static readonly TimeSpan s_mapLimit = TimeSpan.FromSeconds(10);
 
     // The class that tests/Paneport.Interop.Tests runs on macOS, here against the framework of the
     // ios-device-test build.
@@ -87,4 +90,100 @@ internal static class DeveloperTools
             }),
         ],
         log);
+
+    // The probes P1 to P3 of M4.4 (docs/design/runtime-ios.md section 5.4) and the print of the
+    // address map, for the L4 evidence record. A probe changes the JIT code pool for good, so the
+    // launch that runs one starts no session afterwards.
+    public static DeveloperToolViewModel JitLayout(IRuntimeHost host, ILog log) => new(
+        "JIT pool layout",
+        "Tries the three ways to hold the native code of PE images in the JIT code pool, on the pool's last region, and logs the address map. The pool must be ready. A probe changes the pool for good: relaunch the app before a session.",
+        [
+            new DeveloperAction("P1: replace a range", _ => Task.FromResult(RunLayoutProbe(1))),
+            new DeveloperAction("P2: map a page twice", _ => Task.FromResult(RunLayoutProbe(2))),
+            new DeveloperAction("P3: writable and back", _ => Task.FromResult(RunLayoutProbe(3))),
+            new DeveloperAction("Log the address map", cancellationToken => LogAddressMapAsync(host, cancellationToken)),
+        ],
+        log);
+
+    // The walk's lines come back through the host's log, and the page shows the two that the evidence
+    // asks for. The walk runs off the UI thread, where the host waits for room in its log queue; a line
+    // that the feed dropped never comes, hence the limit.
+    private static async Task<string> LogAddressMapAsync(IRuntimeHost host, CancellationToken cancellationToken)
+    {
+        var map = new AddressMapLines();
+        var complete = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        EventHandler<IReadOnlyList<HostLogEntry>> follow = (_, lines) =>
+        {
+            foreach (var line in lines)
+            {
+                map.Add(line.Text);
+            }
+
+            if (map.Complete)
+            {
+                complete.TrySetResult();
+            }
+        };
+
+        host.LinesReceived += follow;
+        try
+        {
+            var (freeBytes, otherExecutablePages) = await Task.Run(() => HostTestExports.LogAddressMap(0), cancellationToken);
+            await Task.WhenAny(complete.Task, Task.Delay(s_mapLimit, cancellationToken));
+            return string.Create(
+                CultureInfo.InvariantCulture,
+                $"Logged. {freeBytes / (1024 * 1024)} MiB of addresses are free; {otherExecutablePages} executable pages lie outside the pool and the system's images.\n{map.Describe()}");
+        }
+        finally
+        {
+            host.LinesReceived -= follow;
+        }
+    }
+
+    private static string RunLayoutProbe(uint probe)
+    {
+        var (outcome, detail) = HostTestExports.RunJitLayoutProbe(probe);
+        return outcome switch
+        {
+            0 => string.Create(CultureInfo.InvariantCulture, $"PASS: probe {probe} ran its routine."),
+            1 => string.Create(CultureInfo.InvariantCulture, $"REFUSED: the system refused a step of probe {probe} ({detail})."),
+            2 => string.Create(CultureInfo.InvariantCulture, $"FAULT: a routine of probe {probe} faulted with signal {detail}."),
+            _ => string.Create(CultureInfo.InvariantCulture, $"WRONG VALUE: a routine of probe {probe} returned {detail}."),
+        };
+    }
+
+    // The self-test of the JIT code pool (docs/design/jit.md section 7.1): the host writes a small
+    // routine of its own into the first page of every region, runs it from the executable view and
+    // wipes it. A fault is reported, never fatal. Without a ready pool, as in the iOS simulator, the
+    // host refuses and the page says so in plain words.
+    public static DeveloperToolViewModel JitSelfTest(ILog log) => new(
+        "JIT self-test",
+        "Runs a small routine of the host's own from the first page of each region of the JIT code pool, after checking the protections of both views of the page. The pool must be ready: enable JIT first. The routine is wiped afterwards, and the test can run again.",
+        [
+            new DeveloperAction("Run the self-test", _ => Task.FromResult(RunSelfTest())),
+        ],
+        log);
+
+    private static string RunSelfTest()
+    {
+        try
+        {
+            var (outcome, detail, regions) = HostTestExports.RunJitSelfTest();
+            return outcome switch
+            {
+                0 => string.Create(CultureInfo.InvariantCulture, $"PASS: the routine ran in {regions} regions."),
+                1 => string.Create(CultureInfo.InvariantCulture, $"FAULT: the routine faulted with signal {detail} after {regions} regions passed."),
+                2 => string.Create(CultureInfo.InvariantCulture, $"WRONG VALUE: the routine returned {detail} after {regions} regions passed."),
+                _ => string.Create(CultureInfo.InvariantCulture, $"PROTECTION: a view or the alias of region {detail} did not have the protection that it needs; {regions} regions passed before it."),
+            };
+        }
+        catch (HostException exception) when (exception.Status == HostStatus.JitNotReady)
+        {
+            return "Not run: the JIT code pool is not ready. Open JIT setup and enable JIT first.";
+        }
+        catch (HostException exception) when (exception.Status == HostStatus.Busy)
+        {
+            return "Not run: a session is running and uses the pool.";
+        }
+    }
 }

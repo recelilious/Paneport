@@ -1,0 +1,59 @@
+// SPDX-FileCopyrightText: 2026 recelilious and the Paneport contributors
+// SPDX-License-Identifier: MIT
+
+using System.Diagnostics.CodeAnalysis;
+
+namespace Paneport.Core.Sessions;
+
+/// <summary>
+/// The host's session and process calls for a game (C-0005 section 2). The iOS head implements it
+/// over Paneport.Interop. A failed call throws <see cref="Hosting.NativeHostException"/> with the
+/// host's status.
+/// </summary>
+public interface IGameSession
+{
+    /// <summary>Gets why no game can run in this build, or null when games can run.</summary>
+    string? Unavailable { get; }
+
+    /// <summary>Starts the session (<c>pp_session_start</c>), on the UI thread.</summary>
+    /// <param name="config">The game's configuration.</param>
+    /// <param name="prefixFolder">The full path of the game's prefix.</param>
+    void Start(GameSessionConfig config, string prefixFolder);
+
+    /// <summary>
+    /// Launches the game's process (<c>pp_process_launch</c>), off the UI thread, and completes once
+    /// the program finished its start.
+    /// </summary>
+    /// <param name="config">The game's configuration.</param>
+    /// <returns>The process's handle.</returns>
+    Task<ulong> LaunchAsync(GameSessionConfig config);
+
+    /// <summary>Terminates a process (<c>pp_process_terminate</c>).</summary>
+    /// <param name="process">The process's handle.</param>
+    void Terminate(ulong process);
+
+    /// <summary>Stops the session (<c>pp_session_stop</c>), on the UI thread; it may block.</summary>
+    // The name is the host's own (pp_session_stop); no other language implements this interface.
+    [SuppressMessage("Naming", "CA1716:Identifiers should not match keywords", Justification = "The name follows pp_session_stop, and only C# implements the interface.")]
+    void Stop();
+}
+
+/// <summary>The screen of a running game: the view that the game draws into and its overlay.</summary>
+public interface IGameScreen
+{
+    /// <summary>
+    /// Shows the game screen and attaches its layer to the host, before the session starts.
+    /// </summary>
+    /// <returns>A task that completes once the layer is attached.</returns>
+    Task ShowAsync();
+
+    /// <summary>Detaches the layer and takes the game screen away.</summary>
+    void Hide();
+}
+
+/// <summary>Ends the app, as the user asks for after a session (decision D9).</summary>
+public interface IAppExit
+{
+    /// <summary>Ends the app. On a device it does not return.</summary>
+    void EndApp();
+}

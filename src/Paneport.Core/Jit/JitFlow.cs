@@ -88,6 +88,13 @@ public sealed class JitFlow
     /// <summary>Gets the status that the last successful reading gave, or null when no reading has worked: an older host, or no host.</summary>
     public JitStatus? Status { get; private set; }
 
+    /// <summary>
+    /// Gets or sets the pool size that the flow asks for once a debugger is attached (C-0006
+    /// section 4): the default, or the size of the title that is about to start. A pool that is
+    /// already mapped keeps its size.
+    /// </summary>
+    public uint PoolMiB { get; set; } = JitPool.DefaultMiB;
+
     /// <summary>Gets whether Enable JIT is asking the system to open StikDebug.</summary>
     public bool Opening { get; private set; }
 
@@ -280,8 +287,8 @@ public sealed class JitFlow
         _poolRequested = true;
         try
         {
-            _host.RequestJitPool(JitPool.DefaultMiB);
-            _log.Write(LogLevel.Information, LogSource, $"Asked for a pool of {JitPool.DefaultMiB} MiB.");
+            _host.RequestJitPool(PoolMiB);
+            _log.Write(LogLevel.Information, LogSource, $"Asked for a pool of {PoolMiB} MiB.");
         }
         catch (NativeHostException exception)
         {

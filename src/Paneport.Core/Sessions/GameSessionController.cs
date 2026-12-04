@@ -1,0 +1,447 @@
+// SPDX-FileCopyrightText: 2026 recelilious and the Paneport contributors
+// SPDX-License-Identifier: MIT
+
+using System.Globalization;
+using CommunityToolkit.Mvvm.ComponentModel;
+using Paneport.Core.Compat;
+using Paneport.Core.Hosting;
+using Paneport.Core.Jit;
+using Paneport.Core.Library;
+using Paneport.Core.Logging;
+using Paneport.Core.Memory;
+using Paneport.Core.Prefixes;
+using Paneport.Core.Settings;
+
+namespace Paneport.Core.Sessions;
+
+/// <summary>Where a launch stands (docs/design/session-flow.md section 3).</summary>
+public enum GameLaunchPhase
+{
+    /// <summary>Nothing was asked for yet.</summary>
+    Idle,
+
+    /// <summary>The title is classified and checked, and its memory too.</summary>
+    Checking,
+
+    /// <summary>The title does not start; the message says why.</summary>
+    Refused,
+
+    /// <summary>JIT is not ready; the user sets it up and starts the game again.</summary>
+    NeedsJit,
+
+    /// <summary>The prefix is made or brought up to date.</summary>
+    Preparing,
+
+    /// <summary>The game screen is shown and the session starts.</summary>
+    Starting,
+
+    /// <summary>The game's program starts.</summary>
+    Launching,
+
+    /// <summary>The game runs.</summary>
+    Running,
+
+    /// <summary>The session stops.</summary>
+    Stopping,
+
+    /// <summary>The session ended. The app asks the user to end it and open it again (D9).</summary>
+    Ended,
+
+    /// <summary>The launch failed before a session started; the message says why.</summary>
+    Failed,
+}
+
+/// <summary>
+/// The launch flow of a game, from the choice of a title to the end of its session (stage M6.5).
+/// A process runs one session (C-0004 section 1), so the app keeps one controller for its life.
+/// </summary>
+/// <remarks>Everything runs on the UI thread, where the host's events arrive.</remarks>
+public sealed partial class GameSessionController : ObservableObject
+{
+    /// <summary>The exit code of a game that the user quits from the menu.</summary>
+    public const uint QuitExitCode = 0;
+
+    private const string LogSource = nameof(GameSessionController);
+    private const string JitNotReady = nameof(JitNotReady);
+    private const string SessionExists = nameof(SessionExists);
+
+    private readonly CompatDatabase _compat;
+    private readonly GameImporter _importer;
+    private readonly IRuntimeHost _host;
+    private readonly JitFlow _jit;
+    private readonly IPrefixInstaller _prefixes;
+    private readonly IGameSession _session;
+    private readonly IGameScreen _screen;
+    private readonly ISettingsStore _settings;
+    private readonly string _shaderCacheRoot;
+    private readonly IUiDispatcher _dispatcher;
+    private readonly TimeProvider _time;
+    private readonly ILog _log;
+    private readonly HashSet<ulong> _exitedEarly = [];
+    private readonly Dictionary<ulong, long> _exitCodes = [];
+    private ulong? _process;
+    private bool _screenShown;
+
+    /// <summary>Creates the flow.</summary>
+    /// <param name="compat">The compatibility database.</param>
+    /// <param name="importer">Classifies a local title again before it starts.</param>
+    /// <param name="host">The native host, for the memory check and the session's events.</param>
+    /// <param name="jit">The JIT flow.</param>
+    /// <param name="prefixes">Makes the title's prefix.</param>
+    /// <param name="session">The host's session calls.</param>
+    /// <param name="screen">The game screen.</param>
+    /// <param name="settings">The app's settings, for the locale.</param>
+    /// <param name="shaderCacheRoot">The folder of the shader caches.</param>
+    /// <param name="dispatcher">Runs the blocking stop after the screen shows that it stops.</param>
+    /// <param name="time">The clock of the memory check.</param>
+    /// <param name="log">The log.</param>
+    public GameSessionController(
+        CompatDatabase compat,
+        GameImporter importer,
+        IRuntimeHost host,
+        JitFlow jit,
+        IPrefixInstaller prefixes,
+        IGameSession session,
+        IGameScreen screen,
+        ISettingsStore settings,
+        string shaderCacheRoot,
+        IUiDispatcher dispatcher,
+        TimeProvider time,
+        ILog log)
+    {
+        ArgumentNullException.ThrowIfNull(compat);
+        ArgumentNullException.ThrowIfNull(importer);
+        ArgumentNullException.ThrowIfNull(host);
+        ArgumentNullException.ThrowIfNull(jit);
+        ArgumentNullException.ThrowIfNull(prefixes);
+        ArgumentNullException.ThrowIfNull(session);
+        ArgumentNullException.ThrowIfNull(screen);
+        ArgumentNullException.ThrowIfNull(settings);
+        ArgumentException.ThrowIfNullOrWhiteSpace(shaderCacheRoot);
+        ArgumentNullException.ThrowIfNull(dispatcher);
+        ArgumentNullException.ThrowIfNull(time);
+        ArgumentNullException.ThrowIfNull(log);
+        _compat = compat;
+        _importer = importer;
+        _host = host;
+        _jit = jit;
+        _prefixes = prefixes;
+        _session = session;
+        _screen = screen;
+        _settings = settings;
+        _shaderCacheRoot = shaderCacheRoot;
+        _dispatcher = dispatcher;
+        _time = time;
+        _log = log;
+        _host.EventReceived += OnHostEvent;
+    }
+
+    /// <summary>Occurs once the session started and the program runs.</summary>
+    public event EventHandler<GameSessionConfig>? Started;
+
+    /// <summary>Occurs once the session has stopped.</summary>
+    public event EventHandler? Finished;
+
+    /// <summary>Gets where the launch stands.</summary>
+    [ObservableProperty]
+    public partial GameLaunchPhase Phase { get; private set; }
+
+    /// <summary>Gets what to tell the user, or an empty text.</summary>
+    [ObservableProperty]
+    public partial string Message { get; private set; } = string.Empty;
+
+    /// <summary>Gets the title of the latest launch.</summary>
+    [ObservableProperty]
+    public partial TitleId? Title { get; private set; }
+
+    /// <summary>
+    /// Gets whether this run of the app used its one session, so that no game starts before a
+    /// relaunch.
+    /// </summary>
+    [ObservableProperty]
+    public partial bool SessionUsed { get; private set; }
+
+    /// <summary>Gets why no game runs in this build, or null.</summary>
+    public string? Unavailable => _session.Unavailable;
+
+    /// <summary>Gets whether a launch may be asked for now.</summary>
+    public bool CanLaunch => !SessionUsed && Unavailable is null && !IsBusy;
+
+    private bool IsBusy => Phase is GameLaunchPhase.Checking or GameLaunchPhase.Preparing
+        or GameLaunchPhase.Starting or GameLaunchPhase.Launching or GameLaunchPhase.Running or GameLaunchPhase.Stopping;
+
+    /// <summary>
+    /// Launches a title: classify and check it, check its memory, make sure that JIT is ready and
+    /// its prefix exists, then start the session and the program.
+    /// </summary>
+    /// <param name="id">The title.</param>
+    /// <param name="cancellationToken">Cancels the launch before the session starts.</param>
+    /// <returns>A task that completes once the program runs or the launch stops.</returns>
+    public async Task LaunchAsync(TitleId id, CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(id);
+        if (!CanLaunch)
+        {
+            return;
+        }
+
+        Title = id;
+        Set(GameLaunchPhase.Checking, "Checking the game.");
+        try
+        {
+            if (await PrepareAsync(id, cancellationToken) is not { } ready)
+            {
+                return;
+            }
+
+            await StartAsync(ready.Config, ready.PrefixFolder);
+        }
+        catch (OperationCanceledException)
+        {
+            Set(GameLaunchPhase.Idle, string.Empty);
+            throw;
+        }
+        catch (ImportException exception)
+        {
+            Set(GameLaunchPhase.Failed, exception.Message);
+        }
+        catch (Exception exception)
+        {
+            _log.Write(LogLevel.Error, LogSource, $"The launch failed with {exception.GetType().Name}.");
+            await EndAfterFailureAsync($"The game could not start ({exception.GetType().Name}).");
+        }
+    }
+
+    /// <summary>
+    /// Quits the running game, as the menu asks: terminates its process, then stops the session.
+    /// </summary>
+    public void Quit()
+    {
+        if (Phase != GameLaunchPhase.Running || _process is not { } process)
+        {
+            return;
+        }
+
+        try
+        {
+            _session.Terminate(process);
+        }
+        catch (NativeHostException exception)
+        {
+            _log.Write(LogLevel.Warning, LogSource, $"Terminating the game failed ({exception.Status}).");
+        }
+
+        BeginStop("The game was quit.");
+    }
+
+    private async Task<(GameSessionConfig Config, string PrefixFolder)?> PrepareAsync(
+        TitleId id, CancellationToken cancellationToken)
+    {
+        // The files of a local title are read again at each launch, since they may have changed.
+        if (id.Source == TitleSource.Local)
+        {
+            await _importer.RefreshAsync(id, cancellationToken);
+        }
+
+        var title = await _compat.LoadAsync(id, cancellationToken);
+        var refusal = LaunchRefusal.Reasons(title);
+        if (refusal.Count > 0)
+        {
+            Set(GameLaunchPhase.Refused, string.Join(Environment.NewLine, refusal));
+            return null;
+        }
+
+        var locale = (await _settings.LoadAsync(cancellationToken)).Locale;
+        var (config, problem) = GameSessionConfig.Create(
+            title.Effective, _importer.InstallFolderOf(id), locale, _shaderCacheRoot);
+        if (config is null)
+        {
+            Set(GameLaunchPhase.Refused, problem!);
+            return null;
+        }
+
+        var memory = await LaunchMemoryCheck.CheckAsync(
+            _host, config.MemoryEstimateMiB, (int?)config.JitPoolMiB, _time, cancellationToken);
+        _log.Write(LogLevel.Information, LogSource, $"The memory check says {memory.Verdict}.");
+        if (!memory.Starts)
+        {
+            Set(GameLaunchPhase.Refused, memory.Describe());
+            return null;
+        }
+
+        // The pool's size is asked for when the debugger attaches, so it is set before JIT is.
+        _jit.PoolMiB = config.JitPoolMiB ?? JitPool.DefaultMiB;
+        _jit.Refresh();
+        if (_jit.Status?.State != JitState.Ready)
+        {
+            Set(GameLaunchPhase.NeedsJit, "Enable JIT, then start the game again.");
+            return null;
+        }
+
+        Set(GameLaunchPhase.Preparing, "Preparing the Windows files.");
+        var prefix = await _prefixes.InstallAsync(config.PrefixName, cancellationToken);
+        if (!prefix.PrefixExists)
+        {
+            Set(GameLaunchPhase.Failed, prefix.Outcome == PrefixInstallOutcome.NoTemplate
+                ? "This build has no Windows files to make a prefix from."
+                : $"The Windows files could not be prepared: {prefix.FailureReason}");
+            return null;
+        }
+
+        cancellationToken.ThrowIfCancellationRequested();
+        Directory.CreateDirectory(config.ShaderCacheFolder);
+        return (config, _prefixes.PathOf(config.PrefixName));
+    }
+
+    private async Task StartAsync(GameSessionConfig config, string prefixFolder)
+    {
+        Set(GameLaunchPhase.Starting, "Starting the Windows session.");
+        _screenShown = true;
+        await _screen.ShowAsync();
+        try
+        {
+            _session.Start(config, prefixFolder);
+        }
+        catch (NativeHostException exception)
+        {
+            _log.Write(LogLevel.Warning, LogSource, $"Starting the session failed ({exception.Status}).");
+            HideScreen();
+            switch (exception.Status)
+            {
+                case JitNotReady:
+                    _jit.Refresh();
+                    Set(GameLaunchPhase.NeedsJit, "JIT is not ready. Enable JIT, then start the game again.");
+                    break;
+                case SessionExists:
+                    SessionUsed = true;
+                    Set(GameLaunchPhase.Ended, "A session has already run since Paneport was opened.");
+                    break;
+                default:
+                    Set(GameLaunchPhase.Failed, $"The Windows session could not start ({exception.Status}).");
+                    break;
+            }
+
+            return;
+        }
+
+        SessionUsed = true;
+        Set(GameLaunchPhase.Launching, "Starting the game.");
+        _exitedEarly.Clear();
+        ulong process;
+        try
+        {
+            process = await _session.LaunchAsync(config);
+        }
+        catch (NativeHostException exception)
+        {
+            _log.Write(LogLevel.Warning, LogSource, $"Launching the program failed ({exception.Status}).");
+            await EndAfterFailureAsync($"The game's program could not start ({exception.Status}).");
+            return;
+        }
+
+        if (Phase != GameLaunchPhase.Launching)
+        {
+            // The session ended while the program started.
+            return;
+        }
+
+        _process = process;
+        Set(GameLaunchPhase.Running, string.Empty);
+        Started?.Invoke(this, config);
+        if (_exitedEarly.Contains(process))
+        {
+            BeginStop(ExitMessage(_exitCodes[process]));
+        }
+    }
+
+    private void OnHostEvent(object? sender, HostEventInfo hostEvent)
+    {
+        switch (hostEvent.Kind)
+        {
+            case SessionEvents.ProcessExited:
+                // A program can exit before the call that launched it returns here.
+                _exitedEarly.Add(hostEvent.Handle);
+                _exitCodes[hostEvent.Handle] = hostEvent.Code;
+                if (Phase == GameLaunchPhase.Running && hostEvent.Handle == _process)
+                {
+                    BeginStop(ExitMessage(hostEvent.Code));
+                }
+
+                break;
+            case SessionEvents.SessionEnded:
+                if (Phase is GameLaunchPhase.Launching or GameLaunchPhase.Running)
+                {
+                    BeginStop(hostEvent.Code == 0
+                        ? "The Windows session ended."
+                        : string.Create(CultureInfo.InvariantCulture, $"The Windows session ended with status {hostEvent.Code}."));
+                }
+
+                break;
+            default:
+                break;
+        }
+    }
+
+    // Shows that the session stops, then stops it once the screen had a chance to draw.
+    private void BeginStop(string message)
+    {
+        Set(GameLaunchPhase.Stopping, message);
+        _dispatcher.PostBackground(() => FinishStop(message));
+    }
+
+    private Task EndAfterFailureAsync(string message)
+    {
+        if (SessionUsed)
+        {
+            BeginStop(message);
+        }
+        else
+        {
+            HideScreen();
+            Set(GameLaunchPhase.Failed, message);
+        }
+
+        return Task.CompletedTask;
+    }
+
+    private void FinishStop(string message)
+    {
+        try
+        {
+            _session.Stop();
+        }
+        catch (NativeHostException exception)
+        {
+            _log.Write(LogLevel.Warning, LogSource, $"Stopping the session failed ({exception.Status}).");
+        }
+
+        _process = null;
+        HideScreen();
+        Set(GameLaunchPhase.Ended, message);
+        Finished?.Invoke(this, EventArgs.Empty);
+    }
+
+    private void HideScreen()
+    {
+        if (_screenShown)
+        {
+            _screenShown = false;
+            _screen.Hide();
+        }
+    }
+
+    private static string ExitMessage(long code) => code switch
+    {
+        0 => "The game ended.",
+        > 255 or < 0 => string.Create(
+            CultureInfo.InvariantCulture, $"The game stopped with exit code 0x{unchecked((uint)code):X8}."),
+        _ => string.Create(CultureInfo.InvariantCulture, $"The game ended with exit code {code}."),
+    };
+
+    private void Set(GameLaunchPhase phase, string message)
+    {
+        Message = message;
+        Phase = phase;
+        OnPropertyChanged(nameof(CanLaunch));
+    }
+}

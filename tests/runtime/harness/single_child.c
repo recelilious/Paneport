@@ -95,15 +95,19 @@
 #define PP_CHILD_READ_FILE "drive_c/paneport-tests/read"
 
 // How the lines of the tier allocation program start that say that its blocks are committed and
-// written, and that they are freed (tests/win32/programs/tier.c).
+// written, that the blocks of its reservation are decommitted, and that all are freed
+// (tests/win32/programs/tier.c).
 #define PP_CHILD_TIER_COMMITTED_PREFIX "tier: committed 256 MiB"
+#define PP_CHILD_TIER_DECOMMITTED_PREFIX "tier: decommitted 128 MiB"
 #define PP_CHILD_TIER_FREED_PREFIX "tier: freed 256 MiB"
 
-// What the tier allocation program commits, in bytes.
+// What the tier allocation program commits, and what it decommits in its reservation, in bytes.
 #define PP_CHILD_TIER_BYTES (UINT64_C(256) * 1024U * 1024U)
+#define PP_CHILD_TIER_DECOMMITTED_BYTES (UINT64_C(128) * 1024U * 1024U)
 
-// The file that a case with memory_tier makes once it read the tier's counters with the program's
-// blocks committed, for which the program polls when it has --handshake.
+// The file that a case with memory_tier makes once it read the tier's counters at one of the
+// program's three lines, for which the program polls when it has --handshake. The program deletes
+// it before it goes on.
 #define PP_CHILD_TIER_FILE "drive_c/paneport-tests/tier-checked"
 
 // One MiB, the unit of a case's memory stub.
@@ -134,12 +138,15 @@ typedef struct child_t {
     bool images_after_output;
     // The file that a case with memory_tier makes, empty for another case; set before the session
     // starts. Then the tier's counters as they were when the program said that its blocks were
-    // committed, and when it said that they were freed, and whether the file could not be made.
+    // committed, that the reservation's blocks were decommitted and that all were freed, and
+    // whether the file could not be made.
     char tier_mark[PATH_MAX];
     bool tier_committed_seen;
     uint64_t tier_committed_mapped;
     uint32_t tier_committed_refused;
     bool tier_mark_failed;
+    bool tier_decommitted_seen;
+    uint64_t tier_decommitted_mapped;
     bool tier_freed_seen;
     uint64_t tier_freed_mapped;
     uint32_t tier_freed_refused;
@@ -368,17 +375,19 @@ static void note_holding(child_t *child, const char *text) {
     (void)pthread_mutex_unlock(&child->mutex);
 }
 
-// Reads the tier's counters at the tier allocation program's two lines, and makes the file of
-// PP_CHILD_TIER_FILE after the first, which the program waits for before it reads its blocks back.
+// Reads the tier's counters at the tier allocation program's three lines, and then makes the file
+// of PP_CHILD_TIER_FILE, for which the program waits before it goes on.
 static void note_tier(child_t *child, const char *text) {
     if (child->tier_mark[0] == '\0') {
         return;
     }
     const bool committed = strncmp(text, PP_CHILD_TIER_COMMITTED_PREFIX,
                                    sizeof PP_CHILD_TIER_COMMITTED_PREFIX - 1U) == 0;
+    const bool decommitted = strncmp(text, PP_CHILD_TIER_DECOMMITTED_PREFIX,
+                                     sizeof PP_CHILD_TIER_DECOMMITTED_PREFIX - 1U) == 0;
     const bool freed =
         strncmp(text, PP_CHILD_TIER_FREED_PREFIX, sizeof PP_CHILD_TIER_FREED_PREFIX - 1U) == 0;
-    if (!committed && !freed) {
+    if (!committed && !decommitted && !freed) {
         return;
     }
     uint64_t mapped = 0U;
@@ -386,18 +395,21 @@ static void note_tier(child_t *child, const char *text) {
     uint32_t punch_failures = 0U;
     (void)pp_test_memory_tier_read(&mapped, NULL, &refused, &punch_failures);
     bool mark_failed = false;
-    if (committed) {
-        FILE *file = fopen(child->tier_mark, "wb");
-        if (file == NULL || fclose(file) != 0) {
-            mark_failed = true;
-        }
+    FILE *file = fopen(child->tier_mark, "wb");
+    if (file == NULL || fclose(file) != 0) {
+        mark_failed = true;
     }
     (void)pthread_mutex_lock(&child->mutex);
+    if (mark_failed) {
+        child->tier_mark_failed = true;
+    }
     if (committed) {
         child->tier_committed_seen = true;
         child->tier_committed_mapped = mapped;
         child->tier_committed_refused = refused;
-        child->tier_mark_failed = mark_failed;
+    } else if (decommitted) {
+        child->tier_decommitted_seen = true;
+        child->tier_decommitted_mapped = mapped;
     } else {
         child->tier_freed_seen = true;
         child->tier_freed_mapped = mapped;
@@ -930,9 +942,10 @@ static bool open_tier(run_t *run) {
                   PP_OK);
 }
 
-// Checks what the tier's counters said at the program's two lines: with the tier on, the program's
-// 256 MiB were in the tier and all came back; with a tier that refuses, none was. Every line of
-// the program has arrived once its process ended.
+// Checks what the tier's counters said at the program's three lines: with the tier on, the
+// program's 256 MiB were in the tier, the 128 MiB of its reservation came back when they were
+// decommitted, and all came back once they were freed; with a tier that refuses, none was. Every
+// line of the program has arrived once its process ended.
 static void check_tier(run_t *run) {
     const pp_case_tier_t tier = run->test->memory_tier;
     if (tier == PP_CASE_TIER_OFF) {
@@ -941,10 +954,12 @@ static void check_tier(run_t *run) {
     child_t *child = run->child;
     (void)pthread_mutex_lock(&child->mutex);
     const bool committed_seen = child->tier_committed_seen;
+    const bool decommitted_seen = child->tier_decommitted_seen;
     const bool freed_seen = child->tier_freed_seen;
     const bool mark_failed = child->tier_mark_failed;
     const uint64_t committed = child->tier_committed_mapped;
     const uint32_t committed_refused = child->tier_committed_refused;
+    const uint64_t decommitted = child->tier_decommitted_mapped;
     const uint64_t freed = child->tier_freed_mapped;
     const uint32_t refused = child->tier_freed_refused;
     const uint32_t punch_failures = child->tier_freed_punch_failures;
@@ -952,11 +967,12 @@ static void check_tier(run_t *run) {
     char line[PP_CHILD_LINE_SIZE];
     (void)snprintf(line, sizeof line,
                    "memory tier: mapped %" PRIu64 " with the blocks committed, %" PRIu64
-                   " once freed; refused %" PRIu32 "; punch failures %" PRIu32,
-                   committed, freed, refused, punch_failures);
+                   " with the reservation's decommitted, %" PRIu64 " once freed; refused %" PRIu32
+                   "; punch failures %" PRIu32,
+                   committed, decommitted, freed, refused, punch_failures);
     write_line(STDERR_FILENO, "paneport_harness: ", line);
-    if (!committed_seen || !freed_seen) {
-        fail(run, "the program did not say that its blocks were committed and then freed");
+    if (!committed_seen || !decommitted_seen || !freed_seen) {
+        fail(run, "the program did not say that its blocks were committed, decommitted and freed");
         return;
     }
     if (mark_failed) {
@@ -976,6 +992,12 @@ static void check_tier(run_t *run) {
              "the tier backed %" PRIu64 " bytes with the program's blocks committed and %" PRIu64
              " once they were freed, not their %" PRIu64 " more",
              committed, freed, PP_CHILD_TIER_BYTES);
+    }
+    if (committed - decommitted != PP_CHILD_TIER_DECOMMITTED_BYTES) {
+        fail(run,
+             "the tier backed %" PRIu64 " bytes once the reservation's blocks were decommitted, "
+             "not %" PRIu64 " less than the %" PRIu64 " with the blocks committed",
+             decommitted, PP_CHILD_TIER_DECOMMITTED_BYTES, committed);
     }
     if (committed_refused != 0U) {
         fail(run, "the tier refused %" PRIu32 " commits", committed_refused);

@@ -57,8 +57,8 @@
 //                      starts, so that the runtime puts large commits in it; "refuse" opens it with
 //                      a reserve of free space that no volume keeps, so that it refuses every
 //                      commit (pp_case_tier_t). The case then also follows the program's lines that
-//                      start with "tier: committed 256 MiB" and "tier: freed 256 MiB"
-//                      (single_child.c)
+//                      start with "tier: committed 256 MiB", "tier: decommitted 128 MiB" and
+//                      "tier: freed 256 MiB" (single_child.c)
 //
 // A case with a display or a memory stub needs a session, so multi mode skips it. A case with
 // pool_mib, pool_check or memory_tier runs in pool mode only; the other modes skip it.

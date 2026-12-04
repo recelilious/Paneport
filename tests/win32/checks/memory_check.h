@@ -30,12 +30,13 @@ bool pp_memory_report(struct pp_test_run *run, const char *area);
 // Commits 256 MiB of readable and writable memory in 16 blocks of 16 MiB: 8 of them in one
 // reservation of 128 MiB, committed block by block, and 8 reserved and committed at once. Checks
 // that every block starts as zeroes, fills each word with a value of its own, and prints the line
-// "<area>: committed 256 MiB in 16 blocks of 16 MiB, 8 of them in one reservation". With handshake,
-// it then waits up to a minute for the file C:\paneport-tests\tier-checked, which the harness makes
-// once it has read the tier's counters. It reads every word back, makes a block read-only and
-// writable again, decommits the reservation's blocks, commits one of them again, which must read
-// as zeroes, releases everything and prints "<area>: freed 256 MiB". Prints one line for each
-// group of checks. Returns whether every check passed.
+// "<area>: committed 256 MiB in 16 blocks of 16 MiB, 8 of them in one reservation". It reads every
+// word back, makes a block read-only and writable again, decommits the reservation's blocks and
+// prints "<area>: decommitted 128 MiB of the reservation", commits one of them again, which must
+// read as zeroes, releases everything and prints "<area>: freed 256 MiB". With handshake, after
+// each of those three lines it waits up to a minute for the file C:\paneport-tests\tier-checked,
+// which the harness makes once it has read the tier's counters, and deletes it. Prints one line
+// for each group of checks. Returns whether every check passed.
 bool pp_memory_tier_blocks(struct pp_test_run *run, const char *area, bool handshake);
 
 #endif

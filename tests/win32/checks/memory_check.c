@@ -30,16 +30,19 @@
 #define PP_MEMORY_COMMIT_LIMIT 52U
 
 // One block of the tier check, how many blocks the reservation holds and how many there are in
-// all, the size of the reservation, and the memory that the check commits, in MiB.
+// all, the size of the reservation, and the memory that the check commits, and that it decommits
+// in the reservation, in MiB.
 #define PP_MEMORY_BLOCK_BYTES ((SIZE_T)16U * 1024U * 1024U)
 #define PP_MEMORY_RESERVED_BLOCKS 8U
 #define PP_MEMORY_BLOCKS 16U
 #define PP_MEMORY_RESERVATION_BYTES (PP_MEMORY_BLOCK_BYTES * PP_MEMORY_RESERVED_BLOCKS)
 #define PP_MEMORY_BLOCK_WORDS (PP_MEMORY_BLOCK_BYTES / sizeof(uint64_t))
 #define PP_MEMORY_TOTAL_MIB 256U
+#define PP_MEMORY_RESERVED_MIB 128U
 
-// The file that the harness makes once it has read the tier's counters, how long the check waits
-// for it, and how often it looks.
+// The file that the harness makes once it has read the tier's counters at one of the check's
+// lines, how long the check waits for it, and how often it looks. The check deletes it, so that
+// the next line waits for a file of its own.
 #define PP_MEMORY_HANDSHAKE_FILE "C:\\paneport-tests\\tier-checked"
 #define PP_MEMORY_HANDSHAKE_MS 60000U
 #define PP_MEMORY_POLL_MS 20U
@@ -252,16 +255,25 @@ static bool release_blocks(uint8_t *reservation, uint64_t *blocks[PP_MEMORY_BLOC
     return released;
 }
 
-// Waits up to PP_MEMORY_HANDSHAKE_MS for the harness's file. Returns whether it came.
-static bool wait_for_harness(void) {
+// With handshake, waits up to PP_MEMORY_HANDSHAKE_MS for the harness's file, which says that the
+// harness has read the tier's counters at the line just printed, and deletes it.
+static void wait_for_harness(struct pp_test_run *run, bool handshake) {
+    if (!handshake) {
+        return;
+    }
     const ULONGLONG start = GetTickCount64();
+    bool came = true;
     while (GetFileAttributesA(PP_MEMORY_HANDSHAKE_FILE) == INVALID_FILE_ATTRIBUTES) {
         if (GetTickCount64() - start >= PP_MEMORY_HANDSHAKE_MS) {
-            return false;
+            came = false;
+            break;
         }
         Sleep(PP_MEMORY_POLL_MS);
     }
-    return true;
+    if (pp_test_check(run, came, "the harness reads the tier's counters within a minute")) {
+        pp_test_check(run, DeleteFileA(PP_MEMORY_HANDSHAKE_FILE) != 0,
+                      "the harness's file can be deleted");
+    }
 }
 
 // Reads every word back. Returns whether all held their values.
@@ -316,10 +328,11 @@ static bool protect_block(struct pp_test_run *run, const char *area,
     return passed;
 }
 
-// Decommits the reservation's blocks and commits its first block again, which must read as
-// zeroes. Returns whether every call succeeded and the block was zeroes.
+// Decommits the reservation's blocks and prints "<area>: decommitted 128 MiB of the reservation",
+// at which the harness reads the tier's counters, then commits the reservation's first block
+// again, which must read as zeroes. Returns whether every call succeeded and the block was zeroes.
 static bool decommit_blocks(struct pp_test_run *run, const char *area,
-                            uint64_t *const blocks[PP_MEMORY_BLOCKS]) {
+                            uint64_t *const blocks[PP_MEMORY_BLOCKS], bool handshake) {
     const unsigned failures = run->failures;
     bool decommitted = true;
     for (size_t block = 0U; block < PP_MEMORY_RESERVED_BLOCKS; block++) {
@@ -328,6 +341,8 @@ static bool decommit_blocks(struct pp_test_run *run, const char *area,
         }
     }
     pp_test_check(run, decommitted, "VirtualFree decommits the reservation's blocks");
+    pp_test_line(run, "%s: decommitted %u MiB of the reservation", area, PP_MEMORY_RESERVED_MIB);
+    wait_for_harness(run, handshake);
     MEMORY_BASIC_INFORMATION information;
     memset(&information, 0, sizeof information);
     pp_test_check(run,
@@ -385,14 +400,12 @@ bool pp_memory_tier_blocks(struct pp_test_run *run, const char *area, bool hands
     pp_test_line(run, "%s: committed %u MiB in %u blocks of %u MiB, %u of them in one reservation",
                  area, PP_MEMORY_TOTAL_MIB, PP_MEMORY_BLOCKS,
                  (unsigned)(PP_MEMORY_BLOCK_BYTES / (1024U * 1024U)), PP_MEMORY_RESERVED_BLOCKS);
-    if (handshake) {
-        pp_test_check(run, wait_for_harness(),
-                      "the harness makes C:\\paneport-tests\\tier-checked in a minute");
-    }
+    wait_for_harness(run, handshake);
     (void)read_back(run, area, blocks);
     (void)protect_block(run, area, blocks);
-    (void)decommit_blocks(run, area, blocks);
+    (void)decommit_blocks(run, area, blocks, handshake);
     pp_test_check(run, release_blocks(reservation, blocks), "VirtualFree releases every block");
     pp_test_line(run, "%s: freed %u MiB", area, PP_MEMORY_TOTAL_MIB);
+    wait_for_harness(run, handshake);
     return run->failures == failures;
 }

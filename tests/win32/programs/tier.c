@@ -5,8 +5,8 @@
 // blocks of 16 MiB, fills them, reads them back, changes the protection of one, decommits and
 // frees them. In the harness's tier cases the runtime puts the blocks in the host's memory tier,
 // or tries to and falls back to ordinary memory, and the harness checks the tier's counters at the
-// program's lines. With the argument --handshake the program waits for the harness to read them
-// while the blocks are committed.
+// program's lines. With the argument --handshake the program waits at each of those lines until
+// the harness has read them.
 
 #include <stdbool.h>
 #include <string.h>

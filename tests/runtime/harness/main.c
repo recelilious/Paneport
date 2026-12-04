@@ -548,6 +548,11 @@ static int skip(const options_t *options, const char *name, const pp_case_t *tes
                        "SKIP %s: the case has a display, which needs a session of single or pool "
                        "mode\n",
                        name);
+    } else if (test->program_folder) {
+        (void)snprintf(summary, sizeof summary,
+                       "SKIP %s: the case maps its program's folder, which needs a session of "
+                       "single or pool mode\n",
+                       name);
     } else {
         (void)snprintf(summary, sizeof summary,
                        "SKIP %s: %s is a session case, which runs in single mode only\n", name,
@@ -812,7 +817,7 @@ static int run_case(const options_t *options, const char *name, bool single) {
         (void)printf("ERROR %s: %s: %s\n", name, options->case_path, error);
         return 2;
     }
-    if ((!single && (test.kind != PP_CASE_PROGRAM || test.has_display)) ||
+    if ((!single && (test.kind != PP_CASE_PROGRAM || test.has_display || test.program_folder)) ||
         (pp_case_needs_pool(&test) && !is_pool_mode(options))) {
         const int skipped = skip(options, name, &test);
         pp_case_free(&test);

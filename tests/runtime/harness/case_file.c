@@ -300,6 +300,7 @@ typedef struct seen_t {
     bool resize;
     bool image;
     bool shader_cache;
+    bool program_folder;
 } seen_t;
 
 // The kinds of session case, by the value of their "session" member.
@@ -540,8 +541,8 @@ static bool read_pool_member(reader_t *reader, const char *name, pp_case_t *resu
     return true;
 }
 
-// Reads a member that describes the program, when name is one: program, arguments, exit_code or
-// expected. Returns whether it was one; a failure shows in reader->failed.
+// Reads a member that describes the program, when name is one: program, arguments, exit_code,
+// expected or program_folder. Returns whether it was one; a failure shows in reader->failed.
 static bool read_program_member(reader_t *reader, const char *name, pp_case_t *result,
                                 seen_t *seen) {
     long number = 0;
@@ -561,6 +562,10 @@ static bool read_program_member(reader_t *reader, const char *name, pp_case_t *r
     } else if (strcmp(name, "expected") == 0) {
         if (first_time(reader, &seen->expected)) {
             result->expected = read_string(reader);
+        }
+    } else if (strcmp(name, "program_folder") == 0) {
+        if (first_time(reader, &seen->program_folder)) {
+            (void)read_boolean(reader, &result->program_folder);
         }
     } else {
         return false;
@@ -638,7 +643,7 @@ static void read_member(reader_t *reader, pp_case_t *result, seen_t *seen) {
         !read_display_member(reader, name, result, seen)) {
         fail_at(reader, "unknown member; a case has program, arguments, environment, runs, "
                         "timeout_seconds, exit_code, expected, session, pool_mib, pool_check, "
-                        "display, resize, image and shader_cache");
+                        "display, resize, image, shader_cache and program_folder");
     }
     free(name);
 }
@@ -647,10 +652,10 @@ static void check_complete(reader_t *reader, const pp_case_t *result, const seen
     if (seen->session) {
         if (seen->program || seen->arguments || seen->exit_code || seen->expected ||
             seen->pool_check || seen->display || seen->resize || seen->image ||
-            seen->shader_cache) {
+            seen->shader_cache || seen->program_folder) {
             fail_at(reader, "a session case runs no program, so it has no program, arguments, "
-                            "exit_code, expected, pool_check, display, resize, image or "
-                            "shader_cache");
+                            "exit_code, expected, pool_check, display, resize, image, "
+                            "shader_cache or program_folder");
         } else if (!seen->timeout) {
             fail_at(reader, "a session case needs timeout_seconds");
         }

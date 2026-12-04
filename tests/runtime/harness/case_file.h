@@ -48,9 +48,13 @@
 //                      file's size or modification time, or add or remove a file, which shows
 //                      that the run found the first run's entries (shader_cache.h names the
 //                      files that do not count)
+//   "program_folder"   optional, for a program: true makes the harness start the program the way
+//                      the app starts a game, with its folder as program_folder of
+//                      pp_process_config_t, which maps it as D: and makes it the working
+//                      directory, instead of by its path on C:
 //
-// A case with a display needs a session, so multi mode skips it. A case with pool_mib or pool_check
-// runs in pool mode only; the other modes skip it.
+// A case with a display or with program_folder needs a session, so multi mode skips it. A case
+// with pool_mib or pool_check runs in pool mode only; the other modes skip it.
 //
 // Any other member, a missing one or a value of another type is an error, so that a typo fails
 // the case instead of being ignored. Strings are ASCII; the reader refuses the JSON escape of a
@@ -144,6 +148,8 @@ typedef struct pp_case_t {
     pp_case_image_t image;
     // Whether the runs share a temporary shader cache folder.
     bool shader_cache;
+    // Whether the program starts with its folder as program_folder.
+    bool program_folder;
 } pp_case_t;
 
 // The prefix of the program's output lines that the comparison of a case with an image ignores.

@@ -1,0 +1,53 @@
+// SPDX-FileCopyrightText: 2026 recelilious and the Paneport contributors
+// SPDX-License-Identifier: MIT
+
+using System.Text.Json;
+using Paneport.Core.Compat;
+using Paneport.Core.Library;
+using Paneport.Core.Sessions;
+using Paneport.Core.Tests.Compat;
+using Xunit;
+
+namespace Paneport.Core.Tests.Sessions;
+
+// S6.5.4: the runtime harness's case session_config starts console.exe with what the app starts the
+// title of its fixture entry with. The harness cannot run .NET, so this test holds the case, its
+// expected output and the entry together.
+public sealed class SessionConfigCaseTests
+{
+    private const string Folder = "/library/local-session-config";
+
+    [Fact]
+    public void TheHarnessCaseStartsWhatTheAppStarts()
+    {
+        var result = TitleEntryJson.Read(
+            File.ReadAllBytes(Runtime("fixtures", "local-session-config.json")),
+            CompatLayer.Device,
+            TitleId.Local("session-config"));
+        var settings = CompatPrecedence.Merge(TitleId.Local("session-config"), null, result.Entry);
+        var (config, problem) = GameSessionConfig.Create(settings, Folder, "de-DE", "/caches");
+        using var document = JsonDocument.Parse(File.ReadAllBytes(Runtime("cases", "session_config.json")));
+        var harness = document.RootElement;
+
+        Assert.Null(problem);
+        Assert.Equal(harness.GetProperty("program").GetString(), config!.Program);
+        Assert.Equal(harness.GetProperty("arguments").EnumerateArray().Select(argument => argument.GetString()), config.Arguments);
+        Assert.Equal(
+            harness.GetProperty("environment").EnumerateObject().Select(variable => KeyValuePair.Create(variable.Name, variable.Value.GetString()!)),
+            config.Environment);
+        Assert.True(harness.GetProperty("program_folder").GetBoolean());
+        Assert.Equal(Folder, config.ProgramFolder);
+
+        List<string> expected =
+        [
+            .. config.Arguments.Select((argument, index) => $"= session: argument {index + 1}: {argument}"),
+            @"= session: working directory: D:\",
+            .. config.Environment.Select(variable => $"= session: environment: {variable.Key}={variable.Value}"),
+            "= result: pass",
+        ];
+        Assert.Equal(expected, File.ReadAllLines(Runtime("expected", harness.GetProperty("expected").GetString()!)));
+    }
+
+    private static string Runtime(params string[] parts) =>
+        CompatTestFiles.Repository(["tests", "runtime", .. parts]);
+}

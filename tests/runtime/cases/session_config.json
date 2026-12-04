@@ -1,0 +1,1 @@
+{"program": "console.exe", "arguments": ["--session", "two words", "--flag=value"], "environment": {"LANG": "de_DE.UTF-8", "LC_ALL": "de_DE.UTF-8"}, "program_folder": true, "timeout_seconds": 300, "exit_code": 0, "expected": "session_config.txt"}

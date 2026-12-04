@@ -15,6 +15,7 @@ The runtime harness: our own C17 code under MIT that runs the Win32 test program
 | [expected/](expected/) | The expected outputs that the cases name |
 | [planted/](planted/) | Four cases that must fail: one with a wrong expected line, one with a wrong exit code, one whose window has another color than its output says, and one whose Direct3D 11 image has another center color than the case expects |
 | [unit/](unit/) | The CTest cases of the harness's own parts, and `fake_single_child.c`, a fake of single mode's child role, with which one of them runs the harness's parent role |
+| [fixtures/](fixtures/) | The title entry whose session configuration the case `session_config` starts |
 
 ## Cases
 
@@ -31,6 +32,12 @@ A session case checks the session API of single mode instead of running a progra
 
 ```json
 {"session": "start_stop", "runs": 20, "timeout_seconds": 120}
+```
+
+`program_folder`, `true` or `false`, starts the program the way the app starts a game: the harness passes its folder, `C:\paneport-tests` of the run's prefix, as `program_folder` of `pp_process_config_t`, and the program's file name as `program`, so that the session maps the folder as `D:` and the program runs there. Multi mode has no session API and prints `SKIP`. The case `session_config` uses it. Its arguments and environment are what the app's session configuration gives for the title entry in [fixtures/](fixtures/) with the locale `de-DE` ([session-flow.md](../../docs/design/session-flow.md) section 4). The harness cannot run .NET, so `SessionConfigCaseTests` in `tests/Paneport.Core.Tests/` holds the case, its expected output and the entry together:
+
+```json
+{"program": "console.exe", "arguments": ["--session", "two words", "--flag=value"], "environment": {"LANG": "de_DE.UTF-8", "LC_ALL": "de_DE.UTF-8"}, "program_folder": true, "timeout_seconds": 300, "exit_code": 0, "expected": "session_config.txt"}
 ```
 
 In pool mode the harness's child gets the JIT state ready with a real pool, as an app does, instead of the answer of the test builds: it plants the memory limit, opens the enabler, requests the pool from the native host's simulated broker and waits for `ready`. The Wine fork serves FEX's code from the pool, and no other memory is executable but the native PE images ([runtime-ios.md](../../docs/design/runtime-ios.md) section 4). A case can set two more members, and then runs in pool mode only, while the other modes print `SKIP` for it: `pool_mib`, the pool's size from 256 to 896, and `pool_check`, `refusal` or `evict`, a check of the pool's counters besides the program's output:

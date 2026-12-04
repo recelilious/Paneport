@@ -1,0 +1,7 @@
+= session: argument 1: --session
+= session: argument 2: two words
+= session: argument 3: --flag=value
+= session: working directory: D:\
+= session: environment: LANG=de_DE.UTF-8
+= session: environment: LC_ALL=de_DE.UTF-8
+= result: pass

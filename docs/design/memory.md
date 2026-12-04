@@ -66,11 +66,11 @@ The status carries the value (`physical_memory_bytes`), and the host logs it wit
 | `NtQuerySystemInformation`, the basic class and its native and emulation forms | `MmNumberOfPhysicalPages`, the size in pages of 4 KiB |
 | `NtQuerySystemInformation`, the performance class | `AvailablePages`, the available part in pages; no swap, so the commit limit is the size and the one page that Wine adds so that the page file is larger than the memory |
 | `GlobalMemoryStatusEx`, `GlobalMemoryStatus`, `GetPhysicallyInstalledSystemMemory`, `GetPerformanceInfo` | From those two classes, as Wine computes them |
+| The shared user data (`KUSER_SHARED_DATA`), `NumberOfPhysicalPages` | `MmNumberOfPhysicalPages`, written once by `paneport_boot`, which runs after the session's start has read the size |
 
-- **An example.** A limit of 6,144 MiB with a footprint of 1,144 MiB gives 5,632 MiB, of which 4,488 MiB are available, and a memory load of 20 %. The harness case `memory_report` plants that reading and checks that `memory.exe` prints those values from every call (section 8).
+- **An example.** A limit of 6,144 MiB with a footprint of 1,144 MiB gives 5,632 MiB, of which 4,488 MiB are available, and a memory load of 20 %. The harness case `memory_report` plants that reading and checks the values that `memory.exe` prints from the calls it reads (section 8).
 - **No size.** When the host had no limit at the session's start, as on a Mac without a planted reading, the size is 0, and the fork reports what upstream Wine reports of the host.
 - **No swap.** iOS has none, and a fixed answer keeps the values the same from run to run.
-- **The shared user data's `NumberOfPhysicalPages`** stays 0, as Wine leaves it.
 
 ## 4. Pressure levels and thermal state
 
@@ -134,8 +134,8 @@ The timeline is bound in Paneport.Interop (`NativeHost.GetMemoryTimeline`) but n
 | `test_session.fork_reads_the_memory_it_reports`, `test_physical_memory.available_follows_the_footprint` | The bridge's `get_memory` through the fake fork: the fixed size, the available part as the footprint changes, and its invalid arguments |
 | `test_memory_tier`, its export cases | The test exports of version 1.11: open, read and close, the canary's read-back and release, and its refusals |
 | `Paneport.Interop.Tests` | The layout of the three structs, the status, the timeline and the events through the bindings, and the tier's canary and its verdict |
-| Harness case `memory_report` | With a planted reading of 5,000 MiB available and 1,144 MiB of footprint, `memory.exe` prints 5,632 MiB, 4,488 MiB of it available, from every call of section 3, in single and pool mode |
-| Harness cases `tier_on`, `tier_refused`, `tier_off` | `tier.exe` commits 256 MiB in blocks of 16 MiB, fills, reads back, protects, decommits and frees them. With the tier open, the tier backs the 256 MiB and gives them all back; with a tier that refuses every commit, it backs nothing and counts the refusals; with the tier closed, nothing changes. The program's output is the same in all three, and none of them faults. The first two run in pool mode only |
+| Harness case `memory_report` | With a planted reading of 5,000 MiB available and 1,144 MiB of footprint, `memory.exe` prints 5,632 MiB, 4,488 MiB of it available, in single and pool mode. It reads `GlobalMemoryStatusEx`, `GlobalMemoryStatus`, `GetPhysicallyInstalledSystemMemory`, `GetPerformanceInfo` and the basic and performance classes of `NtQuerySystemInformation`; it does not read the basic class's native and emulation forms or the shared user data |
+| Harness cases `tier_on`, `tier_refused`, `tier_off` | `tier.exe` commits 256 MiB in blocks of 16 MiB, fills, reads back, protects, decommits and frees them. With the tier open, the tier backs the 256 MiB, gives back the reservation's 128 MiB when they are decommitted, and the rest when they are freed; with a tier that refuses every commit, it backs nothing and counts the refusals; with the tier closed, nothing changes. The program's output is the same in all three, and none of them faults. The first two run in pool mode only |
 | `Paneport.Core.Tests` (`Memory/`) | The launch check with fake budgets and estimates and its wait, and events that become the HUD's data |
 
 ## 9. The file-backed tier
@@ -162,7 +162,7 @@ A view with pages in the tier is marked, and gives the tier its whole host pages
 
 **When it is turned on.** Only after the device check has passed (L6 brief, M6.3: a canary writes 512 MiB through the tier and the footprint grows by less than 64 MiB) and recelilious has decided to switch the default on. Until then nothing in the app opens the tier; the stage that turns it on opens it at session start.
 
-**The canary.** The device test flavor's developer page Memory shows the governor's status (limit, available memory, footprint, peak, highest limit, Game Mode flag, thermal state, pressure, JIT pool and the size reported to Windows) and runs `pp_test_memory_tier_canary` with 512 MiB in `Library/Caches/Paneport/tier-canary/`. The canary opens the tier there, reserves a range, commits it through the tier in pieces of at most 64 MiB, writes every word, reads every page back, gives every page back and closes the tier, and reports the footprint before, filled and after, what the file took on the volume, the pages that did not read back and what the tier still backed. The page says PASS when the footprint grew by less than an eighth of what was written, every page read back and nothing stayed in the tier.
+**The canary.** The device test flavor's developer page Memory shows the governor's status (limit, available memory, footprint, peak, highest limit, Game Mode flag, thermal state, pressure, JIT pool and the size reported to Windows) and runs `pp_test_memory_tier_canary` with 512 MiB in `Library/Caches/Paneport/tier-canary/`. The canary opens the tier there, reserves a range, commits it through the tier in pieces of at most 64 MiB, writes every word, reads every page back, gives every page back and closes the tier, and reports the footprint before, filled and after, what the file took on the volume, the pages that did not read back and what the tier still backed. The page says PASS when the footprint was read before and with every byte written, it grew by less than an eighth of what was written, every page read back and nothing stayed in the tier. A footprint that the system did not report reads as 0 and fails the canary.
 
 **Canary result:** not yet verified on device.
 

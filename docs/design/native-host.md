@@ -28,7 +28,7 @@ The public headers live in `src/native/include/paneport/` (C-0005 section 1):
 
 | Header | What it declares |
 |---|---|
-| `common.h` | `PP_ABI_VERSION_MAJOR` 1 and `PP_ABI_VERSION_MINOR` 10, `pp_status_t` and its codes, `PP_EXPORT`, and the `extern "C"` guards |
+| `common.h` | `PP_ABI_VERSION_MAJOR` 1 and `PP_ABI_VERSION_MINOR` 11, `pp_status_t` and its codes, `PP_EXPORT`, and the `extern "C"` guards |
 | `display.h` | The display group: `pp_display_attach`, `pp_display_resize` and `pp_display_detach`, `pp_display_size_t`, `PP_E_NO_DISPLAY` and the pixel limit (section 7.1) |
 | `host.h` | The life cycle and diagnostics groups, `pp_init_config_t`, `pp_event_t`, `pp_log_line_t`, the `PP_LOG_` levels, the `PP_LOG_SOURCE_` sources and the two callback types, and `pp_device_get_model` |
 | `jit.h` | The JIT group: `pp_jit_get_state`, `pp_jit_set_enabler_opened`, `pp_jit_note_foreground`, `pp_jit_request_pool`, `pp_jit_status_t`, the states and failure reasons of C-0006, `PP_E_JIT_STATE` and `PP_EVENT_JIT_STATE_CHANGED` ([jit.md](jit.md) section 8) |

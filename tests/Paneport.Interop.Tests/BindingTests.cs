@@ -155,15 +155,19 @@ public sealed class BindingTests(HostFixture host)
         host.Main.Run(() => HostTestExports.WriteTestCrashRecord("from the binding tests"));
 
         var record = File.ReadAllBytes(Path.Combine(host.CrashRecordFolder, "crash-record.bin"));
-        Assert.Equal(128, record.Length);
+        Assert.Equal(160, record.Length);
         Assert.Equal("PPCR"u8.ToArray(), record[..4]);
-        Assert.Equal(1, BinaryPrimitives.ReadUInt16LittleEndian(record.AsSpan(4)));
-        Assert.Equal(128, BinaryPrimitives.ReadUInt16LittleEndian(record.AsSpan(6)));
+        Assert.Equal(2, BinaryPrimitives.ReadUInt16LittleEndian(record.AsSpan(4)));
+        Assert.Equal(160, BinaryPrimitives.ReadUInt16LittleEndian(record.AsSpan(6)));
         var now = DateTimeOffset.UtcNow.ToUnixTimeSeconds();
         Assert.InRange(BinaryPrimitives.ReadInt64LittleEndian(record.AsSpan(8)), now - 600, now + 5);
         Assert.Equal(0, BinaryPrimitives.ReadInt32LittleEndian(record.AsSpan(20)));
         Assert.Equal(1U, BinaryPrimitives.ReadUInt32LittleEndian(record.AsSpan(28)));
         Assert.Equal(1, record[48]);
         Assert.Equal("from the binding tests", Encoding.UTF8.GetString(record.AsSpan(64, 64)).TrimEnd('\0'));
+
+        // A test record has no faulting context, so version 2's link register and first fault
+        // are zero.
+        Assert.All(record[128..], value => Assert.Equal(0, value));
     }
 }

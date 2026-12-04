@@ -449,6 +449,7 @@ static inline void pp_check_child_end(const char *program, const char *child_cas
 #define PP_TEST_MESSAGE_DEFAULT "A fault outside the guest path that nothing handled."
 #define PP_TEST_MESSAGE_LAST_RESORT "A fault that the runtime did not handle."
 #define PP_TEST_MESSAGE_CRASH_PATH "A fault that ended in the runtime's crash path."
+#define PP_TEST_MESSAGE_ABORT "An abort: abort() was called, or SIGABRT was sent."
 #define PP_TEST_MESSAGE_OVERFLOW "A stack overflow outside the guest path."
 #define PP_TEST_MESSAGE_DECLINED "The guest fault handler declined a fault."
 #define PP_TEST_MESSAGE_GUEST_FAULTED "A fault inside the guest fault handler."

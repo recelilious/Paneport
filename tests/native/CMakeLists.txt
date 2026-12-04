@@ -72,7 +72,9 @@ paneport_native_test(test_signal_chain CASES
     crash_path_managed_fault_keeps_record ignored_breakpoint_ends_with_record
     simulated_overflow_ends_with_record main_thread_overflow_ends_with_record
     main_thread_overflow_reaches_runtime busy_writer_keeps_first_record
-    stuck_writer_wait_is_bounded)
+    stuck_writer_wait_is_bounded abort_to_last_resort_ends_with_record
+    abort_default_action_ends_with_record abort_without_chain_keeps_first_record
+    segv_default_action_keeps_message segv_last_resort_keeps_message)
 paneport_native_test(test_signal_routing CASES
     routes_hold_while_writers_change pool_fault_goes_to_probe_only_in_probe_mode
     pool_counts_by_program_counter mark_ends_with_its_thread tables_refuse_when_full

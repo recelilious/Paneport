@@ -42,6 +42,7 @@
 #define PP_MESSAGE_RUNTIME_DEFAULT "A fault outside the guest path that nothing handled."
 #define PP_MESSAGE_LAST_RESORT "A fault that the runtime did not handle."
 #define PP_MESSAGE_RUNTIME_CRASH "A fault that ended in the runtime's crash path."
+#define PP_MESSAGE_ABORT "An abort: abort() was called, or SIGABRT was sent."
 #define PP_MESSAGE_GUEST_DECLINED "The guest fault handler declined a fault."
 #define PP_MESSAGE_PROBE_DECLINED "The JIT probe handler declined a fault."
 #define PP_MESSAGE_GUEST_FAULTED "A fault inside the guest fault handler."
@@ -376,13 +377,16 @@ static bool ignoring_repeats(int signal_number, const siginfo_t *info) {
     return from_instruction(info);
 }
 
-// Whether the runtime's handler may end the app with a fault in its own crash path, which
-// writes no record: with crash chaining off, Mono does so for every SIGILL, and for a SIGSEGV or
-// SIGBUS in managed code above the page of its null-reference checks, a stack overflow among
-// them (signals.md section 5). Which code faulted, the handler cannot tell, so every such
-// SIGSEGV or SIGBUS counts.
+// Whether the runtime's handler may end the app without a record of its own: with crash
+// chaining off, Mono does so in its crash path for every SIGILL, and for a SIGSEGV or SIGBUS in
+// managed code above the page of its null-reference checks, a stack overflow among them
+// (signals.md section 5). Which code faulted, the handler cannot tell, so every such SIGSEGV or
+// SIGBUS counts. A SIGABRT counts too, because a managed exception that nothing caught ends in
+// abort(). Its record never describes a crash that did not happen: nothing in Paneport sends
+// SIGABRT, and abort() does not return, since a handler that returns finds the default action
+// back and the signal raised again.
 static bool runtime_may_end(int signal_number, const siginfo_t *info) {
-    if (signal_number == SIGILL) {
+    if (signal_number == SIGILL || signal_number == SIGABRT) {
         return true;
     }
     if ((signal_number != SIGSEGV && signal_number != SIGBUS) || !from_instruction(info)) {
@@ -394,14 +398,19 @@ static bool runtime_may_end(int signal_number, const siginfo_t *info) {
 // Hands a fault to the action that the signal had before the dispatcher, with the original
 // arguments. The default action ends the app with a record; ignore returns, unless the signal
 // would come back at once, which counts as the default action. The handler of the action is
-// checked before its flags, which may be stale (pp_signal_is_default). A fault that the
-// runtime's crash path may end gets its record first; when the runtime chains to the
-// last-resort handler instead, that handler writes the record again.
+// checked before its flags, which may be stale (pp_signal_is_default). A fault or an abort that
+// the runtime's handler may end without a record gets its record first; when the runtime chains
+// to the last-resort handler instead, that handler writes the record again. A SIGABRT has a
+// message of its own in each record, chosen by the signal.
 static void to_runtime(int signal_number, siginfo_t *info, void *context) {
     (void)atomic_fetch_add_explicit(&pp_signal_state.runtime_count, 1U, memory_order_relaxed);
     const bool overflow = stack_overflow(signal_number, info);
     const char *message = PP_MESSAGE_RUNTIME_DEFAULT;
     const char *first_message = PP_MESSAGE_RUNTIME_CRASH;
+    if (signal_number == SIGABRT) {
+        message = PP_MESSAGE_ABORT;
+        first_message = PP_MESSAGE_ABORT;
+    }
     if (overflow) {
         message = PP_MESSAGE_STACK_OVERFLOW;
         first_message = PP_MESSAGE_STACK_OVERFLOW;
@@ -468,6 +477,9 @@ void pp_signal_dispatch(int signal_number, siginfo_t *info, void *context) {
 void pp_signal_last_resort(int signal_number, siginfo_t *info, void *context) {
     const int saved_errno = errno;
     const char *message = PP_MESSAGE_LAST_RESORT;
+    if (signal_number == SIGABRT) {
+        message = PP_MESSAGE_ABORT;
+    }
     if (stack_overflow(signal_number, info)) {
         message = PP_MESSAGE_STACK_OVERFLOW;
     }

@@ -44,6 +44,9 @@ internal static unsafe partial class NativeMethods
     [LibraryImport(NativeHost.LibraryName, EntryPoint = "pp_memory_get_timeline")]
     internal static partial int MemoryGetTimeline(NativeMemorySample* samples, uint capacity, uint* count);
 
+    [LibraryImport(NativeHost.LibraryName, EntryPoint = "pp_frames_read")]
+    internal static partial int FramesRead(ulong from, ulong* timesNs, uint capacity, uint* count, ulong* first, ulong* total);
+
     [LibraryImport(NativeHost.LibraryName, EntryPoint = "pp_device_get_model")]
     internal static partial int DeviceGetModel(byte* buffer, uint bufferSize);
 
@@ -96,6 +99,9 @@ internal static unsafe partial class NativeMethods
 
     [LibraryImport(NativeHost.LibraryName, EntryPoint = "pp_test_report_system_pressure")]
     internal static partial int TestReportSystemPressure(uint level);
+
+    [LibraryImport(NativeHost.LibraryName, EntryPoint = "pp_test_record_present")]
+    internal static partial int TestRecordPresent(ulong timeNs);
 
     [LibraryImport(NativeHost.LibraryName, EntryPoint = "pp_test_jit_plant_status")]
     internal static partial int TestJitPlantStatus(uint pattern);

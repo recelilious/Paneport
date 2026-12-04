@@ -21,6 +21,7 @@ Source-generated bindings to the native host interface (C-0004 section 2, C-0005
 | `LayoutConformance.cs` | The interface conformance test of C-0005 section 5, with `StructLayoutBuilder.cs`, `FieldAccessor.cs`, `StructLayoutRecord.cs` and `MemberLayoutRecord.cs` |
 | `HostAbi.cs`, `HostStatus.cs`, `HostException.cs`, `HostAbiMismatchException.cs` | The interface version these bindings know, the host's status codes, and the two exceptions |
 | `HostEvent.cs`, `HostLogLine.cs`, `HostLogLevel.cs`, `HostLogSource.cs`, `HostMemoryBudget.cs`, `SignalHarnessCounters.cs` | What the host reports, as records, a log line's level, and its source, which version 1.4 added |
+| `HostFrameRead.cs` | What `NativeHost.ReadFrames` gives, the frame group of version 1.11 |
 | `HostMemory.cs`, `HostMemoryStatus.cs`, `HostMemorySample.cs`, `HostMemoryPressure.cs`, `HostThermalState.cs` | The memory group of version 1.10: the kinds of its two events, the governor's status and timeline entries as records, the pressure levels and the thermal states |
 | `HostJit.cs`, `HostJitState.cs`, `HostJitFailure.cs`, `HostJitStatus.cs` | The JIT group's constants (the event kind, the pool sizes and the timeouts), its states and failure reasons, and its status as a record (C-0006) |
 | `HostDisplay.cs`, `HostDisplaySize.cs` | The display group of version 1.8: `HostDisplay.Attach`, `Resize` and `Detach`, which take the game view's `CAMetalLayer` as a `nint` and the view's size as a record, on the main thread |

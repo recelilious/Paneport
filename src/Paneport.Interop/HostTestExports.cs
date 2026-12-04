@@ -94,6 +94,13 @@ public static unsafe class HostTestExports
         HostCalls.Check(NativeMethods.TestReportSystemPressure((uint)level));
 
     /// <summary>
+    /// Records a present with a given time (<c>pp_test_record_present</c>), which version 1.11
+    /// added. Any thread.
+    /// </summary>
+    /// <param name="timeNs">The time to record.</param>
+    public static void RecordPresent(ulong timeNs) => HostCalls.Check(NativeMethods.TestRecordPresent(timeNs));
+
+    /// <summary>
     /// Makes <see cref="NativeHost.GetJitStatus"/> report one of the three planted statuses that
     /// <c>paneport/testing.h</c> lists, in which the members can be told apart, or the provider's
     /// own status again (<c>pp_test_jit_plant_status</c>, version 1.3). The JIT state does not

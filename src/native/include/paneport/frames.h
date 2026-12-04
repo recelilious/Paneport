@@ -1,0 +1,51 @@
+// SPDX-FileCopyrightText: 2026 recelilious and the Paneport contributors
+// SPDX-License-Identifier: MIT
+
+/**
+ * @file
+ * The frame group of the host interface: the times of the presents of the session's process
+ * (C-0005 sections 2 and 3). Version 1.11 of the interface added it.
+ *
+ * The host keeps the newest PP_FRAMES_CAPACITY presents in a ring. Each present has a sequence
+ * number, counted from 0 over the life of the app, and the time of the host's monotonic clock at
+ * which the present was reported. The runtime reports presents through the Wine bridge; a build
+ * whose runtime does not report them yet records none (docs/design/session-flow.md section 6).
+ */
+
+#ifndef PP_FRAMES_H
+#define PP_FRAMES_H
+
+#include <stdint.h>
+
+#include "paneport/common.h"
+
+PP_EXTERN_C_BEGIN
+
+/** How many presents the host keeps: more than two minutes at 60 frames per second. */
+#define PP_FRAMES_CAPACITY 8192U
+
+/**
+ * Copies the times of presents, the oldest first, starting at a sequence number. A reader passes
+ * 0 at first, and first + count from then on.
+ *
+ * Thread rule: [any]. Memory: the caller owns the array and the out values. It never blocks, and
+ * a present recorded during the call appears in this call or in the next.
+ *
+ * @param from The sequence number of the first present wanted.
+ * @param times_ns An array of capacity times, in nanoseconds of a monotonic clock whose start
+ *                 is not defined; or NULL when capacity is 0.
+ * @param capacity How many times the array holds.
+ * @param count How many times were written.
+ * @param first The sequence number of the first time written, which is greater than from when
+ *              the presents from from on were no longer kept; from, or the oldest kept present,
+ *              when count is 0.
+ * @param total How many presents were recorded since the app started.
+ * @return PP_OK; PP_E_INVALID_ARGUMENT for a NULL count, first or total, or a NULL array with a
+ *         capacity.
+ */
+PP_EXPORT pp_status_t pp_frames_read(uint64_t from, uint64_t *times_ns, uint32_t capacity,
+                                     uint32_t *count, uint64_t *first, uint64_t *total);
+
+PP_EXTERN_C_END
+
+#endif /* PP_FRAMES_H */

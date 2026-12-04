@@ -403,6 +403,18 @@ PP_EXPORT pp_status_t pp_test_jit_self_test(uint32_t *outcome, int64_t *detail, 
 PP_EXPORT pp_status_t pp_test_log_address_map(uint64_t limit, uint64_t *free_bytes,
                                               uint64_t *other_executable_pages);
 
+/**
+ * Records a present with a given time, as the runtime's report through the Wine bridge does with
+ * the clock's time, so that the binding and tool tests can fill the ring of pp_frames_read().
+ * Version 1.11 added it.
+ *
+ * Thread rule: [any]. Memory: none.
+ *
+ * @param time_ns The time to record.
+ * @return PP_OK.
+ */
+PP_EXPORT pp_status_t pp_test_record_present(uint64_t time_ns);
+
 PP_EXTERN_C_END
 
 #endif /* PP_TESTING_H */

@@ -860,7 +860,7 @@ Out: display, input and audio (M5.1, M6.1, M6.2); DXMT (M5.2); 32-bit pieces (M7
       - a pool-mode case that loops the syscall-loop check while a second thread provokes FEX's fault recovery.
     - The next crash with record version 2 and its `symbols/` places the nested and the first program counter.
     - The device's builds have no symbol listing yet: a crash on the iPhone needs `nm` of the `ios` job's frameworks of the same commit.
-- **2026-12-04 (UTC), follow-up on the crash of `threads.exe`'s syscall-loop check, part 2.** Branch `fix/m4-4-thread-control`. Wine `paneport/M4.4-thread-control` from `paneport/M5.2` at 5ffba0e to fcad92f. The coordinator lifted the one-Wine-PR rule for this fix while #66 waited for a CI round. #66 has since merged, and main is merged in. The main loop ran on Claude Opus 5.5.
+- **2026-12-04 (UTC), follow-up on the crash of `threads.exe`'s syscall-loop check, part 2.** Branch `fix/m4-4-thread-control`. Wine `paneport/M4.4-thread-control` from `paneport/M5.2` at 5ffba0e to e24642f. The coordinator lifted the one-Wine-PR rule for this fix while #66 waited for a CI round. #66 has since merged, and main is merged in. The main loop ran on Claude Opus 5.5.
   - **Evidence.**
     - Occurrences 7 and 8 of the crash came on main's own code. Occurrence 7 was in single mode: `threads_multiblock_off`, run 1 of 5, exit 0xc0000005, no crash record. Occurrence 8 was in pool mode: the rerun of #69 (run 47263256281, attempt 2), `threads_multiblock_off`, run 4 of 5, signal 11, no result file.
     - Occurrences 5 to 7 exited with 0xc0000005 after Wine's "invalid frame 7ff4ad230008", and none of them wrote a crash record. Each of the three named that same frame address.
@@ -877,9 +877,10 @@ Out: display, input and audio (M5.1, M6.1, M6.2); DXMT (M5.2); 32-bit pieces (M7
       - **Two checks that end the app**, each giving the signal stack's range and the sp it saw:
         - the trampoline's, when Darwin says the thread runs on its signal stack but it stopped outside it;
         - the fault handler's, when a fault signal's context lies off the signal stack.
-      - **A pending fault at the trampoline's entry.** Such a fault signal is let go once, and the faulting instruction runs again after the interruption.
+      - **A pending fault at the trampoline's entry.** A fault signal posted after the write, after a wait inside the kernel in the middle of the fault, is let go once, and the faulting instruction runs again after the interruption.
       - **Also in this commit:** the slowpath blocks `server_block_set` before it ends the app, and the stage's notice lines are merged.
     - `fcad92f`: both checks block `server_block_set` before `paneport_fatal`, as section 7 of `single-process-wine.md` requires.
+    - `e24642f`: aborts the system call safely before the boundary wait as well as after the write, so that an abort-safe wait ends before the state is read, and corrects the order of the kernel's steps in the comment on the pending fault.
   - **Decisions.**
     - No change for a starting thread without a syscall frame. `spawn_thread` blocks `server_block_set` around `pthread_create`, and the new thread unblocks it only at the end of `init_syscall_frame`, once the frame is set. An interruption before that waits and replays at the unblock.
     - No change for `thread_abort_safely`'s ignored result. It fails only for a thread that is ending, and `thread_get_state` then fails too and takes the existing failure path. Logging there would run while the target is suspended, where the server's thread must take no lock.
@@ -905,13 +906,18 @@ Out: display, input and audio (M5.1, M6.1, M6.2); DXMT (M5.2); 32-bit pieces (M7
     - The thread's next fault signal then came on its own stack.
     - The kernel side of this is inferred from XNU's design and was not observed. `77f7475`'s checks name the case if it recurs.
   - **The fix's first round** (run 47292389114, Wine fcad92f): no host crash and neither new check fired, but `threads_stress` failed in run 1 of 3 because a misaligned addition was lost. FEX emulates a locked access across 16 bytes, by default, as two compare-and-swaps and drops the addition when another thread changed a word in between (`StrictInProcessSplitLocks` is off), so the two threads now add to counters of their own and the case runs 20 times.
+  - **The second round** (run on fcd183e8, Wine fcad92f): `threads_stress` passed 20 of 20, in 102.9 s.
+  - **Review of the fork commits.**
+    - **High:** aborting the system call only after the write let an interruptible wait's own event end the call between the read and the write, so its result was lost without a message.
+    - **Medium:** the comment on the pending fault had the kernel's order the wrong way round.
+    - **Low:** the cost of the retries on the server's thread.
+    - `e24642f` aborts the call before the boundary wait as well as after the write, corrects the comment, and states the remaining cases and the cost in section 7 of `single-process-wine.md`.
   - **Left.**
-    - **The crash is not fixed.** It stays open until `threads_stress` passes 20 of 20 on fcad92f.
-    - **One known window stays open.**
-      - A thread that waits interruptibly in a system call reports `TH_STATE_WAITING`, as does a thread stopped at its user boundary.
-      - Its own event, or a signal, can still wake it between the read and the write.
-      - The coordinator accepted this window. If it happens, the two new checks end the app with a named message.
-      - If `threads_stress` still fails, or either check fires, the next step is the structural route: the server interrupts with `pthread_kill(SIGUSR2)`, which needs a change to C-0005 section 4.
+    - **Closing the crash.** It closes once `threads_stress` passes 20 of 20 on e24642f too.
+    - **Two cases stay open** (`single-process-wine.md` section 7):
+      - A wait that is interruptible but not abort-safe, which its own event ends between the read and the write, loses the call's result without a message.
+      - A fault whose delivery waits for a task exception port's reply, as under a debugger, can be undone in the same span; the trampoline's check then ends the app. Not tested on CI.
+      - If `threads_stress` fails again, or either check fires, the next step is the structural route: the server interrupts with `pthread_kill(SIGUSR2)`, which needs a change to C-0005 section 4.
     - **After the 20 rounds,** the pending interruption is delivered only by the thread's next SIGUSR2: its next interruption, or `syscall_dispatcher_return_slowpath`.
     - The clone of the Wine fork on the workstation is deleted when the fork work ends.
 

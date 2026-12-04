@@ -1,11 +1,13 @@
 // SPDX-FileCopyrightText: 2026 recelilious and the Paneport contributors
 // SPDX-License-Identifier: MIT
 
+using System.Diagnostics;
 using Paneport.Core.Compat;
 using Paneport.Core.Library;
 using Paneport.Core.Storage;
 using Paneport.Core.Tests.Compat;
 using Paneport.Tests.Fakes;
+using Xunit;
 
 namespace Paneport.Core.Tests.Library;
 
@@ -47,6 +49,31 @@ internal sealed class ImportWorkspace : IDisposable
     public ImportedLibrary Library { get; }
 
     public long? FreeBytes { get; set; } = long.MaxValue / 2;
+
+    // How often the library folder was marked as excluded from backup.
+    public int LibraryMarks =>
+        Marks.Marks.GetValueOrDefault(
+            Storage.PathOf(StorageLayout.Library).Replace(Path.DirectorySeparatorChar, '/'));
+
+    // A link to a folder: a junction on Windows, where a symbolic link needs a privilege, and a
+    // symbolic link elsewhere.
+    public static void LinkFolder(string link, string target)
+    {
+        if (!OperatingSystem.IsWindows())
+        {
+            Directory.CreateSymbolicLink(link, target);
+            return;
+        }
+
+        using var process = Process.Start(new ProcessStartInfo("cmd.exe", ["/c", "mklink", "/J", link, target])
+        {
+            RedirectStandardOutput = true,
+            UseShellExecute = false,
+        })!;
+        process.StandardOutput.ReadToEnd();
+        process.WaitForExit();
+        Assert.Equal(0, process.ExitCode);
+    }
 
     // A folder of synthetic files below Documents/Import.
     public string InImport(string name, string kind) => Write(Path.Combine(Importer.ImportFolder, name), kind);

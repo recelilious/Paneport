@@ -137,6 +137,19 @@ public sealed class GameSessionControllerTests : IDisposable
     }
 
     [Fact]
+    public async Task TheTitlesJitPoolSizeIsAskedForBeforeJitIs()
+    {
+        var id = await PlayableAsync();
+        await _workspace.Device.UpdateAsync(id, entry => entry! with { JitPoolMiB = 640 }, Token);
+        _host.JitStatus = new JitStatus { State = JitState.NotDebugged };
+
+        await _controller.LaunchAsync(id, Token);
+
+        Assert.Equal(GameLaunchPhase.NeedsJit, _controller.Phase);
+        Assert.Equal(640u, _jit.PoolMiB);
+    }
+
+    [Fact]
     public async Task ARefusalByTheMemoryCheckStopsTheLaunch()
     {
         var id = await PlayableAsync();
@@ -157,7 +170,10 @@ public sealed class GameSessionControllerTests : IDisposable
     [Theory]
     [InlineData("JitNotReady", GameLaunchPhase.NeedsJit, "JIT is not ready", false)]
     [InlineData("SessionExists", GameLaunchPhase.Ended, "already run", true)]
-    [InlineData("SystemFailure", GameLaunchPhase.Failed, "SystemFailure", false)]
+    [InlineData("InvalidArgument", GameLaunchPhase.Failed, "InvalidArgument", false)]
+    [InlineData("Unsupported", GameLaunchPhase.Failed, "Unsupported", false)]
+    [InlineData("SystemFailure", GameLaunchPhase.Ended, "SystemFailure", true)]
+    [InlineData("InputOutput", GameLaunchPhase.Ended, "InputOutput", true)]
     public async Task AFailedStartSaysWhatTheHostAnswered(
         string status, GameLaunchPhase phase, string text, bool used)
     {

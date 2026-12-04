@@ -17,9 +17,10 @@ namespace Paneport.Core.Library;
 /// </summary>
 /// <remarks>
 /// <para>
-/// A folder inside the app container is moved; one from elsewhere is copied into a staging folder
-/// of the library, which takes the game's place only once the copy and its device entry are done, so
-/// that a cancelled or failed import leaves nothing behind.
+/// A folder inside the app container is moved; one from elsewhere, or one that holds a link, is
+/// copied into a staging folder of the library, which takes the game's place only once the copy and
+/// its device entry are done, so that a cancelled or failed import leaves nothing behind. A copy
+/// leaves links out: the classifier does not follow them, and Wine would.
 /// </para>
 /// <para>
 /// Each game's files lie in the library folder under the title's identity, and its device entry holds
@@ -301,7 +302,8 @@ public sealed class GameImporter : IDisposable
 
         var match = await MatchAsync(source, programs, cancellationToken).ConfigureAwait(false);
         var name = match?.Name ?? Path.GetFileName(Path.TrimEndingDirectorySeparator(source));
-        return new ImportCandidate(source, name, programs, total, _freeBytes(_containerRoot), inside, match);
+        var moves = inside && !HoldsLink(source, cancellationToken);
+        return new ImportCandidate(source, name, programs, total, _freeBytes(_containerRoot), moves, match);
     }
 
     // The reviewed local title whose exeSha256 values list one of the folder's programs.
@@ -362,7 +364,7 @@ public sealed class GameImporter : IDisposable
         try
         {
             var folder = candidate.SourceFolder;
-            if (!candidate.Moves)
+            if (!candidate.Moves || HoldsLink(folder, cancellationToken))
             {
                 await CopyAsync(candidate, staging, progress, cancellationToken).ConfigureAwait(false);
                 folder = staging;
@@ -532,6 +534,40 @@ public sealed class GameImporter : IDisposable
             }
         }
     }
+
+    // Whether the folder is a link or holds one anywhere, so that a move would bring it into the
+    // library. No link is followed.
+    private static bool HoldsLink(string folder, CancellationToken cancellationToken)
+    {
+        var pending = new Stack<DirectoryInfo>();
+        pending.Push(new DirectoryInfo(folder));
+        var everything = new EnumerationOptions { AttributesToSkip = 0, IgnoreInaccessible = false };
+        if (IsLink(pending.Peek()))
+        {
+            return true;
+        }
+
+        while (pending.TryPop(out var directory))
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            foreach (var entry in directory.EnumerateFileSystemInfos("*", everything))
+            {
+                if (IsLink(entry))
+                {
+                    return true;
+                }
+
+                if (entry is DirectoryInfo child)
+                {
+                    pending.Push(child);
+                }
+            }
+        }
+
+        return false;
+    }
+
+    private static bool IsLink(FileSystemInfo entry) => (entry.Attributes & FileAttributes.ReparsePoint) != 0;
 
     // The files of a folder. Links are left out: what they point at is not part of the game.
     private static IEnumerable<FileInfo> FilesOf(string folder) =>

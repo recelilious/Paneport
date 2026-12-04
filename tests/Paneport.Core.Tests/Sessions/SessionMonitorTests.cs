@@ -97,6 +97,22 @@ public sealed class SessionMonitorTests : IDisposable
     }
 
     [Fact]
+    public async Task AStallAsLongAsTheWindowLeavesNoRecentRates()
+    {
+        await RunAsync();
+        _frames.PresentMany(100, 10);
+        Tick();
+
+        // Each Tick advances the clock by the tick period first.
+        _time.Advance(SessionMonitor.RecentSpan - SessionMonitor.TickPeriod - TimeSpan.FromMilliseconds(1));
+        Tick();
+        Assert.Equal(99, _monitor.Recent.Frames);
+
+        Tick();
+        Assert.Equal(0, _monitor.Recent.Frames);
+    }
+
+    [Fact]
     public async Task OverwrittenPresentsMakeNoFrameTimeAcrossTheGap()
     {
         _frames.Capacity = 4;

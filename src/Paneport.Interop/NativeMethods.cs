@@ -5,11 +5,12 @@ using System.Runtime.InteropServices;
 
 namespace Paneport.Interop;
 
-// The source-generated bindings of every export of paneport/display.h, paneport/host.h,
-// paneport/jit.h, paneport/memory.h, paneport/session.h and paneport/testing.h (C-0005 section 1). Only blittable types cross: integers, pointers,
-// function pointers and the structs of this assembly; strings go in as UTF-8 through the
-// generated code. A test export exists only in the host's test builds, and the runtime looks
-// it up when it is first called, so binding it costs the main app nothing.
+// The source-generated bindings of every export of paneport/display.h, paneport/frames.h,
+// paneport/host.h, paneport/jit.h, paneport/memory.h, paneport/session.h and paneport/testing.h
+// (C-0005 section 1). Only blittable types cross: integers, pointers, function pointers and the
+// structs of this assembly; strings go in as UTF-8 through the generated code. A test export exists
+// only in the host's test builds, and the runtime looks it up when it is first called, so binding it
+// costs the main app nothing.
 internal static unsafe partial class NativeMethods
 {
     [LibraryImport(NativeHost.LibraryName, EntryPoint = "pp_abi_version")]

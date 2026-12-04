@@ -21,6 +21,8 @@ public sealed class PersonalDataRedactorTests
         "/var/" + "mobile/Containers/Data",
         "C:" + @"\Users\" + "tamsin",
         "/Us" + "ers/tamsin/Desktop",
+        "/private/var/" + "mobile/Containers/Data/Application/7A/Library/Application Support/Paneport/save.dat",
+        @"\??\unix\private\var" + @"\mobile\Containers\Library\Application Support\Paneport\save.dat",
         "00008140-" + "001A2B3C4D5E6F70",
         "9f1c2d3e-4b5a-4c6d-8e7f-" + "0123456789ab",
         string.Concat(Enumerable.Repeat("3fa8", 10)),
@@ -44,12 +46,34 @@ public sealed class PersonalDataRedactorTests
             Assert.DoesNotContain(value, redacted, StringComparison.OrdinalIgnoreCase);
             Assert.StartsWith("before ", redacted, StringComparison.Ordinal);
 
-            // A Windows user's folder takes the rest of its line, since a name may hold spaces.
-            if (!value.StartsWith("C:", StringComparison.Ordinal))
+            // A path or a Windows user's folder takes the rest of its line, since it may hold spaces.
+            if (!IsPath(value))
             {
                 Assert.EndsWith(" after", redacted, StringComparison.Ordinal);
             }
         }
+    }
+
+    private static bool IsPath(string value) =>
+        value.StartsWith("C:", StringComparison.Ordinal) || value[0] is '/' or '\\';
+
+    [Theory]
+    [InlineData("/private/var/", "mobile/Containers/Library/Application Support/Paneport/library/local-x/save.dat")]
+    [InlineData(@"\??\unix\private\var", @"\mobile\Containers\Library\Application Support\Paneport\save.dat")]
+    [InlineData(@"\\??\\unix\\private\\var", @"\\mobile\\Library\\Application Support\\save.dat")]
+    [InlineData(@"Z:\private\var", @"\mobile\Library\Application Support\save.dat")]
+    [InlineData(@"\private\var", @"\mobile\Library\Application Support\save.dat")]
+    [InlineData("file:///private/var/", "mobile/Library/Application%20Support/save.dat")]
+    [InlineData("/Us" + "ers/", "tamsin/Library/Application Support/save.dat")]
+    public void NothingOfADevicePathSurvives(string start, string rest)
+    {
+        var redacted = _redactor.Redact($"open \"{start}{rest}\" failed, code 5");
+
+        Assert.DoesNotContain("Support", redacted, StringComparison.Ordinal);
+        Assert.DoesNotContain("save.dat", redacted, StringComparison.Ordinal);
+        Assert.DoesNotContain("mobile", redacted, StringComparison.Ordinal);
+        Assert.DoesNotContain("tamsin", redacted, StringComparison.Ordinal);
+        Assert.EndsWith("\" failed, code 5", redacted, StringComparison.Ordinal);
     }
 
     [Fact]

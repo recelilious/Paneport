@@ -94,6 +94,7 @@ internal sealed class DeviceGameScreen : IGameScreen
     private RootViewController? _shownOn;
     private GameOverlayViewModel? _viewModel;
     private bool _attached;
+    private bool _tookLayer;
 
     public DeviceGameScreen(Func<RootViewController?> root, Func<GameOverlayViewModel> overlay, ILog log)
     {
@@ -119,6 +120,7 @@ internal sealed class DeviceGameScreen : IGameScreen
         // The view fills the screen already; this lays it out before its size is read.
         root.View?.LayoutIfNeeded();
         var layer = root.GameView.TakeLayer(this);
+        _tookLayer = true;
         Call(() => HostDisplay.Attach((nint)layer.Handle, Size(root)), "Attaching the display");
         _attached = true;
         root.GameView.SizeChanged += OnSizeChanged;
@@ -147,7 +149,13 @@ internal sealed class DeviceGameScreen : IGameScreen
             }
         }
 
-        root.GameView.ReturnLayer(this);
+        // Another owner may hold the layer, in which case it was never taken here.
+        if (_tookLayer)
+        {
+            _tookLayer = false;
+            root.GameView.ReturnLayer(this);
+        }
+
         root.SetGameShown(false);
         root.HideOverlay();
         _viewModel?.Dispose();

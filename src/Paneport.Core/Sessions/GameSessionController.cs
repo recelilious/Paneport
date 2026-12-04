@@ -65,6 +65,12 @@ public sealed partial class GameSessionController : ObservableObject
     private const string JitNotReady = nameof(JitNotReady);
     private const string SessionExists = nameof(SessionExists);
 
+    // The statuses that pp_session_start returns before the host's session counts as having run. Any
+    // other failure comes after that, and leaves no session to start (docs/design/session-flow.md
+    // section 3).
+    private static readonly HashSet<string> s_refusedBeforeStart =
+        new(StringComparer.Ordinal) { "InvalidArgument", "NotInitialized", "WrongThread", "Unsupported" };
+
     private readonly CompatDatabase _compat;
     private readonly GameImporter _importer;
     private readonly IRuntimeHost _host;
@@ -325,8 +331,12 @@ public sealed partial class GameSessionController : ObservableObject
                     SessionUsed = true;
                     Set(GameLaunchPhase.Ended, "A session has already run since Paneport was opened.");
                     break;
+                case { } status when s_refusedBeforeStart.Contains(status):
+                    Set(GameLaunchPhase.Failed, $"The Windows session could not start ({status}).");
+                    break;
                 default:
-                    Set(GameLaunchPhase.Failed, $"The Windows session could not start ({exception.Status}).");
+                    SessionUsed = true;
+                    Set(GameLaunchPhase.Ended, $"The Windows session could not start ({exception.Status}).");
                     break;
             }
 

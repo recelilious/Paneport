@@ -25,10 +25,13 @@ public sealed class GameImporterTests : IDisposable
     public async Task AFolderInTheImportFolderIsMovedAndClassified()
     {
         var source = _workspace.InImport("Orchard Demo", "clean");
+        var marks = _workspace.LibraryMarks;
 
         var candidate = await _workspace.Importer.InspectAsync(source, Token);
         var id = await _workspace.Importer.ImportAsync(candidate, "game.exe", candidate.SuggestedName, null, Token);
 
+        // The library is marked again for the files that arrived (C-0004 section 4).
+        Assert.True(_workspace.LibraryMarks > marks);
         Assert.True(candidate.Moves);
         Assert.Equal("local-orchard-demo", id.ToString());
         Assert.False(Directory.Exists(source));
@@ -53,10 +56,12 @@ public sealed class GameImporterTests : IDisposable
         var source = _workspace.Outside("Lantern", "clean");
         var reports = new List<ImportProgress>();
         var candidate = await _workspace.Importer.InspectAsync(source, Token);
+        var marks = _workspace.LibraryMarks;
 
         var id = await _workspace.Importer.ImportAsync(
             candidate, "game.exe", "Lantern", new InlineProgress(reports.Add), Token);
 
+        Assert.True(_workspace.LibraryMarks > marks);
         Assert.False(candidate.Moves);
         Assert.True(File.Exists(Path.Combine(source, "game.exe")));
         Assert.Equal(
@@ -64,6 +69,38 @@ public sealed class GameImporterTests : IDisposable
             Directory.GetFiles(_workspace.Importer.InstallFolderOf(id), "*", SearchOption.AllDirectories).Length);
         Assert.Equal(candidate.TotalBytes, reports[^1].CopiedBytes);
         Assert.Empty(_workspace.Staging());
+    }
+
+    [Fact]
+    public async Task AFolderWithALinkIsCopiedWithoutIt()
+    {
+        var elsewhere = _workspace.Outside("steam", "steam-api-file");
+        var source = _workspace.InImport("Linked", "clean");
+        ImportWorkspace.LinkFolder(Path.Combine(source, "redist"), elsewhere);
+
+        var candidate = await _workspace.Importer.InspectAsync(source, Token);
+        var id = await _workspace.Importer.ImportAsync(candidate, "game.exe", "Linked", null, Token);
+
+        Assert.False(candidate.Moves);
+        var installed = _workspace.Importer.InstallFolderOf(id);
+        Assert.False(Directory.Exists(Path.Combine(installed, "redist")));
+        Assert.All(
+            new DirectoryInfo(installed).EnumerateFileSystemInfos(),
+            entry => Assert.Equal((FileAttributes)0, entry.Attributes & FileAttributes.ReparsePoint));
+        Assert.True(Directory.Exists(source));
+    }
+
+    [Fact]
+    public async Task ALinkAddedAfterTheLookStillKeepsItOutOfTheLibrary()
+    {
+        var source = _workspace.InImport("Linked", "clean");
+        var candidate = await _workspace.Importer.InspectAsync(source, Token);
+        ImportWorkspace.LinkFolder(Path.Combine(source, "redist"), _workspace.Outside("steam", "steam-api-file"));
+
+        var id = await _workspace.Importer.ImportAsync(candidate, "game.exe", "Linked", null, Token);
+
+        Assert.True(candidate.Moves);
+        Assert.False(Directory.Exists(Path.Combine(_workspace.Importer.InstallFolderOf(id), "redist")));
     }
 
     [Fact]

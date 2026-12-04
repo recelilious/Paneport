@@ -51,8 +51,11 @@ public sealed partial class PersonalDataRedactor
         text = LongHex().Replace(text, "<hex>");
         text = SteamNumbers().Replace(text, "<steamid>");
         text = LongNumber().Replace(text, "<number>");
+
+        // The device's paths first: the profile rule would otherwise cut one at its user folder and
+        // leave the rest.
+        text = DevicePath().Replace(text, "<path>");
         text = WindowsProfile().Replace(text, "<profile>");
-        text = UnixPath().Replace(text, "<path>");
         text = IPv4().Replace(text, "<ip>");
         return IPv6().Replace(text, "<ip>");
     }
@@ -101,10 +104,13 @@ public sealed partial class PersonalDataRedactor
         RegexOptions.IgnoreCase)]
     private static partial Regex WindowsProfile();
 
-    // Absolute paths of the device or of a computer.
+    // Absolute paths of the device or of a computer: with forward slashes, with backslashes, and in
+    // Wine's \??\unix form. Container paths hold spaces, so a path runs to a double quote, a comma, a
+    // semicolon or the end of its line.
     [GeneratedRegex(
-        @"(?:file://)?(?<![\w\\.])/(?:private/|var/|Users/|home/|Volumes/|tmp/|Applications/|Library/|System/Volumes/)[^\s""',;:)\]>]*")]
-    private static partial Regex UnixPath();
+        @"(?:(?:file://)?(?<![\w\\.])/+|\\{1,4}\?{1,2}\\{1,2}unix[\\/]+|[A-Za-z]:(?=\\+(?:private|var)\\)\\+|(?<![\w.:\\])\\+)"
+        + @"(?:private|var|Users|home|Volumes|tmp|Applications|Library|System[\\/]+Volumes)(?=[\\/])[^"",;\r\n]*")]
+    private static partial Regex DevicePath();
 
     [GeneratedRegex(@"(?<![\w.])(?:(?:25[0-5]|2[0-4][0-9]|1?[0-9]?[0-9])\.){3}(?:25[0-5]|2[0-4][0-9]|1?[0-9]?[0-9])(?![\w.])")]
     private static partial Regex IPv4();

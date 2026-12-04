@@ -53,6 +53,7 @@ public sealed class SessionMonitor : IDisposable
     private readonly Queue<double> _recent = new();
     private readonly List<double> _measured = [];
     private double _recentSeconds;
+    private long _presentedAt;
     private ulong _next;
     private ulong? _last;
     private long _startedAt;
@@ -313,6 +314,11 @@ public sealed class SessionMonitor : IDisposable
                     _last = null;
                 }
 
+                if (read.Count > 0)
+                {
+                    _presentedAt = _time.GetTimestamp();
+                }
+
                 for (var index = 0; index < read.Count; index++)
                 {
                     var time = _times[index];
@@ -345,6 +351,13 @@ public sealed class SessionMonitor : IDisposable
             {
                 _measured.Add(seconds);
             }
+        }
+
+        // A stall as long as the window leaves no recent frame, rather than the rates from before it.
+        if (_recent.Count > 0 && _time.GetElapsedTime(_presentedAt) >= RecentSpan)
+        {
+            _recent.Clear();
+            _recentSeconds = 0;
         }
 
         // The margin keeps the rounding of the running sum from holding one frame too many.

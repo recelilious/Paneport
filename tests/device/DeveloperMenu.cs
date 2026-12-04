@@ -103,6 +103,10 @@ internal static partial class CompositionRoot
                         "Writes a crash record marked as a test, which Diagnostics shows after the next launch.",
                         () => DeveloperTools.CrashRecord(log)),
                     new DeveloperEntry(
+                        "Exception probes",
+                        "Throws an exception that nothing catches in one place at a time, which ends the app, so that Diagnostics shows the managed exception record after the next launch (M2.4).",
+                        () => new ExceptionProbesViewModel(log)),
+                    new DeveloperEntry(
                         "JIT setup",
                         "Opens the main app's JIT setup screen, which the Settings page opens too.",
                         () => new JitSetupViewModel(services.Jit, services.Diagnostics.Device, services.Diagnostics.Memory, log)),

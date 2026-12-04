@@ -170,7 +170,8 @@ static DWORD WINAPI spinner(void *parameter) {
 // Adds 1 to the counter at `at`, which crosses 16 bytes, with a locked instruction through RCX
 // (ECX on i686). The host's atomic instructions cannot cross 16 bytes, so under FEX the host
 // faults on it, and FEX's handler of the fault, which the host's signal dispatcher calls, makes
-// the addition.
+// the addition. The pointer is not const, although only the assembly writes through it.
+// NOLINTNEXTLINE(readability-non-const-parameter): the locked addition writes to the counter.
 static void add_misaligned(unsigned char *at) {
     ULONG_PTR one = 1;
     // NOLINTNEXTLINE(portability-no-assembler): the test needs this locked access as written.

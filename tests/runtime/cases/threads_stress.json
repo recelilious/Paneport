@@ -1,0 +1,1 @@
+{"program": "threads.exe", "arguments": ["stress"], "pool_mib": 512, "runs": 3, "timeout_seconds": 600, "exit_code": 0, "expected": "threads_stress.txt"}

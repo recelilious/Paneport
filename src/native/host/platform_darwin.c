@@ -3,6 +3,7 @@
 
 #include "platform.h"
 
+#include <fcntl.h>
 #include <pthread.h>
 #include <stddef.h>
 #include <sys/sysctl.h>
@@ -25,6 +26,11 @@ void pp_platform_wait_relative(pthread_cond_t *condition, pthread_mutex_t *mutex
         .tv_nsec = (long)(milliseconds % 1000U) * 1000000L,
     };
     (void)pthread_cond_timedwait_relative_np(condition, mutex, &duration);
+}
+
+bool pp_platform_punch_hole(int file, uint64_t offset, uint64_t length) {
+    fpunchhole_t hole = {.fp_offset = (off_t)offset, .fp_length = (off_t)length};
+    return fcntl(file, F_PUNCHHOLE, &hole) == 0;
 }
 
 bool pp_platform_device_model(char *buffer, size_t size, size_t *needed) {

@@ -31,4 +31,9 @@ void pp_platform_wait_relative(pthread_cond_t *condition, pthread_mutex_t *mutex
 // system does not report it.
 bool pp_platform_device_model(char *buffer, size_t size, size_t *needed);
 
+// Frees the blocks of [offset, offset + length) of the open file, which keeps its length and
+// reads zeros there afterwards. Both are multiples of the file system's block size. Returns false
+// when the system refuses, as a file system without the call does.
+bool pp_platform_punch_hole(int file, uint64_t offset, uint64_t length);
+
 #endif // PANEPORT_HOST_PLATFORM_H

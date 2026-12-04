@@ -52,6 +52,9 @@ paneport_native_test(test_memory_pressure CASES
     levels_with_hysteresis footprint_series system_level_counts)
 paneport_native_test(test_physical_memory CASES
     follows_the_limit jitter_changes_nothing small_and_unknown_limits)
+paneport_native_test(test_memory_tier CASES
+    file_is_unlinked commits_read_back_and_free partial_unmap_splits_commits
+    unmap_frees_blocks released_pages_fault_to_the_guest refusals commits_from_many_threads)
 paneport_native_test(test_governor CASES
     events_reach_the_event_thread thread_samples_by_itself thermal_and_system_events
     status_reports_the_readings timeline_follows_struct_size invalid_arguments

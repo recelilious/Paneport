@@ -68,6 +68,7 @@ set(PANEPORT_HOST_SOURCES
     host/governor/memory_sampler.c
     host/governor/physical_memory.c
     host/governor/pressure.c
+    host/tier/tier.c
     host/guest_output.c
     host/host.c
     host/jit/jit_flags.c

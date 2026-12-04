@@ -31,7 +31,9 @@
 // table full fails with PP_E_OUT_OF_MEMORY.
 #define PP_SIGNAL_MARKED_THREADS 1024U
 #define PP_SIGNAL_POOL_RANGES 64U
-#define PP_SIGNAL_RESERVATIONS 256U
+// 256 for the fork and the harnesses, and one for each commit that the memory tier can hold
+// (PP_TIER_MAX_COMMITS in tier/tier.h).
+#define PP_SIGNAL_RESERVATIONS 768U
 
 // The marks of a thread (PP_THREAD_MARK_), the routes of a fault (PP_FAULT_ROUTE_), what a
 // handler returns (PP_GUEST_FAULT_), the fault (pp_guest_fault_t) and the type of the guest fault

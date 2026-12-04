@@ -14,7 +14,8 @@ This document describes the memory and thermal governor of the host (C-0004 sect
 | Limit sampler, with the peak and a timeline | S6.3.1 | Built |
 | Derivation of the physical memory size reported to Windows | S6.3.2 | Built in the host |
 | The fork's report of that size | S6.3.2 | Not built: it waits for the Wine fork |
-| File-backed tier and the fork's hook | S6.3.3 | Not built (section 9) |
+| File-backed tier in the host | S6.3.3 | Built, and not opened by anything (section 9) |
+| The fork's hook into the tier | S6.3.3 | Not built: it waits for the Wine fork |
 | Pressure levels in the host, launch check in Paneport.Core | S6.3.4 | Built |
 | Pressure and thermal events, and the data of the HUD | S6.3.5 | Built |
 | Memory developer screen with the tier canary | M6.3 | Not built (section 9) |
@@ -114,21 +115,37 @@ The timeline is bound in Paneport.Interop (`NativeHost.GetMemoryTimeline`) but n
 | `test_memory_sampler` | Fake clock and readings: the cadence switches to 250 ms and back, the Game Mode flag only at the level, the peak, readings without headroom, merged and dropped timeline entries |
 | `test_memory_pressure` | The thresholds with hysteresis, a footprint series under a limit, the higher of headroom and system |
 | `test_physical_memory` | The formula, jitter, small, unknown and huge limits |
+| `test_memory_tier` | The unlinked file, commits that read back and free, split commits, freed blocks, a released page's fault on the guest path, refusals and commits from many threads. The punched blocks are checked on the macOS volume of CI, not on iOS |
 | `test_governor` | Events from readings of many threads and from the governor's own thread arrive on the event thread; thermal and system changes; the status and the timeline with smaller and larger `struct_size`; invalid arguments; no event after `pp_shutdown`. Runs under `asan-ubsan` and `tsan` |
 | `test_session.session_fixes_the_memory_it_reports` | A session fixes the size at its start, and the status shows it beside the pool's |
 | `Paneport.Interop.Tests` | The layout of the two structs, the status, the timeline and the events through the bindings |
 | `Paneport.Core.Tests` (`Memory/`) | The launch check with fake budgets and estimates and its wait, and events that become the HUD's data |
 
-## 9. Not built yet
+## 9. The file-backed tier
 
-- **The fork's report (S6.3.2).** C-0005 section 3 lists what the fork does through the bridge. The fork needs the derived size, and the memory still available for `GlobalMemoryStatusEx`; C-0005 1.3 drafts both. The fork then reports them through every call that reports physical memory. The harness case with the memory report program comes with it.
-- **The file-backed tier (S6.3.3).** Proposed, to be settled when it is built:
-  - **Which commits.** Private commits that are writable and not executable, not guard pages, at least 1 MiB, aligned to the 16 KiB host page. Never images, stacks or the JIT pool.
-  - **Backing file.** One sparse file in `Library/Caches/Paneport/`, unlinked right after it is created, so that nothing remains after the process ends. C-0004 section 4 lists no such file, so C-0004 1.4 drafts the row; the tier's code merges only after it is accepted.
-  - **Release** frees the file's blocks with `F_PUNCHHOLE`, to be confirmed against Apple's documentation.
-  - **Faults.** Tier mappings are registered as guest reservations ([signals.md](signals.md) section 4).
-  - **Default.** Off until the device check shows that the pages are not charged to `phys_footprint`.
-  - **Canary result:** not yet verified on device.
+`host/tier/` puts large writable guest commits into a shared mapping of a file. iOS is reported to write the dirty pages of such a mapping back to the file and not to charge them to `phys_footprint` (`process_and_memory_model.md` Q6). That is not yet verified on device, so **nothing in the app opens the tier**.
+
+- **Backing file.** `pp_tier_open` creates a file in the directory it is given, `Library/Caches/Paneport/` in the app (C-0004 section 4, version 1.4), and unlinks it at once, so that nothing remains after the process ends. The file is sparse. Its offsets are never used twice, so a new commit reads zeros whether or not the blocks of an old one could be freed.
+- **Which commits.** The fork decides: private commits that are writable and not executable, not guard pages, and never images, stacks or the JIT pool. The tier takes those of at least 1 MiB, aligned to the host's page (16 KiB on the iPhone), and maps them readable and writable.
+- **Mapping.** The caller owns the address space. `pp_tier_map` replaces a range that the caller reserved with pages of the file. After any failure the caller commits the range as anonymous memory instead.
+- **Release.** `pp_tier_unmap` replaces the tier's pages inside a range with inaccessible anonymous memory, which stays reserved, then frees their blocks with `fcntl`'s `F_PUNCHHOLE`. A part of a commit may be given back, and pages of the range that are not the tier's stay as they are.
+- **Accounting.** The mapped bytes and their peak, the commits and runs of pages, what the file takes on the volume, refused commits and failed hole punches.
+- **Limits.** At most 512 commits at once. A commit is refused unless the volume's free space covers it, what earlier commits have not written yet, and a reserve of 1 GiB, because a write that finds the volume full would fault.
+- **Faults.** Each commit registers one guest reservation ([signals.md](signals.md) section 4), which goes when the last of its pages is given back.
+
+**When it is turned on.** The governor will open the tier at session start only after the device check has passed (L6 brief, M6.3: a canary writes 512 MiB through the tier and the footprint grows by less than 64 MiB) and the default has been switched on. The code that opens it comes with the fork's hook and the canary.
+
+**For the stage that builds the hook.**
+
+- The fork must give pages back through the tier before it unmaps or remaps them itself, or the tier's records no longer match the address space.
+- A commit that is later given an executable protection needs a decision there: whether such pages may stay in the file's mapping is not yet verified on device.
+
+**Canary result:** not yet verified on device.
+
+**Not built yet.**
+
+- **The fork's report (S6.3.2).** The fork needs the derived size, and the memory still available for `GlobalMemoryStatusEx`; C-0005 1.3 adds both to the bridge's list. The fork then reports them through every call that reports physical memory. The harness case with the memory report program comes with it.
+- **The bridge members and the fork's hook (S6.3.3)**, with the tier allocation program and its harness case.
 - **The memory developer screen** in `tests/device/`, which holds the canary.
 
 ## 10. Interface
@@ -137,6 +154,7 @@ See `paneport/memory.h`. `pp_memory_get_status` takes a reading and returns the 
 
 ## 11. Not yet verified
 
+- The file-backed tier on a device: how its pages are charged, whether `F_PUNCHHOLE` frees blocks there, and how it performs.
 - On a device: the readings under real pressure, when Game Mode raises the limit, the values of the libdispatch memory pressure source, the thermal state, and the start-up cost of a session.
 - The pressure thresholds, the margin and the reserve are choices from the research, not from measurements of Paneport.
 
@@ -145,5 +163,7 @@ See `paneport/memory.h`. `pp_memory_get_status` takes a reading and returns the 
 - Research note [process_and_memory_model.md](../research/process_and_memory_model.md), Q5 (processes that are not apps), Q6 (limits, Game Mode, the file-backed tier) and Q7 (sampling near the limit, the safety margin, the memory to report to Windows).
 - Research note [ios_platform_constraints.md](../research/ios_platform_constraints.md), sections 4 and 8 (the memory entitlement, the thermal state).
 - The names of Apple's APIs come from those notes and from Apple's SDK: `os_proc_available_memory`, `task_info` with `TASK_VM_INFO`, `NSProcessInfo`'s `thermalState` and libdispatch's memory pressure source. Their behaviour on a device was not checked in this stage.
+
+- `F_PUNCHHOLE` and `fpunchhole_t`: the `fcntl(2)` manual page of macOS, read in a mirror of it (<https://leancrew.com/all-this/man/man2/fcntl.html>, dated 2021), because Apple's own copy could not be loaded. It says that offset and length are multiples of the file system's block size, that the region reads zeros afterwards and that the file keeps its length. The 16 KiB pages of the tier satisfy the alignment.
 
 No code of any other product was read or used for the governor (C-0001 section 6).

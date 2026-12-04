@@ -77,6 +77,20 @@ Rules for these groups:
 - A test in `tests/native` compiles every public header as C17 and as C++20.
 - In test builds the host exports a table of struct sizes and member offsets. `tests/Paneport.Interop.Tests` compares it with the C# definitions in the macOS CI job (C-0011 section 4) and on the device.
 
+## Proposed changes for 1.3
+
+**Not yet accepted.** Version 1.2 above stays binding until recelilious approves these changes. They come from stages M6.3, the memory governor and file-backed tier, and M6.2, the audio stack. One version covers both, so that M6.2 drafts none of its own.
+
+Section 3 lists what the Wine fork does through the bridge, and both stages need more there. For M6.3, the fork reports the physical memory size that the host derived from the memory limit (section 2) through the Windows calls that report physical memory, and some of those calls also report the memory still available. The fork's virtual memory code also takes eligible large commits from the file-backed tier, whose backing file and accounting belong to the host. The place of that file is proposed separately, as C-0004 1.4. For M6.2, the audio driver must learn that iOS interrupted the session. The M6.2 brief lets the host pass that state through the bridge or through the fork's entry header; item 3 takes the bridge.
+
+1. **Section 3, the list.** Replace "reads the memory limit;" with "reads the memory limit, the physical memory size that the host derived from it (section 2) and the memory still available;".
+
+2. **Section 3, the list.** After that item, add "obtains file-backed memory for large writable, non-executable guest commits, and gives it back;".
+
+3. **Section 3, the list.** Before "lets the Dock host take the Steam token once.", add "reads whether audio is active (`pp_audio_set_active`, section 2), and hears of its changes;".
+
+4. **Change log.** On acceptance, add a row for 1.3, dated the day of acceptance, with the notes "Accepted by recelilious. Comes from stages M6.3 and M6.2. Section 3: through the bridge, the Wine fork also reads the derived physical memory size and the memory still available, obtains file-backed memory for large commits and gives it back, and reads whether audio is active and hears of its changes."
+
 ## Change log
 
 | Version | Date | Notes |

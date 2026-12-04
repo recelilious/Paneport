@@ -143,6 +143,17 @@ public static class LayoutConformance
             .Member("unexpected_faults", (ref NativeSignalCounters value) => ref value.UnexpectedFaults)
             .Member("runtime_faults", (ref NativeSignalCounters value) => ref value.RuntimeFaults)
             .Build(),
+        new StructLayoutBuilder<NativeTierCanary>("pp_test_memory_tier_canary_t")
+            .Member("struct_size", (ref NativeTierCanary value) => ref value.StructSize)
+            .Member("commits", (ref NativeTierCanary value) => ref value.Commits)
+            .Member("bytes", (ref NativeTierCanary value) => ref value.Bytes)
+            .Member("mismatched_pages", (ref NativeTierCanary value) => ref value.MismatchedPages)
+            .Member("footprint_before_bytes", (ref NativeTierCanary value) => ref value.FootprintBeforeBytes)
+            .Member("footprint_filled_bytes", (ref NativeTierCanary value) => ref value.FootprintFilledBytes)
+            .Member("footprint_after_bytes", (ref NativeTierCanary value) => ref value.FootprintAfterBytes)
+            .Member("allocated_bytes", (ref NativeTierCanary value) => ref value.AllocatedBytes)
+            .Member("mapped_after_bytes", (ref NativeTierCanary value) => ref value.MappedAfterBytes)
+            .Build(),
     ];
 
     /// <summary>Compares the C# layouts with the host's and describes every difference.</summary>

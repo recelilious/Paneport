@@ -30,6 +30,8 @@ internal sealed record TestPrograms(IReadOnlyList<GuestProgram> Programs, string
         ("shared_data.exe", [], "The shared user data at its fixed address, 0x7ffe0000."),
         ("pool.exe", ["requests"], "Requests for executable memory that the JIT code pool serves or refuses."),
         ("pool.exe", ["generated"], "40000 functions that the program generates itself, called in two passes."),
+        ("memory.exe", [], "The physical memory that each Windows call reports, which the app derives from its memory limit."),
+        ("tier.exe", [], "256 MiB committed, filled, read back and freed in blocks of 16 MiB."),
         ("window.exe", [], "The window of the display driver's cases. The console attaches no display, so L4 does not need it."),
     ];
 

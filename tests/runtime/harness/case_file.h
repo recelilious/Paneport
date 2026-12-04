@@ -52,9 +52,21 @@
 //                      the app starts a game, with its folder as program_folder of
 //                      pp_process_config_t, which maps it as D: and makes it the working
 //                      directory, instead of by its path on C:
+//   "memory"           optional, for a program: the memory that the harness's memory stub
+//                      reports from before the session starts (pp_test_set_memory_stub), as an
+//                      object of the integers available_mib, from 1 to 65536, and footprint_mib,
+//                      from 0 to 65536. The session derives the physical memory that Windows sees
+//                      from their sum (docs/design/memory.md section 3)
+//   "memory_tier"      optional, for a program: "on" opens the memory tier before the session
+//                      starts, so that the runtime puts large commits in it; "refuse" opens it with
+//                      a reserve of free space that no volume keeps, so that it refuses every
+//                      commit (pp_case_tier_t). The case then also follows the program's lines that
+//                      start with "tier: committed 256 MiB", "tier: decommitted 128 MiB" and
+//                      "tier: freed 256 MiB" (single_child.c)
 //
-// A case with a display or with program_folder needs a session, so multi mode skips it. A case
-// with pool_mib or pool_check runs in pool mode only; the other modes skip it.
+// A case with a display, a memory stub or program_folder needs a session, so multi mode skips
+// it. A case with pool_mib, pool_check or memory_tier runs in pool mode only; the other modes
+// skip it.
 //
 // Any other member, a missing one or a value of another type is an error, so that a typo fails
 // the case instead of being ignored. Strings are ASCII; the reader refuses the JSON escape of a
@@ -105,6 +117,17 @@ typedef enum pp_pool_check_t {
     PP_POOL_CHECK_EVICT,
 } pp_pool_check_t;
 
+// What a program case does with the memory tier (docs/design/memory.md section 9). The tier needs
+// the JIT code pool, so a case with it runs in pool mode only.
+typedef enum pp_case_tier_t {
+    // The tier stays closed, and every commit is ordinary memory.
+    PP_CASE_TIER_OFF = 0,
+    // "on": the tier is open, and the program's commits must go to it and come back.
+    PP_CASE_TIER_ON,
+    // "refuse": the tier is open but refuses every commit, which stays ordinary memory.
+    PP_CASE_TIER_REFUSE,
+} pp_case_tier_t;
+
 // A display of a case, as pp_display_size_t takes it.
 typedef struct pp_case_display_t {
     unsigned width;
@@ -148,6 +171,13 @@ typedef struct pp_case_t {
     pp_case_image_t image;
     // Whether the runs share a temporary shader cache folder.
     bool shader_cache;
+    // The memory stub that the harness plants before the session starts, in MiB; has_memory is
+    // false for a case without one.
+    bool has_memory;
+    unsigned memory_available_mib;
+    unsigned memory_footprint_mib;
+    // What the case does with the memory tier.
+    pp_case_tier_t memory_tier;
     // Whether the program starts with its folder as program_folder.
     bool program_folder;
 } pp_case_t;
@@ -155,8 +185,12 @@ typedef struct pp_case_t {
 // The prefix of the program's output lines that the comparison of a case with an image ignores.
 #define PP_CASE_IGNORED_PREFIX "info: "
 
-// Whether a case runs in pool mode only: it has pool_mib or pool_check.
+// Whether a case runs in pool mode only: it has pool_mib, pool_check or memory_tier.
 bool pp_case_needs_pool(const pp_case_t *test);
+
+// Whether a program case needs a session, which multi mode does not have: it has a display, a
+// memory stub or program_folder.
+bool pp_case_needs_session(const pp_case_t *test);
 
 // Parses the text of a case file, length bytes long. On success it fills result, which the
 // caller frees with pp_case_free; on failure it writes a message with the line number into

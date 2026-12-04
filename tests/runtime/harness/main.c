@@ -542,16 +542,13 @@ static int skip(const options_t *options, const char *name, const pp_case_t *tes
     if (pp_case_needs_pool(test) && !is_pool_mode(options)) {
         (void)snprintf(
             summary, sizeof summary,
-            "SKIP %s: the case has pool_mib or pool_check, so it runs in pool mode only\n", name);
-    } else if (test->has_display) {
+            "SKIP %s: the case has pool_mib, pool_check or memory_tier, so it runs in pool mode "
+            "only\n",
+            name);
+    } else if (pp_case_needs_session(test)) {
         (void)snprintf(summary, sizeof summary,
-                       "SKIP %s: the case has a display, which needs a session of single or pool "
-                       "mode\n",
-                       name);
-    } else if (test->program_folder) {
-        (void)snprintf(summary, sizeof summary,
-                       "SKIP %s: the case maps its program's folder, which needs a session of "
-                       "single or pool mode\n",
+                       "SKIP %s: the case has a display, a memory stub or program_folder, which "
+                       "needs a session of single or pool mode\n",
                        name);
     } else {
         (void)snprintf(summary, sizeof summary,
@@ -817,7 +814,7 @@ static int run_case(const options_t *options, const char *name, bool single) {
         (void)printf("ERROR %s: %s: %s\n", name, options->case_path, error);
         return 2;
     }
-    if ((!single && (test.kind != PP_CASE_PROGRAM || test.has_display || test.program_folder)) ||
+    if ((!single && (test.kind != PP_CASE_PROGRAM || pp_case_needs_session(&test))) ||
         (pp_case_needs_pool(&test) && !is_pool_mode(options))) {
         const int skipped = skip(options, name, &test);
         pp_case_free(&test);

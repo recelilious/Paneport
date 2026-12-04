@@ -119,6 +119,10 @@ internal static partial class CompositionRoot
                         "Runs a routine of the host's own from the first page of each region of the JIT code pool, once JIT is enabled.",
                         () => DeveloperTools.JitSelfTest(log)),
                     new DeveloperEntry(
+                        "Memory",
+                        "Shows the memory limit, footprint, peak, Game Mode flag and thermal state, and runs the memory tier's canary of 512 MiB (memory.md section 9). Not yet verified on device.",
+                        () => DeveloperTools.Memory(services.Host, context.CachesFolder, log)),
+                    new DeveloperEntry(
                         "Signal gate",
                         "Runs the signal dispatcher's stress test for four hours, or for ten minutes, and gives the verdict of L2 step 13.",
                         () => signalGate),

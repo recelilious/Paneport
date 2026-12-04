@@ -62,6 +62,13 @@ const char *fake_fork_shader_report(void);
 // pool's number of regions to an array that holds none; else 0.
 int fake_fork_pool_argument_checks(void);
 
+// Reads the memory through the bridge's get_memory, and returns its status.
+int fake_fork_read_memory(pp_wine_memory_t *memory);
+
+// 1 when get_memory refuses a NULL struct and one that is too small, and when, with the tier
+// off, tier_map refuses as off and tier_unmap succeeds; else 0.
+int fake_fork_memory_argument_checks(void);
+
 // Registers the fake's display handler through the bridge's set_display_handler, and returns its
 // status. The handler records every call, as fake_fork_display_report tells.
 int fake_fork_display_register(void);

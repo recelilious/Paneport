@@ -26,6 +26,7 @@
 #include "error.h"
 #include "event_thread.h"
 #include "governor/governor.h"
+#include "governor/physical_memory.h"
 #include "guest_output.h"
 #include "host_state.h"
 #include "jit/jit_machine.h"
@@ -37,6 +38,7 @@
 #include "paneport/wine_bridge.h"
 #include "platform.h"
 #include "signals/signals.h"
+#include "tier/tier.h"
 #include "wine/paneport.h"
 
 // The bridge's values are those of the host interface, which its header cannot include.
@@ -47,6 +49,8 @@ _Static_assert(PP_WINE_E_IO == PP_E_IO, "A status code differs.");
 _Static_assert(PP_WINE_E_UNSUPPORTED == PP_E_UNSUPPORTED, "A status code differs.");
 _Static_assert(PP_WINE_E_BUSY == PP_E_BUSY, "A status code differs.");
 _Static_assert(PP_WINE_E_SYSTEM == PP_E_SYSTEM, "A status code differs.");
+_Static_assert(PP_WINE_TIER_MIN_COMMIT_BYTES == PP_TIER_MIN_COMMIT_BYTES,
+               "The bridge's smallest commit of the tier differs from the tier's.");
 _Static_assert(PP_WINE_LOG_DEBUG == PP_LOG_DEBUG, "The bridge's log levels differ from PP_LOG_.");
 _Static_assert(PP_WINE_LOG_ERROR == PP_LOG_ERROR, "The bridge's log levels differ from PP_LOG_.");
 
@@ -474,6 +478,38 @@ static int32_t bridge_get_jit_pool(pp_wine_jit_region_t *regions, uint32_t capac
     return PP_WINE_OK;
 }
 
+// The memory that the session reports to Windows (docs/design/memory.md section 3), from a reading
+// that the governor records as one of its own.
+static int32_t bridge_get_memory(pp_wine_memory_t *memory) {
+    if (memory == NULL || memory->struct_size < sizeof(pp_wine_memory_t)) {
+        return PP_WINE_E_INVALID_ARGUMENT;
+    }
+    pp_memory_budget_t budget;
+    uint64_t physical = 0U;
+    if (pp_governor_sample_for_session(&budget, &physical) != PP_OK) {
+        return PP_WINE_E_SYSTEM;
+    }
+    memory->reserved = 0U;
+    memory->physical_memory_bytes = physical;
+    memory->available_physical_bytes =
+        pp_physical_memory_available(physical, budget.footprint_bytes, budget.available_bytes);
+    memory->limit_bytes = budget.limit_bytes;
+    memory->available_bytes = budget.available_bytes;
+    return PP_WINE_OK;
+}
+
+// The tier's codes are the bridge's, except that a tier that is not open is one that is off.
+static int32_t bridge_tier_map(uint64_t address, uint64_t size) {
+    const pp_status_t status = pp_tier_map(address, size);
+    return status == PP_E_NOT_INITIALIZED ? PP_WINE_E_UNSUPPORTED : status;
+}
+
+// An off tier holds no page, so it has nothing to give back.
+static int32_t bridge_tier_unmap(uint64_t address, uint64_t size) {
+    const pp_status_t status = pp_tier_unmap(address, size);
+    return status == PP_E_NOT_INITIALIZED ? PP_WINE_OK : status;
+}
+
 // The table that the fork receives; it stays valid until the process ends.
 static const pp_wine_bridge_t k_bridge = {
     .struct_size = (uint32_t)sizeof(pp_wine_bridge_t),
@@ -490,6 +526,9 @@ static const pp_wine_bridge_t k_bridge = {
     .get_jit_pool = bridge_get_jit_pool,
     .get_display = pp_display_bridge_get,
     .set_display_handler = pp_display_bridge_set_handler,
+    .get_memory = bridge_get_memory,
+    .tier_map = bridge_tier_map,
+    .tier_unmap = bridge_tier_unmap,
 };
 
 // --- Checks of the arguments -------------------------------------------------------------------

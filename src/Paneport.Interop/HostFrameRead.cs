@@ -4,7 +4,7 @@
 namespace Paneport.Interop;
 
 /// <summary>
-/// What a read of the present times gave (<c>pp_frames_read</c>, version 1.11 of the interface).
+/// What a read of the present times gave (<c>pp_frames_read</c>, version 1.12 of the interface).
 /// </summary>
 /// <param name="Count">How many times were written.</param>
 /// <param name="First">The sequence number of the first time written.</param>

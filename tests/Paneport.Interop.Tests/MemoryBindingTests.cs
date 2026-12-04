@@ -86,6 +86,49 @@ public sealed class MemoryBindingTests(HostFixture host)
         }
     }
 
+    // The tier's canary of version 1.11 writes through the tier and gives everything back; on
+    // macOS only the read-back and the release are checked, since the footprint is the device's
+    // question.
+    [Fact]
+    public void TheTierCanaryReadsBackAndGivesBack()
+    {
+        var folder = Directory.CreateTempSubdirectory("paneport-tier-");
+        try
+        {
+            var result = HostTestExports.RunMemoryTierCanary(folder.FullName, 4 * Mebibyte);
+
+            Assert.Equal(1U, result.Commits);
+            Assert.Equal(4 * Mebibyte, result.Bytes);
+            Assert.Equal(0UL, result.MismatchedPages);
+            Assert.Equal(0UL, result.MappedAfterBytes);
+            Assert.True(result.FootprintBeforeBytes > 0);
+            Assert.Empty(Directory.EnumerateFileSystemEntries(folder.FullName));
+
+            var refusal = Assert.Throws<HostException>(() => HostTestExports.RunMemoryTierCanary(folder.FullName, Mebibyte + 1));
+            Assert.Equal(HostStatus.InvalidArgument, refusal.Status);
+        }
+        finally
+        {
+            folder.Delete(recursive: true);
+        }
+    }
+
+    [Fact]
+    public void TheTierCanaryPassesOnlyASmallGrowth()
+    {
+        var passed = new TierCanaryResult(8, 512 * Mebibyte, 0, 900 * Mebibyte, 950 * Mebibyte, 900 * Mebibyte, 512 * Mebibyte, 0);
+
+        Assert.Equal(50 * Mebibyte, passed.FootprintGrowthBytes);
+        Assert.True(passed.Passed);
+        Assert.False((passed with { FootprintFilledBytes = 964 * Mebibyte }).Passed);
+        Assert.False((passed with { MismatchedPages = 1 }).Passed);
+        Assert.False((passed with { MappedAfterBytes = Mebibyte }).Passed);
+        Assert.False((passed with { Bytes = 0 }).Passed);
+        Assert.False((passed with { FootprintFilledBytes = 0 }).Passed);
+        Assert.False((passed with { FootprintBeforeBytes = 0, FootprintFilledBytes = 0 }).Passed);
+        Assert.Equal(0UL, (passed with { FootprintFilledBytes = 800 * Mebibyte }).FootprintGrowthBytes);
+    }
+
     private static void AssertNext(BlockingCollection<HostEvent> received, uint kind, long code)
     {
         Assert.True(received.TryTake(out var next, WaitMilliseconds, TestContext.Current.CancellationToken));

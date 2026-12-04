@@ -47,7 +47,7 @@ Every binding imports one name, `NativeHost.LibraryName`, which is `@rpath/panep
 | `NativeHost.SetCallbackFailureHandler(handler)` | None | Any |
 | `NativeHost.GetMemoryBudget()` | `pp_memory_get_budget` | Any |
 | `NativeHost.GetMemoryStatus()`, `NativeHost.GetMemoryTimeline()` | `pp_memory_get_status` and `pp_memory_get_timeline`, which version 1.10 added, as the records `HostMemoryStatus` and `HostMemorySample` with the enums `HostMemoryPressure` and `HostThermalState`; `HostMemory` holds the event kinds ([memory.md](memory.md)) | Any |
-| `NativeHost.ReadFrames(from, timesNs)` | `pp_frames_read`, which version 1.11 added, as the record `HostFrameRead` with the sequence number to read from next ([session-flow.md](session-flow.md) section 6) | Any |
+| `NativeHost.ReadFrames(from, timesNs)` | `pp_frames_read`, which version 1.12 added, as the record `HostFrameRead` with the sequence number to read from next ([session-flow.md](session-flow.md) section 6) | Any |
 | `NativeHost.ReadDeviceModel()` | `pp_device_get_model`, which version 1.1 added, with a buffer of 64 bytes on the stack | Any |
 | `NativeHost.GetJitStatus()` | `pp_jit_get_state`, which version 1.3 added, as the record `HostJitStatus` with the enums `HostJitState` and `HostJitFailure` ([jit.md](jit.md) section 8) | Any |
 | `NativeHost.SetJitEnablerOpened(bool)`, `NativeHost.NoteJitForeground()`, `NativeHost.RequestJitPool(uint)` | `pp_jit_set_enabler_opened`, `pp_jit_note_foreground` and `pp_jit_request_pool` of version 1.3; `HostJit` holds the event kind, the pool sizes and the timeouts | Main |
@@ -108,7 +108,8 @@ C-0005 section 5 asks that every struct's size and member offsets match between 
 - **S4.0.1** did this: the public API of the session group, `HostSession` with its options, states and event kinds, over `SessionCalls`, and `HostException.Process`. No binding, struct or host function changed. The console of S4.0.2 uses it through the adapter of `tests/device` ([the L4 brief](stages/L4-first-windows-program.md)).
 - **M6.3** did this: the bindings of version 1.10, the governor's status and timeline with `NativeMemoryStatus` and `NativeMemorySample` in `ManagedLayouts`, `HostMemory`, and the two test exports of its stubs; `MemoryBindingTests` runs them against the library ([memory.md](memory.md) section 8).
 - **M5.1** did this: the bindings of version 1.8, the display group, with `NativeDisplaySize` in `ManagedLayouts`, the public `HostDisplay` and `HostDisplaySize`, and the status code `HostStatus.NoDisplay`; the layer crosses as a `nint`, which the app takes from its `CAMetalLayer`.
-- **M6.5** did this: the binding of version 1.11, `NativeHost.ReadFrames` with `HostFrameRead`, and `HostTestExports.RecordPresent` for its test export; no struct changed, and `FrameBindingTests` runs them against the library.
+- **M6.3** did this too, in its second session: the bindings of version 1.11, `HostTestExports.RunMemoryTierCanary` with the public `TierCanaryResult` and its verdict, and `NativeTierCanary` in `ManagedLayouts`, for the device test flavor's memory page. The tier's other three test exports have no binding, since only the runtime harness calls them ([memory.md](memory.md) section 9).
+- **M6.5** did this: the binding of version 1.12, `NativeHost.ReadFrames` with `HostFrameRead`, and `HostTestExports.RecordPresent` for its test export; no struct changed, and `FrameBindingTests` runs them against the library.
 - **Later groups** add their bindings here with their functions, their structs with their measurements in `ManagedLayouts`, and their event kinds.
 
 ## 10. Sources

@@ -229,7 +229,7 @@ public static unsafe class NativeHost
     }
 
     /// <summary>
-    /// Reads the times of presents from a sequence number on, the oldest first, which version 1.11
+    /// Reads the times of presents from a sequence number on, the oldest first, which version 1.12
     /// of the interface added (<c>pp_frames_read</c>). Any thread.
     /// </summary>
     /// <param name="from">The first sequence number wanted: 0 at first, then <see cref="HostFrameRead.Next"/>.</param>

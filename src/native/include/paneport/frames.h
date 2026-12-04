@@ -4,7 +4,7 @@
 /**
  * @file
  * The frame group of the host interface: the times of the presents of the session's process
- * (C-0005 sections 2 and 3). Version 1.11 of the interface added it.
+ * (C-0005 sections 2 and 3). Version 1.12 of the interface added it.
  *
  * The host keeps the newest PP_FRAMES_CAPACITY presents in a ring. Each present has a sequence
  * number, counted from 0 over the life of the app, and the time of the host's monotonic clock at

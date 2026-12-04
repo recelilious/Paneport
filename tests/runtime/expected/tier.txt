@@ -1,0 +1,8 @@
+= tier: an x86-64 build
+= tier: committed 256 MiB in 16 blocks of 16 MiB, 8 of them in one reservation
+= tier: every word read back what was written: pass
+= tier: a block made read-only and then writable kept its words: pass
+= tier: decommitted 128 MiB of the reservation
+= tier: a block decommitted and committed again reads as zeroes: pass
+= tier: freed 256 MiB
+= result: pass

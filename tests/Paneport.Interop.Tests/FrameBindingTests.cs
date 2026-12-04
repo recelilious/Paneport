@@ -5,7 +5,7 @@ using Xunit;
 
 namespace Paneport.Interop.Tests;
 
-// The frame group of version 1.11 against the host test library. The ring belongs to the process,
+// The frame group of version 1.12 against the host test library. The ring belongs to the process,
 // so each test reads from the total it found.
 public sealed class FrameBindingTests(HostFixture host)
 {

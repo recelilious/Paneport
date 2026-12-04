@@ -200,10 +200,10 @@ internal sealed class DeviceGameScreen : IGameScreen
     }
 }
 
-// The present times that the host keeps (pp_frames_read), which version 1.11 added.
+// The present times that the host keeps (pp_frames_read), which version 1.12 added.
 internal sealed class DeviceFrameSource : IFrameSource
 {
-    private static readonly HostAbiVersion s_addedIn = new(1, 11);
+    private static readonly HostAbiVersion s_addedIn = new(1, 12);
 
     public FrameRead Read(ulong from, ulong[] timesNs) => HostExports.Call(s_addedIn, () =>
     {

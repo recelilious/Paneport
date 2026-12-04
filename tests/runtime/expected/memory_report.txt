@@ -1,0 +1,10 @@
+= memory: an x86-64 build
+= memory: GlobalMemoryStatusEx: physical 5905580032 bytes, available 4706009088, load 20%
+= memory: GlobalMemoryStatusEx: page file 5905584128 bytes, available 4706009088
+= memory: GlobalMemoryStatus: physical 5905580032 bytes, available 4706009088
+= memory: GetPhysicallyInstalledSystemMemory: 5767168 KiB
+= memory: SystemBasicInformation: 1441792 physical pages of 4096 bytes
+= memory: SystemPerformanceInformation: 1148928 available pages, commit limit 1441793
+= memory: GetPerformanceInfo: 1441792 physical pages, 1148928 available, of 4096 bytes
+= memory: the calls agree on the physical memory: pass
+= result: pass

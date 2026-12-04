@@ -1,0 +1,1 @@
+{"program": "tier.exe", "arguments": ["--handshake"], "memory_tier": "refuse", "timeout_seconds": 180, "exit_code": 0, "expected": "tier.txt"}

@@ -849,7 +849,7 @@ Out: display, input and audio (M5.1, M6.1, M6.2); DXMT (M5.2); 32-bit pieces (M7
     - The session's start logs the load addresses of the host's image and of `ntdll.so`.
     - The `runtime` job keeps `nm -n` of the harness and `ntdll.so` under `symbols/` of its logs ([signals.md](../signals.md) section 6, [native-host.md](../native-host.md) section 8).
   - **Decisions.**
-    - The record grows to 160 bytes instead of filling bytes 0x30 to 0x3f, because byte 0x30 holds the flags, and the 15 bytes left cannot hold the 28 new ones. Section 8 already provided for a larger later version.
+    - The record grows to 160 bytes instead of filling bytes 0x30 to 0x3f, because byte 0x30 holds the flags, and the 15 bytes left cannot hold the 32 new ones: 8 for the link register and 4, 4, 8 and 8 for the first fault's signal, code, address and program counter, at offsets 128 to 159. Section 8 already provided for a larger later version.
     - No contract fixes the layout or the version, so there is no contract change.
     - The load addresses come from `dladdr` on the host's side, so the Wine fork does not change.
   - **Left.**

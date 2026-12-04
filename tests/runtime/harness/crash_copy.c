@@ -141,11 +141,21 @@ void pp_crash_copy_describe(const unsigned char *bytes, size_t length, char *tex
         (void)snprintf(text, size, "The record has version %" PRIu64 ", not 1 or 2.\n", version);
         return;
     }
-    if (length != expected || read_le(bytes, 6U, 2U) != expected) {
+    // The size field and the file's length are named apart, so that the summary says which of
+    // them disagrees with the version.
+    const uint64_t named_size = read_le(bytes, 6U, 2U);
+    if (named_size != expected) {
         (void)snprintf(text, size,
-                       "The record of version %" PRIu64
-                       " has %zu bytes and names a size of %" PRIu64 ", not %zu.\n",
-                       version, length, read_le(bytes, 6U, 2U), expected);
+                       "The record names a size of %" PRIu64 " bytes; a version %" PRIu64
+                       " record has %zu.\n",
+                       named_size, version, expected);
+        return;
+    }
+    if (length != expected) {
+        (void)snprintf(text, size,
+                       "The file has %zu bytes; a version %" PRIu64
+                       " crash record has exactly %zu.\n",
+                       length, version, expected);
         return;
     }
     const int number = (int)(int32_t)read_le(bytes, 20U, 4U);

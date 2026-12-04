@@ -188,14 +188,18 @@ static void summary_of_version_1(void) {
     PP_CHECK(strstr(text, "first fault") == NULL);
 }
 
-// A version whose size is not the file's, and an unknown version, are named, not decoded.
+// A file length or a size field that disagrees with the version, and an unknown version, are
+// named, not decoded.
 static void summary_of_mismatched_version(void) {
     unsigned char record[PP_CRASH_COPY_RECORD_SIZE];
     plant_record_version_1(record);
     char text[1024];
     summarize(record, sizeof record, text, sizeof text);
-    PP_CHECK_TEXT(text,
-                  "The record of version 1 has 160 bytes and names a size of 128, not 128.\n");
+    PP_CHECK_TEXT(text, "The file has 160 bytes; a version 1 crash record has exactly 128.\n");
+    plant_record(record);
+    put_le(record, 6U, 2U, 128U);
+    summarize(record, sizeof record, text, sizeof text);
+    PP_CHECK_TEXT(text, "The record names a size of 128 bytes; a version 2 record has 160.\n");
     plant_record(record);
     put_le(record, 4U, 2U, 3U);
     summarize(record, sizeof record, text, sizeof text);

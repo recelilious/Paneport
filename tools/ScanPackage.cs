@@ -27,9 +27,12 @@
 //   property list, or its byte offset in a binary file. A file whose matching would take more than
 //   a few times its size, or longer than a pattern's time limit, fails as unreadable-content.
 //   In a code signature, the strings leave out the bytes that hold hash values, the special and code
-//   slots of every code directory and the content of the CMS blob, because printable runs among them
-//   match a pattern by chance and no build step can leave text there. Everything else in a signature
-//   is read, and a hit there also names the blob that it is in.
+//   slots of a code directory and the content of the CMS blob, because printable runs among them
+//   match a pattern by chance and no build step can leave text there. They are left out only of a
+//   blob that lies inside its super blob and signature, clear of the other blobs, and of a code
+//   directory whose hash size, slot counts and offsets agree with its layout; of any other, every
+//   byte is read. The hashes are not recomputed. Everything else in a signature is read, and a hit
+//   there also names the blob that it is in.
 // - Signatures: every code directory carries the ad-hoc flag and not the linker's
 //   (signature-not-ad-hoc, signature-linker-signed). With --entitlements, a Mach-O file without a
 //   code signature fails (unsigned), and the app's executable must carry exactly the declared
@@ -674,8 +677,10 @@ internal sealed class MachOFile(SignatureMap map)
 // Where the parts of a file's code signatures lie, for the strings that the content rules read: the
 // byte range of each signature, the named parts that hold text, the other blobs, and the bytes that
 // hold hash values, which the strings leave out. Only bytes inside a signature are ever left out, and
-// never those of a part that holds text, so that no number of a file can hide anything else from the
-// rules.
+// never those of a part that holds text. Which bytes hold hash values is the file's own claim, taken
+// only from a blob and a code directory that hold together (MachO.ReadSuperBlob and
+// LocateCodeDirectory) and only within that blob's length. The hashes are not recomputed, so the
+// slots of such a directory are taken at its word.
 internal sealed class SignatureMap
 {
     public const string Identifier = "in a code directory's identifier";
@@ -1692,7 +1697,8 @@ internal sealed class Signature(long fileLength)
 // offset is at byte 20, its team identifier and its hash slots, nSpecialSlots (byte 24) hashes of
 // hashSize (byte 36) bytes before hashOffset (byte 16) and nCodeSlots (byte 28) after it, and the
 // content of the CMS blob. The hash slots and that content are left out of the strings
-// (SignatureMap). Each slice needs a code directory to be signed. LC_SYMTAB gives the offset and
+// (SignatureMap), but only of a blob and a code directory that hold together (ReadSuperBlob,
+// LocateCodeDirectory). Each slice needs a code directory to be signed. LC_SYMTAB gives the offset and
 // the number of the symbol table's entries of 16 bytes
 // (nlist_64), and the offset and the size of its strings; an entry's type byte has a bit of N_STAB
 // (0xE0) set for a debugging entry, of which strip's marker alone passes (IsStripMarker). An
@@ -1748,6 +1754,7 @@ internal static class MachO
     private const uint CmsSlot = 0x10000;
     private const uint TeamOffsetVersion = 0x20200;
     private const int TeamOffsetField = 48;
+    private const int CodeDirectoryVersionField = 8;
     private const int HashOffsetField = 16;
     private const int IdentifierOffsetField = 20;
     private const int SpecialSlotsField = 24;
@@ -1819,7 +1826,7 @@ internal static class MachO
                 signature.Map.AddSignature(superBlob, Math.Min(end, bytes.Length));
                 if (signature.SuperBlobs.Add(superBlob))
                 {
-                    ReadSuperBlob(bytes, superBlob, signature);
+                    ReadSuperBlob(bytes, superBlob, Math.Min(end, bytes.Length), signature);
                 }
             }
             else if (command == SymbolTableCommand)
@@ -1869,7 +1876,7 @@ internal static class MachO
             && Slice(bytes, strings + name, StripMarkerName.Length).SequenceEqual(StripMarkerName);
     }
 
-    private static void ReadSuperBlob(byte[] bytes, long superBlob, Signature signature)
+    private static void ReadSuperBlob(byte[] bytes, long superBlob, long signatureEnd, Signature signature)
     {
         if (BinaryPrimitives.ReadUInt32BigEndian(Slice(bytes, superBlob, 4)) != SuperBlobMagic)
         {
@@ -1882,11 +1889,28 @@ internal static class MachO
             throw new InvalidDataException("the code signature has more blobs than this reader reads");
         }
 
+        // A blob is whole when its own length keeps it inside the super blob and the signature and
+        // clear of every other blob of the index. Only a whole one may leave bytes out of the strings.
+        var limit = Math.Min(signatureEnd, superBlob + BinaryPrimitives.ReadUInt32BigEndian(Slice(bytes, superBlob + 4, 4)));
+        var extents = new List<(long Start, long End)>();
+        for (var index = 0; index < count; index++)
+        {
+            var start = superBlob + BinaryPrimitives.ReadUInt32BigEndian(Slice(bytes, superBlob + 16 + (index * 8), 4));
+            if (start + BlobHeader <= bytes.Length)
+            {
+                var length = BinaryPrimitives.ReadUInt32BigEndian(bytes.AsSpan((int)start + 4, 4));
+                extents.Add((start, start + Math.Max(length, BlobHeader)));
+            }
+        }
+
+        bool whole(long blob) => extents.Any(own => own.Start == blob && own.End <= limit
+            && !extents.Any(other => other.Start != blob && other.Start < own.End && other.End > blob));
+
         for (var index = 0; index < count; index++)
         {
             var slot = BinaryPrimitives.ReadUInt32BigEndian(Slice(bytes, superBlob + 12 + (index * 8), 4));
             var blob = superBlob + BinaryPrimitives.ReadUInt32BigEndian(Slice(bytes, superBlob + 16 + (index * 8), 4));
-            Locate(bytes, slot, blob, signature.Map);
+            Locate(bytes, slot, blob, whole(blob), signature.Map);
             switch (slot)
             {
                 case EntitlementsSlot:
@@ -1915,7 +1939,7 @@ internal static class MachO
 
     // Records where a blob and its parts lie, as far as it lies inside the file. It judges nothing:
     // what it cannot place is read with the strings like any other byte of the signature.
-    private static void Locate(byte[] bytes, uint slot, long blob, SignatureMap map)
+    private static void Locate(byte[] bytes, uint slot, long blob, bool whole, SignatureMap map)
     {
         if (blob < 0 || blob + BlobHeader > bytes.Length)
         {
@@ -1938,11 +1962,15 @@ internal static class MachO
                 map.AddText(blob, end, SignatureMap.LaunchConstraint);
                 break;
             case CmsSlot:
-                map.AddHashes(blob + BlobHeader, end);
+                if (whole)
+                {
+                    map.AddHashes(blob + BlobHeader, end);
+                }
+
                 map.AddBlob(blob, end, SignatureMap.Cms);
                 break;
             case CodeDirectorySlot or (>= AlternateCodeDirectorySlot and < AlternateCodeDirectorySlot + AlternateCodeDirectories):
-                LocateCodeDirectory(bytes, blob, end, map);
+                LocateCodeDirectory(bytes, blob, end, whole, map);
                 map.AddBlob(blob, end, SignatureMap.CodeDirectory);
                 break;
             default:
@@ -1951,10 +1979,14 @@ internal static class MachO
         }
     }
 
-    // The identifier, the team identifier and the hash slots of a code directory, none of them
-    // beyond its end. The slots are one run of bytes, the special ones before hashOffset and the
-    // code ones from it, whatever the size of a hash.
-    private static void LocateCodeDirectory(byte[] bytes, long blob, long end, SignatureMap map)
+    // The identifier, the team identifier and the hash slots of a code directory. The slots are one
+    // run of bytes, the special ones before hashOffset and the code ones from it. They are recorded
+    // only for a directory that is whole (ReadSuperBlob) and laid out as codesign and the linker lay
+    // one out: a hash size of SHA-1, SHA-256, SHA-384 or SHA-512; slots that lie between the header
+    // of its version and its end; and an identifier, and a team identifier if it has one, that
+    // start after the header and end before the first slot. Of any other directory every byte is
+    // read, so that no number of it hides anything. Nothing is clamped to make it fit.
+    private static void LocateCodeDirectory(byte[] bytes, long blob, long end, bool whole, SignatureMap map)
     {
         if (end - blob < CodeDirectoryHeader)
         {
@@ -1972,17 +2004,36 @@ internal static class MachO
             }
         }
 
-        text(field(IdentifierOffsetField), SignatureMap.Identifier);
-        if (field(8) >= TeamOffsetVersion && end - blob >= TeamOffsetField + 4)
-        {
-            text(field(TeamOffsetField), SignatureMap.TeamIdentifier);
-        }
+        var version = field(CodeDirectoryVersionField);
+        var identifier = field(IdentifierOffsetField);
+        var team = version >= TeamOffsetVersion && end - blob >= TeamOffsetField + 4 ? field(TeamOffsetField) : 0;
+        text(identifier, SignatureMap.Identifier);
+        text(team, SignatureMap.TeamIdentifier);
 
+        // Each number is at most 32 bits wide and a hash size 8, so no sum or product overflows.
+        long header = version switch
+        {
+            >= 0x20600 => 108,
+            >= 0x20500 => 96,
+            >= 0x20400 => 88,
+            >= 0x20300 => 64,
+            >= 0x20200 => 52,
+            >= 0x20100 => 48,
+            _ => CodeDirectoryHeader,
+        };
         long hashes = field(HashOffsetField);
         long size = bytes[blob + HashSizeField];
-        var first = Math.Max(hashes - (field(SpecialSlotsField) * size), CodeDirectoryHeader);
-        var last = Math.Min(hashes + (field(CodeSlotsField) * size), end - blob);
-        if (first < last)
+        var first = hashes - (field(SpecialSlotsField) * size);
+        var last = hashes + (field(CodeSlotsField) * size);
+        bool precedes(long offset) => offset >= header && offset < first
+            && bytes.AsSpan((int)(blob + offset), (int)(first - offset)).Contains((byte)0);
+
+        if (whole
+            && size is 20 or 32 or 48 or 64
+            && first >= header
+            && last <= end - blob
+            && precedes(identifier)
+            && (team == 0 || precedes(team)))
         {
             map.AddHashes(blob + first, blob + last);
         }
@@ -2786,17 +2837,65 @@ internal static class SelfTest
             Files(("Paneport.iOS", Signed((0, CodeDirectory()), (7, DerEntitlements(("com.example.contact", ShortEmail)))))),
             signed, "email", ShortEmail, "under the key com.example.contact, in the DER entitlements");
 
-        // Numbers that claim more than the directory holds, or its own identifier, hide nothing.
-        var claiming = HashedDirectory(BundleId, 32, [], HashSlot(32, []));
-        BinaryPrimitives.WriteUInt32BigEndian(claiming.AsSpan(28), uint.MaxValue);
-        named("slots that run past their directory hide no byte of the next blob",
-            Signed((0, claiming), (2, Blob(0xFADE0C01, [.. Big(0), .. plain]))),
-            "in the requirements");
-        var overlapping = HashedDirectory(ShortEmail, 32, [], HashSlot(32, []));
-        BinaryPrimitives.WriteUInt32BigEndian(overlapping.AsSpan(16), 88);
+        // A directory or a blob that does not hold together leaves nothing out. The blob after each
+        // directory here holds no text part, so that only the checks of the numbers can keep it read.
+        var next = Blob(0xFADE8181, HashSlot(56, plain));
+        var claiming = Patched(HashedDirectory(BundleId, 32, [], HashSlot(32, [])), (28, uint.MaxValue));
+        named("slots that run past their directory hide nothing of the next blob",
+            Signed((0, claiming), (0x10001, Blob(0xFADE8181, plain))),
+            "in the blob of slot 0x10001");
+
+        // A length that reaches 64 bytes further, with two more slots to fill it: each number then
+        // agrees with every other, and only what lies there tells.
+        var longer = HashedDirectory(BundleId, 32, [], HashSlot(32, []));
+        Patched(longer, (4, (uint)longer.Length + 64), (28, 3));
+        named("a directory whose length reaches past the next blob leaves nothing out",
+            Signed((0, longer), (0x10001, next)),
+            "in a code directory");
+        named("a directory whose length reaches past its super blob leaves nothing out",
+            Thin([.. SuperBlob((0, longer)), .. HashSlot(64, plain)]),
+            "in a code directory");
+        var cut = Signed((0, HashedDirectory(BundleId, 32, [], [.. HashSlot(32, plain), .. HashSlot(32, [])])));
+        BinaryPrimitives.WriteUInt32LittleEndian(cut.AsSpan(44), BinaryPrimitives.ReadUInt32LittleEndian(cut.AsSpan(44)) - 32);
+        named("a directory that reaches past the code signature leaves nothing out", cut, "in a code directory");
+        var cms = Blob(0xFADE0B01, [], (uint)(8 + next.Length));
+        named("a CMS blob whose length reaches past the next blob leaves nothing out",
+            Signed((0, CodeDirectory()), (0x10000, cms), (0x10001, next)),
+            "in the CMS blob");
+
+        // Each way in which a directory's own numbers can disagree. Left alone, this one leaves its
+        // slot out, as the first cases show.
+        byte[] own(byte hashSize = 32) => HashedDirectory(BundleId, hashSize, [], HashSlot(hashSize, plain));
+        void read(string name, byte[] directory) => named(name, Signed((0, directory)), "in a code directory");
+        read("a hash size of 24 bytes leaves nothing out", own(24));
+        read("special slots that reach into the header leave nothing out", Patched(own(), (24, 100)));
+        read("code slots that run past the end leave nothing out", Patched(own(), (28, 1000)));
+        var beyond = own();
+        read("a hash offset beyond the directory leaves nothing out",
+            Patched(beyond, (16, (uint)beyond.Length + 32), (24, 2)));
+        read("an identifier offset of zero leaves nothing out", Patched(own(), (20, 0)));
+        byte[] two() => HashedDirectory(BundleId, 32, [], [.. HashSlot(32, plain), .. HashSlot(32, [])]);
+        var amid = two();
+        read("an identifier among the slots leaves nothing out", Patched(amid, (20, (uint)amid.Length - 32)));
+        var teamed = two();
+        read("a team identifier among the slots leaves nothing out", Patched(teamed, (48, (uint)teamed.Length - 32)));
+        var inside = HashedDirectory(BundleId, 32, [], [.. HashSlot(32, []), .. HashSlot(32, plain)]);
+        read("slots that begin inside the identifier leave nothing out", Patched(inside, (16, 100)));
+        var overlapping = Patched(HashedDirectory(ShortEmail, 32, [], HashSlot(32, [])), (16, 88));
         named("slots that begin at the identifier do not hide it",
             Signed((0, overlapping)),
             "in a code directory's identifier");
+    }
+
+    // The directory with each given 32-bit field set, in place.
+    private static byte[] Patched(byte[] directory, params (int Offset, uint Value)[] fields)
+    {
+        foreach (var (offset, value) in fields)
+        {
+            BinaryPrimitives.WriteUInt32BigEndian(directory.AsSpan(offset), value);
+        }
+
+        return directory;
     }
 
     // The entitlements of --entitlements, and a Mach-O file without a signature.
@@ -3193,6 +3292,7 @@ internal static class SelfTest
             "a real program linked with debug information fails",
             "a real dSYM file fails",
             "a real program that Apple's strip leaves with its marker passes",
+            "the hash slots of a real linker signature and of a real codesign one are left out",
         ];
         if (!OperatingSystem.IsMacOS())
         {
@@ -3228,6 +3328,7 @@ internal static class SelfTest
 
             ExpectSome(names[0], Real(read("Probe")), null, $"{RealApp}Probe (code signature)",
                 Rules.SignatureLinkerSigned);
+            var linked = read("Probe");
             File.Copy(file("Probe"), file("Framework"));
             File.Copy(file("Probe"), file("Unsigned"));
             string[] sign =
@@ -3265,6 +3366,19 @@ internal static class SelfTest
             {
                 Expect(names[5], Real(stripped), []);
             }
+
+            // The checks of a code directory's layout must hold of what the real tools write, or the
+            // strings would read the hashes again. Both signatures are ad hoc, with an empty CMS
+            // blob, so every byte that is left out belongs to a hash slot.
+            static int leftOut(byte[] binary)
+            {
+                var signature = new Signature(binary.Length);
+                global::MachO.ReadSignatures(binary, signature);
+                return binary.Length - signature.Map.Pieces(binary.Length).Sum(piece => piece.End - piece.Start);
+            }
+
+            var (byLinker, byCodesign) = (leftOut(linked), leftOut(read("Probe")));
+            Check(names[6], byLinker >= 32 && byCodesign >= 32, $"{byLinker} and {byCodesign} bytes left out");
         }
         finally
         {

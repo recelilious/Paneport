@@ -16,6 +16,11 @@ public sealed partial class ManagedExceptionRecordFileTests
 {
     private static readonly BuildStamp s_build = new("53c36ae", "0.1.0 (12)", "Debug", "CoreCLR", "JIT", "off", "static");
     private static readonly DateTimeOffset s_time = new(2026, 11, 26, 14, 19, 37, 123, TimeSpan.Zero);
+
+    // The JSON escape of a lone high surrogate: a backslash, then ud800. It parses, but reading it
+    // as a string throws. It is put together from two parts, so that the source never holds the
+    // escape, which some editors and tools turn into the character itself.
+    private static readonly string s_loneSurrogate = "\\" + "ud800";
     private static int s_sink;
 
     [Fact]
@@ -252,6 +257,13 @@ public sealed partial class ManagedExceptionRecordFileTests
         Doc(exceptions: "[" + Item(left: "1.5") + "]"),
         Doc(exceptions: "[" + Item(left: "\"0\"") + "]"),
         Doc(exceptions: "[" + Item(left: null) + "]"),
+
+        // Strings that parse but cannot be read: a lone surrogate in a field of the record, in a
+        // type, in a frame, and in the name of a field that every lookup at the top meets first.
+        Doc(build: "\"" + s_loneSurrogate + "\""),
+        Doc(exceptions: "[" + Item(type: "\"" + s_loneSurrogate + "\"") + "]"),
+        Doc(exceptions: "[" + Item(frames: "[\"A." + s_loneSurrogate + "\"]") + "]"),
+        Doc()[..^1] + ",\"f" + s_loneSurrogate + "\":0}",
     ];
 
     [Theory]
@@ -283,6 +295,18 @@ public sealed partial class ManagedExceptionRecordFileTests
         var reading = ManagedExceptionRecordFile.Parse([0x7B, 0xFF, 0xFE, 0x7D]);
 
         Assert.Equal(CrashRecordStatus.Malformed, reading.Status);
+    }
+
+    [Fact]
+    public void AStringWhoseBytesAreNotUtf8IsRejected()
+    {
+        var bytes = Encoding.UTF8.GetBytes(Doc(build: "\"#\""));
+        bytes[Array.IndexOf(bytes, (byte)'#')] = 0xFF;
+
+        var reading = ManagedExceptionRecordFile.Parse(bytes);
+
+        Assert.Equal(CrashRecordStatus.Malformed, reading.Status);
+        Assert.Null(reading.Record);
     }
 
     [Fact]

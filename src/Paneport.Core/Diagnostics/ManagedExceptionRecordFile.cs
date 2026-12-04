@@ -145,8 +145,11 @@ public static class ManagedExceptionRecordFile
             reader.Read();
             return Read(document.RootElement);
         }
-        catch (JsonException)
+        catch (Exception exception) when (exception is JsonException or InvalidOperationException)
         {
+            // A JsonException comes from text that is not JSON. An InvalidOperationException comes
+            // from a string that parses but cannot be read: one with a lone surrogate escape, in a
+            // value or in a field's name, or with bytes that are not UTF-8.
             return ManagedExceptionReading.Malformed("The file is not valid JSON.");
         }
     }

@@ -9,7 +9,8 @@ The domain model, the view models, the settings, the compatibility database read
 
 | Folder or file | What it holds |
 |---|---|
-| `Library/` | Titles: their identity, install state and launch path, the library service interface, and the empty library of the iOS head |
+| `Library/` | Titles: their identity, install state and launch path, the library service interface, the importer, the folder picker's interface and the library of imported titles |
+| `Classification/` | The classifier of an imported game's files: the PE reader and the Steam markers ([pe-classifier.md](../../docs/design/pe-classifier.md)) |
 | `Compat/` | The compatibility database core (C-0008): the typed model of title entries, the reader and writer of title files, the precedence rules and the launch rule, the bundled snapshot, the device layer store, and the database over both |
 | `Hosting/` | The runtime host interface, the host ABI version, the memory budget and iOS's thermal states; the native host's calls as an interface, the guard for functions that a later minor version added, the host adapter over them, the startup sequence and the UI dispatcher interface; and the queue that brings the host's lines and events to the UI thread in order |
 | `Memory/` | The shell's side of the memory governor: its status and pressure levels, the kinds of its events, `MemoryWatch`, which keeps the HUD's readout and asks caches to be released, and the launch check ([memory.md](../../docs/design/memory.md)) |
@@ -21,11 +22,11 @@ The domain model, the view models, the settings, the compatibility database read
 | `Prefixes/` | The prefix installer: the template's version marker, the file operations behind an interface with a System.IO implementation, and the installer that copies the bundled template prefix on first launch and replaces part of it when a newer one ships |
 | `Diagnostics/` | What the Diagnostics page reads: the memory timeline, the crash record reader and store, the entitlement readers for the code signature and the profile, the build stamp, the device facts with the reading of the model identifier, and what became of the call that turns off Mono's crash chaining |
 | `Gates/` | The verdict of the signal gate, with the criteria of L2 step 13, the hang threshold and the heartbeat, and the record that keeps a run in a file |
-| `Display/` | The frame statistics of the render loop: the presented times, and their summary with the median and the 1% low |
-| `Input/` | The touches of the game view and the overlay: their owner, phase and position, the observer interface, and the ledger that counts swallowed and lost touches |
+| `Display/` | The frame statistics of the render loop: the presented times, and their summary with the median and the 1% low; and the frame rates of a game's presents |
+| `Input/` | The touches of the game view and the overlay: their owner, phase and position, the observer interface, and the ledger that counts swallowed and lost touches; the seam to the input that goes to the game, and the controller combination of the in-game menu |
 | `Jit/` | The request with which the app asks StikDebug for JIT: the URL that names StikDebug's built-in script with the app's bundle identifier and process identifier (C-0006 section 3 step 2); the JIT state, failure and status that mirror the host's; the URL opener interface; `JitFlow`, which opens StikDebug, follows the state and asks for the pool; and the list of verified iOS builds with its strict reader |
-| `Sessions/` | What the console needs of the launch's one Windows session: its interface, a program of its list, and the kinds of the host's session events (S4.0.2) |
-| `ViewModels/` | The shell, its navigation and the Library, Title details, Settings, Diagnostics, JIT setup and Console pages, made with the CommunityToolkit.Mvvm generators |
+| `Sessions/` | The launch's one Windows session: what the console needs of it (S4.0.2); and for games (M6.5) the launch flow, the session configuration, the refusal rule, the monitor, the session records with their redacted export, and the services that a head provides ([session-flow.md](../../docs/design/session-flow.md)) |
+| `ViewModels/` | The shell, its navigation and the Library, Title details, Settings, Diagnostics, JIT setup, Console and Import pages, the in-game overlay and the relaunch prompt, made with the CommunityToolkit.Mvvm generators |
 | `AppServices.cs` | The services that an app head provides to the shell |
 | `AppStart.cs` | The start of the run, once per process: the memory timeline's first sample and timer, then the shell's first load |
 

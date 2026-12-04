@@ -12,6 +12,7 @@ The Avalonia views, styles and in-game overlay controls that the desktop and iOS
 | `App.axaml`, `App.axaml.cs` | The application class with the Fluent theme, the shell's styles, the style that makes the root of an embedded view transparent, and the data templates that match each page view model to its view. Each head creates its own application lifetime and its own top-level view, because the desktop head shows a window and the iOS head shows a single main view. |
 | `Views/MainView.axaml` | The shell's view: the navigation bar, the Back button and heading, and the page shown. Each head hosts it as its main view. |
 | `Views/LibraryPage.axaml`, `Views/TitleDetailsPage.axaml` | The Library page, which lists the titles, and the Title details page. |
+| `Views/ImportPage.axaml`, `Views/GameOverlayView.axaml` | The page that imports a game, and the overlay over a running game with the menu button, the menu and the performance HUD ([session-flow.md](../../docs/design/session-flow.md) sections 2, 5 and 6). |
 | `Views/SettingsPage.axaml`, `Views/DiagnosticsPage.axaml` | The Settings page, with its JIT block, and the Diagnostics page. |
 | `Views/JitSetupPage.axaml` | The JIT setup page: the steps, the Enable JIT button, the state with a progress bar, the failure reason, the foreign-debugger message, the unverified-build warning and the figures of the evidence record. Settings opens it. |
 | `Views/SteamGatePage.axaml` | The Steam gate page of L2 steps 16 to 28, which only the developer entries of the heads open (M2.3). |

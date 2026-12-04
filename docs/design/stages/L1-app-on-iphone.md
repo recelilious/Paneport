@@ -10,7 +10,7 @@ Back to the [development plan](../development-plan.md).
 
 | Stage | Title | Level | Status | Branch or PR | Last session |
 |---|---|---|---|---|---|
-| L1 | Paneport on the iPhone | Large | In progress | [#24](https://github.com/recelilious/Paneport/pull/24) | 2026-12-03 |
+| L1 | Paneport on the iPhone | Large | In progress | [#24](https://github.com/recelilious/Paneport/pull/24) | 2026-12-04 |
 | S1.0.1 | Evidence record template | Small | Done | [#24](https://github.com/recelilious/Paneport/pull/24) | 2026-11-16 |
 | S1.0.2 | Recorded install route | Small | In progress | [#24](https://github.com/recelilious/Paneport/pull/24) | 2026-12-03 |
 | M1.1 | macOS build environment and the iOS CI job | Medium | Done | [#10](https://github.com/recelilious/Paneport/pull/10) | 2026-10-31 |
@@ -172,6 +172,11 @@ Device test flavor:
   - **Done.** The record is renamed to its run's date, [2026-11-30-l1-app-on-iphone.md](../../evidence/2026-11-30-l1-app-on-iphone.md), and its open fields are closed; only the verdict is still pending. For S1.0.2, `dev-environment.md` section 6 gives AltStore 2.3.3 as the acceptance run's version, and section 8 what is still open. This session changes no code.
   - **Verification.** Push run #791 on `24a6aa6`, the record before this session, passed `dotnet`, `native` and `checks`. On the workstation, the personal-data scan finds nothing, the changed documents are ASCII, and their relative links resolve.
   - **Left.** Step 13, and the verdict with it: the coordinating session decides on both, and has proposed a follow-up of M2.2 to recelilious. A rerun of step 13 could also note what this run cannot give: AltServer's version, which S1.0.2 waits for, and the three Entitlements rows of an install by AltStore, which C-0012 section 4 asks for. #24 still conflicts with `main`, and the rebase is still the coordinating session's decision. L1 stays In progress.
+- **2026-12-04 (UTC), continuation session: step 13 again.** Pull request: [#24](https://github.com/recelilious/Paneport/pull/24), still on `main` at `53c36ae`.
+  - **The run.** recelilious ran step 13 again on 2026-12-04 with the device test flavor of [#60](https://github.com/recelilious/Paneport/pull/60), M2.2's follow-up, which merged into `main` as `a057fc7` on 2026-12-03: `Paneport-test-92650db0a349` of run #824 on `92650db`. The run ended with "Verdict: PASS", every criterion "met". The runtime's handler received 29,149,184 faults, one for each read through a null pointer, and the longest heartbeat gap was 0.101 s. The coordinating session relayed the page's text from a screenshot that shows no Diagnostics, so the build is inferred from the navigation bar's cut names, which `3fd95b8` fixed after `92650db`. The run's start was not recorded.
+  - **Done.** The record has a new section, "Step 13 again", and the rerun in Metrics, in step 13's row, under Logs, in the Verdict and in its row of the Records table. This session changes no code.
+  - **Verification.** Every text of the rerun that the record quotes is one that the sources at `92650db` compose. On the workstation, the personal-data scan finds nothing, the changed documents are ASCII, and their relative links resolve. Push run #797 on `bf3a85d` passed. Push run #798 on `90cdd80` failed only at lychee, on one outside link in C-0003, which answered 403 and which this branch does not change; `main`'s next push run passed it.
+  - **Left.** The verdict: whether the rerun with #60's build completes the run is the coordinating session's decision, and L1 becomes Accepted only with a Pass that recelilious accepts (plan section 2.4). #24 now conflicts with `main` in `development-plan.md` and in the Records table of `docs/evidence/README.md`, beside the rows of L3 and L4. A rebase keeps every row, and since #60 is in `main`, it also brings the new gate into #24's build. AltServer's version, for S1.0.2, and the Entitlements rows of an install by AltStore are still missing.
 
 ## M1.1 macOS build environment and the iOS CI job
 

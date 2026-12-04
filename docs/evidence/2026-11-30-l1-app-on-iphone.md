@@ -6,10 +6,11 @@
 | Results | Claude (Anthropic), from recelilious's report, which the coordinating session relayed; fields that are still to come are marked _pending_ | 2026-11-30T19:50Z |
 | Results, second report | Claude (Anthropic), from recelilious's further report, which the coordinating session relayed | 2026-12-03T02:33Z |
 | Results, open points | Claude (Anthropic), from recelilious's answers, which the coordinating session relayed | 2026-12-03T04:15Z |
+| Results, step 13 again | Claude (Anthropic), from recelilious's screenshot of the Signal gate page, which the coordinating session relayed | 2026-12-04T04:24Z |
 
 Back to the [evidence index](README.md).
 
-This record holds the acceptance run of the [L1 brief](../design/stages/L1-app-on-iphone.md), which recelilious ran and reported on 2026-11-30, with further details on 2026-12-01 and answers to the open points on 2026-12-03 (UTC). Claude filled it in from these reports. Only the verdict is still _pending_. Steps 1 to 10 use the main app, steps 11 to 18 the device test flavor, step 19 the main app again, and step 20 is this record. Both `.ipa` files come from the `ios` job of one CI run of the L1 pull request, triggered by `pull_request`, and the steps install them by the route of [dev-environment.md](../design/dev-environment.md) section 6 (S1.0.2); the section "The acceptance run" says how this run installed them. Text in quotation marks is what Paneport shows, word for word.
+This record holds the acceptance run of the [L1 brief](../design/stages/L1-app-on-iphone.md), which recelilious ran and reported on 2026-11-30, with further details on 2026-12-01 and answers to the open points on 2026-12-03 (UTC). Claude filled it in from these reports. Step 13 ran again on 2026-12-04, with a build of the follow-up to M2.2 (section "Step 13 again"). Only the verdict is still _pending_. Steps 1 to 10 use the main app, steps 11 to 18 the device test flavor, step 19 the main app again, and step 20 is this record. Both `.ipa` files come from the `ios` job of one CI run of the L1 pull request, triggered by `pull_request`, and the steps install them by the route of [dev-environment.md](../design/dev-environment.md) section 6 (S1.0.2); the section "The acceptance run" says how this run installed them. Text in quotation marks is what Paneport shows, word for word.
 
 The commit that fills in this record also updates these places:
 
@@ -40,10 +41,19 @@ Both passes ran on 2026-11-30, after 14:55 and before 17:21 (UTC). Two of receli
 
 - **The build.** `Paneport-main-eb9f1dde4473` and `Paneport-test-eb9f1dde4473`, the artifacts of [run #607](https://github.com/recelilious/Paneport/actions/runs/45839739906) of #24 on `eb9f1dd`, from the run's first attempt. A second attempt reran only the `checks` job.
 - **Two passes.** AltStore could not be installed on the iPhone at first, so the first pass ran Paneport inside LiveContainer, which SideStore had installed. The Steps table below gives that pass, unless a row says otherwise. Later AltServer and AltStore worked, and recelilious ran the steps again with Paneport installed from My Apps of AltStore 2.3.3, the route of section 6 of [dev-environment.md](../design/dev-environment.md). recelilious reports that this second pass differed in one thing only: Game Mode engaged, with a limit of 8,192 MB. Its steps 7 and 18 were as expected, per recelilious, who copied none of the rows. Step 13 ended with "Verdict: FAIL" in both passes.
-- **Step 13.** The signal gate's ten-minute run ended at its target with "Verdict: FAIL", on one criterion, "Faults passed to the runtime": 33,858,624 managed null-reference exceptions were thrown and caught, and the dispatcher passed no fault to the runtime's handler. The guest faults all took the guest path, every other criterion was met, and nothing crashed. Section 5 of [signals.md](../design/signals.md) expected the managed null-reference loop to fault, from its reading of Mono's sources, and named this criterion as the check on the device. On the device no fault reached the dispatcher. The coordinating session reads this as Mono checking for null in code, a premise of the design to correct rather than a failure of the app, and it decides the follow-up. This record states what the device showed; the commits that filled it in change no code and leave signals.md as it is.
+- **Step 13.** The signal gate's ten-minute run ended at its target with "Verdict: FAIL", on one criterion, "Faults passed to the runtime": 33,858,624 managed null-reference exceptions were thrown and caught, and the dispatcher passed no fault to the runtime's handler. The guest faults all took the guest path, every other criterion was met, and nothing crashed. Section 5 of [signals.md](../design/signals.md) expected the managed null-reference loop to fault, from its reading of Mono's sources, and named this criterion as the check on the device. On the device no fault reached the dispatcher. The coordinating session reads this as Mono checking for null in code, a premise of the design to correct rather than a failure of the app, and it decides the follow-up. The follow-up is [#60](https://github.com/recelilious/Paneport/pull/60) of M2.2, and step 13 passed with its build (section "Step 13 again"). This record states what the device showed; the commits that filled it in change no code and leave signals.md as it is.
 - **Step 6's values.** recelilious sent the Host and Memory sections of Diagnostics as text, not as a screenshot; the Metrics section holds the memory values. The report names neither the pass nor the time at which they were read. It came on 2026-12-01 at 03:39 (UTC), so they were read by then, perhaps only after the two passes. They show Game Mode, which recelilious did not see under LiveContainer, so this record takes them as the second pass's. The text's lines were out of order, so which value belongs to Current footprint and which to Game Mode level first reached is the coordinating session's reading. The app's code at `eb9f1dd` bears out both: only the latter row's value starts with "After", and 165 MB is also the footprint of the newest timeline line, which comes from the same sample as Current footprint.
 - **A gap in the samples.** The newest timeline line is at 03:29, 209 seconds after the first sample, but Samples reads "104, one a second". `MemoryMonitor` stamps each sample with the time since the first one, and counts only the samples that it takes, so about 105 seconds passed without one. The twelve lines shown are one second apart. recelilious confirms that they had left Paneport for about a minute and a half before they copied the page. That explains the gap: iOS suspends an app in the background, and the timer that takes the samples does not run meanwhile.
 - **What this record cannot give.** recelilious does not remember the wording of the first permission prompt, nor the versions of AltServer, LiveContainer and SideStore, which they say were the latest. The first run's crash report is no longer on the iPhone. For the second pass, the Entitlements rows of step 7 were not copied, and step 11 was not reported.
+
+## Step 13 again
+
+On 2026-12-04 (UTC), recelilious ran step 13 again with the device test flavor of [#60](https://github.com/recelilious/Paneport/pull/60), the follow-up to M2.2 that makes the signal gate fault in managed code on purpose. Besides its loop of null references, the gate now reads through a null pointer once for each exception that the loop throws, and counts the reads made and caught. recelilious sent a screenshot of the Signal gate page, and the coordinating session relayed its text.
+
+- **The build.** `Paneport-test-92650db0a349`, of [run #824](https://github.com/recelilious/Paneport/actions/runs/47059307664) on `92650db`, the head with which #60 merged into `main`; the coordinating session told recelilious to install it. The screenshot shows only the Signal gate page, so neither the Commit line nor the device's rows of Diagnostics were read. The build is inferred from the navigation bar, which cuts its names to "Diagnostic" and "Develope". `3fd95b8` gave the names room; the later device packages that the coordinating session named, of [#62](https://github.com/recelilious/Paneport/pull/62) and [#67](https://github.com/recelilious/Paneport/pull/67), contain it, and `92650db` does not.
+- **When.** The run ended before recelilious sent the screenshot, at 04:16:19 (UTC), so it started before about 04:06. Its start was not recorded.
+- **Conditions.** As the coordinating session guided: on a wired charger, without StikDebug and without a debugger. recelilious did not confirm them separately.
+- **The result.** The startup check read as step 13 expects. The run ended with "The run ended at its target.", and its result starts with "Verdict: PASS", with every criterion "met". The runtime's handler received 29,149,184 faults, one for each read through a null pointer, about 48,600 a second, and the longest heartbeat gap was 0.101 s. It is the first device run of these reads. The Metrics section holds the startup check, the counters and the result; every text of them is one that the sources at `92650db` compose.
 
 ## Build and environment
 
@@ -52,7 +62,7 @@ Both passes ran on 2026-11-30, after 14:55 and before 17:21 (UTC). Two of receli
 | Feature | L1 Paneport on the iPhone. No C-0012 gate: the phase 1 gate at L5 checks the framework import on a device (C-0012 section 3), and this record states the import that L1's build uses. |
 | Build: commit | `eb9f1dde447316f09d4a6dee16a1482c76f71928`: Commit in the Build section of Diagnostics read as expected in both flavors (steps 4 and 12). |
 | Build: version | "0.1.0 (607), main app" and "0.1.0 (607), device test flavor" (steps 4 and 12, as expected). |
-| Build: CI run | [Run #607](https://github.com/recelilious/Paneport/actions/runs/45839739906) of #24, triggered by `pull_request`, its first attempt: the artifacts `Paneport-main-eb9f1dde4473` and `Paneport-test-eb9f1dde4473`. |
+| Build: CI run | [Run #607](https://github.com/recelilious/Paneport/actions/runs/45839739906) of #24, triggered by `pull_request`, its first attempt: the artifacts `Paneport-main-eb9f1dde4473` and `Paneport-test-eb9f1dde4473`. Step 13 ran again with `Paneport-test-92650db0a349` of [run #824](https://github.com/recelilious/Paneport/actions/runs/47059307664) of #60 (section "Step 13 again"). |
 | Device model identifier | `iPhone18,1` (step 4) |
 | iOS version and build | iOS 27.3, build 24C5049f (step 4) |
 | Signing route | A free Apple account, which signs as a Personal Team (D2, plan section 4.2); CI holds no Apple identity (C-0009 section 5). First pass: SideStore installed LiveContainer, and Paneport ran inside LiveContainer, without a profile of its own (step 7). Second pass: AltStore's My Apps re-signed the ad-hoc-signed build with a development certificate and profile of the user's own Apple ID. |
@@ -83,7 +93,7 @@ The Observed column gives the first pass, in LiveContainer, unless it says other
 | 10. Send the app to the background for 30 seconds and back. Then close it in the app switcher and reopen it. | The shell returns each time. After the relaunch, Samples in Diagnostics counts again from the first seconds, and the Crash record section still reads "No crash record from a previous run." | As expected. |
 | 11. Install the test flavor's `.ipa` the same way. | It replaces the main app, since both share one bundle identifier (D12, plan section 7.3). There is one icon, named Paneport Test, which the home screen may shorten, and no extra app slot is used. | Not shown in the first pass: LiveContainer installs the test flavor beside the main app, as an option, so the replacement does not show there. recelilious reports that it matched before. Second pass: not reported for this step; step 18, the replacement the other way round, was as expected, per recelilious. |
 | 12. Open it, then its Developer entry. | The navigation shows Library, Settings, Diagnostics and Developer, and the Developer page lists Interface conformance, Token store, Crash record and Signal gate. In Diagnostics, Build shows the commit and N of step 4, with Version "0.1.0 (N), device test flavor", Host import "Framework, the ios-device-test build" and Crash chaining as in step 4. | As expected. |
-| 13. Open Signal gate. Tap "Start 10-minute run" and leave the app in the foreground, untouched, until the run ends. | The startup check reads "Crash chaining: Off: mono_set_crash_chaining(FALSE) resolved and returned" and "Dispatcher: installed for SIGSEGV, SIGBUS, SIGILL, SIGFPE, SIGTRAP and SIGABRT" (L2 step 11). The run ends with "The run ended at its target.", and its result starts with "Verdict: PASS", with every criterion "met". Copy the counters and the result into the Metrics section. | **Not as expected.** The run ended with "The run ended at its target." and its result starts with "Verdict: FAIL". Every criterion was "met" except one: "NOT MET: Faults passed to the runtime: 0 passed, 33,858,624 thrown". The startup check's lines were not reported; the result's criterion "Dispatcher installed" was met, and Crash chaining read as expected (step 12). The counters and the result are in the Metrics section. The second pass ended with "Verdict: FAIL" too. |
+| 13. Open Signal gate. Tap "Start 10-minute run" and leave the app in the foreground, untouched, until the run ends. | The startup check reads "Crash chaining: Off: mono_set_crash_chaining(FALSE) resolved and returned" and "Dispatcher: installed for SIGSEGV, SIGBUS, SIGILL, SIGFPE, SIGTRAP and SIGABRT" (L2 step 11). The run ends with "The run ended at its target.", and its result starts with "Verdict: PASS", with every criterion "met". Copy the counters and the result into the Metrics section. | **Not as expected.** The run ended with "The run ended at its target." and its result starts with "Verdict: FAIL". Every criterion was "met" except one: "NOT MET: Faults passed to the runtime: 0 passed, 33,858,624 thrown". The startup check's lines were not reported; the result's criterion "Dispatcher installed" was met, and Crash chaining read as expected (step 12). The counters and the result are in the Metrics section. The second pass ended with "Verdict: FAIL" too. Run again on 2026-12-04 with the build of #60 (section "Step 13 again"): the startup check read as expected, the run ended with "The run ended at its target.", and its result starts with "Verdict: PASS", with every criterion "met". |
 | 14. Open Settings and choose a locale other than the one shown. Leave Settings for Library; open it again, open and close the locale drop-down without choosing, and leave it for Diagnostics; open it again and leave it for Developer. Open it once more, tap Settings while it is shown, press Home and return. Turn the phone to landscape, open the drop-down, scroll to the end of its list, and turn the phone back while it is open. Optionally, swipe up and down on the locale box with VoiceOver on. | The app never closes; each section's page shows at once and never stays blank; every visit to Settings shows the chosen locale once it has loaded. This flavor saved `settings.json`. | As expected: recelilious reports no problem. |
 | 15. Open Interface conformance and tap Run. | "PASS: every struct size and member offset matches (9 structs)." (C-0005 section 5, C-0011 section 1) | As expected: PASS. |
 | 16. Open Token store. Tap Write test item, then Read; then Delete, then Read. | "Written: 32 bytes.", then "match, 32 bytes; accessible after first unlock, this device only; not synchronizable." (C-0004 section 4); then "Deleted.", then "No item." | As expected. |
@@ -156,6 +166,37 @@ From steps 3, 5, 6 and 13, as the Host and Memory sections of Diagnostics and th
   met: Dispatcher installed: for SIGSEGV, SIGBUS, SIGILL, SIGFPE, SIGTRAP and SIGABRT
   ```
 
+- Step 13 again, on 2026-12-04 with the build of #60 (section "Step 13 again"): the startup check, the counters and the result, as the screenshot shows them:
+
+  ```text
+  Crash chaining: Off: mono_set_crash_chaining(FALSE) resolved and returned
+  Dispatcher: installed for SIGSEGV, SIGBUS, SIGILL, SIGFPE, SIGTRAP and SIGABRT
+  The run ended at its target.
+  Elapsed: 0:10:00 of 0:10:00
+  Null-reference exceptions: 29,149,184 thrown, 29,149,184 caught
+  Reads through a null pointer: 29,149,184 made, 29,149,184 caught
+  Guest faults by mark: 9,296,944 raised, 9,296,944 handled
+  Guest faults by address: 9,297,142 raised, 9,297,142 handled
+  Faults passed to the runtime's handler: 29,149,184
+  Unexpected faults: 0
+  Garbage collections: 35,185
+  Longest heartbeat gap: 0.101 s
+  Foreground: never left
+  Verdict: PASS
+  Run of 0:10:00
+  met: Valid run: the app never left the foreground
+  met: Duration: 0:10:00 of at least 0:10:00
+  met: Managed null references: 29,149,184 thrown, 29,149,184 caught
+  met: Reads through a null pointer: 29,149,184 made, 29,149,184 caught
+  met: Faults passed to the runtime: 29,149,184 passed, 29,149,184 thrown, 29,149,184 reads made
+  met: Guest faults by mark: 9,296,944 raised, 9,296,944 handled by the guest path
+  met: Guest faults by address: 9,297,142 raised, 9,297,142 handled by the guest path
+  met: Unexpected faults: 0
+  met: Garbage collections: 35,185
+  met: Longest heartbeat gap: 0.101 s, below 2 s to pass
+  met: Dispatcher installed: for SIGSEGV, SIGBUS, SIGILL, SIGFPE, SIGTRAP and SIGABRT
+  ```
+
 ## Logs
 
 Only for a step that failed: the text that Paneport showed, word for word, such as the message of step 2 or a line of a developer page that starts with "FAIL". Paneport's own log file stays on the device, because exporting it needs the scrubbing of C-0004 section 4, which comes later ([ios-app-head.md](../design/ios-app-head.md) section 9).
@@ -167,12 +208,12 @@ Only for a step that failed: the text that Paneport showed, word for word, such 
   NOT MET: Faults passed to the runtime: 0 passed, 33,858,624 thrown
   ```
 
-No other step failed. Steps 11 and 18 could not be shown under LiveContainer.
+No other step failed, and step 13 passed when it ran again (section "Step 13 again"). Steps 11 and 18 could not be shown under LiveContainer.
 
 ## Verdict
 
 | Field | Value |
 |---|---|
-| Verdict | _pending_: step 13 ended with "Verdict: FAIL" on one criterion, and the coordinating session decides on it, as the section "The acceptance run" says. |
+| Verdict | _pending_: step 13 ended with "Verdict: FAIL" on 2026-11-30, and with "Verdict: PASS" when it ran again on 2026-12-04 with the build of #60 (section "Step 13 again"). Whether that run completes this record is the coordinating session's decision, and L1 is accepted only with a Pass that recelilious accepts (plan section 2.4). |
 | Tester | `recelilious` |
-| Date (UTC) | 2026-11-30, between 14:55 and 17:21 (section "The acceptance run") |
+| Date (UTC) | 2026-11-30, between 14:55 and 17:21 (section "The acceptance run"); step 13 again on 2026-12-04 (section "Step 13 again") |

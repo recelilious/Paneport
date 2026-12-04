@@ -1,6 +1,7 @@
 // SPDX-FileCopyrightText: 2026 recelilious and the Paneport contributors
 // SPDX-License-Identifier: MIT
 
+using System.Diagnostics;
 using System.Globalization;
 using System.Text;
 using System.Threading.Channels;
@@ -29,7 +30,7 @@ namespace Paneport.Core.Logging;
 /// memory.
 /// </para>
 /// </remarks>
-public sealed class FileLog : ILog, IDisposable
+public sealed class FileLog : IFlushableLog, IDisposable
 {
     /// <summary>The name of the current run's file.</summary>
     public const string FileName = "paneport.log";
@@ -43,8 +44,14 @@ public sealed class FileLog : ILog, IDisposable
     private const string LimitLine = "The log reached its size limit; later lines are dropped.";
 
     private readonly Channel<string> _lines = Channel.CreateUnbounded<string>(new UnboundedChannelOptions { SingleReader = true });
+    private readonly object _flushLock = new();
     private readonly TimeProvider _time;
     private readonly Task _writer;
+
+    // Lines queued, and lines the writer has taken from the queue and flushed. A flush waits for
+    // the second to reach the first as it was when the flush was called.
+    private long _queued;
+    private long _flushed;
 
     /// <summary>Starts the log in a folder, which it creates if needed, and keeps the previous run's file once.</summary>
     /// <param name="folder">The logs folder.</param>
@@ -83,7 +90,47 @@ public sealed class FileLog : ILog, IDisposable
     public void Write(LogLevel level, string source, string message)
     {
         var time = _time.GetUtcNow().ToString("yyyy-MM-dd'T'HH:mm:ss.fff'Z'", CultureInfo.InvariantCulture);
-        _lines.Writer.TryWrite($"{time} {level} {source}: {message}");
+        if (_lines.Writer.TryWrite($"{time} {level} {source}: {message}"))
+        {
+            Interlocked.Increment(ref _queued);
+        }
+    }
+
+    /// <inheritdoc />
+    public bool Flush(TimeSpan bound)
+    {
+        try
+        {
+            var target = Interlocked.Read(ref _queued);
+            var deadline = Stopwatch.GetTimestamp() + (long)(Math.Max(0, bound.TotalSeconds) * Stopwatch.Frequency);
+            lock (_flushLock)
+            {
+                while (true)
+                {
+                    if (_lines.Reader.Completion.IsCompleted)
+                    {
+                        return false;
+                    }
+
+                    if (_flushed >= target)
+                    {
+                        return true;
+                    }
+
+                    var remaining = deadline - Stopwatch.GetTimestamp();
+                    if (remaining <= 0)
+                    {
+                        return false;
+                    }
+
+                    Monitor.Wait(_flushLock, TimeSpan.FromSeconds((double)remaining / Stopwatch.Frequency));
+                }
+            }
+        }
+        catch (Exception)
+        {
+            return false;
+        }
     }
 
     /// <summary>Writes the lines in the queue, and closes the file.</summary>
@@ -108,6 +155,14 @@ public sealed class FileLog : ILog, IDisposable
             {
             }
         }
+        finally
+        {
+            // Wakes a flush that waits, so that it sees that the log stopped.
+            lock (_flushLock)
+            {
+                Monitor.PulseAll(_flushLock);
+            }
+        }
     }
 
     private async Task WriteUntilClosedAsync(Stream stream)
@@ -117,12 +172,14 @@ public sealed class FileLog : ILog, IDisposable
         await using var writerScope = writer.ConfigureAwait(false);
         long written = 0;
         var limitReached = false;
+        long taken = 0;
 
         // Each wake-up writes every line that is queued, then flushes once.
         while (await _lines.Reader.WaitToReadAsync().ConfigureAwait(false))
         {
             while (_lines.Reader.TryRead(out var line))
             {
+                taken++;
                 if (limitReached)
                 {
                     continue;
@@ -142,6 +199,11 @@ public sealed class FileLog : ILog, IDisposable
             }
 
             await writer.FlushAsync().ConfigureAwait(false);
+            lock (_flushLock)
+            {
+                _flushed = taken;
+                Monitor.PulseAll(_flushLock);
+            }
         }
     }
 }

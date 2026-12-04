@@ -41,6 +41,14 @@ public interface IFileSystem
     Task WriteAllBytesAsync(string path, ReadOnlyMemory<byte> bytes, CancellationToken cancellationToken);
 
     /// <summary>
+    /// Writes a whole file synchronously, replacing one that exists, and flushes it to storage
+    /// before it returns. For code that runs on a thread that is ending, which may not await.
+    /// </summary>
+    /// <param name="path">The file's full path.</param>
+    /// <param name="bytes">The content.</param>
+    void WriteAllBytes(string path, ReadOnlySpan<byte> bytes);
+
+    /// <summary>
     /// Moves a file over another in one step, so that a reader sees either the old or the new
     /// file, never a part of one.
     /// </summary>

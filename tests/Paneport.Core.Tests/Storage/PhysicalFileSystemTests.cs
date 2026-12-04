@@ -30,6 +30,20 @@ public sealed class PhysicalFileSystemTests
     }
 
     [Fact]
+    public async Task ASynchronousWriteReplacesAFileAndLeavesItWhole()
+    {
+        using var folder = new TemporaryFolder();
+        var files = new PhysicalFileSystem();
+        var path = folder.FileOf("managed-exception.tmp");
+
+        files.WriteAllBytes(path, s_first);
+        files.WriteAllBytes(path, s_second);
+
+        Assert.Equal(s_second, await files.ReadAllBytesAsync(path, CancellationToken.None));
+        Assert.Equal([path], Directory.EnumerateFiles(folder.Path));
+    }
+
+    [Fact]
     public async Task AReplaceMovesTheFileOverAnExistingOneOrToANewPlace()
     {
         using var folder = new TemporaryFolder();

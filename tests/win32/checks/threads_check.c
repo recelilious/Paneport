@@ -605,6 +605,12 @@ bool pp_threads_stress(struct pp_test_run *run, const char *area) {
         run_syscall_loop(run, &state, PP_THREADS_STRESS_ROUNDS);
         bool ended = WaitForSingleObject(adder, PP_THREADS_WAIT_MS) == WAIT_OBJECT_0;
         if (pp_test_check(run, ended, "the thread that adds ends")) {
+            // A thread that Wine ended after a fault it could not dispatch ends with another
+            // code, and the stress would have been weaker than it seemed.
+            DWORD exit_code = 1;
+            pp_test_check(run, GetExitCodeThread(adder, &exit_code) != FALSE,
+                          "GetExitCodeThread reads the adding thread's exit code");
+            pp_test_check(run, exit_code == 0U, "the thread that adds returns from its function");
             ULONG_PTR total = 0;
             memcpy(&total, state.counter, sizeof total);
             pp_test_check(run, state.adder_additions > 0, "the thread that adds adds");

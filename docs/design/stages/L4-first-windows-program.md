@@ -886,7 +886,7 @@ Out: display, input and audio (M5.1, M6.1, M6.2); DXMT (M5.2); 32-bit pieces (M7
     - Rejected for the diagnostics:
       - `WINEDEBUG=+seh`, which traces every cooperative suspension and changes the race's timing.
       - A region dump by the harness, which cannot see Wine's views.
-  - **Regression case.** `threads_stress`, in pool mode only, 3 runs. `threads.exe stress` suspends its syscall-looping thread 10000 times with the context read. Meanwhile, that thread and a second one do `lock xadd` on a counter that crosses 16 bytes, a host fault that FEX's handler serves each time. No addition may be lost, and both threads must return from their functions. It reproduces the crash in its first run, on main's Wine and on a5d64f6.
+  - **Regression case.** `threads_stress`, in pool mode only, 20 runs since the fix's round (3 before). `threads.exe stress` suspends its syscall-looping thread 10000 times with the context read. Meanwhile, that thread and a second one each do `lock xadd` on a counter of their own that crosses 16 bytes, a host fault that FEX's handler serves each time. No addition may be lost from either counter, and both threads must return from their functions. It reproduces the crash in its first run, on main's Wine and on a5d64f6.
   - **Diagnostic round.**
     - This branch merges #70's record version 2 and symbol listings, and main with #66.
     - The harness child writes `images.txt`: each loaded image's `__TEXT` range and its name.
@@ -904,8 +904,9 @@ Out: display, input and audio (M5.1, M6.1, M6.2); DXMT (M5.2); 32-bit pieces (M7
     - When the server read a thread's state before the kernel had finished delivering a signal, its write of the trampoline's state undid that delivery. The handler never ran and the flag stayed set.
     - The thread's next fault signal then came on its own stack.
     - The kernel side of this is inferred from XNU's design and was not observed. `77f7475`'s checks name the case if it recurs.
+  - **The fix's first round** (run 47292389114, Wine fcad92f): no host crash and neither new check fired, but `threads_stress` failed in run 1 of 3 because a misaligned addition was lost. FEX emulates a locked access across 16 bytes, by default, as two compare-and-swaps and drops the addition when another thread changed a word in between (`StrictInProcessSplitLocks` is off), so the two threads now add to counters of their own and the case runs 20 times.
   - **Left.**
-    - **The crash is not fixed.** It stays open until `threads_stress` passes 3 of 3 on fcad92f.
+    - **The crash is not fixed.** It stays open until `threads_stress` passes 20 of 20 on fcad92f.
     - **One known window stays open.**
       - A thread that waits interruptibly in a system call reports `TH_STATE_WAITING`, as does a thread stopped at its user boundary.
       - Its own event, or a signal, can still wake it between the read and the write.

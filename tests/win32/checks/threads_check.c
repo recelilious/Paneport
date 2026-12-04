@@ -82,15 +82,21 @@ struct suspend_state {
 };
 
 // The thread that loops on a syscall: whether it runs and should stop, how many calls it made,
-// and how many of them gave a wrong result. In the stress form, counter is a misaligned counter
-// that the thread and a second one, the adder, add 1 to with a locked instruction, and each counts
-// its additions; otherwise counter is NULL.
+// and how many of them gave a wrong result. In the stress form, the thread and a second one, the
+// adder, each add 1 to a misaligned counter of their own with a locked instruction, and each
+// counts its additions; otherwise both counters are NULL. The counters never share an 8-byte word:
+// FEX emulates a locked access across 16 bytes, by default, as two compare-and-swaps of its two
+// words, and drops the addition when another thread changed one of the words in between (its
+// option StrictInProcessSplitLocks, off by default, would serialise them). A shared counter
+// therefore lost additions without any suspension. With a counter of its own, a loss in the
+// looping thread's points at its suspensions.
 struct syscall_loop_state {
     volatile LONG running;
     volatile LONG stop;
     volatile LONG calls;
     volatile LONG wrong;
-    unsigned char *counter;
+    unsigned char *looper_counter;
+    unsigned char *adder_counter;
     volatile LONG looper_additions;
     volatile LONG adder_additions;
 };
@@ -184,7 +190,7 @@ static void add_misaligned(unsigned char *at) {
 // Calls QueryPerformanceCounter until told to stop. Under Wine it is a short syscall,
 // NtQueryPerformanceCounter, so a suspension often finds the thread entering or leaving Wine's
 // syscall dispatcher, where Wine builds the syscall frame from the signal context. Each counter
-// must be written and must not go back. In the stress form the thread also adds to the
+// must be written and must not go back. In the stress form the thread also adds to its
 // misaligned counter after each call, so that a suspension may meet it in FEX's fault handler.
 static DWORD WINAPI syscall_looper(void *parameter) {
     struct syscall_loop_state *state = parameter;
@@ -197,8 +203,8 @@ static DWORD WINAPI syscall_looper(void *parameter) {
             InterlockedIncrement(&state->wrong);
         }
         last = counter.QuadPart;
-        if (state->counter != NULL) {
-            add_misaligned(state->counter);
+        if (state->looper_counter != NULL) {
+            add_misaligned(state->looper_counter);
             state->looper_additions++;
         }
         InterlockedIncrement(&state->calls);
@@ -206,12 +212,13 @@ static DWORD WINAPI syscall_looper(void *parameter) {
     return PP_THREADS_SYSCALL_EXIT_CODE;
 }
 
-// The adder of the stress form: adds to the misaligned counter until told to stop, so that the
-// host's signal dispatcher handles its faults while the looping thread is suspended and resumed.
+// The adder of the stress form: adds to its own misaligned counter until told to stop, so that
+// the host's signal dispatcher handles its faults while the looping thread is suspended and
+// resumed.
 static DWORD WINAPI misaligned_adder(void *parameter) {
     struct syscall_loop_state *state = parameter;
     while (state->stop == 0) {
-        add_misaligned(state->counter);
+        add_misaligned(state->adder_counter);
         state->adder_additions++;
     }
     return 0;
@@ -593,13 +600,30 @@ static bool check_syscall_loop(struct pp_test_run *run, const char *area, bool d
     return passed;
 }
 
+// Checks that a thread's misaligned counter holds each of its additions, and prints both
+// numbers when it does not, so that the log shows how many were lost.
+static void check_counter(struct pp_test_run *run, const char *area, const char *thread,
+                          const unsigned char *counter, LONG additions, const char *what) {
+    ULONG_PTR total = 0;
+    memcpy(&total, counter, sizeof total);
+    if (!pp_test_check(run, total == (ULONG_PTR)additions, what)) {
+        pp_test_line(run, "%s: the %s thread's counter holds %llu of its %llu additions", area,
+                     thread, (unsigned long long)total, (unsigned long long)additions);
+    }
+}
+
 bool pp_threads_stress(struct pp_test_run *run, const char *area) {
     unsigned failures = run->failures;
     struct syscall_loop_state state;
-    struct unaligned_state buffer;
+    // Each thread's counter in a buffer of its own, so that they share no word (see
+    // syscall_loop_state).
+    struct unaligned_state looper_buffer;
+    struct unaligned_state adder_buffer;
     memset((void *)&state, 0, sizeof state);
-    memset(&buffer, 0, sizeof buffer);
-    state.counter = buffer.bytes + PP_THREADS_UNALIGNED_OFFSET;
+    memset(&looper_buffer, 0, sizeof looper_buffer);
+    memset(&adder_buffer, 0, sizeof adder_buffer);
+    state.looper_counter = looper_buffer.bytes + PP_THREADS_UNALIGNED_OFFSET;
+    state.adder_counter = adder_buffer.bytes + PP_THREADS_UNALIGNED_OFFSET;
     HANDLE adder = CreateThread(NULL, 0, misaligned_adder, &state, 0, NULL);
     if (pp_test_check(run, adder != NULL, "CreateThread starts the thread that adds")) {
         run_syscall_loop(run, &state, PP_THREADS_STRESS_ROUNDS);
@@ -611,12 +635,11 @@ bool pp_threads_stress(struct pp_test_run *run, const char *area) {
             pp_test_check(run, GetExitCodeThread(adder, &exit_code) != FALSE,
                           "GetExitCodeThread reads the adding thread's exit code");
             pp_test_check(run, exit_code == 0U, "the thread that adds returns from its function");
-            ULONG_PTR total = 0;
-            memcpy(&total, state.counter, sizeof total);
             pp_test_check(run, state.adder_additions > 0, "the thread that adds adds");
-            pp_test_check(
-                run, total == (ULONG_PTR)state.looper_additions + (ULONG_PTR)state.adder_additions,
-                "no misaligned locked addition is lost");
+            check_counter(run, area, "looping", state.looper_counter, state.looper_additions,
+                          "no misaligned locked addition of the looping thread is lost");
+            check_counter(run, area, "adding", state.adder_counter, state.adder_additions,
+                          "no misaligned locked addition of the adding thread is lost");
         } else {
             TerminateThread(adder, 1);
         }

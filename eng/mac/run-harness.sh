@@ -167,6 +167,62 @@ show_case_logs() {
     fi
 }
 
+# The file of an image that the harness child's list of images names: a system image by its
+# path, the harness itself, or a library of the Wine runtime by its file name.
+image_file() {
+    case $1 in
+        /*) printf '%s\n' "$1" ;;
+        paneport_harness) printf '%s\n' "$harness" ;;
+        *) find "$wine_install/lib/wine" -name "$1" -type f 2> /dev/null | head -n 1 ;;
+    esac
+}
+
+# Prints the symbol at an address of the harness child, from the case's list of images
+# (tests/runtime/harness/single_child.c, write_images): the image whose __TEXT segment holds the
+# address, and atos's answer for it, or the offset alone when atos has none.
+symbol_at() {
+    local images=$1
+    local address=$2
+    local start end name file symbol offset
+    if [ ! -s "$images" ]; then
+        printf 'no list of images\n'
+        return
+    fi
+    while read -r start end name; do
+        if [ $((start)) -le $((address)) ] && [ $((address)) -lt $((end)) ]; then
+            offset=$(printf '0x%x' $((address - start)))
+            file=$(image_file "$name")
+            symbol=
+            if [ -n "$file" ]; then
+                symbol=$(atos -arch arm64 -o "$file" -l "$start" "$address" 2> /dev/null || true)
+            fi
+            printf '%s + %s%s\n' "$name" "$offset" "${symbol:+, $symbol}"
+            return
+        fi
+    done < "$images"
+    printf 'in no image of the list, so in a PE image, the JIT code pool or other memory\n'
+}
+
+# Prints each crash record that a failed case's runs left, as the harness summarised it, and the
+# symbols at its program counter, its link register and its first fault's program counter, so
+# that the crash can be read in the job's log without its artifact.
+show_crash_records() {
+    local folder="$logs/$1"
+    local summary label address
+    for summary in "$folder"/crash-record-run*.txt; do
+        [ -f "$summary" ] || continue
+        printf -- '--- %s/%s\n' "$1" "${summary##*/}"
+        cat "$summary"
+        while read -r label address; do
+            if [ $((address)) -ne 0 ]; then
+                printf '%s 0x%x: %s\n' "$label" $((address)) "$(symbol_at "$folder/images.txt" "$address")"
+            fi
+        done < <(sed -n -e 's/^program counter: \(0x[0-9a-f]*\)$/pc \1/p' \
+            -e 's/^link register: \(0x[0-9a-f]*\)$/lr \1/p' \
+            -e 's/^first fault program counter: \(0x[0-9a-f]*\)$/first-pc \1/p' "$summary")
+    done
+}
+
 # Runs a command and ends it after the given number of seconds; returns 124 then.
 with_timeout() {
     local seconds=$1
@@ -446,6 +502,7 @@ for name in "${names[@]}"; do
             failed=$((failed + 1))
             if [ "$planted" = false ]; then
                 show_case_logs "$name"
+                show_crash_records "$name"
             fi
             ;;
     esac

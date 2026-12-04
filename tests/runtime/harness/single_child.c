@@ -4,6 +4,8 @@
 #include "single_child.h"
 
 #include <errno.h>
+#include <fcntl.h>
+#include <inttypes.h>
 #include <limits.h>
 #include <pthread.h>
 #include <signal.h>
@@ -16,6 +18,9 @@
 #include <string.h>
 #include <time.h>
 #include <unistd.h>
+
+#include <mach-o/dyld.h>
+#include <mach-o/loader.h>
 
 #include "address_map.h"
 #include "address_space.h"
@@ -108,6 +113,10 @@ typedef struct child_t {
     // Whether the program said that it keeps its last frame.
     bool holding;
     bool driver_seen;
+    // The case's log folder, for the list of images, and whether the list was written again
+    // once the program printed its first line. Only the host's event thread reads the flag.
+    const char *logs;
+    bool images_after_output;
 } child_t;
 
 // What one run works with: its paths, its case, the session's block of variables, its deadline on
@@ -154,6 +163,66 @@ static void write_line(int descriptor, const char *prefix, const char *text) {
     line[used] = '\n';
     used++;
     write_all(descriptor, line, used);
+}
+
+// The size of an image's __TEXT segment, from its load commands, or 0.
+static uint64_t text_size(const struct mach_header *header) {
+    if (header->magic != MH_MAGIC_64) {
+        return 0U;
+    }
+    // A 64-bit image's header is a mach_header_64, and its load commands follow it.
+    const struct mach_header_64 *header64 = (const struct mach_header_64 *)header;
+    const unsigned char *at = (const unsigned char *)(header64 + 1);
+    for (uint32_t index = 0U; index < header64->ncmds; index++) {
+        struct load_command command;
+        memcpy(&command, at, sizeof command);
+        if (command.cmd == LC_SEGMENT_64) {
+            struct segment_command_64 segment;
+            memcpy(&segment, at, sizeof segment);
+            if (strncmp(segment.segname, SEG_TEXT, sizeof segment.segname) == 0) {
+                return segment.vmsize;
+            }
+        }
+        at += command.cmdsize;
+    }
+    return 0U;
+}
+
+// Writes the images of the child's process to images.txt in the case's log folder, replacing
+// what is there, one line each: the start and the end of its __TEXT segment and its name. The
+// runner places the program counters of a crash record with it (eng/mac/run-harness.sh). A
+// system image keeps its path, which atos needs; any other image keeps its file name alone, so
+// that no path of the checkout or of the home folder reaches the logs.
+static void write_images(const char *logs) {
+    char path[PATH_MAX];
+    const int length = snprintf(path, sizeof path, "%s/images.txt", logs);
+    if (length <= 0 || (size_t)length >= sizeof path) {
+        return;
+    }
+    const int descriptor = open(path, O_WRONLY | O_CREAT | O_TRUNC | O_CLOEXEC, 0644);
+    if (descriptor < 0) {
+        return;
+    }
+    const uint32_t count = _dyld_image_count();
+    for (uint32_t index = 0U; index < count; index++) {
+        const struct mach_header *header = _dyld_get_image_header(index);
+        const char *name = _dyld_get_image_name(index);
+        if (header == NULL || name == NULL) {
+            continue;
+        }
+        if (strncmp(name, "/usr/lib/", 9U) != 0 && strncmp(name, "/System/", 8U) != 0) {
+            const char *slash = strrchr(name, '/');
+            name = slash == NULL ? name : slash + 1;
+        }
+        const uintptr_t start = (uintptr_t)header;
+        char line[PATH_MAX + 64U];
+        const int used = snprintf(line, sizeof line, "0x%016" PRIxPTR " 0x%016" PRIx64 " %s\n",
+                                  start, (uint64_t)start + text_size(header), name);
+        if (used > 0 && (size_t)used < sizeof line) {
+            write_all(descriptor, line, (size_t)used);
+        }
+    }
+    (void)close(descriptor);
 }
 
 static void fail(run_t *run, const char *format, ...) __attribute__((format(printf, 2, 3)));
@@ -281,6 +350,11 @@ static void on_log(const pp_log_line_t *line, void *user_data) {
     const uint32_t source = line->struct_size >= source_end ? line->source : PP_LOG_SOURCE_HOST;
     if (source == PP_LOG_SOURCE_GUEST_OUTPUT) {
         write_line(STDOUT_FILENO, "", text);
+        // By the first line the program's process has loaded the rest of the runtime's images.
+        if (!child->images_after_output) {
+            child->images_after_output = true;
+            write_images(child->logs);
+        }
         note_painted(child, text);
         note_holding(child, text);
     } else if (source == PP_LOG_SOURCE_HOST) {
@@ -405,7 +479,10 @@ static pp_status_t start_session(const run_t *run) {
         .environment = run->environment,
         .shader_cache_folder = run->paths->shader_cache,
     };
-    return pp_session_start(&config);
+    const pp_status_t status = pp_session_start(&config);
+    // The session loaded the Wine runtime: the list of images names it now.
+    write_images(run->paths->logs);
+    return status;
 }
 
 // Waits until the JIT state is wanted, reading it every 10 ms until the run's deadline; fails the
@@ -1164,6 +1241,8 @@ static void run_case(run_t *run) {
     if (!expect(run, "pp_init", status, PP_OK)) {
         return;
     }
+    // The host and the system's images, for a crash before the session starts.
+    write_images(run->paths->logs);
     status = pp_set_event_callback(on_event, run->child);
     bool callbacks = expect(run, "pp_set_event_callback", status, PP_OK);
     if (callbacks) {
@@ -1199,6 +1278,7 @@ int pp_single_child_run(const pp_single_child_t *paths) {
     pp_run_result_init(&result);
     child_t child;
     memset(&child, 0, sizeof child);
+    child.logs = paths->logs;
     run_t run = {
         .paths = paths,
         .test = NULL,

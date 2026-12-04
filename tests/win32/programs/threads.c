@@ -4,12 +4,21 @@
 // threads.exe: interlocked updates, a critical section, events, the clocks, misaligned accesses
 // from a second thread, one worker suspended, its context changed, then resumed, and a thread
 // that loops on a syscall suspended again and again, each on a line of its own with its counts.
+// With the argument "stress" it runs only the stress form of the syscall loop instead, for the
+// case threads_stress; any other argument is the exit code of a passing run.
+
+#include <string.h>
 
 #include "test_output.h"
 #include "threads_check.h"
 
 int main(int argc, char **argv) {
     struct pp_test_run run = {"threads", 0U, false};
+    if (argc == 2 && strcmp(argv[1], "stress") == 0) {
+        pp_test_line(&run, "threads: an %s build", PP_TEST_ARCHITECTURE);
+        pp_threads_stress(&run, "threads");
+        return pp_test_finish(&run, 0);
+    }
     int exit_code = pp_test_exit_code_argument(&run, argc, argv);
     pp_test_line(&run, "threads: an %s build", PP_TEST_ARCHITECTURE);
     pp_threads_report(&run, "threads", true);

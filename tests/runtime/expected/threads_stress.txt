@@ -1,0 +1,3 @@
+= threads: an x86-64 build
+= threads: syscall loop under misaligned locked additions: 10000 suspensions with the context read: pass
+= result: pass

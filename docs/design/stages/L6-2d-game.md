@@ -26,10 +26,10 @@ Back to the [development plan](../development-plan.md).
 | S6.2.3 | Endpoints | Small | Planned | | |
 | S6.2.4 | Tone test program | Small | Planned | | |
 | S6.2.5 | XAudio2 path | Small | Planned | | |
-| M6.3 | Memory governor and file-backed tier | Medium | In progress | [#71](https://github.com/recelilious/Paneport/pull/71) | 2026-12-04 |
+| M6.3 | Memory governor and file-backed tier | Medium | Done | [#71](https://github.com/recelilious/Paneport/pull/71), [#PRNUM](https://github.com/recelilious/Paneport/pull/PRNUM) | 2026-12-04 |
 | S6.3.1 | Limit sampler | Small | Done | [#71](https://github.com/recelilious/Paneport/pull/71) | 2026-12-04 |
-| S6.3.2 | Reported physical memory | Small | In progress | [#71](https://github.com/recelilious/Paneport/pull/71) | 2026-12-04 |
-| S6.3.3 | File-backed tier | Small | In progress | [#71](https://github.com/recelilious/Paneport/pull/71) | 2026-12-04 |
+| S6.3.2 | Reported physical memory | Small | Done | [#71](https://github.com/recelilious/Paneport/pull/71), [#PRNUM](https://github.com/recelilious/Paneport/pull/PRNUM) | 2026-12-04 |
+| S6.3.3 | File-backed tier | Small | Done | [#71](https://github.com/recelilious/Paneport/pull/71), [#PRNUM](https://github.com/recelilious/Paneport/pull/PRNUM) | 2026-12-04 |
 | S6.3.4 | Governor policy | Small | Done | [#71](https://github.com/recelilious/Paneport/pull/71) | 2026-12-04 |
 | S6.3.5 | Pressure and thermal events | Small | Done | [#71](https://github.com/recelilious/Paneport/pull/71) | 2026-12-04 |
 | M6.4 | Compatibility database core | Medium | Done | [#11](https://github.com/recelilious/Paneport/pull/11) | 2026-11-01 |
@@ -498,6 +498,15 @@ Out:
   - **Done.** The host's file-backed tier in `src/native/host/tier/` with `test_memory_tier` (`docs/design/memory.md` section 9). Nothing opens it: it stays off until the device check confirms its accounting. The signal dispatcher's reservation table grew from 256 to 768 for it.
   - **Left of S6.3.3:** the bridge members and the fork's hook, which wait for the Wine fork, the tier allocation program and its harness case, and the canary on the memory developer screen. This replaces the entry above where it lists the host side of the tier as left.
   - **Review and merge.** The review of #71 found nothing high or medium; its six lows are fixed. `main` with #66 is merged in, so interface 1.9 is M5.2's and 1.10 this stage's. The Wine fork parts still wait.
+- **2026-12-04 (UTC), second session: the Wine fork's part.** Branch `feat/m6-3-wine-report-and-tier`, pull request [#PRNUM](https://github.com/recelilious/Paneport/pull/PRNUM), and the fork's branch `paneport/M6.3` with its pull request [recelilious/Paneport-wine#FORKPR](https://github.com/recelilious/Paneport-wine/pull/FORKPR). recelilious allowed the clone of the Wine fork for this work on 2026-12-04.
+  - **Done.** The rest of S6.3.2 and S6.3.3 and the memory developer screen, which completes the stage's automated part (`docs/design/memory.md` sections 3, 8 and 9):
+    - Bridge version 4 appends `get_memory`, `tier_map` and `tier_unmap`. The fork reads the physical memory size once at the session's start and its available part at each query, and reports both through the basic and performance classes of `NtQuerySystemInformation`, and so through `GlobalMemoryStatusEx`, `GlobalMemoryStatus`, `GetPhysicallyInstalledSystemMemory` and `GetPerformanceInfo`, with no swap.
+    - The fork's hook in `dlls/ntdll/unix/virtual.c` offers the tier fresh, private, readable and writable commits of at least 1 MiB of whole host pages, in single-process mode with the JIT code pool only, and gives the pages back before it decommits, frees or unmaps them. A commit that the tier does not take stays ordinary memory.
+    - `memory.exe` and `tier.exe` in `tests/win32/`, with the harness cases `memory_report` (exact values from a planted reading), `tier_on`, `tier_refused` and `tier_off`, and the case members `memory` and `memory_tier`.
+    - Interface version 1.11 adds the test exports of the tier and its canary (`docs/design/native-host.md` section 9). M6.5 renumbers its own if it merges second.
+    - The developer page Memory in `tests/device/` shows the governor's status and runs the canary with 512 MiB.
+  - **The executable question of the first session's notes.** In single-process mode with the pool nothing outside the pool is executable, so a tier page that is later given an executable protection stays in the file's mapping, readable and writable for the translator; the hook never runs without the pool.
+  - **Left.** The device check of the brief's verification: the canary on the memory developer screen, and Game Mode's limit a few seconds after the app comes to the front. The tier stays off until the canary passes and recelilious switches the default; nothing in the app opens it before that. Nothing is verified on a device.
 
 ## M6.4 Compatibility database core
 

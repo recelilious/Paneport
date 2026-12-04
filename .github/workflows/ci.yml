@@ -264,8 +264,9 @@ jobs:
     # eng/toolchain.json pins this image as macos-runner-image, and tools/CheckToolchain.cs
     # fails when the two differ.
     runs-on: xcode-27
-    # About twice the slowest steps seen so far, which build Wine from scratch (D14).
-    timeout-minutes: 90
+    # D14: 120 minutes since 2026-12-04 (C-0011 1.7), when the job also builds LLVM 15 and DXMT;
+    # a run that built Wine, LLVM 15 and DXMT cold took 75 min 44 s (run 47118294588).
+    timeout-minutes: 120
     # A newer run of the same pull request waits for this one instead of cancelling it, so that
     # a cold build of Wine is never thrown away halfway through (D14). Each push to main has a
     # group of its own, because GitHub keeps one pending run per group and cancels it when a

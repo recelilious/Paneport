@@ -25,6 +25,7 @@
 #include "display_state.h"
 #include "error.h"
 #include "event_thread.h"
+#include "governor/governor.h"
 #include "guest_output.h"
 #include "host_state.h"
 #include "jit/jit_machine.h"
@@ -850,6 +851,9 @@ PP_EXPORT pp_status_t pp_session_start(const pp_session_config_t *config) {
     // From here on the session counts as having run, whatever happens.
     s_session.state = PP_SESSION_STARTING;
     (void)pthread_mutex_unlock(&s_session.mutex);
+
+    // What the session reports to Windows as physical memory follows the limit of this moment.
+    pp_governor_fix_physical_memory();
 
     // The runtime stays loaded until the process ends: its threads and state outlive the session.
     void *library = dlopen(runtime.library, RTLD_NOW | RTLD_LOCAL);

@@ -90,6 +90,30 @@ PP_EXPORT pp_status_t pp_test_write_crash_record(const char *message);
 PP_EXPORT pp_status_t pp_test_set_memory_stub(uint64_t available_bytes, uint64_t footprint_bytes);
 
 /**
+ * Sets the thermal state that the governor reads on macOS, until it is called the nominal state.
+ * The governor reads it with its next reading, such as that of pp_memory_get_status(). Version
+ * 1.10 added it.
+ *
+ * Thread rule: [any]. Memory: none.
+ *
+ * @param state One of the PP_THERMAL_STATE_ values.
+ * @return PP_OK; PP_E_INVALID_ARGUMENT for another value; PP_E_UNSUPPORTED on iOS, where the
+ *         host reads the system.
+ */
+PP_EXPORT pp_status_t pp_test_set_thermal_stub(uint32_t state);
+
+/**
+ * Reports memory pressure of the system to the governor, as iOS does through libdispatch, on the
+ * calling thread. Until pp_init() runs it changes nothing. Version 1.10 added it.
+ *
+ * Thread rule: [any]. Memory: none.
+ *
+ * @param level One of the PP_MEMORY_PRESSURE_ values.
+ * @return PP_OK; PP_E_INVALID_ARGUMENT for another value; PP_E_UNSUPPORTED on iOS.
+ */
+PP_EXPORT pp_status_t pp_test_report_system_pressure(uint32_t level);
+
+/**
  * Version 1.3: makes pp_jit_get_state report a planted status instead of the provider's, so
  * that a binding test can tell every member apart, or the provider's own status again. The
  * state of the provider does not change. In each pattern no two numbers are equal. Across the

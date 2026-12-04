@@ -15,6 +15,7 @@
 #endif
 
 #include "error.h"
+#include "governor/governor.h"
 
 #if TARGET_OS_IOS
 
@@ -73,6 +74,16 @@ void pp_memory_budget_compute(uint64_t available_bytes, uint64_t footprint_bytes
     budget->footprint_bytes = footprint_bytes;
 }
 
+pp_status_t pp_memory_read_budget(pp_memory_budget_t *budget) {
+    uint64_t available_bytes = 0U;
+    uint64_t footprint_bytes = 0U;
+    const pp_status_t status = read_system(&available_bytes, &footprint_bytes);
+    if (status == PP_OK) {
+        pp_memory_budget_compute(available_bytes, footprint_bytes, budget);
+    }
+    return status;
+}
+
 // Whether a member at offset with size lies entirely inside the caller's struct_size.
 static bool fits(uint32_t struct_size, size_t offset, size_t size) {
     return offset + size <= (size_t)struct_size;
@@ -90,15 +101,11 @@ PP_EXPORT pp_status_t pp_memory_get_budget(pp_memory_budget_t *budget) {
                             (unsigned)struct_size);
     }
 
-    uint64_t available_bytes = 0U;
-    uint64_t footprint_bytes = 0U;
-    const pp_status_t status = read_system(&available_bytes, &footprint_bytes);
+    pp_memory_budget_t full;
+    const pp_status_t status = pp_governor_sample(&full);
     if (status != PP_OK) {
         return status;
     }
-
-    pp_memory_budget_t full;
-    pp_memory_budget_compute(available_bytes, footprint_bytes, &full);
 
     // A caller built against an older header knows fewer members; write only those.
     if (fits(struct_size, offsetof(pp_memory_budget_t, game_mode_level_reached),

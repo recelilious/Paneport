@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: MIT
 
 using Paneport.Core.Jit;
+using Paneport.Core.Memory;
 
 namespace Paneport.Core.Hosting;
 
@@ -56,6 +57,14 @@ public interface IRuntimeHost
     /// <summary>Reads the current memory budget (<c>pp_memory_get_budget</c>). Any thread may call it.</summary>
     /// <returns>The memory figures at the time of the call.</returns>
     MemoryBudget GetMemoryBudget();
+
+    /// <summary>
+    /// Reads what the host's memory and thermal governor knows (<c>pp_memory_get_status</c>). Any
+    /// thread may call it.
+    /// </summary>
+    /// <returns>The status at the time of the call.</returns>
+    /// <exception cref="NativeHostException">The host cannot tell, as one older than interface 1.10.</exception>
+    MemoryStatus GetMemoryStatus();
 
     /// <summary>
     /// Reads the JIT provider's status (<c>pp_jit_get_state</c>). Any thread may call it.

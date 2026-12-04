@@ -18,6 +18,11 @@ The CTest suite of the native host (C-0011 section 1). The presets `asan-ubsan` 
 | `test_main_thread.c` | S1.2.3: the main-thread rule that ships, on the host built without `PANEPORT_TEST_BUILD` |
 | `test_log.c` | S1.2.4: lines whole and in order per thread, early lines buffered, overlong lines cut, the log queue's first overflow logged once, and its notice kept for a callback when the buffer is full |
 | `test_memory_budget.c` | S1.2.5: the limit as a sum, the Game Mode level, and a smaller `struct_size` |
+| `test_memory_sampler.c` | S6.3.1: the sampler with a fake clock and fake readings: the cadence, the Game Mode level, the peak, readings without headroom and the timeline |
+| `test_memory_pressure.c` | S6.3.4: the pressure levels with hysteresis over synthetic footprint series, and the higher of the headroom's and the system's level |
+| `test_physical_memory.c` | S6.3.2: the formula of the physical memory size reported to Windows |
+| `test_governor.c` | S6.3.5: pressure and thermal events on the event thread only, from many threads, the governor's own thread and the platform's stubs, and the status and timeline exports |
+| `test_memory_tier.c` | S6.3.3: the host's file-backed tier: commits, parts given back, freed blocks, guest faults in released pages, refusals and many threads |
 | `test_crash_record.c` | S1.2.6: the documented bytes, the message cut, a record written in a signal handler, and the test flag |
 | `check_signal_safe_calls.cmake` | S1.2.6 and S2.2.1: lists with `nm` the undefined symbols of a group of the host's objects that the group does not define itself, for the crash record writer and the signal dispatcher's handler with `thread_role.c`, as the test build and the shipped build compile them, for the harness's guest fault handler, and for the JIT probe handler as both builds compile it, and fails on a call that is not on the group's list of async-signal-safe functions ([signals.md](../../docs/design/signals.md) section 10) |
 | `signal_test_support.h` | Helpers of the signal tests: a stand-in for the runtime's handler, which also ends a SIGILL and a fault in managed code in a crash path like Mono's, pages to fault on, a fault of each of the six signals, a loop that runs a thread out of stack, child processes that are expected to end by a signal, and the crash record they leave |

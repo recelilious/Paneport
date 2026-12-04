@@ -7,6 +7,7 @@ using Avalonia.Threading;
 using Paneport.Core;
 using Paneport.Core.Diagnostics;
 using Paneport.Core.Jit;
+using Paneport.Core.Memory;
 using Paneport.Core.ViewModels;
 using Paneport.Desktop.Fakes;
 using Paneport.Steam;
@@ -33,6 +34,7 @@ internal static class CompositionRoot
         Logger.Sink = new AvaloniaLogForwarder(log);
 
         var host = new FakeRuntimeHost();
+        new MemoryWatch(host, log).Refresh();
         var memory = new MemoryMonitor(host, new DesktopDevice(), TimeProvider.System, log);
         var diagnostics = new DiagnosticsSources(
             memory,

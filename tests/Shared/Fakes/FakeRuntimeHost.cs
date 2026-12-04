@@ -3,6 +3,7 @@
 
 using Paneport.Core.Hosting;
 using Paneport.Core.Jit;
+using Paneport.Core.Memory;
 
 namespace Paneport.Tests.Fakes;
 
@@ -44,6 +45,27 @@ internal sealed class FakeRuntimeHost : IRuntimeHost
     {
         BudgetReads++;
         return FailReads ? throw new NativeHostException("SystemFailure", "The test fails the read.", null) : Budget;
+    }
+
+    // What GetMemoryStatus adds to Budget; a test sets it as the host's governor would.
+    public MemoryPressure Pressure { get; set; }
+
+    public ThermalState Thermal { get; set; }
+
+    public ulong JitPoolBytes { get; set; }
+
+    public int StatusReads { get; private set; }
+
+    // Called before each status read, so that a test can move the budget between reads.
+    public Action<int>? BeforeStatusRead { get; set; }
+
+    public MemoryStatus GetMemoryStatus()
+    {
+        StatusReads++;
+        BeforeStatusRead?.Invoke(StatusReads);
+        return FailReads
+            ? throw new NativeHostException("SystemFailure", "The test fails the read.", null)
+            : new MemoryStatus(Budget, Budget.FootprintBytes, Budget.LimitBytes, JitPoolBytes, 0, Pressure, Thermal);
     }
 
     // The JIT status that GetJitStatus returns; a test sets it as the host's state moves.

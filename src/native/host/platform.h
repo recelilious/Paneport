@@ -7,6 +7,7 @@
 #ifndef PANEPORT_HOST_PLATFORM_H
 #define PANEPORT_HOST_PLATFORM_H
 
+#include <pthread.h>
 #include <stdbool.h>
 #include <stddef.h>
 #include <stdint.h>
@@ -20,9 +21,19 @@ bool pp_platform_is_main_thread(void);
 // Names the calling thread, for debuggers and crash reports.
 void pp_platform_name_thread(const char *name);
 
+// Waits on condition with mutex held for at most milliseconds, on a clock that a change of the
+// system's time does not move. It may return early.
+void pp_platform_wait_relative(pthread_cond_t *condition, pthread_mutex_t *mutex,
+                               uint32_t milliseconds);
+
 // Reads the device's model identifier, the system's hw.machine value, into buffer when it fits,
 // NUL-terminated. Sets *needed to the bytes it takes with its NUL, and returns false when the
 // system does not report it.
 bool pp_platform_device_model(char *buffer, size_t size, size_t *needed);
+
+// Frees the blocks of [offset, offset + length) of the open file, which keeps its length and
+// reads zeros there afterwards. Both are multiples of the file system's block size. Returns false
+// when the system refuses, as a file system without the call does.
+bool pp_platform_punch_hole(int file, uint64_t offset, uint64_t length);
 
 #endif // PANEPORT_HOST_PLATFORM_H

@@ -4,6 +4,7 @@
 using System.Text.RegularExpressions;
 using Paneport.Core.Diagnostics;
 using Paneport.Core.Jit;
+using Paneport.Core.Memory;
 using Xunit;
 
 namespace Paneport.Core.Tests.Hosting;
@@ -27,6 +28,7 @@ public sealed class InteropNativeHostSourceTests
     private static readonly (string Binding, string AddedIn)[] s_laterBindings =
     [
         ("ReadDeviceModel", nameof(DeviceModel) + "." + nameof(DeviceModel.AddedIn)),
+        ("GetMemoryStatus", nameof(MemoryStatus) + "." + nameof(MemoryStatus.AddedIn)),
         ("GetJitStatus", nameof(JitStatus) + "." + nameof(JitStatus.AddedIn)),
         ("SetJitEnablerOpened", nameof(JitStatus) + "." + nameof(JitStatus.AddedIn)),
         ("NoteJitForeground", nameof(JitStatus) + "." + nameof(JitStatus.AddedIn)),

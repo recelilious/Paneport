@@ -64,6 +64,11 @@ set(PANEPORT_HOST_SOURCES
     host/error.c
     host/event_queue.c
     host/event_thread.c
+    host/governor/governor.c
+    host/governor/memory_sampler.c
+    host/governor/physical_memory.c
+    host/governor/pressure.c
+    host/tier/tier.c
     host/guest_output.c
     host/host.c
     host/jit/jit_flags.c
@@ -89,6 +94,15 @@ if(CMAKE_SYSTEM_NAME STREQUAL "iOS")
     list(APPEND PANEPORT_HOST_SOURCES host/jit/jit_backend_ios.c)
 else()
     list(APPEND PANEPORT_HOST_SOURCES host/jit/jit_backend_macos.c)
+endif()
+# The governor's side of the system (docs/design/memory.md section 5): ProcessInfo and libdispatch
+# on iOS, and what the tests set on macOS.
+if(CMAKE_SYSTEM_NAME STREQUAL "iOS")
+    list(APPEND PANEPORT_HOST_SOURCES host/governor/governor_platform_ios.m)
+    set_source_files_properties(host/governor/governor_platform_ios.m
+        PROPERTIES COMPILE_OPTIONS "-fobjc-arc")
+else()
+    list(APPEND PANEPORT_HOST_SOURCES host/governor/governor_platform_stub.c)
 endif()
 set(PANEPORT_HOST_TEST_SOURCES
     host/jit/jit_layout_probe.c host/jit/jit_self_test.c host/signal_harness.c
@@ -151,7 +165,7 @@ if(PANEPORT_HOST_FORM STREQUAL "framework")
         INSTALL_NAME_DIR "@rpath"
         BUILD_WITH_INSTALL_NAME_DIR TRUE
         LIBRARY_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}")
-    target_link_libraries(paneport_host PRIVATE Threads::Threads)
+    target_link_libraries(paneport_host PRIVATE Threads::Threads "-framework Foundation")
 elseif(PANEPORT_HOST_FORM STREQUAL "shared")
     # libpaneport_host.dylib, which tests/Paneport.Interop.Tests loads on macOS.
     add_library(paneport_host SHARED $<TARGET_OBJECTS:paneport_host_objects>)

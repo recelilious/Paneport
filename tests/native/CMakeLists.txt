@@ -42,6 +42,23 @@ paneport_native_test(test_log CASES
     overflow_notice_waits_for_a_callback)
 paneport_native_test(test_memory_budget CASES
     limit_is_sum game_mode_level smaller_struct_size invalid_arguments)
+# The memory governor (M6.3, docs/design/memory.md section 8): the sampler with a fake clock and
+# fake readings, the pressure levels over synthetic series, the formula of the physical memory
+# size, and the events and exports with the stubs of the macOS builds.
+paneport_native_test(test_memory_sampler CASES
+    cadence_follows_the_headroom game_mode_at_the_level peak_is_the_largest
+    readings_without_headroom timeline_merges_a_step timeline_keeps_the_newest)
+paneport_native_test(test_memory_pressure CASES
+    levels_with_hysteresis footprint_series system_level_counts)
+paneport_native_test(test_physical_memory CASES
+    follows_the_limit jitter_changes_nothing small_and_unknown_limits)
+paneport_native_test(test_memory_tier CASES
+    file_is_unlinked commits_read_back_and_free partial_unmap_splits_commits
+    unmap_frees_blocks released_pages_fault_to_the_guest refusals commits_from_many_threads)
+paneport_native_test(test_governor CASES
+    events_reach_the_event_thread thread_samples_by_itself thermal_and_system_events
+    status_reports_the_readings timeline_follows_struct_size invalid_arguments
+    no_events_after_shutdown no_size_without_headroom)
 paneport_native_test(test_crash_record CASES
     encode_layout message_cut written_in_signal_handler test_record_flag)
 
@@ -132,6 +149,7 @@ paneport_native_test(test_session CASES
     quick_program_still_started a_flood_of_lines_loses_none exit_waits_for_the_last_line
     four_threads_at_most stopping_session_gets_no_thread unfinished_start_fails_the_launch
     late_start_check_ends_the_process start_accepts_the_providers_ready_state
+    session_fixes_the_memory_it_reports
     fork_receives_the_pools_regions fork_receives_no_region_without_a_pool
     shutdown_refused_while_a_session_runs shutdown_collects_a_session_that_ended
     load_failure_counts_as_run configuration_checks session_sets_the_template_user

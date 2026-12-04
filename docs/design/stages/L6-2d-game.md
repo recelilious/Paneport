@@ -26,12 +26,12 @@ Back to the [development plan](../development-plan.md).
 | S6.2.3 | Endpoints | Small | Planned | | |
 | S6.2.4 | Tone test program | Small | Planned | | |
 | S6.2.5 | XAudio2 path | Small | Planned | | |
-| M6.3 | Memory governor and file-backed tier | Medium | Planned | | |
-| S6.3.1 | Limit sampler | Small | Planned | | |
-| S6.3.2 | Reported physical memory | Small | Planned | | |
-| S6.3.3 | File-backed tier | Small | Planned | | |
-| S6.3.4 | Governor policy | Small | Planned | | |
-| S6.3.5 | Pressure and thermal events | Small | Planned | | |
+| M6.3 | Memory governor and file-backed tier | Medium | In progress | [#71](https://github.com/recelilious/Paneport/pull/71) | 2026-12-04 |
+| S6.3.1 | Limit sampler | Small | Done | [#71](https://github.com/recelilious/Paneport/pull/71) | 2026-12-04 |
+| S6.3.2 | Reported physical memory | Small | In progress | [#71](https://github.com/recelilious/Paneport/pull/71) | 2026-12-04 |
+| S6.3.3 | File-backed tier | Small | In progress | [#71](https://github.com/recelilious/Paneport/pull/71) | 2026-12-04 |
+| S6.3.4 | Governor policy | Small | Done | [#71](https://github.com/recelilious/Paneport/pull/71) | 2026-12-04 |
+| S6.3.5 | Pressure and thermal events | Small | Done | [#71](https://github.com/recelilious/Paneport/pull/71) | 2026-12-04 |
 | M6.4 | Compatibility database core | Medium | Done | [#11](https://github.com/recelilious/Paneport/pull/11) | 2026-11-01 |
 | S6.4.1 | Title schema | Small | Done | [#11](https://github.com/recelilious/Paneport/pull/11) | 2026-11-01 |
 | S6.4.2 | Typed model and loader | Small | Done | [#11](https://github.com/recelilious/Paneport/pull/11) | 2026-11-01 |
@@ -379,6 +379,7 @@ Out:
 
 - S9.1.1 ([L9 brief](L9-first-release.md), M9.1 session log of 2026-11-19): every file that this stage adds to the bundle needs a rule in `eng/release/bundle-components.json`, or the `ios` job warns, and a rule for a new component needs its texts there, such as a fork's license files as `{ "repository": "external/..." }`, or the job fails; a new NuGet package of the app needs a row of `eng/license-map.json` and texts too. `licenses/` at the root of the bundle belongs to the notices generator (`docs/design/release-engineering.md` sections 1 and 5).
 - M9.1 ([L9 brief](L9-first-release.md), session log of 2026-11-23): the `release` job of `.github/workflows/release.yml` builds the main app with the steps of the `ios` job, the Wine runtime of M4.4 included since 2026-12-03. A stage that puts into the bundle files that a build step makes, such as the libraries of a fork or the Dock host, adds that step to both jobs in the same change. Both jobs run the full package scan on what ships: no debug symbols, no path of the job's checkout, no file of a kind that C-0009 section 4 excludes, and a reviewed entry in `eng/release/scan-allowlist.json` for every other hit (`docs/design/release-engineering.md` section 9).
+- M6.3 ([M6.3 brief](#m63-memory-governor-and-file-backed-tier), session log of 2026-12-04): C-0005 1.3, accepted on 2026-12-04, adds to section 3 both what this stage needs (the fork reads whether audio is active and hears of its changes) and what M6.3 needs, so that this stage drafts no second version. The interface's minor version 10 is M6.3's.
 
 **Session log.**
 
@@ -486,7 +487,17 @@ Out:
 
 **Session log.**
 
-_No sessions yet._
+- **2026-12-04 (UTC), first session.** Branch `feat/m6-3-memory-governor`, pull request [#71](https://github.com/recelilious/Paneport/pull/71). M4.4, the dependency, was Done. The coordinating session limited this session to the host-only work, because M5.2 (#66) holds the one Wine-fork slot.
+  - **Done.** S6.3.1, S6.3.4 and S6.3.5, and the host side of S6.3.2 (the formula, fixed at `pp_session_start`, with its CTest), with the design in `docs/design/memory.md`. Interface version 1.10; M5.2 takes 9.
+  - The brief's open questions: the host does not wait for Game Mode before it fixes the physical memory size, and the launch check does instead (`memory.md` sections 3 and 6). iOS's memory pressure is used too, through a libdispatch memory pressure source (section 4); not yet verified on device.
+  - **Contract changes, drafted and not pushed**, for recelilious's review: C-0005 1.3 (section 3: the fork reads the derived memory size and the memory available, obtains file-backed memory for large commits and gives it back, and reads whether audio is active and hears of its changes) and C-0004 1.4 (the tier's unlinked backing file in `Library/Caches/Paneport/`). They are on the local branches `contract/c-0005-memory-and-audio` and `contract/c-0004-tier-backing-file`. *Superseded: recelilious accepted both on 2026-12-04, and they are in `main` with [#72](https://github.com/recelilious/Paneport/pull/72).*
+  - **Left, waiting for the Wine fork** (a clone needs recelilious's approval) **and for C-0005 1.3:** the report of S6.3.2 in the fork with its harness case and memory report program, and S6.3.3's hook in `dlls/ntdll/unix/virtual.c`. *Superseded for the contract: C-0005 1.3 was accepted on 2026-12-04; only the Wine fork is still waited for.*
+  - **Left otherwise:** the host side of the file-backed tier (S6.3.3), which also waits for C-0004 1.4 (*superseded: accepted the same day, and the host side was built, as the next entry says*); the memory developer screen with the tier canary in `tests/device/`; the tier allocation program. Nothing is verified on a device.
+  - Paneport.Core owns no cache worth releasing yet; `MemoryWatch.ReleaseRequested` is where one subscribes.
+- **2026-12-04 (UTC), first session, after recelilious approved C-0005 1.3 and C-0004 1.4** (pull request [#72](https://github.com/recelilious/Paneport/pull/72)). The coordinating session let the host side of S6.3.3 go ahead.
+  - **Done.** The host's file-backed tier in `src/native/host/tier/` with `test_memory_tier` (`docs/design/memory.md` section 9). Nothing opens it: it stays off until the device check confirms its accounting. The signal dispatcher's reservation table grew from 256 to 768 for it.
+  - **Left of S6.3.3:** the bridge members and the fork's hook, which wait for the Wine fork, the tier allocation program and its harness case, and the canary on the memory developer screen. This replaces the entry above where it lists the host side of the tier as left.
+  - **Review and merge.** The review of #71 found nothing high or medium; its six lows are fixed. `main` with #66 is merged in, so interface 1.9 is M5.2's and 1.10 this stage's. The Wine fork parts still wait.
 
 ## M6.4 Compatibility database core
 
@@ -726,6 +737,7 @@ Out:
 - M1.3 ([L1 brief](L1-app-on-iphone.md), session log of 2026-11-15): `StorageBootstrap.MarkAgain` renews the backup mark of a folder that says "No" after files in it were replaced, as C-0004 section 4 asks; a stage that writes into `prefixes/`, `library/`, `downloads/` or `runtime/` calls it. The bundle does not carry `compat/` yet (`docs/design/ios-app-head.md` section 9).
 - M4.3 ([L4 brief](L4-first-windows-program.md), session log of 2026-11-24): the drive letters. A launch whose `pp_process_config_t` names a `program_folder` maps that folder as `D:` through the prefix's `dosdevices/d:` before the process starts, and the program runs as `D:\<program>`, in that folder. The session's start removes every drive letter that maps `/` and the `d:` of an earlier launch, and the boot step publishes the prefix's letters as `\??\X:` links, which `GetLogicalDrives` lists ([single-process-wine.md](../single-process-wine.md) sections 5 and 9).
 - M2.1 ([L2 brief](L2-phase-0-gates.md), session log of 2026-12-03): the menu and the HUD are overlays over the game view (`RootViewController.ShowOverlay` and `HideOverlay`, `docs/design/game-view-and-overlay.md` section 2), and `FrameStatistics` gives the median and the 1% low. Touches near the screen's edges can be delayed or cancelled by the system's gestures; whether the session screen defers them and hides the home indicator is for this stage.
+- M6.3 ([M6.3 brief](#m63-memory-governor-and-file-backed-tier), session log of 2026-12-04): before JIT is set up, the launch flow calls `LaunchMemoryCheck.CheckAsync` with the title's `memoryEstimateMiB` and `jitPoolMiB` and shows `Describe()` of a refusal. The HUD reads `MemoryWatch.Status` and calls `MemoryWatch.Refresh` for new numbers; each app head creates the watch but keeps no reference, so this stage puts it where the HUD finds it (`docs/design/memory.md` sections 6 and 7).
 
 **Session log.**
 
@@ -829,6 +841,7 @@ Out:
 - M4.5 ([L4 brief](L4-first-windows-program.md), session log of 2026-11-25): recelilious gave this stage two follow-ups of #38 on 2026-11-25. Native ARM64EC code that is given the fixed address of the shared user data, `0x7ffe0000`, such as a CRT function called with a pointer into the page, still faults, because FEX redirects only guest instructions to the page where Wine places it (`runtime-macos-harness.md` section 3.1); this stage handles it only if its game needs it. A check that tells a load that FEX redirects as it translates it from one that its fault path emulates, such as a FEX statistic of emulated loads that the harness expects to stay 0 for the thunk calls, is part of this stage's performance work: both paths give the same values, and only the emulated one costs an exception per read.
 - M6.4 ([M6.4 brief](#m64-compatibility-database-core), session log of 2026-11-10): the test title's reviewed `drm`, with `ceg` set to `no` by hand, counts only while the device runs a build that the entry lists (C-0008 1.1 section 1). The entry's `exeSha256` (S6.6.5) therefore lists the hash of the copy on the device, as M6.5's import computes it; otherwise the merge gives `UnreviewedBuild`, and the title is refused once classified (`compat-db.md` section 4).
 - M8.3 ([L8 brief](L8-dock-alpha.md#m83-compatibility-checks-and-reports), session log of 2026-11-23): the `checks` job runs `tools/CheckCompat.cs` on `compat/titles/`. The test title's entry is named after its id, and each report names an evidence record that the same change adds or that is merged already. While every report names a commit hash, the computed `rating` is `untested`, so the entry states `untested` or no `rating` (`compat-db.md` sections 2.2 and 8.1).
+- M6.3 ([M6.3 brief](#m63-memory-governor-and-file-backed-tier), session log of 2026-12-04): measure the session's start-up cost on the device and replace `LaunchMemoryCheck.SessionStartBytes` (512 MiB, not yet measured); tune the margin, the pressure thresholds and the formula of the physical memory size. An export of a measurement reads the governor's timeline with `NativeHost.GetMemoryTimeline`, which Paneport.Core does not offer yet (`docs/design/memory.md` sections 3, 6 and 7).
 
 **Session log.**
 

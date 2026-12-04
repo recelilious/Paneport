@@ -11,6 +11,7 @@ using Paneport.Core.Hosting;
 using Paneport.Core.Jit;
 using Paneport.Core.Library;
 using Paneport.Core.Logging;
+using Paneport.Core.Memory;
 using Paneport.Core.Prefixes;
 using Paneport.Core.Security;
 using Paneport.Core.Settings;
@@ -94,6 +95,9 @@ internal static partial class CompositionRoot
             log);
         var prefixInstall = prefixes.InstallAsync(PrefixNames.Shared, CancellationToken.None);
 
+        // Follows the governor's pressure and thermal events for the life of the app, which holds it
+        // through the host's event; the first read picks up what changed before it.
+        new MemoryWatch(host, log).Refresh();
         var device = new DeviceInfo(nativeHost, log);
         var memory = new MemoryMonitor(host, device, TimeProvider.System, log);
         var entitlements = EntitlementReport.Read(OpenExecutable, ReadEmbeddedProfile, log);

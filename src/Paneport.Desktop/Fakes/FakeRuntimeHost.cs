@@ -3,6 +3,7 @@
 
 using Paneport.Core.Hosting;
 using Paneport.Core.Jit;
+using Paneport.Core.Memory;
 
 namespace Paneport.Desktop.Fakes;
 
@@ -57,4 +58,17 @@ internal sealed class FakeRuntimeHost : IRuntimeHost
         availableBytes: 5_632 * BytesPerMegabyte,
         footprintBytes: 512 * BytesPerMegabyte,
         gameModeLevelReached: false);
+
+    public MemoryStatus GetMemoryStatus()
+    {
+        var budget = GetMemoryBudget();
+        return new MemoryStatus(
+            budget,
+            PeakFootprintBytes: budget.FootprintBytes,
+            HighestLimitBytes: budget.LimitBytes,
+            JitPoolBytes: 0,
+            PhysicalMemoryBytes: 0,
+            MemoryPressure.Normal,
+            ThermalState.Nominal);
+    }
 }

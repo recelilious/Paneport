@@ -3,6 +3,7 @@
 
 using Paneport.Core.Jit;
 using Paneport.Core.Logging;
+using Paneport.Core.Memory;
 
 namespace Paneport.Core.Hosting;
 
@@ -68,6 +69,9 @@ public sealed class NativeRuntimeHost : IRuntimeHost
 
     /// <inheritdoc />
     public MemoryBudget GetMemoryBudget() => _host.GetMemoryBudget();
+
+    /// <inheritdoc />
+    public MemoryStatus GetMemoryStatus() => _host.GetMemoryStatus();
 
     /// <inheritdoc />
     public JitStatus GetJitStatus() => _host.GetJitStatus();

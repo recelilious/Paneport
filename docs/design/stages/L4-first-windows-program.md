@@ -835,6 +835,31 @@ Out: display, input and audio (M5.1, M6.1, M6.2); DXMT (M5.2); 32-bit pieces (M7
     - A template update removes only what the previous template's list held.
     - `tools/CheckBundle.cs` fails closed on a missing template version file and on a missing test program.
   - **Left.** R53NATIVE-4: no planted run shows that the harness's own pool and address checks fail a case. `tests/native/test_address_map.c` covers the walk's counts of writable pages only.
+- **2026-12-04 (UTC), follow-up on the crash of `threads.exe`'s syscall-loop check, part 1.** Branch `fix/m4-4-crash-record-v2`, pull request [#70](https://github.com/recelilious/Paneport/pull/70). The main loop ran on Claude Opus 5.5, and Claude Sonnet 5.5 wrote the managed reader.
+  - **Evidence.**
+    - The cases are `threads_multiblock_off`, before or in "syscall loop: 1000 suspensions with the context read".
+    - Crash records version 1 of runs 46461532882, 46496427420 and 47080084910, all in pool mode: guest thread, signal 11, fault address 0x108, "A fault inside the guest fault handler.".
+    - Run 46508337987 (single mode): a failed call, which Wine's `nested exception on signal stack` and `abort_thread(1)` explain.
+    - Run 47197406045 (single mode): one more record of the same signature.
+    - Run 47225078910 (both modes): two runs that ended with 0xc0000005 after Wine's "invalid frame ... Exception frame is not in stack limits".
+    - The records name the nested fault only. They cannot tell which code faulted, or which fault opened the handler.
+  - **Done.**
+    - Crash record version 2: the link register, and the first fault's signal, code, address and program counter. The dispatcher stores them in the thread's slot before it marks the slot as inside the handler.
+    - Paneport.Core and the harness's summary read versions 1 and 2.
+    - The session's start logs the load addresses of the host's image and of `ntdll.so`.
+    - The `runtime` job keeps `nm -n` of the harness and `ntdll.so` under `symbols/` of its logs ([signals.md](../signals.md) section 6, [native-host.md](../native-host.md) section 8).
+  - **Decisions.**
+    - The record grows to 160 bytes instead of filling bytes 0x30 to 0x3f, because byte 0x30 holds the flags, and the 15 bytes left cannot hold the 28 new ones. Section 8 already provided for a larger later version.
+    - No contract fixes the layout or the version, so there is no contract change.
+    - The load addresses come from `dladdr` on the host's side, so the Wine fork does not change.
+  - **Left.**
+    - Part 2, in the Wine fork, after #66 (M5.2) frees the fork's pull-request slot and recelilious allows a depth-1 clone:
+      - SIGUSR2's two users in `usr2_handler`;
+      - `is_inside_syscall` for a thread that is still starting;
+      - optionally, the ignored result of `thread_abort_safely`;
+      - a pool-mode case that loops the syscall-loop check while a second thread provokes FEX's fault recovery.
+    - The next crash with record version 2 and its `symbols/` places the nested and the first program counter.
+    - The device's builds have no symbol listing yet: a crash on the iPhone needs `nm` of the `ios` job's frameworks of the same commit.
 
 ## M4.5 Shared user data for x86-64 guests
 

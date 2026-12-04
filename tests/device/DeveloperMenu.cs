@@ -70,7 +70,11 @@ internal static partial class CompositionRoot
         // and its output and summary stay when the tester looks elsewhere (S4.0.3).
         var lateNavigator = new LateNavigator();
         var console = new ConsoleViewModel(
-            new GuestSession(NSBundle.MainBundle.BundlePath, context.PrefixFolder, context.PrefixInstall),
+            new GuestSession(
+                NSBundle.MainBundle.BundlePath,
+                context.PrefixFolder,
+                Path.Combine(context.CachesFolder, "shaders"),
+                context.PrefixInstall),
             services,
             lateNavigator,
             TimeProvider.System,

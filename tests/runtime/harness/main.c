@@ -34,7 +34,7 @@
 // The child role, which only the harness itself starts:
 //
 //   paneport_harness --run-single <case file> --prefix <folder> --runtime <folder> --logs <folder>
-//                    [--jit pool] [--address-map small|small-unbounded]
+//                    [--jit pool] [--address-map small|small-unbounded] [--shader-cache <folder>]
 
 #include <errno.h>
 #include <fcntl.h>
@@ -53,6 +53,7 @@
 #include "expected.h"
 #include "prefix.h"
 #include "run_result.h"
+#include "shader_cache.h"
 #include "single_child.h"
 
 #define PP_HARNESS_OUTPUT_LIMIT ((size_t)4U * 1024U * 1024U)
@@ -78,6 +79,9 @@ typedef struct options_t {
     // "small" or "small-unbounded" for the child's address map in pool mode, which the parent
     // passes on to the child; NULL for the process's own map.
     const char *address_map;
+    // The folder that the child gives its session as shader_cache_folder, which the parent passes
+    // on to it for a case with "shader_cache"; NULL for no shader cache.
+    const char *shader_cache;
     // The harness's own path, as it was started, which single mode starts its children with.
     const char *self;
 } options_t;
@@ -127,6 +131,9 @@ static const char **option_slot(options_t *options, const char *name) {
     }
     if (strcmp(name, "--address-map") == 0) {
         return &options->address_map;
+    }
+    if (strcmp(name, "--shader-cache") == 0) {
+        return &options->shader_cache;
     }
     return NULL;
 }
@@ -260,11 +267,17 @@ static bool stage_program(const options_t *options, const pp_case_t *test, char 
 
 // --- Judging a run ---------------------------------------------------------------------------
 
-static void compare_output(const pp_expected_t *expected, const pp_child_result_t *run,
-                           char *reasons) {
+static void compare_output(const pp_case_t *test, const pp_expected_t *expected,
+                           const pp_child_result_t *run, char *reasons) {
     pp_comparison_t comparison;
-    pp_expected_compare(expected, run->output == NULL ? "" : run->output, run->output_length,
-                        &comparison);
+    const char *output = run->output == NULL ? "" : run->output;
+    if (test->has_image) {
+        // The program's lines of varying values are not in the expected output.
+        pp_expected_compare_ignoring(expected, output, run->output_length, PP_CASE_IGNORED_PREFIX,
+                                     &comparison);
+    } else {
+        pp_expected_compare(expected, output, run->output_length, &comparison);
+    }
     if (!comparison.matches) {
         add_reason(reasons, comparison.message);
     }
@@ -290,7 +303,7 @@ static void report_streams(const pp_child_result_t *run, char *reasons) {
 
 static void judge_multi(const pp_case_t *test, const pp_expected_t *expected,
                         const pp_child_result_t *run, char *reasons) {
-    compare_output(expected, run, reasons);
+    compare_output(test, expected, run, reasons);
     if (run->timed_out || !run->exited) {
         add_reason(reasons, run->message);
     } else if (run->exit_code != test->exit_code) {
@@ -383,7 +396,7 @@ static void judge_single(const pp_case_t *test, const pp_expected_t *expected,
                          const single_run_t *run, char *reasons) {
     const pp_child_result_t *child = &run->child;
     if (test->kind == PP_CASE_PROGRAM) {
-        compare_output(expected, child, reasons);
+        compare_output(test, expected, child, reasons);
     }
     if (child->timed_out) {
         add_reason(reasons, child->message);
@@ -400,6 +413,13 @@ static void judge_single(const pp_case_t *test, const pp_expected_t *expected,
         }
     }
     report_streams(child, reasons);
+    char line[512];
+    if (test->has_image && pp_graphics_reported_error(child->errors == NULL ? "" : child->errors,
+                                                      child->errors_length, line, sizeof line)) {
+        char reason[600];
+        (void)snprintf(reason, sizeof reason, "the graphics layer reported: %s", line);
+        add_reason(reasons, reason);
+    }
     report_child(test, run, reasons);
 }
 
@@ -551,6 +571,8 @@ typedef struct single_t {
     char runtime[PATH_MAX];
     char logs[PATH_MAX];
     char result[PATH_MAX];
+    // The case's shader cache folder, or "" for a case without one.
+    char shader_cache[PATH_MAX];
 } single_t;
 
 // Writes the folder that holds path into folder, which may be path itself.
@@ -606,6 +628,30 @@ static bool prepare_single(const options_t *options, const char *name, single_t 
     return true;
 }
 
+// Checks the shader cache folder after run number: the first run must leave a compiled library in
+// it, and every later run the same files with the same sizes and modification times, which shows
+// that it found the entries instead of writing them anew. first holds what the first run left.
+// Adds a reason when the check fails.
+static void judge_shader_cache(const single_t *single, unsigned number, pp_shader_cache_t *first,
+                               char *reasons) {
+    char error[PP_HARNESS_ERROR_SIZE];
+    pp_shader_cache_t now;
+    if (!pp_shader_cache_read(single->shader_cache, &now, error, sizeof error)) {
+        add_reason(reasons, error);
+        return;
+    }
+    if (number == 1U) {
+        if (pp_shader_cache_has_library(single->shader_cache, &now)) {
+            *first = now;
+            return;
+        }
+        add_reason(reasons, "the first run left no compiled library in the shader cache");
+    } else if (!pp_shader_cache_same(first, &now, error, sizeof error)) {
+        add_reason(reasons, error);
+    }
+    pp_shader_cache_free(&now);
+}
+
 // One run of single mode: a fresh copy of the template prefix with the program in it, and a
 // harness child that runs it. Returns false, with a message in error, when the run could not
 // start.
@@ -650,14 +696,21 @@ static bool run_single_once(const options_t *options, const single_t *single, co
         NULL,
         NULL,
         NULL,
+        NULL,
+        NULL,
     };
+    size_t next = 9U;
     if (is_pool_mode(options)) {
-        arguments[9] = "--jit";
-        arguments[10] = "pool";
+        arguments[next++] = "--jit";
+        arguments[next++] = "pool";
         if (options->address_map != NULL) {
-            arguments[11] = "--address-map";
-            arguments[12] = (char *)options->address_map;
+            arguments[next++] = "--address-map";
+            arguments[next++] = (char *)options->address_map;
         }
+    }
+    if (single->shader_cache[0] != '\0') {
+        arguments[next++] = "--shader-cache";
+        arguments[next++] = (char *)single->shader_cache;
     }
     if (!pp_child_run(arguments, environment, directory, test->timeout_seconds,
                       PP_HARNESS_OUTPUT_LIMIT, &run->child)) {
@@ -671,6 +724,15 @@ static bool run_single_once(const options_t *options, const single_t *single, co
                                  sizeof run->crash_record, error, PP_HARNESS_ERROR_SIZE);
 }
 
+// Deletes the case's shader cache folder, if it made one; a failure goes to the error output.
+static void remove_shader_cache(const single_t *single) {
+    char error[PP_HARNESS_ERROR_SIZE];
+    if (single->shader_cache[0] != '\0' &&
+        !pp_prefix_remove(single->shader_cache, error, sizeof error)) {
+        (void)fprintf(stderr, "paneport_harness: %s\n", error);
+    }
+}
+
 static int run_single(const options_t *options, const char *name, const pp_case_t *test,
                       const pp_expected_t *expected) {
     char error[PP_HARNESS_ERROR_SIZE] = "";
@@ -679,11 +741,28 @@ static int run_single(const options_t *options, const char *name, const pp_case_
         (void)printf("ERROR %s: %s\n", name, error);
         return 2;
     }
+    single.shader_cache[0] = '\0';
+    if (test->shader_cache && !pp_shader_cache_make(single.shader_cache, sizeof single.shader_cache,
+                                                    error, sizeof error)) {
+        (void)printf("ERROR %s: %s\n", name, error);
+        return 2;
+    }
+    // A case with an image runs with Metal's API validation, which ends the child at an error. It
+    // reads its variable when Metal loads, so the child gets it at its start. The harness has one
+    // thread and runs one case.
+    if (test->has_image &&
+        setenv("MTL_DEBUG_LAYER", "1", 1) != 0) { // NOLINT(concurrency-mt-unsafe)
+        (void)printf("ERROR %s: cannot turn Metal's API validation on\n", name);
+        remove_shader_cache(&single);
+        return 2;
+    }
     char **environment = pp_case_inherited_environment(test, environ);
     if (environment == NULL) {
         (void)printf("ERROR %s: out of memory\n", name);
+        remove_shader_cache(&single);
         return 2;
     }
+    pp_shader_cache_t first_cache = {NULL, 0U};
     single_run_t run;
     memset(&run, 0, sizeof run);
     // The runs stop at the first that fails, and the logs hold the last run.
@@ -701,6 +780,9 @@ static int run_single(const options_t *options, const char *name, const pp_case_
             runs_done++;
             seconds += run.child.seconds;
             judge_single(test, expected, &run, reasons);
+            if (single.shader_cache[0] != '\0' && reasons[0] == '\0') {
+                judge_shader_cache(&single, runs_done, &first_cache, reasons);
+            }
             if (reasons[0] != '\0' && run.crash_record[0] != '\0') {
                 char named[PP_HARNESS_ERROR_SIZE];
                 (void)snprintf(named, sizeof named, "the crash record is %s", run.crash_record);
@@ -709,6 +791,8 @@ static int run_single(const options_t *options, const char *name, const pp_case_
         }
     }
     free((void *)environment);
+    pp_shader_cache_free(&first_cache);
+    remove_shader_cache(&single);
     if (!started) {
         (void)printf("ERROR %s: %s\n", name, error);
         pp_child_result_free(&run.child);
@@ -780,6 +864,7 @@ int main(int argc, char **argv) {
             .logs = options.logs,
             .pool = options.jit != NULL,
             .address_map = address_map,
+            .shader_cache = options.shader_cache,
         };
         return pp_single_child_run(&child);
     }

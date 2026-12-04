@@ -34,7 +34,8 @@
 // address_map is the map of "--address-map" on the child's command line, which pool mode
 // alone takes: for a small map the child maps inaccessible memory over every free range from
 // the map's limit up before it starts the host, and tells the session that its addresses end
-// there.
+// there. shader_cache is the absolute path of the folder that the child gives the session as
+// shader_cache_folder ("--shader-cache" on its command line), or NULL for no shader cache.
 typedef struct pp_single_child_t {
     const char *case_path;
     const char *prefix;
@@ -42,6 +43,7 @@ typedef struct pp_single_child_t {
     const char *logs;
     bool pool;
     pp_address_map_kind_t address_map;
+    const char *shader_cache;
 } pp_single_child_t;
 
 // Runs the child role on the process's main thread and returns its exit status.

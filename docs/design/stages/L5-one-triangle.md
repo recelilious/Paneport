@@ -11,22 +11,22 @@ Back to the [development plan](../development-plan.md).
 | Stage | Title | Level | Status | Branch or PR | Last session |
 |---|---|---|---|---|---|
 | L5 | One triangle | Large | Planned | | |
-| M5.1 | iOS display driver | Medium | In progress | [#63](https://github.com/recelilious/Paneport/pull/63) | 2026-12-03 |
-| M5.2 | DXMT on the runtime | Medium | Planned | | |
+| M5.1 | iOS display driver | Medium | Done | [#63](https://github.com/recelilious/Paneport/pull/63) | 2026-12-03 |
+| M5.2 | DXMT on the runtime | Medium | In progress | [#66](https://github.com/recelilious/Paneport/pull/66) | 2026-12-03 |
 | S5.0.1 | W^X region scanner and the 10-minute and background checks | Small | Planned | | |
 | S5.0.2 | Diagnostics export for evidence | Small | Planned | | |
 | S5.0.3 | Verified iOS build entry for the phase 1 gate | Small | Planned | | |
-| S5.1.1 | Driver skeleton and registration | Small | In progress | [#63](https://github.com/recelilious/Paneport/pull/63) | 2026-12-03 |
-| S5.1.2 | Virtual monitor and display modes | Small | In progress | [#63](https://github.com/recelilious/Paneport/pull/63) | 2026-12-03 |
-| S5.1.3 | Window to layer mapping | Small | In progress | [#63](https://github.com/recelilious/Paneport/pull/63) | 2026-12-03 |
-| S5.1.4 | Event processing for display changes | Small | In progress | [#63](https://github.com/recelilious/Paneport/pull/63) | 2026-12-03 |
-| S5.1.5 | Host display API | Small | In progress | [#63](https://github.com/recelilious/Paneport/pull/63) | 2026-12-03 |
-| S5.1.6 | Harness layer host and readback | Small | In progress | [#63](https://github.com/recelilious/Paneport/pull/63) | 2026-12-03 |
-| S5.2.1 | DXMT build integration | Small | Planned | | |
-| S5.2.2 | Swapchain to layer | Small | Planned | | |
-| S5.2.3 | Shader library targeting and cache paths | Small | Planned | | |
-| S5.2.4 | Direct3D 11 triangle program | Small | Planned | | |
-| S5.2.5 | Harness pixel check | Small | Planned | | |
+| S5.1.1 | Driver skeleton and registration | Small | Done | [#63](https://github.com/recelilious/Paneport/pull/63) | 2026-12-03 |
+| S5.1.2 | Virtual monitor and display modes | Small | Done | [#63](https://github.com/recelilious/Paneport/pull/63) | 2026-12-03 |
+| S5.1.3 | Window to layer mapping | Small | Done | [#63](https://github.com/recelilious/Paneport/pull/63) | 2026-12-03 |
+| S5.1.4 | Event processing for display changes | Small | Done | [#63](https://github.com/recelilious/Paneport/pull/63) | 2026-12-03 |
+| S5.1.5 | Host display API | Small | Done | [#63](https://github.com/recelilious/Paneport/pull/63) | 2026-12-03 |
+| S5.1.6 | Harness layer host and readback | Small | Done | [#63](https://github.com/recelilious/Paneport/pull/63) | 2026-12-03 |
+| S5.2.1 | DXMT build integration | Small | In progress | [#66](https://github.com/recelilious/Paneport/pull/66) | 2026-12-03 |
+| S5.2.2 | Swapchain to layer | Small | In progress | [#66](https://github.com/recelilious/Paneport/pull/66) | 2026-12-03 |
+| S5.2.3 | Shader library targeting and cache paths | Small | In progress | [#66](https://github.com/recelilious/Paneport/pull/66) | 2026-12-03 |
+| S5.2.4 | Direct3D 11 triangle program | Small | In progress | [#66](https://github.com/recelilious/Paneport/pull/66) | 2026-12-03 |
+| S5.2.5 | Harness pixel check | Small | In progress | [#66](https://github.com/recelilious/Paneport/pull/66) | 2026-12-03 |
 
 ## L5 One triangle
 
@@ -208,7 +208,7 @@ Out: keyboard, mouse, gamepad, touch and the cursor image (M6.1); several monito
     - Run [47084083501](https://github.com/recelilious/Paneport/actions/runs/47084083501) ran the cases, with that change, on the driver before the fix (fork 10db107): `display_terminated` timed out in its first run in both modes, and the other cases passed. All 60 unit tests passed.
     - Run [47076303308](https://github.com/recelilious/Paneport/actions/runs/47076303308) on 4a037f3, with fork 10db107: `dotnet`, `native` and `runtime` passed. The `ios` job built `wineios.so` for iOS, without UIKit or AppKit, and both apps passed the bundle check and the package scan; the job failed because its bootstrap could not resolve api.nuget.org. `checks` failed in the link check.
     - Not done: a retry after a present that failed.
-  - **Left.** The CI run of the last commit and recelilious's merge. After the merge, fast-forward the fork's `paneport/integration` to 0e3ac4d and delete `paneport/M5.1` ([forks.md](../forks.md) section 4.2).
+  - **Done.** recelilious merged #63 on 2026-12-03 at 13:18 UTC. The fork's `paneport/integration` is at 0e3ac4d, and `paneport/M5.1` is deleted ([forks.md](../forks.md) section 4.2).
 
 ## M5.2 DXMT on the runtime
 
@@ -296,4 +296,35 @@ Out: Direct3D 9, 10 and 12 (D11, plan section 10); the i686 triangle (L7); graph
 
 **Session log.**
 
-_No sessions yet._
+- **2026-12-03 (UTC), M5.2 session.** Branch `feat/m5-2-dxmt-runtime`, [#66](https://github.com/recelilious/Paneport/pull/66).
+  - **Permission.** recelilious allowed one depth-1 clone of the DXMT fork at 03d8683 on 2026-12-03, to be deleted when the fork work ends. The Wine fork was changed through GitHub's API, without a clone.
+  - **Done.**
+    - S5.2.1: `eng/mac/build-llvm.sh` builds the 34 static libraries of LLVM 15.0.7 that DXMT links, for macOS and iOS, and `eng/mac/build-dxmt.sh` builds DXMT's ARM64X modules and its Unix side for both. The modules link the C++ runtime statically, their sections are aligned to 16 KiB, x18 is left alone, and the objects of mingw-w64's runtime are reviewed ([graphics-dxmt.md](../graphics-dxmt.md), [forks.md](../forks.md) section 9).
+    - S5.2.2: `wineios.drv` exports `iosdrv_metal_functions`, through which DXMT's swapchain claims the layer ([display-driver.md](../display-driver.md) section 6).
+    - S5.2.3: the shader library names Metal 3.1 and AIR 2.6, which `build-dxmt.sh` checks, and interface 1.9 adds `shader_cache_folder`, from which the host alone sets DXMT's cache variables. The device test flavor's console passes `Library/Caches/Paneport/shaders`.
+    - S5.2.4: `d3d11_triangle.exe`, with `--self-check` and `--hold`.
+    - S5.2.5: the cases `d3d11_clear` and `d3d11_triangle`, with Metal's API validation and the shader cache check, and the planted case `d3d11_wrong_color`.
+  - **Fork commits.** DXMT `paneport/M5.2` from 03d8683 to 048200b: f014d13, e5c9d8a, 59c02c8, 2dbc422, 4f2e160, a5bde11, 4c50ebc, cf7ce7e, 0cd1520 and 048200b, then after the review 46df4ec, the change notice of `Metal.hpp`, bfca96e and 9020b40, the acquire load of the driver's lookup flag. Wine `paneport/M5.2` from 0e3ac4d to fb39d71: 5b4be0b, the swapchain's view, and fb39d71, the desktop window that `get_win_ptr` did not know in single-process mode, so that `GetAncestor` with `GA_ROOT` failed for every top-level window and no swapchain got a view; then after the review 5ffba0e.
+  - **The review of 1a6db80.**
+    - High: `src/winemetal/Metal.hpp` lacked the change notice of e5c9d8a, which 46df4ec adds without rewriting history. A check of every file that DXMT 03d8683..bfca96e and Wine 0e3ac4d..5ffba0e change found each changed file with its notice, and each new file with its SPDX header (`include/adt.hpp` is a full rewrite with one, and the files of `wineios.drv` are Paneport's own).
+    - High: LLVM 15.0.7's source was not among the public sources. `eng/mac/stage-llvm-source.sh` now puts the pinned release into `build/sources/` in the `ios` job, unchanged and checked against the pin, and LLVM's section of the notices says where it is ([release-engineering.md](../release-engineering.md) sections 1 and 6). The `release` workflow must attach the same file ([L9 brief](L9-first-release.md)).
+    - Lows taken: the swapchain's presents block SIGUSR1 and SIGUSR2, one thread of a view waits for a drawable at a time, the present number is released and not autoreleased, and the comment above `display_handler` is current (Wine 5ffba0e); the driver's table is looked up once, and the exception slot of `cxa_globals_win32.cpp` is freed on unload and keeps the last error (DXMT bfca96e), and the lookup flag is read with acquire order, to pair with its release store (DXMT 9020b40); the state of [graphics-dxmt.md](../graphics-dxmt.md), the interface's minor version in [native-host.md](../native-host.md), the cold time of DXMT's Unix side in the `ios` job's comment, the wording of the shader cache check in [tests/runtime/README.md](../../../tests/runtime/README.md), and a binding test of `shader_cache_folder`. The `runtime` job's limit went to 120 minutes once D14 was decided on 2026-12-04.
+  - **Open questions.**
+    - Whether `waitUntilCompleted` waits for completion handlers. `wineios.drv` waits under its mutex only on command buffers of its own queue, which have no handlers; DXMT's buffers, whose handlers take the mutex when a present ends, are on DXMT's queue. Apple does not say whether handlers of two queues share a thread, so a wait under the mutex could in principle hold up a handler of DXMT's queue. If it shows, the present count moves to atomics or a mutex of its own. Not yet verified on device.
+    - Whether DXMT's `dlsym(RTLD_DEFAULT, "iosdrv_metal_functions")` finds the driver's table on iOS. Wine's loader opens a unix library with `dlopen(path, RTLD_NOW)` on both platforms, from the framework on iOS, and dyld makes a library global when neither `RTLD_GLOBAL` nor `RTLD_LOCAL` is given, so the symbol is visible. Not yet verified on device; DXMT logs `[winemetal] no Metal functions` if it is not.
+  - **After [#37](https://github.com/recelilious/Paneport/pull/37).** On 2026-12-04, with M9.1's release workflow in `main`:
+    - `.github/workflows/release.yml` builds DXMT and its Unix side for iOS with the `ios` job's steps, LLVM 15 only when its caches are cold, and puts LLVM's pinned source release beside the release's assets, checked again before the checksums.
+    - `eng/release/bundle-components.json` names the LLVM runtime libraries and the mingw-w64 runtime for DXMT's four PE modules, which llvm-mingw links statically, and the note of the mingw-w64 runtime says that only DXMT's modules hold it in the main app.
+    - `eng/mac/build-dxmt.sh` maps the checkout and llvm-mingw out of the build with `-ffile-prefix-map`, builds from a copy in `/tmp/paneport-dxmt-source`, because `xcrun metal` records each Metal source's absolute path in the AIR that `winemetal.so` holds, fails on a path of the checkout and prints the paths that are left.
+    - `eng/release/scan-allowlist.json` excuses `/Users/runner` in llvm-mingw's prebuilt runtime and the profile patterns of `config.cpp` that the scan reads as network shares, in DXMT's modules; with the register complete, the notices list 53 components in both flavors, so the entries of their texts move to the new numbers, and LLVM 15.0.7's text gets one for the address in `regstrlcpy.c`.
+  - **What the runs show.**
+    - A cold run of `runtime` took 75 min 44 s (run [47118294588](https://github.com/recelilious/Paneport/actions/runs/47118294588)): Wine 39 min, LLVM 11 and 9 min, DXMT 3 min. C-0011 1.7, accepted on 2026-12-04, gives the job 120 minutes (D14).
+    - Run [47149377635](https://github.com/recelilious/Paneport/actions/runs/47149377635) was the first in which DXMT drew: 1,000 frames with a passed self-check, a median of 113 to 121 frames per second with the API validation on, on `Apple Paravirtual device`. The harness read black, because it read the layer after the swapchain was released and the driver had presented the windows again; `--hold` makes it read before.
+    - Run [47159853968](https://github.com/recelilious/Paneport/actions/runs/47159853968): `runtime` passed, with both cases in single and pool mode, the second run writing nothing to the shader cache, and the planted case failing with the color it read.
+    - Run [47225078910](https://github.com/recelilious/Paneport/actions/runs/47225078910), attempt 2, at 665c9b2: `runtime` passed; `checks` failed only at the dependency licenses and `ios` only at the notices, both for the five components that C-0003 1.12 registers; the full scan found nothing that the allow-list does not excuse, the simulator walk passed, and LLVM's source release was staged.
+    - The set-back check of `threads.exe` failed twice, as [runtime-ios.md](../runtime-ios.md) section 10 lists it, and passed when the job ran again. Run [47197406045](https://github.com/recelilious/Paneport/actions/runs/47197406045), attempt 1: single mode, signal 11, with the crash record written. Run 47225078910, attempt 1: single and pool mode, exit 0xc0000005 and no host signal, with Wine's stderr ending in `err:seh:call_seh_handlers invalid frame 7ff4ad230008` and "Exception frame is not in stack limits", at the same address in both modes. Its analysis belongs to the follow-up of M4.4.
+  - **Left.**
+    - C-0003 1.12, which registers LLVM 15.0.7 and four parts of DXMT, and C-0011 1.7 were accepted on 2026-12-04 and are merged into this branch from [#69](https://github.com/recelilious/Paneport/pull/69). The `ios` job's simulator walk, which failed at a planted page also on `main` (run [47157572431](https://github.com/recelilious/Paneport/actions/runs/47157572431)), passes since [#68](https://github.com/recelilious/Paneport/pull/68).
+    - The release notes' list of sources, which `tools/ArchiveSources.cs` writes, does not name LLVM's source release yet, although the release attaches it ([release-engineering.md](../release-engineering.md) section 9.1).
+    - Everything on iOS is **not yet verified on device**.
+    - After the merge, fast-forward the forks' `paneport/integration` to 9020b40 and 5ffba0e and delete `paneport/M5.2` ([forks.md](../forks.md) section 4.2).

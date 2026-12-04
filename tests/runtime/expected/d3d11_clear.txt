@@ -1,0 +1,5 @@
+= d3d11_triangle: an x86-64 build
+= d3d11_triangle: clear only, 60 frames, vsync on
+= d3d11_triangle: self-check = passed
+= d3d11_triangle: frames = 60
+= result: pass

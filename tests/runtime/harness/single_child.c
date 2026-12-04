@@ -64,6 +64,10 @@
 // painted <number> with <red> <green> <blue>".
 #define PP_CHILD_PAINTED_PREFIX "window: painted "
 
+// How a line of a case's program starts that says it keeps its last frame in the layer until the
+// file of PP_CHILD_READ_FILE is there (tests/win32/programs/d3d11_triangle.c).
+#define PP_CHILD_HOLD_PREFIX "info: the last frame stays"
+
 // The line of the runtime's log that says the session shows its windows with the driver.
 #define PP_CHILD_DRIVER_LINE "display driver: wineios.drv"
 
@@ -86,6 +90,10 @@
 // (tests/win32/programs/window.c). The program polls for it.
 #define PP_CHILD_DETACHED_FILE "drive_c/paneport-tests/detached"
 
+// The file that a case with an image makes once it read the layer, for which the program of
+// PP_CHILD_HOLD_PREFIX polls.
+#define PP_CHILD_READ_FILE "drive_c/paneport-tests/read"
+
 // // What the host's event thread hands to the child's main thread: the events so far, and the
 // counters of the JIT code pool once the runtime logged them.
 typedef struct child_t {
@@ -102,6 +110,8 @@ typedef struct child_t {
     // runtime said which driver shows it.
     uint32_t painted;
     pp_layer_color_t painted_color;
+    // Whether the program said that it keeps its last frame.
+    bool holding;
     bool driver_seen;
     // The case's log folder, for the list of images, and whether the list was written again
     // once the program printed its first line. Only the host's event thread reads the flag.
@@ -320,6 +330,17 @@ static void note_painted(child_t *child, const char *text) {
     (void)pthread_mutex_unlock(&child->mutex);
 }
 
+// Notes the program's line that says it keeps its last frame.
+static void note_holding(child_t *child, const char *text) {
+    if (strncmp(text, PP_CHILD_HOLD_PREFIX, sizeof PP_CHILD_HOLD_PREFIX - 1U) != 0) {
+        return;
+    }
+    (void)pthread_mutex_lock(&child->mutex);
+    child->holding = true;
+    (void)pthread_cond_broadcast(&child->changed);
+    (void)pthread_mutex_unlock(&child->mutex);
+}
+
 // The program's output goes to standard output, which the parent compares; everything else goes
 // to standard error, the run's error output, where the host's own lines are marked.
 static void on_log(const pp_log_line_t *line, void *user_data) {
@@ -335,6 +356,7 @@ static void on_log(const pp_log_line_t *line, void *user_data) {
             write_images(child->logs);
         }
         note_painted(child, text);
+        note_holding(child, text);
     } else if (source == PP_LOG_SOURCE_HOST) {
         write_line(STDERR_FILENO, "paneport host: ", text);
     } else {
@@ -455,6 +477,7 @@ static pp_status_t start_session(const run_t *run) {
         .prefix_folder = run->paths->prefix,
         .runtime_folder = run->paths->runtime,
         .environment = run->environment,
+        .shader_cache_folder = run->paths->shader_cache,
     };
     const pp_status_t status = pp_session_start(&config);
     // The session loaded the Wine runtime: the list of images names it now.
@@ -801,13 +824,14 @@ static bool expect_image(run_t *run, pp_layer_host_t *layer, uint32_t number,
     return false;
 }
 
-// Tells the program, through the prefix's drive C:, that the display is detached.
-static void mark_detached(run_t *run) {
+// Makes an empty file in the prefix, for which the program polls: PP_CHILD_DETACHED_FILE once the
+// display is detached, or PP_CHILD_READ_FILE once the layer is read.
+static void make_mark(run_t *run, const char *name) {
     char path[PATH_MAX];
-    (void)snprintf(path, sizeof path, "%s/" PP_CHILD_DETACHED_FILE, run->paths->prefix);
+    (void)snprintf(path, sizeof path, "%s/%s", run->paths->prefix, name);
     FILE *file = fopen(path, "wb");
     if (file == NULL || fclose(file) != 0) {
-        fail(run, "cannot make the file that says the display is detached");
+        fail(run, "cannot make the file %s for the program", name);
     }
 }
 
@@ -860,9 +884,93 @@ static void end_painting(run_t *run, pp_layer_host_t *layer, uint64_t process) {
     }
 }
 
+// The first point of the last image whose color is not within 2 of the case's, as the name of the
+// point, or NULL when all five are. A case's image says one color for the center and one for the
+// four corners.
+static const char *image_mismatch(const pp_layer_image_t *image, const pp_case_image_t *wanted,
+                                  size_t *index, const unsigned **expected) {
+    static const char *const k_names[PP_LAYER_POINTS] = {
+        "center", "corner 1", "corner 2", "corner 3", "corner 4",
+    };
+    for (size_t point = 0U; point < PP_LAYER_POINTS; point++) {
+        const unsigned *color = point == 0U ? wanted->center : wanted->corners;
+        const pp_layer_color_t *read = &image->colors[point];
+        if (abs((int)read->red - (int)color[0]) > 2 || abs((int)read->green - (int)color[1]) > 2 ||
+            abs((int)read->blue - (int)color[2]) > 2) {
+            *index = point;
+            *expected = color;
+            return k_names[point];
+        }
+    }
+    return NULL;
+}
+
+// Reads the last image that reached the layer and fails the run when one of its five points
+// differs from the case's colors by more than 2. The presents are asynchronous, so it waits for
+// the images to stop coming, then reads for up to PP_CHILD_IMAGE_SECONDS until the image matches.
+static void check_image(run_t *run, pp_layer_host_t *layer) {
+    (void)settled_count(layer);
+    struct timespec deadline;
+    (void)clock_gettime(CLOCK_MONOTONIC, &deadline);
+    deadline.tv_sec += PP_CHILD_IMAGE_SECONDS;
+    pp_layer_image_t image;
+    size_t point = 0U;
+    const unsigned *expected = NULL;
+    pp_layer_host_read(layer, &image);
+    const char *wrong = image_mismatch(&image, &run->test->image, &point, &expected);
+    while ((image.count == 0U || wrong != NULL) && !past(&deadline)) {
+        const struct timespec step = {0, PP_CHILD_IMAGE_STEP_NANOSECONDS};
+        (void)nanosleep(&step, NULL);
+        pp_layer_host_read(layer, &image);
+        wrong = image_mismatch(&image, &run->test->image, &point, &expected);
+    }
+    if (image.count == 0U) {
+        fail(run, "the layer got no image");
+    } else if (wrong != NULL) {
+        const pp_layer_color_t *read = &image.colors[point];
+        fail(run, "the image's %s is %u %u %u, not %u %u %u (%u presents, %ux%u)", wrong, read->red,
+             read->green, read->blue, expected[0], expected[1], expected[2], image.count,
+             image.width, image.height);
+    }
+}
+
+// Waits until the program keeps its last frame; fails the run when the process ended or the run's
+// deadline passed without that.
+static bool wait_for_hold(run_t *run) {
+    child_t *child = run->child;
+    pp_event_t exited;
+    bool holding = false;
+    bool ended = false;
+    (void)pthread_mutex_lock(&child->mutex);
+    while (!holding && !ended && getppid() == run->parent && !past(&run->deadline)) {
+        struct timespec until;
+        (void)clock_gettime(CLOCK_REALTIME, &until);
+        until.tv_sec += PP_CHILD_WAIT_STEP_SECONDS;
+        (void)pthread_cond_timedwait(&child->changed, &child->mutex, &until);
+        holding = child->holding;
+        ended = find_event(child, PP_EVENT_PROCESS_EXITED, &exited);
+    }
+    (void)pthread_mutex_unlock(&child->mutex);
+    if (!holding) {
+        fail(run, "the program did not keep its last frame");
+    }
+    return holding;
+}
+
+// A case with an image: the harness reads the layer while the program keeps its last frame, since
+// the driver presents the windows again once the swapchain is released, and then lets the program
+// end by itself.
+static void check_held_image(run_t *run, pp_layer_host_t *layer) {
+    if (!wait_for_hold(run)) {
+        return;
+    }
+    check_image(run, layer);
+    make_mark(run, PP_CHILD_READ_FILE);
+}
+
 // What the harness does while the program runs: it reads the program's first image, resizes the
 // layer and the display, reads the second image, and detaches the display while the program still
-// runs. The program ends by itself once the file of mark_detached is there.
+// runs. The program ends by itself once PP_CHILD_DETACHED_FILE is there.
 static void follow_display(run_t *run, pp_layer_host_t *layer) {
     const pp_case_display_t *resized = &run->test->resize;
     if (expect_image(run, layer, 1U, &run->test->display, 0U)) {
@@ -876,13 +984,25 @@ static void follow_display(run_t *run, pp_layer_host_t *layer) {
     (void)expect(run, "pp_display_detach", pp_display_detach(), PP_OK);
     // The program paints its third image without a display: none of it may reach the layer.
     const uint32_t detached = settled_count(layer);
-    mark_detached(run);
+    make_mark(run, PP_CHILD_DETACHED_FILE);
     pp_layer_color_t color;
     if (wait_for_painted(run, 3U, &color)) {
         const uint32_t after = settled_count(layer);
         if (after != detached) {
             fail(run, "the driver presented %u images after pp_display_detach", after - detached);
         }
+    }
+}
+
+// What the harness does with the layer while the program runs, by the members of its case. A case
+// has an image or a resize, not both.
+static void watch_layer(run_t *run, pp_layer_host_t *layer, uint64_t process) {
+    if (run->test->has_resize) {
+        follow_display(run, layer);
+    } else if (run->test->has_image) {
+        check_held_image(run, layer);
+    } else {
+        end_painting(run, layer, process);
     }
 }
 
@@ -942,16 +1062,16 @@ static void run_program(run_t *run) {
     // the comparison of exit codes names; the order of the two events says nothing about the run.
     if (process != 0U) {
         if (layer != NULL) {
-            if (test->has_resize) {
-                follow_display(run, layer);
-            } else {
-                end_painting(run, layer, process);
-            }
+            watch_layer(run, layer, process);
         }
         pp_event_t exited;
         if (wait_for_event(run, PP_EVENT_PROCESS_EXITED, "process-exited", &exited)) {
             run->result->has_exit_code = true;
             run->result->exit_code = (uint32_t)exited.code;
+        }
+        // The other display cases detached it while the program ran.
+        if (test->has_image) {
+            (void)expect(run, "pp_display_detach", pp_display_detach(), PP_OK);
         }
         expect_session_end(run, PP_OK);
     }

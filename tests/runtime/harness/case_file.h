@@ -34,6 +34,20 @@
 //                      first painted image, an object of the same members. Without it the harness
 //                      ends the program after its first image, with exit_code as its exit code, and
 //                      then detaches the display
+//   "image"            optional, with "display" and without "resize": what the harness reads from
+//                      the last image of its layer while the program keeps its last frame (--hold
+//                      of d3d11_triangle.exe): an object with "center" and "corners", each
+//                      an array of three integers from 0 to 255, the red, green and blue of the
+//                      center and of every one of the four corners. Each must be within 2 of that
+//                      per channel. The program then ends by itself, and the comparison of its
+//                      output ignores the lines that start with "info: "
+//   "shader_cache"     optional, with "display": true makes the harness give every run of the
+//                      case one temporary shader cache folder (shader_cache_folder of
+//                      pp_session_config_t) and delete it afterwards. The folder must hold a
+//                      compiled library after the first run, and no later run may change a
+//                      file's size or modification time, or add or remove a file, which shows
+//                      that the run found the first run's entries (shader_cache.h names the
+//                      files that do not count)
 //
 // A case with a display needs a session, so multi mode skips it. A case with pool_mib or pool_check
 // runs in pool mode only; the other modes skip it.
@@ -95,6 +109,12 @@ typedef struct pp_case_display_t {
     unsigned refresh_rate;
 } pp_case_display_t;
 
+// What a display case reads from the last image of its layer, as 8-bit channels.
+typedef struct pp_case_image_t {
+    unsigned center[3];
+    unsigned corners[3];
+} pp_case_image_t;
+
 // One case. The strings are owned by the case and freed by pp_case_free. A session case has no
 // program and no expected output, so both are NULL.
 typedef struct pp_case_t {
@@ -118,7 +138,16 @@ typedef struct pp_case_t {
     pp_case_display_t display;
     bool has_resize;
     pp_case_display_t resize;
+    // The image that the harness reads while the program keeps its last frame; has_image is false
+    // for a case without one.
+    bool has_image;
+    pp_case_image_t image;
+    // Whether the runs share a temporary shader cache folder.
+    bool shader_cache;
 } pp_case_t;
+
+// The prefix of the program's output lines that the comparison of a case with an image ignores.
+#define PP_CASE_IGNORED_PREFIX "info: "
 
 // Whether a case runs in pool mode only: it has pool_mib or pool_check.
 bool pp_case_needs_pool(const pp_case_t *test);

@@ -41,7 +41,8 @@ jobs:
     # eng/toolchain.json pins this image as macos-runner-image, and tools/CheckToolchain.cs fails
     # when the two differ (C-0009 sections 2 and 6).
     runs-on: xcode-27
-    # A run that finds no build of the forks in the cache makes them all, Wine twice.
+    # A run that finds no build of the forks in the cache makes them all, Wine twice, and LLVM 15
+    # for DXMT.
     timeout-minutes: 180
     # The draft release is the only thing this job writes.
     permissions:
@@ -222,13 +223,71 @@ jobs:
           cd "$GITHUB_WORKSPACE"
           eng/mac/build-wine-ios.sh --tools "$RUNNER_TEMP/wine"
 
+      # S5.2.1: DXMT's ARM64X modules, which take the place of Wine's, and its Unix side for iOS, as
+      # in the ios job, from the entries that the runtime and ios jobs saved. Where one is missing it
+      # is built here, with the static libraries of LLVM 15 from the runtime job's cache, or built
+      # here too when that has none: LLVM for macOS before LLVM for iOS, whose build runs a tool of
+      # the macOS build.
+      - name: Restore DXMT's build from the cache
+        id: dxmt-cache
+        if: ${{ !cancelled() && steps.tag.outcome == 'success' }}
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: build/dxmt/install
+          key: ${{ steps.keys.outputs.dxmt }}
+
+      - name: Restore the Unix side of DXMT for iOS from the cache
+        id: dxmt-ios-cache
+        if: ${{ !cancelled() && steps.tag.outcome == 'success' }}
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: build/dxmt-ios/unix
+          key: ${{ steps.keys.outputs.dxmt_ios }}
+
+      - name: Restore LLVM 15 for macOS from the cache, if a build of DXMT needs it
+        id: llvm-macos-cache
+        if: ${{ !cancelled() && steps.tag.outcome == 'success' && (steps.dxmt-cache.outputs.cache-hit != 'true' || steps.dxmt-ios-cache.outputs.cache-hit != 'true') }}
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: build/llvm/install/macos
+          key: ${{ steps.keys.outputs.llvm_macos }}
+
+      - name: Restore LLVM 15 for iOS from the cache, if the build of DXMT for iOS needs it
+        id: llvm-ios-cache
+        if: ${{ !cancelled() && steps.tag.outcome == 'success' && steps.dxmt-ios-cache.outputs.cache-hit != 'true' }}
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: build/llvm/install/ios
+          key: ${{ steps.keys.outputs.llvm_ios }}
+
+      - name: Build LLVM 15 for macOS, if a build needs it and the cache has none (eng/mac/build-llvm.sh)
+        if: ${{ !cancelled() && steps.tag.outcome == 'success' && steps.toolchain.outcome == 'success' && steps.llvm-macos-cache.outcome == 'success' && steps.llvm-macos-cache.outputs.cache-hit != 'true' && (steps.dxmt-cache.outputs.cache-hit != 'true' || steps.llvm-ios-cache.outputs.cache-hit != 'true') }}
+        run: eng/mac/build-llvm.sh --platform macos
+
+      - name: Build LLVM 15 for iOS, if the cache has none (eng/mac/build-llvm.sh)
+        if: ${{ !cancelled() && steps.tag.outcome == 'success' && steps.toolchain.outcome == 'success' && steps.llvm-ios-cache.outcome == 'success' && steps.llvm-ios-cache.outputs.cache-hit != 'true' }}
+        run: eng/mac/build-llvm.sh --platform ios
+
+      - name: Build DXMT, if the cache has no build (eng/mac/build-dxmt.sh)
+        if: ${{ !cancelled() && steps.tag.outcome == 'success' && steps.toolchain.outcome == 'success' && steps.dxmt-cache.outputs.cache-hit != 'true' }}
+        run: |
+          git submodule update --init --depth 1 external/Paneport-dxmt
+          eng/mac/build-dxmt.sh
+
+      - name: Build the Unix side of DXMT for iOS, if the cache has none (eng/mac/build-dxmt.sh --platform ios)
+        if: ${{ !cancelled() && steps.tag.outcome == 'success' && steps.toolchain.outcome == 'success' && steps.dxmt-ios-cache.outputs.cache-hit != 'true' }}
+        run: |
+          git submodule update --init --depth 1 external/Paneport-dxmt
+          eng/mac/build-dxmt.sh --platform ios
+
       - name: Lay out the Wine runtime of the app (eng/mac/package-wine-frameworks.sh)
         id: wine-bundle
         if: ${{ !cancelled() && steps.tag.outcome == 'success' && steps.toolchain.outcome == 'success' }}
         run: |
           eng/mac/package-wine-frameworks.sh --unix build/wine-ios/unix \
             --pe build/wine/install/lib/wine/aarch64-windows --nls build/wine/install/share/wine/nls \
-            --fex build/fex/install/libarm64ecfex.dll --identifier io.github.recelilious.paneport \
+            --fex build/fex/install/libarm64ecfex.dll --dxmt build/dxmt/install/aarch64-windows \
+            --dxmt-unix build/dxmt-ios/unix --identifier io.github.recelilious.paneport \
             --strip "$LLVM_MINGW/bin/llvm-strip" --template build/prefix-template --out build/wine-bundle
 
       - name: Check the frameworks of the Wine runtime (eng/mac/check-framework.sh)
@@ -423,6 +482,16 @@ jobs:
         if: ${{ !cancelled() && steps.tag.outcome == 'success' && steps.package.outputs.path != '' }}
         run: eng/mac/make-source-archives.sh build/release/assets
 
+      # C-0003 section 3 (1.12): the source release of LLVM that eng/toolchain.json pins as llvm-15,
+      # unchanged, beside the archives above, as the ios job puts it into Paneport-lgpl-sources; the
+      # notices of LLVM 15.0.7 say that a release carries it among its assets. The checksums below
+      # cover it.
+      - name: Put LLVM's pinned source release into the assets (eng/mac/stage-llvm-source.sh)
+        if: ${{ !cancelled() && steps.tag.outcome == 'success' && steps.package.outputs.path != '' }}
+        run: |
+          eng/mac/stage-llvm-source.sh --self-test
+          eng/mac/stage-llvm-source.sh build/release/assets
+
       # S9.1.2: this repository at the tag and every submodule at its recorded revision, each
       # fetched without credentials in release mode, with the source list for the notes.
       - name: Make the source archives (tools/ArchiveSources.cs)
@@ -447,6 +516,7 @@ jobs:
       - name: Compute the checksums of the assets
         if: ${{ !cancelled() && steps.tag.outcome == 'success' && steps.package.outputs.path != '' }}
         run: |
+          eng/mac/stage-llvm-source.sh --check build/release/assets
           (cd build/release/assets && find . -maxdepth 1 -type f ! -name SHA256SUMS -print | sed 's|^\./||' | LC_ALL=C sort \
             | while IFS= read -r file; do shasum -a 256 "$file"; done) > build/release/SHA256SUMS
           cp build/release/SHA256SUMS build/release/assets/SHA256SUMS

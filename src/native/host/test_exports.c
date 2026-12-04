@@ -54,9 +54,12 @@ static const pp_test_layout_member_t k_log_line_members[] = {
 };
 
 static const pp_test_layout_member_t k_session_config_members[] = {
-    PP_MEMBER(pp_session_config_t, struct_size),   PP_MEMBER(pp_session_config_t, architecture),
-    PP_MEMBER(pp_session_config_t, prefix_folder), PP_MEMBER(pp_session_config_t, runtime_folder),
+    PP_MEMBER(pp_session_config_t, struct_size),
+    PP_MEMBER(pp_session_config_t, architecture),
+    PP_MEMBER(pp_session_config_t, prefix_folder),
+    PP_MEMBER(pp_session_config_t, runtime_folder),
     PP_MEMBER(pp_session_config_t, environment),
+    PP_MEMBER(pp_session_config_t, shader_cache_folder),
 };
 
 static const pp_test_layout_member_t k_process_config_members[] = {

@@ -63,6 +63,7 @@
     "gitleaks": "gitleaks (command-line tool)",
     "ios-workload-set": ".NET for iOS (dotnet/macios)",
     "llvm": "clang-format, clang-tidy",
+    "llvm-15": "LLVM 15.0.7 as a build tool",
     "llvm-mingw": "llvm-mingw",
     "lychee": "lychee",
     "macos-runner-image": "GitHub-hosted runner images (actions/runner-images)",

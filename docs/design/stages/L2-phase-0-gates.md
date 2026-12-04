@@ -42,14 +42,14 @@ Back to the [development plan](../development-plan.md).
 | S2.3.10 | QR code rendering | Small | Done | [#33](https://github.com/recelilious/Paneport/pull/33) | 2026-12-03 |
 | S2.3.11 | Secret-free logging | Small | Done | [#33](https://github.com/recelilious/Paneport/pull/33) | 2026-12-03 |
 | S2.3.12 | Steam service design document | Small | Done | [#33](https://github.com/recelilious/Paneport/pull/33) | 2026-12-03 |
-| M2.4 | Managed exception record | Medium | Blocked: the implementation starts after #24, #33 and #37 have merged, an order of work that recelilious chose. recelilious accepted the contract drafts and answered the seven questions of their review on 2026-11-27 | [#51](https://github.com/recelilious/Paneport/pull/51), [#52](https://github.com/recelilious/Paneport/pull/52), [#55](https://github.com/recelilious/Paneport/pull/55) | 2026-11-27 |
-| S2.4.1 | The record, its writer and its store | Small | Planned | | |
-| S2.4.2 | Dispatcher and thread entry points | Small | Planned | | |
-| S2.4.3 | Entry point at the native boundary, and startup | Small | Planned | | |
-| S2.4.4 | The host's record of an abort | Small | Planned | | |
-| S2.4.5 | The record on Diagnostics | Small | Planned | | |
-| S2.4.6 | Developer page of exception probes | Small | Planned | | |
-| S2.4.7 | Managed exception record design document | Small | In progress: in #52, which merges after #51 | [#52](https://github.com/recelilious/Paneport/pull/52) | 2026-11-27 |
+| M2.4 | Managed exception record | Medium | Done; the device check is not yet verified on device | [#51](https://github.com/recelilious/Paneport/pull/51), [#52](https://github.com/recelilious/Paneport/pull/52), [#55](https://github.com/recelilious/Paneport/pull/55), [#76](https://github.com/recelilious/Paneport/pull/76) | 2026-12-04 |
+| S2.4.1 | The record, its writer and its store | Small | Done | [#76](https://github.com/recelilious/Paneport/pull/76) | 2026-12-04 |
+| S2.4.2 | Dispatcher and thread entry points | Small | Done | [#76](https://github.com/recelilious/Paneport/pull/76) | 2026-12-04 |
+| S2.4.3 | Entry point at the native boundary, and startup | Small | Done | [#76](https://github.com/recelilious/Paneport/pull/76) | 2026-12-04 |
+| S2.4.4 | The host's record of an abort | Small | Done | [#76](https://github.com/recelilious/Paneport/pull/76) | 2026-12-04 |
+| S2.4.5 | The record on Diagnostics | Small | Done | [#76](https://github.com/recelilious/Paneport/pull/76) | 2026-12-04 |
+| S2.4.6 | Developer page of exception probes | Small | Done | [#76](https://github.com/recelilious/Paneport/pull/76) | 2026-12-04 |
+| S2.4.7 | Managed exception record design document | Small | Done | [#52](https://github.com/recelilious/Paneport/pull/52) | 2026-11-27 |
 | M2.5 | Simulator walk | Medium | Done | [#64](https://github.com/recelilious/Paneport/pull/64) | 2026-12-03 |
 | S2.5.1 | Simulator builds of the host and the test flavor | Small | Done | [#64](https://github.com/recelilious/Paneport/pull/64) | 2026-12-03 |
 | S2.5.2 | The page walk | Small | Done | [#64](https://github.com/recelilious/Paneport/pull/64) | 2026-12-03 |
@@ -740,6 +740,11 @@ The design's section 2 records the sweep's findings on exceptions that these not
 - **2026-11-27 (UTC), third session (the answers).** Through the coordinating session, recelilious accepted C-0005 1.1 and C-0010 1.3 and answered the seven questions of their review as recommended.
   - **Where the work is.** The contract pull request is [#55](https://github.com/recelilious/Paneport/pull/55). The design (#52) now states the seven choices and keeps only layout A on Diagnostics. This brief records the answers, drops the marks of scope that waited for them, and sets the status.
   - **Left.** Phase B, the implementation, starts after #24, #33 and #37 have merged; #44 has merged. Its first session sets S2.4.7 to Done once #52 has merged.
+- **2026-12-04 (UTC), fourth session (phase B, the implementation).** All four pull requests had merged, so the implementation started from `main` at `795414f`, in [#76](https://github.com/recelilious/Paneport/pull/76). S2.4.7 is Done with #52.
+  - **What it holds.** S2.4.1 to S2.4.6 as the design describes them. The type names that the design leaves open: `ManagedExceptionRecorder`, `ManagedExceptionRecordFile` and `ManagedExceptionEvents` in Paneport.Core, `DispatcherExceptionFilter` in Paneport.UI and `NativeBoundaryExceptions` in Paneport.iOS.
+  - **Checked here.** The Core and UI tests pass on Windows, among them a child process whose worker thread throws, and the trimmed test app publishes without warnings. The native cases, the iOS builds and the simulator walk run in CI.
+  - **What the headless platform showed.** It has no render thread: a visual's render runs on the UI thread inside the render timer's tick, and Avalonia catches its exception and logs it, so it reaches no entry point, as on the device's render thread.
+  - **Left.** The device check, optional and by recelilious: **not yet verified on device**.
 
 ## M2.5 Simulator walk
 

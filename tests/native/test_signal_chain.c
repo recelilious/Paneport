@@ -511,6 +511,111 @@ static void main_thread_overflow_reaches_runtime(void) {
     pp_check_child_end(s_program, "main_thread_overflow_to_crash_path", &expected);
 }
 
+// Child: abort() on the main thread, which has no mark. The runtime's saved action is the
+// last-resort handler, which the library installed when it was loaded, so the handler writes the
+// record and ends the child.
+static void child_abort_to_last_resort(const char *folder) {
+    pp_start_host(folder);
+    pp_write_planted(folder, NULL);
+    abort();
+}
+
+// Child: the same with the default action as the saved one.
+static void child_abort_default_action(const char *folder) {
+    set_default_action(SIGABRT);
+    pp_start_host(folder);
+    pp_write_planted(folder, NULL);
+    abort();
+}
+
+// Child: the stand-in's handler counts the SIGABRT and returns, without chaining, as a runtime
+// would that has nothing to do for it. The record that the dispatcher wrote first stays, because
+// abort() puts the default action back and raises the signal again, so the app ends all the same.
+static void child_abort_without_chain(const char *folder) {
+    pp_stand_in_install(&s_stand_in, stand_in_handler);
+    pp_start_host(folder);
+    pp_write_planted(folder, NULL);
+    abort();
+}
+
+// Faults on a page that nothing maps, which raises SIGSEGV on every system.
+static void fault_on_hole(const char *folder) {
+    unsigned char *pages = pp_map_pages(3U);
+    unsigned char *hole = pages + pp_test_page_size();
+    PP_CHECK_EQUAL(munmap(hole, pp_test_page_size()), 0);
+    pp_write_planted(folder, hole);
+    pp_signal_plant_read(hole);
+}
+
+// Child: a SIGSEGV with the default action ends the child with the message that every other
+// fault has, not the abort's.
+static void child_segv_default_action(const char *folder) {
+    set_default_action(SIGSEGV);
+    pp_start_host(folder);
+    fault_on_hole(folder);
+}
+
+// Child: the same through the last-resort handler.
+static void child_segv_last_resort(const char *folder) {
+    pp_start_host(folder);
+    fault_on_hole(folder);
+}
+
+// The record of an abort carries the abort's message, whichever way the child ends. The code of
+// an abort is that of a sent signal, which differs between systems, so it goes unchecked.
+static void abort_to_last_resort_ends_with_record(void) {
+    const pp_child_end_t expected = {
+        .ended_by = SIGABRT,
+        .signal = SIGABRT,
+        .role = PP_THREAD_ROLE_MAIN,
+        .message = PP_TEST_MESSAGE_ABORT,
+        .any_code = true,
+    };
+    pp_check_child_end(s_program, "abort_to_last_resort", &expected);
+}
+
+static void abort_default_action_ends_with_record(void) {
+    const pp_child_end_t expected = {
+        .ended_by = SIGABRT,
+        .signal = SIGABRT,
+        .role = PP_THREAD_ROLE_MAIN,
+        .message = PP_TEST_MESSAGE_ABORT,
+        .any_code = true,
+    };
+    pp_check_child_end(s_program, "abort_default_action", &expected);
+}
+
+static void abort_without_chain_keeps_first_record(void) {
+    const pp_child_end_t expected = {
+        .ended_by = SIGABRT,
+        .signal = SIGABRT,
+        .role = PP_THREAD_ROLE_MAIN,
+        .message = PP_TEST_MESSAGE_ABORT,
+        .any_code = true,
+    };
+    pp_check_child_end(s_program, "abort_without_chain", &expected);
+}
+
+static void segv_default_action_keeps_message(void) {
+    const pp_child_end_t expected = {
+        .ended_by = SIGSEGV,
+        .signal = SIGSEGV,
+        .role = PP_THREAD_ROLE_MAIN,
+        .message = PP_TEST_MESSAGE_DEFAULT,
+    };
+    pp_check_child_end(s_program, "segv_default_action", &expected);
+}
+
+static void segv_last_resort_keeps_message(void) {
+    const pp_child_end_t expected = {
+        .ended_by = SIGSEGV,
+        .signal = SIGSEGV,
+        .role = PP_THREAD_ROLE_MAIN,
+        .message = PP_TEST_MESSAGE_LAST_RESORT,
+    };
+    pp_check_child_end(s_program, "segv_last_resort", &expected);
+}
+
 int main(int argc, char **argv) {
     s_program = argv[0];
     static const pp_test_case_t cases[] = {
@@ -529,6 +634,11 @@ int main(int argc, char **argv) {
         {"main_thread_overflow_reaches_runtime", main_thread_overflow_reaches_runtime},
         {"busy_writer_keeps_first_record", busy_writer_keeps_first_record},
         {"stuck_writer_wait_is_bounded", stuck_writer_wait_is_bounded},
+        {"abort_to_last_resort_ends_with_record", abort_to_last_resort_ends_with_record},
+        {"abort_default_action_ends_with_record", abort_default_action_ends_with_record},
+        {"abort_without_chain_keeps_first_record", abort_without_chain_keeps_first_record},
+        {"segv_default_action_keeps_message", segv_default_action_keeps_message},
+        {"segv_last_resort_keeps_message", segv_last_resort_keeps_message},
     };
     static const pp_child_case_t children[] = {
         {"default_action", child_default_action},
@@ -541,6 +651,11 @@ int main(int argc, char **argv) {
         {"main_thread_overflow_to_crash_path", child_main_thread_overflow_to_crash_path},
         {"busy_writer", child_busy_writer},
         {"stuck_writer", child_stuck_writer},
+        {"abort_to_last_resort", child_abort_to_last_resort},
+        {"abort_default_action", child_abort_default_action},
+        {"abort_without_chain", child_abort_without_chain},
+        {"segv_default_action", child_segv_default_action},
+        {"segv_last_resort", child_segv_last_resort},
     };
     return pp_signal_test_main(argc, argv, cases, PP_CASE_COUNT(cases), children,
                                PP_CASE_COUNT(children));

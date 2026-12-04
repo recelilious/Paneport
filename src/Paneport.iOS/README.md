@@ -18,7 +18,7 @@ The iOS app head (C-0004 section 2): .NET for iOS on Mono (C-0010 section 1), bu
 | `RenderLoop.cs`, `IGameRenderer.cs` | The display-link loop that presents a renderer's frames on the game view's layer and feeds the frame statistics, and the interface of a renderer. Nothing Metal exists until a page attaches. |
 | `TouchReporter.cs` | Numbers each touch and reports it to one `ITouchObserver`, for both views. |
 | `DisplayColorSpace.cs` | The sRGB color space of both layers. |
-| `CompositionRoot.cs`, `AppComposition.cs` | The startup on the main thread and what it made: storage, log, crash record, Avalonia's platform, the call that turns off Mono's crash chaining, the native host, the JIT flow with the list of verified iOS builds, and the shell. |
+| `CompositionRoot.cs`, `AppComposition.cs` | The startup on the main thread and what it made: storage, log, crash records, the managed exception recorder and its entry points, Avalonia's platform, the call that turns off Mono's crash chaining, the native host, the JIT flow with the list of verified iOS builds, and the shell. |
 | `AppLifecycle.cs`, `DeveloperContext.cs` | The scene's returns to the foreground, after which the JIT flow has the host read the debugger flags and the Steam service logs on again; and what the composition root gives the device test flavor's developer menu, the prefix's folder and the prefix installer's run among it. |
 | `GameAdapters.cs` | The device's side of games: the host's session calls, the game screen, the present times, the end of the app, the folder picker, the share sheet and the free space ([session-flow.md](../../docs/design/session-flow.md) section 11). Not yet verified on device. |
 | `InteropNativeHost.cs` | Paneport.Core's `INativeHost` over the bindings of Paneport.Interop, the JIT group included. |
@@ -28,6 +28,7 @@ The iOS app head (C-0004 section 2): .NET for iOS on Mono (C-0010 section 1), bu
 | `BackupMarks.cs` | The backup marks of the storage folders. |
 | `DeviceInfo.cs` | The model identifier, the iOS version and build, and the thermal state. |
 | `BuildInfo.cs` | The build stamp of Diagnostics. |
+| `NativeBoundaryExceptions.cs` | The entry point of the managed exception record at the native boundary, which records what `ObjCRuntime.Runtime.MarshalManagedException` reports and leaves its mode as it is, and the key function that gives the recorder an `ObjCException`'s native handle ([managed-exception-record.md](../../docs/design/managed-exception-record.md) sections 3 and 4). |
 | `ContainerFolders.cs`, `ConsoleLog.cs` | The app container's root, and the log when the log file cannot be opened. |
 | `AppHead.props` | The build of the head, which the device test flavor in `tests/device` imports too: the target, the bundle identifier, the versions, the signing settings, the embedded host framework, the Wine runtime, the bundled `compat/ios-builds.json`, the build stamp and the references. |
 | `Info.plist` | The scene manifest, the launch screen, the device family, the orientations and the keys of C-0009 section 4. The build adds the bundle identifier, the name, the versions and the minimum iOS version. |

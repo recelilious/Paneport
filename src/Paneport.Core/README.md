@@ -17,10 +17,10 @@ The domain model, the view models, the settings, the compatibility database read
 | `Steam/` | The Steam service interface and the signed-out stub that the heads use until M2.3 |
 | `Settings/` | The app settings, the locales on offer, the settings store interface, and the settings file of the device |
 | `Security/` | The secret value type, whose text form is redacted, the saved sign-in, the token store interface, and the token store over a secure-item interface that the keychain implements on the device |
-| `Logging/` | The logging interface, and the log file of the device |
-| `Storage/` | The on-device storage layout of C-0004 section 4, its bootstrap with the backup marks, and the file-system interface with its System.IO implementation |
+| `Logging/` | The logging interface, the flushable log that the managed exception recorder uses, and the log file of the device |
+| `Storage/` | The on-device storage layout of C-0004 section 4, its bootstrap with the backup marks, and the file-system interface, with a synchronous write for code that runs as the app ends, and its System.IO implementation |
 | `Prefixes/` | The prefix installer: the template's version marker, the file operations behind an interface with a System.IO implementation, and the installer that copies the bundled template prefix on first launch and replaces part of it when a newer one ships |
-| `Diagnostics/` | What the Diagnostics page reads: the memory timeline, the crash record reader and store, the entitlement readers for the code signature and the profile, the build stamp, the device facts with the reading of the model identifier, and what became of the call that turns off Mono's crash chaining |
+| `Diagnostics/` | What the Diagnostics page reads: the memory timeline, the crash record reader and store, the managed exception record with its recorder, entry-point events and pairing with the host's record, the entitlement readers for the code signature and the profile, the build stamp, the device facts with the reading of the model identifier, and what became of the call that turns off Mono's crash chaining |
 | `Gates/` | The verdict of the signal gate, with the criteria of L2 step 13, the hang threshold and the heartbeat, and the record that keeps a run in a file |
 | `Display/` | The frame statistics of the render loop: the presented times, and their summary with the median and the 1% low; and the frame rates of a game's presents |
 | `Input/` | The touches of the game view and the overlay: their owner, phase and position, the observer interface, and the ledger that counts swallowed and lost touches; the seam to the input that goes to the game, and the controller combination of the in-game menu |

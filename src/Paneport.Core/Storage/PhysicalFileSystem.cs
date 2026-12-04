@@ -34,6 +34,15 @@ public sealed class PhysicalFileSystem : IFileSystem
     }
 
     /// <inheritdoc />
+    public void WriteAllBytes(string path, ReadOnlySpan<byte> bytes)
+    {
+        // No buffer, so that the bytes go to the file at once; the flush then reaches storage.
+        using var stream = new FileStream(path, FileMode.Create, FileAccess.Write, FileShare.None, 1, FileOptions.None);
+        stream.Write(bytes);
+        stream.Flush(flushToDisk: true);
+    }
+
+    /// <inheritdoc />
     public void ReplaceFile(string sourcePath, string destinationPath) =>
         File.Move(sourcePath, destinationPath, overwrite: true);
 

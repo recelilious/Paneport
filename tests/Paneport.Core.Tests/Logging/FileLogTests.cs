@@ -1,6 +1,7 @@
 // SPDX-FileCopyrightText: 2026 recelilious and the Paneport contributors
 // SPDX-License-Identifier: MIT
 
+using System.Collections.Concurrent;
 using Paneport.Core.Logging;
 using Paneport.Core.Tests.Compat;
 using Paneport.Tests.Fakes;
@@ -129,6 +130,88 @@ public sealed class FileLogTests
         release.SetResult();
         await log.Closed.WaitAsync(TimeSpan.FromSeconds(30), TestContext.Current.CancellationToken);
         log.Dispose();
+    }
+
+    [Fact]
+    public void TheBoundedFlushWritesTheQueuedLinesBeforeItReturns()
+    {
+        using var folder = new TemporaryFolder();
+        using var log = new FileLog(folder.Path, new FakeTimeProvider());
+        for (var line = 0; line < 200; line++)
+        {
+            log.Write(LogLevel.Information, "Run", $"line {line}");
+        }
+
+        Assert.True(log.Flush(TimeSpan.FromSeconds(30)));
+
+        // The file is read while the log still has it open, so the lines are on it already.
+        Assert.Equal(200, ReadWhileOpen(log.Path).Length);
+        Assert.True(log.Flush(TimeSpan.FromSeconds(30)));
+    }
+
+    [Fact]
+    public void TheBoundedFlushCoversTheCallersOwnLineWhileOtherThreadsWrite()
+    {
+        using var folder = new TemporaryFolder();
+        using var log = new FileLog(folder.Path, new FakeTimeProvider());
+        var missed = new ConcurrentBag<string>();
+        var writers = Enumerable.Range(0, 8).Select(thread => new Thread(() =>
+        {
+            for (var line = 0; line < 25; line++)
+            {
+                var mine = $" Thread{thread}: line {line}";
+                log.Write(LogLevel.Information, $"Thread{thread}", $"line {line}");
+                if (!log.Flush(TimeSpan.FromSeconds(30))
+                    || !ReadWhileOpen(log.Path).Any(written => written.EndsWith(mine, StringComparison.Ordinal)))
+                {
+                    missed.Add(mine);
+                }
+            }
+        })).ToList();
+        writers.ForEach(writer => writer.Start());
+        writers.ForEach(writer => writer.Join());
+
+        Assert.Empty(missed);
+    }
+
+    [Fact]
+    public void TheBoundedFlushReturnsFalseWithinItsBoundWhenTheWriterIsStuck()
+    {
+        using var folder = new TemporaryFolder();
+        var release = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var log = new FileLog(folder.Path, new FakeTimeProvider(), _ => new FailingStream(release.Task));
+        log.Write(LogLevel.Information, "Run", "a line that the stuck writer holds");
+
+        var watch = System.Diagnostics.Stopwatch.StartNew();
+        var flushed = log.Flush(TimeSpan.FromMilliseconds(200));
+        watch.Stop();
+
+        Assert.False(flushed);
+        Assert.InRange(watch.Elapsed, TimeSpan.FromMilliseconds(150), TimeSpan.FromSeconds(10));
+        release.SetResult();
+        log.Dispose();
+    }
+
+    [Fact]
+    public void TheBoundedFlushReturnsFalseAtOnceWhenTheLogStopped()
+    {
+        using var folder = new TemporaryFolder();
+        var log = new FileLog(folder.Path, new FakeTimeProvider());
+        log.Write(LogLevel.Information, "Run", "a line");
+        log.Dispose();
+
+        var watch = System.Diagnostics.Stopwatch.StartNew();
+        var flushed = log.Flush(TimeSpan.FromSeconds(30));
+
+        Assert.False(flushed);
+        Assert.True(watch.Elapsed < TimeSpan.FromSeconds(5));
+    }
+
+    private static string[] ReadWhileOpen(string path)
+    {
+        using var stream = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite);
+        using var reader = new StreamReader(stream);
+        return reader.ReadToEnd().Split('\n', StringSplitOptions.RemoveEmptyEntries);
     }
 
     // A stream that accepts nothing, as a file on a full device does. With a release, a write

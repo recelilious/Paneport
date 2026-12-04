@@ -87,7 +87,7 @@ Before it asks for JIT, the controller sets the pool size to the title's `jitPoo
 
 Once the session has ended, whether the game quit, exited or crashed, a prompt covers the whole shell. It shows how the session ended and one button, which ends the process with `Environment.Exit(0)`, because iOS has no call for it. What the app keeps is on disk by then: each log line and each tick of the session record is written as it comes. Behind the prompt no launch is offered: `CanLaunch` is false for the rest of the run.
 
-**The crash notice.** When the previous launch left a crash record (C-0005 section 2), the Library says so once. `crash-record.noticed` beside the record holds the SHA-256 of the record that was announced, so a later launch does not repeat it. The record stays on Diagnostics until the user dismisses it.
+**The crash notice.** When the previous launch left a crash record (C-0005 section 2), the host's record or the [managed exception record](managed-exception-record.md), the Library says so once. `crash-record.noticed` beside the records holds the SHA-256 of the announced records' bytes, so a later launch does not repeat it. The records stay on Diagnostics until the user dismisses them.
 
 ## 4. The session configuration
 

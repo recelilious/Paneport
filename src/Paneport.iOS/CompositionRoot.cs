@@ -29,9 +29,11 @@ namespace Paneport.IOS;
 
 // Wires the iOS head by hand, at launch, on the main thread (ios-app-head.md section 3): the
 // storage folders and the log first, so that every later step can log; the previous run's crash
-// record; Avalonia's platform, without its app delegate or scene delegate; the call that turns
-// off Mono's crash chaining; then the native host, whose interface version is checked before
-// pp_init, which installs the signal dispatcher; and the shell over the device's services.
+// records; the recorder of unhandled managed exceptions with the entry points that need no
+// platform; Avalonia's platform, without its app delegate or scene delegate, and then the
+// dispatcher's entry point; the call that turns off Mono's crash chaining; then the native host,
+// whose interface version is checked before pp_init, which installs the signal dispatcher; and the
+// shell over the device's services.
 // The device test flavor adds its developer menu through AddDeveloperMenu, which only its own
 // sources implement (tests/device).
 internal static partial class CompositionRoot
@@ -69,9 +71,27 @@ internal static partial class CompositionRoot
         var crashRecords = new CrashRecordStore(crashFolder, files, log);
         crashRecords.ReadAtLaunchAsync(CancellationToken.None).GetAwaiter().GetResult();
 
+        // The record of an unhandled managed exception (managed-exception-record.md section 3). It
+        // comes after the previous run's records are read, so that it never touches them, and before
+        // anything that can throw on a thread of its own. The build stamp is read once, for the record
+        // and for Diagnostics. The key function lets the recorder see that the Objective-C exception
+        // of a round trip is the one it has already recorded. The entry points only record: none
+        // marks an exception handled or changes the runtime's mode, so the app still ends. They stay
+        // installed for the life of the process, so their subscriptions are not kept.
+        var build = BuildInfo.Read();
+        var recorder = new ManagedExceptionRecorder(
+            crashFolder, files, log, build, TimeProvider.System, NativeBoundaryExceptions.KeyOf);
+        ManagedExceptionEvents.Install(recorder, log);
+        NativeBoundaryExceptions.Install(recorder);
+
         // Avalonia's platform starts without a lifetime: the root view controller hosts the
         // shell's AvaloniaView itself, so no app delegate or scene delegate of Avalonia's is used.
         AppBuilder.Configure<App>().UseiOS().SetupWithoutStarting();
+
+        // The dispatcher exists once the platform has started. Its filter sees the exceptions of
+        // posted work and of input before they reach native code; the filter leaves RequestCatch
+        // alone, so the dispatcher never catches them.
+        DispatcherExceptionFilter.Install(Dispatcher.UIThread, recorder);
 
         // C-0005 section 4 turns Mono's crash chaining off. Mono then chains a fault in native
         // code, or on a thread it does not know, to the handler it found when it started, the
@@ -108,7 +128,7 @@ internal static partial class CompositionRoot
         var memory = new MemoryMonitor(host, device, TimeProvider.System, log);
         var entitlements = EntitlementReport.Read(OpenExecutable, ReadEmbeddedProfile, log);
         var diagnostics = new DiagnosticsSources(
-            memory, device, BuildInfo.Read(), entitlements, crashRecords, storage.Inspect, crashChaining);
+            memory, device, build, entitlements, crashRecords, storage.Inspect, crashChaining);
         // The list of verified iOS builds ships in the bundle as compat/ios-builds.json (C-0006 section 6);
         // a missing or unreadable one counts as empty. The bundle identifier is null only if the system
         // gives none, which makes Enable JIT fail without ending startup.

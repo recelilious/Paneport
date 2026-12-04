@@ -1,0 +1,48 @@
+// SPDX-FileCopyrightText: 2026 recelilious and the Paneport contributors
+// SPDX-License-Identifier: MIT
+
+namespace Paneport.Core.Input;
+
+/// <summary>
+/// What the in-game menu asks of the input that goes to the game (docs/design/session-flow.md
+/// section 5). The input layer of M6.1 implements it; until then the app has nothing to hold back.
+/// </summary>
+public interface IGameInput
+{
+    /// <summary>Raised on the UI thread when a controller asks for the menu.</summary>
+    event EventHandler? MenuRequested;
+
+    /// <summary>Gets or sets whether the input is held back from the game.</summary>
+    bool IsBlocked { get; set; }
+
+    /// <summary>Gets whether there is an on-screen gamepad to show.</summary>
+    bool HasOnScreenGamepad { get; }
+
+    /// <summary>Gets or sets whether the on-screen gamepad is shown.</summary>
+    bool ShowsOnScreenGamepad { get; set; }
+}
+
+/// <summary>The input of a build that sends none to the game yet.</summary>
+public sealed class NoGameInput : IGameInput
+{
+    /// <inheritdoc/>
+    public event EventHandler? MenuRequested
+    {
+        add
+        {
+        }
+
+        remove
+        {
+        }
+    }
+
+    /// <inheritdoc/>
+    public bool IsBlocked { get; set; }
+
+    /// <inheritdoc/>
+    public bool HasOnScreenGamepad => false;
+
+    /// <inheritdoc/>
+    public bool ShowsOnScreenGamepad { get; set; }
+}

@@ -1,6 +1,7 @@
 // SPDX-FileCopyrightText: 2026 recelilious and the Paneport contributors
 // SPDX-License-Identifier: MIT
 
+using System.Security.Cryptography;
 using Paneport.Core.Logging;
 using Paneport.Core.Storage;
 
@@ -27,6 +28,7 @@ public sealed class CrashRecordStore
     private readonly IFileSystem _files;
     private readonly ILog _log;
     private readonly string _path;
+    private readonly string _noticedPath;
     private byte[]? _launchBytes;
 
     /// <summary>Creates the store for a crash record folder.</summary>
@@ -41,6 +43,60 @@ public sealed class CrashRecordStore
         _files = files;
         _log = log;
         _path = Path.Combine(folder, FileName);
+        _noticedPath = Path.Combine(folder, NoticedFileName);
+    }
+
+    /// <summary>The file that keeps which record the user was told of: its SHA-256.</summary>
+    public const string NoticedFileName = "crash-record.noticed";
+
+    /// <summary>
+    /// Gets whether the app still owes the user the word that the previous launch left a crash
+    /// record: there is one that no launch has shown yet.
+    /// </summary>
+    public bool NoticeDue { get; private set; }
+
+    /// <summary>
+    /// Notes that the user was told of the record, so that no later launch says it again. The record
+    /// itself stays on Diagnostics until it is dismissed.
+    /// </summary>
+    /// <param name="cancellationToken">Cancels the write.</param>
+    /// <returns>A task that completes once it is noted.</returns>
+    public async Task MarkNoticedAsync(CancellationToken cancellationToken)
+    {
+        if (!NoticeDue)
+        {
+            return;
+        }
+
+        NoticeDue = false;
+        if (_launchBytes is null)
+        {
+            return;
+        }
+
+        try
+        {
+            await _files.WriteAllBytesAsync(_noticedPath, SHA256.HashData(_launchBytes), cancellationToken).ConfigureAwait(false);
+        }
+        catch (Exception exception) when (exception is not OperationCanceledException)
+        {
+            _log.Write(LogLevel.Warning, LogSource, $"Noting the crash notice failed with {exception.GetType().Name}.");
+        }
+    }
+
+    private async Task<bool> WasNoticedAsync(byte[] record, CancellationToken cancellationToken)
+    {
+        try
+        {
+            return _files.FileExists(_noticedPath)
+                && (await _files.ReadAllBytesAsync(_noticedPath, cancellationToken).ConfigureAwait(false))
+                    .AsSpan().SequenceEqual(SHA256.HashData(record));
+        }
+        catch (Exception exception) when (exception is not OperationCanceledException)
+        {
+            _log.Write(LogLevel.Warning, LogSource, $"Reading the crash notice's mark failed with {exception.GetType().Name}.");
+            return false;
+        }
     }
 
     /// <summary>Gets what the launch found, or <see cref="CrashRecordReading.None"/> once dismissed.</summary>
@@ -69,6 +125,8 @@ public sealed class CrashRecordStore
         }
 
         Current = CrashRecordReader.Parse(_launchBytes);
+        NoticeDue = Current.Status != CrashRecordStatus.None
+            && !await WasNoticedAsync(_launchBytes, cancellationToken).ConfigureAwait(false);
         if (Current.Status == CrashRecordStatus.Malformed)
         {
             _log.Write(LogLevel.Warning, LogSource, $"The crash record is malformed: {Current.Problem}");
@@ -117,6 +175,7 @@ public sealed class CrashRecordStore
         }
 
         _launchBytes = null;
+        NoticeDue = false;
         Current = CrashRecordReading.None;
     }
 }

@@ -1,9 +1,11 @@
 // SPDX-FileCopyrightText: 2026 recelilious and the Paneport contributors
 // SPDX-License-Identifier: MIT
 
+using System.ComponentModel;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
 using Paneport.Core.Logging;
+using Paneport.Core.Sessions;
 
 namespace Paneport.Core.ViewModels;
 
@@ -49,10 +51,21 @@ public sealed partial class ShellViewModel : ObservableObject, INavigator
             : [new(ShellSection.Library), new(ShellSection.Settings), new(ShellSection.Diagnostics), new(ShellSection.Developer)];
         MarkSection(ShellSection.Library);
         CurrentPage = CreatePage(ShellSection.Library);
+        if (services.Games is { } games)
+        {
+            // The shell lives as long as the run, as the controller does.
+            games.Controller.PropertyChanged += OnLaunchChanged;
+        }
     }
 
     /// <summary>Gets the entries of the navigation bar, one per section, in order.</summary>
     public IReadOnlyList<NavigationEntry> Sections { get; }
+
+    /// <summary>
+    /// Gets the prompt that covers the shell after the session of this run, or null before it ends.
+    /// </summary>
+    [ObservableProperty]
+    public partial RelaunchViewModel? Relaunch { get; private set; }
 
     /// <summary>Gets the section that the navigation bar marks: the last one opened.</summary>
     [ObservableProperty]
@@ -73,6 +86,18 @@ public sealed partial class ShellViewModel : ObservableObject, INavigator
         ArgumentNullException.ThrowIfNull(page);
         _backStack.Push(CurrentPage);
         return ShowAsync(page, cancellationToken);
+    }
+
+    // Once the session of this run has ended, the relaunch prompt covers the shell (decision D9).
+    private void OnLaunchChanged(object? sender, PropertyChangedEventArgs change)
+    {
+        if (change.PropertyName == nameof(GameSessionController.Phase)
+            && _services.Games is { } games
+            && games.Controller.Phase == GameLaunchPhase.Ended)
+        {
+            Relaunch = new RelaunchViewModel(games.Controller.Message, games.Exit);
+            _services.Log.Write(LogLevel.Information, nameof(ShellViewModel), "Showed the relaunch prompt.");
+        }
     }
 
     /// <summary>Loads the page that the shell starts on.</summary>
@@ -158,9 +183,13 @@ public sealed partial class ShellViewModel : ObservableObject, INavigator
         }
     }
 
+    private JitSetupViewModel CreateJitSetup() =>
+        new(_services.Jit, _services.Diagnostics.Device, _services.Diagnostics.Memory, _services.Log);
+
     private PageViewModel CreatePage(ShellSection section) => section switch
     {
-        ShellSection.Library => new LibraryViewModel(_services.Library, this, _services.Log),
+        ShellSection.Library => new LibraryViewModel(
+            _services.Library, this, _services.Log, _services.Games, _services.Diagnostics.CrashRecords, CreateJitSetup),
         ShellSection.Settings => new SettingsViewModel(
             _services.Settings, _services.Steam, _services.Jit, _services.Diagnostics, this, _services.Log),
         ShellSection.Diagnostics => new DiagnosticsViewModel(_services.Host, _services.Diagnostics, _services.Log),

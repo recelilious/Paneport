@@ -75,13 +75,14 @@ static void put_le(unsigned char *record, size_t offset, size_t size, uint64_t v
     }
 }
 
-// A record of a SIGILL on a guest thread, laid out as native-host.md section 8 has it.
+// A record of a SIGILL on a guest thread, laid out as native-host.md section 8 has version 2,
+// whose fault came inside the guest handler, which a SIGSEGV had opened.
 static void plant_record(unsigned char *record) {
     memset(record, 0, PP_CRASH_COPY_RECORD_SIZE);
     static const unsigned char magic[] = {0x50, 0x50, 0x43, 0x52};
     memcpy(record, magic, sizeof magic);
-    put_le(record, 4U, 2U, 1U);
-    put_le(record, 6U, 2U, 128U);
+    put_le(record, 4U, 2U, 2U);
+    put_le(record, 6U, 2U, 160U);
     put_le(record, 8U, 8U, UINT64_C(1700000000));
     put_le(record, 16U, 4U, 5U);
     put_le(record, 20U, 4U, 4U);
@@ -91,6 +92,33 @@ static void plant_record(unsigned char *record) {
     put_le(record, 40U, 8U, UINT64_C(0x0000000104460abc));
     static const char message[] = "fault in the guest";
     memcpy(record + 64U, message, sizeof message);
+    put_le(record, 128U, 8U, UINT64_C(0x0000000104460a00));
+    put_le(record, 136U, 4U, 11U);
+    put_le(record, 140U, 4U, 2U);
+    put_le(record, 144U, 8U, UINT64_C(0x0000000000000108));
+    put_le(record, 152U, 8U, UINT64_C(0x0000000300001000));
+}
+
+// The same record as version 1 wrote it: 128 bytes, without the link register and first fault.
+static void plant_record_version_1(unsigned char *record) {
+    plant_record(record);
+    put_le(record, 4U, 2U, 1U);
+    put_le(record, 6U, 2U, 128U);
+}
+
+// Collects the record of the given bytes as run 1 and reads its summary into text.
+static void summarize(const unsigned char *bytes, size_t length, char *text, size_t size) {
+    char folder[PATH_MAX];
+    make_folder(folder, sizeof folder);
+    write_bytes(folder, "crash-record.bin", bytes, length);
+    bool found = false;
+    char name[PP_CRASH_COPY_NAME_SIZE];
+    char error[256];
+    PP_CHECK(pp_crash_copy_collect(folder, 1U, &found, name, sizeof name, error, sizeof error));
+    PP_CHECK(found);
+    memset(text, 0, size);
+    (void)read_all(folder, "crash-record-run1.txt", (unsigned char *)text, size - 1U);
+    remove_folder(folder);
 }
 
 static void record_kept_with_run_number(void) {
@@ -115,27 +143,63 @@ static void record_kept_with_run_number(void) {
 }
 
 static void summary_decoded(void) {
-    char folder[PATH_MAX];
-    make_folder(folder, sizeof folder);
     unsigned char record[PP_CRASH_COPY_RECORD_SIZE];
     plant_record(record);
-    write_bytes(folder, "crash-record.bin", record, sizeof record);
-    bool found = false;
-    char name[PP_CRASH_COPY_NAME_SIZE];
-    char error[256];
-    PP_CHECK(pp_crash_copy_collect(folder, 1U, &found, name, sizeof name, error, sizeof error));
-    unsigned char text[1024];
-    (void)read_all(folder, "crash-record-run1.txt", text, sizeof text);
-    const char *summary = (const char *)text;
-    PP_CHECK(strstr(summary, "signal: 4 (SIGILL)\n") != NULL);
-    PP_CHECK(strstr(summary, "code: 1\n") != NULL);
-    PP_CHECK(strstr(summary, "thread role: 3 (guest thread)\n") != NULL);
-    PP_CHECK(strstr(summary, "fault address: 0x1122334455667788\n") != NULL);
-    PP_CHECK(strstr(summary, "program counter: 0x0000000104460abc\n") != NULL);
-    PP_CHECK(strstr(summary, "time: 1700000000 s and 5 ns") != NULL);
-    PP_CHECK(strstr(summary, "test record: no\n") != NULL);
-    PP_CHECK(strstr(summary, "message: fault in the guest\n") != NULL);
-    remove_folder(folder);
+    char text[1024];
+    summarize(record, sizeof record, text, sizeof text);
+    PP_CHECK(strstr(text, "version: 2\n") != NULL);
+    PP_CHECK(strstr(text, "signal: 4 (SIGILL)\n") != NULL);
+    PP_CHECK(strstr(text, "code: 1\n") != NULL);
+    PP_CHECK(strstr(text, "thread role: 3 (guest thread)\n") != NULL);
+    PP_CHECK(strstr(text, "fault address: 0x1122334455667788\n") != NULL);
+    PP_CHECK(strstr(text, "program counter: 0x0000000104460abc\n") != NULL);
+    PP_CHECK(strstr(text, "time: 1700000000 s and 5 ns") != NULL);
+    PP_CHECK(strstr(text, "test record: no\n") != NULL);
+    PP_CHECK(strstr(text, "message: fault in the guest\n") != NULL);
+    PP_CHECK(strstr(text, "link register: 0x0000000104460a00\n") != NULL);
+    PP_CHECK(strstr(text, "first fault signal: 11 (SIGSEGV)\n") != NULL);
+    PP_CHECK(strstr(text, "first fault code: 2\n") != NULL);
+    PP_CHECK(strstr(text, "first fault address: 0x0000000000000108\n") != NULL);
+    PP_CHECK(strstr(text, "first fault program counter: 0x0000000300001000\n") != NULL);
+}
+
+// A record of version 2 whose fault did not come inside a handler names no first fault.
+static void summary_without_first_fault(void) {
+    unsigned char record[PP_CRASH_COPY_RECORD_SIZE];
+    plant_record(record);
+    memset(record + 136U, 0, 24U);
+    char text[1024];
+    summarize(record, sizeof record, text, sizeof text);
+    PP_CHECK(strstr(text, "link register: 0x0000000104460a00\n") != NULL);
+    PP_CHECK(strstr(text, "first fault: none\n") != NULL);
+    PP_CHECK(strstr(text, "first fault signal") == NULL);
+}
+
+// A record of version 1, from a build before version 2, still reads, without the new fields.
+static void summary_of_version_1(void) {
+    unsigned char record[PP_CRASH_COPY_RECORD_SIZE];
+    plant_record_version_1(record);
+    char text[1024];
+    summarize(record, PP_CRASH_COPY_RECORD_SIZE_V1, text, sizeof text);
+    PP_CHECK(strstr(text, "version: 1\n") != NULL);
+    PP_CHECK(strstr(text, "signal: 4 (SIGILL)\n") != NULL);
+    PP_CHECK(strstr(text, "message: fault in the guest\n") != NULL);
+    PP_CHECK(strstr(text, "link register") == NULL);
+    PP_CHECK(strstr(text, "first fault") == NULL);
+}
+
+// A version whose size is not the file's, and an unknown version, are named, not decoded.
+static void summary_of_mismatched_version(void) {
+    unsigned char record[PP_CRASH_COPY_RECORD_SIZE];
+    plant_record_version_1(record);
+    char text[1024];
+    summarize(record, sizeof record, text, sizeof text);
+    PP_CHECK_TEXT(text,
+                  "The record of version 1 has 160 bytes and names a size of 128, not 128.\n");
+    plant_record(record);
+    put_le(record, 4U, 2U, 3U);
+    summarize(record, sizeof record, text, sizeof text);
+    PP_CHECK_TEXT(text, "The record has version 3, not 1 or 2.\n");
 }
 
 static void stale_record_cleared(void) {
@@ -190,7 +254,7 @@ static void odd_sized_record_kept(void) {
     PP_CHECK(memcmp(kept, bytes, sizeof bytes) == 0);
     unsigned char text[256];
     (void)read_all(folder, "crash-record-run1.txt", text, sizeof text);
-    PP_CHECK_TEXT((const char *)text, "The record has 300 bytes, not 128.\n");
+    PP_CHECK_TEXT((const char *)text, "The record has 300 bytes, not 128 or 160.\n");
     remove_folder(folder);
 }
 
@@ -198,6 +262,9 @@ int main(int argc, char **argv) {
     static const pp_test_case_t cases[] = {
         {"record_kept_with_run_number", record_kept_with_run_number},
         {"summary_decoded", summary_decoded},
+        {"summary_without_first_fault", summary_without_first_fault},
+        {"summary_of_version_1", summary_of_version_1},
+        {"summary_of_mismatched_version", summary_of_mismatched_version},
         {"stale_record_cleared", stale_record_cleared},
         {"no_record_no_file", no_record_no_file},
         {"odd_sized_record_kept", odd_sized_record_kept},

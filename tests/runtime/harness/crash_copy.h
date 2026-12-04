@@ -19,8 +19,12 @@
 #define PP_CRASH_COPY_SOURCE_NAME "crash-record.bin"
 #define PP_CRASH_COPY_TEMPORARY_NAME "crash-record.tmp"
 
-// The size of a record, and the size of the longest name that pp_crash_copy_collect makes.
-#define PP_CRASH_COPY_RECORD_SIZE 128U
+// The size of a record of version 2, which the host writes, and of version 1, which the summary
+// still reads; where the message ends in both; and the size of the longest name that
+// pp_crash_copy_collect makes.
+#define PP_CRASH_COPY_RECORD_SIZE 160U
+#define PP_CRASH_COPY_RECORD_SIZE_V1 128U
+#define PP_CRASH_COPY_MESSAGE_END 128U
 #define PP_CRASH_COPY_NAME_SIZE 48U
 
 // Removes the record and its temporary file from folder. Returns false, with a message in error,
@@ -34,7 +38,8 @@ bool pp_crash_copy_clear(const char *folder, char *error, size_t error_size);
 bool pp_crash_copy_collect(const char *folder, unsigned run, bool *found, char *name,
                            size_t name_size, char *error, size_t error_size);
 
-// Describes the bytes of a record in one line per field, as the layout of section 8 reads it;
+// Describes the bytes of a record of version 1 or 2 in one line per field, as the layout of
+// section 8 reads it, with the link register and the first fault of version 2;
 // bytes of another size or without the magic are named as such. Writes at most size bytes,
 // including the NUL.
 void pp_crash_copy_describe(const unsigned char *bytes, size_t length, char *text, size_t size);

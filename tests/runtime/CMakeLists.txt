@@ -86,7 +86,8 @@ if(PANEPORT_TESTS)
         signal_reported output_cut_at_the_limit errors_keep_their_tail errors_cut_on_the_last_read
         leftover_does_not_hold missing_program)
     paneport_harness_test(test_crash_copy CASES
-        record_kept_with_run_number summary_decoded stale_record_cleared no_record_no_file
+        record_kept_with_run_number summary_decoded summary_without_first_fault summary_of_version_1
+        summary_of_mismatched_version stale_record_cleared no_record_no_file
         odd_sized_record_kept)
     paneport_harness_test(test_files CASES cases_are_valid expected_outputs_are_valid)
     target_compile_definitions(test_files PRIVATE

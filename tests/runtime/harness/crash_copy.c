@@ -88,23 +88,73 @@ static const char *role_name(uint32_t role) {
     }
 }
 
+// The record's size for its version: 128 bytes for version 1, 160 for version 2; 0 for another.
+static size_t size_of_version(uint64_t version) {
+    if (version == 1U) {
+        return PP_CRASH_COPY_RECORD_SIZE_V1;
+    }
+    if (version == 2U) {
+        return PP_CRASH_COPY_RECORD_SIZE;
+    }
+    return 0U;
+}
+
+// Appends what version 2 adds: the link register and the fault that the guest or probe handler
+// was called for when the record's fault came inside it, or none.
+static void describe_version_2(const unsigned char *bytes, char *text, size_t size) {
+    const size_t used = strlen(text);
+    if (used >= size) {
+        return;
+    }
+    const int first = (int)(int32_t)read_le(bytes, 136U, 4U);
+    if (first == 0) {
+        (void)snprintf(text + used, size - used,
+                       "link register: 0x%016" PRIx64 "\n"
+                       "first fault: none\n",
+                       read_le(bytes, 128U, 8U));
+        return;
+    }
+    (void)snprintf(text + used, size - used,
+                   "link register: 0x%016" PRIx64 "\n"
+                   "first fault signal: %d (%s)\n"
+                   "first fault code: %d\n"
+                   "first fault address: 0x%016" PRIx64 "\n"
+                   "first fault program counter: 0x%016" PRIx64 "\n",
+                   read_le(bytes, 128U, 8U), first, signal_name(first),
+                   (int)(int32_t)read_le(bytes, 140U, 4U), read_le(bytes, 144U, 8U),
+                   read_le(bytes, 152U, 8U));
+}
+
 void pp_crash_copy_describe(const unsigned char *bytes, size_t length, char *text, size_t size) {
-    if (length != PP_CRASH_COPY_RECORD_SIZE) {
-        (void)snprintf(text, size, "The record has %zu bytes, not %u.\n", length,
-                       PP_CRASH_COPY_RECORD_SIZE);
+    if (length != PP_CRASH_COPY_RECORD_SIZE_V1 && length != PP_CRASH_COPY_RECORD_SIZE) {
+        (void)snprintf(text, size, "The record has %zu bytes, not %u or %u.\n", length,
+                       PP_CRASH_COPY_RECORD_SIZE_V1, PP_CRASH_COPY_RECORD_SIZE);
         return;
     }
     if (memcmp(bytes, "PPCR", 4U) != 0) {
         (void)snprintf(text, size, "The record does not start with the magic PPCR.\n");
         return;
     }
+    const uint64_t version = read_le(bytes, 4U, 2U);
+    const size_t expected = size_of_version(version);
+    if (expected == 0U) {
+        (void)snprintf(text, size, "The record has version %" PRIu64 ", not 1 or 2.\n", version);
+        return;
+    }
+    if (length != expected || read_le(bytes, 6U, 2U) != expected) {
+        (void)snprintf(text, size,
+                       "The record of version %" PRIu64
+                       " has %zu bytes and names a size of %" PRIu64 ", not %zu.\n",
+                       version, length, read_le(bytes, 6U, 2U), expected);
+        return;
+    }
     const int number = (int)(int32_t)read_le(bytes, 20U, 4U);
     const int code = (int)(int32_t)read_le(bytes, 24U, 4U);
     const uint32_t role = (uint32_t)read_le(bytes, 28U, 4U);
-    char message[PP_CRASH_COPY_RECORD_SIZE];
+    char message[PP_CRASH_COPY_MESSAGE_END];
     size_t used = 0;
     // The message is text that a fault wrote: only printable ASCII goes into the summary.
-    for (size_t index = 64U; index < PP_CRASH_COPY_RECORD_SIZE && bytes[index] != 0U; index++) {
+    for (size_t index = 64U; index < PP_CRASH_COPY_MESSAGE_END && bytes[index] != 0U; index++) {
         message[used] = '.';
         if (bytes[index] >= 0x20U && bytes[index] < 0x7FU) {
             message[used] = (char)bytes[index];
@@ -122,10 +172,12 @@ void pp_crash_copy_describe(const unsigned char *bytes, size_t length, char *tex
                    "program counter: 0x%016" PRIx64 "\n"
                    "test record: %s\n"
                    "message: %s\n",
-                   read_le(bytes, 4U, 2U), (int64_t)read_le(bytes, 8U, 8U), read_le(bytes, 16U, 4U),
-                   number, signal_name(number), code, role, role_name(role),
-                   read_le(bytes, 32U, 8U), read_le(bytes, 40U, 8U),
-                   (bytes[48] & 1U) != 0U ? "yes" : "no", message);
+                   version, (int64_t)read_le(bytes, 8U, 8U), read_le(bytes, 16U, 4U), number,
+                   signal_name(number), code, role, role_name(role), read_le(bytes, 32U, 8U),
+                   read_le(bytes, 40U, 8U), (bytes[48] & 1U) != 0U ? "yes" : "no", message);
+    if (version == 2U) {
+        describe_version_2(bytes, text, size);
+    }
 }
 
 // Reads the file's first size bytes, and its whole size. Returns false when it cannot.
@@ -188,7 +240,7 @@ bool pp_crash_copy_collect(const char *folder, unsigned run, bool *found, char *
     }
     *found = true;
     (void)snprintf(name, name_size, "%s", kept);
-    char text[768];
+    char text[1024];
     if (readable) {
         pp_crash_copy_describe(head, full_length, text, sizeof text);
     } else {

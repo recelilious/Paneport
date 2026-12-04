@@ -208,18 +208,30 @@ static void wait_for_writer(void) {
 // record, this fault waits for it and writes none of its own, which keeps that record for now.
 // A later write may still replace it: when the runtime chains this fault to the last-resort
 // handler, that handler writes the record of this fault, after a second wait if the writer is
-// busy again (signals.md section 3).
+// busy again (signals.md section 3). first is the slot of a thread whose fault came inside its
+// guest or probe handler, whose first fault the record names too, or NULL.
 static void write_record(int signal_number, const siginfo_t *info, const void *context,
-                         uint32_t mark, const char *message) {
-    const pp_crash_info_t crash = {
+                         uint32_t mark, const char *message, const pp_signal_thread_slot_t *first) {
+    pp_crash_info_t crash = {
         .signal = signal_number,
         .code = info != NULL ? info->si_code : 0,
         .fault_address = fault_address(info),
         .program_counter = pp_signal_context_pc(context),
+        .link_register = pp_signal_context_lr(context),
         .thread_role = thread_role(mark),
         .is_test = 0U,
         .message = message,
     };
+    if (first != NULL) {
+        // The handler of this thread stored them before it set in_handler (to_guest).
+        atomic_signal_fence(memory_order_acquire);
+        crash.first_signal = atomic_load_explicit(&first->first_signal, memory_order_relaxed);
+        crash.first_code = atomic_load_explicit(&first->first_code, memory_order_relaxed);
+        crash.first_fault_address =
+            atomic_load_explicit(&first->first_fault_address, memory_order_relaxed);
+        crash.first_program_counter =
+            atomic_load_explicit(&first->first_program_counter, memory_order_relaxed);
+    }
     if (pp_crash_record_write(&crash) == PP_E_BUSY) {
         wait_for_writer();
     }
@@ -228,10 +240,11 @@ static void write_record(int signal_number, const siginfo_t *info, const void *c
 // Writes the crash record and ends the app by the same signal: the default action comes back,
 // and the signal, raised again, is delivered with it at once, because the dispatcher's action
 // leaves it unblocked, or once a handler that blocks it returns (C-0005 section 2). A second
-// fault while the first record is written waits for it and ends the app too.
+// fault while the first record is written waits for it and ends the app too. first is as for
+// write_record.
 static void end_app(int signal_number, const siginfo_t *info, const void *context, uint32_t mark,
-                    const char *message) {
-    write_record(signal_number, info, context, mark, message);
+                    const char *message, const pp_signal_thread_slot_t *first) {
+    write_record(signal_number, info, context, mark, message, first);
 
     struct sigaction action;
     (void)memset(&action, 0, sizeof action);
@@ -295,6 +308,13 @@ static void to_guest(uint32_t route, pp_signal_thread_slot_t *own, int signal_nu
         inside = PP_SIGNAL_IN_PROBE;
     }
     if (own != NULL) {
+        // The fault that opens the handler, for the record of a fault inside it.
+        atomic_store_explicit(&own->first_signal, fault.signal, memory_order_relaxed);
+        atomic_store_explicit(&own->first_code, fault.code, memory_order_relaxed);
+        atomic_store_explicit(&own->first_fault_address, fault.fault_address, memory_order_relaxed);
+        atomic_store_explicit(&own->first_program_counter, fault.program_counter,
+                              memory_order_relaxed);
+        atomic_signal_fence(memory_order_release);
         atomic_store_explicit(&own->in_handler, inside, memory_order_relaxed);
     }
     const uint32_t result = call_handler(slot, &fault);
@@ -306,7 +326,7 @@ static void to_guest(uint32_t route, pp_signal_thread_slot_t *own, int signal_nu
         return;
     }
     (void)atomic_fetch_add_explicit(declined, 1U, memory_order_relaxed);
-    end_app(signal_number, info, context, mark, message);
+    end_app(signal_number, info, context, mark, message, NULL);
 }
 
 // Whether a fault lies just below the calling thread's stack: a stack overflow, which the
@@ -389,22 +409,22 @@ static void to_runtime(int signal_number, siginfo_t *info, void *context) {
 
     const int index = pp_signal_index(signal_number);
     if (index < 0 || !atomic_load_explicit(&pp_signal_state.installed, memory_order_acquire)) {
-        end_app(signal_number, info, context, PP_THREAD_MARK_NONE, message);
+        end_app(signal_number, info, context, PP_THREAD_MARK_NONE, message, NULL);
         return;
     }
     const struct sigaction *saved = &pp_signal_state.saved[index];
     if (pp_signal_is_ignored(saved)) {
         if (ignoring_repeats(signal_number, info)) {
-            end_app(signal_number, info, context, PP_THREAD_MARK_NONE, message);
+            end_app(signal_number, info, context, PP_THREAD_MARK_NONE, message, NULL);
         }
         return;
     }
     if (pp_signal_is_default(saved) || saved->sa_sigaction == pp_signal_dispatch) {
-        end_app(signal_number, info, context, PP_THREAD_MARK_NONE, message);
+        end_app(signal_number, info, context, PP_THREAD_MARK_NONE, message, NULL);
         return;
     }
     if (saved->sa_sigaction != pp_signal_last_resort && runtime_may_end(signal_number, info)) {
-        write_record(signal_number, info, context, PP_THREAD_MARK_NONE, first_message);
+        write_record(signal_number, info, context, PP_THREAD_MARK_NONE, first_message, NULL);
     }
     call_saved(saved, signal_number, info, context);
 }
@@ -424,7 +444,7 @@ static bool inside_own_handler(int signal_number, const siginfo_t *info, const v
     if (inside == PP_SIGNAL_IN_PROBE) {
         message = PP_MESSAGE_PROBE_FAULTED;
     }
-    end_app(signal_number, info, context, mark_of(own), message);
+    end_app(signal_number, info, context, mark_of(own), message, own);
     return true;
 }
 
@@ -451,7 +471,7 @@ void pp_signal_last_resort(int signal_number, siginfo_t *info, void *context) {
     if (stack_overflow(signal_number, info)) {
         message = PP_MESSAGE_STACK_OVERFLOW;
     }
-    end_app(signal_number, info, context, mark_of(own_slot()), message);
+    end_app(signal_number, info, context, mark_of(own_slot()), message, NULL);
     errno = saved_errno;
 }
 

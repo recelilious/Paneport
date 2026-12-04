@@ -65,4 +65,4 @@ Because the writer and the reader are both ours, the tests show that they agree 
 - Steamworks documentation of `steam_api` and of the Steam DRM wrapper, and the community report of the `.bind` section, as [steam_launch_single_process.md](../research/steam_launch_single_process.md) Key Question 6 cites them.
 - [precedents_and_ux_layer.md](../research/precedents_and_ux_layer.md) KQ5 on the case-sensitive file system.
 
-The reader was written from the author's knowledge of the two Microsoft pages; they were not fetched again during this stage.
+The reader was written from the author's knowledge of the two Microsoft pages; they were not fetched during this stage.

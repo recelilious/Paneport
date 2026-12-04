@@ -36,4 +36,9 @@ bool pp_platform_device_model(char *buffer, size_t size, size_t *needed);
 // when the system refuses, as a file system without the call does.
 bool pp_platform_punch_hole(int file, uint64_t offset, uint64_t length);
 
+// Reads the app's footprint as the system charges it against the memory limit, phys_footprint,
+// into *bytes. Returns false when the system does not report it. Unlike the memory budget, it
+// never reads the stub of the macOS test builds.
+bool pp_platform_footprint(uint64_t *bytes);
+
 #endif // PANEPORT_HOST_PLATFORM_H

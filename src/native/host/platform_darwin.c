@@ -4,6 +4,7 @@
 #include "platform.h"
 
 #include <fcntl.h>
+#include <mach/mach.h>
 #include <pthread.h>
 #include <stddef.h>
 #include <sys/sysctl.h>
@@ -50,5 +51,16 @@ bool pp_platform_device_model(char *buffer, size_t size, size_t *needed) {
     // The value carries its NUL; a value that grew between the two calls is cut, never overrun.
     buffer[(written < size ? written : size) - 1U] = '\0';
     *needed = written;
+    return true;
+}
+
+bool pp_platform_footprint(uint64_t *bytes) {
+    task_vm_info_data_t info;
+    mach_msg_type_number_t count = TASK_VM_INFO_COUNT;
+    if (task_info(mach_task_self(), TASK_VM_INFO, (task_info_t)&info, &count) != KERN_SUCCESS ||
+        count < TASK_VM_INFO_REV1_COUNT) {
+        return false;
+    }
+    *bytes = info.phys_footprint;
     return true;
 }

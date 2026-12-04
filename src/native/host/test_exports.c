@@ -28,6 +28,8 @@
 #include "paneport/testing.h"
 #include "signals/signals.h"
 #include "thread_role.h"
+#include "tier/tier.h"
+#include "tier/tier_canary.h"
 
 #define PP_MEMBER(type, member)                                                                    \
     {(uint32_t)sizeof(pp_test_layout_member_t), #member, (uint32_t)offsetof(type, member),         \
@@ -169,6 +171,18 @@ static const pp_test_layout_member_t k_memory_sample_members[] = {
     PP_MEMBER(pp_memory_sample_t, footprint_bytes),
 };
 
+static const pp_test_layout_member_t k_tier_canary_members[] = {
+    PP_MEMBER(pp_test_memory_tier_canary_t, struct_size),
+    PP_MEMBER(pp_test_memory_tier_canary_t, commits),
+    PP_MEMBER(pp_test_memory_tier_canary_t, bytes),
+    PP_MEMBER(pp_test_memory_tier_canary_t, mismatched_pages),
+    PP_MEMBER(pp_test_memory_tier_canary_t, footprint_before_bytes),
+    PP_MEMBER(pp_test_memory_tier_canary_t, footprint_filled_bytes),
+    PP_MEMBER(pp_test_memory_tier_canary_t, footprint_after_bytes),
+    PP_MEMBER(pp_test_memory_tier_canary_t, allocated_bytes),
+    PP_MEMBER(pp_test_memory_tier_canary_t, mapped_after_bytes),
+};
+
 // Every struct that crosses the interface (C-0005 section 5). A struct added to a header is
 // added here in the same change, and to the C# definitions of Paneport.Interop.
 static const pp_test_layout_struct_t k_layout_table[] = {
@@ -187,6 +201,7 @@ static const pp_test_layout_struct_t k_layout_table[] = {
     PP_STRUCT(pp_test_layout_struct_t, k_layout_struct_members),
     PP_STRUCT(pp_test_signal_harness_config_t, k_harness_config_members),
     PP_STRUCT(pp_test_signal_counters_t, k_signal_counters_members),
+    PP_STRUCT(pp_test_memory_tier_canary_t, k_tier_canary_members),
 };
 
 PP_EXPORT pp_status_t pp_test_get_layout_table(const pp_test_layout_struct_t **table,
@@ -265,6 +280,48 @@ PP_EXPORT pp_status_t pp_test_report_system_pressure(uint32_t level) {
                                     "pressure of its own, such as macOS.");
     }
     return PP_OK;
+}
+
+PP_EXPORT pp_status_t pp_test_memory_tier_open(const char *directory,
+                                               uint64_t free_space_reserve_bytes) {
+    pp_error_clear();
+    const pp_status_t status = pp_tier_open(directory, free_space_reserve_bytes);
+    if (status == PP_E_ALREADY_INITIALIZED) {
+        return pp_error_set(PP_E_BUSY, "The memory tier is open already.");
+    }
+    return status;
+}
+
+PP_EXPORT pp_status_t pp_test_memory_tier_close(void) {
+    pp_error_clear();
+    pp_tier_close();
+    return PP_OK;
+}
+
+PP_EXPORT pp_status_t pp_test_memory_tier_read(uint64_t *mapped_bytes, uint32_t *commits,
+                                               uint32_t *refused, uint32_t *punch_failures) {
+    pp_error_clear();
+    pp_tier_stats_t stats;
+    pp_tier_read_stats(&stats);
+    if (mapped_bytes != NULL) {
+        *mapped_bytes = stats.mapped_bytes;
+    }
+    if (commits != NULL) {
+        *commits = stats.commits;
+    }
+    if (refused != NULL) {
+        *refused = stats.refused;
+    }
+    if (punch_failures != NULL) {
+        *punch_failures = stats.punch_failures;
+    }
+    return PP_OK;
+}
+
+PP_EXPORT pp_status_t pp_test_memory_tier_canary(const char *directory, uint64_t bytes,
+                                                 pp_test_memory_tier_canary_t *result) {
+    pp_error_clear();
+    return pp_tier_canary(directory, bytes, result);
 }
 
 PP_EXPORT pp_status_t pp_test_jit_plant_status(uint32_t pattern) {

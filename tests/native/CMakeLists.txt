@@ -51,10 +51,12 @@ paneport_native_test(test_memory_sampler CASES
 paneport_native_test(test_memory_pressure CASES
     levels_with_hysteresis footprint_series system_level_counts)
 paneport_native_test(test_physical_memory CASES
-    follows_the_limit jitter_changes_nothing small_and_unknown_limits)
+    follows_the_limit jitter_changes_nothing small_and_unknown_limits
+    available_follows_the_footprint)
 paneport_native_test(test_memory_tier CASES
     file_is_unlinked commits_read_back_and_free partial_unmap_splits_commits
-    unmap_frees_blocks released_pages_fault_to_the_guest refusals commits_from_many_threads)
+    unmap_frees_blocks released_pages_fault_to_the_guest refusals commits_from_many_threads
+    exports_open_read_and_close canary_reads_back canary_refusals)
 paneport_native_test(test_governor CASES
     events_reach_the_event_thread thread_samples_by_itself thermal_and_system_events
     status_reports_the_readings timeline_follows_struct_size invalid_arguments
@@ -149,7 +151,7 @@ paneport_native_test(test_session CASES
     quick_program_still_started a_flood_of_lines_loses_none exit_waits_for_the_last_line
     four_threads_at_most stopping_session_gets_no_thread unfinished_start_fails_the_launch
     late_start_check_ends_the_process start_accepts_the_providers_ready_state
-    session_fixes_the_memory_it_reports
+    session_fixes_the_memory_it_reports fork_reads_the_memory_it_reports
     fork_receives_the_pools_regions fork_receives_no_region_without_a_pool
     shutdown_refused_while_a_session_runs shutdown_collects_a_session_that_ended
     load_failure_counts_as_run configuration_checks session_sets_the_template_user

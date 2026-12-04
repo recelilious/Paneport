@@ -106,6 +106,15 @@ pp_status_t pp_governor_sample(pp_memory_budget_t *budget) {
     return status;
 }
 
+pp_status_t pp_governor_sample_for_session(pp_memory_budget_t *budget,
+                                           uint64_t *physical_memory_bytes) {
+    (void)pthread_mutex_lock(&s_governor.mutex);
+    const pp_status_t status = sample_locked(budget);
+    *physical_memory_bytes = s_governor.physical_memory_bytes;
+    (void)pthread_mutex_unlock(&s_governor.mutex);
+    return status;
+}
+
 static void report_system_pressure(uint32_t level) {
     (void)pthread_mutex_lock(&s_governor.mutex);
     s_governor.pressure.system_level = level;

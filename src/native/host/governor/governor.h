@@ -31,4 +31,10 @@ pp_status_t pp_governor_sample(pp_memory_budget_t *budget);
 // pp_session_start calls it once, before the runtime loads.
 void pp_governor_fix_physical_memory(void);
 
+// Reads the memory budget now, as pp_governor_sample does, together with the physical memory size
+// that the session fixed, 0 before that or when the limit was unknown then. For the bridge's
+// get_memory. Any thread.
+pp_status_t pp_governor_sample_for_session(pp_memory_budget_t *budget,
+                                           uint64_t *physical_memory_bytes);
+
 #endif // PANEPORT_HOST_GOVERNOR_H

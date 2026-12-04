@@ -114,6 +114,95 @@ PP_EXPORT pp_status_t pp_test_set_thermal_stub(uint32_t state);
 PP_EXPORT pp_status_t pp_test_report_system_pressure(uint32_t level);
 
 /**
+ * Opens the memory tier, which nothing in the app opens yet (docs/design/memory.md section 9),
+ * so that the session's large commits go to it, as the runtime harness's tier case wants. Its
+ * file is made in directory and unlinked at once. Version 1.11 added it.
+ *
+ * Thread rule: [any]. Memory: none.
+ *
+ * @param directory The folder of the tier's file.
+ * @param free_space_reserve_bytes The free space that the volume keeps: a commit that would leave
+ *        less is refused and stays ordinary memory.
+ * @return PP_OK; PP_E_INVALID_ARGUMENT for NULL or a folder name too long; PP_E_BUSY when the
+ *         tier is open; PP_E_IO when the file cannot be made.
+ */
+PP_EXPORT pp_status_t pp_test_memory_tier_open(const char *directory,
+                                               uint64_t free_space_reserve_bytes);
+
+/**
+ * Closes the memory tier: every page that it still backs becomes inaccessible reserved memory,
+ * and its file goes. Nothing may use its pages any more, so a caller closes it only after the
+ * session's process ended. Version 1.11 added it.
+ *
+ * Thread rule: [any]. Memory: none.
+ *
+ * @return PP_OK, also when it was not open.
+ */
+PP_EXPORT pp_status_t pp_test_memory_tier_close(void);
+
+/**
+ * Reads the counters of the memory tier, all 0 while it is closed. Each output may be NULL.
+ * Version 1.11 added it.
+ *
+ * Thread rule: [any]. Memory: none.
+ *
+ * @param mapped_bytes Receives the bytes that the tier backs now.
+ * @param commits Receives the commits of which some part is still in the tier.
+ * @param refused Receives the commits that the tier refused since it was opened.
+ * @param punch_failures Receives the given-back runs whose blocks the system did not free.
+ * @return PP_OK.
+ */
+PP_EXPORT pp_status_t pp_test_memory_tier_read(uint64_t *mapped_bytes, uint32_t *commits,
+                                               uint32_t *refused, uint32_t *punch_failures);
+
+/**
+ * What the canary of the memory tier saw (pp_test_memory_tier_canary()). Version 1.11 added it.
+ */
+typedef struct pp_test_memory_tier_canary_t {
+    /**
+     * sizeof(pp_test_memory_tier_canary_t) as the caller knows it. Set by the caller: the host
+     * refuses a smaller one.
+     */
+    uint32_t struct_size;
+    /** The commits that went to the tier, of 64 MiB at most. */
+    uint32_t commits;
+    /** The bytes written through the tier: all that the call asked for, or 0 after a refusal. */
+    uint64_t bytes;
+    /** The pages of 16 KiB in which a word did not read back what was written. */
+    uint64_t mismatched_pages;
+    /** The app's phys_footprint before the first commit. */
+    uint64_t footprint_before_bytes;
+    /** The app's phys_footprint with every byte written. */
+    uint64_t footprint_filled_bytes;
+    /** The app's phys_footprint after every page was given back. */
+    uint64_t footprint_after_bytes;
+    /** What the tier's file took on the volume with every byte written. */
+    uint64_t allocated_bytes;
+    /** What the tier still backed after every page was given back: 0 when all went back. */
+    uint64_t mapped_after_bytes;
+} pp_test_memory_tier_canary_t;
+
+/**
+ * The device check of the memory tier (docs/design/memory.md section 9): opens the tier in
+ * directory, writes bytes through it in commits of 64 MiB at most with a word that differs at
+ * every offset, reads it all back, gives every page back and closes the tier. The tier passes
+ * when the footprint grew by less than an eighth of bytes, every page read back and nothing is
+ * still mapped; the caller judges. It takes a while and writes bytes to the volume. Version 1.11
+ * added it.
+ *
+ * Thread rule: [any]. It blocks for a while, so never on the main thread. Memory: none.
+ *
+ * @param directory The folder of the tier's file.
+ * @param bytes A multiple of 1 MiB from 1 MiB to 4 GiB.
+ * @param result Receives what the canary saw; its struct_size is set by the caller.
+ * @return PP_OK, also when pages did not read back; PP_E_INVALID_ARGUMENT; PP_E_BUSY when the
+ *         tier is open; PP_E_OUT_OF_MEMORY when the addresses cannot be reserved or the tier
+ *         refuses a commit; PP_E_IO; PP_E_SYSTEM.
+ */
+PP_EXPORT pp_status_t pp_test_memory_tier_canary(const char *directory, uint64_t bytes,
+                                                 pp_test_memory_tier_canary_t *result);
+
+/**
  * Version 1.3: makes pp_jit_get_state report a planted status instead of the provider's, so
  * that a binding test can tell every member apart, or the provider's own status again. The
  * state of the provider does not change. In each pattern no two numbers are equal. Across the

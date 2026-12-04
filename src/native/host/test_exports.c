@@ -12,6 +12,7 @@
 #include "crash_record.h"
 #include "error.h"
 #include "event_thread.h"
+#include "governor/governor_platform.h"
 #include "host_state.h"
 #include "jit/jit_layout_probe.h"
 #include "jit/jit_provider.h"
@@ -138,6 +139,33 @@ static const pp_test_layout_member_t k_jit_status_members[] = {
     PP_MEMBER(pp_jit_status_t, authorization_ms),
 };
 
+static const pp_test_layout_member_t k_memory_status_members[] = {
+    PP_MEMBER(pp_memory_status_t, struct_size),
+    PP_MEMBER(pp_memory_status_t, game_mode_level_reached),
+    PP_MEMBER(pp_memory_status_t, pressure_level),
+    PP_MEMBER(pp_memory_status_t, thermal_state),
+    PP_MEMBER(pp_memory_status_t, sample_interval_ms),
+    PP_MEMBER(pp_memory_status_t, sample_count),
+    PP_MEMBER(pp_memory_status_t, limit_bytes),
+    PP_MEMBER(pp_memory_status_t, available_bytes),
+    PP_MEMBER(pp_memory_status_t, footprint_bytes),
+    PP_MEMBER(pp_memory_status_t, peak_footprint_bytes),
+    PP_MEMBER(pp_memory_status_t, highest_limit_bytes),
+    PP_MEMBER(pp_memory_status_t, jit_pool_bytes),
+    PP_MEMBER(pp_memory_status_t, physical_memory_bytes),
+};
+
+static const pp_test_layout_member_t k_memory_sample_members[] = {
+    PP_MEMBER(pp_memory_sample_t, struct_size),
+    PP_MEMBER(pp_memory_sample_t, pressure_level),
+    PP_MEMBER(pp_memory_sample_t, thermal_state),
+    PP_MEMBER(pp_memory_sample_t, game_mode_level_reached),
+    PP_MEMBER(pp_memory_sample_t, elapsed_ms),
+    PP_MEMBER(pp_memory_sample_t, limit_bytes),
+    PP_MEMBER(pp_memory_sample_t, available_bytes),
+    PP_MEMBER(pp_memory_sample_t, footprint_bytes),
+};
+
 // Every struct that crosses the interface (C-0005 section 5). A struct added to a header is
 // added here in the same change, and to the C# definitions of Paneport.Interop.
 static const pp_test_layout_struct_t k_layout_table[] = {
@@ -145,6 +173,8 @@ static const pp_test_layout_struct_t k_layout_table[] = {
     PP_STRUCT(pp_event_t, k_event_members),
     PP_STRUCT(pp_log_line_t, k_log_line_members),
     PP_STRUCT(pp_memory_budget_t, k_memory_budget_members),
+    PP_STRUCT(pp_memory_status_t, k_memory_status_members),
+    PP_STRUCT(pp_memory_sample_t, k_memory_sample_members),
     PP_STRUCT(pp_jit_status_t, k_jit_status_members),
     PP_STRUCT(pp_session_config_t, k_session_config_members),
     PP_STRUCT(pp_process_config_t, k_process_config_members),
@@ -201,6 +231,35 @@ PP_EXPORT pp_status_t pp_test_set_memory_stub(uint64_t available_bytes, uint64_t
     if (status != PP_OK) {
         return pp_error_set(status, "The memory stub exists only where the host cannot read the "
                                     "system, such as macOS.");
+    }
+    return PP_OK;
+}
+
+PP_EXPORT pp_status_t pp_test_set_thermal_stub(uint32_t state) {
+    pp_error_clear();
+    if (state > PP_THERMAL_STATE_CRITICAL) {
+        return pp_error_set(PP_E_INVALID_ARGUMENT, "pp_test_set_thermal_stub takes 0 to 3, not %u.",
+                            (unsigned)state);
+    }
+    const pp_status_t status = pp_governor_platform_set_thermal_stub(state);
+    if (status != PP_OK) {
+        return pp_error_set(status, "The thermal stub exists only where the host cannot read the "
+                                    "system, such as macOS.");
+    }
+    return PP_OK;
+}
+
+PP_EXPORT pp_status_t pp_test_report_system_pressure(uint32_t level) {
+    pp_error_clear();
+    if (level > PP_MEMORY_PRESSURE_CRITICAL) {
+        return pp_error_set(PP_E_INVALID_ARGUMENT,
+                            "pp_test_report_system_pressure takes 0 to 2, not %u.",
+                            (unsigned)level);
+    }
+    const pp_status_t status = pp_governor_platform_report_pressure_stub(level);
+    if (status != PP_OK) {
+        return pp_error_set(status, "The pressure stub exists only where the system reports no "
+                                    "pressure of its own, such as macOS.");
     }
     return PP_OK;
 }

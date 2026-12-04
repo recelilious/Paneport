@@ -77,6 +77,23 @@ public static unsafe class HostTestExports
         HostCalls.Check(NativeMethods.TestSetMemoryStub(availableBytes, footprintBytes));
 
     /// <summary>
+    /// Sets the thermal state that the host reads on macOS (<c>pp_test_set_thermal_stub</c>),
+    /// which version 1.10 added. On iOS the host reads the system and refuses.
+    /// </summary>
+    /// <param name="state">The state to report.</param>
+    public static void SetThermalStub(HostThermalState state) =>
+        HostCalls.Check(NativeMethods.TestSetThermalStub((uint)state));
+
+    /// <summary>
+    /// Reports the system's memory pressure to the host's governor on macOS
+    /// (<c>pp_test_report_system_pressure</c>), which version 1.10 added. On iOS the system
+    /// reports it and the host refuses.
+    /// </summary>
+    /// <param name="level">The level to report.</param>
+    public static void ReportSystemPressure(HostMemoryPressure level) =>
+        HostCalls.Check(NativeMethods.TestReportSystemPressure((uint)level));
+
+    /// <summary>
     /// Makes <see cref="NativeHost.GetJitStatus"/> report one of the three planted statuses that
     /// <c>paneport/testing.h</c> lists, in which the members can be told apart, or the provider's
     /// own status again (<c>pp_test_jit_plant_status</c>, version 1.3). The JIT state does not

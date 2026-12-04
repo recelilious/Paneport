@@ -9,7 +9,7 @@ namespace Paneport.Interop;
 
 /// <summary>
 /// The native host, through the bindings of C-0005: its interface version, its life cycle, its
-/// events and log lines, and its memory budget. A failed call throws a
+/// events and log lines, and its memory budget and status. A failed call throws a
 /// <see cref="HostException"/> with the host's message.
 /// </summary>
 /// <remarks>
@@ -160,6 +160,72 @@ public static unsafe class NativeHost
         HostCalls.Check(NativeMethods.MemoryGetBudget(&budget));
         return new HostMemoryBudget(
             budget.LimitBytes, budget.AvailableBytes, budget.FootprintBytes, budget.GameModeLevelReached != 0);
+    }
+
+    /// <summary>
+    /// Reads what the governor knows of the app's memory and heat, from a reading taken now,
+    /// which version 1.10 of the interface added (<c>pp_memory_get_status</c>). Any thread.
+    /// </summary>
+    /// <returns>The status.</returns>
+    /// <exception cref="HostException">The system did not report the footprint.</exception>
+    public static HostMemoryStatus GetMemoryStatus()
+    {
+        var status = new NativeMemoryStatus { StructSize = (uint)sizeof(NativeMemoryStatus) };
+        HostCalls.Check(NativeMethods.MemoryGetStatus(&status));
+        return new HostMemoryStatus(
+            status.GameModeLevelReached != 0,
+            (HostMemoryPressure)status.PressureLevel,
+            (HostThermalState)status.ThermalState,
+            status.SampleIntervalMs,
+            status.SampleCount,
+            status.LimitBytes,
+            status.AvailableBytes,
+            status.FootprintBytes,
+            status.PeakFootprintBytes,
+            status.HighestLimitBytes,
+            status.JitPoolBytes,
+            status.PhysicalMemoryBytes);
+    }
+
+    /// <summary>
+    /// Reads the governor's timeline, one entry for each 2 seconds with a reading, which version
+    /// 1.10 of the interface added (<c>pp_memory_get_timeline</c>). Any thread.
+    /// </summary>
+    /// <returns>The entries that the host keeps, the oldest first.</returns>
+    /// <exception cref="HostException">The host refused the call.</exception>
+    public static IReadOnlyList<HostMemorySample> GetMemoryTimeline()
+    {
+        uint count = 0;
+        HostCalls.Check(NativeMethods.MemoryGetTimeline(null, 0, &count));
+        if (count == 0)
+        {
+            return [];
+        }
+
+        // An entry that starts between the two calls takes the place of the oldest one.
+        var entries = new NativeMemorySample[count];
+        entries[0].StructSize = (uint)sizeof(NativeMemorySample);
+        uint kept = 0;
+        fixed (NativeMemorySample* first = entries)
+        {
+            HostCalls.Check(NativeMethods.MemoryGetTimeline(first, (uint)entries.Length, &kept));
+        }
+
+        var samples = new HostMemorySample[Math.Min(kept, (uint)entries.Length)];
+        for (var index = 0; index < samples.Length; index++)
+        {
+            ref readonly var entry = ref entries[index];
+            samples[index] = new HostMemorySample(
+                entry.ElapsedMs,
+                entry.LimitBytes,
+                entry.AvailableBytes,
+                entry.FootprintBytes,
+                (HostMemoryPressure)entry.PressureLevel,
+                (HostThermalState)entry.ThermalState,
+                entry.GameModeLevelReached != 0);
+        }
+
+        return samples;
     }
 
     /// <summary>

@@ -4,6 +4,7 @@
 using Paneport.Core.Diagnostics;
 using Paneport.Core.Hosting;
 using Paneport.Core.Jit;
+using Paneport.Core.Memory;
 
 namespace Paneport.Tests.Fakes;
 
@@ -83,6 +84,13 @@ internal sealed class FakeNativeHost : INativeHost
     }
 
     public MemoryBudget GetMemoryBudget() => Budget;
+
+    public MemoryStatus MemoryStatus { get; set; }
+
+    // pp_memory_get_status is in interface 1.10, which an older host lacks.
+    public MemoryStatus GetMemoryStatus() => HostExports.Call(
+        MemoryStatus.AddedIn,
+        () => Version.Minor >= MemoryStatus.AddedIn.Minor ? MemoryStatus : throw new EntryPointNotFoundException("pp_memory_get_status"));
 
     // A host older than the version that added pp_device_get_model lacks the function, so the
     // bindings' call throws EntryPointNotFoundException, which the adapter guards as the iOS

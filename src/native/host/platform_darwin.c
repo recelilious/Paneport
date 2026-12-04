@@ -6,6 +6,7 @@
 #include <pthread.h>
 #include <stddef.h>
 #include <sys/sysctl.h>
+#include <time.h>
 
 uint64_t pp_platform_thread_id(void) {
     uint64_t thread_id = 0;
@@ -16,6 +17,15 @@ uint64_t pp_platform_thread_id(void) {
 bool pp_platform_is_main_thread(void) { return pthread_main_np() == 1; }
 
 void pp_platform_name_thread(const char *name) { (void)pthread_setname_np(name); }
+
+void pp_platform_wait_relative(pthread_cond_t *condition, pthread_mutex_t *mutex,
+                               uint32_t milliseconds) {
+    const struct timespec duration = {
+        .tv_sec = (time_t)(milliseconds / 1000U),
+        .tv_nsec = (long)(milliseconds % 1000U) * 1000000L,
+    };
+    (void)pthread_cond_timedwait_relative_np(condition, mutex, &duration);
+}
 
 bool pp_platform_device_model(char *buffer, size_t size, size_t *needed) {
     size_t length = 0U;

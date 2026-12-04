@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: MIT
 
 using Paneport.Core.Jit;
+using Paneport.Core.Memory;
 
 namespace Paneport.Core.Hosting;
 
@@ -59,6 +60,10 @@ public interface INativeHost
     /// <summary>Reads the memory budget now (<c>pp_memory_get_budget</c>). Any thread.</summary>
     /// <returns>The memory figures.</returns>
     MemoryBudget GetMemoryBudget();
+
+    /// <summary>Reads the governor's status (<c>pp_memory_get_status</c>). Any thread.</summary>
+    /// <returns>The status.</returns>
+    MemoryStatus GetMemoryStatus();
 
     /// <summary>
     /// Reads the device's model identifier, such as <c>iPhone18,1</c>

@@ -12,6 +12,7 @@
 #include "display_state.h"
 #include "error.h"
 #include "event_thread.h"
+#include "governor/governor.h"
 #include "host_state.h"
 #include "jit/jit_provider.h"
 #include "log.h"
@@ -99,11 +100,20 @@ PP_EXPORT pp_status_t pp_init(const pp_init_config_t *config) {
             (void)pp_error_set(status, "The host event thread could not start.");
         }
     }
+    // The governor posts its events through the event thread, which runs now.
+    if (status == PP_OK) {
+        status = pp_governor_start();
+        if (status != PP_OK) {
+            (void)pp_error_set(status, "The memory governor's thread could not start.");
+            pp_event_thread_stop();
+        }
+    }
 #ifdef PANEPORT_TEST_BUILD
     // Test builds check that each signal still has the dispatcher's handler.
     if (status == PP_OK) {
         status = pp_signals_check_installed(NULL);
         if (status != PP_OK) {
+            pp_governor_stop();
             pp_event_thread_stop();
         }
     }
@@ -150,6 +160,7 @@ PP_EXPORT pp_status_t pp_shutdown(void) {
     (void)pp_log(PP_LOG_INFO, "The native host is stopping.");
     // The JIT provider's last events still reach the callback, before the event thread stops.
     pp_jit_provider_stop();
+    pp_governor_stop();
     pp_event_thread_stop();
     atomic_store_explicit(&s_host.state, PP_HOST_STOPPED, memory_order_release);
     return PP_OK;

@@ -28,6 +28,7 @@
 #include "jit/jit_provider.h"
 #include "paneport/host.h"
 #include "paneport/jit.h"
+#include "paneport/memory.h"
 #include "paneport/session.h"
 #include "paneport/testing.h"
 #include "paneport/wine_bridge.h"
@@ -1044,6 +1045,34 @@ static void start_accepts_the_providers_ready_state(void) {
     stop_host();
 }
 
+// pp_session_start fixes the physical memory size that the session reports to Windows from the
+// limit of that moment (S6.3.2), and the governor's status holds it beside the pool's size.
+static void session_fixes_the_memory_it_reports(void) {
+    const uint64_t mib = UINT64_C(1024) * 1024U;
+    fixture_t fixture;
+    make_fixture(&fixture);
+    start_host();
+    PP_CHECK_EQUAL(pp_test_set_memory_stub(8192U * mib, 0U), PP_OK);
+    PP_CHECK_EQUAL(pp_jit_set_enabler_opened(1U), PP_OK);
+    wait_for_jit_state(PP_JIT_STATE_DEBUGGER_ATTACHED);
+    PP_CHECK_EQUAL(pp_jit_request_pool(PP_JIT_POOL_DEFAULT_MIB), PP_OK);
+    wait_for_jit_state(PP_JIT_STATE_READY);
+
+    pp_memory_status_t status = {.struct_size = (uint32_t)sizeof(pp_memory_status_t)};
+    PP_CHECK_EQUAL(pp_memory_get_status(&status), PP_OK);
+    PP_CHECK_EQUAL(status.jit_pool_bytes, PP_JIT_POOL_DEFAULT_MIB * mib);
+    PP_CHECK_EQUAL(status.physical_memory_bytes, 0U);
+
+    const pp_session_config_t config = session_config(&fixture, NULL);
+    PP_CHECK_EQUAL(pp_session_start(&config), PP_OK);
+    // A later limit changes nothing.
+    PP_CHECK_EQUAL(pp_test_set_memory_stub(6144U * mib, 0U), PP_OK);
+    PP_CHECK_EQUAL(pp_memory_get_status(&status), PP_OK);
+    PP_CHECK_EQUAL(status.physical_memory_bytes, 7680U * mib);
+    PP_CHECK_EQUAL(status.limit_bytes, 6144U * mib);
+    stop_host();
+}
+
 // The fork receives exactly the registry's regions through the bridge's get_jit_pool (C-0005
 // section 3, C-0006 section 3): the same number, and for each the addresses of both views and
 // the size, in the registry's order.
@@ -1383,6 +1412,7 @@ int main(int argc, char **argv) {
         {"unfinished_start_fails_the_launch", unfinished_start_fails_the_launch},
         {"late_start_check_ends_the_process", late_start_check_ends_the_process},
         {"start_accepts_the_providers_ready_state", start_accepts_the_providers_ready_state},
+        {"session_fixes_the_memory_it_reports", session_fixes_the_memory_it_reports},
         {"fork_receives_the_pools_regions", fork_receives_the_pools_regions},
         {"fork_receives_no_region_without_a_pool", fork_receives_no_region_without_a_pool},
         {"shutdown_refused_while_a_session_runs", shutdown_refused_while_a_session_runs},

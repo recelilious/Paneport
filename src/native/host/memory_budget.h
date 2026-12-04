@@ -18,6 +18,11 @@
 // section 7 explains the choice.
 #define PP_MEMORY_GAME_MODE_LEVEL_BYTES (UINT64_C(7936) * 1024U * 1024U)
 
+// Reads the system, or the stub, and fills budget. Returns PP_OK, or PP_E_SYSTEM with the calling
+// thread's message set. Any thread. The governor records what pp_memory_get_budget reads
+// (governor/governor.h).
+pp_status_t pp_memory_read_budget(pp_memory_budget_t *budget);
+
 // Fills every member of budget from the two readings. Pure; any thread.
 void pp_memory_budget_compute(uint64_t available_bytes, uint64_t footprint_bytes,
                               pp_memory_budget_t *budget);

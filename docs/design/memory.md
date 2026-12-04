@@ -1,0 +1,149 @@
+<!--
+SPDX-FileCopyrightText: 2026 recelilious and the Paneport contributors
+SPDX-License-Identifier: MIT
+-->
+
+# Memory governor
+
+This document describes the memory and thermal governor of the host (C-0004 section 2) and the shell's side of it, as stage M6.3 is building them (see the [L6 brief](stages/L6-2d-game.md)). Where this document and a contract differ, the [contracts](../contracts/README.md) win.
+
+## 1. Scope and state
+
+| Part | Stage | State |
+|---|---|---|
+| Limit sampler, with the peak and a timeline | S6.3.1 | Built |
+| Derivation of the physical memory size reported to Windows | S6.3.2 | Built in the host |
+| The fork's report of that size | S6.3.2 | Not built: it waits for the Wine fork |
+| File-backed tier and the fork's hook | S6.3.3 | Not built (section 9) |
+| Pressure levels in the host, launch check in Paneport.Core | S6.3.4 | Built |
+| Pressure and thermal events, and the data of the HUD | S6.3.5 | Built |
+| Memory developer screen with the tier canary | M6.3 | Not built (section 9) |
+
+Nothing here is verified on a device yet (section 11).
+
+The host's code is in [src/native/host/governor/](../../src/native/host/governor/README.md), and the shell's in `src/Paneport.Core/Memory/`.
+
+## 2. The sampler
+
+`memory_sampler.c` takes readings that its caller makes with its own clock. It holds no lock and reads nothing, so the tests drive it with a fake clock and fake readings. `governor.c` guards the one sampler of the process with a mutex.
+
+- **A reading** is the budget of [native-host.md](native-host.md) section 7: the footprint, the available memory, their sum as the limit, and the Game Mode flag (a limit of at least 7,936 MiB). No private call is used.
+- **Who reads.** The thread `paneport.governor`, from `pp_init` to `pp_shutdown`, and every call of `pp_memory_get_budget` or `pp_memory_get_status` from any thread. All of them are recorded, and each is taken and recorded under the mutex, so their order is the order in which they were taken. `pp_memory_get_budget` still returns a reading made during the call.
+- **Cadence.** The thread reads every 2 s. Below 1,229 MiB of headroom (about 1.2 GB, `process_and_memory_model.md` Q7) it reads every 250 ms, until the headroom is 1,357 MiB or more again. A reading by another caller that switches to the fast cadence wakes the thread.
+- **Peak and highest limit.** The largest footprint and the largest limit of any reading.
+- **Timeline.** One entry covers the readings of 2 s, so the fast cadence does not fill it: the largest footprint, the smallest available memory, the last limit, the highest pressure level and thermal state, and the Game Mode flag of any of them. The newest 1,800 entries are kept, which is one hour.
+- **Readings without headroom.** `os_proc_available_memory` returns 0 for a process that is not an app, as in the simulator (`process_and_memory_model.md` Q5). Such a reading counts towards the peak only, and changes no level.
+- **The JIT pool** is part of the footprint once it is authorized (C-0006 section 4). The status shows its size separately: the sum of the regions of the pool registry once the JIT state is ready.
+
+## 3. The physical memory size for Windows
+
+`pp_session_start` derives the size once, from a reading taken then, before the runtime loads (C-0005 section 2). It never uses the device's installed memory (`hw.memsize`).
+
+```
+rounded  = limit, rounded to the nearest 256 MiB
+reported = max(rounded - 512 MiB, 1024 MiB), and never more than the limit
+```
+
+A limit of 0 gives 0, which means that the host has nothing to report.
+
+| Limit | Reported |
+|---|---|
+| 8,192 MiB (Game Mode; also 8,191 MiB) | 7,680 MiB |
+| 6,144 MiB | 5,632 MiB |
+| 3,400 MiB (no `increased-memory-limit`) | 2,816 MiB |
+
+- The rounding keeps the value the same when two readings of one limit differ by a few MiB.
+- The 512 MiB left out is the upper end of the safety margin of `process_and_memory_model.md` Q7. Engines size their pools from this value, so M6.6 tunes it with the test title: too high makes games allocate too much, and too low makes some refuse to run.
+- **No wait for Game Mode in the host.** `pp_session_start` runs on the main thread, which must not block for seconds. The launch check waits instead, when Game Mode decides whether the title fits at all (section 6). A session that starts before Game Mode engaged reports the lower value for its whole life.
+
+The status carries the value (`physical_memory_bytes`), and the host logs it with the limit. The fork does not read it yet: handing it to the fork through the bridge needs C-0005 1.3 to be accepted and the Wine fork to be free (section 9).
+
+## 4. Pressure levels and thermal state
+
+`pressure.c` derives a level from the headroom, which is the available memory, with hysteresis:
+
+| Level | Entered below | Left from |
+|---|---|---|
+| Warning | 1,024 MiB | 1,280 MiB |
+| Critical | 512 MiB | 768 MiB |
+
+- **iOS's own warnings are used too.** `governor_platform_ios.m` listens to a libdispatch memory pressure source (`DISPATCH_SOURCE_TYPE_MEMORYPRESSURE`), and the level is the higher of the headroom's and the system's. The system can be short of memory while the app is far from its own limit, because RAM is shared (`process_and_memory_model.md` Q6). Which values a device sends, and when, is not yet verified on device.
+- **Events.** `PP_EVENT_MEMORY_PRESSURE` (kind 5) carries the new level, and `PP_EVENT_THERMAL_STATE_CHANGED` (kind 6) the new state. Both go through the event queue, so they reach the callback on the host event thread only. An event is posted only for a change from the last one that the queue took; the first reports a departure from normal or nominal. When the queue is full, the next reading tries again.
+- **Changes before the app listens** are not repeated. The app reads `pp_memory_get_status` once instead.
+- **Thermal state.** The host reads `NSProcessInfo`'s `thermalState` with each reading, so a change is reported within 2 s. Its values are nominal, fair, serious and critical (`ios_platform_constraints.md` section 8).
+
+## 5. The platform seam
+
+`governor_platform.h` is all that the governor asks of the system besides the memory budget: the thermal state, and the system's reports of pressure. `governor_platform_ios.m` reads iOS. `governor_platform_stub.c`, of the macOS builds, holds what `pp_test_set_thermal_stub` and `pp_test_report_system_pressure` set, so that no test depends on the state of the machine that runs it.
+
+The interface additions raise the minor ABI version to 10: `pp_memory_get_status`, `pp_memory_get_timeline`, their structs, the two event kinds and the two test exports. Version 9 belongs to stage M5.2.
+
+## 6. The launch check
+
+`LaunchMemoryCheck` in Paneport.Core runs before JIT is set up. It refuses a title when what the launch needs exceeds the memory limit:
+
+| Part | Value |
+|---|---|
+| The app's footprint | From the reading |
+| The JIT pool that the launch will request | The title's `jitPoolMiB` or 512 MiB, within C-0006 section 4; 0 when the pool is mapped and so in the footprint |
+| The session's own start-up cost | 512 MiB, **not yet measured** |
+| The game | The title's `memoryEstimateMiB` (C-0008 section 2) |
+| Safety margin | 384 MiB, inside the 300 to 500 MB of `process_and_memory_model.md` Q7 |
+
+- The message of a refusal gives every number and the limit.
+- A title with no estimate starts, and the governor watches it. So does every title when the limit is unknown (no available memory).
+- **Game Mode.** When a title does not fit but would at 8,192 MiB, the check reads again every 500 ms for up to 10 s. It does not wait when the level is reached already, or when the limit is below 5,632 MiB (`MemoryLimitCheck`), which points to a missing entitlement.
+- The start-up cost is a placeholder. The brief asks this document to give a measured value, which needs a session on a device; M6.6 measures it and corrects the constant.
+
+M6.5's launch flow calls the check; connecting it is for M6.5 or M6.6.
+
+## 7. The shell's reaction and the HUD's data
+
+`MemoryWatch` in Paneport.Core follows the two events. It keeps the level, the thermal state and the latest `MemoryStatus` (limit, available memory, footprint, peak, highest limit, JIT pool, reported physical memory, Game Mode flag), which is the data that the performance HUD of M6.5 shows. It logs each change and raises `ReleaseRequested` when the pressure rises.
+
+Paneport.Core owns no cache yet that is large enough to matter, so nothing subscribes to `ReleaseRequested`. A stage that adds one subscribes there. The research's target for the shell while a game runs is 150 MB or less (roadmap, risk 4), which M6.6 measures.
+
+Both app heads create the watch at startup. The iOS head maps `pp_memory_get_status` through `HostExports`, so that a host older than interface 1.10 gives a failed call.
+
+The timeline is bound in Paneport.Interop (`NativeHost.GetMemoryTimeline`) but not yet part of Paneport.Core's host interface, because nothing there reads it. The stage that exports a measurement adds it.
+
+## 8. Tests
+
+| Test | What it shows |
+|---|---|
+| `test_memory_sampler` | Fake clock and readings: the cadence switches to 250 ms and back, the Game Mode flag only at the level, the peak, readings without headroom, merged and dropped timeline entries |
+| `test_memory_pressure` | The thresholds with hysteresis, a footprint series under a limit, the higher of headroom and system |
+| `test_physical_memory` | The formula, jitter, small, unknown and huge limits |
+| `test_governor` | Events from readings of many threads and from the governor's own thread arrive on the event thread; thermal and system changes; the status and the timeline with smaller and larger `struct_size`; invalid arguments; no event after `pp_shutdown`. Runs under `asan-ubsan` and `tsan` |
+| `test_session.session_fixes_the_memory_it_reports` | A session fixes the size at its start, and the status shows it beside the pool's |
+| `Paneport.Interop.Tests` | The layout of the two structs, the status, the timeline and the events through the bindings |
+| `Paneport.Core.Tests` (`Memory/`) | The launch check with fake budgets and estimates and its wait, and events that become the HUD's data |
+
+## 9. Not built yet
+
+- **The fork's report (S6.3.2).** C-0005 section 3 lists what the fork does through the bridge. The fork needs the derived size, and the memory still available for `GlobalMemoryStatusEx`; C-0005 1.3 drafts both. The fork then reports them through every call that reports physical memory. The harness case with the memory report program comes with it.
+- **The file-backed tier (S6.3.3).** Proposed, to be settled when it is built:
+  - **Which commits.** Private commits that are writable and not executable, not guard pages, at least 1 MiB, aligned to the 16 KiB host page. Never images, stacks or the JIT pool.
+  - **Backing file.** One sparse file in `Library/Caches/Paneport/`, unlinked right after it is created, so that nothing remains after the process ends. C-0004 section 4 lists no such file, so C-0004 1.4 drafts the row; the tier's code merges only after it is accepted.
+  - **Release** frees the file's blocks with `F_PUNCHHOLE`, to be confirmed against Apple's documentation.
+  - **Faults.** Tier mappings are registered as guest reservations ([signals.md](signals.md) section 4).
+  - **Default.** Off until the device check shows that the pages are not charged to `phys_footprint`.
+  - **Canary result:** not yet verified on device.
+- **The memory developer screen** in `tests/device/`, which holds the canary.
+
+## 10. Interface
+
+See `paneport/memory.h`. `pp_memory_get_status` takes a reading and returns the governor's whole view. `pp_memory_get_timeline` copies the newest entries that fit, the oldest first, stepping through the caller's array by the `struct_size` of its first entry. Both work without `pp_init`, as `pp_memory_get_budget` does; only the thread and the events need it.
+
+## 11. Not yet verified
+
+- On a device: the readings under real pressure, when Game Mode raises the limit, the values of the libdispatch memory pressure source, the thermal state, and the start-up cost of a session.
+- The pressure thresholds, the margin and the reserve are choices from the research, not from measurements of Paneport.
+
+## 12. Sources
+
+- Research note [process_and_memory_model.md](../research/process_and_memory_model.md), Q5 (processes that are not apps), Q6 (limits, Game Mode, the file-backed tier) and Q7 (sampling near the limit, the safety margin, the memory to report to Windows).
+- Research note [ios_platform_constraints.md](../research/ios_platform_constraints.md), sections 4 and 8 (the memory entitlement, the thermal state).
+- The names of Apple's APIs come from those notes and from Apple's SDK: `os_proc_available_memory`, `task_info` with `TASK_VM_INFO`, `NSProcessInfo`'s `thermalState` and libdispatch's memory pressure source. Their behaviour on a device was not checked in this stage.
+
+No code of any other product was read or used for the governor (C-0001 section 6).

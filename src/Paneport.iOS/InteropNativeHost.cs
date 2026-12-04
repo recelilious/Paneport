@@ -5,6 +5,7 @@ using Paneport.Core.Diagnostics;
 using Paneport.Core.Hosting;
 using Paneport.Core.Jit;
 using Paneport.Core.Logging;
+using Paneport.Core.Memory;
 using Paneport.Interop;
 
 namespace Paneport.IOS;
@@ -44,6 +45,20 @@ internal sealed class InteropNativeHost : INativeHost
     {
         var budget = Call(NativeHost.GetMemoryBudget);
         return new MemoryBudget(budget.LimitBytes, budget.AvailableBytes, budget.FootprintBytes, budget.GameModeLevelReached);
+    }
+
+    // HostMemoryPressure and HostThermalState have the values of Paneport.Core's enums.
+    public MemoryStatus GetMemoryStatus()
+    {
+        var status = HostExports.Call(MemoryStatus.AddedIn, () => Call(NativeHost.GetMemoryStatus));
+        return new MemoryStatus(
+            new MemoryBudget(status.LimitBytes, status.AvailableBytes, status.FootprintBytes, status.GameModeLevelReached),
+            status.PeakFootprintBytes,
+            status.HighestLimitBytes,
+            status.JitPoolBytes,
+            status.PhysicalMemoryBytes,
+            (MemoryPressure)(int)status.Pressure,
+            (ThermalState)(int)status.Thermal);
     }
 
     public string ReadDeviceModel() => HostExports.Call(DeviceModel.AddedIn, () => Call(NativeHost.ReadDeviceModel));

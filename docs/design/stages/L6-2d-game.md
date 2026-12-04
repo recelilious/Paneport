@@ -26,10 +26,10 @@ Back to the [development plan](../development-plan.md).
 | S6.2.3 | Endpoints | Small | Planned | | |
 | S6.2.4 | Tone test program | Small | Planned | | |
 | S6.2.5 | XAudio2 path | Small | Planned | | |
-| M6.3 | Memory governor and file-backed tier | Medium | Done | [#71](https://github.com/recelilious/Paneport/pull/71), [#PRNUM](https://github.com/recelilious/Paneport/pull/PRNUM) | 2026-12-04 |
+| M6.3 | Memory governor and file-backed tier | Medium | Done | [#71](https://github.com/recelilious/Paneport/pull/71), [#78](https://github.com/recelilious/Paneport/pull/78) | 2026-12-04 |
 | S6.3.1 | Limit sampler | Small | Done | [#71](https://github.com/recelilious/Paneport/pull/71) | 2026-12-04 |
-| S6.3.2 | Reported physical memory | Small | Done | [#71](https://github.com/recelilious/Paneport/pull/71), [#PRNUM](https://github.com/recelilious/Paneport/pull/PRNUM) | 2026-12-04 |
-| S6.3.3 | File-backed tier | Small | Done | [#71](https://github.com/recelilious/Paneport/pull/71), [#PRNUM](https://github.com/recelilious/Paneport/pull/PRNUM) | 2026-12-04 |
+| S6.3.2 | Reported physical memory | Small | Done | [#71](https://github.com/recelilious/Paneport/pull/71), [#78](https://github.com/recelilious/Paneport/pull/78) | 2026-12-04 |
+| S6.3.3 | File-backed tier | Small | Done | [#71](https://github.com/recelilious/Paneport/pull/71), [#78](https://github.com/recelilious/Paneport/pull/78) | 2026-12-04 |
 | S6.3.4 | Governor policy | Small | Done | [#71](https://github.com/recelilious/Paneport/pull/71) | 2026-12-04 |
 | S6.3.5 | Pressure and thermal events | Small | Done | [#71](https://github.com/recelilious/Paneport/pull/71) | 2026-12-04 |
 | M6.4 | Compatibility database core | Medium | Done | [#11](https://github.com/recelilious/Paneport/pull/11) | 2026-11-01 |
@@ -498,7 +498,7 @@ Out:
   - **Done.** The host's file-backed tier in `src/native/host/tier/` with `test_memory_tier` (`docs/design/memory.md` section 9). Nothing opens it: it stays off until the device check confirms its accounting. The signal dispatcher's reservation table grew from 256 to 768 for it.
   - **Left of S6.3.3:** the bridge members and the fork's hook, which wait for the Wine fork, the tier allocation program and its harness case, and the canary on the memory developer screen. This replaces the entry above where it lists the host side of the tier as left.
   - **Review and merge.** The review of #71 found nothing high or medium; its six lows are fixed. `main` with #66 is merged in, so interface 1.9 is M5.2's and 1.10 this stage's. The Wine fork parts still wait.
-- **2026-12-04 (UTC), second session: the Wine fork's part.** Branch `feat/m6-3-wine-report-and-tier`, pull request [#PRNUM](https://github.com/recelilious/Paneport/pull/PRNUM), and the fork's branch `paneport/M6.3` with its pull request [recelilious/Paneport-wine#FORKPR](https://github.com/recelilious/Paneport-wine/pull/FORKPR). recelilious allowed the clone of the Wine fork for this work on 2026-12-04.
+- **2026-12-04 (UTC), second session: the Wine fork's part.** Branch `feat/m6-3-wine-report-and-tier`, pull request [#78](https://github.com/recelilious/Paneport/pull/78), and the fork's branch `paneport/M6.3` with its pull request [recelilious/Paneport-wine#1](https://github.com/recelilious/Paneport-wine/pull/1). recelilious allowed the clone of the Wine fork for this work on 2026-12-04.
   - **Done.** The rest of S6.3.2 and S6.3.3 and the memory developer screen, which completes the stage's automated part (`docs/design/memory.md` sections 3, 8 and 9):
     - Bridge version 4 appends `get_memory`, `tier_map` and `tier_unmap`. The fork reads the physical memory size once at the session's start and its available part at each query, and reports both through the basic and performance classes of `NtQuerySystemInformation`, and so through `GlobalMemoryStatusEx`, `GlobalMemoryStatus`, `GetPhysicallyInstalledSystemMemory` and `GetPerformanceInfo`, with no swap.
     - The fork's hook in `dlls/ntdll/unix/virtual.c` offers the tier fresh, private, readable and writable commits of at least 1 MiB of whole host pages, in single-process mode with the JIT code pool only, and gives the pages back before it decommits, frees or unmaps them. A commit that the tier does not take stays ordinary memory.

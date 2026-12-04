@@ -1,0 +1,262 @@
+// SPDX-FileCopyrightText: 2026 recelilious and the Paneport contributors
+// SPDX-License-Identifier: MIT
+
+using System.Buffers.Binary;
+using Paneport.Core.Compat;
+
+namespace Paneport.Core.Classification;
+
+/// <summary>Which marker a finding is about.</summary>
+public enum ClassificationMarker
+{
+    /// <summary>The Steam API.</summary>
+    SteamApi,
+
+    /// <summary>A SteamStub wrapper on the main program.</summary>
+    SteamStub,
+}
+
+/// <summary>Why a marker is set.</summary>
+public enum ClassificationReason
+{
+    /// <summary>A file with the Steam API's name is in the folder.</summary>
+    SteamApiFile,
+
+    /// <summary>A program file imports the Steam API.</summary>
+    SteamApiImport,
+
+    /// <summary>A program file could not be read as a PE image, so the Steam API cannot be ruled out.</summary>
+    UnreadableProgram,
+
+    /// <summary>A program file's import tables could not be read to their end.</summary>
+    UnreadableImports,
+
+    /// <summary>The main program has a section named as SteamStub's wrapper section.</summary>
+    WrapperSection,
+
+    /// <summary>The main program could not be read as a PE image.</summary>
+    UnreadableMainProgram,
+
+    /// <summary>The main program has no entry point or no sections, or a section reaches past the file's end.</summary>
+    MalformedMainProgram,
+
+    /// <summary>The main program's entry point lies outside every section, or in a section without execution rights.</summary>
+    EntryOutsideCode,
+
+    /// <summary>The main program's entry point lies in a section that can be written and executed.</summary>
+    WritableEntry,
+
+    /// <summary>The main program's entry point lies in its last section.</summary>
+    EntryInLastSection,
+}
+
+/// <summary>One thing that the classifier found, or could not rule out.</summary>
+/// <param name="Marker">The marker that it sets.</param>
+/// <param name="Reason">Why it sets it.</param>
+/// <param name="Path">The file, relative to the install folder, with forward slashes.</param>
+/// <param name="Certain">True when the marker was found, false when it only could not be ruled out.</param>
+public sealed record ClassificationFinding(
+    ClassificationMarker Marker, ClassificationReason Reason, string Path, bool Certain);
+
+/// <summary>What the classifier computed for an install folder (C-0007 section 5).</summary>
+/// <param name="Drm">
+/// The computed classification: a marker that could not be ruled out is true, and <c>ceg</c> is
+/// <see cref="CegStatus.Unknown"/>, since no file shows it.
+/// </param>
+/// <param name="Findings">What set each marker, empty for a clean folder.</param>
+/// <param name="Machine">The machine of the main program, or null when it could not be read.</param>
+public sealed record ClassificationResult(
+    DrmClassification Drm, IReadOnlyList<ClassificationFinding> Findings, PeMachine? Machine);
+
+/// <summary>
+/// The classifier of C-0007 section 5 for an install folder: it reads files and never changes them.
+/// Its signals are listed with their sources in docs/design/pe-classifier.md.
+/// </summary>
+public static class FolderClassifier
+{
+    /// <summary>The section name that marks SteamStub's wrapper, a community report (pe-classifier.md).</summary>
+    public const string WrapperSectionName = ".bind";
+
+    private const string AppIdFileName = "steam_appid.txt";
+
+    private static readonly string[] s_apiNames = ["steam_api", "steam_api64"];
+
+    // The names of files that Windows loads as programs. A file of another name that holds a PE
+    // image, such as a plugin with a name of its own, counts as a program file too.
+    private static readonly string[] s_programExtensions = [".exe", ".dll"];
+
+    /// <summary>Classifies an install folder.</summary>
+    /// <param name="installFolder">The folder's full path.</param>
+    /// <param name="mainProgram">The main program, relative to the folder, with forward slashes.</param>
+    /// <param name="cancellationToken">Cancels the classification between files.</param>
+    /// <returns>The classification and what led to it.</returns>
+    /// <exception cref="IOException">The folder or a file could not be read.</exception>
+    /// <exception cref="UnauthorizedAccessException">The folder or a file could not be read.</exception>
+    public static ClassificationResult Classify(
+        string installFolder, string mainProgram, CancellationToken cancellationToken = default)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(installFolder);
+        ArgumentException.ThrowIfNullOrWhiteSpace(mainProgram);
+
+        var findings = new List<ClassificationFinding>();
+        var appIdFile = false;
+        var options = new EnumerationOptions
+        {
+            RecurseSubdirectories = true,
+
+            // Links are not followed: what they point at is not part of the install folder.
+            AttributesToSkip = FileAttributes.ReparsePoint,
+            IgnoreInaccessible = false,
+        };
+
+        PeImage? main = null;
+        var mainSeen = false;
+        foreach (var file in Directory.EnumerateFiles(installFolder, "*", options))
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            var relative = Path.GetRelativePath(installFolder, file).Replace(Path.DirectorySeparatorChar, '/');
+            var name = Path.GetFileName(file);
+            if (string.Equals(name, AppIdFileName, StringComparison.OrdinalIgnoreCase))
+            {
+                appIdFile = true;
+            }
+
+            if (IsApiName(name) && name.EndsWith(".dll", StringComparison.OrdinalIgnoreCase))
+            {
+                findings.Add(new(ClassificationMarker.SteamApi, ClassificationReason.SteamApiFile, relative, true));
+            }
+
+            var isMain = string.Equals(relative, mainProgram, StringComparison.Ordinal);
+            mainSeen |= isMain;
+            var named = s_programExtensions.Any(extension => name.EndsWith(extension, StringComparison.OrdinalIgnoreCase));
+            var image = ReadProgram(file, named || isMain, out var looksLikeProgram);
+            if (isMain)
+            {
+                main = image;
+            }
+
+            if (image is null)
+            {
+                if (named || looksLikeProgram)
+                {
+                    findings.Add(new(ClassificationMarker.SteamApi, ClassificationReason.UnreadableProgram, relative, false));
+                }
+
+                continue;
+            }
+
+            if (image.Imports.Any(IsApiName))
+            {
+                findings.Add(new(ClassificationMarker.SteamApi, ClassificationReason.SteamApiImport, relative, true));
+            }
+            else if (!image.ImportsReadable)
+            {
+                findings.Add(new(ClassificationMarker.SteamApi, ClassificationReason.UnreadableImports, relative, false));
+            }
+        }
+
+        if (!mainSeen || main is null)
+        {
+            findings.Add(new(ClassificationMarker.SteamStub, ClassificationReason.UnreadableMainProgram, mainProgram, false));
+        }
+        else
+        {
+            ClassifyMainProgram(main, mainProgram, findings);
+        }
+
+        var drm = new DrmClassification
+        {
+            SteamApi = findings.Any(finding => finding.Marker == ClassificationMarker.SteamApi),
+            SteamStub = findings.Any(finding => finding.Marker == ClassificationMarker.SteamStub),
+            SteamAppIdFile = appIdFile,
+            Ceg = CegStatus.Unknown,
+        };
+        return new ClassificationResult(drm, findings, main?.Machine);
+    }
+
+    // The signals of the main program. A named wrapper section is a finding; anything unusual about
+    // the image is a marker that cannot be ruled out, never a clean program.
+    private static void ClassifyMainProgram(PeImage image, string path, List<ClassificationFinding> findings)
+    {
+        void add(ClassificationReason reason, bool certain = false) =>
+            findings.Add(new(ClassificationMarker.SteamStub, reason, path, certain));
+
+        if (image.Sections.Any(section => string.Equals(section.Name, WrapperSectionName, StringComparison.OrdinalIgnoreCase)))
+        {
+            add(ClassificationReason.WrapperSection, certain: true);
+        }
+
+        if (image.Sections.Count == 0 || image.EntryPoint == 0 || image.SectionsTruncated || image.IsDll)
+        {
+            add(ClassificationReason.MalformedMainProgram);
+            return;
+        }
+
+        var entry = image.SectionIndexOf(image.EntryPoint);
+        if (entry < 0 || !image.Sections[entry].IsExecutable)
+        {
+            add(ClassificationReason.EntryOutsideCode);
+            return;
+        }
+
+        if (image.Sections[entry].IsWritable)
+        {
+            add(ClassificationReason.WritableEntry);
+        }
+
+        if (image.Sections.Count > 1 && entry == image.Sections.Count - 1)
+        {
+            add(ClassificationReason.EntryInLastSection);
+        }
+    }
+
+    // Reads a file that is named like a program, or that starts like one. looksLikeProgram says
+    // that the file starts with the signatures of a PE image, so a file that fails to read counts
+    // as a program file whatever its name.
+    private static PeImage? ReadProgram(string file, bool named, out bool looksLikeProgram)
+    {
+        using var stream = new FileStream(file, FileMode.Open, FileAccess.Read, FileShare.Read);
+        looksLikeProgram = StartsLikeImage(stream);
+        if (!named && !looksLikeProgram)
+        {
+            return null;
+        }
+
+        stream.Position = 0;
+        return PeImage.Read(stream);
+    }
+
+    private static bool StartsLikeImage(Stream stream)
+    {
+        Span<byte> dos = stackalloc byte[64];
+        if (stream.Length < dos.Length)
+        {
+            return false;
+        }
+
+        stream.Position = 0;
+        stream.ReadExactly(dos);
+        if (dos[0] != 'M' || dos[1] != 'Z')
+        {
+            return false;
+        }
+
+        long at = BinaryPrimitives.ReadUInt32LittleEndian(dos[0x3C..]);
+        if (at + 4 > stream.Length)
+        {
+            return false;
+        }
+
+        Span<byte> signature = stackalloc byte[4];
+        stream.Position = at;
+        stream.ReadExactly(signature);
+        return signature.SequenceEqual("PE\0\0"u8);
+    }
+
+    // The name of an imported library or a file, with or without its extension and in any letter case.
+    private static bool IsApiName(string name)
+    {
+        var bare = name.EndsWith(".dll", StringComparison.OrdinalIgnoreCase) ? name[..^4] : name;
+        return s_apiNames.Any(api => string.Equals(bare, api, StringComparison.OrdinalIgnoreCase));
+    }
+}

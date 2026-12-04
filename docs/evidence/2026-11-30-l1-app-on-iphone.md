@@ -54,6 +54,7 @@ On 2026-12-04 (UTC), recelilious ran step 13 again with the device test flavor o
 - **When.** The run ended before recelilious sent the screenshot, at 04:16:19 (UTC), so it started before about 04:06. Its start was not recorded.
 - **Conditions.** As the coordinating session guided: on a wired charger, without StikDebug and without a debugger. recelilious did not confirm them separately.
 - **The result.** The startup check read as step 13 expects. The run ended with "The run ended at its target.", and its result starts with "Verdict: PASS", with every criterion "met". The runtime's handler received 29,149,184 faults, one for each read through a null pointer, about 48,600 a second, and the longest heartbeat gap was 0.101 s. It is the first device run of these reads. The Metrics section holds the startup check, the counters and the result; every text of them is one that the sources at `92650db` compose.
+- **The decision.** On 2026-12-04 the coordinating session decided that this run counts for L1. `main` carries #60's signal gate as `a057fc7`, so #24, with `main` merged in, builds the same gate; #67, merged since, added only the page's saved record. On `main` at `d7d7fda`, no file of the gate, of `ManagedFault` or of the native signal handlers has changed since `a057fc7`. The build above stays recorded as it was.
 
 ## Build and environment
 
@@ -214,6 +215,6 @@ No other step failed, and step 13 passed when it ran again (section "Step 13 aga
 
 | Field | Value |
 |---|---|
-| Verdict | _pending_: step 13 ended with "Verdict: FAIL" on 2026-11-30, and with "Verdict: PASS" when it ran again on 2026-12-04 with the build of #60 (section "Step 13 again"). Whether that run completes this record is the coordinating session's decision, and L1 is accepted only with a Pass that recelilious accepts (plan section 2.4). |
+| Verdict | _pending_: step 13 ended with "Verdict: FAIL" on 2026-11-30, and with "Verdict: PASS" when it ran again on 2026-12-04 with the build of #60 (section "Step 13 again"), which the coordinating session decided counts for L1. L1 is accepted only with a Pass that recelilious accepts (plan section 2.4). |
 | Tester | `recelilious` |
 | Date (UTC) | 2026-11-30, between 14:55 and 17:21 (section "The acceptance run"); step 13 again on 2026-12-04 (section "Step 13 again") |

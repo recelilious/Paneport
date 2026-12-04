@@ -33,7 +33,7 @@ The host's code is in [src/native/host/governor/](../../src/native/host/governor
 - **Cadence.** The thread reads every 2 s. Below 1,229 MiB of headroom (about 1.2 GB, `process_and_memory_model.md` Q7) it reads every 250 ms, until the headroom is 1,357 MiB or more again. A reading by another caller that switches to the fast cadence wakes the thread.
 - **Peak and highest limit.** The largest footprint and the largest limit of any reading.
 - **Timeline.** One entry covers the readings of 2 s, so the fast cadence does not fill it: the largest footprint, the smallest available memory, the last limit, the highest pressure level and thermal state, and the Game Mode flag of any of them. The newest 1,800 entries are kept, which is one hour.
-- **Readings without headroom.** `os_proc_available_memory` returns 0 for a process that is not an app, as in the simulator (`process_and_memory_model.md` Q5). Such a reading counts towards the peak only, and changes no level.
+- **Readings without headroom.** `os_proc_available_memory` returns 0 for a process that is not an app, as in the simulator (`process_and_memory_model.md` Q5), and for an app that is already over its limit. Such a reading counts towards the peak only, and changes no level. An app over its limit is about to be ended, and the readings before it have raised the level.
 - **The JIT pool** is part of the footprint once it is authorized (C-0006 section 4). The status shows its size separately: the sum of the regions of the pool registry once the JIT state is ready.
 
 ## 3. The physical memory size for Windows
@@ -45,7 +45,7 @@ rounded  = limit, rounded to the nearest 256 MiB
 reported = max(rounded - 512 MiB, 1024 MiB), and never more than the limit
 ```
 
-A limit of 0 gives 0, which means that the host has nothing to report.
+A limit of 0 gives 0, which means that the host has nothing to report. So does a reading with no available memory (section 2): its limit would be the footprint alone.
 
 | Limit | Reported |
 |---|---|
@@ -57,7 +57,7 @@ A limit of 0 gives 0, which means that the host has nothing to report.
 - The 512 MiB left out is the upper end of the safety margin of `process_and_memory_model.md` Q7. Engines size their pools from this value, so M6.6 tunes it with the test title: too high makes games allocate too much, and too low makes some refuse to run.
 - **No wait for Game Mode in the host.** `pp_session_start` runs on the main thread, which must not block for seconds. The launch check waits instead, when Game Mode decides whether the title fits at all (section 6). A session that starts before Game Mode engaged reports the lower value for its whole life.
 
-The status carries the value (`physical_memory_bytes`), and the host logs it with the limit. The fork does not read it yet: handing it to the fork through the bridge needs C-0005 1.3 to be accepted and the Wine fork to be free (section 9).
+The status carries the value (`physical_memory_bytes`), and the host logs it with the limit. The fork does not read it yet: C-0005 1.3, accepted on 2026-12-04, lists it among what the fork reads through the bridge; the bridge member and the fork's report wait for the Wine fork to be free (section 9).
 
 ## 4. Pressure levels and thermal state
 
@@ -100,7 +100,7 @@ M6.5's launch flow calls the check; connecting it is for M6.5 or M6.6.
 
 ## 7. The shell's reaction and the HUD's data
 
-`MemoryWatch` in Paneport.Core follows the two events. It keeps the level, the thermal state and the latest `MemoryStatus` (limit, available memory, footprint, peak, highest limit, JIT pool, reported physical memory, Game Mode flag), which is the data that the performance HUD of M6.5 shows. It logs each change and raises `ReleaseRequested` when the pressure rises.
+`MemoryWatch` in Paneport.Core follows the two events. Its first reading gives the level and the thermal state; after that they come from the events only, and a refresh updates the numbers. It keeps the level, the thermal state and the latest `MemoryStatus` (limit, available memory, footprint, peak, highest limit, JIT pool, reported physical memory, Game Mode flag), which is the data that the performance HUD of M6.5 shows. It logs each change and raises `ReleaseRequested` when the pressure rises.
 
 Paneport.Core owns no cache yet that is large enough to matter, so nothing subscribes to `ReleaseRequested`. A stage that adds one subscribes there. The research's target for the shell while a game runs is 150 MB or less (roadmap, risk 4), which M6.6 measures.
 
@@ -116,7 +116,7 @@ The timeline is bound in Paneport.Interop (`NativeHost.GetMemoryTimeline`) but n
 | `test_memory_pressure` | The thresholds with hysteresis, a footprint series under a limit, the higher of headroom and system |
 | `test_physical_memory` | The formula, jitter, small, unknown and huge limits |
 | `test_memory_tier` | The unlinked file, commits that read back and free, split commits, freed blocks, a released page's fault on the guest path, refusals and commits from many threads. The punched blocks are checked on the macOS volume of CI, not on iOS |
-| `test_governor` | Events from readings of many threads and from the governor's own thread arrive on the event thread; thermal and system changes; the status and the timeline with smaller and larger `struct_size`; invalid arguments; no event after `pp_shutdown`. Runs under `asan-ubsan` and `tsan` |
+| `test_governor` | Events from readings of many threads and from the governor's own thread arrive on the event thread; thermal and system changes; the status and the timeline with smaller and larger `struct_size`; invalid arguments; the fast cadence after another caller reads near the limit; no event or platform report after `pp_shutdown`; no memory size from a reading without available memory. Runs under `asan-ubsan` and `tsan` |
 | `test_session.session_fixes_the_memory_it_reports` | A session fixes the size at its start, and the status shows it beside the pool's |
 | `Paneport.Interop.Tests` | The layout of the two structs, the status, the timeline and the events through the bindings |
 | `Paneport.Core.Tests` (`Memory/`) | The launch check with fake budgets and estimates and its wait, and events that become the HUD's data |

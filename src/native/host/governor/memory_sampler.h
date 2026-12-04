@@ -52,7 +52,9 @@ void pp_memory_sampler_reset(pp_memory_sampler_t *sampler);
 // Takes one reading at now_ms of a monotonic clock, with the pressure level and thermal state of
 // that moment. The footprint of every reading counts towards the peak. A reading whose available
 // memory is 0 changes nothing else and returns false: os_proc_available_memory() returns 0 for a
-// process that is not an app, as in the simulator, so it says nothing about the headroom.
+// process that is not an app, as in the simulator, and for an app that is already over its limit,
+// so the value gives no limit. An app over its limit is about to be ended, and the readings
+// before it have raised the pressure level.
 bool pp_memory_sampler_add(pp_memory_sampler_t *sampler, uint64_t now_ms,
                            const pp_memory_budget_t *budget, uint32_t pressure_level,
                            uint32_t thermal_state);

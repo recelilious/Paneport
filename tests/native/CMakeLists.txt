@@ -58,7 +58,7 @@ paneport_native_test(test_memory_tier CASES
 paneport_native_test(test_governor CASES
     events_reach_the_event_thread thread_samples_by_itself thermal_and_system_events
     status_reports_the_readings timeline_follows_struct_size invalid_arguments
-    no_events_after_shutdown)
+    no_events_after_shutdown no_size_without_headroom)
 paneport_native_test(test_crash_record CASES
     encode_layout message_cut written_in_signal_handler test_record_flag)
 

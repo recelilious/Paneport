@@ -15,7 +15,8 @@ namespace Paneport.Core.Memory;
 /// </summary>
 /// <remarks>
 /// The app head creates one for the life of the app and calls <see cref="Refresh"/> once, which
-/// picks up what changed before the host's events had a handler. Every member runs on the UI
+/// picks up what changed before the host's events had a handler. From the first reading on, the
+/// level and the thermal state follow the events only. Every member runs on the UI
 /// thread, on which the host's events arrive. <see cref="MemoryMonitor"/> is not part of it: that
 /// is the Diagnostics page's own timeline.
 /// </remarks>
@@ -60,7 +61,11 @@ public sealed class MemoryWatch
     /// </summary>
     public MemoryStatus? Status { get; private set; }
 
-    /// <summary>Reads the host's status now. The HUD calls it as often as it redraws its numbers.</summary>
+    /// <summary>
+    /// Reads the host's status now. The HUD calls it as often as it redraws its numbers. The first
+    /// reading also gives the level and the thermal state; a later one gives the numbers only,
+    /// because events that are still queued would otherwise take the level back.
+    /// </summary>
     /// <returns>True when the host gave a reading.</returns>
     public bool Refresh()
     {
@@ -69,7 +74,8 @@ public sealed class MemoryWatch
             return false;
         }
 
-        Apply(status, status.Pressure, status.Thermal);
+        var first = Status is null;
+        Apply(status, first ? status.Pressure : Pressure, first ? status.Thermal : Thermal);
         return true;
     }
 

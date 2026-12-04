@@ -12,6 +12,7 @@
 #include <string.h>
 
 #include "event_thread.h"
+#include "governor/governor.h"
 #include "paneport/host.h"
 #include "paneport/memory.h"
 #include "paneport/testing.h"
@@ -134,9 +135,17 @@ static void thread_samples_by_itself(void) {
     start_watched_host(&seen);
     set_available(CRITICAL_BYTES);
     wait_for_pressure(&seen, PP_MEMORY_PRESSURE_CRITICAL);
-    // Near the limit it reads at the fast cadence.
     set_available(FAR_BYTES);
     wait_for_pressure(&seen, PP_MEMORY_PRESSURE_NORMAL);
+
+    // The thread is now in its long wait. A reading of another caller that is near the limit
+    // wakes it, and it goes on at the fast cadence: within a second it has read twice or more,
+    // beside the two readings of the test.
+    set_available(CRITICAL_BYTES);
+    const pp_memory_status_t near_limit = read_status();
+    PP_CHECK_EQUAL(near_limit.sample_interval_ms, 250U);
+    pp_sleep_milliseconds(1000);
+    PP_CHECK(read_status().sample_count >= near_limit.sample_count + 3U);
     PP_CHECK_EQUAL(pp_shutdown(), PP_OK);
 }
 
@@ -339,9 +348,23 @@ static void no_events_after_shutdown(void) {
 
     set_available(CRITICAL_BYTES);
     PP_CHECK_EQUAL(read_status().pressure_level, PP_MEMORY_PRESSURE_CRITICAL);
-    PP_CHECK_EQUAL(pp_test_report_system_pressure(PP_MEMORY_PRESSURE_WARNING), PP_OK);
+    // The platform's handler is gone: a report no longer changes the level.
+    set_available(FAR_BYTES);
+    PP_CHECK_EQUAL(pp_test_report_system_pressure(PP_MEMORY_PRESSURE_CRITICAL), PP_OK);
+    PP_CHECK_EQUAL(read_status().pressure_level, PP_MEMORY_PRESSURE_NORMAL);
     pp_sleep_milliseconds(500);
     PP_CHECK_EQUAL(atomic_load(&seen.total), 0U);
+}
+
+// A reading without available memory gives no limit, so a session reports no memory size.
+static void no_size_without_headroom(void) {
+    PP_CHECK_EQUAL(pp_test_set_memory_stub(0U, 120U * MIB), PP_OK);
+    pp_governor_fix_physical_memory();
+    PP_CHECK_EQUAL(read_status().physical_memory_bytes, 0U);
+
+    PP_CHECK_EQUAL(pp_test_set_memory_stub(6024U * MIB, 120U * MIB), PP_OK);
+    pp_governor_fix_physical_memory();
+    PP_CHECK_EQUAL(read_status().physical_memory_bytes, 5632U * MIB);
 }
 
 int main(int argc, char **argv) {
@@ -353,6 +376,7 @@ int main(int argc, char **argv) {
         {"timeline_follows_struct_size", timeline_follows_struct_size},
         {"invalid_arguments", invalid_arguments},
         {"no_events_after_shutdown", no_events_after_shutdown},
+        {"no_size_without_headroom", no_size_without_headroom},
     };
     return pp_run_case(argc, argv, cases, PP_CASE_COUNT(cases));
 }

@@ -165,7 +165,8 @@ void pp_governor_fix_physical_memory(void) {
     pp_memory_budget_t budget;
     (void)pthread_mutex_lock(&s_governor.mutex);
     uint64_t reported = 0U;
-    if (sample_locked(&budget) == PP_OK) {
+    // Without available memory the limit is the footprint alone, which says nothing about it.
+    if (sample_locked(&budget) == PP_OK && budget.available_bytes != 0U) {
         reported = pp_physical_memory_from_limit(budget.limit_bytes);
     }
     s_governor.physical_memory_bytes = reported;

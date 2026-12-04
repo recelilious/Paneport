@@ -123,6 +123,34 @@ public sealed class MemoryWatchTests
         Assert.Equal([MemoryPressure.Critical], _releases);
     }
 
+    // The host's level can be ahead of events that are still queued. A refresh that took it would
+    // step back at the next event and ask for the release twice.
+    [Fact]
+    public void ALaterRefreshLeavesTheLevelsToTheEvents()
+    {
+        var watch = Watch();
+        watch.Refresh();
+        _host.Pressure = MemoryPressure.Critical;
+        _host.Thermal = ThermalState.Serious;
+        _host.JitPoolBytes = 256 * Megabyte;
+
+        Assert.True(watch.Refresh());
+
+        Assert.Equal(MemoryPressure.Normal, watch.Pressure);
+        Assert.Equal(ThermalState.Nominal, watch.Thermal);
+        Assert.Equal(MemoryPressure.Normal, watch.Status!.Value.Pressure);
+        Assert.Equal(ThermalState.Nominal, watch.Status!.Value.Thermal);
+        Assert.Equal(256 * Megabyte, watch.Status!.Value.JitPoolBytes);
+        Assert.Empty(_releases);
+
+        Raise(MemoryEvents.PressureChanged, 1);
+        watch.Refresh();
+        Raise(MemoryEvents.PressureChanged, 2);
+
+        Assert.Equal(MemoryPressure.Critical, watch.Pressure);
+        Assert.Equal([MemoryPressure.Warning, MemoryPressure.Critical], _releases);
+    }
+
     private MemoryWatch Watch()
     {
         var watch = new MemoryWatch(_host, _log);

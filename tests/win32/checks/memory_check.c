@@ -29,10 +29,11 @@
 #define PP_MEMORY_AVAILABLE_PAGES 44U
 #define PP_MEMORY_COMMIT_LIMIT 52U
 
-// One block of the tier check, how many blocks the reservation holds and how many there are in
-// all, the size of the reservation, and the memory that the check commits, and that it decommits
-// in the reservation, in MiB.
-#define PP_MEMORY_BLOCK_BYTES ((SIZE_T)16U * 1024U * 1024U)
+// One block of the tier check in MiB and in bytes, how many blocks the reservation holds and how
+// many there are in all, the size of the reservation, and the memory that the check commits, and
+// that it decommits in the reservation, in MiB.
+#define PP_MEMORY_BLOCK_MIB 16U
+#define PP_MEMORY_BLOCK_BYTES ((SIZE_T)PP_MEMORY_BLOCK_MIB * 1024U * 1024U)
 #define PP_MEMORY_RESERVED_BLOCKS 8U
 #define PP_MEMORY_BLOCKS 16U
 #define PP_MEMORY_RESERVATION_BYTES (PP_MEMORY_BLOCK_BYTES * PP_MEMORY_RESERVED_BLOCKS)
@@ -102,11 +103,11 @@ static bool read_memory(struct pp_test_run *run, struct memory_readings *reading
     pp_test_check(run, GetPhysicallyInstalledSystemMemory(&readings->installed_kib) != 0,
                   "GetPhysicallyInstalledSystemMemory succeeds");
     ULONG returned = 0U;
-    pp_test_check(run,
-                  NtQuerySystemInformation(PP_MEMORY_BASIC_CLASS, &readings->basic,
-                                           sizeof readings->basic, &returned) == 0 &&
-                      returned == sizeof readings->basic,
-                  "NtQuerySystemInformation gives the basic class");
+    const LONG basic_status = NtQuerySystemInformation(PP_MEMORY_BASIC_CLASS, &readings->basic,
+                                                       sizeof readings->basic, &returned);
+    pp_test_check(run, basic_status == 0, "NtQuerySystemInformation gives the basic class");
+    pp_test_check(run, returned == sizeof readings->basic,
+                  "NtQuerySystemInformation fills the basic class");
     // ULONGLONG elements, so that the buffer is aligned for the LARGE_INTEGER at its start.
     ULONGLONG performance[PP_MEMORY_PERFORMANCE_SIZE / sizeof(ULONGLONG)] = {0U};
     pp_test_check(run,
@@ -156,11 +157,12 @@ static bool memory_agrees(struct pp_test_run *run, const struct memory_readings 
     const ULONGLONG total = readings->status.ullTotalPhys;
     const ULONGLONG pages = readings->basic.physical_pages;
     const unsigned failures = run->failures;
-    pp_test_check(run,
-                  readings->basic.page_size == PP_MEMORY_PAGE &&
-                      readings->performance.PageSize == PP_MEMORY_PAGE,
-                  "the page size is 4096 bytes");
-    pp_test_check(run, total > 0U && total == pages * PP_MEMORY_PAGE,
+    pp_test_check(run, readings->basic.page_size == PP_MEMORY_PAGE,
+                  "the basic class's page size is 4096 bytes");
+    pp_test_check(run, readings->performance.PageSize == PP_MEMORY_PAGE,
+                  "GetPerformanceInfo's page size is 4096 bytes");
+    pp_test_check(run, total > 0U, "GlobalMemoryStatusEx reports physical memory");
+    pp_test_check(run, total == pages * PP_MEMORY_PAGE,
                   "GlobalMemoryStatusEx reports the basic class's physical pages");
     pp_test_check(run, readings->performance.PhysicalTotal == pages,
                   "GetPerformanceInfo reports the basic class's physical pages");
@@ -173,10 +175,12 @@ static bool memory_agrees(struct pp_test_run *run, const struct memory_readings 
 #endif
     pp_test_check(run, readings->installed_kib * 1024U >= total,
                   "GetPhysicallyInstalledSystemMemory reports at least the total");
-    pp_test_check(run,
-                  readings->status.ullAvailPhys <= total && readings->available_pages <= pages &&
-                      readings->performance.PhysicalAvailable <= pages,
-                  "the available memory is not more than the total");
+    pp_test_check(run, readings->status.ullAvailPhys <= total,
+                  "GlobalMemoryStatusEx reports no more available memory than the total");
+    pp_test_check(run, readings->available_pages <= pages,
+                  "the performance class reports no more available pages than the total");
+    pp_test_check(run, readings->performance.PhysicalAvailable <= pages,
+                  "GetPerformanceInfo reports no more available pages than the total");
     pp_test_check(run, readings->status.dwMemoryLoad <= 100U, "the memory load is a percentage");
     return run->failures == failures;
 }
@@ -301,23 +305,24 @@ static bool protect_block(struct pp_test_run *run, const char *area,
     const unsigned failures = run->failures;
     DWORD old_protection = 0U;
     pp_test_check(run,
-                  VirtualProtect(words, PP_MEMORY_BLOCK_BYTES, PAGE_READONLY, &old_protection) !=
-                          0 &&
-                      old_protection == PAGE_READWRITE,
+                  VirtualProtect(words, PP_MEMORY_BLOCK_BYTES, PAGE_READONLY, &old_protection) != 0,
                   "VirtualProtect makes a block read-only");
+    pp_test_check(run, old_protection == PAGE_READWRITE,
+                  "VirtualProtect reports that the block was writable");
     MEMORY_BASIC_INFORMATION information;
     memset(&information, 0, sizeof information);
-    pp_test_check(run,
-                  VirtualQuery(words, &information, sizeof information) != 0U &&
-                      information.Protect == PAGE_READONLY &&
-                      information.RegionSize == PP_MEMORY_BLOCK_BYTES,
-                  "VirtualQuery reports the read-only block");
+    pp_test_check(run, VirtualQuery(words, &information, sizeof information) != 0U,
+                  "VirtualQuery describes the read-only block");
+    pp_test_check(run, information.Protect == PAGE_READONLY,
+                  "VirtualQuery reports the block as read-only");
+    pp_test_check(run, information.RegionSize == PP_MEMORY_BLOCK_BYTES,
+                  "VirtualQuery reports the read-only block as one region");
     pp_test_check(run, block_mismatches(words, block) == 0U, "the read-only block keeps its words");
-    pp_test_check(run,
-                  VirtualProtect(words, PP_MEMORY_BLOCK_BYTES, PAGE_READWRITE, &old_protection) !=
-                          0 &&
-                      old_protection == PAGE_READONLY,
-                  "VirtualProtect makes the block writable again");
+    pp_test_check(
+        run, VirtualProtect(words, PP_MEMORY_BLOCK_BYTES, PAGE_READWRITE, &old_protection) != 0,
+        "VirtualProtect makes the block writable again");
+    pp_test_check(run, old_protection == PAGE_READONLY,
+                  "VirtualProtect reports that the block was read-only");
     words[PP_MEMORY_BLOCK_WORDS / 2U] = word_value(block, 0U);
     pp_test_check(run, words[PP_MEMORY_BLOCK_WORDS / 2U] == word_value(block, 0U),
                   "the block takes a write again");
@@ -345,11 +350,12 @@ static bool decommit_blocks(struct pp_test_run *run, const char *area,
     wait_for_harness(run, handshake);
     MEMORY_BASIC_INFORMATION information;
     memset(&information, 0, sizeof information);
-    pp_test_check(run,
-                  VirtualQuery(blocks[0], &information, sizeof information) != 0U &&
-                      information.State == MEM_RESERVE &&
-                      information.RegionSize == PP_MEMORY_RESERVATION_BYTES,
+    pp_test_check(run, VirtualQuery(blocks[0], &information, sizeof information) != 0U,
+                  "VirtualQuery describes the reservation");
+    pp_test_check(run, information.State == MEM_RESERVE,
                   "VirtualQuery reports the reservation as reserved");
+    pp_test_check(run, information.RegionSize == PP_MEMORY_RESERVATION_BYTES,
+                  "VirtualQuery reports the reservation as one region");
     uint64_t *again = VirtualAlloc(blocks[0], PP_MEMORY_BLOCK_BYTES, MEM_COMMIT, PAGE_READWRITE);
     pp_test_check(run, again == blocks[0], "VirtualAlloc commits a block again");
     if (again == blocks[0]) {
@@ -398,8 +404,8 @@ bool pp_memory_tier_blocks(struct pp_test_run *run, const char *area, bool hands
         return false;
     }
     pp_test_line(run, "%s: committed %u MiB in %u blocks of %u MiB, %u of them in one reservation",
-                 area, PP_MEMORY_TOTAL_MIB, PP_MEMORY_BLOCKS,
-                 (unsigned)(PP_MEMORY_BLOCK_BYTES / (1024U * 1024U)), PP_MEMORY_RESERVED_BLOCKS);
+                 area, PP_MEMORY_TOTAL_MIB, PP_MEMORY_BLOCKS, PP_MEMORY_BLOCK_MIB,
+                 PP_MEMORY_RESERVED_BLOCKS);
     wait_for_harness(run, handshake);
     (void)read_back(run, area, blocks);
     (void)protect_block(run, area, blocks);

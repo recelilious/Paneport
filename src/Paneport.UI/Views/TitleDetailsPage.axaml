@@ -28,6 +28,34 @@ SPDX-License-Identifier: MIT
           <TextBlock Classes="secondary" Text="{Binding Title.LaunchPathDescription}" TextWrapping="Wrap" />
         </StackPanel>
       </Grid>
+
+      <StackPanel x:Name="Game" Spacing="12" IsVisible="{Binding IsLocalGame}">
+        <TextBlock x:Name="Refusal" Classes="warning" Text="{Binding Refusal}" TextWrapping="Wrap"
+                   IsVisible="{Binding Refusal, Converter={x:Static StringConverters.IsNotNullOrEmpty}}" />
+        <TextBlock x:Name="Note" Classes="secondary" Text="{Binding Note}" TextWrapping="Wrap"
+                   IsVisible="{Binding Note, Converter={x:Static StringConverters.IsNotNullOrEmpty}}" />
+
+        <StackPanel x:Name="Declaration" Spacing="8" IsVisible="{Binding CanDeclare}">
+          <TextBlock Text="{Binding DeclarationText}" TextWrapping="Wrap" />
+          <Button x:Name="Declare" Content="It has no Steam copy protection" Command="{Binding DeclareCommand}" />
+        </StackPanel>
+        <Button x:Name="Revoke" Content="Take my declaration back" Command="{Binding RevokeCommand}"
+                IsVisible="{Binding IsDeclared}" />
+
+        <Button x:Name="Launch" Content="Play" Command="{Binding LaunchCommand}" />
+        <TextBlock x:Name="LaunchStatus" Text="{Binding Status}" TextWrapping="Wrap" />
+        <Button x:Name="JitSetup" Content="Set up JIT" Command="{Binding OpenJitSetupCommand}"
+                IsVisible="{Binding NeedsJit}" />
+
+        <Button x:Name="Remove" Content="Remove from the library" Command="{Binding AskRemovalCommand}"
+                IsVisible="{Binding !IsRemoved}" />
+        <StackPanel x:Name="RemovalConfirmation" Spacing="8" IsVisible="{Binding ConfirmsRemoval}">
+          <TextBlock TextWrapping="Wrap"
+                     Text="Remove this game and its files from Paneport? Saved games in the Windows files stay." />
+          <Button x:Name="ConfirmRemoval" Content="Remove it" Command="{Binding RemoveCommand}" />
+          <Button x:Name="KeepTitle" Content="Keep it" Command="{Binding KeepTitleCommand}" />
+        </StackPanel>
+      </StackPanel>
     </StackPanel>
   </ScrollViewer>
 </UserControl>

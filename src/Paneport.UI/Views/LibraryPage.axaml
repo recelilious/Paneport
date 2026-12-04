@@ -8,34 +8,43 @@ SPDX-License-Identifier: MIT
              x:Class="Paneport.UI.Views.LibraryPage"
              x:DataType="vm:LibraryViewModel">
   <ScrollViewer>
-    <ItemsControl Margin="16" ItemsSource="{Binding Titles}">
-      <ItemsControl.ItemsPanel>
-        <ItemsPanelTemplate>
-          <StackPanel Spacing="8" />
-        </ItemsPanelTemplate>
-      </ItemsControl.ItemsPanel>
-      <ItemsControl.ItemTemplate>
-        <DataTemplate x:DataType="vm:TitleViewModel">
-          <!-- A button rather than a list selection, so that arrow keys never open a title. -->
-          <Button Classes="title"
-                  Command="{Binding $parent[ItemsControl].((vm:LibraryViewModel)DataContext).OpenTitleCommand}"
-                  CommandParameter="{Binding}"
-                  AutomationProperties.Name="{Binding Name}">
-            <StackPanel Spacing="4">
-              <TextBlock Classes="name" Text="{Binding Name}" TextWrapping="Wrap" />
-              <TextBlock Classes="secondary" Text="{Binding Identity}" />
-              <WrapPanel>
-                <Border Classes="chip" Margin="0,4,8,0">
-                  <TextBlock Text="{Binding InstallStateText}" />
-                </Border>
-                <Border Classes="chip" Margin="0,4,8,0">
-                  <TextBlock Text="{Binding LaunchPathText}" />
-                </Border>
-              </WrapPanel>
-            </StackPanel>
-          </Button>
-        </DataTemplate>
-      </ItemsControl.ItemTemplate>
-    </ItemsControl>
+    <StackPanel Margin="16" Spacing="8">
+      <TextBlock x:Name="CrashNotice" Classes="warning" Text="{Binding CrashNotice}" TextWrapping="Wrap"
+                 IsVisible="{Binding CrashNotice, Converter={x:Static StringConverters.IsNotNullOrEmpty}}" />
+      <Button x:Name="AddGame" Content="Add a game" Command="{Binding AddGameCommand}" IsVisible="{Binding CanAddGames}" />
+      <Button x:Name="ExportSession" Content="Export the last session" Command="{Binding ExportSessionCommand}"
+              IsVisible="{Binding CanExport}" />
+      <TextBlock x:Name="ExportStatus" Text="{Binding ExportStatus}" TextWrapping="Wrap"
+                 IsVisible="{Binding ExportStatus, Converter={x:Static StringConverters.IsNotNullOrEmpty}}" />
+      <ItemsControl ItemsSource="{Binding Titles}">
+        <ItemsControl.ItemsPanel>
+          <ItemsPanelTemplate>
+            <StackPanel Spacing="8" />
+          </ItemsPanelTemplate>
+        </ItemsControl.ItemsPanel>
+        <ItemsControl.ItemTemplate>
+          <DataTemplate x:DataType="vm:TitleViewModel">
+            <!-- A button rather than a list selection, so that arrow keys never open a title. -->
+            <Button Classes="title"
+                    Command="{Binding $parent[ItemsControl].((vm:LibraryViewModel)DataContext).OpenTitleCommand}"
+                    CommandParameter="{Binding}"
+                    AutomationProperties.Name="{Binding Name}">
+              <StackPanel Spacing="4">
+                <TextBlock Classes="name" Text="{Binding Name}" TextWrapping="Wrap" />
+                <TextBlock Classes="secondary" Text="{Binding Identity}" />
+                <WrapPanel>
+                  <Border Classes="chip" Margin="0,4,8,0">
+                    <TextBlock Text="{Binding InstallStateText}" />
+                  </Border>
+                  <Border Classes="chip" Margin="0,4,8,0">
+                    <TextBlock Text="{Binding LaunchPathText}" />
+                  </Border>
+                </WrapPanel>
+              </StackPanel>
+            </Button>
+          </DataTemplate>
+        </ItemsControl.ItemTemplate>
+      </ItemsControl>
+    </StackPanel>
   </ScrollViewer>
 </UserControl>

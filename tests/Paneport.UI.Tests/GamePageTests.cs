@@ -1,0 +1,308 @@
+// SPDX-FileCopyrightText: 2026 recelilious and the Paneport contributors
+// SPDX-License-Identifier: MIT
+
+using Avalonia;
+using Avalonia.Controls;
+using Avalonia.Headless;
+using Avalonia.Input;
+using Avalonia.Threading;
+using Avalonia.Headless.XUnit;
+using Avalonia.VisualTree;
+using Paneport.Core.Diagnostics;
+using Paneport.Core.Hosting;
+using Paneport.Core.Sessions;
+using Paneport.Core.Storage;
+using Paneport.Core.ViewModels;
+using Paneport.Tests.Fakes;
+using Paneport.UI.Input;
+using Paneport.UI.Views;
+using Xunit;
+
+namespace Paneport.UI.Tests;
+
+// S6.5.1, S6.5.5 and S6.5.6: the import page, the relaunch prompt and the crash notice, and the
+// overlay of a running game with its menu.
+public sealed class GamePageTests
+{
+    [AvaloniaFact]
+    public async Task AFolderFromTheImportFolderBecomesATitle()
+    {
+        using var warnings = AvaloniaWarnings.Record();
+        using var game = new GameFixture();
+        game.Workspace.InImport("Orchard", "clean");
+        using var harness = ShellHarness.Show(game.Fakes);
+
+        harness.Click(Find<Button>(harness.View, "AddGame"));
+        var page = harness.Page<ImportPage>();
+        var folder = Find<ItemsControl>(page, "Folders").GetVisualDescendants().OfType<Button>().Single();
+        Assert.Equal("Orchard", folder.Content);
+        Press(folder);
+        await WaitAsync(harness, () => Find<Control>(page, "Candidate").IsVisible);
+
+        Assert.Equal("Orchard", Find<TextBox>(page, "GameName").Text);
+        Press(Find<Button>(page, "ImportButton"));
+        await WaitAsync(harness, () => Find<Button>(page, "OpenImported").IsVisible);
+
+        Assert.Single(game.Workspace.Installed());
+        Assert.Equal("Orchard is in the library.", Find<TextBlock>(page, "Message").Text);
+
+        harness.Click(Find<Button>(harness.View, "BackButton"));
+        await WaitAsync(harness, () => ShellHarness.TextsIn(harness.Page<LibraryPage>()).Contains("Orchard"));
+        Assert.Empty(warnings.Entries);
+    }
+
+    [AvaloniaFact]
+    public async Task APickedFolderWithoutRoomIsNotImportedAndIsGivenBack()
+    {
+        using var game = new GameFixture();
+        game.Picker.Folder = game.Workspace.Outside("Meadow", "clean");
+        game.Workspace.FreeBytes = 0;
+        using var harness = ShellHarness.Show(game.Fakes);
+
+        harness.Click(Find<Button>(harness.View, "AddGame"));
+        var page = harness.Page<ImportPage>();
+        Press(Find<Button>(page, "PickButton"));
+        await WaitAsync(harness, () => Find<Control>(page, "Candidate").IsVisible);
+
+        Assert.Equal("There is not enough free space for this game.", Find<TextBlock>(page, "Message").Text);
+        Assert.False(Find<Button>(page, "ImportButton").IsEffectivelyEnabled);
+        Assert.Equal(0, game.Picker.Released);
+
+        harness.Click(Find<Button>(harness.View, "BackButton"));
+        Assert.Equal(1, game.Picker.Released);
+        Assert.Empty(game.Workspace.Installed());
+    }
+
+    [AvaloniaFact]
+    public async Task ATitleStartsOnlyAfterTheUsersDeclaration()
+    {
+        using var warnings = AvaloniaWarnings.Record();
+        using var game = new GameFixture();
+        await game.Workspace.ImportAsync("Orchard", "clean");
+        using var harness = ShellHarness.Show(game.Fakes);
+
+        var page = await OpenTitleAsync(harness);
+        Assert.Contains("ceg is unknown", Find<TextBlock>(page, "Refusal").Text, StringComparison.Ordinal);
+        Assert.False(Find<Button>(page, "Launch").IsEffectivelyEnabled);
+
+        Press(Find<Button>(page, "Declare"));
+        await WaitAsync(harness, () => Find<Button>(page, "Launch").IsEffectivelyEnabled);
+        Assert.True(Find<Button>(page, "Revoke").IsVisible);
+        Assert.False(Find<Control>(page, "Declaration").IsVisible);
+
+        Press(Find<Button>(page, "Revoke"));
+        await WaitAsync(harness, () => Find<Control>(page, "Declaration").IsVisible);
+        Assert.False(Find<Button>(page, "Launch").IsEffectivelyEnabled);
+        Assert.Empty(warnings.Entries);
+    }
+
+    [AvaloniaFact]
+    public async Task AfterTheSessionThePromptCoversTheShellAndNothingStartsAgain()
+    {
+        using var warnings = AvaloniaWarnings.Record();
+        using var game = new GameFixture();
+        var id = await game.PlayableAsync();
+        using var harness = ShellHarness.Show(game.Fakes);
+        var page = await OpenTitleAsync(harness);
+        Assert.False(Find<Control>(harness.View, "Relaunch").IsVisible);
+
+        Press(Find<Button>(page, "Launch"));
+        await WaitAsync(harness, () => game.Controller.Phase == GameLaunchPhase.Running);
+        game.Fakes.Host.Raise(new HostEventInfo(SessionEvents.SessionEnded, 0, 0, 0));
+        game.Dispatcher.RunPending();
+        harness.Settle();
+
+        var prompt = Find<Control>(harness.View, "Relaunch");
+        Assert.True(prompt.IsVisible);
+        Assert.Equal("The Windows session ended.", Find<TextBlock>(prompt, "RelaunchMessage").Text);
+        Assert.False(game.Controller.CanLaunch);
+        Assert.False(Find<Button>(page, "Launch").IsEffectivelyEnabled);
+        await game.Controller.LaunchAsync(id, CancellationToken.None);
+        Assert.Single(game.Session.Calls, "Start");
+
+        harness.Click(Find<Button>(prompt, "ClosePaneport"));
+        Assert.Equal("EndApp", game.Session.Calls[^1]);
+        Assert.Empty(warnings.Entries);
+    }
+
+    [AvaloniaFact]
+    public async Task ACrashRecordOfThePreviousLaunchIsSaidOnce()
+    {
+        using var game = new GameFixture();
+        var files = new FakeFileSystem();
+        var path = Path.Combine("crash", CrashRecordStore.FileName);
+        await files.WriteAllBytesAsync(path, CrashRecordBytes.Build(), CancellationToken.None);
+        game.Fakes.CrashRecords = await LaunchAsync(files, game);
+
+        using (var harness = ShellHarness.Show(game.Fakes))
+        {
+            var notice = Find<TextBlock>(harness.Page<LibraryPage>(), "CrashNotice");
+            Assert.True(notice.IsVisible);
+            Assert.Contains("ended in a crash", notice.Text, StringComparison.Ordinal);
+
+            harness.OpenSection(ShellSection.Library);
+            Assert.False(Find<TextBlock>(harness.Page<LibraryPage>(), "CrashNotice").IsVisible);
+        }
+
+        // The next launch finds the same record, which was already said.
+        game.Fakes.CrashRecords = await LaunchAsync(files, game);
+        using var next = ShellHarness.Show(game.Fakes);
+        Assert.False(Find<TextBlock>(next.Page<LibraryPage>(), "CrashNotice").IsVisible);
+        Assert.NotEqual(CrashRecordStatus.None, game.Fakes.CrashRecords.Current.Status);
+    }
+
+    [AvaloniaFact]
+    public async Task TheMenuButtonAndTheControllerOpenTheMenuWhichHoldsInputBack()
+    {
+        using var warnings = AvaloniaWarnings.Record();
+        using var game = new GameFixture();
+        var id = await game.PlayableAsync();
+        await game.Controller.LaunchAsync(id, CancellationToken.None);
+        using var overlay = new OverlayWindow(game);
+        var menu = Find<Control>(overlay.View, "MenuScreen");
+        Assert.False(menu.IsVisible);
+        game.Input.Send("a");
+
+        // A touch beside the overlay's controls goes to the game.
+        Assert.False(TouchPassThrough.Keeps(overlay.Window, new Point(400, 300)));
+
+        overlay.Click(Find<Button>(overlay.View, "MenuButton"));
+        Assert.True(menu.IsVisible);
+        Assert.True(TouchPassThrough.Keeps(overlay.Window, new Point(40, 300)));
+        game.Input.Send("b");
+        overlay.Click(Find<Button>(overlay.View, "Resume"));
+        Assert.False(menu.IsVisible);
+        game.Input.Send("c");
+
+        game.Input.RequestMenu();
+        overlay.Settle();
+        Assert.True(menu.IsVisible);
+        game.Input.Send("d");
+
+        Assert.Equal(["a", "c"], game.Input.Delivered);
+        Assert.Empty(warnings.Entries);
+    }
+
+    [AvaloniaFact]
+    public async Task TheHudShowsTheRatesAndTheMenuQuitsTheGame()
+    {
+        using var warnings = AvaloniaWarnings.Record();
+        using var game = new GameFixture();
+        var id = await game.PlayableAsync();
+        await game.Controller.LaunchAsync(id, CancellationToken.None);
+        using var overlay = new OverlayWindow(game);
+
+        overlay.Click(Find<Button>(overlay.View, "MenuButton"));
+        overlay.Click(Find<Button>(overlay.View, "HudToggle"));
+        overlay.Click(Find<Button>(overlay.View, "GamepadToggle"));
+        Assert.True(game.Input.ShowsOnScreenGamepad);
+        overlay.Click(Find<Button>(overlay.View, "Measurement"));
+        Assert.True(game.Monitor.IsMeasuring);
+        Assert.False(game.Input.IsBlocked);
+
+        game.Frames.PresentMany(101, 20);
+        game.Fakes.Time.Advance(SessionMonitor.TickPeriod);
+        game.Monitor.Tick();
+        overlay.Settle();
+        var hud = Find<TextBlock>(overlay.View, "HudText").Text!;
+        Assert.Contains("Now: 50.0 fps, 1% low 50.0", hud, StringComparison.Ordinal);
+        Assert.Contains("Memory: 1024 of 6144 MB", hud, StringComparison.Ordinal);
+        Assert.Contains("thermal: nominal", hud, StringComparison.Ordinal);
+
+        overlay.Click(Find<Button>(overlay.View, "MenuButton"));
+        overlay.Click(Find<Button>(overlay.View, "Quit"));
+        game.Dispatcher.RunPending();
+
+        Assert.Equal(["Show", "Start", "Launch", "Terminate(7)", "Stop", "Hide"], game.Session.Calls);
+        Assert.False(game.Input.IsBlocked);
+        Assert.Empty(warnings.Entries);
+    }
+
+    private static async Task<CrashRecordStore> LaunchAsync(FakeFileSystem files, GameFixture game)
+    {
+        var store = new CrashRecordStore("crash", files, game.Fakes.Log);
+        await store.ReadAtLaunchAsync(CancellationToken.None);
+        return store;
+    }
+
+    private static async Task<TitleDetailsPage> OpenTitleAsync(ShellHarness harness)
+    {
+        // The library reads the device layer off the UI thread.
+        IEnumerable<Button> titles() => harness.Page<LibraryPage>().GetVisualDescendants().OfType<Button>()
+            .Where(button => button.Classes.Contains("title"));
+        await WaitAsync(harness, () => titles().Any());
+        harness.Click(titles().Single());
+        var page = harness.Page<TitleDetailsPage>();
+        await WaitAsync(harness, () => !harness.Shell.CurrentPage.IsLoading);
+        return page;
+    }
+
+    private static T Find<T>(Control root, string name)
+        where T : Control =>
+        root.GetVisualDescendants().OfType<T>().Single(control => control.Name == name);
+
+    // Runs a button's command, as a click would; a button below the fold takes no mouse click.
+    private static void Press(Button button)
+    {
+        Assert.True(button.IsEffectivelyEnabled, button.Name);
+        button.Command!.Execute(button.CommandParameter);
+    }
+
+    // The importer works off the UI thread, so a test waits for what it leads to.
+    private static async Task WaitAsync(ShellHarness harness, Func<bool> done)
+    {
+        for (var attempt = 0; attempt < 500; attempt++)
+        {
+            harness.Settle();
+            if (done())
+            {
+                return;
+            }
+
+            await Task.Delay(10, TestContext.Current.CancellationToken);
+        }
+
+        Assert.Fail("The page did not get there in time.");
+    }
+
+    // The overlay alone in a window with a transparent background, as it lies over the game view.
+    private sealed class OverlayWindow : IDisposable
+    {
+        private readonly GameOverlayViewModel _viewModel;
+
+        public OverlayWindow(GameFixture game)
+        {
+            _viewModel = new GameOverlayViewModel(game.Controller, game.Monitor, game.Input);
+            View = new GameOverlayView { DataContext = _viewModel };
+            Window = new Window { Width = 800, Height = 600, Background = null, Content = View };
+            Window.Show();
+            Settle();
+        }
+
+        public GameOverlayView View { get; }
+
+        public Window Window { get; }
+
+        public void Click(Control control)
+        {
+            var middle = control.TranslatePoint(new Point(control.Bounds.Width / 2, control.Bounds.Height / 2), Window)
+                ?? throw new InvalidOperationException("The control is not in the window.");
+            Window.MouseDown(middle, MouseButton.Left);
+            Window.MouseUp(middle, MouseButton.Left);
+            Settle();
+        }
+
+        public void Settle()
+        {
+            Dispatcher.UIThread.RunJobs();
+            Window.UpdateLayout();
+            Dispatcher.UIThread.RunJobs();
+        }
+
+        public void Dispose()
+        {
+            Window.Close();
+            _viewModel.Dispose();
+        }
+    }
+}

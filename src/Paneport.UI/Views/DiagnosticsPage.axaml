@@ -18,6 +18,18 @@ SPDX-License-Identifier: MIT
         <TextBlock Grid.Column="1" Text="{Binding Value}" TextWrapping="Wrap" />
       </Grid>
     </DataTemplate>
+    <!-- One record of the crash record section: the line that introduces it, its summary and rows. -->
+    <DataTemplate DataType="vm:CrashRecordPart">
+      <StackPanel Spacing="8">
+        <TextBlock Text="{Binding Introduction}" TextWrapping="Wrap" IsVisible="{Binding HasIntroduction}" />
+        <TextBlock Text="{Binding Summary}" TextWrapping="Wrap" IsVisible="{Binding HasSummary}" />
+        <ItemsControl ItemsSource="{Binding Rows}" />
+        <Button HorizontalAlignment="Left"
+                Content="Show all frames"
+                Command="{Binding ShowAllFramesCommand}"
+                IsVisible="{Binding CanShowAllFrames}" />
+      </StackPanel>
+    </DataTemplate>
   </UserControl.DataTemplates>
 
   <ScrollViewer>
@@ -81,8 +93,13 @@ SPDX-License-Identifier: MIT
 
       <StackPanel x:Name="CrashRecordSection" Spacing="8">
         <TextBlock Classes="section" Text="Crash record" />
-        <TextBlock x:Name="CrashRecordSummary" Text="{Binding CrashRecordSummary}" TextWrapping="Wrap" />
-        <ItemsControl x:Name="CrashRecordRows" ItemsSource="{Binding CrashRecordRows}" />
+        <ItemsControl x:Name="CrashRecords" ItemsSource="{Binding CrashRecordParts}">
+          <ItemsControl.ItemsPanel>
+            <ItemsPanelTemplate>
+              <StackPanel Spacing="16" />
+            </ItemsPanelTemplate>
+          </ItemsControl.ItemsPanel>
+        </ItemsControl>
         <Button x:Name="DismissCrashRecord"
                 HorizontalAlignment="Left"
                 Content="Dismiss"

@@ -32,6 +32,23 @@ public sealed partial class DiagnosticsViewModel : PageViewModel
     /// <summary>The number of samples that the timeline shows, newest first.</summary>
     public const int TimelineLength = 12;
 
+    private const int AbortSignal = 6;
+
+    // The first frames of a managed record that its Frames row shows.
+    private const int FramesShown = 8;
+
+    private const string ManagedPairedSummary = "The previous run ended after an unhandled managed exception.";
+
+    private const string ManagedAloneSummary =
+        "The previous run recorded an unhandled managed exception, but no crash record of the host follows it.";
+
+    private const string ManagedUnpairedSummary =
+        "The previous run recorded an unhandled managed exception. The host's crash record on this page is not of an abort that followed it.";
+
+    private const string HostAfterManagedLine = "The host's record of the abort that followed:";
+
+    private const string OlderRecordLine = "An older record from the previous run:";
+
     private readonly IRuntimeHost _host;
     private readonly DiagnosticsSources _sources;
 
@@ -122,13 +139,21 @@ public sealed partial class DiagnosticsViewModel : PageViewModel
     /// <summary>Gets the entitlements of C-0009 section 4, each with its sources.</summary>
     public IReadOnlyList<DiagnosticsRow> EntitlementRows { get; }
 
-    /// <summary>Gets what the previous run's crash record says.</summary>
-    [ObservableProperty]
-    public partial IReadOnlyList<DiagnosticsRow> CrashRecordRows { get; private set; } = [];
+    /// <summary>Gets the rows of the first record of the "Crash record" section; see <see cref="CrashRecordParts"/>.</summary>
+    public IReadOnlyList<DiagnosticsRow> CrashRecordRows => CrashRecordParts.Count > 0 ? CrashRecordParts[0].Rows : [];
 
-    /// <summary>Gets the sentence about the crash record above its fields.</summary>
+    /// <summary>Gets the sentence above the first record's rows; see <see cref="CrashRecordParts"/>.</summary>
+    public string CrashRecordSummary => CrashRecordParts.Count > 0 ? CrashRecordParts[0].Summary : string.Empty;
+
+    /// <summary>
+    /// Gets the records of the "Crash record" section in the order that the page shows them: one
+    /// part when there is one record or none, two when the previous run left a managed exception
+    /// record and the host's record. The first part is the managed record when the two pair, and
+    /// the newer record when they do not.
+    /// </summary>
     [ObservableProperty]
-    public partial string CrashRecordSummary { get; private set; } = string.Empty;
+    [NotifyPropertyChangedFor(nameof(CrashRecordRows), nameof(CrashRecordSummary))]
+    public partial IReadOnlyList<CrashRecordPart> CrashRecordParts { get; private set; } = [];
 
     /// <summary>Gets a value indicating whether there is a crash record to dismiss.</summary>
     [ObservableProperty]
@@ -274,50 +299,165 @@ public sealed partial class DiagnosticsViewModel : PageViewModel
 
     private static string Hex(ulong value) => string.Create(CultureInfo.InvariantCulture, $"0x{value:X16}");
 
+    // The part of the page for each record that the previous run left, in the order of design
+    // section 8: paired, the managed record and then the host's; unpaired, the newer one first.
     private void UpdateCrashRecord()
     {
-        var reading = _sources.CrashRecords?.Current ?? CrashRecordReading.None;
-        HasCrashRecord = reading.Status != CrashRecordStatus.None;
-        switch (reading)
+        if (_sources.CrashRecords is not { } store)
         {
-            case { Status: CrashRecordStatus.Valid, Record: { } record }:
-                CrashRecordSummary = record.IsTest
-                    ? "A test record from the previous run."
-                    : "The previous run ended with a fatal fault.";
-                List<DiagnosticsRow> rows =
-                [
-                    new("Time", record.Time.ToString("yyyy-MM-dd HH:mm:ss 'UTC'", CultureInfo.InvariantCulture)),
-                    new("Signal", string.Create(CultureInfo.InvariantCulture, $"{record.SignalName}, code {record.SignalCode}")),
-                    new("Thread", record.ThreadRoleName),
-                    new("Fault address", Hex(record.FaultAddress)),
-                    new("Program counter", Hex(record.ProgramCounter)),
-                ];
-                if (record.LinkRegister is { } linkRegister)
-                {
-                    rows.Add(new("Link register", Hex(linkRegister)));
-                }
+            HasCrashRecord = false;
+            CrashRecordParts = [new(null, "None: this head does not run on the device.", [])];
+            return;
+        }
 
-                if (record.FirstFault is { } first)
-                {
-                    rows.Add(new("First fault signal", string.Create(CultureInfo.InvariantCulture, $"{first.SignalName}, code {first.SignalCode}")));
-                    rows.Add(new("First fault address", Hex(first.FaultAddress)));
-                    rows.Add(new("First fault program counter", Hex(first.ProgramCounter)));
-                }
+        var host = store.Current;
+        var managed = store.ManagedException;
+        HasCrashRecord = host.Status != CrashRecordStatus.None || managed.Status != CrashRecordStatus.None;
+        if (!HasCrashRecord)
+        {
+            CrashRecordParts = [new(null, "No crash record from a previous run.", [])];
+            return;
+        }
 
-                rows.Add(new("Test record", record.IsTest ? "Yes" : "No"));
-                rows.Add(new("Message", record.Message.Length == 0 ? "(none)" : record.Message));
-                CrashRecordRows = rows;
-                break;
-            case { Status: CrashRecordStatus.Malformed }:
-                CrashRecordSummary = $"A crash record was found, but it is malformed: {reading.Problem}";
-                CrashRecordRows = [];
-                break;
-            default:
-                CrashRecordSummary = _sources.CrashRecords is null
-                    ? "None: this head does not run on the device."
-                    : "No crash record from a previous run.";
-                CrashRecordRows = [];
-                break;
+        if (managed.Status == CrashRecordStatus.None)
+        {
+            CrashRecordParts = [HostPart(null, host, null)];
+            return;
+        }
+
+        if (host.Status == CrashRecordStatus.None)
+        {
+            CrashRecordParts = [ManagedPart(null, managed, ManagedAloneSummary)];
+            return;
+        }
+
+        if (store.RecordsPair)
+        {
+            CrashRecordParts =
+            [
+                ManagedPart(null, managed, ManagedPairedSummary),
+                HostPart(HostAfterManagedLine, host, string.Empty),
+            ];
+            return;
+        }
+
+        var hostIsNewer = host.Record is { } hostRecord && managed.Record is { } managedRecord && hostRecord.Time > managedRecord.Time;
+        var managedPart = ManagedPart(hostIsNewer ? OlderRecordLine : null, managed, ManagedUnpairedSummary);
+        var hostPart = HostPart(hostIsNewer ? null : OlderRecordLine, host, null);
+        CrashRecordParts = hostIsNewer ? [hostPart, managedPart] : [managedPart, hostPart];
+    }
+
+    // The host's record. A summary of null is the one that the record's own kind has; the paired
+    // record has none, because the line above it says what it is.
+    private static CrashRecordPart HostPart(string? introduction, CrashRecordReading reading, string? summary)
+    {
+        if (reading is not { Status: CrashRecordStatus.Valid, Record: { } record })
+        {
+            return new(introduction, summary ?? $"A crash record was found, but it is malformed: {reading.Problem}", []);
+        }
+
+        summary ??= record switch
+        {
+            { IsTest: true } => "A test record from the previous run.",
+            { Signal: AbortSignal } => "The previous run ended with an abort.",
+            _ => "The previous run ended with a fatal fault.",
+        };
+        List<DiagnosticsRow> rows =
+        [
+            new("Time", record.Time.ToString("yyyy-MM-dd HH:mm:ss 'UTC'", CultureInfo.InvariantCulture)),
+            new("Signal", string.Create(CultureInfo.InvariantCulture, $"{record.SignalName}, code {record.SignalCode}")),
+            new("Thread", record.ThreadRoleName),
+            new("Fault address", Hex(record.FaultAddress)),
+            new("Program counter", Hex(record.ProgramCounter)),
+        ];
+        if (record.LinkRegister is { } linkRegister)
+        {
+            rows.Add(new("Link register", Hex(linkRegister)));
+        }
+
+        if (record.FirstFault is { } first)
+        {
+            rows.Add(new("First fault signal", string.Create(CultureInfo.InvariantCulture, $"{first.SignalName}, code {first.SignalCode}")));
+            rows.Add(new("First fault address", Hex(first.FaultAddress)));
+            rows.Add(new("First fault program counter", Hex(first.ProgramCounter)));
+        }
+
+        rows.Add(new("Test record", record.IsTest ? "Yes" : "No"));
+        rows.Add(new("Message", record.Message.Length == 0 ? "(none)" : record.Message));
+        return new(introduction, summary, rows);
+    }
+
+    private static CrashRecordPart ManagedPart(string? introduction, ManagedExceptionReading reading, string summary)
+    {
+        if (reading is not { Status: CrashRecordStatus.Valid, Record: { } record })
+        {
+            return new(introduction, $"A managed exception record was found, but it is malformed: {reading.Problem}", []);
+        }
+
+        var outer = record.Exceptions[0];
+        var inner = record.Exceptions.Skip(1).Select(exception => exception.Type).ToList();
+        var shown = FramesText(outer, all: false);
+        var everything = FramesText(record.Exceptions, all: true);
+        DiagnosticsRow[] rowsWith(string frames) =>
+        [
+            new("Time", record.Time.UtcDateTime.ToString("yyyy-MM-dd HH:mm:ss 'UTC'", CultureInfo.InvariantCulture)),
+            new("Exception", outer.Type),
+            new("Inner exceptions", inner.Count == 0 ? "None" : string.Join(", then ", inner)),
+            new("Where", WhereText(record)),
+            new("Thrown in", outer.Frames.Count == 0 ? "None" : outer.Frames[0]),
+            new("Frames", frames),
+            new("Build", record.Build),
+        ];
+        return new(introduction, summary, rowsWith(shown), everything == shown ? null : rowsWith(everything));
+    }
+
+    private static string WhereText(ManagedExceptionRecord record) => (record.Entry, record.OnMainThread) switch
+    {
+        (ManagedExceptionEntry.Dispatcher, true) => "Avalonia's dispatcher, on the main thread",
+        (ManagedExceptionEntry.Dispatcher, false) => "Avalonia's dispatcher, on another thread",
+        (ManagedExceptionEntry.NativeBoundary, true) => "A call from iOS into the app, on the main thread",
+        (ManagedExceptionEntry.NativeBoundary, false) => "A call from iOS into the app, on another thread",
+        (ManagedExceptionEntry.Thread, true) => "The main thread, through .NET's unhandled-exception event",
+        _ => "A managed thread other than the main thread",
+    };
+
+    // The first frames of one exception, one per line, with what is not shown counted.
+    private static string FramesText(ManagedExceptionInfo exception, bool all)
+    {
+        var lines = new List<string>();
+        AddFrames(lines, exception, all);
+        return lines.Count == 0 ? "None" : string.Join('\n', lines);
+    }
+
+    // Every frame of the record: the exception's, then each inner exception's under its type.
+    private static string FramesText(IReadOnlyList<ManagedExceptionInfo> exceptions, bool all)
+    {
+        var lines = new List<string>();
+        for (var index = 0; index < exceptions.Count; index++)
+        {
+            if (index > 0)
+            {
+                lines.Add(exceptions[index].Type);
+            }
+
+            AddFrames(lines, exceptions[index], all);
+        }
+
+        return lines.Count == 0 ? "None" : string.Join('\n', lines);
+    }
+
+    private static void AddFrames(List<string> lines, ManagedExceptionInfo exception, bool all)
+    {
+        var count = all ? exception.Frames.Count : Math.Min(FramesShown, exception.Frames.Count);
+        lines.AddRange(exception.Frames.Take(count));
+        if (count < exception.Frames.Count)
+        {
+            lines.Add(string.Create(CultureInfo.InvariantCulture, $"and {exception.Frames.Count - count} more"));
+        }
+
+        if (exception.FramesLeftOut > 0)
+        {
+            lines.Add(string.Create(CultureInfo.InvariantCulture, $"and {exception.FramesLeftOut} more frames, which the record left out"));
         }
     }
 
@@ -332,9 +472,9 @@ public sealed partial class DiagnosticsViewModel : PageViewModel
         StorageRows = StorageRowsOf(_sources.Storage());
     }
 
-    /// <summary>Dismisses the previous run's crash record, which deletes it.</summary>
+    /// <summary>Dismisses the previous run's crash records, the host's and the managed exception record, which deletes them.</summary>
     /// <param name="cancellationToken">Cancels the dismissal.</param>
-    /// <returns>A task that completes when the record is dismissed.</returns>
+    /// <returns>A task that completes when the records are dismissed.</returns>
     [RelayCommand(CanExecute = nameof(HasCrashRecord))]
     private async Task DismissCrashRecordAsync(CancellationToken cancellationToken)
     {

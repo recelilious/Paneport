@@ -125,6 +125,7 @@ case $build_dir in
 esac
 wine_install="$build_dir/wine/install"
 fex_install="$build_dir/fex/install"
+dxmt_install="$build_dir/dxmt/install"
 programs="$build_dir/win32/x86_64"
 harness="$build_dir/native/macos-harness/runtime/paneport_harness"
 runtime="$build_dir/runtime"
@@ -190,6 +191,10 @@ with_timeout() {
 if [ "$build" = true ]; then
     [ -x "$wine_install/bin/wine" ] || eng/mac/build-wine.sh
     [ -f "$fex_install/libarm64ecfex.dll" ] || eng/mac/build-fex.sh
+    if [ ! -f "$dxmt_install/aarch64-windows/d3d11.dll" ]; then
+        [ -f "$build_dir/llvm/install/macos/lib/libLLVMCore.a" ] || eng/mac/build-llvm.sh --platform macos
+        eng/mac/build-dxmt.sh
+    fi
     # The test programs and the harness take seconds, so they are always built again.
     eng/mac/build-win32-tests.sh x86_64
     # The preset builds into build/native/macos-harness; -B moves that under PANEPORT_BUILD_DIR.
@@ -199,22 +204,26 @@ if [ "$build" = true ]; then
 fi
 [ -x "$wine_install/bin/wine" ] || fail "Wine is not built; run eng/mac/build-wine.sh."
 [ -f "$fex_install/libarm64ecfex.dll" ] || fail "FEX is not built; run eng/mac/build-fex.sh."
+[ -f "$dxmt_install/aarch64-windows/d3d11.dll" ] || fail "DXMT is not built; run eng/mac/build-llvm.sh --platform macos and eng/mac/build-dxmt.sh."
 [ -f "$programs/console.exe" ] || fail "the test programs are not built; run eng/mac/build-win32-tests.sh x86_64."
 [ -x "$harness" ] || fail "the harness is not built; run this script without --no-build, which builds it in $build_dir/native/macos-harness."
 
 rm -rf "$logs"
 mkdir -p "$logs"
 
-# --- The runtime: Wine's install with FEX beside its modules --------------------------------
+# --- The runtime: Wine's install with FEX and DXMT beside its modules -----------------------
 
 # A clone of Wine's install, which APFS makes without copying the data, receives FEX's module
 # among Wine's own PE modules, where Wine's loader finds it by name. Wine's install itself
-# stays as its build left it.
+# stays as its build left it. DXMT's modules replace Wine's own d3d11.dll, dxgi.dll and
+# d3d10core.dll, and bring winemetal.dll with its Unix side.
 wine="$runtime/wine"
 rm -rf "$wine"
 mkdir -p "$runtime"
 cp -Rc "$wine_install" "$wine" 2>/dev/null || cp -R "$wine_install" "$wine"
 cp "$fex_install/libarm64ecfex.dll" "$wine/lib/wine/aarch64-windows/libarm64ecfex.dll"
+cp -f "$dxmt_install"/aarch64-windows/*.dll "$wine/lib/wine/aarch64-windows/"
+cp -f "$dxmt_install"/aarch64-unix/winemetal.so "$wine/lib/wine/aarch64-unix/"
 loader="$wine/bin/wine"
 server="$wine/bin/wineserver"
 say "$("$loader" --version), with libarm64ecfex.dll $(shasum -a 256 "$fex_install/libarm64ecfex.dll" | cut -c1-12)"

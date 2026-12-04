@@ -22,12 +22,18 @@ internal sealed class GuestSession : IGuestSession
     private readonly string _runtimeFolder;
     private readonly string _programFolder;
     private readonly string _prefixFolder;
+    private readonly string _shaderCacheFolder;
 
-    public GuestSession(string bundleFolder, string prefixFolder, Task<PrefixInstallResult> prefixInstall)
+    public GuestSession(
+        string bundleFolder,
+        string prefixFolder,
+        string shaderCacheFolder,
+        Task<PrefixInstallResult> prefixInstall)
     {
         _runtimeFolder = Path.Combine(bundleFolder, "wine");
         _programFolder = Path.Combine(bundleFolder, "test-programs");
         _prefixFolder = prefixFolder;
+        _shaderCacheFolder = shaderCacheFolder;
         PrefixInstall = prefixInstall;
 
         var programs = TestPrograms.Read(_programFolder);
@@ -48,7 +54,12 @@ internal sealed class GuestSession : IGuestSession
 
     public void Start() => Call(() =>
     {
-        HostSession.Start(new HostSessionOptions { PrefixFolder = _prefixFolder, RuntimeFolder = _runtimeFolder });
+        HostSession.Start(new HostSessionOptions
+        {
+            PrefixFolder = _prefixFolder,
+            RuntimeFolder = _runtimeFolder,
+            ShaderCacheFolder = _shaderCacheFolder,
+        });
         return true;
     });
 

@@ -14,4 +14,5 @@ internal struct NativeSessionConfig
     public nint PrefixFolder;
     public nint RuntimeFolder;
     public nint Environment;
+    public nint ShaderCacheFolder;
 }

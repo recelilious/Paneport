@@ -22,4 +22,11 @@ public sealed record HostSessionOptions
     /// unless the list names <c>USER</c>. The default is empty.
     /// </summary>
     public IReadOnlyList<KeyValuePair<string, string>> Environment { get; init; } = [];
+
+    /// <summary>
+    /// Gets the absolute path of the folder for the graphics layer's shader cache, which that layer
+    /// creates; or null, the default, for no shader cache. The host alone sets the variables of the
+    /// cache, so <see cref="Environment"/> cannot.
+    /// </summary>
+    public string? ShaderCacheFolder { get; init; }
 }

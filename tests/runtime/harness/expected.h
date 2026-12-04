@@ -64,9 +64,20 @@ void pp_expected_free(pp_expected_t *value);
 void pp_expected_compare(const pp_expected_t *expected, const char *output, size_t length,
                          pp_comparison_t *result);
 
+// Compares as pp_expected_compare does, after leaving out of the output every line that starts
+// with ignored, which a program prints with values that vary from run to run. The line numbers of
+// the message count the lines that remain. When memory runs out the comparison fails with a
+// message that says so.
+void pp_expected_compare_ignoring(const pp_expected_t *expected, const char *output, size_t length,
+                                  const char *ignored, pp_comparison_t *result);
+
 // Returns the first line of Wine's error output that reports an unhandled exception, such as
 // "wine: Unhandled page fault on write access to ...", copied into line, or false when there
 // is none.
 bool pp_wine_reported_unhandled(const char *errors, size_t length, char *line, size_t line_size);
+
+// The same for an error of the graphics layer: DXMT's log, its shader cache, or an assertion of
+// Metal's API validation.
+bool pp_graphics_reported_error(const char *errors, size_t length, char *line, size_t line_size);
 
 #endif

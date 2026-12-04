@@ -52,7 +52,12 @@ public static class HostSession
     public static void Start(HostSessionOptions options)
     {
         ArgumentNullException.ThrowIfNull(options);
-        SessionCalls.Start((uint)options.Architecture, options.PrefixFolder, options.RuntimeFolder, options.Environment);
+        SessionCalls.Start(
+            (uint)options.Architecture,
+            options.PrefixFolder,
+            options.RuntimeFolder,
+            options.Environment,
+            options.ShaderCacheFolder);
     }
 
     /// <summary>

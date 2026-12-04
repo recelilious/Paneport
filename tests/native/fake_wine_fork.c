@@ -61,6 +61,7 @@
 // fake_fork_display_register sets the fake's display handler, fake_fork_display_report tells what
 // the handler heard, and fake_fork_display_read reads the display through the bridge.
 
+#include <limits.h>
 #include <pthread.h>
 #include <signal.h>
 #include <stdbool.h>
@@ -92,6 +93,9 @@ static struct {
     char folders[2048];
     // What the session's environment said of USER, as fake_fork_user_report says.
     char user[128];
+    // What the session's environment said of the shader cache's two variables, as
+    // fake_fork_shader_report says.
+    char shader[PATH_MAX + 128];
     bool stop_server;
     bool process_running;
     bool terminate;
@@ -128,6 +132,7 @@ static struct {
 static void read_mode(const char *environment) {
     (void)snprintf(s_fake.mode, sizeof s_fake.mode, "%s", "normal");
     (void)snprintf(s_fake.user, sizeof s_fake.user, "count=0 value=-");
+    (void)snprintf(s_fake.shader, sizeof s_fake.shader, "cache=0:- path=0:-");
     if (environment == NULL) {
         return;
     }
@@ -141,6 +146,22 @@ static void read_mode(const char *environment) {
         }
     }
     (void)snprintf(s_fake.user, sizeof s_fake.user, "count=%u value=%s", users, user_value);
+    // DXMT_SHADER_CACHE and DXMT_SHADER_CACHE_PATH: how many entries of each, and the last value.
+    unsigned caches = 0U;
+    unsigned paths = 0U;
+    const char *cache_value = "-";
+    const char *path_value = "-";
+    for (const char *entry = environment; *entry != '\0'; entry += strlen(entry) + 1U) {
+        if (strncmp(entry, "DXMT_SHADER_CACHE=", 18U) == 0) {
+            caches++;
+            cache_value = entry + 18U;
+        } else if (strncmp(entry, "DXMT_SHADER_CACHE_PATH=", 23U) == 0) {
+            paths++;
+            path_value = entry + 23U;
+        }
+    }
+    (void)snprintf(s_fake.shader, sizeof s_fake.shader, "cache=%u:%s path=%u:%s", caches,
+                   cache_value, paths, path_value);
     static const char k_name[] = "FAKE_FORK_MODE=";
     for (const char *entry = environment; *entry != '\0'; entry += strlen(entry) + 1U) {
         if (strncmp(entry, k_name, sizeof k_name - 1U) == 0) {
@@ -596,6 +617,8 @@ FAKE_EXPORT int fake_fork_pool_copy(pp_wine_jit_region_t *regions, uint32_t capa
 FAKE_EXPORT const char *fake_fork_session_report(void) { return s_fake.folders; }
 
 FAKE_EXPORT const char *fake_fork_user_report(void) { return s_fake.user; }
+
+FAKE_EXPORT const char *fake_fork_shader_report(void) { return s_fake.shader; }
 
 FAKE_EXPORT int fake_fork_pool_argument_checks(void) {
     const pp_wine_bridge_t *bridge = s_fake.bridge;

@@ -44,12 +44,13 @@ public sealed class FileLog : IFlushableLog, IDisposable
     private const string LimitLine = "The log reached its size limit; later lines are dropped.";
 
     private readonly Channel<string> _lines = Channel.CreateUnbounded<string>(new UnboundedChannelOptions { SingleReader = true });
-    private readonly object _flushLock = new();
     private readonly TimeProvider _time;
     private readonly Task _writer;
 
     // Lines queued, and lines the writer has taken from the queue and flushed. A flush waits for
-    // the second to reach the first as it was when the flush was called.
+    // the second to reach the first as it was when the flush was called. A line is counted before
+    // it is queued, so that the count a flush reads covers the caller's own line and every line
+    // ahead of it in the queue, whichever threads wrote them.
     private long _queued;
     private long _flushed;
 
@@ -90,42 +91,41 @@ public sealed class FileLog : IFlushableLog, IDisposable
     public void Write(LogLevel level, string source, string message)
     {
         var time = _time.GetUtcNow().ToString("yyyy-MM-dd'T'HH:mm:ss.fff'Z'", CultureInfo.InvariantCulture);
-        if (_lines.Writer.TryWrite($"{time} {level} {source}: {message}"))
+        Interlocked.Increment(ref _queued);
+        if (!_lines.Writer.TryWrite($"{time} {level} {source}: {message}"))
         {
-            Interlocked.Increment(ref _queued);
+            Interlocked.Decrement(ref _queued);
         }
     }
 
     /// <inheritdoc />
+    /// <remarks>
+    /// It polls instead of waiting on a lock, because the managed exception recorder calls it where
+    /// an exception went unhandled, and the code that threw may hold a lock
+    /// (docs/design/managed-exception-record.md section 3).
+    /// </remarks>
     public bool Flush(TimeSpan bound)
     {
         try
         {
             var target = Interlocked.Read(ref _queued);
-            var deadline = Stopwatch.GetTimestamp() + (long)(Math.Max(0, bound.TotalSeconds) * Stopwatch.Frequency);
-            lock (_flushLock)
+            var start = Stopwatch.GetTimestamp();
+            while (!_lines.Reader.Completion.IsCompleted)
             {
-                while (true)
+                if (Interlocked.Read(ref _flushed) >= target)
                 {
-                    if (_lines.Reader.Completion.IsCompleted)
-                    {
-                        return false;
-                    }
-
-                    if (_flushed >= target)
-                    {
-                        return true;
-                    }
-
-                    var remaining = deadline - Stopwatch.GetTimestamp();
-                    if (remaining <= 0)
-                    {
-                        return false;
-                    }
-
-                    Monitor.Wait(_flushLock, TimeSpan.FromSeconds((double)remaining / Stopwatch.Frequency));
+                    return true;
                 }
+
+                if (Stopwatch.GetElapsedTime(start) >= bound)
+                {
+                    return false;
+                }
+
+                Thread.Sleep(1);
             }
+
+            return false;
         }
         catch (Exception)
         {
@@ -153,14 +153,6 @@ public sealed class FileLog : IFlushableLog, IDisposable
             _lines.Writer.TryComplete();
             while (_lines.Reader.TryRead(out _))
             {
-            }
-        }
-        finally
-        {
-            // Wakes a flush that waits, so that it sees that the log stopped.
-            lock (_flushLock)
-            {
-                Monitor.PulseAll(_flushLock);
             }
         }
     }
@@ -199,11 +191,7 @@ public sealed class FileLog : IFlushableLog, IDisposable
             }
 
             await writer.FlushAsync().ConfigureAwait(false);
-            lock (_flushLock)
-            {
-                _flushed = taken;
-                Monitor.PulseAll(_flushLock);
-            }
+            Interlocked.Exchange(ref _flushed, taken);
         }
     }
 }

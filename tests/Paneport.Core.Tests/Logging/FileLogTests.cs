@@ -1,6 +1,7 @@
 // SPDX-FileCopyrightText: 2026 recelilious and the Paneport contributors
 // SPDX-License-Identifier: MIT
 
+using System.Collections.Concurrent;
 using Paneport.Core.Logging;
 using Paneport.Core.Tests.Compat;
 using Paneport.Tests.Fakes;
@@ -146,6 +147,31 @@ public sealed class FileLogTests
         // The file is read while the log still has it open, so the lines are on it already.
         Assert.Equal(200, ReadWhileOpen(log.Path).Length);
         Assert.True(log.Flush(TimeSpan.FromSeconds(30)));
+    }
+
+    [Fact]
+    public void TheBoundedFlushCoversTheCallersOwnLineWhileOtherThreadsWrite()
+    {
+        using var folder = new TemporaryFolder();
+        using var log = new FileLog(folder.Path, new FakeTimeProvider());
+        var missed = new ConcurrentBag<string>();
+        var writers = Enumerable.Range(0, 8).Select(thread => new Thread(() =>
+        {
+            for (var line = 0; line < 25; line++)
+            {
+                var mine = $" Thread{thread}: line {line}";
+                log.Write(LogLevel.Information, $"Thread{thread}", $"line {line}");
+                if (!log.Flush(TimeSpan.FromSeconds(30))
+                    || !ReadWhileOpen(log.Path).Any(written => written.EndsWith(mine, StringComparison.Ordinal)))
+                {
+                    missed.Add(mine);
+                }
+            }
+        })).ToList();
+        writers.ForEach(writer => writer.Start());
+        writers.ForEach(writer => writer.Join());
+
+        Assert.Empty(missed);
     }
 
     [Fact]

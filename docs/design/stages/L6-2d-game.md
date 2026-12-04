@@ -497,6 +497,7 @@ Out:
 - **2026-12-04 (UTC), first session, after recelilious approved C-0005 1.3 and C-0004 1.4** (pull request [#72](https://github.com/recelilious/Paneport/pull/72)). The coordinating session let the host side of S6.3.3 go ahead.
   - **Done.** The host's file-backed tier in `src/native/host/tier/` with `test_memory_tier` (`docs/design/memory.md` section 9). Nothing opens it: it stays off until the device check confirms its accounting. The signal dispatcher's reservation table grew from 256 to 768 for it.
   - **Left of S6.3.3:** the bridge members and the fork's hook, which wait for the Wine fork, the tier allocation program and its harness case, and the canary on the memory developer screen. This replaces the entry above where it lists the host side of the tier as left.
+  - **Review and merge.** The review of #71 found nothing high or medium; its six lows are fixed. `main` with #66 is merged in, so interface 1.9 is M5.2's and 1.10 this stage's. The Wine fork parts still wait.
 
 ## M6.4 Compatibility database core
 

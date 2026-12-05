@@ -10,6 +10,7 @@
 #ifndef PP_PANEPORT_H
 #define PP_PANEPORT_H
 
+#include "paneport/audio.h"
 #include "paneport/common.h"
 #include "paneport/display.h"
 #include "paneport/frames.h"

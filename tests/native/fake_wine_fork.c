@@ -60,6 +60,8 @@
 // fake_fork_session_report tells which layout and folders the session named.
 // fake_fork_display_register sets the fake's display handler, fake_fork_display_report tells what
 // the handler heard, and fake_fork_display_read reads the display through the bridge.
+// fake_fork_audio_register sets the fake's audio handler, a fake output that stops and starts,
+// and fake_fork_audio_report tells what it did.
 
 #include <limits.h>
 #include <pthread.h>
@@ -120,6 +122,9 @@ static struct {
     bool gate_open;
     // What the display handler heard, one entry for each call, as fake_fork_display_report says.
     char display_report[1024];
+    // What the audio handler heard and read, one entry for each call, as fake_fork_audio_report
+    // says.
+    char audio_report[256];
 } s_fake = {
     .mutex = PTHREAD_MUTEX_INITIALIZER,
     .changed = PTHREAD_COND_INITIALIZER,
@@ -597,6 +602,8 @@ FAKE_EXPORT int fake_fork_bridge_ok(void) {
         (const void *)bridge->tier_map,
         (const void *)bridge->tier_unmap,
         (const void *)bridge->report_present,
+        (const void *)bridge->get_audio_active,
+        (const void *)bridge->set_audio_handler,
     };
     for (size_t index = 0U; index < sizeof members / sizeof members[0]; index++) {
         if (members[index] == NULL) {
@@ -702,3 +709,21 @@ FAKE_EXPORT int fake_fork_display_read(pp_wine_display_t *display) {
     display->struct_size = (uint32_t)sizeof *display;
     return s_fake.bridge->get_display(display);
 }
+
+// The fork's audio handler: a fake output that stops when audio pauses and starts when it
+// resumes, and records what get_audio_active says inside it.
+static void record_audio(uint32_t active, void *user_data) {
+    (void)user_data;
+    const uint32_t read = s_fake.bridge->get_audio_active();
+    (void)pthread_mutex_lock(&s_fake.mutex);
+    const size_t length = strlen(s_fake.audio_report);
+    (void)snprintf(s_fake.audio_report + length, sizeof s_fake.audio_report - length, "%s read=%u;",
+                   active != 0U ? "start" : "stop", (unsigned)read);
+    (void)pthread_mutex_unlock(&s_fake.mutex);
+}
+
+FAKE_EXPORT int fake_fork_audio_register(void) {
+    return s_fake.bridge->set_audio_handler(record_audio, NULL);
+}
+
+FAKE_EXPORT const char *fake_fork_audio_report(void) { return s_fake.audio_report; }

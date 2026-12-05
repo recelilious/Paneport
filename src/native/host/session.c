@@ -22,6 +22,7 @@
 #include <unistd.h>
 
 #include "address_space.h"
+#include "audio_state.h"
 #include "display_state.h"
 #include "error.h"
 #include "event_thread.h"
@@ -531,6 +532,8 @@ static const pp_wine_bridge_t k_bridge = {
     .tier_map = bridge_tier_map,
     .tier_unmap = bridge_tier_unmap,
     .report_present = pp_frames_record_present,
+    .get_audio_active = pp_audio_bridge_get_active,
+    .set_audio_handler = pp_audio_bridge_set_handler,
 };
 
 // --- Checks of the arguments -------------------------------------------------------------------

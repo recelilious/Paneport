@@ -65,7 +65,11 @@
 #define VOICE_CHANNELS 2U
 
 static const GUID k_float_subtype = {
-    0x00000003, 0x0000, 0x0010, {0x80, 0x00, 0x00, 0xaa, 0x00, 0x38, 0x9b, 0x71}};
+    0x00000003,
+    0x0000,
+    0x0010,
+    {0x80, 0x00, 0x00, 0xaa, 0x00, 0x38, 0x9b, 0x71},
+};
 
 enum sample_kind { SAMPLE_OTHER, SAMPLE_FLOAT32, SAMPLE_INT16 };
 
@@ -84,7 +88,11 @@ static enum sample_kind kind_of(const WAVEFORMATEX *format) {
         format->cbSize >= sizeof(WAVEFORMATEXTENSIBLE) - sizeof(WAVEFORMATEX)) {
         const WAVEFORMATEXTENSIBLE *extensible = (const WAVEFORMATEXTENSIBLE *)(const void *)format;
         floating = memcmp(&extensible->SubFormat, &k_float_subtype, sizeof(GUID)) == 0;
-        integer = !floating;
+        if (floating) {
+            integer = false;
+        } else {
+            integer = true;
+        }
     }
     if (floating && format->wBitsPerSample == 32U) {
         return SAMPLE_FLOAT32;
@@ -245,9 +253,9 @@ static bool initialize_stream(struct pp_test_run *run, struct stream *stream, en
     }
     if (mode != MODE_PATTERN) {
         stream->event = CreateEventW(NULL, FALSE, FALSE, NULL);
-        if (!pp_test_check(run,
-                           stream->event != NULL && SUCCEEDED(IAudioClient_SetEventHandle(
-                                                        stream->client, stream->event)),
+        if (!pp_test_check(run, stream->event != NULL, "the stream's event is created") ||
+            !pp_test_check(run,
+                           SUCCEEDED(IAudioClient_SetEventHandle(stream->client, stream->event)),
                            "the stream takes an event")) {
             return false;
         }
@@ -278,7 +286,12 @@ static bool open_stream(struct pp_test_run *run, IMMDeviceEnumerator *enumerator
         return false;
     }
     const enum sample_kind kind = kind_of(stream->format);
-    const bool holds = mode == MODE_PATTERN ? kind == SAMPLE_FLOAT32 : kind != SAMPLE_OTHER;
+    bool holds = false;
+    if (mode == MODE_PATTERN) {
+        holds = kind == SAMPLE_FLOAT32;
+    } else {
+        holds = kind != SAMPLE_OTHER;
+    }
     if (!pp_test_check(run, holds, "the mix format holds the samples of this program")) {
         return false;
     }
@@ -346,7 +359,8 @@ static void run_stream(struct pp_test_run *run, struct stream *stream, enum mode
         (void)WaitForSingleObject(stream->event, EVENT_MILLISECONDS);
         healthy = feed(stream, mode, total, &written);
     }
-    pp_test_check(run, healthy && written == total, "every frame is written");
+    pp_test_check(run, healthy, "the stream takes every write");
+    pp_test_check(run, written == total, "every frame is written");
     pp_test_check(run, drain(stream, deadline), "the device takes every frame");
     Sleep(TAIL_MILLISECONDS);
     pp_test_check(run, SUCCEEDED(IAudioClient_Stop(stream->client)), "the stream stops");
@@ -373,25 +387,29 @@ typedef HRESULT(WINAPI *create_engine_function)(IXAudio2 **engine, UINT32 flags,
 // Plays the samples through a source voice of the engine and waits until it took them.
 static void play_voice(struct pp_test_run *run, IXAudio2 *engine, const float *samples,
                        uint32_t frames, ULONGLONG deadline) {
-    const WAVEFORMATEX format = {.wFormatTag = WAVE_FORMAT_IEEE_FLOAT,
-                                 .nChannels = VOICE_CHANNELS,
-                                 .nSamplesPerSec = VOICE_RATE,
-                                 .nAvgBytesPerSec =
-                                     VOICE_RATE * VOICE_CHANNELS * (UINT32)sizeof(float),
-                                 .nBlockAlign = VOICE_CHANNELS * (WORD)sizeof(float),
-                                 .wBitsPerSample = 32U,
-                                 .cbSize = 0U};
+    const WAVEFORMATEX format = {
+        .wFormatTag = WAVE_FORMAT_IEEE_FLOAT,
+        .nChannels = VOICE_CHANNELS,
+        .nSamplesPerSec = VOICE_RATE,
+        .nAvgBytesPerSec = VOICE_RATE * VOICE_CHANNELS * (UINT32)sizeof(float),
+        .nBlockAlign = VOICE_CHANNELS * (WORD)sizeof(float),
+        .wBitsPerSample = 32U,
+        .cbSize = 0U,
+    };
     IXAudio2SourceVoice *voice = NULL;
     if (!pp_test_check(
             run,
             SUCCEEDED(IXAudio2_CreateSourceVoice(engine, &voice, &format, 0U,
                                                  XAUDIO2_DEFAULT_FREQ_RATIO, NULL, NULL, NULL)),
-            "the engine creates a source voice")) {
+            "the engine creates a source voice") ||
+        voice == NULL) {
         return;
     }
-    const XAUDIO2_BUFFER buffer = {.Flags = XAUDIO2_END_OF_STREAM,
-                                   .AudioBytes = frames * VOICE_CHANNELS * (UINT32)sizeof(float),
-                                   .pAudioData = (const BYTE *)samples};
+    const XAUDIO2_BUFFER buffer = {
+        .Flags = XAUDIO2_END_OF_STREAM,
+        .AudioBytes = frames * VOICE_CHANNELS * (UINT32)sizeof(float),
+        .pAudioData = (const BYTE *)samples,
+    };
     if (pp_test_check(run,
                       SUCCEEDED(voice->lpVtbl->SubmitSourceBuffer(voice, &buffer, NULL)) &&
                           SUCCEEDED(voice->lpVtbl->Start(voice, 0U, XAUDIO2_COMMIT_NOW)),
@@ -410,20 +428,25 @@ static void play_voice(struct pp_test_run *run, IXAudio2 *engine, const float *s
 
 static void play_engine(struct pp_test_run *run, IXAudio2 *engine, unsigned seconds) {
     IXAudio2MasteringVoice *master = NULL;
-    if (!pp_test_check(run,
+    if (seconds == 0U ||
+        !pp_test_check(run,
                        SUCCEEDED(IXAudio2_CreateMasteringVoice(
                            engine, &master, XAUDIO2_DEFAULT_CHANNELS, XAUDIO2_DEFAULT_SAMPLERATE,
                            0U, NULL, NULL, AudioCategory_GameEffects)),
-                       "the engine creates a mastering voice")) {
+                       "the engine creates a mastering voice") ||
+        master == NULL) {
         return;
     }
     const uint32_t frames = VOICE_RATE * seconds;
     float *samples = malloc((size_t)frames * VOICE_CHANNELS * sizeof(float));
-    if (pp_test_check(run, samples != NULL, "memory for the tone")) {
-        const WAVEFORMATEX format = {.wFormatTag = WAVE_FORMAT_IEEE_FLOAT,
-                                     .nChannels = VOICE_CHANNELS,
-                                     .nSamplesPerSec = VOICE_RATE,
-                                     .wBitsPerSample = 32U};
+    (void)pp_test_check(run, samples != NULL, "memory for the tone");
+    if (samples != NULL) {
+        const WAVEFORMATEX format = {
+            .wFormatTag = WAVE_FORMAT_IEEE_FLOAT,
+            .nChannels = VOICE_CHANNELS,
+            .nSamplesPerSec = VOICE_RATE,
+            .wBitsPerSample = 32U,
+        };
         fill(samples, &format, MODE_XAUDIO2, 0U, frames);
         play_voice(run, engine, samples, frames,
                    GetTickCount64() + ((ULONGLONG)seconds * 1000U) + EXTRA_MILLISECONDS);
@@ -437,12 +460,13 @@ static void play_xaudio2(struct pp_test_run *run, unsigned seconds) {
     if (!pp_test_check(run, library != NULL, "xaudio2_9.dll loads")) {
         return;
     }
-    const create_engine_function create =
+    create_engine_function create =
         (create_engine_function)(void (*)(void))GetProcAddress(library, "XAudio2Create");
     IXAudio2 *engine = NULL;
-    if (pp_test_check(run,
-                      create != NULL && SUCCEEDED(create(&engine, 0U, XAUDIO2_DEFAULT_PROCESSOR)),
-                      "XAudio2Create creates an engine")) {
+    if (pp_test_check(run, create != NULL, "xaudio2_9.dll exports XAudio2Create") &&
+        pp_test_check(run, SUCCEEDED(create(&engine, 0U, XAUDIO2_DEFAULT_PROCESSOR)),
+                      "XAudio2Create creates an engine") &&
+        engine != NULL) {
         play_engine(run, engine, seconds);
         (void)IXAudio2_Release(engine);
     }
@@ -474,7 +498,13 @@ static bool read_options(int argc, char *const *argv, struct options *options) {
             return false;
         }
     }
-    return options->seconds != 0U && !(seconds_given && options->mode == MODE_PATTERN);
+    if (options->seconds == 0U) {
+        return false;
+    }
+    if (seconds_given && options->mode == MODE_PATTERN) {
+        return false;
+    }
+    return true;
 }
 
 static const char *mode_name(enum mode mode) {

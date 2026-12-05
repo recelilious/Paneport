@@ -20,12 +20,12 @@ Back to the [development plan](../development-plan.md).
 | S6.1.5 | Virtual gamepad overlay | Small | Planned | | |
 | S6.1.6 | Touch-to-mouse mode | Small | Planned | | |
 | S6.1.7 | XInput reader test program | Small | Planned | | |
-| M6.2 | Audio stack | Medium | Planned | | |
-| S6.2.1 | RemoteIO output | Small | Planned | | |
-| S6.2.2 | Audio session and interruptions | Small | Planned | | |
-| S6.2.3 | Endpoints | Small | Planned | | |
-| S6.2.4 | Tone test program | Small | Planned | | |
-| S6.2.5 | XAudio2 path | Small | Planned | | |
+| M6.2 | Audio stack | Medium | Done | [#82](https://github.com/recelilious/Paneport/pull/82) | 2026-12-05 |
+| S6.2.1 | RemoteIO output | Small | Done | [#82](https://github.com/recelilious/Paneport/pull/82) | 2026-12-05 |
+| S6.2.2 | Audio session and interruptions | Small | Done | [#82](https://github.com/recelilious/Paneport/pull/82) | 2026-12-05 |
+| S6.2.3 | Endpoints | Small | Done | [#82](https://github.com/recelilious/Paneport/pull/82) | 2026-12-05 |
+| S6.2.4 | Tone test program | Small | Done | [#82](https://github.com/recelilious/Paneport/pull/82) | 2026-12-05 |
+| S6.2.5 | XAudio2 path | Small | Done | [#82](https://github.com/recelilious/Paneport/pull/82) | 2026-12-05 |
 | M6.3 | Memory governor and file-backed tier | Medium | Done | [#71](https://github.com/recelilious/Paneport/pull/71), [#78](https://github.com/recelilious/Paneport/pull/78) | 2026-12-04 |
 | S6.3.1 | Limit sampler | Small | Done | [#71](https://github.com/recelilious/Paneport/pull/71) | 2026-12-04 |
 | S6.3.2 | Reported physical memory | Small | Done | [#71](https://github.com/recelilious/Paneport/pull/71), [#78](https://github.com/recelilious/Paneport/pull/78) | 2026-12-04 |
@@ -384,7 +384,15 @@ Out:
 
 **Session log.**
 
-_No sessions yet._
+- **2026-12-05 (UTC), branch `feat/m6-2-audio-stack`, based on `main` at `32ad171`**, and the Wine fork's branch `paneport/M6.2` from `paneport/integration` at `3739c6c` ([fork pull request #3](https://github.com/recelilious/Paneport-wine/pull/3), head `305bacb`).
+  - **Decisions.** recelilious decided at 11:30 that the game's sound mixes with other apps' audio ("与其混音"), and at 11:50 that the Ring/Silent switch does not mute the game ("不跟着静音"). They approved one depth-1 fork clone at 11:45; it is deleted.
+  - **Done.** `docs/design/audio.md`; the port of `winecoreaudio.drv` with one virtual device and an output layer, its RemoteIO and capture back ends beside upstream's HAL path, and a render callback that takes no lock (S6.2.1, S6.2.3); `pp_audio_set_active` as version 1.13 of the host interface, version 6 of `wine_bridge.h`, and the app's audio session with its interruption observer (S6.2.2); `tone.exe` (S6.2.4) and the harness's audio cases. XAudio2 runs through Wine's built-in FAudio over WASAPI and needs no SDL (S6.2.5). GitHub's macOS runners have an output device, on which the cases do not depend.
+  - **Found on the way.** The XAudio2 tone came out too long, then too short, in CI. The capture back end no longer pulls faster after a stall, `tone.exe` waits before it releases XAudio2, and an event-driven shared stream has at least 100 ms of buffer. The last of these is margin that no run has proven necessary (`audio.md` section 3).
+- **2026-12-05 (UTC), the review of [#82](https://github.com/recelilious/Paneport/pull/82).** The coordinating session's review found three medium and four low points, and a further check added one: an output that failed to start was not tried again, or failed the stream; a failed activation of the audio session was not recorded; the documents said that a title could set the period; and a program that ends without releasing its audio left its unit running while the app ended the audio session. All are fixed, with the cases `audio_late` and `audio_left`, and so is the one low point that the check of the fixes found.
+- **2026-12-05 (UTC), the statuses before the merge of [#82](https://github.com/recelilious/Paneport/pull/82).**
+  - **Verification.** CI run 47539019387, on `d43cd83` with the fork at `305bacb`, passed all six jobs. In its `runtime` job the six audio cases passed in single and in pool mode, and the `ios` job built the fork and the app for iOS. The iOS back end and the app's audio session have not run. Not yet verified on device.
+  - **Statuses.** S6.2.1 to S6.2.5 and M6.2 are Done with this merge.
+  - **Open for later stages.** The device check (`audio.md` section 9, and L6 steps 8 and 9), which also judges the 100 ms buffer floor; the buffer sizes for the test title (M6.6); a title cannot set `PANEPORT_AUDIO_PERIOD_MS` until the allow-list of its `environment` holds it (M6.6, or whoever first needs it); a process's streams are not released at its end, so their units run until audio is inactive (`audio.md` section 4); no check runs the order of the app's audio session calls. After the merge `paneport/integration` of the Wine fork moves to `305bacb`.
 
 ## M6.3 Memory governor and file-backed tier
 

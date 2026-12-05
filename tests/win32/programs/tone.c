@@ -462,9 +462,13 @@ static void play_xaudio2(struct pp_test_run *run, unsigned seconds) {
     }
     create_engine_function create =
         (create_engine_function)(void (*)(void))GetProcAddress(library, "XAudio2Create");
+    (void)pp_test_check(run, create != NULL, "xaudio2_9.dll exports XAudio2Create");
+    if (create == NULL) {
+        (void)FreeLibrary(library);
+        return;
+    }
     IXAudio2 *engine = NULL;
-    if (pp_test_check(run, create != NULL, "xaudio2_9.dll exports XAudio2Create") &&
-        pp_test_check(run, SUCCEEDED(create(&engine, 0U, XAUDIO2_DEFAULT_PROCESSOR)),
+    if (pp_test_check(run, SUCCEEDED(create(&engine, 0U, XAUDIO2_DEFAULT_PROCESSOR)),
                       "XAudio2Create creates an engine") &&
         engine != NULL) {
         play_engine(run, engine, seconds);

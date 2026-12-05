@@ -143,7 +143,7 @@ internal sealed class GameAudioSession
     private void Configure()
     {
         var session = AVAudioSession.SharedInstance();
-        if (!session.SetCategory(AVAudioSession.CategoryPlayback, AVAudioSession.ModeDefault, CategoryOptions, out var error))
+        if (!session.SetCategory(AVAudioSessionCategory.Playback, AVAudioSessionMode.Default, CategoryOptions, out var error))
         {
             Report("Setting the audio category", error);
         }

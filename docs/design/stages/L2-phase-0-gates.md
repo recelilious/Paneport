@@ -10,9 +10,9 @@ Back to the [development plan](../development-plan.md).
 
 | Stage | Title | Level | Status | Branch or PR | Last session |
 |---|---|---|---|---|---|
-| L2 | Phase 0 gates | Large | In progress | `feat/l2-phase-0-gates` | 2026-12-05 |
-| S2.0.1 | Evidence index and record template | Small | In progress | `feat/l2-phase-0-gates` | 2026-12-05 |
-| S2.0.2 | Gate metrics and results summary | Small | In progress | `feat/l2-phase-0-gates` | 2026-12-05 |
+| L2 | Phase 0 gates | Large | In progress | [#80](https://github.com/recelilious/Paneport/pull/80) | 2026-12-05 |
+| S2.0.1 | Evidence index and record template | Small | Done | [#80](https://github.com/recelilious/Paneport/pull/80) | 2026-12-05 |
+| S2.0.2 | Gate metrics and results summary | Small | Done | [#80](https://github.com/recelilious/Paneport/pull/80) | 2026-12-05 |
 | M2.1 | Overlay gate | Medium | Done | [#59](https://github.com/recelilious/Paneport/pull/59) | 2026-12-03 |
 | S2.1.1 | Metal test pattern and frame pacing | Small | Done | [#59](https://github.com/recelilious/Paneport/pull/59) | 2026-12-03 |
 | S2.1.2 | Transparent overlay style | Small | Done | [#59](https://github.com/recelilious/Paneport/pull/59) | 2026-12-03 |
@@ -204,20 +204,21 @@ If a gate fails, its record says Fail and what failed, and L2 becomes Blocked. W
 - **2026-12-05 (UTC), integration session.** Pull request: [#80](https://github.com/recelilious/Paneport/pull/80), from `main` at `1f535f3`, with M2.1 to M2.4 merged.
   - **Done.**
     - S2.0.1. Every gate in `docs/evidence/README.md` reads "Not run" until a record decides it, and the README holds a record template with every field of C-0012 section 4 and what a record must never contain. `tools/ReleaseVersion.cs` reads the gate table, so its header, columns and gate names stay.
-    - S2.0.2, except the removal of personal data (see Left). The overlay, signal and Steam pages give a summary with the build, the device, the results, the memory limit with the Game Mode level, the peak footprint and the thermal state over time, behind a Copy summary button. The signal gate's record keeps these lines, so a later launch shows them. On the Steam page the memory and thermal lines cover the time since the page was made, which one line gives.
+    - S2.0.2. The overlay, signal and Steam pages give a summary with the build, the device, the results, the memory limit with the Game Mode level, the peak footprint and the thermal state over time, behind a Copy summary button. The signal gate's record keeps these lines, so a later launch shows them. On the Steam page the memory and thermal lines cover the time since the page was made, which one line gives.
+    - Personal data. Once [#77](https://github.com/recelilious/Paneport/pull/77) was in `main`, every summary, the signal gate's record when it is written and when it is read, and the developer menu's build and device lines went through its `PersonalDataRedactor`, line by line, with the names that only the head knows; the Steam summary also takes out every account name typed on its page. A line stays as it is only when it holds nothing but the commit or what Steam granted. The redactor now ignores the names that iOS gives every device of a kind, such as "iPhone": given as a known value, such a name was taken out first, so a name of the form "Name's iPhone" kept the person's name. This fixes the same gap in M6.5's session export.
     - Integration step 2. The developer menu already opened all three gate pages. It now shows the build and the device of acceptance steps 1 and 2, with a button that copies them.
+    - Integration step 3. The pull request's CI run 47458222346 on `544ecf81` passed all six jobs, among them the Release build of the test flavor with all three pages.
     - Integration step 5. The acceptance steps name the final entries, buttons and lines, and the two Settings paths, taken from Apple's pages.
     - An incidental fix: L5's status table gives M5.2 and S5.2.1 to S5.2.5 as Done, with #66.
   - **Decided on the notes of earlier stages.**
     - M2.3: the Steam gate's chunk step takes the seven smallest and the three largest chunks of the manifest, so the run decompresses full-size chunks.
     - M2.4: integration step 4 also taps each exception probe once, one per launch.
     - M2.2, the check of native faults: not added. The gate's criteria do not need it, and its SIGILL needs a new test export of the host, which is outside this stage. Proposed follow-up: add the three faults to the page "Exception probes".
-  - **Checked.** On Windows, `eng/ci.slnf` builds without warnings and its 1455 tests pass, and `dotnet format` and the personal-data scan report nothing. The device test flavor's changed files were type-checked and analyzed without the iOS types; their build is the `ios` job's, in the pull request's CI runs.
-  - **Review.** The one independent review, at `544ecf81`, found no high, no medium and four low findings. Fixed: the developer menu reads its text again at each copy, a test now catches a chunk taken twice, and the Steam summary gives the time that its memory lines cover. The fourth, on where the redactor is applied, belongs to the redactor step.
+  - **Checked.** On Windows, `eng/ci.slnf` builds without warnings and its 1583 tests pass, and `dotnet format` and the personal-data scan report nothing. The changed files of the device test flavor and of the iOS head were type-checked and analyzed without the iOS types; their build is the `ios` job's, in the pull request's CI runs.
+  - **Review.** The one independent review, at `544ecf81`, found no high, no medium and four low findings. Fixed: the developer menu reads its text again at each copy, a test now catches a chunk taken twice, and the Steam summary gives the time that its memory lines cover. The fourth, that the redactor be applied where the texts are made, since selectable text can be copied without the button, was done after #77's merge, as above.
   - **Not yet verified on device** (C-0012 section 1 item 9): what the three pages and the developer menu gained here, and the start of a crash report's name in step 14.
   - **Left.**
-    - The redactor step follows [#77](https://github.com/recelilious/Paneport/pull/77), which adds `PersonalDataRedactor`. It is applied where the texts are made, in `GateSummary.Compose`, `SignalGateRecord.ToText`, `BuildAndDeviceText.Of` and, for a stored record, `SignalGateRecordReading.Parse`, since selectable text can be copied without the button. The commit hash, the model identifier and the lines that say a depot key and a manifest request code were obtained must stay.
-    - Integration step 3's run in CI, and step 4's smoke run, which goes to recelilious through the coordinating session.
+    - Integration step 4's smoke run, which goes to recelilious through the coordinating session.
     - The acceptance run of steps 1 to 28, then the records and verdicts of steps 29 and 30 (integration step 7, a continuation session).
 
 ## M2.1 Overlay gate

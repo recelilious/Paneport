@@ -1406,17 +1406,19 @@ static size_t pulls_after_wait(run_t *run) {
 
 // The left case, once the program and the session have ended: the stream that the program left
 // is still pulled, and no longer once audio is inactive, which the app reports before it ends its
-// audio session (docs/design/audio.md sections 4 and 5).
+// audio session (docs/design/audio.md sections 4 and 5). As in the other cases, a capture that
+// passes is deleted.
 static void check_left(run_t *run) {
+    // A count is 0 only when the capture could not be read, which fails the run.
     const size_t first = pulls_after_wait(run);
     const size_t second = pulls_after_wait(run);
     if (second <= first) {
         fail(run, "the stream that the program left was not pulled after the session");
     }
-    (void)expect(run, "pp_audio_set_active(0)", pp_audio_set_active(0U), PP_OK);
+    const bool paused = expect(run, "pp_audio_set_active(0)", pp_audio_set_active(0U), PP_OK);
     const size_t stopped = pulls_after_wait(run);
     const size_t later = pulls_after_wait(run);
-    if (later != stopped) {
+    if (later > stopped) {
         fail(run, "%zu pulls came while audio was inactive", later - stopped);
     }
     char summary[PP_RESULT_TEXT_SIZE];
@@ -1424,6 +1426,9 @@ static void check_left(run_t *run) {
                    "pulls after the session %zu then %zu, inactive %zu then %zu", first, second,
                    stopped, later);
     write_line(STDERR_FILENO, "paneport harness: audio: ", summary);
+    if (first != 0U && second > first && paused && stopped != 0U && later == stopped) {
+        (void)unlink(run->capture);
+    }
 }
 
 // What a case with audio checks of the capture once the session has ended. A capture that passes

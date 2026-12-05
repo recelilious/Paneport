@@ -27,6 +27,7 @@
 #include "case_file.h"
 #include "layer_host.h"
 #include "paneport/display.h"
+#include "paneport/frames.h"
 #include "paneport/host.h"
 #include "paneport/jit.h"
 #include "paneport/session.h"
@@ -67,6 +68,10 @@
 // How a line of a case's program starts that says it keeps its last frame in the layer until the
 // file of PP_CHILD_READ_FILE is there (tests/win32/programs/d3d11_triangle.c).
 #define PP_CHILD_HOLD_PREFIX "info: the last frame stays"
+
+// How the line of a case's program starts that says how many frames it drew
+// (tests/win32/programs/d3d11_triangle.c).
+#define PP_CHILD_FRAMES_PREFIX "d3d11_triangle: frames = "
 
 // The line of the runtime's log that says the session shows its windows with the driver.
 #define PP_CHILD_DRIVER_LINE "display driver: wineios.drv"
@@ -151,6 +156,9 @@ typedef struct child_t {
     uint64_t tier_freed_mapped;
     uint32_t tier_freed_refused;
     uint32_t tier_freed_punch_failures;
+    // How many frames the program said that it drew, once it did.
+    bool frames_seen;
+    uint64_t frames_drawn;
 } child_t;
 
 // What one run works with: its paths, its case, the session's block of variables, its deadline on
@@ -375,6 +383,23 @@ static void note_holding(child_t *child, const char *text) {
     (void)pthread_mutex_unlock(&child->mutex);
 }
 
+// Takes the number of frames from the program's line that says how many it drew.
+static void note_frames(child_t *child, const char *text) {
+    const size_t prefix = sizeof PP_CHILD_FRAMES_PREFIX - 1U;
+    if (strncmp(text, PP_CHILD_FRAMES_PREFIX, prefix) != 0) {
+        return;
+    }
+    char *end = NULL;
+    const unsigned long long frames = strtoull(text + prefix, &end, 10);
+    if (end == text + prefix) {
+        return;
+    }
+    (void)pthread_mutex_lock(&child->mutex);
+    child->frames_drawn = (uint64_t)frames;
+    child->frames_seen = true;
+    (void)pthread_mutex_unlock(&child->mutex);
+}
+
 // Reads the tier's counters at the tier allocation program's three lines, and then makes the file
 // of PP_CHILD_TIER_FILE, for which the program waits before it goes on.
 static void note_tier(child_t *child, const char *text) {
@@ -437,6 +462,7 @@ static void on_log(const pp_log_line_t *line, void *user_data) {
         note_painted(child, text);
         note_holding(child, text);
         note_tier(child, text);
+        note_frames(child, text);
     } else if (source == PP_LOG_SOURCE_HOST) {
         write_line(STDERR_FILENO, "paneport host: ", text);
     } else {
@@ -1197,6 +1223,43 @@ static void watch_layer(run_t *run, pp_layer_host_t *layer, uint64_t process) {
     }
 }
 
+// How many presents the host has counted since the process started.
+static uint64_t presents_counted(run_t *run) {
+    uint32_t count = 0U;
+    uint64_t first = 0U;
+    uint64_t total = 0U;
+    (void)expect(run, "pp_frames_read", pp_frames_read(0U, NULL, 0U, &count, &first, &total),
+                 PP_OK);
+    return total;
+}
+
+// A case with present_count: the presents counted since before the launch are the frames that the
+// program says it drew, within 1. The host delivers the program's lines before the event of its
+// end, so after that event the line has arrived.
+static void check_present_count(run_t *run, uint64_t before) {
+    if (!run->test->present_count) {
+        return;
+    }
+    const uint64_t counted = presents_counted(run) - before;
+    child_t *child = run->child;
+    (void)pthread_mutex_lock(&child->mutex);
+    const bool seen = child->frames_seen;
+    const uint64_t drawn = child->frames_drawn;
+    (void)pthread_mutex_unlock(&child->mutex);
+    if (!seen) {
+        fail(run, "the program did not say how many frames it drew");
+        return;
+    }
+    char summary[PP_RESULT_TEXT_SIZE];
+    (void)snprintf(summary, sizeof summary, "presents counted %llu, frames drawn %llu",
+                   (unsigned long long)counted, (unsigned long long)drawn);
+    write_line(STDERR_FILENO, "paneport harness: ", summary);
+    if (counted > drawn + 1U || drawn > counted + 1U) {
+        fail(run, "the host counted %llu presents for %llu frames", (unsigned long long)counted,
+             (unsigned long long)drawn);
+    }
+}
+
 // A program case: the session starts, the program runs in it with its output captured, and the
 // session ends after the program's end, as it does after its one process.
 static void run_program(run_t *run) {
@@ -1256,6 +1319,7 @@ static void run_program(run_t *run) {
         .arguments = arguments,
     };
     uint64_t process = 0U;
+    const uint64_t presents_before = presents_counted(run);
     status = pp_process_launch(&config, &process);
     (void)expect(run, "pp_process_launch", status, PP_OK);
     free(arguments);
@@ -1271,6 +1335,7 @@ static void run_program(run_t *run) {
             run->result->has_exit_code = true;
             run->result->exit_code = (uint32_t)exited.code;
             check_tier(run);
+            check_present_count(run, presents_before);
         }
         // The other display cases detached it while the program ran.
         if (test->has_image) {

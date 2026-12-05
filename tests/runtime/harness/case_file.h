@@ -67,9 +67,14 @@
 //                      commit (pp_case_tier_t). The case then also follows the program's lines that
 //                      start with "tier: committed 256 MiB", "tier: decommitted 128 MiB" and
 //                      "tier: freed 256 MiB" (single_child.c)
+//   "audio"            optional, for a program: makes the harness give the audio driver's capture
+//                      back end a file (PANEPORT_AUDIO_CAPTURE) and check it once the program has
+//                      ended (audio_capture.h): "pattern" for the known samples of tone.exe
+//                      --pattern, "tone" for its two seconds of 440 Hz, "interrupted" for the same
+//                      tone with the harness reporting audio inactive for a second during it
 //
-// A case with a display, a memory stub or program_folder needs a session, so multi mode skips
-// it. A case with pool_mib, pool_check or memory_tier runs in pool mode only; the other modes
+// A case with a display, a memory stub, program_folder or audio needs a session, so multi mode
+// skips it. A case with pool_mib, pool_check or memory_tier runs in pool mode only; the other modes
 // skip it.
 //
 // Any other member, a missing one or a value of another type is an error, so that a typo fails
@@ -132,6 +137,18 @@ typedef enum pp_case_tier_t {
     PP_CASE_TIER_REFUSE,
 } pp_case_tier_t;
 
+// What a case checks of the sound that its program played.
+typedef enum pp_case_audio_t {
+    // Nothing: the audio driver has no capture file.
+    PP_CASE_AUDIO_NONE = 0,
+    // "pattern": the capture holds the known samples and nothing else that is not silent.
+    PP_CASE_AUDIO_PATTERN,
+    // "tone": the capture holds the tone, of its length, its frequency and without a gap.
+    PP_CASE_AUDIO_TONE,
+    // "interrupted": as "tone", with audio inactive for a second while the tone plays.
+    PP_CASE_AUDIO_INTERRUPTED,
+} pp_case_audio_t;
+
 // A display of a case, as pp_display_size_t takes it.
 typedef struct pp_case_display_t {
     unsigned width;
@@ -186,6 +203,8 @@ typedef struct pp_case_t {
     bool program_folder;
     // Whether the host's count of presents is compared with the program's count of frames.
     bool present_count;
+    // What the case checks of the program's sound.
+    pp_case_audio_t audio;
 } pp_case_t;
 
 // The prefix of the program's output lines that the comparison of a case with an image ignores.
@@ -195,7 +214,7 @@ typedef struct pp_case_t {
 bool pp_case_needs_pool(const pp_case_t *test);
 
 // Whether a program case needs a session, which multi mode does not have: it has a display, a
-// memory stub or program_folder.
+// memory stub, program_folder or audio.
 bool pp_case_needs_session(const pp_case_t *test);
 
 // Parses the text of a case file, length bytes long. On success it fills result, which the

@@ -1,0 +1,72 @@
+// SPDX-FileCopyrightText: 2026 recelilious and the Paneport contributors
+// SPDX-License-Identifier: MIT
+
+// What the audio cases read from the capture file of the audio driver's capture back end, and
+// what they check of it (docs/design/audio.md sections 2 and 8). The file is a sequence of
+// records, one for each pull of a stream's samples: a header of 32 bytes in the machine's byte
+// order (the magic, the stream's number, the rate, the channels, the bits of a sample, whether
+// the samples are floating point, the frames and the time of the pull in nanoseconds), then the
+// frames. Every function here runs on one thread.
+
+#ifndef PP_HARNESS_AUDIO_CAPTURE_H
+#define PP_HARNESS_AUDIO_CAPTURE_H
+
+#include <stdbool.h>
+#include <stddef.h>
+#include <stdint.h>
+
+#define PP_AUDIO_RECORD_MAGIC 0x43415050U
+#define PP_AUDIO_RECORD_SIZE 32U
+// The most that a capture file may hold: more than two minutes of 48 kHz stereo floats.
+#define PP_AUDIO_CAPTURE_LIMIT ((size_t)64U * 1024U * 1024U)
+
+// The tone of tone.exe without arguments, which the tone's checks expect.
+#define PP_AUDIO_TONE_HZ 440U
+#define PP_AUDIO_TONE_SECONDS 2U
+// The frames of tone.exe --pattern in the mix format, a quarter of a second at 48 kHz, and the
+// period and the scale of its values (tests/win32/programs/tone.c).
+#define PP_AUDIO_PATTERN_FRAMES 12000U
+#define PP_AUDIO_PATTERN_PERIOD 32749U
+#define PP_AUDIO_PATTERN_SCALE 65536.0F
+// How long audio is inactive in the interrupted case, and the least pause between two pulls that
+// shows it, in milliseconds.
+#define PP_AUDIO_INTERRUPTION_MS 1000U
+#define PP_AUDIO_LEAST_PAUSE_MS 900U
+
+// The samples of the one stream of a capture that holds any sound.
+typedef struct pp_audio_signal_t {
+    // Interleaved, from -1 to 1; frames * channels of them.
+    float *samples;
+    size_t frames;
+    uint32_t channels;
+    uint32_t rate;
+    // The first and the last frame that is not silent.
+    size_t first_sound;
+    size_t last_sound;
+    // The longest time between two pulls, from the first pull with sound to the last, in
+    // milliseconds.
+    uint64_t longest_pause_ms;
+} pp_audio_signal_t;
+
+// Reads the signal of a capture of length bytes. With partial, a last record that is cut off is
+// left out, for a file that is still being written. Fails, with a message in error, when the data
+// is not records, when no stream holds sound, when more than one does, or when out of memory.
+bool pp_audio_signal_read(const void *data, size_t length, bool partial, pp_audio_signal_t *signal,
+                          char *error, size_t error_size);
+
+void pp_audio_signal_free(pp_audio_signal_t *signal);
+
+// Whether the signal, from its first sample that is not zero to its last, is the pattern, value by
+// value.
+bool pp_audio_check_pattern(const pp_audio_signal_t *signal, char *error, size_t error_size);
+
+// Whether the signal is the tone: from its first sound to its last within 50 ms of two seconds,
+// its strongest frequency within 1 % of 440 Hz, and no silence in between longer than 50 ms.
+// summary gets what was measured, also when the check fails.
+bool pp_audio_check_tone(const pp_audio_signal_t *signal, char *summary, size_t summary_size,
+                         char *error, size_t error_size);
+
+// Whether the pulls paused for the interruption while the stream had sound.
+bool pp_audio_check_pause(const pp_audio_signal_t *signal, char *error, size_t error_size);
+
+#endif

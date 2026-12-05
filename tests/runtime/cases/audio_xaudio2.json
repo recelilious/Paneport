@@ -1,0 +1,1 @@
+{"program": "tone.exe", "arguments": ["--xaudio2"], "audio": "tone", "timeout_seconds": 300, "exit_code": 0, "expected": "audio_xaudio2.txt"}

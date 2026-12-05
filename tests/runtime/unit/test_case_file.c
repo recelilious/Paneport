@@ -457,6 +457,33 @@ static void program_folder(void) {
 
 #define PP_TAIL_PROGRAM "\"timeout_seconds\": 60, \"exit_code\": 0, \"expected\": \"a.txt\"}"
 
+// S6.2: what a case checks of the program's sound.
+static void audio_member(void) {
+    static const struct {
+        const char *text;
+        pp_case_audio_t audio;
+    } kinds[] = {
+        {"{\"program\": \"a.exe\", \"audio\": \"pattern\", " PP_TAIL_PROGRAM,
+         PP_CASE_AUDIO_PATTERN},
+        {"{\"program\": \"a.exe\", \"audio\": \"tone\", " PP_TAIL_PROGRAM, PP_CASE_AUDIO_TONE},
+        {"{\"program\": \"a.exe\", \"audio\": \"interrupted\", " PP_TAIL_PROGRAM,
+         PP_CASE_AUDIO_INTERRUPTED},
+        {"{\"program\": \"a.exe\", " PP_TAIL_PROGRAM, PP_CASE_AUDIO_NONE},
+    };
+    pp_case_t result;
+    char error[256] = "";
+    for (size_t index = 0; index < sizeof kinds / sizeof kinds[0]; index++) {
+        PP_CHECK(parse(kinds[index].text, &result, error, sizeof error));
+        PP_CHECK(result.audio == kinds[index].audio);
+        PP_CHECK(pp_case_needs_session(&result) == (kinds[index].audio != PP_CASE_AUDIO_NONE));
+        pp_case_free(&result);
+    }
+    refused("{\"program\": \"a.exe\", \"audio\": \"loud\", " PP_TAIL_PROGRAM, "\"audio\" must be");
+    refused("{\"program\": \"a.exe\", \"audio\": true, " PP_TAIL_PROGRAM, "expected a string");
+    refused("{\"session\": \"start_stop\", \"timeout_seconds\": 5, \"audio\": \"tone\"}",
+            "runs no program");
+}
+
 // S6.3.2 and S6.3.3: the memory stub of a case, and what it does with the memory tier.
 static void memory_members(void) {
     pp_case_t result;
@@ -566,6 +593,7 @@ int main(int argc, char **argv) {
         {"memory_members_refused", memory_members_refused},
         {"program_folder", program_folder},
         {"present_count", present_count},
+        {"audio_member", audio_member},
         {"malformed", malformed},
         {"error_names_the_line", error_names_the_line},
     };

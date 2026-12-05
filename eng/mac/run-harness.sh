@@ -409,6 +409,15 @@ for name in "${names[@]}"; do
     fi
 done
 
+# Whether this machine has an output device is recorded in the log, for docs/design/audio.md; the
+# audio cases do not depend on it, since they run the capture back end.
+case " ${names[*]} " in
+    *" audio_"*)
+        say "the audio devices of this machine:"
+        system_profiler SPAudioDataType 2>&1 | sed 's/^/    /' || true
+        ;;
+esac
+
 summary="$logs/summary.md"
 {
     printf '## Runtime harness, %s mode%s%s\n\n' "$mode" \

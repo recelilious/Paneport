@@ -67,6 +67,12 @@ Two optional members make the case a check of the graphics layer's image instead
 {"program": "d3d11_triangle.exe", "arguments": ["--frames", "1000", "--self-check", "--hold"], "runs": 2, "display": {"width": 874, "height": 402, "scale": 3, "refresh_rate": 120}, "image": {"center": [230, 120, 20], "corners": [20, 40, 90]}, "shader_cache": true, "present_count": true, "timeout_seconds": 300, "exit_code": 0, "expected": "d3d11_triangle.txt"}
 ```
 
+`audio`, `"pattern"`, `"tone"` or `"interrupted"`, checks the sound that the program played ([audio.md](../../docs/design/audio.md) section 8). The child names a file in the case's log folder in `PANEPORT_AUDIO_CAPTURE` before the host starts, so that the macOS build's audio driver uses its capture back end, which writes there what each stream's samples were; no device plays anything. Once the session has ended, the child reads the one stream that holds sound. With `pattern` it must hold, from its first sound to its last, the 12,000 frames of `tone.exe --pattern`, value by value. With `tone` its sound must be within 50 ms of 2 seconds long, its strongest frequency within 1 % of 440 Hz and no silence within it longer than 50 ms. `interrupted` adds the app's part of an interruption: once the file holds half a second of sound, the child calls `pp_audio_set_active(0)`, and `pp_audio_set_active(1)` a second later; the tone's checks must hold, and the pulls must have paused for at least 900 ms. A capture that passes is deleted, one that fails stays with the case's logs. Such a case needs a session, so multi mode prints `SKIP`:
+
+```json
+{"program": "tone.exe", "arguments": ["--xaudio2"], "audio": "tone", "timeout_seconds": 300, "exit_code": 0, "expected": "audio_xaudio2.txt"}
+```
+
 ## Expected outputs
 
 Each line of an expected file stands for one line of the program's standard output. A line that starts with `= ` must match exactly; a line that starts with `~ ` is a POSIX extended regular expression that must match the whole line, as for the CPU feature line and the throughput. No other line may appear. An output line that ends in a carriage return matches without it. The files hold no host path and no user name.

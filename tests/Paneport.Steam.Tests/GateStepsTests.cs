@@ -219,6 +219,24 @@ public sealed class GateStepsTests : IDisposable
         Assert.Equal(kibibytes, chosen.Select(chunk => (int)chunk.UncompressedLength / 1024));
     }
 
+    // A full-size chunk that compresses to almost nothing, such as one of zeros, is both the
+    // smallest and the largest, and it is still taken once.
+    [Fact]
+    public void AChunkThatIsBothSmallestAndLargestIsTakenOnce()
+    {
+        var id = Enumerable.Repeat((byte)0xAB, ManifestChunk.IdLength).ToArray();
+        var chunks = Enumerable.Range(1, 15).Select(size => Chunk(size * 1024, (byte)size).Entry)
+            .Append(new ManifestChunk(id, checksum: 0, offset: 0, compressedLength: 100, uncompressedLength: 1024 * 1024))
+            .ToList();
+        var files = new List<ManifestFile> { new("data.bin", 0, isDirectory: false, chunks) };
+        var manifest = new DepotManifestData(WindowsDepot, WindowsManifest, files);
+
+        var chosen = ManifestSummaries.TestChunks(manifest, 10);
+
+        Assert.Equal(10, chosen.Select(chunk => chunk.IdText).Distinct().Count());
+        Assert.Equal([1, 2, 3, 4, 5, 6, 7, 1024, 14, 15], chosen.Select(chunk => (int)chunk.UncompressedLength / 1024));
+    }
+
     [Fact]
     public async Task AServerThatRefusesARequestWithoutATokenGetsOne()
     {

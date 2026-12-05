@@ -33,7 +33,7 @@ Nothing here has run on a device. What only a device can show is **not yet verif
 | HAL, without the output layer | macOS, for local runs on a Mac | Upstream's, one for each device | Upstream's `kAudioUnitSubType_HALOutput`, unchanged |
 | Capture | The macOS build, which only the harness uses; never the iOS build | The one virtual device | A thread that pulls the render callback once for each period and writes what it gets to a file |
 
-**Which back end a macOS build uses.** The capture back end is chosen only when the process environment holds `PANEPORT_AUDIO_CAPTURE`, with the path of the file to write. The harness sets it in its own process before the session starts. It is a variable of the host process, which a Windows program cannot set. Without it the driver is upstream's. The variable is read in macOS builds only.
+**Which back end a macOS build uses.** The capture back end is chosen only when the process environment holds `PANEPORT_AUDIO_CAPTURE`, with the path of the file to write. The harness sets it in the environment of the child that runs the case. It is a variable of the host process, which a Windows program cannot set. Without it the driver is upstream's. The variable is read in macOS builds only.
 
 **The capture file** is a sequence of records, one for each pull of a stream's render callback: a header of 32 bytes in the machine's byte order (the magic `PPAC` as a 32-bit value, the stream's number from 1, the sample rate, the channels and bits of a sample as 16-bit values, whether the samples are floating point, the frames, and the time of the pull in nanoseconds of the monotonic clock as a 64-bit value), then the frames in the stream's format. Records exist from the stream's creation to its release, silent while the stream is not started; while audio is inactive there are none.
 
@@ -41,7 +41,7 @@ Nothing here has run on a device. What only a device can show is **not yet verif
 
 **One unit for each stream.** As upstream does, each stream opens its own output unit, from its creation to its release, and iOS mixes them. Games through XAudio2 usually have one stream, the mastering voice's.
 
-**Whether GitHub's macOS runners have an output device.** The harness does not depend on the answer, because its cases use the capture back end. The answer is recorded here once CI shows it.
+**Whether GitHub's macOS runners have an output device.** They do: in CI run 47517932467 of 2026-12-05, `system_profiler SPAudioDataType` on the `runtime` job's runner listed a default output device, "Speakers", with 2 channels. The harness does not depend on it, because its cases use the capture back end.
 
 ## 3. The endpoint and the buffers
 

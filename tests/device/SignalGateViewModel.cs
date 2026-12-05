@@ -8,6 +8,7 @@ using Foundation;
 using Paneport.Core.Diagnostics;
 using Paneport.Core.Gates;
 using Paneport.Core.Logging;
+using Paneport.Core.Sessions;
 using Paneport.Core.ViewModels;
 using Paneport.Interop;
 using UIKit;
@@ -36,6 +37,7 @@ internal sealed class SignalGateViewModel : PageViewModel
 
     private readonly DiagnosticsSources _diagnostics;
     private readonly SignalGateRecordStore _records;
+    private readonly PersonalDataRedactor _redactor;
     private SignalGateRun? _run;
     private GateRunMetrics _metrics = new();
     private IDisposable? _following;
@@ -48,11 +50,13 @@ internal sealed class SignalGateViewModel : PageViewModel
     private string _counters = string.Empty;
     private string _result = string.Empty;
 
-    public SignalGateViewModel(DiagnosticsSources diagnostics, SignalGateRecordStore records, ILog log)
+    public SignalGateViewModel(
+        DiagnosticsSources diagnostics, SignalGateRecordStore records, PersonalDataRedactor redactor, ILog log)
         : base(log)
     {
         _diagnostics = diagnostics;
         _records = records;
+        _redactor = redactor;
         StartGateRunCommand = new RelayCommand(() => Start(SignalGate.GateDuration), CanStart);
         StartShortRunCommand = new RelayCommand(() => Start(SignalGate.ShortDuration), CanStart);
         StopCommand = new RelayCommand(StopEarly, () => _run is { Finished: false });
@@ -173,7 +177,8 @@ internal sealed class SignalGateViewModel : PageViewModel
                 Result = string.Empty;
             }
 
-            Status = $"FAIL: the run did not start ({exception.GetType().Name}: {exception.Message})";
+            // A message can hold a local path, as a library that fails to load does.
+            Status = _redactor.Redact($"FAIL: the run did not start ({exception.GetType().Name}: {exception.Message})");
             Log.Write(LogLevel.Warning, LogSource, $"The run did not start ({exception.GetType().Name}).");
             return;
         }
@@ -240,7 +245,7 @@ internal sealed class SignalGateViewModel : PageViewModel
 
         // The record holds the counters and the verdict, so the page shows it alone.
         Counters = string.Empty;
-        Result = record.ToText().TrimEnd('\n');
+        Result = record.ToText(_redactor).TrimEnd('\n');
         Status = $"{status} Verdict: {result.Verdict}.";
         Log.Write(LogLevel.Information, LogSource, $"A run of {SignalGate.Clock(run.Target)} ended: {result.Verdict}.");
         UpdateCommands();

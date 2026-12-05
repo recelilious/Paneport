@@ -2,7 +2,9 @@
 // SPDX-License-Identifier: MIT
 
 using Paneport.Core.Hosting;
+using Paneport.Core.Sessions;
 using Paneport.Core.Steam;
+using Paneport.Core.Tests.Gates;
 using Paneport.Core.ViewModels;
 using Paneport.Tests.Fakes;
 using Xunit;
@@ -378,8 +380,37 @@ public sealed class SteamGateViewModelTests
         Assert.Equal(summary, page.Summary);
     }
 
-    private SteamGateViewModel CreatePage() =>
-        new(_services.Steam, _steps, TokenKept, _services.Build, _services.Device, _services.Memory, _dispatcher, _services.Log);
+    // S2.0.2: the summary goes through the redactor with what the head knows, and the account name
+    // that was signed in with comes out of the results too.
+    [Fact]
+    public async Task TheSummaryHoldsNeitherWhatTheHeadKnowsNorTheAccountName()
+    {
+        // The head's own text of where the sign-in is kept puts both into the summary.
+        var planted = $"{PlantedPersonalData.DeviceName} and {PlantedPersonalData.AccountName}";
+        var page = CreatePage(planted, new PersonalDataRedactor([PlantedPersonalData.DeviceName]));
+        page.AccountName = PlantedPersonalData.AccountName;
+        page.Password = Password;
+
+        var signIn = page.SignInCommand.ExecuteAsync(null);
+        _services.Steam.LastAttempt!.End(new SignInResult(SignInOutcome.LoggedOn, TimeSpan.FromSeconds(2), TimeSpan.Zero, null));
+        await signIn;
+
+        Assert.Contains("; kept: <redacted> and <redacted>; transport: ", page.Summary, StringComparison.Ordinal);
+        Assert.StartsWith("Gate: SteamKit2 on the device\n", page.Summary, StringComparison.Ordinal);
+        Assert.Contains("\nCommit: 0123456789abcdef0123456789abcdef01234567\n", page.Summary, StringComparison.Ordinal);
+    }
+
+    private SteamGateViewModel CreatePage(string tokenKept = TokenKept, PersonalDataRedactor? redactor = null) =>
+        new(
+            _services.Steam,
+            _steps,
+            tokenKept,
+            _services.Build,
+            _services.Device,
+            _services.Memory,
+            redactor ?? new PersonalDataRedactor(["iPhone"]),
+            _dispatcher,
+            _services.Log);
 
     private async Task<SteamGateViewModel> LoadedPageAsync()
     {

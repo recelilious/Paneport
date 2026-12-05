@@ -3,6 +3,7 @@
 
 using System.Text;
 using Paneport.Core.Logging;
+using Paneport.Core.Sessions;
 using Paneport.Core.Storage;
 
 namespace Paneport.Core.Gates;
@@ -24,6 +25,7 @@ public sealed class SignalGateRecordStore
 
     private readonly IFileSystem _files;
     private readonly ILog _log;
+    private readonly PersonalDataRedactor _redactor;
     private readonly string _folder;
     private readonly string _path;
     private readonly Lock _lock = new();
@@ -33,13 +35,16 @@ public sealed class SignalGateRecordStore
     /// <param name="folder">The full path of <c>Library/Caches/Paneport/</c>.</param>
     /// <param name="files">The file system.</param>
     /// <param name="log">The log.</param>
-    public SignalGateRecordStore(string folder, IFileSystem files, ILog log)
+    /// <param name="redactor">Removes the personal data of what is written and of what is read.</param>
+    public SignalGateRecordStore(string folder, IFileSystem files, ILog log, PersonalDataRedactor redactor)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(folder);
         ArgumentNullException.ThrowIfNull(files);
         ArgumentNullException.ThrowIfNull(log);
+        ArgumentNullException.ThrowIfNull(redactor);
         _files = files;
         _log = log;
+        _redactor = redactor;
         _folder = folder;
         _path = Path.Combine(folder, FileName);
     }
@@ -74,7 +79,7 @@ public sealed class SignalGateRecordStore
             }
 
             var bytes = await _files.ReadAllBytesAsync(_path, cancellationToken).ConfigureAwait(false);
-            return SignalGateRecordReading.Parse(bytes);
+            return SignalGateRecordReading.Parse(bytes, _redactor);
         }
         catch (Exception exception) when (exception is not OperationCanceledException)
         {
@@ -93,7 +98,7 @@ public sealed class SignalGateRecordStore
         {
             var temporary = _path + ".tmp";
             _files.CreateDirectory(_folder);
-            await _files.WriteAllBytesAsync(temporary, Encoding.UTF8.GetBytes(record.ToText()), CancellationToken.None).ConfigureAwait(false);
+            await _files.WriteAllBytesAsync(temporary, Encoding.UTF8.GetBytes(record.ToText(_redactor)), CancellationToken.None).ConfigureAwait(false);
             _files.ReplaceFile(temporary, _path);
         }
         catch (Exception exception)

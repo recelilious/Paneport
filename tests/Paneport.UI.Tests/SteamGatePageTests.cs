@@ -10,6 +10,7 @@ using Avalonia.Media;
 using Avalonia.Threading;
 using Avalonia.VisualTree;
 using Net.Codecrete.QrCodeGenerator;
+using Paneport.Core.Sessions;
 using Paneport.Core.Steam;
 using Paneport.Core.ViewModels;
 using Paneport.Tests.Fakes;
@@ -42,7 +43,7 @@ public sealed class SteamGatePageTests
         var fakes = new FakeServices();
         var steps = new FakeSteamGateSteps();
         var dispatcher = new FakeUiDispatcher();
-        var page = new SteamGateViewModel(fakes.Steam, steps, TokenKept, fakes.Build, fakes.Device, fakes.Memory, dispatcher, fakes.Log);
+        var page = new SteamGateViewModel(fakes.Steam, steps, TokenKept, fakes.Build, fakes.Device, fakes.Memory, new PersonalDataRedactor([]), dispatcher, fakes.Log);
         var (window, view) = await ShowAsync(fakes, page, dispatcher);
 
         // Step 16: the build, signed out, no token stored.
@@ -187,7 +188,7 @@ public sealed class SteamGatePageTests
         using var warnings = AvaloniaWarnings.Record();
         var fakes = new FakeServices();
         var dispatcher = new FakeUiDispatcher();
-        var page = new SteamGateViewModel(fakes.Steam, new FakeSteamGateSteps(), TokenKept, fakes.Build, fakes.Device, fakes.Memory, dispatcher, fakes.Log);
+        var page = new SteamGateViewModel(fakes.Steam, new FakeSteamGateSteps(), TokenKept, fakes.Build, fakes.Device, fakes.Memory, new PersonalDataRedactor([]), dispatcher, fakes.Log);
         var (window, view) = await ShowAsync(fakes, page, dispatcher);
 
         var password = view.FindControl<TextBox>("Password")!;

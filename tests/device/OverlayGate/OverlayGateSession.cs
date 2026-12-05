@@ -12,6 +12,7 @@ using Paneport.Core.Display;
 using Paneport.Core.Gates;
 using Paneport.Core.Input;
 using Paneport.Core.Logging;
+using Paneport.Core.Sessions;
 using Paneport.IOS;
 using UIKit;
 
@@ -29,6 +30,7 @@ internal sealed class OverlayGateSession : ITouchObserver
 
     private readonly RootViewController _screen;
     private readonly DiagnosticsSources _diagnostics;
+    private readonly PersonalDataRedactor _redactor;
     private readonly ILog _log;
     private readonly TouchLedger _ledger = new();
     private readonly TouchLog _touchLog = new(8);
@@ -50,13 +52,16 @@ internal sealed class OverlayGateSession : ITouchObserver
     private string? _message;
     private bool _quiet;
 
-    public OverlayGateSession(RootViewController screen, DiagnosticsSources diagnostics, ILog log)
+    public OverlayGateSession(
+        RootViewController screen, DiagnosticsSources diagnostics, PersonalDataRedactor redactor, ILog log)
     {
         ArgumentNullException.ThrowIfNull(screen);
         ArgumentNullException.ThrowIfNull(diagnostics);
+        ArgumentNullException.ThrowIfNull(redactor);
         ArgumentNullException.ThrowIfNull(log);
         _screen = screen;
         _diagnostics = diagnostics;
+        _redactor = redactor;
         _log = log;
         _renderer = new OverlayGateRenderer(_trail);
     }
@@ -482,7 +487,7 @@ internal sealed class OverlayGateSession : ITouchObserver
     }
 
     private string Summary(IEnumerable<string> results) =>
-        GateSummary.Compose("Transparent overlay", _diagnostics.Build, _diagnostics.Device, results, _metrics);
+        GateSummary.Compose("Transparent overlay", _diagnostics.Build, _diagnostics.Device, results, _metrics, _redactor);
 
     private sealed record Snapshot(
         double Seconds,

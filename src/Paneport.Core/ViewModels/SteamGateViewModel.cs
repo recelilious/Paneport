@@ -8,6 +8,7 @@ using Paneport.Core.Diagnostics;
 using Paneport.Core.Gates;
 using Paneport.Core.Hosting;
 using Paneport.Core.Logging;
+using Paneport.Core.Sessions;
 using Paneport.Core.Steam;
 
 namespace Paneport.Core.ViewModels;
@@ -21,7 +22,8 @@ namespace Paneport.Core.ViewModels;
 /// Only the developer menu of the device test flavor and a developer entry of the desktop head open
 /// it. It shows no password, token, depot key, manifest request code or Steam ID: the services it
 /// talks to never hand it one. The password box is emptied as soon as a sign-in starts. The QR code's
-/// challenge is offered only for the view to draw.
+/// challenge is offered only for the view to draw. The summary also goes through the redactor, which
+/// takes out every account name that was signed in with here.
 /// </para>
 /// <para>
 /// The services report changes from their own threads; the page posts each update to the UI thread
@@ -40,8 +42,10 @@ public sealed partial class SteamGateViewModel : PageViewModel
     private readonly BuildStamp _build;
     private readonly IDeviceInfo _device;
     private readonly GateRunMetrics? _metrics;
+    private readonly PersonalDataRedactor _redactor;
     private readonly IUiDispatcher _dispatcher;
     private readonly Dictionary<string, SignInResult> _signIns = new(StringComparer.Ordinal);
+    private readonly HashSet<string> _accountNames = new(StringComparer.Ordinal);
     private ISignInAttempt? _attempt;
     private bool _sawApproval;
     private bool _sawCode;
@@ -62,6 +66,7 @@ public sealed partial class SteamGateViewModel : PageViewModel
     /// <param name="build">The build stamp, for the build line and the summary.</param>
     /// <param name="device">The device, for the summary.</param>
     /// <param name="memory">The app's memory timeline, which the page follows for the summary; null where there is none.</param>
+    /// <param name="redactor">Removes the personal data of the summary, with the values that the head knows.</param>
     /// <param name="dispatcher">Runs the services' updates on the UI thread.</param>
     /// <param name="log">The log.</param>
     public SteamGateViewModel(
@@ -71,6 +76,7 @@ public sealed partial class SteamGateViewModel : PageViewModel
         BuildStamp build,
         IDeviceInfo device,
         MemoryMonitor? memory,
+        PersonalDataRedactor redactor,
         IUiDispatcher dispatcher,
         ILog log)
         : base(log)
@@ -80,11 +86,13 @@ public sealed partial class SteamGateViewModel : PageViewModel
         ArgumentException.ThrowIfNullOrWhiteSpace(tokenKept);
         ArgumentNullException.ThrowIfNull(build);
         ArgumentNullException.ThrowIfNull(device);
+        ArgumentNullException.ThrowIfNull(redactor);
         ArgumentNullException.ThrowIfNull(dispatcher);
         _steam = steam;
         _steps = steps;
         _build = build;
         _device = device;
+        _redactor = redactor;
         _dispatcher = dispatcher;
         TokenKeptText = tokenKept;
         BuildText = GateSummary.BuildText(build);
@@ -275,6 +283,7 @@ public sealed partial class SteamGateViewModel : PageViewModel
 
         var password = Password;
         Password = string.Empty;
+        _accountNames.Add(accountName);
         var confirmation = EnterCodeInstead ? SignInConfirmation.EnterCode : SignInConfirmation.ApproveInSteamApp;
         return RunAttemptAsync(_steam.StartPasswordSignIn(accountName, password, confirmation), withQrCode: false);
     }
@@ -531,6 +540,11 @@ public sealed partial class SteamGateViewModel : PageViewModel
             results.Add($"Memory and thermal state since the page opened: {SignalGate.Clock(metrics.Span)}");
         }
 
-        Summary = GateSummary.Compose("SteamKit2 on the device", _build, _device, results, _metrics);
+        // The account names are personal data that only this page knows (C-0012 section 4). They come
+        // out of the results alone, so that a name that is also a word of the gate's name or of the
+        // build line leaves those whole.
+        var named = new PersonalDataRedactor(_accountNames);
+        Summary = GateSummary.Compose(
+            "SteamKit2 on the device", _build, _device, results.Select(named.RedactReport), _metrics, _redactor);
     }
 }

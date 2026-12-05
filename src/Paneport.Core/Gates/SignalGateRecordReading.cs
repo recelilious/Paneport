@@ -3,6 +3,7 @@
 
 using System.Globalization;
 using System.Text;
+using Paneport.Core.Sessions;
 
 namespace Paneport.Core.Gates;
 
@@ -11,7 +12,7 @@ namespace Paneport.Core.Gates;
 /// into the evidence: the page never computes a verdict from it.
 /// </summary>
 /// <param name="Message">The sentence over the text; empty when there is no record.</param>
-/// <param name="Text">The record's text as it was written; empty when there is none or it is damaged.</param>
+/// <param name="Text">The record's text as it was written, without any personal data; empty when there is none or it is damaged.</param>
 public sealed record SignalGateRecordReading(string Message, string Text)
 {
     /// <summary>The reading when no file exists.</summary>
@@ -27,9 +28,11 @@ public sealed record SignalGateRecordReading(string Message, string Text)
 
     /// <summary>Reads a record's file. It checks that the record is whole, not what its run counted.</summary>
     /// <param name="bytes">The file's content.</param>
+    /// <param name="redactor">Removes the personal data of the text that is shown.</param>
     /// <returns>The reading, or <see cref="Damaged"/>.</returns>
-    public static SignalGateRecordReading Parse(ReadOnlySpan<byte> bytes)
+    public static SignalGateRecordReading Parse(ReadOnlySpan<byte> bytes, PersonalDataRedactor redactor)
     {
+        ArgumentNullException.ThrowIfNull(redactor);
         string text;
         try
         {
@@ -57,7 +60,8 @@ public sealed record SignalGateRecordReading(string Message, string Text)
                 + "either the app ended during the run, or the write at the end did not complete. "
                 + "See the Crash record section of Diagnostics and the log.",
         };
-        return new SignalGateRecordReading($"{message} A new run replaces it.", text.TrimEnd('\n'));
+        // The structure is checked on the file's own text; only what is shown is redacted.
+        return new SignalGateRecordReading($"{message} A new run replaces it.", redactor.RedactReport(text.TrimEnd('\n')));
     }
 
     private static SignalGateRunStatus? StatusOf(string line) => line switch

@@ -5,6 +5,7 @@ using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
 using Paneport.Core.Diagnostics;
 using Paneport.Core.Logging;
+using Paneport.Core.Sessions;
 using Paneport.Core.ViewModels;
 using Paneport.IOS;
 
@@ -20,14 +21,16 @@ internal sealed partial class OverlayGateViewModel : PageViewModel
     private const string LogSource = "OverlayGate";
 
     private readonly DiagnosticsSources _diagnostics;
+    private readonly PersonalDataRedactor _redactor;
     private OverlayGateSession? _session;
     private bool _opened;
     private bool _pending;
 
-    public OverlayGateViewModel(DiagnosticsSources diagnostics, ILog log)
+    public OverlayGateViewModel(DiagnosticsSources diagnostics, PersonalDataRedactor redactor, ILog log)
         : base(log)
     {
         _diagnostics = diagnostics;
+        _redactor = redactor;
         StartCommand = new RelayCommand(Start, CanStart);
     }
 
@@ -95,7 +98,7 @@ internal sealed partial class OverlayGateViewModel : PageViewModel
                 return;
             }
 
-            session = new OverlayGateSession(screen, _diagnostics, Log);
+            session = new OverlayGateSession(screen, _diagnostics, _redactor, Log);
             session.Ended += OnEnded;
             session.ResultReady += OnResultReady;
             if (session.Start() is { } failure)

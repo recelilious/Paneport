@@ -8,6 +8,7 @@ using Paneport.Core;
 using Paneport.Core.Diagnostics;
 using Paneport.Core.Jit;
 using Paneport.Core.Memory;
+using Paneport.Core.Sessions;
 using Paneport.Core.ViewModels;
 using Paneport.Desktop.Fakes;
 using Paneport.Steam;
@@ -70,10 +71,13 @@ internal static class CompositionRoot
             jit: jit);
 
         // The Developer section opens the Steam gate page; one page for the run keeps its results.
+        // Its summary goes through the redactor with the computer's name and the user's name.
+        var redactor = new PersonalDataRedactor([Environment.MachineName, Environment.UserName]);
         SteamGateViewModel? steamGate = null;
         var shell = new ShellViewModel(
             services,
-            _ => steamGate ??= new SteamGateViewModel(steam.Service, steam.Gate, SteamTokenKept, DesktopBuild, device, memory, new AvaloniaUiDispatcher(), log));
+            _ => steamGate ??= new SteamGateViewModel(
+                steam.Service, steam.Gate, SteamTokenKept, DesktopBuild, device, memory, redactor, new AvaloniaUiDispatcher(), log));
 
         var window = new Window
         {

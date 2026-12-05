@@ -3,6 +3,8 @@
 
 using Paneport.Core.Diagnostics;
 using Paneport.Core.Hosting;
+using Paneport.Core.Sessions;
+using Paneport.Core.Tests.Gates;
 using Paneport.Core.ViewModels;
 using Paneport.DeviceTest;
 using Paneport.Tests.Fakes;
@@ -48,9 +50,10 @@ public sealed class DeveloperMenuTests
             new EntitlementReading("com.apple.developer.kernel.increased-memory-limit", true, EntitlementSourceState.Read, true, EntitlementSourceState.Read),
         ];
         var sources = services.ToDiagnosticsSources();
+        var redactor = new PersonalDataRedactor(["iPhone"]);
         var menu = new DeveloperMenuViewModel(
             new FakeNavigator(), [], services.Log,
-            () => BuildAndDeviceText.Of(new DiagnosticsViewModel(services.Host, sources, services.Log)));
+            () => BuildAndDeviceText.Of(new DiagnosticsViewModel(services.Host, sources, services.Log), redactor));
 
         menu.NotifyShown();
 
@@ -87,6 +90,21 @@ public sealed class DeveloperMenuTests
         Assert.Contains("Memory limit: 8,192 MB", copied);
         Assert.Contains("Game Mode level: Reached", copied);
         Assert.Equal(copied, menu.BuildAndDevice!.Split('\n'));
+    }
+
+    // S2.0.2: what the menu copies holds no personal data, whatever its parts say.
+    [Fact]
+    public void TheCopiedBuildAndDeviceHoldNoPersonalData()
+    {
+        var services = new FakeServices();
+        services.Build = services.Build with { HostImport = $"Framework, built for {PlantedPersonalData.DeviceName}" };
+        var diagnostics = new DiagnosticsViewModel(services.Host, services.ToDiagnosticsSources(), services.Log);
+
+        var text = BuildAndDeviceText.Of(diagnostics, PlantedPersonalData.Redactor());
+
+        Assert.DoesNotContain(PlantedPersonalData.DeviceName, text, StringComparison.Ordinal);
+        Assert.Contains("\nCommit: 0123456789abcdef0123456789abcdef01234567\n", text, StringComparison.Ordinal);
+        Assert.Contains("\nModel identifier: iPhone18,1\n", text, StringComparison.Ordinal);
     }
 
     private static PageViewModel Fail() =>

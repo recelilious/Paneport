@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: MIT
 
 using Paneport.Core.Diagnostics;
+using Paneport.Core.Sessions;
 
 namespace Paneport.Core.Gates;
 
@@ -11,7 +12,9 @@ namespace Paneport.Core.Gates;
 /// </summary>
 /// <remarks>
 /// The build and the device are the app's own facts, and <see cref="IDeviceInfo"/> never gives the
-/// device's name (C-0012 section 4). The results hold states, counts, sizes and times only.
+/// device's name; the results hold states, counts, sizes and times only. The whole text goes
+/// through <see cref="PersonalDataRedactor"/> all the same, so that nothing C-0012 section 4
+/// forbids leaves with it (C-0004 section 4).
 /// </remarks>
 public static class GateSummary
 {
@@ -39,18 +42,21 @@ public static class GateSummary
     /// <param name="device">The device.</param>
     /// <param name="results">The gate's result lines.</param>
     /// <param name="metrics">The run's memory and thermal samples; null where there are none.</param>
+    /// <param name="redactor">Removes the personal data.</param>
     /// <returns>The lines, separated by line feeds.</returns>
     public static string Compose(
         string gate,
         BuildStamp build,
         IDeviceInfo device,
         IEnumerable<string> results,
-        GateRunMetrics? metrics)
+        GateRunMetrics? metrics,
+        PersonalDataRedactor redactor)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(gate);
         ArgumentNullException.ThrowIfNull(build);
         ArgumentNullException.ThrowIfNull(device);
         ArgumentNullException.ThrowIfNull(results);
+        ArgumentNullException.ThrowIfNull(redactor);
         List<string> lines =
         [
             $"Gate: {gate}",
@@ -61,6 +67,6 @@ public static class GateSummary
             .. results,
             .. (metrics ?? new GateRunMetrics()).Lines(),
         ];
-        return string.Join('\n', lines);
+        return redactor.RedactReport(string.Join('\n', lines));
     }
 }

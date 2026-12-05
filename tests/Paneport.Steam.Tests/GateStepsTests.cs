@@ -201,6 +201,24 @@ public sealed class GateStepsTests : IDisposable
         Assert.Equal((2, 0, 0, 2), (result.Requested, result.Verified, result.Rejected, result.Failed));
     }
 
+    // L2's acceptance decrypts and decompresses full-size chunks too: the download takes the
+    // smallest chunks and the three largest, the small ones first.
+    [Theory]
+    [InlineData(10, new[] { 1, 2, 3, 4, 5, 6, 7, 13, 14, 15 })]
+    [InlineData(4, new[] { 1, 2, 14, 15 })]
+    [InlineData(1, new[] { 1 })]
+    [InlineData(20, new[] { 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15 })]
+    public void TheTestChunksAreTheSmallestAndAFewOfTheLargest(int count, int[] kibibytes)
+    {
+        var chunks = Enumerable.Range(1, 15).Select(size => Chunk(size * 1024, (byte)size).Entry).ToList();
+        var files = new List<ManifestFile> { new("data.bin", 0, isDirectory: false, [.. chunks.AsEnumerable().Reverse()]) };
+        var manifest = new DepotManifestData(WindowsDepot, WindowsManifest, files);
+
+        var chosen = ManifestSummaries.TestChunks(manifest, count);
+
+        Assert.Equal(kibibytes, chosen.Select(chunk => (int)chunk.UncompressedLength / 1024));
+    }
+
     [Fact]
     public async Task AServerThatRefusesARequestWithoutATokenGetsOne()
     {

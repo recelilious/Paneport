@@ -54,8 +54,9 @@ public interface ISteamGateSteps
     Task<ManifestSummary> DownloadManifestAsync(uint depotId, CancellationToken cancellationToken);
 
     /// <summary>
-    /// Downloads chunks of the manifest read last, checks each against its manifest entry, and
-    /// writes only the chunks that pass to the test folder (C-0007 section 4).
+    /// Downloads chunks of the manifest read last, mostly its smallest and a few of its largest,
+    /// checks each against its manifest entry, and writes only the chunks that pass to the test
+    /// folder (C-0007 section 4).
     /// </summary>
     /// <param name="count">How many distinct chunks to download, at least 1.</param>
     /// <param name="cancellationToken">Cancels the step.</param>

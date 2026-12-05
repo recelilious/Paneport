@@ -251,7 +251,7 @@ internal sealed class GateSteps : ISteamGateSteps
 
         using var wipe = new Wiping(key);
 
-        var chunks = ManifestSummaries.DistinctChunks(manifest).Take(count).ToList();
+        var chunks = ManifestSummaries.TestChunks(manifest, count);
         var servers = await ServersAsync(cancellationToken).ConfigureAwait(false);
         var started = _time.GetTimestamp();
         int verified = 0, rejected = 0, failed = 0;

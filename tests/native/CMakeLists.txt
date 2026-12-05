@@ -158,6 +158,7 @@ paneport_native_test(test_session CASES
     four_threads_at_most stopping_session_gets_no_thread unfinished_start_fails_the_launch
     late_start_check_ends_the_process start_accepts_the_providers_ready_state
     session_fixes_the_memory_it_reports fork_reads_the_memory_it_reports
+    fork_reports_presents_into_the_ring
     fork_receives_the_pools_regions fork_receives_no_region_without_a_pool
     shutdown_refused_while_a_session_runs shutdown_collects_a_session_that_ended
     load_failure_counts_as_run configuration_checks session_sets_the_template_user

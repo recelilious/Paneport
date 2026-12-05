@@ -8,8 +8,9 @@
  *
  * The host keeps the newest PP_FRAMES_CAPACITY presents in a ring. Each present has a sequence
  * number, counted from 0 over the life of the app, and the time of the host's monotonic clock at
- * which the present was reported. The runtime reports presents through the Wine bridge; a build
- * whose runtime does not report them yet records none (docs/design/session-flow.md section 6).
+ * which the present was reported. The runtime reports each present of a guest's swapchain through
+ * the Wine bridge (report_present of paneport/wine_bridge.h); the images that the driver composes
+ * of windows are not counted (docs/design/session-flow.md section 6).
  */
 
 #ifndef PP_FRAMES_H

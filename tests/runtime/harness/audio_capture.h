@@ -15,6 +15,11 @@
 #include <stddef.h>
 #include <stdint.h>
 
+// The variable of the child's environment that names the capture file to the driver, and the
+// file's name in the case's log folder.
+#define PP_AUDIO_CAPTURE_VARIABLE "PANEPORT_AUDIO_CAPTURE"
+#define PP_AUDIO_CAPTURE_FILE "capture.pcm"
+
 #define PP_AUDIO_RECORD_MAGIC 0x43415050U
 #define PP_AUDIO_RECORD_SIZE 32U
 // The most that a capture file may hold: more than two minutes of 48 kHz stereo floats.

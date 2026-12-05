@@ -38,9 +38,8 @@
 #include "trap.h"
 #include "wine_session.h"
 
-// The capture file of a case with audio, in the case's log folder, and how long the interrupted
-// case sleeps between two readings of it, in nanoseconds: 100 ms.
-#define PP_CHILD_CAPTURE_FILE "capture.pcm"
+// How long the interrupted case sleeps between two readings of the capture file, in
+// nanoseconds: 100 ms.
 #define PP_CHILD_CAPTURE_STEP_NANOSECONDS 100000000L
 
 // How many events a run keeps; a run has three at most.
@@ -1269,18 +1268,17 @@ static void check_present_count(run_t *run, uint64_t before) {
     }
 }
 
-// Gives the audio driver's capture back end its file, for a case with audio: the variable is one
-// of this process, which is set before the host makes its first thread. A file of an earlier run
-// goes first, since the driver appends.
+// The capture file that the audio driver's capture back end writes for a case with audio, which
+// the harness named to this process in its environment (main.c). A file of an earlier run goes
+// first, since the driver appends.
 static bool prepare_capture(run_t *run) {
     if (run->test->audio == PP_CASE_AUDIO_NONE) {
         return true;
     }
     const int length = snprintf(run->capture, sizeof run->capture, "%s/%s", run->paths->logs,
-                                PP_CHILD_CAPTURE_FILE);
+                                PP_AUDIO_CAPTURE_FILE);
     if (length <= 0 || (size_t)length >= sizeof run->capture ||
-        (unlink(run->capture) != 0 && errno != ENOENT) ||
-        setenv("PANEPORT_AUDIO_CAPTURE", run->capture, 1) != 0) {
+        (unlink(run->capture) != 0 && errno != ENOENT)) {
         fail(run, "cannot prepare the capture file of the audio driver");
         return false;
     }

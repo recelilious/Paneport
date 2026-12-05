@@ -241,8 +241,10 @@ char **pp_case_environment(const pp_case_t *test, char *const base[], const char
 // The environment of the harness's child in single mode: the first PP_CASE_MAX_ENVIRONMENT
 // entries of base without WINEPREFIX and without the variables that the case sets, which reach
 // the session through its configuration instead, so that no inherited value competes with them.
-// The caller frees the array; the strings stay owned by base. Returns NULL when out of memory.
-char **pp_case_inherited_environment(const pp_case_t *test, char *const base[]);
+// Then added, an entry that the harness gives the child, unless it is NULL; base's entry of the
+// same name is left out. The caller frees the array; the strings stay owned by base and by the
+// caller. Returns NULL when out of memory.
+char **pp_case_inherited_environment(const pp_case_t *test, char *const base[], char *added);
 
 // Frees what pp_case_parse put in a case, and clears it.
 void pp_case_free(pp_case_t *value);

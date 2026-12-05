@@ -881,22 +881,32 @@ char **pp_case_environment(const pp_case_t *test, char *const base[], const char
     return result;
 }
 
-char **pp_case_inherited_environment(const pp_case_t *test, char *const base[]) {
+// Whether two entries of an environment, "NAME=value", have the same name.
+static bool same_name(const char *entry, const char *other) {
+    const size_t length = strcspn(other, "=");
+    if (strncmp(entry, other, length) != 0) {
+        return false;
+    }
+    return entry[length] == '=';
+}
+
+char **pp_case_inherited_environment(const pp_case_t *test, char *const base[], char *added) {
     size_t count = 0;
     while (base[count] != NULL && count < PP_CASE_MAX_ENVIRONMENT) {
         count++;
     }
-    char **result = (char **)calloc(count + 1U, sizeof *result);
+    char **result = (char **)calloc(count + 2U, sizeof *result);
     if (result == NULL) {
         return NULL;
     }
     size_t used = 0;
     for (size_t index = 0; index < count; index++) {
-        if (!replaced(base[index], test)) {
+        if (!replaced(base[index], test) && (added == NULL || !same_name(base[index], added))) {
             result[used] = base[index];
             used++;
         }
     }
+    result[used] = added;
     return result;
 }
 

@@ -523,6 +523,14 @@ public sealed partial class SteamGateViewModel : PageViewModel
         }
 
         results.Add($"System permission prompt seen: {(PermissionPromptSeen ? "yes" : "no")}");
+
+        // The page's metrics run from its opening, not from one run, so the summary says what the
+        // memory and thermal lines cover.
+        if (_metrics is { SampleCount: > 0 } metrics)
+        {
+            results.Add($"Memory and thermal state since the page opened: {SignalGate.Clock(metrics.Span)}");
+        }
+
         Summary = GateSummary.Compose("SteamKit2 on the device", _build, _device, results, _metrics);
     }
 }

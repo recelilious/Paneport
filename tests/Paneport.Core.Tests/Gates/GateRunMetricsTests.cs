@@ -37,6 +37,7 @@ public sealed class GateRunMetricsTests
         metrics.Add(Sample(3_700, 6_000, 1_100, ThermalState.Nominal));
 
         Assert.Equal(5, metrics.SampleCount);
+        Assert.Equal(TimeSpan.FromHours(1), metrics.Span);
         Assert.Equal(2_048 * Megabyte, metrics.PeakFootprintBytes);
         Assert.Equal(ThermalState.Serious, metrics.HighestThermalState);
         Assert.True(metrics.GameModeLevelReached);

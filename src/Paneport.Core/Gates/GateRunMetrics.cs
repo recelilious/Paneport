@@ -31,6 +31,9 @@ public sealed class GateRunMetrics
     /// <summary>Gets how many samples the run took.</summary>
     public int SampleCount { get; private set; }
 
+    /// <summary>Gets the time from the first sample that was added to the latest one.</summary>
+    public TimeSpan Span { get; private set; }
+
     /// <summary>Gets the highest footprint of the run, in bytes.</summary>
     public ulong PeakFootprintBytes { get; private set; }
 
@@ -57,6 +60,7 @@ public sealed class GateRunMetrics
             LowestLimitBytes = budget.LimitBytes;
         }
 
+        Span = sample.Elapsed - _firstElapsed;
         PeakFootprintBytes = Math.Max(PeakFootprintBytes, budget.FootprintBytes);
         LowestLimitBytes = Math.Min(LowestLimitBytes, budget.LimitBytes);
         HighestLimitBytes = Math.Max(HighestLimitBytes, budget.LimitBytes);

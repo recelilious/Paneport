@@ -372,6 +372,7 @@ public sealed class SteamGateViewModelTests
                 + "Version: 0.1.0 (7)\nCommit: 0123456789abcdef0123456789abcdef01234567\nDevice: iPhone18,1, iOS 26.1 (23B85)\nSession: ",
             summary,
             StringComparison.Ordinal);
+        Assert.Contains("\nMemory and thermal state since the page opened: 0:00:05\nMemory limit: ", summary, StringComparison.Ordinal);
         Assert.Contains("\nPeak memory footprint: 1,024 MB\nHighest thermal state: fair\n", summary, StringComparison.Ordinal);
         Assert.EndsWith("\nThermal state over time: nominal at 0:00:00, fair at 0:00:05", summary, StringComparison.Ordinal);
         Assert.Equal(summary, page.Summary);

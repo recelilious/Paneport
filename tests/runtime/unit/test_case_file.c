@@ -223,7 +223,9 @@ static void inherited_environment(void) {
     char longer[] = "FEX_MULTIBLOCKS=1";
     char prefix[] = "WINEPREFIX=/old";
     char debug[] = "WINEDEBUG=err+all";
-    char *const base[] = {path, shorter, inherited, longer, prefix, debug, NULL};
+    // A capture file of the caller's would make every case use the capture back end.
+    char capture[] = "PANEPORT_AUDIO_CAPTURE=/old";
+    char *const base[] = {path, shorter, inherited, longer, prefix, debug, capture, NULL};
     char **environment = pp_case_inherited_environment(&result, base, NULL);
     PP_CHECK(environment != NULL);
     if (environment != NULL) {
@@ -481,6 +483,11 @@ static void audio_member(void) {
         {
             "{\"program\": \"a.exe\", \"audio\": \"interrupted\", " PP_TAIL_PROGRAM,
             PP_CASE_AUDIO_INTERRUPTED,
+        },
+        {"{\"program\": \"a.exe\", \"audio\": \"late\", " PP_TAIL_PROGRAM, PP_CASE_AUDIO_LATE},
+        {
+            "{\"program\": \"a.exe\", \"audio\": \"left\", " PP_TAIL_PROGRAM,
+            PP_CASE_AUDIO_LEFT,
         },
         {"{\"program\": \"a.exe\", " PP_TAIL_PROGRAM, PP_CASE_AUDIO_NONE},
     };

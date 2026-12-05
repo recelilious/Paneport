@@ -11,9 +11,12 @@
 //                 compare what the capture back end received with it, value by value
 //   --seconds N   plays the tone for N seconds, from 1 to 60, for a check by ear, such as of an
 //                 interruption
+//   --leave       plays the tone through WASAPI and ends the process in the middle of it, without
+//                 stopping or releasing anything, as most games end
 //
-// --pattern goes with neither of the others. The tone is the same in both ways of playing it, and
-// the harness computes its length and its frequency from what the capture back end received.
+// --pattern and --leave go with neither of the others, but --leave takes --seconds. The tone is the
+// same in both ways of playing it, and the harness computes its length and its frequency from what
+// the capture back end received.
 
 #include <math.h>
 #include <stdbool.h>
@@ -77,7 +80,7 @@ static const GUID k_float_subtype = {
 
 enum sample_kind { SAMPLE_OTHER, SAMPLE_FLOAT32, SAMPLE_INT16 };
 
-enum mode { MODE_WASAPI, MODE_XAUDIO2, MODE_PATTERN };
+enum mode { MODE_WASAPI, MODE_XAUDIO2, MODE_PATTERN, MODE_LEAVE };
 
 struct options {
     enum mode mode;
@@ -362,6 +365,10 @@ static void run_stream(struct pp_test_run *run, struct stream *stream, enum mode
     while (healthy && written < total && GetTickCount64() < deadline) {
         (void)WaitForSingleObject(stream->event, EVENT_MILLISECONDS);
         healthy = feed(stream, mode, total, &written);
+        if (mode == MODE_LEAVE && written >= total / 2U) {
+            pp_test_line(run, "tone: leaving the stream playing");
+            ExitProcess((UINT)pp_test_finish(run, 0));
+        }
     }
     pp_test_check(run, healthy, "the stream takes every write");
     pp_test_check(run, written == total, "every frame is written");
@@ -498,6 +505,8 @@ static bool read_options(int argc, char *const *argv, struct options *options) {
             options->mode = MODE_XAUDIO2;
         } else if (strcmp(argv[index], "--pattern") == 0 && options->mode == MODE_WASAPI) {
             options->mode = MODE_PATTERN;
+        } else if (strcmp(argv[index], "--leave") == 0 && options->mode == MODE_WASAPI) {
+            options->mode = MODE_LEAVE;
         } else if (strcmp(argv[index], "--seconds") == 0 && index + 1 < argc && !seconds_given) {
             index++;
             options->seconds = seconds_of(argv[index]);
@@ -519,6 +528,9 @@ static const char *mode_name(enum mode mode) {
     if (mode == MODE_XAUDIO2) {
         return "xaudio2";
     }
+    if (mode == MODE_LEAVE) {
+        return "leave";
+    }
     return mode == MODE_PATTERN ? "pattern" : "wasapi";
 }
 
@@ -526,7 +538,7 @@ int main(int argc, char **argv) {
     struct pp_test_run run = {"tone", 0U, false};
     struct options options = {MODE_WASAPI, DEFAULT_SECONDS};
     if (!pp_test_check(&run, read_options(argc, argv, &options),
-                       "the arguments are --xaudio2 or --pattern, and --seconds N")) {
+                       "the arguments are --xaudio2, --pattern or --leave, and --seconds N")) {
         return pp_test_finish(&run, 0);
     }
     if (!pp_test_check(&run, SUCCEEDED(CoInitializeEx(NULL, COINIT_MULTITHREADED)),

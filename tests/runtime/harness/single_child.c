@@ -19,6 +19,8 @@
 #include <time.h>
 #include <unistd.h>
 
+#include <sys/stat.h>
+
 #include <mach-o/dyld.h>
 #include <mach-o/loader.h>
 
@@ -41,6 +43,10 @@
 // How long the interrupted case sleeps between two readings of the capture file, in
 // nanoseconds: 100 ms.
 #define PP_CHILD_CAPTURE_STEP_NANOSECONDS 100000000L
+
+// How a line of the runtime's log starts that says that an audio output did not start
+// (docs/design/audio.md section 4).
+#define PP_CHILD_OUTPUT_FAILED_PREFIX "audio: the output could not be started"
 
 // How many events a run keeps; a run has three at most.
 #define PP_CHILD_EVENTS 16U
@@ -165,6 +171,8 @@ typedef struct child_t {
     // How many frames the program said that it drew, once it did.
     bool frames_seen;
     uint64_t frames_drawn;
+    // Whether the runtime said that an audio output did not start.
+    bool output_failed_seen;
 } child_t;
 
 // What one run works with: its paths, its case, the session's block of variables, its deadline on
@@ -491,6 +499,12 @@ static void on_log(const pp_log_line_t *line, void *user_data) {
         } else if (source == PP_LOG_SOURCE_RUNTIME && strcmp(text, PP_CHILD_DRIVER_LINE) == 0) {
             (void)pthread_mutex_lock(&child->mutex);
             child->driver_seen = true;
+            (void)pthread_mutex_unlock(&child->mutex);
+        } else if (source == PP_LOG_SOURCE_RUNTIME &&
+                   strncmp(text, PP_CHILD_OUTPUT_FAILED_PREFIX,
+                           sizeof PP_CHILD_OUTPUT_FAILED_PREFIX - 1U) == 0) {
+            (void)pthread_mutex_lock(&child->mutex);
+            child->output_failed_seen = true;
             (void)pthread_mutex_unlock(&child->mutex);
         }
     }
@@ -1275,14 +1289,52 @@ static bool prepare_capture(run_t *run) {
     if (run->test->audio == PP_CASE_AUDIO_NONE) {
         return true;
     }
-    const int length = snprintf(run->capture, sizeof run->capture, "%s/%s", run->paths->logs,
-                                PP_AUDIO_CAPTURE_FILE);
+    const bool late = run->test->audio == PP_CASE_AUDIO_LATE;
+    const int length = snprintf(run->capture, sizeof run->capture, "%s/%s%s", run->paths->logs,
+                                late ? PP_AUDIO_LATE_FOLDER "/" : "", PP_AUDIO_CAPTURE_FILE);
     if (length <= 0 || (size_t)length >= sizeof run->capture ||
         (unlink(run->capture) != 0 && errno != ENOENT)) {
         fail(run, "cannot prepare the capture file of the audio driver");
         return false;
     }
+    if (late) {
+        char folder[PATH_MAX];
+        (void)snprintf(folder, sizeof folder, "%s/%s", run->paths->logs, PP_AUDIO_LATE_FOLDER);
+        if (rmdir(folder) != 0 && errno != ENOENT) {
+            fail(run, "cannot remove the folder of the capture file");
+            return false;
+        }
+    }
     return true;
+}
+
+// The late case: once the driver said that its output did not start, the harness makes the folder
+// of the capture file, so that a later try of the driver succeeds.
+static void allow_late_output(run_t *run) {
+    if (run->test->audio != PP_CASE_AUDIO_LATE) {
+        return;
+    }
+    for (;;) {
+        pp_event_t exited;
+        (void)pthread_mutex_lock(&run->child->mutex);
+        const bool seen = run->child->output_failed_seen;
+        const bool ended = find_event(run->child, PP_EVENT_PROCESS_EXITED, &exited);
+        (void)pthread_mutex_unlock(&run->child->mutex);
+        if (seen) {
+            break;
+        }
+        if (ended || past(&run->deadline) || getppid() != run->parent) {
+            fail(run, "the driver never said that its output did not start");
+            return;
+        }
+        const struct timespec step = {0, PP_CHILD_CAPTURE_STEP_NANOSECONDS};
+        (void)nanosleep(&step, NULL);
+    }
+    char folder[PATH_MAX];
+    (void)snprintf(folder, sizeof folder, "%s/%s", run->paths->logs, PP_AUDIO_LATE_FOLDER);
+    if (mkdir(folder, S_IRWXU) != 0) {
+        fail(run, "cannot make the folder of the capture file");
+    }
 }
 
 // Reads the signal of the capture file. With partial, the program may still be playing: a file
@@ -1337,11 +1389,52 @@ static void interrupt_audio(run_t *run) {
     (void)expect(run, "pp_audio_set_active(1)", pp_audio_set_active(1U), PP_OK);
 }
 
+// How many pulls the capture holds after the harness waited, or 0 with the run failed.
+static size_t pulls_after_wait(run_t *run) {
+    const struct timespec wait = {0, (long)PP_AUDIO_LEFT_WAIT_MS * 1000000L};
+    (void)nanosleep(&wait, NULL);
+    pp_audio_signal_t signal;
+    char error[PP_RESULT_TEXT_SIZE] = "";
+    if (!read_capture(run, true, &signal, error, sizeof error)) {
+        fail(run, "the capture: %s", error);
+        return 0U;
+    }
+    const size_t pulls = signal.pull_count;
+    pp_audio_signal_free(&signal);
+    return pulls;
+}
+
+// The left case, once the program and the session have ended: the stream that the program left
+// is still pulled, and no longer once audio is inactive, which the app reports before it ends its
+// audio session (docs/design/audio.md sections 4 and 5).
+static void check_left(run_t *run) {
+    const size_t first = pulls_after_wait(run);
+    const size_t second = pulls_after_wait(run);
+    if (second <= first) {
+        fail(run, "the stream that the program left was not pulled after the session");
+    }
+    (void)expect(run, "pp_audio_set_active(0)", pp_audio_set_active(0U), PP_OK);
+    const size_t stopped = pulls_after_wait(run);
+    const size_t later = pulls_after_wait(run);
+    if (later != stopped) {
+        fail(run, "%zu pulls came while audio was inactive", later - stopped);
+    }
+    char summary[PP_RESULT_TEXT_SIZE];
+    (void)snprintf(summary, sizeof summary,
+                   "pulls after the session %zu then %zu, inactive %zu then %zu", first, second,
+                   stopped, later);
+    write_line(STDERR_FILENO, "paneport harness: audio: ", summary);
+}
+
 // What a case with audio checks of the capture once the session has ended. A capture that passes
 // is deleted; one that fails stays with the case's logs.
 static void check_audio(run_t *run) {
     const pp_case_audio_t audio = run->test->audio;
     if (audio == PP_CASE_AUDIO_NONE) {
+        return;
+    }
+    if (audio == PP_CASE_AUDIO_LEFT) {
+        check_left(run);
         return;
     }
     pp_audio_signal_t signal;
@@ -1442,6 +1535,7 @@ static void run_program(run_t *run) {
         if (layer != NULL) {
             watch_layer(run, layer, process);
         }
+        allow_late_output(run);
         interrupt_audio(run);
         pp_event_t exited;
         if (wait_for_event(run, PP_EVENT_PROCESS_EXITED, "process-exited", &exited)) {

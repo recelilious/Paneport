@@ -763,8 +763,9 @@ static int run_single(const options_t *options, const char *name, const pp_case_
     char capture[sizeof PP_AUDIO_CAPTURE_VARIABLE + PATH_MAX];
     char *added = NULL;
     if (test->audio != PP_CASE_AUDIO_NONE) {
-        (void)snprintf(capture, sizeof capture, "%s=%s/%s", PP_AUDIO_CAPTURE_VARIABLE, single.logs,
-                       PP_AUDIO_CAPTURE_FILE);
+        const char *folder = test->audio == PP_CASE_AUDIO_LATE ? PP_AUDIO_LATE_FOLDER "/" : "";
+        (void)snprintf(capture, sizeof capture, "%s=%s/%s%s", PP_AUDIO_CAPTURE_VARIABLE,
+                       single.logs, folder, PP_AUDIO_CAPTURE_FILE);
         added = capture;
     }
     char **environment = pp_case_inherited_environment(test, environ, added);

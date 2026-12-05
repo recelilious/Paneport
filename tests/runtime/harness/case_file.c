@@ -3,6 +3,8 @@
 
 #include "case_file.h"
 
+#include "audio_capture.h"
+
 #include <ctype.h>
 #include <errno.h>
 #include <stdio.h>
@@ -627,8 +629,13 @@ static void read_audio(reader_t *reader, pp_case_t *result) {
         result->audio = PP_CASE_AUDIO_TONE;
     } else if (strcmp(value, "interrupted") == 0) {
         result->audio = PP_CASE_AUDIO_INTERRUPTED;
+    } else if (strcmp(value, "late") == 0) {
+        result->audio = PP_CASE_AUDIO_LATE;
+    } else if (strcmp(value, "left") == 0) {
+        result->audio = PP_CASE_AUDIO_LEFT;
     } else {
-        fail_at(reader, "\"audio\" must be \"pattern\", \"tone\" or \"interrupted\"");
+        fail_at(reader,
+                "\"audio\" must be \"pattern\", \"tone\", \"interrupted\", \"late\" or \"left\"");
     }
     free(value);
 }
@@ -832,13 +839,22 @@ bool pp_case_parse(const char *text, size_t length, pp_case_t *result, char *err
     return true;
 }
 
-// Whether an entry of an environment, "NAME=value", names WINEPREFIX or a variable that the
-// case sets, which the environment of the case's runs does not inherit: multi mode puts the
-// case's values in their place, and single mode hands them to the session.
+// Whether an entry of an environment of that name length is the variable.
+static bool names(const char *entry, size_t length, const char *variable) {
+    if (length != strlen(variable)) {
+        return false;
+    }
+    return strncmp(entry, variable, length) == 0;
+}
+
+// Whether an entry of an environment, "NAME=value", names WINEPREFIX, the audio driver's capture
+// file or a variable that the case sets, which the environment of the case's runs does not
+// inherit: multi mode puts the case's values in their place, single mode hands them to the
+// session, and only the harness itself names a capture file, for a case with audio.
 static bool replaced(const char *entry, const pp_case_t *test) {
     const char *equals = strchr(entry, '=');
     size_t length = equals == NULL ? strlen(entry) : (size_t)(equals - entry);
-    if (length == strlen("WINEPREFIX") && strncmp(entry, "WINEPREFIX", length) == 0) {
+    if (names(entry, length, "WINEPREFIX") || names(entry, length, PP_AUDIO_CAPTURE_VARIABLE)) {
         return true;
     }
     for (size_t index = 0; index < test->variable_count; index++) {

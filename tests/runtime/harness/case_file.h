@@ -71,7 +71,9 @@
 //                      back end a file (PANEPORT_AUDIO_CAPTURE) and check it once the program has
 //                      ended (audio_capture.h): "pattern" for the known samples of tone.exe
 //                      --pattern, "tone" for its two seconds of 440 Hz, "interrupted" for the same
-//                      tone with the harness reporting audio inactive for a second during it
+//                      tone with the harness reporting audio inactive for a second during it,
+//                      "late" for the same tone through an output that cannot start at first,
+//                      "left" for the stream that tone.exe --leave leaves playing
 //
 // A case with a display, a memory stub, program_folder or audio needs a session, so multi mode
 // skips it. A case with pool_mib, pool_check or memory_tier runs in pool mode only; the other modes
@@ -147,6 +149,12 @@ typedef enum pp_case_audio_t {
     PP_CASE_AUDIO_TONE,
     // "interrupted": as "tone", with audio inactive for a second while the tone plays.
     PP_CASE_AUDIO_INTERRUPTED,
+    // "late": as "tone", with a capture file whose folder the harness makes only once the driver
+    // said that its output did not start.
+    PP_CASE_AUDIO_LATE,
+    // "left": the program ends without releasing its stream, whose output must go on until the
+    // harness reports audio inactive after the session, and stop then.
+    PP_CASE_AUDIO_LEFT,
 } pp_case_audio_t;
 
 // A display of a case, as pp_display_size_t takes it.
@@ -239,8 +247,9 @@ char **pp_case_environment(const pp_case_t *test, char *const base[], const char
                            char **owned);
 
 // The environment of the harness's child in single mode: the first PP_CASE_MAX_ENVIRONMENT
-// entries of base without WINEPREFIX and without the variables that the case sets, which reach
-// the session through its configuration instead, so that no inherited value competes with them.
+// entries of base without WINEPREFIX, without PANEPORT_AUDIO_CAPTURE and without the variables
+// that the case sets, which reach the session through its configuration instead, so that no
+// inherited value competes with them.
 // Then added, an entry that the harness gives the child, unless it is NULL; base's entry of the
 // same name is left out. The caller frees the array; the strings stay owned by base and by the
 // caller. Returns NULL when out of memory.

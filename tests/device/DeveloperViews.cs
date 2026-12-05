@@ -33,13 +33,16 @@ internal static class DeveloperViews
         application.DataTemplates.Add(ViewTemplates.For<ConsoleViewModel>(_ => new ConsolePage()));
     }
 
+    // The developer menu: the build and the device with their copy button, then a button for each
+    // developer page. The view follows the text only while it is shown, as the signal gate's does.
     private static ScrollViewer Menu(DeveloperMenuViewModel menu)
     {
         var panel = new StackPanel { Margin = new Thickness(16), Spacing = 12 };
-        if (menu.BuildAndDevice is { } facts)
+        var facts = new SelectableTextBlock { TextWrapping = TextWrapping.Wrap };
+        if (menu.ShowsBuildAndDevice)
         {
-            panel.Children.Add(new SelectableTextBlock { Text = facts, TextWrapping = TextWrapping.Wrap });
-            panel.Children.Add(new CopyTextButton { Label = "Copy build and device", TextToCopy = () => facts });
+            panel.Children.Add(facts);
+            panel.Children.Add(new CopyTextButton { Label = "Copy build and device", TextToCopy = menu.RefreshBuildAndDevice });
         }
 
         foreach (var entry in menu.Entries)
@@ -62,7 +65,21 @@ internal static class DeveloperViews
             panel.Children.Add(button);
         }
 
-        return new ScrollViewer { Content = panel };
+        PropertyChangedEventHandler follow = (_, e) =>
+        {
+            if (e.PropertyName == nameof(DeveloperMenuViewModel.BuildAndDevice))
+            {
+                facts.Text = menu.BuildAndDevice;
+            }
+        };
+        var view = new ScrollViewer { Content = panel };
+        view.AttachedToVisualTree += (_, _) =>
+        {
+            facts.Text = menu.BuildAndDevice;
+            menu.PropertyChanged += follow;
+        };
+        view.DetachedFromVisualTree += (_, _) => menu.PropertyChanged -= follow;
+        return view;
     }
 
     private static ScrollViewer Tool(DeveloperToolViewModel tool)

@@ -136,7 +136,7 @@ internal static partial class CompositionRoot
                         () => new OverlayGateViewModel(services.Diagnostics, log)),
                 ],
                 log,
-                BuildAndDeviceText.Of(new DiagnosticsViewModel(services.Host, services.Diagnostics, log)));
+                () => BuildAndDeviceText.Of(new DiagnosticsViewModel(services.Host, services.Diagnostics, log)));
         };
     }
 }

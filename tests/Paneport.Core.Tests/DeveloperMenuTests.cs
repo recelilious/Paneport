@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: MIT
 
 using Paneport.Core.Diagnostics;
+using Paneport.Core.Hosting;
 using Paneport.Core.ViewModels;
 using Paneport.DeviceTest;
 using Paneport.Tests.Fakes;
@@ -36,7 +37,8 @@ public sealed class DeveloperMenuTests
     }
 
     // L2 steps 1 and 2: the developer screen gives the build, the device, the memory limit with the
-    // Game Mode level and the entitlements, as Diagnostics does.
+    // Game Mode level and the entitlements, as Diagnostics does, read when the screen is shown and
+    // again at each copy.
     [Fact]
     public void TheMenuShowsTheBuildAndTheDevice()
     {
@@ -45,9 +47,12 @@ public sealed class DeveloperMenuTests
         [
             new EntitlementReading("com.apple.developer.kernel.increased-memory-limit", true, EntitlementSourceState.Read, true, EntitlementSourceState.Read),
         ];
-        var diagnostics = new DiagnosticsViewModel(services.Host, services.ToDiagnosticsSources(), services.Log);
+        var sources = services.ToDiagnosticsSources();
+        var menu = new DeveloperMenuViewModel(
+            new FakeNavigator(), [], services.Log,
+            () => BuildAndDeviceText.Of(new DiagnosticsViewModel(services.Host, sources, services.Log)));
 
-        var menu = new DeveloperMenuViewModel(new FakeNavigator(), [], services.Log, BuildAndDeviceText.Of(diagnostics));
+        menu.NotifyShown();
 
         Assert.Equal(
             [
@@ -70,6 +75,18 @@ public sealed class DeveloperMenuTests
                 "increased-memory-limit: " + services.Entitlements[0].Description,
             ],
             menu.BuildAndDevice!.Split('\n'));
+
+        services.Host.Budget = new MemoryBudget(
+            limitBytes: 8_192 * MemoryLimitCheck.BytesPerMegabyte,
+            availableBytes: 7_000 * MemoryLimitCheck.BytesPerMegabyte,
+            footprintBytes: 1_024 * MemoryLimitCheck.BytesPerMegabyte,
+            gameModeLevelReached: true);
+        services.Memory.Sample();
+        var copied = menu.RefreshBuildAndDevice()!.Split('\n');
+
+        Assert.Contains("Memory limit: 8,192 MB", copied);
+        Assert.Contains("Game Mode level: Reached", copied);
+        Assert.Equal(copied, menu.BuildAndDevice!.Split('\n'));
     }
 
     private static PageViewModel Fail() =>

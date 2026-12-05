@@ -58,6 +58,10 @@
 #define EXTRA_MILLISECONDS 120000U
 #define EVENT_MILLISECONDS 100U
 #define TAIL_MILLISECONDS 100U
+// How long XAudio2's mode waits after the voice has played its buffer. The engine means by that
+// that it has mixed the buffer: up to the stream's buffer of it still waits to be played, which
+// releasing the engine would cut off, and nothing of XAudio2 tells when it has left.
+#define MIXED_TAIL_MILLISECONDS 1000U
 #define POLL_MILLISECONDS 5U
 
 // The sample rate of the XAudio2 source voice; the engine converts to the mastering voice's.
@@ -420,7 +424,7 @@ static void play_voice(struct pp_test_run *run, IXAudio2 *engine, const float *s
             voice->lpVtbl->GetState(voice, &state, 0U);
         } while (state.BuffersQueued != 0U && GetTickCount64() < deadline);
         pp_test_check(run, state.BuffersQueued == 0U, "the voice plays every frame");
-        Sleep(TAIL_MILLISECONDS);
+        Sleep(MIXED_TAIL_MILLISECONDS);
         pp_test_line(run, "tone: wrote %u frames", frames);
     }
     voice->lpVtbl->DestroyVoice(voice);

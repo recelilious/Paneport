@@ -35,6 +35,12 @@ public sealed record SignalGateRecord(
     internal const string WrittenName = "Written (UTC): ";
     internal const string TimeFormat = "yyyy-MM-dd'T'HH:mm:ss'Z'";
 
+    /// <summary>Gets the lines of the build and the device that follow the commit (S2.0.2); empty without them.</summary>
+    public IReadOnlyList<string> BuildAndDevice { get; init; } = [];
+
+    /// <summary>Gets the lines of the run's memory and thermal state that follow the verdict (S2.0.2); empty without them.</summary>
+    public IReadOnlyList<string> MemoryAndThermal { get; init; } = [];
+
     /// <summary>Gives the counters as the page and the record show them, one line each.</summary>
     /// <param name="counters">The counters.</param>
     /// <param name="target">How long the run must last.</param>
@@ -84,6 +90,7 @@ public sealed record SignalGateRecord(
             StatusName + Status,
             $"Version: {Version}",
             $"Commit: {Commit}",
+            .. BuildAndDevice,
             $"Started (UTC): {Utc(Started)}",
             WrittenName + Utc(Written),
             $"Target: {SignalGate.Clock(Target)}",
@@ -94,6 +101,7 @@ public sealed record SignalGateRecord(
             lines.Add(ResultText(result, Target));
         }
 
+        lines.AddRange(MemoryAndThermal);
         lines.Add(LastLine);
         return string.Join('\n', lines) + '\n';
     }

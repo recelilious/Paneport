@@ -1,6 +1,7 @@
 // SPDX-FileCopyrightText: 2026 recelilious and the Paneport contributors
 // SPDX-License-Identifier: MIT
 
+using Paneport.Core.Hosting;
 using Paneport.Core.Steam;
 using Paneport.Core.ViewModels;
 using Paneport.Tests.Fakes;
@@ -353,8 +354,31 @@ public sealed class SteamGateViewModelTests
         Assert.Contains("Highest thermal state: nominal", page.Summary, StringComparison.Ordinal);
     }
 
+    // S2.0.2: the summary names the gate, the build and the device, and the memory and thermal
+    // state since the page was made, brought up to date when it is copied.
+    [Fact]
+    public async Task TheCopiedSummaryNamesTheBuildAndTheDeviceAndFollowsTheMemory()
+    {
+        _services.Memory.Sample();
+        var page = await LoadedPageAsync();
+        _services.Time.Advance(TimeSpan.FromSeconds(5));
+        _services.Device.Thermal = ThermalState.Fair;
+        _services.Memory.Sample();
+
+        var summary = page.CurrentSummary();
+
+        Assert.StartsWith(
+            "Gate: SteamKit2 on the device\nBuild: Release, Mono, Full ahead-of-time, interpreter: Off\n"
+                + "Version: 0.1.0 (7)\nCommit: 0123456789abcdef0123456789abcdef01234567\nDevice: iPhone18,1, iOS 26.1 (23B85)\nSession: ",
+            summary,
+            StringComparison.Ordinal);
+        Assert.Contains("\nPeak memory footprint: 1,024 MB\nHighest thermal state: fair\n", summary, StringComparison.Ordinal);
+        Assert.EndsWith("\nThermal state over time: nominal at 0:00:00, fair at 0:00:05", summary, StringComparison.Ordinal);
+        Assert.Equal(summary, page.Summary);
+    }
+
     private SteamGateViewModel CreatePage() =>
-        new(_services.Steam, _steps, TokenKept, _services.Build, _services.Memory, _dispatcher, _services.Log);
+        new(_services.Steam, _steps, TokenKept, _services.Build, _services.Device, _services.Memory, _dispatcher, _services.Log);
 
     private async Task<SteamGateViewModel> LoadedPageAsync()
     {

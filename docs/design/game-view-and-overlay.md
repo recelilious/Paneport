@@ -106,7 +106,8 @@ The page is in `tests/device/OverlayGate/` and only in the device test flavor, i
 - the probe board of section 9;
 - a marker and a trail for every touch of the game view: a ring of 16 markers, which stay until the ring wraps or Reset, and a ring of 600 dots that fade. A blit cannot blend, so a round marker is copied as the spans of its rows.
 
-**The overlay** holds buttons with counters, a stick, the probe panels, a frame-rate readout, the touch log with number, owner and phase, the counters of the ledger, and the frame statistics. Readouts and probe panels take no touches. The page also records the rate of touch drags for the two owners and Avalonia's own animation rate, which are no criteria of the gate. S2.0.2 adds the memory and thermal samples and the copyable summary.
+**The overlay** holds buttons with counters, a stick, the probe panels, a frame-rate readout, the touch log with number, owner and phase, the counters of the ledger, and the frame statistics. Readouts and probe panels take no touches. The page also records the rate of touch drags for the two owners and Avalonia's own animation rate, which are no criteria of the gate.
+**The summary** (S2.0.2). A run follows the app's memory timeline from its start, or from the last Reset. After Done the page shows the gate, the build and the device, the run's results, and the memory limit, whether it reached the Game Mode level, the peak footprint, the highest thermal state and each change of it (C-0011 section 1), and Copy summary copies the whole text.
 
 The layout is a pure function of the size and the safe area. Its tests check, at iPhone sizes in both orientations, that nothing overlaps and that every probe edge falls on a whole pixel.
 

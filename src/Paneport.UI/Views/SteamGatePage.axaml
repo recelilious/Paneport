@@ -137,6 +137,7 @@ SPDX-License-Identifier: MIT
         <CheckBox x:Name="PermissionPrompt"
                   Content="A system permission prompt appeared, such as Local Network"
                   IsChecked="{Binding PermissionPromptSeen}" />
+        <controls:CopyTextButton x:Name="CopySummary" />
         <SelectableTextBlock x:Name="Summary" Classes="timeline" Text="{Binding Summary}" TextWrapping="Wrap" />
       </StackPanel>
     </StackPanel>

@@ -7,22 +7,27 @@ using Paneport.Core.ViewModels;
 
 namespace Paneport.DeviceTest;
 
-// The developer menu, the page of the Developer section: one entry per developer page, each of
-// which opens on top of the menu.
+// The developer menu, the page of the Developer section: the build and the device (L2 steps 1 and
+// 2), and one entry per developer page, each of which opens on top of the menu.
 internal sealed partial class DeveloperMenuViewModel : PageViewModel
 {
     private const string LogSource = "DeveloperMenu";
 
     private readonly INavigator _navigator;
 
-    public DeveloperMenuViewModel(INavigator navigator, IReadOnlyList<DeveloperEntry> entries, ILog log)
+    public DeveloperMenuViewModel(
+        INavigator navigator, IReadOnlyList<DeveloperEntry> entries, ILog log, string? buildAndDevice = null)
         : base(log)
     {
         _navigator = navigator;
         Entries = entries;
+        BuildAndDevice = buildAndDevice;
     }
 
     public override string Header => "Developer";
+
+    // The build and the device as lines of text, shown above the entries; null shows none.
+    public string? BuildAndDevice { get; }
 
     public IReadOnlyList<DeveloperEntry> Entries { get; }
 

@@ -1,6 +1,7 @@
 // SPDX-FileCopyrightText: 2026 recelilious and the Paneport contributors
 // SPDX-License-Identifier: MIT
 
+using Paneport.Core.Diagnostics;
 using Paneport.Core.ViewModels;
 using Paneport.DeviceTest;
 using Paneport.Tests.Fakes;
@@ -32,6 +33,43 @@ public sealed class DeveloperMenuTests
 
         // Any other exception's message can hold a path or an account name.
         Assert.DoesNotContain("a message", page.Result + log.Lines[0].Message, StringComparison.Ordinal);
+    }
+
+    // L2 steps 1 and 2: the developer screen gives the build, the device, the memory limit with the
+    // Game Mode level and the entitlements, as Diagnostics does.
+    [Fact]
+    public void TheMenuShowsTheBuildAndTheDevice()
+    {
+        var services = new FakeServices();
+        services.Entitlements =
+        [
+            new EntitlementReading("com.apple.developer.kernel.increased-memory-limit", true, EntitlementSourceState.Read, true, EntitlementSourceState.Read),
+        ];
+        var diagnostics = new DiagnosticsViewModel(services.Host, services.ToDiagnosticsSources(), services.Log);
+
+        var menu = new DeveloperMenuViewModel(new FakeNavigator(), [], services.Log, BuildAndDeviceText.Of(diagnostics));
+
+        Assert.Equal(
+            [
+                "Build",
+                "Commit: 0123456789abcdef0123456789abcdef01234567",
+                "Version: 0.1.0 (7)",
+                "Configuration: Release",
+                "Runtime: Mono",
+                "Compilation: Full ahead-of-time",
+                "Interpreter: Off",
+                "Host import: Framework",
+                "Crash chaining: " + CrashChainingState.NotCalled.Description,
+                "Device",
+                "Model identifier: iPhone18,1",
+                "iOS version: 26.1",
+                "iOS build: 23B85",
+                "Memory limit: 6,144 MB",
+                "Game Mode level: Not reached",
+                "Entitlements",
+                "increased-memory-limit: " + services.Entitlements[0].Description,
+            ],
+            menu.BuildAndDevice!.Split('\n'));
     }
 
     private static PageViewModel Fail() =>

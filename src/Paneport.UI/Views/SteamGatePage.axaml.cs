@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: MIT
 
 using Avalonia.Controls;
+using Paneport.Core.ViewModels;
 
 namespace Paneport.UI.Views;
 
@@ -16,5 +17,6 @@ public sealed partial class SteamGatePage : UserControl
     public SteamGatePage()
     {
         InitializeComponent();
+        CopySummary.TextToCopy = () => (DataContext as SteamGateViewModel)?.CurrentSummary();
     }
 }

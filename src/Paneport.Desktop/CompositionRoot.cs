@@ -35,10 +35,11 @@ internal static class CompositionRoot
 
         var host = new FakeRuntimeHost();
         new MemoryWatch(host, log).Refresh();
-        var memory = new MemoryMonitor(host, new DesktopDevice(), TimeProvider.System, log);
+        var device = new DesktopDevice();
+        var memory = new MemoryMonitor(host, device, TimeProvider.System, log);
         var diagnostics = new DiagnosticsSources(
             memory,
-            new DesktopDevice(),
+            device,
             DesktopBuild,
             entitlements: [],
             crashRecords: null,
@@ -72,7 +73,7 @@ internal static class CompositionRoot
         SteamGateViewModel? steamGate = null;
         var shell = new ShellViewModel(
             services,
-            _ => steamGate ??= new SteamGateViewModel(steam.Service, steam.Gate, SteamTokenKept, DesktopBuild, memory, new AvaloniaUiDispatcher(), log));
+            _ => steamGate ??= new SteamGateViewModel(steam.Service, steam.Gate, SteamTokenKept, DesktopBuild, device, memory, new AvaloniaUiDispatcher(), log));
 
         var window = new Window
         {

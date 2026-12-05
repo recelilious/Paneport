@@ -3,7 +3,9 @@
 
 using Avalonia.Controls;
 using Avalonia.Headless.XUnit;
+using Avalonia.Input.Platform;
 using Avalonia.Input.TextInput;
+using Avalonia.Interactivity;
 using Avalonia.Media;
 using Avalonia.Threading;
 using Avalonia.VisualTree;
@@ -40,7 +42,7 @@ public sealed class SteamGatePageTests
         var fakes = new FakeServices();
         var steps = new FakeSteamGateSteps();
         var dispatcher = new FakeUiDispatcher();
-        var page = new SteamGateViewModel(fakes.Steam, steps, TokenKept, fakes.Build, fakes.Memory, dispatcher, fakes.Log);
+        var page = new SteamGateViewModel(fakes.Steam, steps, TokenKept, fakes.Build, fakes.Device, fakes.Memory, dispatcher, fakes.Log);
         var (window, view) = await ShowAsync(fakes, page, dispatcher);
 
         // Step 16: the build, signed out, no token stored.
@@ -154,6 +156,13 @@ public sealed class SteamGatePageTests
         Assert.Equal("monospace", summaryBlock.FontFamily.Name);
         Assert.Equal(12, summaryBlock.FontSize);
 
+        // Copy summary puts the summary, brought up to date, on the clipboard (S2.0.2).
+        var copy = view.FindControl<CopyTextButton>("CopySummary")!;
+        copy.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        Settle(window, dispatcher);
+        Assert.Equal("Copied", copy.Content);
+        Assert.Equal(page.Summary, await window.Clipboard!.TryGetTextAsync());
+
         // Step 28: delete the test data, then sign out.
         await page.DeleteTestDataCommand.ExecuteAsync(null);
         await page.SignOutCommand.ExecuteAsync(null);
@@ -178,7 +187,7 @@ public sealed class SteamGatePageTests
         using var warnings = AvaloniaWarnings.Record();
         var fakes = new FakeServices();
         var dispatcher = new FakeUiDispatcher();
-        var page = new SteamGateViewModel(fakes.Steam, new FakeSteamGateSteps(), TokenKept, fakes.Build, fakes.Memory, dispatcher, fakes.Log);
+        var page = new SteamGateViewModel(fakes.Steam, new FakeSteamGateSteps(), TokenKept, fakes.Build, fakes.Device, fakes.Memory, dispatcher, fakes.Log);
         var (window, view) = await ShowAsync(fakes, page, dispatcher);
 
         var password = view.FindControl<TextBox>("Password")!;

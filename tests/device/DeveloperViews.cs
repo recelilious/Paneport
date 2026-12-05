@@ -8,6 +8,7 @@ using Avalonia.Layout;
 using Avalonia.Media;
 using Paneport.Core.ViewModels;
 using Paneport.UI;
+using Paneport.UI.Controls;
 using Paneport.UI.Views;
 
 namespace Paneport.DeviceTest;
@@ -35,6 +36,12 @@ internal static class DeveloperViews
     private static ScrollViewer Menu(DeveloperMenuViewModel menu)
     {
         var panel = new StackPanel { Margin = new Thickness(16), Spacing = 12 };
+        if (menu.BuildAndDevice is { } facts)
+        {
+            panel.Children.Add(new SelectableTextBlock { Text = facts, TextWrapping = TextWrapping.Wrap });
+            panel.Children.Add(new CopyTextButton { Label = "Copy build and device", TextToCopy = () => facts });
+        }
+
         foreach (var entry in menu.Entries)
         {
             var button = new Button
@@ -153,7 +160,7 @@ internal static class DeveloperViews
     }
 
     // The signal gate page: the startup check, the buttons, the status, the live counters and the
-    // result, whose texts can be selected and copied into the record. The menu keeps one page for
+    // result, which Copy summary copies into the record. The menu keeps one page for
     // the life of the app, but each opening builds a new view, so a view follows the page only
     // while it is shown: a view that stayed subscribed would stay alive, and be updated every
     // second, until the app ends.
@@ -192,6 +199,7 @@ internal static class DeveloperViews
                 new Button { Content = "Start 4-hour run", Command = page.StartGateRunCommand, Margin = new Thickness(0, 0, 12, 12) },
                 new Button { Content = "Start 10-minute run", Command = page.StartShortRunCommand, Margin = new Thickness(0, 0, 12, 12) },
                 new Button { Content = "Stop", Command = page.StopCommand, Margin = new Thickness(0, 0, 12, 12) },
+                new CopyTextButton { TextToCopy = () => page.Result, Margin = new Thickness(0, 0, 12, 12) },
             },
         };
 

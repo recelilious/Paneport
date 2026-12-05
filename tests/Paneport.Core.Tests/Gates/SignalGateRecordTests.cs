@@ -121,6 +121,30 @@ public sealed class SignalGateRecordTests
         Assert.DoesNotContain("Verdict", reading.Text, StringComparison.Ordinal);
     }
 
+    // S2.0.2: the build and the device follow the commit, the memory and the thermal state the
+    // verdict, and a later launch reads them with the rest.
+    [Fact]
+    public async Task TheRecordKeepsTheBuildTheDeviceAndTheMemoryOfTheRun()
+    {
+        var record = Record(SignalGateRunStatus.Ended, s_counters) with
+        {
+            BuildAndDevice = ["Build: Release, Mono", "Device: iPhone18,1, iOS 26.1 (23B85)"],
+            MemoryAndThermal = ["Peak memory footprint: 100 MB", "Thermal state over time: nominal at 0:00:00"],
+        };
+
+        await _store.SaveAsync(record);
+
+        var text = (await _store.ReadAsync(Cancel)).Text;
+        Assert.Contains(
+            "\nCommit: 0123456789abcdef\nBuild: Release, Mono\nDevice: iPhone18,1, iOS 26.1 (23B85)\nStarted (UTC): ",
+            text,
+            StringComparison.Ordinal);
+        Assert.EndsWith(
+            "for SIGSEGV, SIGBUS, SIGILL, SIGFPE, SIGTRAP and SIGABRT\nPeak memory footprint: 100 MB\nThermal state over time: nominal at 0:00:00\nEnd of record",
+            text,
+            StringComparison.Ordinal);
+    }
+
     // The text is shown as it was written, also when its counters would give another verdict.
     [Fact]
     public async Task ReadingComputesNoVerdict()

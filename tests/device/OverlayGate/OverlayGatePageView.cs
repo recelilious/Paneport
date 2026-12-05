@@ -6,6 +6,7 @@ using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Media;
 using Avalonia.Threading;
+using Paneport.UI.Controls;
 
 namespace Paneport.DeviceTest;
 
@@ -45,6 +46,7 @@ internal static class OverlayGatePageView
                     new TextBlock { Text = OverlayGateViewModel.Description, TextWrapping = TextWrapping.Wrap, Classes = { "secondary" } },
                     new Button { Content = "Start", Command = page.StartCommand },
                     status,
+                    new CopyTextButton { TextToCopy = () => page.Summary },
                     result,
                 },
             },

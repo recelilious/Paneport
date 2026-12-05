@@ -2,10 +2,10 @@
 // SPDX-License-Identifier: MIT
 
 using System.Globalization;
-using System.Text;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
 using Paneport.Core.Diagnostics;
+using Paneport.Core.Gates;
 using Paneport.Core.Hosting;
 using Paneport.Core.Logging;
 using Paneport.Core.Steam;
@@ -37,7 +37,9 @@ public sealed partial class SteamGateViewModel : PageViewModel
 
     private readonly ISteamService _steam;
     private readonly ISteamGateSteps _steps;
-    private readonly MemoryMonitor? _memory;
+    private readonly BuildStamp _build;
+    private readonly IDeviceInfo _device;
+    private readonly GateRunMetrics? _metrics;
     private readonly IUiDispatcher _dispatcher;
     private readonly Dictionary<string, SignInResult> _signIns = new(StringComparer.Ordinal);
     private ISignInAttempt? _attempt;
@@ -58,7 +60,8 @@ public sealed partial class SteamGateViewModel : PageViewModel
     /// memory only on the desktop head (C-0007 section 3).
     /// </param>
     /// <param name="build">The build stamp, for the build line and the summary.</param>
-    /// <param name="memory">The memory timeline of the run, for the summary; null where there is none.</param>
+    /// <param name="device">The device, for the summary.</param>
+    /// <param name="memory">The app's memory timeline, which the page follows for the summary; null where there is none.</param>
     /// <param name="dispatcher">Runs the services' updates on the UI thread.</param>
     /// <param name="log">The log.</param>
     public SteamGateViewModel(
@@ -66,6 +69,7 @@ public sealed partial class SteamGateViewModel : PageViewModel
         ISteamGateSteps steps,
         string tokenKept,
         BuildStamp build,
+        IDeviceInfo device,
         MemoryMonitor? memory,
         IUiDispatcher dispatcher,
         ILog log)
@@ -75,13 +79,23 @@ public sealed partial class SteamGateViewModel : PageViewModel
         ArgumentNullException.ThrowIfNull(steps);
         ArgumentException.ThrowIfNullOrWhiteSpace(tokenKept);
         ArgumentNullException.ThrowIfNull(build);
+        ArgumentNullException.ThrowIfNull(device);
         ArgumentNullException.ThrowIfNull(dispatcher);
         _steam = steam;
         _steps = steps;
-        _memory = memory;
+        _build = build;
+        _device = device;
         _dispatcher = dispatcher;
         TokenKeptText = tokenKept;
-        BuildText = $"{build.Configuration}, {build.Runtime}, {build.CompilationMode}, interpreter: {build.Interpreter}";
+        BuildText = GateSummary.BuildText(build);
+
+        // The page lives as long as the app, so nothing ends the following.
+        if (memory is not null)
+        {
+            _metrics = new GateRunMetrics();
+            _ = _metrics.Follow(memory);
+        }
+
         ApplyStatus();
         UpdateSummary();
     }
@@ -202,6 +216,14 @@ public sealed partial class SteamGateViewModel : PageViewModel
     /// <summary>Gets the summary for the evidence record (L2 step 27), which holds no secret.</summary>
     [ObservableProperty]
     public partial string Summary { get; private set; } = string.Empty;
+
+    /// <summary>Brings the summary up to date, with the latest memory and thermal samples, and returns it.</summary>
+    /// <returns>The summary, as <see cref="Summary"/> then gives it.</returns>
+    public string CurrentSummary()
+    {
+        UpdateSummary();
+        return Summary;
+    }
 
     /// <inheritdoc />
     /// <remarks>
@@ -468,51 +490,39 @@ public sealed partial class SteamGateViewModel : PageViewModel
 
     private void UpdateSummary()
     {
-        var text = new StringBuilder();
-        text.AppendLine(CultureInfo.InvariantCulture, $"Build: {BuildText}");
-        text.AppendLine(CultureInfo.InvariantCulture, $"Session: {SessionText}; sign-in saved: {TokenStoredText}; kept: {TokenKeptText}; transport: {TransportText}");
-        foreach (var (how, result) in _signIns)
-        {
-            text.AppendLine(CultureInfo.InvariantCulture, $"Sign-in with {how}: {result.Outcome}, {SteamGateTexts.Times(result)}");
-        }
-
+        List<string> results = [$"Session: {SessionText}; sign-in saved: {TokenStoredText}; kept: {TokenKeptText}; transport: {TransportText}"];
+        results.AddRange(_signIns.Select(signIn => $"Sign-in with {signIn.Key}: {signIn.Value.Outcome}, {SteamGateTexts.Times(signIn.Value)}"));
         if (_licenses >= 0)
         {
-            text.AppendLine(CultureInfo.InvariantCulture, $"Licenses: {_licenses:N0}");
+            results.Add(string.Create(CultureInfo.InvariantCulture, $"Licenses: {_licenses:N0}"));
         }
 
         if (_app is { } app)
         {
-            text.AppendLine(CultureInfo.InvariantCulture, $"App information: {app.WindowsDepots.Count} Windows depots, {app.Problems.Count} problems");
+            results.Add(string.Create(CultureInfo.InvariantCulture, $"App information: {app.WindowsDepots.Count} Windows depots, {app.Problems.Count} problems"));
         }
 
         if (_depotKey is { } key)
         {
-            text.AppendLine(CultureInfo.InvariantCulture, $"Depot key: {SteamGateTexts.Grant(key)}");
+            results.Add($"Depot key: {SteamGateTexts.Grant(key)}");
         }
 
         if (_manifestCode is { } code)
         {
-            text.AppendLine(CultureInfo.InvariantCulture, $"Manifest request code: {SteamGateTexts.Grant(code)}");
+            results.Add($"Manifest request code: {SteamGateTexts.Grant(code)}");
         }
 
         if (_manifest is { } manifest)
         {
-            text.AppendLine(CultureInfo.InvariantCulture, $"Manifest: {SteamGateTexts.Manifest(manifest)}");
+            results.Add($"Manifest: {SteamGateTexts.Manifest(manifest)}");
         }
 
         if (_chunks is { } chunks)
         {
-            text.AppendLine(CultureInfo.InvariantCulture, $"Chunks: {SteamGateTexts.Chunks(chunks)}");
+            results.Add($"Chunks: {SteamGateTexts.Chunks(chunks)}");
         }
 
-        text.AppendLine(CultureInfo.InvariantCulture, $"System permission prompt seen: {(PermissionPromptSeen ? "yes" : "no")}");
-        if (_memory is { SampleCount: > 0 } memory)
-        {
-            text.AppendLine(CultureInfo.InvariantCulture, $"Peak memory footprint: {memory.PeakFootprintBytes / (1024 * 1024):N0} MB");
-            text.AppendLine(CultureInfo.InvariantCulture, $"Highest thermal state: {SteamGateTexts.Thermal(memory.HighestThermalState)}");
-        }
-
-        Summary = text.ToString().TrimEnd();
+        results.Add($"System permission prompt seen: {(PermissionPromptSeen ? "yes" : "no")}");
+        Summary = GateSummary.Compose("SteamKit2 on the device", _build, _device, results, _metrics);
     }
 }

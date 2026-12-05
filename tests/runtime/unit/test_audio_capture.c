@@ -178,6 +178,20 @@ static void tone(void) {
         NULL);
     pp_audio_signal_free(&gapped);
     free(capture.data);
+
+    // Samples that never arrived leave no silence, only a break in the sine.
+    capture = capture_new();
+    uint64_t cut = 0U;
+    append_until(&capture, TONE, 440.0, &cut, RATE);
+    cut += 2928U;
+    append_until(&capture, TONE, 440.0, &cut, TWO_SECONDS);
+    pp_audio_signal_t short_one;
+    PP_CHECK(read_signal(&capture, &short_one, error, sizeof error));
+    char breaks[256] = "";
+    pp_audio_describe_gaps(&short_one, breaks, sizeof breaks);
+    PP_CHECK(strstr(breaks, "1 breaks in the tone, the first at 999 ms") != NULL);
+    pp_audio_signal_free(&short_one);
+    free(capture.data);
 }
 
 static void pauses(void) {
@@ -207,9 +221,10 @@ static void pauses(void) {
     PP_CHECK(signal.longest_pause_ms >= 1000U);
     PP_CHECK(pp_audio_check_pause(&signal, error, sizeof error));
     // The pause is one late pull, which no silence goes with.
+    // (The samples go on over it, so the sine has no break.)
     char gaps[256] = "";
     pp_audio_describe_gaps(&signal, gaps, sizeof gaps);
-    PP_CHECK(strstr(gaps, "; 0 of them, 0 ms in all; 1 late pulls") != NULL);
+    PP_CHECK(strstr(gaps, "; 0 of them, 0 ms in all; 1 late pulls; 0 breaks in the tone") != NULL);
     pp_audio_signal_free(&signal);
     PP_CHECK(tone_passes(&capture, error, sizeof error));
     free(capture.data);

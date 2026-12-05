@@ -90,7 +90,8 @@ bool pp_audio_check_tone(const pp_audio_signal_t *signal, char *summary, size_t 
 // Writes where the sound has gaps: the silences of 5 ms or more between the first and the last
 // sound, each as <length>@<start>(<intervals>) in milliseconds, the start from the first sound
 // and the intervals those of the pulls up to the one in which the silence starts; their sum; and
-// how many pulls came more than half their length late. A silence that the driver put in for
+// how many pulls came more than half their length late, and the places where the sound does not
+// go on as the tone's sine would. A silence that the driver put in for
 // want of samples is whole periods long. Intervals near 0 before it are pulls that came back to
 // back and emptied the buffer; steady ones mean that the program's side wrote too late.
 void pp_audio_describe_gaps(const pp_audio_signal_t *signal, char *text, size_t size);

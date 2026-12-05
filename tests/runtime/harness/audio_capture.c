@@ -343,6 +343,33 @@ __attribute__((format(printf, 4, 5))) static void append(char *text, size_t size
     }
 }
 
+// The places from the first sound to the last where the first channel does not go on as the
+// tone's sine would: samples are missing or doubled there, or silence begins or ends. Returns
+// how many, and the frame of the first in *first.
+static size_t tone_breaks(const pp_audio_signal_t *signal, size_t *first) {
+    const double coefficient = 2.0 * cos(TWO_PI * (double)PP_AUDIO_TONE_HZ / (double)signal->rate);
+    size_t breaks = 0U;
+    size_t last = 0U;
+    for (size_t frame = signal->first_sound + 2U; frame <= signal->last_sound; frame++) {
+        const float *samples = signal->samples + (frame * signal->channels);
+        const double one = (double)*(samples - signal->channels);
+        const double two = (double)*(samples - (2U * (size_t)signal->channels));
+        // A sine's sample follows from the two before it.
+        if (fabs((double)*samples - (coefficient * one) + two) <= 0.002) {
+            continue;
+        }
+        // Frames that follow each other are one place.
+        if (breaks == 0U) {
+            *first = frame;
+            breaks = 1U;
+        } else if (frame - last > 4U) {
+            breaks++;
+        }
+        last = frame;
+    }
+    return breaks;
+}
+
 // Appends the intervals of the pulls up to the one that holds the frame.
 static void append_intervals(const pp_audio_signal_t *signal, size_t frame, char *text, size_t size,
                              size_t *used) {
@@ -398,6 +425,13 @@ void pp_audio_describe_gaps(const pp_audio_signal_t *signal, char *text, size_t 
     }
     append(text, size, &used, "; %zu of them, %zu ms in all; %zu late pulls", silences,
            total * 1000U / signal->rate, late_pulls(signal));
+    size_t first = 0U;
+    const size_t breaks = tone_breaks(signal, &first);
+    append(text, size, &used, "; %zu breaks in the tone", breaks);
+    if (breaks != 0U) {
+        append(text, size, &used, ", the first at %zu ms",
+               (first - signal->first_sound) * 1000U / signal->rate);
+    }
 }
 
 bool pp_audio_check_tone(const pp_audio_signal_t *signal, char *summary, size_t summary_size,

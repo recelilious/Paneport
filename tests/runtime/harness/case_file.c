@@ -302,6 +302,7 @@ typedef struct seen_t {
     bool shader_cache;
     bool memory;
     bool memory_tier;
+    bool program_folder;
 } seen_t;
 
 // The kinds of session case, by the value of their "session" member.
@@ -325,7 +326,7 @@ bool pp_case_needs_pool(const pp_case_t *test) {
 }
 
 bool pp_case_needs_session(const pp_case_t *test) {
-    if (test->has_display) {
+    if (test->has_display || test->program_folder) {
         return true;
     }
     return test->has_memory;
@@ -612,8 +613,8 @@ static bool read_pool_member(reader_t *reader, const char *name, pp_case_t *resu
     return true;
 }
 
-// Reads a member that describes the program, when name is one: program, arguments, exit_code or
-// expected. Returns whether it was one; a failure shows in reader->failed.
+// Reads a member that describes the program, when name is one: program, arguments, exit_code,
+// expected or program_folder. Returns whether it was one; a failure shows in reader->failed.
 static bool read_program_member(reader_t *reader, const char *name, pp_case_t *result,
                                 seen_t *seen) {
     long number = 0;
@@ -633,6 +634,10 @@ static bool read_program_member(reader_t *reader, const char *name, pp_case_t *r
     } else if (strcmp(name, "expected") == 0) {
         if (first_time(reader, &seen->expected)) {
             result->expected = read_string(reader);
+        }
+    } else if (strcmp(name, "program_folder") == 0) {
+        if (first_time(reader, &seen->program_folder)) {
+            (void)read_boolean(reader, &result->program_folder);
         }
     } else {
         return false;
@@ -710,7 +715,8 @@ static void read_member(reader_t *reader, pp_case_t *result, seen_t *seen) {
         !read_display_member(reader, name, result, seen)) {
         fail_at(reader, "unknown member; a case has program, arguments, environment, runs, "
                         "timeout_seconds, exit_code, expected, session, pool_mib, pool_check, "
-                        "display, resize, image, shader_cache, memory and memory_tier");
+                        "display, resize, image, shader_cache, program_folder, memory and "
+                        "memory_tier");
     }
     free(name);
 }
@@ -719,10 +725,10 @@ static void check_complete(reader_t *reader, const pp_case_t *result, const seen
     if (seen->session) {
         if (seen->program || seen->arguments || seen->exit_code || seen->expected ||
             seen->pool_check || seen->display || seen->resize || seen->image ||
-            seen->shader_cache || seen->memory || seen->memory_tier) {
+            seen->shader_cache || seen->program_folder || seen->memory || seen->memory_tier) {
             fail_at(reader, "a session case runs no program, so it has no program, arguments, "
                             "exit_code, expected, pool_check, display, resize, image, "
-                            "shader_cache, memory or memory_tier");
+                            "shader_cache, program_folder, memory or memory_tier");
         } else if (!seen->timeout) {
             fail_at(reader, "a session case needs timeout_seconds");
         }

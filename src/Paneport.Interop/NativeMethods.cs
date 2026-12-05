@@ -5,11 +5,12 @@ using System.Runtime.InteropServices;
 
 namespace Paneport.Interop;
 
-// The source-generated bindings of every export of paneport/display.h, paneport/host.h,
-// paneport/jit.h, paneport/memory.h, paneport/session.h and paneport/testing.h (C-0005 section 1). Only blittable types cross: integers, pointers,
-// function pointers and the structs of this assembly; strings go in as UTF-8 through the
-// generated code. A test export exists only in the host's test builds, and the runtime looks
-// it up when it is first called, so binding it costs the main app nothing.
+// The source-generated bindings of every export of paneport/display.h, paneport/frames.h,
+// paneport/host.h, paneport/jit.h, paneport/memory.h, paneport/session.h and paneport/testing.h
+// (C-0005 section 1). Only blittable types cross: integers, pointers, function pointers and the
+// structs of this assembly; strings go in as UTF-8 through the generated code. A test export exists
+// only in the host's test builds, and the runtime looks it up when it is first called, so binding it
+// costs the main app nothing.
 internal static unsafe partial class NativeMethods
 {
     [LibraryImport(NativeHost.LibraryName, EntryPoint = "pp_abi_version")]
@@ -43,6 +44,9 @@ internal static unsafe partial class NativeMethods
 
     [LibraryImport(NativeHost.LibraryName, EntryPoint = "pp_memory_get_timeline")]
     internal static partial int MemoryGetTimeline(NativeMemorySample* samples, uint capacity, uint* count);
+
+    [LibraryImport(NativeHost.LibraryName, EntryPoint = "pp_frames_read")]
+    internal static partial int FramesRead(ulong from, ulong* timesNs, uint capacity, uint* count, ulong* first, ulong* total);
 
     [LibraryImport(NativeHost.LibraryName, EntryPoint = "pp_device_get_model")]
     internal static partial int DeviceGetModel(byte* buffer, uint bufferSize);
@@ -96,6 +100,9 @@ internal static unsafe partial class NativeMethods
 
     [LibraryImport(NativeHost.LibraryName, EntryPoint = "pp_test_report_system_pressure")]
     internal static partial int TestReportSystemPressure(uint level);
+
+    [LibraryImport(NativeHost.LibraryName, EntryPoint = "pp_test_record_present")]
+    internal static partial int TestRecordPresent(ulong timeNs);
 
     [LibraryImport(NativeHost.LibraryName, EntryPoint = "pp_test_jit_plant_status")]
     internal static partial int TestJitPlantStatus(uint pattern);

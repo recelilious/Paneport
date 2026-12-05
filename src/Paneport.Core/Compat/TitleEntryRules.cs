@@ -352,13 +352,17 @@ internal static partial class TitleEntryRules
                 CompatRule.DeviceLayer, "$.reports", "Only a reviewed entry holds reports."));
         }
 
-        if (entry.Drm?.Ceg is { } ceg && ceg != CegStatus.Unknown)
+        // The user may declare that a local title's main program has no CEG (C-0007 section 5); the
+        // declaration is valid only while exeSha256 lists exactly that program's hash. Nothing else
+        // sets ceg here.
+        var local = entry.Id.SteamAppId is null && entry.Id.ExeSha256 is { Count: 1 };
+        if (entry.Drm?.Ceg is { } ceg && ceg != CegStatus.Unknown && !(local && ceg == CegStatus.No))
         {
             problems.Add(new CompatProblem(
                 CompatRule.DeviceLayer,
                 "$.drm.ceg",
-                "The device's classification cannot detect CEG, so its ceg is unknown; only a reviewed entry sets it "
-                + "(C-0007 section 5)."));
+                "The device's classification cannot detect CEG, so its ceg is unknown, or no where the user "
+                + "declares that of a local title; only a reviewed entry sets it otherwise (C-0007 section 5)."));
         }
     }
 

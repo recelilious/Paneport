@@ -413,6 +413,28 @@ static void images_and_shader_cache_refused(void) {
         "twice");
 }
 
+// The member of the session configuration case: the program starts as a game does.
+static void program_folder(void) {
+    pp_case_t result;
+    char error[256] = "";
+    PP_CHECK(parse("{\"program\": \"a.exe\", \"program_folder\": true, \"timeout_seconds\": 60, "
+                   "\"exit_code\": 0, \"expected\": \"a.txt\"}",
+                   &result, error, sizeof error));
+    PP_CHECK(result.program_folder);
+    PP_CHECK(pp_case_needs_session(&result));
+    pp_case_free(&result);
+    PP_CHECK(parse("{\"program\": \"a.exe\", \"timeout_seconds\": 60, \"exit_code\": 0, "
+                   "\"expected\": \"a.txt\"}",
+                   &result, error, sizeof error));
+    PP_CHECK(!result.program_folder);
+    pp_case_free(&result);
+    refused("{\"program\": \"a.exe\", \"program_folder\": 1, \"timeout_seconds\": 60, "
+            "\"exit_code\": 0, \"expected\": \"a.txt\"}",
+            "true or false");
+    refused("{\"session\": \"start_stop\", \"timeout_seconds\": 5, \"program_folder\": true}",
+            "runs no program");
+}
+
 #define PP_TAIL_PROGRAM "\"timeout_seconds\": 60, \"exit_code\": 0, \"expected\": \"a.txt\"}"
 
 // S6.3.2 and S6.3.3: the memory stub of a case, and what it does with the memory tier.
@@ -522,6 +544,7 @@ int main(int argc, char **argv) {
         {"images_and_shader_cache_refused", images_and_shader_cache_refused},
         {"memory_members", memory_members},
         {"memory_members_refused", memory_members_refused},
+        {"program_folder", program_folder},
         {"malformed", malformed},
         {"error_names_the_line", error_names_the_line},
     };

@@ -4,6 +4,8 @@
 using Paneport.Core;
 using Paneport.Core.Diagnostics;
 using Paneport.Core.Jit;
+using Paneport.Core.Library;
+using Paneport.Core.Sessions;
 using Paneport.Core.Storage;
 using Paneport.Core.ViewModels;
 
@@ -62,6 +64,12 @@ internal sealed class FakeServices
 
     public IReadOnlyList<FolderState> Folders { get; set; } = [];
 
+    // What imports and runs games, for the tests of those pages; none by default.
+    public GameServices? Games { get; set; }
+
+    // Stands in for Library where a test lists real imports.
+    public ILibraryService? ImportedTitles { get; set; }
+
     public DiagnosticsSources ToDiagnosticsSources() =>
         new(Memory, Device, Build, Entitlements, CrashRecords, () => Folders);
 
@@ -70,5 +78,5 @@ internal sealed class FakeServices
         new(Settings, Steam, Jit, ToDiagnosticsSources(), navigator, Log);
 
     public AppServices ToAppServices() =>
-        new(Host, Library, Steam, Settings, Tokens, Log, ToDiagnosticsSources(), Jit);
+        new(Host, ImportedTitles ?? Library, Steam, Settings, Tokens, Log, ToDiagnosticsSources(), Jit) { Games = Games };
 }

@@ -16,6 +16,9 @@ SPDX-License-Identifier: MIT
     <DataTemplate DataType="vm:LibraryViewModel">
       <views:LibraryPage />
     </DataTemplate>
+    <DataTemplate DataType="vm:ImportViewModel">
+      <views:ImportPage />
+    </DataTemplate>
     <DataTemplate DataType="vm:TitleDetailsViewModel">
       <views:TitleDetailsPage />
     </DataTemplate>

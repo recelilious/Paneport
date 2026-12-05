@@ -1,0 +1,416 @@
+// SPDX-FileCopyrightText: 2026 recelilious and the Paneport contributors
+// SPDX-License-Identifier: MIT
+
+using System.ComponentModel;
+using Paneport.Core.Diagnostics;
+using Paneport.Core.Display;
+using Paneport.Core.Hosting;
+using Paneport.Core.Logging;
+using Paneport.Core.Memory;
+
+namespace Paneport.Core.Sessions;
+
+/// <summary>
+/// Watches a game session (docs/design/session-flow.md sections 7 and 8): it reads the times of the
+/// presents, works out the frame rates that the performance HUD shows, measures them over ten
+/// minutes when the user asks, and writes the session's record.
+/// </summary>
+/// <remarks>
+/// It follows the <see cref="GameSessionController"/> from the start of its session to its end.
+/// Every member runs on the UI thread.
+/// </remarks>
+public sealed class SessionMonitor : IDisposable
+{
+    /// <summary>How often the monitor reads: the HUD redraws at most this often.</summary>
+    public static readonly TimeSpan TickPeriod = TimeSpan.FromMilliseconds(500);
+
+    /// <summary>The span that the recent frame rates cover.</summary>
+    public static readonly TimeSpan RecentSpan = TimeSpan.FromSeconds(5);
+
+    /// <summary>How long a measurement lasts.</summary>
+    public static readonly TimeSpan MeasurementSpan = TimeSpan.FromMinutes(10);
+
+    // The memory is read, and the measurement's rates are worked out again, every so many ticks.
+    private const int MemoryEveryTicks = 2;
+    private const int MeasurementEveryTicks = 4;
+    private const int ReadLength = 1024;
+    private const string LogSource = nameof(SessionMonitor);
+
+    private readonly GameSessionController _controller;
+    private readonly IFrameSource _frames;
+    private readonly MemoryWatch _memory;
+    private readonly IRuntimeHost _host;
+    private readonly IDeviceInfo _device;
+    private readonly BuildStamp _build;
+    private readonly IReadOnlyList<EntitlementReading> _entitlements;
+    private readonly SessionRecordStore _records;
+    private readonly IUiDispatcher _dispatcher;
+    private readonly TimeProvider _time;
+    private readonly ILog _log;
+    private readonly TimeSpan _period;
+
+    private readonly ulong[] _times = new ulong[ReadLength];
+    private readonly Queue<double> _recent = new();
+    private readonly List<double> _measured = [];
+    private double _recentSeconds;
+    private long _presentedAt;
+    private ulong _next;
+    private ulong? _last;
+    private long _startedAt;
+    private long _measurementStartedAt;
+    private int _ticks;
+    private bool _framesFailed;
+    private SessionRecorder? _recorder;
+    private ITimer? _timer;
+
+    /// <summary>Creates the monitor, which follows the controller from now on.</summary>
+    /// <param name="controller">The launch flow.</param>
+    /// <param name="frames">The times of the presents.</param>
+    /// <param name="memory">The memory and thermal readout.</param>
+    /// <param name="host">The host, for its log lines.</param>
+    /// <param name="device">The device.</param>
+    /// <param name="build">The build stamp.</param>
+    /// <param name="entitlements">The app's entitlements.</param>
+    /// <param name="records">Where the records go.</param>
+    /// <param name="dispatcher">Runs a tick on the UI thread.</param>
+    /// <param name="time">The clock.</param>
+    /// <param name="log">The log.</param>
+    /// <param name="period">
+    /// How often it reads; <see cref="TickPeriod"/> when null. A test that calls <see cref="Tick"/>
+    /// itself passes <see cref="Timeout.InfiniteTimeSpan"/>.
+    /// </param>
+    public SessionMonitor(
+        GameSessionController controller,
+        IFrameSource frames,
+        MemoryWatch memory,
+        IRuntimeHost host,
+        IDeviceInfo device,
+        BuildStamp build,
+        IReadOnlyList<EntitlementReading> entitlements,
+        SessionRecordStore records,
+        IUiDispatcher dispatcher,
+        TimeProvider time,
+        ILog log,
+        TimeSpan? period = null)
+    {
+        ArgumentNullException.ThrowIfNull(controller);
+        ArgumentNullException.ThrowIfNull(frames);
+        ArgumentNullException.ThrowIfNull(memory);
+        ArgumentNullException.ThrowIfNull(host);
+        ArgumentNullException.ThrowIfNull(device);
+        ArgumentNullException.ThrowIfNull(build);
+        ArgumentNullException.ThrowIfNull(entitlements);
+        ArgumentNullException.ThrowIfNull(records);
+        ArgumentNullException.ThrowIfNull(dispatcher);
+        ArgumentNullException.ThrowIfNull(time);
+        ArgumentNullException.ThrowIfNull(log);
+        _controller = controller;
+        _frames = frames;
+        _memory = memory;
+        _host = host;
+        _device = device;
+        _build = build;
+        _entitlements = entitlements;
+        _records = records;
+        _dispatcher = dispatcher;
+        _time = time;
+        _log = log;
+        _period = period ?? TickPeriod;
+        _controller.PropertyChanged += OnControllerChanged;
+    }
+
+    /// <summary>Raised after the readings changed, at most once per tick besides the start and the end.</summary>
+    public event EventHandler? Updated;
+
+    /// <summary>Gets whether a session is watched now.</summary>
+    public bool IsRunning { get; private set; }
+
+    /// <summary>Gets the frame rates of about the last five seconds.</summary>
+    public GameFrameRates Recent { get; private set; } = GameFrameRates.None;
+
+    /// <summary>Gets the frame rates of the running or the last measurement, or null before one.</summary>
+    public GameFrameRates? Measurement { get; private set; }
+
+    /// <summary>Gets whether a measurement runs now.</summary>
+    public bool IsMeasuring { get; private set; }
+
+    /// <summary>Gets how long the running or the last measurement has run.</summary>
+    public TimeSpan MeasurementElapsed { get; private set; }
+
+    /// <summary>Gets the latest memory reading, or null.</summary>
+    public MemoryStatus? Memory => _memory.Status;
+
+    /// <summary>Starts a ten-minute measurement; one that runs starts over.</summary>
+    public void StartMeasurement()
+    {
+        if (!IsRunning)
+        {
+            return;
+        }
+
+        // The presents up to now belong to what went before.
+        ReadFrames();
+        _measured.Clear();
+        Measurement = GameFrameRates.None;
+        MeasurementElapsed = TimeSpan.Zero;
+        _measurementStartedAt = _time.GetTimestamp();
+        IsMeasuring = true;
+        _recorder?.Measurement(Seconds(), started: true);
+        Updated?.Invoke(this, EventArgs.Empty);
+    }
+
+    /// <summary>Ends the measurement now.</summary>
+    public void StopMeasurement()
+    {
+        if (!IsMeasuring)
+        {
+            return;
+        }
+
+        ReadFrames();
+        EndMeasurement();
+        Updated?.Invoke(this, EventArgs.Empty);
+    }
+
+    /// <summary>Reads once. The timer calls it.</summary>
+    public void Tick()
+    {
+        if (!IsRunning)
+        {
+            return;
+        }
+
+        _ticks++;
+        ReadFrames();
+        Recent = GameFrameRates.Compute(_recent);
+        if (_ticks % MemoryEveryTicks == 0)
+        {
+            RecordMemory();
+        }
+
+        if (IsMeasuring)
+        {
+            MeasurementElapsed = _time.GetElapsedTime(_measurementStartedAt);
+            if (MeasurementElapsed >= MeasurementSpan)
+            {
+                EndMeasurement();
+            }
+            else if (_ticks % MeasurementEveryTicks == 0)
+            {
+                Measurement = GameFrameRates.Compute(_measured);
+            }
+        }
+
+        _recorder?.Flush();
+        Updated?.Invoke(this, EventArgs.Empty);
+    }
+
+    /// <inheritdoc/>
+    public void Dispose()
+    {
+        _controller.PropertyChanged -= OnControllerChanged;
+        if (IsRunning)
+        {
+            End("Paneport closed the session's record.");
+        }
+    }
+
+    private void OnControllerChanged(object? sender, PropertyChangedEventArgs change)
+    {
+        if (change.PropertyName != nameof(GameSessionController.Phase))
+        {
+            return;
+        }
+
+        switch (_controller.Phase)
+        {
+            case GameLaunchPhase.Starting when !IsRunning && _controller.Config is { } config:
+                Begin(config);
+                break;
+            case GameLaunchPhase.Ended or GameLaunchPhase.Failed or GameLaunchPhase.NeedsJit when IsRunning:
+                End(_controller.Message);
+                break;
+            default:
+                break;
+        }
+    }
+
+    private void Begin(GameSessionConfig config)
+    {
+        _recent.Clear();
+        _measured.Clear();
+        _recentSeconds = 0;
+        _last = null;
+        _ticks = 0;
+        _framesFailed = false;
+        Recent = GameFrameRates.None;
+        Measurement = null;
+        IsMeasuring = false;
+        MeasurementElapsed = TimeSpan.Zero;
+        _startedAt = _time.GetTimestamp();
+
+        // Only the presents from here on are the session's.
+        _next = 0;
+        try
+        {
+            _next = _frames.Read(ulong.MaxValue, []).Total;
+        }
+        catch (NativeHostException exception)
+        {
+            NoteFrameFailure(exception);
+        }
+
+        _memory.Refresh();
+        _recorder = _records.Create(Header(config));
+        IsRunning = true;
+        _host.LinesReceived += OnLines;
+        if (_period != Timeout.InfiniteTimeSpan)
+        {
+            _timer = _time.CreateTimer(_ => _dispatcher.Post(Tick), null, _period, _period);
+        }
+
+        Updated?.Invoke(this, EventArgs.Empty);
+    }
+
+    private void End(string reason)
+    {
+        _timer?.Dispose();
+        _timer = null;
+        _host.LinesReceived -= OnLines;
+        ReadFrames();
+        RecordMemory();
+        if (IsMeasuring)
+        {
+            EndMeasurement();
+        }
+
+        _recorder?.End(Seconds(), reason, _controller.ExitCode);
+        _recorder = null;
+        IsRunning = false;
+        Updated?.Invoke(this, EventArgs.Empty);
+    }
+
+    private void EndMeasurement()
+    {
+        IsMeasuring = false;
+        MeasurementElapsed = _time.GetElapsedTime(_measurementStartedAt);
+        Measurement = GameFrameRates.Compute(_measured);
+        _recorder?.Measurement(Seconds(), started: false);
+        _recorder?.Flush();
+    }
+
+    private void ReadFrames()
+    {
+        List<double> intervals = [];
+        try
+        {
+            while (true)
+            {
+                var read = _frames.Read(_next, _times);
+                if (read.First > _next)
+                {
+                    // Presents were overwritten before they were read: the time across the gap is
+                    // not the time of one frame.
+                    _last = null;
+                }
+
+                if (read.Count > 0)
+                {
+                    _presentedAt = _time.GetTimestamp();
+                }
+
+                for (var index = 0; index < read.Count; index++)
+                {
+                    var time = _times[index];
+                    if (_last is { } last && time > last)
+                    {
+                        intervals.Add((time - last) / 1e6);
+                    }
+
+                    _last = time;
+                }
+
+                _next = read.Next;
+                if (read.Count < _times.Length)
+                {
+                    break;
+                }
+            }
+        }
+        catch (NativeHostException exception)
+        {
+            NoteFrameFailure(exception);
+        }
+
+        foreach (var milliseconds in intervals)
+        {
+            var seconds = milliseconds / 1000;
+            _recent.Enqueue(seconds);
+            _recentSeconds += seconds;
+            if (IsMeasuring)
+            {
+                _measured.Add(seconds);
+            }
+        }
+
+        // A stall as long as the window leaves no recent frame, rather than the rates from before it.
+        if (_recent.Count > 0 && _time.GetElapsedTime(_presentedAt) >= RecentSpan)
+        {
+            _recent.Clear();
+            _recentSeconds = 0;
+        }
+
+        // The margin keeps the rounding of the running sum from holding one frame too many.
+        while (_recent.Count > 1 && _recentSeconds - _recent.Peek() >= RecentSpan.TotalSeconds - 1e-6)
+        {
+            _recentSeconds -= _recent.Dequeue();
+        }
+
+        if (intervals.Count > 0)
+        {
+            _recorder?.Frames(intervals);
+        }
+    }
+
+    private void NoteFrameFailure(NativeHostException exception)
+    {
+        if (!_framesFailed)
+        {
+            _framesFailed = true;
+            _log.Write(LogLevel.Warning, LogSource, $"Reading the present times failed with the status {exception.Status}.");
+        }
+    }
+
+    private void RecordMemory()
+    {
+        if (_memory.Refresh() && _memory.Status is { } status)
+        {
+            _recorder?.Memory(Seconds(), status);
+        }
+    }
+
+    private void OnLines(object? sender, IReadOnlyList<HostLogEntry> entries) => _recorder?.Log(Seconds(), entries);
+
+    private double Seconds() => _time.GetElapsedTime(_startedAt).TotalSeconds;
+
+    private SessionHeader Header(GameSessionConfig config)
+    {
+        var status = _memory.Status;
+        var locale = config.Environment.FirstOrDefault(pair => pair.Key == "LANG").Value;
+        return new SessionHeader(
+            _time.GetUtcNow(),
+            config.Id.ToString(),
+            config.GameBuild,
+            _build.Version,
+            _build.Commit,
+            _build.Configuration,
+            _device.ModelIdentifier,
+            _device.SystemVersion,
+            _device.SystemBuild,
+            [.. _entitlements.Select(entry => KeyValuePair.Create(entry.Name, entry.Effective))],
+            status?.Budget.GameModeLevelReached,
+            status?.Budget.LimitBytes / (1024 * 1024),
+            status is { JitPoolBytes: > 0 } jit ? jit.JitPoolBytes / (1024 * 1024) : null,
+            locale);
+    }
+}

@@ -1238,12 +1238,20 @@ static void run_program(run_t *run) {
         close_tier(run);
         return;
     }
+    // The program is on drive C: of the prefix; a case with program_folder names the host folder
+    // that holds it instead, which the session maps as D:, as it does for a game.
     char program[PATH_MAX];
-    (void)snprintf(program, sizeof program, "C:\\paneport-tests\\%s", test->program);
+    char folder[PATH_MAX];
+    if (test->program_folder) {
+        (void)snprintf(folder, sizeof folder, "%s/drive_c/paneport-tests", run->paths->prefix);
+        (void)snprintf(program, sizeof program, "%s", test->program);
+    } else {
+        (void)snprintf(program, sizeof program, "C:\\paneport-tests\\%s", test->program);
+    }
     const pp_process_config_t config = {
         .struct_size = (uint32_t)sizeof(pp_process_config_t),
         .capture_output = 1U,
-        .program_folder = NULL,
+        .program_folder = test->program_folder ? folder : NULL,
         .program = program,
         .arguments = arguments,
     };

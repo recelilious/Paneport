@@ -23,5 +23,7 @@ SPDX-License-Identifier: MIT
     <Compile Include="..\Shared\Fakes\*.cs" LinkBase="Shared\Fakes" />
     <Compile Include="..\device\OverlayGate\OverlayGateView.cs;..\device\OverlayGate\OverlayGateLayout.cs;..\device\OverlayGate\PixelRect.cs;..\device\OverlayGate\MoveRateMeter.cs" LinkBase="OverlayGate" />
     <Compile Include="..\..\tools\Shared\OverlayBoard.cs" Link="OverlayGate\OverlayBoard.cs" />
+    <Compile Include="..\Paneport.Core.Tests\Library\ImportWorkspace.cs;..\Paneport.Core.Tests\Compat\TemporaryFolder.cs;..\Paneport.Core.Tests\Compat\CompatTestFiles.cs" LinkBase="Linked" />
+    <Compile Include="..\..\tools\Shared\SyntheticImage.cs" Link="Linked\SyntheticImage.cs" />
   </ItemGroup>
 </Project>

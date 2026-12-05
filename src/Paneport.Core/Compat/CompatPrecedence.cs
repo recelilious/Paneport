@@ -9,7 +9,8 @@ namespace Paneport.Core.Compat;
 /// <summary>
 /// The precedence rules of C-0008 section 1: the effective settings are the schema defaults, then
 /// the bundled entry, then the device layer, with two exceptions. A <c>drm</c> value set in the
-/// bundled entry wins over a computed one while the device runs the reviewed program, and the device
+/// bundled entry wins over a computed one, and over the user's declaration of <c>ceg</c>, while the
+/// device runs the reviewed program, and the device
 /// layer can never turn the launch path into Direct for a title whose classification requires the
 /// Dock path.
 /// </summary>
@@ -22,18 +23,20 @@ namespace Paneport.Core.Compat;
 /// the merge, which takes checked entries as <see cref="CompatDatabase"/> passes them.
 /// </para>
 /// <para>
-/// The device layer never decides the launch path: <c>launch</c> follows from the merged
-/// <c>drm</c> (<see cref="LaunchRule"/>), the bundled entry's members win, and the merge takes
-/// only <c>unknown</c> from the device layer's <c>ceg</c>, whatever an unchecked entry holds. A
-/// title can therefore take the Direct path only when a reviewed entry sets <c>ceg</c> to
-/// <c>no</c>.
+/// The device layer never states the launch path: <c>launch</c> follows from the merged
+/// <c>drm</c> (<see cref="LaunchRule"/>), and the bundled entry's members win. From the device
+/// layer's <c>ceg</c> the merge takes <c>unknown</c>, and for a local title also the user's
+/// declaration of <c>no</c> while the device entry lists exactly one hash, whatever else an
+/// unchecked entry holds. A Steam title can therefore
+/// take the Direct path only when a reviewed entry sets <c>ceg</c> to <c>no</c>; a local title
+/// when a reviewed entry or the user does, and no marker is set.
 /// </para>
 /// <para>
 /// The bundled entry's <c>drm</c> describes the program that was reviewed, so it counts only while
 /// the device runs that program. For a Steam title, the device layer names no other
 /// <c>executable.path</c>. For a local title, whose reviewed builds are its <c>exeSha256</c> values,
 /// the device layer has an entry that lists only those, whatever path it names. Otherwise only the
-/// computed classification counts, which gives the Dock path or a refusal once the title is
+/// computed classification and the user's declaration count, which gives the Dock path or a refusal once the title is
 /// classified, and <see cref="EffectiveTitleSettings.ReviewedClassification"/> says why.
 /// </para>
 /// <para>
@@ -63,7 +66,8 @@ public static class CompatPrecedence
         CheckBelongs(id, device, nameof(device));
 
         var reviewed = UseOfReviewedClassification(id, bundled, device);
-        var drm = MergeDrm(reviewed == ReviewedClassificationUse.Used ? bundled?.Drm : null, device?.Drm);
+        var drm = MergeDrm(
+            id.Source, reviewed == ReviewedClassificationUse.Used ? bundled?.Drm : null, device);
         var executable = device?.Executable ?? bundled?.Executable;
         var launch = LaunchRule.Decide(id.Source, drm);
         return new EffectiveTitleSettings
@@ -120,14 +124,24 @@ public static class CompatPrecedence
         return reviewedBuild ? ReviewedClassificationUse.Used : ReviewedClassificationUse.UnreviewedBuild;
     }
 
-    private static DrmClassification? MergeDrm(DrmClassification? bundled, DrmClassification? device)
+    // The device layer's ceg counts only as unknown, or, for a local title whose device entry lists
+    // exactly one hash, as the user's declaration of no; a reviewed value wins over both, and the
+    // markers of the other members still block the Direct path (LaunchRule).
+    private static DrmClassification? MergeDrm(TitleSource source, DrmClassification? bundled, TitleEntry? entry)
     {
+        var device = entry?.Drm;
+        CegStatus? declared = device?.Ceg switch
+        {
+            CegStatus.Unknown => CegStatus.Unknown,
+            CegStatus.No when source == TitleSource.Local && entry?.Id.ExeSha256 is { Count: 1 } => CegStatus.No,
+            _ => null,
+        };
         var merged = new DrmClassification
         {
             SteamApi = bundled?.SteamApi ?? device?.SteamApi,
             SteamStub = bundled?.SteamStub ?? device?.SteamStub,
             SteamAppIdFile = bundled?.SteamAppIdFile ?? device?.SteamAppIdFile,
-            Ceg = bundled?.Ceg ?? (device?.Ceg == CegStatus.Unknown ? CegStatus.Unknown : null),
+            Ceg = bundled?.Ceg ?? declared,
         };
 
         return merged is { SteamApi: null, SteamStub: null, SteamAppIdFile: null, Ceg: null } ? null : merged;

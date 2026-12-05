@@ -1,28 +1,247 @@
 // SPDX-FileCopyrightText: 2026 recelilious and the Paneport contributors
 // SPDX-License-Identifier: MIT
 
+using System.ComponentModel;
+using CommunityToolkit.Mvvm.ComponentModel;
+using CommunityToolkit.Mvvm.Input;
+using Paneport.Core.Compat;
+using Paneport.Core.Library;
 using Paneport.Core.Logging;
+using Paneport.Core.Sessions;
 
 namespace Paneport.Core.ViewModels;
 
 /// <summary>
-/// The Title details page: everything the shell knows about one title.
+/// The page of one title. For a game that the user brought in it also launches it, shows why it
+/// does not start, takes the user's word that it carries no CEG, and removes it
+/// (docs/design/session-flow.md sections 3 and 4).
 /// </summary>
-public sealed class TitleDetailsViewModel : PageViewModel
+public sealed partial class TitleDetailsViewModel : PageViewModel
 {
-    /// <summary>Creates the page for a title.</summary>
-    /// <param name="title">The title to show.</param>
+    private readonly GameServices? _games;
+    private readonly INavigator? _navigator;
+    private readonly Func<PageViewModel>? _jitSetup;
+
+    /// <summary>Creates the page.</summary>
+    /// <param name="title">The title.</param>
     /// <param name="log">The log.</param>
-    public TitleDetailsViewModel(TitleViewModel title, ILog log)
+    /// <param name="games">The services of the games, or null where there are none.</param>
+    /// <param name="navigator">Opens the JIT setup page.</param>
+    /// <param name="jitSetup">Makes the JIT setup page.</param>
+    public TitleDetailsViewModel(
+        TitleViewModel title,
+        ILog log,
+        GameServices? games = null,
+        INavigator? navigator = null,
+        Func<PageViewModel>? jitSetup = null)
         : base(log)
     {
         ArgumentNullException.ThrowIfNull(title);
         Title = title;
+        _games = games;
+        _navigator = navigator;
+        _jitSetup = jitSetup;
     }
 
     /// <summary>Gets the title.</summary>
     public TitleViewModel Title { get; }
 
-    /// <summary>Gets the title's name, which heads the page.</summary>
+    /// <inheritdoc/>
     public override string Header => Title.Name;
+
+    /// <summary>Gets whether this is a game that the user brought in, which the page can launch and remove.</summary>
+    public bool IsLocalGame => _games is not null && Title.Title.Id.Source == TitleSource.Local;
+
+    /// <summary>Gets why the game does not start, one reason per line, or an empty text.</summary>
+    [ObservableProperty]
+    public partial string Refusal { get; private set; } = string.Empty;
+
+    /// <summary>Gets a note about the reviewed record, or an empty text.</summary>
+    [ObservableProperty]
+    public partial string Note { get; private set; } = string.Empty;
+
+    /// <summary>Gets what the launch or the latest action says, or an empty text.</summary>
+    [ObservableProperty]
+    public partial string Status { get; private set; } = string.Empty;
+
+    /// <summary>Gets whether the user may declare that the game carries no CEG.</summary>
+    [ObservableProperty]
+    public partial bool CanDeclare { get; private set; }
+
+    /// <summary>Gets whether the user declared it, and may take that back.</summary>
+    [ObservableProperty]
+    public partial bool IsDeclared { get; private set; }
+
+    /// <summary>Gets whether the game may be launched now.</summary>
+    [ObservableProperty]
+    [NotifyCanExecuteChangedFor(nameof(LaunchCommand))]
+    public partial bool CanLaunch { get; private set; }
+
+    /// <summary>Gets whether the launch waits for JIT.</summary>
+    [ObservableProperty]
+    public partial bool NeedsJit { get; private set; }
+
+    /// <summary>Gets whether the removal waits for the user to confirm it.</summary>
+    [ObservableProperty]
+    public partial bool ConfirmsRemoval { get; private set; }
+
+    /// <summary>Gets whether the title was removed.</summary>
+    [ObservableProperty]
+    public partial bool IsRemoved { get; private set; }
+
+    /// <summary>Gets what the declaration says, in the words the user agrees to.</summary>
+    public string DeclarationText { get; } =
+        "Files cannot show Steam's copy protection (CEG). If you got this game outside Steam and its main program has no Steam copy protection, you can say so, and Paneport starts it.";
+
+    /// <inheritdoc/>
+    protected override Task OnLoadAsync(CancellationToken cancellationToken) => RefreshAsync(cancellationToken);
+
+    /// <inheritdoc/>
+    protected override void OnShown()
+    {
+        if (_games is not null)
+        {
+            _games.Controller.PropertyChanged += OnControllerChanged;
+            ShowLaunch();
+        }
+    }
+
+    /// <inheritdoc/>
+    protected override void OnHidden()
+    {
+        if (_games is not null)
+        {
+            _games.Controller.PropertyChanged -= OnControllerChanged;
+        }
+    }
+
+    [RelayCommand(CanExecute = nameof(CanLaunch))]
+    private async Task LaunchAsync(CancellationToken cancellationToken)
+    {
+        if (_games is null)
+        {
+            return;
+        }
+
+        await _games.Controller.LaunchAsync(Title.Title.Id, cancellationToken);
+        ShowLaunch();
+    }
+
+    [RelayCommand]
+    private Task DeclareAsync(CancellationToken cancellationToken) => SetDeclarationAsync(true, cancellationToken);
+
+    [RelayCommand]
+    private Task RevokeAsync(CancellationToken cancellationToken) => SetDeclarationAsync(false, cancellationToken);
+
+    [RelayCommand]
+    private void AskRemoval() => ConfirmsRemoval = true;
+
+    [RelayCommand]
+    private void KeepTitle() => ConfirmsRemoval = false;
+
+    [RelayCommand]
+    private async Task RemoveAsync(CancellationToken cancellationToken)
+    {
+        if (_games is null || !ConfirmsRemoval)
+        {
+            return;
+        }
+
+        ConfirmsRemoval = false;
+        try
+        {
+            await _games.Importer.RemoveAsync(Title.Title.Id, cancellationToken);
+        }
+        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException or ImportException)
+        {
+            Log.Write(LogLevel.Warning, nameof(TitleDetailsViewModel), $"Removing a title failed with {exception.GetType().Name}.");
+            Status = $"The game could not be removed ({exception.GetType().Name}).";
+            return;
+        }
+
+        IsRemoved = true;
+        CanLaunch = false;
+        CanDeclare = false;
+        IsDeclared = false;
+        Refusal = string.Empty;
+        Note = string.Empty;
+        Status = "The game and its files were removed.";
+    }
+
+    [RelayCommand]
+    private Task OpenJitSetupAsync(CancellationToken cancellationToken) =>
+        _navigator is not null && _jitSetup is not null
+            ? _navigator.PushAsync(_jitSetup(), cancellationToken)
+            : Task.CompletedTask;
+
+    private async Task SetDeclarationAsync(bool declared, CancellationToken cancellationToken)
+    {
+        if (_games is null || IsRemoved)
+        {
+            return;
+        }
+
+        try
+        {
+            await _games.Importer.DeclareNoCegAsync(Title.Title.Id, declared, cancellationToken);
+            Status = declared ? "Your declaration was saved." : "Your declaration was taken back.";
+        }
+        catch (ImportException exception)
+        {
+            Status = exception.Message;
+        }
+
+        await RefreshAsync(cancellationToken);
+    }
+
+    private async Task RefreshAsync(CancellationToken cancellationToken)
+    {
+        if (!IsLocalGame || IsRemoved)
+        {
+            return;
+        }
+
+        var title = await _games!.Compat.LoadAsync(Title.Title.Id, cancellationToken);
+        var reasons = LaunchRefusal.Reasons(title);
+        Refusal = string.Join(Environment.NewLine, reasons);
+        CanDeclare = LaunchRefusal.CanDeclareNoCeg(title);
+        IsDeclared = LaunchRefusal.IsDeclared(title);
+        Note = title.Effective.ReviewedClassification == ReviewedClassificationUse.UnreviewedBuild
+            ? "The rating and the reviewed settings of this title belong to another build of the game."
+            : string.Empty;
+        ShowLaunch();
+    }
+
+    private void OnControllerChanged(object? sender, PropertyChangedEventArgs change)
+    {
+        if (change.PropertyName == nameof(GameSessionController.Phase))
+        {
+            ShowLaunch();
+        }
+    }
+
+    private void ShowLaunch()
+    {
+        if (!IsLocalGame || IsRemoved)
+        {
+            return;
+        }
+
+        var controller = _games!.Controller;
+        var ours = controller.Title == Title.Title.Id;
+        NeedsJit = ours && controller.Phase == GameLaunchPhase.NeedsJit;
+        CanLaunch = controller.CanLaunch && Refusal.Length == 0;
+        if (controller.Unavailable is { } unavailable)
+        {
+            Status = unavailable;
+        }
+        else if (controller.SessionUsed)
+        {
+            Status = "A game already ran since Paneport was opened. Close it and open it again to play.";
+        }
+        else if (ours && controller.Message.Length > 0)
+        {
+            Status = controller.Message;
+        }
+    }
 }

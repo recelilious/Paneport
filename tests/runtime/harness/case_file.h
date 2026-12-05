@@ -48,6 +48,10 @@
 //                      file's size or modification time, or add or remove a file, which shows
 //                      that the run found the first run's entries (shader_cache.h names the
 //                      files that do not count)
+//   "program_folder"   optional, for a program: true makes the harness start the program the way
+//                      the app starts a game, with its folder as program_folder of
+//                      pp_process_config_t, which maps it as D: and makes it the working
+//                      directory, instead of by its path on C:
 //   "memory"           optional, for a program: the memory that the harness's memory stub
 //                      reports from before the session starts (pp_test_set_memory_stub), as an
 //                      object of the integers available_mib, from 1 to 65536, and footprint_mib,
@@ -60,8 +64,9 @@
 //                      start with "tier: committed 256 MiB", "tier: decommitted 128 MiB" and
 //                      "tier: freed 256 MiB" (single_child.c)
 //
-// A case with a display or a memory stub needs a session, so multi mode skips it. A case with
-// pool_mib, pool_check or memory_tier runs in pool mode only; the other modes skip it.
+// A case with a display, a memory stub or program_folder needs a session, so multi mode skips
+// it. A case with pool_mib, pool_check or memory_tier runs in pool mode only; the other modes
+// skip it.
 //
 // Any other member, a missing one or a value of another type is an error, so that a typo fails
 // the case instead of being ignored. Strings are ASCII; the reader refuses the JSON escape of a
@@ -173,6 +178,8 @@ typedef struct pp_case_t {
     unsigned memory_footprint_mib;
     // What the case does with the memory tier.
     pp_case_tier_t memory_tier;
+    // Whether the program starts with its folder as program_folder.
+    bool program_folder;
 } pp_case_t;
 
 // The prefix of the program's output lines that the comparison of a case with an image ignores.
@@ -181,8 +188,8 @@ typedef struct pp_case_t {
 // Whether a case runs in pool mode only: it has pool_mib, pool_check or memory_tier.
 bool pp_case_needs_pool(const pp_case_t *test);
 
-// Whether a program case needs a session, which multi mode does not have: it has a display or a
-// memory stub.
+// Whether a program case needs a session, which multi mode does not have: it has a display, a
+// memory stub or program_folder.
 bool pp_case_needs_session(const pp_case_t *test);
 
 // Parses the text of a case file, length bytes long. On success it fills result, which the

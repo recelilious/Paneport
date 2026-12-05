@@ -92,6 +92,7 @@ typedef struct found_t {
     uint32_t rate;
     uint32_t channels;
     size_t frames;
+    size_t pulls;
     // The bytes of the records that are whole.
     size_t length;
 } found_t;
@@ -99,6 +100,7 @@ typedef struct found_t {
 static bool find_stream(const unsigned char *data, size_t length, bool partial, found_t *found,
                         char *error, size_t error_size) {
     size_t frames_of[MAX_STREAMS] = {0U};
+    size_t pulls_of[MAX_STREAMS] = {0U};
     size_t position = 0U;
     record_t record;
     const unsigned char *frames = NULL;
@@ -106,6 +108,7 @@ static bool find_stream(const unsigned char *data, size_t length, bool partial, 
     memset(found, 0, sizeof *found);
     while ((read = next_record(data, length, &position, &record, &frames)) > 0) {
         frames_of[record.output] += record.frames;
+        pulls_of[record.output]++;
         if (!sounds(&record, frames)) {
             continue;
         }
@@ -130,6 +133,7 @@ static bool find_stream(const unsigned char *data, size_t length, bool partial, 
         return false;
     }
     found->frames = frames_of[found->output];
+    found->pulls = pulls_of[found->output];
     found->length = position;
     return true;
 }
@@ -158,8 +162,10 @@ bool pp_audio_signal_read(const void *data, size_t length, bool partial, pp_audi
         return false;
     }
     signal->samples = calloc(found.frames * found.channels, sizeof *signal->samples);
-    if (signal->samples == NULL) {
+    signal->pulls = calloc(found.pulls, sizeof *signal->pulls);
+    if (signal->samples == NULL || signal->pulls == NULL) {
         (void)snprintf(error, error_size, "out of memory for the capture's samples");
+        pp_audio_signal_free(signal);
         return false;
     }
     signal->channels = found.channels;
@@ -190,16 +196,16 @@ bool pp_audio_signal_read(const void *data, size_t length, bool partial, pp_audi
         if (sounded && record.time > previous && record.time - previous > pause) {
             pause = record.time - previous;
         }
-        const uint64_t length_ns = (uint64_t)record.frames * 1000000000U / record.rate;
-        if (sounded && record.time > previous &&
-            record.time - previous > length_ns + (length_ns / 2U) &&
-            signal->late_count < PP_AUDIO_LATE_PULLS) {
-            signal->late[signal->late_count] = (pp_audio_late_pull_t){
-                .frame = signal->frames - record.frames,
-                .pause_ms = (record.time - previous) / 1000000U,
-            };
-            signal->late_count++;
+        uint64_t interval_ms = 0U;
+        if (signal->pull_count != 0U && record.time > previous) {
+            interval_ms = (record.time - previous + 500000U) / 1000000U;
         }
+        signal->pulls[signal->pull_count] = (pp_audio_pull_t){
+            .frame = signal->frames - record.frames,
+            .frames = record.frames,
+            .interval_ms = interval_ms,
+        };
+        signal->pull_count++;
         if (sounds(&record, frames)) {
             sounded = true;
             signal->longest_pause_ms = pause / 1000000U;
@@ -212,6 +218,7 @@ bool pp_audio_signal_read(const void *data, size_t length, bool partial, pp_audi
 
 void pp_audio_signal_free(pp_audio_signal_t *signal) {
     free(signal->samples);
+    free(signal->pulls);
     memset(signal, 0, sizeof *signal);
 }
 
@@ -336,6 +343,35 @@ __attribute__((format(printf, 4, 5))) static void append(char *text, size_t size
     }
 }
 
+// Appends the intervals of the pulls up to the one that holds the frame.
+static void append_intervals(const pp_audio_signal_t *signal, size_t frame, char *text, size_t size,
+                             size_t *used) {
+    size_t last = 0U;
+    while (last + 1U < signal->pull_count && signal->pulls[last + 1U].frame <= frame) {
+        last++;
+    }
+    const size_t first = last + 1U < PP_AUDIO_PULLS_BEFORE ? 0U : last + 1U - PP_AUDIO_PULLS_BEFORE;
+    for (size_t index = first; index <= last; index++) {
+        append(text, size, used, "%s%llu", index == first ? "(" : ",",
+               (unsigned long long)signal->pulls[index].interval_ms);
+    }
+    append(text, size, used, ")");
+}
+
+// How many pulls from the first sound to the last came more than half their length late.
+static size_t late_pulls(const pp_audio_signal_t *signal) {
+    size_t late = 0U;
+    for (size_t index = 0U; index < signal->pull_count; index++) {
+        const pp_audio_pull_t *pull = &signal->pulls[index];
+        const uint64_t length_ms = (uint64_t)pull->frames * 1000U / signal->rate;
+        if (pull->frame >= signal->first_sound && pull->frame <= signal->last_sound &&
+            pull->interval_ms > length_ms + (length_ms / 2U)) {
+            late++;
+        }
+    }
+    return late;
+}
+
 void pp_audio_describe_gaps(const pp_audio_signal_t *signal, char *text, size_t size) {
     size_t used = 0U;
     const size_t least = signal->rate / 200U;
@@ -354,20 +390,14 @@ void pp_audio_describe_gaps(const pp_audio_signal_t *signal, char *text, size_t 
             if (silences < PP_AUDIO_SILENCES) {
                 append(text, size, &used, " %zu@%zu", run * 1000U / signal->rate,
                        (frame - run - signal->first_sound) * 1000U / signal->rate);
+                append_intervals(signal, frame - run, text, size, &used);
             }
             silences++;
         }
         run = 0U;
     }
-    append(text, size, &used, "; %zu of them, %zu ms in all; late pulls:", silences,
-           total * 1000U / signal->rate);
-    for (size_t index = 0U; index < signal->late_count; index++) {
-        const size_t frame = signal->late[index].frame;
-        if (frame >= signal->first_sound && frame <= signal->last_sound) {
-            append(text, size, &used, " %llu@%zu", (unsigned long long)signal->late[index].pause_ms,
-                   (frame - signal->first_sound) * 1000U / signal->rate);
-        }
-    }
+    append(text, size, &used, "; %zu of them, %zu ms in all; %zu late pulls", silences,
+           total * 1000U / signal->rate, late_pulls(signal));
 }
 
 bool pp_audio_check_tone(const pp_audio_signal_t *signal, char *summary, size_t summary_size,

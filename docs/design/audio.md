@@ -2,7 +2,7 @@
 
 | Author | Timestamp (UTC) |
 |---|---|
-| Claude (Anthropic), for the Paneport project | 2026-12-05T11:55Z |
+| Claude (Anthropic), for the Paneport project | 2026-12-05T12:06Z |
 
 Back to the [design index](README.md).
 
@@ -10,13 +10,13 @@ This document describes stage M6.2 (see the [L6 brief](stages/L6-2d-game.md)): h
 
 Nothing here has run on a device. What only a device can show is **not yet verified on device** (C-0012 section 1 item 9).
 
-**Status.** Draft. The parts of the Wine fork (sections 2 to 4 and 8) are designed from the L6 brief and the research and are checked against the fork's source when its work starts.
+**Status.** Implemented in M6.2. The fork's part is on its branch `paneport/M6.2`. The `runtime` job runs the host's and the harness's tests and the cases of section 8, with the capture back end; the iOS driver is only built and linked there.
 
 ## 1. Parts
 
 | Part | Where | What it does |
 |---|---|---|
-| Driver | `dlls/winecoreaudio.drv` of the fork | The endpoint, the streams and the output layer with its three back ends |
+| Driver | `dlls/winecoreaudio.drv` of the fork | The endpoint, the streams (`coreaudio.c`) and the output layer (`output.c`) with its back ends |
 | Bridge, version 6 | `paneport/wine_bridge.h` | `get_audio_active` and `set_audio_handler`, through which the fork reads whether audio is active and hears of its changes (C-0005 section 3) |
 | Audio API | `src/native/include/paneport/audio.h`, `src/native/host/audio.c` | `pp_audio_set_active` (C-0005 section 2) |
 | Audio session | `src/Paneport.iOS/` | The category, the activation and the interruption observer |
@@ -25,38 +25,38 @@ Nothing here has run on a device. What only a device can show is **not yet verif
 
 ## 2. The driver and its back ends
 
-`winecoreaudio.drv` is the driver that Wine's `mmdevapi` loads on macOS. Its upstream form uses the CoreAudio HAL, which iOS does not have: it enumerates devices with `AudioObjectGetPropertyData` and opens each stream through `kAudioUnitSubType_HALOutput`. The driver gets an output layer with three back ends. Everything above the layer is the same for all of them: the streams, the render callback, the resampling and the `mmdevapi` surface.
+`winecoreaudio.drv` is the driver that Wine's `mmdevapi` loads on macOS. Its upstream form uses the CoreAudio HAL, which iOS does not have: it enumerates devices with `AudioObjectGetPropertyData` and opens each stream through `kAudioUnitSubType_HALOutput`. The fork adds one virtual device beside the upstream HAL code: its streams use an output layer (`output.c`) with a RemoteIO back end (`output_ios.c`) and a capture back end (`output_capture.c`). The HAL code is not built for iOS. The streams' data, their render callback and the `mmdevapi` surface are the same in both. On iOS the driver's MIDI entry points report no device (`coremidi_ios.c`), since the SDK has no CoreMIDI synthesizer.
 
 | Back end | Where it is built | Endpoints | Output |
 |---|---|---|---|
 | RemoteIO | iOS | The one virtual device | `kAudioUnitSubType_RemoteIO` |
-| HAL | macOS, for local runs on a Mac | Upstream's, one for each device | Upstream's `kAudioUnitSubType_HALOutput`, unchanged |
+| HAL, without the output layer | macOS, for local runs on a Mac | Upstream's, one for each device | Upstream's `kAudioUnitSubType_HALOutput`, unchanged |
 | Capture | The macOS build, which only the harness uses; never the iOS build | The one virtual device | A thread that pulls the render callback once for each period and writes what it gets to a file |
 
-**Which back end a macOS build uses.** The capture back end is chosen only when the process environment holds `PANEPORT_AUDIO_CAPTURE`, with the path of the file to write. The harness sets it in its own process before the session starts. It is a variable of the host process, which a Windows program cannot set. Without it the driver is upstream's.
+**Which back end a macOS build uses.** The capture back end is chosen only when the process environment holds `PANEPORT_AUDIO_CAPTURE`, with the path of the file to write. The harness sets it in its own process before the session starts. It is a variable of the host process, which a Windows program cannot set. Without it the driver is upstream's. The variable is read in macOS builds only.
 
-**The capture file.** It starts with the format (the sample rate, the channels, the bits and whether the samples are floating point) and holds the samples that the render callback delivered, from each start of a unit to its stop. A stream that is never started writes nothing. The harness reads it after the program ended.
+**The capture file** is a sequence of records, one for each pull of a stream's render callback: a header of 32 bytes in the machine's byte order (the magic `PPAC` as a 32-bit value, the stream's number from 1, the sample rate, the channels and bits of a sample as 16-bit values, whether the samples are floating point, the frames, and the time of the pull in nanoseconds of the monotonic clock as a 64-bit value), then the frames in the stream's format. Records exist from the stream's creation to its release, silent while the stream is not started; while audio is inactive there are none.
 
 **The render callback** runs on the system's audio thread. It only copies samples from the stream's lock-free buffer into the unit's buffer, applies the volumes, and fills with silence what the buffer does not hold. It takes no lock, allocates nothing, runs no guest code and never calls into .NET (C-0004 section 1).
 
-**One unit for each stream.** As upstream does, each stream opens its own output unit, and iOS mixes them. Games through XAudio2 usually have one stream, the mastering voice's.
+**One unit for each stream.** As upstream does, each stream opens its own output unit, from its creation to its release, and iOS mixes them. Games through XAudio2 usually have one stream, the mastering voice's.
 
 **Whether GitHub's macOS runners have an output device.** The harness does not depend on the answer, because its cases use the capture back end. The answer is recorded here once CI shows it.
 
 ## 3. The endpoint and the buffers
 
-**The endpoint.** The RemoteIO and capture back ends report exactly one default render endpoint and no capture endpoint. Its mix format is 48 kHz, 2 channels (front left and front right), 32-bit floating point. RemoteIO converts from this format to the hardware's rate and layout, such as the 44.1 kHz of some Bluetooth headphones, so the endpoint never changes during a session.
+**The endpoint.** With the RemoteIO and capture back ends the driver reports exactly one default render endpoint, "Paneport Audio", and no capture endpoint. Its mix format is 48 kHz, 2 channels (front left and front right), 32-bit floating point. RemoteIO converts from this format to the hardware's rate and layout, such as the 44.1 kHz of some Bluetooth headphones, so the endpoint never changes during a session.
 
 **Buffer sizes.** Translation loads the CPU, so the buffers are larger than Wine's defaults (graphics_directx_to_metal.md KQ10):
 
 | Size | Value | How to change it |
 |---|---|---|
-| The device period that `mmdevapi` reports | Set against the fork's source; see below | The environment variable `PANEPORT_AUDIO_PERIOD_MS` of the session, from a title's compatibility entry (C-0008) |
+| The device period that `mmdevapi` reports | 20 ms, in place of Wine's 10 ms; the minimum period stays 10 ms | The environment variable `PANEPORT_AUDIO_PERIOD_MS` of the session, from 10 to 100, from a title's compatibility entry (C-0008) |
 | The stream's buffer | What the program asks for, and never less than three periods | The program's own request |
 | The session's preferred I/O buffer duration | 10 ms | The audio session's code in `Paneport.iOS` |
 | The session's preferred sample rate | 48 kHz | The same |
 
-The period's default and the variable's range are fixed once the fork's periods are read; the aim is 20 ms in place of Wine's 10 ms. If sound crackles under load on the device, the buffers grow (the brief's fallback), and M6.6 tunes them for the test title.
+A value outside the range is moved to its nearest end. If sound crackles under load on the device, the buffers grow (the brief's fallback), and M6.6 tunes them for the test title.
 
 ## 4. Interruptions, route changes and failures
 
@@ -65,9 +65,9 @@ The period's default and the variable's range are fixed once the fork's periods 
 1. iOS posts `AVAudioSession.interruptionNotification`. The app's observer runs on, or moves to, the main thread.
 2. When an interruption begins, the app calls `pp_audio_set_active(0)`.
 3. The host keeps the value and, when it changed, calls the fork's audio handler on the main thread before the call returns.
-4. The driver stops the output unit of every started stream. The streams keep their state and their data: their buffers do not drain, so a program that waits for room waits.
+4. The driver stops and disposes of every stream's output unit. The streams keep their state and their data: their buffers do not drain, so a program that waits for room waits.
 5. When the interruption ends, the app activates the session again and calls `pp_audio_set_active(1)`.
-6. The driver makes each started stream's unit anew and starts it.
+6. The driver makes every stream's unit anew and starts it.
 
 **Resuming.** The app resumes after every interruption that ends, whether or not the notification's options carry `shouldResume`: the sound is a running game's, which has no play button, and Apple's Human Interface Guidelines say that a game need not check before it resumes. An interruption may also never report its end, so the app tries again when it becomes active.
 
@@ -75,7 +75,7 @@ The period's default and the variable's range are fixed once the fork's periods 
 
 **A reset of the media services** (`mediaServicesWereResetNotification`): the app sets the category again, activates the session and reports inactive and then active.
 
-**Route changes**, such as plugging in or unplugging headphones. RemoteIO follows the route by itself, and the game keeps playing, also on the speaker after headphones are unplugged. If a route change stops a unit, the driver's period thread finds that a started stream's unit no longer runs, and makes it anew.
+**Route changes**, such as plugging in or unplugging headphones. RemoteIO follows the route by itself, and the game keeps playing, also on the speaker after headphones are unplugged. If a route change stops a unit, the stream's period thread, which looks once a second, finds that its unit no longer runs, and makes it anew.
 
 **Failures.** If a unit cannot be made or started after an interruption, the session goes on without sound: the driver logs the reason once through the bridge, and the game does not end. If the app cannot activate the audio session, it logs it and starts the game anyway.
 
@@ -101,11 +101,11 @@ After the session stopped, the app deactivates it.
 - `get_audio_active()`: 1 or 0, on any thread;
 - `set_audio_handler(handler, user_data)`: the host calls the handler on its main thread, inside `pp_audio_set_active`, after each change. As with the display handler, `set_audio_handler` returns only once no call of the replaced handler runs, and fails with `PP_WINE_E_BUSY` from inside the handler. The handler stays registered when the session ends.
 
-The driver registers its handler once and then reads `get_audio_active` under its own lock before it starts a unit, so that a change that comes between the two is never lost.
+The driver registers its handler once, when the process creates its first stream, and then reads `get_audio_active` under its own lock before it starts a unit, so that a change that comes between the two is never lost.
 
 ## 7. XAudio2 and the SDL question
 
-XAudio2 titles use Wine's built-in `xaudio2_*.dll`, which are built on the FAudio that Wine bundles as a PE library. The research says that FAudio needs SDL 3.2 or later (graphics_directx_to_metal.md KQ10); that is the standalone project's build. Wine's build of its bundled copy is expected to put the samples out through `mmdevapi` and to need no SDL, on iOS as on any system. **To be confirmed against the fork's source and the `tone.exe --xaudio2` case**, and recorded here (S6.2.5).
+XAudio2 titles use Wine's built-in `xaudio2_*.dll`, which are built on the FAudio that Wine bundles as a PE library. The research says that FAudio needs SDL 3.2 or later (graphics_directx_to_metal.md KQ10); that is the standalone project's build. Wine builds its bundled copy with `FAUDIO_WIN32_PLATFORM`, which puts the samples out through WASAPI in shared, event-driven mode, with the format converted by `mmdevapi` where it differs. So XAudio2 needs no SDL and no change of the fork on iOS (S6.2.5), and the case `audio_xaudio2` runs the whole path.
 
 ## 8. The test program and the cases
 
@@ -118,9 +118,9 @@ XAudio2 titles use Wine's built-in `xaudio2_*.dll`, which are built on the FAudi
 | `audio_pattern` | `tone.exe --pattern` | The capture holds exactly the pattern, value by value (S6.2.1) |
 | `audio_wasapi` | `tone.exe` | Exit code 0, the endpoint lines of section 3 (S6.2.3), and the tone's checks |
 | `audio_xaudio2` | `tone.exe --xaudio2` | The same, through XAudio2 (S6.2.5) |
-| `audio_interrupted` | `tone.exe` | The harness reports audio inactive during the tone and active again a second later; the tone's checks hold |
+| `audio_interrupted` | `tone.exe` | Once the capture holds half a second of sound, the harness reports audio inactive and, a second later, active; the tone's checks hold, and the pulls paused for at least 900 ms |
 
-**The tone's checks**, computed by the harness: from the first to the last sample that is not silent, the capture is within 50 ms of 2 seconds; its dominant frequency is within 1% of 440 Hz; and no silence in between is longer than 50 ms.
+**The harness's checks** (`tests/runtime/harness/audio_capture.c`) read the one stream of the capture that holds sound. The pattern's check compares the frames from the first that is not zero to the last. The tone's checks: from the first to the last sample that is not silent, the capture is within 50 ms of 2 seconds; its dominant frequency is within 1% of 440 Hz; and no silence in between is longer than 50 ms.
 
 **The host's test** (`tests/native/test_audio.c`) runs under `asan-ubsan` and `tsan` with a fake output as the handler: inactive stops it, active starts it again, repeated calls change nothing, and the calls that the rules refuse are refused.
 

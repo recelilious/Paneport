@@ -113,7 +113,7 @@ XAudio2 titles use Wine's built-in `xaudio2_*.dll`, which are built on the FAudi
 
 ## 8. The test program and the cases
 
-**`tone.exe`** ([tests/win32](../../tests/win32/README.md)) prints the number of render and capture endpoints, whether the default render endpoint is listed, and its mix format. Then it plays a 440 Hz sine tone for 2 seconds in shared mode, event-driven, or through XAudio2 with `--xaudio2`. With `--pattern` it writes a quarter of a second of known samples before the stream starts. `--seconds N` plays longer, for the check of an interruption on the device.
+**`tone.exe`** ([tests/win32](../../tests/win32/README.md)) prints the number of render and capture endpoints, whether the default render endpoint is listed, and its mix format. Then it plays a 440 Hz sine tone for 2 seconds in shared mode, event-driven, or through XAudio2 with `--xaudio2`. Through XAudio2 it waits a second after the voice has played its buffer before it releases the engine: XAudio2 means by that that it has mixed the buffer, and up to the stream's buffer of it still waits to be played, which releasing the engine cuts off. CI run 47525929881 lost the last 61 ms of the tone that way, with the 100 ms that the program waited before, on a runner whose pulls were mostly late. In WASAPI mode the program waits until the stream is empty. With `--pattern` it writes a quarter of a second of known samples before the stream starts. `--seconds N` plays longer, for the check of an interruption on the device.
 
 **The cases** run in the `runtime` job with the capture back end:
 

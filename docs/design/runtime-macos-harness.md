@@ -203,6 +203,8 @@ What was mapped above the limit before stays, such as a zone of the system's all
 
 The case `session_config` (M6.5, S6.5.4) is a program case with `program_folder`, which runs in single mode and in pool mode and is skipped in multi mode. The app starts a game with the title's folder as `program_folder` of `pp_process_config_t` and the program relative to it, which maps the folder as `D:` ([single-process-wine.md](single-process-wine.md) section 5), and the case does the same with `C:\paneport-tests` of the run's prefix. `console.exe --session` prints each argument, its working directory and `LANG` and `LC_ALL`. The case's arguments and environment are what the app's session configuration gives for the title entry `tests/runtime/fixtures/local-session-config.json` with the locale `de-DE`; the harness cannot run .NET, so a test of Paneport.Core holds the two together ([session-flow.md](session-flow.md) section 4).
 
+The case `d3d11_triangle` also has `present_count` (M6.5, S6.5.7): the child reads the host's count of presents before the launch and after the process-exited event, and compares the difference with the 1,000 frames that the program says it drew, within 1. The path is the program's `Present`, DXMT, the driver's `present_drawable`, the bridge's `report_present` and the host's ring ([session-flow.md](session-flow.md) section 6).
+
 ## 6. The runner
 
 `eng/mac/run-harness.sh` prepares everything and runs the cases:

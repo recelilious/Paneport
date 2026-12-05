@@ -413,6 +413,26 @@ static void images_and_shader_cache_refused(void) {
         "twice");
 }
 
+// S6.5.7: the case compares the host's presents with the program's frames, which needs a display.
+static void present_count(void) {
+    pp_case_t result;
+    char error[256] = "";
+    PP_CHECK(parse("{\"program\": \"a.exe\", \"present_count\": true, " PP_TAIL_DISPLAY, &result,
+                   error, sizeof error));
+    PP_CHECK(result.present_count);
+    PP_CHECK(pp_case_needs_session(&result));
+    pp_case_free(&result);
+    PP_CHECK(parse("{\"program\": \"a.exe\", " PP_TAIL_DISPLAY, &result, error, sizeof error));
+    PP_CHECK(!result.present_count);
+    pp_case_free(&result);
+    refused("{\"program\": \"a.exe\", \"present_count\": true, \"timeout_seconds\": 60, "
+            "\"exit_code\": 0, \"expected\": \"a.txt\"}",
+            "needs \"display\"");
+    refused("{\"program\": \"a.exe\", \"present_count\": 1, " PP_TAIL_DISPLAY, "true or false");
+    refused("{\"session\": \"start_stop\", \"timeout_seconds\": 5, \"present_count\": true}",
+            "runs no program");
+}
+
 // The member of the session configuration case: the program starts as a game does.
 static void program_folder(void) {
     pp_case_t result;
@@ -545,6 +565,7 @@ int main(int argc, char **argv) {
         {"memory_members", memory_members},
         {"memory_members_refused", memory_members_refused},
         {"program_folder", program_folder},
+        {"present_count", present_count},
         {"malformed", malformed},
         {"error_names_the_line", error_names_the_line},
     };

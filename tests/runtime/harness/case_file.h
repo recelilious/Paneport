@@ -48,6 +48,10 @@
 //                      file's size or modification time, or add or remove a file, which shows
 //                      that the run found the first run's entries (shader_cache.h names the
 //                      files that do not count)
+//   "present_count"    optional, with "display": true makes the harness compare the presents
+//                      that the host counted while the program ran (pp_frames_read) with the
+//                      number of frames that the program says it drew, its line
+//                      "d3d11_triangle: frames = <number>". They must differ by at most 1
 //   "program_folder"   optional, for a program: true makes the harness start the program the way
 //                      the app starts a game, with its folder as program_folder of
 //                      pp_process_config_t, which maps it as D: and makes it the working
@@ -180,6 +184,8 @@ typedef struct pp_case_t {
     pp_case_tier_t memory_tier;
     // Whether the program starts with its folder as program_folder.
     bool program_folder;
+    // Whether the host's count of presents is compared with the program's count of frames.
+    bool present_count;
 } pp_case_t;
 
 // The prefix of the program's output lines that the comparison of a case with an image ignores.

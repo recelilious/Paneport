@@ -9,9 +9,10 @@
  * marks its threads and registers its guest address reservations and its guest fault handler
  * with the signal dispatcher (C-0005 section 4), reports its process events, and reads the
  * display that the app attached and hears of its changes, reads the memory that the session
- * reports to Windows, and puts large guest commits into the host's file-backed memory tier. Later
- * stages append the members they need: M4.4 appended the JIT code pool, M5.1 the display, and
- * M6.3 the memory and the tier.
+ * reports to Windows, puts large guest commits into the host's file-backed memory tier, and
+ * reports each present of a guest's swapchain. Later stages append the members they need: M4.4
+ * appended the JIT code pool, M5.1 the display, M6.3 the memory and the tier, and M6.5 the
+ * report of presents.
  *
  * This header includes no other Paneport header, so that the Wine fork's build can add
  * src/native/include to its include path and use it alone; the header is never copied into
@@ -35,9 +36,10 @@ extern "C" {
  * The version of the bridge's members. It grows by one whenever a stage appends members. The
  * fork refuses a table whose version is older than the one it was built with. Version 2 (M4.4)
  * appended get_jit_pool. Version 3 (M5.1) appended get_display and set_display_handler. Version 4
- * (M6.3) appended get_memory, tier_map and tier_unmap.
+ * (M6.3) appended get_memory, tier_map and tier_unmap. Version 5 (M6.5) appended
+ * report_present.
  */
-#define PP_WINE_BRIDGE_VERSION 4
+#define PP_WINE_BRIDGE_VERSION 5
 
 /**
  * The smallest commit that tier_map takes, in bytes. The fork offers the tier no smaller one.
@@ -438,6 +440,16 @@ typedef struct pp_wine_bridge_t {
      * system refused a mapping, with the pages before it given back.
      */
     int32_t (*tier_unmap)(uint64_t address, uint64_t size);
+
+    /**
+     * Reports that a guest's swapchain presented an image just now. The host takes the time of its
+     * monotonic clock and keeps it in the ring that pp_frames_read reads (C-0005 section 2). The
+     * fork calls it once for each present of a swapchain that reaches the layer, on the thread
+     * that submits the present, and not for the images that the driver composes of windows. It
+     * takes no lock and allocates nothing, so the present path may call it every frame. Version 5
+     * appended this member.
+     */
+    void (*report_present)(void);
 } pp_wine_bridge_t;
 
 #ifdef __cplusplus

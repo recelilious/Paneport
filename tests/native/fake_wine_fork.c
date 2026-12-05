@@ -596,6 +596,7 @@ FAKE_EXPORT int fake_fork_bridge_ok(void) {
         (const void *)bridge->get_memory,
         (const void *)bridge->tier_map,
         (const void *)bridge->tier_unmap,
+        (const void *)bridge->report_present,
     };
     for (size_t index = 0U; index < sizeof members / sizeof members[0]; index++) {
         if (members[index] == NULL) {
@@ -644,6 +645,17 @@ FAKE_EXPORT int fake_fork_read_memory(pp_wine_memory_t *memory) {
         return PP_WINE_E_SYSTEM;
     }
     return bridge->get_memory(memory);
+}
+
+FAKE_EXPORT int fake_fork_report_presents(int count) {
+    const pp_wine_bridge_t *bridge = s_fake.bridge;
+    if (bridge == NULL) {
+        return 0;
+    }
+    for (int index = 0; index < count; index++) {
+        bridge->report_present();
+    }
+    return 1;
 }
 
 FAKE_EXPORT int fake_fork_memory_argument_checks(void) {

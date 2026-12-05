@@ -25,6 +25,7 @@
 #include "display_state.h"
 #include "error.h"
 #include "event_thread.h"
+#include "frames.h"
 #include "governor/governor.h"
 #include "governor/physical_memory.h"
 #include "guest_output.h"
@@ -529,6 +530,7 @@ static const pp_wine_bridge_t k_bridge = {
     .get_memory = bridge_get_memory,
     .tier_map = bridge_tier_map,
     .tier_unmap = bridge_tier_unmap,
+    .report_present = pp_frames_record_present,
 };
 
 // --- Checks of the arguments -------------------------------------------------------------------

@@ -59,7 +59,7 @@ A limit of 0 gives 0, which means that the host has nothing to report. So does a
 
 The status carries the value (`physical_memory_bytes`), and the host logs it with the limit.
 
-**What Windows sees.** The fork reads the memory through the bridge's `get_memory` (bridge version 4, C-0005 1.3): the size once, when the session starts, and the part of it that is available at each query of the system's performance. The memory manager therefore never calls the host. The available part is the size less the app's footprint, and never more than the memory still available (`pp_physical_memory_available`). In single-process mode the fork reports:
+**What Windows sees.** The fork reads the memory through the bridge's `get_memory` (bridge version 4, C-0005 1.3): the size once, when the session starts, and the part of it that is available at each query of the system's performance. The memory manager therefore never calls the host. A later read that fails gives the last available part that a read gave, not none (M6.5). No test reaches that: the host fails the read only when the system does not report the memory budget, which the harness cannot plant without a new test export. The available part is the size less the app's footprint, and never more than the memory still available (`pp_physical_memory_available`). In single-process mode the fork reports:
 
 | Where | Value |
 |---|---|

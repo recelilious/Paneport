@@ -26,6 +26,7 @@
 #include "guest_output.h"
 #include "jit/jit_machine.h"
 #include "jit/jit_provider.h"
+#include "paneport/frames.h"
 #include "paneport/host.h"
 #include "paneport/jit.h"
 #include "paneport/memory.h"
@@ -1115,6 +1116,39 @@ static void fork_reads_the_memory_it_reports(void) {
     stop_host();
 }
 
+// Each report_present of the bridge is one present in the ring that pp_frames_read reads, with
+// times that do not go back (S6.5.7, C-0005 section 3).
+static void fork_reports_presents_into_the_ring(void) {
+    fixture_t fixture;
+    make_fixture(&fixture);
+    start_host();
+    start_session(&fixture, NULL);
+    uint32_t count = 0U;
+    uint64_t first = 0U;
+    uint64_t before = 0U;
+    PP_CHECK_EQUAL(pp_frames_read(0U, NULL, 0U, &count, &first, &before), PP_OK);
+
+    void *module = dlopen(fixture.library, RTLD_NOW | RTLD_NOLOAD);
+    PP_CHECK(module != NULL);
+    void *symbol = dlsym(module, "fake_fork_report_presents");
+    PP_CHECK(symbol != NULL);
+    int (*report)(int) = NULL;
+    memcpy((void *)&report, (const void *)&symbol, sizeof report);
+    PP_CHECK_EQUAL(report(3), 1);
+    PP_CHECK_EQUAL(dlclose(module), 0);
+
+    uint64_t times[3] = {0U};
+    uint64_t total = 0U;
+    PP_CHECK_EQUAL(pp_frames_read(before, times, 3U, &count, &first, &total), PP_OK);
+    PP_CHECK_EQUAL(total, before + 3U);
+    PP_CHECK_EQUAL(count, 3U);
+    PP_CHECK_EQUAL(first, before);
+    PP_CHECK(times[0] > 0U);
+    PP_CHECK(times[1] >= times[0]);
+    PP_CHECK(times[2] >= times[1]);
+    stop_host();
+}
+
 // The fork receives exactly the registry's regions through the bridge's get_jit_pool (C-0005
 // section 3, C-0006 section 3): the same number, and for each the addresses of both views and
 // the size, in the registry's order.
@@ -1544,6 +1578,7 @@ int main(int argc, char **argv) {
         {"start_accepts_the_providers_ready_state", start_accepts_the_providers_ready_state},
         {"session_fixes_the_memory_it_reports", session_fixes_the_memory_it_reports},
         {"fork_reads_the_memory_it_reports", fork_reads_the_memory_it_reports},
+        {"fork_reports_presents_into_the_ring", fork_reports_presents_into_the_ring},
         {"fork_receives_the_pools_regions", fork_receives_the_pools_regions},
         {"fork_receives_no_region_without_a_pool", fork_receives_no_region_without_a_pool},
         {"shutdown_refused_while_a_session_runs", shutdown_refused_while_a_session_runs},

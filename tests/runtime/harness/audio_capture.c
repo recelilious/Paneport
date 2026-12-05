@@ -4,6 +4,7 @@
 #include "audio_capture.h"
 
 #include <math.h>
+#include <stdarg.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -189,6 +190,16 @@ bool pp_audio_signal_read(const void *data, size_t length, bool partial, pp_audi
         if (sounded && record.time > previous && record.time - previous > pause) {
             pause = record.time - previous;
         }
+        const uint64_t length_ns = (uint64_t)record.frames * 1000000000U / record.rate;
+        if (sounded && record.time > previous &&
+            record.time - previous > length_ns + (length_ns / 2U) &&
+            signal->late_count < PP_AUDIO_LATE_PULLS) {
+            signal->late[signal->late_count] = (pp_audio_late_pull_t){
+                .frame = signal->frames - record.frames,
+                .pause_ms = (record.time - previous) / 1000000U,
+            };
+            signal->late_count++;
+        }
         if (sounds(&record, frames)) {
             sounded = true;
             signal->longest_pause_ms = pause / 1000000U;
@@ -284,18 +295,21 @@ static unsigned strongest_hz(const pp_audio_signal_t *signal) {
     return strongest;
 }
 
+static bool is_silent(const pp_audio_signal_t *signal, size_t frame) {
+    for (uint32_t channel = 0U; channel < signal->channels; channel++) {
+        if (fabsf(signal->samples[(frame * signal->channels) + channel]) > SILENCE) {
+            return false;
+        }
+    }
+    return true;
+}
+
 // The longest run of silent frames between the first and the last sound.
 static size_t longest_silence(const pp_audio_signal_t *signal) {
     size_t longest = 0U;
     size_t run = 0U;
     for (size_t frame = signal->first_sound; frame <= signal->last_sound; frame++) {
-        bool silent = true;
-        for (uint32_t channel = 0U; channel < signal->channels; channel++) {
-            if (fabsf(signal->samples[(frame * signal->channels) + channel]) > SILENCE) {
-                silent = false;
-            }
-        }
-        if (silent) {
+        if (is_silent(signal, frame)) {
             run++;
         } else {
             run = 0U;
@@ -305,6 +319,55 @@ static size_t longest_silence(const pp_audio_signal_t *signal) {
         }
     }
     return longest;
+}
+
+// Appends to a text of size bytes, of which *used are written.
+__attribute__((format(printf, 4, 5))) static void append(char *text, size_t size, size_t *used,
+                                                         const char *format, ...) {
+    if (*used >= size) {
+        return;
+    }
+    va_list arguments;
+    va_start(arguments, format);
+    const int length = vsnprintf(text + *used, size - *used, format, arguments);
+    va_end(arguments);
+    if (length > 0) {
+        *used += (size_t)length;
+    }
+}
+
+void pp_audio_describe_gaps(const pp_audio_signal_t *signal, char *text, size_t size) {
+    size_t used = 0U;
+    const size_t least = signal->rate / 200U;
+    size_t run = 0U;
+    size_t total = 0U;
+    size_t silences = 0U;
+    append(text, size, &used, "silences:");
+    // The last sound's frame is not silent, so every run ends within the loop.
+    for (size_t frame = signal->first_sound; frame <= signal->last_sound; frame++) {
+        if (is_silent(signal, frame)) {
+            run++;
+            continue;
+        }
+        if (run >= least) {
+            total += run;
+            if (silences < PP_AUDIO_SILENCES) {
+                append(text, size, &used, " %zu@%zu", run * 1000U / signal->rate,
+                       (frame - run - signal->first_sound) * 1000U / signal->rate);
+            }
+            silences++;
+        }
+        run = 0U;
+    }
+    append(text, size, &used, "; %zu of them, %zu ms in all; late pulls:", silences,
+           total * 1000U / signal->rate);
+    for (size_t index = 0U; index < signal->late_count; index++) {
+        const size_t frame = signal->late[index].frame;
+        if (frame >= signal->first_sound && frame <= signal->last_sound) {
+            append(text, size, &used, " %llu@%zu", (unsigned long long)signal->late[index].pause_ms,
+                   (frame - signal->first_sound) * 1000U / signal->rate);
+        }
+    }
 }
 
 bool pp_audio_check_tone(const pp_audio_signal_t *signal, char *summary, size_t summary_size,

@@ -1357,6 +1357,9 @@ static void check_audio(run_t *run) {
     } else {
         passed = pp_audio_check_tone(&signal, summary, sizeof summary, error, sizeof error);
         write_line(STDERR_FILENO, "paneport harness: audio: ", summary);
+        char gaps[PP_RESULT_TEXT_SIZE] = "";
+        pp_audio_describe_gaps(&signal, gaps, sizeof gaps);
+        write_line(STDERR_FILENO, "paneport harness: audio: ", gaps);
         if (passed && audio == PP_CASE_AUDIO_INTERRUPTED) {
             passed = pp_audio_check_pause(&signal, error, sizeof error);
         }

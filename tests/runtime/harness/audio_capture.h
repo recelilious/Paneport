@@ -38,6 +38,17 @@
 #define PP_AUDIO_INTERRUPTION_MS 1000U
 #define PP_AUDIO_LEAST_PAUSE_MS 900U
 
+// The late pulls that a signal keeps, and the silences that its description names.
+#define PP_AUDIO_LATE_PULLS 8U
+#define PP_AUDIO_SILENCES 12U
+
+// A pull that came more than one and a half times its length after the one before it.
+typedef struct pp_audio_late_pull_t {
+    // The frame of the signal where the pull's samples start.
+    size_t frame;
+    uint64_t pause_ms;
+} pp_audio_late_pull_t;
+
 // The samples of the one stream of a capture that holds any sound.
 typedef struct pp_audio_signal_t {
     // Interleaved, from -1 to 1; frames * channels of them.
@@ -51,6 +62,9 @@ typedef struct pp_audio_signal_t {
     // The longest time between two pulls, from the first pull with sound to the last, in
     // milliseconds.
     uint64_t longest_pause_ms;
+    // The first late pulls after the first pull with sound.
+    pp_audio_late_pull_t late[PP_AUDIO_LATE_PULLS];
+    size_t late_count;
 } pp_audio_signal_t;
 
 // Reads the signal of a capture of length bytes. With partial, a last record that is cut off is
@@ -70,6 +84,12 @@ bool pp_audio_check_pattern(const pp_audio_signal_t *signal, char *error, size_t
 // summary gets what was measured, also when the check fails.
 bool pp_audio_check_tone(const pp_audio_signal_t *signal, char *summary, size_t summary_size,
                          char *error, size_t error_size);
+
+// Writes where the sound has gaps: the silences of 5 ms or more between the first and the last
+// sound, each as <length>@<start> in milliseconds from the first sound, their sum, and the late
+// pulls as <pause>@<place>. A silence that the driver put in for want of samples is whole
+// periods long; one that follows a late pull came with a stall of the whole process.
+void pp_audio_describe_gaps(const pp_audio_signal_t *signal, char *text, size_t size);
 
 // Whether the pulls paused for the interruption while the stream had sound.
 bool pp_audio_check_pause(const pp_audio_signal_t *signal, char *error, size_t error_size);

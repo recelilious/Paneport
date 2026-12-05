@@ -169,6 +169,12 @@ static void tone(void) {
     append_until(&capture, TONE, 440.0, &position, TWO_SECONDS);
     PP_CHECK(!tone_passes(&capture, error, sizeof error));
     PP_CHECK(strstr(error, "silence") != NULL);
+    pp_audio_signal_t gapped;
+    PP_CHECK(read_signal(&capture, &gapped, error, sizeof error));
+    char gaps[256] = "";
+    pp_audio_describe_gaps(&gapped, gaps, sizeof gaps);
+    PP_CHECK(strstr(gaps, "silences: 100@999; 1 of them, 100 ms in all") != NULL);
+    pp_audio_signal_free(&gapped);
     free(capture.data);
 }
 
@@ -198,6 +204,10 @@ static void pauses(void) {
     PP_CHECK(read_signal(&capture, &signal, error, sizeof error));
     PP_CHECK(signal.longest_pause_ms >= 1000U);
     PP_CHECK(pp_audio_check_pause(&signal, error, sizeof error));
+    // The late pull is named with its place.
+    char gaps[256] = "";
+    pp_audio_describe_gaps(&signal, gaps, sizeof gaps);
+    PP_CHECK(strstr(gaps, "; 0 of them, 0 ms in all; late pulls: 1020@999") != NULL);
     pp_audio_signal_free(&signal);
     PP_CHECK(tone_passes(&capture, error, sizeof error));
     free(capture.data);

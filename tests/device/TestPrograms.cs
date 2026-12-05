@@ -33,6 +33,9 @@ internal sealed record TestPrograms(IReadOnlyList<GuestProgram> Programs, string
         ("memory.exe", [], "The physical memory that each Windows call reports, which the app derives from its memory limit."),
         ("tier.exe", [], "256 MiB committed, filled, read back and freed in blocks of 16 MiB."),
         ("window.exe", [], "The window of the display driver's cases. The console attaches no display, so L4 does not need it."),
+        ("tone.exe", [], "The audio endpoints, then a 440 Hz tone of 2 seconds through WASAPI."),
+        ("tone.exe", ["--xaudio2"], "The same tone through XAudio2."),
+        ("tone.exe", ["--seconds", "30"], "A tone of 30 seconds, for a check of an interruption."),
     ];
 
     public GuestProgram? Sample => Programs.FirstOrDefault(program => program.File == SampleFile);

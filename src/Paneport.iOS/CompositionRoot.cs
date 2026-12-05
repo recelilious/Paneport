@@ -143,8 +143,10 @@ internal static partial class CompositionRoot
             new DeviceLayerStore(storage.PathOf(StorageLayout.Compat)));
         var importer = new GameImporter(root, storage, compat, DeviceFreeSpace.Of, log);
         var settings = new FileSettingsStore(storage.PathOf(StorageLayout.Settings), files, log);
+        // One audio session for the app, whether a game or the console starts the Windows session.
+        var audio = new GameAudioSession(log);
         var games = ComposeGames(
-            new GameParts(host, jit, prefixes, compat, importer, settings, memoryWatch, device, diagnostics.Build, entitlements),
+            new GameParts(host, jit, prefixes, compat, importer, settings, memoryWatch, device, diagnostics.Build, entitlements, audio),
             storage.PathOf(StorageLayout.Caches),
             log);
         var services = new AppServices(
@@ -173,7 +175,8 @@ internal static partial class CompositionRoot
             storage.PathOf(StorageLayout.Downloads),
             storage.PathOf(StorageLayout.Caches),
             prefixes.PathOf(PrefixNames.Shared),
-            prefixInstall);
+            prefixInstall,
+            audio);
         Func<INavigator, PageViewModel>? developerPage = null;
         AddDeveloperMenu(context, ref developerPage);
         var shell = new ShellViewModel(services, developerPage);
@@ -192,7 +195,8 @@ internal static partial class CompositionRoot
         MemoryWatch Memory,
         IDeviceInfo Device,
         BuildStamp Build,
-        IReadOnlyList<EntitlementReading> Entitlements);
+        IReadOnlyList<EntitlementReading> Entitlements,
+        GameAudioSession Audio);
 
     // The launch flow of this run and what goes with it (docs/design/session-flow.md). The screens
     // are reached lazily, since the root view controller does not exist yet.
@@ -210,7 +214,7 @@ internal static partial class CompositionRoot
             parts.Host,
             parts.Jit,
             parts.Prefixes,
-            new DeviceGameSession(NSBundle.MainBundle.BundlePath),
+            new DeviceGameSession(NSBundle.MainBundle.BundlePath, parts.Audio),
             gameScreen,
             parts.Settings,
             Path.Combine(caches, "shaders"),

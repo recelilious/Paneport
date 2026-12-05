@@ -7,6 +7,7 @@
 // compile, the program links, and the calls succeed. This file includes every header
 // together, as a C caller does.
 
+#include "paneport/audio.h"
 #include "paneport/common.h"
 #include "paneport/display.h"
 #include "paneport/host.h"

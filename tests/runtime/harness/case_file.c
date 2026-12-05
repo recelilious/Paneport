@@ -3,6 +3,8 @@
 
 #include "case_file.h"
 
+#include "audio_capture.h"
+
 #include <ctype.h>
 #include <errno.h>
 #include <stdio.h>
@@ -304,6 +306,7 @@ typedef struct seen_t {
     bool memory_tier;
     bool program_folder;
     bool present_count;
+    bool audio;
 } seen_t;
 
 // The kinds of session case, by the value of their "session" member.
@@ -327,7 +330,7 @@ bool pp_case_needs_pool(const pp_case_t *test) {
 }
 
 bool pp_case_needs_session(const pp_case_t *test) {
-    if (test->has_display || test->program_folder) {
+    if (test->has_display || test->program_folder || test->audio != PP_CASE_AUDIO_NONE) {
         return true;
     }
     return test->has_memory;
@@ -614,8 +617,31 @@ static bool read_pool_member(reader_t *reader, const char *name, pp_case_t *resu
     return true;
 }
 
+// Reads the value of "audio".
+static void read_audio(reader_t *reader, pp_case_t *result) {
+    char *value = read_string(reader);
+    if (value == NULL) {
+        return;
+    }
+    if (strcmp(value, "pattern") == 0) {
+        result->audio = PP_CASE_AUDIO_PATTERN;
+    } else if (strcmp(value, "tone") == 0) {
+        result->audio = PP_CASE_AUDIO_TONE;
+    } else if (strcmp(value, "interrupted") == 0) {
+        result->audio = PP_CASE_AUDIO_INTERRUPTED;
+    } else if (strcmp(value, "late") == 0) {
+        result->audio = PP_CASE_AUDIO_LATE;
+    } else if (strcmp(value, "left") == 0) {
+        result->audio = PP_CASE_AUDIO_LEFT;
+    } else {
+        fail_at(reader,
+                "\"audio\" must be \"pattern\", \"tone\", \"interrupted\", \"late\" or \"left\"");
+    }
+    free(value);
+}
+
 // Reads a member that describes the program, when name is one: program, arguments, exit_code,
-// expected or program_folder. Returns whether it was one; a failure shows in reader->failed.
+// expected, program_folder or audio. Returns whether it was one; a failure shows in reader->failed.
 static bool read_program_member(reader_t *reader, const char *name, pp_case_t *result,
                                 seen_t *seen) {
     long number = 0;
@@ -639,6 +665,10 @@ static bool read_program_member(reader_t *reader, const char *name, pp_case_t *r
     } else if (strcmp(name, "program_folder") == 0) {
         if (first_time(reader, &seen->program_folder)) {
             (void)read_boolean(reader, &result->program_folder);
+        }
+    } else if (strcmp(name, "audio") == 0) {
+        if (first_time(reader, &seen->audio)) {
+            read_audio(reader, result);
         }
     } else {
         return false;
@@ -721,7 +751,7 @@ static void read_member(reader_t *reader, pp_case_t *result, seen_t *seen) {
         fail_at(reader, "unknown member; a case has program, arguments, environment, runs, "
                         "timeout_seconds, exit_code, expected, session, pool_mib, pool_check, "
                         "display, resize, image, shader_cache, present_count, program_folder, "
-                        "memory and memory_tier");
+                        "memory, memory_tier and audio");
     }
     free(name);
 }
@@ -731,11 +761,11 @@ static void check_complete(reader_t *reader, const pp_case_t *result, const seen
         if (seen->program || seen->arguments || seen->exit_code || seen->expected ||
             seen->pool_check || seen->display || seen->resize || seen->image ||
             seen->shader_cache || seen->present_count || seen->program_folder || seen->memory ||
-            seen->memory_tier) {
+            seen->memory_tier || seen->audio) {
             fail_at(reader, "a session case runs no program, so it has no program, arguments, "
                             "exit_code, expected, pool_check, display, resize, image, "
-                            "shader_cache, present_count, program_folder, memory or "
-                            "memory_tier");
+                            "shader_cache, present_count, program_folder, memory, "
+                            "memory_tier or audio");
         } else if (!seen->timeout) {
             fail_at(reader, "a session case needs timeout_seconds");
         }
@@ -809,13 +839,22 @@ bool pp_case_parse(const char *text, size_t length, pp_case_t *result, char *err
     return true;
 }
 
-// Whether an entry of an environment, "NAME=value", names WINEPREFIX or a variable that the
-// case sets, which the environment of the case's runs does not inherit: multi mode puts the
-// case's values in their place, and single mode hands them to the session.
+// Whether an entry of an environment of that name length is the variable.
+static bool names(const char *entry, size_t length, const char *variable) {
+    if (length != strlen(variable)) {
+        return false;
+    }
+    return strncmp(entry, variable, length) == 0;
+}
+
+// Whether an entry of an environment, "NAME=value", names WINEPREFIX, the audio driver's capture
+// file or a variable that the case sets, which the environment of the case's runs does not
+// inherit: multi mode puts the case's values in their place, single mode hands them to the
+// session, and only the harness itself names a capture file, for a case with audio.
 static bool replaced(const char *entry, const pp_case_t *test) {
     const char *equals = strchr(entry, '=');
     size_t length = equals == NULL ? strlen(entry) : (size_t)(equals - entry);
-    if (length == strlen("WINEPREFIX") && strncmp(entry, "WINEPREFIX", length) == 0) {
+    if (names(entry, length, "WINEPREFIX") || names(entry, length, PP_AUDIO_CAPTURE_VARIABLE)) {
         return true;
     }
     for (size_t index = 0; index < test->variable_count; index++) {
@@ -858,22 +897,32 @@ char **pp_case_environment(const pp_case_t *test, char *const base[], const char
     return result;
 }
 
-char **pp_case_inherited_environment(const pp_case_t *test, char *const base[]) {
+// Whether two entries of an environment, "NAME=value", have the same name.
+static bool same_name(const char *entry, const char *other) {
+    const size_t length = strcspn(other, "=");
+    if (strncmp(entry, other, length) != 0) {
+        return false;
+    }
+    return entry[length] == '=';
+}
+
+char **pp_case_inherited_environment(const pp_case_t *test, char *const base[], char *added) {
     size_t count = 0;
     while (base[count] != NULL && count < PP_CASE_MAX_ENVIRONMENT) {
         count++;
     }
-    char **result = (char **)calloc(count + 1U, sizeof *result);
+    char **result = (char **)calloc(count + 2U, sizeof *result);
     if (result == NULL) {
         return NULL;
     }
     size_t used = 0;
     for (size_t index = 0; index < count; index++) {
-        if (!replaced(base[index], test)) {
+        if (!replaced(base[index], test) && (added == NULL || !same_name(base[index], added))) {
             result[used] = base[index];
             used++;
         }
     }
+    result[used] = added;
     return result;
 }
 

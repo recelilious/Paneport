@@ -24,6 +24,7 @@ Source-generated bindings to the native host interface (C-0004 section 2, C-0005
 | `HostFrameRead.cs` | What `NativeHost.ReadFrames` gives, the frame group of version 1.12 |
 | `HostMemory.cs`, `HostMemoryStatus.cs`, `HostMemorySample.cs`, `HostMemoryPressure.cs`, `HostThermalState.cs` | The memory group of version 1.10: the kinds of its two events, the governor's status and timeline entries as records, the pressure levels and the thermal states |
 | `HostJit.cs`, `HostJitState.cs`, `HostJitFailure.cs`, `HostJitStatus.cs` | The JIT group's constants (the event kind, the pool sizes and the timeouts), its states and failure reasons, and its status as a record (C-0006) |
+| `HostAudio.cs` | The audio group of version 1.13: `HostAudio.SetActive`, which pauses and resumes the session's audio, on the main thread |
 | `HostDisplay.cs`, `HostDisplaySize.cs` | The display group of version 1.8: `HostDisplay.Attach`, `Resize` and `Detach`, which take the game view's `CAMetalLayer` as a `nint` and the view's size as a record, on the main thread |
 | `NativeMethods.cs`, `HostCalls.cs` | The `LibraryImport` declarations, and turning a status into an exception |
 | `HostSession.cs`, `HostSessionOptions.cs`, `HostProcessOptions.cs`, `HostProcessStatus.cs`, `HostProcessState.cs`, `HostArchitecture.cs` | The safe API of the session and process groups of version 1.4: the launch's one session, its one program, their settings and states, and the kinds of their events |

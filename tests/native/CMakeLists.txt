@@ -182,6 +182,13 @@ paneport_native_test(test_display CASES
     shutdown_without_a_layer_calls_nothing)
 target_compile_definitions(test_display PRIVATE "FAKE_FORK_PATH=\"$<TARGET_FILE:fake_wine_fork>\"")
 add_dependencies(test_display fake_wine_fork)
+# The audio group (M6.2, S6.2.2): the first two cases run against the fake fork above, and the
+# others call the bridge's two audio functions directly with a fake output.
+paneport_native_test(test_audio CASES
+    changes_reach_the_fork handler_stays_after_the_session output_stops_and_restarts
+    refused_calls_change_nothing removing_the_handler_waits)
+target_compile_definitions(test_audio PRIVATE "FAKE_FORK_PATH=\"$<TARGET_FILE:fake_wine_fork>\"")
+add_dependencies(test_audio fake_wine_fork)
 paneport_native_test(test_guest_output CASES
     every_chunking_gives_the_same_lines piece_ends_at_a_character carriage_returns
     empty_lines_and_the_end wake_ends_a_reader_whose_pipes_stay_open

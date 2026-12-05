@@ -141,11 +141,13 @@ for source in "${programs[@]}"; do
     object="$out/objects/$(printf '%s' "$relative" | tr '/' '_' | sed 's/\.c$/.o/')"
     link_log="$out/$name.link.txt"
     # Only d3d11_triangle.exe imports Direct3D 11, DXGI and the shader compiler; dxguid holds the
-    # interface IDs it asks for. The other programs link none of them. The array may be empty,
+    # interface IDs it asks for. tone.exe imports COM, with which it creates the enumerator of the
+    # audio endpoints; it loads XAudio2 itself. The other programs link none of them. The array may be empty,
     # which Bash 3.2 under set -u only accepts with the ${array[@]+...} form.
     program_libraries=()
     case "$name" in
         d3d11_triangle) program_libraries=(-ld3d11 -ldxgi -ld3dcompiler_47 -ldxguid) ;;
+        tone) program_libraries=(-lole32) ;;
     esac
     if ! "$compiler" "${ldflags[@]}" "-Wl,-Map=$out/$name.map" -o "$out/$name.exe" \
         "$object" "${shared_objects[@]}" ${program_libraries[@]+"${program_libraries[@]}"} \

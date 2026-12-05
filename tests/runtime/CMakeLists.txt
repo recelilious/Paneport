@@ -15,6 +15,7 @@ endif()
 # comparison, the child process, the prefixes of single mode and the result of its runs.
 add_library(paneport_harness_core STATIC
     harness/address_map.c
+    harness/audio_capture.c
     harness/case_file.c
     harness/child.c
     harness/crash_copy.c
@@ -72,11 +73,12 @@ if(PANEPORT_TESTS)
         endforeach()
     endfunction()
 
+    paneport_harness_test(test_audio_capture CASES pattern tone pauses streams_and_bad_data)
     paneport_harness_test(test_case_file CASES
         valid_case environment_and_runs environment_and_runs_refused environment_of_the_runs
         inherited_environment session_cases session_cases_refused arguments_are_optional
         displays images_and_shader_cache images_and_shader_cache_refused program_folder present_count
-        memory_members memory_members_refused
+        memory_members memory_members_refused audio_member
         missing_or_repeated_member unknown_member wrong_type_or_range file_names_only malformed
         error_names_the_line)
     paneport_harness_test(test_expected CASES

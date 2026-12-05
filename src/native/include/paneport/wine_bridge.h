@@ -9,10 +9,10 @@
  * marks its threads and registers its guest address reservations and its guest fault handler
  * with the signal dispatcher (C-0005 section 4), reports its process events, and reads the
  * display that the app attached and hears of its changes, reads the memory that the session
- * reports to Windows, puts large guest commits into the host's file-backed memory tier, and
- * reports each present of a guest's swapchain. Later stages append the members they need: M4.4
- * appended the JIT code pool, M5.1 the display, M6.3 the memory and the tier, and M6.5 the
- * report of presents.
+ * reports to Windows, puts large guest commits into the host's file-backed memory tier,
+ * reports each present of a guest's swapchain, and reads whether audio is active and hears of
+ * its changes. Later stages append the members they need: M4.4 appended the JIT code pool, M5.1
+ * the display, M6.3 the memory and the tier, M6.5 the report of presents, and M6.2 the audio.
  *
  * This header includes no other Paneport header, so that the Wine fork's build can add
  * src/native/include to its include path and use it alone; the header is never copied into
@@ -37,9 +37,9 @@ extern "C" {
  * fork refuses a table whose version is older than the one it was built with. Version 2 (M4.4)
  * appended get_jit_pool. Version 3 (M5.1) appended get_display and set_display_handler. Version 4
  * (M6.3) appended get_memory, tier_map and tier_unmap. Version 5 (M6.5) appended
- * report_present.
+ * report_present. Version 6 (M6.2) appended get_audio_active and set_audio_handler.
  */
-#define PP_WINE_BRIDGE_VERSION 5
+#define PP_WINE_BRIDGE_VERSION 6
 
 /**
  * The smallest commit that tier_map takes, in bytes. The fork offers the tier no smaller one.
@@ -228,6 +228,17 @@ typedef struct pp_wine_memory_t {
     /** The memory still available now: the limit less the app's footprint. */
     uint64_t available_bytes;
 } pp_wine_memory_t;
+
+/**
+ * Receives each change of whether audio is active (pp_audio_set_active), on the host's main
+ * thread, synchronously inside the call. It must return quickly, must not wait for the main
+ * thread, and may call only get_audio_active and log of the bridge; set_audio_handler from
+ * inside it fails with PP_WINE_E_BUSY.
+ *
+ * @param active 1 when audio resumes, 0 when it pauses.
+ * @param user_data The value given to set_audio_handler.
+ */
+typedef void (*pp_wine_audio_handler_t)(uint32_t active, void *user_data);
 
 /**
  * The body of a thread that the host creates for the fork.
@@ -450,6 +461,31 @@ typedef struct pp_wine_bridge_t {
      * appended this member.
      */
     void (*report_present)(void);
+
+    /**
+     * Reads whether audio is active, as the app last set it with pp_audio_set_active (C-0005
+     * sections 2 and 3). It is 1 until the app pauses it. It works on any thread, also inside the
+     * audio handler. Version 6 appended this member.
+     *
+     * @return 1 while audio is active, else 0.
+     */
+    uint32_t (*get_audio_active)(void);
+
+    /**
+     * Sets the audio handler, or removes it with NULL. The host calls it on its main thread
+     * inside pp_audio_set_active when the value changes, not when the handler is set, so the fork
+     * reads the value with get_audio_active after it registered. When set_audio_handler returns,
+     * no call of the handler that it replaced is running. The handler stays registered when the
+     * session ends, because the fork's library stays loaded. Version 6 appended this member.
+     *
+     * Lock order: the host holds the handler's lock while a handler runs, so no thread may call
+     * set_audio_handler while it holds a lock that the handler takes.
+     *
+     * @param handler The handler, or NULL.
+     * @param user_data A value passed to every call of the handler.
+     * @return PP_WINE_OK; PP_WINE_E_BUSY when called from inside the handler.
+     */
+    int32_t (*set_audio_handler)(pp_wine_audio_handler_t handler, void *user_data);
 } pp_wine_bridge_t;
 
 #ifdef __cplusplus

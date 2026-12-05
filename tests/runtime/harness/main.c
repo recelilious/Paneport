@@ -47,6 +47,7 @@
 #include <unistd.h>
 
 #include "address_map.h"
+#include "audio_capture.h"
 #include "case_file.h"
 #include "child.h"
 #include "crash_copy.h"
@@ -547,7 +548,7 @@ static int skip(const options_t *options, const char *name, const pp_case_t *tes
             name);
     } else if (pp_case_needs_session(test)) {
         (void)snprintf(summary, sizeof summary,
-                       "SKIP %s: the case has a display, a memory stub or program_folder, which "
+                       "SKIP %s: it has a display, a memory stub, program_folder or audio, which "
                        "needs a session of single or pool mode\n",
                        name);
     } else {
@@ -758,7 +759,16 @@ static int run_single(const options_t *options, const char *name, const pp_case_
         remove_shader_cache(&single);
         return 2;
     }
-    char **environment = pp_case_inherited_environment(test, environ);
+    // A case with audio names the capture file to the driver in the child's environment.
+    char capture[sizeof PP_AUDIO_CAPTURE_VARIABLE + PATH_MAX];
+    char *added = NULL;
+    if (test->audio != PP_CASE_AUDIO_NONE) {
+        const char *folder = test->audio == PP_CASE_AUDIO_LATE ? PP_AUDIO_LATE_FOLDER "/" : "";
+        (void)snprintf(capture, sizeof capture, "%s=%s/%s%s", PP_AUDIO_CAPTURE_VARIABLE,
+                       single.logs, folder, PP_AUDIO_CAPTURE_FILE);
+        added = capture;
+    }
+    char **environment = pp_case_inherited_environment(test, environ, added);
     if (environment == NULL) {
         (void)printf("ERROR %s: out of memory\n", name);
         remove_shader_cache(&single);

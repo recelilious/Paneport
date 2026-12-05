@@ -1,0 +1,1 @@
+{"program": "tone.exe", "arguments": ["--pattern"], "audio": "pattern", "timeout_seconds": 300, "exit_code": 0, "expected": "audio_pattern.txt"}

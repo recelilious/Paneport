@@ -1050,9 +1050,9 @@ jobs:
 
       # S4.4.1: the app embeds the PE modules and FEX's module from the entries that the runtime
       # job saved, which are the files that its cases ran, and the Unix libraries of the Wine
-      # fork that this job builds for iOS: ntdll, the server, win32u, ws2_32 and wineios, by name,
-      # against the tools of the macOS build above. A missing entry fails the job: the runtime
-      # job is its predecessor, so it has saved them.
+      # fork that this job builds for iOS: ntdll, the server, win32u, ws2_32, wineios and
+      # winecoreaudio, by name, against the tools of the macOS build above. A missing entry fails
+      # the job: the runtime job is its predecessor, so it has saved them.
       - name: Restore Wine's build from the cache (the runtime job's)
         if: ${{ !cancelled() }}
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0

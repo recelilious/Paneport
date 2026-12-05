@@ -142,8 +142,8 @@ if [ -n "$wine_frameworks" ]; then
     [ "$wine_count" -gt 0 ] || problem "$wine_frameworks holds no wine_ framework."
 fi
 
-expected_release=$(declared "$headers"/common.h "$headers"/display.h "$headers"/frames.h \
-    "$headers"/host.h "$headers"/jit.h "$headers"/memory.h "$headers"/session.h)
+expected_release=$(declared "$headers"/audio.h "$headers"/common.h "$headers"/display.h \
+    "$headers"/frames.h "$headers"/host.h "$headers"/jit.h "$headers"/memory.h "$headers"/session.h)
 expected_test_only=$(declared "$headers"/testing.h)
 [ -n "$expected_release" ] && [ -n "$expected_test_only" ] \
     || problem "no PP_EXPORT declaration was found in $headers."
@@ -162,8 +162,8 @@ for function in $expected_test_only; do
     esac
 done
 # wine_bridge.h declares no export: it is the table that the host passes the Wine fork.
-other_headers=$(cd "$headers" && ls -- *.h | grep -v -x -e common.h -e display.h -e frames.h -e host.h \
-    -e jit.h -e memory.h -e session.h -e testing.h -e paneport.h -e wine_bridge.h || true)
+other_headers=$(cd "$headers" && ls -- *.h | grep -v -x -e audio.h -e common.h -e display.h -e frames.h \
+    -e host.h -e jit.h -e memory.h -e session.h -e testing.h -e paneport.h -e wine_bridge.h || true)
 [ -z "$other_headers" ] \
     || problem "add the headers $other_headers to eng/mac/check-framework.sh, which lists the headers of each build."
 

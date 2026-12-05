@@ -1,0 +1,7 @@
+= audio: render endpoints = 1
+= audio: capture endpoints = 0
+= audio: default render endpoint is listed = yes
+= audio: mix format = 48000 Hz, 2 channels, 32-bit float
+= tone: mode = pattern
+= tone: wrote 12000 frames
+= result: pass

@@ -18,7 +18,7 @@ This document describes how a game gets into the app, how it starts, what the ap
 | Relaunch prompt and crash notice | S6.5.5 | Built |
 | In-game menu | S6.5.6 | Built, over a stand-in for the input of M6.1 |
 | Frame ring, `pp_frames_read`, statistics and HUD | S6.5.7 | Built |
-| The runtime's report of each present | S6.5.7 | Not built: it needs the Wine fork and a new member of the Wine bridge (section 6) |
+| The runtime's report of each present | S6.5.7 | Built, in the display driver of the Wine fork (section 6); the harness's present-count check runs in CI's `runtime` job |
 | Session record, export and summary tool | S6.5.8 | Built |
 | Connections to M6.1, M6.2 and M6.3 | M6.5 | M6.3's launch check and memory readout are used; M6.1 and M6.2 are not done |
 
@@ -124,7 +124,11 @@ The overlay is a transparent Avalonia view over the game view ([game-view-and-ov
 
 **Where frame times come from.** The host keeps a ring of the newest 8192 presents (`PP_FRAMES_CAPACITY`), more than two minutes at 60 frames per second, each with a sequence number and the time of the host's monotonic clock. `pp_frames_read`, version 1.12 of the host interface, reads it from a cursor, on any thread. Neither the writer nor the reader waits: each slot carries a mark that the writer publishes after the time, and the reader checks that it did not move while it copied. Presents that were overwritten before they were read are skipped, and the monitor does not count the time across such a gap as a frame.
 
-**Not built yet:** the runtime does not report presents. Which part of the present path reports them is to be settled against what M5.1 and M5.2 built, and the report needs a new member of the Wine bridge in `wineios.drv` of the Wine fork, which has to wait for the fork's open pull request. Until then only the test export of the host records presents, so the HUD and the measurements say "no frames reported" on a device. The evidence of a measurement names the point at which the time is taken once it exists, because different points give slightly different numbers. The present-count case of the harness comes with it.
+**What reports a present.** DXMT hands every drawable of a swapchain to `present_drawable` of the table that the display driver exports ([display-driver.md](display-driver.md) section 6). The driver calls `report_present` of the Wine bridge there (bridge version 5, C-0005 section 3), once for each drawable, and the host takes the time of its monotonic clock and puts it into the ring. The time is therefore taken when the swapchain submits the present, on the thread that submits it, before the command buffer is committed: it is neither the end of the GPU's work nor the moment at which the screen shows the image. A swapchain gets drawables no faster than the layer hands them out, so the times follow the rate of the frames that reach the layer. The evidence of a measurement names this point, because different points give slightly different numbers.
+
+**What is not counted.** A present without a drawable, as while no layer is attached, reports nothing. The images that the driver composes of windows are not frames: a program that draws with GDI alone reports no present, and the HUD and the measurements say "no frames reported" for it.
+
+**The check.** The harness case `d3d11_triangle` compares the presents counted while the program ran with the frames that the program says it drew, within 1 (`present_count`, [tests/runtime/README.md](../../tests/runtime/README.md)).
 
 **The HUD** shows, redrawn at most twice a second because an overlay that animates competes with the game for GPU time (avalonia_ui_layer.md section 3.1):
 
@@ -192,7 +196,6 @@ A device line is a line of the guest's standard output or standard error that st
 
 ## 12. Open items
 
-- The runtime's report of presents and the harness's present-count case (section 6).
 - The input of M6.1 behind `IGameInput` and `MenuChord`, and the audio of M6.2 (M6.6 or L6's integration).
 - A working directory other than the install folder, which needs a member of `pp_process_config_t`.
 - The text of DXMT's device lines (section 9).

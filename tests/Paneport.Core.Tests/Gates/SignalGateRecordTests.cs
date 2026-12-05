@@ -4,6 +4,7 @@
 using System.Text;
 using Paneport.Core.Gates;
 using Paneport.Core.Logging;
+using Paneport.Core.Sessions;
 using Paneport.Tests.Fakes;
 using Xunit;
 
@@ -38,9 +39,10 @@ public sealed class SignalGateRecordTests
 
     private readonly FakeFileSystem _files = new();
     private readonly RecordingLog _log = new();
+    private readonly PersonalDataRedactor _redactor = PlantedPersonalData.Redactor();
     private readonly SignalGateRecordStore _store;
 
-    public SignalGateRecordTests() => _store = new SignalGateRecordStore(Folder, _files, _log);
+    public SignalGateRecordTests() => _store = new SignalGateRecordStore(Folder, _files, _log, _redactor);
 
     private static CancellationToken Cancel => TestContext.Current.CancellationToken;
 
@@ -121,11 +123,73 @@ public sealed class SignalGateRecordTests
         Assert.DoesNotContain("Verdict", reading.Text, StringComparison.Ordinal);
     }
 
+    // S2.0.2: the build and the device follow the commit, the memory and the thermal state the
+    // verdict, and a later launch reads them with the rest.
+    [Fact]
+    public async Task TheRecordKeepsTheBuildTheDeviceAndTheMemoryOfTheRun()
+    {
+        var record = Record(SignalGateRunStatus.Ended, s_counters) with
+        {
+            BuildAndDevice = ["Build: Release, Mono", "Device: iPhone18,1, iOS 26.1 (23B85)"],
+            MemoryAndThermal = ["Peak memory footprint: 100 MB", "Thermal state over time: nominal at 0:00:00"],
+        };
+
+        await _store.SaveAsync(record);
+
+        var text = (await _store.ReadAsync(Cancel)).Text;
+        Assert.Contains(
+            "\nCommit: 0123456789abcdef\nBuild: Release, Mono\nDevice: iPhone18,1, iOS 26.1 (23B85)\nStarted (UTC): ",
+            text,
+            StringComparison.Ordinal);
+        Assert.EndsWith(
+            "for SIGSEGV, SIGBUS, SIGILL, SIGFPE, SIGTRAP and SIGABRT\nPeak memory footprint: 100 MB\nThermal state over time: nominal at 0:00:00\nEnd of record",
+            text,
+            StringComparison.Ordinal);
+    }
+
+    // A record that an earlier build wrote, or that was changed in its file, is shown without the
+    // personal data in it, and with the commit and the model identifier.
+    [Fact]
+    public async Task NoPlantedPersonalDataOfAnyKindStaysInARecordThatIsRead()
+    {
+        var commit = string.Concat(Enumerable.Repeat("0a1b2c3d", 5));
+        var record = Record(SignalGateRunStatus.Ended, s_counters) with
+        {
+            Commit = commit,
+            BuildAndDevice = ["Device: iPhone18,1, iOS 26.1 (23B85)"],
+        };
+        var planted = string.Concat(PlantedPersonalData.Lines.Select(line => line.Line + "\n"));
+        var text = record.ToText(new PersonalDataRedactor([])).Replace("End of record", planted + "End of record", StringComparison.Ordinal);
+        _files.SetContent(File, Encoding.UTF8.GetBytes(text));
+
+        var reading = await _store.ReadAsync(Cancel);
+
+        Assert.Contains("ended at its target", reading.Message, StringComparison.Ordinal);
+        PlantedPersonalData.AssertNoneIn(reading.Text);
+        Assert.Contains($"\nCommit: {commit}\nDevice: iPhone18,1, iOS 26.1 (23B85)\n", reading.Text, StringComparison.Ordinal);
+        Assert.EndsWith("\nEnd of record", reading.Text, StringComparison.Ordinal);
+    }
+
+    // What the page keeps of a run holds no personal data either.
+    [Fact]
+    public async Task NoPlantedPersonalDataOfAnyKindIsWritten()
+    {
+        var record = Record(SignalGateRunStatus.Ended, s_counters) with
+        {
+            MemoryAndThermal = [.. PlantedPersonalData.Lines.Select(line => line.Line)],
+        };
+
+        await _store.SaveAsync(record);
+
+        PlantedPersonalData.AssertNoneIn(Encoding.UTF8.GetString(_files.Content(File)!));
+        Assert.Contains("ended at its target", (await _store.ReadAsync(Cancel)).Message, StringComparison.Ordinal);
+    }
+
     // The text is shown as it was written, also when its counters would give another verdict.
     [Fact]
     public async Task ReadingComputesNoVerdict()
     {
-        var text = Record(SignalGateRunStatus.Ended, s_counters).ToText()
+        var text = Record(SignalGateRunStatus.Ended, s_counters).ToText(_redactor)
             .Replace("Unexpected faults: 0", "Unexpected faults: 7", StringComparison.Ordinal);
         _files.SetContent(File, Encoding.UTF8.GetBytes(text));
 
@@ -138,7 +202,7 @@ public sealed class SignalGateRecordTests
     [Fact]
     public async Task EveryCutOfARecordIsDamaged()
     {
-        var bytes = Encoding.UTF8.GetBytes(Record(SignalGateRunStatus.Ended, s_counters).ToText());
+        var bytes = Encoding.UTF8.GetBytes(Record(SignalGateRunStatus.Ended, s_counters).ToText(_redactor));
         for (var length = 0; length < bytes.Length; length++)
         {
             _files.SetContent(File, bytes[..length]);
@@ -153,7 +217,7 @@ public sealed class SignalGateRecordTests
     [InlineData("Written (UTC)", "Saved (UTC)")]
     public async Task ChangedRecordIsDamaged(string from, string to)
     {
-        var text = Record(SignalGateRunStatus.Ended, s_counters).ToText();
+        var text = Record(SignalGateRunStatus.Ended, s_counters).ToText(_redactor);
         Assert.Contains(from, text, StringComparison.Ordinal);
         _files.SetContent(File, Encoding.UTF8.GetBytes(text.Replace(from, to, StringComparison.Ordinal)));
 

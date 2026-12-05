@@ -8,6 +8,7 @@ using Avalonia.Layout;
 using Avalonia.Media;
 using Paneport.Core.ViewModels;
 using Paneport.UI;
+using Paneport.UI.Controls;
 using Paneport.UI.Views;
 
 namespace Paneport.DeviceTest;
@@ -32,9 +33,18 @@ internal static class DeveloperViews
         application.DataTemplates.Add(ViewTemplates.For<ConsoleViewModel>(_ => new ConsolePage()));
     }
 
+    // The developer menu: the build and the device with their copy button, then a button for each
+    // developer page. The view follows the text only while it is shown, as the signal gate's does.
     private static ScrollViewer Menu(DeveloperMenuViewModel menu)
     {
         var panel = new StackPanel { Margin = new Thickness(16), Spacing = 12 };
+        var facts = new SelectableTextBlock { TextWrapping = TextWrapping.Wrap };
+        if (menu.ShowsBuildAndDevice)
+        {
+            panel.Children.Add(facts);
+            panel.Children.Add(new CopyTextButton { Label = "Copy build and device", TextToCopy = menu.RefreshBuildAndDevice });
+        }
+
         foreach (var entry in menu.Entries)
         {
             var button = new Button
@@ -55,7 +65,21 @@ internal static class DeveloperViews
             panel.Children.Add(button);
         }
 
-        return new ScrollViewer { Content = panel };
+        PropertyChangedEventHandler follow = (_, e) =>
+        {
+            if (e.PropertyName == nameof(DeveloperMenuViewModel.BuildAndDevice))
+            {
+                facts.Text = menu.BuildAndDevice;
+            }
+        };
+        var view = new ScrollViewer { Content = panel };
+        view.AttachedToVisualTree += (_, _) =>
+        {
+            facts.Text = menu.BuildAndDevice;
+            menu.PropertyChanged += follow;
+        };
+        view.DetachedFromVisualTree += (_, _) => menu.PropertyChanged -= follow;
+        return view;
     }
 
     private static ScrollViewer Tool(DeveloperToolViewModel tool)
@@ -153,7 +177,7 @@ internal static class DeveloperViews
     }
 
     // The signal gate page: the startup check, the buttons, the status, the live counters and the
-    // result, whose texts can be selected and copied into the record. The menu keeps one page for
+    // result, which Copy summary copies into the record. The menu keeps one page for
     // the life of the app, but each opening builds a new view, so a view follows the page only
     // while it is shown: a view that stayed subscribed would stay alive, and be updated every
     // second, until the app ends.
@@ -192,6 +216,7 @@ internal static class DeveloperViews
                 new Button { Content = "Start 4-hour run", Command = page.StartGateRunCommand, Margin = new Thickness(0, 0, 12, 12) },
                 new Button { Content = "Start 10-minute run", Command = page.StartShortRunCommand, Margin = new Thickness(0, 0, 12, 12) },
                 new Button { Content = "Stop", Command = page.StopCommand, Margin = new Thickness(0, 0, 12, 12) },
+                new CopyTextButton { TextToCopy = () => page.Result, Margin = new Thickness(0, 0, 12, 12) },
             },
         };
 

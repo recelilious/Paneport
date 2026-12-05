@@ -241,10 +241,15 @@ internal static partial class CompositionRoot
             Exit = new DeviceAppExit(log),
             Picker = new DeviceFolderPicker(screen),
             Share = new DeviceFileShare(screen),
-            CreateRedactor = () => new PersonalDataRedactor(
-                [UIDevice.CurrentDevice.Name, NSBundle.MainBundle.BundleIdentifier ?? string.Empty]),
+            CreateRedactor = CreateRedactor,
         };
     }
+
+    // What takes the personal data out of text that leaves the device, with the values that only
+    // the app can name: the device's name and the re-signed bundle identifier (session-flow.md
+    // section 8). On the main thread, where UIKit is asked for the name.
+    private static PersonalDataRedactor CreateRedactor() =>
+        new([UIDevice.CurrentDevice.Name, NSBundle.MainBundle.BundleIdentifier ?? string.Empty]);
 
     // The device test flavor's developer menu (tests/device). The main app has no implementation,
     // so the call compiles to nothing there.

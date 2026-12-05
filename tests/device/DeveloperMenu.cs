@@ -26,7 +26,10 @@ internal static partial class CompositionRoot
     {
         var services = context.Services;
         var log = services.Log;
-        var signalGateRecords = new SignalGateRecordStore(context.CachesFolder, new PhysicalFileSystem(), log);
+
+        // What the gate pages copy and keep goes through the redactor, with what only the app can name.
+        var redactor = CreateRedactor();
+        var signalGateRecords = new SignalGateRecordStore(context.CachesFolder, new PhysicalFileSystem(), log, redactor);
         if (Application.Current is { } application)
         {
             DeveloperViews.Register(application);
@@ -38,8 +41,7 @@ internal static partial class CompositionRoot
         // One signal gate page for the life of the app: a run outlives the page that started it,
         // so the page opened next shows that run, its Stop and its verdict, instead of a new page
         // that cannot reach it (signals.md section 9).
-        var signalGate = new SignalGateViewModel(
-            services.Diagnostics.CrashChaining, services.Diagnostics.Build, signalGateRecords, log);
+        var signalGate = new SignalGateViewModel(services.Diagnostics, signalGateRecords, redactor, log);
 
         // The Steam service starts with the Steam gate page's first opening, never at launch, and
         // follows the app's returns to the foreground from then on (steam-service.md). One page for
@@ -62,7 +64,9 @@ internal static partial class CompositionRoot
             steam.Value.Gate,
             SteamTokenKept,
             services.Diagnostics.Build,
+            services.Diagnostics.Device,
             services.Diagnostics.Memory,
+            redactor,
             new AvaloniaUiDispatcher(),
             log));
 
@@ -133,9 +137,10 @@ internal static partial class CompositionRoot
                     new DeveloperEntry(
                         "Overlay gate",
                         "Shows a moving test pattern with an Avalonia overlay over it, for the blend, touch and frame-rate checks of L2 steps 3 to 10.",
-                        () => new OverlayGateViewModel(log)),
+                        () => new OverlayGateViewModel(services.Diagnostics, redactor, log)),
                 ],
-                log);
+                log,
+                () => BuildAndDeviceText.Of(new DiagnosticsViewModel(services.Host, services.Diagnostics, log), redactor));
         };
     }
 }

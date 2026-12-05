@@ -12,7 +12,7 @@ Back to the [development plan](../development-plan.md).
 |---|---|---|---|---|---|
 | L5 | One triangle | Large | Planned | | |
 | M5.1 | iOS display driver | Medium | Done | [#63](https://github.com/recelilious/Paneport/pull/63) | 2026-12-03 |
-| M5.2 | DXMT on the runtime | Medium | In progress | [#66](https://github.com/recelilious/Paneport/pull/66) | 2026-12-03 |
+| M5.2 | DXMT on the runtime | Medium | Done | [#66](https://github.com/recelilious/Paneport/pull/66) | 2026-12-04 |
 | S5.0.1 | W^X region scanner and the 10-minute and background checks | Small | Planned | | |
 | S5.0.2 | Diagnostics export for evidence | Small | Planned | | |
 | S5.0.3 | Verified iOS build entry for the phase 1 gate | Small | Planned | | |
@@ -22,11 +22,11 @@ Back to the [development plan](../development-plan.md).
 | S5.1.4 | Event processing for display changes | Small | Done | [#63](https://github.com/recelilious/Paneport/pull/63) | 2026-12-03 |
 | S5.1.5 | Host display API | Small | Done | [#63](https://github.com/recelilious/Paneport/pull/63) | 2026-12-03 |
 | S5.1.6 | Harness layer host and readback | Small | Done | [#63](https://github.com/recelilious/Paneport/pull/63) | 2026-12-03 |
-| S5.2.1 | DXMT build integration | Small | In progress | [#66](https://github.com/recelilious/Paneport/pull/66) | 2026-12-03 |
-| S5.2.2 | Swapchain to layer | Small | In progress | [#66](https://github.com/recelilious/Paneport/pull/66) | 2026-12-03 |
-| S5.2.3 | Shader library targeting and cache paths | Small | In progress | [#66](https://github.com/recelilious/Paneport/pull/66) | 2026-12-03 |
-| S5.2.4 | Direct3D 11 triangle program | Small | In progress | [#66](https://github.com/recelilious/Paneport/pull/66) | 2026-12-03 |
-| S5.2.5 | Harness pixel check | Small | In progress | [#66](https://github.com/recelilious/Paneport/pull/66) | 2026-12-03 |
+| S5.2.1 | DXMT build integration | Small | Done | [#66](https://github.com/recelilious/Paneport/pull/66) | 2026-12-04 |
+| S5.2.2 | Swapchain to layer | Small | Done | [#66](https://github.com/recelilious/Paneport/pull/66) | 2026-12-04 |
+| S5.2.3 | Shader library targeting and cache paths | Small | Done | [#66](https://github.com/recelilious/Paneport/pull/66) | 2026-12-04 |
+| S5.2.4 | Direct3D 11 triangle program | Small | Done | [#66](https://github.com/recelilious/Paneport/pull/66) | 2026-12-04 |
+| S5.2.5 | Harness pixel check | Small | Done | [#66](https://github.com/recelilious/Paneport/pull/66) | 2026-12-04 |
 
 ## L5 One triangle
 

@@ -3,13 +3,15 @@
 
 using System.Globalization;
 using System.Text;
+using Paneport.Core.Sessions;
 
 namespace Paneport.Core.Gates;
 
 /// <summary>
 /// What the signal gate page keeps of a run in a file, so that the result outlives the app
 /// (docs/design/signals.md section 9). Its text holds the build, the times in UTC, the counters and,
-/// once the run is over, the verdict. It never holds a device's name, an account or a path.
+/// once the run is over, the verdict. It never holds a device's name, an account or a path: the
+/// text goes through <see cref="PersonalDataRedactor"/> when it is made.
 /// </summary>
 /// <param name="Version">The build's version.</param>
 /// <param name="Commit">The build's commit.</param>
@@ -34,6 +36,12 @@ public sealed record SignalGateRecord(
     internal const string StatusName = "Status: ";
     internal const string WrittenName = "Written (UTC): ";
     internal const string TimeFormat = "yyyy-MM-dd'T'HH:mm:ss'Z'";
+
+    /// <summary>Gets the lines of the build and the device that follow the commit (S2.0.2); empty without them.</summary>
+    public IReadOnlyList<string> BuildAndDevice { get; init; } = [];
+
+    /// <summary>Gets the lines of the run's memory and thermal state that follow the verdict (S2.0.2); empty without them.</summary>
+    public IReadOnlyList<string> MemoryAndThermal { get; init; } = [];
 
     /// <summary>Gives the counters as the page and the record show them, one line each.</summary>
     /// <param name="counters">The counters.</param>
@@ -75,15 +83,18 @@ public sealed record SignalGateRecord(
     }
 
     /// <summary>Gives the record's text, as the file holds it.</summary>
+    /// <param name="redactor">Removes the personal data.</param>
     /// <returns>The lines, each ended by a line feed.</returns>
-    public string ToText()
+    public string ToText(PersonalDataRedactor redactor)
     {
+        ArgumentNullException.ThrowIfNull(redactor);
         List<string> lines =
         [
             FirstLine,
             StatusName + Status,
             $"Version: {Version}",
             $"Commit: {Commit}",
+            .. BuildAndDevice,
             $"Started (UTC): {Utc(Started)}",
             WrittenName + Utc(Written),
             $"Target: {SignalGate.Clock(Target)}",
@@ -94,8 +105,9 @@ public sealed record SignalGateRecord(
             lines.Add(ResultText(result, Target));
         }
 
+        lines.AddRange(MemoryAndThermal);
         lines.Add(LastLine);
-        return string.Join('\n', lines) + '\n';
+        return redactor.RedactReport(string.Join('\n', lines)) + '\n';
     }
 
     private static string Utc(DateTimeOffset time) => time.UtcDateTime.ToString(TimeFormat, CultureInfo.InvariantCulture);

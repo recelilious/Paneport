@@ -11,12 +11,18 @@ namespace Paneport.Core.Sessions;
 /// </summary>
 public sealed partial class PersonalDataRedactor
 {
+    // The names that iOS gives every device of a kind to an app without the entitlement for the
+    // name that its user chose. They name no one, and taking them out would cut the name in
+    // "Alex's iPhone" before the pattern for it saw it, and the model identifier with it.
+    private static readonly string[] s_genericDeviceNames = ["iPhone", "iPad", "iPod", "iPod touch"];
+
     private readonly string[] _known;
 
     /// <summary>Creates the redactor.</summary>
     /// <param name="knownValues">
     /// Values that only the app can name, such as the device's name, the user's name and the
-    /// re-signed bundle identifier. Values shorter than three characters are ignored.
+    /// re-signed bundle identifier. Values shorter than three characters are ignored, and so are
+    /// the names that iOS gives every device of a kind, such as "iPhone".
     /// </param>
     public PersonalDataRedactor(IEnumerable<string> knownValues)
     {
@@ -26,6 +32,7 @@ public sealed partial class PersonalDataRedactor
         _known = [.. knownValues
             .Where(value => !string.IsNullOrWhiteSpace(value) && value.Trim().Length >= 3)
             .Select(value => value.Trim())
+            .Where(value => !s_genericDeviceNames.Contains(value, StringComparer.OrdinalIgnoreCase))
             .Distinct(StringComparer.Ordinal)
             .OrderByDescending(value => value.Length)];
     }
@@ -59,6 +66,25 @@ public sealed partial class PersonalDataRedactor
         text = IPv4().Replace(text, "<ip>");
         return IPv6().Replace(text, "<ip>");
     }
+
+    /// <summary>
+    /// Gives a report of the app's own lines, such as a gate's summary or a stored record, with
+    /// its personal data replaced, line by line. A line that holds nothing but one of these facts
+    /// of the app's own is kept as it is, because the rules would take it for personal data: the
+    /// commit hash, which looks like a key, and whether Steam granted a depot key or a manifest
+    /// request code, which stands after the label of one.
+    /// </summary>
+    /// <param name="report">The lines, separated by line feeds.</param>
+    /// <returns>The lines without the personal data.</returns>
+    public string RedactReport(string report)
+    {
+        ArgumentNullException.ThrowIfNull(report);
+        return string.Join('\n', report.Split('\n').Select(line => OwnFact().IsMatch(line) ? line : Redact(line)));
+    }
+
+    // The whole line, so that nothing can stand beside the fact.
+    [GeneratedRegex(@"^(?:Commit: [0-9a-f]{40}|(?:Depot key|Manifest request code): (?:obtained|not granted))\z")]
+    private static partial Regex OwnFact();
 
     // "Alex's iPhone" and the like, as iOS names a device by default.
     [GeneratedRegex(@"[\p{L}\p{N}_.-]+(?:['’]s |的)(?:iPhone|iPad|iPod|Mac)[\p{L}\p{N}]*", RegexOptions.IgnoreCase)]

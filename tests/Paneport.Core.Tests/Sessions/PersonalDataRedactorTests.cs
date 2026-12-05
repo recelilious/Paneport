@@ -113,4 +113,29 @@ public sealed class PersonalDataRedactorTests
 
         Assert.Equal("about a cab", redactor.Redact("about a cab"));
     }
+
+    // Without the entitlement for the name that its user chose, iOS gives an app "iPhone". Taking
+    // that out would leave the person's name of "Alex's iPhone" behind.
+    [Fact]
+    public void TheNamesThatEveryDeviceOfAKindHasAreIgnored()
+    {
+        var redactor = new PersonalDataRedactor(["iPhone", "iPod touch"]);
+        var named = "Tamsin" + "'s iPhone";
+
+        Assert.Equal("an iPhone18,1 and an iPod touch", redactor.Redact("an iPhone18,1 and an iPod touch"));
+        Assert.Equal("of <device>", redactor.Redact($"of {named}"));
+    }
+
+    // A report's own facts stay only where a line holds nothing else.
+    [Fact]
+    public void AReportKeepsOnlyAWholeLineOfTheAppsOwnFacts()
+    {
+        var commit = string.Concat(Enumerable.Repeat("0a1b2c3d", 5));
+
+        var redacted = _redactor.RedactReport(
+            $"Commit: {commit}\nDepot key: obtained\nCommit: {commit} on {KnownDeviceName}\nDepot key: obtained2");
+
+        Assert.Equal(
+            $"Commit: {commit}\nDepot key: obtained\nCommit: <hex> on <redacted>\nDepot key: <redacted>", redacted);
+    }
 }

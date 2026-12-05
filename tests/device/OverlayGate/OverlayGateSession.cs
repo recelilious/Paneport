@@ -7,9 +7,12 @@ using Avalonia.Controls;
 using Avalonia.Media;
 using Avalonia.Threading;
 using Foundation;
+using Paneport.Core.Diagnostics;
 using Paneport.Core.Display;
+using Paneport.Core.Gates;
 using Paneport.Core.Input;
 using Paneport.Core.Logging;
+using Paneport.Core.Sessions;
 using Paneport.IOS;
 using UIKit;
 
@@ -26,6 +29,8 @@ internal sealed class OverlayGateSession : ITouchObserver
     private const double ReadoutSeconds = 0.5;
 
     private readonly RootViewController _screen;
+    private readonly DiagnosticsSources _diagnostics;
+    private readonly PersonalDataRedactor _redactor;
     private readonly ILog _log;
     private readonly TouchLedger _ledger = new();
     private readonly TouchLog _touchLog = new(8);
@@ -33,6 +38,8 @@ internal sealed class OverlayGateSession : ITouchObserver
     private readonly OverlayGateRenderer _renderer;
     private readonly MoveRateMeter _gameViewDrags = new();
     private readonly MoveRateMeter _overlayDrags = new();
+    private GateRunMetrics _metrics = new();
+    private IDisposable? _following;
     private OverlayGateView? _view;
     private IDisposable? _timer;
     private State _state;
@@ -45,11 +52,16 @@ internal sealed class OverlayGateSession : ITouchObserver
     private string? _message;
     private bool _quiet;
 
-    public OverlayGateSession(RootViewController screen, ILog log)
+    public OverlayGateSession(
+        RootViewController screen, DiagnosticsSources diagnostics, PersonalDataRedactor redactor, ILog log)
     {
         ArgumentNullException.ThrowIfNull(screen);
+        ArgumentNullException.ThrowIfNull(diagnostics);
+        ArgumentNullException.ThrowIfNull(redactor);
         ArgumentNullException.ThrowIfNull(log);
         _screen = screen;
+        _diagnostics = diagnostics;
+        _redactor = redactor;
         _log = log;
         _renderer = new OverlayGateRenderer(_trail);
     }
@@ -112,6 +124,7 @@ internal sealed class OverlayGateSession : ITouchObserver
             UIApplication.SharedApplication.IdleTimerDisabled = true;
             _startedAt = OverlayGateClock.Seconds;
             _lastTickAt = _startedAt;
+            FollowMemory();
             _timer = DispatcherTimer.Run(Tick, TimeSpan.FromSeconds(ReadoutSeconds));
             UpdateReadouts();
             _log.Write(LogLevel.Information, LogSource, _message is null ? "The run started." : "The run started without the pattern.");
@@ -146,6 +159,11 @@ internal sealed class OverlayGateSession : ITouchObserver
         {
             _timer?.Dispose();
             _timer = null;
+        });
+        Guard(() =>
+        {
+            _following?.Dispose();
+            _following = null;
         });
         Guard(() =>
         {
@@ -256,6 +274,14 @@ internal sealed class OverlayGateSession : ITouchObserver
         _ => brush.GetType().Name,
     };
 
+    // The run's memory and thermal state, from the start of the run or from the last Reset.
+    private void FollowMemory()
+    {
+        _following?.Dispose();
+        _metrics = new GateRunMetrics();
+        _following = _metrics.Follow(_diagnostics.Memory);
+    }
+
     private void OnDone(object? sender, EventArgs e) => Stop(null);
 
     private void OnReset(object? sender, EventArgs e)
@@ -271,6 +297,7 @@ internal sealed class OverlayGateSession : ITouchObserver
         _latest = null;
         _lastFrames = 0;
         _startedAt = OverlayGateClock.Seconds;
+        FollowMemory();
         _view?.SetLogLines(_touchLog.Lines);
         UpdateReadouts();
     }
@@ -416,47 +443,51 @@ internal sealed class OverlayGateSession : ITouchObserver
         }
         catch (Exception exception)
         {
-            ResultReady?.Invoke(this, $"The result could not be worked out ({exception.GetType().Name}).");
+            ResultReady?.Invoke(this, Summary([$"The result could not be worked out ({exception.GetType().Name})."]));
             return;
         }
 
-        var text = new StringBuilder();
-        text.Append(CultureInfo.InvariantCulture, $"Overlay gate result ({reason})\n");
-        text.Append(CultureInfo.InvariantCulture, $"Run: {snapshot.Seconds:0.0} s");
+        var run = string.Create(CultureInfo.InvariantCulture, $"Run: {snapshot.Seconds:0.0} s");
         if (snapshot.StatisticsAvailable)
         {
             // Pauses are not measured, so a run that was in the background shows the difference.
-            text.Append(CultureInfo.InvariantCulture, $", frames measured over {summary.MeasuredSeconds:0.0} s");
+            run += string.Create(CultureInfo.InvariantCulture, $", frames measured over {summary.MeasuredSeconds:0.0} s");
         }
 
-        text.Append('\n');
+        List<string> results = [$"Overlay gate result ({reason})", run];
         if (snapshot.Message is not null)
         {
-            text.Append(CultureInfo.InvariantCulture, $"Pattern: {snapshot.Message}\n");
+            results.Add($"Pattern: {snapshot.Message}");
         }
 
         if (snapshot.StatisticsAvailable)
         {
-            text.Append(CultureInfo.InvariantCulture, $"Frames: {summary.Frames:N0}, skipped {summary.Skipped:N0}\n");
-            text.Append(CultureInfo.InvariantCulture, $"Median from presented times: {Fps(summary.MedianFramesPerSecond)} fps\n");
-            text.Append(CultureInfo.InvariantCulture, $"1% low from presented times: {(summary.OnePercentLowFramesPerSecond is { } low ? Fps(low) : "n/a")} fps\n");
+            results.Add(string.Create(CultureInfo.InvariantCulture, $"Frames: {summary.Frames:N0}, skipped {summary.Skipped:N0}"));
+            results.Add($"Median from presented times: {Fps(summary.MedianFramesPerSecond)} fps");
+            results.Add($"1% low from presented times: {(summary.OnePercentLowFramesPerSecond is { } low ? Fps(low) : "n/a")} fps");
         }
         else
         {
-            text.Append("Frames: no presented times on this device\n");
+            results.Add("Frames: no presented times on this device");
         }
 
-        text.Append(CultureInfo.InvariantCulture, $"Display maximum rate: {(snapshot.DisplayMaximum > 0 ? snapshot.DisplayMaximum + " Hz" : "unknown")}\n");
-        text.Append(CultureInfo.InvariantCulture, $"Low Power Mode: {(snapshot.LowPowerMode ? "on" : "off")}\n");
-        text.Append(CultureInfo.InvariantCulture, $"Touches: began {snapshot.Began}, ended {snapshot.Ended}, cancelled {snapshot.Cancelled}, swallowed {snapshot.Swallowed}, lost {snapshot.Lost}, open {snapshot.Open}\n");
-        text.Append("Drag rate, game view: ").Append(snapshot.GameViewDrags).Append('\n');
-        text.Append("Drag rate, overlay: ").Append(snapshot.OverlayDrags).Append('\n');
-        text.Append("Avalonia pointer moves: ").Append(snapshot.PointerMoves).Append('\n');
-        text.Append("Avalonia animation frames: ").Append(snapshot.AnimationFrames).Append('\n');
-        text.Append("Root Background: ").Append(snapshot.Background).Append('\n');
-        text.Append("Root TransparencyBackgroundFallback: ").Append(snapshot.Fallback);
-        ResultReady?.Invoke(this, text.ToString());
+        results.AddRange(
+        [
+            string.Create(CultureInfo.InvariantCulture, $"Display maximum rate: {(snapshot.DisplayMaximum > 0 ? snapshot.DisplayMaximum + " Hz" : "unknown")}"),
+            $"Low Power Mode: {(snapshot.LowPowerMode ? "on" : "off")}",
+            string.Create(CultureInfo.InvariantCulture, $"Touches: began {snapshot.Began}, ended {snapshot.Ended}, cancelled {snapshot.Cancelled}, swallowed {snapshot.Swallowed}, lost {snapshot.Lost}, open {snapshot.Open}"),
+            "Drag rate, game view: " + snapshot.GameViewDrags,
+            "Drag rate, overlay: " + snapshot.OverlayDrags,
+            "Avalonia pointer moves: " + snapshot.PointerMoves,
+            "Avalonia animation frames: " + snapshot.AnimationFrames,
+            "Root Background: " + snapshot.Background,
+            "Root TransparencyBackgroundFallback: " + snapshot.Fallback,
+        ]);
+        ResultReady?.Invoke(this, Summary(results));
     }
+
+    private string Summary(IEnumerable<string> results) =>
+        GateSummary.Compose("Transparent overlay", _diagnostics.Build, _diagnostics.Device, results, _metrics, _redactor);
 
     private sealed record Snapshot(
         double Seconds,

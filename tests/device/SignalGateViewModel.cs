@@ -8,17 +8,19 @@ using Foundation;
 using Paneport.Core.Diagnostics;
 using Paneport.Core.Gates;
 using Paneport.Core.Logging;
+using Paneport.Core.Sessions;
 using Paneport.Core.ViewModels;
 using Paneport.Interop;
 using UIKit;
 
 namespace Paneport.DeviceTest;
 
-// The signal gate page (L2 steps 11 to 13, docs/design/signals.md section 9): the startup check,
-// a run of four hours or of ten minutes with live counters, and the result screen with the
-// verdict. While a run lasts the screen stays on, and the run turns invalid if the app leaves
-// the foreground. The record store keeps the run in a file, so that its result outlives the app.
-// The page lives on the UI thread.
+// The signal gate page (L2 steps 11 to 13 and 15, docs/design/signals.md section 9): the startup
+// check, a run of four hours or of ten minutes with live counters, and the result screen, which
+// shows the run's record: the build, the device, the counters, the verdict and the run's memory
+// and thermal state (S2.0.2). While a run lasts the screen stays on, and the run turns invalid if
+// the app leaves the foreground. The record store keeps the run in a file, so that its result
+// outlives the app. The page lives on the UI thread.
 internal sealed class SignalGateViewModel : PageViewModel
 {
     private const string LogSource = "SignalGate";
@@ -33,10 +35,12 @@ internal sealed class SignalGateViewModel : PageViewModel
     // How often the record of a run that goes on is written.
     private static readonly TimeSpan s_recordInterval = TimeSpan.FromMinutes(1);
 
-    private readonly CrashChainingState _crashChaining;
-    private readonly BuildStamp _build;
+    private readonly DiagnosticsSources _diagnostics;
     private readonly SignalGateRecordStore _records;
+    private readonly PersonalDataRedactor _redactor;
     private SignalGateRun? _run;
+    private GateRunMetrics _metrics = new();
+    private IDisposable? _following;
     private DateTimeOffset _started;
     private TimeSpan _recordedAt;
     private IDisposable? _timer;
@@ -47,15 +51,12 @@ internal sealed class SignalGateViewModel : PageViewModel
     private string _result = string.Empty;
 
     public SignalGateViewModel(
-        CrashChainingState crashChaining,
-        BuildStamp build,
-        SignalGateRecordStore records,
-        ILog log)
+        DiagnosticsSources diagnostics, SignalGateRecordStore records, PersonalDataRedactor redactor, ILog log)
         : base(log)
     {
-        _crashChaining = crashChaining;
-        _build = build;
+        _diagnostics = diagnostics;
         _records = records;
+        _redactor = redactor;
         StartGateRunCommand = new RelayCommand(() => Start(SignalGate.GateDuration), CanStart);
         StartShortRunCommand = new RelayCommand(() => Start(SignalGate.ShortDuration), CanStart);
         StopCommand = new RelayCommand(StopEarly, () => _run is { Finished: false });
@@ -96,7 +97,7 @@ internal sealed class SignalGateViewModel : PageViewModel
         private set => SetProperty(ref _counters, value);
     }
 
-    // L2 step 13: the verdict and every criterion, or the record of an earlier launch as it was written.
+    // L2 steps 13 and 15: the record of the run that ended, or of an earlier launch, as it was written.
     public string Result
     {
         get => _result;
@@ -155,7 +156,7 @@ internal sealed class SignalGateViewModel : PageViewModel
             dispatcher = $"not checked ({exception.GetType().Name})";
         }
 
-        StartupCheck = $"Crash chaining: {_crashChaining.Description}\nDispatcher: {dispatcher}";
+        StartupCheck = $"Crash chaining: {_diagnostics.CrashChaining.Description}\nDispatcher: {dispatcher}";
     }
 
     private void Start(TimeSpan target)
@@ -176,11 +177,15 @@ internal sealed class SignalGateViewModel : PageViewModel
                 Result = string.Empty;
             }
 
-            Status = $"FAIL: the run did not start ({exception.GetType().Name}: {exception.Message})";
+            // A message can hold a local path, as a library that fails to load does.
+            Status = _redactor.Redact($"FAIL: the run did not start ({exception.GetType().Name}: {exception.Message})");
             Log.Write(LogLevel.Warning, LogSource, $"The run did not start ({exception.GetType().Name}).");
             return;
         }
 
+        _following?.Dispose();
+        _metrics = new GateRunMetrics();
+        _following = _metrics.Follow(_diagnostics.Memory);
         UIApplication.SharedApplication.IdleTimerDisabled = true;
         _backgroundObserver = UIApplication.Notifications.ObserveDidEnterBackground((_, _) => _run?.MarkLeftForeground());
         _timer = DispatcherTimer.Run(Refresh, s_refreshInterval);
@@ -188,7 +193,7 @@ internal sealed class SignalGateViewModel : PageViewModel
         Status = $"Running: leave the app in the foreground for {SignalGate.Clock(target)}.";
         Log.Write(LogLevel.Information, LogSource, $"A run of {SignalGate.Clock(target)} started.");
         UpdateCommands();
-        _ = SaveAsync(run, SignalGateRunStatus.Running, run.Snapshot(), null);
+        _ = SaveAsync(MakeRecord(run, SignalGateRunStatus.Running, run.Snapshot(), null));
         Refresh();
     }
 
@@ -210,7 +215,7 @@ internal sealed class SignalGateViewModel : PageViewModel
         Counters = SignalGateRecord.CountersText(counters, run.Target);
         if (counters.Duration - _recordedAt >= s_recordInterval)
         {
-            _ = SaveAsync(run, SignalGateRunStatus.Running, counters, null);
+            _ = SaveAsync(MakeRecord(run, SignalGateRunStatus.Running, counters, null));
         }
 
         return true;
@@ -228,23 +233,27 @@ internal sealed class SignalGateViewModel : PageViewModel
     {
         var counters = run.Stop();
         var result = SignalGate.Evaluate(counters, run.Target);
-        SaveEnd(run, end, counters, result);
+        var record = MakeRecord(run, end, counters, result);
+        _following?.Dispose();
+        _following = null;
+        SaveEnd(record);
         _timer?.Dispose();
         _timer = null;
         _backgroundObserver?.Dispose();
         _backgroundObserver = null;
         UIApplication.SharedApplication.IdleTimerDisabled = false;
 
-        Counters = SignalGateRecord.CountersText(counters, run.Target);
-        Result = SignalGateRecord.ResultText(result, run.Target);
-        Status = status;
+        // The record holds the counters and the verdict, so the page shows it alone.
+        Counters = string.Empty;
+        Result = record.ToText(_redactor).TrimEnd('\n');
+        Status = $"{status} Verdict: {result.Verdict}.";
         Log.Write(LogLevel.Information, LogSource, $"A run of {SignalGate.Clock(run.Target)} ended: {result.Verdict}.");
         UpdateCommands();
     }
 
     // Keeps the end of a run. iOS may suspend the app a moment after the lock button is pressed, so the write
     // has a background task, which ends once: when the write completes, or when iOS takes the time back.
-    private void SaveEnd(SignalGateRun run, SignalGateRunStatus end, SignalGateCounters counters, SignalGateResult result)
+    private void SaveEnd(SignalGateRecord record)
     {
         var application = UIApplication.SharedApplication;
         var task = UIApplication.BackgroundTaskInvalid;
@@ -261,7 +270,7 @@ internal sealed class SignalGateViewModel : PageViewModel
         // iOS calls the handler on the main thread, where this method runs, so never before the
         // assignment. EndBackgroundTask may be called on any thread.
         task = application.BeginBackgroundTask(endTask);
-        _ = EndAfterAsync(SaveAsync(run, end, counters, result), endTask);
+        _ = EndAfterAsync(SaveAsync(record), endTask);
     }
 
     private static async Task EndAfterAsync(Task write, Action end)
@@ -272,12 +281,19 @@ internal sealed class SignalGateViewModel : PageViewModel
 
     // Keeps the run in the record file. The store writes on a thread of the thread pool and logs a write
     // that fails, so nothing here waits for the storage or changes the run.
-    private Task SaveAsync(SignalGateRun run, SignalGateRunStatus status, SignalGateCounters counters, SignalGateResult? result)
+    private Task SaveAsync(SignalGateRecord record)
     {
-        _recordedAt = counters.Duration;
-        return _records.SaveAsync(new SignalGateRecord(
-            _build.Version, _build.Commit, _started, TimeProvider.System.GetUtcNow(), run.Target, status, counters, result));
+        _recordedAt = record.Counters.Duration;
+        return _records.SaveAsync(record);
     }
+
+    private SignalGateRecord MakeRecord(
+        SignalGateRun run, SignalGateRunStatus status, SignalGateCounters counters, SignalGateResult? result) =>
+        new(_diagnostics.Build.Version, _diagnostics.Build.Commit, _started, TimeProvider.System.GetUtcNow(), run.Target, status, counters, result)
+        {
+            BuildAndDevice = [$"Build: {GateSummary.BuildText(_diagnostics.Build)}", GateSummary.DeviceLine(_diagnostics.Device)],
+            MemoryAndThermal = _metrics.Lines(),
+        };
 
     private void UpdateCommands()
     {

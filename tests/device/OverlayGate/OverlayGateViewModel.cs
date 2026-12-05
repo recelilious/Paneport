@@ -3,7 +3,9 @@
 
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
+using Paneport.Core.Diagnostics;
 using Paneport.Core.Logging;
+using Paneport.Core.Sessions;
 using Paneport.Core.ViewModels;
 using Paneport.IOS;
 
@@ -18,13 +20,17 @@ internal sealed partial class OverlayGateViewModel : PageViewModel
 {
     private const string LogSource = "OverlayGate";
 
+    private readonly DiagnosticsSources _diagnostics;
+    private readonly PersonalDataRedactor _redactor;
     private OverlayGateSession? _session;
     private bool _opened;
     private bool _pending;
 
-    public OverlayGateViewModel(ILog log)
+    public OverlayGateViewModel(DiagnosticsSources diagnostics, PersonalDataRedactor redactor, ILog log)
         : base(log)
     {
+        _diagnostics = diagnostics;
+        _redactor = redactor;
         StartCommand = new RelayCommand(Start, CanStart);
     }
 
@@ -43,6 +49,9 @@ internal sealed partial class OverlayGateViewModel : PageViewModel
 
     [ObservableProperty]
     public partial string Result { get; private set; } = "No result yet.";
+
+    // The result of the last run that ended, for copying; null while there is none.
+    public string? Summary { get; private set; }
 
     // Called by the page's view once it is attached, which is the opening. A second call for the
     // same opening does nothing.
@@ -89,7 +98,7 @@ internal sealed partial class OverlayGateViewModel : PageViewModel
                 return;
             }
 
-            session = new OverlayGateSession(screen, Log);
+            session = new OverlayGateSession(screen, _diagnostics, _redactor, Log);
             session.Ended += OnEnded;
             session.ResultReady += OnResultReady;
             if (session.Start() is { } failure)
@@ -132,6 +141,7 @@ internal sealed partial class OverlayGateViewModel : PageViewModel
         // The result follows once the statistics are worked out; until then Start waits.
         _session = null;
         _pending = true;
+        Summary = null;
         Status = $"Ended: {reason}";
         Result = "Working out the result.";
         StartCommand.NotifyCanExecuteChanged();
@@ -145,6 +155,7 @@ internal sealed partial class OverlayGateViewModel : PageViewModel
         }
 
         _pending = false;
+        Summary = text;
         Result = text;
         StartCommand.NotifyCanExecuteChanged();
     }

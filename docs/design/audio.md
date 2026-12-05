@@ -31,7 +31,7 @@ Nothing here has run on a device. What only a device can show is **not yet verif
 |---|---|---|---|
 | RemoteIO | iOS | The one virtual device | `kAudioUnitSubType_RemoteIO` |
 | HAL, without the output layer | macOS, for local runs on a Mac | Upstream's, one for each device | Upstream's `kAudioUnitSubType_HALOutput`, unchanged |
-| Capture | The macOS build, which only the harness uses; never the iOS build | The one virtual device | A thread that pulls the render callback once for each period and writes what it gets to a file |
+| Capture | The macOS build, which only the harness uses; never the iOS build | The one virtual device | A thread that pulls the render callback once for each period and writes what it gets to a file. After a pull that came a period or more late it does not pull faster to catch up |
 
 **Which back end a macOS build uses.** The capture back end is chosen only when the process environment holds `PANEPORT_AUDIO_CAPTURE`, with the path of the file to write. The harness sets it in the environment of the child that runs the case. It is a variable of the host process, which a Windows program cannot set. Without it the driver is upstream's. The variable is read in macOS builds only.
 
@@ -52,9 +52,11 @@ Nothing here has run on a device. What only a device can show is **not yet verif
 | Size | Value | How to change it |
 |---|---|---|
 | The device period that `mmdevapi` reports | 20 ms, in place of Wine's 10 ms; the minimum period stays 10 ms | The environment variable `PANEPORT_AUDIO_PERIOD_MS` of the session, from 10 to 100, from a title's compatibility entry (C-0008) |
-| The stream's buffer | What the program asks for, and never less than three periods | The program's own request |
+| The stream's buffer | What the program asks for; never less than three periods, and for an event-driven stream in shared mode never less than 100 ms | The program's own request, above these floors |
 | The session's preferred I/O buffer duration | 10 ms | The audio session's code in `Paneport.iOS` |
 | The session's preferred sample rate | 48 kHz | The same |
+
+**Why an event-driven stream has at least 100 ms.** `mmdevapi` gives such a stream three periods, 60 ms, when it asks for less, and FAudio, which XAudio2 uses, asks for 30 ms and fills the whole buffer at each event. In CI runs 47517932467 and 47524110022 of 2026-12-05 the XAudio2 tone came out 99 to 179 ms too long. In the second of them the excess was silence of whole periods that the driver had put in for want of samples, while the WASAPI tone, with 100 ms of buffer, passed. Two things emptied the buffer. The capture back end took up to three periods with no wait after a stall, which no device does; it no longer does. And the program's side was itself late: in each mode of that run one silence began at a pull 33 ms after the one before it, with the buffer not refilled in between. The floor is margin for that second cause. The runs do not show how much margin a device needs, and the floor adds up to 40 ms of latency to such a stream, so the device check and M6.6 revisit it.
 
 A value outside the range is moved to its nearest end. If sound crackles under load on the device, the buffers grow (the brief's fallback), and M6.6 tunes them for the test title.
 

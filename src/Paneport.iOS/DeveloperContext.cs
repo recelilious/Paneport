@@ -17,4 +17,5 @@ internal sealed record DeveloperContext(
     string DownloadsFolder,
     string CachesFolder,
     string PrefixFolder,
-    Task<PrefixInstallResult> PrefixInstall);
+    Task<PrefixInstallResult> PrefixInstall,
+    GameAudioSession Audio);

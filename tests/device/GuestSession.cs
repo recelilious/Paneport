@@ -4,6 +4,7 @@
 using Paneport.Core.Hosting;
 using Paneport.Core.Prefixes;
 using Paneport.Core.Sessions;
+using Paneport.IOS;
 using Paneport.Interop;
 
 namespace Paneport.DeviceTest;
@@ -23,13 +24,16 @@ internal sealed class GuestSession : IGuestSession
     private readonly string _programFolder;
     private readonly string _prefixFolder;
     private readonly string _shaderCacheFolder;
+    private readonly GameAudioSession _audio;
 
     public GuestSession(
         string bundleFolder,
         string prefixFolder,
         string shaderCacheFolder,
-        Task<PrefixInstallResult> prefixInstall)
+        Task<PrefixInstallResult> prefixInstall,
+        GameAudioSession audio)
     {
+        _audio = audio;
         _runtimeFolder = Path.Combine(bundleFolder, "wine");
         _programFolder = Path.Combine(bundleFolder, "test-programs");
         _prefixFolder = prefixFolder;
@@ -52,16 +56,28 @@ internal sealed class GuestSession : IGuestSession
 
     public Task<PrefixInstallResult> PrefixInstall { get; }
 
-    public void Start() => Call(() =>
+    public void Start()
     {
-        HostSession.Start(new HostSessionOptions
+        _audio.Start();
+        try
         {
-            PrefixFolder = _prefixFolder,
-            RuntimeFolder = _runtimeFolder,
-            ShaderCacheFolder = _shaderCacheFolder,
-        });
-        return true;
-    });
+            Call(() =>
+            {
+                HostSession.Start(new HostSessionOptions
+                {
+                    PrefixFolder = _prefixFolder,
+                    RuntimeFolder = _runtimeFolder,
+                    ShaderCacheFolder = _shaderCacheFolder,
+                });
+                return true;
+            });
+        }
+        catch (NativeHostException)
+        {
+            _audio.Stop();
+            throw;
+        }
+    }
 
     // pp_process_launch returns once the program finished its start, up to 120 s later.
     public Task<ulong> LaunchAsync(GuestProgram program) => Task.Run(() => Call(() => HostSession.Launch(new HostProcessOptions
@@ -77,11 +93,16 @@ internal sealed class GuestSession : IGuestSession
         return true;
     });
 
-    public void Stop() => Call(() =>
+    // The audio session ends only once the Windows session, which uses it, has stopped.
+    public void Stop()
     {
-        HostSession.Stop();
-        return true;
-    });
+        Call(() =>
+        {
+            HostSession.Stop();
+            return true;
+        });
+        _audio.Stop();
+    }
 
     private static T Call<T>(Func<T> call) => HostExports.Call(s_addedIn, () =>
     {

@@ -28,9 +28,11 @@ internal sealed class DeviceGameSession : IGameSession
     private const uint TerminatedExitCode = GameSessionController.QuitExitCode;
 
     private readonly string _runtimeFolder;
+    private readonly GameAudioSession _audio;
 
-    public DeviceGameSession(string bundleFolder)
+    public DeviceGameSession(string bundleFolder, GameAudioSession audio)
     {
+        _audio = audio;
         _runtimeFolder = Path.Combine(bundleFolder, "wine");
         Unavailable = Directory.Exists(Path.Combine(_runtimeFolder, "aarch64-windows"))
             ? null
@@ -39,17 +41,31 @@ internal sealed class DeviceGameSession : IGameSession
 
     public string? Unavailable { get; }
 
-    public void Start(GameSessionConfig config, string prefixFolder) => Call(() =>
+    // The audio session is active before the Windows session starts, whose programs open the
+    // audio (docs/design/audio.md section 5).
+    public void Start(GameSessionConfig config, string prefixFolder)
     {
-        HostSession.Start(new HostSessionOptions
+        _audio.Start();
+        try
         {
-            PrefixFolder = prefixFolder,
-            RuntimeFolder = _runtimeFolder,
-            Environment = config.Environment,
-            ShaderCacheFolder = config.ShaderCacheFolder,
-        });
-        return true;
-    });
+            Call(() =>
+            {
+                HostSession.Start(new HostSessionOptions
+                {
+                    PrefixFolder = prefixFolder,
+                    RuntimeFolder = _runtimeFolder,
+                    Environment = config.Environment,
+                    ShaderCacheFolder = config.ShaderCacheFolder,
+                });
+                return true;
+            });
+        }
+        catch (NativeHostException)
+        {
+            _audio.Stop();
+            throw;
+        }
+    }
 
     // pp_process_launch returns once the program finished its start, up to 120 s later.
     public Task<ulong> LaunchAsync(GameSessionConfig config) => Task.Run(() => Call(() => HostSession.Launch(new HostProcessOptions
@@ -65,11 +81,16 @@ internal sealed class DeviceGameSession : IGameSession
         return true;
     });
 
-    public void Stop() => Call(() =>
+    // The audio session ends only once the Windows session, which uses it, has stopped.
+    public void Stop()
     {
-        HostSession.Stop();
-        return true;
-    });
+        Call(() =>
+        {
+            HostSession.Stop();
+            return true;
+        });
+        _audio.Stop();
+    }
 
     private static T Call<T>(Func<T> call) => HostExports.Call(s_addedIn, () =>
     {

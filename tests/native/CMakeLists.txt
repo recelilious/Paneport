@@ -61,6 +61,10 @@ paneport_native_test(test_governor CASES
     events_reach_the_event_thread thread_samples_by_itself thermal_and_system_events
     status_reports_the_readings timeline_follows_struct_size invalid_arguments
     no_events_after_shutdown no_size_without_headroom)
+# The present times behind the performance HUD (M6.5, docs/design/session-flow.md section 6).
+paneport_native_test(test_frames CASES
+    empty_ring cursor_reads_each_present_once old_presents_are_overwritten
+    recorded_presents_take_the_clock invalid_arguments concurrent_writes_and_reads)
 paneport_native_test(test_crash_record CASES
     encode_layout message_cut written_in_signal_handler test_record_flag)
 

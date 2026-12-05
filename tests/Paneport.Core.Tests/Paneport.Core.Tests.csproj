@@ -24,6 +24,9 @@ SPDX-License-Identifier: MIT
     <Compile Include="../device/DeveloperAction.cs;../device/DeveloperEntry.cs;../device/DeveloperMenuViewModel.cs;../device/DeveloperToolViewModel.cs;../device/ExceptionReport.cs;../device/TestPrograms.cs;../device/AddressMapLines.cs;../device/BuildAndDeviceText.cs" LinkBase="Device" />
     <Compile Include="..\device\OverlayGate\OverlayGateLayout.cs;..\device\OverlayGate\PixelRect.cs;..\device\OverlayGate\OverlayGatePattern.cs;..\device\OverlayGate\TouchTrail.cs;..\device\OverlayGate\BlitClip.cs;..\device\OverlayGate\MoveRateMeter.cs;..\device\OverlayGate\TouchLog.cs" LinkBase="OverlayGate\Linked" />
     <Compile Include="..\..\tools\Shared\OverlayBoard.cs" Link="OverlayGate\Linked\OverlayBoard.cs" />
+    <Compile Include="..\..\tools\Shared\SyntheticImage.cs" Link="Classification\Linked\SyntheticImage.cs" />
+    <Compile Include="..\..\tools\Shared\SessionReport.cs" Link="Sessions\Linked\SessionReport.cs" />
+    <Compile Include="..\..\tools\Shared\PersonalData.cs" Link="Sessions\Linked\PersonalData.cs" />
   </ItemGroup>
 
   <!--
@@ -31,9 +34,13 @@ SPDX-License-Identifier: MIT
   the target devices of docs/design/compat-db.md. The README goes along, so that the folder of
   repository titles exists even while it holds no title file. The storage tests read the layout
   table of C-0004 section 4, and the hosting tests the iOS head's InteropNativeHost.cs, which no
-  test can run.
+  test can run. The session configuration test reads the runtime harness's case, its expected
+  output and its title fixture.
   -->
   <ItemGroup>
+    <None Include="..\runtime\fixtures\local-session-config.json" Link="Repository\tests\runtime\fixtures\local-session-config.json" CopyToOutputDirectory="PreserveNewest" />
+    <None Include="..\runtime\cases\session_config.json" Link="Repository\tests\runtime\cases\session_config.json" CopyToOutputDirectory="PreserveNewest" />
+    <None Include="..\runtime\expected\session_config.txt" Link="Repository\tests\runtime\expected\session_config.txt" CopyToOutputDirectory="PreserveNewest" />
     <None Update="Compat\Fixtures\**\*.json" CopyToOutputDirectory="PreserveNewest" />
     <None Include="..\..\compat\schema\title.schema.json" Link="Repository\compat\schema\title.schema.json" CopyToOutputDirectory="PreserveNewest" />
     <None Include="..\..\compat\titles\*.json;..\..\compat\titles\README.md" LinkBase="Repository\compat\titles" CopyToOutputDirectory="PreserveNewest" />

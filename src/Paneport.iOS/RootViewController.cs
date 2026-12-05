@@ -25,6 +25,7 @@ internal sealed class RootViewController : UIViewController
     private OverlayView? _overlayView;
     private RenderLoop? _renderLoop;
     private bool _shellViewFailed;
+    private bool _gameShown;
 
     public RootViewController(AppComposition composition)
     {
@@ -134,6 +135,21 @@ internal sealed class RootViewController : UIViewController
 
     // The shell fills the screen, as a game's view does.
     public override bool PrefersStatusBarHidden() => true;
+
+    // While a game shows, a first swipe from an edge goes to the game rather than to the system, the
+    // home indicator hides, and the screen does not turn itself off (docs/design/session-flow.md
+    // section 5).
+    public override bool PrefersHomeIndicatorAutoHidden => _gameShown;
+
+    public override UIRectEdge PreferredScreenEdgesDeferringSystemGestures => _gameShown ? UIRectEdge.All : UIRectEdge.None;
+
+    public void SetGameShown(bool shown)
+    {
+        _gameShown = shown;
+        UIApplication.SharedApplication.IdleTimerDisabled = shown;
+        SetNeedsUpdateOfHomeIndicatorAutoHidden();
+        SetNeedsUpdateOfScreenEdgesDeferringSystemGestures();
+    }
 
     // Shows an overlay over the game view, which becomes visible. The shell goes away until
     // HideOverlay. Returns false when there is no shell screen to host it.

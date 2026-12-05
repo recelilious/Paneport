@@ -1,0 +1,311 @@
+// SPDX-FileCopyrightText: 2026 recelilious and the Paneport contributors
+// SPDX-License-Identifier: MIT
+
+using System.Security.Cryptography;
+using Paneport.Core.Compat;
+using Paneport.Core.Library;
+using Paneport.Core.Storage;
+using Paneport.Core.Tests.Compat;
+using Paneport.Tests.Fakes;
+using Xunit;
+
+namespace Paneport.Core.Tests.Library;
+
+// S6.5.1 and S6.5.3: import, the local title's device entry, the launch path that follows, the
+// CEG declaration and removal, over a temporary container with the real file system.
+public sealed class GameImporterTests : IDisposable
+{
+    private readonly ImportWorkspace _workspace = new();
+
+    public void Dispose() => _workspace.Dispose();
+
+    private static CancellationToken Token => TestContext.Current.CancellationToken;
+
+    [Fact]
+    public async Task AFolderInTheImportFolderIsMovedAndClassified()
+    {
+        var source = _workspace.InImport("Orchard Demo", "clean");
+        var marks = _workspace.LibraryMarks;
+
+        var candidate = await _workspace.Importer.InspectAsync(source, Token);
+        var id = await _workspace.Importer.ImportAsync(candidate, "game.exe", candidate.SuggestedName, null, Token);
+
+        // The library is marked again for the files that arrived (C-0004 section 4).
+        Assert.True(_workspace.LibraryMarks > marks);
+        Assert.True(candidate.Moves);
+        Assert.Equal("local-orchard-demo", id.ToString());
+        Assert.False(Directory.Exists(source));
+        Assert.True(File.Exists(Path.Combine(_workspace.Importer.InstallFolderOf(id), "game.exe")));
+
+        var entry = (await _workspace.Compat.Device.LoadAsync(id, Token)).Entry!;
+        Assert.Equal("Orchard Demo", entry.Name);
+        Assert.Equal("game.exe", entry.Executable!.Path);
+        Assert.Equal(TitleArchitecture.X64, entry.Architecture);
+        Assert.Equal(CegStatus.Unknown, entry.Drm!.Ceg);
+        Assert.False(entry.Drm.SteamApi);
+        Assert.Equal(
+            Convert.ToHexStringLower(SHA256.HashData(File.ReadAllBytes(
+                Path.Combine(_workspace.Importer.InstallFolderOf(id), "game.exe")))),
+            Assert.Single(entry.Id.ExeSha256!));
+        Assert.True(_workspace.Marks.IsExcluded(_workspace.Storage.PathOf(StorageLayout.Library)));
+    }
+
+    [Fact]
+    public async Task AFolderFromElsewhereIsCopiedAndLeftWhereItIs()
+    {
+        var source = _workspace.Outside("Lantern", "clean");
+        var reports = new List<ImportProgress>();
+        var candidate = await _workspace.Importer.InspectAsync(source, Token);
+        var marks = _workspace.LibraryMarks;
+
+        var id = await _workspace.Importer.ImportAsync(
+            candidate, "game.exe", "Lantern", new InlineProgress(reports.Add), Token);
+
+        Assert.True(_workspace.LibraryMarks > marks);
+        Assert.False(candidate.Moves);
+        Assert.True(File.Exists(Path.Combine(source, "game.exe")));
+        Assert.Equal(
+            Directory.GetFiles(source, "*", SearchOption.AllDirectories).Length,
+            Directory.GetFiles(_workspace.Importer.InstallFolderOf(id), "*", SearchOption.AllDirectories).Length);
+        Assert.Equal(candidate.TotalBytes, reports[^1].CopiedBytes);
+        Assert.Empty(_workspace.Staging());
+    }
+
+    [Fact]
+    public async Task AFolderWithALinkIsCopiedWithoutIt()
+    {
+        var elsewhere = _workspace.Outside("steam", "steam-api-file");
+        var source = _workspace.InImport("Linked", "clean");
+        ImportWorkspace.LinkFolder(Path.Combine(source, "redist"), elsewhere);
+
+        var candidate = await _workspace.Importer.InspectAsync(source, Token);
+        var id = await _workspace.Importer.ImportAsync(candidate, "game.exe", "Linked", null, Token);
+
+        Assert.False(candidate.Moves);
+        var installed = _workspace.Importer.InstallFolderOf(id);
+        Assert.False(Directory.Exists(Path.Combine(installed, "redist")));
+        Assert.All(
+            new DirectoryInfo(installed).EnumerateFileSystemInfos(),
+            entry => Assert.Equal((FileAttributes)0, entry.Attributes & FileAttributes.ReparsePoint));
+        Assert.True(Directory.Exists(source));
+    }
+
+    [Fact]
+    public async Task ALinkAddedAfterTheLookStillKeepsItOutOfTheLibrary()
+    {
+        var source = _workspace.InImport("Linked", "clean");
+        var candidate = await _workspace.Importer.InspectAsync(source, Token);
+        ImportWorkspace.LinkFolder(Path.Combine(source, "redist"), _workspace.Outside("steam", "steam-api-file"));
+
+        var id = await _workspace.Importer.ImportAsync(candidate, "game.exe", "Linked", null, Token);
+
+        Assert.True(candidate.Moves);
+        Assert.False(Directory.Exists(Path.Combine(_workspace.Importer.InstallFolderOf(id), "redist")));
+    }
+
+    [Fact]
+    public async Task ACancelledCopyLeavesNothingBehind()
+    {
+        var source = _workspace.Outside("Lantern", "clean");
+        var candidate = await _workspace.Importer.InspectAsync(source, Token);
+        using var cancel = new CancellationTokenSource();
+
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => _workspace.Importer.ImportAsync(
+            candidate, "game.exe", "Lantern", new InlineProgress(_ => cancel.Cancel()), cancel.Token));
+
+        Assert.Empty(_workspace.Staging());
+        Assert.Empty(_workspace.Installed());
+        Assert.Empty(await _workspace.Compat.Device.LoadAllAsync(Token));
+        Assert.True(File.Exists(Path.Combine(source, "game.exe")));
+    }
+
+    [Fact]
+    public async Task TooLittleSpaceStopsACopyBeforeItStartsAndNeverAMove()
+    {
+        _workspace.FreeBytes = 10;
+        var copy = await _workspace.Importer.InspectAsync(_workspace.Outside("Lantern", "clean"), Token);
+        var move = await _workspace.Importer.InspectAsync(_workspace.InImport("Orchard", "clean"), Token);
+
+        Assert.True(copy.LacksSpace);
+        Assert.False(move.LacksSpace);
+        await Assert.ThrowsAsync<ImportException>(
+            () => _workspace.Importer.ImportAsync(copy, "game.exe", "Lantern", null, Token));
+        await _workspace.Importer.ImportAsync(move, "game.exe", "Orchard", null, Token);
+    }
+
+    [Fact]
+    public async Task TheImportFolderItselfAndFoldersWithoutAProgramAreRefused()
+    {
+        var empty = Path.Combine(_workspace.Importer.ImportFolder, "notes");
+        Directory.CreateDirectory(empty);
+        File.WriteAllText(Path.Combine(empty, "a.txt"), "a");
+
+        foreach (var folder in new[]
+        {
+            empty,
+            _workspace.Importer.ImportFolder,
+            _workspace.Root,
+            _workspace.Storage.PathOf(StorageLayout.Library),
+        })
+        {
+            await Assert.ThrowsAsync<ImportException>(() => _workspace.Importer.InspectAsync(folder, Token));
+        }
+    }
+
+    [Fact]
+    public async Task ProgramsAreListedShallowestFirstAndNamesGiveSlugsThatStayUnique()
+    {
+        var source = _workspace.InImport("Café — Demo!", "clean");
+        Directory.CreateDirectory(Path.Combine(source, "tools"));
+        File.Copy(Path.Combine(source, "game.exe"), Path.Combine(source, "tools", "a.exe"));
+        var candidate = await _workspace.Importer.InspectAsync(source, Token);
+
+        Assert.Equal(["game.exe", "tools/a.exe"], candidate.Programs);
+        var first = await _workspace.Importer.ImportAsync(candidate, "game.exe", "Café — Demo!", null, Token);
+        var again = await _workspace.Importer.InspectAsync(_workspace.Outside("x", "clean"), Token);
+        var second = await _workspace.Importer.ImportAsync(again, "game.exe", "cafe demo", null, Token);
+
+        Assert.Equal("local-cafe-demo", first.ToString());
+        Assert.Equal("local-cafe-demo-2", second.ToString());
+        Assert.Equal("game", GameImporter.SlugOf("—"));
+        Assert.Equal(new string('a', 64), GameImporter.SlugOf(new string('a', 80)));
+    }
+
+    [Fact]
+    public async Task ACleanLocalTitleIsRefusedUntilTheUserDeclaresNoCegAndAgainAfterwards()
+    {
+        var id = await _workspace.ImportAsync("Orchard", "clean");
+        Assert.Equal(LaunchDecision.Refused, await _workspace.DecisionAsync(id));
+
+        await _workspace.Importer.DeclareNoCegAsync(id, true, Token);
+        Assert.Equal(LaunchDecision.Direct, await _workspace.DecisionAsync(id));
+        var title = Assert.Single(await _workspace.Library.GetTitlesAsync(Token));
+        Assert.Equal((LaunchPath.Direct, false), (title.LaunchPath, title.Refused));
+
+        // Classifying the same program again keeps the declaration.
+        await _workspace.Importer.RefreshAsync(id, Token);
+        Assert.Equal(LaunchDecision.Direct, await _workspace.DecisionAsync(id));
+
+        await _workspace.Importer.DeclareNoCegAsync(id, false, Token);
+        Assert.Equal(LaunchDecision.Refused, await _workspace.DecisionAsync(id));
+    }
+
+    [Fact]
+    public async Task AChangedProgramDropsTheDeclaration()
+    {
+        var id = await _workspace.ImportAsync("Orchard", "clean");
+        await _workspace.Importer.DeclareNoCegAsync(id, true, Token);
+        var program = Path.Combine(_workspace.Importer.InstallFolderOf(id), "game.exe");
+        await File.AppendAllTextAsync(program, "another build", Token);
+
+        await _workspace.Importer.RefreshAsync(id, Token);
+
+        var entry = (await _workspace.Compat.Device.LoadAsync(id, Token)).Entry!;
+        Assert.Equal(CegStatus.Unknown, entry.Drm!.Ceg);
+        Assert.Equal(
+            Convert.ToHexStringLower(SHA256.HashData(File.ReadAllBytes(program))),
+            Assert.Single(entry.Id.ExeSha256!));
+        Assert.Equal(LaunchDecision.Refused, await _workspace.DecisionAsync(id));
+    }
+
+    [Theory]
+    [InlineData("steam-api-file")]
+    [InlineData("steam-api-import")]
+    [InlineData("steam-api-delay")]
+    [InlineData("wrapper")]
+    [InlineData("malformed")]
+    public async Task AMarkedTitleIsRefusedAndTakesNoDeclaration(string kind)
+    {
+        var id = await _workspace.ImportAsync("Marked", kind);
+
+        await Assert.ThrowsAsync<ImportException>(() => _workspace.Importer.DeclareNoCegAsync(id, true, Token));
+
+        Assert.Equal(LaunchDecision.Refused, await _workspace.DecisionAsync(id));
+        var title = Assert.Single(await _workspace.Library.GetTitlesAsync(Token));
+        Assert.True(title.Refused);
+    }
+
+    [Fact]
+    public async Task AMarkerAddedAfterADeclarationRefusesTheTitleAndKeepsTheDeclaration()
+    {
+        var id = await _workspace.ImportAsync("Orchard", "clean");
+        await _workspace.Importer.DeclareNoCegAsync(id, true, Token);
+        var marker = Path.Combine(_workspace.Importer.InstallFolderOf(id), "steam_api.dll");
+        File.WriteAllText(marker, "x");
+
+        await _workspace.Importer.RefreshAsync(id, Token);
+
+        Assert.Equal(LaunchDecision.Refused, await _workspace.DecisionAsync(id));
+        Assert.Equal(CegStatus.No, (await _workspace.Compat.Device.LoadAsync(id, Token)).Entry!.Drm!.Ceg);
+
+        // The main program is the same file, so the declaration counts again without the marker.
+        File.Delete(marker);
+        await _workspace.Importer.RefreshAsync(id, Token);
+
+        Assert.Equal(LaunchDecision.Direct, await _workspace.DecisionAsync(id));
+    }
+
+    [Fact]
+    public async Task AReviewedLocalTitleTakesItsIdentityProgramAndSettings()
+    {
+        var source = _workspace.Outside("whatever", "clean");
+        var hash = Convert.ToHexStringLower(SHA256.HashData(File.ReadAllBytes(Path.Combine(source, "game.exe"))));
+        _workspace.Review("local-lantern", $$"""
+            {
+              "schemaVersion": 1,
+              "id": { "exeSha256": ["{{hash}}"], "slug": "lantern" },
+              "name": "Lantern",
+              "executable": { "path": "game.exe" },
+              "architecture": "x86_64",
+              "drm": { "steamApi": false, "steamStub": false, "steamAppIdFile": false, "ceg": "no" },
+              "launch": "direct",
+              "memoryEstimateMiB": 700
+            }
+            """);
+
+        var candidate = await _workspace.Importer.InspectAsync(source, Token);
+        var id = await _workspace.Importer.ImportAsync(candidate, "game.exe", candidate.SuggestedName, null, Token);
+
+        Assert.Equal("local-lantern", id.ToString());
+        Assert.Equal("Lantern", candidate.SuggestedName);
+        var title = await _workspace.Compat.LoadAsync(id, Token);
+        Assert.Equal(ReviewedClassificationUse.Used, title.Effective.ReviewedClassification);
+        Assert.Equal(LaunchDecision.Direct, title.Effective.Launch);
+        Assert.Equal(700, title.Effective.MemoryEstimateMiB);
+
+        var twice = await _workspace.Importer.InspectAsync(_workspace.Outside("again", "clean"), Token);
+        await Assert.ThrowsAsync<ImportException>(
+            () => _workspace.Importer.ImportAsync(twice, "game.exe", "Lantern", null, Token));
+    }
+
+    [Fact]
+    public async Task RemovingATitleDeletesItsFilesAndEntry()
+    {
+        var id = await _workspace.ImportAsync("Orchard", "clean");
+
+        await _workspace.Importer.RemoveAsync(id, Token);
+
+        Assert.Empty(_workspace.Installed());
+        Assert.Empty(await _workspace.Compat.Device.LoadAllAsync(Token));
+        Assert.Empty(await _workspace.Library.GetTitlesAsync(Token));
+    }
+
+    [Fact]
+    public async Task NoLogLineNamesAFileOrFolder()
+    {
+        var id = await _workspace.ImportAsync("Secret Orchard", "steam-api-import");
+        await _workspace.Importer.RemoveAsync(id, Token);
+
+        Assert.All(_workspace.Log.Lines, line =>
+        {
+            Assert.DoesNotContain("orchard", line.Message, StringComparison.OrdinalIgnoreCase);
+            Assert.DoesNotContain("engine.dll", line.Message, StringComparison.OrdinalIgnoreCase);
+            Assert.DoesNotContain(_workspace.Root, line.Message, StringComparison.Ordinal);
+        });
+    }
+
+    private sealed class InlineProgress(Action<ImportProgress> report) : IProgress<ImportProgress>
+    {
+        public void Report(ImportProgress value) => report(value);
+    }
+}

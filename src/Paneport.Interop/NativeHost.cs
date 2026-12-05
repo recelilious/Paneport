@@ -229,6 +229,27 @@ public static unsafe class NativeHost
     }
 
     /// <summary>
+    /// Reads the times of presents from a sequence number on, the oldest first, which version 1.12
+    /// of the interface added (<c>pp_frames_read</c>). Any thread.
+    /// </summary>
+    /// <param name="from">The first sequence number wanted: 0 at first, then <see cref="HostFrameRead.Next"/>.</param>
+    /// <param name="timesNs">Receives the times, in nanoseconds of the host's monotonic clock.</param>
+    /// <returns>How many times were written, from which sequence number, and how many presents there were.</returns>
+    /// <exception cref="HostException">The host refused the call.</exception>
+    public static HostFrameRead ReadFrames(ulong from, Span<ulong> timesNs)
+    {
+        uint count = 0;
+        ulong first = 0;
+        ulong total = 0;
+        fixed (ulong* times = timesNs)
+        {
+            HostCalls.Check(NativeMethods.FramesRead(from, times, (uint)timesNs.Length, &count, &first, &total));
+        }
+
+        return new HostFrameRead((int)count, first, total);
+    }
+
+    /// <summary>
     /// Reads the device's model identifier, such as <c>iPhone18,1</c>, which version 1.1 of the
     /// interface added (<c>pp_device_get_model</c>). Any thread.
     /// </summary>

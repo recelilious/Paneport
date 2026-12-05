@@ -1,0 +1,321 @@
+// SPDX-FileCopyrightText: 2026 recelilious and the Paneport contributors
+// SPDX-License-Identifier: MIT
+
+using System.Text;
+using System.Text.Json;
+using Paneport.Core.Hosting;
+using Paneport.Core.Logging;
+using Paneport.Core.Memory;
+
+namespace Paneport.Core.Sessions;
+
+/// <summary>What the first line of a session record says.</summary>
+/// <param name="StartedUtc">When the session started.</param>
+/// <param name="TitleId">The title.</param>
+/// <param name="GameBuild">The title's build: the SHA-256 of a local title's program, or null.</param>
+/// <param name="PaneportVersion">Paneport's version.</param>
+/// <param name="Commit">The commit that Paneport was built from.</param>
+/// <param name="Configuration">The build configuration.</param>
+/// <param name="Device">The device's model identifier.</param>
+/// <param name="IosVersion">The system's version.</param>
+/// <param name="IosBuild">The system's build.</param>
+/// <param name="Entitlements">The entitlements of C-0009 section 4; null where a value is unknown.</param>
+/// <param name="GameMode">Whether the memory limit had reached the Game Mode level, or null when unknown.</param>
+/// <param name="MemoryLimitMiB">The memory limit, or null when unknown.</param>
+/// <param name="JitPoolMiB">The size of the JIT pool, or null when unknown.</param>
+/// <param name="Locale">The locale that the game got.</param>
+public sealed record SessionHeader(
+    DateTimeOffset StartedUtc,
+    string TitleId,
+    string? GameBuild,
+    string PaneportVersion,
+    string Commit,
+    string Configuration,
+    string Device,
+    string IosVersion,
+    string IosBuild,
+    IReadOnlyList<KeyValuePair<string, bool?>> Entitlements,
+    bool? GameMode,
+    ulong? MemoryLimitMiB,
+    ulong? JitPoolMiB,
+    string? Locale);
+
+/// <summary>
+/// Writes the record of one session (docs/design/session-flow.md section 8): one JSON object per
+/// line. What is added reaches the file at the next <see cref="Flush"/>. A write that fails stops the
+/// record, which the log says, and never the game.
+/// </summary>
+public sealed class SessionRecorder : IDisposable
+{
+    /// <summary>The version of the record's format.</summary>
+    public const int Format = 1;
+
+    /// <summary>
+    /// How many log lines a record keeps. The first lines count, since they say how the game started;
+    /// past them only warnings and errors are kept, up to <see cref="MaxLogProblems"/> more.
+    /// </summary>
+    public const int MaxLogLines = 4000;
+
+    /// <summary>How many warnings and errors a record keeps past <see cref="MaxLogLines"/>.</summary>
+    public const int MaxLogProblems = 1000;
+
+    private const int MaxFramesPerLine = 600;
+    private const string LogSource = nameof(SessionRecorder);
+
+    private readonly ILog _log;
+    private readonly StringBuilder _pending = new();
+    private StreamWriter? _writer;
+    private int _logLines;
+    private int _logProblems;
+    private long _logLeftOut;
+    private bool _ended;
+
+    internal SessionRecorder(string path, SessionHeader header, ILog log)
+    {
+        Path = path;
+        _log = log;
+        _writer = new StreamWriter(path, append: false, new UTF8Encoding(false)) { NewLine = "\n" };
+        WriteHeader(header);
+        Flush();
+    }
+
+    /// <summary>Gets the record's full path.</summary>
+    public string Path { get; }
+
+    /// <summary>Adds the times between presents.</summary>
+    /// <param name="milliseconds">The times, in their order.</param>
+    public void Frames(IReadOnlyList<double> milliseconds)
+    {
+        ArgumentNullException.ThrowIfNull(milliseconds);
+        for (var start = 0; start < milliseconds.Count; start += MaxFramesPerLine)
+        {
+            var from = start;
+            Line("frames", writer =>
+            {
+                writer.WriteStartArray("ms");
+                for (var index = from; index < Math.Min(from + MaxFramesPerLine, milliseconds.Count); index++)
+                {
+                    writer.WriteNumberValue(Math.Round(milliseconds[index], 3));
+                }
+
+                writer.WriteEndArray();
+            });
+        }
+    }
+
+    /// <summary>Adds a reading of the memory and the thermal state.</summary>
+    /// <param name="seconds">The seconds since the session started.</param>
+    /// <param name="status">The reading.</param>
+    public void Memory(double seconds, MemoryStatus status) => Line("memory", writer =>
+    {
+        WriteSeconds(writer, seconds);
+        writer.WriteNumber("footprintMiB", Mebibytes(status.Budget.FootprintBytes));
+        writer.WriteNumber("peakFootprintMiB", Mebibytes(status.PeakFootprintBytes));
+        writer.WriteNumber("availableMiB", Mebibytes(status.Budget.AvailableBytes));
+        writer.WriteNumber("limitMiB", Mebibytes(status.Budget.LimitBytes));
+        writer.WriteString("thermal", NameOf(status.Thermal));
+        writer.WriteString("pressure", NameOf(status.Pressure));
+        writer.WriteBoolean("gameMode", status.Budget.GameModeLevelReached);
+    });
+
+    /// <summary>Marks the start or the end of a measurement of the frame rates.</summary>
+    /// <param name="seconds">The seconds since the session started.</param>
+    /// <param name="started">True at the start.</param>
+    public void Measurement(double seconds, bool started) => Line("measurement", writer =>
+    {
+        WriteSeconds(writer, seconds);
+        writer.WriteString("state", started ? "start" : "end");
+    });
+
+    /// <summary>Adds log lines of the host, up to the record's limits.</summary>
+    /// <param name="seconds">The seconds since the session started.</param>
+    /// <param name="entries">The lines.</param>
+    public void Log(double seconds, IReadOnlyList<HostLogEntry> entries)
+    {
+        ArgumentNullException.ThrowIfNull(entries);
+        foreach (var entry in entries)
+        {
+            if (_logLines >= MaxLogLines)
+            {
+                if (entry.Level < LogLevel.Warning || _logProblems >= MaxLogProblems)
+                {
+                    _logLeftOut++;
+                    continue;
+                }
+
+                _logProblems++;
+            }
+
+            _logLines++;
+            Line("log", writer =>
+            {
+                WriteSeconds(writer, seconds);
+                writer.WriteString("level", NameOf(entry.Level));
+                writer.WriteString("from", NameOf(entry.Source));
+                writer.WriteString("text", entry.Text);
+                if (entry.IsContinuation)
+                {
+                    writer.WriteBoolean("continuation", true);
+                }
+
+                if (entry.DroppedLines > 0)
+                {
+                    writer.WriteNumber("dropped", entry.DroppedLines);
+                }
+            });
+        }
+    }
+
+    /// <summary>Writes how the session ended and closes the record.</summary>
+    /// <param name="seconds">The seconds since the session started.</param>
+    /// <param name="reason">What the app told the user.</param>
+    /// <param name="exitCode">The exit code of the game's program, or null when it is unknown.</param>
+    public void End(double seconds, string reason, long? exitCode)
+    {
+        ArgumentNullException.ThrowIfNull(reason);
+        if (_ended)
+        {
+            return;
+        }
+
+        _ended = true;
+        Line("end", writer =>
+        {
+            WriteSeconds(writer, seconds);
+            writer.WriteString("reason", reason);
+            if (exitCode is { } code)
+            {
+                writer.WriteNumber("exitCode", code);
+            }
+
+            if (_logLeftOut > 0)
+            {
+                writer.WriteNumber("logLinesLeftOut", _logLeftOut);
+            }
+        });
+        Dispose();
+    }
+
+    /// <summary>Writes what was added to the file.</summary>
+    public void Flush()
+    {
+        if (_writer is null || _pending.Length == 0)
+        {
+            return;
+        }
+
+        try
+        {
+            _writer.Write(_pending.ToString());
+            _writer.Flush();
+            _pending.Clear();
+        }
+        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
+        {
+            _log.Write(LogLevel.Warning, LogSource, $"Writing the session record failed with {exception.GetType().Name}; it stops here.");
+            Close();
+        }
+    }
+
+    /// <inheritdoc/>
+    public void Dispose()
+    {
+        Flush();
+        Close();
+    }
+
+    private static ulong Mebibytes(ulong bytes) => bytes / (1024 * 1024);
+
+    private static string NameOf<T>(T value)
+        where T : struct, Enum =>
+        JsonNamingPolicy.CamelCase.ConvertName(value.ToString());
+
+    private static void WriteSeconds(Utf8JsonWriter writer, double seconds) =>
+        writer.WriteNumber("s", Math.Round(seconds, 3));
+
+    private void WriteHeader(SessionHeader header) => Line("session", writer =>
+    {
+        writer.WriteNumber("format", Format);
+        writer.WriteString("startedUtc", header.StartedUtc.UtcDateTime.ToString("yyyy-MM-dd'T'HH:mm:ss'Z'", System.Globalization.CultureInfo.InvariantCulture));
+        writer.WriteString("titleId", header.TitleId);
+        WriteOptional(writer, "gameBuild", header.GameBuild);
+        writer.WriteString("paneportVersion", header.PaneportVersion);
+        writer.WriteString("commit", header.Commit);
+        writer.WriteString("configuration", header.Configuration);
+        writer.WriteString("device", header.Device);
+        writer.WriteString("iosVersion", header.IosVersion);
+        writer.WriteString("iosBuild", header.IosBuild);
+        writer.WriteStartObject("entitlements");
+        foreach (var (name, value) in header.Entitlements)
+        {
+            if (value is { } known)
+            {
+                writer.WriteBoolean(name, known);
+            }
+            else
+            {
+                writer.WriteNull(name);
+            }
+        }
+
+        writer.WriteEndObject();
+        if (header.GameMode is { } gameMode)
+        {
+            writer.WriteBoolean("gameMode", gameMode);
+        }
+
+        if (header.MemoryLimitMiB is { } limit)
+        {
+            writer.WriteNumber("memoryLimitMiB", limit);
+        }
+
+        if (header.JitPoolMiB is { } pool)
+        {
+            writer.WriteNumber("jitPoolMiB", pool);
+        }
+
+        WriteOptional(writer, "locale", header.Locale);
+    });
+
+    private static void WriteOptional(Utf8JsonWriter writer, string name, string? value)
+    {
+        if (value is not null)
+        {
+            writer.WriteString(name, value);
+        }
+    }
+
+    private void Line(string type, Action<Utf8JsonWriter> members)
+    {
+        if (_writer is null)
+        {
+            return;
+        }
+
+        using var buffer = new MemoryStream();
+        using (var writer = new Utf8JsonWriter(buffer))
+        {
+            writer.WriteStartObject();
+            writer.WriteString("type", type);
+            members(writer);
+            writer.WriteEndObject();
+        }
+
+        _pending.Append(Encoding.UTF8.GetString(buffer.GetBuffer(), 0, (int)buffer.Length)).Append('\n');
+    }
+
+    private void Close()
+    {
+        var writer = _writer;
+        _writer = null;
+        _pending.Clear();
+        try
+        {
+            writer?.Dispose();
+        }
+        catch (IOException)
+        {
+            // The write that failed is already in the log.
+        }
+    }
+}

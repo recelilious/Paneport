@@ -1,0 +1,20 @@
+{
+  "schemaVersion": 1,
+  "id": {
+    "exeSha256": [
+      "0000000000000000000000000000000000000000000000000000000000000000"
+    ],
+    "slug": "session-config"
+  },
+  "name": "Session configuration case",
+  "executable": {
+    "path": "console.exe",
+    "workingDirectory": ".",
+    "arguments": [
+      "--session",
+      "two words",
+      "--flag=value"
+    ]
+  },
+  "architecture": "x86_64"
+}

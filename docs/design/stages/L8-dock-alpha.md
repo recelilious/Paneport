@@ -215,6 +215,7 @@ _No sessions yet._
 - S9.1.1 ([L9 brief](L9-first-release.md), M9.1 session log of 2026-11-19): every file that this stage adds to the bundle needs a rule in `eng/release/bundle-components.json`, or the `ios` job warns, and a rule for a new component needs its texts there, such as a fork's license files as `{ "repository": "external/..." }`, or the job fails; a new NuGet package of the app needs a row of `eng/license-map.json` and texts too. `licenses/` at the root of the bundle belongs to the notices generator (`docs/design/release-engineering.md` sections 1 and 5).
 - M9.1 ([L9 brief](L9-first-release.md), session log of 2026-11-23): the `release` job of `.github/workflows/release.yml` builds the main app with the steps of the `ios` job, the Wine runtime of M4.4 included since 2026-12-03. A stage that puts into the bundle files that a build step makes, such as the libraries of a fork or the Dock host, adds that step to both jobs in the same change. Both jobs run the full package scan on what ships: no debug symbols, no path of the job's checkout, no file of a kind that C-0009 section 4 excludes, and a reviewed entry in `eng/release/scan-allowlist.json` for every other hit (`docs/design/release-engineering.md` section 9).
 - M2.3 ([L2 brief](L2-phase-0-gates.md#m23-steamkit2-on-the-device), session log of 2026-11-21): Paneport.Steam signs in for a refresh token of the SteamClient platform type, and whether Valve's client accepts it is for this stage to confirm. The session's sign-off keeps the saved sign-in when the service does not delete it, a resume logs on again, and a logoff with `LoggedInElsewhere` ends the session without taking it back. Steam allows one session per logon ID and public address, so both clients signed in at once may need a logon ID of their own ([steam-service.md](../steam-service.md) sections 4, 5 and 14).
+- M6.5 ([L6 brief](L6-2d-game.md#m65-game-import-and-session-flow), session log of 2026-12-04): the launch flow is `GameSessionController` with its configuration in `GameSessionConfig`; it takes the Direct path only (`docs/design/session-flow.md` sections 3 and 4).
 
 **Session log.**
 
@@ -458,6 +459,10 @@ _No sessions yet._
 **Risks and fallbacks.** The CPU side (translation and JIT) is more likely than graphics to limit AAA frame rate on the device, so the per-title translator options and the render-scale and MetalFX settings are the main levers; the exact translator option keys are bounded by the schema allow-list and their concrete names are to be confirmed in this stage. MetalFX frame interpolation's GPU-family requirement is not established in the research; the baseline is spatial upscaling, and frame interpolation is used only if its availability is confirmed in this stage. A launcher-service title with no crash isolation can bring down the app if a helper faults; the helper policy from M8.1 refuses crash reporters and updaters, and a title that exceeds the memory budget is refused rather than started.
 
 **Hands over to.** The L8 integration session and its phase 4 gate, and L9 (the first release).
+
+**Notes from earlier stages.**
+
+- M6.5 ([L6 brief](L6-2d-game.md#m65-game-import-and-session-flow), session log of 2026-12-04): the session record, its export and `tools/SessionMetrics.cs` give the median, the 1% low, the peak footprint and the thermal states (`docs/design/session-flow.md` sections 7 to 9).
 
 **Session log.**
 

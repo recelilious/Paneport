@@ -7,6 +7,7 @@ using Paneport.Core.Jit;
 using Paneport.Core.Library;
 using Paneport.Core.Logging;
 using Paneport.Core.Security;
+using Paneport.Core.Sessions;
 using Paneport.Core.Settings;
 using Paneport.Core.Steam;
 
@@ -80,4 +81,9 @@ public sealed class AppServices
 
     /// <summary>Gets the JIT flow, which the JIT setup page and the Settings page follow.</summary>
     public JitFlow Jit { get; }
+
+    /// <summary>
+    /// Gets what imports and runs games, or null in a head or a test that has none.
+    /// </summary>
+    public GameServices? Games { get; init; }
 }

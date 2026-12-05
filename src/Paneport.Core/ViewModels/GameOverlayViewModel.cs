@@ -1,0 +1,216 @@
+// SPDX-FileCopyrightText: 2026 recelilious and the Paneport contributors
+// SPDX-License-Identifier: MIT
+
+using System.ComponentModel;
+using System.Globalization;
+using CommunityToolkit.Mvvm.ComponentModel;
+using CommunityToolkit.Mvvm.Input;
+using Paneport.Core.Diagnostics;
+using Paneport.Core.Display;
+using Paneport.Core.Input;
+using Paneport.Core.Sessions;
+
+namespace Paneport.Core.ViewModels;
+
+/// <summary>
+/// The overlay over a running game: the button of the in-game menu, the menu and the performance HUD
+/// (docs/design/session-flow.md sections 5 and 6). While the menu is open, the input is held back
+/// from the game; the game itself keeps running.
+/// </summary>
+public sealed partial class GameOverlayViewModel : ObservableObject, IDisposable
+{
+    private readonly GameSessionController _controller;
+    private readonly SessionMonitor _monitor;
+    private readonly IGameInput _input;
+
+    /// <summary>Creates the overlay of one session screen.</summary>
+    /// <param name="controller">The launch flow.</param>
+    /// <param name="monitor">The session's readings.</param>
+    /// <param name="input">The input that goes to the game.</param>
+    public GameOverlayViewModel(GameSessionController controller, SessionMonitor monitor, IGameInput input)
+    {
+        ArgumentNullException.ThrowIfNull(controller);
+        ArgumentNullException.ThrowIfNull(monitor);
+        ArgumentNullException.ThrowIfNull(input);
+        _controller = controller;
+        _monitor = monitor;
+        _input = input;
+        _controller.PropertyChanged += OnControllerChanged;
+        _monitor.Updated += OnMonitorUpdated;
+        _input.MenuRequested += OnMenuRequested;
+        ShowPhase();
+        ShowReadings();
+    }
+
+    /// <summary>Gets whether the menu is open.</summary>
+    [ObservableProperty]
+    public partial bool IsMenuOpen { get; private set; }
+
+    /// <summary>Gets whether the performance HUD is shown.</summary>
+    [ObservableProperty]
+    public partial bool IsHudShown { get; private set; }
+
+    /// <summary>Gets whether the game runs, so that the menu can be opened.</summary>
+    [ObservableProperty]
+    public partial bool IsRunning { get; private set; }
+
+    /// <summary>Gets what happens while the game does not run, or an empty text.</summary>
+    [ObservableProperty]
+    public partial string StatusText { get; private set; } = string.Empty;
+
+    /// <summary>Gets the lines of the performance HUD.</summary>
+    [ObservableProperty]
+    public partial string HudText { get; private set; } = string.Empty;
+
+    /// <summary>Gets the label of the measurement's button.</summary>
+    [ObservableProperty]
+    public partial string MeasurementButtonText { get; private set; } = string.Empty;
+
+    /// <summary>Gets the label of the HUD's button.</summary>
+    public string HudButtonText => IsHudShown ? "Hide the performance HUD" : "Show the performance HUD";
+
+    /// <summary>Gets whether there is an on-screen gamepad to show.</summary>
+    public bool HasGamepad => _input.HasOnScreenGamepad;
+
+    /// <summary>Gets the label of the gamepad's button.</summary>
+    public string GamepadButtonText =>
+        _input.ShowsOnScreenGamepad ? "Hide the on-screen gamepad" : "Show the on-screen gamepad";
+
+    /// <inheritdoc/>
+    public void Dispose()
+    {
+        _controller.PropertyChanged -= OnControllerChanged;
+        _monitor.Updated -= OnMonitorUpdated;
+        _input.MenuRequested -= OnMenuRequested;
+        Close();
+    }
+
+    [RelayCommand]
+    private void OpenMenu()
+    {
+        if (!IsRunning)
+        {
+            return;
+        }
+
+        _input.IsBlocked = true;
+        IsMenuOpen = true;
+        ShowReadings();
+    }
+
+    [RelayCommand]
+    private void Resume() => Close();
+
+    [RelayCommand]
+    private void Quit()
+    {
+        Close();
+        _controller.Quit();
+    }
+
+    [RelayCommand]
+    private void ToggleHud()
+    {
+        IsHudShown = !IsHudShown;
+        OnPropertyChanged(nameof(HudButtonText));
+        ShowReadings();
+    }
+
+    [RelayCommand]
+    private void ToggleGamepad()
+    {
+        if (_input.HasOnScreenGamepad)
+        {
+            _input.ShowsOnScreenGamepad = !_input.ShowsOnScreenGamepad;
+            OnPropertyChanged(nameof(GamepadButtonText));
+        }
+    }
+
+    [RelayCommand]
+    private void ToggleMeasurement()
+    {
+        if (_monitor.IsMeasuring)
+        {
+            _monitor.StopMeasurement();
+        }
+        else
+        {
+            _monitor.StartMeasurement();
+            Close();
+        }
+    }
+
+    private void Close()
+    {
+        IsMenuOpen = false;
+        _input.IsBlocked = false;
+    }
+
+    private void OnMenuRequested(object? sender, EventArgs e) => OpenMenu();
+
+    private void OnControllerChanged(object? sender, PropertyChangedEventArgs change)
+    {
+        if (change.PropertyName == nameof(GameSessionController.Phase))
+        {
+            ShowPhase();
+        }
+    }
+
+    private void OnMonitorUpdated(object? sender, EventArgs e) => ShowReadings();
+
+    private void ShowPhase()
+    {
+        IsRunning = _controller.Phase == GameLaunchPhase.Running;
+        StatusText = _controller.Phase is GameLaunchPhase.Starting or GameLaunchPhase.Launching or GameLaunchPhase.Stopping
+            ? _controller.Message
+            : string.Empty;
+        if (!IsRunning && IsMenuOpen)
+        {
+            Close();
+        }
+    }
+
+    // The texts change only when the monitor reads, which is at most twice a second.
+    private void ShowReadings()
+    {
+        MeasurementButtonText = _monitor.IsMeasuring
+            ? $"Stop the measurement ({Clock(_monitor.MeasurementElapsed)} of {Clock(SessionMonitor.MeasurementSpan)})"
+            : "Start the 10-minute measurement";
+        if (!IsHudShown)
+        {
+            HudText = string.Empty;
+            return;
+        }
+
+        var lines = new List<string> { "Now: " + Rates(_monitor.Recent) };
+        if (_monitor.Measurement is { } measured)
+        {
+            var length = _monitor.IsMeasuring ? "so far " : "over ";
+            lines.Add($"Measured {length}{Clock(_monitor.MeasurementElapsed)}: {Rates(measured)}");
+        }
+
+        if (_monitor.Memory is { } memory)
+        {
+            lines.Add(string.Create(
+                CultureInfo.InvariantCulture,
+                $"Memory: {Megabytes(memory.Budget.FootprintBytes)} of {Megabytes(memory.Budget.LimitBytes)} MB"));
+            lines.Add($"Game Mode: {(memory.Budget.GameModeLevelReached ? "on" : "off")}; thermal: {memory.Thermal.ToString().ToLowerInvariant()}");
+        }
+        else
+        {
+            lines.Add("Memory: not read");
+        }
+
+        HudText = string.Join('\n', lines);
+    }
+
+    private static string Rates(GameFrameRates rates) => rates.Frames == 0
+        ? "no frames reported"
+        : string.Create(
+            CultureInfo.InvariantCulture,
+            $"{rates.MedianFramesPerSecond:0.0} fps, 1% low {rates.LowOnePercentFramesPerSecond:0.0}");
+
+    private static string Clock(TimeSpan time) => time.ToString(@"m\:ss", CultureInfo.InvariantCulture);
+
+    private static ulong Megabytes(ulong bytes) => bytes / MemoryLimitCheck.BytesPerMegabyte;
+}

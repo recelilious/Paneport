@@ -1,0 +1,71 @@
+<!--
+SPDX-FileCopyrightText: 2026 recelilious and the Paneport contributors
+SPDX-License-Identifier: MIT
+-->
+<!--
+The overlay over a running game. The root has no background, so a touch that hits none of its
+controls goes to the game view (docs/design/game-view-and-overlay.md section 6). Nothing here
+animates: an overlay that does competes with the game for the GPU.
+-->
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:vm="using:Paneport.Core.ViewModels"
+             x:Class="Paneport.UI.Views.GameOverlayView"
+             x:DataType="vm:GameOverlayViewModel">
+  <Panel>
+    <Border x:Name="Hud"
+            HorizontalAlignment="Left"
+            VerticalAlignment="Top"
+            Margin="48,8,8,8"
+            Padding="8,4"
+            CornerRadius="4"
+            Background="#B0000000"
+            IsHitTestVisible="False"
+            IsVisible="{Binding IsHudShown}">
+      <TextBlock x:Name="HudText" Classes="timeline" Foreground="White" Text="{Binding HudText}" />
+    </Border>
+
+    <Border HorizontalAlignment="Center"
+            VerticalAlignment="Center"
+            Padding="16,8"
+            CornerRadius="4"
+            Background="#B0000000"
+            IsHitTestVisible="False"
+            IsVisible="{Binding StatusText, Converter={x:Static StringConverters.IsNotNullOrEmpty}}">
+      <TextBlock x:Name="Status" Foreground="White" Text="{Binding StatusText}" />
+    </Border>
+
+    <Button x:Name="MenuButton"
+            HorizontalAlignment="Right"
+            VerticalAlignment="Top"
+            Margin="8,8,48,8"
+            Background="#80000000"
+            Foreground="White"
+            Content="Menu"
+            Command="{Binding OpenMenuCommand}"
+            IsVisible="{Binding IsRunning}" />
+
+    <!-- The whole screen takes the touches while the menu is open, so that none reaches the game. -->
+    <Border x:Name="MenuScreen" Background="#80000000" IsVisible="{Binding IsMenuOpen}">
+      <Border HorizontalAlignment="Center"
+              VerticalAlignment="Center"
+              Padding="16"
+              CornerRadius="8"
+              Background="{DynamicResource SystemRegionBrush}">
+        <ScrollViewer>
+          <StackPanel MinWidth="280" Spacing="8">
+            <Button x:Name="Resume" Classes="title" Content="Resume" Command="{Binding ResumeCommand}" />
+            <Button x:Name="HudToggle" Classes="title" Content="{Binding HudButtonText}" Command="{Binding ToggleHudCommand}" />
+            <Button x:Name="GamepadToggle"
+                    Classes="title"
+                    Content="{Binding GamepadButtonText}"
+                    Command="{Binding ToggleGamepadCommand}"
+                    IsEnabled="{Binding HasGamepad}" />
+            <Button x:Name="Measurement" Classes="title" Content="{Binding MeasurementButtonText}" Command="{Binding ToggleMeasurementCommand}" />
+            <Button x:Name="Quit" Classes="title" Content="Quit game" Command="{Binding QuitCommand}" />
+          </StackPanel>
+        </ScrollViewer>
+      </Border>
+    </Border>
+  </Panel>
+</UserControl>

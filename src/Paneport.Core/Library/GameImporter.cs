@@ -1,0 +1,626 @@
+// SPDX-FileCopyrightText: 2026 recelilious and the Paneport contributors
+// SPDX-License-Identifier: MIT
+
+using System.Globalization;
+using System.Security.Cryptography;
+using System.Text;
+using Paneport.Core.Classification;
+using Paneport.Core.Compat;
+using Paneport.Core.Logging;
+using Paneport.Core.Storage;
+
+namespace Paneport.Core.Library;
+
+/// <summary>
+/// Brings a game that the user has as a folder of files into the library, classifies it, and removes
+/// it again (stage M6.5; docs/design/session-flow.md section 2). It never changes a file of a game.
+/// </summary>
+/// <remarks>
+/// <para>
+/// A folder inside the app container is moved; one from elsewhere, or one that holds a link, is
+/// copied into a staging folder of the library, which takes the game's place only once the copy and
+/// its device entry are done, so that a cancelled or failed import leaves nothing behind. A copy
+/// leaves links out: the classifier does not follow them, and Wine would.
+/// </para>
+/// <para>
+/// Each game's files lie in the library folder under the title's identity, and its device entry holds
+/// the computed classification with the SHA-256 of the main program. Everything here runs one
+/// operation at a time, on worker threads.
+/// </para>
+/// </remarks>
+public sealed class GameImporter : IDisposable
+{
+    /// <summary>The free space that an import leaves besides the copy.</summary>
+    public const long SpaceMargin = 256L * 1024 * 1024;
+
+    private const string LogSource = nameof(GameImporter);
+    private const string StagingPrefix = ".staging-";
+    private const int BufferSize = 1024 * 1024;
+
+    private readonly string _containerRoot;
+    private readonly string _libraryFolder;
+    private readonly StorageBootstrap _storage;
+    private readonly CompatDatabase _compat;
+    private readonly Func<string, long?> _freeBytes;
+    private readonly ILog _log;
+    private readonly SemaphoreSlim _gate = new(1, 1);
+
+    /// <summary>Creates the importer.</summary>
+    /// <param name="containerRoot">The app container's root folder.</param>
+    /// <param name="storage">The storage layout, whose library mark is renewed after an import.</param>
+    /// <param name="compat">The compatibility database.</param>
+    /// <param name="freeBytes">The free space of the volume that holds a path, or null when unknown.</param>
+    /// <param name="log">The log. No path or file name is written to it.</param>
+    public GameImporter(
+        string containerRoot, StorageBootstrap storage, CompatDatabase compat, Func<string, long?> freeBytes, ILog log)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(containerRoot);
+        ArgumentNullException.ThrowIfNull(storage);
+        ArgumentNullException.ThrowIfNull(compat);
+        ArgumentNullException.ThrowIfNull(freeBytes);
+        ArgumentNullException.ThrowIfNull(log);
+        _containerRoot = Path.GetFullPath(containerRoot);
+        _libraryFolder = StorageLayout.PathOf(_containerRoot, StorageLayout.Library);
+        _storage = storage;
+        _compat = compat;
+        _freeBytes = freeBytes;
+        _log = log;
+    }
+
+    /// <summary>Gets the folder that the user fills through the Files app.</summary>
+    public string ImportFolder => StorageLayout.PathOf(_containerRoot, StorageLayout.Import);
+
+    /// <summary>Gets the folder of a title's files, which may not exist.</summary>
+    /// <param name="id">A local title's identity.</param>
+    /// <returns>The folder's full path.</returns>
+    public string InstallFolderOf(TitleId id)
+    {
+        CheckLocal(id);
+        return Path.Combine(_libraryFolder, id.ToString());
+    }
+
+    /// <summary>Lists the folders in the Import folder, by name.</summary>
+    /// <returns>The folders' full paths.</returns>
+    public IReadOnlyList<string> ImportableFolders() =>
+        Directory.Exists(ImportFolder)
+            ? [.. new DirectoryInfo(ImportFolder).EnumerateDirectories()
+                .Where(folder => (folder.Attributes & FileAttributes.ReparsePoint) == 0)
+                .Where(folder => !folder.Name.StartsWith('.'))
+                .Select(folder => folder.FullName)
+                .Order(StringComparer.OrdinalIgnoreCase)]
+            : [];
+
+    /// <summary>Looks at a folder that the user chose, without changing anything.</summary>
+    /// <param name="sourceFolder">The folder's full path.</param>
+    /// <param name="cancellationToken">Cancels the look.</param>
+    /// <returns>What the import would do.</returns>
+    /// <exception cref="ImportException">The folder cannot be imported; the message says why.</exception>
+    public Task<ImportCandidate> InspectAsync(string sourceFolder, CancellationToken cancellationToken)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(sourceFolder);
+        return RunAsync(
+            () => InspectCoreAsync(Path.GetFullPath(sourceFolder), cancellationToken),
+            cancellationToken);
+    }
+
+    /// <summary>Imports a folder as a title.</summary>
+    /// <param name="candidate">What <see cref="InspectAsync"/> found.</param>
+    /// <param name="program">The main program, one of the candidate's <see cref="ImportCandidate.Programs"/>.</param>
+    /// <param name="name">The title's name.</param>
+    /// <param name="progress">Receives the progress of a copy.</param>
+    /// <param name="cancellationToken">Cancels the import, which then leaves nothing behind.</param>
+    /// <returns>The new title's identity.</returns>
+    /// <exception cref="ImportException">The import failed; the message says why.</exception>
+    public Task<TitleId> ImportAsync(
+        ImportCandidate candidate,
+        string program,
+        string name,
+        IProgress<ImportProgress>? progress,
+        CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(candidate);
+        ArgumentNullException.ThrowIfNull(program);
+        ArgumentNullException.ThrowIfNull(name);
+        if (!candidate.Programs.Contains(program, StringComparer.Ordinal))
+        {
+            throw new ArgumentException("The program is not one of the candidate's.", nameof(program));
+        }
+
+        return RunAsync(
+            () => ImportCoreAsync(candidate, program, name.Trim(), progress, cancellationToken),
+            cancellationToken);
+    }
+
+    /// <summary>Removes a title: its files and its device entry.</summary>
+    /// <param name="id">A local title's identity.</param>
+    /// <param name="cancellationToken">Cancels the removal before it starts.</param>
+    /// <returns>A task that completes once the title is gone.</returns>
+    /// <exception cref="ImportException">The files could not be removed.</exception>
+    public Task RemoveAsync(TitleId id, CancellationToken cancellationToken)
+    {
+        CheckLocal(id);
+        return RunAsync(
+            async () =>
+            {
+                // The files go first: a removal that stops in between leaves a title that shows as
+                // not installed, which can be removed again.
+                var folder = InstallFolderOf(id);
+                if (Directory.Exists(folder))
+                {
+                    Directory.Delete(folder, recursive: true);
+                }
+
+                await _compat.Device.DeleteAsync(id, cancellationToken).ConfigureAwait(false);
+                _log.Write(LogLevel.Information, LogSource, "Removed an imported title.");
+                return true;
+            },
+            cancellationToken);
+    }
+
+    /// <summary>
+    /// Classifies a title's files again and writes the result to its device entry, as before each
+    /// launch. The program's hash is taken anew, and a declaration of <c>ceg</c> stays only while
+    /// the main program is the same file, whatever else the classification finds.
+    /// </summary>
+    /// <param name="id">A local title's identity.</param>
+    /// <param name="cancellationToken">Cancels the classification.</param>
+    /// <returns>What the classifier found.</returns>
+    /// <exception cref="ImportException">The title's files or entry cannot be read.</exception>
+    public Task<ClassificationResult> RefreshAsync(TitleId id, CancellationToken cancellationToken)
+    {
+        CheckLocal(id);
+        return RunAsync(() => RefreshCoreAsync(id, cancellationToken), cancellationToken);
+    }
+
+    /// <summary>
+    /// Records or takes back the user's declaration that a local title carries no Steam CEG (C-0007
+    /// section 5), for the program as it is now. It opens nothing where a marker is set.
+    /// </summary>
+    /// <param name="id">A local title's identity.</param>
+    /// <param name="declared">True to declare; false to take the declaration back.</param>
+    /// <param name="cancellationToken">Cancels the change.</param>
+    /// <returns>A task that completes once the entry is saved.</returns>
+    /// <exception cref="ImportException">
+    /// A marker is set, so the declaration is refused, or the entry cannot be read or written.
+    /// </exception>
+    public Task DeclareNoCegAsync(TitleId id, bool declared, CancellationToken cancellationToken)
+    {
+        CheckLocal(id);
+        return RunAsync(
+            async () =>
+            {
+                var found = await RefreshCoreAsync(id, cancellationToken).ConfigureAwait(false);
+                if (declared && (found.Drm.SteamApi != false || found.Drm.SteamStub != false))
+                {
+                    throw new ImportException("A Steam marker was found, so this game does not start.");
+                }
+
+                var ceg = declared ? CegStatus.No : CegStatus.Unknown;
+                await _compat.Device.UpdateAsync(
+                    id,
+                    entry => entry is null ? null : entry with { Drm = found.Drm with { Ceg = ceg } },
+                    cancellationToken).ConfigureAwait(false);
+                _log.Write(
+                    LogLevel.Information,
+                    LogSource,
+                    declared ? "The user declared a title free of CEG." : "The user took a CEG declaration back.");
+                return true;
+            },
+            cancellationToken);
+    }
+
+    /// <summary>Releases the importer's lock.</summary>
+    public void Dispose() => _gate.Dispose();
+
+    // Makes a slug of C-0008 section 1 from a name: lowercase ASCII letters and digits, joined by
+    // single hyphens, with the other characters as boundaries.
+    internal static string SlugOf(string name)
+    {
+        var slug = new StringBuilder();
+        var boundary = false;
+        foreach (var character in name.Normalize(NormalizationForm.FormD))
+        {
+            if (char.IsAsciiLetterOrDigit(character))
+            {
+                if (boundary && slug.Length > 0)
+                {
+                    slug.Append('-');
+                }
+
+                boundary = false;
+                slug.Append(char.ToLowerInvariant(character));
+            }
+            else if (CharUnicodeInfo.GetUnicodeCategory(character) != UnicodeCategory.NonSpacingMark)
+            {
+                boundary = true;
+            }
+        }
+
+        var text = slug.Length > TitleId.MaxSlugLength ? slug.ToString(0, TitleId.MaxSlugLength) : slug.ToString();
+        text = text.TrimEnd('-');
+        return text.Length == 0 ? "game" : text;
+    }
+
+    // Runs one operation at a time on a worker thread, and turns the exceptions of the file system,
+    // whose messages can hold local paths, into an ImportException that names only their type.
+    private async Task<T> RunAsync<T>(Func<Task<T>> operation, CancellationToken cancellationToken)
+    {
+        await _gate.WaitAsync(cancellationToken).ConfigureAwait(false);
+        try
+        {
+            return await Task.Run(operation, cancellationToken).ConfigureAwait(false);
+        }
+        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
+        {
+            _log.Write(LogLevel.Error, LogSource, $"A file operation failed with {exception.GetType().Name}.");
+            throw new ImportException($"The files could not be read or written ({exception.GetType().Name}).", exception);
+        }
+        finally
+        {
+            _gate.Release();
+        }
+    }
+
+    private async Task<ImportCandidate> InspectCoreAsync(string source, CancellationToken cancellationToken)
+    {
+        if (!Directory.Exists(source))
+        {
+            throw new ImportException("The folder is not there any more.");
+        }
+
+        var inside = IsBelow(source, _containerRoot);
+        var documents = Path.Combine(_containerRoot, "Documents");
+        if (IsBelow(_containerRoot, source) || SamePath(source, _containerRoot)
+            || (inside && (!IsBelow(source, documents) || SamePath(source, ImportFolder))))
+        {
+            throw new ImportException("Choose the folder of one game, such as a folder inside Documents/Import.");
+        }
+
+        var programs = new List<string>();
+        long total = 0;
+        foreach (var file in FilesOf(source))
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            total += file.Length;
+            var relative = Relative(source, file.FullName);
+            if (file.Name.EndsWith(".exe", StringComparison.OrdinalIgnoreCase) && TitleEntryRules.IsRelativePath(relative))
+            {
+                programs.Add(relative);
+            }
+        }
+
+        if (programs.Count == 0)
+        {
+            throw new ImportException("The folder holds no Windows program (.exe).");
+        }
+
+        programs.Sort((left, right) =>
+        {
+            var depth = left.Count(character => character == '/').CompareTo(right.Count(character => character == '/'));
+            return depth != 0 ? depth : StringComparer.OrdinalIgnoreCase.Compare(left, right);
+        });
+
+        var match = await MatchAsync(source, programs, cancellationToken).ConfigureAwait(false);
+        var name = match?.Name ?? Path.GetFileName(Path.TrimEndingDirectorySeparator(source));
+        var moves = inside && !HoldsLink(source, cancellationToken);
+        return new ImportCandidate(source, name, programs, total, _freeBytes(_containerRoot), moves, match);
+    }
+
+    // The reviewed local title whose exeSha256 values list one of the folder's programs.
+    private async Task<ReviewedMatch?> MatchAsync(
+        string source, IReadOnlyList<string> programs, CancellationToken cancellationToken)
+    {
+        var reviewed = (await _compat.Bundled.LoadAllAsync(cancellationToken).ConfigureAwait(false))
+            .Select(file => file.Result.Entry)
+            .Where(entry => entry?.Id.ExeSha256 is { Count: > 0 } && entry.Id.SteamAppId is null)
+            .Select(entry => entry!)
+            .ToList();
+        if (reviewed.Count == 0)
+        {
+            return null;
+        }
+
+        var found = new List<(TitleEntry Entry, string Program)>();
+        foreach (var program in programs)
+        {
+            var hash = await HashAsync(Path.Combine(source, program), cancellationToken).ConfigureAwait(false);
+            found.AddRange(reviewed.Where(entry => entry.Id.ExeSha256!.Contains(hash)).Select(entry => (entry, program)));
+        }
+
+        if (found.Count == 0)
+        {
+            return null;
+        }
+
+        // The entry's own program wins over another file with a listed hash.
+        var best = found.FirstOrDefault(pair => pair.Entry.Executable?.Path == pair.Program);
+        var (matched, path) = best.Entry is null ? found[0] : best;
+        return new ReviewedMatch(matched.Id.ToTitleId(), matched.Name, path);
+    }
+
+    private async Task<TitleId> ImportCoreAsync(
+        ImportCandidate candidate,
+        string program,
+        string name,
+        IProgress<ImportProgress>? progress,
+        CancellationToken cancellationToken)
+    {
+        if (name.Length == 0)
+        {
+            throw new ImportException("Give the game a name.");
+        }
+
+        if (candidate.LacksSpace)
+        {
+            throw new ImportException("There is not enough free space to copy the game.");
+        }
+
+        var id = await ChooseIdAsync(candidate, program, name, cancellationToken).ConfigureAwait(false);
+        var target = InstallFolderOf(id);
+        var staging = Path.Combine(_libraryFolder, StagingPrefix + id);
+        Directory.CreateDirectory(_libraryFolder);
+        DeleteStaging();
+        var saved = false;
+        try
+        {
+            var folder = candidate.SourceFolder;
+            if (!candidate.Moves || HoldsLink(folder, cancellationToken))
+            {
+                await CopyAsync(candidate, staging, progress, cancellationToken).ConfigureAwait(false);
+                folder = staging;
+            }
+
+            // The files are classified where they are before a move, so that a failure moves nothing.
+            var classified = FolderClassifier.Classify(folder, program, cancellationToken);
+            var hash = await HashAsync(Path.Combine(folder, program), cancellationToken).ConfigureAwait(false);
+            var entry = new TitleEntry
+            {
+                Id = new TitleEntryId { Slug = id.Slug!, ExeSha256 = [hash] },
+                Name = name,
+                Executable = new ExecutableSpec { Path = program },
+                Architecture = ArchitectureOf(classified.Machine),
+                Drm = classified.Drm,
+            };
+            cancellationToken.ThrowIfCancellationRequested();
+
+            // The entry comes first: a move that stops in between leaves the user's files where they
+            // were and a title that shows as not installed.
+            await _compat.Device.SaveAsync(entry, cancellationToken).ConfigureAwait(false);
+            saved = true;
+            Directory.Move(folder, target);
+            _storage.MarkAgain(StorageLayout.Library);
+            Report(classified);
+            return id;
+        }
+        catch
+        {
+            if (saved)
+            {
+                await _compat.Device.DeleteAsync(id, CancellationToken.None).ConfigureAwait(false);
+            }
+
+            DeleteStaging();
+            throw;
+        }
+    }
+
+    private async Task<ClassificationResult> RefreshCoreAsync(TitleId id, CancellationToken cancellationToken)
+    {
+        var loaded = await _compat.Device.LoadAsync(id, cancellationToken).ConfigureAwait(false);
+        var folder = InstallFolderOf(id);
+        if (loaded.Entry is not { Executable.Path: { } program } old || !Directory.Exists(folder)
+            || !File.Exists(Path.Combine(folder, program)))
+        {
+            throw new ImportException("The game's files or its record are missing. Remove it and import it again.");
+        }
+
+        var classified = FolderClassifier.Classify(folder, program, cancellationToken);
+        var hash = await HashAsync(Path.Combine(folder, program), cancellationToken).ConfigureAwait(false);
+        var same = old.Id.ExeSha256 is { Count: 1 } hashes && hashes[0] == hash;
+        var declared = same && old.Drm?.Ceg == CegStatus.No;
+        var drm = classified.Drm with { Ceg = declared ? CegStatus.No : CegStatus.Unknown };
+        await _compat.Device.UpdateAsync(
+            id,
+            entry => entry is null
+                ? null
+                : entry with
+                {
+                    Id = entry.Id with { ExeSha256 = [hash] },
+                    Architecture = ArchitectureOf(classified.Machine),
+                    Drm = drm,
+                },
+            cancellationToken).ConfigureAwait(false);
+        Report(classified);
+        return classified;
+    }
+
+    // The reviewed entry's identity when its program is chosen; otherwise a slug from the name that
+    // no reviewed entry, device entry or folder has.
+    private async Task<TitleId> ChooseIdAsync(
+        ImportCandidate candidate, string program, string name, CancellationToken cancellationToken)
+    {
+        if (candidate.Match is { } match && match.Program == program)
+        {
+            if (await IsTakenAsync(match.Id, bundled: false, cancellationToken).ConfigureAwait(false))
+            {
+                throw new ImportException("This game is already in the library.");
+            }
+
+            return match.Id;
+        }
+
+        var slug = SlugOf(name);
+        for (var number = 1; ; number++)
+        {
+            var suffix = number == 1 ? string.Empty : "-" + number.ToString(CultureInfo.InvariantCulture);
+            var stem = slug.Length + suffix.Length > TitleId.MaxSlugLength
+                ? slug[..(TitleId.MaxSlugLength - suffix.Length)].TrimEnd('-')
+                : slug;
+            var id = TitleId.Local(stem + suffix);
+            if (!await IsTakenAsync(id, bundled: true, cancellationToken).ConfigureAwait(false))
+            {
+                return id;
+            }
+        }
+    }
+
+    private async Task<bool> IsTakenAsync(TitleId id, bool bundled, CancellationToken cancellationToken)
+    {
+        if (Directory.Exists(InstallFolderOf(id)))
+        {
+            return true;
+        }
+
+        var device = await _compat.Device.LoadAsync(id, cancellationToken).ConfigureAwait(false);
+        if (device.Status != TitleEntryStatus.Missing)
+        {
+            return true;
+        }
+
+        return bundled
+            && (await _compat.Bundled.LoadAsync(id, cancellationToken).ConfigureAwait(false)).Status
+                != TitleEntryStatus.Missing;
+    }
+
+    // A staging folder holds only a copy, so one that a stopped import left behind can go.
+    private void DeleteStaging()
+    {
+        if (!Directory.Exists(_libraryFolder))
+        {
+            return;
+        }
+
+        foreach (var folder in Directory.EnumerateDirectories(_libraryFolder, StagingPrefix + "*").ToList())
+        {
+            try
+            {
+                Directory.Delete(folder, recursive: true);
+            }
+            catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
+            {
+                _log.Write(LogLevel.Warning, LogSource, $"A staging folder stays: {exception.GetType().Name}.");
+            }
+        }
+    }
+
+    private static async Task CopyAsync(
+        ImportCandidate candidate,
+        string staging,
+        IProgress<ImportProgress>? progress,
+        CancellationToken cancellationToken)
+    {
+        var buffer = new byte[BufferSize];
+        long copied = 0;
+        Directory.CreateDirectory(staging);
+        foreach (var file in FilesOf(candidate.SourceFolder))
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            var target = Path.Combine(staging, Relative(candidate.SourceFolder, file.FullName));
+            Directory.CreateDirectory(Path.GetDirectoryName(target)!);
+            var source = new FileStream(file.FullName, FileMode.Open, FileAccess.Read, FileShare.Read);
+            await using (source.ConfigureAwait(false))
+            {
+                var destination = new FileStream(target, FileMode.CreateNew, FileAccess.Write, FileShare.None);
+                await using (destination.ConfigureAwait(false))
+                {
+                    int read;
+                    while ((read = await source.ReadAsync(buffer, cancellationToken).ConfigureAwait(false)) > 0)
+                    {
+                        await destination.WriteAsync(buffer.AsMemory(0, read), cancellationToken).ConfigureAwait(false);
+                        copied += read;
+                        progress?.Report(new ImportProgress(copied, Math.Max(candidate.TotalBytes, copied)));
+                    }
+                }
+            }
+        }
+    }
+
+    // Whether the folder is a link or holds one anywhere, so that a move would bring it into the
+    // library. No link is followed.
+    private static bool HoldsLink(string folder, CancellationToken cancellationToken)
+    {
+        var pending = new Stack<DirectoryInfo>();
+        pending.Push(new DirectoryInfo(folder));
+        var everything = new EnumerationOptions { AttributesToSkip = 0, IgnoreInaccessible = false };
+        if (IsLink(pending.Peek()))
+        {
+            return true;
+        }
+
+        while (pending.TryPop(out var directory))
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            foreach (var entry in directory.EnumerateFileSystemInfos("*", everything))
+            {
+                if (IsLink(entry))
+                {
+                    return true;
+                }
+
+                if (entry is DirectoryInfo child)
+                {
+                    pending.Push(child);
+                }
+            }
+        }
+
+        return false;
+    }
+
+    private static bool IsLink(FileSystemInfo entry) => (entry.Attributes & FileAttributes.ReparsePoint) != 0;
+
+    // The files of a folder. Links are left out: what they point at is not part of the game.
+    private static IEnumerable<FileInfo> FilesOf(string folder) =>
+        new DirectoryInfo(folder).EnumerateFiles("*", new EnumerationOptions
+        {
+            RecurseSubdirectories = true,
+            AttributesToSkip = FileAttributes.ReparsePoint,
+            IgnoreInaccessible = false,
+        });
+
+    private static async Task<string> HashAsync(string file, CancellationToken cancellationToken)
+    {
+        var stream = new FileStream(file, FileMode.Open, FileAccess.Read, FileShare.Read);
+        await using (stream.ConfigureAwait(false))
+        {
+            return Convert.ToHexStringLower(
+                await SHA256.HashDataAsync(stream, cancellationToken).ConfigureAwait(false));
+        }
+    }
+
+    private void Report(ClassificationResult classified) =>
+        _log.Write(
+            LogLevel.Information,
+            LogSource,
+            "Classified a title: "
+            + (classified.Findings.Count == 0
+                ? "no marker."
+                : string.Join(", ", classified.Findings.Select(finding => finding.Reason).Distinct()) + "."));
+
+    private static TitleArchitecture? ArchitectureOf(PeMachine? machine) => machine switch
+    {
+        PeMachine.Amd64 => TitleArchitecture.X64,
+        PeMachine.I386 => TitleArchitecture.X86,
+        _ => null,
+    };
+
+    private static string Relative(string folder, string file) =>
+        Path.GetRelativePath(folder, file).Replace(Path.DirectorySeparatorChar, '/');
+
+    private static bool SamePath(string left, string right) =>
+        string.Equals(
+            Path.TrimEndingDirectorySeparator(left), Path.TrimEndingDirectorySeparator(right), StringComparison.Ordinal);
+
+    private static bool IsBelow(string path, string folder) =>
+        Path.TrimEndingDirectorySeparator(path).StartsWith(
+            Path.TrimEndingDirectorySeparator(folder) + Path.DirectorySeparatorChar, StringComparison.Ordinal);
+
+    private static void CheckLocal(TitleId id)
+    {
+        ArgumentNullException.ThrowIfNull(id);
+        if (id.Source != TitleSource.Local)
+        {
+            throw new ArgumentException("Only a local title is imported.", nameof(id));
+        }
+    }
+}

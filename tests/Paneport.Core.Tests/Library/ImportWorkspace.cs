@@ -1,0 +1,115 @@
+// SPDX-FileCopyrightText: 2026 recelilious and the Paneport contributors
+// SPDX-License-Identifier: MIT
+
+using System.Diagnostics;
+using Paneport.Core.Compat;
+using Paneport.Core.Library;
+using Paneport.Core.Storage;
+using Paneport.Core.Tests.Compat;
+using Paneport.Tests.Fakes;
+using Xunit;
+
+namespace Paneport.Core.Tests.Library;
+
+// An app container in a temporary folder with the storage layout, an importer and a library over
+// it, a bundled snapshot that a test may add titles to, and folders of synthetic game files.
+internal sealed class ImportWorkspace : IDisposable
+{
+    private readonly TemporaryFolder _folder = new();
+    private readonly string _bundledFolder;
+
+    public ImportWorkspace()
+    {
+        Root = Path.Combine(_folder.Path, "container");
+        _bundledFolder = Path.Combine(_folder.Path, "bundled");
+        Directory.CreateDirectory(Root);
+        Directory.CreateDirectory(_bundledFolder);
+        Storage = new StorageBootstrap(Root, new PhysicalFileSystem(), Marks, Log);
+        Storage.Run();
+        Device = new DeviceLayerStore(Storage.PathOf(StorageLayout.Compat));
+        Compat = new CompatDatabase(new BundledSnapshot(_bundledFolder), Device);
+        Importer = new GameImporter(Root, Storage, Compat, _ => FreeBytes, Log);
+        Library = new ImportedLibrary(Compat, Importer, Log);
+    }
+
+    public string Root { get; }
+
+    public RecordingLog Log { get; } = new();
+
+    public FakeBackupMarks Marks { get; } = new();
+
+    public StorageBootstrap Storage { get; }
+
+    public DeviceLayerStore Device { get; }
+
+    public CompatDatabase Compat { get; }
+
+    public GameImporter Importer { get; }
+
+    public ImportedLibrary Library { get; }
+
+    public long? FreeBytes { get; set; } = long.MaxValue / 2;
+
+    // How often the library folder was marked as excluded from backup.
+    public int LibraryMarks =>
+        Marks.Marks.GetValueOrDefault(
+            Storage.PathOf(StorageLayout.Library).Replace(Path.DirectorySeparatorChar, '/'));
+
+    // A link to a folder: a junction on Windows, where a symbolic link needs a privilege, and a
+    // symbolic link elsewhere.
+    public static void LinkFolder(string link, string target)
+    {
+        if (!OperatingSystem.IsWindows())
+        {
+            Directory.CreateSymbolicLink(link, target);
+            return;
+        }
+
+        using var process = Process.Start(new ProcessStartInfo("cmd.exe", ["/c", "mklink", "/J", link, target])
+        {
+            RedirectStandardOutput = true,
+            UseShellExecute = false,
+        })!;
+        process.StandardOutput.ReadToEnd();
+        process.WaitForExit();
+        Assert.Equal(0, process.ExitCode);
+    }
+
+    // A folder of synthetic files below Documents/Import.
+    public string InImport(string name, string kind) => Write(Path.Combine(Importer.ImportFolder, name), kind);
+
+    // A folder of synthetic files outside the container, as the document picker gives one.
+    public string Outside(string name, string kind) => Write(Path.Combine(_folder.Path, "outside", name), kind);
+
+    public async Task<TitleId> ImportAsync(string name, string kind)
+    {
+        var candidate = await Importer.InspectAsync(InImport(name, kind), CancellationToken.None);
+        return await Importer.ImportAsync(candidate, SyntheticFolder.MainProgram, name, null, CancellationToken.None);
+    }
+
+    public async Task<LaunchDecision> DecisionAsync(TitleId id) =>
+        (await Compat.LoadAsync(id, CancellationToken.None)).Effective.Launch;
+
+    public void Review(string id, string json) =>
+        File.WriteAllText(Path.Combine(_bundledFolder, id + ".json"), json);
+
+    public string[] Staging() => Folders(".staging-*");
+
+    public string[] Installed() => Folders("local-*");
+
+    public void Dispose()
+    {
+        Importer.Dispose();
+        Device.Dispose();
+        _folder.Dispose();
+    }
+
+    private string[] Folders(string pattern) =>
+        Directory.GetDirectories(Storage.PathOf(StorageLayout.Library), pattern);
+
+    private static string Write(string folder, string kind)
+    {
+        SyntheticFolder.Write(folder, kind);
+        return folder;
+    }
+}

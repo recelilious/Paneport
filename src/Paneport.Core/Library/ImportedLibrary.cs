@@ -1,0 +1,66 @@
+// SPDX-FileCopyrightText: 2026 recelilious and the Paneport contributors
+// SPDX-License-Identifier: MIT
+
+using Paneport.Core.Compat;
+using Paneport.Core.Logging;
+
+namespace Paneport.Core.Library;
+
+/// <summary>
+/// The library of the titles that the user imported: one for each local entry of the device layer,
+/// with the launch path that the compatibility database gives it. M7.1 adds the Steam titles.
+/// </summary>
+public sealed class ImportedLibrary : ILibraryService
+{
+    private readonly CompatDatabase _compat;
+    private readonly GameImporter _importer;
+    private readonly ILog _log;
+
+    /// <summary>Creates the library.</summary>
+    /// <param name="compat">The compatibility database.</param>
+    /// <param name="importer">The importer, which knows where each title's files lie.</param>
+    /// <param name="log">The log.</param>
+    public ImportedLibrary(CompatDatabase compat, GameImporter importer, ILog log)
+    {
+        ArgumentNullException.ThrowIfNull(compat);
+        ArgumentNullException.ThrowIfNull(importer);
+        ArgumentNullException.ThrowIfNull(log);
+        _compat = compat;
+        _importer = importer;
+        _log = log;
+    }
+
+    /// <inheritdoc />
+    public async Task<IReadOnlyList<Title>> GetTitlesAsync(CancellationToken cancellationToken)
+    {
+        var titles = new List<Title>();
+        var files = await _compat.Device.LoadAllAsync(cancellationToken).ConfigureAwait(false);
+        foreach (var file in files)
+        {
+            if (file.Id is not { Source: TitleSource.Local } id)
+            {
+                continue;
+            }
+
+            if (file.Result.Entry is null)
+            {
+                _log.Write(LogLevel.Warning, nameof(ImportedLibrary), "A title's device entry is rejected.");
+                continue;
+            }
+
+            var title = await _compat.LoadAsync(id, cancellationToken).ConfigureAwait(false);
+            var installed = Directory.Exists(_importer.InstallFolderOf(id));
+            var direct = title.Effective.Launch == LaunchDecision.Direct;
+            titles.Add(new Title(
+                id,
+                string.IsNullOrWhiteSpace(title.Effective.Name) ? id.Slug! : title.Effective.Name,
+                installed ? InstallState.Installed : InstallState.NotInstalled,
+                direct ? LaunchPath.Direct : LaunchPath.Unclassified)
+            {
+                Refused = !direct,
+            });
+        }
+
+        return titles;
+    }
+}

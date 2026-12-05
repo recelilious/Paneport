@@ -38,15 +38,15 @@ Back to the [development plan](../development-plan.md).
 | S6.4.3 | Precedence rules | Small | Done | [#11](https://github.com/recelilious/Paneport/pull/11) | 2026-11-01 |
 | S6.4.4 | Device layer store | Small | Done | [#11](https://github.com/recelilious/Paneport/pull/11) | 2026-11-01 |
 | S6.4.5 | Fixtures | Small | Done | [#11](https://github.com/recelilious/Paneport/pull/11) | 2026-11-01 |
-| M6.5 | Game import and session flow | Medium | Planned | | |
-| S6.5.1 | Import pipeline | Small | Planned | | |
-| S6.5.2 | PE classifier and synthetic PE generator | Small | Planned | | |
-| S6.5.3 | Local title entries | Small | Planned | | |
-| S6.5.4 | Launch flow | Small | Planned | | |
-| S6.5.5 | Relaunch prompt | Small | Planned | | |
-| S6.5.6 | In-game menu | Small | Planned | | |
-| S6.5.7 | HUD and frame-time counters | Small | Planned | | |
-| S6.5.8 | Metrics export and summary tool | Small | Planned | | |
+| M6.5 | Game import and session flow | Medium | In progress | [#77](https://github.com/recelilious/Paneport/pull/77) | 2026-12-05 |
+| S6.5.1 | Import pipeline | Small | Done | [#77](https://github.com/recelilious/Paneport/pull/77) | 2026-12-05 |
+| S6.5.2 | PE classifier and synthetic PE generator | Small | Done | [#77](https://github.com/recelilious/Paneport/pull/77) | 2026-12-05 |
+| S6.5.3 | Local title entries | Small | Done | [#77](https://github.com/recelilious/Paneport/pull/77) | 2026-12-05 |
+| S6.5.4 | Launch flow | Small | Done | [#77](https://github.com/recelilious/Paneport/pull/77) | 2026-12-05 |
+| S6.5.5 | Relaunch prompt | Small | Done | [#77](https://github.com/recelilious/Paneport/pull/77) | 2026-12-05 |
+| S6.5.6 | In-game menu | Small | Done | [#77](https://github.com/recelilious/Paneport/pull/77) | 2026-12-05 |
+| S6.5.7 | HUD and frame-time counters | Small | In progress | [#77](https://github.com/recelilious/Paneport/pull/77) | 2026-12-05 |
+| S6.5.8 | Metrics export and summary tool | Small | Done | [#77](https://github.com/recelilious/Paneport/pull/77) | 2026-12-05 |
 | M6.6 | Performance pass for the test game | Medium | Planned | | |
 | S6.6.1 | Case-insensitive file lookup cache | Small | Planned | | |
 | S6.6.2 | Per-title translator options | Small | Planned | | |
@@ -288,6 +288,7 @@ Out:
 **Notes from earlier stages.**
 
 - M2.1 ([L2 brief](L2-phase-0-gates.md), session log of 2026-12-03): `RootViewController.TouchReporter` reports the touches of the game view and the overlay to one observer, in points of the root view; touch-to-mouse takes the game view's touches from there. On-screen controls are the content of `RootViewController.ShowOverlay`; `TouchPassThrough` gives every touch outside a hit-testable control to the game view. The gate page measures the drag rate of both owners and of Avalonia's pointer moves, for the choice of the stick's path.
+- M6.5 ([M6.5 brief](#m65-game-import-and-session-flow), session log of 2026-12-04): the in-game menu holds back input through `IGameInput` in Paneport.Core, and the iOS head uses `NoGameInput` until this stage implements it. `MenuChord` is the controller combination that opens the menu (View and Menu held for half a second); the input layer feeds it the two buttons (`docs/design/session-flow.md` section 5).
 
 **Session log.**
 
@@ -755,7 +756,19 @@ Out:
 
 **Session log.**
 
-_No sessions yet._
+- **2026-12-04 (UTC), branch `feat/m6-5-import-and-session-flow`, based on `main` at `795414f`.**
+  - **Decisions.** D9: a button that ends the app (the development plan's D9 row). `ceg` for local titles: recelilious decided that the user may declare that a local game carries none, which was not the recommended answer. That needs C-0007 1.3 and C-0008 1.2 (the entry of 2026-12-05 below).
+  - **Done.** The import (S6.5.1), the classifier with `tools/SyntheticPe.cs` (S6.5.2), local entries, the declaration and the refusal rule (S6.5.3), the launch flow and the harness's session configuration case (S6.5.4), the relaunch prompt and the crash notice (S6.5.5), the in-game menu (S6.5.6), the host's frame ring with `pp_frames_read` as version 1.12 of the host interface, its binding, the frame rates and the HUD (S6.5.7), the session record, its redacted export and `tools/SessionMetrics.cs` (S6.5.8), the iOS side, `docs/design/session-flow.md` and `docs/design/pe-classifier.md`.
+  - **Not built.** S6.5.7's report of presents: the runtime reports none yet. The hook in `wineios.drv`, its member of `wine_bridge.h` and the present-count harness case wait for the Wine fork, which another stage's pull request holds; they start after the coordinating session says so. Until then the HUD and the measurements say that no frames were reported.
+  - **Verification.** On Windows: the build of `eng/ci.slnf` with no warning, its 1361 tests, both format checks, the trimmed publish, the personal-data scan (0 findings), and the license and toolchain checks all pass. In WSL: the frame ring's tests pass under ThreadSanitizer and under AddressSanitizer and UndefinedBehaviorSanitizer with clang, and the harness's case reader tests pass with gcc and clang. The `ios` and `runtime` jobs run only in CI. Not yet verified on device.
+  - **Left.** The report of presents (above); the input of M6.1 behind `IGameInput` and `MenuChord` and the audio of M6.2; a working directory other than the install folder, which needs a member of `pp_process_config_t`; the text of DXMT's device lines, which is to be confirmed (`session-flow.md` section 9).
+- **2026-12-04 (UTC), the review of [#77](https://github.com/recelilious/Paneport/pull/77).** The coordinating session's review found five medium and three low points, and all are fixed: the framework check knows `frames.h`; a session start that fails after the host counts the session ends in the relaunch prompt; a folder with a link is copied without it rather than moved; the import tests count the backup marks; the export removes whole device paths, with backslashes and in Wine's NT form too; a test sets a title's `jitPoolMiB`; the game screen returns the layer only when it took it; and the HUD shows no rates during a stall. The `ceg` declaration also follows the reviewed text of the contract draft: the main program only, valid while the device entry lists exactly its hash. On Windows, 1375 tests pass.
+- **2026-12-04 (UTC), `main` with [#76](https://github.com/recelilious/Paneport/pull/76) and [#78](https://github.com/recelilious/Paneport/pull/78) merged into [#77](https://github.com/recelilious/Paneport/pull/77).** [#78](https://github.com/recelilious/Paneport/pull/78) merged first, so version 1.11 of the host interface is M6.3's and this stage's frame group is version 1.12. The crash notice covers M2.4's managed exception record as well as the host's record. The harness counts `program_folder` among the members that need a session.
+- **2026-12-05 (UTC), contract acceptance.** recelilious approved the draft as written at 00:29. [#79](https://github.com/recelilious/Paneport/pull/79) applies C-0007 1.3 and C-0008 1.2 word for word, and this stage's pull request merges after it.
+- **2026-12-05 (UTC), the statuses before the merge of [#77](https://github.com/recelilious/Paneport/pull/77).**
+  - **Verification.** CI run 47391575581, on the merge with [#76](https://github.com/recelilious/Paneport/pull/76) and [#78](https://github.com/recelilious/Paneport/pull/78), passed all six jobs, the harness's `session_config` case among them. Not yet verified on device.
+  - **Statuses.** S6.5.1 to S6.5.6 and S6.5.8 are Done with this merge. S6.5.7 and M6.5 stay In progress.
+  - **For the next session.** Left of S6.5.7: the report of presents, which is the hook in the Wine fork's `wineios.drv`, the next member of `wine_bridge.h` and the present-count harness case. The fork clone it needs is a download, which recelilious has not approved yet.
 
 ## M6.6 Performance pass for the test game
 
@@ -856,6 +869,7 @@ Out:
 - M6.4 ([M6.4 brief](#m64-compatibility-database-core), session log of 2026-11-10): the test title's reviewed `drm`, with `ceg` set to `no` by hand, counts only while the device runs a build that the entry lists (C-0008 1.1 section 1). The entry's `exeSha256` (S6.6.5) therefore lists the hash of the copy on the device, as M6.5's import computes it; otherwise the merge gives `UnreviewedBuild`, and the title is refused once classified (`compat-db.md` section 4).
 - M8.3 ([L8 brief](L8-dock-alpha.md#m83-compatibility-checks-and-reports), session log of 2026-11-23): the `checks` job runs `tools/CheckCompat.cs` on `compat/titles/`. The test title's entry is named after its id, and each report names an evidence record that the same change adds or that is merged already. While every report names a commit hash, the computed `rating` is `untested`, so the entry states `untested` or no `rating` (`compat-db.md` sections 2.2 and 8.1).
 - M6.3 ([M6.3 brief](#m63-memory-governor-and-file-backed-tier), session log of 2026-12-04): measure the session's start-up cost on the device and replace `LaunchMemoryCheck.SessionStartBytes` (512 MiB, not yet measured); tune the margin, the pressure thresholds and the formula of the physical memory size. An export of a measurement reads the governor's timeline with `NativeHost.GetMemoryTimeline`, which Paneport.Core does not offer yet (`docs/design/memory.md` sections 3, 6 and 7).
+- M6.5 ([M6.5 brief](#m65-game-import-and-session-flow), session log of 2026-12-04): the runtime reports no presents yet, so the HUD and the measurements show no frame rate until M6.5's fork part lands. The 10-minute measurement, the export and `tools/SessionMetrics.cs` are in `docs/design/session-flow.md` sections 6 to 9; the memory samples of the record come from `MemoryWatch`, not from the governor's timeline.
 
 **Session log.**
 

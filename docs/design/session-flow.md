@@ -1,0 +1,203 @@
+<!--
+SPDX-FileCopyrightText: 2026 recelilious and the Paneport contributors
+SPDX-License-Identifier: MIT
+-->
+
+# Game import and session flow
+
+This document describes how a game gets into the app, how it starts, what the app shows while it runs and what it keeps afterwards, as stage M6.5 is building them (see the [L6 brief](stages/L6-2d-game.md)). The classifier that reads a game's files has its own document, [pe-classifier.md](pe-classifier.md). Where this document and a contract differ, the [contracts](../contracts/README.md) win.
+
+## 1. Scope and state
+
+| Part | Stage | State |
+|---|---|---|
+| Import pipeline | S6.5.1 | Built |
+| PE classifier and synthetic files | S6.5.2 | Built ([pe-classifier.md](pe-classifier.md)) |
+| Local title entries and the refusal rule | S6.5.3 | Built |
+| Launch flow and session configuration | S6.5.4 | Built; the harness case runs in CI's `runtime` job |
+| Relaunch prompt and crash notice | S6.5.5 | Built |
+| In-game menu | S6.5.6 | Built, over a stand-in for the input of M6.1 |
+| Frame ring, `pp_frames_read`, statistics and HUD | S6.5.7 | Built |
+| The runtime's report of each present | S6.5.7 | Not built: it needs the Wine fork and a new member of the Wine bridge (section 6) |
+| Session record, export and summary tool | S6.5.8 | Built |
+| Connections to M6.1, M6.2 and M6.3 | M6.5 | M6.3's launch check and memory readout are used; M6.1 and M6.2 are not done |
+
+**Nothing here is verified on a device yet.** The iOS code of section 11 is compiled only by CI. The device check is steps 5 to 18 of L6's acceptance.
+
+The code is in `src/Paneport.Core/` (`Classification/`, `Library/`, `Sessions/`, `Input/`, `Display/` and `ViewModels/`), the pages in `src/Paneport.UI/Views/`, the iOS side in `src/Paneport.iOS/`, and the frame ring in `src/native/host/frames.c`.
+
+## 2. Import
+
+`GameImporter` brings a folder of files into the library. It never changes a file of a game.
+
+- **Where a folder comes from.** The user picks it with `UIDocumentPickerViewController`, or puts it into `Documents/Import/` through the Files app, which the Import page lists. The storage bootstrap makes `Documents/Import/` at start (C-0004 section 4). The picked folder stays readable while its security scope is open; the page releases it when it leaves the screen, unless a copy still runs.
+- **What is refused before anything is written.** A folder with no `.exe` file; the container itself, a folder that holds it, or a folder inside the container that is not below `Documents/`, or `Documents/Import/` itself.
+- **Move or copy.** A folder inside the app container is moved, unless it is or holds a link, because a move would bring the link into the library, where the classifier does not follow it and Wine would. Such a folder, and a folder from elsewhere, is copied into a staging folder `library/.staging-<slug>`, which takes the game's place only once the copy and the device entry are done. A cancelled or failed import deletes the staging folder and the device entry, so it leaves nothing behind. Whether a move of a folder within the container keeps working on the device, as it does on the workstation's file system, is not verified there yet.
+- **Free space.** An import that copies needs the folder's size and 256 MiB more. The free space comes from `NSFileManager`; when iOS does not say, the import does not refuse.
+- **Links** are neither followed nor copied: what they point at is not part of the game.
+- **Backup.** The library folder is excluded from backup (C-0004 section 4). The mark is renewed after each import (`StorageBootstrap.MarkAgain`).
+- **The program and the name.** The page lists the folder's `.exe` files, shallow ones first. If one of them has the SHA-256 that a bundled `local-` entry lists in `exeSha256`, the page proposes that program and the entry's name, and the title takes the entry's slug, because the layers pair by slug ([compat-db.md](compat-db.md) section 4). Otherwise the user chooses, and the slug comes from the name: lowercase ASCII letters and digits joined by single hyphens, at most 64 characters, `game` when nothing is left, with `-2`, `-3` and so on until no folder, device entry or bundled entry has it.
+- **The device entry** holds the name, the program, its SHA-256, the architecture of the program's header and the computed `drm`. It is saved before the move, so that a move that stops in between leaves the user's files where they were and a title that shows as not installed.
+- **Removal** deletes the files and then the device entry.
+
+One operation runs at a time. The messages of file system exceptions can hold local paths, so neither the user nor the log gets them, only the exception's type.
+
+### 2.1 The library
+
+`ImportedLibrary` lists one title for each local entry of the device layer: installed when its folder exists, `Direct` when the compatibility database says so, and marked as refused otherwise. Steam titles come in M7.1.
+
+## 3. The launch flow
+
+`GameSessionController` runs one launch from the choice of a title to the end of its session. The app keeps one controller for its life, because a process runs one session (C-0004 section 1). Its phases:
+
+| Phase | What happens | Leads to |
+|---|---|---|
+| `Idle` | Nothing was asked yet | `Checking` |
+| `Checking` | The files of a local title are classified again, the title is loaded, the refusal rule is applied, the configuration is made (section 4), and the memory launch check of M6.3 runs with `memoryEstimateMiB` and `jitPoolMiB` | `Refused`, `NeedsJit`, `Preparing`, `Failed` |
+| `Refused` | The page shows why | `Checking` |
+| `NeedsJit` | The JIT state is not `ready`; the page offers the JIT setup (section 3.2) | `Checking` |
+| `Preparing` | The title's prefix is made or brought up to date, and its shader cache folder made | `Starting`, `Failed` |
+| `Starting` | The game screen is shown and its layer attached, then `pp_session_start` | `Launching`, `NeedsJit`, `Ended`, `Failed` |
+| `Launching` | `pp_process_launch`, on a worker thread, since it returns up to 120 s later | `Running`, `Stopping` |
+| `Running` | The game runs | `Stopping` |
+| `Stopping` | The screen says so; then `pp_session_stop` | `Ended` |
+| `Ended` | The relaunch prompt shows (section 3.3) | |
+| `Failed` | The launch failed before a session ran; the message says why | `Checking` |
+
+- `PP_E_JIT_NOT_READY` from `pp_session_start` leads back to `NeedsJit`; `PP_E_SESSION_EXISTS` leads to `Ended`, because only a relaunch helps.
+- The host refuses a start with `PP_E_INVALID_ARGUMENT`, `PP_E_NOT_INITIALIZED`, `PP_E_WRONG_THREAD` or `PP_E_UNSUPPORTED` before its session counts as having run, which leads to `Failed`. Every other failure, such as `PP_E_IO` for a runtime that cannot be loaded, comes after that point: the session is used, and the launch ends in `Ended` with the relaunch prompt.
+- Once `pp_session_start` returned, the run's one session is used, whatever happens next: a failed launch of the program stops the session and ends in `Ended`.
+- A program that exits before `pp_process_launch` returns is remembered and handled once the call returns.
+- The process-exited event stops the session; so does a session-ended event from the host. The message names the exit code, in hexadecimal when it is above 255.
+- **Quit** from the menu calls `pp_process_terminate` with exit code 0 and then `pp_session_stop`.
+
+### 3.1 The refusal rule
+
+A local title starts only when `steamApi` and `steamStub` are false and `ceg` is `no` (C-0008 section 5). `LaunchRefusal` names each value that blocks it, and also an unclassified title, a missing program, and a reviewed record that belongs to another build, in which case its classification does not count ([compat-db.md](compat-db.md) section 4). Where the record belongs to another build, the title's page also says that the rating and the reviewed settings are that build's.
+
+**The user's declaration of `ceg`.** Files cannot show CEG (C-0007 section 5). recelilious decided on 2026-12-04 that the user may declare that a local game's main program has none; asked whether the user may set `ceg`, recelilious chose to allow it, which was not the recommended answer. C-0007 1.3 and C-0008 1.2, accepted on 2026-12-05, allow it. The page offers the declaration only for a local title with a program, whose `steamApi` and `steamStub` are false, whose `ceg` is `unknown`, and for which no reviewed entry sets `ceg` for the device's build. It says what the user agrees to, and the user can take it back. The device entry then holds `ceg: no`. It covers the main program only, not programs that it starts. Every launch hashes the file that `executable.path` names and classifies the files again, and the declaration stays only while that hash is the one the entry lists; a marker refuses the title without removing it, and a reviewed `ceg` for the reviewed program wins over it. No operation of the app replaces a title's files; one that is added must classify the title again ([compat-db.md](compat-db.md) sections 3 and 10).
+
+### 3.2 JIT
+
+Before it asks for JIT, the controller sets the pool size to the title's `jitPoolMiB`, or the default of C-0006 section 4, because the size is fixed when the pool is requested. The user then runs the JIT flow of [jit.md](jit.md) from the title's page and starts the game again.
+
+### 3.3 The relaunch prompt (D9)
+
+**D9, decided by recelilious on 2026-12-04:** option (b) of the brief, a button that ends the app, after which the user opens it again. Asked how the app asks for the relaunch, recelilious answered, in Chinese, with that option: "b: the button ends the app".
+
+Once the session has ended, whether the game quit, exited or crashed, a prompt covers the whole shell. It shows how the session ended and one button, which ends the process with `Environment.Exit(0)`, because iOS has no call for it. What the app keeps is on disk by then: each log line and each tick of the session record is written as it comes. Behind the prompt no launch is offered: `CanLaunch` is false for the rest of the run.
+
+**The crash notice.** When the previous launch left a crash record (C-0005 section 2), the host's record or the [managed exception record](managed-exception-record.md), the Library says so once. `crash-record.noticed` beside the records holds the SHA-256 of the announced records' bytes, so a later launch does not repeat it. The records stay on Diagnostics until the user dismisses them.
+
+## 4. The session configuration
+
+`GameSessionConfig` takes the title's effective settings (C-0008) and the app's settings:
+
+| What | From |
+|---|---|
+| Architecture | `architecture`; only x86-64 starts for now |
+| Program and arguments | `executable.path` and `executable.arguments` |
+| Working directory | The install folder, which is the `program_folder` of `pp_process_launch` and appears as `D:` ([single-process-wine.md](single-process-wine.md) sections 5 and 9). An `executable.workingDirectory` other than `.` is refused: the host takes no other yet |
+| Environment | `environment` of the entry, whose allow list is empty today, then `LANG` and `LC_ALL` as `de_DE.UTF-8` for the settings' `de-DE`, `en_US.UTF-8` for a tag the app does not know. This answers the question that [app-shell.md](app-shell.md) section 10 left to this stage; whether Wine takes the locale from these variables is confirmed by the harness case only as far as the program reading them back |
+| Prefix | `shared`, or the title id for `prefix: isolated` (plan section 7.4) |
+| Shader cache folder | One per title below `Library/Caches/Paneport/shaders/` |
+| JIT pool, memory estimate | `jitPoolMiB`, `memoryEstimateMiB` |
+
+The entry's `translator` options have an empty allow list too, so none are passed. `blockedExecutables` and the graphics settings travel with the configuration, but the host takes neither yet: M8.1 blocks helpers, and M6.6 passes the frame rate cap and the scaling.
+
+The drive of the install folder is the answer to the brief's question on drive letters: no mapping of the library folder is needed beyond `program_folder`.
+
+The harness case `session_config` starts `console.exe` with the configuration of a fixture entry, through `program_folder`, and the program prints its arguments, its working directory `D:\` and the two variables ([runtime-macos-harness.md](runtime-macos-harness.md) section 5.7). `SessionConfigCaseTests` holds the case and the entry together.
+
+## 5. The in-game menu
+
+The overlay is a transparent Avalonia view over the game view ([game-view-and-overlay.md](game-view-and-overlay.md) section 2): a small menu button, the HUD, a status line while the game starts or stops, and the menu.
+
+- **Opening.** The button, or a controller: **View and Menu held together for half a second** (`MenuChord`). Both must be released before the combination fires again. These two buttons are rarely held together in a game. The input layer of M6.1 feeds `MenuChord` and raises `IGameInput.MenuRequested`.
+- **Entries.** Resume, Quit game, the performance HUD on or off, the on-screen gamepad on or off (only where there is one), and the 10-minute measurement, whose start closes the menu.
+- **Input.** While the menu is open, `IGameInput.IsBlocked` is true, so nothing reaches the game. Until M6.1 is done, the app has no input to hold back (`NoGameInput`).
+- **The game keeps running.** The menu does not freeze the game's threads. A freeze would need a new host function (C-0005 section 1), could stop a thread while it holds a lock that the audio or the presentation needs, and would hide the load that the HUD and a measurement report. Games that need a pause have their own.
+- **System gestures.** While the game shows, the home indicator hides, a first swipe from any edge goes to the game instead of the system, and the screen does not turn itself off.
+- Touches outside the button, the HUD and the open menu pass through to the game view ([game-view-and-overlay.md](game-view-and-overlay.md) section 5).
+
+## 6. Frame times and the performance HUD
+
+**Where frame times come from.** The host keeps a ring of the newest 8192 presents (`PP_FRAMES_CAPACITY`), more than two minutes at 60 frames per second, each with a sequence number and the time of the host's monotonic clock. `pp_frames_read`, version 1.12 of the host interface, reads it from a cursor, on any thread. Neither the writer nor the reader waits: each slot carries a mark that the writer publishes after the time, and the reader checks that it did not move while it copied. Presents that were overwritten before they were read are skipped, and the monitor does not count the time across such a gap as a frame.
+
+**Not built yet:** the runtime does not report presents. Which part of the present path reports them is to be settled against what M5.1 and M5.2 built, and the report needs a new member of the Wine bridge in `wineios.drv` of the Wine fork, which has to wait for the fork's open pull request. Until then only the test export of the host records presents, so the HUD and the measurements say "no frames reported" on a device. The evidence of a measurement names the point at which the time is taken once it exists, because different points give slightly different numbers. The present-count case of the harness comes with it.
+
+**The HUD** shows, redrawn at most twice a second because an overlay that animates competes with the game for GPU time (avalonia_ui_layer.md section 3.1):
+
+- the median and 1% low frame rate of about the last five seconds;
+- those of the running or the last measurement;
+- the footprint and the memory limit, the Game Mode flag and the thermal state, from `MemoryWatch` of M6.3 ([memory.md](memory.md) section 7).
+
+## 7. Frame rates
+
+From the times between presents, over a set of *n* frame times sorted from short to long:
+
+- **Median:** 1 divided by the median frame time.
+- **1% low:** 1 divided by the frame time at position ⌈0.99 *n*⌉, the 99th percentile of frame times.
+- **Mean of the slowest 1%:** the number of the slowest ⌈*n*/100⌉ frames divided by the sum of their times. The summary tool reports it beside the 1% low.
+
+`GameFrameRates` computes them in the app and `FrameRates` in `tools/Shared/SessionReport.cs`, because a tool includes only shared files; a test holds the two together. A measurement lasts ten minutes, or until the user stops it or the session ends. The recent rates cover the newest frames whose times add up to about five seconds; once no present has arrived for five seconds, there are none, rather than the rates from before the stall.
+
+## 8. The session record and its export
+
+**The record.** `SessionMonitor` follows the controller from `Starting` to the end. `SessionRecorder` writes one JSON object per line to `Library/Caches/Paneport/sessions/<start>-<title id>.jsonl`, flushed every half second, so a record survives the relaunch and a crash up to its last tick. The folder keeps the ten newest records. iOS may purge caches when storage runs short, so an export that matters should be made soon after the session.
+
+| `type` | Members |
+|---|---|
+| `session` (first line) | `format` 1, `startedUtc`, `titleId`, `gameBuild` (the SHA-256 of a local title's program), `paneportVersion`, `commit`, `configuration`, `device` (model identifier), `iosVersion`, `iosBuild`, `entitlements`, `gameMode`, `memoryLimitMiB`, `jitPoolMiB`, `locale` |
+| `frames` | `ms`: up to 600 times between presents, in milliseconds |
+| `memory` (every second) | `s`, `footprintMiB`, `peakFootprintMiB`, `availableMiB`, `limitMiB`, `thermal`, `pressure`, `gameMode` |
+| `measurement` | `s`, `state`: `start` or `end` |
+| `log` | `s`, `level`, `from`, `text`, `continuation`, `dropped` |
+| `end` | `s`, `reason`, `exitCode`, `logLinesLeftOut` |
+
+`s` is the time since the session started, in seconds. A record keeps the first 4000 log lines, which say how the game started, and after that up to 1000 warnings and errors; `end` counts what was left out. A write that fails stops the record, and never the game.
+
+**The export** writes the same lines to `sessions/export/paneport-session-<name>.jsonl` and offers the file through the share sheet. A last line that a crash cut short is left out. `PersonalDataRedactor` removes from every text that the app did not make itself what C-0012 section 4 lists: the device's name and the re-signed bundle identifier, which only the app knows; names such as "Name's iPhone"; e-mail addresses; values after labels such as UDID, ECID, serial number, team ID, Apple ID, user name, token, depot key and manifest request code; web tokens; team prefixes; UUIDs and UDIDs; long hexadecimal strings; Steam identifiers and other long numbers; user folders of Windows paths, except the template prefix's `paneport` and `public`; device and computer paths, with forward slashes, with backslashes or in Wine's `\??\unix` form, up to a double quote, a comma, a semicolon or the end of the line, because container paths hold spaces; and IP addresses. It errs toward removing too much, and no redaction is certain, so the app tells the user to read the file before sending it. The values of the members that the app makes itself, such as `commit` and `gameBuild`, are written as they are.
+
+## 9. The summary tool
+
+[tools/SessionMetrics.cs](../../tools/SessionMetrics.cs) reads an export:
+
+```powershell
+dotnet run tools/SessionMetrics.cs -- <export.jsonl> --rating playable --evidence docs/evidence/<name>.md
+```
+
+It prints the metrics table of an evidence record, a `reports` entry for the title file (C-0008 section 4), with placeholders where the app cannot know a value, and a summary of the log: the counts of warnings and errors, the first errors, and the **Direct3D device lines**. The frame rates of the table and the entry are those of the last measurement, or of the whole session when there was none, which the table says.
+
+A device line is a line of the guest's standard output or standard error that starts with one of the prefixes of DXMT's log, `info:  `, `warn:  ` or `err:   `, and names `D3D11`, `D3D10`, `D3D_FEATURE_LEVEL` or `DXGI`. **To be confirmed:** the exact text that DXMT writes when a game creates its device was not checked against the fork's source or a device log in this stage; the first device run settles it, and the list changes if needed.
+
+## 10. Tests
+
+| What | Where |
+|---|---|
+| Import: progress to 100%, cancel, free space, backup mark, removal, slugs, matching a bundled entry, refusals, the declaration | `tests/Paneport.Core.Tests/Library/` |
+| Launch flow against a fake host and session; the configuration; the harness case | `tests/Paneport.Core.Tests/Sessions/` |
+| Frame rates, monitor, record, export with planted personal values, summary tool | `tests/Paneport.Core.Tests/Display/` and `Sessions/` |
+| Menu combination | `tests/Paneport.Core.Tests/Input/` |
+| Import page, declaration, relaunch prompt, crash notice, menu and input blocking with a fake input sink, HUD, quit order | `tests/Paneport.UI.Tests/GamePageTests.cs` |
+| The frame ring with concurrent writes and reads, under `asan-ubsan` and `tsan` | `tests/native/test_frames.c` |
+| Interop of `pp_frames_read` | `tests/Paneport.Interop.Tests/` |
+| A session configuration started as a game | `tests/runtime/cases/session_config.json` |
+
+## 11. The iOS side
+
+`GameAdapters.cs` implements the host's session calls over `HostSession` with the bundle's `wine/` folder (a build without it says that no game can run), the game screen (overlay, system gestures, the game view's layer attached with `pp_display_attach` and resized with it), the present times, the end of the app, the document picker, the share sheet and the free space. The compatibility database reads `compat/titles` from the bundle, which the app head now bundles, and `Library/Application Support/Paneport/compat/` ([compat-db.md](compat-db.md) section 7). The desktop head has no game services: its Library keeps the sample titles.
+
+## 12. Open items
+
+- The runtime's report of presents and the harness's present-count case (section 6).
+- The input of M6.1 behind `IGameInput` and `MenuChord`, and the audio of M6.2 (M6.6 or L6's integration).
+- A working directory other than the install folder, which needs a member of `pp_process_config_t`.
+- The text of DXMT's device lines (section 9).
+- Everything on the device.
+
+## 13. Sources
+
+- [C-0004](../contracts/C-0004-architecture-and-layout.md), [C-0005](../contracts/C-0005-native-host-interface.md), [C-0006](../contracts/C-0006-jit-request-protocol.md), [C-0007](../contracts/C-0007-steam-integration.md), [C-0008](../contracts/C-0008-compatibility-database.md), [C-0009](../contracts/C-0009-build-signing-release.md), [C-0012](../contracts/C-0012-acceptance-process.md).
+- Apple's documentation of `UIDocumentPickerViewController`, `UIActivityViewController`, `UIViewController.preferredScreenEdgesDeferringSystemGestures` and `prefersHomeIndicatorAutoHidden`, as the author knows it; the pages were not re-read in this stage.
+- [precedents_and_ux_layer.md](../research/precedents_and_ux_layer.md) KQ5 and [avalonia_ui_layer.md](../research/avalonia_ui_layer.md) sections 3.1 and 4.

@@ -18,8 +18,9 @@ namespace Paneport.Core.Compat;
 /// operation at a time, so a load waits for a pending save. One store serves a folder.
 /// </para>
 /// <para>
-/// iOS backs the folder up (C-0004 section 4), so nothing here excludes it. Only the classifier
-/// writes <c>drm</c>; the user's overrides are the other fields.
+/// iOS backs the folder up (C-0004 section 4), so nothing here excludes it. <c>drm</c> holds what the
+/// classifier computes and, for a local title, the user's declaration of <c>ceg</c> (C-0007
+/// section 5); the user's overrides are the other fields.
 /// </para>
 /// </remarks>
 public sealed class DeviceLayerStore : IDisposable
@@ -107,8 +108,70 @@ public sealed class DeviceLayerStore : IDisposable
     {
         var bytes = TitleEntryJson.Write(entry, CompatLayer.Device);
         var file = _folder.FileOf(entry.Id.ToTitleId());
-        var temporary = file + TemporarySuffix;
         await _gate.WaitAsync(cancellationToken).ConfigureAwait(false);
+        try
+        {
+            await ReplaceAsync(file, bytes, cancellationToken).ConfigureAwait(false);
+        }
+        finally
+        {
+            _gate.Release();
+        }
+    }
+
+    /// <summary>
+    /// Changes a title's device entry: reads it, applies <paramref name="change"/> and saves what it
+    /// gives, with no other operation of the store in between.
+    /// </summary>
+    /// <param name="id">The title's identity.</param>
+    /// <param name="change">
+    /// Gives the new entry from the old one, which is null when the layer has no file for the title or
+    /// rejects it. Null leaves the file as it is.
+    /// </param>
+    /// <param name="cancellationToken">Cancels the change before the file is replaced.</param>
+    /// <returns>The entry that was saved, or null when nothing was saved.</returns>
+    /// <exception cref="ArgumentException">The new entry breaks a rule of the device layer.</exception>
+    /// <exception cref="IOException">
+    /// The file cannot be read or replaced; the old file stays. Its message can hold a local path, so a
+    /// caller logs only its type.
+    /// </exception>
+    /// <exception cref="UnauthorizedAccessException">
+    /// The file cannot be read or replaced; the old file stays. Its message can hold a local path, so a
+    /// caller logs only its type.
+    /// </exception>
+    public async Task<TitleEntry?> UpdateAsync(
+        TitleId id, Func<TitleEntry?, TitleEntry?> change, CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(id);
+        ArgumentNullException.ThrowIfNull(change);
+        await _gate.WaitAsync(cancellationToken).ConfigureAwait(false);
+        try
+        {
+            var loaded = await _folder.LoadAsync(id, cancellationToken).ConfigureAwait(false);
+            if (change(loaded.Entry) is not { } entry)
+            {
+                return null;
+            }
+
+            if (entry.Id.ToTitleId() != id)
+            {
+                throw new ArgumentException("The new entry belongs to another title.", nameof(change));
+            }
+
+            var bytes = TitleEntryJson.Write(entry, CompatLayer.Device);
+            await ReplaceAsync(_folder.FileOf(id), bytes, cancellationToken).ConfigureAwait(false);
+            return entry;
+        }
+        finally
+        {
+            _gate.Release();
+        }
+    }
+
+    // Replaces a file atomically; the caller holds the gate.
+    private async Task ReplaceAsync(string file, byte[] bytes, CancellationToken cancellationToken)
+    {
+        var temporary = file + TemporarySuffix;
         try
         {
             Directory.CreateDirectory(_folder.Path);
@@ -131,10 +194,6 @@ public sealed class DeviceLayerStore : IDisposable
         {
             TryDelete(temporary);
             throw;
-        }
-        finally
-        {
-            _gate.Release();
         }
     }
 

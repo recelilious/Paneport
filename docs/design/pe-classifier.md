@@ -1,0 +1,68 @@
+<!--
+SPDX-FileCopyrightText: 2026 recelilious and the Paneport contributors
+SPDX-License-Identifier: MIT
+-->
+
+# The PE classifier
+
+This document describes how the app classifies the files of an imported game (C-0007 section 5), built in stage M6.5 (S6.5.2; see the [L6 brief](stages/L6-2d-game.md)). Where it uses the classification is in [session-flow.md](session-flow.md), and how the device entry keeps it in [compat-db.md](compat-db.md). Where this document and a contract differ, the [contracts](../contracts/README.md) win.
+
+## 1. Rules
+
+- The classifier only reads. It changes no file, follows no link and runs nothing of the game.
+- It errs toward refusal: what it cannot rule out is stored as a marker, because `drm` holds only booleans and a missing member means not yet classified ([compat-db.md](compat-db.md) sections 3 and 5). A local title with such a marker does not start.
+- It is written from public documentation of the PE format, with our own structure definitions (C-0003 section 5). Its writers do not read the source code of DRM-removal tools (C-0007 section 5), and none was read for it.
+- CEG cannot be detected by reading files. The computed `ceg` is always `unknown`.
+
+## 2. What it reads
+
+`FolderClassifier` walks the install folder, links excluded, and reads with `PeImage` every file that is named `.exe` or `.dll` or that starts with the signatures of a PE image, plus the main program whatever its name. `PeImage` reads the DOS header, the PE signature, the COFF header, the optional header of PE32 or PE32+, the section table, and the names in the import table and the delay-load import table. Delay-load descriptors without the attribute bit that marks relative addresses hold virtual addresses, as older linkers wrote them, and are converted with the image base. It reads no more than 96 sections, 4096 import descriptors and 260 bytes of a name, so that a malformed or hostile file costs little. A file whose headers do not hold together is not an image.
+
+Names of files and of imported libraries match in any letter case, with or without `.dll`, because the iOS file system is case-sensitive and Windows names are not ([precedents_and_ux_layer.md](../research/precedents_and_ux_layer.md) KQ5).
+
+## 3. Signals
+
+| Signal | Sets | Certain | Source |
+|---|---|---|---|
+| A file named `steam_api.dll` or `steam_api64.dll` anywhere in the folder | `steamApi` | yes | C-0007 section 5; Steamworks' `steam_api` documentation, as [steam_launch_single_process.md](../research/steam_launch_single_process.md) Key Question 6 cites it |
+| A program file that imports one of the two, through its import table or its delay-load import table | `steamApi` | yes | The same; Microsoft's PE format |
+| A file that is named or starts like a program and cannot be read as a PE image | `steamApi` | no | Our rule: it might hold the import |
+| A program whose import tables cannot be read to their end, and name neither file in what was read | `steamApi` | no | Our rule |
+| A section of the main program named `.bind`, in any letter case | `steamStub` | yes | A community report, which the research calls **unverified**: one forum comment with one example ([steam_launch_single_process.md](../research/steam_launch_single_process.md) Key Question 6) |
+| The main program is missing or is not a PE image | `steamStub` | no | Our rule |
+| The main program has no entry point or no sections, a section reaches past the file's end, or it is a library | `steamStub` | no | Our rule: an unusual image |
+| Its entry point lies outside every section, or in a section that is not executable | `steamStub` | no | Our rule |
+| Its entry point lies in a section that is both writable and executable | `steamStub` | no | Our rule |
+| Its entry point lies in its last section, of more than one | `steamStub` | no | Our rule |
+| A file named `steam_appid.txt` anywhere in the folder | `steamAppIdFile` | yes | Steamworks' `steam_api` documentation, as the research cites it. The app records it and never creates it (C-0007 section 5) |
+
+The signals of our own rules look at the shape of the image only. They are not derived from any knowledge of how a wrapper is built, and they refuse some programs that carry none, such as programs packed by an ordinary executable packer. A wrapper that leaves an ordinary-looking image and another section name would pass the `steamStub` signals. Such a title still needs `ceg` to be `no`, from a reviewed entry or from the user's own declaration, and the marker of the Steam API does not depend on these signals.
+
+## 4. The result
+
+`ClassificationResult` holds `drm`, the findings (marker, reason, file relative to the folder, certain or not) and the machine of the main program, from which the entry's `architecture` follows. The log names only the reasons, never a file or a path.
+
+The importer classifies on import and again before every launch of a local title, because its files can change. A bundled entry's `drm` wins while the device runs the reviewed program (C-0008 section 1, [compat-db.md](compat-db.md) section 4).
+
+## 5. Synthetic files
+
+[tools/Shared/SyntheticImage.cs](../../tools/Shared/SyntheticImage.cs) writes PE files of our own, following the format description: headers, a code section with the entry point, a data section with import tables, and extra sections. They are not programs that run. The unit tests build them, and [tools/SyntheticPe.cs](../../tools/SyntheticPe.cs) writes whole folders for manual and device checks, one kind for each thing the classifier looks for:
+
+```powershell
+dotnet run tools/SyntheticPe.cs -- steam-api-import <empty-folder>
+```
+
+The kinds are `clean`, `steam-api-file`, `steam-api-import`, `steam-api-delay`, `wrapper`, `app-id` and `malformed`. The tool's output is never committed (C-0011 section 1).
+
+Because the writer and the reader are both ours, the tests show that they agree and that the rules of section 3 are applied, not that the reader matches every real linker's output.
+
+**Real samples are checked only on the device,** with recelilious's own titles (the D6 title in L6, Steam titles in L7 and L8). Their results go only into evidence records, and no file of a game is ever committed (C-0001 section 7, C-0007 section 5).
+
+## 6. Public sources
+
+- Microsoft, *PE Format*: <https://learn.microsoft.com/en-us/windows/win32/debug/pe-format>
+- Microsoft, *Understand the delay load helper function* (the delay-load descriptor and its attribute bit): <https://learn.microsoft.com/en-us/cpp/build/reference/understanding-the-helper-function>
+- Steamworks documentation of `steam_api` and of the Steam DRM wrapper, and the community report of the `.bind` section, as [steam_launch_single_process.md](../research/steam_launch_single_process.md) Key Question 6 cites them.
+- [precedents_and_ux_layer.md](../research/precedents_and_ux_layer.md) KQ5 on the case-sensitive file system.
+
+The reader was written from the author's knowledge of the two Microsoft pages; they were not fetched during this stage.

@@ -52,6 +52,7 @@ public sealed class TitleViewModel
     /// <summary>Gets the launch path: <c>Direct</c>, <c>Dock</c> or <c>Not classified yet</c>.</summary>
     public string LaunchPathText => Title.LaunchPath switch
     {
+        _ when Title.Refused => "Cannot start",
         LaunchPath.Unclassified => "Not classified yet",
         LaunchPath.Direct => "Direct",
         LaunchPath.Dock => "Dock",
@@ -61,6 +62,7 @@ public sealed class TitleViewModel
     /// <summary>Gets one sentence on what the launch path means.</summary>
     public string LaunchPathDescription => Title.LaunchPath switch
     {
+        _ when Title.Refused => "Paneport does not start this title. The reason is shown below.",
         LaunchPath.Unclassified => "Paneport classifies the title before its first launch.",
         LaunchPath.Direct => "The game's program starts directly in the Wine session.",
         LaunchPath.Dock => "The Dock host starts first and launches the game through the Steam client.",

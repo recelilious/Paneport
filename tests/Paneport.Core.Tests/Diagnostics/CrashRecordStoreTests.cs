@@ -133,6 +133,35 @@ public sealed class CrashRecordStoreTests
     }
 
     [Fact]
+    public async Task TheNoticeIsDueOnceForARecordOfEitherKind()
+    {
+        var files = new FakeFileSystem();
+        files.SetContent(ManagedPath, ManagedBytes(s_hostTime));
+
+        async Task<CrashRecordStore> launchAsync()
+        {
+            var store = new CrashRecordStore(Folder, files, new RecordingLog());
+            await store.ReadAtLaunchAsync(TestContext.Current.CancellationToken);
+            return store;
+        }
+
+        var first = await launchAsync();
+        Assert.True(first.NoticeDue);
+        await first.MarkNoticedAsync(TestContext.Current.CancellationToken);
+        Assert.False(first.NoticeDue);
+        Assert.False((await launchAsync()).NoticeDue);
+
+        // A newer record of either kind is said again.
+        files.SetContent(ManagedPath, ManagedBytes(s_hostTime.AddMinutes(5)));
+        var second = await launchAsync();
+        Assert.True(second.NoticeDue);
+        await second.MarkNoticedAsync(TestContext.Current.CancellationToken);
+
+        files.SetContent(RecordPath, CrashRecordBytes.Build());
+        Assert.True((await launchAsync()).NoticeDue);
+    }
+
+    [Fact]
     public async Task NoFilesMeanNoManagedRecord()
     {
         var store = new CrashRecordStore(Folder, new FakeFileSystem(), new RecordingLog());

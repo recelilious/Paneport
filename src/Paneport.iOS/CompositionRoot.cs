@@ -6,20 +6,24 @@ using Avalonia.Logging;
 using Avalonia.Threading;
 using Foundation;
 using Paneport.Core;
+using Paneport.Core.Compat;
 using Paneport.Core.Diagnostics;
 using Paneport.Core.Hosting;
+using Paneport.Core.Input;
 using Paneport.Core.Jit;
 using Paneport.Core.Library;
 using Paneport.Core.Logging;
 using Paneport.Core.Memory;
 using Paneport.Core.Prefixes;
 using Paneport.Core.Security;
+using Paneport.Core.Sessions;
 using Paneport.Core.Settings;
 using Paneport.Core.Steam;
 using Paneport.Core.Storage;
 using Paneport.Core.ViewModels;
 using Paneport.Interop;
 using Paneport.UI;
+using UIKit;
 
 namespace Paneport.IOS;
 
@@ -117,7 +121,9 @@ internal static partial class CompositionRoot
 
         // Follows the governor's pressure and thermal events for the life of the app, which holds it
         // through the host's event; the first read picks up what changed before it.
-        new MemoryWatch(host, log).Refresh();
+        // The performance HUD and the session records read it too.
+        var memoryWatch = new MemoryWatch(host, log);
+        memoryWatch.Refresh();
         var device = new DeviceInfo(nativeHost, log);
         var memory = new MemoryMonitor(host, device, TimeProvider.System, log);
         var entitlements = EntitlementReport.Read(OpenExecutable, ReadEmbeddedProfile, log);
@@ -130,15 +136,29 @@ internal static partial class CompositionRoot
             Path.Combine(NSBundle.MainBundle.BundlePath, "compat", "ios-builds.json"), log);
         var jit = new JitFlow(
             host, new UrlOpener(), verifiedBuilds, NSBundle.MainBundle.BundleIdentifier, Environment.ProcessId, TimeProvider.System, log);
+        // The compatibility database: the bundled snapshot, which ships as compat/titles in the
+        // bundle (C-0009 section 4), and the device's own layer (docs/design/compat-db.md).
+        var compat = new CompatDatabase(
+            new BundledSnapshot(Path.Combine(NSBundle.MainBundle.BundlePath, "compat", "titles")),
+            new DeviceLayerStore(storage.PathOf(StorageLayout.Compat)));
+        var importer = new GameImporter(root, storage, compat, DeviceFreeSpace.Of, log);
+        var settings = new FileSettingsStore(storage.PathOf(StorageLayout.Settings), files, log);
+        var games = ComposeGames(
+            new GameParts(host, jit, prefixes, compat, importer, settings, memoryWatch, device, diagnostics.Build, entitlements),
+            storage.PathOf(StorageLayout.Caches),
+            log);
         var services = new AppServices(
             host: host,
-            library: new EmptyLibraryService(),
+            library: new ImportedLibrary(compat, importer, log),
             steam: new SignedOutSteamService(),
-            settings: new FileSettingsStore(storage.PathOf(StorageLayout.Settings), files, log),
+            settings: settings,
             tokens: new SecureTokenStore(new KeychainItemStore(), log),
             log: log,
             diagnostics: diagnostics,
-            jit: jit);
+            jit: jit)
+        {
+            Games = games,
+        };
 
         // The Steam service of SteamKit2 stays out of the main app's launch until its sign-in pages
         // come (M7.1); the device test flavor creates it for the Steam gate page (steam-service.md).
@@ -159,6 +179,71 @@ internal static partial class CompositionRoot
         var shell = new ShellViewModel(services, developerPage);
         var run = new AppStart(shell, memory, (tick, interval) => DispatcherTimer.Run(tick, interval));
         return AppComposition.Running(shell, run, prefixInstall, log, lifecycle);
+    }
+
+    // What the game services are made of.
+    private sealed record GameParts(
+        IRuntimeHost Host,
+        JitFlow Jit,
+        IPrefixInstaller Prefixes,
+        CompatDatabase Compat,
+        GameImporter Importer,
+        ISettingsStore Settings,
+        MemoryWatch Memory,
+        IDeviceInfo Device,
+        BuildStamp Build,
+        IReadOnlyList<EntitlementReading> Entitlements);
+
+    // The launch flow of this run and what goes with it (docs/design/session-flow.md). The screens
+    // are reached lazily, since the root view controller does not exist yet.
+    private static GameServices ComposeGames(GameParts parts, string caches, ILog log)
+    {
+        Func<RootViewController?> screen = () => AppDelegate.Composition?.Screen;
+        var dispatcher = new AvaloniaUiDispatcher();
+        var input = new NoGameInput();
+        GameSessionController? controller = null;
+        SessionMonitor? monitor = null;
+        var gameScreen = new DeviceGameScreen(screen, () => new GameOverlayViewModel(controller!, monitor!, input), log);
+        controller = new GameSessionController(
+            parts.Compat,
+            parts.Importer,
+            parts.Host,
+            parts.Jit,
+            parts.Prefixes,
+            new DeviceGameSession(NSBundle.MainBundle.BundlePath),
+            gameScreen,
+            parts.Settings,
+            Path.Combine(caches, "shaders"),
+            dispatcher,
+            TimeProvider.System,
+            log);
+        var records = new SessionRecordStore(Path.Combine(caches, "sessions"), log);
+        monitor = new SessionMonitor(
+            controller,
+            new DeviceFrameSource(),
+            parts.Memory,
+            parts.Host,
+            parts.Device,
+            parts.Build,
+            parts.Entitlements,
+            records,
+            dispatcher,
+            TimeProvider.System,
+            log);
+        return new GameServices
+        {
+            Compat = parts.Compat,
+            Importer = parts.Importer,
+            Controller = controller,
+            Monitor = monitor,
+            Records = records,
+            Input = input,
+            Exit = new DeviceAppExit(log),
+            Picker = new DeviceFolderPicker(screen),
+            Share = new DeviceFileShare(screen),
+            CreateRedactor = () => new PersonalDataRedactor(
+                [UIDevice.CurrentDevice.Name, NSBundle.MainBundle.BundleIdentifier ?? string.Empty]),
+        };
     }
 
     // The device test flavor's developer menu (tests/device). The main app has no implementation,

@@ -12,6 +12,7 @@
 #include "crash_record.h"
 #include "error.h"
 #include "event_thread.h"
+#include "frames.h"
 #include "governor/governor_platform.h"
 #include "host_state.h"
 #include "jit/jit_layout_probe.h"
@@ -495,5 +496,11 @@ PP_EXPORT pp_status_t pp_test_log_address_map(uint64_t limit, uint64_t *free_byt
     if (other_executable_pages != NULL) {
         *other_executable_pages = map.exec_pages_other;
     }
+    return PP_OK;
+}
+
+PP_EXPORT pp_status_t pp_test_record_present(uint64_t time_ns) {
+    pp_error_clear();
+    pp_frames_record(time_ns);
     return PP_OK;
 }

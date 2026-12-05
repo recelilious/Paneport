@@ -8,9 +8,9 @@ namespace Paneport.Core.Compat;
 /// counts only while the device runs the program that the entry was reviewed for (C-0008 section 1).
 /// </summary>
 /// <remarks>
-/// Where it does not count, only the computed classification does. Its <c>ceg</c> is never
-/// <c>no</c>, so once classified the title takes the Dock path or is refused, and a title's page
-/// can say why. The default value is <see cref="None"/>.
+/// Where it does not count, only the computed classification and, for a local title, the user's
+/// declaration of <c>ceg</c> do. The computed <c>ceg</c> is never <c>no</c>, so a title with no
+/// declaration takes the Dock path or is refused once classified, and a title's page can say why. The default value is <see cref="None"/>.
 /// </remarks>
 public enum ReviewedClassificationUse
 {

@@ -2,7 +2,7 @@
 
 | Author | Timestamp (UTC) |
 |---|---|
-| Claude (Anthropic), for the Paneport project | 2026-12-05T11:40Z |
+| Claude (Anthropic), for the Paneport project | 2026-12-05T11:55Z |
 
 Back to the [design index](README.md).
 
@@ -10,14 +10,14 @@ This document describes stage M6.2 (see the [L6 brief](stages/L6-2d-game.md)): h
 
 Nothing here has run on a device. What only a device can show is **not yet verified on device** (C-0012 section 1 item 9).
 
-**Status.** Draft. Section 5's default for audio focus is **pending recelilious's decision**. The parts of the Wine fork (sections 2 to 4 and 8) are designed from the L6 brief and the research and are checked against the fork's source when its work starts.
+**Status.** Draft. The parts of the Wine fork (sections 2 to 4 and 8) are designed from the L6 brief and the research and are checked against the fork's source when its work starts.
 
 ## 1. Parts
 
 | Part | Where | What it does |
 |---|---|---|
 | Driver | `dlls/winecoreaudio.drv` of the fork | The endpoint, the streams and the output layer with its three back ends |
-| Bridge | `paneport/wine_bridge.h` | `get_audio_active` and `set_audio_handler`, through which the fork reads whether audio is active and hears of its changes (C-0005 section 3) |
+| Bridge, version 6 | `paneport/wine_bridge.h` | `get_audio_active` and `set_audio_handler`, through which the fork reads whether audio is active and hears of its changes (C-0005 section 3) |
 | Audio API | `src/native/include/paneport/audio.h`, `src/native/host/audio.c` | `pp_audio_set_active` (C-0005 section 2) |
 | Audio session | `src/Paneport.iOS/` | The category, the activation and the interruption observer |
 | Test program | `tests/win32/programs/tone.c` | `tone.exe`, which lists the endpoints and plays a tone |
@@ -83,18 +83,20 @@ The period's default and the variable's range are fixed once the fork's periods 
 
 The app configures the session when a game session or a console session starts, before `pp_session_start`:
 
-- the category `playback`, mode `default`, with no options, so the game stops other apps' audio and plays although the silent switch is on;
+- the category `playback`, mode `default`, with the option `mixWithOthers`: the game's sound mixes with the music or podcasts of other apps and does not stop them, and it plays although the Ring/Silent switch is on;
 - the preferred sample rate and I/O buffer duration of section 3.
 
-After the session stopped, the app deactivates it and tells other apps, so that they can resume.
+After the session stopped, the app deactivates it.
 
-**Pending decision (audio focus).** Whether the game stops other apps' audio or mixes with it, with `mixWithOthers`, is recelilious's call. The default above, not mixing, stands until then.
+**Audio focus.** recelilious decided on 2026-12-05 that the game's sound mixes with other apps' audio rather than stop it (their answer, given in Chinese, was "mix with it"). Interruptions such as a call, Siri or an alarm still pause and resume the game's sound (section 4).
+
+**The category.** `playback` is the brief's. `ambient` also mixes, but the Ring/Silent switch mutes it. Whether the switch should mute the game is **pending recelilious's decision**; until then `playback` stands, which ignores the switch.
 
 ## 6. `pp_audio_set_active` and the bridge
 
 **The host API** is in `paneport/audio.h`: `pp_audio_set_active(uint8_t active)`, marked `[main]`. `active` is 0 or 1; any other value is refused with `PP_E_INVALID_ARGUMENT`. Audio is active when the host starts. A call with the value that is already in force changes nothing and calls no handler.
 
-**The bridge rather than the fork's entry header.** C-0005 section 3 lists reading whether audio is active, and hearing of its changes, among what the fork does through the bridge. A new version of `paneport/wine_bridge.h` appends:
+**The bridge rather than the fork's entry header.** C-0005 section 3 lists reading whether audio is active, and hearing of its changes, among what the fork does through the bridge. Version 6 of `paneport/wine_bridge.h` appends:
 
 - `get_audio_active()`: 1 or 0, on any thread;
 - `set_audio_handler(handler, user_data)`: the host calls the handler on its main thread, inside `pp_audio_set_active`, after each change. As with the display handler, `set_audio_handler` returns only once no call of the replaced handler runs, and fails with `PP_WINE_E_BUSY` from inside the handler. The handler stays registered when the session ends.
@@ -126,7 +128,7 @@ XAudio2 titles use Wine's built-in `xaudio2_*.dll`, which are built on the FAudi
 
 Not yet verified on device. In the device test build's console, with a JIT session:
 
-1. Run `tone.exe` and `tone.exe --xaudio2`: each is audible and steady.
+1. Run `tone.exe` and `tone.exe --xaudio2`: each is audible and steady. With music from another app playing, both are heard.
 2. Run `tone.exe --seconds 30` and interrupt it, for example with a phone call or a timer: the tone pauses and resumes.
 3. Plug in or unplug headphones during the 30-second tone: it goes on.
 

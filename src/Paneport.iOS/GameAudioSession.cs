@@ -54,14 +54,15 @@ internal sealed class GameAudioSession
         })));
     }
 
-    // Before the Windows session starts. A failure is logged and the session starts anyway.
+    // Before the Windows session starts. A failure is logged and the session starts anyway. An
+    // audio session that cannot be activated, as during a call, counts as paused: the host hears
+    // that the audio is inactive, and an activation that succeeds later resumes the sound.
     public void Start() => OnMain(() =>
     {
         _inUse = true;
-        _paused = false;
         Configure();
-        Activate();
-        SetHostActive(true);
+        _paused = !Activate();
+        SetHostActive(!_paused);
     });
 
     // After the Windows session stopped.
@@ -74,12 +75,15 @@ internal sealed class GameAudioSession
 
         _inUse = false;
         _paused = false;
+
+        // A program that ends without releasing its audio, as most games do, leaves its units
+        // running (audio.md section 4), and iOS does not deactivate a session whose I/O runs. So
+        // the driver stops the units first. The host keeps the value until the next Start.
+        SetHostActive(false);
         if (!AVAudioSession.SharedInstance().SetActive(false, out var error))
         {
             Report("Deactivating the audio session", error);
         }
-
-        SetHostActive(true);
     });
 
     private static void OnMain(Action action)

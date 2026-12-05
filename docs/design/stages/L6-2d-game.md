@@ -38,14 +38,14 @@ Back to the [development plan](../development-plan.md).
 | S6.4.3 | Precedence rules | Small | Done | [#11](https://github.com/recelilious/Paneport/pull/11) | 2026-11-01 |
 | S6.4.4 | Device layer store | Small | Done | [#11](https://github.com/recelilious/Paneport/pull/11) | 2026-11-01 |
 | S6.4.5 | Fixtures | Small | Done | [#11](https://github.com/recelilious/Paneport/pull/11) | 2026-11-01 |
-| M6.5 | Game import and session flow | Medium | In progress | [#77](https://github.com/recelilious/Paneport/pull/77) | 2026-12-05 |
+| M6.5 | Game import and session flow | Medium | Done | [#77](https://github.com/recelilious/Paneport/pull/77), [#81](https://github.com/recelilious/Paneport/pull/81) | 2026-12-05 |
 | S6.5.1 | Import pipeline | Small | Done | [#77](https://github.com/recelilious/Paneport/pull/77) | 2026-12-05 |
 | S6.5.2 | PE classifier and synthetic PE generator | Small | Done | [#77](https://github.com/recelilious/Paneport/pull/77) | 2026-12-05 |
 | S6.5.3 | Local title entries | Small | Done | [#77](https://github.com/recelilious/Paneport/pull/77) | 2026-12-05 |
 | S6.5.4 | Launch flow | Small | Done | [#77](https://github.com/recelilious/Paneport/pull/77) | 2026-12-05 |
 | S6.5.5 | Relaunch prompt | Small | Done | [#77](https://github.com/recelilious/Paneport/pull/77) | 2026-12-05 |
 | S6.5.6 | In-game menu | Small | Done | [#77](https://github.com/recelilious/Paneport/pull/77) | 2026-12-05 |
-| S6.5.7 | HUD and frame-time counters | Small | In progress | [#77](https://github.com/recelilious/Paneport/pull/77) | 2026-12-05 |
+| S6.5.7 | HUD and frame-time counters | Small | Done | [#77](https://github.com/recelilious/Paneport/pull/77), [#81](https://github.com/recelilious/Paneport/pull/81) | 2026-12-05 |
 | S6.5.8 | Metrics export and summary tool | Small | Done | [#77](https://github.com/recelilious/Paneport/pull/77) | 2026-12-05 |
 | M6.6 | Performance pass for the test game | Medium | Planned | | |
 | S6.6.1 | Case-insensitive file lookup cache | Small | Planned | | |
@@ -772,6 +772,10 @@ Out:
 - **2026-12-05 (UTC), the report of presents.** Branch `feat/m6-5-present-report`, based on `main` at `4724145`, and the Wine fork's branch `paneport/M6.5` from `paneport/integration` at `c45c74d` ([fork pull request #2](https://github.com/recelilious/Paneport-wine/pull/2), head `3739c6c`). recelilious approved the depth-1 fork clone at 06:03 UTC.
   - **Done.** Bridge version 5 with `report_present`; the display driver calls it for each present of a swapchain (`session-flow.md` section 6); the host records it in the frame ring; a native test through the fake fork; the harness member `present_count` on `d3d11_triangle`. The host interface's version is unchanged. The same fork pull request takes M6.3's two low review points, on the coordinating session's word: a failed `get_memory` keeps the last available value (`memory.md` section 3), and the fix's commit message corrects `c45c74d`'s statement that the shared user data's page count stays 0.
   - **Verification.** In WSL: the case reader and case file tests pass with the new member under ThreadSanitizer and under AddressSanitizer with UndefinedBehaviorSanitizer, and clang-format passes. The native session tests, the harness's child, the driver and the present-count case build and run only in CI. Not yet verified on device.
+- **2026-12-05 (UTC), the statuses before the merge of [#81](https://github.com/recelilious/Paneport/pull/81).**
+  - **Verification.** CI run 47487601697 passed all six jobs. In its `runtime` job `d3d11_triangle`, now with the present count, passed in both modes, so the host counted the program's 1,000 frames within 1. The review found nothing to fix. Not yet verified on device.
+  - **Statuses.** S6.5.7 and M6.5 are Done with this merge.
+  - **Open for later stages.** The input of M6.1 behind `IGameInput` and `MenuChord` and the audio of M6.2; a working directory other than the install folder, which needs a member of `pp_process_config_t`; the text of DXMT's device lines (`session-flow.md` section 9); and everything on the device. After the merge `paneport/integration` of the Wine fork moves to `3739c6c`.
 
 ## M6.6 Performance pass for the test game
 

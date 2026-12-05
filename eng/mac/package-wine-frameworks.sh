@@ -218,8 +218,8 @@ EOF
     linked=$(otool -L "$binary" | tail -n +2 | awk '{ print $1 }')
     leftover=$(grep -E '^@rpath/[^/]*\.so$' <<< "$linked" || true)
     [ -z "$leftover" ] || problem "wine_$module still links $leftover."
-    if [ "$platform" = ios ] && grep -E -q 'IOKit|CoreServices|AppKit|DiskArbitration|ApplicationServices' <<< "$linked"; then
-        problem "wine_$module links a framework that the iPhoneOS SDK lacks."
+    if [ "$platform" = ios ] && grep -E -q 'IOKit|CoreServices|AppKit|DiskArbitration|ApplicationServices|CoreAudio\.framework|CoreMIDI' <<< "$linked"; then
+        problem "wine_$module links a framework that the iPhoneOS SDK lacks or the app does not use."
     fi
     # The app loads each library with dlopen and links none, so an initializer is no problem.
     # It is reported all the same, since it would be one if a library were ever linked in.

@@ -3,8 +3,8 @@
 | Field | Value |
 |---|---|
 | Status | Accepted |
-| Version | 1.1 |
-| Date | 2026-11-01 |
+| Version | 1.2 |
+| Date | 2026-12-05 |
 | Owner | recelilious |
 
 This contract defines where per-title settings and test results live, their format, and the rules for changing them.
@@ -17,8 +17,8 @@ This contract defines where per-title settings and test results live, their form
   - Titles not obtained through Steam are named `local-<slug>.json`, where `<slug>` uses only lowercase letters, digits and single hyphens and is unique in the folder.
 - Every `*.json` title file is validated against a JSON Schema (draft 2020-12) in `compat/schema/title.schema.json`. The schema implements section 2 and never contradicts it. The folder's `README.md` is not a title file.
 - The app bundles a snapshot of `compat/` at build time.
-- On the device the app keeps its own layer, one JSON file per title in `Library/Application Support/Paneport/compat/` (C-0004 section 4). It holds the classification computed under C-0007 section 5 and the user's own overrides. It never leaves the device.
-- **Precedence.** The effective settings are the schema defaults, then the bundled entry, then the device layer, with two exceptions: a `drm` value set in the bundled entry wins over a computed one while the device runs the reviewed program, and the device layer can never turn `launch` into `direct` for a title whose `drm` requires the Dock path (section 5). For a Steam title, the device runs the reviewed program when the device layer names no `executable.path` other than the bundled entry's; a path where the bundled entry names none is another program. For a `local-` title, it does when the device layer holds an entry for the title whose `exeSha256` values are all among the bundled entry's, whatever path that entry names. Otherwise only the computed classification counts, so the title takes the Dock path, or the app refuses to launch a `local-` title.
+- On the device the app keeps its own layer, one JSON file per title in `Library/Application Support/Paneport/compat/` (C-0004 section 4). It holds the classification computed under C-0007 section 5 and the user's own overrides. One override of a `drm` value is allowed: for a `local-` title, the user may declare that `ceg` is `no` (section 5). It never leaves the device.
+- **Precedence.** The effective settings are the schema defaults, then the bundled entry, then the device layer, with two exceptions: a `drm` value set in the bundled entry wins over a computed one, and over the user's `ceg` declaration, while the device runs the reviewed program, and the device layer can never turn `launch` into `direct` for a title whose `drm` requires the Dock path (section 5). For a Steam title, the device runs the reviewed program when the device layer names no `executable.path` other than the bundled entry's; a path where the bundled entry names none is another program. For a `local-` title, it does when the device layer holds an entry for the title whose `exeSha256` values are all among the bundled entry's, whatever path that entry names. Otherwise only the computed classification and, for a `local-` title, the user's `ceg` declaration count, so the title takes the Dock path, or the app refuses to launch a `local-` title whose values do not satisfy the launch rule of section 5.
 - A title with no entry runs with the schema defaults and shows as `untested`.
 
 ## 2. Fields
@@ -32,7 +32,7 @@ All sizes are in MiB (1,048,576 bytes).
 | `name` | string | The title's display name. |
 | `executable` | object | `path` and optional `workingDirectory`, both relative to the install folder with forward slashes, and `arguments` (array of strings). Used on the Direct path only. |
 | `architecture` | string | `x86_64` or `x86`. |
-| `drm` | object | `steamApi` (boolean), `steamStub` (boolean), `steamAppIdFile` (boolean) and `ceg` (`yes`, `no` or `unknown`). A classification only (C-0007 section 5). Absent means not yet classified. |
+| `drm` | object | `steamApi` (boolean), `steamStub` (boolean), `steamAppIdFile` (boolean) and `ceg` (`yes`, `no` or `unknown`). A classification (C-0007 section 5), and for a `local-` title the user's `ceg` declaration (sections 1 and 5). Absent means not yet classified. |
 | `launch` | string | `direct` or `dock`, derived from `drm` (section 5). |
 | `graphicsApi` | array | Any of `gdi`, `ddraw`, `d3d8`, `d3d9`, `d3d10`, `d3d11`, `d3d12`, `opengl`, `vulkan`. |
 | `runtimes` | array | Runtime identifiers from a fixed list in the schema, for example `vcredist-v14-x64` for the Microsoft Visual C++ v14 redistributable. |
@@ -86,6 +86,7 @@ The CI check rejects a file whose `rating` differs from this result (C-0011).
 ## 5. Rules
 
 - **Launch follows the classification.** `launch` is `direct` only when `steamApi` and `steamStub` are false and `ceg` is `no`; otherwise it is `dock`. A `local-` title is launched only when `steamApi` and `steamStub` are false and `ceg` is `no`; otherwise the app refuses to launch it. The CI check rejects any other combination, including a `local-` file whose `drm` shows a Steam marker.
+- **The user's `ceg` declaration.** For a `local-` title the user may declare in the device layer that its main program has no CEG, as `drm.ceg` `no`. The declaration covers the main program only, not programs that it starts, and is valid only while the device entry's `id.exeSha256` lists exactly one hash. Before every launch the app hashes the file that `executable.path` names and uses the declaration only when that hash is the one listed; otherwise it removes the declaration. The app classifies the title again whenever files of the title are replaced, and a new classification of the same program keeps the declaration. It sets `ceg` only: a title whose `steamApi` or `steamStub` is true is still refused, and a `ceg` value that the bundled entry sets wins over it while the device runs the reviewed program (section 1). It supplies only the `ceg` value that the app's own launch rule reads. It skips, satisfies or replaces no check that Steam or a DRM performs, removes or emulates nothing, and never changes a program file, an argument or an environment variable. It never applies to a Steam title.
 - **No field may skip, satisfy or replace a Steam or DRM check** (C-0007 section 5). The environment allow-list never contains `SteamAppId`, `SteamGameId`, `SteamAppPath` or any other variable read by `steam_api` or a DRM wrapper. `arguments` never contain a switch that skips a launcher or an ownership check. `blockedExecutables` never lists a program that performs a license or DRM check.
 - **Our own data only.** Every setting and report comes from Paneport's own tests. Nothing is copied, translated or imported from another project's compatibility list or per-game settings, such as those of Madeira and its forks, Winlator, GameNative or dxmt.report (C-0001 section 6). Such lists may only be read to learn what is feasible.
 - **No game material.** No game files, assets, program files or other copyrighted material from a game.
@@ -105,3 +106,4 @@ The data is released under the repository's MIT license, as recelilious decided 
 | 0.1 | 2026-10-28 | First draft |
 | 1.0 | 2026-10-28 | Accepted by recelilious |
 | 1.1 | 2026-11-01 | Accepted by recelilious. Section 1: a `drm` value set in the bundled entry wins over a computed one only while the device runs the reviewed program, because stage M6.4 found that a device `executable` such as a launcher, or a `local-` build whose hash the bundled entry does not list, could otherwise take the Direct path with the reviewed classification. |
+| 1.2 | 2026-12-05 | Accepted by recelilious. Comes from stage M6.5 and from recelilious's decision of 2026-12-04. Sections 1, 2 and 5: for a `local-` title the user may declare on the device that its main program has no CEG, as `ceg` `no`. Together with C-0007 1.3. |

@@ -3,8 +3,8 @@
 | Field | Value |
 |---|---|
 | Status | Accepted |
-| Version | 1.2 |
-| Date | 2026-11-26 |
+| Version | 1.3 |
+| Date | 2026-12-05 |
 | Owner | recelilious |
 
 This contract defines how Paneport signs in to Steam, shows the user's library, downloads and updates games and launches them, and where the compliance boundary lies. The research behind it is in [steam_integration.md](../research/steam_integration.md) and [steam_launch_single_process.md](../research/steam_launch_single_process.md).
@@ -59,7 +59,7 @@ Before the first launch, the library manager classifies the title by reading fil
 - **Steam API:** whether `steam_api.dll` or `steam_api64.dll` is present anywhere in the install folder, or is imported by any program file in it. Engines such as Unity and Unreal load it at run time, so the main program's import table alone is not enough.
 - **SteamStub:** whether the main program carries a SteamStub wrapper.
 - **`steam_appid.txt`:** whether the game ships one. It is recorded, never created.
-- **CEG:** cannot be detected by reading files. It is set by hand in the title's compatibility entry, and CEG support is verified title by title.
+- **CEG:** cannot be detected by reading files. It is set by hand in the title's compatibility entry, and CEG support is verified title by title. For a title not obtained through Steam, the user may also declare on the device that its main program has no CEG (C-0008 section 5).
 
 Rules for the classifier:
 
@@ -108,3 +108,4 @@ recelilious accepted the first two tiers below on 2026-10-28. This section recor
 | 1.0 | 2026-10-28 | Accepted by recelilious |
 | 1.1 | 2026-11-01 | Accepted by recelilious. Section 5: a value set in the reviewed repository entry wins over the computed one only while the device runs the program that the entry was reviewed for, together with C-0008 1.1, from stage M6.4. |
 | 1.2 | 2026-11-26 | Accepted by recelilious. Comes from stage M2.3 and from recelilious's decision of 2026-11-23. Section 3: the keychain also keeps a random identity of the installation, which is no sign-in value, holds no personal data and survives sign-out. |
+| 1.3 | 2026-12-05 | Accepted by recelilious. Comes from stage M6.5 and from recelilious's decision of 2026-12-04. Section 5: for a title not obtained through Steam, the user may declare on the device that its main program has no CEG (C-0008 1.2). |

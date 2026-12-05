@@ -38,15 +38,15 @@ Back to the [development plan](../development-plan.md).
 | S6.4.3 | Precedence rules | Small | Done | [#11](https://github.com/recelilious/Paneport/pull/11) | 2026-11-01 |
 | S6.4.4 | Device layer store | Small | Done | [#11](https://github.com/recelilious/Paneport/pull/11) | 2026-11-01 |
 | S6.4.5 | Fixtures | Small | Done | [#11](https://github.com/recelilious/Paneport/pull/11) | 2026-11-01 |
-| M6.5 | Game import and session flow | Medium | In progress | `feat/m6-5-import-and-session-flow` | 2026-12-04 |
-| S6.5.1 | Import pipeline | Small | In progress | `feat/m6-5-import-and-session-flow` | 2026-12-04 |
-| S6.5.2 | PE classifier and synthetic PE generator | Small | In progress | `feat/m6-5-import-and-session-flow` | 2026-12-04 |
-| S6.5.3 | Local title entries | Small | In progress | `feat/m6-5-import-and-session-flow` | 2026-12-04 |
-| S6.5.4 | Launch flow | Small | In progress | `feat/m6-5-import-and-session-flow` | 2026-12-04 |
-| S6.5.5 | Relaunch prompt | Small | In progress | `feat/m6-5-import-and-session-flow` | 2026-12-04 |
-| S6.5.6 | In-game menu | Small | In progress | `feat/m6-5-import-and-session-flow` | 2026-12-04 |
-| S6.5.7 | HUD and frame-time counters | Small | In progress | `feat/m6-5-import-and-session-flow` | 2026-12-04 |
-| S6.5.8 | Metrics export and summary tool | Small | In progress | `feat/m6-5-import-and-session-flow` | 2026-12-04 |
+| M6.5 | Game import and session flow | Medium | In progress | [#77](https://github.com/recelilious/Paneport/pull/77) | 2026-12-05 |
+| S6.5.1 | Import pipeline | Small | Done | [#77](https://github.com/recelilious/Paneport/pull/77) | 2026-12-05 |
+| S6.5.2 | PE classifier and synthetic PE generator | Small | Done | [#77](https://github.com/recelilious/Paneport/pull/77) | 2026-12-05 |
+| S6.5.3 | Local title entries | Small | Done | [#77](https://github.com/recelilious/Paneport/pull/77) | 2026-12-05 |
+| S6.5.4 | Launch flow | Small | Done | [#77](https://github.com/recelilious/Paneport/pull/77) | 2026-12-05 |
+| S6.5.5 | Relaunch prompt | Small | Done | [#77](https://github.com/recelilious/Paneport/pull/77) | 2026-12-05 |
+| S6.5.6 | In-game menu | Small | Done | [#77](https://github.com/recelilious/Paneport/pull/77) | 2026-12-05 |
+| S6.5.7 | HUD and frame-time counters | Small | In progress | [#77](https://github.com/recelilious/Paneport/pull/77) | 2026-12-05 |
+| S6.5.8 | Metrics export and summary tool | Small | Done | [#77](https://github.com/recelilious/Paneport/pull/77) | 2026-12-05 |
 | M6.6 | Performance pass for the test game | Medium | Planned | | |
 | S6.6.1 | Case-insensitive file lookup cache | Small | Planned | | |
 | S6.6.2 | Per-title translator options | Small | Planned | | |
@@ -765,6 +765,10 @@ Out:
 - **2026-12-04 (UTC), the review of [#77](https://github.com/recelilious/Paneport/pull/77).** The coordinating session's review found five medium and three low points, and all are fixed: the framework check knows `frames.h`; a session start that fails after the host counts the session ends in the relaunch prompt; a folder with a link is copied without it rather than moved; the import tests count the backup marks; the export removes whole device paths, with backslashes and in Wine's NT form too; a test sets a title's `jitPoolMiB`; the game screen returns the layer only when it took it; and the HUD shows no rates during a stall. The `ceg` declaration also follows the reviewed text of the contract draft: the main program only, valid while the device entry lists exactly its hash. On Windows, 1375 tests pass.
 - **2026-12-04 (UTC), `main` with [#76](https://github.com/recelilious/Paneport/pull/76) and [#78](https://github.com/recelilious/Paneport/pull/78) merged into [#77](https://github.com/recelilious/Paneport/pull/77).** [#78](https://github.com/recelilious/Paneport/pull/78) merged first, so version 1.11 of the host interface is M6.3's and this stage's frame group is version 1.12. The crash notice covers M2.4's managed exception record as well as the host's record. The harness counts `program_folder` among the members that need a session.
 - **2026-12-05 (UTC), contract acceptance.** recelilious approved the draft as written at 00:29. [#79](https://github.com/recelilious/Paneport/pull/79) applies C-0007 1.3 and C-0008 1.2 word for word, and this stage's pull request merges after it.
+- **2026-12-05 (UTC), the statuses before the merge of [#77](https://github.com/recelilious/Paneport/pull/77).**
+  - **Verification.** CI run 47391575581, on the merge with [#76](https://github.com/recelilious/Paneport/pull/76) and [#78](https://github.com/recelilious/Paneport/pull/78), passed all six jobs, the harness's `session_config` case among them. Not yet verified on device.
+  - **Statuses.** S6.5.1 to S6.5.6 and S6.5.8 are Done with this merge. S6.5.7 and M6.5 stay In progress.
+  - **For the next session.** Left of S6.5.7: the report of presents, which is the hook in the Wine fork's `wineios.drv`, the next member of `wine_bridge.h` and the present-count harness case. The fork clone it needs is a download, which recelilious has not approved yet.
 
 ## M6.6 Performance pass for the test game
 

@@ -57,11 +57,15 @@ static void init_output(output_t *output) {
 
 static void drive_output(uint32_t active, void *user_data) {
     output_t *output = user_data;
-    output->on_main_thread =
-        output->on_main_thread && pthread_equal(pthread_self(), output->main_thread) != 0;
-    output->inside_agreed = output->inside_agreed && pp_audio_bridge_get_active() == active;
-    output->inside_refused =
-        output->inside_refused && pp_audio_bridge_set_handler(NULL, NULL) == PP_WINE_E_BUSY;
+    if (pthread_equal(pthread_self(), output->main_thread) == 0) {
+        output->on_main_thread = false;
+    }
+    if (pp_audio_bridge_get_active() != active) {
+        output->inside_agreed = false;
+    }
+    if (pp_audio_bridge_set_handler(NULL, NULL) != PP_WINE_E_BUSY) {
+        output->inside_refused = false;
+    }
     if (active == 0U) {
         output->running = false;
         output->stops++;

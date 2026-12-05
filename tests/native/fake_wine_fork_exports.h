@@ -84,4 +84,12 @@ const char *fake_fork_display_report(void);
 // Reads the display with the bridge's get_display, and returns its status.
 int fake_fork_display_read(pp_wine_display_t *display);
 
+// Registers the fake's audio handler through the bridge's set_audio_handler, and returns its
+// status. The handler records every call, as fake_fork_audio_report tells.
+int fake_fork_audio_register(void);
+
+// What the audio handler heard, one entry for each call, as text: "<start or stop> read=<what
+// get_audio_active returned inside the handler>;".
+const char *fake_fork_audio_report(void);
+
 #endif // PANEPORT_TESTS_FAKE_WINE_FORK_EXPORTS_H

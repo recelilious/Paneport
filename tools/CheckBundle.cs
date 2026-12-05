@@ -1969,7 +1969,7 @@ internal static class SelfTest
         string[] rows =
         [
             "| Frameworks/paneport_host.framework | 1 |", "| wine/aarch64-windows | 2 |", "| wine/prefix-template | 6 |",
-            "| test-programs | 11 |", "| main executable | 1 |", "| .NET assemblies | 1 |", "| licenses | 1 |", "| **Total** |",
+            "| test-programs | 12 |", "| main executable | 1 |", "| .NET assemblies | 1 |", "| licenses | 1 |", "| **Total** |",
         ];
         Check("the size report has a row for each part of the bundle",
             rows.All(row => table.Contains(row, StringComparison.Ordinal)), table);
@@ -2035,7 +2035,7 @@ internal static class SelfTest
     // Every program that the repository's layout and the self-test's own layout require.
     private static readonly string[] s_allTestPrograms =
     [
-        "checksum.exe", "console.exe", "cpu_features.exe", "d3d11_triangle.exe", "file_io.exe", "pool.exe", "seh.exe", "shared_data.exe", "threads.exe", "window.exe",
+        "checksum.exe", "console.exe", "cpu_features.exe", "d3d11_triangle.exe", "file_io.exe", "pool.exe", "seh.exe", "shared_data.exe", "threads.exe", "tone.exe", "window.exe",
     ];
 
     // Writes the programs and lists every .exe of the folder in the hash list, those from earlier calls included.

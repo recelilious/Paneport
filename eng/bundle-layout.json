@@ -92,6 +92,7 @@
       "seh.exe",
       "shared_data.exe",
       "threads.exe",
+      "tone.exe",
       "window.exe"
     ]
   },

@@ -29,6 +29,11 @@
       "note": "The display driver of single-process mode (S5.1.1, docs/design/display-driver.md)."
     },
     {
+      "name": "wine_winecoreaudio.framework",
+      "required": true,
+      "note": "Wine's audio driver with its RemoteIO output (S6.2.1, docs/design/audio.md)."
+    },
+    {
       "name": "wine_winemetal.framework",
       "required": true,
       "note": "The Unix side of DXMT (docs/design/graphics-dxmt.md)."

@@ -49,7 +49,7 @@
     {
       "path": "Frameworks/wine_*.framework/**",
       "components": ["Wine"],
-      "note": "The Unix libraries of the Wine fork, one framework each (C-0009 section 4, docs/design/runtime-ios.md section 2): ntdll, the server's library, win32u, ws2_32 and the display driver wineios, under the LGPL-2.1-or-later. Each is a library of its own, so that each is replaceable by itself (C-0003 section 3)."
+      "note": "The Unix libraries of the Wine fork, one framework each (C-0009 section 4, docs/design/runtime-ios.md section 2): ntdll, the server's library, win32u, ws2_32, the display driver wineios and the audio driver winecoreaudio, under the LGPL-2.1-or-later. Each is a library of its own, so that each is replaceable by itself (C-0003 section 3)."
     },
     {
       "path": "wine/aarch64-windows/libarm64ecfex.dll",

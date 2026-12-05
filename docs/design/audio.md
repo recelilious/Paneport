@@ -2,7 +2,7 @@
 
 | Author | Timestamp (UTC) |
 |---|---|
-| Claude (Anthropic), for the Paneport project | 2026-12-05T12:06Z |
+| Claude (Anthropic), for the Paneport project | 2026-12-05T12:08Z |
 
 Back to the [design index](README.md).
 
@@ -88,9 +88,9 @@ The app configures the session when a game session or a console session starts, 
 
 After the session stopped, the app deactivates it.
 
-**Audio focus.** recelilious decided on 2026-12-05 that the game's sound mixes with other apps' audio rather than stop it (their answer, given in Chinese, was "mix with it"). Interruptions such as a call, Siri or an alarm still pause and resume the game's sound (section 4).
+**Audio focus.** recelilious decided on 2026-12-05 that the game's sound mixes with other apps' audio rather than stop it. Their answer was "与其混音" ("mix with it"). Interruptions such as a call, Siri or an alarm still pause and resume the game's sound (section 4).
 
-**The category.** `playback` is the brief's. `ambient` also mixes, but the Ring/Silent switch mutes it. Whether the switch should mute the game is **pending recelilious's decision**; until then `playback` stands, which ignores the switch.
+**The Ring/Silent switch.** recelilious decided on 2026-12-05 that the switch does not mute the game. Their answer was "不跟着静音" ("don't follow the silent switch"). So the category stays `playback`, as the brief has it: the game keeps sounding with the switch set to silent, and the volume buttons set its volume. `ambient` also mixes, but the switch mutes it.
 
 ## 6. `pp_audio_set_active` and the bridge
 

@@ -16,6 +16,7 @@
 #include <stddef.h>
 #include <stdint.h>
 
+#include "crash_record.h"
 #include "signals.h"
 
 // How often the handler reads a slot that a writer is changing before it takes the slot as
@@ -100,6 +101,16 @@ typedef struct pp_signal_state_t {
     _Atomic(uint64_t) guest_declined_count;
     _Atomic(uint64_t) probe_handled_count;
     _Atomic(uint64_t) probe_declined_count;
+
+    // The last text that a log line of level error left for the crash record of an abort, kept
+    // as a sequence lock (odd while a writer works): the thread that logged it, when (seconds of
+    // CLOCK_MONOTONIC), and the text, NUL-terminated and packed little-endian into words, so
+    // that the handler's read races with no plain store. pp_signals_note_fatal_text writes it
+    // and abort_message in signal_handler.c reads it (signals.md section 6).
+    _Atomic(uint32_t) fatal_sequence;
+    _Atomic(uintptr_t) fatal_thread;
+    _Atomic(int64_t) fatal_seconds;
+    _Atomic(uint64_t) fatal_words[PP_CRASH_RECORD_MESSAGE_SIZE / 8U];
 } pp_signal_state_t;
 
 extern pp_signal_state_t pp_signal_state;

@@ -274,6 +274,12 @@ static void bridge_log(int32_t level, const char *text) {
         const size_t length = end == NULL ? strlen(line) : (size_t)(end - line);
         pp_log_entry_t entry;
         pp_log_text(&entry, level, PP_LOG_SOURCE_RUNTIME, 0U, line, length);
+        // The fork logs why it ends the app and then calls abort(), whose crash record would
+        // otherwise carry a fixed text; the signal dispatcher keeps the last error line for it,
+        // before the line is queued, because the abort may come before the event thread runs.
+        if (level == PP_LOG_ERROR && length != 0U) {
+            pp_signals_note_fatal_text(line, length);
+        }
         (void)pp_event_thread_post_log_waiting(&entry);
         if (end == NULL) {
             break;

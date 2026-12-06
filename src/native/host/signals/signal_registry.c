@@ -12,8 +12,12 @@
 #include <stdbool.h>
 #include <stddef.h>
 #include <stdint.h>
+#include <string.h>
+#include <time.h>
 
 #include "error.h"
+#include "event_thread.h"
+#include "redact.h"
 #include "signal_state.h"
 #include "signals.h"
 
@@ -284,4 +288,55 @@ void pp_signals_read_counters(pp_signal_counters_t *counters) {
         atomic_load_explicit(&pp_signal_state.probe_handled_count, memory_order_relaxed);
     counters->probe_declined =
         atomic_load_explicit(&pp_signal_state.probe_declined_count, memory_order_relaxed);
+}
+
+// --- The text of a fatal log line --------------------------------------------------------------
+
+// Serializes the writers of the fatal text; the handler reads without it. A process-wide
+// singleton (C-0010 section 3).
+static pthread_mutex_t s_fatal_mutex = PTHREAD_MUTEX_INITIALIZER;
+
+void pp_signals_note_fatal_text(const char *line, size_t length) {
+    // The line is redacted whole, because a path in the middle of it is what holds identifiers;
+    // only then is it cut to the record's message, keeping the end, where Wine names the cause.
+    char redacted[PP_LOG_TEXT_SIZE];
+    const size_t redacted_length = pp_redact_paths(line, length, redacted, sizeof redacted);
+    if (redacted_length == 0U) {
+        return;
+    }
+    char text[PP_CRASH_RECORD_MESSAGE_SIZE] = {0};
+    if (redacted_length < sizeof text) {
+        memcpy(text, redacted, redacted_length);
+    } else {
+        // "..." and the last 60 bytes, the start moved forward to a character boundary.
+        size_t start = redacted_length - (sizeof text - 4U);
+        while (start < redacted_length && ((unsigned char)redacted[start] & 0xC0U) == 0x80U) {
+            start++;
+        }
+        memcpy(text, "...", 3U);
+        memcpy(text + 3U, redacted + start, redacted_length - start);
+    }
+
+    uint64_t words[PP_CRASH_RECORD_MESSAGE_SIZE / 8U] = {0};
+    for (size_t index = 0U; index < sizeof text; index++) {
+        words[index / 8U] |= (uint64_t)(unsigned char)text[index] << (8U * (index % 8U));
+    }
+    struct timespec now = {0, 0};
+    (void)clock_gettime(CLOCK_MONOTONIC, &now);
+
+    (void)pthread_mutex_lock(&s_fatal_mutex);
+    const uint32_t sequence =
+        atomic_load_explicit(&pp_signal_state.fatal_sequence, memory_order_relaxed);
+    atomic_store_explicit(&pp_signal_state.fatal_sequence, sequence + 1U, memory_order_relaxed);
+    atomic_thread_fence(memory_order_release);
+    atomic_store_explicit(&pp_signal_state.fatal_thread, (uintptr_t)pthread_self(),
+                          memory_order_relaxed);
+    atomic_store_explicit(&pp_signal_state.fatal_seconds, (int64_t)now.tv_sec,
+                          memory_order_relaxed);
+    for (size_t index = 0U; index < PP_CRASH_RECORD_MESSAGE_SIZE / 8U; index++) {
+        atomic_store_explicit(&pp_signal_state.fatal_words[index], words[index],
+                              memory_order_relaxed);
+    }
+    atomic_store_explicit(&pp_signal_state.fatal_sequence, sequence + 2U, memory_order_release);
+    (void)pthread_mutex_unlock(&s_fatal_mutex);
 }

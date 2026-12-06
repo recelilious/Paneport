@@ -83,6 +83,7 @@ set(PANEPORT_HOST_SOURCES
     host/log.c
     host/memory_budget.c
     host/platform_darwin.c
+    host/redact.c
     host/session.c
     host/signals/signal_handler.c
     host/signals/signal_install.c

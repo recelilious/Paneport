@@ -38,6 +38,10 @@
 #define PP_SIGNAL_WRITER_LOOK_MICROSECONDS 1000
 #define PP_SIGNAL_NANOSECONDS_PER_SECOND INT64_C(1000000000)
 
+// How old the text of a fatal log line may be to name an abort, in seconds. The Wine fork logs
+// and aborts on one thread at once; an older line must not name an unrelated abort.
+#define PP_SIGNAL_FATAL_TEXT_SECONDS INT64_C(10)
+
 // The messages of the crash records that the dispatcher writes, at most 63 bytes each.
 #define PP_MESSAGE_RUNTIME_DEFAULT "A fault outside the guest path that nothing handled."
 #define PP_MESSAGE_LAST_RESORT "A fault that the runtime did not handle."
@@ -395,6 +399,51 @@ static bool runtime_may_end(int signal_number, const siginfo_t *info) {
     return fault_address(info) > PP_SIGNAL_RUNTIME_NULL_LIMIT;
 }
 
+// The message of an abort's record: the text that pp_signals_note_fatal_text kept, when the
+// calling thread logged it and it is recent, else the fixed text. The Wine fork logs why it ends
+// the app and calls abort() on the same thread at once, while Mono aborts for an unhandled
+// managed exception long after, and on another thread, an old error line of which must not name
+// it. buffer receives the copy and must hold PP_CRASH_RECORD_MESSAGE_SIZE bytes. Reads the
+// sequence lock of the writer; a text that changes under it is read again a few times, then
+// the fixed text is used. Calls only pthread_self and clock_gettime, and atomics.
+static const char *abort_message(char *buffer) {
+    struct timespec now;
+    if (clock_gettime(CLOCK_MONOTONIC, &now) != 0) {
+        return PP_MESSAGE_ABORT;
+    }
+    for (int attempt = 0; attempt < PP_SIGNAL_READ_ATTEMPTS; attempt++) {
+        const uint32_t before =
+            atomic_load_explicit(&pp_signal_state.fatal_sequence, memory_order_acquire);
+        if ((before & 1U) != 0U) {
+            continue;
+        }
+        const uintptr_t thread =
+            atomic_load_explicit(&pp_signal_state.fatal_thread, memory_order_relaxed);
+        const int64_t seconds =
+            atomic_load_explicit(&pp_signal_state.fatal_seconds, memory_order_relaxed);
+        uint64_t words[PP_CRASH_RECORD_MESSAGE_SIZE / 8U];
+        for (size_t index = 0U; index < PP_CRASH_RECORD_MESSAGE_SIZE / 8U; index++) {
+            words[index] =
+                atomic_load_explicit(&pp_signal_state.fatal_words[index], memory_order_relaxed);
+        }
+        atomic_thread_fence(memory_order_acquire);
+        if (atomic_load_explicit(&pp_signal_state.fatal_sequence, memory_order_relaxed) != before) {
+            continue;
+        }
+        const int64_t age = (int64_t)now.tv_sec - seconds;
+        if (before == 0U || thread != (uintptr_t)pthread_self() || age < 0 ||
+            age > PP_SIGNAL_FATAL_TEXT_SECONDS) {
+            return PP_MESSAGE_ABORT;
+        }
+        for (size_t index = 0U; index < PP_CRASH_RECORD_MESSAGE_SIZE; index++) {
+            buffer[index] = (char)(unsigned char)(words[index / 8U] >> (8U * (index % 8U)));
+        }
+        buffer[PP_CRASH_RECORD_MESSAGE_SIZE - 1U] = '\0';
+        return buffer[0] == '\0' ? PP_MESSAGE_ABORT : buffer;
+    }
+    return PP_MESSAGE_ABORT;
+}
+
 // Hands a fault to the action that the signal had before the dispatcher, with the original
 // arguments. The default action ends the app with a record; ignore returns, unless the signal
 // would come back at once, which counts as the default action. The handler of the action is
@@ -406,10 +455,11 @@ static void to_runtime(int signal_number, siginfo_t *info, void *context) {
     (void)atomic_fetch_add_explicit(&pp_signal_state.runtime_count, 1U, memory_order_relaxed);
     const bool overflow = stack_overflow(signal_number, info);
     const char *message = PP_MESSAGE_RUNTIME_DEFAULT;
+    char abort_text[PP_CRASH_RECORD_MESSAGE_SIZE];
     const char *first_message = PP_MESSAGE_RUNTIME_CRASH;
     if (signal_number == SIGABRT) {
-        message = PP_MESSAGE_ABORT;
-        first_message = PP_MESSAGE_ABORT;
+        message = abort_message(abort_text);
+        first_message = message;
     }
     if (overflow) {
         message = PP_MESSAGE_STACK_OVERFLOW;
@@ -476,9 +526,10 @@ void pp_signal_dispatch(int signal_number, siginfo_t *info, void *context) {
 // when it started, before its own crash path (signals.md section 5).
 void pp_signal_last_resort(int signal_number, siginfo_t *info, void *context) {
     const int saved_errno = errno;
+    char abort_text[PP_CRASH_RECORD_MESSAGE_SIZE];
     const char *message = PP_MESSAGE_LAST_RESORT;
     if (signal_number == SIGABRT) {
-        message = PP_MESSAGE_ABORT;
+        message = abort_message(abort_text);
     }
     if (stack_overflow(signal_number, info)) {
         message = PP_MESSAGE_STACK_OVERFLOW;

@@ -19,6 +19,7 @@
 #define PANEPORT_HOST_SIGNALS_H
 
 #include <stdbool.h>
+#include <stddef.h>
 #include <stdint.h>
 
 #include "paneport/common.h"
@@ -119,5 +120,13 @@ bool pp_signals_has_guest_handler(void);
 
 // Reads the counters. Any thread.
 void pp_signals_read_counters(pp_signal_counters_t *counters);
+
+// Keeps one line of a log text of level error for the crash record of an abort that follows it:
+// the Wine fork logs why it ends the app and then calls abort(), and the abort's record would
+// otherwise carry only a fixed text. The directories of paths are taken out (redact.h), and a
+// text longer than the record's message keeps its last 60 bytes after "...". The newest line
+// wins; the dispatcher uses it only for an abort on the thread that logged it, within seconds.
+// Any thread, outside signal context; the text is copied, and length counts bytes without a NUL.
+void pp_signals_note_fatal_text(const char *line, size_t length);
 
 #endif // PANEPORT_HOST_SIGNALS_H

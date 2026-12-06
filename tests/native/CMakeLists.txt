@@ -70,6 +70,12 @@ paneport_native_test(test_frames CASES
     older_writer_publishes_before_the_newer concurrent_writes_and_reads)
 paneport_native_test(test_crash_record CASES
     encode_layout message_cut written_in_signal_handler test_record_flag)
+# The redaction of paths in the text that an abort's crash record keeps (src/native/host/redact.h).
+paneport_native_test(test_redact CASES
+    no_separator_is_copied unix_path_loses_its_directories path_with_spaces_loses_all_of_it
+    backslash_path_loses_its_directories url_loses_its_host_and_directories
+    two_paths_lose_everything_between separator_at_the_end_leaves_the_head
+    cut_keeps_whole_characters)
 
 # The signal dispatcher (M2.2, docs/design/signals.md section 10). A case that ends by a signal
 # runs that part in a child process of its own program, and checks how the child ended and the
@@ -83,7 +89,9 @@ paneport_native_test(test_signal_chain CASES
     main_thread_overflow_reaches_runtime busy_writer_keeps_first_record
     stuck_writer_wait_is_bounded abort_to_last_resort_ends_with_record
     abort_default_action_ends_with_record abort_without_chain_keeps_first_record
-    segv_default_action_keeps_message segv_last_resort_keeps_message)
+    abort_names_the_fatal_text abort_ignores_text_of_another_thread
+    abort_keeps_the_end_of_a_long_text segv_default_action_keeps_message
+    segv_last_resort_keeps_message)
 paneport_native_test(test_signal_routing CASES
     routes_hold_while_writers_change pool_fault_goes_to_probe_only_in_probe_mode
     pool_counts_by_program_counter mark_ends_with_its_thread tables_refuse_when_full

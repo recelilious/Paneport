@@ -400,6 +400,27 @@ public sealed class SteamGateViewModelTests
         Assert.Contains("\nCommit: 0123456789abcdef0123456789abcdef01234567\n", page.Summary, StringComparison.Ordinal);
     }
 
+    // The account names come out of the results alone: a name that is also a word of the build line,
+    // such as its configuration, leaves the gate, build and device lines whole.
+    [Fact]
+    public async Task AnAccountNameThatIsAWordOfTheBuildLineLeavesTheBuildLineWhole()
+    {
+        var page = CreatePage("kept by Release");
+        page.AccountName = "Release";
+        page.Password = Password;
+
+        var signIn = page.SignInCommand.ExecuteAsync(null);
+        _services.Steam.LastAttempt!.End(new SignInResult(SignInOutcome.LoggedOn, TimeSpan.FromSeconds(2), TimeSpan.Zero, null));
+        await signIn;
+
+        var lines = page.Summary.Split('\n');
+        Assert.Equal("Gate: SteamKit2 on the device", lines[0]);
+        Assert.Equal("Build: Release, Mono, Full ahead-of-time, interpreter: Off", lines[1]);
+        Assert.Equal("Device: iPhone18,1, iOS 26.1 (23B85)", lines[4]);
+        Assert.Contains("; kept: kept by <redacted>; transport: ", page.Summary, StringComparison.Ordinal);
+        Assert.DoesNotContain("kept by Release", page.Summary, StringComparison.Ordinal);
+    }
+
     private SteamGateViewModel CreatePage(string tokenKept = TokenKept, PersonalDataRedactor? redactor = null) =>
         new(
             _services.Steam,

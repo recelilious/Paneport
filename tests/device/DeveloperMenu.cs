@@ -39,7 +39,7 @@ internal static partial class CompositionRoot
         var keychain = new KeychainItemStore();
 
         // One suite object for the life of the app: the plan that Prepare chose stays for the Run that follows.
-        var layoutSuite = new JitLayoutSuite(context.CachesFolder, services.Diagnostics.Build.Commit);
+        var layoutSuite = new JitLayoutSuite(context.CachesFolder, services.Diagnostics.Build.Commit, redactor);
 
         // One signal gate page for the life of the app: a run outlives the page that started it,
         // so the page opened next shows that run, its Stop and its verdict, instead of a new page

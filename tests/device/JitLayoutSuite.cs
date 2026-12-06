@@ -4,6 +4,7 @@
 using System.Globalization;
 using System.Text;
 using Paneport.Core.Logging;
+using Paneport.Core.Sessions;
 using Paneport.Interop;
 
 namespace Paneport.DeviceTest;
@@ -16,6 +17,9 @@ namespace Paneport.DeviceTest;
 internal sealed class JitLayoutSuite
 {
     public const string ResultsFileName = "layout-suite.txt";
+
+    // A file exception's message holds the container's path, so only this fixed sentence reaches the page.
+    private const string NotWrittenSentence = "Stopped: the results file could not be written.";
 
     private const uint PlanSuite = 1;
     private const uint PlanSmall = 2;
@@ -33,11 +37,14 @@ internal sealed class JitLayoutSuite
 
     private readonly string _resultsPath;
     private readonly string _commit;
+    private readonly PersonalDataRedactor _redactor;
     private uint _plan;
     private int _running;
 
-    public JitLayoutSuite(string cachesFolder, string commit)
+    public JitLayoutSuite(string cachesFolder, string commit, PersonalDataRedactor redactor)
     {
+        ArgumentNullException.ThrowIfNull(redactor);
+        _redactor = redactor;
         _resultsPath = Path.Combine(cachesFolder, ResultsFileName);
         _commit = commit.Length > 7 ? commit[..7] : commit;
     }
@@ -87,17 +94,42 @@ internal sealed class JitLayoutSuite
             var header = string.Create(
                 CultureInfo.InvariantCulture,
                 $"Layout suite, launch {LaunchOf(_plan)}, {DateTimeOffset.UtcNow:yyyy-MM-dd HH:mm:ss} UTC, commit {_commit}");
-            File.AppendAllText(_resultsPath, header + "\n");
+            try
+            {
+                EndOpenLine();
+                File.AppendAllText(_resultsPath, header + "\n");
+            }
+            catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
+            {
+                return NotWrittenSentence;
+            }
+
             text.AppendLine(header);
             foreach (var (id, probe) in _plan == PlanSuite ? s_standardPlanProbes : s_smallPlanProbes)
             {
                 cancellationToken.ThrowIfCancellationRequested();
 
                 // The id first, on disk, so that an end of the app during the probe leaves it as the last word.
-                File.AppendAllText(_resultsPath, id + ": ");
-                var result = RunProbe(probe, out var stop);
-                File.AppendAllText(_resultsPath, result.TrimEnd() + "\n");
-                text.Append(id).Append(": ").AppendLine(result.TrimEnd());
+                try
+                {
+                    File.AppendAllText(_resultsPath, id + ": ");
+                }
+                catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
+                {
+                    return NotWritten(text);
+                }
+
+                var result = _redactor.Redact(RunProbe(probe, out var stop)).TrimEnd();
+                try
+                {
+                    File.AppendAllText(_resultsPath, result + "\n");
+                }
+                catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
+                {
+                    return NotWritten(text);
+                }
+
+                text.Append(id).Append(": ").AppendLine(result);
                 if (stop)
                 {
                     break;
@@ -109,6 +141,34 @@ internal sealed class JitLayoutSuite
         finally
         {
             Volatile.Write(ref _running, 0);
+        }
+    }
+
+    private static string NotWritten(StringBuilder text) => text.AppendLine().Append(NotWrittenSentence).ToString();
+
+    // A probe that ended the app leaves "<id>: " with no line feed; the next header must not land on that line.
+    private void EndOpenLine()
+    {
+        if (!File.Exists(_resultsPath))
+        {
+            return;
+        }
+
+        bool open;
+        using (var stream = new FileStream(_resultsPath, FileMode.Open, FileAccess.Read, FileShare.ReadWrite))
+        {
+            if (stream.Length == 0)
+            {
+                return;
+            }
+
+            stream.Seek(-1, SeekOrigin.End);
+            open = stream.ReadByte() != '\n';
+        }
+
+        if (open)
+        {
+            File.AppendAllText(_resultsPath, "\n");
         }
     }
 

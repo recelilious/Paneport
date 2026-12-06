@@ -474,6 +474,74 @@ PP_EXPORT pp_status_t pp_test_jit_layout_probe(uint32_t probe, uint32_t *outcome
  */
 PP_EXPORT pp_status_t pp_test_jit_self_test(uint32_t *outcome, int64_t *detail, uint32_t *regions);
 
+/** The layout plans of pp_test_jit_set_layout_plan(). */
+#define PP_TEST_JIT_PLAN_PRODUCT 0U
+#define PP_TEST_JIT_PLAN_SUITE 1U
+#define PP_TEST_JIT_PLAN_SMALL 2U
+
+/**
+ * Chooses how the next JIT pool request lays the pool out, for the layout suite of the device
+ * test flavor. PP_TEST_JIT_PLAN_PRODUCT, the default, is the product's pool.
+ * PP_TEST_JIT_PLAN_SUITE asks for the standard pool, in which the region before the last one
+ * keeps its view's maximum protection, and has the host replace some pages of the last region
+ * once the pool is complete. PP_TEST_JIT_PLAN_SMALL asks for 43 regions of 128 MiB, 1 MiB and
+ * 64 KiB. Both diagnostic plans also map a tail of 1 MiB after each region and record what the
+ * request saw. A launch that chose a diagnostic plan cannot start a session: pp_session_start
+ * returns PP_E_JIT_STATE. The choice must come before the pool is requested. Version 1.14 added
+ * it.
+ *
+ * Thread rule: [main]. Memory: none.
+ *
+ *  plan One of the PP_TEST_JIT_PLAN_ plans.
+ *  PP_OK; PP_E_INVALID_ARGUMENT for another plan; PP_E_JIT_STATE once a pool was requested.
+ */
+PP_EXPORT pp_status_t pp_test_jit_set_layout_plan(uint32_t plan);
+
+/** The probes of pp_test_jit_layout_suite(). */
+#define PP_TEST_JIT_SUITE_E0 1U
+#define PP_TEST_JIT_SUITE_E1 2U
+#define PP_TEST_JIT_SUITE_E2 3U
+#define PP_TEST_JIT_SUITE_A0 4U
+#define PP_TEST_JIT_SUITE_A1 5U
+#define PP_TEST_JIT_SUITE_B1 6U
+#define PP_TEST_JIT_SUITE_B2 7U
+#define PP_TEST_JIT_SUITE_B3 8U
+#define PP_TEST_JIT_SUITE_B4 9U
+#define PP_TEST_JIT_SUITE_B5 10U
+#define PP_TEST_JIT_SUITE_B6 11U
+#define PP_TEST_JIT_SUITE_B7 12U
+#define PP_TEST_JIT_SUITE_U1 13U
+#define PP_TEST_JIT_SUITE_U2 14U
+#define PP_TEST_JIT_SUITE_P2B 15U
+#define PP_TEST_JIT_SUITE_S1 16U
+#define PP_TEST_JIT_SUITE_S2 17U
+#define PP_TEST_JIT_SUITE_S3 18U
+#define PP_TEST_JIT_SUITE_S4 19U
+#define PP_TEST_JIT_SUITE_Z 20U
+
+/**
+ * Runs one probe of the layout suite on the ready JIT code pool, for the device test flavor,
+ * and writes what it found as text. E0 to E2 report what the request saw while the debugger was
+ * attached (addresses, remap protections, command times, tails, and a replacement of pages
+ * that only maps); A0 and A1 the executable pages outside the pool and a routine on every
+ * page; B1 to B7, U1 and U2 and P2B the ways to replace or remap pages next to code that must
+ * keep running; S1 to S4 the small regions; Z the pool's self-test. A probe runs once per
+ * launch. One that the plan or the pool does not fit, or that already ran, answers "not run:
+ * <reason>" with PP_OK. The text is one line, or one line per region for E0, and never starts
+ * with the probe's id. The probes change the pool for good, so a launch that runs them starts
+ * no session afterwards. Version 1.14 added it.
+ *
+ * Thread rule: [any], one call at a time. Memory: none.
+ *
+ *  probe One of the PP_TEST_JIT_SUITE_ probes.
+ *  text Receives the text, UTF-8 and NUL-terminated, cut to text_size.
+ *  text_size The size of text in bytes: at least 64.
+ *  PP_OK; PP_E_INVALID_ARGUMENT for another probe, a NULL text or a text_size below 64;
+ *         PP_E_JIT_NOT_READY without a ready pool; PP_E_BUSY while a session runs or another
+ *         probe does.
+ */
+PP_EXPORT pp_status_t pp_test_jit_layout_suite(uint32_t probe, char *text, uint32_t text_size);
+
 /**
  * Walks the address map of the process and logs it through the host's log, one line for each
  * run of regions with the same protection and a last line of totals, for the evidence record

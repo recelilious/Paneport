@@ -6,6 +6,7 @@ using System.Security.Cryptography;
 using Paneport.Core.Hosting;
 using Paneport.Core.Logging;
 using Paneport.Core.Memory;
+using Paneport.Core.Sessions;
 using Paneport.Interop;
 using Paneport.IOS;
 
@@ -96,6 +97,17 @@ internal static class DeveloperTools
             }),
         ],
         log);
+
+    // The previous run's crash record message and the end of its managed log (L4): the text is made when the page opens and
+    // again at each Refresh, and goes through the redactor.
+    public static DeveloperToolViewModel PreviousRun(string cachesFolder, string logsFolder, PersonalDataRedactor redactor, ILog log) => new(
+        "Previous run",
+        "Shows the message of the previous run's crash record and the last 40 lines of the previous run's log. The crash record stays until Diagnostics dismisses it.",
+        [
+            new DeveloperAction("Refresh", _ => Task.FromResult(PreviousRunText.Build(cachesFolder, logsFolder, redactor))),
+        ],
+        log,
+        PreviousRunText.Build(cachesFolder, logsFolder, redactor));
 
     // The probes P1 to P3 of M4.4 (docs/design/runtime-ios.md section 5.4) and the print of the
     // address map, for the L4 evidence record. A probe changes the JIT code pool for good, so the

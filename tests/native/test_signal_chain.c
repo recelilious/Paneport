@@ -538,6 +538,46 @@ static void child_abort_without_chain(const char *folder) {
     abort();
 }
 
+// The text that the fork logs before it calls abort(), as the bridge hands it to the dispatcher.
+#define FATAL_LINE "failed to load /a/b c/ntdll.dll error c0000017"
+
+// Child: the fork logs why it ends the app and aborts on the same thread, so the record names the
+// line, without its directories.
+static void child_abort_with_fatal_text(const char *folder) {
+    pp_start_host(folder);
+    pp_write_planted(folder, NULL);
+    pp_signals_note_fatal_text(FATAL_LINE, strlen(FATAL_LINE));
+    abort();
+}
+
+static void *note_fatal_text(void *argument) {
+    (void)argument;
+    pp_signals_note_fatal_text(FATAL_LINE, strlen(FATAL_LINE));
+    return NULL;
+}
+
+// Child: the line comes from another thread, so an abort on this one is not the line's: the fixed
+// text, as for Mono's abort after an unhandled managed exception.
+static void child_abort_with_text_of_another_thread(const char *folder) {
+    pp_start_host(folder);
+    pp_write_planted(folder, NULL);
+    pp_run_on_thread(note_fatal_text, NULL);
+    abort();
+}
+
+// A hundred bytes of text, ten digits at a time, so the end that the record keeps shows.
+#define LONG_LINE                                                                                  \
+    "01234567890123456789012345678901234567890123456789012345678901234567890123456789012345678901" \
+    "23456789"
+
+// Child: a line longer than the record's message keeps its end after an ellipsis.
+static void child_abort_with_long_text(const char *folder) {
+    pp_start_host(folder);
+    pp_write_planted(folder, NULL);
+    pp_signals_note_fatal_text(LONG_LINE, strlen(LONG_LINE));
+    abort();
+}
+
 // Faults on a page that nothing maps, which raises SIGSEGV on every system.
 static void fault_on_hole(const char *folder) {
     unsigned char *pages = pp_map_pages(3U);
@@ -596,6 +636,39 @@ static void abort_without_chain_keeps_first_record(void) {
     pp_check_child_end(s_program, "abort_without_chain", &expected);
 }
 
+static void abort_names_the_fatal_text(void) {
+    const pp_child_end_t expected = {
+        .ended_by = SIGABRT,
+        .signal = SIGABRT,
+        .role = PP_THREAD_ROLE_MAIN,
+        .message = "failed to load ntdll.dll error c0000017",
+        .any_code = true,
+    };
+    pp_check_child_end(s_program, "abort_with_fatal_text", &expected);
+}
+
+static void abort_ignores_text_of_another_thread(void) {
+    const pp_child_end_t expected = {
+        .ended_by = SIGABRT,
+        .signal = SIGABRT,
+        .role = PP_THREAD_ROLE_MAIN,
+        .message = PP_TEST_MESSAGE_ABORT,
+        .any_code = true,
+    };
+    pp_check_child_end(s_program, "abort_with_text_of_another_thread", &expected);
+}
+
+static void abort_keeps_the_end_of_a_long_text(void) {
+    const pp_child_end_t expected = {
+        .ended_by = SIGABRT,
+        .signal = SIGABRT,
+        .role = PP_THREAD_ROLE_MAIN,
+        .message = "...012345678901234567890123456789012345678901234567890123456789",
+        .any_code = true,
+    };
+    pp_check_child_end(s_program, "abort_with_long_text", &expected);
+}
+
 static void segv_default_action_keeps_message(void) {
     const pp_child_end_t expected = {
         .ended_by = SIGSEGV,
@@ -637,6 +710,9 @@ int main(int argc, char **argv) {
         {"abort_to_last_resort_ends_with_record", abort_to_last_resort_ends_with_record},
         {"abort_default_action_ends_with_record", abort_default_action_ends_with_record},
         {"abort_without_chain_keeps_first_record", abort_without_chain_keeps_first_record},
+        {"abort_names_the_fatal_text", abort_names_the_fatal_text},
+        {"abort_ignores_text_of_another_thread", abort_ignores_text_of_another_thread},
+        {"abort_keeps_the_end_of_a_long_text", abort_keeps_the_end_of_a_long_text},
         {"segv_default_action_keeps_message", segv_default_action_keeps_message},
         {"segv_last_resort_keeps_message", segv_last_resort_keeps_message},
     };
@@ -654,6 +730,9 @@ int main(int argc, char **argv) {
         {"abort_to_last_resort", child_abort_to_last_resort},
         {"abort_default_action", child_abort_default_action},
         {"abort_without_chain", child_abort_without_chain},
+        {"abort_with_fatal_text", child_abort_with_fatal_text},
+        {"abort_with_text_of_another_thread", child_abort_with_text_of_another_thread},
+        {"abort_with_long_text", child_abort_with_long_text},
         {"segv_default_action", child_segv_default_action},
         {"segv_last_resort", child_segv_last_resort},
     };

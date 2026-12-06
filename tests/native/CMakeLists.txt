@@ -70,6 +70,12 @@ paneport_native_test(test_frames CASES
     older_writer_publishes_before_the_newer concurrent_writes_and_reads)
 paneport_native_test(test_crash_record CASES
     encode_layout message_cut written_in_signal_handler test_record_flag)
+# The redaction of paths in the text that an abort's crash record keeps (src/native/host/redact.h).
+paneport_native_test(test_redact CASES
+    no_separator_is_copied unix_path_loses_its_directories path_with_spaces_loses_all_of_it
+    backslash_path_loses_its_directories url_loses_its_host_and_directories
+    two_paths_lose_everything_between separator_at_the_end_leaves_the_head
+    cut_keeps_whole_characters)
 
 # The signal dispatcher (M2.2, docs/design/signals.md section 10). A case that ends by a signal
 # runs that part in a child process of its own program, and checks how the child ended and the
@@ -83,7 +89,9 @@ paneport_native_test(test_signal_chain CASES
     main_thread_overflow_reaches_runtime busy_writer_keeps_first_record
     stuck_writer_wait_is_bounded abort_to_last_resort_ends_with_record
     abort_default_action_ends_with_record abort_without_chain_keeps_first_record
-    segv_default_action_keeps_message segv_last_resort_keeps_message)
+    abort_names_the_fatal_text abort_ignores_text_of_another_thread
+    abort_keeps_the_end_of_a_long_text segv_default_action_keeps_message
+    segv_last_resort_keeps_message)
 paneport_native_test(test_signal_routing CASES
     routes_hold_while_writers_change pool_fault_goes_to_probe_only_in_probe_mode
     pool_counts_by_program_counter mark_ends_with_its_thread tables_refuse_when_full
@@ -119,10 +127,10 @@ paneport_native_test(test_jit_flags CASES
 paneport_native_test(test_jit_mapping CASES
     alias_is_coherent no_view_is_writable_and_executable writable_executable_is_found
     commands_per_region pool_of_a_title pool_limited_to_an_eighth below_the_minimum_fails
-    region_refused_fails debugger_lost_fails)
+    region_refused_fails debugger_lost_fails view_may_keep_its_maximum)
 paneport_native_test(test_address_map CASES
     writable_executable_pages_are_counted writable_maximum_of_a_pool_view_is_counted
-    walk_finds_a_writable_executable_page logged_walk_waits_for_room)
+    other_runs_are_kept walk_finds_a_writable_executable_page logged_walk_waits_for_room)
 paneport_native_test(test_jit_probe CASES
     probed_offsets healthy_pool_passes fault_on_first_page fault_on_last_page
     fault_on_interval_page fault_off_the_probed_pages routine_of_another_page_fails
@@ -133,6 +141,10 @@ paneport_native_test(test_jit_self_test CASES
     view_without_access_is_named alias_that_is_read_only_is_named
     view_that_is_not_executable_is_named view_without_routine_faults
     routine_of_another_region_fails)
+paneport_native_test(test_jit_layout_suite CASES
+    product_plan_keeps_the_maxima small_plan_reaches_ready suite_plan_answers_every_probe
+    session_refuses_a_diagnostic_launch plan_is_checked_and_fixed probes_are_checked
+    helpers_report_a_fault)
 paneport_native_test(test_jit_provider CASES
     simulated_broker_reaches_ready event_on_every_change pool_timeout_fails detach_timeout_fails
     ready_refuses_another_request failed_refuses_everything enabler_taken_back_is_reported

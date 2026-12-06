@@ -241,11 +241,11 @@ static uint64_t authorized_pool_bytes(void) {
     if (!pp_jit_is_ready()) {
         return 0U;
     }
-    pp_jit_pool_region_t regions[PP_JIT_MAX_REGIONS];
+    pp_jit_pool_region_t regions[PP_JIT_REGISTRY_REGIONS];
     uint32_t count = 0U;
-    pp_jit_pool_copy(regions, PP_JIT_MAX_REGIONS, &count);
+    pp_jit_pool_copy(regions, PP_JIT_REGISTRY_REGIONS, &count);
     uint64_t bytes = 0U;
-    for (uint32_t index = 0U; index < count && index < PP_JIT_MAX_REGIONS; index++) {
+    for (uint32_t index = 0U; index < count && index < PP_JIT_REGISTRY_REGIONS; index++) {
         bytes += regions[index].size;
     }
     return bytes;

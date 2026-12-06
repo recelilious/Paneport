@@ -270,7 +270,7 @@ static void nothing_kept_after_shutdown(void) {
     const uint64_t control = pp_jit_macos_prepare_region(size);
     PP_CHECK(control != 0U);
     pp_jit_map_result_t mapped;
-    PP_CHECK_EQUAL(pp_jit_map_alias(control, size, &mapped), PP_JIT_FAILURE_NONE);
+    PP_CHECK_EQUAL(pp_jit_map_alias(control, size, true, &mapped), PP_JIT_FAILURE_NONE);
     PP_CHECK_EQUAL(mappings_of(control), 2U);
     pp_jit_map_release_alias(mapped.write_address, size);
     PP_CHECK_EQUAL(mappings_of(control), 1U);

@@ -11,9 +11,9 @@ The signal dispatcher of C-0005 section 4: the process's single handler of SIGSE
 |---|---|
 | `signals.h` | The internal interface: installing, the installed check, thread marks, JIT pool ranges, guest reservations, the probe mode, the guest and probe handlers, and the counters, with the capacities of the tables |
 | `signal_state.h` | The state that the handler reads and the writers change, one process-wide singleton, and the helpers that read a signal's action |
-| `signal_handler.c` | Everything that runs in a signal handler: the dispatcher's handler, the routing reads, the calls of the guest and probe handlers, the chain to the saved actions, the end of the app with a crash record, and the last-resort handler that the host installs when it is loaded. A CTest test checks its calls with `nm` |
+| `signal_handler.c` | Everything that runs in a signal handler: the dispatcher's handler, the routing reads, the calls of the guest and probe handlers, the chain to the saved actions, the end of the app with a crash record, and the last-resort handler that the host installs when it is loaded. A CTest test checks its calls with `nm`; for an abort, the text of the last fatal log line of the aborting thread (L4) |
 | `signal_install.c` | Installing and uninstalling the dispatcher, the installed check, and the alternate signal stacks |
-| `signal_registry.c` | The writers of the thread marks, the ranges, the probe mode and the handlers |
+| `signal_registry.c` | The writers of the thread marks, the ranges, the probe mode and the handlers, and the keeper of that fatal line (`pp_signals_note_fatal_text`, L4) |
 | `signal_context.h` | The program counter of a signal's context on arm64, and the single instructions with which the harness and the tests plant faults |
 | `thread_control.h`, `thread_control.c` | Suspending, reading, writing and resuming an arm64 thread through Mach calls |
 

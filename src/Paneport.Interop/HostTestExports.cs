@@ -10,6 +10,9 @@ namespace Paneport.Interop;
 /// </summary>
 public static unsafe class HostTestExports
 {
+    // The size of the buffer that the layout suite writes its text into: 4096 bytes, the NUL included.
+    private const uint LayoutSuiteTextSize = 4096;
+
     /// <summary>
     /// Reads the size and member offsets of every struct of the interface, as the host was
     /// compiled (<c>pp_test_get_layout_table</c>, C-0005 section 5). Any thread.
@@ -267,6 +270,34 @@ public static unsafe class HostTestExports
         long detail = 0;
         HostCalls.Check(NativeMethods.TestJitLayoutProbe(probe, &outcome, &detail));
         return (outcome, detail);
+    }
+
+    /// <summary>
+    /// Chooses how the JIT code pool is laid out at the next enable, for the layout suite
+    /// (<c>pp_test_jit_set_layout_plan</c>, version 1.14): 0 the product's plan, 1 the standard pool with
+    /// a region that keeps its view's maximum protection, 2 many small regions. The call must come
+    /// before JIT is enabled in the launch. Main thread.
+    /// </summary>
+    /// <param name="plan">The plan, 0 to 2.</param>
+    public static void SetJitLayoutPlan(uint plan) => HostCalls.Check(NativeMethods.TestJitSetLayoutPlan(plan));
+
+    /// <summary>
+    /// Runs one probe of the layout suite on the ready JIT code pool (<c>pp_test_jit_layout_suite</c>,
+    /// version 1.14): E0 is 1, E1 2, E2 3, A0 4, A1 5, B1 to B7 6 to 12, U1 13, U2 14, P2b 15, S1 16, S2 17,
+    /// S3 18, S4 19 and Z 20. A probe changes the pool for good. Any thread, one call at a time.
+    /// </summary>
+    /// <param name="probe">The probe, 1 to 20.</param>
+    /// <returns>The probe's result text, one line or one per region.</returns>
+    public static string RunJitLayoutSuiteProbe(uint probe)
+    {
+        var buffer = new byte[LayoutSuiteTextSize];
+        fixed (byte* text = buffer)
+        {
+            HostCalls.Check(NativeMethods.TestJitLayoutSuite(probe, text, LayoutSuiteTextSize));
+        }
+
+        var length = Array.IndexOf(buffer, (byte)0);
+        return System.Text.Encoding.UTF8.GetString(buffer, 0, length < 0 ? buffer.Length : length);
     }
 
     /// <summary>

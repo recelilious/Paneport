@@ -40,6 +40,9 @@ internal static partial class CompositionRoot
 {
     private const string LogSource = nameof(CompositionRoot);
 
+    // The folder of the log files below Library/Caches/Paneport/, which the device test flavor's Previous run page reads too.
+    private const string LogsFolderName = "logs";
+
     public static AppComposition Compose()
     {
         ILog log = new ConsoleLog();
@@ -264,7 +267,7 @@ internal static partial class CompositionRoot
     {
         try
         {
-            return new FileLog(Path.Combine(StorageLayout.PathOf(root, StorageLayout.Caches), "logs"), TimeProvider.System);
+            return new FileLog(Path.Combine(StorageLayout.PathOf(root, StorageLayout.Caches), LogsFolderName), TimeProvider.System);
         }
         catch (Exception exception)
         {

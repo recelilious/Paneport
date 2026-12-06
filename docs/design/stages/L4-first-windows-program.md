@@ -122,6 +122,25 @@ The readiness check after M4.4 found S4.0.1 too big for one Small stage, because
   - **Verification.** On the workstation: the build without a warning, 887 tests of `tests/Paneport.Core.Tests`, 143 of `tests/Paneport.UI.Tests` and `dotnet format`. The iOS projects and the tests of Paneport.Interop build and run only in CI, whose runs on the final head are in [#65](https://github.com/recelilious/Paneport/pull/65). Nothing has run on a device: everything that only a device shows is **not yet verified on device**.
   - **Left.** recelilious decides which L2 gates the device run waits for. Then the run, the filled record and the verdict.
 
+- **2026-12-06 (UTC), the diagnostic build for the JIT pool layout.** Branch `claude/l4-pool-diagnostics-d226a7` from main `e1effde`, pull request [#88](https://github.com/recelilious/Paneport/pull/88). recelilious approved the build at 10:02 UTC: "可以，开始做" ("Yes, start building"). The session started at 10:03 UTC. The main loop ran on Claude Opus 5.5, and Claude Sonnet 5.5 wrote the host and C# code and these docs.
+  - **Done.** Pieces 1 to 3 of the pool design.
+    - **Piece 1, the fatal text** (`4277003`, ships). The crash record of an abort carries the last error line that the fork logged on the aborting thread, without its directories ([native-host.md](../native-host.md) section 8, [signals.md](../signals.md) section 3).
+    - **Piece 2, the Previous run page** (`cae6121`), and the address map's other runs, which the JIT pool layout page lists ([ios-app-head.md](../ios-app-head.md) section 10).
+    - **Piece 3, the layout suite** (`c299076`, test builds, with its device pages in `cae6121`). Two plans, the probes E0 to Z, and the interface's minor version 14 with two test exports ([runtime-ios.md](../runtime-ios.md) section 5.4, [jit.md](../jit.md) section 6).
+  - **Decisions in the session**, both made on the coordinator's word at about 10:20 UTC.
+    - `pp_test_jit_layout_probe` keeps its detail encoding, because C-0005 section 1 says that an export never changes meaning.
+    - There is no native log ring, because C-0010 section 3 says that native code logs only through the host's log callback, so the Previous run page reads the managed log instead.
+  - **Left out.** C1, the carriers, which needs more than a day of work; S4's steered placement; and piece 5, the fork's errno line through the bridge, which waits until after the sitting.
+  - **Verification.**
+    - On the workstation: 1203 tests of `tests/Paneport.Core.Tests` passed, and `dotnet format` for whitespace is clean on Paneport.Interop, Paneport.Core and Paneport.Core.Tests. The WSL clang built `redact.c` and `signal_registry.c` with `-Werror`, and the 8 cases of `test_redact` passed. `clang-format` is clean on the changed C files.
+    - The native code builds only on CI's macOS runner. CI's first run, on `cae6121`, failed in two places, both now fixed:
+      - the personal-data scan flagged two paths in `test_redact.c`, fixed in `72bcd70`;
+      - the native build lacked a header and failed on clang-tidy 23's findings, fixed in `ec7cfb8`.
+    - CI's runs on the final head are listed in the pull request.
+    - Nothing has run on a device: **not yet verified on device**.
+  - **Downloads.** None. CI's logs were read in memory and not saved.
+  - **Left.** The review, the sitting (launches 1 to 3, as the pull request describes), the decision that its results lead to, and recelilious's merge.
+
 ## M4.1 Forks, submodules and toolchains
 
 | Field | Value |

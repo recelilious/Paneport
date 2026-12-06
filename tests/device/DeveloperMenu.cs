@@ -38,6 +38,9 @@ internal static partial class CompositionRoot
 
         var keychain = new KeychainItemStore();
 
+        // One suite object for the life of the app: the plan that Prepare chose stays for the Run that follows.
+        var layoutSuite = new JitLayoutSuite(context.CachesFolder, services.Diagnostics.Build.Commit, redactor);
+
         // One signal gate page for the life of the app: a run outlives the page that started it,
         // so the page opened next shows that run, its Stop and its verdict, instead of a new page
         // that cannot reach it (signals.md section 9).
@@ -108,6 +111,10 @@ internal static partial class CompositionRoot
                         "Writes a crash record marked as a test, which Diagnostics shows after the next launch.",
                         () => DeveloperTools.CrashRecord(log)),
                     new DeveloperEntry(
+                        "Previous run",
+                        "Shows the crash record's message and the last 40 lines of the previous run's log (L4).",
+                        () => DeveloperTools.PreviousRun(context.CachesFolder, Path.Combine(context.CachesFolder, LogsFolderName), redactor, log)),
+                    new DeveloperEntry(
                         "Exception probes",
                         "Throws an exception that nothing catches in one place at a time, which ends the app, so that Diagnostics shows the managed exception record after the next launch (M2.4).",
                         () => new ExceptionProbesViewModel(log)),
@@ -119,6 +126,10 @@ internal static partial class CompositionRoot
                         "JIT pool layout",
                         "Runs the layout probes P1 to P3 on the JIT code pool and logs the address map, for the L4 evidence.",
                         () => DeveloperTools.JitLayout(services.Host, log)),
+                    new DeveloperEntry(
+                        "JIT layout suite",
+                        "Runs the L4 layout suite on the JIT code pool: prepare a pool plan before JIT is enabled, then run the probes of launch 2 or 3 and keep their results in a file.",
+                        () => layoutSuite.CreatePage(log)),
                     new DeveloperEntry(
                         "JIT self-test",
                         "Runs a routine of the host's own from the first page of each region of the JIT code pool, once JIT is enabled.",

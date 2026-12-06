@@ -52,6 +52,72 @@ void pp_jit_provider_on_region_kept(void (*callback)(void *context, uint32_t ind
 // sizeof(pp_jit_status_t), instead of the provider's own status; NULL ends it. The state of
 // the provider does not change. pp_test_jit_plant_status uses it.
 void pp_jit_provider_plant_status(const pp_jit_status_t *status);
+
+// The layout plans of the device test flavor (docs/design/jit.md section 6): which pool the
+// request builds. The plan is chosen before the pool is requested and stays for the launch.
+// PP_JIT_PLAN_PRODUCT is the product's pool. PP_JIT_PLAN_SUITE is the standard pool in which
+// the region before the last one, U, keeps its view's maximum protection, so that the layout
+// suite can ask what a vm_protect does to it. PP_JIT_PLAN_SMALL is 3 regions of 128 MiB, 32 of
+// 1 MiB and 8 of 64 KiB, in that order, for the question of how many regions the system
+// takes. A session refuses to start under any plan but the product's.
+#define PP_JIT_PLAN_PRODUCT 0U
+#define PP_JIT_PLAN_SUITE 1U
+#define PP_JIT_PLAN_SMALL 2U
+
+// The regions of PP_JIT_PLAN_SMALL, and the size of the pool that they add up to (416.5 MiB,
+// rounded up).
+#define PP_JIT_SMALL_LARGE_REGIONS 3U
+#define PP_JIT_SMALL_MEDIUM_REGIONS 32U
+#define PP_JIT_SMALL_TINY_REGIONS 8U
+#define PP_JIT_SMALL_REGIONS 43U
+#define PP_JIT_SMALL_POOL_MIB 417U
+
+// The size of the tail that a diagnostic plan maps right after each region: 1 MiB.
+#define PP_JIT_TAIL_BYTES PP_JIT_MIB
+
+// What E1 found at enable time (the debugger is still attached, so it only maps).
+#define PP_JIT_E1_NOT_RUN 0U
+#define PP_JIT_E1_PASSED 1U
+#define PP_JIT_E1_REFUSED 2U
+
+// What the request thread saw about one region at enable time.
+typedef struct pp_jit_region_diagnostics_t {
+    uint64_t exec_address;
+    uint64_t size;
+    bool predicted;        // vm_allocate(ANYWHERE) just before the command returned this address.
+    uint32_t command_ms;   // How long command 1 took.
+    int32_t remap_current; // What vm_remap returned for the alias.
+    int32_t remap_maximum;
+    uint32_t entries_before; // vm_region_64 entries over the view before any lowering.
+    int32_t alias_lowering;  // The kern_return_t of the alias's maximum-lowering vm_protect.
+    int32_t view_lowering;   // The same for the view; -1 when it was not lowered.
+    uint64_t tail_address;   // The 1 MiB mapped after the region, or 0.
+    int32_t tail_result;     // The kern_return_t of that vm_map.
+    bool view_kept;          // The region is U: its view's maximum was left as the debugger had it.
+} pp_jit_region_diagnostics_t;
+
+// Everything that a diagnostic plan recorded.
+typedef struct pp_jit_diagnostics_t {
+    uint32_t plan;
+    uint32_t count; // Regions kept.
+    pp_jit_region_diagnostics_t regions[PP_JIT_REGISTRY_REGIONS];
+    uint32_t e1_outcome;    // PP_JIT_E1_NOT_RUN and the others.
+    uint32_t e1_step;       // The step that was refused, 1 or 2; 0 otherwise.
+    int32_t e1_errno;       // Its errno.
+    uint64_t e1_exec_start; // The range that E1 replaced, in the view and in the alias, or 0.
+    uint64_t e1_write_start;
+    uint64_t e1_size;
+} pp_jit_diagnostics_t;
+
+// Test builds only: chooses the plan, which must be one of the three above. Returns false for
+// another plan, and once a pool was requested. Any thread.
+bool pp_jit_provider_set_plan(uint32_t plan);
+
+// Test builds only: returns the plan; PP_JIT_PLAN_PRODUCT until one is set. Any thread.
+uint32_t pp_jit_provider_plan(void);
+
+// Test builds only: copies what the request thread recorded under a diagnostic plan. Any thread.
+void pp_jit_provider_diagnostics(pp_jit_diagnostics_t *out);
 #endif
 
 #endif // PANEPORT_HOST_JIT_PROVIDER_H

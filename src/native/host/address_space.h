@@ -49,6 +49,9 @@ void pp_address_space_set_session_limits(uint64_t limit, uint64_t budget);
 // Test builds only: reads what pp_address_space_set_session_limits set.
 void pp_address_space_session_limits(uint64_t *limit, uint64_t *budget);
 
+// How many runs of "other" executable pages a walk keeps (more are counted, not kept).
+#define PP_ADDRESS_OTHER_RUNS 16U
+
 // What a walk of the address map found.
 typedef struct pp_address_map_t {
     // Where the system says that the task's map ends, or 0 when it does not say.
@@ -82,6 +85,17 @@ typedef struct pp_address_map_t {
     uint64_t first_wx_address;
     uint64_t first_wx_size;
     uint64_t pool_max_writable_pages;
+    // Every run of executable pages that no pool view, image or shared mapping explains, the
+    // first PP_ADDRESS_OTHER_RUNS of them, in address order: the evidence of what the "other"
+    // count holds. other_runs is how many are stored. The first one is also first_other_address.
+    uint32_t other_runs;
+    struct {
+        uint64_t start;
+        uint64_t size;
+        int32_t protection;
+        int32_t max_protection;
+        uint32_t user_tag; // The VM_MEMORY_ tag of the region, which names who mapped it.
+    } other[PP_ADDRESS_OTHER_RUNS];
 } pp_address_map_t;
 
 // Adds one region to the counts of a map: its executable pages by where they lie, its pages
@@ -92,6 +106,12 @@ typedef struct pp_address_map_t {
 void pp_address_map_add_region(pp_address_map_t *map, uint64_t start, uint64_t size, bool shared,
                                int protection, int max_protection, uint64_t pool,
                                uint64_t page_size);
+
+// The same with the region's user tag, which the walk reads from the submap info; the run of
+// "other" pages that the region leaves is kept with it.
+void pp_address_map_add_tagged_region(pp_address_map_t *map, uint64_t start, uint64_t size,
+                                      bool shared, int protection, int max_protection,
+                                      uint64_t pool, uint64_t page_size, uint32_t user_tag);
 
 // Test builds only: walks every region of the task. limit is where the count of free addresses
 // ends, or 0 for the map's end. With log_regions it also logs the map through the host's log,

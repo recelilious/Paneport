@@ -69,6 +69,74 @@ static void store_and_flush(uint64_t write_address, uint64_t exec_address, const
     }
 }
 
+#ifdef PANEPORT_TEST_BUILD
+// Loads a word from address into *value, with a single load that the probe handler can skip:
+// the register that holds the sentinel is read and written, so a skipped load leaves the
+// sentinel that the caller put in *value.
+static void load_word(uint64_t address, uint32_t *value) {
+    uint32_t loaded = *value;
+    __asm__ volatile("ldr %w0, [%1]\n" : "+r"(loaded) : "r"(address) : "memory");
+    *value = loaded;
+}
+
+static uint32_t fault_count(void) {
+    return atomic_load_explicit(&pp_jit_probe_window.faults, memory_order_acquire);
+}
+
+bool pp_jit_probe_store_word(uint64_t address, uint32_t value) {
+    pp_jit_probe_window_t *window = &pp_jit_probe_window;
+    const uint32_t before = fault_count();
+    atomic_store_explicit(&window->write_start, address, memory_order_relaxed);
+    set_phase(PP_JIT_PROBE_STORE);
+    __asm__ volatile("str %w1, [%0]\n" : : "r"(address), "r"(value) : "memory");
+    set_phase(PP_JIT_PROBE_IDLE);
+    return fault_count() == before;
+}
+
+bool pp_jit_probe_load_word(uint64_t address, uint32_t *value) {
+    pp_jit_probe_window_t *window = &pp_jit_probe_window;
+    const uint32_t before = fault_count();
+    atomic_store_explicit(&window->write_start, address, memory_order_relaxed);
+    set_phase(PP_JIT_PROBE_LOAD);
+    load_word(address, value);
+    set_phase(PP_JIT_PROBE_IDLE);
+    return fault_count() == before;
+}
+
+static bool valid_routine(const uint32_t *words, uint32_t count) {
+    if (words == NULL || count == 0U || count > PP_JIT_PROBE_MAX_WORDS) {
+        return false;
+    }
+    return (count % 2U) == 0U;
+}
+
+bool pp_jit_probe_write_routine(uint64_t write_address, uint64_t exec_address,
+                                const uint32_t *words, uint32_t count) {
+    if (!valid_routine(words, count)) {
+        return false;
+    }
+    pp_jit_probe_window_t *window = &pp_jit_probe_window;
+    const uint32_t before = fault_count();
+    atomic_store_explicit(&window->exec_start, exec_address, memory_order_relaxed);
+    store_and_flush(write_address, exec_address, words, count);
+    set_phase(PP_JIT_PROBE_IDLE);
+    return fault_count() == before;
+}
+
+uint64_t pp_jit_probe_call(uint64_t exec_address, uint64_t argument) {
+    pp_jit_probe_window_t *window = &pp_jit_probe_window;
+    const uint32_t before = fault_count();
+    atomic_store_explicit(&window->exec_start, exec_address, memory_order_relaxed);
+    set_phase(PP_JIT_PROBE_RUN);
+    const uint64_t returned = run_routine(exec_address, argument);
+    set_phase(PP_JIT_PROBE_IDLE);
+    if (fault_count() != before) {
+        return PP_JIT_PROBE_FAULTED;
+    }
+    return returned;
+}
+#endif // PANEPORT_TEST_BUILD
+
 uint64_t pp_jit_probe_routine(uint64_t write_address, uint64_t exec_address, const uint32_t *words,
                               uint32_t count, uint64_t argument) {
     if (words == NULL || count == 0U || count > PP_JIT_PROBE_MAX_WORDS || (count % 2U) != 0U) {

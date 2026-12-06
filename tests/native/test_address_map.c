@@ -98,6 +98,45 @@ static void writable_maximum_of_a_pool_view_is_counted(void) {
     PP_CHECK_EQUAL(lowered.pool_max_writable_pages, 0U);
 }
 
+// Every run of executable pages that nothing explains is kept with its protection and tag, up to
+// the capacity, and a region that the pool, the shared pages or an image explains is not.
+static void other_runs_are_kept(void) {
+    pp_address_map_t map = {0};
+    pp_address_map_add_tagged_region(&map, PLANTED, 4U * PAGE, false, READ_EXECUTE, ALL, 0U, PAGE,
+                                     7U);
+    // A shared region, and one that the pool covers wholly, leave no run.
+    pp_address_map_add_tagged_region(&map, PLANTED + (8U * PAGE), 4U * PAGE, true, READ_EXECUTE,
+                                     READ_EXECUTE, 0U, PAGE, 9U);
+    pp_address_map_add_tagged_region(&map, PLANTED + (16U * PAGE), 4U * PAGE, false, READ_EXECUTE,
+                                     READ_EXECUTE, 4U * PAGE, PAGE, 9U);
+    // A region that the pool covers in part leaves the rest as a run of its own.
+    pp_address_map_add_tagged_region(&map, PLANTED + (24U * PAGE), 4U * PAGE, false, ALL, ALL,
+                                     1U * PAGE, PAGE, 0U);
+    PP_CHECK_EQUAL(map.exec_pages_other, 7U);
+    PP_CHECK_EQUAL(map.other_runs, 2U);
+    PP_CHECK_EQUAL(map.other[0].start, PLANTED);
+    PP_CHECK_EQUAL(map.other[0].size, 4U * PAGE);
+    PP_CHECK_EQUAL(map.other[0].protection, READ_EXECUTE);
+    PP_CHECK_EQUAL(map.other[0].max_protection, ALL);
+    PP_CHECK_EQUAL(map.other[0].user_tag, 7U);
+    PP_CHECK_EQUAL(map.other[1].start, PLANTED + (24U * PAGE));
+    PP_CHECK_EQUAL(map.other[1].protection, ALL);
+    PP_CHECK_EQUAL(map.other[1].user_tag, 0U);
+
+    // The untagged function keeps tag 0, and the table stops at its capacity while the counts go
+    // on.
+    pp_address_map_t many = {0};
+    for (uint64_t index = 0U; index < PP_ADDRESS_OTHER_RUNS + 4U; index++) {
+        pp_address_map_add_region(&many, PLANTED + (index * 8U * PAGE), 4U * PAGE, false,
+                                  READ_EXECUTE, READ_EXECUTE, 0U, PAGE);
+    }
+    PP_CHECK_EQUAL(many.other_runs, PP_ADDRESS_OTHER_RUNS);
+    PP_CHECK_EQUAL(many.exec_pages_other, (PP_ADDRESS_OTHER_RUNS + 4U) * 4U);
+    PP_CHECK_EQUAL(many.other[PP_ADDRESS_OTHER_RUNS - 1U].start,
+                   PLANTED + ((uint64_t)(PP_ADDRESS_OTHER_RUNS - 1U) * 8U * PAGE));
+    PP_CHECK_EQUAL(many.other[0].user_tag, 0U);
+}
+
 // Maps memory that is writable and executable at once, as the kernel allows it for a mapping
 // that asks to hold JIT code. Returns NULL when this system gives none.
 static void *map_writable_executable(size_t size) {
@@ -190,6 +229,7 @@ int main(int argc, char **argv) {
     static const pp_test_case_t cases[] = {
         {"writable_executable_pages_are_counted", writable_executable_pages_are_counted},
         {"writable_maximum_of_a_pool_view_is_counted", writable_maximum_of_a_pool_view_is_counted},
+        {"other_runs_are_kept", other_runs_are_kept},
         {"walk_finds_a_writable_executable_page", walk_finds_a_writable_executable_page},
         {"logged_walk_waits_for_room", logged_walk_waits_for_room},
     };

@@ -274,6 +274,12 @@ static void bridge_log(int32_t level, const char *text) {
         const size_t length = end == NULL ? strlen(line) : (size_t)(end - line);
         pp_log_entry_t entry;
         pp_log_text(&entry, level, PP_LOG_SOURCE_RUNTIME, 0U, line, length);
+        // The fork logs why it ends the app and then calls abort(), whose crash record would
+        // otherwise carry a fixed text; the signal dispatcher keeps the last error line for it,
+        // before the line is queued, because the abort may come before the event thread runs.
+        if (level == PP_LOG_ERROR && length != 0U) {
+            pp_signals_note_fatal_text(line, length);
+        }
         (void)pp_event_thread_post_log_waiting(&entry);
         if (end == NULL) {
             break;
@@ -870,6 +876,14 @@ PP_EXPORT pp_status_t pp_session_start(const pp_session_config_t *config) {
         return pp_error_set(PP_E_SESSION_EXISTS, "A session has already run in this launch; "
                                                  "another one needs a relaunch of the app.");
     }
+#ifdef PANEPORT_TEST_BUILD
+    // A diagnostic plan lays the pool out for the layout suite, whose regions the translator's
+    // hand-off cannot list and whose pages the suite replaces (jit.md section 6).
+    if (pp_jit_provider_plan() != PP_JIT_PLAN_PRODUCT) {
+        return pp_error_set(PP_E_JIT_STATE, "This launch's JIT pool was laid out for the layout "
+                                            "suite; relaunch the app before a session.");
+    }
+#endif
     if (!pp_jit_state_is_ready()) {
         return pp_error_set(PP_E_JIT_NOT_READY, "pp_session_start needs the JIT state ready.");
     }

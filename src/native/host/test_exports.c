@@ -16,6 +16,7 @@
 #include "governor/governor_platform.h"
 #include "host_state.h"
 #include "jit/jit_layout_probe.h"
+#include "jit/jit_layout_suite.h"
 #include "jit/jit_provider.h"
 #include "jit/jit_self_test.h"
 #include "jit_state.h"
@@ -477,6 +478,32 @@ PP_EXPORT pp_status_t pp_test_jit_layout_probe(uint32_t probe, uint32_t *outcome
 PP_EXPORT pp_status_t pp_test_jit_self_test(uint32_t *outcome, int64_t *detail, uint32_t *regions) {
     pp_error_clear();
     return pp_jit_self_test(outcome, detail, regions);
+}
+
+PP_EXPORT pp_status_t pp_test_jit_set_layout_plan(uint32_t plan) {
+    pp_error_clear();
+    const pp_status_t status = pp_host_check_main_call("pp_test_jit_set_layout_plan");
+    if (status != PP_OK) {
+        return status;
+    }
+    if (plan > PP_TEST_JIT_PLAN_SMALL) {
+        return pp_error_set(PP_E_INVALID_ARGUMENT,
+                            "pp_test_jit_set_layout_plan takes a plan from 0 to 2.");
+    }
+    if (!pp_jit_provider_set_plan(plan)) {
+        return pp_error_set(PP_E_JIT_STATE,
+                            "The layout plan cannot change once the JIT pool was requested.");
+    }
+    return PP_OK;
+}
+
+PP_EXPORT pp_status_t pp_test_jit_layout_suite(uint32_t probe, char *text, uint32_t text_size) {
+    pp_error_clear();
+    if (text == NULL || text_size < 64U) {
+        return pp_error_set(PP_E_INVALID_ARGUMENT,
+                            "pp_test_jit_layout_suite needs a text of at least 64 bytes.");
+    }
+    return pp_jit_layout_suite(probe, text, (size_t)text_size);
 }
 
 PP_EXPORT pp_status_t pp_test_log_address_map(uint64_t limit, uint64_t *free_bytes,

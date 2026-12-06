@@ -186,6 +186,61 @@ Whether a device allows this is not known: C-0006 section 1 records what a debug
 
 The host's test builds export them as `pp_test_jit_layout_probe` ([native-host.md](native-host.md) section 9). A probe changes the pool for good, so the launch that runs one starts no session afterwards. On macOS the probes compile and nothing runs them: the simulated broker's regions answer nothing about a device. They are **not yet verified on device**; L4 records their results.
 
+**The layout suite (L4).** P1 to P3 left questions open: `refused()` keeps only the `kern_return_t`, so the refused step is unknown, P1 does not make the fork's own calls, and P3's refusal is the host's own lowering of the maxima. The L4 diagnostic build adds a suite that asks them again with the fork's exact calls and reports the step that failed. It is in test builds only, and the page "JIT layout suite" of the device test flavor runs it ([ios-app-head.md](ios-app-head.md) section 10). It serves the choice of how the native PE images lie in the pool: the present layout with a changed call sequence (design D1), data pages that stay pool memory and are reprotected in place (D2), one small region for each module with its data above it (edge images), or signed code carriers. A launch that chose a diagnostic plan starts no session.
+
+**The plans.** `pp_test_jit_set_layout_plan` chooses the pool's layout before JIT is enabled, and fails once the pool was requested ([jit.md](jit.md) section 6):
+
+| Plan | Pool | Used by |
+|---|---|---|
+| 1, the standard pool | The standard pool of four regions of 128 MiB. Region U, at index `regions - 2`, keeps its view's maximum protection as the debugger gave it. L, the last region, is lowered as in the product | Launch 2: E0 to E2, A0, A1, B1 to B7, U1, U2, P2b, Z |
+| 2, small regions | 43 regions in a pool of 417 MiB: 3 of 128 MiB, 32 of 1 MiB and 8 of 64 KiB, in that order | Launch 3: S1 to S4, Z |
+
+Both plans map a tail of 1 MiB right after each region, before the alias is made. The commands to the debugger are still command 1 with a NULL address and command 0 (C-0006 section 7).
+
+**At enable.** Under either plan the request thread records, for each region: whether `vm_allocate` with `ANYWHERE`, called just before the command, returned the address that the command then returned (the prediction), the command's time in milliseconds, the current and maximum protection that `vm_remap` returned for the alias, how many `vm_region_64` entries covered the view before anything was lowered, the `kern_return_t` of each lowering, and the tail's address and result. Under plan 1 only, while the debugger is still attached, it also runs **E1**: on four pages of L, 4 MiB in, the fork's two calls (`mmap` over the view with read and write, then `mmap` of the alias with `PROT_NONE`, both `MAP_FIXED`). It only maps: nothing runs in the pool while the debugger is attached.
+
+**The probes.** A probe runs once per launch and works on sets of four pages, so that one never disturbs another: set k of a region starts at k x 16 MiB + 4 MiB, which avoids the verification probe's pages. The pages before and after a set are its neighbours and must keep running code. Each result is a line of text. The suite's text never starts with the probe's id: the page writes `<id>: ` before it. A probe that the plan does not fit says `not run: <reason>`: E1, B1 to B7, U1, U2 and P2b do so unless plan 1 was chosen.
+
+| Probe | What it does | Result |
+|---|---|---|
+| E0 | Per region, the record of the enable: address, address modulo 64 KiB, the remap's protections, the entry count, both lowerings (`kept` for U's view), the command's time, the prediction, the tail | One line for each region, beginning `r<i>:` |
+| E1 | The result of the replacement at enable | `PASS` or `step N refused (errno E)` |
+| E2 | How many tails were mapped | `tails <k> of <n>`, with the failing codes |
+| A0 | The address map once more: the totals, and every other run of executable pages with its address, size, protections, user tag and the image that holds it, by file name, or `none` | One line |
+| A1 | A routine that loads a word of its own page, run on every page of every region, except the sets that a probe replaced. A failure does not stop the run | `all pages: PASS <n> (<s> skipped)` or the first failing region and offset with the signal or the value |
+| B1 | On L, the fork's two calls on a set of the last region: `mmap` over the view, `mmap` of the alias with `PROT_NONE`; then a store and a load on the new pages, and the neighbours run | Result words below |
+| B2 | Rung B: `vm_map` with `FIXED` and `OVERWRITE` and the maximum rw-, in place of the first call | Same |
+| B3 | Rung A: `mprotect` to read-only, then the fork's `mmap` | Same |
+| B4 | The alias call alone: routines written through the alias into four pages and run from the view, `PROT_NONE` over the alias, and the view's pages run again | Same |
+| B5 | Rung C: `munmap`, then `vm_map` with `FIXED` and no `OVERWRITE`, maximum rw- | Same |
+| B6 | The first rung that passed, in the order B1, rung A, rung B, rung C, again on the top pages of L | `<rung> on the top pages: ...`, or `not run: no rung passed` |
+| B7 | That rung on another set, then `mprotect` to read-only and back to read and write, a store and a load, and the neighbours | `<rung> on set 6: ...`, or `not run: no rung passed` |
+| U1 | B1's calls on U, whose view keeps the debugger's maximum | Result words |
+| U2 | `vm_protect` of U's set to read and write, read back with `vm_region_64`, a store and a load, the neighbours, then read-only, read and write, and the maximum set to read and write, read back | Result words, and `step N wrong (<current>/<maximum>)` for a read-back |
+| P2b | P2 again, with its phase: a second mapping of one page with `vm_remap`, made read and execute, registered with the dispatcher as a pool range, run, after a control run from the original page | `control PASS; second cur <c> max <m>; run: PASS`, or `run: faulted (signal S) at 0x<address> pc 0x<pc> (+0x<offset> in the page)` |
+| S1 | The commands' times over the regions | `regions <mapped> of <planned>; command ms min/median/max <a>/<b>/<c>; total <ms> ms` |
+| S2 | The first word of each tail written and read back | `tails <w> of <n> mapped and written` |
+| S3 | A routine on each region's top page that loads the first word of the tail beyond it, with a PC-relative load | `edges: PASS <n>` or `edges: FAIL ...` with the first region |
+| S4 | The prediction against the placement | `predicted <k> of <n>; address mod 64 KiB not 0 in <m>`. Steered placement is not tried |
+| Z | The pool's self-test ([jit.md](jit.md) section 7.1) in every region, last | `PASS in <n> regions`, or its fault, wrong value or wrong protection |
+
+**The result words** of B1 to B7, U1, U2 and P2b are `PASS`, `step N refused (errno E)` or `step N refused (kern K)` when a call returned an error, `step N faulted (signal S)` when a store, a load or a routine faulted, `step N wrong (V)` when a routine returned another value, and `not run: <reason>`. N counts the probe's own steps, so the line names the call that the system refused. The device page appends `<id>: ` before a probe starts and the text after it ends, in a file, so a line with no result names the probe that ended the app. If the app closes during a run, relaunch it, open "Previous run" and send its text together with the saved results.
+
+**What the results decide.** Every row is **not yet verified on device**. The rows are read from the top, and the first row that holds decides.
+
+| Result | Decision |
+|---|---|
+| R0, the fatal text of the "Previous run" page, after launch 1 | Names the site that ended the app, such as `failed to load ntdll.dll error c0000017`; another site is fixed first, and B1 still answers the layout question |
+| B1 passes | The present layout works, so no redesign |
+| U1 passes and B1 is refused | D1's host variant: the host skips the view's lowering on the image region |
+| A B rung passes (B3 is rung A, B2 rung B, B5 rung C), with B6 and B7 | D1 with that rung, preferring A, then B, then C; B6 and B7 must pass too |
+| U2 passes and no rung does | D2, which needs changes to contracts |
+| None of those, and S1 to S3 pass with a median command under about 50 ms | Edge images |
+| A1 fails | A problem of the pool under every design: stop, whatever else passed |
+| None of the rows above holds | The gap design or a protocol change, which recelilious decides |
+
+C1, the probe of signed code carriers, is not part of this build. `pp_test_jit_layout_probe` keeps its detail encoding, because an export never changes meaning (C-0005 section 1): P1 to P3 report the `kern_return_t`, the signal or the value, and no step.
+
 ### 5.5 The counters and the walk
 
 Two numbers that do not depend on each other say that nothing outside the pool is executable:

@@ -29,7 +29,7 @@
 static uint64_t mapped_region(uint64_t size, pp_jit_map_result_t *mapped) {
     const uint64_t exec_address = pp_jit_macos_prepare_region(size);
     PP_CHECK(exec_address != 0U);
-    PP_CHECK_EQUAL(pp_jit_map_alias(exec_address, size, mapped), PP_JIT_FAILURE_NONE);
+    PP_CHECK_EQUAL(pp_jit_map_alias(exec_address, size, true, mapped), PP_JIT_FAILURE_NONE);
     PP_CHECK(mapped->write_address != 0U);
     PP_CHECK(mapped->write_address != exec_address);
     return exec_address;
@@ -97,20 +97,21 @@ static void writable_executable_is_found(void) {
     PP_CHECK(pp_jit_map_has_protection(data_address, size, PP_JIT_WRITE_PROTECTION, false));
     PP_CHECK(!pp_jit_map_has_protection(data_address, size, PP_JIT_WRITE_PROTECTION, true));
     PP_CHECK(pp_jit_map_has_writable_executable(data_address, size));
-    PP_CHECK_EQUAL(pp_jit_map_alias(data_address, size, &mapped), PP_JIT_FAILURE_REGION_REFUSED);
+    PP_CHECK_EQUAL(pp_jit_map_alias(data_address, size, true, &mapped),
+                   PP_JIT_FAILURE_REGION_REFUSED);
     PP_CHECK_EQUAL(munmap(data, size), 0);
 
     // Nor is a range that is not page-aligned.
     const uint64_t page = pp_jit_page_size();
     const uint64_t exec_address = pp_jit_macos_prepare_region(size);
     PP_CHECK(exec_address != 0U);
-    PP_CHECK_EQUAL(pp_jit_map_alias(exec_address + 64U, size - page, &mapped),
+    PP_CHECK_EQUAL(pp_jit_map_alias(exec_address + 64U, size - page, true, &mapped),
                    PP_JIT_FAILURE_REGION_REFUSED);
-    PP_CHECK_EQUAL(pp_jit_map_alias(exec_address, size - 64U, &mapped),
+    PP_CHECK_EQUAL(pp_jit_map_alias(exec_address, size - 64U, true, &mapped),
                    PP_JIT_FAILURE_REGION_REFUSED);
-    PP_CHECK_EQUAL(pp_jit_map_alias(0U, size, &mapped), PP_JIT_FAILURE_REGION_REFUSED);
+    PP_CHECK_EQUAL(pp_jit_map_alias(0U, size, true, &mapped), PP_JIT_FAILURE_REGION_REFUSED);
     // The region itself still is one.
-    PP_CHECK_EQUAL(pp_jit_map_alias(exec_address, size, &mapped), PP_JIT_FAILURE_NONE);
+    PP_CHECK_EQUAL(pp_jit_map_alias(exec_address, size, true, &mapped), PP_JIT_FAILURE_NONE);
     pp_jit_map_release_alias(mapped.write_address, size);
     pp_jit_macos_release_region(exec_address, size);
 
@@ -129,7 +130,8 @@ static void writable_executable_is_found(void) {
     PP_CHECK(!pp_jit_map_has_writable_executable(base + (2U * third), third));
     PP_CHECK(pp_jit_map_has_writable_executable(base, 3U * third));
     PP_CHECK(!pp_jit_map_has_protection(base, 3U * third, PP_JIT_EXEC_PROTECTION, false));
-    PP_CHECK_EQUAL(pp_jit_map_alias(base, 3U * third, &mapped), PP_JIT_FAILURE_REGION_REFUSED);
+    PP_CHECK_EQUAL(pp_jit_map_alias(base, 3U * third, true, &mapped),
+                   PP_JIT_FAILURE_REGION_REFUSED);
     pp_jit_macos_release_region(base, third);
     pp_jit_macos_release_region(base + (2U * third), third);
 }
@@ -242,6 +244,35 @@ static void debugger_lost_fails(void) {
     PP_CHECK_EQUAL(pp_shutdown(), PP_OK);
 }
 
+// The layout suite's region U: the view keeps the maximum that the debugger gave it, and the
+// result says what the mapping saw.
+static void view_may_keep_its_maximum(void) {
+    const uint64_t size = 4U * MIB;
+    uint64_t exec_address = pp_jit_macos_prepare_region(size);
+    PP_CHECK(exec_address != 0U);
+    pp_jit_map_result_t kept;
+    PP_CHECK_EQUAL(pp_jit_map_alias(exec_address, size, false, &kept), PP_JIT_FAILURE_NONE);
+    PP_CHECK(!kept.maxima_lowered);
+    PP_CHECK_EQUAL(kept.view_lowering, -1);
+    PP_CHECK_EQUAL(kept.alias_lowering, KERN_SUCCESS);
+    PP_CHECK(kept.entries_before >= 1U);
+    PP_CHECK(((uint32_t)kept.remap_maximum & (uint32_t)VM_PROT_WRITE) != 0U);
+    PP_CHECK(pp_jit_map_has_protection(exec_address, size, PP_JIT_EXEC_PROTECTION, false));
+    PP_CHECK(!pp_jit_map_has_protection(exec_address, size, PP_JIT_EXEC_PROTECTION, true));
+    pp_jit_map_release_alias(kept.write_address, size);
+    pp_jit_macos_release_region(exec_address, size);
+
+    exec_address = pp_jit_macos_prepare_region(size);
+    PP_CHECK(exec_address != 0U);
+    pp_jit_map_result_t lowered;
+    PP_CHECK_EQUAL(pp_jit_map_alias(exec_address, size, true, &lowered), PP_JIT_FAILURE_NONE);
+    PP_CHECK(lowered.maxima_lowered);
+    PP_CHECK_EQUAL(lowered.view_lowering, KERN_SUCCESS);
+    PP_CHECK_EQUAL(lowered.alias_lowering, KERN_SUCCESS);
+    pp_jit_map_release_alias(lowered.write_address, size);
+    pp_jit_macos_release_region(exec_address, size);
+}
+
 int main(int argc, char **argv) {
     static const pp_test_case_t cases[] = {
         {"alias_is_coherent", alias_is_coherent},
@@ -253,6 +284,7 @@ int main(int argc, char **argv) {
         {"below_the_minimum_fails", below_the_minimum_fails},
         {"region_refused_fails", region_refused_fails},
         {"debugger_lost_fails", debugger_lost_fails},
+        {"view_may_keep_its_maximum", view_may_keep_its_maximum},
     };
     return pp_run_case(argc, argv, cases, PP_CASE_COUNT(cases));
 }

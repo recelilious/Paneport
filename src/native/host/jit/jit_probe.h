@@ -52,6 +52,14 @@ enum {
     PP_JIT_PROBE_RUN = 3,   // Running it from the view at exec_start.
 };
 
+#ifdef PANEPORT_TEST_BUILD
+// The layout suite's phase, in an enum of its own so that no directive sits inside the braces
+// above, where clang-tidy's trailing-comma check takes the #endif for a missing comma.
+enum {
+    PP_JIT_PROBE_LOAD = 4, // Loading a word at write_start (test builds only).
+};
+#endif
+
 // The window of the current page: a process-wide singleton that the probe writes and the
 // handler reads (C-0010 section 3). Only one probe runs at a time.
 typedef struct pp_jit_probe_window_t {
@@ -113,5 +121,31 @@ uint64_t pp_jit_probe_page(uint64_t write_address, uint64_t exec_address, uint32
 // here: the probe's routines return small values, and the self-test's largest is about 510,000.
 uint64_t pp_jit_probe_routine(uint64_t write_address, uint64_t exec_address, const uint32_t *words,
                               uint32_t count, uint64_t argument);
+
+#ifdef PANEPORT_TEST_BUILD
+// The helpers below, for test builds only, are the pieces of pp_jit_probe_routine, for the
+// layout suite's probes that need them one by one. Each runs inside the probe's window, like
+// pp_jit_probe_page: the probe
+// handler must be set and the probe mode on, and the caller sets the window's page_size. Each
+// returns failure, or PP_JIT_PROBE_FAULTED, when the window's fault count rose during it; the
+// first fault's signal is in the window until the caller clears first_signal.
+
+// Stores one word at address, which may lie in any accessible or inaccessible page of the pool.
+bool pp_jit_probe_store_word(uint64_t address, uint32_t value);
+
+// Loads the word at address into *value. *value is the sentinel that stays when the load
+// faulted, which the handler skips.
+bool pp_jit_probe_load_word(uint64_t address, uint32_t *value);
+
+// Writes count instruction words (even, at most PP_JIT_PROBE_MAX_WORDS) through the alias at
+// write_address and makes them visible to instruction fetches at exec_address. They stay: the
+// caller wipes them.
+bool pp_jit_probe_write_routine(uint64_t write_address, uint64_t exec_address,
+                                const uint32_t *words, uint32_t count);
+
+// Runs the routine at exec_address with argument in x0, under the rules of pp_jit_probe_routine,
+// and returns its x0, or PP_JIT_PROBE_FAULTED after a fault.
+uint64_t pp_jit_probe_call(uint64_t exec_address, uint64_t argument);
+#endif // PANEPORT_TEST_BUILD
 
 #endif // PANEPORT_HOST_JIT_PROBE_H

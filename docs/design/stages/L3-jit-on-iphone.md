@@ -10,7 +10,7 @@ Back to the [development plan](../development-plan.md).
 
 | Stage | Title | Level | Status | Branch or PR | Last session |
 |---|---|---|---|---|---|
-| L3 | JIT on the iPhone | Large | In progress | [#62](https://github.com/recelilious/Paneport/pull/62), [#86](https://github.com/recelilious/Paneport/pull/86) | 2026-12-06 |
+| L3 | JIT on the iPhone | Large | Accepted | [#62](https://github.com/recelilious/Paneport/pull/62), [#86](https://github.com/recelilious/Paneport/pull/86), [#87](https://github.com/recelilious/Paneport/pull/87) | 2026-12-06 |
 | M3.1 | JIT provider and broker script | Medium | Done | [#40](https://github.com/recelilious/Paneport/pull/40), [#43](https://github.com/recelilious/Paneport/pull/43) | 2026-11-24 |
 | S3.0.1 | JIT setup screen | Small | Done | [#62](https://github.com/recelilious/Paneport/pull/62) | 2026-12-03 |
 | S3.0.2 | JIT self-test | Small | Done | [#62](https://github.com/recelilious/Paneport/pull/62) | 2026-12-03 |
@@ -108,6 +108,13 @@ The record and its attachments must never contain personal data or secrets: no U
   - **The run.** recelilious ran steps 1 to 7 on 2026-12-06 with `Paneport-test-4724145f49da` (run 47474866030), which was already installed for L2, and skipped step 8 for want of a Mac. Every step passed; step 3 needed a second attempt. At step 3 StikDebug first said that the device connection or the developer disk image was not ready; re-downloading the disk image in StikDebug's settings fixed it. recelilious confirmed the pool of 512 MiB, 4 of 4 regions and the order of the timeline against the guide, without screenshots; the times, the peak footprint and the thermal state were not recorded. Record: [2026-12-06-l3-jit.md](../../evidence/2026-12-06-l3-jit.md), verdict Pass.
   - **Done.** S3.0.3: `compat/ios-builds.json` lists iOS 27.3 (24C5049f) on `iPhone18,1` with the record. The step about StikDebug in L3's record and in the L4 template now says to re-download the developer disk image when StikDebug reports it not ready.
   - **Left.** recelilious's acceptance of L3, which keeps L3 In progress until then. After that, fold the details and the timeline of the JIT setup page away.
+- **2026-12-06 (UTC), L3 accepted, by the coordinating session.** Pull request: [#87](https://github.com/recelilious/Paneport/pull/87).
+  - **The decision.** After [#86](https://github.com/recelilious/Paneport/pull/86) merged, the coordinating session asked recelilious at about 08:18 UTC, and again at about 08:29: "L3 的记录已合并到 main，你验收 L3 吗？" ("L3's record is merged into main: do you accept L3?"). At about 08:41 UTC they answered: "验收 L3" ("Accept L3").
+  - **Done.** L3 is Accepted (plan section 2.4): recelilious accepted it, and its evidence record is merged. The acceptance takes the record as it stands: steps 1 to 7 passed, step 3 at its second attempt, after StikDebug's developer disk image was downloaded again; step 8 was skipped for want of a Mac; and the times, the peak footprint and the thermal state were not recorded. L3's row in the Records table of `docs/evidence/README.md` says so. [jit.md](../jit.md) section 12.1 now gives what the device run verified, and its introduction and sections 7.1 and 8, and section 5 of [jit-broker.md](../jit-broker.md), point to it. Section 4 of [ios-app-head.md](../ios-app-head.md) no longer says that the list of verified iOS builds is empty.
+  - **Left for later.**
+    - The record does not name StikDebug's version, which C-0006 section 7 asks every evidence record to name; it infers 3.2.1 or later. L4's record should name it.
+    - Step 8, a debugger other than StikDebug, has not run on a device.
+    - Folding the details and the timeline of the JIT setup page away: recelilious's decision of 2026-12-03 keeps them visible until the device runs are done, and L4's device runs still read them, so this waits for L4.
 
 ## M3.1 JIT provider and broker script
 

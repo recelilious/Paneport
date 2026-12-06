@@ -8,7 +8,7 @@ Back to the [design index](README.md).
 
 This document describes the app side of the JIT request protocol of C-0006 as stage M3.1 built it (see the [L3 brief](stages/L3-jit-on-iphone.md)): the provider in `src/native/host/jit/` and its two backends, the states and their transitions, the pool's size and regions, the debugger flags and the broker-recognition rule, the commands and the dual mapping, the verification probe, the threads and the JIT group of the host interface, the list of verified iOS builds, and the tests. The broker script that StikDebug runs, and the request that names it, are described in [jit-broker.md](jit-broker.md). [signals.md](signals.md) describes the signal dispatcher whose probe route the probe uses, and [native-host.md](native-host.md) the rest of the host. Where this document and a contract differ, the [contracts](../contracts/README.md) win.
 
-Nothing here has run on a device yet: everything that only the iPhone can show is **not yet verified on device**, and L3's acceptance verifies it.
+L3's device acceptance of 2026-12-06 ran the device's flow, the pool and the self-test on one iOS build, and section 12.1 says what it verified. What only the iPhone can show and that run did not reach is still marked **not yet verified on device**.
 
 ## 1. Scope
 
@@ -127,7 +127,7 @@ The outcome is one of four, and the detail follows it. The test stops at the fir
 | wrong value | The value that the routine returned |
 | protection | The index of the region whose view or alias had the wrong protection, before or after the run |
 
-The developer menu of the device test flavor has a page "JIT self-test" with one action, "Run the self-test". Its result is PASS with the number of regions, or FAULT, WRONG VALUE or PROTECTION with the detail in plain words. Without a ready pool, in the iOS simulator for one, it says that it did not run and to enable JIT first. On a device it is the check that L3's JIT setup screen refers to as the self-test (S3.0.2). It is **not yet run on a device**.
+The developer menu of the device test flavor has a page "JIT self-test" with one action, "Run the self-test". Its result is PASS with the number of regions, or FAULT, WRONG VALUE or PROTECTION with the detail in plain words. Without a ready pool, in the iOS simulator for one, it says that it did not run and to enable JIT first. On a device it is the check that L3's JIT setup screen refers to as the self-test (S3.0.2). It passed on a device in L3's acceptance (section 12.1).
 
 ## 8. Threads and the interface
 
@@ -149,7 +149,7 @@ One mutex guards the provider; the commands and the probe run without it, so `pp
 
 The group adds the status code `PP_E_JIT_STATE` (-10), which a call gets in a state that does not take it, with a message that names the state, and the event kind `PP_EVENT_JIT_STATE_CHANGED` (1). M4.3 adds the session group's codes and event kinds beside them; whichever of the two stages merges second renumbers its own. `pp_session_start` refuses with `PP_E_JIT_NOT_READY` until `pp_jit_is_ready` holds (C-0005 section 2), which M4.3 and M4.4 wire. A failure that the provider meets after a call returned, such as the memory limit, reaches the state, not the call's status.
 
-**The device's flow**, which L3 wired and whose acceptance verifies it: the JIT setup screen calls `pp_jit_set_enabler_opened(1)` and opens the URL that `StikDebugRequest.Build` in Paneport.Core gives for the app's bundle identifier and process identifier, which names StikDebug's built-in script, `universal.js` ([jit-broker.md](jit-broker.md) section 5); iOS switches to StikDebug, which attaches and returns to Paneport; the head calls `pp_jit_note_foreground`, the state becomes `debugger_attached`, and on that event the app calls `pp_jit_request_pool`. Whether StikDebug serves the commands while Paneport is in the foreground, and what happens to the pool across backgrounding, is **not yet verified on device** (C-0006 section 1); acceptance steps 4 to 7 of L3 record it.
+**The device's flow**, which L3 wired and whose acceptance verifies it: the JIT setup screen calls `pp_jit_set_enabler_opened(1)` and opens the URL that `StikDebugRequest.Build` in Paneport.Core gives for the app's bundle identifier and process identifier, which names StikDebug's built-in script, `universal.js` ([jit-broker.md](jit-broker.md) section 5); iOS switches to StikDebug, which attaches and returns to Paneport; the head calls `pp_jit_note_foreground`, the state becomes `debugger_attached`, and on that event the app calls `pp_jit_request_pool`. L3's acceptance verified on one iOS build that StikDebug serves the commands while Paneport is in the foreground, and that the pool stays ready across two minutes in the background (section 12.1). On other builds this stays as C-0006 section 1 describes it.
 
 ## 9. The list of verified iOS builds
 
@@ -188,6 +188,16 @@ A throwaway probe on the runner image `xcode-27` (run 45101893218, macOS 27.0.1 
 - `vm_remap` of a readable and executable region with copy off returns the current protection 5 and the maximum 7; `vm_protect` makes the alias readable and writable; lowering both maxima works, and raising a view's protection afterwards fails with `KERN_PROTECTION_FAILURE` (2). Code written through the alias runs from the view on its first, middle and last pages.
 - The faults of section 7.
 - The iPhoneOS SDK compiles every call that the iOS backend and the mapping use, with the host's warnings: `vm_remap`, `vm_protect`, `vm_region_64`, `vm_deallocate`, `csops` with its own declaration, `sysctl` with `kinfo_proc` and `P_TRACED`, and the inline assembly of both commands.
+
+### 12.1 On the device
+
+L3's device acceptance ([record](../evidence/2026-12-06-l3-jit.md), 2026-12-06) ran the device's flow on recelilious's `iPhone18,1` with iOS 27.3 (24C5049f), with the device test flavor of `main` at `4724145` and StikDebug's built-in script. It confirmed:
+
+- StikDebug accepted the URL of section 8, attached, ran its script and returned to Paneport by itself. At the first attempt StikDebug said that the device connection or its developer disk image was not ready; downloading the disk image again in StikDebug's settings fixed it.
+- The states of section 3 in order, from `not_debugged` to `ready`, and a pool of 512 MiB asked and granted in 4 of 4 regions (section 4), as recelilious confirmed against the guide. The times of the states were not recorded.
+- The self-test of section 7.1 passed in all 4 regions; again after two minutes in the background, with the state still `ready`; and again after the app was closed and JIT was enabled anew.
+
+Not reached: a debugger other than StikDebug (section 5), which step 8 would have shown, and what iOS raises for a page that the debugger did not prepare (section 7). StikDebug's version was not recorded.
 
 ## 13. Sources
 

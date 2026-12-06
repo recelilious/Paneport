@@ -48,4 +48,21 @@ public sealed class AddressMapLinesTests
 
         Assert.StartsWith("0x140000000: no line for it arrived.", map.Describe(), StringComparison.Ordinal);
     }
+
+    [Fact]
+    public void EveryOtherRunIsListedBeforeTheTotals()
+    {
+        var map = new AddressMapLines();
+        map.Add("address map: 000140000000-000160000000 --- 524288 KiB");
+        map.Add("address map other: 000102000000-000102004000 r-x/r-x 16 KiB tag 0 image none");
+        map.Add("address map other: 000103000000-000103008000 r-x/rwx 32 KiB tag 255 image libfoo.dylib");
+        map.Add(Totals);
+
+        Assert.Equal(
+            "0x140000000: reserved, as it should be before a session.\n"
+            + "address map: 000140000000-000160000000 --- 524288 KiB\n"
+            + "address map other: 000102000000-000102004000 r-x/r-x 16 KiB tag 0 image none\n"
+            + "address map other: 000103000000-000103008000 r-x/rwx 32 KiB tag 255 image libfoo.dylib\n" + Totals,
+            map.Describe());
+    }
 }

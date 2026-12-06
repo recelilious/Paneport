@@ -143,6 +143,12 @@ internal static unsafe partial class NativeMethods
     [LibraryImport(NativeHost.LibraryName, EntryPoint = "pp_test_jit_layout_probe")]
     internal static partial int TestJitLayoutProbe(uint probe, uint* outcome, long* detail);
 
+    [LibraryImport(NativeHost.LibraryName, EntryPoint = "pp_test_jit_set_layout_plan")]
+    internal static partial int TestJitSetLayoutPlan(uint plan);
+
+    [LibraryImport(NativeHost.LibraryName, EntryPoint = "pp_test_jit_layout_suite")]
+    internal static partial int TestJitLayoutSuite(uint probe, byte* text, uint textSize);
+
     [LibraryImport(NativeHost.LibraryName, EntryPoint = "pp_test_jit_self_test")]
     internal static partial int TestJitSelfTest(uint* outcome, long* detail, uint* regions);
 

@@ -50,10 +50,15 @@ enum {
     PP_JIT_PROBE_STORE = 1, // Writing the routine through the alias at write_start.
     PP_JIT_PROBE_FLUSH = 2, // Making it visible to instruction fetches at exec_start.
     PP_JIT_PROBE_RUN = 3,   // Running it from the view at exec_start.
-#ifdef PANEPORT_TEST_BUILD
-    PP_JIT_PROBE_LOAD = 4, // Loading a word at write_start (the layout suite; test builds only).
-#endif
 };
+
+#ifdef PANEPORT_TEST_BUILD
+// The layout suite's phase, in an enum of its own so that no directive sits inside the braces
+// above, where clang-tidy's trailing-comma check takes the #endif for a missing comma.
+enum {
+    PP_JIT_PROBE_LOAD = 4, // Loading a word at write_start (test builds only).
+};
+#endif
 
 // The window of the current page: a process-wide singleton that the probe writes and the
 // handler reads (C-0010 section 3). Only one probe runs at a time.

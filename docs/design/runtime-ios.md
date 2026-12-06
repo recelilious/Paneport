@@ -224,9 +224,9 @@ Both plans map a tail of 1 MiB right after each region, before the alias is made
 | S4 | The prediction against the placement | `predicted <k> of <n>; address mod 64 KiB not 0 in <m>`. Steered placement is not tried |
 | Z | The pool's self-test ([jit.md](jit.md) section 7.1) in every region, last | `PASS in <n> regions`, or its fault, wrong value or wrong protection |
 
-**The result words** of B1 to B7, U1, U2 and P2b are `PASS`, `step N refused (errno E)` or `step N refused (kern K)` when a call returned an error, `step N faulted (signal S)` when a store, a load or a routine faulted, `step N wrong (V)` when a routine returned another value, and `not run: <reason>`. N counts the probe's own steps, so the line names the call that the system refused. The device page appends `<id>: ` before a probe starts and the text after it ends, in a file, so a line with no result names the probe that ended the app.
+**The result words** of B1 to B7, U1, U2 and P2b are `PASS`, `step N refused (errno E)` or `step N refused (kern K)` when a call returned an error, `step N faulted (signal S)` when a store, a load or a routine faulted, `step N wrong (V)` when a routine returned another value, and `not run: <reason>`. N counts the probe's own steps, so the line names the call that the system refused. The device page appends `<id>: ` before a probe starts and the text after it ends, in a file, so a line with no result names the probe that ended the app. If the app closes during a run, relaunch it, open "Previous run" and send its text together with the saved results.
 
-**What the results decide.** Every row is **not yet verified on device**.
+**What the results decide.** Every row is **not yet verified on device**. The rows are read from the top, and the first row that holds decides.
 
 | Result | Decision |
 |---|---|
@@ -236,7 +236,8 @@ Both plans map a tail of 1 MiB right after each region, before the alias is made
 | A B rung passes (B3 is rung A, B2 rung B, B5 rung C), with B6 and B7 | D1 with that rung, preferring A, then B, then C; B6 and B7 must pass too |
 | U2 passes and no rung does | D2, which needs changes to contracts |
 | None of those, and S1 to S3 pass with a median command under about 50 ms | Edge images |
-| A1 fails | A problem of the pool under every design |
+| A1 fails | A problem of the pool under every design: stop, whatever else passed |
+| None of the rows above holds | The gap design or a protocol change, which recelilious decides |
 
 C1, the probe of signed code carriers, is not part of this build. `pp_test_jit_layout_probe` keeps its detail encoding, because an export never changes meaning (C-0005 section 1): P1 to P3 report the `kern_return_t`, the signal or the value, and no step.
 

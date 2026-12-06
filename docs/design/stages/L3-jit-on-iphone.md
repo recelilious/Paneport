@@ -10,11 +10,11 @@ Back to the [development plan](../development-plan.md).
 
 | Stage | Title | Level | Status | Branch or PR | Last session |
 |---|---|---|---|---|---|
-| L3 | JIT on the iPhone | Large | In progress | [#62](https://github.com/recelilious/Paneport/pull/62) | 2026-12-03 |
+| L3 | JIT on the iPhone | Large | In progress | [#62](https://github.com/recelilious/Paneport/pull/62), [#86](https://github.com/recelilious/Paneport/pull/86) | 2026-12-06 |
 | M3.1 | JIT provider and broker script | Medium | Done | [#40](https://github.com/recelilious/Paneport/pull/40), [#43](https://github.com/recelilious/Paneport/pull/43) | 2026-11-24 |
 | S3.0.1 | JIT setup screen | Small | Done | [#62](https://github.com/recelilious/Paneport/pull/62) | 2026-12-03 |
 | S3.0.2 | JIT self-test | Small | Done | [#62](https://github.com/recelilious/Paneport/pull/62) | 2026-12-03 |
-| S3.0.3 | First verified iOS build entry | Small | Planned | | |
+| S3.0.3 | First verified iOS build entry | Small | Done | [#86](https://github.com/recelilious/Paneport/pull/86) | 2026-12-06 |
 | S3.1.1 | Debugger state detection | Small | Done | [#40](https://github.com/recelilious/Paneport/pull/40) | 2026-11-23 |
 | S3.1.2 | State machine and events | Small | Done | [#40](https://github.com/recelilious/Paneport/pull/40) | 2026-11-24 |
 | S3.1.3 | Region request and mapping | Small | Done | [#40](https://github.com/recelilious/Paneport/pull/40) | 2026-11-24 |
@@ -86,7 +86,7 @@ The record and its attachments must never contain personal data or secrets: no U
     - **S3.0.1.** `JitFlow` in `src/Paneport.Core/Jit/` is one object for the life of the app. It opens the URL of `StikDebugRequest.Build`, calls `SetJitEnablerOpened` and `NoteJitForeground`, asks for the default pool of 512 MiB when the state becomes `debugger_attached`, and keeps a timeline of the states. `JitSetupPage` shows it, with the styles that the app already has. The Settings page opens the page, and so does the developer menu of the device test flavor ([app-shell.md](../app-shell.md) section 5, [ios-app-head.md](../ios-app-head.md) section 4).
     - Both flavors bundle `compat/ios-builds.json`. The page warns on an iOS build that no entry of the list names, whatever the entry's device model, because C-0006 section 6 speaks of the build only. An unreadable list counts as empty.
     - **S3.0.2.** `pp_test_jit_self_test`, interface version 1.7, in test builds only ([jit.md](../jit.md) section 7.1), and the page "JIT self-test" in the developer menu. It runs a loop of our own on the first page of every region, inside the probe's window, so a fault is reported and does not end the app.
-    - The steps for the phone with what to send back, and the record's template: [2026-12-03-l3-jit.md](../../evidence/2026-12-03-l3-jit.md).
+    - The steps for the phone with what to send back, and the record's template, now the record [2026-12-06-l3-jit.md](../../evidence/2026-12-06-l3-jit.md).
   - **Verification.** On the workstation: the build without a warning, 684 tests of `tests/Paneport.Core.Tests`, 103 of `tests/Paneport.UI.Tests` and `dotnet format`. `JitSetupPageTests` drives the page through each of the seven states and each failure reason. The runs of CI on the final head are in [#62](https://github.com/recelilious/Paneport/pull/62). Nothing has run on a device: everything that needs StikDebug is **not yet verified on device**.
   - **Decisions.**
     - The page opens from Settings and not from the navigation bar, where a fourth entry, or a fifth in the device test flavor, has too little room on a phone.
@@ -104,6 +104,10 @@ The record and its attachments must never contain personal data or secrets: no U
   - **Left.** recelilious's device run, then S3.0.3. After the device runs, fold the details and the timeline of the JIT setup page away.
   - **Notes left.** One for L4, in its brief.
   - **For the next session.** The pool's 60 seconds run on `CLOCK_MONOTONIC`, which goes on while iOS suspends the app. If the device run ends in "pool timeout" after a long stay in StikDebug, start there.
+- **2026-12-06 (session 2).** Step 9 of the acceptance, from main `880fda7`, in [#86](https://github.com/recelilious/Paneport/pull/86).
+  - **The run.** recelilious ran steps 1 to 7 on 2026-12-06 with `Paneport-test-4724145f49da` (run 47474866030), which was already installed for L2, and skipped step 8 for want of a Mac. Every step passed; step 3 needed a second attempt. At step 3 StikDebug first said that the device connection or the developer disk image was not ready; re-downloading the disk image in StikDebug's settings fixed it. recelilious confirmed the pool of 512 MiB, 4 of 4 regions and the order of the timeline against the guide, without screenshots; the times, the peak footprint and the thermal state were not recorded. Record: [2026-12-06-l3-jit.md](../../evidence/2026-12-06-l3-jit.md), verdict Pass.
+  - **Done.** S3.0.3: `compat/ios-builds.json` lists iOS 27.3 (24C5049f) on `iPhone18,1` with the record. The step about StikDebug in L3's record and in the L4 template now says to re-download the developer disk image when StikDebug reports it not ready.
+  - **Left.** recelilious's acceptance of L3, which keeps L3 In progress until then. After that, fold the details and the timeline of the JIT setup page away.
 
 ## M3.1 JIT provider and broker script
 

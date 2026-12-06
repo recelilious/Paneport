@@ -64,7 +64,7 @@ stikdebug://enable-jit?bundle-id=<bundle identifier>&pid=<process identifier>&sc
   - spaces around the identifier kept as `%20`, so the builder does not trim it;
   - the largest process identifier written in full;
   - both refusals.
-- **Verified on device** in L3's acceptance of 2026-12-06 ([record](../evidence/2026-12-06-l3-jit.md), step 3): StikDebug accepted the URL and ran the script, once its developer disk image was downloaded again. The record does not name StikDebug's version, which C-0006 section 7 asks for; it infers 3.2.1 or later.
+- **Verified on device** in L3's acceptance of 2026-12-06 ([record](../evidence/2026-12-06-l3-jit.md), step 3): StikDebug accepted the URL and ran the script, once its developer disk image was downloaded again. The record does not name StikDebug's version, which C-0006 section 7 asks for; it infers from StikDebug's Simplified Chinese interface that it is probably 3.2.1 or later.
 
 ## 6. Sources
 

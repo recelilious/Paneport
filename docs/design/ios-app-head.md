@@ -121,6 +121,14 @@ The page has seven sections. It never shows a device name, a team identifier, an
 
 M4.4 added the **JIT pool layout** page: the layout probes P1 to P3 on the last region of the JIT code pool, through `pp_test_jit_layout_probe`, and a print of the address map into the log, through `pp_test_log_address_map` ([runtime-ios.md](runtime-ios.md) sections 5.4 and 6.3). A probe changes the pool for good, so the launch that runs one starts no session afterwards. Since S4.0.3 the page also shows what the map says about `0x140000000` and the map's last line with `max_address` (`AddressMapLines.cs`), because Paneport has no log export. It waits up to ten seconds for them.
 
+L4 added two pages and changed one for the diagnostic build of the pool's layout ([runtime-ios.md](runtime-ios.md) section 5.4):
+
+- **JIT layout suite.** "Prepare launch 2: standard pool" and "Prepare launch 3: small regions" choose the pool's plan through `pp_test_jit_set_layout_plan`, which must come before JIT is enabled; a refusal says to relaunch. "Run the layout suite" runs the probes of that launch off the UI thread: launch 2 runs E0, E1, E2, A0, A1, B1 to B7, U1, U2, P2b and Z, and launch 3 runs S1 to S4 and Z. The results go to `layout-suite.txt` in `Library/Caches/Paneport/`: a header with the launch, the UTC time and the commit, then, for each probe, its id before it starts and its text after it ends, each written at once, so a line with no result names the probe that ended the app. "Show the saved results" shows the file, also after a relaunch. A launch that prepared a plan starts no session.
+- **Previous run.** The message of the previous run's crash record, and the last 40 lines of its managed log (`paneport.previous.log`), both through the redactor, with a Refresh button. It reads the managed log and not a native one, because native code logs only through the host's log callback (C-0010 section 3).
+- **JIT pool layout** now also lists every other run of executable pages in the address map, with its protections, its tag and the image that holds it, besides the run at `0x140000000`.
+
+None of this has run on a device: **not yet verified on device**.
+
 S4.0.3 added the **Console** page of L4: it runs a bundled Windows test program in the launch's one session and shows its output, the session's and the process's events and a summary for the evidence record. The view model and the view are in Paneport.Core and Paneport.UI (app-shell.md section 5), and only this flavor registers them.
 
 - **One console for each launch.** `AddDeveloperMenu` makes the view model at launch, so it has the host's lines from its creation on, and the menu entry opens the same one each time. The shell does not exist yet at that point, so the view model gets a `LateNavigator`, which passes pages on once the menu is made.

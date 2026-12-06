@@ -56,7 +56,7 @@ Every binding imports one name, `NativeHost.LibraryName`, which is `@rpath/panep
 | `HostSession.GetState(process)`, `HostSession.Terminate(process, exitCode)` | `pp_process_get_state` and `pp_process_terminate` of version 1.4, the first as the record `HostProcessStatus` with the enum `HostProcessState` | Any |
 | `HostDisplay.Attach(layer, size)`, `HostDisplay.Resize(size)`, `HostDisplay.Detach()` | `pp_display_attach`, `pp_display_resize` and `pp_display_detach` of version 1.8, with the record `HostDisplaySize` and the status `HostStatus.NoDisplay` ([native-host.md](native-host.md) section 7.1) | Main |
 | `HostAudio.SetActive(active)` | `pp_audio_set_active` of version 1.13 ([audio.md](audio.md) section 6) | Main |
-| `HostTestExports` | The exports of `paneport/testing.h`, the signal dispatcher's installed check and the stress harness of version 1.2 among them | Any |
+| `HostTestExports` | The exports of `paneport/testing.h`, the signal dispatcher's installed check and the stress harness of version 1.2 among them, and since version 1.14 `SetJitLayoutPlan(plan)` and `RunJitLayoutSuiteProbe(probe)` for the layout suite | Any |
 | `HostAbi` | `PP_ABI_VERSION_MAJOR` and `PP_ABI_VERSION_MINOR` as these bindings know them, and how to unpack and compare versions | Any |
 | `MonoRuntime.TurnOffCrashChaining()` | `mono_set_crash_chaining(FALSE)`, a function of Mono (section 2) | Main, at startup |
 | `ManagedFault.ReadThroughNull(offset)` | None: a read in managed code that always faults, for the signal gate ([signals.md](signals.md) section 9) | Any |
@@ -112,6 +112,7 @@ C-0005 section 5 asks that every struct's size and member offsets match between 
 - **M6.3** did this too, in its second session: the bindings of version 1.11, `HostTestExports.RunMemoryTierCanary` with the public `TierCanaryResult` and its verdict, and `NativeTierCanary` in `ManagedLayouts`, for the device test flavor's memory page. The tier's other three test exports have no binding, since only the runtime harness calls them ([memory.md](memory.md) section 9).
 - **M6.5** did this: the binding of version 1.12, `NativeHost.ReadFrames` with `HostFrameRead`, and `HostTestExports.RecordPresent` for its test export; no struct changed, and `FrameBindingTests` runs them against the library.
 - **M6.2** did this: the binding of version 1.13, `HostAudio.SetActive`; no struct changed, and `AudioBindingTests` runs it against the library.
+- **L4** did this: the bindings of version 1.14, `HostTestExports.SetJitLayoutPlan(plan)` for `pp_test_jit_set_layout_plan` [main] and `HostTestExports.RunJitLayoutSuiteProbe(probe)` for `pp_test_jit_layout_suite` [any, one at a time], which returns the probe's text, read from a buffer of 4096 bytes up to its NUL; no struct changed. `pp_test_jit_layout_probe` keeps its detail encoding, because an export never changes meaning (C-0005 section 1). The device test flavor's page "JIT layout suite" calls them ([runtime-ios.md](runtime-ios.md) section 5.4).
 - **Later groups** add their bindings here with their functions, their structs with their measurements in `ManagedLayouts`, and their event kinds.
 
 ## 10. Sources

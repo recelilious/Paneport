@@ -28,7 +28,7 @@ static void no_separator_is_copied(void) {
 }
 
 static void unix_path_loses_its_directories(void) {
-    check_redacted("failed to load /private/var/mobile/x/ntdll.dll error c0000017", 256U,
+    check_redacted("failed to load /private/var/containers/x/ntdll.dll error c0000017", 256U,
                    "failed to load ntdll.dll error c0000017");
     check_redacted("/a/b/c.dll", 256U, "c.dll");
 }
@@ -39,7 +39,7 @@ static void path_with_spaces_loses_all_of_it(void) {
 }
 
 static void backslash_path_loses_its_directories(void) {
-    check_redacted("cannot open C:\\Users\\someone\\ntdll.dll now", 256U,
+    check_redacted("cannot open C:\\Users\\Public\\ntdll.dll now", 256U,
                    "cannot open ntdll.dll now");
 }
 

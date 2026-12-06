@@ -64,7 +64,10 @@ paneport_native_test(test_governor CASES
 # The present times behind the performance HUD (M6.5, docs/design/session-flow.md section 6).
 paneport_native_test(test_frames CASES
     empty_ring cursor_reads_each_present_once old_presents_are_overwritten
-    recorded_presents_take_the_clock invalid_arguments concurrent_writes_and_reads)
+    recorded_presents_take_the_clock invalid_arguments full_width_times_read_back
+    lapped_writer_does_not_clobber writer_lapped_twice_does_not_clobber
+    unpublished_present_is_skipped_once_lapped pending_present_waits_for_its_writer
+    older_writer_publishes_before_the_newer concurrent_writes_and_reads)
 paneport_native_test(test_crash_record CASES
     encode_layout message_cut written_in_signal_handler test_record_flag)
 

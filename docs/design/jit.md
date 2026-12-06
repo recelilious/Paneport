@@ -153,7 +153,7 @@ The group adds the status code `PP_E_JIT_STATE` (-10), which a call gets in a st
 
 ## 9. The list of verified iOS builds
 
-`compat/ios-builds.json` lists the iOS builds on which the protocol has been verified (C-0006 section 6). It ships in the app with the `compat/` snapshot (C-0009 section 4); on an iOS build that it does not hold, the app warns and still runs. It is empty until L3's device acceptance passes (S3.0.3).
+`compat/ios-builds.json` lists the iOS builds on which the protocol has been verified (C-0006 section 6). It ships in the app with the `compat/` snapshot (C-0009 section 4); on an iOS build that it does not hold, the app warns and still runs. Its first entry, iOS 27.3 (24C5049f) on `iPhone18,1`, comes from L3's device acceptance of 2026-12-06 (S3.0.3).
 
 - **Schema.** `compat/schema/ios-builds.schema.json`, in JSON Schema draft 2020-12: `schemaVersion` 1, and `builds`, each entry with `iosVersion` (such as `26.1`), `iosBuild` (such as `23B85`), `deviceModel` (a model identifier such as `iPhone18,1`, never the device's name) and `evidence`, one or more paths under `docs/evidence/`, oldest first. The phase 1 gate adds its record to the entry of the build and model that L3 listed, which answers the open question of the L5 brief.
 - **Rules beyond the schema.** A build and a model appear together in one entry only, and every evidence record that an entry names exists.

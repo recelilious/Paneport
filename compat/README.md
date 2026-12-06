@@ -11,7 +11,7 @@ Paneport's compatibility database: the reviewed settings and test results of eac
 |---|---|
 | [schema/](schema/README.md) | The JSON Schemas, starting with the title schema |
 | [titles/](titles/README.md) | One JSON file per title |
-| `ios-builds.json` | The iOS builds on which the JIT request protocol has been verified, with the device model and the evidence records of each (C-0006 section 6). Empty until L3's device acceptance passes |
+| `ios-builds.json` | The iOS builds on which the JIT request protocol has been verified, with the device model and the evidence records of each (C-0006 section 6). Its first entry, iOS 27.3 (24C5049f) on `iPhone18,1`, comes from L3's device acceptance |
 
 - **In the app.** The app bundles a snapshot of this folder at build time (C-0009 section 4). On the device it keeps a layer of its own, with the computed classification and the user's overrides, which never leaves the device (C-0008 section 1).
 - **Our own data only.** Every setting and report comes from Paneport's own tests. Nothing is copied from another project's compatibility list, and nothing here is game material or personal data (C-0008 section 5).

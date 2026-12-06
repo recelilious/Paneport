@@ -1,4 +1,11 @@
 {
   "schemaVersion": 1,
-  "builds": []
+  "builds": [
+    {
+      "iosVersion": "27.3",
+      "iosBuild": "24C5049f",
+      "deviceModel": "iPhone18,1",
+      "evidence": ["docs/evidence/2026-12-06-l3-jit.md"]
+    }
+  ]
 }

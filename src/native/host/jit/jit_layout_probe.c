@@ -160,11 +160,11 @@ pp_status_t pp_jit_layout_probe(uint32_t probe, uint32_t *outcome, int64_t *deta
     if (pp_session_is_active()) {
         return pp_error_set(PP_E_BUSY, "A layout probe cannot run while a session uses the pool.");
     }
-    pp_jit_pool_region_t regions[PP_JIT_MAX_REGIONS];
+    pp_jit_pool_region_t regions[PP_JIT_REGISTRY_REGIONS];
     uint32_t count = 0U;
-    pp_jit_pool_copy(regions, PP_JIT_MAX_REGIONS, &count);
+    pp_jit_pool_copy(regions, PP_JIT_REGISTRY_REGIONS, &count);
     const uint64_t page = pp_jit_page_size();
-    if (!pp_jit_is_ready() || count == 0U || count > PP_JIT_MAX_REGIONS || page == 0U ||
+    if (!pp_jit_is_ready() || count == 0U || count > PP_JIT_REGISTRY_REGIONS || page == 0U ||
         regions[count - 1U].size < PP_JIT_LAYOUT_MIN_PAGES * page) {
         return pp_error_set(PP_E_JIT_NOT_READY, "A layout probe needs the JIT code pool ready.");
     }

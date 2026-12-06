@@ -38,6 +38,15 @@ typedef struct pp_jit_map_result_t {
     // that neither can ever gain the other's permission. Best effort: the current protections
     // are what C-0006 requires.
     bool maxima_lowered;
+    // What the mapping saw, for the diagnostics of the layout suite (jit_provider.h): the
+    // current and maximum protection that vm_remap returned for the alias, how many
+    // vm_region_64 entries covered the view before anything was lowered, and the kern_return_t
+    // of each lowering vm_protect (view_lowering is -1 when the view was left alone).
+    int32_t remap_current;
+    int32_t remap_maximum;
+    uint32_t entries_before;
+    int32_t alias_lowering;
+    int32_t view_lowering;
 } pp_jit_map_result_t;
 
 // Returns whether every page of [address, address + size) is mapped, with exactly the current
@@ -54,8 +63,11 @@ bool pp_jit_map_has_writable_executable(uint64_t address, uint64_t size);
 // Makes the writable alias of a region that the debugger prepared at exec_address, and checks
 // both views. Returns PP_JIT_FAILURE_NONE; PP_JIT_FAILURE_REGION_REFUSED when the region is not
 // mapped readable and executable only; PP_JIT_FAILURE_MAPPING when the alias cannot be made
-// with its protection, in which case no alias is left behind. Any thread.
-pp_jit_failure_t pp_jit_map_alias(uint64_t exec_address, uint64_t size,
+// with its protection, in which case no alias is left behind. lower_view says whether the
+// view's maximum protection is lowered as well: the product always passes true, and only the
+// layout suite's region U passes false, so that it keeps the maximum that the debugger gave it.
+// The alias's maximum is lowered either way. Any thread.
+pp_jit_failure_t pp_jit_map_alias(uint64_t exec_address, uint64_t size, bool lower_view,
                                   pp_jit_map_result_t *result);
 
 // Unmaps a writable alias. The executable view stays: on iOS it belongs to the authorization.

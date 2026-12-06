@@ -35,10 +35,12 @@ uint32_t pp_jit_probe_handle_fault(pp_guest_fault_t *fault, void *user_data) {
     bool handled = false;
     switch (phase) {
     case PP_JIT_PROBE_STORE:
+    case PP_JIT_PROBE_LOAD:
     case PP_JIT_PROBE_FLUSH:
         // A store through the alias, or a cache operation on either view: each is a single
         // instruction with no other effect, so the thread goes on after it.
-        if ((phase == PP_JIT_PROBE_STORE && inside(fault->fault_address, write_start, 8U)) ||
+        if (((phase == PP_JIT_PROBE_STORE || phase == PP_JIT_PROBE_LOAD) &&
+             inside(fault->fault_address, write_start, 8U)) ||
             (phase == PP_JIT_PROBE_FLUSH && (inside(fault->fault_address, write_start, page) ||
                                              inside(fault->fault_address, exec_start, page)))) {
             pp_signal_context_set_pc(fault->context,

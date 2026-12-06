@@ -31,7 +31,13 @@
 // The capacities of the routing tables (signals.md section 4). A registration that finds its
 // table full fails with PP_E_OUT_OF_MEMORY.
 #define PP_SIGNAL_MARKED_THREADS 1024U
+// Two for each region of the registry (PP_JIT_REGISTRY_REGIONS), and the layout suite's
+// temporary range, so a test build takes 128.
+#ifdef PANEPORT_TEST_BUILD
+#define PP_SIGNAL_POOL_RANGES 128U
+#else
 #define PP_SIGNAL_POOL_RANGES 64U
+#endif
 // 256 for the fork and the harnesses, and one for each commit that the memory tier can hold
 // (PP_TIER_MAX_COMMITS in tier/tier.h).
 #define PP_SIGNAL_RESERVATIONS 768U

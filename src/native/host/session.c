@@ -876,6 +876,14 @@ PP_EXPORT pp_status_t pp_session_start(const pp_session_config_t *config) {
         return pp_error_set(PP_E_SESSION_EXISTS, "A session has already run in this launch; "
                                                  "another one needs a relaunch of the app.");
     }
+#ifdef PANEPORT_TEST_BUILD
+    // A diagnostic plan lays the pool out for the layout suite, whose regions the translator's
+    // hand-off cannot list and whose pages the suite replaces (jit.md section 6).
+    if (pp_jit_provider_plan() != PP_JIT_PLAN_PRODUCT) {
+        return pp_error_set(PP_E_JIT_STATE, "This launch's JIT pool was laid out for the layout "
+                                            "suite; relaunch the app before a session.");
+    }
+#endif
     if (!pp_jit_state_is_ready()) {
         return pp_error_set(PP_E_JIT_NOT_READY, "pp_session_start needs the JIT state ready.");
     }

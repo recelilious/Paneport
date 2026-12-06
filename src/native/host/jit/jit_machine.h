@@ -26,6 +26,15 @@
 // The most regions a pool takes: the largest pool in regions of PP_JIT_REGION_MIB.
 #define PP_JIT_MAX_REGIONS ((PP_JIT_POOL_MAX_MIB + PP_JIT_REGION_MIB - 1U) / PP_JIT_REGION_MIB)
 
+// The most regions the registry holds. A test build holds 48, for the diagnostic plan of the
+// layout suite that maps 43 small ones (jit_provider.h); a session never runs with that plan, so
+// the bridge's hand-off to the translator keeps PP_JIT_MAX_REGIONS.
+#ifdef PANEPORT_TEST_BUILD
+#define PP_JIT_REGISTRY_REGIONS 48U
+#else
+#define PP_JIT_REGISTRY_REGIONS PP_JIT_MAX_REGIONS
+#endif
+
 // One MiB, in bytes.
 #define PP_JIT_MIB (UINT64_C(1024) * 1024U)
 

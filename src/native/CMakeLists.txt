@@ -108,8 +108,8 @@ else()
     list(APPEND PANEPORT_HOST_SOURCES host/governor/governor_platform_stub.c)
 endif()
 set(PANEPORT_HOST_TEST_SOURCES
-    host/jit/jit_layout_probe.c host/jit/jit_self_test.c host/signal_harness.c
-    host/signal_harness_handler.c host/test_exports.c host/tier/tier_canary.c)
+    host/jit/jit_layout_probe.c host/jit/jit_layout_suite.c host/jit/jit_self_test.c
+    host/signal_harness.c host/signal_harness_handler.c host/test_exports.c host/tier/tier_canary.c)
 
 find_package(Threads REQUIRED)
 

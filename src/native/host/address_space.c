@@ -15,6 +15,7 @@
 #include <stdarg.h>
 #include <string.h>
 
+#include <dlfcn.h>
 #include <mach-o/dyld.h>
 #include <mach-o/loader.h>
 #include <unistd.h>
@@ -136,11 +137,12 @@ static uint64_t images_overlap(uint64_t start, uint64_t end) {
 
 // The bytes of a range that the execute views of the JIT code pool cover.
 static uint64_t pool_overlap(uint64_t start, uint64_t end) {
-    pp_jit_pool_region_t regions[PP_JIT_MAX_REGIONS];
+    // The registry's own capacity: a diagnostic plan registers more regions than a session's.
+    pp_jit_pool_region_t regions[PP_JIT_REGISTRY_REGIONS];
     uint32_t count = 0U;
-    pp_jit_pool_copy(regions, PP_JIT_MAX_REGIONS, &count);
+    pp_jit_pool_copy(regions, PP_JIT_REGISTRY_REGIONS, &count);
     uint64_t covered = 0U;
-    for (uint32_t index = 0U; index < count && index < PP_JIT_MAX_REGIONS; index++) {
+    for (uint32_t index = 0U; index < count && index < PP_JIT_REGISTRY_REGIONS; index++) {
         covered += overlap(start, end, regions[index].exec_address,
                            regions[index].exec_address + regions[index].size);
     }
@@ -150,7 +152,8 @@ static uint64_t pool_overlap(uint64_t start, uint64_t end) {
 // Counts the executable pages of one region by where they lie. pool is how many bytes of the
 // region lie in an execute view of the pool.
 static void count_executable(pp_address_map_t *map, uint64_t start, uint64_t size, bool shared,
-                             uint64_t pool, uint64_t page_size) {
+                             int protection, int max_protection, uint64_t pool, uint64_t page_size,
+                             uint32_t user_tag) {
     const uint64_t end = start + size;
     uint64_t rest = size - pool;
     uint64_t in_shared = 0U;
@@ -172,15 +175,26 @@ static void count_executable(pp_address_map_t *map, uint64_t start, uint64_t siz
         map->first_other_address = start;
         map->first_other_size = size;
     }
+    // Every run, not only the first, goes into the evidence: one region's address says too
+    // little about what maps executable memory outside the pool and the images.
+    if (rest != 0U && map->other_runs < PP_ADDRESS_OTHER_RUNS) {
+        map->other[map->other_runs].start = start;
+        map->other[map->other_runs].size = size;
+        map->other[map->other_runs].protection = (int32_t)protection;
+        map->other[map->other_runs].max_protection = (int32_t)max_protection;
+        map->other[map->other_runs].user_tag = user_tag;
+        map->other_runs++;
+    }
 }
 
-void pp_address_map_add_region(pp_address_map_t *map, uint64_t start, uint64_t size, bool shared,
-                               int protection, int max_protection, uint64_t pool,
-                               uint64_t page_size) {
+void pp_address_map_add_tagged_region(pp_address_map_t *map, uint64_t start, uint64_t size,
+                                      bool shared, int protection, int max_protection,
+                                      uint64_t pool, uint64_t page_size, uint32_t user_tag) {
     const bool writable = ((unsigned)protection & (unsigned)VM_PROT_WRITE) != 0U;
     const bool executable = ((unsigned)protection & (unsigned)VM_PROT_EXECUTE) != 0U;
     if (executable) {
-        count_executable(map, start, size, shared, pool, page_size);
+        count_executable(map, start, size, shared, protection, max_protection, pool, page_size,
+                         user_tag);
     }
     // C-0006 section 3 step 4: no mapping is writable and executable at once. The walk counts these
     // pages wherever they lie, the pool's execute views included, because it is the only check
@@ -200,6 +214,13 @@ void pp_address_map_add_region(pp_address_map_t *map, uint64_t start, uint64_t s
     if (executable && ((unsigned)max_protection & (unsigned)VM_PROT_WRITE) != 0U) {
         map->pool_max_writable_pages += pool / page_size;
     }
+}
+
+void pp_address_map_add_region(pp_address_map_t *map, uint64_t start, uint64_t size, bool shared,
+                               int protection, int max_protection, uint64_t pool,
+                               uint64_t page_size) {
+    pp_address_map_add_tagged_region(map, start, size, shared, protection, max_protection, pool,
+                                     page_size, 0U);
 }
 
 // Counts the free addresses between the end of the last region and the start of this one.
@@ -247,6 +268,40 @@ static void log_run(const run_t *run) {
                  ((unsigned)run->protection & (unsigned)VM_PROT_EXECUTE) != 0U ? 'x' : '-',
                  (unsigned long long)((run->end - run->start) / 1024U),
                  run->shared ? " shared" : "");
+}
+
+// The file name of the image that holds an address, or "none"; the directories stay out of the
+// log (C-0010 section 2: a path in the app's container holds identifiers).
+static const char *image_name(uint64_t address) {
+    Dl_info info;
+    if (dladdr((const void *)(uintptr_t)address, &info) == 0 || info.dli_fname == NULL) {
+        return "none";
+    }
+    const char *slash = strrchr(info.dli_fname, '/');
+    return slash == NULL ? info.dli_fname : slash + 1;
+}
+
+static char protection_letter(int protection, vm_prot_t bit, char letter) {
+    return ((unsigned)protection & (unsigned)bit) != 0U ? letter : '-';
+}
+
+// One line for each kept run of executable pages that nothing explains, before the totals.
+static void log_other_runs(const pp_address_map_t *map) {
+    for (uint32_t index = 0U; index < map->other_runs; index++) {
+        const int protection = (int)map->other[index].protection;
+        const int maximum = (int)map->other[index].max_protection;
+        log_map_line("address map other: %012llx-%012llx %c%c%c/%c%c%c %llu KiB tag %u image %s",
+                     (unsigned long long)map->other[index].start,
+                     (unsigned long long)(map->other[index].start + map->other[index].size),
+                     protection_letter(protection, VM_PROT_READ, 'r'),
+                     protection_letter(protection, VM_PROT_WRITE, 'w'),
+                     protection_letter(protection, VM_PROT_EXECUTE, 'x'),
+                     protection_letter(maximum, VM_PROT_READ, 'r'),
+                     protection_letter(maximum, VM_PROT_WRITE, 'w'),
+                     protection_letter(maximum, VM_PROT_EXECUTE, 'x'),
+                     (unsigned long long)(map->other[index].size / 1024U),
+                     (unsigned)map->other[index].user_tag, image_name(map->other[index].start));
+    }
 }
 
 // Adds a region to the current run, or logs the run and starts another.
@@ -299,8 +354,9 @@ bool pp_address_map_walk(uint64_t limit, bool log_regions, pp_address_map_t *map
         // The bytes in the pool's execute views matter only for an executable region.
         const bool executable = ((unsigned)info.protection & (unsigned)VM_PROT_EXECUTE) != 0U;
         const uint64_t pool = executable ? pool_overlap(start, start + (uint64_t)size) : 0U;
-        pp_address_map_add_region(map, start, (uint64_t)size, shared, (int)info.protection,
-                                  (int)info.max_protection, pool, page_size);
+        pp_address_map_add_tagged_region(map, start, (uint64_t)size, shared, (int)info.protection,
+                                         (int)info.max_protection, pool, page_size,
+                                         (uint32_t)info.user_tag);
         if (log_regions) {
             extend_run(&run, start, (uint64_t)size, info.protection, shared);
         }
@@ -311,6 +367,7 @@ bool pp_address_map_walk(uint64_t limit, bool log_regions, pp_address_map_t *map
     count_free(map, last_end, free_limit, free_limit);
     if (log_regions) {
         log_run(&run);
+        log_other_runs(map);
         log_map_line(
             "address map: max_address %llx highest_end %llx regions %llu "
             "free_below_limit %llu largest_free %llu exec_pages %llu pool %llu "

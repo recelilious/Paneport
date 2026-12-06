@@ -86,23 +86,39 @@ bool pp_jit_map_has_writable_executable(uint64_t address, uint64_t size) {
     return true;
 }
 
-pp_jit_failure_t pp_jit_map_alias(uint64_t exec_address, uint64_t size,
+static bool count_entry(const vm_region_basic_info_data_64_t *info, void *argument) {
+    (void)info;
+    uint32_t *count = argument;
+    (*count)++;
+    return true;
+}
+
+pp_jit_failure_t pp_jit_map_alias(uint64_t exec_address, uint64_t size, bool lower_view,
                                   pp_jit_map_result_t *result) {
     memset(result, 0, sizeof *result);
+    result->view_lowering = -1;
     const uint64_t page = pp_jit_page_size();
     if (exec_address == 0U || size == 0U || exec_address % page != 0U || size % page != 0U ||
         !pp_jit_map_has_protection(exec_address, size, PP_JIT_EXEC_PROTECTION, false)) {
         return PP_JIT_FAILURE_REGION_REFUSED;
     }
+    // How many entries the view has before anything changes: a debugger's region may already
+    // be split, which the layout suite wants to know.
+    uint32_t entries = 0U;
+    (void)walk(exec_address, size, count_entry, &entries);
+    result->entries_before = entries;
 
     // A second mapping of the same memory, never inherited by a child (Paneport has none).
     const mach_port_t task = mach_task_self();
     vm_address_t alias = 0U;
     vm_prot_t current = VM_PROT_NONE;
     vm_prot_t maximum = VM_PROT_NONE;
-    if (vm_remap(task, &alias, (vm_size_t)size, 0U, VM_FLAGS_ANYWHERE, task,
-                 (vm_address_t)exec_address, FALSE, &current, &maximum,
-                 VM_INHERIT_NONE) != KERN_SUCCESS) {
+    const kern_return_t remapped =
+        vm_remap(task, &alias, (vm_size_t)size, 0U, VM_FLAGS_ANYWHERE, task,
+                 (vm_address_t)exec_address, FALSE, &current, &maximum, VM_INHERIT_NONE);
+    result->remap_current = (int32_t)current;
+    result->remap_maximum = (int32_t)maximum;
+    if (remapped != KERN_SUCCESS) {
         return PP_JIT_FAILURE_MAPPING;
     }
     if (vm_protect(task, alias, (vm_size_t)size, FALSE, PP_JIT_WRITE_PROTECTION) != KERN_SUCCESS) {
@@ -113,10 +129,17 @@ pp_jit_failure_t pp_jit_map_alias(uint64_t exec_address, uint64_t size,
     // Lowering the maxima makes the split permanent: vm_protect can then never make the alias
     // executable or the view writable. Raising the current protection afterwards fails with
     // KERN_PROTECTION_FAILURE, as the probe of M3.1 showed on the runner.
-    const bool alias_lowered =
-        vm_protect(task, alias, (vm_size_t)size, TRUE, PP_JIT_WRITE_PROTECTION) == KERN_SUCCESS;
-    const bool view_lowered = vm_protect(task, (vm_address_t)exec_address, (vm_size_t)size, TRUE,
-                                         PP_JIT_EXEC_PROTECTION) == KERN_SUCCESS;
+    const kern_return_t alias_result =
+        vm_protect(task, alias, (vm_size_t)size, TRUE, PP_JIT_WRITE_PROTECTION);
+    result->alias_lowering = (int32_t)alias_result;
+    kern_return_t view_result = KERN_SUCCESS;
+    if (lower_view) {
+        view_result = vm_protect(task, (vm_address_t)exec_address, (vm_size_t)size, TRUE,
+                                 PP_JIT_EXEC_PROTECTION);
+        result->view_lowering = (int32_t)view_result;
+    }
+    const bool alias_lowered = alias_result == KERN_SUCCESS;
+    const bool view_lowered = lower_view && view_result == KERN_SUCCESS;
 
     if (!pp_jit_map_has_protection((uint64_t)alias, size, PP_JIT_WRITE_PROTECTION, false) ||
         !pp_jit_map_has_protection(exec_address, size, PP_JIT_EXEC_PROTECTION, false)) {

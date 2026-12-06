@@ -49,7 +49,7 @@ typedef struct pp_jit_self_test_result_t {
 } pp_jit_self_test_result_t;
 
 // Writes the words of region index's routine into words, PP_JIT_SELF_TEST_WORDS of them. The
-// index must be below 4096, which a pool of at most PP_JIT_MAX_REGIONS regions keeps.
+// index must be below 4096, which a pool of at most PP_JIT_REGISTRY_REGIONS regions keeps.
 void pp_jit_self_test_routine(uint32_t index, uint32_t *words);
 
 // Returns the argument that region index's routine receives.

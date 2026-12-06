@@ -8,6 +8,7 @@
 #include <stdatomic.h>
 #include <stddef.h>
 #include <stdint.h>
+#include <time.h>
 
 #include "frames.h"
 #include "paneport/frames.h"
@@ -105,8 +106,138 @@ static void invalid_arguments(void) {
     PP_CHECK_EQUAL(pp_frames_read(0U, times, 1U, &count, &first, NULL), PP_E_INVALID_ARGUMENT);
 }
 
+// A reader's view of the whole ring: every present it can copy from 0.
+static uint64_t s_all[PP_FRAMES_CAPACITY];
+
+// A time uses all 64 bits, and both of its halves come back whole.
+static void full_width_times_read_back(void) {
+    static const uint64_t times[] = {
+        UINT64_C(0xFEDCBA9876543210),
+        UINT64_C(0xFFFFFFFFFFFFFFFF),
+        UINT64_C(0x00000000FFFFFFFF),
+        UINT64_C(0xFFFFFFFF00000000),
+        UINT64_C(0),
+    };
+    for (size_t i = 0U; i < sizeof(times) / sizeof(times[0]); i++) {
+        pp_frames_record(times[i]);
+    }
+    uint64_t read[8] = {0};
+    const read_result_t result = read_from(0U, read, 8U);
+    PP_CHECK_EQUAL(result.count, 5U);
+    for (uint32_t i = 0U; i < result.count; i++) {
+        PP_CHECK_EQUAL(read[i], times[i]);
+    }
+}
+
+// A writer that took sequence 0 and was held back while others lapped the ring must not take the
+// slot of the present that lapped it: the newer present stays, and the reader sees all of them.
+static void lapped_writer_does_not_clobber(void) {
+    const uint64_t held = pp_frames_take();
+    PP_CHECK_EQUAL(held, 0U);
+    for (uint64_t i = 0U; i < PP_FRAMES_CAPACITY; i++) {
+        pp_frames_record(1000U + i);
+    }
+    // The newest present shares its slot with the held writer's.
+    pp_frames_publish(held, 99U);
+
+    const read_result_t result = read_from(0U, s_all, PP_FRAMES_CAPACITY);
+    PP_CHECK_EQUAL(result.total, (uint64_t)PP_FRAMES_CAPACITY + 1U);
+    PP_CHECK_EQUAL(result.first, 1U);
+    PP_CHECK_EQUAL(result.count, PP_FRAMES_CAPACITY);
+    for (uint32_t i = 0U; i < result.count; i++) {
+        PP_CHECK_EQUAL(s_all[i], 1000U + i);
+    }
+}
+
+// The same, with the held writer lapped twice and its slot written by two later presents.
+static void writer_lapped_twice_does_not_clobber(void) {
+    const uint64_t held = pp_frames_take();
+    for (uint64_t i = 0U; i < 2U * (uint64_t)PP_FRAMES_CAPACITY; i++) {
+        pp_frames_record(1000U + i);
+    }
+    pp_frames_publish(held, 99U);
+
+    const read_result_t result = read_from(0U, s_all, PP_FRAMES_CAPACITY);
+    PP_CHECK_EQUAL(result.total, (2U * (uint64_t)PP_FRAMES_CAPACITY) + 1U);
+    PP_CHECK_EQUAL(result.first, (uint64_t)PP_FRAMES_CAPACITY + 1U);
+    PP_CHECK_EQUAL(result.count, PP_FRAMES_CAPACITY);
+    for (uint32_t i = 0U; i < result.count; i++) {
+        PP_CHECK_EQUAL(s_all[i], 1000U + PP_FRAMES_CAPACITY + i);
+    }
+}
+
+// A writer that never publishes holds the reader only until later presents overwrite its number.
+static void unpublished_present_is_skipped_once_lapped(void) {
+    const uint64_t lost = pp_frames_take();
+    PP_CHECK_EQUAL(lost, 0U);
+    for (uint64_t i = 0U; i < PP_FRAMES_CAPACITY; i++) {
+        pp_frames_record(1000U + i);
+    }
+
+    const read_result_t result = read_from(0U, s_all, PP_FRAMES_CAPACITY);
+    PP_CHECK_EQUAL(result.first, 1U);
+    PP_CHECK_EQUAL(result.count, PP_FRAMES_CAPACITY);
+    PP_CHECK_EQUAL(s_all[0], 1000U);
+    PP_CHECK_EQUAL(s_all[PP_FRAMES_CAPACITY - 1U], 1000U + PP_FRAMES_CAPACITY - 1U);
+}
+
+// A present that is only taken stops the copy before it, and the next call has it once published.
+static void pending_present_waits_for_its_writer(void) {
+    uint64_t times[8] = {0};
+    pp_frames_record(10U);
+    const uint64_t held = pp_frames_take();
+    pp_frames_record(30U);
+    pp_frames_record(40U);
+
+    read_result_t result = read_from(0U, times, 8U);
+    PP_CHECK_EQUAL(result.total, 4U);
+    PP_CHECK_EQUAL(result.first, 0U);
+    PP_CHECK_EQUAL(result.count, 1U);
+    PP_CHECK_EQUAL(times[0], 10U);
+
+    result = read_from(1U, times, 8U);
+    PP_CHECK_EQUAL(result.first, 1U);
+    PP_CHECK_EQUAL(result.count, 0U);
+
+    pp_frames_publish(held, 20U);
+    result = read_from(1U, times, 8U);
+    PP_CHECK_EQUAL(result.first, 1U);
+    PP_CHECK_EQUAL(result.count, 3U);
+    PP_CHECK_EQUAL(times[0], 20U);
+    PP_CHECK_EQUAL(times[1], 30U);
+    PP_CHECK_EQUAL(times[2], 40U);
+}
+
+// The writer of the older present publishes after the newer one took its number and before it
+// published: both are written, in order, and the reader sees the newer one only once it is there.
+static void older_writer_publishes_before_the_newer(void) {
+    const uint64_t older = pp_frames_take();
+    for (uint64_t i = 1U; i < PP_FRAMES_CAPACITY; i++) {
+        pp_frames_record(1000U + i);
+    }
+    const uint64_t newer = pp_frames_take();
+    PP_CHECK_EQUAL(newer, older + PP_FRAMES_CAPACITY);
+    pp_frames_publish(older, 500U);
+
+    // The slot still holds the older present, which the newer number has made stale.
+    read_result_t result = read_from(0U, s_all, PP_FRAMES_CAPACITY);
+    PP_CHECK_EQUAL(result.first, 1U);
+    PP_CHECK_EQUAL(result.count, PP_FRAMES_CAPACITY - 1U);
+
+    pp_frames_publish(newer, 2000U);
+    result = read_from(0U, s_all, PP_FRAMES_CAPACITY);
+    PP_CHECK_EQUAL(result.first, 1U);
+    PP_CHECK_EQUAL(result.count, PP_FRAMES_CAPACITY);
+    PP_CHECK_EQUAL(s_all[0], 1001U);
+    PP_CHECK_EQUAL(s_all[PP_FRAMES_CAPACITY - 1U], 2000U);
+}
+
 #define WRITERS 3U
 #define PRESENTS_PER_WRITER 20000U
+// The first writer holds every so many of its numbers back for a while, which other writers lap
+// when they are quick enough; the test does not require it, the deterministic cases do.
+#define HELD_EVERY 997U
+#define HELD_NS 3000000L
 
 static _Atomic(uint32_t) s_writers_done;
 
@@ -115,7 +246,14 @@ static _Atomic(uint32_t) s_writers_done;
 static void *write_presents(void *argument) {
     const uint64_t writer = *(const uint64_t *)argument;
     for (uint64_t i = 1U; i <= PRESENTS_PER_WRITER; i++) {
-        pp_frames_record((writer << 32U) | i);
+        if (writer == 1U && i % HELD_EVERY == 0U) {
+            const uint64_t sequence = pp_frames_take();
+            const struct timespec hold = {.tv_sec = 0, .tv_nsec = HELD_NS};
+            nanosleep(&hold, NULL);
+            pp_frames_publish(sequence, (writer << 32U) | i);
+        } else {
+            pp_frames_record((writer << 32U) | i);
+        }
     }
     atomic_fetch_add(&s_writers_done, 1U);
     return NULL;
@@ -164,6 +302,12 @@ int main(int argc, char **argv) {
         {"old_presents_are_overwritten", old_presents_are_overwritten},
         {"recorded_presents_take_the_clock", recorded_presents_take_the_clock},
         {"invalid_arguments", invalid_arguments},
+        {"full_width_times_read_back", full_width_times_read_back},
+        {"lapped_writer_does_not_clobber", lapped_writer_does_not_clobber},
+        {"writer_lapped_twice_does_not_clobber", writer_lapped_twice_does_not_clobber},
+        {"unpublished_present_is_skipped_once_lapped", unpublished_present_is_skipped_once_lapped},
+        {"pending_present_waits_for_its_writer", pending_present_waits_for_its_writer},
+        {"older_writer_publishes_before_the_newer", older_writer_publishes_before_the_newer},
         {"concurrent_writes_and_reads", concurrent_writes_and_reads},
     };
     return pp_run_case(argc, argv, cases, PP_CASE_COUNT(cases));

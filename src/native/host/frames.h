@@ -17,4 +17,9 @@ void pp_frames_record_present(void);
 // Records a present with a given time, for tests.
 void pp_frames_record(uint64_t time_ns);
 
+// The two halves of pp_frames_record, for tests that must hold a writer between them: take a
+// sequence number, then publish a time under it. A caller that takes a number publishes it once.
+uint64_t pp_frames_take(void);
+void pp_frames_publish(uint64_t sequence, uint64_t time_ns);
+
 #endif // PANEPORT_HOST_FRAMES_H

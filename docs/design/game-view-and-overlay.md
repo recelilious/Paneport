@@ -124,9 +124,14 @@ The layout is a pure function of the size and the safe area. Its tests check, at
 
 The tool's self-test makes its PNG files at run time: correct blends pass; a grey veil, a tint, a white fringe and a shifted region each fail and name the region.
 
-## 10. What is not verified
+## 10. What the device run verified
 
-Until L2 has run the gate on the device, all of this is assumed from sources: that the style gives a transparent root on iOS, that Core Animation blends the two layers as section 9 expects, that UIKit honors the overrides of section 6 and keeps a touch's owner, that the loop reaches 120 Hz, and which color profile a screenshot carries.
+L2's overlay run on 2026-12-05 ([record](../evidence/2026-12-05-l2-overlay.md)) confirmed on the device what this design had taken from sources:
+
+- The style gives a transparent root on iOS, and Core Animation blends the two layers as section 9 expects: the blend check passed in all 20 regions, with a worst value of at most 1.
+- UIKit honors the overrides of section 6 and keeps a touch's owner: taps outside the controls reached the game view, taps on the controls stayed with the overlay, and two touches kept their owners. This rests on recelilious's report, since the counters survive only for the last of two runs: 27 touches began and 27 ended, none swallowed and none lost.
+- The loop reaches 120 Hz: a median of 120.0 fps and a 1% low of 90.0 fps from presented times, over the 54.4 s of the 97.3 s run that the app spent in front.
+- A screenshot in the SDR format carries an sRGB chunk, and the blend tool reads it as sRGB.
 
 **Known limits.** Avalonia 12.1.4 delivers touch drags at about 60 Hz on ProMotion, and its display link never idles (`avalonia_ui_layer.md` section 3.1). The gate page only measures this; M6.1 chooses the stick's path. Touches near the edges of the screen can be delayed or cancelled by the system's gestures; deferring those is for M6.5.
 

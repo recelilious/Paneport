@@ -514,8 +514,12 @@ static void probe_b6(suite_t *suite) {
         return;
     }
     pageset_t set;
-    const uint64_t offset =
-        suite->regions[last_index(suite)].size - ((PP_SUITE_PAGES + 1U) * suite->page);
+    const uint64_t top_pages = (uint64_t)(PP_SUITE_PAGES + 1U) * suite->page;
+    if (suite->regions[last_index(suite)].size < top_pages) {
+        put(suite, "not run: the last region is too small for it");
+        return;
+    }
+    const uint64_t offset = suite->regions[last_index(suite)].size - top_pages;
     if (!fit_set(suite, last_index(suite), offset, PP_SUITE_PAGES, true, &set)) {
         return;
     }

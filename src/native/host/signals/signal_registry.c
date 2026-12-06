@@ -297,13 +297,22 @@ void pp_signals_read_counters(pp_signal_counters_t *counters) {
 static pthread_mutex_t s_fatal_mutex = PTHREAD_MUTEX_INITIALIZER;
 
 void pp_signals_note_fatal_text(const char *line, size_t length) {
-    // The line is redacted whole, because a path in the middle of it is what holds identifiers;
-    // only then is it cut to the record's message, keeping the end, where Wine names the cause.
-    char redacted[PP_LOG_TEXT_SIZE];
-    const size_t redacted_length = pp_redact_paths(line, length, redacted, sizeof redacted);
-    if (redacted_length == 0U) {
-        return;
+    // The line is redacted before it is cut to the record's message, because a path in the middle
+    // of it is what holds identifiers; the cut keeps the end, where Wine names the cause. A line
+    // longer than the redaction buffer is reduced to its last PP_LOG_TEXT_SIZE - 1 bytes first (the
+    // start moved forward to a character boundary), so that the last 60 bytes stay the line's
+    // true end. An empty result is stored as an empty text, so that the newest line wins and the
+    // dispatcher, which treats an empty buffer as none, writes its fixed text.
+    size_t from = 0U;
+    if (length > PP_LOG_TEXT_SIZE - 1U) {
+        from = length - (PP_LOG_TEXT_SIZE - 1U);
+        while (from < length && ((unsigned char)line[from] & 0xC0U) == 0x80U) {
+            from++;
+        }
     }
+    char redacted[PP_LOG_TEXT_SIZE];
+    const size_t redacted_length =
+        pp_redact_paths(line + from, length - from, redacted, sizeof redacted);
     char text[PP_CRASH_RECORD_MESSAGE_SIZE] = {0};
     if (redacted_length < sizeof text) {
         memcpy(text, redacted, redacted_length);

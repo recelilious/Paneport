@@ -50,7 +50,9 @@ enum {
     PP_JIT_PROBE_STORE = 1, // Writing the routine through the alias at write_start.
     PP_JIT_PROBE_FLUSH = 2, // Making it visible to instruction fetches at exec_start.
     PP_JIT_PROBE_RUN = 3,   // Running it from the view at exec_start.
-    PP_JIT_PROBE_LOAD = 4,  // Loading a word at write_start (the layout suite).
+#ifdef PANEPORT_TEST_BUILD
+    PP_JIT_PROBE_LOAD = 4, // Loading a word at write_start (the layout suite; test builds only).
+#endif
 };
 
 // The window of the current page: a process-wide singleton that the probe writes and the
@@ -115,8 +117,10 @@ uint64_t pp_jit_probe_page(uint64_t write_address, uint64_t exec_address, uint32
 uint64_t pp_jit_probe_routine(uint64_t write_address, uint64_t exec_address, const uint32_t *words,
                               uint32_t count, uint64_t argument);
 
-// The helpers below are the pieces of pp_jit_probe_routine, for the layout suite's probes that
-// need them one by one. Each runs inside the probe's window, like pp_jit_probe_page: the probe
+#ifdef PANEPORT_TEST_BUILD
+// The helpers below, for test builds only, are the pieces of pp_jit_probe_routine, for the
+// layout suite's probes that need them one by one. Each runs inside the probe's window, like
+// pp_jit_probe_page: the probe
 // handler must be set and the probe mode on, and the caller sets the window's page_size. Each
 // returns failure, or PP_JIT_PROBE_FAULTED, when the window's fault count rose during it; the
 // first fault's signal is in the window until the caller clears first_signal.
@@ -137,5 +141,6 @@ bool pp_jit_probe_write_routine(uint64_t write_address, uint64_t exec_address,
 // Runs the routine at exec_address with argument in x0, under the rules of pp_jit_probe_routine,
 // and returns its x0, or PP_JIT_PROBE_FAULTED after a fault.
 uint64_t pp_jit_probe_call(uint64_t exec_address, uint64_t argument);
+#endif // PANEPORT_TEST_BUILD
 
 #endif // PANEPORT_HOST_JIT_PROBE_H

@@ -97,6 +97,28 @@ static void small_plan_reaches_ready(void) {
     PP_CHECK_EQUAL(pp_shutdown(), PP_OK);
 }
 
+// Whether the region's view has the executable protection as its maximum too, apart from the
+// range that E1 replaced with read-write pages (the provider's verify skips it the same way).
+static bool view_has_maximum(const pp_jit_pool_region_t *region,
+                             const pp_jit_diagnostics_t *diagnostics) {
+    const uint64_t start = region->exec_address;
+    const uint64_t end = start + region->size;
+    const uint64_t skip = diagnostics->e1_exec_start;
+    const uint64_t skip_end = skip + diagnostics->e1_size;
+    if (skip == 0U || skip < start || skip_end > end) {
+        return pp_jit_map_has_protection(start, region->size, PP_JIT_EXEC_PROTECTION, true);
+    }
+    if (skip > start &&
+        !pp_jit_map_has_protection(start, skip - start, PP_JIT_EXEC_PROTECTION, true)) {
+        return false;
+    }
+    if (skip_end < end &&
+        !pp_jit_map_has_protection(skip_end, end - skip_end, PP_JIT_EXEC_PROTECTION, true)) {
+        return false;
+    }
+    return true;
+}
+
 static void suite_plan_answers_every_probe(void) {
     make_ready_pool(PP_TEST_JIT_PLAN_SUITE);
     pp_jit_pool_region_t regions[PP_JIT_REGISTRY_REGIONS];
@@ -109,9 +131,7 @@ static void suite_plan_answers_every_probe(void) {
     // Region U, index 2 of 4, keeps its view's maximum, and the others lose it.
     for (uint32_t index = 0U; index < count; index++) {
         PP_CHECK_EQUAL(diagnostics.regions[index].view_kept, index == 2U);
-        PP_CHECK_EQUAL(pp_jit_map_has_protection(regions[index].exec_address, regions[index].size,
-                                                 PP_JIT_EXEC_PROTECTION, true),
-                       index != 2U);
+        PP_CHECK_EQUAL(view_has_maximum(&regions[index], &diagnostics), index != 2U);
     }
     char text[TEXT_SIZE];
     const char *e0 = run_probe(PP_TEST_JIT_SUITE_E0, text);

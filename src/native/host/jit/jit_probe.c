@@ -69,6 +69,7 @@ static void store_and_flush(uint64_t write_address, uint64_t exec_address, const
     }
 }
 
+#ifdef PANEPORT_TEST_BUILD
 // Loads a word from address into *value, with a single load that the probe handler can skip:
 // the register that holds the sentinel is read and written, so a skipped load leaves the
 // sentinel that the caller put in *value.
@@ -134,29 +135,30 @@ uint64_t pp_jit_probe_call(uint64_t exec_address, uint64_t argument) {
     }
     return returned;
 }
+#endif // PANEPORT_TEST_BUILD
 
 uint64_t pp_jit_probe_routine(uint64_t write_address, uint64_t exec_address, const uint32_t *words,
                               uint32_t count, uint64_t argument) {
-    if (!valid_routine(words, count)) {
+    if (words == NULL || count == 0U || count > PP_JIT_PROBE_MAX_WORDS || (count % 2U) != 0U) {
         return PP_JIT_PROBE_FAULTED;
     }
     pp_jit_probe_window_t *window = &pp_jit_probe_window;
-    const uint32_t before = fault_count();
+    const uint32_t before = atomic_load_explicit(&window->faults, memory_order_acquire);
     atomic_store_explicit(&window->first_signal, 0, memory_order_relaxed);
     atomic_store_explicit(&window->write_start, write_address, memory_order_relaxed);
     atomic_store_explicit(&window->exec_start, exec_address, memory_order_relaxed);
 
-    (void)pp_jit_probe_write_routine(write_address, exec_address, words, count);
+    store_and_flush(write_address, exec_address, words, count);
     set_phase(PP_JIT_PROBE_RUN);
     const uint64_t returned = run_routine(exec_address, argument);
 
     // Nothing of the probe stays in the pool: zero words are permanently undefined
     // instructions, which is what an unused page of the pool holds anyway.
     const uint32_t zeros[PP_JIT_PROBE_MAX_WORDS] = {0U};
-    (void)pp_jit_probe_write_routine(write_address, exec_address, zeros, count);
+    store_and_flush(write_address, exec_address, zeros, count);
     set_phase(PP_JIT_PROBE_IDLE);
 
-    if (fault_count() != before) {
+    if (atomic_load_explicit(&window->faults, memory_order_acquire) != before) {
         return PP_JIT_PROBE_FAULTED;
     }
     return returned;

@@ -274,7 +274,9 @@ static void log_run(const run_t *run) {
 // log (C-0010 section 2: a path in the app's container holds identifiers).
 static const char *image_name(uint64_t address) {
     Dl_info info;
-    if (dladdr((const void *)(uintptr_t)address, &info) == 0 || info.dli_fname == NULL) {
+    // dladdr only looks the address up; nothing reads through the pointer.
+    const void *pointer = (const void *)(uintptr_t)address; // NOLINT(performance-no-int-to-ptr)
+    if (dladdr(pointer, &info) == 0 || info.dli_fname == NULL) {
         return "none";
     }
     const char *slash = strrchr(info.dli_fname, '/');

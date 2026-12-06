@@ -8,10 +8,28 @@
 
 #include "log.h"
 
-static bool is_separator(char c) { return c == '/' || c == '\\'; }
+static bool is_separator(char c) {
+    switch (c) {
+    case '/':
+    case '\\':
+        return true;
+    default:
+        return false;
+    }
+}
 
 static bool is_space(char c) {
-    return c == ' ' || c == '\t' || c == '\n' || c == '\r' || c == '\v' || c == '\f';
+    switch (c) {
+    case ' ':
+    case '\t':
+    case '\n':
+    case '\r':
+    case '\v':
+    case '\f':
+        return true;
+    default:
+        return false;
+    }
 }
 
 size_t pp_redact_paths(const char *text, size_t length, char *out, size_t out_size) {

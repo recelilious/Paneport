@@ -366,7 +366,25 @@ static void fill_diagnostics(pp_jit_region_diagnostics_t *diagnostics, uint64_t 
     diagnostics->entries_before = mapped->entries_before;
     diagnostics->alias_lowering = mapped->alias_lowering;
     diagnostics->view_lowering = mapped->view_lowering;
-    diagnostics->view_kept = !notes->lower_view;
+    diagnostics->view_kept = false;
+    if (!notes->lower_view) {
+        diagnostics->view_kept = true;
+    }
+}
+
+// Keeps what the diagnostic plans record of a region as it joins the registry, at the same
+// index. Called under the mutex.
+static void note_diagnostics(const region_notes_t *notes, uint64_t exec_address, uint64_t length,
+                             const pp_jit_map_result_t *mapped, uint64_t tail_address,
+                             int32_t tail_result) {
+    if (notes->plan == PP_JIT_PLAN_PRODUCT) {
+        return;
+    }
+    pp_jit_region_diagnostics_t *diagnostics = &s_jit.diagnostics.regions[s_jit.region_count];
+    fill_diagnostics(diagnostics, exec_address, length, notes, mapped);
+    diagnostics->tail_address = tail_address;
+    diagnostics->tail_result = tail_result;
+    s_jit.diagnostics.count = s_jit.region_count + 1U;
 }
 #endif
 
@@ -411,15 +429,7 @@ static bool keep_region(uint64_t exec_address, uint64_t length, const region_not
             fail(failure);
         } else {
 #ifdef PANEPORT_TEST_BUILD
-            if (notes->plan != PP_JIT_PLAN_PRODUCT &&
-                s_jit.region_count < PP_JIT_REGISTRY_REGIONS) {
-                pp_jit_region_diagnostics_t *diagnostics =
-                    &s_jit.diagnostics.regions[s_jit.region_count];
-                fill_diagnostics(diagnostics, exec_address, length, notes, &mapped);
-                diagnostics->tail_address = tail_address;
-                diagnostics->tail_result = tail_result;
-                s_jit.diagnostics.count = s_jit.region_count + 1U;
-            }
+            note_diagnostics(notes, exec_address, length, &mapped, tail_address, tail_result);
 #endif
             s_jit.regions[s_jit.region_count] = region;
             s_jit.region_count++;

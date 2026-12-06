@@ -132,14 +132,14 @@ pp_jit_failure_t pp_jit_map_alias(uint64_t exec_address, uint64_t size, bool low
     const kern_return_t alias_result =
         vm_protect(task, alias, (vm_size_t)size, TRUE, PP_JIT_WRITE_PROTECTION);
     result->alias_lowering = (int32_t)alias_result;
-    kern_return_t view_result = KERN_SUCCESS;
-    if (lower_view) {
-        view_result = vm_protect(task, (vm_address_t)exec_address, (vm_size_t)size, TRUE,
-                                 PP_JIT_EXEC_PROTECTION);
-        result->view_lowering = (int32_t)view_result;
-    }
     const bool alias_lowered = alias_result == KERN_SUCCESS;
-    const bool view_lowered = lower_view && view_result == KERN_SUCCESS;
+    bool view_lowered = false;
+    if (lower_view) {
+        const kern_return_t view_result = vm_protect(task, (vm_address_t)exec_address,
+                                                     (vm_size_t)size, TRUE, PP_JIT_EXEC_PROTECTION);
+        result->view_lowering = (int32_t)view_result;
+        view_lowered = view_result == KERN_SUCCESS;
+    }
 
     if (!pp_jit_map_has_protection((uint64_t)alias, size, PP_JIT_WRITE_PROTECTION, false) ||
         !pp_jit_map_has_protection(exec_address, size, PP_JIT_EXEC_PROTECTION, false)) {

@@ -23,6 +23,7 @@
 #include "jit/jit_provider.h"
 #include "jit/jit_self_test.h"
 #include "paneport/jit.h"
+#include "paneport/session.h"
 #include "signals/signals.h"
 #include "wine_session.h"
 
@@ -141,9 +142,10 @@ static bool fail_wrong(suite_t *suite, uint64_t value) {
 
 // Writes "rwx" style text for the Mach protection bits into out.
 static void protection_text(int32_t protection, char out[4]) {
-    out[0] = (protection & VM_PROT_READ) != 0 ? 'r' : '-';
-    out[1] = (protection & VM_PROT_WRITE) != 0 ? 'w' : '-';
-    out[2] = (protection & VM_PROT_EXECUTE) != 0 ? 'x' : '-';
+    const uint32_t bits = (uint32_t)protection;
+    out[0] = (bits & (uint32_t)VM_PROT_READ) != 0U ? 'r' : '-';
+    out[1] = (bits & (uint32_t)VM_PROT_WRITE) != 0U ? 'w' : '-';
+    out[2] = (bits & (uint32_t)VM_PROT_EXECUTE) != 0U ? 'x' : '-';
     out[3] = '\0';
 }
 
@@ -722,12 +724,13 @@ static void probe_e0_line(suite_t *suite, uint32_t index) {
     if (index > 0U) {
         put(suite, "\n");
     }
+    // How far the region starts from a 64 KiB boundary, which a PE image's sections assume.
+    const uint64_t off_64k = region->exec_address % (UINT64_C(64) * 1024U);
     put(suite,
         "r%u: 0x%llx mod64K 0x%llx remap %s/%s entries %u lowering alias %d view %s "
         "command %u ms predicted %s tail %s",
-        index, (unsigned long long)region->exec_address,
-        (unsigned long long)(region->exec_address % (UINT64_C(64) * 1024U)), now_text, max_text,
-        region->entries_before, (int)region->alias_lowering, view, region->command_ms,
+        index, (unsigned long long)region->exec_address, (unsigned long long)off_64k, now_text,
+        max_text, region->entries_before, (int)region->alias_lowering, view, region->command_ms,
         region->predicted ? "yes" : "no", tail);
 }
 

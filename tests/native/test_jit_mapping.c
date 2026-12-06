@@ -256,7 +256,7 @@ static void view_may_keep_its_maximum(void) {
     PP_CHECK_EQUAL(kept.view_lowering, -1);
     PP_CHECK_EQUAL(kept.alias_lowering, KERN_SUCCESS);
     PP_CHECK(kept.entries_before >= 1U);
-    PP_CHECK((kept.remap_maximum & VM_PROT_WRITE) != 0);
+    PP_CHECK(((uint32_t)kept.remap_maximum & (uint32_t)VM_PROT_WRITE) != 0U);
     PP_CHECK(pp_jit_map_has_protection(exec_address, size, PP_JIT_EXEC_PROTECTION, false));
     PP_CHECK(!pp_jit_map_has_protection(exec_address, size, PP_JIT_EXEC_PROTECTION, true));
     pp_jit_map_release_alias(kept.write_address, size);

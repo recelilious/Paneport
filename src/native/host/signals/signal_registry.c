@@ -313,7 +313,9 @@ void pp_signals_note_fatal_text(const char *line, size_t length) {
         while (start < redacted_length && ((unsigned char)redacted[start] & 0xC0U) == 0x80U) {
             start++;
         }
-        memcpy(text, "...", 3U);
+        text[0] = '.';
+        text[1] = '.';
+        text[2] = '.';
         memcpy(text + 3U, redacted + start, redacted_length - start);
     }
 

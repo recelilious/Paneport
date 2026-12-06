@@ -103,7 +103,10 @@ bool pp_jit_probe_load_word(uint64_t address, uint32_t *value) {
 }
 
 static bool valid_routine(const uint32_t *words, uint32_t count) {
-    return words != NULL && count != 0U && count <= PP_JIT_PROBE_MAX_WORDS && (count % 2U) == 0U;
+    if (words == NULL || count == 0U || count > PP_JIT_PROBE_MAX_WORDS) {
+        return false;
+    }
+    return (count % 2U) == 0U;
 }
 
 bool pp_jit_probe_write_routine(uint64_t write_address, uint64_t exec_address,

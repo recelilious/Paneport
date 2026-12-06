@@ -1,7 +1,7 @@
 // SPDX-FileCopyrightText: 2026 recelilious and the Paneport contributors
 // SPDX-License-Identifier: MIT
 
-// The path redaction of the crash record's message and the host log ring
+// The path redaction of the text that an abort's crash record keeps
 // (src/native/host/redact.h): a pure function, so the cases call it directly.
 
 #include <stddef.h>

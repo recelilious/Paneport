@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: MIT
 
 // Takes the directories out of a line of text before the host keeps it where a developer reads
-// it later: the crash record's message and the host log ring. C-0010 section 2 allows no
+// it later: the message of an abort's crash record. C-0010 section 2 allows no
 // personal data in a crash record, and C-0012 section 4 no local path in evidence; a path in
 // the app's container holds identifiers. A pure function: it touches no state and calls
 // nothing that a signal handler may not, though the host calls it from normal context only.

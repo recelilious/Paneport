@@ -133,7 +133,7 @@ static void other_runs_are_kept(void) {
     PP_CHECK_EQUAL(many.other_runs, PP_ADDRESS_OTHER_RUNS);
     PP_CHECK_EQUAL(many.exec_pages_other, (PP_ADDRESS_OTHER_RUNS + 4U) * 4U);
     PP_CHECK_EQUAL(many.other[PP_ADDRESS_OTHER_RUNS - 1U].start,
-                   PLANTED + ((PP_ADDRESS_OTHER_RUNS - 1U) * 8U * PAGE));
+                   PLANTED + ((uint64_t)(PP_ADDRESS_OTHER_RUNS - 1U) * 8U * PAGE));
     PP_CHECK_EQUAL(many.other[0].user_tag, 0U);
 }
 

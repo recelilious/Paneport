@@ -133,9 +133,12 @@ The readiness check after M4.4 found S4.0.1 too big for one Small stage, because
   - **Left out.** C1, the carriers, which needs more than a day of work; S4's steered placement; and piece 5, the fork's errno line through the bridge, which waits until after the sitting.
   - **Verification.**
     - On the workstation: 1203 tests of `tests/Paneport.Core.Tests` passed, and `dotnet format` for whitespace is clean on Paneport.Interop, Paneport.Core and Paneport.Core.Tests. The WSL clang built `redact.c` and `signal_registry.c` with `-Werror`, and the 8 cases of `test_redact` passed. `clang-format` is clean on the changed C files.
-    - The native code builds only on CI's macOS runner. CI's runs on the final head are listed in the pull request.
+    - The native code builds only on CI's macOS runner. CI's first run, on `cae6121`, failed in two places, both now fixed:
+      - the personal-data scan flagged two paths in `test_redact.c`, fixed in `72bcd70`;
+      - the native build lacked a header and failed on clang-tidy 23's findings, fixed in `ec7cfb8`.
+    - CI's runs on the final head are listed in the pull request.
     - Nothing has run on a device: **not yet verified on device**.
-  - **Downloads.** None.
+  - **Downloads.** None. CI's logs were read in memory and not saved.
   - **Left.** The review, the sitting (launches 1 to 3, as the pull request describes), the decision that its results lead to, and recelilious's merge.
 
 ## M4.1 Forks, submodules and toolchains

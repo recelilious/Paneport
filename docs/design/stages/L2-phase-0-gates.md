@@ -10,7 +10,7 @@ Back to the [development plan](../development-plan.md).
 
 | Stage | Title | Level | Status | Branch or PR | Last session |
 |---|---|---|---|---|---|
-| L2 | Phase 0 gates | Large | In progress | [#80](https://github.com/recelilious/Paneport/pull/80), [#84](https://github.com/recelilious/Paneport/pull/84) | 2026-12-06 |
+| L2 | Phase 0 gates | Large | Accepted | [#80](https://github.com/recelilious/Paneport/pull/80), [#84](https://github.com/recelilious/Paneport/pull/84), [#85](https://github.com/recelilious/Paneport/pull/85) | 2026-12-06 |
 | S2.0.1 | Evidence index and record template | Small | Done | [#80](https://github.com/recelilious/Paneport/pull/80) | 2026-12-05 |
 | S2.0.2 | Gate metrics and results summary | Small | Done | [#80](https://github.com/recelilious/Paneport/pull/80) | 2026-12-05 |
 | M2.1 | Overlay gate | Medium | Done | [#59](https://github.com/recelilious/Paneport/pull/59) | 2026-12-03 |
@@ -239,6 +239,10 @@ If a gate fails, its record says Fail and what failed, and L2 becomes Blocked. W
   - **Verification.** On Windows, `eng/ci.slnf` builds without warnings and its 1584 tests pass, and `dotnet format` and the personal-data scan report nothing. Nothing in the pull request's code runs on the device, and the records are the device evidence.
   - **Statuses.** L2 stays In progress: it becomes Accepted once recelilious accepts the three gates' records and they are merged (plan section 2.4). The gate table reads Pass for the transparent overlay and the signal dispatcher, and Waived for SteamKit2 on the device. S2.0.1, S2.0.2 and M2.1 to M2.3 stay Done. M2.4 reads "Done; the device check passed on 2026-12-05, on recelilious's report, except the last probe's log line, which was not read", since the smoke run did its check but for that line.
   - **For the next session.** recelilious's acceptance of the stage, which the coordinating session asks for after the merge: L2 becomes Accepted once they accept it and the records are merged (plan section 2.4). The overlay record's two deviations stand, and the SteamKit2 gate is waived for the three sign-in times. Also later: an exception's message is still shown unredacted in the Message row of the crash record (`DiagnosticsViewModel.cs`) and in the text after "FAIL:" on a developer tool's page (`tests/device/DeveloperToolViewModel.cs`); step 13 tells the tester to leave out the Message row.
+- **2026-12-06 (UTC), L2 accepted, by the coordinating session.** Pull request: [#85](https://github.com/recelilious/Paneport/pull/85).
+  - **The decision.** After [#84](https://github.com/recelilious/Paneport/pull/84) merged, the coordinating session asked recelilious at about 05:20 UTC: "L2 的三个门记录已在 main 上，你验收 L2 吗？" ("The records of L2's three gates are on main: do you accept L2?"). At about 06:32 UTC they answered: "验收 L2" ("Accept L2").
+  - **Done.** L2 is Accepted (plan section 2.4): recelilious accepted it, and its evidence records are merged. The acceptance takes the records as they stand: the transparent overlay's Pass with its two deviations, without the rerun of steps 6 to 10 that the side chat had offered; the signal dispatcher's Pass; and SteamKit2 on the device Waived for the times of the three sign-ins. The Records table of `docs/evidence/README.md` says so in the overlay and signal dispatcher rows, and section 10 of `docs/design/game-view-and-overlay.md` now gives what the overlay run confirmed on the device.
+  - **Left for later.** An exception's message is still shown unredacted in the Message row of the crash record (`DiagnosticsViewModel.cs`) and in the text after "FAIL:" on a developer tool's page (`tests/device/DeveloperToolViewModel.cs`); step 13 tells the tester to leave out the Message row.
 
 ## M2.1 Overlay gate
 

@@ -388,6 +388,32 @@ static void note_diagnostics(const region_notes_t *notes, uint64_t exec_address,
 }
 #endif
 
+// The registry holds every region that a plan asks for: the product's plan at most
+// PP_JIT_MAX_REGIONS, from a pool of at most PP_JIT_POOL_MAX_MIB, and the small plan of the test
+// builds PP_JIT_SMALL_REGIONS.
+_Static_assert(PP_JIT_MAX_REGIONS <= PP_JIT_REGISTRY_REGIONS,
+               "The registry is smaller than the largest pool.");
+#ifdef PANEPORT_TEST_BUILD
+_Static_assert(PP_JIT_SMALL_LARGE_REGIONS + PP_JIT_SMALL_MEDIUM_REGIONS +
+                       PP_JIT_SMALL_TINY_REGIONS ==
+                   PP_JIT_SMALL_REGIONS,
+               "The small plan's regions do not add up.");
+_Static_assert(PP_JIT_SMALL_REGIONS <= PP_JIT_REGISTRY_REGIONS,
+               "The registry is smaller than the small plan.");
+#endif
+
+// The failure that a region meets as it joins the registry: its own, or PP_JIT_FAILURE_SYSTEM
+// when the registry is full. The machine takes no region once regions_planned are mapped, and
+// no plan asks for more than the registry holds (the assertions above), so a full registry
+// would be a broken plan, which fails the request instead of a write past the array. Called
+// under the mutex.
+static pp_jit_failure_t joining_failure(pp_jit_failure_t failure) {
+    if (failure == PP_JIT_FAILURE_NONE && s_jit.region_count >= PP_JIT_REGISTRY_REGIONS) {
+        return PP_JIT_FAILURE_SYSTEM;
+    }
+    return failure;
+}
+
 // Maps the alias of the region that command 1 returned, registers both views with the
 // dispatcher, and adds the region to the registry. Returns whether the request goes on. Once
 // pp_shutdown has begun, the region is not kept, as in a state that takes no more regions.
@@ -425,6 +451,7 @@ static bool keep_region(uint64_t exec_address, uint64_t length, const region_not
     (void)pthread_mutex_lock(&s_jit.mutex);
     bool kept = false;
     if (!s_jit.stopping && machine()->state == PP_JIT_STATE_REQUESTING) {
+        failure = joining_failure(failure);
         if (failure != PP_JIT_FAILURE_NONE) {
             fail(failure);
         } else {

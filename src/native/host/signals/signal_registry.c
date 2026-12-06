@@ -318,6 +318,9 @@ void pp_signals_note_fatal_text(const char *line, size_t length) {
         text[2] = '.';
         memcpy(text + 3U, redacted + start, redacted_length - start);
     }
+    // Either copy leaves at least the last byte zero: the whole text is at most 63 bytes, and the
+    // cut one 3 + 60. The store is a C string whatever the copies wrote.
+    text[sizeof text - 1U] = '\0';
 
     uint64_t words[PP_CRASH_RECORD_MESSAGE_SIZE / 8U] = {0};
     for (size_t index = 0U; index < sizeof text; index++) {

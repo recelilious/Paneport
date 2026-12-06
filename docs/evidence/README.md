@@ -29,7 +29,7 @@ The current verdict of each gate of C-0012 section 3, with its latest record: **
 |---|---|---|---|
 | 0 | Transparent overlay | Pass | [2026-12-05-l2-overlay.md](2026-12-05-l2-overlay.md) |
 | 0 | Signal dispatcher | Not run | |
-| 0 | SteamKit2 on the device | Pass | [2026-12-05-l2-steamkit2.md](2026-12-05-l2-steamkit2.md) |
+| 0 | SteamKit2 on the device | Waived | [2026-12-06-l2-steamkit2-waiver.md](2026-12-06-l2-steamkit2-waiver.md) |
 | 1 | One triangle | Not run | |
 | 2 | A 2D game | Not run | |
 | 3 | Steam download | Not run | |
@@ -47,7 +47,8 @@ Every record has a row here. The commit that fills in a record gives its row the
 | [2026-12-03-l3-jit.md](2026-12-03-l3-jit.md) | L3 JIT on the iPhone | None | Template; the acceptance run is pending |
 | [2026-12-03-l4-first-program.md](2026-12-03-l4-first-program.md) | L4 First Windows program on the iPhone | None | Template; the acceptance run is pending |
 | [2026-12-05-l2-overlay.md](2026-12-05-l2-overlay.md) | L2 Phase 0 gates | Transparent overlay | Pass, with two deviations that the record states; recelilious's acceptance is still to come |
-| [2026-12-05-l2-steamkit2.md](2026-12-05-l2-steamkit2.md) | L2 Phase 0 gates | SteamKit2 on the device | Pass, without the times of the approval, the code and the QR sign-in, which recelilious decided not to record; their acceptance is still to come |
+| [2026-12-05-l2-steamkit2.md](2026-12-05-l2-steamkit2.md) | L2 Phase 0 gates | SteamKit2 on the device | Waived: the times of the approval, the code and the QR sign-in were not recorded, and recelilious waived that clause on 2026-12-06 |
+| [2026-12-06-l2-steamkit2-waiver.md](2026-12-06-l2-steamkit2-waiver.md) | L2 Phase 0 gates | SteamKit2 on the device | Waived |
 
 ## Record template
 

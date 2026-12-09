@@ -65,9 +65,10 @@ static bool run_page(const layout_t *layout, uint64_t write_address, uint64_t ex
     return false;
 }
 
-// P1: ordinary memory replaces a range of the execute view, as the Wine fork replaces the data
-// of an image, and inaccessible memory the same range of the alias. A fixed mapping that
-// overwrites is what mmap with MAP_FIXED asks the kernel for.
+// P1: ordinary memory replaces a range of the execute view, as the Wine fork's first layout did
+// with the data of an image (a device refused it, runtime-ios.md section 5.4), and inaccessible
+// memory the same range of the alias. A fixed mapping that overwrites is what mmap with MAP_FIXED
+// asks the kernel for.
 static void probe_replace(const layout_t *layout) {
     const vm_size_t span = (vm_size_t)(PP_JIT_LAYOUT_REPLACED_PAGES * layout->page);
     vm_address_t exec = (vm_address_t)layout->exec_middle;

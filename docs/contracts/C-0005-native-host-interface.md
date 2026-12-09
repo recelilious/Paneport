@@ -81,10 +81,10 @@ Rules for these groups:
 
 ## Proposed changes for 1.4
 
-**Not yet accepted.** Version 1.3 above stays binding until recelilious approves these changes, together with C-0006 1.3 and C-0012 1.1. They come from stage L4. Under layout D2, which recelilious chose on 2026-12-09, the region of the JIT pool that holds images also holds their data, readable and writable where it lies (C-0006 section 3 step 7), so that region's view is no longer execute-only. The views were readable as well as executable from the start, so "executable view", the term of C-0006 section 3 step 4, fits every region.
+**Not yet accepted.** Version 1.3 above stays binding until recelilious approves these changes, together with C-0006 1.3 and C-0012 1.1. They come from stage L4. Under layout D2, which recelilious chose on 2026-12-09, a region of the JIT pool that holds images also holds their data, readable and writable where it lies (C-0006 section 3 step 7), so the view of such a region is no longer execute-only. The views were readable as well as executable from the start, so "executable view", the term of C-0006 section 3 step 4, fits every region.
 
 1. **Section 3, the fourth item of the bridge's list.** Replace "as a list of regions each with its execute-only view, writable alias and size" with "as a list of regions each with its executable view, writable alias and size".
-2. **Change log.** On acceptance, add a row for 1.4, dated the day of acceptance, with the notes "Accepted by recelilious, together with C-0006 1.3 and C-0012 1.1. Comes from stage L4 and from recelilious's decision of 2026-12-09 for layout D2. Section 3 calls the view of each region of the JIT pool its executable view, because the region that holds images also holds their data. The host's interface does not change."
+2. **Change log.** On acceptance, add a row for 1.4, dated the day of acceptance, with the notes "Accepted by recelilious, together with C-0006 1.3 and C-0012 1.1. Comes from stage L4 and from recelilious's decision of 2026-12-09 for layout D2. Section 3 calls the view of each region of the JIT pool its executable view, because a region that holds images also holds their data. The host's interface does not change."
 
 ## Change log
 

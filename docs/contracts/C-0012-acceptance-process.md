@@ -89,6 +89,13 @@ A release is accepted when recelilious approves it and:
 
 A contract becomes Accepted, and an Accepted contract changes, only on recelilious's explicit approval, as rule 3 of the [contracts index](README.md) says.
 
+## Proposed changes for 1.1
+
+**Not yet accepted.** Version 1.0 above stays binding until recelilious approves these changes, together with C-0006 1.3 and C-0005 1.4. They come from stage L4 and record recelilious's ruling of 2026-12-09 that the scan of the phase 1 gate counts the current protection of each mapping only. Under layout D2 (C-0006 section 3 step 7), the pages of the JIT pool's image region that no image holds yet are readable and executable, with the maximum protection that the debugger gave them, which also allows writing. Section 3 changes a gate only through a change to this contract.
+
+1. **Section 3, the phase 1 gate "One triangle".** Replace "A scan of the process's memory regions during the run finds no mapping that is both writable and executable." with "A scan of the process's memory regions during the run finds no mapping whose current protection is both writable and executable."
+2. **Change log.** On acceptance, add a row for 1.1, dated the day of acceptance, with the notes "Accepted by recelilious, together with C-0006 1.3 and C-0005 1.4. Comes from stage L4 and from recelilious's ruling of 2026-12-09. Section 3: the scan of the phase 1 gate counts the current protection of each mapping, not its maximum protection."
+
 ## Change log
 
 | Version | Date | Notes |

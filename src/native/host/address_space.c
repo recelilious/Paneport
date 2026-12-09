@@ -197,8 +197,9 @@ void pp_address_map_add_tagged_region(pp_address_map_t *map, uint64_t start, uin
                          user_tag);
     }
     // C-0006 section 3 step 4: no mapping is writable and executable at once. The walk counts these
-    // pages wherever they lie, the pool's execute views included, because it is the only check
-    // that does not take the fork's word for it.
+    // pages by their current protection, wherever they lie, the pool's execute views included,
+    // because it is the only check that does not take the fork's word for it. The maximum
+    // protection is no part of the rule (C-0012 section 3).
     if (writable && executable) {
         map->wx_pages += size / page_size;
         if (map->first_wx_size == 0U) {
@@ -206,11 +207,14 @@ void pp_address_map_add_tagged_region(pp_address_map_t *map, uint64_t start, uin
             map->first_wx_size = size;
         }
     }
-    // The pool's execute views have their maximum protection lowered (jit_map.c), so that
-    // nothing can make them writable later. An executable page of a view that kept the write
-    // bit in its maximum is not what the pool maps. The pages that are not executable are
-    // not counted: the fork replaces the data pages of an image in the pool with ordinary
-    // memory, readable and writable, whose maximum allows everything, and they are no code.
+    // The execute views of the pool's regions of generated code have their maximum protection
+    // lowered (jit_map.c), and the fork lowers that of the image region's pages as it gives them
+    // to an image, so that nothing can make a page that runs code writable later. What this
+    // counts is the executable pages that still have the write bit in their maximum, which are
+    // the pages of the image region that no image has taken, and which a harness compares with
+    // the size of that region: it is a measure, no failure by itself. The pages that are not
+    // executable are not counted: the data pages of an image in the pool are read-write in place,
+    // and they are no code.
     if (executable && ((unsigned)max_protection & (unsigned)VM_PROT_WRITE) != 0U) {
         map->pool_max_writable_pages += pool / page_size;
     }

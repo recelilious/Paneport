@@ -37,9 +37,12 @@ extern "C" {
  * fork refuses a table whose version is older than the one it was built with. Version 2 (M4.4)
  * appended get_jit_pool. Version 3 (M5.1) appended get_display and set_display_handler. Version 4
  * (M6.3) appended get_memory, tier_map and tier_unmap. Version 5 (M6.5) appended
- * report_present. Version 6 (M6.2) appended get_audio_active and set_audio_handler.
+ * report_present. Version 6 (M6.2) appended get_audio_active and set_audio_handler. Version 7
+ * (L4) appended no member but changed what get_jit_pool lists: the last region, the image
+ * region, keeps the maximum protection of its view, which the fork lowers page by page as it
+ * gives the region's memory to the images of the native machine, and the fork needs that.
  */
-#define PP_WINE_BRIDGE_VERSION 6
+#define PP_WINE_BRIDGE_VERSION 7
 
 /**
  * The smallest commit that tier_map takes, in bytes. The fork offers the tier no smaller one.
@@ -156,9 +159,17 @@ enum {
 
 /**
  * One region of the JIT code pool (C-0006 section 3), as get_jit_pool lists it. The same memory
- * is mapped twice: at exec_address it is readable and executable and never writable, and at
- * write_address it is readable and writable and never executable. Code is written through
- * write_address and runs from exec_address.
+ * is mapped twice: at exec_address it is readable and executable and never writable and
+ * executable at once, and at write_address it is readable and writable and never executable.
+ * Code is written through write_address and runs from exec_address.
+ *
+ * The maximum protection of write_address is readable and writable, and that of exec_address
+ * readable and executable, in every region but the last. The last region is the image region:
+ * its exec_address keeps the maximum protection that the debugger gave it, so that the fork can
+ * make the pages of an image's data readable and writable in place and then lower their maximum,
+ * and lower the maximum of the pages of an image's native code. The system lets nobody replace
+ * or unmap a page of any region, so a page changes its protection and nothing else. A page of
+ * the image region that no image has taken keeps the maximum.
  */
 typedef struct pp_wine_jit_region_t {
     /** The address of the executable view. */
@@ -356,8 +367,9 @@ typedef struct pp_wine_bridge_t {
      * Lists the regions of the JIT code pool, the registry that the JIT provider filled before
      * the session started (C-0005 section 3, C-0006 section 3). The list no longer changes once
      * a session can start, so the fork reads it once, at the session's start. A host whose JIT
-     * state is ready without a pool, as a test build can report it, lists no region. Version 2
-     * appended this member.
+     * state is ready without a pool, as a test build can report it, lists no region. The last
+     * region is the image region, which keeps the maximum protection of its view (version 7).
+     * Version 2 appended this member.
      *
      * Memory: the host writes at most capacity regions into the caller's array.
      *

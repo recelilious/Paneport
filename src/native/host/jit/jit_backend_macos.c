@@ -5,9 +5,12 @@
 // StikDebug exists. A simulated broker stands in for it: it attaches when the app opens the
 // enabler, sets the debugged flag, which then stays set as CS_DEBUGGED does, maps each region
 // as anonymous memory that is readable and executable and never writable, as the debugger
-// hands a region over on iOS, and detaches on command 0. The provider's own code, the alias,
-// the dispatcher's ranges and the probe, is the same on both platforms. jit.md section 2 says
-// why the regions are not MAP_JIT memory. CMake builds this file for macOS only.
+// hands a region over on iOS, and detaches on command 0. The maximum protection of that memory
+// allows writing and executing, as the debugger's regions do, so the provider's lowering of each
+// region's view but the image region's has an effect to test, and the fork's reprotection of an
+// image's data pages in the image region runs here as it does on a device. The provider's own
+// code, the alias, the dispatcher's ranges and the probe, is the same on both platforms. jit.md
+// section 2 says why the regions are not MAP_JIT memory. CMake builds this file for macOS only.
 
 #include "jit/jit_platform.h"
 

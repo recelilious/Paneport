@@ -76,11 +76,13 @@ typedef struct pp_address_map_t {
     uint64_t first_other_address;
     uint64_t first_other_size;
     // The host pages whose current protection is writable and executable at once, wherever they
-    // lie (none may), and the first region that holds such pages; 0 without one. The
-    // executable pages of the pool's execute views whose maximum protection still allows
-    // writing (none may either, because the pool lowers the maxima). The data pages of an
-    // image, which the fork maps as ordinary memory in the view's place, are not executable
-    // and are not counted, though their maximum allows writing.
+    // lie (none may), and the first region that holds such pages; 0 without one. The maximum
+    // protection is no part of that rule (C-0012 section 3). The executable pages of the pool's
+    // execute views whose maximum protection still allows writing: the pool lowers the maxima of
+    // its regions of generated code, and the fork those of the image region's pages that an
+    // image took, so what is left lies in the image region, and it is a measure, not a failure.
+    // The data pages of an image, which the fork makes read-write in place, are not executable
+    // and are not counted.
     uint64_t wx_pages;
     uint64_t first_wx_address;
     uint64_t first_wx_size;

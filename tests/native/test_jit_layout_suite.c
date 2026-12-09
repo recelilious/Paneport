@@ -51,16 +51,21 @@ static bool starts_with(const char *text, const char *prefix) {
     return strncmp(text, prefix, strlen(prefix)) == 0;
 }
 
-static void product_plan_keeps_the_maxima(void) {
+static void product_plan_keeps_the_image_regions_maximum(void) {
     make_ready_pool(PP_TEST_JIT_PLAN_PRODUCT);
     PP_CHECK_EQUAL(pp_jit_provider_plan(), PP_JIT_PLAN_PRODUCT);
     pp_jit_pool_region_t regions[PP_JIT_REGISTRY_REGIONS];
     uint32_t count = 0U;
     pp_jit_pool_copy(regions, PP_JIT_REGISTRY_REGIONS, &count);
     PP_CHECK_EQUAL(count, 4U);
+    // The views of the regions of generated code lose their maximum, and the view of the image
+    // region, the last one, keeps it, for the fork to lower page by page.
     for (uint32_t index = 0U; index < count; index++) {
         PP_CHECK(pp_jit_map_has_protection(regions[index].exec_address, regions[index].size,
-                                           PP_JIT_EXEC_PROTECTION, true));
+                                           PP_JIT_EXEC_PROTECTION, false));
+        PP_CHECK_EQUAL(pp_jit_map_has_protection(regions[index].exec_address, regions[index].size,
+                                                 PP_JIT_EXEC_PROTECTION, true),
+                       index != 3U);
     }
     pp_jit_diagnostics_t diagnostics;
     pp_jit_provider_diagnostics(&diagnostics);
@@ -243,7 +248,8 @@ static void helpers_report_a_fault(void) {
 
 int main(int argc, char **argv) {
     static const pp_test_case_t cases[] = {
-        {"product_plan_keeps_the_maxima", product_plan_keeps_the_maxima},
+        {"product_plan_keeps_the_image_regions_maximum",
+         product_plan_keeps_the_image_regions_maximum},
         {"small_plan_reaches_ready", small_plan_reaches_ready},
         {"suite_plan_answers_every_probe", suite_plan_answers_every_probe},
         {"session_refuses_a_diagnostic_launch", session_refuses_a_diagnostic_launch},

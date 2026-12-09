@@ -3,9 +3,11 @@
 
 // The address map walk of the test builds (src/native/host/address_space.h), which the runtime
 // harness uses as the check that does not rely on the fork's own counters (R53NATIVE-1). No page
-// may be writable and executable at once, in the pool's execute views or anywhere else, and
-// none of the views may keep the write bit in its maximum protection. The walk does not take a
-// planted region of that kind for pool memory. The cases plant regions that no healthy session
+// may be writable and executable at once by its current protection, in the pool's execute views
+// or anywhere else (C-0012 section 3). The executable pages of a view that keep the write bit in
+// their maximum protection are counted apart, as a measure: the image region has such pages until
+// an image takes them, and no other region may have them. The walk does not take a planted
+// region of the first kind for pool memory. The cases plant regions that no healthy session
 // maps: first to the function that counts a region, with exact numbers, then to a real walk.
 
 #include <mach/mach.h>
@@ -77,10 +79,10 @@ static void writable_maximum_of_a_pool_view_is_counted(void) {
     pp_address_map_add_region(&ordinary, PLANTED, 4U * PAGE, false, READ_EXECUTE, ALL, 0U, PAGE);
     PP_CHECK_EQUAL(ordinary.pool_max_writable_pages, 0U);
 
-    // The data pages of an image in the pool, which the fork maps as ordinary memory in place
-    // of the view's pages: readable and writable, not executable, and a maximum that allows
-    // writing and executing. They are not code, so they pass; the same pages made executable
-    // fail.
+    // The data pages of an image in the pool, which the fork makes read-write in place, before
+    // it lowers their maximum: readable and writable, not executable, and a maximum that still
+    // allows writing and executing. They are not code, so they pass; the same pages made
+    // executable are counted.
     pp_address_map_t data = {0};
     pp_address_map_add_region(&data, PLANTED, 4U * PAGE, false, READ_WRITE, ALL, 4U * PAGE, PAGE);
     PP_CHECK_EQUAL(data.pool_max_writable_pages, 0U);

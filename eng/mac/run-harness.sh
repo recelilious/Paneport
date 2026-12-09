@@ -488,13 +488,15 @@ for name in "${names[@]}"; do
             printf '    pool: %s\n' "$pool_counters"
             printf '| %s | %s |\n' "$name" "$pool_counters" >> "$pool_rows"
             # What the images of the native machine take of the pool, beside the translator.
-            printf '| %s | %s | %s | %s | %s | %s | %s |\n' "$name" \
+            printf '| %s | %s | %s | %s | %s | %s | %s | %s | %s |\n' "$name" \
                 "$(counter "$pool_counters" pool_bytes)" \
                 "$(counter "$pool_counters" pool_pe_bytes)" \
                 "$(counter "$pool_counters" pool_pe_code_bytes)" \
                 "$(counter "$pool_counters" pool_pe_images)" \
                 "$(counter "$pool_counters" pool_fex_peak_bytes)" \
-                "$(counter "$pool_counters" image_exec_pages_outside_pool)" >> "$share_rows"
+                "$(counter "$pool_counters" image_exec_pages_outside_pool)" \
+                "$(counter "$pool_counters" pool_pe_data_pages)" \
+                "$(counter "$pool_counters" pool_call_failures)" >> "$share_rows"
         fi
         # And what the child's walk of the address map found, with the session's window.
         address_numbers=$(sed -n 's/^address //p' "$logs/$name/run-result.txt")
@@ -528,8 +530,8 @@ fi
 if [ -s "$share_rows" ]; then
     {
         printf '\n### The images in the pool\n\n'
-        printf 'Bytes, at their largest while the program ran: the spans of the images of the native machine, the host pages of their native code, and the translator'"'"'s code.\n\n'
-        printf '| Case | Pool | Image spans | Native code | Images | Generated code | Executable image pages outside |\n|---|---|---|---|---|---|---|\n'
+        printf 'Bytes, at their largest while the program ran: the spans of the images of the native machine, the host pages of their native code, and the translator'"'"'s code. Then the host pages of the images'"'"' data that the fork reprotected in place, and the calls on the pool'"'"'s memory that the system refused.\n\n'
+        printf '| Case | Pool | Image spans | Native code | Images | Generated code | Executable image pages outside | Data pages | Refused calls |\n|---|---|---|---|---|---|---|---|---|\n'
         cat "$share_rows"
     } >> "$summary"
 fi

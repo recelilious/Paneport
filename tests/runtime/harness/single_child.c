@@ -684,7 +684,9 @@ static bool pool_counter(run_t *run, const char *counters, const char *name, uin
 // puts the pool's counters into the result and checks them. The translator's code came from the
 // pool, at least its dispatcher and one code buffer, no host page outside the pool became
 // executable besides the native PE images, which the fork counts apart until their code moves
-// into the pool, and the case's pool check holds.
+// into the pool, the images' data pages were reprotected in place with their maxima lowered (the
+// simulated regions have the maximum that lets the fork's in-place path run, as the image region's
+// does on a device), no call on the pool's memory was refused, and the case's pool check holds.
 static void check_pool(run_t *run) {
     if (!run->paths->pool || run->test->kind != PP_CASE_PROGRAM || !run->result->has_exit_code) {
         return;
@@ -705,12 +707,20 @@ static void check_pool(run_t *run) {
     uint64_t outside = 0U;
     uint64_t image_outside = 0U;
     uint64_t image_code = 0U;
+    uint64_t image_spill = 0U;
+    uint64_t data_pages = 0U;
+    uint64_t maxima_lowered = 0U;
+    uint64_t call_failures = 0U;
     if (!pool_counter(run, counters, "allocations", &allocations) ||
         !pool_counter(run, counters, "frees", &frees) ||
         !pool_counter(run, counters, "refusals", &refusals) ||
         !pool_counter(run, counters, "exec_pages_outside_pool", &outside) ||
         !pool_counter(run, counters, "image_exec_pages_outside_pool", &image_outside) ||
-        !pool_counter(run, counters, "pool_pe_code_bytes", &image_code)) {
+        !pool_counter(run, counters, "pool_pe_code_bytes", &image_code) ||
+        !pool_counter(run, counters, "pool_pe_spill_bytes", &image_spill) ||
+        !pool_counter(run, counters, "pool_pe_data_pages", &data_pages) ||
+        !pool_counter(run, counters, "pool_pe_maxima_lowered", &maxima_lowered) ||
+        !pool_counter(run, counters, "pool_call_failures", &call_failures)) {
         return;
     }
     if (image_outside != 0U) {
@@ -719,6 +729,25 @@ static void check_pool(run_t *run) {
     }
     if (image_code == 0U) {
         fail(run, "the JIT code pool holds no native code of an image");
+    }
+    // Pool layout D2 (docs/design/runtime-ios.md section 5.4): the pages of an image's data stay
+    // pool memory, which the fork reprotects in place and lowers the maximum of, so that it never
+    // runs code again; an image never lies outside the last region; and the system refused no call
+    // on the pool's memory, each of which the fork would have counted and logged.
+    if (data_pages == 0U) {
+        fail(run, "the JIT code pool reprotected no page of an image's data in place");
+    }
+    if (maxima_lowered < data_pages) {
+        fail(run, "the JIT code pool lowered the maxima of %llu pages, fewer than the %llu pages of data",
+             (unsigned long long)maxima_lowered, (unsigned long long)data_pages);
+    }
+    if (image_spill != 0U) {
+        fail(run, "%llu bytes of images lie outside the image region of the JIT code pool",
+             (unsigned long long)image_spill);
+    }
+    if (call_failures != 0U) {
+        fail(run, "the system refused %llu calls on the JIT code pool's memory",
+             (unsigned long long)call_failures);
     }
     if (allocations < 2U) {
         fail(run, "the JIT code pool handed out %llu ranges, fewer than the translator's two",
@@ -744,10 +773,12 @@ static void check_pool(run_t *run) {
 // and what the runtime logged of the session's window into the result, and checks it. No
 // executable page lies outside the pool's execute views, the images that the system's loader
 // mapped and the memory that the system shares between processes; this is the check that does
-// not rely on the fork's own counters. No page is writable and executable at once, the pool's
-// views included, and none of the executable pages of the views keeps the write bit in its
-// maximum protection (C-0006 section 3 step 4). In the small map, the session left the host its
-// room below the limit.
+// not rely on the fork's own counters. No page is writable and executable at once by its current
+// protection, the pool's views included (C-0006 section 3 step 4, C-0012 section 3). The maximum
+// protection is no part of that rule: the executable pages of the views that keep the write bit
+// in theirs are measured, and may lie in the image region only, the last one, which keeps its
+// view's maximum for the pages that no image has taken. In the small map, the session left the
+// host its room below the limit.
 static void check_addresses(run_t *run) {
     if (!run->paths->pool) {
         return;
@@ -763,9 +794,12 @@ static void check_addresses(run_t *run) {
     uint64_t reserved_size = 0U;
     (void)pp_address_space_reservation(&reserved_address, &reserved_size);
     char window[PP_RESULT_TEXT_SIZE];
+    char counters[PP_RESULT_TEXT_SIZE];
     (void)pthread_mutex_lock(&run->child->mutex);
     const bool window_seen = run->child->window_seen;
+    const bool pool_seen = run->child->pool_seen;
     (void)snprintf(window, sizeof window, "%s", run->child->window);
+    (void)snprintf(counters, sizeof counters, "%s", run->child->pool);
     (void)pthread_mutex_unlock(&run->child->mutex);
     char numbers[PP_RESULT_TEXT_SIZE];
     (void)snprintf(
@@ -788,11 +822,22 @@ static void check_addresses(run_t *run) {
              (unsigned long long)map.wx_pages, (unsigned long long)map.first_wx_address,
              (unsigned long long)map.first_wx_size);
     }
-    if (map.pool_max_writable_pages != 0U) {
-        fail(run,
-             "%llu executable pages of the pool's views could be made writable, because their "
-             "maximum protection allows it",
-             (unsigned long long)map.pool_max_writable_pages);
+    // The views of the regions of generated code lose their maximum (the provider), and the
+    // fork lowers that of every page that an image takes, so what keeps the write bit lies in
+    // the image region, which the fork's counters give as the pool without the regions of
+    // generated code. A region of generated code that kept its maximum would exceed it.
+    uint64_t pool_bytes = 0U;
+    uint64_t code_limit = 0U;
+    if (pool_seen && pp_pool_counter(counters, "pool_bytes", &pool_bytes) &&
+        pp_pool_counter(counters, "code_limit", &code_limit) && code_limit < pool_bytes) {
+        const uint64_t writable_bytes = map.pool_max_writable_pages * (uint64_t)getpagesize();
+        if (writable_bytes > pool_bytes - code_limit) {
+            fail(run,
+                 "%llu bytes of the pool's executable views could be made writable, because their "
+                 "maximum protection allows it, more than the %llu bytes of the image region",
+                 (unsigned long long)writable_bytes,
+                 (unsigned long long)(pool_bytes - code_limit));
+        }
     }
     if (map.exec_pages_other != 0U) {
         fail(run,

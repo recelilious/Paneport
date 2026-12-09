@@ -276,8 +276,8 @@ static bool command_allowed(bool detach) {
 }
 
 // What the request thread knows about a region before it is kept: whether its view's maximum
-// protection is lowered (always, except for region U of the layout suite), and, under a
-// diagnostic plan, what the prediction and the command found.
+// protection is lowered (for every region but the image region, and under the layout suite's
+// plan but region U), and, under a diagnostic plan, what the prediction and the command found.
 typedef struct region_notes_t {
     uint32_t index;
     uint32_t plan; // PP_JIT_PLAN_PRODUCT in a build that ships.
@@ -285,6 +285,15 @@ typedef struct region_notes_t {
     uint64_t predicted_address;
     uint32_t command_ms;
 } region_notes_t;
+
+// The image region is the last region of the list that get_jit_pool gives the fork: the fork
+// loads the images of the native machine there, and makes the pages of their data writable in
+// place, which the system allows only in a view that kept the maximum protection that the
+// debugger gave it (docs/design/runtime-ios.md section 5.4). The view of every other region
+// loses that maximum. Returns UINT32_MAX for a pool without regions.
+static uint32_t image_region_index(uint32_t planned) {
+    return planned > 0U ? planned - 1U : UINT32_MAX;
+}
 
 #ifdef PANEPORT_TEST_BUILD
 static uint32_t current_plan(void) {
@@ -307,8 +316,7 @@ static uint64_t diagnostic_clock_ms(const pp_jit_platform_t *backend, uint32_t p
 }
 static uint32_t view_kept_index(uint32_t plan, uint32_t planned) {
     (void)plan;
-    (void)planned;
-    return UINT32_MAX;
+    return image_region_index(planned);
 }
 #endif
 
@@ -333,12 +341,14 @@ static uint64_t diagnostic_clock_ms(const pp_jit_platform_t *backend, uint32_t p
     return plan == PP_JIT_PLAN_PRODUCT ? 0U : backend->now_ms(backend->context);
 }
 
-// The region U of the suite plan: the one whose view keeps the debugger's maximum.
+// The region whose view keeps the debugger's maximum: the product's image region, and under the
+// suite plan region U instead, so that the last region L stays lowered, as a region of generated
+// code is, for the suite to compare the two.
 static uint32_t view_kept_index(uint32_t plan, uint32_t planned) {
     if (plan == PP_JIT_PLAN_SUITE && planned >= 2U) {
         return planned - 2U;
     }
-    return UINT32_MAX;
+    return image_region_index(planned);
 }
 
 // Maps the tail of PP_JIT_TAIL_BYTES that follows a region, readable and writable, so that the
@@ -468,8 +478,8 @@ static bool keep_region(uint64_t exec_address, uint64_t length, const region_not
                              "be lowered; its current protection holds.",
                              s_jit.region_count);
             } else if (!notes->lower_view) {
-                (void)pp_log(PP_LOG_INFO,
-                             "JIT: region %u keeps its view's maximum for the layout suite.",
+                // The image region, whose pages the fork lowers one by one as images use them.
+                (void)pp_log(PP_LOG_INFO, "JIT: region %u keeps its view's maximum protection.",
                              notes->index);
             }
         }

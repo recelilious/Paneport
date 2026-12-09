@@ -127,7 +127,8 @@ paneport_native_test(test_jit_flags CASES
 paneport_native_test(test_jit_mapping CASES
     alias_is_coherent no_view_is_writable_and_executable writable_executable_is_found
     commands_per_region pool_of_a_title pool_limited_to_an_eighth below_the_minimum_fails
-    region_refused_fails debugger_lost_fails view_may_keep_its_maximum)
+    region_refused_fails debugger_lost_fails view_may_keep_its_maximum
+    image_region_pages_change_in_place)
 paneport_native_test(test_address_map CASES
     writable_executable_pages_are_counted writable_maximum_of_a_pool_view_is_counted
     other_runs_are_kept walk_finds_a_writable_executable_page logged_walk_waits_for_room)
@@ -142,7 +143,8 @@ paneport_native_test(test_jit_self_test CASES
     view_that_is_not_executable_is_named view_without_routine_faults
     routine_of_another_region_fails)
 paneport_native_test(test_jit_layout_suite CASES
-    product_plan_keeps_the_maxima small_plan_reaches_ready suite_plan_answers_every_probe
+    product_plan_keeps_the_image_regions_maximum small_plan_reaches_ready
+    suite_plan_answers_every_probe
     session_refuses_a_diagnostic_launch plan_is_checked_and_fixed probes_are_checked
     helpers_report_a_fault)
 paneport_native_test(test_jit_provider CASES

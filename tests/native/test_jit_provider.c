@@ -66,6 +66,17 @@ static void simulated_broker_reaches_ready(void) {
             !pp_jit_map_has_writable_executable(regions[index].exec_address, regions[index].size));
         PP_CHECK(
             !pp_jit_map_has_writable_executable(regions[index].write_address, regions[index].size));
+        // The alias of every region has lost its maximum, and so has the view of every region
+        // but the image region, the last one, whose view keeps the maximum that the simulated
+        // broker's memory has, for the fork to lower page by page (the scan counts the current
+        // protection only).
+        PP_CHECK(pp_jit_map_has_protection(regions[index].write_address, regions[index].size,
+                                           PP_JIT_WRITE_PROTECTION, true));
+        PP_CHECK(pp_jit_map_has_protection(regions[index].exec_address, regions[index].size,
+                                           PP_JIT_EXEC_PROTECTION, false));
+        PP_CHECK_EQUAL(pp_jit_map_has_protection(regions[index].exec_address, regions[index].size,
+                                                 PP_JIT_EXEC_PROTECTION, true),
+                       index + 1U != count);
     }
     // pp_shutdown delivers what is queued, so every event has arrived once it returns.
     PP_CHECK_EQUAL(pp_shutdown(), PP_OK);

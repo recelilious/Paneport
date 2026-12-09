@@ -4,9 +4,11 @@
 // S3.1.3: region request and mapping, on the regions of the macOS backend. Alias coherence: a
 // byte written through the alias reads back through the executable view, and code written
 // through it runs from the view. No mapping is ever writable and executable at once, and
-// neither view can be made so later. The check finds memory that may become so (planted:
-// writable memory, whose maximum protection allows both). Command 1 goes out once per region,
-// with its size, and command 0 once.
+// neither view can be made so later, except the view of the image region, the last one, which
+// keeps its maximum for the fork to lower page by page. The scan counts the current protection
+// only (planted: writable memory, whose maximum protection allows both, is no violation; a
+// range that is not mapped throughout is one). Command 1 goes out once per region, with its
+// size, and command 0 once.
 
 #include <mach/mach.h>
 #include <mach/vm_map.h>
@@ -88,7 +90,9 @@ static void no_view_is_writable_and_executable(void) {
 static void writable_executable_is_found(void) {
     // Planted: writable memory whose maximum protection, like that of any anonymous memory,
     // still allows writing and executing at once, which lowering the maxima takes away from the
-    // pool. It is not a region either, because it is not executable.
+    // pool. The scan counts the current protection only (C-0012 section 3), so this is no
+    // violation: the image region's pages keep such a maximum until the fork lowers it. It is not
+    // a region either, because it is not executable.
     const size_t size = (size_t)(16U * MIB);
     pp_jit_map_result_t mapped;
     void *data = mmap(NULL, size, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANON, -1, 0);
@@ -96,7 +100,7 @@ static void writable_executable_is_found(void) {
     const uint64_t data_address = (uint64_t)(uintptr_t)data;
     PP_CHECK(pp_jit_map_has_protection(data_address, size, PP_JIT_WRITE_PROTECTION, false));
     PP_CHECK(!pp_jit_map_has_protection(data_address, size, PP_JIT_WRITE_PROTECTION, true));
-    PP_CHECK(pp_jit_map_has_writable_executable(data_address, size));
+    PP_CHECK(!pp_jit_map_has_writable_executable(data_address, size));
     PP_CHECK_EQUAL(pp_jit_map_alias(data_address, size, true, &mapped),
                    PP_JIT_FAILURE_REGION_REFUSED);
     PP_CHECK_EQUAL(munmap(data, size), 0);
@@ -156,9 +160,13 @@ static void check_registry(const uint64_t *sizes, uint32_t count) {
         PP_CHECK(region->exec_range != 0U);
         PP_CHECK(region->write_range != 0U);
         PP_CHECK(pp_jit_map_has_protection(region->exec_address, region->size,
-                                           PP_JIT_EXEC_PROTECTION, true));
+                                           PP_JIT_EXEC_PROTECTION, false));
         PP_CHECK(pp_jit_map_has_protection(region->write_address, region->size,
                                            PP_JIT_WRITE_PROTECTION, true));
+        // The maximum of every view is lowered but that of the last, the image region.
+        PP_CHECK_EQUAL(pp_jit_map_has_protection(region->exec_address, region->size,
+                                                 PP_JIT_EXEC_PROTECTION, true),
+                       index + 1U != count);
     }
 }
 
@@ -244,8 +252,8 @@ static void debugger_lost_fails(void) {
     PP_CHECK_EQUAL(pp_shutdown(), PP_OK);
 }
 
-// The layout suite's region U: the view keeps the maximum that the debugger gave it, and the
-// result says what the mapping saw.
+// The image region, and the layout suite's region U: the view keeps the maximum that the debugger
+// gave it, and the result says what the mapping saw.
 static void view_may_keep_its_maximum(void) {
     const uint64_t size = 4U * MIB;
     uint64_t exec_address = pp_jit_macos_prepare_region(size);
@@ -273,6 +281,74 @@ static void view_may_keep_its_maximum(void) {
     pp_jit_macos_release_region(exec_address, size);
 }
 
+// What the fork does to the image region (docs/design/runtime-ios.md section 5.4), done here to
+// the simulated region, whose view keeps the maximum that its mapping gave it, as the device's
+// region U does (the sitting's U2): a page of an image's data becomes readable and writable in
+// place, and then only that, so that it can never run code; a page of native code keeps its
+// protection and loses the write bit of its maximum; the pages around them keep running code
+// that is written through the alias; and the view of a region that was lowered refuses the first
+// step, so that no page of such a region can become data.
+static void image_region_pages_change_in_place(void) {
+    const uint64_t size = 4U * MIB;
+    const uint64_t page = pp_jit_page_size();
+    const mach_port_t task = mach_task_self();
+    const uint64_t exec_address = pp_jit_macos_prepare_region(size);
+    PP_CHECK(exec_address != 0U);
+    pp_jit_map_result_t kept;
+    PP_CHECK_EQUAL(pp_jit_map_alias(exec_address, size, false, &kept), PP_JIT_FAILURE_NONE);
+
+    // Page 1 is data: the current protection first, then the maximum, and no way back.
+    const uint64_t data_page = exec_address + page;
+    PP_CHECK_EQUAL(vm_protect(task, (vm_address_t)data_page, (vm_size_t)page, FALSE,
+                              VM_PROT_READ | VM_PROT_WRITE),
+                   KERN_SUCCESS);
+    PP_CHECK_EQUAL(vm_protect(task, (vm_address_t)data_page, (vm_size_t)page, TRUE,
+                              VM_PROT_READ | VM_PROT_WRITE),
+                   KERN_SUCCESS);
+    pp_jit_test_store_byte(data_page + 8U, 0x5AU);
+    PP_CHECK_EQUAL(pp_jit_test_load_byte(data_page + 8U), 0x5AU);
+    PP_CHECK_EQUAL(vm_protect(task, (vm_address_t)data_page, (vm_size_t)page, FALSE,
+                              VM_PROT_READ | VM_PROT_EXECUTE),
+                   KERN_PROTECTION_FAILURE);
+    PP_CHECK(pp_jit_map_has_protection(data_page, page, VM_PROT_READ | VM_PROT_WRITE, true));
+    PP_CHECK(!pp_jit_map_has_writable_executable(data_page, page));
+
+    // Page 3 is native code: it keeps its protection, and its maximum loses the write bit.
+    const uint64_t code_page = exec_address + (3U * page);
+    PP_CHECK_EQUAL(vm_protect(task, (vm_address_t)code_page, (vm_size_t)page, TRUE,
+                              PP_JIT_EXEC_PROTECTION),
+                   KERN_SUCCESS);
+    PP_CHECK(pp_jit_map_has_protection(code_page, page, PP_JIT_EXEC_PROTECTION, true));
+    PP_CHECK_EQUAL(vm_protect(task, (vm_address_t)code_page, (vm_size_t)page, FALSE,
+                              VM_PROT_READ | VM_PROT_WRITE),
+                   KERN_PROTECTION_FAILURE);
+
+    // The pages around the data page and the code page run what is written through the alias.
+    PP_CHECK_EQUAL(pp_jit_probe_page(kept.write_address, exec_address, 0x1234U), 0x1234U);
+    PP_CHECK_EQUAL(pp_jit_probe_page(kept.write_address + (2U * page), exec_address + (2U * page),
+                                     0x2345U),
+                   0x2345U);
+    PP_CHECK_EQUAL(pp_jit_probe_page(kept.write_address + code_page - exec_address, code_page,
+                                     0x3456U),
+                   0x3456U);
+    PP_CHECK_EQUAL(pp_jit_probe_page(kept.write_address + (4U * page), exec_address + (4U * page),
+                                     0x4567U),
+                   0x4567U);
+    pp_jit_map_release_alias(kept.write_address, size);
+    pp_jit_macos_release_region(exec_address, size);
+
+    // A region whose view was lowered: no page of it can become data.
+    pp_jit_map_result_t lowered;
+    const uint64_t lowered_address = pp_jit_macos_prepare_region(size);
+    PP_CHECK(lowered_address != 0U);
+    PP_CHECK_EQUAL(pp_jit_map_alias(lowered_address, size, true, &lowered), PP_JIT_FAILURE_NONE);
+    PP_CHECK_EQUAL(vm_protect(task, (vm_address_t)(lowered_address + page), (vm_size_t)page, FALSE,
+                              VM_PROT_READ | VM_PROT_WRITE),
+                   KERN_PROTECTION_FAILURE);
+    pp_jit_map_release_alias(lowered.write_address, size);
+    pp_jit_macos_release_region(lowered_address, size);
+}
+
 int main(int argc, char **argv) {
     static const pp_test_case_t cases[] = {
         {"alias_is_coherent", alias_is_coherent},
@@ -285,6 +361,7 @@ int main(int argc, char **argv) {
         {"region_refused_fails", region_refused_fails},
         {"debugger_lost_fails", debugger_lost_fails},
         {"view_may_keep_its_maximum", view_may_keep_its_maximum},
+        {"image_region_pages_change_in_place", image_region_pages_change_in_place},
     };
     return pp_run_case(argc, argv, cases, PP_CASE_COUNT(cases));
 }

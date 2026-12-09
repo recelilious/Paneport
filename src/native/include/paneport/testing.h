@@ -478,10 +478,14 @@ PP_EXPORT pp_status_t pp_test_jit_self_test(uint32_t *outcome, int64_t *detail, 
 #define PP_TEST_JIT_PLAN_PRODUCT 0U
 #define PP_TEST_JIT_PLAN_SUITE 1U
 #define PP_TEST_JIT_PLAN_SMALL 2U
+#define PP_TEST_JIT_PLAN_IMAGES2 3U
 
 /**
  * Chooses how the next JIT pool request lays the pool out, for the layout suite of the device
- * test flavor. PP_TEST_JIT_PLAN_PRODUCT, the default, is the product's pool.
+ * test flavor and for the harness. PP_TEST_JIT_PLAN_PRODUCT, the default, is the product's pool.
+ * PP_TEST_JIT_PLAN_IMAGES2 is the product's pool with two regions kept for images instead of
+ * one, for the cases whose images do not fit one region (a pool of two regions keeps one, since
+ * a region of generated code must remain), and a session starts under it.
  * PP_TEST_JIT_PLAN_SUITE asks for the standard pool, in which the region before the last one
  * keeps its view's maximum protection, and has the host replace some pages of the last region
  * once the pool is complete. PP_TEST_JIT_PLAN_SMALL asks for 43 regions of 128 MiB, 1 MiB and

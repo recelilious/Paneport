@@ -83,8 +83,8 @@ typedef struct pp_address_map_t {
     uint64_t first_wx_size;
     // The executable pages of the pool's execute views whose maximum protection still allows
     // writing, a measure and no failure by itself. The pool lowers the maximum of the views of
-    // its regions of generated code and keeps that of the last region's view, the image
-    // region's, which the fork lowers page by page as an image takes them. The second count is
+    // its regions of generated code and keeps that of the image regions' views, which the fork
+    // lowers page by page as an image takes them. The second count is
     // the part of the first that lies in a view that keeps the debugger's maximum: the pages that
     // no image has taken, and those whose maximum the system refused to lower. The difference of
     // the two counts belongs to the views that lost their maximum, so it must be 0.
@@ -113,7 +113,7 @@ typedef struct pp_address_map_t {
 // maximum protection allows writing, and its pages in a view that keeps the debugger's maximum
 // that are not executable but could be. pool is how many bytes of the region lie in an execute
 // view of the pool and kept how many of those lie in a view that keeps the debugger's maximum,
-// the image region's; protection and max_protection are the Mach bits. The walk calls it for
+// an image region's; protection and max_protection are the Mach bits. The walk calls it for
 // every region; the tests call it with regions that no system would map.
 void pp_address_map_add_region(pp_address_map_t *map, uint64_t start, uint64_t size, bool shared,
                                int protection, int max_protection, uint64_t pool, uint64_t kept,

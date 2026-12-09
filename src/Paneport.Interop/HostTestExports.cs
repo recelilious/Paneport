@@ -275,10 +275,11 @@ public static unsafe class HostTestExports
     /// <summary>
     /// Chooses how the JIT code pool is laid out at the next enable, for the layout suite
     /// (<c>pp_test_jit_set_layout_plan</c>, version 1.14): 0 the product's plan, 1 the standard pool with
-    /// a region that keeps its view's maximum protection, 2 many small regions. The call must come
-    /// before JIT is enabled in the launch. Main thread.
+    /// a region that keeps its view's maximum protection, 2 many small regions, 3 the product's pool
+    /// with two image regions instead of one, which the harness uses and a session may start under.
+    /// The call must come before JIT is enabled in the launch. Main thread.
     /// </summary>
-    /// <param name="plan">The plan, 0 to 2.</param>
+    /// <param name="plan">The plan, 0 to 3.</param>
     public static void SetJitLayoutPlan(uint plan) => HostCalls.Check(NativeMethods.TestJitSetLayoutPlan(plan));
 
     /// <summary>

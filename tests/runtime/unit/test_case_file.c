@@ -586,6 +586,51 @@ static void malformed(void) {
     refused("{\"timeout_seconds\": 0123}", "integer");
 }
 
+#define PP_TWO_IMAGE_REGIONS "\"pool_image_regions\": 2, "
+
+// "pool_image_regions": 1 when it is left out, 1 or 2 when given, and no reason for a case to run
+// in pool mode only. Two image regions need a pool of three regions at least, and a session case
+// has no images.
+static void image_regions_member(void) {
+    pp_case_t result;
+    char error[256] = "";
+    PP_CHECK(parse("{\"program\": \"a.exe\", " PP_TAIL_PROGRAM, &result, error, sizeof error));
+    PP_CHECK_EQUAL(result.pool_image_regions, 1U);
+    pp_case_free(&result);
+    PP_CHECK(parse("{\"program\": \"a.exe\", \"pool_image_regions\": 1, " PP_TAIL_PROGRAM, &result,
+                   error, sizeof error));
+    PP_CHECK_EQUAL(result.pool_image_regions, 1U);
+    pp_case_free(&result);
+    PP_CHECK(parse("{\"program\": \"a.exe\", \"pool_image_regions\": 2, " PP_TAIL_PROGRAM, &result,
+                   error, sizeof error));
+    PP_CHECK_EQUAL(result.pool_image_regions, 2U);
+    PP_CHECK(!pp_case_needs_pool(&result));
+    pp_case_free(&result);
+    // A pool of 257 MiB has three regions, the first of 1 MiB.
+    PP_CHECK(parse(
+        "{\"program\": \"a.exe\", \"pool_image_regions\": 2, \"pool_mib\": 257, " PP_TAIL_PROGRAM,
+        &result, error, sizeof error));
+    PP_CHECK_EQUAL(result.pool_image_regions, 2U);
+    PP_CHECK(pp_case_needs_pool(&result));
+    pp_case_free(&result);
+    PP_CHECK(parse(
+        "{\"program\": \"a.exe\", \"pool_image_regions\": 1, \"pool_mib\": 256, " PP_TAIL_PROGRAM,
+        &result, error, sizeof error));
+    pp_case_free(&result);
+    refused(
+        "{\"program\": \"a.exe\", \"pool_image_regions\": 2, \"pool_mib\": 256, " PP_TAIL_PROGRAM,
+        "three regions or more");
+    refused("{\"program\": \"a.exe\", \"pool_image_regions\": 0, " PP_TAIL_PROGRAM,
+            "\"pool_image_regions\" must be 1 or 2");
+    refused("{\"program\": \"a.exe\", \"pool_image_regions\": 3, " PP_TAIL_PROGRAM,
+            "\"pool_image_regions\" must be 1 or 2");
+    refused("{\"program\": \"a.exe\", \"pool_image_regions\": \"2\", " PP_TAIL_PROGRAM, "integer");
+    refused("{\"program\": \"a.exe\", " PP_TWO_IMAGE_REGIONS PP_TWO_IMAGE_REGIONS PP_TAIL_PROGRAM,
+            "twice");
+    refused("{\"session\": \"start_stop\", \"timeout_seconds\": 5, \"pool_image_regions\": 2}",
+            "runs no program");
+}
+
 static void error_names_the_line(void) {
     pp_case_t result;
     char error[256] = "";
@@ -615,6 +660,7 @@ int main(int argc, char **argv) {
         {"program_folder", program_folder},
         {"present_count", present_count},
         {"audio_member", audio_member},
+        {"image_regions_member", image_regions_member},
         {"malformed", malformed},
         {"error_names_the_line", error_names_the_line},
     };

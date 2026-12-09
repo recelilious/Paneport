@@ -25,6 +25,11 @@
 //                      from 256 to 896, the default pool of 512 MiB when it is left out
 //   "pool_check"       optional, for a program: what the run also checks of the pool's counters
 //                      in pool mode, "refusal" or "evict" (pp_pool_check_t)
+//   "pool_image_regions" optional, for a program: how many regions of the JIT code pool the fork
+//                      keeps for images in pool mode, 1 or 2, 1 when it is left out, which is
+//                      what the product's pool keeps. A case whose images add up to more than
+//                      one region holds, 128 MiB, asks for 2, which needs a pool of at least 3
+//                      regions. It runs in every mode: outside pool mode there is no pool
 //   "display"          optional, for a program: the display that the harness attaches before the
 //                      session starts (pp_display_attach), as an object of the integers width and
 //                      height, in points from 1 to 4096, scale, from 1 to 4, and refresh_rate, in
@@ -77,7 +82,7 @@
 //
 // A case with a display, a memory stub, program_folder or audio needs a session, so multi mode
 // skips it. A case with pool_mib, pool_check or memory_tier runs in pool mode only; the other modes
-// skip it.
+// skip it. pool_image_regions does not make a case one of pool mode only.
 //
 // Any other member, a missing one or a value of another type is an error, so that a typo fails
 // the case instead of being ignored. Strings are ASCII; the reader refuses the JSON escape of a
@@ -97,6 +102,8 @@
 // The sizes of a JIT code pool, PP_JIT_POOL_MIN_MIB and PP_JIT_POOL_MAX_MIB of paneport/jit.h.
 #define PP_CASE_MIN_POOL_MIB 256
 #define PP_CASE_MAX_POOL_MIB 896
+// The most regions of a pool that a case may ask to keep for images.
+#define PP_CASE_MAX_IMAGE_REGIONS 2
 
 // What a case runs (docs/design/runtime-macos-harness.md section 5.3).
 typedef enum pp_case_kind_t {
@@ -188,6 +195,9 @@ typedef struct pp_case_t {
     // The pool's size in MiB, or 0 for the default; and the pool check.
     unsigned pool_mib;
     pp_pool_check_t pool_check;
+    // How many regions of the pool the fork keeps for images in pool mode: 1 unless the case asks
+    // for 2.
+    unsigned pool_image_regions;
     // The display that the harness attaches, and the one that it resizes to; has_display is
     // false for a case without one.
     bool has_display;

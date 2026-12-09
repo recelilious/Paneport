@@ -878,8 +878,9 @@ PP_EXPORT pp_status_t pp_session_start(const pp_session_config_t *config) {
     }
 #ifdef PANEPORT_TEST_BUILD
     // A diagnostic plan lays the pool out for the layout suite, whose regions the translator's
-    // hand-off cannot list and whose pages the suite replaces (jit.md section 6).
-    if (pp_jit_provider_plan() != PP_JIT_PLAN_PRODUCT) {
+    // hand-off cannot list and whose pages the suite replaces (jit.md section 6). The plan that
+    // keeps two image regions is the product's pool, for the cases whose images need them.
+    if (pp_jit_plan_is_diagnostic(pp_jit_provider_plan())) {
         return pp_error_set(PP_E_JIT_STATE, "This launch's JIT pool was laid out for the layout "
                                             "suite; relaunch the app before a session.");
     }

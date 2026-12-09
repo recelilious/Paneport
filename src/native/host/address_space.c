@@ -136,7 +136,7 @@ static uint64_t images_overlap(uint64_t start, uint64_t end) {
 }
 
 // The bytes of a range that the execute views of the JIT code pool cover, and the bytes of those
-// that lie in a view that keeps the debugger's maximum protection (the image region's).
+// that lie in a view that keeps the debugger's maximum protection (an image region's).
 typedef struct pool_bytes_t {
     uint64_t pool;
     uint64_t kept;
@@ -214,18 +214,18 @@ void pp_address_map_add_tagged_region(pp_address_map_t *map, uint64_t start, uin
         }
     }
     // The execute views of the pool's regions of generated code have their maximum protection
-    // lowered (jit_map.c), and the fork lowers that of the image region's pages as it gives them
+    // lowered (jit_map.c), and the fork lowers that of the image regions' pages as it gives them
     // to an image, so that nothing can make a page that runs code writable later. What this
     // counts is the executable pages that still have the write bit in their maximum, and the
-    // part of them that lies in the view that keeps the debugger's maximum: the pages of the image
-    // region that no image has taken. A harness compares the two, and the difference, which is
+    // part of them that lies in a view that keeps the debugger's maximum: the pages of the image
+    // regions that no image has taken. A harness compares the two, and the difference, which is
     // the pages of a view that should have lost its maximum, must be none. It is a measure, no
     // failure by itself, as the current protection is what C-0012 section 3 counts.
     if (executable && ((unsigned)max_protection & (unsigned)VM_PROT_WRITE) != 0U) {
         map->pool_max_writable_pages += pool / page_size;
         map->pool_kept_max_writable_pages += kept / page_size;
     }
-    // The data pages of an image in the image region are read-write in place, not executable,
+    // The data pages of an image in an image region are read-write in place, not executable,
     // and the fork lowers their maximum to read-write as well, so that they never run code again.
     // A page that is not executable now and whose maximum still allows it is one that the system
     // refused to lower, or that nobody did.

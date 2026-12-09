@@ -261,9 +261,10 @@ uint64_t pp_jit_region_bytes(uint32_t pool_mib, uint32_t index) {
     if (index >= count) {
         return 0U;
     }
-    // The last region is the image region and must be a whole PP_JIT_REGION_MIB: the fork takes
-    // an image's span from it and nowhere else (docs/design/jit.md section 4). A pool that is not
-    // a multiple of that size leaves a remainder of 1 to 127 MiB, which the first region takes.
+    // The last regions are the image regions and must be whole, PP_JIT_REGION_MIB each: the fork
+    // takes an image's span from one of them and nowhere else (docs/design/jit.md section 4). A
+    // pool that is not a multiple of that size leaves a remainder of 1 to 127 MiB, which the
+    // first region takes, a region of generated code in every plan that keeps an image region.
     if (index == 0U) {
         return (uint64_t)(pool_mib - ((count - 1U) * PP_JIT_REGION_MIB)) * PP_JIT_MIB;
     }

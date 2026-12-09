@@ -73,8 +73,8 @@ bool pp_jit_map_has_protection(uint64_t address, uint64_t size, int expected, bo
 
 // The scan of C-0012 section 3 counts the current protection only: a page whose maximum still
 // allows writing and executing at once is no violation until the page is both (docs/design/
-// runtime-ios.md section 5.4), and the image region's pages keep that maximum until the fork
-// lowers it for each page that it gives to an image.
+// runtime-ios.md section 5.4), and the pages of the image regions keep that maximum until the
+// fork lowers it for each page that it gives to an image.
 static bool never_writable_executable(const vm_region_basic_info_data_64_t *info, void *argument) {
     (void)argument;
     if (writable_executable(info->protection)) {

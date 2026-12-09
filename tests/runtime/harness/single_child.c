@@ -65,8 +65,13 @@
 #define PP_CHILD_MEMORY_LIMIT (UINT64_C(8192) * 1024U * 1024U)
 
 // How a line of the runtime's log starts that holds the counters of the JIT code pool, which
-// the Wine fork logs when the program ends (docs/design/runtime-ios.md section 4).
+// the Wine fork logs when the program ends (docs/design/runtime-ios.md section 4). The fork also
+// logs a line with that start when it takes the pool over, and the last one is the counters.
 #define PP_CHILD_POOL_PREFIX "jit pool: "
+
+// The size of a region of the pool, the host's PP_JIT_REGION_MIB: the room that one image
+// region holds for the spans of images.
+#define PP_CHILD_REGION_BYTES (UINT64_C(128) * 1024U * 1024U)
 
 // How a line of the runtime's log starts that says what the session reserved of the address
 // space, which the Wine fork logs when the session starts (docs/design/runtime-ios.md
@@ -646,8 +651,9 @@ static bool wait_for_jit_state(run_t *run, pp_jit_state_t wanted, const char *na
 // exists. Pool mode runs the sequence of C-0006 section 3 against the macOS backend's simulated
 // broker (docs/design/jit.md sections 2, 6 and 11): it plants the memory limit, which the
 // provider reads for the pool's size, opens the enabler, which makes the simulated broker attach,
-// requests the pool once the state is debugger_attached, and waits for ready, after which the
-// provider has mapped every region twice, verified it, and the debugger is gone.
+// chooses the plan with two image regions for a case that asks for them, requests the pool once
+// the state is debugger_attached, and waits for ready, after which the provider has mapped every
+// region twice, verified it, and the debugger is gone.
 static bool prepare_jit(run_t *run) {
     if (!run->paths->pool) {
         (void)pp_test_jit_set_ready(1U);
@@ -658,6 +664,12 @@ static bool prepare_jit(run_t *run) {
     pp_status_t status = pp_test_set_memory_stub(PP_CHILD_MEMORY_LIMIT, 0U);
     if (!expect(run, "pp_test_set_memory_stub", status, PP_OK)) {
         return false;
+    }
+    if (run->test->pool_image_regions > 1U) {
+        status = pp_test_jit_set_layout_plan(PP_TEST_JIT_PLAN_IMAGES2);
+        if (!expect(run, "pp_test_jit_set_layout_plan", status, PP_OK)) {
+            return false;
+        }
     }
     status = pp_jit_set_enabler_opened(1U);
     if (!expect(run, "pp_jit_set_enabler_opened", status, PP_OK) ||
@@ -685,7 +697,7 @@ static bool pool_counter(run_t *run, const char *counters, const char *name, uin
 // pool, at least its dispatcher and one code buffer, no host page outside the pool became
 // executable besides the native PE images, which the fork counts apart until their code moves
 // into the pool, the images' data pages were reprotected in place with their maxima lowered (the
-// simulated regions have the maximum that lets the fork's in-place path run, as the image region's
+// simulated regions have the maximum that lets the fork's in-place path run, as an image region's
 // does on a device), no call on the pool's memory was refused, and the case's pool check holds.
 static void check_pool(run_t *run) {
     if (!run->paths->pool || run->test->kind != PP_CASE_PROGRAM || !run->result->has_exit_code) {
@@ -707,7 +719,9 @@ static void check_pool(run_t *run) {
     uint64_t outside = 0U;
     uint64_t image_outside = 0U;
     uint64_t image_code = 0U;
-    uint64_t image_spill = 0U;
+    uint64_t image_bytes = 0U;
+    uint64_t image_regions = 0U;
+    uint64_t image_refusals = 0U;
     uint64_t data_pages = 0U;
     uint64_t maxima_lowered = 0U;
     uint64_t vm_calls = 0U;
@@ -718,7 +732,9 @@ static void check_pool(run_t *run) {
         !pool_counter(run, counters, "exec_pages_outside_pool", &outside) ||
         !pool_counter(run, counters, "image_exec_pages_outside_pool", &image_outside) ||
         !pool_counter(run, counters, "pool_pe_code_bytes", &image_code) ||
-        !pool_counter(run, counters, "pool_pe_spill_bytes", &image_spill) ||
+        !pool_counter(run, counters, "pool_pe_bytes", &image_bytes) ||
+        !pool_counter(run, counters, "pool_pe_regions", &image_regions) ||
+        !pool_counter(run, counters, "pool_pe_refusals", &image_refusals) ||
         !pool_counter(run, counters, "pool_pe_data_pages", &data_pages) ||
         !pool_counter(run, counters, "pool_pe_maxima_lowered", &maxima_lowered) ||
         !pool_counter(run, counters, "pool_vm_calls", &vm_calls) ||
@@ -734,8 +750,10 @@ static void check_pool(run_t *run) {
     }
     // Pool layout D2 (docs/design/runtime-ios.md section 5.5): the pages of an image's data stay
     // pool memory, which the fork reprotects in place and lowers the maximum of, so that it never
-    // runs code again; an image never lies outside the last region; and the system refused no call
-    // on the pool's memory, each of which the fork counts and logs.
+    // runs code again; an image lies in the image regions only, as many as the case asks for
+    // (the fork reads that number from the maxima of the views that the host kept), and none was
+    // refused for want of room; and the system refused no call on the pool's memory, each of which
+    // the fork counts and logs.
     if (data_pages == 0U) {
         fail(run, "the JIT code pool reprotected no page of an image's data in place");
     }
@@ -745,9 +763,18 @@ static void check_pool(run_t *run) {
              "data",
              (unsigned long long)maxima_lowered, (unsigned long long)data_pages);
     }
-    if (image_spill != 0U) {
-        fail(run, "%llu bytes of images lie outside the image region of the JIT code pool",
-             (unsigned long long)image_spill);
+    if (image_regions != run->test->pool_image_regions) {
+        fail(run,
+             "the fork kept %llu regions of the JIT code pool for images, and the case asks for %u",
+             (unsigned long long)image_regions, run->test->pool_image_regions);
+    }
+    if (image_refusals != 0U) {
+        fail(run, "%llu images found no room in the image regions of the JIT code pool",
+             (unsigned long long)image_refusals);
+    }
+    if (image_bytes > image_regions * PP_CHILD_REGION_BYTES) {
+        fail(run, "the images' spans add up to %llu bytes, more than the %llu image regions hold",
+             (unsigned long long)image_bytes, (unsigned long long)image_regions);
     }
     if (vm_calls == 0U) {
         fail(run, "the JIT code pool counted no call on its memory");
@@ -783,10 +810,11 @@ static void check_pool(run_t *run) {
 // not rely on the fork's own counters. No page is writable and executable at once by its current
 // protection, the pool's views included (C-0006 section 3 step 4, C-0012 section 3). The maximum
 // protection is no part of that rule, and the walk measures it: the executable pages of the
-// views that keep the write bit in theirs may lie in the image region only, the last view, which
-// keeps the debugger's maximum for the pages that no image has taken, and no page of that view
-// that is not executable may have a maximum that allows it, which is the data of an image whose
-// maximum the fork lowered. In the small map, the session left the host its room below the limit.
+// views that keep the write bit in theirs may lie in the image regions only, the last views,
+// which keep the debugger's maximum for the pages that no image has taken, and no page of those
+// views that is not executable may have a maximum that allows it, which is the data of an image
+// whose maximum the fork lowered. In the small map, the session left the host its room below the
+// limit.
 static void check_addresses(run_t *run) {
     if (!run->paths->pool) {
         return;
@@ -832,7 +860,7 @@ static void check_addresses(run_t *run) {
     }
     // The views of the regions of generated code lose their maximum (the provider), and the
     // fork lowers that of every page that an image takes, so what keeps the write bit lies in
-    // the view that keeps the debugger's maximum, the image region's, which the host's registry
+    // a view that keeps the debugger's maximum, an image region's, which the host's registry
     // marks and the walk counts apart. The executable pages of any other view that could be made
     // writable are a region of generated code that kept its maximum.
     if (map.pool_max_writable_pages != map.pool_kept_max_writable_pages) {
@@ -842,11 +870,11 @@ static void check_addresses(run_t *run) {
              (unsigned long long)(map.pool_max_writable_pages - map.pool_kept_max_writable_pages));
     }
     // The pages of an image's data are read-write in place, and the fork lowers their maximum so
-    // that they never run code again. A page of the image region that is not executable and
+    // that they never run code again. A page of an image region that is not executable and
     // whose maximum allows it is one whose maximum was not lowered.
     if (map.pool_kept_data_max_exec_pages != 0U) {
         fail(run,
-             "%llu pages of the image region that are not executable could be made executable, "
+             "%llu pages of the image regions that are not executable could be made executable, "
              "because their maximum protection allows it",
              (unsigned long long)map.pool_kept_data_max_exec_pages);
     }

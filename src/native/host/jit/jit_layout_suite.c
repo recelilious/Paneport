@@ -1170,8 +1170,8 @@ static const probe_t k_probes[PP_JIT_SUITE_LAST + 1U] = {
 // Says why the probe does not fit the plan, or returns false when it does.
 static bool plan_refuses(suite_t *suite, uint32_t needs) {
     const uint32_t plan = suite->diagnostics.plan;
-    if (needs == NEEDS_DIAGNOSTIC && plan == PP_JIT_PLAN_PRODUCT) {
-        put(suite, "not run: this launch kept the product plan");
+    if (needs == NEEDS_DIAGNOSTIC && !pp_jit_plan_is_diagnostic(plan)) {
+        put(suite, "not run: this launch kept a product plan");
         return true;
     }
     if (needs == NEEDS_SUITE_PLAN && plan != PP_JIT_PLAN_SUITE) {

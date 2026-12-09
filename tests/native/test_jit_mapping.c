@@ -23,6 +23,7 @@
 #include "jit/jit_provider.h"
 #include "jit_test_support.h"
 #include "paneport/jit.h"
+#include "paneport/testing.h"
 #include "pp_check.h"
 #include "test_support.h"
 
@@ -170,7 +171,10 @@ static bool maximum_allows_writing(uint64_t address, uint64_t size) {
     return true;
 }
 
-static void check_registry(const uint64_t *sizes, uint32_t count) {
+// Checks the registry of a pool whose last images regions are image regions: their views keep the
+// maximum that the debugger gave them, every other view lost its maximum, and every image region
+// is a whole region.
+static void check_registry_images(const uint64_t *sizes, uint32_t count, uint32_t images) {
     pp_jit_pool_region_t regions[PP_JIT_MAX_REGIONS];
     uint32_t copied = 0U;
     pp_jit_pool_copy(regions, PP_JIT_MAX_REGIONS, &copied);
@@ -184,11 +188,11 @@ static void check_registry(const uint64_t *sizes, uint32_t count) {
                                            PP_JIT_EXEC_PROTECTION, false));
         PP_CHECK(pp_jit_map_has_protection(region->write_address, region->size,
                                            PP_JIT_WRITE_PROTECTION, true));
-        // The maximum of every view is lowered but that of the last, the image region of layout
-        // D2, which is whole (docs/design/jit.md section 4) and whose current protection is
-        // still read and execute: no page of it is writable and executable at once.
+        // The maximum of every view is lowered but that of the last ones, the image regions of
+        // layout D2, which are whole (docs/design/jit.md section 4) and whose current protection
+        // is still read and execute: no page of them is writable and executable at once.
         bool image_region = false;
-        if (count >= 2U && index + 1U == count) {
+        if (count >= 2U && index + images >= count) {
             image_region = true;
         }
         PP_CHECK_EQUAL(region->view_max_kept, image_region);
@@ -198,9 +202,14 @@ static void check_registry(const uint64_t *sizes, uint32_t count) {
         PP_CHECK_EQUAL(maximum_allows_writing(region->exec_address, region->size), image_region);
         PP_CHECK(!pp_jit_map_has_writable_executable(region->exec_address, region->size));
     }
-    if (count >= 2U) {
-        PP_CHECK_EQUAL(sizes[count - 1U], 128U * MIB);
+    for (uint32_t index = count - images; count >= 2U && index < count; index++) {
+        PP_CHECK_EQUAL(sizes[index], 128U * MIB);
     }
+}
+
+// The product's pool has one image region.
+static void check_registry(const uint64_t *sizes, uint32_t count) {
+    check_registry_images(sizes, count, 1U);
 }
 
 static void commands_per_region(void) {
@@ -267,6 +276,47 @@ static void image_region_is_whole_under_a_limit(void) {
         PP_CHECK_EQUAL(atomic_load(&fake->lengths[index]), sizes[index]);
     }
     check_registry(sizes, 3U);
+    PP_CHECK_EQUAL(pp_shutdown(), PP_OK);
+}
+
+// The plan with two image regions (PP_TEST_JIT_PLAN_IMAGES2) keeps the views of the last two
+// regions of a pool of 512 MiB, and lowers the other two.
+static void two_image_regions_are_kept(void) {
+    pp_fake_jit_t *fake = pp_fake_jit_install();
+    pp_start_host(NULL);
+    PP_CHECK_EQUAL(pp_test_jit_set_layout_plan(PP_TEST_JIT_PLAN_IMAGES2), PP_OK);
+    const pp_jit_status_t status = request(PP_JIT_POOL_DEFAULT_MIB, 8192U, PP_JIT_STATE_READY);
+    PP_CHECK_EQUAL(status.pool_mib, 512U);
+    PP_CHECK_EQUAL(atomic_load(&fake->prepares), 4U);
+    const uint64_t sizes[] = {128U * MIB, 128U * MIB, 128U * MIB, 128U * MIB};
+    check_registry_images(sizes, 4U, 2U);
+    PP_CHECK_EQUAL(pp_shutdown(), PP_OK);
+}
+
+// With a remainder, the first region, which takes it, is a region of generated code, and both
+// image regions are whole.
+static void two_image_regions_are_whole(void) {
+    pp_fake_jit_t *fake = pp_fake_jit_install();
+    pp_start_host(NULL);
+    PP_CHECK_EQUAL(pp_test_jit_set_layout_plan(PP_TEST_JIT_PLAN_IMAGES2), PP_OK);
+    const pp_jit_status_t status = request(300U, 8192U, PP_JIT_STATE_READY);
+    PP_CHECK_EQUAL(status.pool_mib, 300U);
+    PP_CHECK_EQUAL(atomic_load(&fake->prepares), 3U);
+    const uint64_t sizes[] = {44U * MIB, 128U * MIB, 128U * MIB};
+    check_registry_images(sizes, 3U, 2U);
+    PP_CHECK_EQUAL(pp_shutdown(), PP_OK);
+}
+
+// A pool of two regions keeps one for images, since a region of generated code must remain.
+static void two_image_regions_leave_a_code_region(void) {
+    pp_fake_jit_t *fake = pp_fake_jit_install();
+    pp_start_host(NULL);
+    PP_CHECK_EQUAL(pp_test_jit_set_layout_plan(PP_TEST_JIT_PLAN_IMAGES2), PP_OK);
+    const pp_jit_status_t status = request(PP_JIT_POOL_MIN_MIB, 8192U, PP_JIT_STATE_READY);
+    PP_CHECK_EQUAL(status.pool_mib, 256U);
+    PP_CHECK_EQUAL(atomic_load(&fake->prepares), 2U);
+    const uint64_t sizes[] = {128U * MIB, 128U * MIB};
+    check_registry_images(sizes, 2U, 1U);
     PP_CHECK_EQUAL(pp_shutdown(), PP_OK);
 }
 
@@ -441,6 +491,9 @@ int main(int argc, char **argv) {
         {"pool_of_a_title", pool_of_a_title},
         {"image_region_is_whole_for_a_remainder", image_region_is_whole_for_a_remainder},
         {"image_region_is_whole_under_a_limit", image_region_is_whole_under_a_limit},
+        {"two_image_regions_are_kept", two_image_regions_are_kept},
+        {"two_image_regions_are_whole", two_image_regions_are_whole},
+        {"two_image_regions_leave_a_code_region", two_image_regions_leave_a_code_region},
         {"pool_limited_to_an_eighth", pool_limited_to_an_eighth},
         {"below_the_minimum_fails", below_the_minimum_fails},
         {"region_refused_fails", region_refused_fails},

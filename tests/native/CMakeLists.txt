@@ -127,7 +127,8 @@ paneport_native_test(test_jit_flags CASES
 paneport_native_test(test_jit_mapping CASES
     alias_is_coherent no_view_is_writable_and_executable writable_executable_is_found
     commands_per_region pool_of_a_title image_region_is_whole_for_a_remainder
-    image_region_is_whole_under_a_limit pool_limited_to_an_eighth below_the_minimum_fails
+    image_region_is_whole_under_a_limit two_image_regions_are_kept two_image_regions_are_whole
+    two_image_regions_leave_a_code_region pool_limited_to_an_eighth below_the_minimum_fails
     region_refused_fails debugger_lost_fails view_may_keep_its_maximum
     image_region_pages_change_in_place)
 paneport_native_test(test_address_map CASES
@@ -147,8 +148,8 @@ paneport_native_test(test_jit_self_test CASES
 paneport_native_test(test_jit_layout_suite CASES
     product_plan_keeps_the_image_region small_plan_reaches_ready
     suite_plan_answers_every_probe
-    session_refuses_a_diagnostic_launch plan_is_checked_and_fixed probes_are_checked
-    helpers_report_a_fault)
+    session_refuses_a_diagnostic_launch images2_plan_is_not_diagnostic plan_is_checked_and_fixed
+    probes_are_checked helpers_report_a_fault)
 paneport_native_test(test_jit_provider CASES
     simulated_broker_reaches_ready event_on_every_change pool_timeout_fails detach_timeout_fails
     ready_refuses_another_request failed_refuses_everything enabler_taken_back_is_reported

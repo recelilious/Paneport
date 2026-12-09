@@ -6,8 +6,8 @@
 // writable and executable at once, and vm_remap with vm_protect makes its writable alias,
 // readable and writable and never executable. Both share the same memory, so code written
 // through the alias runs from the view. The maximum protection of the alias is lowered, and that
-// of the view too, except for the view of the image region, the last one, which keeps what the
-// debugger gave it so that the Wine fork can make the pages of an image's data writable in
+// of the view too, except for the views of the image regions, the last ones, which keep what the
+// debugger gave them so that the Wine fork can make the pages of an image's data writable in
 // place, and lower each page's maximum as it does (runtime-ios.md section 5.4). jit.md section 6
 // describes it, and what the probe of stage M3.1 found on the runner.
 
@@ -29,7 +29,7 @@ typedef struct pp_jit_pool_region_t {
     uint64_t size;          // Bytes; a multiple of the page size.
     uint64_t exec_range;    // The signal dispatcher's handle of the view's pool range.
     uint64_t write_range;   // The handle of the alias's pool range.
-    // Whether the view keeps the maximum protection that the debugger gave it: the image region
+    // Whether the view keeps the maximum protection that the debugger gave it: an image region
     // (layout D2). Host-internal: the bridge copies the addresses and the size only.
     bool view_max_kept;
 } pp_jit_pool_region_t;
@@ -74,7 +74,7 @@ bool pp_jit_map_has_writable_executable(uint64_t address, uint64_t size);
 // mapped readable and executable only; PP_JIT_FAILURE_MAPPING when the alias cannot be made
 // with its protection, in which case no alias is left behind. lower_view says whether the
 // view's maximum protection is lowered as well: the product passes true for every region but
-// the image region, the last one, which keeps the maximum that the debugger gave it, and the
+// the image regions, the last ones, which keep the maximum that the debugger gave them, and the
 // layout suite's region U passes false too. The alias's maximum is lowered either way. Any
 // thread.
 pp_jit_failure_t pp_jit_map_alias(uint64_t exec_address, uint64_t size, bool lower_view,

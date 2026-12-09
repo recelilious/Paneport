@@ -757,6 +757,9 @@ static void check_pool(run_t *run) {
     if (data_pages == 0U) {
         fail(run, "the JIT code pool reprotected no page of an image's data in place");
     }
+    // The counter of lowered maxima holds the pages of native code too, so this is a lower bound
+    // that catches a fork which lowers none; a call that the system refused is counted apart and
+    // fails the case below.
     if (maxima_lowered < data_pages) {
         fail(run,
              "the JIT code pool lowered the maxima of %llu pages, fewer than the %llu pages of "

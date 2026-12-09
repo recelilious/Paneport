@@ -6,7 +6,7 @@
 
 Back to the [evidence index](README.md).
 
-This record holds the diagnostic sitting of 2026-12-09 (UTC) of the [L4 brief](../design/stages/L4-first-windows-program.md): the layout suite of the device test flavor, which asks the phone how the native PE images of the Wine fork can lie in the JIT code pool ([runtime-ios.md](../design/runtime-ios.md) section 5.4), and the sample program's run before it. recelilious ran its ten steps on the phone between about 14:26 and 14:57 UTC, in a chat with the coordinating Claude session, which gave one step at a time and passed each reply on. Claude wrote this record from those replies (C-0012 section 2: Claude cannot operate the iPhone). Every result below is the text that recelilious sent, word for word, from the pages of the app; no screenshot is attached. A detail that the replies do not give reads "Not recorded". The sitting is no C-0012 gate and no acceptance of L4: L4's own record stays a template until the run of its steps passes.
+This record holds the diagnostic sitting of 2026-12-09 (UTC) of the [L4 brief](../design/stages/L4-first-windows-program.md): the layout suite of the device test flavor, which asks the phone how the native PE images of the Wine fork can lie in the JIT code pool ([runtime-ios.md](../design/runtime-ios.md) section 5.4), and the sample program's run before it. recelilious did its ten steps on the phone in a chat with the coordinating Claude session, which sent step 1 at about 13:57 UTC, gave one step at a time and passed each reply on; the replies came between about 14:26 (step 1) and about 14:57 UTC (step 10). Claude wrote this record from those replies (C-0012 section 2: Claude cannot operate the iPhone). Every result below is the text that recelilious sent, word for word, from the pages of the app; no screenshot is attached. A detail that the replies do not give reads "Not recorded". The sitting is no C-0012 gate and no acceptance of L4: L4's own record stays a template until the run of its steps passes.
 
 **The build.** The package was `Paneport-test-cae635d9f647` (158,965,971 bytes), from CI run [47646325358](https://github.com/recelilious/Paneport/actions/runs/47646325358). Its content is that of `main` at `89ad2587`, where [#88](https://github.com/recelilious/Paneport/pull/88) was merged. recelilious installed it over the older app from AltStore's My Apps.
 
@@ -20,7 +20,7 @@ The record and its attachments never hold what C-0012 section 4 forbids: no UDID
 | Build: commit | `cae635d9f647`, from the package's name; the suite's page shows `cae635d`. The content is that of `main` at `89ad2587` |
 | Build: version and CI run | Not recorded: Diagnostics' Build section was not read at this sitting. Device test flavor; run [47646325358](https://github.com/recelilious/Paneport/actions/runs/47646325358) |
 | Flavor | The device test flavor, "Paneport Test", artifact `Paneport-test-cae635d9f647` |
-| Device model identifier | `iPhone18,1`, carried over from the [L3 record](2026-12-06-l3-jit.md), since this is the same phone; Diagnostics' Device section was not read again |
+| Device model identifier | `iPhone18,1`, carried over from the [L3 record](2026-12-06-l3-jit.md) on the assumption that this is the same phone: that was assumed, not read, and Diagnostics' Device section was not read at this sitting |
 | iOS version and build | 27.3 (24C5049f), carried over from the [L3 record](2026-12-06-l3-jit.md); not read again |
 | Signing route | A free Apple account, carried over from the [L3 record](2026-12-06-l3-jit.md); not asked again |
 | Sideloading tool and its version | AltStore, which installed the package over the older app. Its version is Not recorded (2.3.3 in the L3 record) |
@@ -34,20 +34,20 @@ The record and its attachments never hold what C-0012 section 4 forbids: no UDID
 
 ## Steps
 
-The steps are those of the sitting, one for each message, in plain words for someone who holds the phone. recelilious's replies were taken as fact.
+The steps are those of the sitting, one for each message, in plain words for someone who holds the phone. The expected results are the ones that the steps told recelilious to look for. recelilious's replies were taken as fact.
 
-| Step | What was done | Observed |
-|---|---|---|
-| 1 | Installed the package over the older app, opened Paneport Test and enabled JIT in JIT setup | JIT was "Ready (ready)", reported at about 14:26 UTC |
-| 2 | Console, "Run sample program" | The app ended. The next launch's crash record page is below (R0) |
-| 3 | In the next launch, before JIT was enabled: Developer, "Previous run" | The crash record and the last 40 lines of the log, below |
-| 4 | "JIT layout suite", "Prepare launch 2: standard pool" | "Prepared launch 2. Enable JIT now (JIT setup), then come back and run the layout suite." |
-| 5 | Enabled JIT. E0 to E2 run during the enable | JIT was "Ready (ready)" |
-| 6 | "Run the layout suite", then "Show the saved results" | The suite ran to its end, and the app did not close. The page's text is below |
-| 7 | Relaunched, "Prepare launch 3: small regions" | "Prepared launch 3. Enable JIT now (JIT setup), then come back and run the layout suite." |
-| 8 | Enabled JIT with the 43 regions | JIT was "Ready (ready)". The Pool granted and Regions lines were not sent: S1 reports the mapped regions |
-| 9 | "Run the layout suite" | The suite ran to its end, and the app did not close. The page's text is below |
-| 10 | Relaunched before anything else | Done, reported at about 14:57 UTC |
+| Step | What was done | Expected | Observed |
+|---|---|---|---|
+| 1 | Installed the package over the older app, opened Paneport Test and enabled JIT in JIT setup | The app goes to the JIT enabler and back, and the state becomes "Ready (ready)", as in L3 and L4 | JIT was "Ready (ready)", reported at about 14:26 UTC |
+| 2 | Console, "Run sample program" | The app ends at once, as in L4; a program that runs to its end and shows `result: pass` is to be noted | The app ended. The next launch's crash record page is below (R0) |
+| 3 | In the next launch, before JIT was enabled: Developer, "Previous run" | The signal, then the last error line of Wine with its path cut to the file name, such as "failed to load ntdll.dll error c0000017", then the last 40 lines of the log | The crash record and the last 40 lines of the log, below |
+| 4 | "JIT layout suite", "Prepare launch 2: standard pool" | The page says that launch 2 is prepared | "Prepared launch 2. Enable JIT now (JIT setup), then come back and run the layout suite." |
+| 5 | Enabled JIT. E0 to E2 run during the enable | The state becomes "Ready (ready)" | JIT was "Ready (ready)" |
+| 6 | "Run the layout suite", then "Show the saved results" | A header line and one line for each probe (E0 for each region, E1, E2, A0, A1, B1 to B7, U1, U2, P2b, Z), each with its own result: PASS, a refused step with its error, a fault with its signal, "not run", or numbers. No probe had a pass or fail expectation: each answer decided a row of "What the results decided" | The suite ran to its end, and the app did not close. The page's text is below |
+| 7 | Relaunched, "Prepare launch 3: small regions" | The page says that launch 3 is prepared | "Prepared launch 3. Enable JIT now (JIT setup), then come back and run the layout suite." |
+| 8 | Enabled JIT with the 43 regions | The state becomes "Ready (ready)", with "Pool granted" of about 417 MiB in the details | JIT was "Ready (ready)". The Pool granted and Regions lines were not sent: S1 reports the mapped regions |
+| 9 | "Run the layout suite" | A header line, then S1, S2, S3, S4 and Z | The suite ran to its end, and the app did not close. The page's text is below |
+| 10 | Relaunched before anything else | Nothing to see: the probes changed the pool for good, so the app is relaunched before anything else | Done, reported at about 14:57 UTC |
 
 ### R0: the sample program (step 2)
 
@@ -78,9 +78,9 @@ The fatal error is the Wine runtime's own load of `ntdll.dll`, with `STATUS_NO_M
 14:27:54.953 Error NativeHost: failed to load <path>
 ```
 
-The abort came 12 ms after the session started, with no other warning or error line before it, and with about 6.8 GiB of memory (7321269640 bytes available) and 40 GiB of addresses free. So the refusal is a refused mapping, not a shortage.
+The abort came 12 ms after the session started, with no other warning or error line before it, and with about 6.8 GiB of memory (7321269640 bytes available) and 40 GiB of addresses free. So a shortage of memory or addresses is unlikely, and a refused mapping is the likely cause. That is an inference: no log line names the call, and the call is read from the fork's code, where the `mmap` of `set_pool_image_pages` is the only return of `STATUS_NO_MEMORY` in the load of `ntdll.dll` that needs no failed allocation; B1 and E1 were refused for the same call on the device.
 
-**The redaction finding.** The log's copy of the fatal line reads `failed to load <path>` and has lost ` error c0000017`, which the crash record kept. `PersonalDataRedactor`'s rule for device paths takes a path up to a double quote, a comma, a semicolon or the end of the line, because the paths of the app's container hold spaces; it took `ntdll.dll` for the start of one. Low severity: the crash record carries the text, and no change is made while it does.
+**The redaction finding.** The log's copy of the fatal line reads `failed to load <path>` and has lost ` error c0000017`, which the crash record kept. The cause is not established, because the raw line, with the path in the form that the fork wrote it, was not seen. By the rule that `PersonalDataRedactor` has for device paths, which takes a path up to a double quote, a comma, a semicolon or the end of the line because the paths of the app's container hold spaces, the rule probably took `ntdll.dll` for the start of one; that is an inference. Low severity: the crash record carries the text, and no change is made while it does.
 
 ### The layout suite, launch 2 (step 6)
 
@@ -154,7 +154,7 @@ recelilious decided on 2026-12-09, at about 15:03 UTC, to adopt layout D2 and st
 | Peak memory footprint | Not recorded |
 | Thermal state over time | Not recorded. The log's start-up lines read "fair" |
 | Memory limit | 8192 MiB, from the log |
-| JIT pool granted | 512 MiB in 4 regions (the log); 417 MiB in 43 regions for launch 3 (S1: 43 of 43) |
+| JIT pool granted | 512 MiB in 4 regions (the log); launch 3: 43 of 43 regions (S1). The 417 MiB of that plan is the plan's value, which the steps named, and not read from the device: the Pool granted line was not sent |
 | Time to the fatal error | 12 ms after "The Wine session started." |
 | Prefix install | 749 files in 1435 ms (the log's start-up lines, template version 2) |
 | Commands of the pool's regions (E0) | 436, 491, 474 and 442 ms for the four regions of 128 MiB |

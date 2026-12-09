@@ -4,8 +4,8 @@
 // S3.1.3: region request and mapping, on the regions of the macOS backend. Alias coherence: a
 // byte written through the alias reads back through the executable view, and code written
 // through it runs from the view. No mapping is ever writable and executable at once, and
-// neither view can be made so later, except the view of the image region, the last one, which
-// keeps its maximum for the fork to lower page by page. The scan counts the current protection
+// neither view can be made so later, except the views of the image regions, the last ones, which
+// keep their maximum for the fork to lower page by page. The scan counts the current protection
 // only (planted: writable memory, whose maximum protection allows both, is no violation; a
 // range that is not mapped throughout is one). Command 1 goes out once per region, with its
 // size, and command 0 once.
@@ -171,9 +171,9 @@ static bool maximum_allows_writing(uint64_t address, uint64_t size) {
     return true;
 }
 
-// Checks the registry of a pool whose last images regions are image regions: their views keep the
-// maximum that the debugger gave them, every other view lost its maximum, and every image region
-// is a whole region.
+// Checks the registry of a pool whose last `images` regions are image regions: their views keep
+// the maximum that the debugger gave them, every other view lost its maximum, and every image
+// region is a whole region.
 static void check_registry_images(const uint64_t *sizes, uint32_t count, uint32_t images) {
     pp_jit_pool_region_t regions[PP_JIT_MAX_REGIONS];
     uint32_t copied = 0U;

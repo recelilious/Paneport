@@ -153,6 +153,9 @@ static void suite_plan_answers_every_probe(void) {
     for (uint32_t probe = PP_TEST_JIT_SUITE_B1; probe <= PP_TEST_JIT_SUITE_P2B; probe++) {
         (void)run_probe(probe, text);
     }
+    // U3 is the probe of layout D2: on the simulated broker's memory, which has the maximum that
+    // the calls need, every step of it passes.
+    PP_CHECK_TEXT(run_probe(PP_TEST_JIT_SUITE_U3, text), "PASS");
     PP_CHECK_TEXT(run_probe(PP_TEST_JIT_SUITE_Z, text), "PASS in 4 regions");
     PP_CHECK_EQUAL(pp_shutdown(), PP_OK);
 }
@@ -184,7 +187,7 @@ static void probes_are_checked(void) {
     PP_CHECK_EQUAL(pp_test_jit_layout_suite(PP_TEST_JIT_SUITE_A1, text, TEXT_SIZE),
                    PP_E_JIT_NOT_READY);
     PP_CHECK_EQUAL(pp_test_jit_layout_suite(0U, text, TEXT_SIZE), PP_E_INVALID_ARGUMENT);
-    PP_CHECK_EQUAL(pp_test_jit_layout_suite(21U, text, TEXT_SIZE), PP_E_INVALID_ARGUMENT);
+    PP_CHECK_EQUAL(pp_test_jit_layout_suite(22U, text, TEXT_SIZE), PP_E_INVALID_ARGUMENT);
     PP_CHECK_EQUAL(pp_test_jit_layout_suite(PP_TEST_JIT_SUITE_A1, NULL, TEXT_SIZE),
                    PP_E_INVALID_ARGUMENT);
     PP_CHECK_EQUAL(pp_test_jit_layout_suite(PP_TEST_JIT_SUITE_A1, text, 63U),

@@ -518,6 +518,7 @@ PP_EXPORT pp_status_t pp_test_jit_set_layout_plan(uint32_t plan);
 #define PP_TEST_JIT_SUITE_S3 18U
 #define PP_TEST_JIT_SUITE_S4 19U
 #define PP_TEST_JIT_SUITE_Z 20U
+#define PP_TEST_JIT_SUITE_U3 21U
 
 /**
  * Runs one probe of the layout suite on the ready JIT code pool, for the device test flavor,
@@ -525,7 +526,8 @@ PP_EXPORT pp_status_t pp_test_jit_set_layout_plan(uint32_t plan);
  * attached (addresses, remap protections, command times, tails, and a replacement of pages
  * that only maps); A0 and A1 the executable pages outside the pool and a routine on every
  * page; B1 to B7, U1 and U2 and P2B the ways to replace or remap pages next to code that must
- * keep running; S1 to S4 the small regions; Z the pool's self-test. A probe runs once per
+ * keep running; U3 the calls of layout D2 on the top pages of the region that keeps its view's
+ * maximum; S1 to S4 the small regions; Z the pool's self-test. A probe runs once per
  * launch. One that the plan or the pool does not fit, or that already ran, answers "not run:
  * <reason>" with PP_OK. The text is one line, or one line per region for E0, and never starts
  * with the probe's id. The probes change the pool for good, so a launch that runs them starts

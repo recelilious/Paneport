@@ -29,6 +29,9 @@ typedef struct pp_jit_pool_region_t {
     uint64_t size;          // Bytes; a multiple of the page size.
     uint64_t exec_range;    // The signal dispatcher's handle of the view's pool range.
     uint64_t write_range;   // The handle of the alias's pool range.
+    // Whether the view keeps the maximum protection that the debugger gave it: the image region
+    // (layout D2). Host-internal: the bridge copies the addresses and the size only.
+    bool view_max_kept;
 } pp_jit_pool_region_t;
 
 // The protections of the two views.
@@ -38,9 +41,10 @@ typedef struct pp_jit_pool_region_t {
 // What the mapping of one region found besides its addresses.
 typedef struct pp_jit_map_result_t {
     uint64_t write_address;
-    // Whether the maximum protections of both views were lowered to their current ones, so
-    // that neither can ever gain the other's permission; false when the view was left alone
-    // (lower_view false). Best effort: the current protections are what C-0006 requires.
+    // Whether every maximum protection that the caller asked to lower was lowered to the current
+    // one, so that the view cannot gain the other's permission: the alias's always, and the
+    // view's when lower_view is set; true for a view that is left alone, if the alias's was
+    // lowered. Best effort: the current protections are what C-0006 requires.
     bool maxima_lowered;
     // What the mapping saw, for the diagnostics of the layout suite (jit_provider.h): the
     // current and maximum protection that vm_remap returned for the alias, how many

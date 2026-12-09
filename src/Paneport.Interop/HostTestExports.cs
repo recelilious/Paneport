@@ -284,9 +284,9 @@ public static unsafe class HostTestExports
     /// <summary>
     /// Runs one probe of the layout suite on the ready JIT code pool (<c>pp_test_jit_layout_suite</c>,
     /// version 1.14): E0 is 1, E1 2, E2 3, A0 4, A1 5, B1 to B7 6 to 12, U1 13, U2 14, P2b 15, S1 16, S2 17,
-    /// S3 18, S4 19 and Z 20. A probe changes the pool for good. Any thread, one call at a time.
+    /// S3 18, S4 19, Z 20 and U3 21. A probe changes the pool for good. Any thread, one call at a time.
     /// </summary>
-    /// <param name="probe">The probe, 1 to 20.</param>
+    /// <param name="probe">The probe, 1 to 21.</param>
     /// <returns>The probe's result text, one line or one per region.</returns>
     public static string RunJitLayoutSuiteProbe(uint probe)
     {

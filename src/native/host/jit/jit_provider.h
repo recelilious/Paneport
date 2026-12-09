@@ -55,14 +55,14 @@ void pp_jit_provider_plant_status(const pp_jit_status_t *status);
 
 // The layout plans of the device test flavor (docs/design/jit.md section 6): which pool the
 // request builds. The plan is chosen before the pool is requested and stays for the launch.
-// PP_JIT_PLAN_PRODUCT is the product's pool, whose last region, the image region, keeps its
-// view's maximum protection as the debugger gave it, and whose other regions lose it.
+// PP_JIT_PLAN_PRODUCT is the product's pool, whose last region, the image region of layout D2,
+// keeps its view's maximum protection as the debugger gave it, and whose other regions lose it.
 // PP_JIT_PLAN_SUITE is the standard pool in which the region before the last one, U, keeps it
 // instead and the last one, L, is lowered like a region of generated code, so that the layout
 // suite can ask what a vm_protect does to each. PP_JIT_PLAN_SMALL is 3 regions of 128 MiB, 32 of
 // 1 MiB and 8 of 64 KiB, in that order, for the question of how many regions the system
-// takes; its last region keeps the maximum, as the product's does. A session refuses to start
-// under any plan but the product's.
+// takes; it keeps no view's maximum, since no region of it could hold an image. A session
+// refuses to start under any plan but the product's.
 #define PP_JIT_PLAN_PRODUCT 0U
 #define PP_JIT_PLAN_SUITE 1U
 #define PP_JIT_PLAN_SMALL 2U

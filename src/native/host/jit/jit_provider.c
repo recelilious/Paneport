@@ -286,13 +286,15 @@ typedef struct region_notes_t {
     uint32_t command_ms;
 } region_notes_t;
 
-// The image region is the last region of the list that get_jit_pool gives the fork: the fork
-// loads the images of the native machine there, and makes the pages of their data writable in
-// place, which the system allows only in a view that kept the maximum protection that the
-// debugger gave it (docs/design/runtime-ios.md section 5.4). The view of every other region
-// loses that maximum. Returns UINT32_MAX for a pool without regions.
+// The image region (layout D2) is the last region of a pool of two or more: the fork loads the
+// images of the native machine there, and makes the pages of their data writable in place, which
+// the system allows only in a view that kept the maximum protection that the debugger gave it
+// (docs/design/runtime-ios.md section 5.4). The view of every other region loses that maximum.
+// A pool of one region has none, since its only region serves generated code, and the fork
+// refuses images then; the product always has at least two (PP_JIT_POOL_MIN_MIB). Returns
+// UINT32_MAX for a pool without an image region.
 static uint32_t image_region_index(uint32_t planned) {
-    return planned > 0U ? planned - 1U : UINT32_MAX;
+    return planned >= 2U ? planned - 1U : UINT32_MAX;
 }
 
 #ifdef PANEPORT_TEST_BUILD
@@ -341,12 +343,16 @@ static uint64_t diagnostic_clock_ms(const pp_jit_platform_t *backend, uint32_t p
     return plan == PP_JIT_PLAN_PRODUCT ? 0U : backend->now_ms(backend->context);
 }
 
-// The region whose view keeps the debugger's maximum: the product's image region, and under the
-// suite plan region U instead, so that the last region L stays lowered, as a region of generated
-// code is, for the suite to compare the two.
+// The region whose view keeps the debugger's maximum: the image region of layout D2, and under
+// the suite plan region U instead, so that the last region L stays lowered, as a region of
+// generated code is, for the suite to compare the two. The small plan keeps none: its regions are
+// too small for an image, and it only measures what a pool of many regions costs.
 static uint32_t view_kept_index(uint32_t plan, uint32_t planned) {
     if (plan == PP_JIT_PLAN_SUITE && planned >= 2U) {
         return planned - 2U;
+    }
+    if (plan == PP_JIT_PLAN_SMALL) {
+        return UINT32_MAX;
     }
     return image_region_index(planned);
 }
@@ -437,6 +443,7 @@ static bool keep_region(uint64_t exec_address, uint64_t length, const region_not
         .size = length,
         .exec_range = 0U,
         .write_range = 0U,
+        .view_max_kept = !notes->lower_view,
     };
 #ifdef PANEPORT_TEST_BUILD
     uint64_t tail_address = 0U;
@@ -472,13 +479,21 @@ static bool keep_region(uint64_t exec_address, uint64_t length, const region_not
             s_jit.region_count++;
             pp_jit_machine_region_mapped(machine(), now());
             kept = true;
-            if (!mapped.maxima_lowered && notes->lower_view) {
+            // Regions are numbered from 0 here and in the layout suite's lines (r0 to r3).
+            if (!mapped.maxima_lowered) {
                 (void)pp_log(PP_LOG_WARNING,
                              "JIT: the maximum protection of region %u could not "
                              "be lowered; its current protection holds.",
-                             s_jit.region_count);
-            } else if (!notes->lower_view) {
+                             notes->index);
+            }
+            if (!notes->lower_view && notes->plan == PP_JIT_PLAN_PRODUCT) {
                 // The image region, whose pages the fork lowers one by one as images use them.
+                (void)pp_log(PP_LOG_INFO,
+                             "JIT: region %u keeps its view's maximum for the images "
+                             "(layout D2).",
+                             notes->index);
+            } else if (!notes->lower_view) {
+                // Region U of the layout suite's plan.
                 (void)pp_log(PP_LOG_INFO, "JIT: region %u keeps its view's maximum protection.",
                              notes->index);
             }

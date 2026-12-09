@@ -160,10 +160,9 @@ pp_jit_failure_t pp_jit_map_alias(uint64_t exec_address, uint64_t size, bool low
         return PP_JIT_FAILURE_MAPPING;
     }
     result->write_address = (uint64_t)alias;
-    result->maxima_lowered = false;
-    if (alias_lowered && view_lowered) {
-        result->maxima_lowered = true;
-    }
+    // Every maximum that the caller asked to lower is lowered: the alias's always, and the view's
+    // when lower_view is set.
+    result->maxima_lowered = alias_lowered && (view_lowered || !lower_view);
     return PP_JIT_FAILURE_NONE;
 }
 

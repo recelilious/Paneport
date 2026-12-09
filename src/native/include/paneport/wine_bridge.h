@@ -164,12 +164,13 @@ enum {
  * Code is written through write_address and runs from exec_address.
  *
  * The maximum protection of write_address is readable and writable, and that of exec_address
- * readable and executable, in every region but the last. The last region is the image region:
- * its exec_address keeps the maximum protection that the debugger gave it, so that the fork can
- * make the pages of an image's data readable and writable in place and then lower their maximum,
- * and lower the maximum of the pages of an image's native code. The system lets nobody replace
- * or unmap a page of any region, so a page changes its protection and nothing else. A page of
- * the image region that no image has taken keeps the maximum.
+ * readable and executable, in every region but the last of a pool of two or more regions. That
+ * last region is the image region: its exec_address keeps the maximum protection that the
+ * debugger gave it, so that the fork can make the pages of an image's data readable and writable
+ * in place and then lower their maximum, and lower the maximum of the pages of an image's native
+ * code. The system lets nobody replace or unmap a page of any region, so a page changes its
+ * protection and nothing else. A page of the image region that no image has taken keeps the
+ * maximum, and no page of it is ever writable and executable at once.
  */
 typedef struct pp_wine_jit_region_t {
     /** The address of the executable view. */
@@ -368,7 +369,8 @@ typedef struct pp_wine_bridge_t {
      * the session started (C-0005 section 3, C-0006 section 3). The list no longer changes once
      * a session can start, so the fork reads it once, at the session's start. A host whose JIT
      * state is ready without a pool, as a test build can report it, lists no region. The last
-     * region is the image region, which keeps the maximum protection of its view (version 7).
+     * region of two or more is the image region, which keeps the maximum protection of its view
+     * (version 7).
      * Version 2 appended this member.
      *
      * Memory: the host writes at most capacity regions into the caller's array.

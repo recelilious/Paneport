@@ -20,7 +20,8 @@
 
 // The size of the regions that the pool is requested in, in MiB: the reach of an arm64 B or BL
 // instruction, so that code inside one region can always branch directly to any other code in
-// it. The last region takes the rest of the pool. jit.md section 4 gives the reasons.
+// it. The first region takes the rest of the pool when it is not a multiple of this size, so that
+// the last region, the image region, is always whole. jit.md section 4 gives the reasons.
 #define PP_JIT_REGION_MIB 128U
 
 // The most regions a pool takes: the largest pool in regions of PP_JIT_REGION_MIB.
@@ -120,7 +121,9 @@ void pp_jit_machine_status(const pp_jit_machine_t *machine, uint64_t now_ms,
 // to one eighth of limit_bytes in whole MiB. Returns 0 when that eighth is below the minimum.
 uint32_t pp_jit_pool_size_mib(uint32_t requested_mib, uint64_t limit_bytes);
 
-// The number of regions of a pool of pool_mib, and the size in bytes of its region index.
+// The number of regions of a pool of pool_mib, and the size in bytes of its region index: every
+// region is PP_JIT_REGION_MIB, except the first of a pool that is not a multiple of it, which
+// takes the remainder, so that the last region is always whole.
 uint32_t pp_jit_region_count(uint32_t pool_mib);
 uint64_t pp_jit_region_bytes(uint32_t pool_mib, uint32_t index);
 

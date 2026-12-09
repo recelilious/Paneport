@@ -300,11 +300,51 @@ static void pool_sizes(void) {
     PP_CHECK_EQUAL(pp_jit_region_count(896U), 7U);
     PP_CHECK_EQUAL(pp_jit_region_count(300U), 3U);
     PP_CHECK_EQUAL(pp_jit_region_count(256U), 2U);
-    PP_CHECK_EQUAL(pp_jit_region_bytes(300U, 0U), 128U * MIB);
+    // The remainder of a pool goes to the first region, and the last one is whole.
+    PP_CHECK_EQUAL(pp_jit_region_bytes(300U, 0U), 44U * MIB);
     PP_CHECK_EQUAL(pp_jit_region_bytes(300U, 1U), 128U * MIB);
-    PP_CHECK_EQUAL(pp_jit_region_bytes(300U, 2U), 44U * MIB);
+    PP_CHECK_EQUAL(pp_jit_region_bytes(300U, 2U), 128U * MIB);
     PP_CHECK_EQUAL(pp_jit_region_bytes(300U, 3U), 0U);
     PP_CHECK(PP_JIT_MAX_REGIONS >= pp_jit_region_count(PP_JIT_POOL_MAX_MIB));
+}
+
+// The last region is the image region of layout D2, and must be a whole PP_JIT_REGION_MIB
+// whatever the pool's size: the fork takes the span of an image from it and nowhere else, so a
+// remainder that left it 1 to 127 MiB would make the fork refuse nearly every image.
+static void image_region_is_whole(void) {
+    static const uint32_t pools_mib[] = {256U, 257U, 262U, 300U, 383U,
+                                         384U, 512U, 640U, 769U, 896U};
+    for (size_t index = 0U; index < sizeof pools_mib / sizeof pools_mib[0]; index++) {
+        const uint32_t pool_mib = pools_mib[index];
+        const uint32_t count = pp_jit_region_count(pool_mib);
+        PP_CHECK(count >= 2U);
+        uint64_t total = 0U;
+        for (uint32_t region = 0U; region < count; region++) {
+            const uint64_t bytes = pp_jit_region_bytes(pool_mib, region);
+            PP_CHECK(bytes > 0U);
+            PP_CHECK(bytes <= (uint64_t)PP_JIT_REGION_MIB * MIB);
+            total += bytes;
+        }
+        PP_CHECK_EQUAL(total, (uint64_t)pool_mib * MIB);
+        PP_CHECK_EQUAL(pp_jit_region_bytes(pool_mib, count - 1U),
+                       (uint64_t)PP_JIT_REGION_MIB * MIB);
+        PP_CHECK_EQUAL(pp_jit_region_bytes(pool_mib, count), 0U);
+    }
+    // 257 MiB leaves 1 MiB, which goes first.
+    PP_CHECK_EQUAL(pp_jit_region_bytes(257U, 0U), 1U * MIB);
+    PP_CHECK_EQUAL(pp_jit_region_bytes(257U, 1U), 128U * MIB);
+    PP_CHECK_EQUAL(pp_jit_region_bytes(257U, 2U), 128U * MIB);
+    // A memory limit near 2,100 MiB clamps the pool to one eighth of it, 262 MiB, which leaves
+    // 6 MiB.
+    const uint32_t clamped = pp_jit_pool_size_mib(512U, 2100U * MIB);
+    PP_CHECK_EQUAL(clamped, 262U);
+    PP_CHECK_EQUAL(pp_jit_region_count(clamped), 3U);
+    PP_CHECK_EQUAL(pp_jit_region_bytes(clamped, 0U), 6U * MIB);
+    PP_CHECK_EQUAL(pp_jit_region_bytes(clamped, 2U), 128U * MIB);
+    // A pool of one region, which the product never has, keeps its size.
+    PP_CHECK_EQUAL(pp_jit_region_bytes(100U, 0U), 100U * MIB);
+    PP_CHECK_EQUAL(pp_jit_region_bytes(100U, 1U), 0U);
+    PP_CHECK_EQUAL(pp_jit_region_bytes(0U, 0U), 0U);
 }
 
 static void names(void) {
@@ -335,6 +375,7 @@ int main(int argc, char **argv) {
         {"request_only_when_attached", request_only_when_attached},
         {"memory_limit_fails", memory_limit_fails},
         {"pool_sizes", pool_sizes},
+        {"image_region_is_whole", image_region_is_whole},
         {"names", names},
     };
     return pp_run_case(argc, argv, cases, PP_CASE_COUNT(cases));

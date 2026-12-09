@@ -118,7 +118,7 @@ paneport_native_test(test_signal_harness CASES
 paneport_native_test(test_jit_machine CASES
     transitions_in_order broker_left_before_request foreign_debuggers pool_timeout
     detach_timeout debugger_lost probe_failure failed_is_terminal request_only_when_attached
-    memory_limit_fails pool_sizes names)
+    memory_limit_fails pool_sizes image_region_is_whole names)
 paneport_native_test(test_jit_flags CASES
     decodes_both_flags system_reader_without_debugger broker_after_enabler
     debugger_before_enabler_is_foreign debugger_without_enabler_is_foreign
@@ -126,12 +126,14 @@ paneport_native_test(test_jit_flags CASES
     calls_are_checked)
 paneport_native_test(test_jit_mapping CASES
     alias_is_coherent no_view_is_writable_and_executable writable_executable_is_found
-    commands_per_region pool_of_a_title pool_limited_to_an_eighth below_the_minimum_fails
+    commands_per_region pool_of_a_title image_region_is_whole_for_a_remainder
+    image_region_is_whole_under_the_memory_limit pool_limited_to_an_eighth below_the_minimum_fails
     region_refused_fails debugger_lost_fails view_may_keep_its_maximum
     image_region_pages_change_in_place)
 paneport_native_test(test_address_map CASES
     writable_executable_pages_are_counted writable_maximum_of_a_pool_view_is_counted
-    other_runs_are_kept walk_finds_a_writable_executable_page logged_walk_waits_for_room)
+    kept_view_pages_are_counted_apart other_runs_are_kept walk_finds_a_writable_executable_page
+    logged_walk_waits_for_room)
 paneport_native_test(test_jit_probe CASES
     probed_offsets healthy_pool_passes fault_on_first_page fault_on_last_page
     fault_on_interval_page fault_off_the_probed_pages routine_of_another_page_fails

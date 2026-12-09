@@ -38,9 +38,10 @@ extern "C" {
  * appended get_jit_pool. Version 3 (M5.1) appended get_display and set_display_handler. Version 4
  * (M6.3) appended get_memory, tier_map and tier_unmap. Version 5 (M6.5) appended
  * report_present. Version 6 (M6.2) appended get_audio_active and set_audio_handler. Version 7
- * (L4) appended no member but changed what get_jit_pool lists: the last region, the image
- * region, keeps the maximum protection of its view, which the fork lowers page by page as it
- * gives the region's memory to the images of the native machine, and the fork needs that.
+ * (L4) appended no member but changed what get_jit_pool lists: the last K regions, the image
+ * regions, keep the maximum protection of their views, which the fork lowers page by page as it
+ * gives their memory to the images of the native machine, and the fork needs that. The host
+ * decides K, which is 1 in the product, and the fork derives it (see pp_wine_jit_region_t).
  */
 #define PP_WINE_BRIDGE_VERSION 7
 
@@ -164,13 +165,18 @@ enum {
  * Code is written through write_address and runs from exec_address.
  *
  * The maximum protection of write_address is readable and writable, and that of exec_address
- * readable and executable, in every region but the last of a pool of two or more regions. That
- * last region is the image region: its exec_address keeps the maximum protection that the
- * debugger gave it, so that the fork can make the pages of an image's data readable and writable
- * in place and then lower their maximum, and lower the maximum of the pages of an image's native
- * code. The system lets nobody replace or unmap a page of any region, so a page changes its
- * protection and nothing else. A page of the image region that no image has taken keeps the
- * maximum, and no page of it is ever writable and executable at once.
+ * readable and executable, in every region but the image regions. The image regions are the last
+ * K regions of a pool of two or more regions. The host decides K: it is 1 in the product, and a
+ * test plan of the harness makes it 2. The exec_address of an image region keeps the maximum
+ * protection that the debugger gave it, so that the fork can make the pages of an image's data
+ * readable and writable in place and then lower their maximum, and lower the maximum of the
+ * pages of an image's native code. The fork derives K once, when it takes the pool over: it
+ * counts the regions, from the last, whose exec_address still has a maximum that allows writing,
+ * and stops at the first that has not. A pool of two or more regions needs at least one region
+ * of each kind, and the fork refuses one that has not; a pool of one region has no image region.
+ * The system lets nobody replace or unmap a page of any region, so a page changes its protection
+ * and nothing else. A page of an image region that no image has taken keeps the maximum, and no
+ * page of it is ever writable and executable at once.
  */
 typedef struct pp_wine_jit_region_t {
     /** The address of the executable view. */
@@ -368,9 +374,9 @@ typedef struct pp_wine_bridge_t {
      * Lists the regions of the JIT code pool, the registry that the JIT provider filled before
      * the session started (C-0005 section 3, C-0006 section 3). The list no longer changes once
      * a session can start, so the fork reads it once, at the session's start. A host whose JIT
-     * state is ready without a pool, as a test build can report it, lists no region. The last
-     * region of two or more is the image region, which keeps the maximum protection of its view
-     * (version 7).
+     * state is ready without a pool, as a test build can report it, lists no region. In a pool
+     * of two or more regions the last K are the image regions, whose views keep the maximum
+     * protection, and the host decides K (version 7, and see pp_wine_jit_region_t).
      * Version 2 appended this member.
      *
      * Memory: the host writes at most capacity regions into the caller's array.

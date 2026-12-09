@@ -404,6 +404,21 @@ static void note_diagnostics(const region_notes_t *notes, uint64_t exec_address,
 }
 #endif
 
+// Says that a region keeps its view's maximum protection, and for whom. Called under the mutex.
+static void log_kept_maximum(const region_notes_t *notes) {
+#ifdef PANEPORT_TEST_BUILD
+    if (notes->plan != PP_JIT_PLAN_PRODUCT) {
+        // Region U of the layout suite's plan, which holds no images.
+        (void)pp_log(PP_LOG_INFO, "JIT: region %u keeps its view's maximum protection.",
+                     notes->index);
+        return;
+    }
+#endif
+    // The image region, whose pages the fork lowers one by one as images use them.
+    (void)pp_log(PP_LOG_INFO, "JIT: region %u keeps its view's maximum for the images (layout D2).",
+                 notes->index);
+}
+
 // The registry holds every region that a plan asks for: the product's plan at most
 // PP_JIT_MAX_REGIONS, from a pool of at most PP_JIT_POOL_MAX_MIB, and the small plan of the test
 // builds PP_JIT_SMALL_REGIONS.
@@ -443,8 +458,11 @@ static bool keep_region(uint64_t exec_address, uint64_t length, const region_not
         .size = length,
         .exec_range = 0U,
         .write_range = 0U,
-        .view_max_kept = !notes->lower_view,
+        .view_max_kept = false,
     };
+    if (!notes->lower_view) {
+        region.view_max_kept = true;
+    }
 #ifdef PANEPORT_TEST_BUILD
     uint64_t tail_address = 0U;
     int32_t tail_result = 0;
@@ -486,16 +504,8 @@ static bool keep_region(uint64_t exec_address, uint64_t length, const region_not
                              "be lowered; its current protection holds.",
                              notes->index);
             }
-            if (!notes->lower_view && notes->plan == PP_JIT_PLAN_PRODUCT) {
-                // The image region, whose pages the fork lowers one by one as images use them.
-                (void)pp_log(PP_LOG_INFO,
-                             "JIT: region %u keeps its view's maximum for the images "
-                             "(layout D2).",
-                             notes->index);
-            } else if (!notes->lower_view) {
-                // Region U of the layout suite's plan.
-                (void)pp_log(PP_LOG_INFO, "JIT: region %u keeps its view's maximum protection.",
-                             notes->index);
+            if (!notes->lower_view) {
+                log_kept_maximum(notes);
             }
         }
     }

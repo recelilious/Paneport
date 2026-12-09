@@ -77,7 +77,10 @@ bool pp_jit_map_has_protection(uint64_t address, uint64_t size, int expected, bo
 // lowers it for each page that it gives to an image.
 static bool never_writable_executable(const vm_region_basic_info_data_64_t *info, void *argument) {
     (void)argument;
-    return !writable_executable(info->protection);
+    if (writable_executable(info->protection)) {
+        return false;
+    }
+    return true;
 }
 
 bool pp_jit_map_has_writable_executable(uint64_t address, uint64_t size) {
@@ -162,7 +165,10 @@ pp_jit_failure_t pp_jit_map_alias(uint64_t exec_address, uint64_t size, bool low
     result->write_address = (uint64_t)alias;
     // Every maximum that the caller asked to lower is lowered: the alias's always, and the view's
     // when lower_view is set.
-    result->maxima_lowered = alias_lowered && (view_lowered || !lower_view);
+    result->maxima_lowered = false;
+    if (alias_lowered && (view_lowered || !lower_view)) {
+        result->maxima_lowered = true;
+    }
     return PP_JIT_FAILURE_NONE;
 }
 

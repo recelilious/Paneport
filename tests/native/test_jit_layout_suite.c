@@ -51,7 +51,7 @@ static bool starts_with(const char *text, const char *prefix) {
     return strncmp(text, prefix, strlen(prefix)) == 0;
 }
 
-static void product_plan_keeps_the_image_regions_maximum(void) {
+static void product_plan_keeps_the_image_region(void) {
     make_ready_pool(PP_TEST_JIT_PLAN_PRODUCT);
     PP_CHECK_EQUAL(pp_jit_provider_plan(), PP_JIT_PLAN_PRODUCT);
     pp_jit_pool_region_t regions[PP_JIT_REGISTRY_REGIONS];
@@ -251,8 +251,7 @@ static void helpers_report_a_fault(void) {
 
 int main(int argc, char **argv) {
     static const pp_test_case_t cases[] = {
-        {"product_plan_keeps_the_image_regions_maximum",
-         product_plan_keeps_the_image_regions_maximum},
+        {"product_plan_keeps_the_image_region", product_plan_keeps_the_image_region},
         {"small_plan_reaches_ready", small_plan_reaches_ready},
         {"suite_plan_answers_every_probe", suite_plan_answers_every_probe},
         {"session_refuses_a_diagnostic_launch", session_refuses_a_diagnostic_launch},

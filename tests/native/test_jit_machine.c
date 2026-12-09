@@ -312,8 +312,9 @@ static void pool_sizes(void) {
 // whatever the pool's size: the fork takes the span of an image from it and nowhere else, so a
 // remainder that left it 1 to 127 MiB would make the fork refuse nearly every image.
 static void image_region_is_whole(void) {
-    static const uint32_t pools_mib[] = {256U, 257U, 262U, 300U, 383U,
-                                         384U, 512U, 640U, 769U, 896U};
+    static const uint32_t pools_mib[] = {
+        256U, 257U, 262U, 300U, 383U, 384U, 512U, 640U, 769U, 896U,
+    };
     for (size_t index = 0U; index < sizeof pools_mib / sizeof pools_mib[0]; index++) {
         const uint32_t pool_mib = pools_mib[index];
         const uint32_t count = pp_jit_region_count(pool_mib);

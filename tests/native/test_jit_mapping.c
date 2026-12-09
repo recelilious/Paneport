@@ -161,7 +161,8 @@ static bool maximum_allows_writing(uint64_t address, uint64_t size) {
         mach_port_t object = MACH_PORT_NULL;
         if (vm_region_64(mach_task_self(), &region, &length, VM_REGION_BASIC_INFO_64,
                          (vm_region_info_t)&info, &info_count, &object) != KERN_SUCCESS ||
-            (uint64_t)region > cursor || (info.max_protection & VM_PROT_WRITE) == 0) {
+            (uint64_t)region > cursor ||
+            ((uint32_t)info.max_protection & (uint32_t)VM_PROT_WRITE) == 0U) {
             return false;
         }
         cursor = (uint64_t)region + length;
@@ -186,7 +187,10 @@ static void check_registry(const uint64_t *sizes, uint32_t count) {
         // The maximum of every view is lowered but that of the last, the image region of layout
         // D2, which is whole (docs/design/jit.md section 4) and whose current protection is
         // still read and execute: no page of it is writable and executable at once.
-        const bool image_region = count >= 2U && index + 1U == count;
+        bool image_region = false;
+        if (count >= 2U && index + 1U == count) {
+            image_region = true;
+        }
         PP_CHECK_EQUAL(region->view_max_kept, image_region);
         PP_CHECK_EQUAL(pp_jit_map_has_protection(region->exec_address, region->size,
                                                  PP_JIT_EXEC_PROTECTION, true),
@@ -252,7 +256,7 @@ static void image_region_is_whole_for_a_remainder(void) {
 }
 
 // The memory limit's clamp gives such a pool as well: one eighth of 2,100 MiB is 262 MiB.
-static void image_region_is_whole_under_the_memory_limit(void) {
+static void image_region_is_whole_under_a_limit(void) {
     pp_fake_jit_t *fake = pp_fake_jit_install();
     pp_start_host(NULL);
     const pp_jit_status_t status = request(PP_JIT_POOL_DEFAULT_MIB, 2100U, PP_JIT_STATE_READY);
@@ -436,8 +440,7 @@ int main(int argc, char **argv) {
         {"commands_per_region", commands_per_region},
         {"pool_of_a_title", pool_of_a_title},
         {"image_region_is_whole_for_a_remainder", image_region_is_whole_for_a_remainder},
-        {"image_region_is_whole_under_the_memory_limit",
-         image_region_is_whole_under_the_memory_limit},
+        {"image_region_is_whole_under_a_limit", image_region_is_whole_under_a_limit},
         {"pool_limited_to_an_eighth", pool_limited_to_an_eighth},
         {"below_the_minimum_fails", below_the_minimum_fails},
         {"region_refused_fails", region_refused_fails},

@@ -698,39 +698,51 @@ static bool do_vm_protect_refused(suite_t *suite, const pageset_t *set, int prot
 // The data half: the current protection to read and write, then the maximum, which the fork
 // does for each run of an image's data, and a store and a load.
 static bool u3_make_data(suite_t *suite, const pageset_t *data) {
-    return do_vm_protect(suite, data->exec, data->span, false, VM_PROT_READ | VM_PROT_WRITE) &&
-           do_vm_protect(suite, data->exec, data->span, true, VM_PROT_READ | VM_PROT_WRITE) &&
-           do_check_protection(suite, data, VM_PROT_READ | VM_PROT_WRITE,
-                               VM_PROT_READ | VM_PROT_WRITE) &&
-           do_store_load(suite, data);
+    if (!do_vm_protect(suite, data->exec, data->span, false, VM_PROT_READ | VM_PROT_WRITE) ||
+        !do_vm_protect(suite, data->exec, data->span, true, VM_PROT_READ | VM_PROT_WRITE) ||
+        !do_check_protection(suite, data, VM_PROT_READ | VM_PROT_WRITE,
+                             VM_PROT_READ | VM_PROT_WRITE) ||
+        !do_store_load(suite, data)) {
+        return false;
+    }
+    return true;
 }
 
 // The code half: the maximum to read and execute, which the fork does for each run of native
 // code, routines through the alias that run from the view, and a refusal to make it writable.
 static bool u3_make_code(suite_t *suite, const pageset_t *code) {
-    return do_vm_protect(suite, code->exec, code->span, true, VM_PROT_READ | VM_PROT_EXECUTE) &&
-           do_check_protection(suite, code, VM_PROT_READ | VM_PROT_EXECUTE,
-                               VM_PROT_READ | VM_PROT_EXECUTE) &&
-           do_run_routines(suite, code, PP_SUITE_U3_VALUE) &&
-           do_vm_protect_refused(suite, code, VM_PROT_READ | VM_PROT_WRITE);
+    if (!do_vm_protect(suite, code->exec, code->span, true, VM_PROT_READ | VM_PROT_EXECUTE) ||
+        !do_check_protection(suite, code, VM_PROT_READ | VM_PROT_EXECUTE,
+                             VM_PROT_READ | VM_PROT_EXECUTE) ||
+        !do_run_routines(suite, code, PP_SUITE_U3_VALUE) ||
+        !do_vm_protect_refused(suite, code, VM_PROT_READ | VM_PROT_WRITE)) {
+        return false;
+    }
+    return true;
 }
 
 // What an image's release and its slot's reuse do to the data half: the pages become inaccessible,
 // and then readable and writable again, with the maximum asked for again, as the fork does.
 static bool u3_reuse_data(suite_t *suite, const pageset_t *data) {
-    return do_vm_protect(suite, data->exec, data->span, false, VM_PROT_NONE) &&
-           do_check_protection(suite, data, VM_PROT_NONE, VM_PROT_READ | VM_PROT_WRITE) &&
-           do_vm_protect(suite, data->exec, data->span, false, VM_PROT_READ | VM_PROT_WRITE) &&
-           do_vm_protect(suite, data->exec, data->span, true, VM_PROT_READ | VM_PROT_WRITE) &&
-           do_store_load(suite, data);
+    if (!do_vm_protect(suite, data->exec, data->span, false, VM_PROT_NONE) ||
+        !do_check_protection(suite, data, VM_PROT_NONE, VM_PROT_READ | VM_PROT_WRITE) ||
+        !do_vm_protect(suite, data->exec, data->span, false, VM_PROT_READ | VM_PROT_WRITE) ||
+        !do_vm_protect(suite, data->exec, data->span, true, VM_PROT_READ | VM_PROT_WRITE) ||
+        !do_store_load(suite, data)) {
+        return false;
+    }
+    return true;
 }
 
 static bool u3_steps(suite_t *suite, const pageset_t *set) {
     const pageset_t data = part_of(suite, set, 0U, PP_SUITE_U3_PAGES / 2U);
     const pageset_t code = part_of(suite, set, PP_SUITE_U3_PAGES / 2U, PP_SUITE_U3_PAGES / 2U);
-    return u3_make_data(suite, &data) && u3_make_code(suite, &code) &&
-           u3_reuse_data(suite, &data) &&
-           do_run_routines(suite, &code, PP_SUITE_U3_VALUE + 0x80U) && do_neighbours(suite, set);
+    if (!u3_make_data(suite, &data) || !u3_make_code(suite, &code) ||
+        !u3_reuse_data(suite, &data) || !do_run_routines(suite, &code, PP_SUITE_U3_VALUE + 0x80U) ||
+        !do_neighbours(suite, set)) {
+        return false;
+    }
+    return true;
 }
 
 // U3: the calls of layout D2 (docs/design/runtime-ios.md section 5.5) on the top eight pages of U,

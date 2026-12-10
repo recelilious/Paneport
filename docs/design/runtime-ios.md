@@ -273,7 +273,7 @@ Plans 1 and 2 map a tail of 1 MiB right after each region, before the alias is m
 - The host leaves the views of the image regions, the last K regions, with the maximum that the debugger gave them, and lowers that of every other view (bridge version 7). The fork finds K from those maxima, and K is 1 in the product (section 4.2).
 - The scan of C-0012 section 3, and the host's walk (section 5.5), count the current protection only. The maximum is a measure: the pages of the image regions that no image has taken keep a maximum that allows writing and executing, and no page of any other region may.
 
-These rules change what C-0006 section 3 steps 4 and 7 (ranges that hold no native code "may be replaced by ordinary memory"), C-0005 section 3 and C-0012 section 3 say, which recelilious settles in a commit of its own (the wording is proposed in C-0006 1.3, C-0005 1.4 and C-0012 1.1, and is not accepted yet). The code and this document follow the decision.
+These rules changed what C-0006 section 3 steps 4 and 7 (ranges that hold no native code "may be replaced by ordinary memory"), C-0005 section 3 and C-0012 section 3 said. recelilious accepted the new wording on 2026-12-10, in C-0006 1.3, C-0005 1.4 and C-0012 1.1 ([#90](https://github.com/recelilious/Paneport/pull/90)). The code and this document follow the decision and that wording.
 
 C1, the probe of signed code carriers, is not part of this build. `pp_test_jit_layout_probe` keeps its detail encoding, because an export never changes meaning (C-0005 section 1): P1 to P3 report the `kern_return_t`, the signal or the value, and no step.
 

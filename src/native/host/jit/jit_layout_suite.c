@@ -66,7 +66,7 @@ typedef struct replaced_t {
 // What the probes remember between two runs: a process-wide singleton (C-0010 section 3) that
 // only the probe that holds s_busy touches.
 static struct {
-    bool ran[PP_JIT_SUITE_Z + 1U];
+    bool ran[PP_JIT_SUITE_LAST + 1U];
     bool rung_passed[RUNG_COUNT];
     uint32_t replaced_count;
     replaced_t replaced[PP_SUITE_MAX_REPLACED];
@@ -631,6 +631,145 @@ static void probe_u2(suite_t *suite) {
     }
 }
 
+// --- U3: the calls of layout D2 on the top pages of U ------------------------------------------
+
+// The pages of the set of U3: the data half below and the code half above, and above them the
+// last page of the region, which is the set's neighbour after it and still runs code. The page
+// below the set is its other neighbour.
+#define PP_SUITE_U3_PAGES 8U
+#define PP_SUITE_U3_VALUE 0x6300U
+
+// The part of a set that starts at page first and has the given number of pages.
+static pageset_t part_of(const suite_t *suite, const pageset_t *set, uint32_t first,
+                         uint32_t pages) {
+    pageset_t part = *set;
+    const uint64_t shift = (uint64_t)first * suite->page;
+    part.offset += shift;
+    part.exec += shift;
+    part.write += shift;
+    part.span = (uint64_t)pages * suite->page;
+    part.pages = pages;
+    return part;
+}
+
+// The current and maximum protection of the set's first page must be the given ones.
+static bool do_check_protection(suite_t *suite, const pageset_t *set, int32_t expected_current,
+                                int32_t expected_maximum) {
+    suite->step++;
+    int32_t current = 0;
+    int32_t maximum = 0;
+    if (!read_protection(set->exec, &current, &maximum)) {
+        return fail_protection(suite, 0, 0);
+    }
+    if (current != expected_current || maximum != expected_maximum) {
+        return fail_protection(suite, current, maximum);
+    }
+    return true;
+}
+
+// A routine in each page of the set is written through the alias and runs from the view.
+static bool do_run_routines(suite_t *suite, const pageset_t *set, uint32_t value) {
+    suite->step++;
+    for (uint32_t index = 0U; index < set->pages; index++) {
+        const uint64_t shift = (uint64_t)index * suite->page;
+        clear_window();
+        if (!check_returned(suite,
+                            pp_jit_probe_page(set->write + shift, set->exec + shift, value + index),
+                            value + index)) {
+            return false;
+        }
+    }
+    return true;
+}
+
+// A call that the system must refuse: the current protection of the set, raised to protection,
+// which the maximum that the pages have does not allow.
+static bool do_vm_protect_refused(suite_t *suite, const pageset_t *set, int protection) {
+    suite->step++;
+    const kern_return_t result = vm_protect(mach_task_self(), (vm_address_t)set->exec,
+                                            (vm_size_t)set->span, FALSE, protection);
+    if (result == KERN_SUCCESS) {
+        put(suite, "step %u wrong (the maximum let the pages become writable)", suite->step);
+        return false;
+    }
+    return true;
+}
+
+// The data half: the current protection to read and write, then the maximum, which the fork
+// does for each run of an image's data, and a store and a load.
+static bool u3_make_data(suite_t *suite, const pageset_t *data) {
+    if (!do_vm_protect(suite, data->exec, data->span, false, VM_PROT_READ | VM_PROT_WRITE) ||
+        !do_vm_protect(suite, data->exec, data->span, true, VM_PROT_READ | VM_PROT_WRITE) ||
+        !do_check_protection(suite, data, VM_PROT_READ | VM_PROT_WRITE,
+                             VM_PROT_READ | VM_PROT_WRITE) ||
+        !do_store_load(suite, data)) {
+        return false;
+    }
+    return true;
+}
+
+// The code half: the maximum to read and execute, which the fork does for each run of native
+// code, routines through the alias that run from the view, and a refusal to make it writable.
+static bool u3_make_code(suite_t *suite, const pageset_t *code) {
+    if (!do_vm_protect(suite, code->exec, code->span, true, VM_PROT_READ | VM_PROT_EXECUTE) ||
+        !do_check_protection(suite, code, VM_PROT_READ | VM_PROT_EXECUTE,
+                             VM_PROT_READ | VM_PROT_EXECUTE) ||
+        !do_run_routines(suite, code, PP_SUITE_U3_VALUE) ||
+        !do_vm_protect_refused(suite, code, VM_PROT_READ | VM_PROT_WRITE)) {
+        return false;
+    }
+    return true;
+}
+
+// What an image's release and its slot's reuse do to the data half: the pages become inaccessible,
+// and then readable and writable again, with the maximum asked for again, as the fork does.
+static bool u3_reuse_data(suite_t *suite, const pageset_t *data) {
+    if (!do_vm_protect(suite, data->exec, data->span, false, VM_PROT_NONE) ||
+        !do_check_protection(suite, data, VM_PROT_NONE, VM_PROT_READ | VM_PROT_WRITE) ||
+        !do_vm_protect(suite, data->exec, data->span, false, VM_PROT_READ | VM_PROT_WRITE) ||
+        !do_vm_protect(suite, data->exec, data->span, true, VM_PROT_READ | VM_PROT_WRITE) ||
+        !do_store_load(suite, data)) {
+        return false;
+    }
+    return true;
+}
+
+static bool u3_steps(suite_t *suite, const pageset_t *set) {
+    const pageset_t data = part_of(suite, set, 0U, PP_SUITE_U3_PAGES / 2U);
+    const pageset_t code = part_of(suite, set, PP_SUITE_U3_PAGES / 2U, PP_SUITE_U3_PAGES / 2U);
+    if (!u3_make_data(suite, &data) || !u3_make_code(suite, &code) ||
+        !u3_reuse_data(suite, &data) || !do_run_routines(suite, &code, PP_SUITE_U3_VALUE + 0x80U) ||
+        !do_neighbours(suite, set)) {
+        return false;
+    }
+    return true;
+}
+
+// U3: the calls of layout D2 (docs/design/runtime-ios.md section 5.5) on the top eight pages of U,
+// whose view keeps the debugger's maximum as the image region's does in the product's pool, and at
+// the top of a region, where the fork's allocator takes its first slots. The four pages below play
+// the data of an image and the four above its code. The steps are:
+//   1 to 4   data: the current protection to read and write, then the maximum, which reads back as
+//            read-write, and a store and a load through the view;
+//   5 to 8   code: the maximum to read and execute, which reads back so, a routine in each page,
+//            written through the alias and run from the view, and a call that raises the current
+//            protection to read and write, which the maximum must refuse;
+//   9 to 13  the data again, as the release of a slot and its reuse do: none, read back, read and
+//            write, the maximum again, and a store and a load;
+//   14 to 16 the code's routines again, and the neighbours before and after the set.
+static void probe_u3(suite_t *suite) {
+    const uint32_t region = u_index(suite);
+    const uint64_t room = region < suite->count ? suite->regions[region].size : 0U;
+    const uint64_t taken = ((uint64_t)PP_SUITE_U3_PAGES + 1U) * suite->page;
+    pageset_t set;
+    if (!fit_set(suite, region, room > taken ? room - taken : 0U, PP_SUITE_U3_PAGES, true, &set)) {
+        return;
+    }
+    if (u3_steps(suite, &set)) {
+        put(suite, "PASS");
+    }
+}
+
 // --- P2b: a second mapping of a prepared page ----------------------------------------------------
 
 // Steps 4 and 5: the control from the original view page, then the same routine from the second
@@ -895,11 +1034,13 @@ static void probe_a0(suite_t *suite) {
     }
     put(suite,
         "exec %llu pool %llu images %llu shared %llu other %llu wx %llu pool_max_writable "
-        "%llu; other runs:",
+        "%llu pool_kept_max_writable %llu pool_kept_data_max_exec %llu; other runs:",
         (unsigned long long)map.exec_pages, (unsigned long long)map.exec_pages_pool,
         (unsigned long long)map.exec_pages_images, (unsigned long long)map.exec_pages_shared,
         (unsigned long long)map.exec_pages_other, (unsigned long long)map.wx_pages,
-        (unsigned long long)map.pool_max_writable_pages);
+        (unsigned long long)map.pool_max_writable_pages,
+        (unsigned long long)map.pool_kept_max_writable_pages,
+        (unsigned long long)map.pool_kept_data_max_exec_pages);
     if (map.other_runs == 0U) {
         put(suite, " none");
     }
@@ -1002,7 +1143,7 @@ typedef struct probe_t {
     uint32_t needs;
 } probe_t;
 
-static const probe_t k_probes[PP_JIT_SUITE_Z + 1U] = {
+static const probe_t k_probes[PP_JIT_SUITE_LAST + 1U] = {
     [PP_JIT_SUITE_E0] = {probe_e0, NEEDS_DIAGNOSTIC},
     [PP_JIT_SUITE_E1] = {probe_e1, NEEDS_SUITE_PLAN},
     [PP_JIT_SUITE_E2] = {probe_e2, NEEDS_DIAGNOSTIC},
@@ -1023,13 +1164,14 @@ static const probe_t k_probes[PP_JIT_SUITE_Z + 1U] = {
     [PP_JIT_SUITE_S3] = {probe_s3, NEEDS_DIAGNOSTIC},
     [PP_JIT_SUITE_S4] = {probe_s4, NEEDS_DIAGNOSTIC},
     [PP_JIT_SUITE_Z] = {probe_z, NEEDS_ANY},
+    [PP_JIT_SUITE_U3] = {probe_u3, NEEDS_SUITE_PLAN},
 };
 
 // Says why the probe does not fit the plan, or returns false when it does.
 static bool plan_refuses(suite_t *suite, uint32_t needs) {
     const uint32_t plan = suite->diagnostics.plan;
-    if (needs == NEEDS_DIAGNOSTIC && plan == PP_JIT_PLAN_PRODUCT) {
-        put(suite, "not run: this launch kept the product plan");
+    if (needs == NEEDS_DIAGNOSTIC && !pp_jit_plan_is_diagnostic(plan)) {
+        put(suite, "not run: this launch kept a product plan");
         return true;
     }
     if (needs == NEEDS_SUITE_PLAN && plan != PP_JIT_PLAN_SUITE) {
@@ -1063,9 +1205,9 @@ static void run_probe(suite_t *suite, uint32_t probe) {
 }
 
 pp_status_t pp_jit_layout_suite(uint32_t probe, char *text, size_t size) {
-    if (probe < PP_JIT_SUITE_E0 || probe > PP_JIT_SUITE_Z || text == NULL || size == 0U) {
+    if (probe < PP_JIT_SUITE_E0 || probe > PP_JIT_SUITE_LAST || text == NULL || size == 0U) {
         return pp_error_set(PP_E_INVALID_ARGUMENT,
-                            "A layout suite probe needs a probe from 1 to 20 and a text.");
+                            "A layout suite probe needs a probe from 1 to 21 and a text.");
     }
     if (atomic_flag_test_and_set(&s_busy)) {
         return pp_error_set(PP_E_BUSY, "A layout suite probe is running.");

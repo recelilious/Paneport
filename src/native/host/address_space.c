@@ -135,18 +135,23 @@ static uint64_t images_overlap(uint64_t start, uint64_t end) {
     return covered < size ? covered : size;
 }
 
-// The bytes of a range that the execute views of the JIT code pool cover.
-static uint64_t pool_overlap(uint64_t start, uint64_t end) {
-    // The registry's own capacity: a diagnostic plan registers more regions than a session's.
-    pp_jit_pool_region_t regions[PP_JIT_REGISTRY_REGIONS];
-    uint32_t count = 0U;
-    pp_jit_pool_copy(regions, PP_JIT_REGISTRY_REGIONS, &count);
-    uint64_t covered = 0U;
-    for (uint32_t index = 0U; index < count && index < PP_JIT_REGISTRY_REGIONS; index++) {
-        covered += overlap(start, end, regions[index].exec_address,
-                           regions[index].exec_address + regions[index].size);
+// The bytes of a range that the execute views of the JIT code pool cover, and the bytes of those
+// that lie in a view that keeps the debugger's maximum protection (an image region's).
+typedef struct pool_bytes_t {
+    uint64_t pool;
+    uint64_t kept;
+} pool_bytes_t;
+
+static pool_bytes_t pool_overlap(const pp_jit_pool_region_t *regions, uint32_t count,
+                                 uint64_t start, uint64_t end) {
+    pool_bytes_t bytes = {0U, 0U};
+    for (uint32_t index = 0U; index < count; index++) {
+        const uint64_t covered = overlap(start, end, regions[index].exec_address,
+                                         regions[index].exec_address + regions[index].size);
+        bytes.pool += covered;
+        bytes.kept += regions[index].view_max_kept ? covered : 0U;
     }
-    return covered;
+    return bytes;
 }
 
 // Counts the executable pages of one region by where they lie. pool is how many bytes of the
@@ -189,7 +194,8 @@ static void count_executable(pp_address_map_t *map, uint64_t start, uint64_t siz
 
 void pp_address_map_add_tagged_region(pp_address_map_t *map, uint64_t start, uint64_t size,
                                       bool shared, int protection, int max_protection,
-                                      uint64_t pool, uint64_t page_size, uint32_t user_tag) {
+                                      uint64_t pool, uint64_t kept, uint64_t page_size,
+                                      uint32_t user_tag) {
     const bool writable = ((unsigned)protection & (unsigned)VM_PROT_WRITE) != 0U;
     const bool executable = ((unsigned)protection & (unsigned)VM_PROT_EXECUTE) != 0U;
     if (executable) {
@@ -197,8 +203,9 @@ void pp_address_map_add_tagged_region(pp_address_map_t *map, uint64_t start, uin
                          user_tag);
     }
     // C-0006 section 3 step 4: no mapping is writable and executable at once. The walk counts these
-    // pages wherever they lie, the pool's execute views included, because it is the only check
-    // that does not take the fork's word for it.
+    // pages by their current protection, wherever they lie, the pool's execute views included,
+    // because it is the only check that does not take the fork's word for it. The maximum
+    // protection is no part of the rule (C-0012 section 3).
     if (writable && executable) {
         map->wx_pages += size / page_size;
         if (map->first_wx_size == 0U) {
@@ -206,21 +213,32 @@ void pp_address_map_add_tagged_region(pp_address_map_t *map, uint64_t start, uin
             map->first_wx_size = size;
         }
     }
-    // The pool's execute views have their maximum protection lowered (jit_map.c), so that
-    // nothing can make them writable later. An executable page of a view that kept the write
-    // bit in its maximum is not what the pool maps. The pages that are not executable are
-    // not counted: the fork replaces the data pages of an image in the pool with ordinary
-    // memory, readable and writable, whose maximum allows everything, and they are no code.
+    // The execute views of the pool's regions of generated code have their maximum protection
+    // lowered (jit_map.c), and the fork lowers that of the image regions' pages as it gives them
+    // to an image, so that nothing can make a page that runs code writable later. What this
+    // counts is the executable pages that still have the write bit in their maximum, and the
+    // part of them that lies in a view that keeps the debugger's maximum: the pages of the image
+    // regions that no image has taken. A harness compares the two, and the difference, which is
+    // the pages of a view that should have lost its maximum, must be none. It is a measure, no
+    // failure by itself, as the current protection is what C-0012 section 3 counts.
     if (executable && ((unsigned)max_protection & (unsigned)VM_PROT_WRITE) != 0U) {
         map->pool_max_writable_pages += pool / page_size;
+        map->pool_kept_max_writable_pages += kept / page_size;
+    }
+    // The data pages of an image in an image region are read-write in place, not executable,
+    // and the fork lowers their maximum to read-write as well, so that they never run code again.
+    // A page that is not executable now and whose maximum still allows it is one that the system
+    // refused to lower, or that nobody did.
+    if (!executable && ((unsigned)max_protection & (unsigned)VM_PROT_EXECUTE) != 0U) {
+        map->pool_kept_data_max_exec_pages += kept / page_size;
     }
 }
 
 void pp_address_map_add_region(pp_address_map_t *map, uint64_t start, uint64_t size, bool shared,
-                               int protection, int max_protection, uint64_t pool,
+                               int protection, int max_protection, uint64_t pool, uint64_t kept,
                                uint64_t page_size) {
     pp_address_map_add_tagged_region(map, start, size, shared, protection, max_protection, pool,
-                                     page_size, 0U);
+                                     kept, page_size, 0U);
 }
 
 // Counts the free addresses between the end of the last region and the start of this one.
@@ -332,6 +350,13 @@ bool pp_address_map_walk(uint64_t limit, bool log_regions, pp_address_map_t *map
     }
     const uint64_t free_limit = limit != 0U ? limit : map->max_address;
     const uint64_t page_size = (uint64_t)getpagesize();
+    // The pool's views, copied once: the caller walks when the session is quiet, so they do not
+    // change. The registry's own capacity: a diagnostic plan registers more regions than a
+    // session's.
+    pp_jit_pool_region_t pool_regions[PP_JIT_REGISTRY_REGIONS];
+    uint32_t pool_count = 0U;
+    pp_jit_pool_copy(pool_regions, PP_JIT_REGISTRY_REGIONS, &pool_count);
+    pool_count = pool_count < PP_JIT_REGISTRY_REGIONS ? pool_count : PP_JIT_REGISTRY_REGIONS;
     run_t run = {0U, 0U, VM_PROT_NONE, false};
     uint64_t last_end = 0U;
     vm_address_t address = 0U;
@@ -353,11 +378,12 @@ bool pp_address_map_walk(uint64_t limit, bool log_regions, pp_address_map_t *map
         const bool shared = depth != 0U;
         map->regions++;
         count_free(map, last_end, start, free_limit);
-        // The bytes in the pool's execute views matter only for an executable region.
-        const bool executable = ((unsigned)info.protection & (unsigned)VM_PROT_EXECUTE) != 0U;
-        const uint64_t pool = executable ? pool_overlap(start, start + (uint64_t)size) : 0U;
+        // The bytes in the pool's execute views, and in the view that keeps its maximum, for every
+        // region: the pages of that view that are not executable are the data of an image.
+        const pool_bytes_t pool =
+            pool_overlap(pool_regions, pool_count, start, start + (uint64_t)size);
         pp_address_map_add_tagged_region(map, start, (uint64_t)size, shared, (int)info.protection,
-                                         (int)info.max_protection, pool, page_size,
+                                         (int)info.max_protection, pool.pool, pool.kept, page_size,
                                          (uint32_t)info.user_tag);
         if (log_regions) {
             extend_run(&run, start, (uint64_t)size, info.protection, shared);
@@ -373,13 +399,16 @@ bool pp_address_map_walk(uint64_t limit, bool log_regions, pp_address_map_t *map
         log_map_line(
             "address map: max_address %llx highest_end %llx regions %llu "
             "free_below_limit %llu largest_free %llu exec_pages %llu pool %llu "
-            "images %llu shared %llu other %llu wx %llu pool_max_writable %llu",
+            "images %llu shared %llu other %llu wx %llu pool_max_writable %llu "
+            "pool_kept_max_writable %llu pool_kept_data_max_exec %llu",
             (unsigned long long)map->max_address, (unsigned long long)map->highest_end,
             (unsigned long long)map->regions, (unsigned long long)map->free_below_limit,
             (unsigned long long)map->largest_free_below_limit, (unsigned long long)map->exec_pages,
             (unsigned long long)map->exec_pages_pool, (unsigned long long)map->exec_pages_images,
             (unsigned long long)map->exec_pages_shared, (unsigned long long)map->exec_pages_other,
-            (unsigned long long)map->wx_pages, (unsigned long long)map->pool_max_writable_pages);
+            (unsigned long long)map->wx_pages, (unsigned long long)map->pool_max_writable_pages,
+            (unsigned long long)map->pool_kept_max_writable_pages,
+            (unsigned long long)map->pool_kept_data_max_exec_pages);
     }
     return true;
 }

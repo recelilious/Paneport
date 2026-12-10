@@ -12,9 +12,10 @@
 // 16 MiB and 4 MiB in, which avoids the pages of the verification probe, and its neighbours are
 // the page before the set and the page after it; the neighbours must keep running code while
 // the set is changed. L is the last region and U the one before it, the one whose view keeps the
-// debugger's maximum protection under the suite plan. A probe that the plan or the pool does not
-// fit answers "not run: <reason>". Every probe that changes the pool marks its set, so that A1,
-// which runs every page, leaves it out.
+// debugger's maximum protection under the suite plan. U3 takes the eight pages at the top of U
+// instead of a set. A probe that the plan or the pool does not fit answers "not run: <reason>".
+// Every probe that changes the pool marks its set, so that A1, which runs every page, leaves it
+// out.
 //
 // The text never starts with the probe's id: the page that shows it writes the id first.
 
@@ -47,6 +48,10 @@
 #define PP_JIT_SUITE_S3 18U
 #define PP_JIT_SUITE_S4 19U
 #define PP_JIT_SUITE_Z 20U
+#define PP_JIT_SUITE_U3 21U
+
+// The number of the last probe: every table and bound of the suite goes by it.
+#define PP_JIT_SUITE_LAST PP_JIT_SUITE_U3
 
 // Runs a probe and writes its text, NUL-terminated and cut to size, into text: one line, or one
 // line per region for E0, separated by line feeds. Returns PP_OK, also when the probe did not

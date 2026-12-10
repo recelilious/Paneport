@@ -486,9 +486,9 @@ PP_EXPORT pp_status_t pp_test_jit_set_layout_plan(uint32_t plan) {
     if (status != PP_OK) {
         return status;
     }
-    if (plan > PP_TEST_JIT_PLAN_SMALL) {
+    if (plan > PP_TEST_JIT_PLAN_IMAGES2) {
         return pp_error_set(PP_E_INVALID_ARGUMENT,
-                            "pp_test_jit_set_layout_plan takes a plan from 0 to 2.");
+                            "pp_test_jit_set_layout_plan takes a plan from 0 to 3.");
     }
     if (!pp_jit_provider_set_plan(plan)) {
         return pp_error_set(PP_E_JIT_STATE,

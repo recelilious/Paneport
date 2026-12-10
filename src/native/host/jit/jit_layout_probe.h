@@ -7,8 +7,9 @@
 // simulated broker can answer. Each probe tries one design on the last region of the pool and
 // runs the verification probe's routine there:
 //
-// - replace (P1, the design in use): a range in the middle of the region is replaced by
-//   ordinary memory with a fixed mapping, and the pages before and after it must still run.
+// - replace (P1, the design that a device refused, section 5.4): a range in the middle of the
+//   region is replaced by ordinary memory with a fixed mapping, and the pages before and after
+//   it must still run.
 // - remap (P2): one prepared page is mapped a second time at another address, readable and
 //   executable, and must run there. Code would then cost the pool its own size only.
 // - protect (P3): a prepared page is made writable, written, made executable again, and must

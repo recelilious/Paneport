@@ -71,9 +71,13 @@ bool pp_jit_map_has_protection(uint64_t address, uint64_t size, int expected, bo
     return walk(address, size, has_expected, &check);
 }
 
+// The scan of C-0012 section 3 counts the current protection only: a page whose maximum still
+// allows writing and executing at once is no violation until the page is both (docs/design/
+// runtime-ios.md section 5.4), and the pages of the image regions keep that maximum until the
+// fork lowers it for each page that it gives to an image.
 static bool never_writable_executable(const vm_region_basic_info_data_64_t *info, void *argument) {
     (void)argument;
-    if (writable_executable(info->protection) || writable_executable(info->max_protection)) {
+    if (writable_executable(info->protection)) {
         return false;
     }
     return true;
@@ -159,8 +163,10 @@ pp_jit_failure_t pp_jit_map_alias(uint64_t exec_address, uint64_t size, bool low
         return PP_JIT_FAILURE_MAPPING;
     }
     result->write_address = (uint64_t)alias;
+    // Every maximum that the caller asked to lower is lowered: the alias's always, and the view's
+    // when lower_view is set.
     result->maxima_lowered = false;
-    if (alias_lowered && view_lowered) {
+    if (alias_lowered && (view_lowered || !lower_view)) {
         result->maxima_lowered = true;
     }
     return PP_JIT_FAILURE_NONE;

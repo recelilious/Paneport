@@ -51,16 +51,21 @@ static bool starts_with(const char *text, const char *prefix) {
     return strncmp(text, prefix, strlen(prefix)) == 0;
 }
 
-static void product_plan_keeps_the_maxima(void) {
+static void product_plan_keeps_the_image_region(void) {
     make_ready_pool(PP_TEST_JIT_PLAN_PRODUCT);
     PP_CHECK_EQUAL(pp_jit_provider_plan(), PP_JIT_PLAN_PRODUCT);
     pp_jit_pool_region_t regions[PP_JIT_REGISTRY_REGIONS];
     uint32_t count = 0U;
     pp_jit_pool_copy(regions, PP_JIT_REGISTRY_REGIONS, &count);
     PP_CHECK_EQUAL(count, 4U);
+    // The views of the regions of generated code lose their maximum, and the view of the image
+    // region, the last one, keeps it, for the fork to lower page by page.
     for (uint32_t index = 0U; index < count; index++) {
         PP_CHECK(pp_jit_map_has_protection(regions[index].exec_address, regions[index].size,
-                                           PP_JIT_EXEC_PROTECTION, true));
+                                           PP_JIT_EXEC_PROTECTION, false));
+        PP_CHECK_EQUAL(pp_jit_map_has_protection(regions[index].exec_address, regions[index].size,
+                                                 PP_JIT_EXEC_PROTECTION, true),
+                       index != 3U);
     }
     pp_jit_diagnostics_t diagnostics;
     pp_jit_provider_diagnostics(&diagnostics);
@@ -148,6 +153,9 @@ static void suite_plan_answers_every_probe(void) {
     for (uint32_t probe = PP_TEST_JIT_SUITE_B1; probe <= PP_TEST_JIT_SUITE_P2B; probe++) {
         (void)run_probe(probe, text);
     }
+    // U3 is the probe of layout D2: on the simulated broker's memory, which has the maximum that
+    // the calls need, every step of it passes.
+    PP_CHECK_TEXT(run_probe(PP_TEST_JIT_SUITE_U3, text), "PASS");
     PP_CHECK_TEXT(run_probe(PP_TEST_JIT_SUITE_Z, text), "PASS in 4 regions");
     PP_CHECK_EQUAL(pp_shutdown(), PP_OK);
 }
@@ -158,10 +166,30 @@ static void session_refuses_a_diagnostic_launch(void) {
     PP_CHECK_EQUAL(pp_shutdown(), PP_OK);
 }
 
+// The plan with two image regions is the product's pool, which the harness uses for the cases
+// whose images need two regions: no diagnostic runs on it, and a session is not refused for it
+// (with no configuration, the start reaches the check of the configuration, which a diagnostic
+// plan never does).
+static void images2_plan_is_not_diagnostic(void) {
+    PP_CHECK(!pp_jit_plan_is_diagnostic(PP_JIT_PLAN_PRODUCT));
+    PP_CHECK(!pp_jit_plan_is_diagnostic(PP_JIT_PLAN_IMAGES2));
+    PP_CHECK(pp_jit_plan_is_diagnostic(PP_JIT_PLAN_SUITE));
+    PP_CHECK(pp_jit_plan_is_diagnostic(PP_JIT_PLAN_SMALL));
+    make_ready_pool(PP_TEST_JIT_PLAN_IMAGES2);
+    PP_CHECK_EQUAL(pp_jit_provider_plan(), PP_JIT_PLAN_IMAGES2);
+    pp_jit_diagnostics_t diagnostics;
+    pp_jit_provider_diagnostics(&diagnostics);
+    PP_CHECK_EQUAL(diagnostics.count, 0U);
+    char text[TEXT_SIZE];
+    PP_CHECK(starts_with(run_probe(PP_TEST_JIT_SUITE_E0, text), "not run:"));
+    PP_CHECK_EQUAL(pp_session_start(NULL), PP_E_INVALID_ARGUMENT);
+    PP_CHECK_EQUAL(pp_shutdown(), PP_OK);
+}
+
 static void plan_is_checked_and_fixed(void) {
     pp_start_host(NULL);
     pp_jit_set_limit_mib(8192U);
-    PP_CHECK_EQUAL(pp_test_jit_set_layout_plan(3U), PP_E_INVALID_ARGUMENT);
+    PP_CHECK_EQUAL(pp_test_jit_set_layout_plan(4U), PP_E_INVALID_ARGUMENT);
     PP_CHECK_EQUAL(pp_test_jit_set_layout_plan(PP_TEST_JIT_PLAN_SUITE), PP_OK);
     PP_CHECK_EQUAL(pp_jit_provider_plan(), PP_JIT_PLAN_SUITE);
     PP_CHECK_EQUAL(pp_jit_set_enabler_opened(1U), PP_OK);
@@ -179,7 +207,7 @@ static void probes_are_checked(void) {
     PP_CHECK_EQUAL(pp_test_jit_layout_suite(PP_TEST_JIT_SUITE_A1, text, TEXT_SIZE),
                    PP_E_JIT_NOT_READY);
     PP_CHECK_EQUAL(pp_test_jit_layout_suite(0U, text, TEXT_SIZE), PP_E_INVALID_ARGUMENT);
-    PP_CHECK_EQUAL(pp_test_jit_layout_suite(21U, text, TEXT_SIZE), PP_E_INVALID_ARGUMENT);
+    PP_CHECK_EQUAL(pp_test_jit_layout_suite(22U, text, TEXT_SIZE), PP_E_INVALID_ARGUMENT);
     PP_CHECK_EQUAL(pp_test_jit_layout_suite(PP_TEST_JIT_SUITE_A1, NULL, TEXT_SIZE),
                    PP_E_INVALID_ARGUMENT);
     PP_CHECK_EQUAL(pp_test_jit_layout_suite(PP_TEST_JIT_SUITE_A1, text, 63U),
@@ -243,10 +271,11 @@ static void helpers_report_a_fault(void) {
 
 int main(int argc, char **argv) {
     static const pp_test_case_t cases[] = {
-        {"product_plan_keeps_the_maxima", product_plan_keeps_the_maxima},
+        {"product_plan_keeps_the_image_region", product_plan_keeps_the_image_region},
         {"small_plan_reaches_ready", small_plan_reaches_ready},
         {"suite_plan_answers_every_probe", suite_plan_answers_every_probe},
         {"session_refuses_a_diagnostic_launch", session_refuses_a_diagnostic_launch},
+        {"images2_plan_is_not_diagnostic", images2_plan_is_not_diagnostic},
         {"plan_is_checked_and_fixed", plan_is_checked_and_fixed},
         {"probes_are_checked", probes_are_checked},
         {"helpers_report_a_fault", helpers_report_a_fault},

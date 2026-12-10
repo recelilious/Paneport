@@ -55,14 +55,21 @@ void pp_jit_provider_plant_status(const pp_jit_status_t *status);
 
 // The layout plans of the device test flavor (docs/design/jit.md section 6): which pool the
 // request builds. The plan is chosen before the pool is requested and stays for the launch.
-// PP_JIT_PLAN_PRODUCT is the product's pool. PP_JIT_PLAN_SUITE is the standard pool in which
-// the region before the last one, U, keeps its view's maximum protection, so that the layout
-// suite can ask what a vm_protect does to it. PP_JIT_PLAN_SMALL is 3 regions of 128 MiB, 32 of
-// 1 MiB and 8 of 64 KiB, in that order, for the question of how many regions the system
-// takes. A session refuses to start under any plan but the product's.
+// PP_JIT_PLAN_PRODUCT is the product's pool, whose last region, the image region of layout D2,
+// keeps its view's maximum protection as the debugger gave it, and whose other regions lose it.
+// PP_JIT_PLAN_IMAGES2 is the same pool with two image regions, the last two, for the harness's
+// cases whose images add up to more than one region holds; a pool of two regions keeps one, since
+// a region of generated code must remain. PP_JIT_PLAN_SUITE is the standard pool in which the
+// region before the last one, U, keeps it instead and the last one, L, is lowered like a region
+// of generated code, so that the layout suite can ask what a vm_protect does to each.
+// PP_JIT_PLAN_SMALL is 3 regions of 128 MiB, 32 of 1 MiB and 8 of 64 KiB, in that order, for the
+// question of how many regions the system takes; it keeps no view's maximum, since no region of
+// it could hold an image. The product's plans are the first and the last of those; a session
+// refuses to start under the other two, which are diagnostic (pp_jit_plan_is_diagnostic).
 #define PP_JIT_PLAN_PRODUCT 0U
 #define PP_JIT_PLAN_SUITE 1U
 #define PP_JIT_PLAN_SMALL 2U
+#define PP_JIT_PLAN_IMAGES2 3U
 
 // The regions of PP_JIT_PLAN_SMALL, and the size of the pool that they add up to (416.5 MiB,
 // rounded up).
@@ -93,7 +100,7 @@ typedef struct pp_jit_region_diagnostics_t {
     int32_t view_lowering;   // The same for the view; -1 when it was not lowered.
     uint64_t tail_address;   // The 1 MiB mapped after the region, or 0.
     int32_t tail_result;     // The kern_return_t of that vm_map.
-    bool view_kept;          // The region is U: its view's maximum was left as the debugger had it.
+    bool view_kept;          // The view kept the debugger's maximum: U, or an image region.
 } pp_jit_region_diagnostics_t;
 
 // Everything that a diagnostic plan recorded.
@@ -109,9 +116,15 @@ typedef struct pp_jit_diagnostics_t {
     uint64_t e1_size;
 } pp_jit_diagnostics_t;
 
-// Test builds only: chooses the plan, which must be one of the three above. Returns false for
+// Test builds only: chooses the plan, which must be one of the four above. Returns false for
 // another plan, and once a pool was requested. Any thread.
 bool pp_jit_provider_set_plan(uint32_t plan);
+
+// Test builds only: whether a plan lays the pool out for the layout suite, which maps a tail
+// after each region, predicts the addresses of the commands and replaces pages of the pool, and
+// under which no session starts: the suite's plan and the small plan. The product's plans, and
+// the one that keeps two image regions, are not diagnostic. Any thread.
+bool pp_jit_plan_is_diagnostic(uint32_t plan);
 
 // Test builds only: returns the plan; PP_JIT_PLAN_PRODUCT until one is set. Any thread.
 uint32_t pp_jit_provider_plan(void);

@@ -27,7 +27,7 @@ internal sealed class JitLayoutSuite
     private static readonly (string Id, uint Probe)[] s_standardPlanProbes =
     [
         ("E0", 1), ("E1", 2), ("E2", 3), ("A0", 4), ("A1", 5), ("B1", 6), ("B2", 7), ("B3", 8), ("B4", 9),
-        ("B5", 10), ("B6", 11), ("B7", 12), ("U1", 13), ("U2", 14), ("P2b", 15), ("Z", 20),
+        ("B5", 10), ("B6", 11), ("B7", 12), ("U1", 13), ("U2", 14), ("U3", 21), ("P2b", 15), ("Z", 20),
     ];
 
     private static readonly (string Id, uint Probe)[] s_smallPlanProbes =

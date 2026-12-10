@@ -478,10 +478,14 @@ PP_EXPORT pp_status_t pp_test_jit_self_test(uint32_t *outcome, int64_t *detail, 
 #define PP_TEST_JIT_PLAN_PRODUCT 0U
 #define PP_TEST_JIT_PLAN_SUITE 1U
 #define PP_TEST_JIT_PLAN_SMALL 2U
+#define PP_TEST_JIT_PLAN_IMAGES2 3U
 
 /**
  * Chooses how the next JIT pool request lays the pool out, for the layout suite of the device
- * test flavor. PP_TEST_JIT_PLAN_PRODUCT, the default, is the product's pool.
+ * test flavor and for the harness. PP_TEST_JIT_PLAN_PRODUCT, the default, is the product's pool.
+ * PP_TEST_JIT_PLAN_IMAGES2 is the product's pool with two regions kept for images instead of
+ * one, for the cases whose images do not fit one region (a pool of two regions keeps one, since
+ * a region of generated code must remain), and a session starts under it.
  * PP_TEST_JIT_PLAN_SUITE asks for the standard pool, in which the region before the last one
  * keeps its view's maximum protection, and has the host replace some pages of the last region
  * once the pool is complete. PP_TEST_JIT_PLAN_SMALL asks for 43 regions of 128 MiB, 1 MiB and
@@ -518,6 +522,7 @@ PP_EXPORT pp_status_t pp_test_jit_set_layout_plan(uint32_t plan);
 #define PP_TEST_JIT_SUITE_S3 18U
 #define PP_TEST_JIT_SUITE_S4 19U
 #define PP_TEST_JIT_SUITE_Z 20U
+#define PP_TEST_JIT_SUITE_U3 21U
 
 /**
  * Runs one probe of the layout suite on the ready JIT code pool, for the device test flavor,
@@ -525,7 +530,8 @@ PP_EXPORT pp_status_t pp_test_jit_set_layout_plan(uint32_t plan);
  * attached (addresses, remap protections, command times, tails, and a replacement of pages
  * that only maps); A0 and A1 the executable pages outside the pool and a routine on every
  * page; B1 to B7, U1 and U2 and P2B the ways to replace or remap pages next to code that must
- * keep running; S1 to S4 the small regions; Z the pool's self-test. A probe runs once per
+ * keep running; U3 the calls of layout D2 on the top pages of the region that keeps its view's
+ * maximum; S1 to S4 the small regions; Z the pool's self-test. A probe runs once per
  * launch. One that the plan or the pool does not fit, or that already ran, answers "not run:
  * <reason>" with PP_OK. The text is one line, or one line per region for E0, and never starts
  * with the probe's id. The probes change the pool for good, so a launch that runs them starts

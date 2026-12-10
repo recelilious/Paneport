@@ -298,6 +298,7 @@ typedef struct seen_t {
     bool session;
     bool pool_mib;
     bool pool_check;
+    bool pool_image_regions;
     bool display;
     bool resize;
     bool image;
@@ -588,8 +589,9 @@ static bool read_boolean(reader_t *reader, bool *value) {
     return true;
 }
 
-// Reads a member of pool mode or of memory, when name is one: pool_mib, pool_check, memory or
-// memory_tier. Returns whether it was one; a failure shows in reader->failed.
+// Reads a member of pool mode or of memory, when name is one: pool_mib, pool_check,
+// pool_image_regions, memory or memory_tier. Returns whether it was one; a failure shows in
+// reader->failed.
 static bool read_pool_member(reader_t *reader, const char *name, pp_case_t *result, seen_t *seen) {
     long number = 0;
     if (strcmp(name, "pool_mib") == 0) {
@@ -601,6 +603,12 @@ static bool read_pool_member(reader_t *reader, const char *name, pp_case_t *resu
     } else if (strcmp(name, "pool_check") == 0) {
         if (first_time(reader, &seen->pool_check)) {
             read_pool_check(reader, result);
+        }
+    } else if (strcmp(name, "pool_image_regions") == 0) {
+        if (first_time(reader, &seen->pool_image_regions)) {
+            read_bounded(reader, 1, PP_CASE_MAX_IMAGE_REGIONS, &number,
+                         "\"pool_image_regions\" must be 1 or 2");
+            result->pool_image_regions = (unsigned)number;
         }
     } else if (strcmp(name, "memory") == 0) {
         if (first_time(reader, &seen->memory)) {
@@ -750,8 +758,8 @@ static void read_member(reader_t *reader, pp_case_t *result, seen_t *seen) {
         !read_display_member(reader, name, result, seen)) {
         fail_at(reader, "unknown member; a case has program, arguments, environment, runs, "
                         "timeout_seconds, exit_code, expected, session, pool_mib, pool_check, "
-                        "display, resize, image, shader_cache, present_count, program_folder, "
-                        "memory, memory_tier and audio");
+                        "pool_image_regions, display, resize, image, shader_cache, "
+                        "present_count, program_folder, memory, memory_tier and audio");
     }
     free(name);
 }
@@ -759,12 +767,12 @@ static void read_member(reader_t *reader, pp_case_t *result, seen_t *seen) {
 static void check_complete(reader_t *reader, const pp_case_t *result, const seen_t *seen) {
     if (seen->session) {
         if (seen->program || seen->arguments || seen->exit_code || seen->expected ||
-            seen->pool_check || seen->display || seen->resize || seen->image ||
-            seen->shader_cache || seen->present_count || seen->program_folder || seen->memory ||
-            seen->memory_tier || seen->audio) {
+            seen->pool_check || seen->pool_image_regions || seen->display || seen->resize ||
+            seen->image || seen->shader_cache || seen->present_count || seen->program_folder ||
+            seen->memory || seen->memory_tier || seen->audio) {
             fail_at(reader, "a session case runs no program, so it has no program, arguments, "
-                            "exit_code, expected, pool_check, display, resize, image, "
-                            "shader_cache, present_count, program_folder, memory, "
+                            "exit_code, expected, pool_check, pool_image_regions, display, "
+                            "resize, image, shader_cache, present_count, program_folder, memory, "
                             "memory_tier or audio");
         } else if (!seen->timeout) {
             fail_at(reader, "a session case needs timeout_seconds");
@@ -787,6 +795,13 @@ static void check_complete(reader_t *reader, const pp_case_t *result, const seen
         fail_at(reader, "\"image\" and \"resize\" do not go together");
         return;
     }
+    // Two image regions leave at least one region of generated code, so the pool has three.
+    if (result->pool_image_regions > 1U && seen->pool_mib &&
+        result->pool_mib <= PP_CASE_MIN_POOL_MIB) {
+        fail_at(reader, "\"pool_image_regions\" of 2 needs a \"pool_mib\" above 256, a pool of "
+                        "three regions or more");
+        return;
+    }
     if (!seen->program || !seen->timeout || !seen->exit_code || !seen->expected) {
         fail_at(reader, "a case needs program, timeout_seconds, exit_code and expected");
     } else if (!is_file_name(result->program, ".exe")) {
@@ -802,6 +817,7 @@ bool pp_case_parse(const char *text, size_t length, pp_case_t *result, char *err
     reader_t reader = {text, length, 0U, 1U, error, error_size, false};
     result->runs = 1U;
     result->kind = PP_CASE_PROGRAM;
+    result->pool_image_regions = 1U;
     seen_t seen;
     memset(&seen, 0, sizeof seen);
     if (take(&reader, '{', "a case is a JSON object")) {

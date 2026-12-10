@@ -257,12 +257,18 @@ uint32_t pp_jit_region_count(uint32_t pool_mib) {
 }
 
 uint64_t pp_jit_region_bytes(uint32_t pool_mib, uint32_t index) {
-    const uint64_t start_mib = (uint64_t)index * PP_JIT_REGION_MIB;
-    if (start_mib >= pool_mib) {
+    const uint32_t count = pp_jit_region_count(pool_mib);
+    if (index >= count) {
         return 0U;
     }
-    const uint64_t left_mib = pool_mib - start_mib;
-    return (left_mib < PP_JIT_REGION_MIB ? left_mib : PP_JIT_REGION_MIB) * PP_JIT_MIB;
+    // The last regions are the image regions and must be whole, PP_JIT_REGION_MIB each: the fork
+    // takes an image's span from one of them and nowhere else (docs/design/jit.md section 4). A
+    // pool that is not a multiple of that size leaves a remainder of 1 to 127 MiB, which the
+    // first region takes, a region of generated code in every plan that keeps an image region.
+    if (index == 0U) {
+        return (uint64_t)(pool_mib - ((count - 1U) * PP_JIT_REGION_MIB)) * PP_JIT_MIB;
+    }
+    return (uint64_t)PP_JIT_REGION_MIB * PP_JIT_MIB;
 }
 
 const char *pp_jit_state_name(pp_jit_state_t state) {

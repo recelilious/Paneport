@@ -276,8 +276,8 @@ static bool command_allowed(bool detach) {
 }
 
 // What the request thread knows about a region before it is kept: whether its view's maximum
-// protection is lowered (always, except for region U of the layout suite), and, under a
-// diagnostic plan, what the prediction and the command found.
+// protection is lowered (for every region but the image regions, and under the layout suite's
+// plan but region U), and, under a diagnostic plan, what the prediction and the command found.
 typedef struct region_notes_t {
     uint32_t index;
     uint32_t plan; // PP_JIT_PLAN_PRODUCT in a build that ships.
@@ -285,6 +285,39 @@ typedef struct region_notes_t {
     uint64_t predicted_address;
     uint32_t command_ms;
 } region_notes_t;
+
+// The regions whose views keep the maximum protection that the debugger gave them: count of them
+// from the region first.
+typedef struct kept_views_t {
+    uint32_t first;
+    uint32_t count;
+} kept_views_t;
+
+// The image regions (layout D2) are the last wanted regions of a pool of two or more, and always
+// leave one region of generated code: the fork loads the images of the native machine there, and
+// makes the pages of their data writable in place, which the system allows only in a view that
+// kept the maximum protection that the debugger gave it (docs/design/runtime-ios.md section 5.4).
+// The view of every other region loses that maximum. The fork learns the number of image regions
+// from those views. A pool of one region has none, since its only region serves generated code,
+// and the fork refuses images then; the product always has at least two (PP_JIT_POOL_MIN_MIB).
+// The product wants one; a test plan may want two.
+static kept_views_t image_regions(uint32_t planned, uint32_t wanted) {
+    kept_views_t kept = {0U, 0U};
+    if (planned >= 2U) {
+        kept.count = wanted < planned ? wanted : planned - 1U;
+        kept.first = planned - kept.count;
+    }
+    return kept;
+}
+
+// Whether the view of a region loses the maximum protection that the debugger gave it.
+static bool view_is_lowered(const kept_views_t *kept, uint32_t index) {
+    bool lowered = true;
+    if (index >= kept->first && index - kept->first < kept->count) {
+        lowered = false;
+    }
+    return lowered;
+}
 
 #ifdef PANEPORT_TEST_BUILD
 static uint32_t current_plan(void) {
@@ -305,10 +338,9 @@ static uint64_t diagnostic_clock_ms(const pp_jit_platform_t *backend, uint32_t p
     (void)plan;
     return 0U;
 }
-static uint32_t view_kept_index(uint32_t plan, uint32_t planned) {
+static kept_views_t kept_views(uint32_t plan, uint32_t planned) {
     (void)plan;
-    (void)planned;
-    return UINT32_MAX;
+    return image_regions(planned, 1U);
 }
 #endif
 
@@ -325,20 +357,43 @@ static uint64_t predict_address(uint64_t length) {
     return (uint64_t)address;
 }
 
+bool pp_jit_plan_is_diagnostic(uint32_t plan) {
+    bool diagnostic = false;
+    if (plan == PP_JIT_PLAN_SUITE || plan == PP_JIT_PLAN_SMALL) {
+        diagnostic = true;
+    }
+    return diagnostic;
+}
+
 static uint64_t diagnostic_prediction(uint32_t plan, uint64_t length) {
-    return plan == PP_JIT_PLAN_PRODUCT ? 0U : predict_address(length);
+    if (pp_jit_plan_is_diagnostic(plan)) {
+        return predict_address(length);
+    }
+    return 0U;
 }
 
 static uint64_t diagnostic_clock_ms(const pp_jit_platform_t *backend, uint32_t plan) {
-    return plan == PP_JIT_PLAN_PRODUCT ? 0U : backend->now_ms(backend->context);
+    if (pp_jit_plan_is_diagnostic(plan)) {
+        return backend->now_ms(backend->context);
+    }
+    return 0U;
 }
 
-// The region U of the suite plan: the one whose view keeps the debugger's maximum.
-static uint32_t view_kept_index(uint32_t plan, uint32_t planned) {
+// The regions whose views keep the debugger's maximum: the image regions of layout D2, one under
+// the product's plan and two under PP_JIT_PLAN_IMAGES2, and under the suite plan region U
+// instead, so that the last region L stays lowered, as a region of generated code is, for the
+// suite to compare the two. The small plan keeps none: its regions are too small for an image,
+// and it only measures what a pool of many regions costs.
+static kept_views_t kept_views(uint32_t plan, uint32_t planned) {
     if (plan == PP_JIT_PLAN_SUITE && planned >= 2U) {
-        return planned - 2U;
+        const kept_views_t u = {planned - 2U, 1U};
+        return u;
     }
-    return UINT32_MAX;
+    if (plan == PP_JIT_PLAN_SMALL) {
+        const kept_views_t none = {0U, 0U};
+        return none;
+    }
+    return image_regions(planned, plan == PP_JIT_PLAN_IMAGES2 ? 2U : 1U);
 }
 
 // Maps the tail of PP_JIT_TAIL_BYTES that follows a region, readable and writable, so that the
@@ -377,7 +432,7 @@ static void fill_diagnostics(pp_jit_region_diagnostics_t *diagnostics, uint64_t 
 static void note_diagnostics(const region_notes_t *notes, uint64_t exec_address, uint64_t length,
                              const pp_jit_map_result_t *mapped, uint64_t tail_address,
                              int32_t tail_result) {
-    if (notes->plan == PP_JIT_PLAN_PRODUCT) {
+    if (!pp_jit_plan_is_diagnostic(notes->plan)) {
         return;
     }
     pp_jit_region_diagnostics_t *diagnostics = &s_jit.diagnostics.regions[s_jit.region_count];
@@ -387,6 +442,21 @@ static void note_diagnostics(const region_notes_t *notes, uint64_t exec_address,
     s_jit.diagnostics.count = s_jit.region_count + 1U;
 }
 #endif
+
+// Says that a region keeps its view's maximum protection, and for whom. Called under the mutex.
+static void log_kept_maximum(const region_notes_t *notes) {
+#ifdef PANEPORT_TEST_BUILD
+    if (pp_jit_plan_is_diagnostic(notes->plan)) {
+        // Region U of the layout suite's plan, which holds no images.
+        (void)pp_log(PP_LOG_INFO, "JIT: region %u keeps its view's maximum protection.",
+                     notes->index);
+        return;
+    }
+#endif
+    // An image region, whose pages the fork lowers one by one as images use them.
+    (void)pp_log(PP_LOG_INFO, "JIT: region %u keeps its view's maximum for the images (layout D2).",
+                 notes->index);
+}
 
 // The registry holds every region that a plan asks for: the product's plan at most
 // PP_JIT_MAX_REGIONS, from a pool of at most PP_JIT_POOL_MAX_MIB, and the small plan of the test
@@ -427,11 +497,15 @@ static bool keep_region(uint64_t exec_address, uint64_t length, const region_not
         .size = length,
         .exec_range = 0U,
         .write_range = 0U,
+        .view_max_kept = false,
     };
+    if (!notes->lower_view) {
+        region.view_max_kept = true;
+    }
 #ifdef PANEPORT_TEST_BUILD
     uint64_t tail_address = 0U;
     int32_t tail_result = 0;
-    if (exec_address != 0U && notes->plan != PP_JIT_PLAN_PRODUCT) {
+    if (exec_address != 0U && pp_jit_plan_is_diagnostic(notes->plan)) {
         // Before the alias exists, so that the tail is the first thing next to the view.
         tail_result = map_tail(exec_address + length, &tail_address);
     }
@@ -462,15 +536,15 @@ static bool keep_region(uint64_t exec_address, uint64_t length, const region_not
             s_jit.region_count++;
             pp_jit_machine_region_mapped(machine(), now());
             kept = true;
-            if (!mapped.maxima_lowered && notes->lower_view) {
+            // Regions are numbered from 0 here and in the layout suite's lines (r0 to r3).
+            if (!mapped.maxima_lowered) {
                 (void)pp_log(PP_LOG_WARNING,
                              "JIT: the maximum protection of region %u could not "
                              "be lowered; its current protection holds.",
-                             s_jit.region_count);
-            } else if (!notes->lower_view) {
-                (void)pp_log(PP_LOG_INFO,
-                             "JIT: region %u keeps its view's maximum for the layout suite.",
                              notes->index);
+            }
+            if (!notes->lower_view) {
+                log_kept_maximum(notes);
             }
         }
     }
@@ -589,7 +663,7 @@ static void *request_main(void *argument) {
     const uint32_t pool_mib = machine()->pool_mib;
     (void)pthread_mutex_unlock(&s_jit.mutex);
     const uint32_t plan = current_plan();
-    const uint32_t kept_view_index = view_kept_index(plan, planned);
+    const kept_views_t kept = kept_views(plan, planned);
 
     // C-0006 section 3 step 3: command 1 with a NULL address for each region.
     for (uint32_t index = 0U; index < planned; index++) {
@@ -600,7 +674,7 @@ static void *request_main(void *argument) {
         region_notes_t notes = {
             .index = index,
             .plan = plan,
-            .lower_view = index != kept_view_index,
+            .lower_view = view_is_lowered(&kept, index),
             .predicted_address = diagnostic_prediction(plan, length),
             .command_ms = 0U,
         };
@@ -896,7 +970,7 @@ void pp_jit_provider_plant_status(const pp_jit_status_t *status) {
 bool pp_jit_provider_set_plan(uint32_t plan) {
     (void)pthread_mutex_lock(&s_jit.mutex);
     bool accepted = false;
-    if (plan <= PP_JIT_PLAN_SMALL && !s_jit.pool_requested) {
+    if (plan <= PP_JIT_PLAN_IMAGES2 && !s_jit.pool_requested) {
         s_jit.plan = plan;
         accepted = true;
     }

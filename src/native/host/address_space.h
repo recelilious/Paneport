@@ -76,15 +76,25 @@ typedef struct pp_address_map_t {
     uint64_t first_other_address;
     uint64_t first_other_size;
     // The host pages whose current protection is writable and executable at once, wherever they
-    // lie (none may), and the first region that holds such pages; 0 without one. The
-    // executable pages of the pool's execute views whose maximum protection still allows
-    // writing (none may either, because the pool lowers the maxima). The data pages of an
-    // image, which the fork maps as ordinary memory in the view's place, are not executable
-    // and are not counted, though their maximum allows writing.
+    // lie (none may), and the first region that holds such pages; 0 without one. The maximum
+    // protection is no part of that rule (C-0012 section 3).
     uint64_t wx_pages;
     uint64_t first_wx_address;
     uint64_t first_wx_size;
+    // The executable pages of the pool's execute views whose maximum protection still allows
+    // writing, a measure and no failure by itself. The pool lowers the maximum of the views of
+    // its regions of generated code and keeps that of the image regions' views, which the fork
+    // lowers page by page as an image takes them. The second count is
+    // the part of the first that lies in a view that keeps the debugger's maximum: the pages that
+    // no image has taken, and those whose maximum the system refused to lower. The difference of
+    // the two counts belongs to the views that lost their maximum, so it must be 0.
     uint64_t pool_max_writable_pages;
+    uint64_t pool_kept_max_writable_pages;
+    // The pages of a view that keeps the debugger's maximum that are not executable now and
+    // whose maximum allows it. Layout D2 makes the data pages of an image read-write in place and
+    // lowers their maximum, so that they never run code again: a page counted here is one
+    // whose maximum the system refused to lower, and none may be left.
+    uint64_t pool_kept_data_max_exec_pages;
     // Every run of executable pages that no pool view, image or shared mapping explains, the
     // first PP_ADDRESS_OTHER_RUNS of them, in address order: the evidence of what the "other"
     // count holds. other_runs is how many are stored. The first one is also first_other_address.
@@ -99,19 +109,22 @@ typedef struct pp_address_map_t {
 } pp_address_map_t;
 
 // Adds one region to the counts of a map: its executable pages by where they lie, its pages
-// that are writable and executable, and its executable pages in the pool's execute views whose
-// maximum protection allows writing. pool is how many bytes of the region lie in an execute
-// view of the pool; protection and max_protection are the Mach bits. The walk calls it for every
-// region; the tests call it with regions that no system would map.
+// that are writable and executable, its executable pages in the pool's execute views whose
+// maximum protection allows writing, and its pages in a view that keeps the debugger's maximum
+// that are not executable but could be. pool is how many bytes of the region lie in an execute
+// view of the pool and kept how many of those lie in a view that keeps the debugger's maximum,
+// an image region's; protection and max_protection are the Mach bits. The walk calls it for
+// every region; the tests call it with regions that no system would map.
 void pp_address_map_add_region(pp_address_map_t *map, uint64_t start, uint64_t size, bool shared,
-                               int protection, int max_protection, uint64_t pool,
+                               int protection, int max_protection, uint64_t pool, uint64_t kept,
                                uint64_t page_size);
 
 // The same with the region's user tag, which the walk reads from the submap info; the run of
 // "other" pages that the region leaves is kept with it.
 void pp_address_map_add_tagged_region(pp_address_map_t *map, uint64_t start, uint64_t size,
                                       bool shared, int protection, int max_protection,
-                                      uint64_t pool, uint64_t page_size, uint32_t user_tag);
+                                      uint64_t pool, uint64_t kept, uint64_t page_size,
+                                      uint32_t user_tag);
 
 // Test builds only: walks every region of the task. limit is where the count of free addresses
 // ends, or 0 for the map's end. With log_regions it also logs the map through the host's log,

@@ -118,7 +118,7 @@ paneport_native_test(test_signal_harness CASES
 paneport_native_test(test_jit_machine CASES
     transitions_in_order broker_left_before_request foreign_debuggers pool_timeout
     detach_timeout debugger_lost probe_failure failed_is_terminal request_only_when_attached
-    memory_limit_fails pool_sizes names)
+    memory_limit_fails pool_sizes image_region_is_whole names)
 paneport_native_test(test_jit_flags CASES
     decodes_both_flags system_reader_without_debugger broker_after_enabler
     debugger_before_enabler_is_foreign debugger_without_enabler_is_foreign
@@ -126,11 +126,15 @@ paneport_native_test(test_jit_flags CASES
     calls_are_checked)
 paneport_native_test(test_jit_mapping CASES
     alias_is_coherent no_view_is_writable_and_executable writable_executable_is_found
-    commands_per_region pool_of_a_title pool_limited_to_an_eighth below_the_minimum_fails
-    region_refused_fails debugger_lost_fails view_may_keep_its_maximum)
+    commands_per_region pool_of_a_title image_region_is_whole_for_a_remainder
+    image_region_is_whole_under_a_limit two_image_regions_are_kept two_image_regions_are_whole
+    two_image_regions_leave_a_code_region pool_limited_to_an_eighth below_the_minimum_fails
+    region_refused_fails debugger_lost_fails view_may_keep_its_maximum
+    image_region_pages_change_in_place)
 paneport_native_test(test_address_map CASES
     writable_executable_pages_are_counted writable_maximum_of_a_pool_view_is_counted
-    other_runs_are_kept walk_finds_a_writable_executable_page logged_walk_waits_for_room)
+    kept_view_pages_are_counted_apart other_runs_are_kept walk_finds_a_writable_executable_page
+    logged_walk_waits_for_room)
 paneport_native_test(test_jit_probe CASES
     probed_offsets healthy_pool_passes fault_on_first_page fault_on_last_page
     fault_on_interval_page fault_off_the_probed_pages routine_of_another_page_fails
@@ -142,9 +146,10 @@ paneport_native_test(test_jit_self_test CASES
     view_that_is_not_executable_is_named view_without_routine_faults
     routine_of_another_region_fails)
 paneport_native_test(test_jit_layout_suite CASES
-    product_plan_keeps_the_maxima small_plan_reaches_ready suite_plan_answers_every_probe
-    session_refuses_a_diagnostic_launch plan_is_checked_and_fixed probes_are_checked
-    helpers_report_a_fault)
+    product_plan_keeps_the_image_region small_plan_reaches_ready
+    suite_plan_answers_every_probe
+    session_refuses_a_diagnostic_launch images2_plan_is_not_diagnostic plan_is_checked_and_fixed
+    probes_are_checked helpers_report_a_fault)
 paneport_native_test(test_jit_provider CASES
     simulated_broker_reaches_ready event_on_every_change pool_timeout_fails detach_timeout_fails
     ready_refuses_another_request failed_refuses_everything enabler_taken_back_is_reported

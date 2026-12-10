@@ -3,8 +3,8 @@
 | Field | Value |
 |---|---|
 | Status | Accepted |
-| Version | 1.0 |
-| Date | 2026-10-28 |
+| Version | 1.1 |
+| Date | 2026-12-10 |
 | Owner | recelilious |
 
 This contract defines when a change, a milestone and a release count as accepted, and how evidence from the device is recorded.
@@ -45,7 +45,7 @@ The phases come from [the roadmap](../research/roadmap-2026-10.md). The table be
 | 0 | Transparent overlay | A transparent Avalonia view over the game view blends correctly pixel for pixel, lets touches outside its controls fall through to the game view, and routes multi-touch correctly. |
 | 0 | Signal dispatcher | Over at least 4 hours of continuous running on the device, managed null-reference faults are caught as exceptions, guest faults take the guest path, and there are no native crashes and no garbage-collector hangs. The record confirms the call that turns off Mono's crash chaining (C-0005 section 4). |
 | 0 | SteamKit2 on the device | A Release device build on Mono with full ahead-of-time compilation completes sign-in with Steam Guard and with a QR code, reads the license list and app information, gets depot keys and manifest request codes, and downloads a manifest and some chunks. The record states the interpreter setting it needed and the time for sign-in and for the manifest download. |
-| 1 | One triangle | A Direct3D 11 test program renders a rotating triangle full screen on the device. JIT authorization of the default pool succeeds, the debugger detaches, and the pool is then verified (C-0006). A scan of the process's memory regions during the run finds no mapping that is both writable and executable. Translated code keeps running for at least 10 minutes after the debugger detaches, including after the app goes to the background and returns. The record states the pool size, how long authorization took and the iOS build, which is then added to `compat/ios-builds.json`. The native host framework resolves as C-0009 section 4 describes. |
+| 1 | One triangle | A Direct3D 11 test program renders a rotating triangle full screen on the device. JIT authorization of the default pool succeeds, the debugger detaches, and the pool is then verified (C-0006). A scan of the process's memory regions during the run finds no mapping whose current protection is both writable and executable. Translated code keeps running for at least 10 minutes after the debugger detaches, including after the app goes to the background and returns. The record states the pool size, how long authorization took and the iOS build, which is then added to `compat/ios-builds.json`. The native host framework resolves as C-0009 section 4 describes. |
 | 2 | A 2D game | An imported 2D or indie DX11 game plays for 10 minutes on an iPhone 17 Pro with a median of at least 55 fps and a 1% low of at least 45 fps, and the app is not killed for memory. |
 | 3 | Steam download | The user signs in with their own account, downloads a DRM-free game they own and plays it, and a fixed-base or 32-bit game loads correctly. |
 | 4 | Alpha with Dock | A SteamStub-protected AAA game from the 2010s starts through the Dock host and plays with a median of at least 30 fps at 720p. A game that needs a launcher service gets in-game. The session's peak footprint stays below the memory limit the host read during that session, and the record states that limit and whether Game Mode was active. The record also lists the files Valve's client wrote into the prefix (C-0007 section 3). |
@@ -95,3 +95,4 @@ A contract becomes Accepted, and an Accepted contract changes, only on recelilio
 |---|---|---|
 | 0.1 | 2026-10-28 | First draft |
 | 1.0 | 2026-10-28 | Accepted by recelilious |
+| 1.1 | 2026-12-10 | Accepted by recelilious, together with C-0006 1.3 and C-0005 1.4. Comes from stage L4 and from recelilious's ruling of 2026-12-09. Section 3: the scan of the phase 1 gate counts the current protection of each mapping, not its maximum protection. |

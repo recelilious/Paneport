@@ -181,8 +181,10 @@ internal static class Scanner
     // takes. Each package of the ios job is about 18 MB, compressed, and the scan prints the size of
     // each package's largest entry, so every run shows how far below the cap it stays. A larger
     // declared size, or data that runs past or stops short of the declared size, makes the package
-    // unreadable. .NET's reader stops a deflated entry at its declared size by itself; a stored one
-    // it reads to its compressed size, which can be larger.
+    // unreadable. So does a stored entry whose compressed size is not its size: the scan reads the
+    // central directory itself for the methods (ZipDirectory), because .NET's reader stops a deflated
+    // entry at its declared size, and a stored one at its compressed size in some releases and at its
+    // declared size in others, so that the data alone cannot tell the two cases apart.
     internal const long MaxEntryBytes = 256L * 1024 * 1024;
 
     // Scans the packages in turn without options.
@@ -319,7 +321,19 @@ internal static class Scanner
     public static PackageReport Scan(Stream package, ScanOptions? options = null)
     {
         options ??= new ScanOptions();
+        if (!package.CanSeek)
+        {
+            // ZipArchive copies a stream that cannot seek, and so does the scan, which reads the
+            // central directory itself as well.
+            var copy = new MemoryStream();
+            package.CopyTo(copy);
+            package.Dispose();
+            copy.Position = 0;
+            package = copy;
+        }
+
         using var archive = new ZipArchive(package, ZipArchiveMode.Read);
+        RequireStoredSizes(package, archive);
         var findings = new List<Finding>();
         var entitlements = new List<string>();
         var machOFiles = new Dictionary<string, MachOFile>(StringComparer.Ordinal);
@@ -612,6 +626,30 @@ internal static class Scanner
         _ => [],
     };
 
+    // A stored entry holds its data as it is, so that its compressed size is its size. The scan checks
+    // that in the central directory, whose methods it reads itself, and not in the data, which
+    // depends on the .NET that runs the scan: 10.0.15 read a stored entry to its compressed size, and
+    // 10.0.16 stops at its declared size, so that data past it went unseen. The sizes are those that
+    // ZipArchive took from the same directory, with the Zip64 extra fields.
+    private static void RequireStoredSizes(Stream package, ZipArchive archive)
+    {
+        var methods = ZipDirectory.Methods(package);
+        var entries = archive.Entries;
+        if (methods.Count != entries.Count)
+        {
+            throw new InvalidDataException("the central directory of the package lists another number of entries than the archive reader finds");
+        }
+
+        for (var index = 0; index < entries.Count; index++)
+        {
+            var entry = entries[index];
+            if (methods[index] == ZipDirectory.Stored && entry.CompressedLength != entry.Length)
+            {
+                throw new InvalidDataException($"{entry.FullName} is stored, and its compressed size is not its size");
+            }
+        }
+    }
+
     private static byte[] Read(ZipArchiveEntry entry)
     {
         if (entry.Length > MaxEntryBytes)
@@ -631,6 +669,112 @@ internal static class Scanner
         }
 
         return stream.ReadByte() < 0 ? bytes : throw new InvalidDataException($"the data of {entry.FullName} runs past its declared size");
+    }
+}
+
+// The central directory of a zip archive, read here besides ZipArchive's own reading, for what
+// ZipArchive does not show: the method of each entry. Every size comes from ZipArchive, which knows
+// the Zip64 extra fields; the places of the directory come from the end record, or from the Zip64
+// end record that its locator names, when the end record holds the largest value in a field.
+internal static class ZipDirectory
+{
+    // The method of an entry that holds its data as it is.
+    internal const ushort Stored = 0;
+
+    private const uint EndSignature = 0x06054B50;
+    private const uint LocatorSignature = 0x07064B50;
+    private const uint End64Signature = 0x06064B50;
+    private const uint EntrySignature = 0x02014B50;
+    private const int EndSize = 22;
+    private const int LocatorSize = 20;
+    private const int End64Size = 56;
+    private const int EntrySize = 46;
+    private const int MaxComment = 0xFFFF;
+
+    // The method of each entry, in the order of the directory. A directory that cannot be read is
+    // an InvalidDataException; a stream that ends early is an EndOfStreamException.
+    internal static List<ushort> Methods(Stream package)
+    {
+        var length = package.Length;
+        var tail = new byte[(int)Math.Min(length, EndSize + MaxComment)];
+        package.Seek(length - tail.Length, SeekOrigin.Begin);
+        package.ReadExactly(tail);
+
+        // The last end record, as ZipArchive finds it: the comment at its end may hold the signature.
+        var end = -1;
+        for (var offset = tail.Length - EndSize; offset >= 0 && end < 0; offset--)
+        {
+            if (BinaryPrimitives.ReadUInt32LittleEndian(tail.AsSpan(offset)) == EndSignature)
+            {
+                end = offset;
+            }
+        }
+
+        if (end < 0)
+        {
+            throw new InvalidDataException("the package has no end of central directory");
+        }
+
+        var record = tail.AsSpan(end);
+        ulong count = BinaryPrimitives.ReadUInt16LittleEndian(record[10..]);
+        ulong size = BinaryPrimitives.ReadUInt32LittleEndian(record[12..]);
+        ulong start = BinaryPrimitives.ReadUInt32LittleEndian(record[16..]);
+        if (count == 0xFFFF || size == 0xFFFFFFFF || start == 0xFFFFFFFF)
+        {
+            var endPosition = length - tail.Length + end;
+            var locator = Block(package, endPosition - LocatorSize, LocatorSize, LocatorSignature);
+            var end64 = Block(package, (long)BinaryPrimitives.ReadUInt64LittleEndian(locator.AsSpan(8)), End64Size, End64Signature);
+            count = BinaryPrimitives.ReadUInt64LittleEndian(end64.AsSpan(32));
+            size = BinaryPrimitives.ReadUInt64LittleEndian(end64.AsSpan(40));
+            start = BinaryPrimitives.ReadUInt64LittleEndian(end64.AsSpan(48));
+        }
+
+        if (start > (ulong)length || size > (ulong)length - start || size > int.MaxValue)
+        {
+            throw new InvalidDataException("the central directory lies outside the package");
+        }
+
+        var directory = new byte[(int)size];
+        package.Seek((long)start, SeekOrigin.Begin);
+        package.ReadExactly(directory);
+        var methods = new List<ushort>();
+        for (var offset = 0; offset + EntrySize <= directory.Length
+            && BinaryPrimitives.ReadUInt32LittleEndian(directory.AsSpan(offset)) == EntrySignature;)
+        {
+            methods.Add(BinaryPrimitives.ReadUInt16LittleEndian(directory.AsSpan(offset + 10)));
+
+            // The name, the extra field and the comment follow the fixed part.
+            var next = (long)offset + EntrySize
+                + BinaryPrimitives.ReadUInt16LittleEndian(directory.AsSpan(offset + 28))
+                + BinaryPrimitives.ReadUInt16LittleEndian(directory.AsSpan(offset + 30))
+                + BinaryPrimitives.ReadUInt16LittleEndian(directory.AsSpan(offset + 32));
+            if (next > directory.Length)
+            {
+                throw new InvalidDataException("an entry of the central directory runs past its end");
+            }
+
+            offset = (int)next;
+        }
+
+        return (ulong)methods.Count == count
+            ? methods
+            : throw new InvalidDataException("the central directory holds another number of entries than its end record declares");
+    }
+
+    // A block of the end of the archive, read from its place, that starts with the signature.
+    private static byte[] Block(Stream package, long position, int size, uint signature)
+    {
+        if (position < 0 || position > package.Length - size)
+        {
+            throw new InvalidDataException("the Zip64 end of central directory lies outside the package");
+        }
+
+        var block = new byte[size];
+        package.Seek(position, SeekOrigin.Begin);
+        package.ReadExactly(block);
+        return BinaryPrimitives.ReadUInt32LittleEndian(block) == signature
+            ? block
+            : throw new InvalidDataException("the Zip64 end of central directory is missing");
     }
 }
 
@@ -2502,10 +2646,9 @@ internal static class SelfTest
         }
 
         ExpectUnreadable("an entry of more than 256 MiB makes its package unreadable", Huge());
-        // .NET stops a deflated entry at its declared size, but reads a stored one to its
-        // compressed size, which can run past it.
-        ExpectUnreadable("a stored entry whose data runs past its declared size makes its package unreadable",
-            DeclaredSize(Files(CompressionLevel.NoCompression), 16));
+        // A stored entry holds its data as it is, so the scan checks its two sizes in the central
+        // directory, which does not depend on how far the .NET that runs it reads a stored entry.
+        CheckStoredEntries();
         ExpectTheScanGoesOn();
         CheckContent();
         CheckSignatures();
@@ -2564,6 +2707,47 @@ internal static class SelfTest
         }
 
         Pass(name);
+    }
+
+    // The sizes of a stored entry, which the scan checks in the central directory, whatever the .NET
+    // that runs it reads of the data: its compressed size and its size must be the same, and the
+    // central directory must be read the same way as ZipArchive reads it, with a comment on the end
+    // record and in the Zip64 form too.
+    private static void CheckStoredEntries()
+    {
+        var stored = Files(CompressionLevel.NoCompression);
+        var methods = ZipDirectory.Methods(new MemoryStream(stored));
+        if (methods.Count == 0 || methods.Any(method => method != ZipDirectory.Stored))
+        {
+            Fail("the packages of the next checks hold stored entries", $"methods [{string.Join(", ", methods)}]");
+        }
+        else
+        {
+            Pass("the packages of the next checks hold stored entries");
+        }
+
+        ExpectUnreadable("a stored entry whose data runs past its declared size makes its package unreadable",
+            DeclaredSize(Files(CompressionLevel.NoCompression), 16));
+        ExpectUnreadable("a stored entry that declares a compressed size below its size makes its package unreadable",
+            CompressedSize(Files(CompressionLevel.NoCompression), 16));
+        ExpectScansAs("a stored package with a comment on its end record is read",
+            WithComment(stored, "a comment of more than twenty-two bytes"u8.ToArray()));
+        ExpectScansAs("a stored package with its numbers in the Zip64 form is read", Zip64End(stored));
+        ExpectScansAs("a deflated package with its numbers in the Zip64 form is read", Zip64End(Files()));
+    }
+
+    // A package that the scan reads, whose findings are not looked at.
+    private static void ExpectScansAs(string name, byte[] package)
+    {
+        try
+        {
+            Scanner.Scan(new MemoryStream(package));
+            Pass(name);
+        }
+        catch (Exception exception)
+        {
+            Fail(name, $"the scan threw {exception.GetType().Name}: {exception.Message}");
+        }
     }
 
     // A package that the scan refuses as a whole, which ScanPackages reports before it goes on.
@@ -4174,10 +4358,11 @@ internal static class SelfTest
         _ => [(byte)(type | 0xF), 0x12, .. Big((uint)length)],
     };
 
-    // The package with the uncompressed size that its central directory gives the app's Info.plist
-    // replaced. A header of the central directory is the signature PK\1\2, ..., the uncompressed
-    // size at byte 24, the name's length at byte 28 and the name at byte 46.
-    private static byte[] DeclaredSize(byte[] package, uint size)
+    // The package with one 32-bit field of the central directory header of the app's Info.plist
+    // replaced. A header of the central directory is the signature PK\1\2, ..., the method at byte 10,
+    // the compressed size at byte 20, the uncompressed size at byte 24, the name's length at byte 28
+    // and the name at byte 46.
+    private static byte[] HeaderField(byte[] package, int field, uint value)
     {
         var name = Encoding.ASCII.GetBytes($"{App}Info.plist");
         for (var offset = 0; offset + 46 + name.Length <= package.Length; offset++)
@@ -4186,11 +4371,71 @@ internal static class SelfTest
                 && BinaryPrimitives.ReadUInt16LittleEndian(package.AsSpan(offset + 28)) == name.Length
                 && package.AsSpan(offset + 46).StartsWith(name))
             {
-                BinaryPrimitives.WriteUInt32LittleEndian(package.AsSpan(offset + 24), size);
+                BinaryPrimitives.WriteUInt32LittleEndian(package.AsSpan(offset + field), value);
                 return package;
             }
         }
 
         throw new InvalidOperationException("The package holds no such entry.");
+    }
+
+    // The package with the uncompressed size that its central directory gives the app's Info.plist
+    // replaced.
+    private static byte[] DeclaredSize(byte[] package, uint size) => HeaderField(package, 24, size);
+
+    // The package with the compressed size that its central directory gives the app's Info.plist
+    // replaced.
+    private static byte[] CompressedSize(byte[] package, uint size) => HeaderField(package, 20, size);
+
+    // The package with a comment on its end record, which follows the record and may hold anything.
+    // The end record is the signature PK\5\6, ..., its comment's length at byte 20 and the comment.
+    private static byte[] WithComment(byte[] package, byte[] comment)
+    {
+        var end = package.Length - 22;
+        if (BinaryPrimitives.ReadUInt32LittleEndian(package.AsSpan(end)) != 0x06054B50)
+        {
+            throw new InvalidOperationException("The package's end record has a comment already.");
+        }
+
+        var result = new byte[package.Length + comment.Length];
+        package.CopyTo(result, 0);
+        BinaryPrimitives.WriteUInt16LittleEndian(result.AsSpan(end + 20), (ushort)comment.Length);
+        comment.CopyTo(result, package.Length);
+        return result;
+    }
+
+    // The package whose end record has its numbers in the Zip64 form: the end record holds the
+    // largest values, and the Zip64 end record and its locator, which come before it, hold the
+    // numbers. Zip64 end record: PK\6\6, its size, ..., the entries on this disk at byte 24, all
+    // entries at 32, the directory's size at 40 and its offset at 48. Locator: PK\6\7, ..., the
+    // place of the Zip64 end record at byte 8.
+    private static byte[] Zip64End(byte[] package)
+    {
+        var end = package.Length - 22;
+        var count = BinaryPrimitives.ReadUInt16LittleEndian(package.AsSpan(end + 10));
+        var size = BinaryPrimitives.ReadUInt32LittleEndian(package.AsSpan(end + 12));
+        var start = BinaryPrimitives.ReadUInt32LittleEndian(package.AsSpan(end + 16));
+        var result = new byte[package.Length + 56 + 20];
+        package.AsSpan(0, end).CopyTo(result);
+        var record = result.AsSpan(end, 56);
+        BinaryPrimitives.WriteUInt32LittleEndian(record, 0x06064B50);
+        BinaryPrimitives.WriteUInt64LittleEndian(record[4..], 44);
+        BinaryPrimitives.WriteUInt16LittleEndian(record[12..], 45);
+        BinaryPrimitives.WriteUInt16LittleEndian(record[14..], 45);
+        BinaryPrimitives.WriteUInt64LittleEndian(record[24..], count);
+        BinaryPrimitives.WriteUInt64LittleEndian(record[32..], count);
+        BinaryPrimitives.WriteUInt64LittleEndian(record[40..], size);
+        BinaryPrimitives.WriteUInt64LittleEndian(record[48..], start);
+        var locator = result.AsSpan(end + 56, 20);
+        BinaryPrimitives.WriteUInt32LittleEndian(locator, 0x07064B50);
+        BinaryPrimitives.WriteUInt64LittleEndian(locator[8..], (ulong)end);
+        BinaryPrimitives.WriteUInt32LittleEndian(locator[16..], 1);
+        var last = result.AsSpan(end + 76, 22);
+        package.AsSpan(end).CopyTo(last);
+        BinaryPrimitives.WriteUInt16LittleEndian(last[8..], 0xFFFF);
+        BinaryPrimitives.WriteUInt16LittleEndian(last[10..], 0xFFFF);
+        BinaryPrimitives.WriteUInt32LittleEndian(last[12..], 0xFFFFFFFF);
+        BinaryPrimitives.WriteUInt32LittleEndian(last[16..], 0xFFFFFFFF);
+        return result;
     }
 }

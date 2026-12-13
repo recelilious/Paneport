@@ -67,8 +67,8 @@ static bool tag_is_newer(uint32_t tag, uint32_t than) {
 }
 
 // Writes one half of a present, unless the word already holds a newer present's; returns false
-// then. The loop goes round again when another writer changed the word,
-// and also when the weak compare-exchange failed with the word unchanged.
+// then. The loop goes round again when another writer changed the word, and also when the weak
+// compare-exchange failed with the word unchanged.
 static bool write_half(_Atomic(uint64_t) *word, uint32_t tag, uint64_t half) {
     const uint64_t mine = ((uint64_t)tag << TAG_SHIFT) | half;
     uint64_t current = atomic_load_explicit(word, memory_order_relaxed);

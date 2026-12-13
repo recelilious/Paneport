@@ -129,7 +129,7 @@ The tool's self-test makes its PNG files at run time: correct blends pass; a gre
 L2's overlay run on 2026-12-05 ([record](../evidence/2026-12-05-l2-overlay.md)) confirmed on the device what this design had taken from sources:
 
 - The style gives a transparent root on iOS, and Core Animation blends the two layers as section 9 expects: the blend check passed in all 20 regions, with a worst value of at most 1.
-- The touch results are recelilious's report of no problems in steps 6 to 9 (taps outside the controls, taps on the controls, and two touches and then four at once), which were done over two runs of the page. The counters survive only for the last run: 27 touches began and 27 ended, none cancelled, swallowed or lost, none left open. Which steps fell in which run is not known.
+- UIKit honors the overrides of section 6 and keeps a touch's owner, as far as the run shows: recelilious reported no problems with taps outside the controls, taps on the controls, and two and then four touches at once (steps 6 to 9 of the record), over two runs of the page. The counters survive only for the last run: 27 touches began and 27 ended, none cancelled, swallowed or lost, none left open.
 - The loop reaches 120 Hz: a median of 120.0 fps and a 1% low of 90.0 fps from presented times, over the 54.4 s of the 97.3 s run for which frames were measured; the app was left during the run, and the page does not measure a pause.
 - The tool of the blend check read the screenshot, a PNG in the SDR format, as sRGB ("space: sRGB (sRGB chunk)").
 

@@ -23,7 +23,9 @@ SPDX-License-Identifier: MIT
   The bundle identifier is recelilious's decision D3 (plan section 4.2), and the device test
   flavor shares it (D12), so that it replaces the main app on the device. Development builds take
   the version from here and the build number from CI's run number, which grows with every run;
-  release versions come from tags (C-0009 section 6).
+  release versions come from tags (C-0009 section 6). The background download task's identifier,
+  $(ApplicationId).download, is in Info.plist, which both flavors use; a flavor that shares the
+  bundle identifier needs no entry of its own, and eng/mac/check-app.sh checks it for both.
   -->
   <PropertyGroup>
     <ApplicationId>io.github.recelilious.paneport</ApplicationId>

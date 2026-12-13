@@ -106,118 +106,40 @@ internal sealed class DeviceGameSession : IGameSession
 }
 
 // The screen of a running game: the overlay with the menu and the HUD over the game view, whose
-// layer goes to the host for the session.
+// layer goes to the host for the session (GameDisplay).
 internal sealed class DeviceGameScreen : IGameScreen
 {
-    private readonly Func<RootViewController?> _root;
+    private readonly GameDisplay _display;
     private readonly Func<GameOverlayViewModel> _overlay;
-    private readonly ILog _log;
-    private RootViewController? _shownOn;
     private GameOverlayViewModel? _viewModel;
-    private bool _attached;
-    private bool _tookLayer;
 
     public DeviceGameScreen(Func<RootViewController?> root, Func<GameOverlayViewModel> overlay, ILog log)
     {
-        _root = root;
+        _display = new GameDisplay(root, log);
         _overlay = overlay;
-        _log = log;
     }
 
     public Task ShowAsync()
     {
-        var root = _root() ?? throw new InvalidOperationException("There is no screen to show the game on.");
-        var viewModel = _overlay();
-        if (!root.ShowOverlay(new GameOverlayView { DataContext = viewModel }))
+        _viewModel = _overlay();
+        try
         {
-            viewModel.Dispose();
-            throw new InvalidOperationException("There is no screen to show the game on.");
+            _display.Show(new GameOverlayView { DataContext = _viewModel });
+        }
+        catch
+        {
+            Hide();
+            throw;
         }
 
-        _viewModel = viewModel;
-        _shownOn = root;
-        root.SetGameShown(true);
-
-        // The view fills the screen already; this lays it out before its size is read.
-        root.View?.LayoutIfNeeded();
-        var layer = root.GameView.TakeLayer(this);
-        _tookLayer = true;
-        Call(() => HostDisplay.Attach((nint)layer.Handle, Size(root)), "Attaching the display");
-        _attached = true;
-        root.GameView.SizeChanged += OnSizeChanged;
         return Task.CompletedTask;
     }
 
     public void Hide()
     {
-        if (_shownOn is not { } root)
-        {
-            return;
-        }
-
-        _shownOn = null;
-        root.GameView.SizeChanged -= OnSizeChanged;
-        if (_attached)
-        {
-            _attached = false;
-            try
-            {
-                HostDisplay.Detach();
-            }
-            catch (HostException exception)
-            {
-                _log.Write(LogLevel.Warning, nameof(DeviceGameScreen), $"Detaching the display failed with {exception.Status}.");
-            }
-        }
-
-        // Another owner may hold the layer, in which case it was never taken here.
-        if (_tookLayer)
-        {
-            _tookLayer = false;
-            root.GameView.ReturnLayer(this);
-        }
-
-        root.SetGameShown(false);
-        root.HideOverlay();
+        _display.Hide();
         _viewModel?.Dispose();
         _viewModel = null;
-    }
-
-    private static HostDisplaySize Size(RootViewController root)
-    {
-        var view = root.GameView;
-        var bounds = view.Bounds;
-        var refreshRate = view.Window?.WindowScene?.Screen.MaximumFramesPerSecond ?? 60;
-        return new HostDisplaySize((double)bounds.Width, (double)bounds.Height, (double)view.ContentScaleFactor, (double)refreshRate);
-    }
-
-    private void OnSizeChanged(object? sender, EventArgs e)
-    {
-        if (_shownOn is not { } root)
-        {
-            return;
-        }
-
-        try
-        {
-            HostDisplay.Resize(Size(root));
-        }
-        catch (HostException exception)
-        {
-            _log.Write(LogLevel.Warning, nameof(DeviceGameScreen), $"Resizing the display failed with {exception.Status}.");
-        }
-    }
-
-    private static void Call(Action call, string what)
-    {
-        try
-        {
-            call();
-        }
-        catch (HostException exception)
-        {
-            throw new NativeHostException(exception.Status.ToString(), $"{what} failed.", exception);
-        }
     }
 }
 

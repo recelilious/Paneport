@@ -1,6 +1,8 @@
 // SPDX-FileCopyrightText: 2026 recelilious and the Paneport contributors
 // SPDX-License-Identifier: MIT
 
+using Foundation;
+using ObjCRuntime;
 using Paneport.Core.Diagnostics;
 using Paneport.Core.Hosting;
 using Paneport.Core.Jit;
@@ -17,7 +19,27 @@ namespace Paneport.IOS;
 // call with the status Unsupported instead of an EntryPointNotFoundException.
 internal sealed class InteropNativeHost : INativeHost
 {
-    public string ImportName => $"Framework: {NativeHost.LibraryName}";
+    // Where the app's bundle holds the host (C-0009 section 4).
+    private const string BundledHost = "Frameworks/paneport_host.framework/paneport_host";
+
+    // RTLD_LAZY and RTLD_NOLOAD: a handle only for a library that the process loaded already.
+    private const int LoadedOnly = 0x1 | 0x10;
+
+    // How the app imports the host and, once it is loaded, whether it came from the app's bundle. The
+    // path is relative to the bundle, because the bundle's own path names the installation.
+    public string ImportName => $"Framework: {NativeHost.LibraryName}, {LoadedFrom()}";
+
+    private static string LoadedFrom()
+    {
+        var handle = Dlfcn.dlopen(Path.Combine(NSBundle.MainBundle.BundlePath, BundledHost), LoadedOnly);
+        if (handle == IntPtr.Zero)
+        {
+            return $"not loaded from {BundledHost}";
+        }
+
+        _ = Dlfcn.dlclose(handle);
+        return $"loaded from {BundledHost}";
+    }
 
     public HostAbiVersion BindingsVersion { get; } = new(HostAbi.Major, HostAbi.Minor);
 

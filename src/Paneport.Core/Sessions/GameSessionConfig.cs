@@ -43,6 +43,9 @@ public sealed record GameSessionConfig(
     IReadOnlyList<string> BlockedExecutables,
     GameGraphics Graphics)
 {
+    /// <summary>Wine's load order for every name of XInput: Wine's own, wherever the DLL lies.</summary>
+    private const string BuiltinXInput = "xinput1_1,xinput1_2,xinput1_3,xinput1_4,xinput9_1_0=b";
+
     /// <summary>
     /// Gets the build of the title's files, which a session record names: the SHA-256 of a local
     /// title's program, or null.
@@ -98,6 +101,10 @@ public sealed record GameSessionConfig(
         var unixLocale = UnixLocaleOf(locale);
         environment["LANG"] = unixLocale;
         environment["LC_ALL"] = unixLocale;
+
+        // A game can bring Microsoft's XInput in its own folder, which Wine would load first and which
+        // looks for a driver that does not exist here. Only Wine's own reads the host's gamepads.
+        environment["WINEDLLOVERRIDES"] = BuiltinXInput;
 
         var cache = Path.Combine(shaderCacheRoot, settings.Id.ToString());
         return (new GameSessionConfig(

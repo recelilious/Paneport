@@ -20,7 +20,11 @@ public sealed class GameSessionConfigTests
 
         Assert.Null(problem);
         Assert.Equal(
-            [new("LANG", "de_DE.UTF-8"), new("LC_ALL", "de_DE.UTF-8")],
+            [
+                new("LANG", "de_DE.UTF-8"),
+                new("LC_ALL", "de_DE.UTF-8"),
+                new("WINEDLLOVERRIDES", "xinput1_1,xinput1_2,xinput1_3,xinput1_4,xinput9_1_0=b"),
+            ],
             config!.Environment);
         Assert.Equal("shared", config.PrefixName);
         Assert.Equal("bin/game.exe", config.Program);

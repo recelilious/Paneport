@@ -2,13 +2,13 @@
 
 | Author | Timestamp (UTC) |
 |---|---|
-| Claude (Anthropic), for the Paneport project | 2026-12-13T03:40Z |
+| Claude (Anthropic), for the Paneport project | 2026-12-13T08:40Z |
 
 Back to the [design index](README.md).
 
 This document describes stage M6.1 (see the [L6 brief](stages/L6-2d-game.md)): how controllers, keyboards, mice and touches reach a Windows program. Where it and a contract differ, the [contracts](../contracts/README.md) win.
 
-**Nothing here is verified on a device yet** (C-0012 section 1 item 9). The stage has two parts. Part 1 is everything on this repository's side: the host's queue, the capture, the on-screen gamepad and touch-to-mouse. Part 2 is the Wine fork's side, sections 4, 5 and 6, which is designed here and **not built yet**; the host's side of it is built and tested.
+**Nothing here is verified on a device yet** (C-0012 section 1 item 9). The stage has two parts. Part 1 is everything on this repository's side: the host's queue, the capture, the on-screen gamepad and touch-to-mouse. Part 2 is the Wine fork's side, sections 4, 5 and 6. Both are built, and the harness plays a script through the whole path from `pp_input_submit` to a Windows program on a Mac (section 11).
 
 ## 1. The path of an input
 
@@ -63,10 +63,12 @@ game view touches -> TouchToMouse -/            gamepads: a state per slot   the
 Bridge version 8 appends `set_input_handler`, `drain_input` and `get_gamepad`, which call the functions of `input_state.h`.
 
 - The handler writes a byte to the pipe of each thread that has a window, as a change of the display does ([display-driver.md](display-driver.md) section 4). The pipe's read end is the file descriptor of the thread's message queue, so `GetMessage`, `MsgWaitForMultipleObjects` and `GetAsyncKeyState` all lead to `pProcessEvents`.
-- The handler runs on the app's main thread. It takes a lock of its own around the list of pipes, and never the driver's display lock, which a present can hold for up to a second.
+- The handler runs on the thread of the app that submits, which is the main thread for everything that section 7 captures. It takes a lock of its own around the list of pipes, and never the driver's display lock, which a present can hold for up to a second.
 - The host calls the handler while it holds a lock that `set_input_handler` takes too. The driver therefore calls `set_input_handler` without its pipe lock, or the two threads could wait for each other.
 - The driver drains until a call returns neither an event nor a loss, since a loss can come alone and before further events.
-- The first thread to arrive drains the queue and sends each event to the server with `NtUserSendHardwareInput`, which routes it to the foreground window whatever thread sends it. Drain and send happen under one mutex, with thread control's signals blocked, so that two threads never swap events.
+- The first thread to arrive drains the queue and sends each event to the server with `NtUserSendHardwareInput`, which routes it to the foreground window whatever thread sends it. Drain and send happen under one mutex, with thread control's signals blocked, so that two threads never swap events. A thread that finds the mutex taken leaves a note, and the owner looks for the note after it gave the mutex back and before it allows the signals again: a thread that ends there leaves nothing behind.
+- What can wait for the display lock comes last, without the mutex: the cursor's layer follows once a batch is at the server. The size of the mode, which scales a position, is read without a lock. A present can therefore delay the picture of the cursor, but no event.
+- The locks of the driver are taken in one order: the mutex of the drain, the display lock, the lock of the list of pipes.
 - **No thread of our own.** A dedicated input thread would be independent of the program's message loop, but the messages only count once the program reads them, and the thread would show up in the program and in thread control.
 
 ## 5. The gamepad path: Option B
@@ -89,17 +91,24 @@ A session runs one Windows process ([single-process-wine.md](single-process-wine
 - `XInputGetState` returns `ERROR_DEVICE_NOT_CONNECTED` for an empty slot, so a controller can come and go while the game runs. The packet number is the slot's.
 - `XInputGetCapabilities` reports a gamepad with every button and no vibration. `XInputSetState` succeeds and does nothing, until haptics come (plan section 10).
 - **What players lose.** A game that reads gamepads only through DirectInput, RawInput or `Windows.Gaming.Input` sees neither a controller nor the on-screen gamepad. The keyboard and the mouse still reach it. The test title of L6 must use XInput.
-- **To be confirmed in part 2:** Wine prefers a game's own copy of a DLL in the game's folder, and Microsoft's `xinput1_3.dll` there would look for a driver that does not exist. The session then needs a builtin-first rule for the three XInput names.
+- **A game's own XInput.** Wine prefers a game's copy of a DLL in the game's folder, and Microsoft's `xinput1_3.dll` there would look for a driver that does not exist. A game's session therefore starts with `WINEDLLOVERRIDES` set to Wine's own for all five names, `xinput1_1` to `xinput1_4` and `xinput9_1_0` ([session-flow.md](session-flow.md) section 4). The fork sets the session's environment at the start of a session, before `ntdll` reads the variable for the first time (`dlls/ntdll/unix/paneport.c` and `loadorder.c`). The harness case `session_config` shows that the variable reaches the program; that `ntdll` follows it is read from the source, since no case puts a foreign XInput next to its program.
 
 **A cheaper follow-up than Option A, for DirectInput alone.** `dinput` already keeps its joysticks behind one internal device interface, with the HID joystick as one source of it. A second source over the same bridge state, with a fixed set of axes, buttons and one hat, would serve DirectInput games in the one process of today, without drivers or services. It is a change to one DLL, where Option A needs M8.1 and a bus backend. It does not serve RawInput. Whether it is worth it depends on the titles: M6.6 decides for the test title, and Option A stays the complete answer after M8.1.
 
-**Evidence.** The harness case `input` of part 2 (section 11) plays the sequence through Wine; its expected lines come from reading the fork's driver, `win32u` and server, and the first run on a Mac confirms them.
+**Evidence.** The harness case `input` (section 11) plays the sequence through Wine. Its expected lines were written from the source of the fork's driver, `win32u` and the server, and a run on a Mac prints exactly those. The case `input_xinput1_3` plays the gamepad states again through `xinput1_3.dll`, in a program without a window.
+
+**The delay** from the submit to the program's line, which is no criterion, in the two modes of the `runtime` job (run 49067267881; the program polls the gamepads every 2 ms):
+
+| Steps | Median | 95th percentile | Maximum |
+|---|---|---|---|
+| 71 gamepad states | 3.7 and 3.0 ms | 3.9 and 12.7 ms | 4.6 and 16.0 ms |
+| 45 steps of keys and mouse | 0.1 and 0.1 ms | 1.9 and 0.3 ms | 8.6 and 1.0 ms |
 
 ## 6. Keyboard, mouse and cursor in the driver (part 2)
 
 - **Keys.** A table in the driver maps each HID usage to a scan code and a virtual key for a US keyboard. `win32u`'s built-in US tables serve `MapVirtualKey`, `ToUnicode` and key names, since the driver leaves `pKbdLayerDescriptor`, `pMapVirtualKeyEx`, `pToUnicodeEx` and `pGetKeyNameText` to the defaults. The server makes the repeats that Windows programs expect from a held key: the driver turns that on once for each session, so the app submits a held key once. If a device run shows that `GCKeyboard` repeats a held key itself, the router drops the repeats, because it knows which keys are down. NumLock starts off, so the keypad navigates until the user presses it.
-- **Mouse.** Motion goes to the server as relative motion, from which it makes the cursor position, mouse messages and raw input. `win32u` gathers motion until a button or the wheel; the driver sends what is gathered before each key too, and at the end of each batch, so events stay in order. Positions go as absolute ones, scaled from the view to the current mode.
-- **The cursor is a layer.** The driver keeps a `CALayer` with the cursor's image as a sublayer of the game view's `CAMetalLayer`, and moves it without an animation. Core Animation draws it over the game's image. Drawing it into the game's frame would tie it to the game's frame rate and touch every present of DXMT. The app learns nothing of it, so the bridge needs no cursor member. The layer first shows once the mouse, or a touch that stands for it, was used, so a game played with a gamepad shows no cursor. While the game hides the cursor, the layer is hidden and costs nothing. An animated cursor shows its first frame only. `pp_display_detach` removes it, and an attach adds it again. `pSetCursor`, `pSetCursorPos` and `pDestroyCursorIcon` are the entries that it needs; the server's position serves `pGetCursorPos`.
+- **Mouse.** Motion goes to the server as relative motion, from which it makes the cursor position, mouse messages and raw input. `win32u` gathers motion until a button or the wheel; the driver sends what is gathered before each key too, and at the end of each batch, so events stay in order. Positions go as absolute ones, scaled from the view to the current mode. A position makes mouse messages and no raw input. **A game that reads raw input therefore gets nothing from touches in the direct mode** of section 9; the trackpad mode, whose motion is relative, reaches it.
+- **The cursor is a layer.** The driver keeps a `CALayer` with the cursor's image as a sublayer of the game view's `CAMetalLayer`, and moves it without an animation. Core Animation draws it over the game's image. Drawing it into the game's frame would tie it to the game's frame rate and touch every present of DXMT. The app learns nothing of it, so the bridge needs no cursor member. The layer first shows once the mouse, or a touch that stands for it, was used, so a game played with a gamepad shows no cursor. While the cursor stays hidden, a movement only notes the new place and changes no layer. While it shows, a movement sets the layer's position alone, and the picture only when the cursor, the mode or the view's size changed. After a change of the mode the layer goes where the server then has the cursor, without showing it if it did not show. An animated cursor shows its first frame only. `pp_display_detach` removes it, and an attach adds it again. `pSetCursor`, `pSetCursorPos` and `pDestroyCursorIcon` are the entries that it needs; the server's position serves `pGetCursorPos`.
 
 ## 7. Capture on iOS
 
@@ -179,18 +188,21 @@ A name that the app does not know falls back to `standard`, with a warning in th
 | Conversions, slots, blocking and release, the menu chord, layout, hit mapping, sticks, touch-to-mouse | `tests/Paneport.Core.Tests/Input/` |
 | Taps and drags on the drawn controls, pass-through | `tests/Paneport.UI.Tests/` |
 | A scripted sequence through Wine to `input.exe` | `tests/win32/programs/input.c`, `tests/runtime/cases/input.json` and `tests/runtime/harness/input_script.c`: the case `input` plays more than 50 gamepad states and more than 30 key and mouse events in lockstep, with two bursts, and compares the whole transcript; the planted case `input_wrong_line` must fail |
+| The gamepad states through `xinput1_3.dll` | `tests/runtime/cases/input_xinput1_3.json`, the same script with `"input": "pads"` |
+| The load order that a game's session asks for | `tests/Paneport.Core.Tests/Sessions/GameSessionConfigTests.cs` |
 
 **The developer screen** "Input" of the device test flavor shows what the host received: the state of each slot, and the last keys and mouse events, with a count of dropped ones. Touches on that page are the page's own and are not shown. The host's test builds let it take the events in the driver's place, so it needs no session.
 
 ## 12. Open items
 
-- Part 2: sections 4 to 6, and the harness evidence.
-- On the device: every controller kind, the phone-attached ones first; pointer lock on an iPhone, for which the research found no source; mouse motion that lags while locked; and the keyboard while the overlay shows.
+- What the harness does not show of sections 4 to 6: most keys of the driver's table, of which the script presses a choice; the repeats of a held key; the release of everything after a loss; `xinput9_1_0.dll`; a game's own XInput in its folder; and the cursor, whose picture, mask, hot spot and place nothing reads back.
+- Known limits of the driver: NumLock starts off; an animated cursor shows its first frame only; and a program that sets the cursor in the same moment as the user moves it can leave the layer at the older place until the next movement.
+- On the device: the cursor's picture over a game; every controller kind, the phone-attached ones first; pointer lock on an iPhone, for which the research found no source; mouse motion that lags while locked; and the keyboard while the overlay shows.
 - Haptics, a layout editor, keyboard layouts other than US, and gamepads for DirectInput and RawInput.
 
 ## 13. Sources
 
-- The Wine 11.20 sources of this project's fork at `b9a7cd797dd11b2d4d2037ab0a2ca5a1205b378d` (LGPL-2.1-or-later), read for the paths of sections 4 to 6.
+- The Wine 11.20 sources of this project's fork at `b9a7cd797dd11b2d4d2037ab0a2ca5a1205b378d` (LGPL-2.1-or-later), read for the paths of sections 4 to 6. The `winemac.drv` of the same tree was the model for how the driver makes the pictures of cursors, which is allowed inside the fork (C-0001 section 6): `cursor.c` carries its copyright lines and licence.
 - Research notes [precedents_and_ux_layer.md](../research/precedents_and_ux_layer.md) KQ4, which names Apple's pages on `GCController`, `GCKeyboard`, `GCMouse` and `prefersPointerLocked`, [wine_on_ios.md](../research/wine_on_ios.md) KQ3 and [avalonia_ui_layer.md](../research/avalonia_ui_layer.md) sections 3.1 and 4. Apple's pages were not read again in this stage.
 - The names and values of XInput's button masks and of the HID usage page 7, as the author knows them.
 - No code of another product was read or copied (C-0001 section 6).

@@ -75,7 +75,6 @@ SPDX-License-Identifier: MIT
                     AutomationProperties.Name="{Binding Name}">
               <StackPanel Spacing="4">
                 <TextBlock Classes="name" Text="{Binding Name}" TextWrapping="Wrap" />
-                <TextBlock Classes="secondary" Text="{Binding Identity}" />
                 <WrapPanel>
                   <Border Classes="chip" Margin="0,4,8,0">
                     <TextBlock Text="{Binding InstallStateText}" />

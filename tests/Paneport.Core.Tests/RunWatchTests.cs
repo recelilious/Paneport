@@ -130,7 +130,9 @@ public sealed class RunWatchTests : IDisposable
         _time.Advance(s_tenSeconds);
         watch.Tick();
         await Settle(watch);
-        Assert.Equal(2, watch.Scans.Count);
+
+        // The end of the run asks for one last scan, and the timer makes none after it.
+        Assert.Equal(["run began", "timer", "run ended"], watch.Scans.Select(scan => scan.Reason));
     }
 
     [Fact]
@@ -384,13 +386,37 @@ public sealed class RunWatchTests : IDisposable
         Assert.Equal("Unsupported", watch.Scans[0].Failure);
         Assert.Null(watch.Scans[0].Scan);
         Assert.Equal(nameof(InvalidOperationException), watch.Scans[1].Failure);
-        Assert.Equal("Not detached yet | scan 2 failed (InvalidOperationException)", watch.StatusText);
+        Assert.Equal("Not detached yet | scan 2 failed (InvalidOperationException), 2 scans failed", watch.StatusText);
         Assert.Contains(_fakes.Log.Lines, line => line.Level == LogLevel.Warning && line.Message == "Scan 1 (a) failed: Unsupported.");
         Assert.DoesNotContain(_fakes.Log.Lines, line => line.Message.Contains("secret", StringComparison.Ordinal));
 
         watch.NoteLifecycle("c");
         await Settle(watch);
-        Assert.Equal("Not detached yet | scan 3: no W+X mapping", watch.StatusText);
+        Assert.Equal("Not detached yet | scan 3: no W+X mapping, 2 scans failed", watch.StatusText);
+    }
+
+    [Fact]
+    public async Task AFailedScanStaysCountedInEveryLaterLine()
+    {
+        var watch = Create();
+        _scanner.Failures.Enqueue(new IOException());
+        watch.NoteLifecycle("a");
+        await Settle(watch);
+        Assert.Equal("Not detached yet | scan 1 failed (IOException)", watch.StatusText);
+
+        _scanner.Results.Enqueue(Found());
+        watch.NoteLifecycle("b");
+        await Settle(watch);
+        Assert.Equal(
+            "Not detached yet | scan 2: 1 W+X MAPPING (first 0x7f0000100000 16 KiB), 1 finding so far, 1 scan failed",
+            watch.StatusText);
+
+        watch.NoteLifecycle("c");
+        await Settle(watch);
+        Assert.Equal(
+            "Not detached yet | scan 3: no W+X mapping now, 1 finding so far (first 0x7f0000100000 16 KiB), 1 scan failed",
+            watch.StatusText);
+        Assert.Equal(1, watch.FailedScans);
     }
 
     [Fact]
@@ -494,6 +520,31 @@ public sealed class RunWatchTests : IDisposable
         Assert.Equal([0.0, 10.0, 20.0], watch.MemorySamples.Select(sample => sample.Elapsed.TotalSeconds));
     }
 
+    [Fact]
+    public void ThePeakAndTheHottestStateComeFromEverySampleNotOnlyTheKeptOnes()
+    {
+        // A sample before the watch exists seeds it.
+        _fakes.Host.Budget = new MemoryBudget(4096UL << 20, 3000UL << 20, 1000UL << 20, false);
+        _fakes.Memory.Sample();
+        _fakes.Time.Advance(TimeSpan.FromSeconds(1));
+        var watch = Create();
+        Assert.Equal(1000UL << 20, watch.PeakMemory?.Budget.FootprintBytes);
+        Assert.Equal(ThermalState.Nominal, watch.HighestThermal);
+
+        // The peak and the heat fall between two kept samples.
+        _fakes.Host.Budget = new MemoryBudget(4096UL << 20, 1000UL << 20, 3000UL << 20, false);
+        _fakes.Device.Thermal = ThermalState.Serious;
+        _fakes.Memory.Sample();
+        _fakes.Time.Advance(TimeSpan.FromSeconds(1));
+        _fakes.Host.Budget = new MemoryBudget(4096UL << 20, 2000UL << 20, 2000UL << 20, false);
+        _fakes.Device.Thermal = ThermalState.Nominal;
+        _fakes.Memory.Sample();
+
+        Assert.Single(watch.MemorySamples);
+        Assert.Equal(3000UL << 20, watch.PeakMemory?.Budget.FootprintBytes);
+        Assert.Equal(ThermalState.Serious, watch.HighestThermal);
+    }
+
     // ---- the lists' bounds ----
 
     [Fact]
@@ -533,6 +584,126 @@ public sealed class RunWatchTests : IDisposable
         Assert.Equal("change 5", watch.Moments[0].Text);
     }
 
+    // ---- the moments and the summary of a run ----
+
+    [Fact]
+    public async Task TheRunsBeginAndEndAreMomentsAndNoteMomentMakesAMomentWithoutAScan()
+    {
+        var watch = Create();
+
+        watch.BeginRun();
+        watch.NoteMoment("attaching the display again failed");
+        await Settle(watch);
+        Assert.Equal(["run began"], watch.Scans.Select(scan => scan.Reason));
+        watch.EndRun();
+        await Settle(watch);
+
+        Assert.Equal(["run began", "attaching the display again failed", "run ended"], watch.Moments.Select(moment => moment.Text));
+        Assert.Equal(["run began", "run ended"], watch.Scans.Select(scan => scan.Reason));
+        Assert.Contains(_fakes.Log.Lines, line => line.Level == LogLevel.Information && line.Message == "Moment: attaching the display again failed.");
+        Assert.Throws<ArgumentException>(() => watch.NoteMoment(string.Empty));
+    }
+
+    [Fact]
+    public async Task TheSummaryOfARunComesOnceWhenTheLastScanWasDeliveredAndCountsTheRunsScansOnly()
+    {
+        var watch = Create();
+        Detach(secondsAgo: 30);
+        await Settle(watch);
+        var summaries = new List<IReadOnlyList<string>>();
+        watch.RunSummarized += (_, lines) => summaries.Add(lines);
+        _scanner.Results.Enqueue(Found());
+        watch.BeginRun();
+        await Settle(watch);
+        _time.Advance(TimeSpan.FromSeconds(45));
+        _fakes.Host.RaiseLines(Out("info: heartbeat after 10 seconds, 600 frames"));
+        _time.Advance(TimeSpan.FromSeconds(15));
+        _scanner.Failures.Enqueue(new IOException());
+
+        watch.EndRun();
+        await watch.WhenIdle();
+
+        // The scan has run and its result waits for the dispatcher.
+        Assert.Empty(summaries);
+        _dispatcher.RunPending();
+
+        var lines = Assert.Single(summaries);
+        Assert.Equal(
+            [
+                "The run made 2 scans.",
+                "The scans found 1 W+X finding in all, at 1 distinct mapping.",
+                "1 scan failed.",
+                "From the detach to the last heartbeat: 01:15.0.",
+                "From the detach to the end of the run: 01:30.0.",
+            ],
+            lines);
+
+        // The scan of the JIT state before the run does not count; the watch counts all three.
+        Assert.Equal(3, watch.ScanCount);
+        watch.EndRun();
+        await Settle(watch);
+        Assert.Single(summaries);
+    }
+
+    [Fact]
+    public async Task TheSummarySaysNoHeartbeatAndNotKnownAndCountsEachRunByItself()
+    {
+        var watch = Create();
+        var summaries = new List<IReadOnlyList<string>>();
+        watch.RunSummarized += (_, lines) => summaries.Add(lines);
+
+        watch.BeginRun();
+        await Settle(watch);
+        watch.EndRun();
+        await Settle(watch);
+
+        Assert.Equal(
+            [
+                "The run made 2 scans.",
+                "The scans found 0 W+X findings in all, at 0 distinct mappings.",
+                "No scan failed.",
+                "From the detach to the last heartbeat: no heartbeat.",
+                "From the detach to the end of the run: not known.",
+            ],
+            summaries[0]);
+
+        // A heartbeat without a detach has no time since it; the second run starts from nothing.
+        _scanner.Results.Enqueue(Found());
+        watch.BeginRun();
+        await Settle(watch);
+        _fakes.Host.RaiseLines(Out("info: heartbeat after 10 seconds, 600 frames"));
+        watch.EndRun();
+        await Settle(watch);
+
+        Assert.Equal(2, summaries.Count);
+        Assert.Equal("The run made 2 scans.", summaries[1][0]);
+        Assert.Equal("The scans found 1 W+X finding in all, at 1 distinct mapping.", summaries[1][1]);
+        Assert.Equal("From the detach to the last heartbeat: not known.", summaries[1][3]);
+    }
+
+    [Fact]
+    public async Task TheSameMappingInManyScansIsOneDistinctMappingButEveryFindingCountsInTheSum()
+    {
+        var watch = Create();
+        var summaries = new List<IReadOnlyList<string>>();
+        watch.RunSummarized += (_, lines) => summaries.Add(lines);
+        _scanner.Results.Enqueue(Found());
+        _scanner.Results.Enqueue(Found());
+        _scanner.Results.Enqueue(Found());
+
+        watch.BeginRun();
+        await Settle(watch);
+        _time.Advance(s_tenSeconds);
+        watch.Tick();
+        await Settle(watch);
+        watch.EndRun();
+        await Settle(watch);
+
+        Assert.Equal("The scans found 3 W+X findings in all, at 1 distinct mapping.", Assert.Single(summaries)[1]);
+        Assert.Equal(1UL, watch.FindingsSoFar);
+        Assert.Equal(3UL, watch.FindingsSummed);
+    }
+
     // ---- the end ----
 
     [Fact]
@@ -562,6 +733,8 @@ public sealed class RunWatchTests : IDisposable
     {
         var watch = Create();
         var session = new FakeGuestSession();
+        _fakes.Host.JitStatus = new JitStatus { State = JitState.Ready };
+        session.CompletePrefix();
         var console = new ConsoleViewModel(session, _fakes.ToAppServices(), new FakeNavigator(), _fakes.Time, _dispatcher);
         using var status = new RunStatusViewModel(watch, console);
         var changed = new List<string?>();
@@ -574,6 +747,21 @@ public sealed class RunWatchTests : IDisposable
 
         Assert.Equal(watch.StatusText, status.Text);
         Assert.Contains(nameof(RunStatusViewModel.Text), changed);
+
+        // The button ends a program that the console started, with the process handle, and no other.
+        // The launch is held, so that the session runs and no process is known yet.
+        session.LaunchGate = new TaskCompletionSource();
+        var launching = console.RunSampleCommand.ExecuteAsync(null);
+        Assert.False(status.EndProgramCommand.CanExecute(null));
+        _fakes.Host.Raise(new HostEventInfo(SessionEvents.ProcessStarted, 0, 7, 0));
+        Assert.True(status.EndProgramCommand.CanExecute(null));
+        session.LaunchGate.SetResult();
+        await launching;
+        Assert.True(status.EndProgramCommand.CanExecute(null));
+        status.EndProgramCommand.Execute(null);
+        Assert.Equal("Terminate(7)", session.Calls[^1]);
+        _fakes.Host.Raise(new HostEventInfo(SessionEvents.ProcessExited, 0, 7, 0));
+        Assert.False(status.EndProgramCommand.CanExecute(null));
 
         status.Dispose();
         watch.NoteLifecycle("b");

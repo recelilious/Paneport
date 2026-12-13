@@ -2,24 +2,11 @@
 // SPDX-License-Identifier: MIT
 
 using Paneport.Core.Diagnostics;
+using Paneport.Core.Hosting;
 using Paneport.Core.Jit;
 using Paneport.Core.ViewModels;
 
 namespace Paneport.Core.Sessions;
-
-/// <summary>One scan of a run, or one that failed.</summary>
-/// <param name="Time">When it ended, in UTC.</param>
-/// <param name="SinceDetach">The time since the debugger detached, or null before that.</param>
-/// <param name="Reason">Why it ran, such as <c>timer</c>, <c>JIT state Ready</c> or <c>entered the background</c>.</param>
-/// <param name="Scan">What it found, or null when it failed.</param>
-/// <param name="Failure">Why it failed, or null.</param>
-public sealed record ScanEntry(DateTimeOffset Time, TimeSpan? SinceDetach, string Reason, RegionScan? Scan, string? Failure);
-
-/// <summary>A change of the app's life cycle, or another moment worth a line.</summary>
-/// <param name="Time">When it happened, in UTC.</param>
-/// <param name="SinceDetach">The time since the debugger detached, or null before that.</param>
-/// <param name="Text">What happened, in a few words.</param>
-public sealed record MomentEntry(DateTimeOffset Time, TimeSpan? SinceDetach, string Text);
 
 /// <summary>
 /// What the diagnostics export of the device test flavor holds (S5.0.2), as it was read.
@@ -62,6 +49,18 @@ public sealed record RunEvidence
 
     /// <summary>Gets the memory and thermal samples, oldest first.</summary>
     public IReadOnlyList<MemorySample> Memory { get; init; } = [];
+
+    /// <summary>
+    /// Gets the sample with the highest footprint of every sample that the memory monitor took, or
+    /// null to take it from <see cref="Memory"/>, which keeps about one sample for each 10 seconds.
+    /// </summary>
+    public MemorySample? PeakMemory { get; init; }
+
+    /// <summary>
+    /// Gets the highest thermal state of every sample that the memory monitor took, or null to take
+    /// it from <see cref="Memory"/>.
+    /// </summary>
+    public ThermalState? HighestThermal { get; init; }
 
     /// <summary>Gets the console's lines, with their times, oldest first.</summary>
     public IReadOnlyList<string> Console { get; init; } = [];

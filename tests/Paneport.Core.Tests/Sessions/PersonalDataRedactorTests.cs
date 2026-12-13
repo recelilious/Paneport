@@ -126,6 +126,21 @@ public sealed class PersonalDataRedactorTests
         Assert.Equal("of <device>", redactor.Redact($"of {named}"));
     }
 
+    // The values that the device's redactor gets: the generic name, the re-signed bundle identifier
+    // as AltStore writes it, and a host name. The team prefix goes before the known value does.
+    [Fact]
+    public void ATeamPrefixInFrontOfAKnownBundleIdentifierIsTakenOutWithIt()
+    {
+        var team = "AB12CD34" + "EF";
+        var resigned = "org.sample.app." + team;
+        var host = "Tamsins-" + "Laptop.local";
+        var redactor = new PersonalDataRedactor(["iPhone", resigned, host]);
+
+        var redacted = redactor.Redact($"signed {team}.{resigned} on {host} (iPhone)");
+
+        Assert.Equal("signed <team>.<redacted> on <redacted> (iPhone)", redacted);
+    }
+
     // A report's own facts stay only where a line holds nothing else.
     [Fact]
     public void AReportKeepsOnlyAWholeLineOfTheAppsOwnFacts()

@@ -893,6 +893,15 @@ public sealed class ConsoleViewModelTests
     }
 
     [Fact]
+    public void ANoteIsALineOfTheConsolesOwn()
+    {
+        Console.AddNote("The run made 3 scans.");
+
+        Assert.EndsWith("console: The run made 3 scans.", Console.Output, StringComparison.Ordinal);
+        Assert.Throws<ArgumentException>(() => Console.AddNote(string.Empty));
+    }
+
+    [Fact]
     public async Task TerminateEndsTheProcessAndAFailureGoesToTheFailureText()
     {
         await RunSampleAsync();

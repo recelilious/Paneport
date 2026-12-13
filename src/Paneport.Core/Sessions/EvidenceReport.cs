@@ -22,6 +22,7 @@ public static partial class EvidenceReport
     private const string UtcClock = "HH:mm:ss.f";
     private static readonly TimeSpan s_memoryStep = TimeSpan.FromSeconds(10);
     private static readonly string[] s_notEntering = ["foreground", "returned", "left", "from", "active", "resumed"];
+    private static readonly string[] s_returned = ["foreground", "returned", "resumed"];
 
     /// <summary>Makes the text of an export.</summary>
     /// <param name="evidence">What the app read.</param>
@@ -180,9 +181,10 @@ public static partial class EvidenceReport
     {
         Section(text, "Scans");
         var failures = evidence.Scans.Count(entry => entry.Scan is null);
-        var findings = evidence.Scans.Sum(entry => entry.Scan is { } scan ? (long)scan.Findings : 0);
+        var tally = FindingTally.Of(evidence.Scans);
         text.Append(CultureInfo.InvariantCulture, $"Scans: {evidence.Scans.Count}\n");
-        text.Append(CultureInfo.InvariantCulture, $"Findings (W+X mappings, by current protection): {findings}\n");
+        text.Append(CultureInfo.InvariantCulture, $"Distinct W+X mappings found (by current protection): {tally.Distinct}\n");
+        text.Append(CultureInfo.InvariantCulture, $"Findings summed over all scans: {tally.Total}\n");
         text.Append(CultureInfo.InvariantCulture, $"Failed scans: {failures}\n");
         foreach (var entry in evidence.Scans)
         {
@@ -221,10 +223,11 @@ public static partial class EvidenceReport
             var moment = evidence.Moments[index];
             text.Append(Clock(moment.Time)).Append(" UTC | ").Append(Since(moment.SinceDetach)).Append(" | ").Append(moment.Text);
 
-            // A trip to the background lasts until the next moment that is not itself one.
+            // A trip to the background lasts until a moment whose text says that the app returned;
+            // other moments between, such as "run ended", do not end it.
             if (EntersBackground(moment.Text))
             {
-                var next = evidence.Moments.Skip(index + 1).FirstOrDefault(other => !EntersBackground(other.Text));
+                var next = evidence.Moments.Skip(index + 1).FirstOrDefault(other => Returned(other.Text));
                 if (next is null)
                 {
                     var open = evidence.MadeAt - moment.Time;
@@ -247,17 +250,22 @@ public static partial class EvidenceReport
         && !s_notEntering
             .Any(word => text.Contains(word, StringComparison.OrdinalIgnoreCase));
 
+    private static bool Returned(string text) =>
+        s_returned.Any(word => text.Contains(word, StringComparison.OrdinalIgnoreCase));
+
     private static void AppendMemory(StringBuilder text, RunEvidence evidence)
     {
         Section(text, "Memory and thermal");
-        if (evidence.Memory.Count == 0)
+        if (evidence.Memory.Count == 0 && evidence.PeakMemory is null)
         {
             text.Append("No sample was taken.\n");
             return;
         }
 
-        var peak = evidence.Memory.MaxBy(sample => sample.Budget.FootprintBytes);
-        var hottest = evidence.Memory.Max(sample => sample.ThermalState);
+        // The extremes come from every sample that was taken when the watch knows them; the kept
+        // list holds about one sample for each 10 seconds and can miss a peak between.
+        var peak = evidence.PeakMemory ?? evidence.Memory.MaxBy(sample => sample.Budget.FootprintBytes);
+        var hottest = evidence.HighestThermal ?? (evidence.Memory.Count > 0 ? evidence.Memory.Max(sample => sample.ThermalState) : ThermalState.Nominal);
         text.Append(CultureInfo.InvariantCulture, $"Peak footprint: {Mebibytes(peak.Budget.FootprintBytes)} MiB at {DetachClock.Text(peak.Elapsed)} into the timeline, limit {Mebibytes(peak.Budget.LimitBytes)} MiB\n");
         text.Append("Highest thermal state: ").Append(Thermal(hottest)).Append('\n');
         text.Append("Game Mode level reached: ").Append(YesNo(evidence.Memory.Any(sample => sample.Budget.GameModeLevelReached))).Append('\n');

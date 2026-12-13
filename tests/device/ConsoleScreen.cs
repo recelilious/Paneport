@@ -24,7 +24,11 @@ internal sealed class ConsoleScreen : IGameScreen
         _root = root;
         _status = status;
         _display = new GameDisplay(root, log);
+        _display.Failed += (_, text) => Failed?.Invoke(this, text);
     }
+
+    // Raised with a few words when the picture could not come back after the scene was inactive.
+    public event EventHandler<string>? Failed;
 
     public Task ShowAsync()
     {

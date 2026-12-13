@@ -92,6 +92,8 @@ internal static partial class CompositionRoot
         Func<RootViewController?> screen = () => AppDelegate.Composition?.Screen;
         var evidence = new EvidenceStore(context.CachesFolder, log);
         ConsoleViewModel? console = null;
+        var consoleScreen = new ConsoleScreen(screen, () => new RunStatusViewModel(watch, console!), log);
+        consoleScreen.Failed += (_, text) => watch.NoteMoment(text);
         console = new ConsoleViewModel(
             new GuestSession(
                 NSBundle.MainBundle.BundlePath,
@@ -103,9 +105,16 @@ internal static partial class CompositionRoot
             lateNavigator,
             TimeProvider.System,
             dispatcher,
-            new ConsoleScreen(screen, () => new RunStatusViewModel(watch, console!), log),
+            consoleScreen,
             detach,
             () => ExportAsync(services, redactor, evidence, new DeviceFileShare(screen), console!, watch, detach));
+        watch.RunSummarized += (_, lines) =>
+        {
+            foreach (var line in lines)
+            {
+                console.AddNote(line);
+            }
+        };
 
         developerPage = navigator =>
         {
@@ -228,6 +237,8 @@ internal static partial class CompositionRoot
             Scans = watch.Scans,
             Moments = watch.Moments,
             Memory = watch.MemorySamples,
+            PeakMemory = watch.PeakMemory,
+            HighestThermal = watch.HighestThermal,
             Console = console.KeptLines,
             ConsoleLinesRemoved = console.RemovedLines,
             Folders = [(ContainerFolders.FindRoot(), "container"), (NSBundle.MainBundle.BundlePath, "bundle")],

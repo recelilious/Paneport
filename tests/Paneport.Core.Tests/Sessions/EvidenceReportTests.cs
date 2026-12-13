@@ -137,7 +137,8 @@ public sealed class EvidenceReportTests
 
         Assert.Contains("Commit: " + Commit, text.Split('\n'));
         Assert.Contains("  finding: 0x16ee4c000, 16384 bytes, protection rwx, maximum rwx", text.Split('\n'));
-        Assert.Contains("Findings (W+X mappings, by current protection): 1", text.Split('\n'));
+        Assert.Contains("Distinct W+X mappings found (by current protection): 1", text.Split('\n'));
+        Assert.Contains("Findings summed over all scans: 1", text.Split('\n'));
     }
 
     [Fact]
@@ -227,13 +228,61 @@ public sealed class EvidenceReportTests
         var lines = Build(evidence).Split('\n');
 
         Assert.Contains("Scans: 3", lines);
-        Assert.Contains("Findings (W+X mappings, by current protection): 20", lines);
+        Assert.Contains("Distinct W+X mappings found (by current protection): 20", lines);
+        Assert.Contains("Findings summed over all scans: 20", lines);
         Assert.Contains("Failed scans: 1", lines);
         Assert.Contains("10:20:30.0 UTC | before the detach | JIT state Requesting | regions 800 | findings 0 | maximum allows both: 3 regions, 1048576 bytes", lines);
         Assert.Contains("10:20:40.0 UTC | +00:10.0 since detach | timer | regions 801 | findings 20 | maximum allows both: 3 regions, 1048576 bytes", lines);
         Assert.Contains("  finding: 0x20000, 4096 bytes, protection rwx, maximum rwx", lines);
         Assert.Contains("  18 more findings were counted and not listed", lines);
         Assert.Contains("10:20:50.0 UTC | +00:20.0 since detach | timer | failed: the host refused", lines);
+    }
+
+    // The same mapping seen by every scan is one mapping; the sum counts each sighting.
+    [Fact]
+    public void ScansGiveTheDistinctMappingsAndTheSumOfTheFindingsEachWithItsOwnLabel()
+    {
+        var range = new RegionRange(0x10000UL, 4096, "rwx", "rwx");
+        var other = new RegionRange(0x20000UL, 4096, "rwx", "rwx");
+        var evidence = Evidence([]) with
+        {
+            Scans =
+            [
+                new ScanEntry(s_made, null, "a", new RegionScan(10, 1, [range], 0, 0), null),
+                new ScanEntry(s_made, null, "b", new RegionScan(10, 1, [range], 0, 0), null),
+                new ScanEntry(s_made, null, "c", new RegionScan(10, 2, [range, other], 0, 0), null),
+                new ScanEntry(s_made, null, "d", null, "the host refused"),
+            ],
+        };
+
+        var lines = Build(evidence).Split('\n');
+
+        Assert.Contains("Distinct W+X mappings found (by current protection): 2", lines);
+        Assert.Contains("Findings summed over all scans: 4", lines);
+        Assert.Contains("Failed scans: 1", lines);
+    }
+
+    // The moments of the run and of other notes lie between the two of a trip to the background.
+    [Fact]
+    public void ATripToTheBackgroundEndsOnlyWhereTheAppReturned()
+    {
+        var evidence = Evidence([]) with
+        {
+            Moments =
+            [
+                new MomentEntry(s_made.AddSeconds(-100), TimeSpan.FromSeconds(50), "entered the background"),
+                new MomentEntry(s_made.AddSeconds(-90), TimeSpan.FromSeconds(60), "run ended"),
+                new MomentEntry(s_made.AddSeconds(-80), TimeSpan.FromSeconds(70), "attaching the display again failed"),
+                new MomentEntry(s_made.AddSeconds(-70), TimeSpan.FromSeconds(80), "returned to the foreground"),
+                new MomentEntry(s_made.AddSeconds(-20), TimeSpan.FromSeconds(130), "run began"),
+            ],
+        };
+
+        var lines = Build(evidence).Split('\n');
+
+        Assert.Contains("10:18:50.0 UTC | +00:50.0 since detach | entered the background | in the background for 30.0 s", lines);
+        Assert.Contains("10:19:00.0 UTC | +01:00.0 since detach | run ended", lines);
+        Assert.Contains("10:20:10.0 UTC | +02:10.0 since detach | run began", lines);
     }
 
     [Fact]
@@ -275,6 +324,57 @@ public sealed class EvidenceReportTests
         Assert.Contains("00:10.0 | footprint 1010 MiB | available 4086 MiB | limit 4096 MiB | thermal nominal", lines);
         Assert.Contains("00:30.0 | footprint 1030 MiB | available 4066 MiB | limit 4096 MiB | thermal fair", lines);
         Assert.Equal(4, lines.Count(line => line.Contains(" | footprint ", StringComparison.Ordinal)));
+    }
+
+    // The extremes of every sample that the monitor took stand in the report; the kept samples hold about one in ten seconds.
+    [Fact]
+    public void MemorySectionTakesThePeakAndTheHottestStateFromTheWatchWhenItKnowsThem()
+    {
+        var kept = Enumerable.Range(0, 3)
+            .Select(second => new MemorySample(
+                TimeSpan.FromSeconds(second * 10),
+                new MemoryBudget(4096UL << 20, 3000UL << 20, 1000UL << 20, false),
+                ThermalState.Nominal))
+            .ToArray();
+        var peak = new MemorySample(TimeSpan.FromSeconds(13), new MemoryBudget(4096UL << 20, 500UL << 20, 3500UL << 20, false), ThermalState.Serious);
+
+        var lines = Build(Evidence([]) with { Memory = kept, PeakMemory = peak, HighestThermal = ThermalState.Critical }).Split('\n');
+
+        Assert.Contains("Peak footprint: 3500 MiB at 00:13.0 into the timeline, limit 4096 MiB", lines);
+        Assert.Contains("Highest thermal state: critical", lines);
+        Assert.Equal(3, lines.Count(line => line.Contains(" | footprint ", StringComparison.Ordinal)));
+
+        // Without kept samples the watch's extremes alone still make the section.
+        var alone = Build(Evidence([]) with { PeakMemory = peak, HighestThermal = ThermalState.Serious }).Split('\n');
+        Assert.Contains("Peak footprint: 3500 MiB at 00:13.0 into the timeline, limit 4096 MiB", alone);
+        Assert.Contains("Highest thermal state: serious", alone);
+    }
+
+    // What the device's redactor really gets: the generic name "iPhone", the re-signed bundle
+    // identifier as AltStore writes it (the original identifier, a dot and the team identifier),
+    // and a host name. A team prefix in front of the known identifier must still go.
+    [Fact]
+    public void ATeamPrefixInFrontOfAKnownBundleIdentifierGoesAndTheGenericNameStays()
+    {
+        var team = "AB12CD34" + "EF";
+        var resigned = "org.sample.app." + team;
+        var host = "Tamsins-" + "Laptop.local";
+        var redactor = new PersonalDataRedactor(["iPhone", resigned, host]);
+        var evidence = Evidence([$"[00:05.0] runtime: signed {team}.{resigned} by {host}", "[00:05.1] host: model iPhone15,2"]) with
+        {
+            Device = [new DiagnosticsRow("Name", "iPhone"), new DiagnosticsRow("Bundle identifier", resigned)],
+        };
+
+        var text = EvidenceReport.Build(evidence, redactor);
+
+        foreach (var value in new[] { team, resigned, "org.sample.app", host, "Tamsins" })
+        {
+            Assert.DoesNotContain(value, text, StringComparison.OrdinalIgnoreCase);
+        }
+
+        Assert.Contains("Name: iPhone", text.Split('\n'));
+        Assert.Contains("[00:05.0] runtime: signed <team>.<redacted> by <redacted>", text.Split('\n'));
+        Assert.Contains("[00:05.1] host: model iPhone15,2", text.Split('\n'));
     }
 
     private string Build(RunEvidence evidence) => EvidenceReport.Build(evidence, _redactor);

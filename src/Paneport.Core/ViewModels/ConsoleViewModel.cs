@@ -224,6 +224,17 @@ public sealed partial class ConsoleViewModel : PageViewModel
         }
     }
 
+    /// <summary>
+    /// Adds a line of the console's own, with the time prefix and "console: " in front. The device
+    /// test flavor uses it to put the summary of a run on the page.
+    /// </summary>
+    /// <param name="text">The sentence.</param>
+    public void AddNote(string text)
+    {
+        ArgumentException.ThrowIfNullOrEmpty(text);
+        AddConsoleLine(text);
+    }
+
     [RelayCommand(CanExecute = nameof(CanTerminate))]
     private void Terminate()
     {

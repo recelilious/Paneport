@@ -85,8 +85,10 @@ A session runs one Windows process ([single-process-wine.md](single-process-wine
 - `dlls/xinput1_3/main.c`, which `xinput1_4.dll` also compiles, gets the state with a private `NtUserCallTwoParam` code of `win32u`, which reads `get_gamepad` of the bridge. `xinput9_1_0.dll` already forwards to `xinput1_4.dll`. No new Unix library and no new framework are needed, and the call works without a window. The HID search stays for a session without the bridge.
 - `XInputGetState` returns `ERROR_DEVICE_NOT_CONNECTED` for an empty slot, so a controller can come and go while the game runs. The packet number is the slot's.
 - `XInputGetCapabilities` reports a gamepad with every button and no vibration. `XInputSetState` succeeds and does nothing, until haptics come (plan section 10).
-- **What it does not serve.** A game that reads gamepads only through DirectInput, RawInput or `Windows.Gaming.Input` sees none. The test title of L6 must use XInput.
+- **What players lose.** A game that reads gamepads only through DirectInput, RawInput or `Windows.Gaming.Input` sees neither a controller nor the on-screen gamepad. The keyboard and the mouse still reach it. The test title of L6 must use XInput.
 - **To be confirmed in part 2:** Wine prefers a game's own copy of a DLL in the game's folder, and Microsoft's `xinput1_3.dll` there would look for a driver that does not exist. The session then needs a builtin-first rule for the three XInput names.
+
+**A cheaper follow-up than Option A, for DirectInput alone.** `dinput` already keeps its joysticks behind one internal device interface, with the HID joystick as one source of it. A second source over the same bridge state, with a fixed set of axes, buttons and one hat, would serve DirectInput games in the one process of today, without drivers or services. It is a change to one DLL, where Option A needs M8.1 and a bus backend. It does not serve RawInput. Whether it is worth it depends on the titles: M6.6 decides for the test title, and Option A stays the complete answer after M8.1.
 
 **Evidence.** The harness case of part 2 goes here.
 

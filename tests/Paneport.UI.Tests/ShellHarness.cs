@@ -59,13 +59,20 @@ internal sealed class ShellHarness : IDisposable
             .ToList();
 
     // Clicks the middle of a control with the mouse, as a user would.
-    public void Click(Control control)
+    public void Click(Control control) => ClickTimes(control, 1);
+
+    // Clicks the place where the middle of a control is now, again and again, whatever is there by
+    // then, as a double tap does.
+    public void ClickTimes(Control control, int times, double height = 0.5)
     {
-        var middle = control.TranslatePoint(new Point(control.Bounds.Width / 2, control.Bounds.Height / 2), Window)
+        var place = control.TranslatePoint(new Point(control.Bounds.Width / 2, control.Bounds.Height * height), Window)
             ?? throw new InvalidOperationException("The control is not in the window.");
-        Window.MouseDown(middle, MouseButton.Left);
-        Window.MouseUp(middle, MouseButton.Left);
-        Settle();
+        for (var time = 0; time < times; time++)
+        {
+            Window.MouseDown(place, MouseButton.Left);
+            Window.MouseUp(place, MouseButton.Left);
+            Settle();
+        }
     }
 
     // The navigation bar's buttons, in order.

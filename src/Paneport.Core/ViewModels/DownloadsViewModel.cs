@@ -74,16 +74,19 @@ public sealed partial class DownloadsViewModel : PageViewModel
         _steam.Library.Changed -= _follower.Handler;
     }
 
-    // What a row asks of the library. Nothing here throws to the UI thread.
-    internal async Task RunAsync(string what, Func<ISteamLibrary, Task> action)
+    // What a row asks of the library. It gives the text that the row shows: empty when it worked.
+    // Nothing here throws to the UI thread.
+    internal async Task<string> RunAsync(string what, Func<ISteamLibrary, Task> action)
     {
         try
         {
             await action(_steam.Library);
+            return string.Empty;
         }
         catch (Exception exception)
         {
             Log.Write(LogLevel.Warning, nameof(DownloadsViewModel), $"{what} failed with {exception.GetType().Name}.");
+            return SteamTitleTexts.DidNotWork;
         }
     }
 
@@ -97,7 +100,7 @@ public sealed partial class DownloadsViewModel : PageViewModel
         catch (Exception exception)
         {
             Log.Write(LogLevel.Warning, nameof(DownloadsViewModel), $"Resuming failed with {exception.GetType().Name}.");
-            return "That did not work. Try again.";
+            return SteamTitleTexts.DidNotWork;
         }
     }
 

@@ -5,6 +5,7 @@ using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
 using Paneport.Core.Diagnostics;
 using Paneport.Core.Jit;
+using Paneport.Core.Library;
 using Paneport.Core.Logging;
 using Paneport.Core.Settings;
 using Paneport.Core.Steam;
@@ -226,7 +227,7 @@ public sealed partial class SettingsViewModel : PageViewModel
         {
             await _steamLibrary.Library.SignOutAsync(CancellationToken.None);
         }
-        catch (IOException exception)
+        catch (IOException exception) when (LibraryTexts.IsOfSignOut(exception.Message))
         {
             // The text is the library's own and says what is left to delete.
             Log.Write(LogLevel.Warning, nameof(SettingsViewModel), $"Signing out failed with {exception.GetType().Name}.");

@@ -53,7 +53,7 @@ SPDX-License-Identifier: MIT
                   <Button Classes="touch" Content="Pause" Command="{Binding PauseCommand}" IsVisible="{Binding CanPause}" />
                   <Button Classes="touch" Content="Resume" Command="{Binding ResumeCommand}" IsVisible="{Binding CanResume}" />
                   <Button Classes="touch" Content="Download next" Command="{Binding MoveToFrontCommand}" IsVisible="{Binding CanMoveToFront}" />
-                  <Button Classes="touch" Content="Cancel" Command="{Binding CancelCommand}" IsVisible="{Binding CanCancel}" />
+                  <Button Classes="touch" Content="Cancel" Command="{Binding AskCancelCommand}" IsVisible="{Binding CanCancel}" />
                 </WrapPanel>
                 <StackPanel Spacing="8" Margin="0,6,0,0" IsVisible="{Binding ConfirmsCancel}">
                   <TextBlock Text="{Binding CancelQuestion}" TextWrapping="Wrap" />

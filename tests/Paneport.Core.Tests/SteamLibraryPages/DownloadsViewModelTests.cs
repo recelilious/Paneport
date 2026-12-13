@@ -138,7 +138,7 @@ public sealed class DownloadsViewModelTests
         var (fixture, page) = await OpenAsync(With(SteamSamples.Download(Id, "Lantern Test App", InstallStatus.Paused, 0.4)));
         var row = page.Downloads[0];
 
-        await row.CancelCommand.ExecuteAsync(null);
+        await row.AskCancelCommand.ExecuteAsync(null);
 
         Assert.True(row.ConfirmsCancel);
         Assert.False(row.ShowsButtons);
@@ -149,7 +149,9 @@ public sealed class DownloadsViewModelTests
         Assert.False(row.ConfirmsCancel);
         Assert.True(row.ShowsButtons);
 
-        await row.CancelCommand.ExecuteAsync(null);
+        await row.AskCancelCommand.ExecuteAsync(null);
+        await row.AskCancelCommand.ExecuteAsync(null);
+        Assert.Empty(fixture.Library.Calls);
         await row.CancelCommand.ExecuteAsync(null);
 
         Assert.Equal(["cancel 4100000100"], fixture.Library.Calls);
@@ -217,6 +219,48 @@ public sealed class DownloadsViewModelTests
 
         var details = Assert.IsType<SteamTitleDetailsViewModel>(Assert.Single(fixture.Navigator.Pushed));
         Assert.Equal("Lantern Test App", details.Header);
+    }
+
+    [Fact]
+    public async Task TheCancelQuestionOfAnUpdateSaysThatTheInstalledGameStays()
+    {
+        var (_, page) = await OpenAsync(With(SteamSamples.Download(Id, "Lantern Test App", InstallStatus.Paused, 0.4) with { IsUpdate = true }));
+        var row = page.Downloads[0];
+
+        await row.AskCancelCommand.ExecuteAsync(null);
+
+        Assert.Equal("Cancel this update? The 3.2 GB that was written is deleted. The installed game stays.", row.CancelQuestion);
+    }
+
+    [Theory]
+    [InlineData(InstallStatus.Downloading, "Reading the list of files")]
+    [InlineData(InstallStatus.Queued, "")]
+    [InlineData(InstallStatus.Paused, "")]
+    [InlineData(InstallStatus.Failed, "")]
+    public async Task OnlyADownloadThatRunsReadsTheListOfFiles(InstallStatus status, string text)
+    {
+        var (_, page) = await OpenAsync(With(SteamSamples.Download(Id, "Lantern Test App", status, 0) with { TotalBytes = null }));
+
+        Assert.Equal(text, page.Downloads[0].ProgressText);
+    }
+
+    [Fact]
+    public async Task EachActionThatFailsSaysSoOnItsRowUntilOneWorks()
+    {
+        var (fixture, page) = await OpenAsync(With(
+            SteamSamples.Download(Id, "Lantern Test App", InstallStatus.Downloading, 0),
+            SteamSamples.Download(Id + 100, "Second Test App", InstallStatus.Queued, 0)));
+        var row = page.Downloads[1];
+        foreach (var command in new[] { row.PauseCommand, row.MoveToFrontCommand, row.AskCancelCommand })
+        {
+            fixture.Library.Failure = new IOException("detail that must not show");
+            await command.ExecuteAsync(null);
+            Assert.Equal("That did not work. Try again.", row.AnswerText);
+
+            fixture.Library.Failure = null;
+            await command.ExecuteAsync(null);
+            Assert.Equal(string.Empty, row.AnswerText);
+        }
     }
 
     [Fact]

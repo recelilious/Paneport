@@ -144,9 +144,16 @@ public sealed partial class SteamTitleDetailsViewModel : PageViewModel
     [ObservableProperty]
     public partial bool CanResume { get; private set; }
 
-    /// <summary>Gets whether the Cancel download button shows.</summary>
+    /// <summary>Gets whether the download can be cancelled.</summary>
     [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(OffersCancel))]
     public partial bool CanCancel { get; private set; }
+
+    /// <summary>
+    /// Gets whether the Cancel download button shows, which it does not while the page asks to
+    /// confirm the cancel.
+    /// </summary>
+    public bool OffersCancel => CanCancel && !ConfirmsCancel;
 
     /// <summary>Gets whether the Remove button shows.</summary>
     [ObservableProperty]
@@ -158,6 +165,7 @@ public sealed partial class SteamTitleDetailsViewModel : PageViewModel
 
     /// <summary>Gets whether the page waits for the user to confirm that the download is cancelled.</summary>
     [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(OffersCancel))]
     public partial bool ConfirmsCancel { get; private set; }
 
     /// <summary>Gets what the removal's question says, which also tells what stays.</summary>
@@ -222,18 +230,26 @@ public sealed partial class SteamTitleDetailsViewModel : PageViewModel
         }
     }
 
+    // The first button. It asks when something was written, and a second tap on it only asks again.
     [RelayCommand]
-    private async Task CancelAsync()
+    private async Task AskCancelAsync()
     {
-        if (_download is { WrittenBytes: > 0 } download && !ConfirmsCancel)
+        if (_download is { WrittenBytes: > 0 } download)
         {
-            CancelQuestion = download.IsUpdate
-                ? $"Cancel this update? The {LibraryText.Size(download.WrittenBytes)} that was written is deleted. The installed game stays."
-                : $"Cancel this download? The {LibraryText.Size(download.WrittenBytes)} that was written is deleted.";
+            CancelQuestion = SteamTitleTexts.CancelQuestion(download.WrittenBytes, download.IsUpdate);
             ConfirmsCancel = true;
             return;
         }
 
+        await CancelNowAsync();
+    }
+
+    // The question's own button.
+    [RelayCommand]
+    private Task CancelAsync() => ConfirmsCancel ? CancelNowAsync() : Task.CompletedTask;
+
+    private async Task CancelNowAsync()
+    {
         ConfirmsCancel = false;
         try
         {
@@ -301,7 +317,7 @@ public sealed partial class SteamTitleDetailsViewModel : PageViewModel
     private void Failed(string what, Exception exception)
     {
         Log.Write(LogLevel.Warning, nameof(SteamTitleDetailsViewModel), $"{what} failed with {exception.GetType().Name}.");
-        AnswerText = "That did not work. Try again.";
+        AnswerText = SteamTitleTexts.DidNotWork;
     }
 
     // Reads the library's state afresh and shows it. It runs on the UI thread.

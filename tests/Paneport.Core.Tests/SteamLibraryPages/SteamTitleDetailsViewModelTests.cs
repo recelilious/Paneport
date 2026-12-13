@@ -265,10 +265,16 @@ public sealed class SteamTitleDetailsViewModelTests
         var title = SteamSamples.WithState(NotInstalled, InstallState.Paused(0.4));
         var (fixture, page) = await OpenAsync(title, SteamSamples.Download(Id, title.Name, InstallStatus.Paused, 0.4));
 
-        await page.CancelCommand.ExecuteAsync(null);
+        await page.AskCancelCommand.ExecuteAsync(null);
 
         Assert.True(page.ConfirmsCancel);
+        Assert.False(page.OffersCancel);
         Assert.Contains("3.2 GB", page.CancelQuestion, StringComparison.Ordinal);
+
+        // A second tap on the first button only asks again.
+        await page.AskCancelCommand.ExecuteAsync(null);
+
+        Assert.True(page.ConfirmsCancel);
         Assert.Empty(fixture.Library.Calls);
 
         await page.CancelCommand.ExecuteAsync(null);
@@ -283,7 +289,7 @@ public sealed class SteamTitleDetailsViewModelTests
         var title = SteamSamples.WithState(NotInstalled, InstallState.Queued(0));
         var (fixture, page) = await OpenAsync(title, SteamSamples.Download(Id, title.Name, InstallStatus.Queued, 0));
 
-        await page.CancelCommand.ExecuteAsync(null);
+        await page.AskCancelCommand.ExecuteAsync(null);
 
         Assert.False(page.ConfirmsCancel);
         Assert.Equal(["cancel 4100000100"], fixture.Library.Calls);
@@ -294,11 +300,15 @@ public sealed class SteamTitleDetailsViewModelTests
     {
         var title = SteamSamples.WithState(NotInstalled, InstallState.Paused(0.4));
         var (fixture, page) = await OpenAsync(title, SteamSamples.Download(Id, title.Name, InstallStatus.Paused, 0.4));
-        await page.CancelCommand.ExecuteAsync(null);
+        await page.AskCancelCommand.ExecuteAsync(null);
 
         page.KeepDownloadCommand.Execute(null);
 
         Assert.False(page.ConfirmsCancel);
+        Assert.True(page.OffersCancel);
+
+        // Without the question the confirming command does nothing.
+        await page.CancelCommand.ExecuteAsync(null);
         Assert.Empty(fixture.Library.Calls);
     }
 
@@ -318,7 +328,7 @@ public sealed class SteamTitleDetailsViewModelTests
     {
         var title = SteamSamples.WithState(NotInstalled, InstallState.Paused(0.4));
         var (fixture, page) = await OpenAsync(title, SteamSamples.Download(Id, title.Name, InstallStatus.Paused, 0.4));
-        await page.CancelCommand.ExecuteAsync(null);
+        await page.AskCancelCommand.ExecuteAsync(null);
 
         fixture.Publish(SteamSamples.State([NotInstalled]));
 

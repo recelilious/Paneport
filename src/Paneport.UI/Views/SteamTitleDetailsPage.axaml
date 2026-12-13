@@ -38,7 +38,8 @@ SPDX-License-Identifier: MIT
 
         <StackPanel x:Name="Progress" Spacing="6" IsVisible="{Binding HasProgress}">
           <ProgressBar Minimum="0" Maximum="1" Value="{Binding ProgressValue}" />
-          <TextBlock x:Name="ProgressText" Text="{Binding ProgressText}" TextWrapping="Wrap" />
+          <TextBlock x:Name="ProgressText" Text="{Binding ProgressText}" TextWrapping="Wrap"
+                     IsVisible="{Binding ProgressText, Converter={x:Static StringConverters.IsNotNullOrEmpty}}" />
           <TextBlock x:Name="DownloadNote" Classes="secondary" Text="{Binding DownloadNote}" TextWrapping="Wrap"
                      IsVisible="{Binding DownloadNote, Converter={x:Static StringConverters.IsNotNullOrEmpty}}" />
         </StackPanel>
@@ -58,8 +59,8 @@ SPDX-License-Identifier: MIT
           <Button x:Name="Update" Classes="touch" Content="Update" Command="{Binding InstallCommand}" IsVisible="{Binding CanUpdate}" />
           <Button x:Name="Resume" Classes="touch" Content="Resume" Command="{Binding ResumeCommand}" IsVisible="{Binding CanResume}" />
           <Button x:Name="Pause" Classes="touch" Content="Pause" Command="{Binding PauseCommand}" IsVisible="{Binding CanPause}" />
-          <Button x:Name="CancelDownload" Classes="touch" Content="Cancel download" Command="{Binding CancelCommand}"
-                  IsVisible="{Binding CanCancel}" />
+          <Button x:Name="CancelDownload" Classes="touch" Content="Cancel download" Command="{Binding AskCancelCommand}"
+                  IsVisible="{Binding OffersCancel}" />
           <Button x:Name="Remove" Classes="touch" Content="Remove" Command="{Binding AskRemovalCommand}" IsVisible="{Binding CanRemove}" />
         </WrapPanel>
 

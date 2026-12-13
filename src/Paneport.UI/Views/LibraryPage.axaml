@@ -21,6 +21,8 @@ SPDX-License-Identifier: MIT
                   Content="Sign in to Steam" Command="{Binding SignInCommand}" IsVisible="{Binding CanSignIn}" />
           <Button x:Name="Refresh" Grid.Column="1" Classes="touch" Margin="12,0,0,0" VerticalAlignment="Center"
                   Content="Refresh" Command="{Binding RefreshCommand}" IsVisible="{Binding CanRefresh}" />
+          <Button x:Name="Retry" Grid.Column="1" Classes="touch" Margin="12,0,0,0" VerticalAlignment="Center"
+                  Content="Try again" Command="{Binding RetryCommand}" IsVisible="{Binding CanRetry}" />
         </Grid>
         <Button x:Name="OpenDownloads" Classes="touch wide"
                 Content="{Binding DownloadsLine}" Command="{Binding OpenDownloadsCommand}"

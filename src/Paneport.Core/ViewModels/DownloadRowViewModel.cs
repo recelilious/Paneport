@@ -16,6 +16,7 @@ public sealed partial class DownloadRowViewModel : ObservableObject
     private readonly DownloadsViewModel _owner;
     private readonly SteamLibraryServices _steam;
     private long _writtenBytes;
+    private bool _isUpdate;
 
     internal DownloadRowViewModel(DownloadsViewModel owner, uint appId, SteamLibraryServices steam)
     {
@@ -59,7 +60,7 @@ public sealed partial class DownloadRowViewModel : ObservableObject
     [ObservableProperty]
     public partial string FinishingText { get; private set; } = string.Empty;
 
-    /// <summary>Gets what a refused resume says, or an empty text.</summary>
+    /// <summary>Gets what the latest refused or failed request says, or an empty text.</summary>
     [ObservableProperty]
     public partial string AnswerText { get; private set; } = string.Empty;
 
@@ -94,6 +95,7 @@ public sealed partial class DownloadRowViewModel : ObservableObject
     internal void Update(SteamDownload download, int queueIndex)
     {
         _writtenBytes = download.WrittenBytes;
+        _isUpdate = download.IsUpdate;
         Name = download.Name;
         KindText = download.IsUpdate ? "Update" : string.Empty;
         StateText = download.Status switch
@@ -129,26 +131,36 @@ public sealed partial class DownloadRowViewModel : ObservableObject
     }
 
     [RelayCommand]
-    private Task PauseAsync() => _owner.RunAsync("Pausing", library => library.PauseAsync(AppId));
+    private async Task PauseAsync() => AnswerText = await _owner.RunAsync("Pausing", library => library.PauseAsync(AppId));
 
     [RelayCommand]
     private async Task ResumeAsync() => AnswerText = await _owner.ResumeAsync(AppId) ?? string.Empty;
 
     [RelayCommand]
-    private Task MoveToFrontAsync() => _owner.RunAsync("Moving a download", library => library.MoveToFrontAsync(AppId));
+    private async Task MoveToFrontAsync() => AnswerText = await _owner.RunAsync("Moving a download", library => library.MoveToFrontAsync(AppId));
 
+    // The first button. It asks when something was written, and a second tap on it only asks again.
     [RelayCommand]
-    private Task CancelAsync()
+    private async Task AskCancelAsync()
     {
-        if (_writtenBytes > 0 && !ConfirmsCancel)
+        if (_writtenBytes > 0)
         {
-            CancelQuestion = $"Cancel this download? The {LibraryText.Size(_writtenBytes)} that was written is deleted.";
+            CancelQuestion = SteamTitleTexts.CancelQuestion(_writtenBytes, _isUpdate);
             SetConfirmsCancel(true);
-            return Task.CompletedTask;
+            return;
         }
 
+        await CancelNowAsync();
+    }
+
+    // The question's own button.
+    [RelayCommand]
+    private Task CancelAsync() => ConfirmsCancel ? CancelNowAsync() : Task.CompletedTask;
+
+    private async Task CancelNowAsync()
+    {
         SetConfirmsCancel(false);
-        return _owner.RunAsync("Cancelling", library => library.CancelAsync(AppId));
+        AnswerText = await _owner.RunAsync("Cancelling", library => library.CancelAsync(AppId));
     }
 
     [RelayCommand]

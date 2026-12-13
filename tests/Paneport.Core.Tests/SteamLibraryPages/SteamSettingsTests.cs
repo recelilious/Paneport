@@ -95,6 +95,21 @@ public sealed class SteamSettingsTests
         Assert.DoesNotContain(fixture.Fakes.Log.Lines, line => line.Message.Contains("detail that must not show", StringComparison.Ordinal));
     }
 
+    // C10: the file system's own text can hold a path.
+    [Fact]
+    public async Task ASignOutThatTheFileSystemStoppedShowsNoTextOfIt()
+    {
+        var fixture = WithSteam();
+        fixture.Fakes.Steam.SignInState = SteamSignInState.SignedIn;
+        fixture.Fakes.SteamLibrary.Failure = new IOException("The process cannot access the file 'a path'.");
+        var page = NewPage(fixture);
+        page.AskSignOutCommand.Execute(null);
+
+        await page.SignOutCommand.ExecuteAsync(null);
+
+        Assert.Equal("Signing out did not work. Try again.", page.SignOutProblem);
+    }
+
     [Fact]
     public async Task ASignOutThatLeftTheSavedSignInSaysSoAndCanBeRepeated()
     {
@@ -136,20 +151,27 @@ public sealed class SteamSettingsTests
     {
         var fixture = WithSteam();
         var page = NewPage(fixture);
+
+        // The text is read from the service each time, so only the event tells that the page follows.
+        var told = 0;
+        page.PropertyChanged += (_, change) => told += change.PropertyName == nameof(page.SteamAccountText) ? 1 : 0;
         page.NotifyShown();
         Assert.Equal("Signed out", page.SteamAccountText);
+        told = 0;
 
         fixture.Fakes.Steam.SignInState = SteamSignInState.SignedIn;
         fixture.Fakes.Steam.Status = SteamSessionStatus.Initial with { State = SteamSessionState.LoggedOn };
         fixture.Fakes.Dispatcher.RunPending();
         Assert.Equal("Signed in", page.SteamAccountText);
         Assert.True(page.IsSignedIn);
+        Assert.True(told > 0);
 
         page.NotifyHidden();
+        told = 0;
         fixture.Fakes.Steam.SignInState = SteamSignInState.SignedOut;
         fixture.Fakes.Steam.Status = SteamSessionStatus.Initial;
         fixture.Fakes.Dispatcher.RunPending();
-        Assert.Equal("Signed out", page.SteamAccountText);
+        Assert.Equal(0, told);
     }
 
     [Fact]

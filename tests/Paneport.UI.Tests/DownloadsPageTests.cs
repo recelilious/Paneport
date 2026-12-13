@@ -93,6 +93,24 @@ public sealed class DownloadsPageTests
         Assert.Empty(warnings.Entries);
     }
 
+    [AvaloniaTheory]
+    [InlineData(0.1)]
+    [InlineData(0.5)]
+    [InlineData(0.9)]
+    public async Task ADoubleTapOnCancelOnlyAsks(double height)
+    {
+        foreach (var status in new[] { InstallStatus.Paused, InstallStatus.Downloading, InstallStatus.Queued })
+        {
+            var (fakes, harness, page) = await OpenAsync(SteamSamples.State([], SteamSamples.Download(Id, "Lantern Test App", status, 0.4)));
+            using var _ = harness;
+
+            harness.ClickTimes(RowButton(page, 0, "Cancel"), 2, height);
+
+            Assert.Contains(ShellHarness.TextsIn(page), text => text.StartsWith("Cancel this download?", StringComparison.Ordinal));
+            Assert.Empty(fakes.SteamLibrary.Calls);
+        }
+    }
+
     [AvaloniaFact]
     public async Task CancelAsksFirstAndThenDeletes()
     {

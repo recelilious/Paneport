@@ -130,7 +130,7 @@ public sealed class SteamPageThemeTests
                 fakes.SteamLibrary.Publish(SteamSamples.State([SteamSamples.WithState(title, InstallState.Paused(0.4))], SteamSamples.Download(Id, title.Name, InstallStatus.Paused, 0.4)));
                 var paused = new SteamTitleDetailsViewModel(Id, title.Name, services, fakes.Log);
                 await SteamPageKit.PushAsync(harness, paused);
-                await paused.CancelCommand.ExecuteAsync(null);
+                await paused.AskCancelCommand.ExecuteAsync(null);
                 harness.Flush();
                 return harness.Page<SteamTitleDetailsPage>();
             case PageKind.TitleFailed:

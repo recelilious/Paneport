@@ -122,6 +122,10 @@ public sealed partial class LibraryViewModel : PageViewModel
     [ObservableProperty]
     public partial bool CanRefresh { get; private set; }
 
+    /// <summary>Gets whether the line offers to connect to Steam again, after Paneport gave up.</summary>
+    [ObservableProperty]
+    public partial bool CanRetry { get; private set; }
+
     /// <summary>Gets the text of the button that opens the Downloads page, or an empty text when there is no download.</summary>
     [ObservableProperty]
     public partial string DownloadsLine { get; private set; } = string.Empty;
@@ -273,6 +277,25 @@ public sealed partial class LibraryViewModel : PageViewModel
         }
     }
 
+    // Logs on again with the saved sign-in. The service's state says how it went.
+    [RelayCommand]
+    private async Task RetryAsync()
+    {
+        if (_steamService is null)
+        {
+            return;
+        }
+
+        try
+        {
+            _ = await _steamService.ResumeAsync(CancellationToken.None);
+        }
+        catch (Exception exception)
+        {
+            Log.Write(LogLevel.Warning, nameof(LibraryViewModel), $"Connecting to Steam failed with {exception.GetType().Name}.");
+        }
+    }
+
     [RelayCommand]
     private void ChooseFilter(LibraryFilterOption option)
     {
@@ -306,11 +329,13 @@ public sealed partial class LibraryViewModel : PageViewModel
         var signedIn = _steamService.SignInState == SteamSignInState.SignedIn;
         CanSignIn = false;
         CanRefresh = false;
+        CanRetry = false;
         if (!signedIn)
         {
             if (status.State == SteamSessionState.Offline)
             {
                 SteamLine = "Paneport cannot reach Steam. The list may be out of date.";
+                CanRetry = true;
             }
             else if (status.SignInSaved == true && status.State != SteamSessionState.SigningOut)
             {
@@ -495,6 +520,14 @@ public sealed partial class LibraryViewModel : PageViewModel
         else if (search.Length > 0 || _local.Count > 0 || _steam.Library.State.Titles.Count > 0)
         {
             EmptyText = "No title matches. Change the search or the choice above.";
+        }
+        else if (!CanSignIn)
+        {
+            // Signed in, or about to be. Until the list was read, the line above says what goes on.
+            var state = _steam.Library.State;
+            EmptyText = CanRefresh && state is { SyncedAt: not null, SyncProblem: null or "" }
+                ? "Your Steam library has no games that Paneport lists."
+                : string.Empty;
         }
         else
         {

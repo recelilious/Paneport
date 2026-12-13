@@ -43,6 +43,48 @@ public sealed class SteamLibraryViewModelTests
     }
 
     [Fact]
+    public async Task OfflineTheLineOffersToTryAgain()
+    {
+        var fixture = new SteamPageFixture();
+        fixture.Steam.Status = new SteamSessionStatus(SteamSessionState.Offline, SignInSaved: true, SteamTransport.None, Problem: null);
+        var page = await fixture.ShowAsync(fixture.NewLibraryPage());
+
+        Assert.Equal("Paneport cannot reach Steam. The list may be out of date.", page.SteamLine);
+        Assert.True(page.CanRetry);
+        Assert.False(page.CanSignIn || page.CanRefresh);
+
+        await page.RetryCommand.ExecuteAsync(null);
+        Assert.Equal(1, fixture.Steam.ResumeCalls);
+
+        fixture.Steam.Status = new SteamSessionStatus(SteamSessionState.Connecting, SignInSaved: true, SteamTransport.None, Problem: null);
+        fixture.Dispatcher.RunPending();
+        Assert.False(page.CanRetry);
+    }
+
+    // C2: the text for an empty list follows the sign-in and the sync, as the line above it does.
+    [Fact]
+    public async Task AnEmptyListNeverTellsASignedInUserToSignIn()
+    {
+        var fixture = new SteamPageFixture();
+        var page = new LibraryViewModel(
+            new FakeLibraryService([]), fixture.Navigator, fixture.Fakes.Log, steamLibrary: fixture.Services, steamService: fixture.Steam);
+        fixture.Steam.Status = new SteamSessionStatus(SteamSessionState.Connecting, SignInSaved: true, SteamTransport.None, Problem: null);
+        await fixture.ShowAsync(page);
+        Assert.Equal(string.Empty, page.EmptyText);
+
+        fixture.SignedIn();
+        fixture.Publish(new SteamLibraryState([], []) { IsSyncing = true });
+        Assert.Equal("Reading your library from Steam", page.SteamLine);
+        Assert.Equal(string.Empty, page.EmptyText);
+
+        fixture.Publish(new SteamLibraryState([], []) { SyncProblem = "Steam did not answer." });
+        Assert.Equal(string.Empty, page.EmptyText);
+
+        fixture.Publish(SteamSamples.State([]));
+        Assert.Equal("Your Steam library has no games that Paneport lists.", page.EmptyText);
+    }
+
+    [Fact]
     public async Task ASyncShowsThatTheLibraryIsBeingRead()
     {
         var fixture = new SteamPageFixture();

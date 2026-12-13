@@ -98,6 +98,17 @@ public sealed class PageRenders
             SteamPageKit.SignIn(fakes);
             fakes.SteamLibrary.Publish(SteamSamples.State(mixed) with { SyncProblem = "Steam did not answer." });
         });
+        await Render(folder, "05a-library-offline", landscape: false, (fakes, _) =>
+        {
+            fakes.Steam.Status = new SteamSessionStatus(SteamSessionState.Offline, SignInSaved: true, SteamTransport.None, Problem: null);
+            fakes.SteamLibrary.Publish(SteamSamples.State(mixed));
+        });
+        await Render(folder, "05b-library-empty-signed-in", landscape: false, (fakes, _) =>
+        {
+            SteamPageKit.SignIn(fakes);
+            fakes.ImportedTitles = new FakeLibraryService([]);
+            fakes.SteamLibrary.Publish(SteamSamples.State([]));
+        });
         await Render(folder, "06-library-filtered-no-match", landscape: false, async (fakes, harness) =>
         {
             SteamPageKit.SignIn(fakes);

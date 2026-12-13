@@ -127,6 +127,25 @@ public sealed class SteamTitlePageTests
         Assert.Empty(warnings.Entries);
     }
 
+    // C1: the finger that tapped Cancel download taps the same place again before the question is read.
+    [AvaloniaTheory]
+    [InlineData(0.1)]
+    [InlineData(0.5)]
+    [InlineData(0.9)]
+    public async Task ADoubleTapOnCancelDownloadOnlyAsks(double height)
+    {
+        var (fakes, harness, page) = await OpenAsync(
+            SteamSamples.WithState(Title, InstallState.Paused(0.4)),
+            SteamSamples.Download(Id, Title.Name, InstallStatus.Paused, 0.4));
+        using var _ = harness;
+
+        harness.ClickTimes(SteamPageKit.Button(page, "CancelDownload"), 2, height);
+
+        Assert.True(SteamPageKit.IsShown(page, "CancelConfirmation"));
+        Assert.False(SteamPageKit.IsShown(page, "CancelDownload"));
+        Assert.Empty(fakes.SteamLibrary.Calls);
+    }
+
     [AvaloniaFact]
     public async Task AFailedDownloadShowsItsTextAndCanResume()
     {

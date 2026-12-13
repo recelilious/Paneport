@@ -11,10 +11,11 @@ namespace Paneport.Core.Sessions;
 /// </summary>
 public sealed partial class PersonalDataRedactor
 {
-    // The names that iOS gives every device of a kind to an app without the entitlement for the
-    // name that its user chose. They name no one, and taking them out would cut the name in
-    // "Alex's iPhone" before the pattern for it saw it, and the model identifier with it.
-    private static readonly string[] s_genericDeviceNames = ["iPhone", "iPad", "iPod", "iPod touch"];
+    // The names that name no one: those that iOS gives every device of a kind to an app without the
+    // entitlement for the name that its user chose, and "localhost", which the host name of an
+    // iPhone can be. Taking them out would cut the name in "Alex's iPhone" before the pattern for it
+    // saw it, and the model identifier with it, and would cut the word from every text.
+    private static readonly string[] s_genericDeviceNames = ["iPhone", "iPad", "iPod", "iPod touch", "localhost"];
 
     private readonly string[] _known;
 
@@ -22,7 +23,8 @@ public sealed partial class PersonalDataRedactor
     /// <param name="knownValues">
     /// Values that only the app can name, such as the device's name, the user's name and the
     /// re-signed bundle identifier. Values shorter than three characters are ignored, and so are
-    /// the names that iOS gives every device of a kind, such as "iPhone".
+    /// the names that name no one, such as "iPhone", which iOS gives every device of a kind, and
+    /// "localhost".
     /// </param>
     public PersonalDataRedactor(IEnumerable<string> knownValues)
     {

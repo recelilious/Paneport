@@ -47,11 +47,16 @@ public sealed class LayerAttachment
     /// </summary>
     public bool WaitsForDriver => IsAttached && !_driverReady;
 
-    /// <summary>Attaches the layer at the start, whether the scene is active or not.</summary>
+    /// <summary>
+    /// Attaches the layer at the start, whether the scene is active or not. A start takes the scene
+    /// as active, whatever an earlier run left: the caller reports an inactive scene right afterwards
+    /// with <see cref="SceneInactive"/>, before the first <see cref="CheckDriver"/>.
+    /// </summary>
     public void Attach()
     {
         if (!IsAttached)
         {
+            _sceneActive = true;
             _attach();
             IsAttached = true;
         }

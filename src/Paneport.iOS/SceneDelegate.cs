@@ -38,4 +38,14 @@ internal sealed class SceneDelegate : UIResponder, IUIWindowSceneDelegate
     // the first call, which is no return from the background.
     [Export("sceneWillEnterForeground:")]
     public void WillEnterForeground(UIScene scene) => AppDelegate.Composition?.Lifecycle.NotifyEnteredForeground();
+
+    // The scene loses focus: the input layer lets go of every key, button and stick that is held
+    // (docs/design/input.md section 7).
+    [Export("sceneWillResignActive:")]
+    public void WillResignActive(UIScene scene) => AppDelegate.Composition?.Lifecycle.NotifyDeactivated();
+
+    // The scene is active again, also once at launch; the root view controller asks for the pointer
+    // lock again, which iOS grants only to a scene that is active.
+    [Export("sceneDidBecomeActive:")]
+    public void DidBecomeActive(UIScene scene) => AppDelegate.Composition?.Lifecycle.NotifyActivated();
 }

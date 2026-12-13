@@ -38,7 +38,9 @@ public sealed partial class GameOverlayViewModel : ObservableObject, IDisposable
         _controller.PropertyChanged += OnControllerChanged;
         _monitor.Updated += OnMonitorUpdated;
         _input.MenuRequested += OnMenuRequested;
+        _input.OnScreenGamepadChanged += OnGamepadChanged;
         ShowPhase();
+        ShowGamepad();
         ShowReadings();
     }
 
@@ -69,6 +71,12 @@ public sealed partial class GameOverlayViewModel : ObservableObject, IDisposable
     /// <summary>Gets the label of the HUD's button.</summary>
     public string HudButtonText => IsHudShown ? "Hide the performance HUD" : "Show the performance HUD";
 
+    /// <summary>
+    /// Gets whether the on-screen gamepad is drawn: the input says it is visible and the game runs.
+    /// </summary>
+    [ObservableProperty]
+    public partial bool IsGamepadShown { get; private set; }
+
     /// <summary>Gets whether there is an on-screen gamepad to show.</summary>
     public bool HasGamepad => _input.HasOnScreenGamepad;
 
@@ -82,8 +90,13 @@ public sealed partial class GameOverlayViewModel : ObservableObject, IDisposable
         _controller.PropertyChanged -= OnControllerChanged;
         _monitor.Updated -= OnMonitorUpdated;
         _input.MenuRequested -= OnMenuRequested;
+        _input.OnScreenGamepadChanged -= OnGamepadChanged;
         Close();
     }
+
+    /// <summary>Passes the state that the touches on the on-screen gamepad make to the input.</summary>
+    /// <param name="state">The state.</param>
+    public void UpdateGamepad(PadState state) => _input.UpdateOnScreen(state);
 
     [RelayCommand]
     private void OpenMenu()
@@ -122,7 +135,7 @@ public sealed partial class GameOverlayViewModel : ObservableObject, IDisposable
         if (_input.HasOnScreenGamepad)
         {
             _input.ShowsOnScreenGamepad = !_input.ShowsOnScreenGamepad;
-            OnPropertyChanged(nameof(GamepadButtonText));
+            ShowGamepad();
         }
     }
 
@@ -148,6 +161,15 @@ public sealed partial class GameOverlayViewModel : ObservableObject, IDisposable
 
     private void OnMenuRequested(object? sender, EventArgs e) => OpenMenu();
 
+    private void OnGamepadChanged(object? sender, EventArgs e) => ShowGamepad();
+
+    private void ShowGamepad()
+    {
+        OnPropertyChanged(nameof(HasGamepad));
+        OnPropertyChanged(nameof(GamepadButtonText));
+        IsGamepadShown = IsRunning && _input.IsOnScreenGamepadVisible;
+    }
+
     private void OnControllerChanged(object? sender, PropertyChangedEventArgs change)
     {
         if (change.PropertyName == nameof(GameSessionController.Phase))
@@ -161,6 +183,7 @@ public sealed partial class GameOverlayViewModel : ObservableObject, IDisposable
     private void ShowPhase()
     {
         IsRunning = _controller.Phase == GameLaunchPhase.Running;
+        IsGamepadShown = IsRunning && _input.IsOnScreenGamepadVisible;
         StatusText = _controller.Phase is GameLaunchPhase.Starting or GameLaunchPhase.Launching or GameLaunchPhase.Stopping
             ? _controller.Message
             : string.Empty;

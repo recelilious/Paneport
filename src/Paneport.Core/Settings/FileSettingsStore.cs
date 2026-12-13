@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: MIT
 
 using System.Text.Json;
+using Paneport.Core.Input;
 using Paneport.Core.Logging;
 using Paneport.Core.Storage;
 
@@ -94,7 +95,12 @@ public sealed class FileSettingsStore : ISettingsStore, IDisposable
     public async Task SaveAsync(AppSettings settings, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(settings);
-        var document = new SettingsDocument { Version = SettingsDocument.CurrentVersion, Locale = settings.Locale };
+        var document = new SettingsDocument
+        {
+            Version = SettingsDocument.CurrentVersion,
+            Locale = settings.Locale,
+            TouchMouseMode = TouchModeName(settings.TouchMouseMode),
+        };
         var bytes = JsonSerializer.SerializeToUtf8Bytes(document, SettingsJsonContext.Default.SettingsDocument);
 
         await _gate.WaitAsync(cancellationToken).ConfigureAwait(false);
@@ -142,8 +148,23 @@ public sealed class FileSettingsStore : ISettingsStore, IDisposable
             return null;
         }
 
-        return new AppSettings { Locale = document.Locale };
+        return new AppSettings { Locale = document.Locale, TouchMouseMode = ParseTouchMode(document.TouchMouseMode) };
     }
+
+    private static string TouchModeName(TouchMouseMode mode) => mode switch
+    {
+        TouchMouseMode.Trackpad => "trackpad",
+        TouchMouseMode.Off => "off",
+        _ => "direct",
+    };
+
+    // A name that this version does not know is not a reason to reject the file.
+    private static TouchMouseMode ParseTouchMode(string? name) => name switch
+    {
+        "trackpad" => TouchMouseMode.Trackpad,
+        "off" => TouchMouseMode.Off,
+        _ => TouchMouseMode.Direct,
+    };
 
     private void RemoveTemporaryFile()
     {

@@ -93,6 +93,7 @@
       "cpu_features.exe",
       "d3d11_triangle.exe",
       "file_io.exe",
+      "input.exe",
       "pool.exe",
       "seh.exe",
       "shared_data.exe",

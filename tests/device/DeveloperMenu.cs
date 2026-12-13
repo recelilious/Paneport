@@ -167,6 +167,10 @@ internal static partial class CompositionRoot
                         "Shows the memory limit, footprint, peak, Game Mode flag and thermal state, and runs the memory tier's canary of 512 MiB (memory.md section 9). Not yet verified on device.",
                         () => DeveloperTools.Memory(services.Host, context.CachesFolder, log)),
                     new DeveloperEntry(
+                        "Input",
+                        "Shows what the host received of controllers, keyboard and mouse: the state of each gamepad slot, and the last 12 events with the count of dropped ones. Not yet verified on device.",
+                        () => new InputViewModel(context.Input, log)),
+                    new DeveloperEntry(
                         "Signal gate",
                         "Runs the signal dispatcher's stress test for four hours, or for ten minutes, and gives the verdict of L2 step 13.",
                         () => signalGate),

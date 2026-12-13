@@ -28,6 +28,7 @@ internal static class DeveloperViews
         application.DataTemplates.Add(ViewTemplates.For<SignalGateViewModel>(SignalGatePage));
         application.DataTemplates.Add(ViewTemplates.For<OverlayGateViewModel>(OverlayGatePageView.Build));
         application.DataTemplates.Add(ViewTemplates.For<ExceptionProbesViewModel>(ExceptionProbesPage));
+        application.DataTemplates.Add(ViewTemplates.For<InputViewModel>(InputPage));
 
         // The console's view is in Paneport.UI, but App.axaml leaves it out, so the main app has no console.
         application.DataTemplates.Add(ViewTemplates.For<ConsoleViewModel>(_ => new ConsolePage()));
@@ -170,6 +171,43 @@ internal static class DeveloperViews
         view.AttachedToVisualTree += (_, _) =>
         {
             status.Text = page.Status;
+            page.PropertyChanged += follow;
+        };
+        view.DetachedFromVisualTree += (_, _) => page.PropertyChanged -= follow;
+        return view;
+    }
+
+    // The input page: what the host holds of each gamepad slot and the last events, refreshed by the page
+    // ten times a second, and a button that copies it. Like the signal gate's view, it follows its model
+    // only while it is attached.
+    private static ScrollViewer InputPage(InputViewModel page)
+    {
+        var text = new SelectableTextBlock { TextWrapping = TextWrapping.Wrap };
+        PropertyChangedEventHandler follow = (_, e) =>
+        {
+            if (e.PropertyName == nameof(InputViewModel.Text))
+            {
+                text.Text = page.Text;
+            }
+        };
+
+        var view = new ScrollViewer
+        {
+            Content = new StackPanel
+            {
+                Margin = new Thickness(16),
+                Spacing = 16,
+                Children =
+                {
+                    new TextBlock { Text = InputViewModel.Description, TextWrapping = TextWrapping.Wrap, Classes = { "secondary" } },
+                    new CopyTextButton { TextToCopy = () => page.Text },
+                    text,
+                },
+            },
+        };
+        view.AttachedToVisualTree += (_, _) =>
+        {
+            text.Text = page.Text;
             page.PropertyChanged += follow;
         };
         view.DetachedFromVisualTree += (_, _) => page.PropertyChanged -= follow;

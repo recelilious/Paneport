@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: MIT
 
 using System.Text;
+using Paneport.Core.Input;
 using Paneport.Core.Logging;
 using Paneport.Core.Settings;
 using Paneport.Tests.Fakes;
@@ -43,7 +44,46 @@ public sealed class FileSettingsStoreTests
 
         await store.SaveAsync(German, TestContext.Current.CancellationToken);
 
-        Assert.Equal("{\n  \"version\": 1,\n  \"locale\": \"de-DE\"\n}", Encoding.UTF8.GetString(files.Content(FilePath)!));
+        Assert.Equal("{\n  \"version\": 1,\n  \"locale\": \"de-DE\",\n  \"touchMouseMode\": \"direct\"\n}", Encoding.UTF8.GetString(files.Content(FilePath)!));
+    }
+
+    [Theory]
+    [InlineData(TouchMouseMode.Direct, "direct")]
+    [InlineData(TouchMouseMode.Trackpad, "trackpad")]
+    [InlineData(TouchMouseMode.Off, "off")]
+    public async Task TheTouchMouseModeRoundTripsAsAName(TouchMouseMode mode, string name)
+    {
+        var files = new FakeFileSystem();
+        using var store = new FileSettingsStore(Folder, files, new RecordingLog());
+        var settings = German with { TouchMouseMode = mode };
+
+        await store.SaveAsync(settings, TestContext.Current.CancellationToken);
+
+        Assert.Contains($"\"touchMouseMode\": \"{name}\"", Encoding.UTF8.GetString(files.Content(FilePath)!));
+        Assert.Equal(settings, await store.LoadAsync(TestContext.Current.CancellationToken));
+    }
+
+    [Fact]
+    public void TheTouchMouseModeIsDirectUntilTheUserChangesIt() =>
+        Assert.Equal(TouchMouseMode.Direct, AppSettings.Default.TouchMouseMode);
+
+    [Theory]
+    [InlineData("{\"version\": 1, \"locale\": \"de-DE\"}")]
+    [InlineData("{\"version\": 1, \"locale\": \"de-DE\", \"touchMouseMode\": \"a newer mode\"}")]
+    [InlineData("{\"version\": 1, \"locale\": \"de-DE\", \"touchMouseMode\": \"\"}")]
+    [InlineData("{\"version\": 1, \"locale\": \"de-DE\", \"touchMouseMode\": null}")]
+    [InlineData("{\"version\": 1, \"locale\": \"de-DE\", \"touchMouseMode\": \"Trackpad\"}")]
+    [InlineData("{\"version\": 1, \"locale\": \"de-DE\", \"touchMouseMode\": 2}")]
+    [InlineData("{\"version\": 1, \"locale\": \"de-DE\", \"touchMouseMode\": {\"a\": [1]}}")]
+    public async Task AMissingOrUnknownTouchMouseModeGivesTheDefaultAndKeepsTheFile(string content)
+    {
+        var files = new FakeFileSystem();
+        files.SetContent(FilePath, Encoding.UTF8.GetBytes(content));
+        var log = new RecordingLog();
+        using var store = new FileSettingsStore(Folder, files, log);
+
+        Assert.Equal(German, await store.LoadAsync(TestContext.Current.CancellationToken));
+        Assert.Empty(log.Lines);
     }
 
     [Fact]

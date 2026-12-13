@@ -78,8 +78,9 @@ Rules that the types enforce:
 | Setting | Values | Default | Used by |
 |---|---|---|---|
 | Locale | A BCP 47 language tag from the list below | `en-US` | The session configuration of `pp_session_start`, which takes the locale from the app settings (C-0005 section 2) |
+| Touch mode | `direct`, `trackpad` or `off` | `direct` | What a touch on the game does with the mouse: `TouchToMouse` ([input.md](input.md) section 9) |
 
-This is every setting so far. A setting is saved as soon as the user changes it; there is no Save button. A newer change cancels a save that has not finished and saves in its place, which is not logged as a failure. The choice stays disabled until the page has loaded, because the loaded value would overwrite an earlier choice. Opening the Settings page again shows the value from the store.
+These are all settings so far. A setting is saved as soon as the user changes it; there is no Save button. A newer change cancels a save that has not finished and saves in its place, which is not logged as a failure. The choices stay disabled until the page has loaded, because the loaded value would overwrite an earlier choice. Opening the Settings page again shows the value from the store.
 
 The Settings page offers these locales, each with an English display name: `zh-CN`, `zh-TW`, `en-GB`, `en-US`, `fr-FR`, `de-DE`, `it-IT`, `ja-JP`, `ko-KR`, `pl-PL`, `pt-BR`, `ru-RU` and `es-ES`. The names are written out in `LocaleOption` rather than read from `CultureInfo`, because the iOS build may run in globalization-invariant mode, where most cultures are missing. A saved locale that is not on the list leaves no choice marked instead of failing.
 

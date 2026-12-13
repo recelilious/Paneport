@@ -1,0 +1,196 @@
+# Input
+
+| Author | Timestamp (UTC) |
+|---|---|
+| Claude (Anthropic), for the Paneport project | 2026-12-13T03:40Z |
+
+Back to the [design index](README.md).
+
+This document describes stage M6.1 (see the [L6 brief](stages/L6-2d-game.md)): how controllers, keyboards, mice and touches reach a Windows program. Where it and a contract differ, the [contracts](../contracts/README.md) win.
+
+**Nothing here is verified on a device yet** (C-0012 section 1 item 9). The stage has two parts. Part 1 is everything on this repository's side: the host's queue, the capture, the on-screen gamepad and touch-to-mouse. Part 2 is the Wine fork's side, sections 4, 5 and 6, which is designed here and **not built yet**; the host's side of it is built and tested.
+
+## 1. The path of an input
+
+```text
+GCController  -> PadMapping ----\
+on-screen pad -> PadTouches ----- GameInputRouter -> IInputSink -> pp_input_submit
+GCKeyboard, GCMouse ------------/                                       |
+game view touches -> TouchToMouse -/            gamepads: a state per slot   the rest: a queue
+                                                        |                        |
+                                                 XInput of the fork     wineios.drv of the fork
+```
+
+| Part | Where |
+|---|---|
+| Event structs, the queue and the gamepad slots | `src/native/include/paneport/input.h`, `src/native/host/input.c` |
+| Binding | `HostInput` in Paneport.Interop ([interop.md](interop.md)) |
+| Mapping, slots, menu chord, blocking, layout, hit mapping, touch-to-mouse | `src/Paneport.Core/Input/` |
+| On-screen controls | `src/Paneport.UI/Input/` |
+| GameController capture, pointer lock, game view touches | `src/Paneport.iOS/` |
+| The gamepad path, keyboard, mouse and cursor | `dlls/xinput1_3`, `dlls/win32u` and `dlls/wineios.drv` of the fork (part 2) |
+
+`GameInputRouter` is the one place that decides what reaches the game. It implements `IGameInput` of M6.5. All of it runs on the main thread.
+
+## 2. Events
+
+`pp_input_submit` takes a batch of `pp_input_event_t`, a flat struct of 56 bytes for every kind (`input.h` documents the members). It has no union, because the conformance test measures C# members one after another.
+
+| Kind | Values | Where they come from |
+|---|---|---|
+| Gamepad | The whole state, in XInput's units: 16 button bits, triggers 0 to 255, sticks -32768 to 32767 | Controllers and the on-screen pad |
+| Key | The usage on HID page 7, down or up | `GCKeyboard`, whose key codes are these usages |
+| Mouse motion | Counts, right and down positive | `GCMouse`, trackpad mode |
+| Mouse position | 0 to 65535 across the game view, the range of `MOUSEEVENTF_ABSOLUTE` | Direct touch mode |
+| Mouse button, wheel | Buttons 1 to 5; 120 for one notch | `GCMouse`, touches |
+| Touch | Finger, phase, position | Nobody yet. C-0005 section 2 names touches; games get them as the mouse |
+
+**Conversion.** An axis value *v* from -1 to 1 becomes `round(v * 32767)`, and a trigger from 0 to 1 becomes `round(v * 255)`; values outside are clamped, and a value that is no number counts as 0. Up is positive for sticks in both GameController and XInput. A controller's own sticks get no dead zone here, because games apply their own. Motion that is less than a count is kept and added to the next one.
+
+## 3. The host
+
+**Gamepads are state.** Each of the four slots holds the newest state with a packet number that grows with each change. A reader copies it without a lock. A queue would be wrong for gamepads: a program that does not poll for a second would later replay a second of old stick positions, and a program without a window has no thread that drains a queue.
+
+**The rest is a queue** of 1024 events, the host's bounded queue with many producers and one consumer ([native-host.md](native-host.md) section 4). A push takes no lock.
+
+- **No consumer.** Until the fork's driver registers, which it does when the program first uses a window, the host discards keys, mouse events and touches. Otherwise a program would start with the input of its loading time.
+- **Overflow.** A program that does not read its messages for long fills the queue. The newest events are then dropped and counted, and one warning is logged per stretch. A lost key release would leave a key held, so the driver releases every key and button that it holds when it hears of a loss. The host reports it only when a drain has given out everything that was queued before the newest lost event: an earlier report would come before older presses that are still in the queue, and those would then stay down.
+- **Motion.** A mouse sends far more motion than keys. From three quarters of the queue on, relative motion takes no more room and is summed into one event, which goes out before the next event of another kind. The last quarter is therefore left for keys and buttons, and motion is never dropped.
+- **The wake-up.** The producer that puts an event into the queue after the last drain began calls the consumer's wake function. A drain first allows the next wake and then looks into the queue, so no event stays unseen. At most one wake goes out per drain, however fast a mouse is.
+
+## 4. The wake-up in the fork (part 2)
+
+Bridge version 8 appends `set_input_handler`, `drain_input` and `get_gamepad`, which call the functions of `input_state.h`.
+
+- The handler writes a byte to the pipe of each thread that has a window, as a change of the display does ([display-driver.md](display-driver.md) section 4). The pipe's read end is the file descriptor of the thread's message queue, so `GetMessage`, `MsgWaitForMultipleObjects` and `GetAsyncKeyState` all lead to `pProcessEvents`.
+- The handler runs on the app's main thread. It takes a lock of its own around the list of pipes, and never the driver's display lock, which a present can hold for up to a second.
+- The host calls the handler while it holds a lock that `set_input_handler` takes too. The driver therefore calls `set_input_handler` without its pipe lock, or the two threads could wait for each other.
+- The driver drains until a call returns neither an event nor a loss, since a loss can come alone and before further events.
+- The first thread to arrive drains the queue and sends each event to the server with `NtUserSendHardwareInput`, which routes it to the foreground window whatever thread sends it. Drain and send happen under one mutex, with thread control's signals blocked, so that two threads never swap events.
+- **No thread of our own.** A dedicated input thread would be independent of the program's message loop, but the messages only count once the program reads them, and the thread would show up in the program and in thread control.
+
+## 5. The gamepad path: Option B
+
+**Decision.** The fork's XInput reads the gamepad slots through the bridge. Option A, a `winebus.sys` backend, is a proposed follow-up after M8.1.
+
+The brief takes Option A only if the single-process session can host the driver stack without several pseudo-processes. The fork's source at `b9a7cd79` shows that it cannot:
+
+| What Option A needs | Where | The process behind it |
+|---|---|---|
+| `winebus.sys`, `hidclass.sys` and `winexinput.sys` run in a driver host | `programs/winedevice/device.c`, which is a service | `winedevice.exe` |
+| Loading a driver: `ZwLoadDriver` opens the service manager and reads the service's configuration | `dlls/ntoskrnl.exe/ntoskrnl.c` | `services.exe` |
+| XInput, DirectInput and user32 hear of devices through `RegisterDeviceNotification`, which calls the plug-and-play service by RPC | `dlls/sechost/service.c` | The PlugPlay service |
+
+A session runs one Windows process ([single-process-wine.md](single-process-wine.md) section 10). Running the driver host on a thread of the game's process would need replacements for the service manager and the plug-and-play service, and would put the kernel emulation's modules into the game's module list. That is more new code than Option B, and M8.1 makes it unnecessary.
+
+**What Option B does.**
+
+- `dlls/xinput1_3/main.c`, which `xinput1_4.dll` also compiles, gets the state with a private `NtUserCallTwoParam` code of `win32u`, which reads `get_gamepad` of the bridge. `xinput9_1_0.dll` already forwards to `xinput1_4.dll`. No new Unix library and no new framework are needed, and the call works without a window. The HID search stays for a session without the bridge.
+- `XInputGetState` returns `ERROR_DEVICE_NOT_CONNECTED` for an empty slot, so a controller can come and go while the game runs. The packet number is the slot's.
+- `XInputGetCapabilities` reports a gamepad with every button and no vibration. `XInputSetState` succeeds and does nothing, until haptics come (plan section 10).
+- **What players lose.** A game that reads gamepads only through DirectInput, RawInput or `Windows.Gaming.Input` sees neither a controller nor the on-screen gamepad. The keyboard and the mouse still reach it. The test title of L6 must use XInput.
+- **To be confirmed in part 2:** Wine prefers a game's own copy of a DLL in the game's folder, and Microsoft's `xinput1_3.dll` there would look for a driver that does not exist. The session then needs a builtin-first rule for the three XInput names.
+
+**A cheaper follow-up than Option A, for DirectInput alone.** `dinput` already keeps its joysticks behind one internal device interface, with the HID joystick as one source of it. A second source over the same bridge state, with a fixed set of axes, buttons and one hat, would serve DirectInput games in the one process of today, without drivers or services. It is a change to one DLL, where Option A needs M8.1 and a bus backend. It does not serve RawInput. Whether it is worth it depends on the titles: M6.6 decides for the test title, and Option A stays the complete answer after M8.1.
+
+**Evidence.** The harness case of part 2 goes here.
+
+## 6. Keyboard, mouse and cursor in the driver (part 2)
+
+- **Keys.** A table in the driver maps each HID usage to a scan code and a virtual key for a US keyboard. `win32u`'s built-in US tables serve `MapVirtualKey`, `ToUnicode` and key names, since the driver leaves `pKbdLayerDescriptor`, `pMapVirtualKeyEx`, `pToUnicodeEx` and `pGetKeyNameText` to the defaults. `GCKeyboard` is expected to report a held key once, so who makes the repeats that Windows programs expect is to be confirmed in part 2.
+- **Mouse.** Motion goes to the server as relative motion, from which it makes the cursor position, mouse messages and raw input. Positions go as absolute ones, scaled from the view to the current mode.
+- **The cursor is a layer.** The driver keeps a `CALayer` with the cursor's image as a sublayer of the game view's `CAMetalLayer`, and moves it without an animation. Core Animation draws it over the game's image. Drawing it into the game's frame would tie it to the game's frame rate and touch every present of DXMT. The app learns nothing of it, so the bridge needs no cursor member. While the game hides the cursor, the layer is hidden and costs nothing. `pp_display_detach` removes it, and an attach adds it again. `pSetCursor`, `pSetCursorPos` and `pDestroyCursorIcon` are the entries that it needs; the server's position serves `pGetCursorPos`.
+
+## 7. Capture on iOS
+
+- **Controllers.** `GCController` with the extended gamepad profile: Xbox and PlayStation pads and MFi controllers. A controller without it is ignored. Controllers that attach to the phone are expected to appear the same way (to be confirmed on device). The system's gestures on the Menu and View buttons, and on others such as Share, are turned off while a game shows, so that they reach the game. The Home button stays the system's: it is the way out of a game that hangs.
+- **Slots.** A controller takes the lowest free slot and keeps it until it disconnects. A fifth controller is ignored until a slot is free.
+- **Keyboard.** `GCKeyboard` gives all keyboards merged. Its key codes are HID usages and go through unchanged.
+- **Mouse.** `GCMouse` gives motion only, with up positive, which the mapping turns around. While a mouse is connected, the touches that iOS makes of the mouse itself are ignored, so that a click does not count twice.
+- **Pointer lock.** The root view controller prefers a locked pointer while a game shows and a mouse is connected, but not while the menu is open, whose buttons need the pointer. iOS grants it only to a full-screen scene in front. The controller observes the lock state and asks again when the scene becomes active. Motion reaches the game with or without the lock.
+- **Release.** When the menu opens, the scene deactivates, or the game's screen closes, the router submits a release of everything that it holds down: neutral gamepads, which stay connected, key releases and button releases. When a keyboard goes away, every key is released, and when a mouse goes away, every mouse button. That is per kind and not per device: with two keyboards or two mice, what the other one holds is released as well. After that, a key or button that is still held counts only once it was released and pressed again; a gamepad's state counts again at once, except for buttons that were held when the menu closed.
+- **The menu.** View and Menu held for half a second open the menu (`MenuChord`, [session-flow.md](session-flow.md) section 5). The two presses also reach the game, because holding them back would delay every press of either.
+
+## 8. The on-screen gamepad
+
+It is one controller. It takes slot 0 when a game shows and no controller is connected, hides when one connects, and comes back when the last one is gone. The menu can hide it, after which the game sees no controller in slot 0.
+
+**The layout model** (`PadLayout`) is data: elements of the kinds button, trigger, stick and d-pad. All numbers are relative to the screen, so one layout fits every screen:
+
+- The **frame** is the safe area's full width, and its lowest part of height *u* = min(height, width / 1.96). On most iPhones in landscape that is the whole safe area; on a screen that is closer to square the controls get a little smaller and stay at the bottom, where the thumbs are.
+- Every number counts in *u*. An element's x counts from the left edge, from the right edge or from the middle, and its y from the top of the frame. The controls of one thumb so keep their distances on every screen, and nothing overlaps.
+- Each element has a hit area larger than what it draws, at least 44 points. Where two hit areas overlap, the element whose center is nearer, measured in its own size, gets the touch.
+
+**The default layout**, `standard`. Sizes are diameters, or width and height:
+
+| Element | x counts from | Center (x, y) | Size | Hit size |
+|---|---|---|---|---|
+| Left stick | left | 0.20, 0.66 | 0.30 | 0.42 |
+| D-pad | left | 0.59, 0.80 | 0.28 | 0.32 |
+| Right stick | right | 0.61, 0.80 | 0.30 | 0.36 |
+| A | right | 0.235, 0.77 | 0.14 | 0.16 |
+| B | right | 0.09, 0.62 | 0.14 | 0.16 |
+| X | right | 0.38, 0.62 | 0.14 | 0.16 |
+| Y | right | 0.235, 0.47 | 0.14 | 0.16 |
+| LT, RT | left, right | 0.12, 0.22 | 0.22 x 0.12 | 0.24 x 0.16 |
+| LB, RB | left, right | 0.375, 0.22 | 0.22 x 0.12 | 0.24 x 0.16 |
+| View, Menu | middle | -0.12, 0.93 and 0.12, 0.93 | 0.10 | 0.14 |
+| L3 | left | 0.43, 0.48 | 0.11 | 0.14 |
+| R3 | right | 0.55, 0.48 | 0.11 | 0.14 |
+
+The strip above the triggers stays free for the HUD and the menu button.
+
+**Touches.** A finger belongs to the element on which it began until it lifts. A finger may slide between the four face buttons, as a thumb does; every other button stays pressed wherever its finger goes. The d-pad has eight directions and a dead center of 20% of its radius. A stick's deflection is the finger's distance from the center over the radius of what is drawn, limited to a circle, with a dead zone of 10% after which it starts at 0. A trigger is fully down or up. Two fingers on one element count once. A cancelled touch counts as lifted.
+
+**Where a touch starts outside every element**, the controls have nothing to hit there, so the pass-through rule gives it to the game view ([game-view-and-overlay.md](game-view-and-overlay.md) section 6).
+
+**The stick's path.** The overlay handles the stick itself, through Avalonia's pointer events. The research feared 60 drags a second; L2's device run measured 118.7 a second for the overlay and 117.6 for the game view ([record](../evidence/2026-12-05-l2-overlay.md)), so the native path of the brief's fallback gains nothing.
+
+**The look** is drawn with no image files: a translucent dark fill with a light outline, which stays visible on dark and bright pictures, and a brighter fill while pressed. Nothing animates, because an overlay that redraws competes with the game; only the element that changed is drawn again. recelilious decides the look and the layout (pending).
+
+## 9. Touch-to-mouse
+
+`TouchToMouse` takes the game view's touches from `TouchReporter`. A setting chooses the mode:
+
+| Mode | One finger | Right button | Wheel |
+|---|---|---|---|
+| Direct | The pointer jumps to the finger. The left button goes down when the finger moved 10 points or lifts, so that a drag and a tap both work | Held for half a second without moving | Two fingers moved up or down |
+| Trackpad | The finger moves the pointer by its motion, 1.5 counts per point. A tap clicks. A tap followed by a drag holds the left button | A tap with two fingers | Two fingers moved up or down |
+| Off | Nothing | | |
+
+A tap is a touch of at most 0.25 s and 10 points. A trackpad drag starts with a touch within 0.3 s of a tap. The wheel starts after two fingers moved 10 points and turns one notch for each 30 points; fingers that move down turn it away from the user, so the content follows them. A cancelled touch never clicks. Positions are clamped to the game view. The default mode is direct, because launchers and dialogs need a click (recelilious decides, pending).
+
+## 10. The layout field of C-0008
+
+C-0008 section 2 adds a controller or touch layout field together with this document. M6.6 adds it to the schema as an optional field (C-0008 section 5):
+
+| Field | Type | Values | Default |
+|---|---|---|---|
+| `touchLayout` | string | The name of a layout that the app ships; `standard` is the only one | `standard` |
+
+A name that the app does not know falls back to `standard`, with a warning in the log, so that an older app can read a newer entry. The editor of layouts (plan section 10) would add layouts of the user's own, which never enter the reviewed database.
+
+## 11. Checks
+
+| What | Where |
+|---|---|
+| Queue: many producers, order per producer, overflow, summed motion, wake-ups, discard without a consumer, gamepad slots under concurrent writes, under `asan-ubsan` and `tsan` | `tests/native/test_input.c` |
+| Binding and struct layout | `tests/Paneport.Interop.Tests/` |
+| Conversions, slots, blocking and release, the menu chord, layout, hit mapping, sticks, touch-to-mouse | `tests/Paneport.Core.Tests/Input/` |
+| Taps and drags on the drawn controls, pass-through | `tests/Paneport.UI.Tests/` |
+| A scripted sequence through Wine to `input.exe` | `tests/win32/programs/input.c`; the case comes with part 2 |
+
+**The developer screen** "Input" of the device test flavor shows what the host received: the state of each slot, and the last keys and mouse events, with a count of dropped ones. Touches on that page are the page's own and are not shown. The host's test builds let it take the events in the driver's place, so it needs no session.
+
+## 12. Open items
+
+- Part 2: sections 4 to 6, and the harness evidence.
+- On the device: every controller kind, the phone-attached ones first; pointer lock on an iPhone, for which the research found no source; mouse motion that lags while locked; and the keyboard while the overlay shows.
+- Haptics, a layout editor, keyboard layouts other than US, and gamepads for DirectInput and RawInput.
+
+## 13. Sources
+
+- The Wine 11.20 sources of this project's fork at `b9a7cd797dd11b2d4d2037ab0a2ca5a1205b378d` (LGPL-2.1-or-later), read for the paths of sections 4 to 6.
+- Research notes [precedents_and_ux_layer.md](../research/precedents_and_ux_layer.md) KQ4, which names Apple's pages on `GCController`, `GCKeyboard`, `GCMouse` and `prefersPointerLocked`, [wine_on_ios.md](../research/wine_on_ios.md) KQ3 and [avalonia_ui_layer.md](../research/avalonia_ui_layer.md) sections 3.1 and 4. Apple's pages were not read again in this stage.
+- The names and values of XInput's button masks and of the HID usage page 7, as the author knows them.
+- No code of another product was read or copied (C-0001 section 6).

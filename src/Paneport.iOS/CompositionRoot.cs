@@ -148,10 +148,13 @@ internal static partial class CompositionRoot
         var settings = new FileSettingsStore(storage.PathOf(StorageLayout.Settings), files, log);
         // One audio session for the app, whether a game or the console starts the Windows session.
         var audio = new GameAudioSession(log);
+        // The scene delegate reports to it, and the input of a game follows the scene (input.md section 7).
+        var lifecycle = new AppLifecycle();
         var games = ComposeGames(
-            new GameParts(host, jit, prefixes, compat, importer, settings, memoryWatch, device, diagnostics.Build, entitlements, audio),
+            new GameParts(host, jit, prefixes, compat, importer, settings, memoryWatch, device, diagnostics.Build, entitlements, audio, lifecycle),
             storage.PathOf(StorageLayout.Caches),
-            log);
+            log,
+            out var gameInput);
         var services = new AppServices(
             host: host,
             library: new ImportedLibrary(compat, importer, log),
@@ -165,10 +168,6 @@ internal static partial class CompositionRoot
             Games = games,
         };
 
-        // The Steam service of SteamKit2 stays out of the main app's launch until its sign-in pages
-        // come (M7.1); the device test flavor creates it for the Steam gate page (steam-service.md).
-        var lifecycle = new AppLifecycle();
-
         // The host reads the debugger flags again on every entry into the foreground, which is how the
         // app sees StikDebug attach while it was away (C-0006 section 3 step 1).
         lifecycle.EnteredForeground += (_, _) => jit.NoteForeground();
@@ -179,7 +178,8 @@ internal static partial class CompositionRoot
             storage.PathOf(StorageLayout.Caches),
             prefixes.PathOf(PrefixNames.Shared),
             prefixInstall,
-            audio);
+            audio,
+            gameInput);
         Func<INavigator, PageViewModel>? developerPage = null;
         AddDeveloperMenu(context, ref developerPage);
         var shell = new ShellViewModel(services, developerPage);
@@ -199,18 +199,22 @@ internal static partial class CompositionRoot
         IDeviceInfo Device,
         BuildStamp Build,
         IReadOnlyList<EntitlementReading> Entitlements,
-        GameAudioSession Audio);
+        GameAudioSession Audio,
+        AppLifecycle Lifecycle);
 
     // The launch flow of this run and what goes with it (docs/design/session-flow.md). The screens
     // are reached lazily, since the root view controller does not exist yet.
-    private static GameServices ComposeGames(GameParts parts, string caches, ILog log)
+    private static GameServices ComposeGames(GameParts parts, string caches, ILog log, out DeviceGameInput gameInput)
     {
         Func<RootViewController?> screen = () => AppDelegate.Composition?.Screen;
         var dispatcher = new AvaloniaUiDispatcher();
-        var input = new NoGameInput();
+        // The router decides what reaches the game; the capture and the touches feed it, and the sink
+        // gives it to the host (docs/design/input.md section 1).
+        var input = new GameInputRouter(new HostInputSink(log), TimeProvider.System, DeviceGameInput.RunLater);
+        gameInput = new DeviceGameInput(input, new GameInputCapture(input, log), parts.Settings, parts.Lifecycle, log);
         GameSessionController? controller = null;
         SessionMonitor? monitor = null;
-        var gameScreen = new DeviceGameScreen(screen, () => new GameOverlayViewModel(controller!, monitor!, input), log);
+        var gameScreen = new DeviceGameScreen(screen, () => new GameOverlayViewModel(controller!, monitor!, input), gameInput, log);
         controller = new GameSessionController(
             parts.Compat,
             parts.Importer,

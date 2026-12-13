@@ -15,6 +15,7 @@
 #include "paneport/display.h"
 #include "paneport/frames.h"
 #include "paneport/host.h"
+#include "paneport/input.h"
 #include "paneport/jit.h"
 #include "paneport/memory.h"
 #include "paneport/session.h"

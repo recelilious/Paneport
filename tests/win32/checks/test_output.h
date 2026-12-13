@@ -3,8 +3,9 @@
 
 // The output and the check count that every program of tests/win32 shares. A program prints
 // lines of the form "<area>: <text>" on its standard output and ends with a result line, which
-// the harness in tests/runtime compares with its expected outputs. Every function here runs on
-// the program's main thread; worker threads never print.
+// the harness in tests/runtime compares with its expected outputs. The functions
+// here take no lock: a program prints from one thread at a time, the main thread in most, and
+// input.c, which prints from two, keeps them apart with a lock of its own.
 
 #ifndef PP_TEST_OUTPUT_H
 #define PP_TEST_OUTPUT_H

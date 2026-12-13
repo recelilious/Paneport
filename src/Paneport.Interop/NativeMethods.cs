@@ -6,7 +6,7 @@ using System.Runtime.InteropServices;
 namespace Paneport.Interop;
 
 // The source-generated bindings of every export of paneport/display.h, paneport/frames.h,
-// paneport/host.h, paneport/jit.h, paneport/memory.h, paneport/session.h and paneport/testing.h
+// paneport/host.h, paneport/input.h, paneport/jit.h, paneport/memory.h, paneport/session.h and paneport/testing.h
 // (C-0005 section 1). Only blittable types cross: integers, pointers, function pointers and the
 // structs of this assembly; strings go in as UTF-8 through the generated code. A test export exists
 // only in the host's test builds, and the runtime looks it up when it is first called, so binding it
@@ -92,6 +92,9 @@ internal static unsafe partial class NativeMethods
     [LibraryImport(NativeHost.LibraryName, EntryPoint = "pp_audio_set_active")]
     internal static partial int AudioSetActive(byte active);
 
+    [LibraryImport(NativeHost.LibraryName, EntryPoint = "pp_input_submit")]
+    internal static partial int InputSubmit(NativeInputEvent* events, uint count, uint* dropped);
+
     [LibraryImport(NativeHost.LibraryName, EntryPoint = "pp_test_get_layout_table")]
     internal static partial int TestGetLayoutTable(NativeLayoutStruct** table, uint* count);
 
@@ -109,6 +112,15 @@ internal static unsafe partial class NativeMethods
 
     [LibraryImport(NativeHost.LibraryName, EntryPoint = "pp_test_record_present")]
     internal static partial int TestRecordPresent(ulong timeNs);
+
+    [LibraryImport(NativeHost.LibraryName, EntryPoint = "pp_test_input_consume")]
+    internal static partial int TestInputConsume(byte on);
+
+    [LibraryImport(NativeHost.LibraryName, EntryPoint = "pp_test_input_read")]
+    internal static partial int TestInputRead(NativeInputEvent* events, uint capacity, uint* count, uint* lost);
+
+    [LibraryImport(NativeHost.LibraryName, EntryPoint = "pp_test_input_read_gamepad")]
+    internal static partial int TestInputReadGamepad(uint slot, uint* packet, NativeInputEvent* state);
 
     [LibraryImport(NativeHost.LibraryName, EntryPoint = "pp_test_jit_plant_status")]
     internal static partial int TestJitPlantStatus(uint pattern);

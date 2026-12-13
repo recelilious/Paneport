@@ -16,4 +16,9 @@ internal sealed class SettingsDocument
 
     [JsonPropertyName("locale")]
     public string? Locale { get; set; }
+
+    // Optional: a file from before the setting, or a value that this version does not know, gives the default.
+    [JsonPropertyName("touchMouseMode")]
+    [JsonConverter(typeof(LenientStringConverter))]
+    public string? TouchMouseMode { get; set; }
 }

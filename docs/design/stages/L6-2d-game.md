@@ -12,14 +12,14 @@ Back to the [development plan](../development-plan.md).
 |---|---|---|---|---|---|
 | L6 | A 2D game | Large | Planned | | |
 | S6.0.1 | L6 smoke program | Small | Planned | | |
-| M6.1 | Input stack | Medium | Planned | | |
-| S6.1.1 | Input queue and API | Small | Planned | | |
-| S6.1.2 | GameController capture | Small | Planned | | |
-| S6.1.3 | Gamepad path into Wine | Small | Planned | | |
-| S6.1.4 | Keyboard and mouse in the driver | Small | Planned | | |
-| S6.1.5 | Virtual gamepad overlay | Small | Planned | | |
-| S6.1.6 | Touch-to-mouse mode | Small | Planned | | |
-| S6.1.7 | XInput reader test program | Small | Planned | | |
+| M6.1 | Input stack | Medium | In progress | `feat/m6-1-input-stack` | 2026-12-13 |
+| S6.1.1 | Input queue and API | Small | In progress | `feat/m6-1-input-stack` | 2026-12-13 |
+| S6.1.2 | GameController capture | Small | In progress | `feat/m6-1-input-stack` | 2026-12-13 |
+| S6.1.3 | Gamepad path into Wine | Small | In progress | `feat/m6-1-wine-input` | 2026-12-13 |
+| S6.1.4 | Keyboard and mouse in the driver | Small | In progress | `feat/m6-1-wine-input` | 2026-12-13 |
+| S6.1.5 | Virtual gamepad overlay | Small | In progress | `feat/m6-1-input-stack` | 2026-12-13 |
+| S6.1.6 | Touch-to-mouse mode | Small | In progress | `feat/m6-1-input-stack` | 2026-12-13 |
+| S6.1.7 | XInput reader test program | Small | In progress | `feat/m6-1-input-stack` | 2026-12-13 |
 | M6.2 | Audio stack | Medium | Done | [#82](https://github.com/recelilious/Paneport/pull/82) | 2026-12-05 |
 | S6.2.1 | RemoteIO output | Small | Done | [#82](https://github.com/recelilious/Paneport/pull/82) | 2026-12-05 |
 | S6.2.2 | Audio session and interruptions | Small | Done | [#82](https://github.com/recelilious/Paneport/pull/82) | 2026-12-05 |
@@ -292,7 +292,13 @@ Out:
 
 **Session log.**
 
-_No sessions yet._
+- **2026-12-13 (UTC), branch `feat/m6-1-input-stack`, based on `main`: the part that needs no change to the Wine fork ([#93](https://github.com/recelilious/Paneport/pull/93)).**
+  - **Decisions.** Option B: XInput reads the host's gamepad slots through the bridge. Option A, a HID bus backend, stays the follow-up after M8.1, and a second joystick source inside `dinput` is a cheaper one for DirectInput alone (`docs/design/input.md` section 5). A gamepad is a state for each slot and keys, mouse and touches are a bounded queue. recelilious decides the look and the layout of the on-screen gamepad and the default touch mode; the questions are out.
+  - **Done.** The design document; `pp_input_submit` with its queue, slots, binding and test exports (S6.1.1); the capture of controllers, keyboard, mice and touches, the player slots and the pointer lock (S6.1.2); the on-screen gamepad (S6.1.5); touch-to-mouse with its setting (S6.1.6); the reader `tests/win32/programs/input.c` (S6.1.7); the Input page of the device test flavor; `GameInputRouter` behind `IGameInput` in place of `NoGameInput`, which also feeds `MenuChord`.
+  - **Verification.** On Windows: `eng/ci.slnf` builds with no warning, the Core and UI tests pass, and the format checks, the trimmed publish, the license check and the personal-data scan pass. In WSL the native input tests pass under AddressSanitizer with UndefinedBehaviorSanitizer and under ThreadSanitizer. CI run 49064208036 passed all six jobs at `cc7d23e1`, before the review's fixes and the rebase on [#91](https://github.com/recelilious/Paneport/pull/91); the log of part 2 says what CI verified at the merged head. Not yet verified on device.
+  - **The review.** A loss is reported only after what was queued before it, and motion is summed instead of dropped; a keyboard or mouse that goes away releases only its own kind; every handler of the capture is guarded. The interface version is 1.16, because L5 took 1.15.
+  - **Notes left** in the briefs of M6.6 and M8.1.
+  - **Left.** S6.1.3 and S6.1.4 with the runtime case, on `feat/m6-1-wine-input` ([#92](https://github.com/recelilious/Paneport/pull/92)).
 
 ## M6.2 Audio stack
 
@@ -885,6 +891,7 @@ Out:
 - M8.3 ([L8 brief](L8-dock-alpha.md#m83-compatibility-checks-and-reports), session log of 2026-11-23): the `checks` job runs `tools/CheckCompat.cs` on `compat/titles/`. The test title's entry is named after its id, and each report names an evidence record that the same change adds or that is merged already. While every report names a commit hash, the computed `rating` is `untested`, so the entry states `untested` or no `rating` (`compat-db.md` sections 2.2 and 8.1).
 - M6.3 ([M6.3 brief](#m63-memory-governor-and-file-backed-tier), session log of 2026-12-04): measure the session's start-up cost on the device and replace `LaunchMemoryCheck.SessionStartBytes` (512 MiB, not yet measured); tune the margin, the pressure thresholds and the formula of the physical memory size. An export of a measurement reads the governor's timeline with `NativeHost.GetMemoryTimeline`, which Paneport.Core does not offer yet (`docs/design/memory.md` sections 3, 6 and 7).
 - M6.5 ([M6.5 brief](#m65-game-import-and-session-flow), session log of 2026-12-04): the runtime reports the presents of a swapchain since bridge version 5 (session log of 2026-12-05), so a game that draws with GDI alone still shows no frame rate in the HUD and the measurements. The 10-minute measurement, the export and `tools/SessionMetrics.cs` are in `docs/design/session-flow.md` sections 6 to 9; the memory samples of the record come from `MemoryWatch`, not from the governor's timeline.
+- M6.1 ([M6.1 brief](#m61-input-stack), session log of 2026-12-13): the layout field is `touchLayout`, a string with `standard` as the only value and the default (`docs/design/input.md` section 10). `PadLayout.Find` already falls back to it for an unknown name, and `OnScreenGamepad.Layout` takes the layout. Gamepads reach programs through XInput only, so a test title that reads controllers through DirectInput or RawInput sees none; section 5 of that document names the two follow-ups, and this stage decides whether the title needs the one in `dinput`.
 
 **Session log.**
 

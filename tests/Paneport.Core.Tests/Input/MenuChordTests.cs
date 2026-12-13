@@ -65,6 +65,19 @@ public sealed class MenuChordTests
         Assert.False(_chord.Update(view: true, menu: true));
     }
 
+    [Fact]
+    public void WhatIsLeftOfTheHoldShrinksAndNeverEnds()
+    {
+        Assert.Equal(MenuChord.Hold, _chord.Remaining);
+        _chord.Update(view: true, menu: true);
+        _time.Advance(MenuChord.Hold - TimeSpan.FromMilliseconds(10));
+        Assert.Equal(TimeSpan.FromMilliseconds(10), _chord.Remaining);
+        _time.Advance(MenuChord.Hold);
+        Assert.Equal(TimeSpan.FromMilliseconds(1), _chord.Remaining);
+        _chord.Update(view: false, menu: true);
+        Assert.Equal(MenuChord.Hold, _chord.Remaining);
+    }
+
     private void Fire()
     {
         _chord.Update(view: true, menu: true);

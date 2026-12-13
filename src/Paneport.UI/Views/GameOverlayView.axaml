@@ -6,23 +6,38 @@ SPDX-License-Identifier: MIT
 The overlay over a running game. The root has no background, so a touch that hits none of its
 controls goes to the game view (docs/design/game-view-and-overlay.md section 6). Nothing here
 animates: an overlay that does competes with the game for the GPU.
+
+The order is the z-order: the on-screen gamepad lies at the bottom, so that the HUD, the menu
+button and the menu are drawn and hit before it. The HUD sits at the top in the middle, above
+the bumpers and triggers, and the menu button at the top right, so that neither covers a control
+of the gamepad (docs/design/input.md section 8). The code behind moves both clear of the safe area.
 -->
 <UserControl xmlns="https://github.com/avaloniaui"
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
              xmlns:vm="using:Paneport.Core.ViewModels"
+             xmlns:input="using:Paneport.UI.Input"
              x:Class="Paneport.UI.Views.GameOverlayView"
              x:DataType="vm:GameOverlayViewModel">
   <Panel>
+    <!-- Hidden, the gamepad lets go of every touch; while the menu is open, it takes none. -->
+    <input:OnScreenGamepad x:Name="Gamepad"
+                           IsVisible="{Binding IsGamepadShown}"
+                           IsSuspended="{Binding IsMenuOpen}" />
+
     <Border x:Name="Hud"
-            HorizontalAlignment="Left"
+            HorizontalAlignment="Center"
             VerticalAlignment="Top"
-            Margin="48,8,8,8"
+            Margin="48,8"
             Padding="8,4"
             CornerRadius="4"
             Background="#B0000000"
             IsHitTestVisible="False"
             IsVisible="{Binding IsHudShown}">
-      <TextBlock x:Name="HudText" Classes="timeline" Foreground="White" Text="{Binding HudText}" />
+      <TextBlock x:Name="HudText"
+                 Classes="timeline"
+                 Foreground="White"
+                 Text="{Binding HudText}"
+                 TextWrapping="Wrap" />
     </Border>
 
     <Border HorizontalAlignment="Center"
@@ -39,7 +54,9 @@ animates: an overlay that does competes with the game for the GPU.
             HorizontalAlignment="Right"
             VerticalAlignment="Top"
             Margin="8,8,48,8"
-            Background="#80000000"
+            Background="#99101016"
+            BorderBrush="#E0FFFFFF"
+            BorderThickness="1.5"
             Foreground="White"
             Content="Menu"
             Command="{Binding OpenMenuCommand}"

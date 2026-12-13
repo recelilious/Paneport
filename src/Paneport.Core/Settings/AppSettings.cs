@@ -1,6 +1,8 @@
 // SPDX-FileCopyrightText: 2026 recelilious and the Paneport contributors
 // SPDX-License-Identifier: MIT
 
+using Paneport.Core.Input;
+
 namespace Paneport.Core.Settings;
 
 /// <summary>
@@ -26,4 +28,7 @@ public sealed record AppSettings
             field = value;
         }
     }
+
+    /// <summary>Gets how touches on the game view become mouse input (docs/design/input.md section 9).</summary>
+    public TouchMouseMode TouchMouseMode { get; init; } = TouchMouseMode.Direct;
 }

@@ -1,0 +1,76 @@
+// SPDX-FileCopyrightText: 2026 recelilious and the Paneport contributors
+// SPDX-License-Identifier: MIT
+
+using System.Text.Json;
+
+namespace Paneport.Core.Downloads;
+
+// What download.json holds (section 8). A file of another format version or one that cannot be
+// read counts as missing: the download's folder is then not taken for a download.
+internal sealed class DownloadRecord
+{
+    internal const int CurrentFormat = 1;
+
+    public int Format { get; set; }
+
+    public uint AppId { get; set; }
+
+    public string Name { get; set; } = string.Empty;
+
+    public string InstallFolder { get; set; } = string.Empty;
+
+    public ulong BuildId { get; set; }
+
+    public string Language { get; set; } = string.Empty;
+
+    public List<DownloadDepot> Depots { get; set; } = [];
+
+    public DownloadKind Kind { get; set; }
+
+    public bool StartedByUser { get; set; }
+
+    // Smaller numbers come first in the queue.
+    public long Order { get; set; }
+
+    public DownloadState State { get; set; }
+
+    public DownloadStopReason Reason { get; set; }
+
+    public DownloadPhase Phase { get; set; }
+
+    internal byte[] ToBytes()
+    {
+        Format = CurrentFormat;
+        return JsonSerializer.SerializeToUtf8Bytes(this, DownloadRecordJsonContext.Default.DownloadRecord);
+    }
+
+    internal static DownloadRecord? Parse(ReadOnlySpan<byte> utf8)
+    {
+        DownloadRecord? record;
+        try
+        {
+            record = JsonSerializer.Deserialize(utf8, DownloadRecordJsonContext.Default.DownloadRecord);
+        }
+        catch (JsonException)
+        {
+            return null;
+        }
+
+        if (record is null
+            || record.Format != CurrentFormat
+            || record.Name is null
+            || record.InstallFolder is null
+            || record.Language is null
+            || record.Depots is null
+            || record.Depots.Any(static depot => depot is null)
+            || !Enum.IsDefined(record.Kind)
+            || !Enum.IsDefined(record.State)
+            || !Enum.IsDefined(record.Reason)
+            || !Enum.IsDefined(record.Phase))
+        {
+            return null;
+        }
+
+        return record;
+    }
+}

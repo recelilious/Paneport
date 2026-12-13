@@ -3,6 +3,7 @@
 
 using System.Globalization;
 using Avalonia;
+using Avalonia.Automation;
 using Avalonia.Controls;
 using Avalonia.Media;
 using Paneport.Core.Input;
@@ -31,6 +32,9 @@ internal sealed class PadElementView : Control
         ArgumentNullException.ThrowIfNull(element);
         Element = element;
         IsHitTestVisible = true;
+
+        // It draws its label itself, so a screen reader has no text to find.
+        AutomationProperties.SetName(this, element.Label);
     }
 
     /// <summary>Gets the control that the view shows.</summary>

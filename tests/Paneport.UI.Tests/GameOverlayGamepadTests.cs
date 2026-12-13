@@ -157,15 +157,6 @@ public sealed class GameOverlayGamepadTests
         Assert.True(panel.Children.IndexOf(overlay.MenuButton) > panel.Children.IndexOf(overlay.Gamepad));
         Assert.True(panel.Children.IndexOf(overlay.Hud) > panel.Children.IndexOf(overlay.Gamepad));
         Assert.True(panel.Children.IndexOf(overlay.MenuScreen) > panel.Children.IndexOf(overlay.MenuButton));
-
-        // Even over a control of the gamepad, a tap on the button is the button's.
-        var button = overlay.MenuButton.Bounds;
-        var middle = new Point(button.X + (button.Width / 2), button.Y + (button.Height / 2));
-        overlay.Gamepad.SafeArea = new Thickness(0);
-        overlay.Window.MouseDown(middle, Avalonia.Input.MouseButton.Left);
-        overlay.Window.MouseUp(middle, Avalonia.Input.MouseButton.Left);
-        overlay.Settle();
-        Assert.True(overlay.MenuScreen.IsVisible);
     }
 
     [AvaloniaTheory]

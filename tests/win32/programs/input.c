@@ -568,7 +568,8 @@ int main(int argc, char **argv) {
                                 "the gamepad thread ends");
             (void)CloseHandle(worker);
         }
-        // Without the focus no key arrives, and a run that saw nothing must not pass.
+        // Without the focus no key arrives. Whether the lines are the right ones is for the harness
+        // to say, which compares them.
         (void)pp_test_check(&run, program.ready, "the window gets the focus");
     }
     if (window != NULL) {

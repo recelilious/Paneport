@@ -168,7 +168,7 @@ internal static partial class CompositionRoot
                         () => DeveloperTools.Memory(services.Host, context.CachesFolder, log)),
                     new DeveloperEntry(
                         "Input",
-                        "Shows what the host received of controllers, keyboard, mouse and touches: the state of each gamepad slot, and the last 12 events with the count of dropped ones. Not yet verified on device.",
+                        "Shows what the host received of controllers, keyboard and mouse: the state of each gamepad slot, and the last 12 events with the count of dropped ones. Not yet verified on device.",
                         () => new InputViewModel(context.Input, log)),
                     new DeveloperEntry(
                         "Signal gate",

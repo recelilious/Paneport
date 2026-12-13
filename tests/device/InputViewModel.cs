@@ -47,9 +47,9 @@ internal sealed partial class InputViewModel : PageViewModel
 
     public static string Description =>
         "Shows what the host receives while this page is open: each of the four gamepad slots with its packet "
-            + "number, buttons, triggers and sticks, and the last 12 key, mouse and touch events. Connect a "
+            + "number, buttons, triggers and sticks, and the last 12 key and mouse events. Connect a "
             + "controller, a keyboard or a mouse, press and move things, and compare. The dropped count must "
-            + "stay 0.";
+            + "stay 0. Touches on this page are not shown.";
 
     [ObservableProperty]
     public partial string Text { get; private set; } = "Open this page to start.";

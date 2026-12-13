@@ -135,6 +135,12 @@ paneport_native_test(test_address_map CASES
     writable_executable_pages_are_counted writable_maximum_of_a_pool_view_is_counted
     kept_view_pages_are_counted_apart other_runs_are_kept walk_finds_a_writable_executable_page
     logged_walk_waits_for_room)
+# The scan for writable and executable mappings (L5, S5.0.1): the decision about one region, the
+# export against a clean process, a planted mapping and a capacity below the count.
+paneport_native_test(test_region_scan CASES
+    a_region_is_a_finding_by_its_current_protection the_count_goes_on_past_the_capacity
+    clean_process_has_no_finding planted_mapping_is_reported
+    small_capacity_keeps_the_first_and_counts_all arguments_are_checked)
 paneport_native_test(test_jit_probe CASES
     probed_offsets healthy_pool_passes fault_on_first_page fault_on_last_page
     fault_on_interval_page fault_off_the_probed_pages routine_of_another_page_fails
@@ -276,3 +282,21 @@ paneport_signal_safe_check(signal_harness_handler paneport_host_objects
     "signal_harness_handler.c")
 paneport_signal_safe_check(jit_probe_handler paneport_host_objects "jit_probe_handler.c")
 paneport_signal_safe_check(jit_probe_handler_shipped paneport_host_shipped "jit_probe_handler.c")
+
+# The scanner for writable and executable mappings (L5, S5.0.1) is for test builds only: the
+# shipped build has neither its file, nor an object of it, nor its symbols, and the test build,
+# as a control, has all three. The check fails when someone adds the file to the shipped sources.
+function(paneport_not_compiled_check name library expect)
+    add_test(NAME ${name}
+        COMMAND "${CMAKE_COMMAND}"
+            "-DNM=${CMAKE_NM}"
+            "-DOBJECTS=$<TARGET_OBJECTS:${library}>"
+            "-DTARGET_SOURCES=$<TARGET_PROPERTY:${library},SOURCES>"
+            "-DSTRIP_UNDERSCORE=${strip_underscore}"
+            "-DFILE=region_scan.c"
+            "-DSYMBOLS=pp_region_scan_add|pp_region_scan_walk"
+            "-DEXPECT=${expect}"
+            -P "${CMAKE_CURRENT_SOURCE_DIR}/check_not_compiled.cmake")
+endfunction()
+paneport_not_compiled_check(region_scan_shipped.not_compiled paneport_host_shipped ABSENT)
+paneport_not_compiled_check(region_scan_test_build.compiled paneport_host_objects PRESENT)

@@ -28,6 +28,7 @@
 #include "paneport/memory.h"
 #include "paneport/session.h"
 #include "paneport/testing.h"
+#include "region_scan.h"
 #include "signals/signals.h"
 #include "thread_role.h"
 #include "tier/tier.h"
@@ -185,6 +186,24 @@ static const pp_test_layout_member_t k_tier_canary_members[] = {
     PP_MEMBER(pp_test_memory_tier_canary_t, mapped_after_bytes),
 };
 
+static const pp_test_layout_member_t k_region_range_members[] = {
+    PP_MEMBER(pp_test_region_range_t, struct_size),
+    PP_MEMBER(pp_test_region_range_t, protection),
+    PP_MEMBER(pp_test_region_range_t, max_protection),
+    PP_MEMBER(pp_test_region_range_t, reserved),
+    PP_MEMBER(pp_test_region_range_t, start),
+    PP_MEMBER(pp_test_region_range_t, size),
+};
+
+static const pp_test_layout_member_t k_region_scan_members[] = {
+    PP_MEMBER(pp_test_region_scan_t, struct_size),
+    PP_MEMBER(pp_test_region_scan_t, kept),
+    PP_MEMBER(pp_test_region_scan_t, regions),
+    PP_MEMBER(pp_test_region_scan_t, findings),
+    PP_MEMBER(pp_test_region_scan_t, max_both_regions),
+    PP_MEMBER(pp_test_region_scan_t, max_both_bytes),
+};
+
 // Every struct that crosses the interface (C-0005 section 5). A struct added to a header is
 // added here in the same change, and to the C# definitions of Paneport.Interop.
 static const pp_test_layout_struct_t k_layout_table[] = {
@@ -204,6 +223,8 @@ static const pp_test_layout_struct_t k_layout_table[] = {
     PP_STRUCT(pp_test_signal_harness_config_t, k_harness_config_members),
     PP_STRUCT(pp_test_signal_counters_t, k_signal_counters_members),
     PP_STRUCT(pp_test_memory_tier_canary_t, k_tier_canary_members),
+    PP_STRUCT(pp_test_region_range_t, k_region_range_members),
+    PP_STRUCT(pp_test_region_scan_t, k_region_scan_members),
 };
 
 PP_EXPORT pp_status_t pp_test_get_layout_table(const pp_test_layout_struct_t **table,
@@ -522,6 +543,21 @@ PP_EXPORT pp_status_t pp_test_log_address_map(uint64_t limit, uint64_t *free_byt
     }
     if (other_executable_pages != NULL) {
         *other_executable_pages = map.exec_pages_other;
+    }
+    return PP_OK;
+}
+
+PP_EXPORT pp_status_t pp_test_scan_regions(pp_test_region_scan_t *result,
+                                           pp_test_region_range_t *ranges, uint32_t capacity) {
+    pp_error_clear();
+    if (result == NULL || result->struct_size < sizeof(pp_test_region_scan_t) ||
+        (ranges == NULL && capacity != 0U)) {
+        return pp_error_set(PP_E_INVALID_ARGUMENT,
+                            "pp_test_scan_regions needs its result with the full struct_size, and "
+                            "an array when the capacity is above 0.");
+    }
+    if (!pp_region_scan_walk(result, ranges, capacity)) {
+        return pp_error_set(PP_E_SYSTEM, "The system refused the walk of the regions.");
     }
     return PP_OK;
 }

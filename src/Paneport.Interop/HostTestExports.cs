@@ -338,6 +338,45 @@ public static unsafe class HostTestExports
         return (freeBytes, otherExecutablePages);
     }
 
+    /// <summary>The number of findings that <see cref="ScanRegions"/> keeps the ranges of.</summary>
+    public const int ScanRangeCapacity = 16;
+
+    /// <summary>
+    /// Walks every region of the process and reports those that are writable and executable by
+    /// their current protection (<c>pp_test_scan_regions</c>). It needs no running host, logs
+    /// nothing and allocates nothing in the host, so it may run beside a session. Any thread; it
+    /// blocks for the walk.
+    /// </summary>
+    /// <returns>
+    /// The counts, and the ranges of the first <see cref="ScanRangeCapacity"/> findings; the
+    /// finding count is the true one even when it is larger.
+    /// </returns>
+    public static HostRegionScan ScanRegions()
+    {
+        var result = new NativeRegionScan { StructSize = (uint)sizeof(NativeRegionScan) };
+        var ranges = stackalloc NativeRegionRange[ScanRangeCapacity];
+        HostCalls.Check(NativeMethods.TestScanRegions(&result, ranges, ScanRangeCapacity));
+        var kept = new List<HostRegionRange>((int)result.Kept);
+        for (var index = 0; index < result.Kept && index < ScanRangeCapacity; index++)
+        {
+            kept.Add(new HostRegionRange(
+                ranges[index].Start,
+                ranges[index].Size,
+                ProtectionText(ranges[index].Protection),
+                ProtectionText(ranges[index].MaxProtection)));
+        }
+
+        return new HostRegionScan(result.Regions, result.Findings, kept, result.MaxBothRegions, result.MaxBothBytes);
+    }
+
+    private static string ProtectionText(uint bits) =>
+        string.Create(3, bits, static (text, value) =>
+        {
+            text[0] = (value & 1) != 0 ? 'r' : '-';
+            text[1] = (value & 2) != 0 ? 'w' : '-';
+            text[2] = (value & 4) != 0 ? 'x' : '-';
+        });
+
     /// <summary>
     /// Runs the canary of the memory tier (<c>pp_test_memory_tier_canary</c>, version 1.11): opens
     /// the tier with its file in <paramref name="directory"/>, writes <paramref name="bytes"/>

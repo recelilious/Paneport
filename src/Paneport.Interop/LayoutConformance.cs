@@ -154,6 +154,22 @@ public static class LayoutConformance
             .Member("allocated_bytes", (ref NativeTierCanary value) => ref value.AllocatedBytes)
             .Member("mapped_after_bytes", (ref NativeTierCanary value) => ref value.MappedAfterBytes)
             .Build(),
+        new StructLayoutBuilder<NativeRegionRange>("pp_test_region_range_t")
+            .Member("struct_size", (ref NativeRegionRange value) => ref value.StructSize)
+            .Member("protection", (ref NativeRegionRange value) => ref value.Protection)
+            .Member("max_protection", (ref NativeRegionRange value) => ref value.MaxProtection)
+            .Member("reserved", (ref NativeRegionRange value) => ref value.Reserved)
+            .Member("start", (ref NativeRegionRange value) => ref value.Start)
+            .Member("size", (ref NativeRegionRange value) => ref value.Size)
+            .Build(),
+        new StructLayoutBuilder<NativeRegionScan>("pp_test_region_scan_t")
+            .Member("struct_size", (ref NativeRegionScan value) => ref value.StructSize)
+            .Member("kept", (ref NativeRegionScan value) => ref value.Kept)
+            .Member("regions", (ref NativeRegionScan value) => ref value.Regions)
+            .Member("findings", (ref NativeRegionScan value) => ref value.Findings)
+            .Member("max_both_regions", (ref NativeRegionScan value) => ref value.MaxBothRegions)
+            .Member("max_both_bytes", (ref NativeRegionScan value) => ref value.MaxBothBytes)
+            .Build(),
     ];
 
     /// <summary>Compares the C# layouts with the host's and describes every difference.</summary>

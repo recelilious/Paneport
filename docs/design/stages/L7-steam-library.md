@@ -289,11 +289,13 @@ Scripts this stage creates: the fakes and the synthetic data builders in the tes
 
 **Session log.**
 
-- **2026-12-13 (UTC), branches `feat/m7-1-library-and-downloads` (the engine) and `feat/m7-1-pages` (the pages and the app heads), based on `main` at `45addd3`.**
+- **2026-12-13 (UTC), branches `feat/m7-1-library-and-downloads` (the engine) and `feat/m7-1-pages` (the pages and the app heads), based on `main` at `57414c2`.**
   - **Decisions** (recelilious, 2026-12-13): a download leaves a fixed 2 GiB free, and the page shows both numbers; Paneport marks updates by itself, and nothing downloads before the user's tap. Downloads pause while a game runs, the brief's safe default.
   - **Done.** The design, `docs/design/library-and-downloads.md`. The sync, the depot choice, the queue, the resume state, the chunk writer, the commit, updates, removal, sign-out, the app manifest (S7.1.1 to S7.1.3, S7.1.5, S7.1.6, S7.1.9), the background task over a port of its own (S7.1.4), the sign-in, library, title and downloads pages (S7.1.7, S7.1.8), one Steam service for the whole app on iOS, and `--folder` on the desktop.
   - **Verification.** Checks 1 and 2 pass on Windows: the build without a warning, the Core, Steam and UI tests, the format checks, and the personal-data and license checks. The pull requests record the CI jobs, which also cover checks 3 and 4.
   - **Not yet verified.** Background behavior and everything else on the device, and the desktop download against real Steam (check 5), which is recelilious's.
+  - **After the review of the engine.** Files that an install or update did not put in a title's folder are kept aside and never deleted; a removal marks its folder first and the next start finishes it; a sign-out closes a gate for syncs and downloads; content that every server refuses ends the download instead of waiting for ever.
+  - **Left.** The status rows stay In progress until the desktop download (check 5) is recorded in the pull request.
   - **Notes left** for L7, M7.2, M8.2, M6.6 and M8.4.
 
 ## M7.2 Classification and direct launch of Steam titles

@@ -14,6 +14,7 @@
 #include <pthread.h>
 #include <signal.h>
 #include <stdbool.h>
+#include <stddef.h>
 #include <stdint.h>
 #include <stdio.h>
 #include <string.h>
@@ -31,11 +32,13 @@
 #include "governor/physical_memory.h"
 #include "guest_output.h"
 #include "host_state.h"
+#include "input_state.h"
 #include "jit/jit_machine.h"
 #include "jit/jit_provider.h"
 #include "jit_state.h"
 #include "log.h"
 #include "paneport/host.h"
+#include "paneport/input.h"
 #include "paneport/session.h"
 #include "paneport/wine_bridge.h"
 #include "platform.h"
@@ -55,6 +58,30 @@ _Static_assert(PP_WINE_TIER_MIN_COMMIT_BYTES == PP_TIER_MIN_COMMIT_BYTES,
                "The bridge's smallest commit of the tier differs from the tier's.");
 _Static_assert(PP_WINE_LOG_DEBUG == PP_LOG_DEBUG, "The bridge's log levels differ from PP_LOG_.");
 _Static_assert(PP_WINE_LOG_ERROR == PP_LOG_ERROR, "The bridge's log levels differ from PP_LOG_.");
+
+// The bridge's input events have the layout of the host's, so a drain copies them as they are.
+_Static_assert(PP_WINE_INPUT_KEY == PP_INPUT_KEY, "A kind of input differs.");
+_Static_assert(PP_WINE_INPUT_MOUSE_MOVE == PP_INPUT_MOUSE_MOVE, "A kind of input differs.");
+_Static_assert(PP_WINE_INPUT_MOUSE_POSITION == PP_INPUT_MOUSE_POSITION, "A kind of input differs.");
+_Static_assert(PP_WINE_INPUT_MOUSE_BUTTON == PP_INPUT_MOUSE_BUTTON, "A kind of input differs.");
+_Static_assert(PP_WINE_INPUT_MOUSE_WHEEL == PP_INPUT_MOUSE_WHEEL, "A kind of input differs.");
+_Static_assert(PP_WINE_INPUT_TOUCH == PP_INPUT_TOUCH, "A kind of input differs.");
+_Static_assert(PP_WINE_GAMEPAD_SLOTS == PP_INPUT_GAMEPAD_SLOTS, "The gamepad slots differ.");
+_Static_assert(PP_WINE_INPUT_POSITION_MAX == PP_INPUT_POSITION_MAX, "The positions differ.");
+#define PP_SAME_INPUT_MEMBER(member)                                                               \
+    _Static_assert(offsetof(pp_wine_input_event_t, member) == offsetof(pp_input_event_t, member),  \
+                   "The member " #member " of an input event differs.")
+PP_SAME_INPUT_MEMBER(struct_size);
+PP_SAME_INPUT_MEMBER(kind);
+PP_SAME_INPUT_MEMBER(time_ns);
+PP_SAME_INPUT_MEMBER(id);
+PP_SAME_INPUT_MEMBER(code);
+PP_SAME_INPUT_MEMBER(state);
+PP_SAME_INPUT_MEMBER(x);
+PP_SAME_INPUT_MEMBER(y);
+PP_SAME_INPUT_MEMBER(reserved);
+_Static_assert(sizeof(pp_wine_input_event_t) == sizeof(pp_input_event_t),
+               "The bridge's input event differs from pp_input_event_t.");
 
 // The states that the fork's query reports are those of paneport/session.h.
 _Static_assert(WINE_PANEPORT_PROCESS_STARTING == PP_PROCESS_STARTING, "A process state differs.");
@@ -518,6 +545,45 @@ static int32_t bridge_tier_unmap(uint64_t address, uint64_t size) {
     return status == PP_E_NOT_INITIALIZED ? PP_WINE_OK : status;
 }
 
+static int32_t bridge_set_input_handler(pp_wine_input_handler_t handler, void *user_data) {
+    return pp_input_set_wake(handler, user_data);
+}
+
+static int32_t bridge_drain_input(pp_wine_input_event_t *events, uint32_t capacity, uint32_t *count,
+                                  uint32_t *lost) {
+    if (count == NULL || lost == NULL || (events == NULL && capacity > 0U)) {
+        return PP_WINE_E_INVALID_ARGUMENT;
+    }
+    // Through a batch of the host's own type, since C keeps the two types apart. A fork that has
+    // room for more gets it with its next call, which it makes until none is left.
+    pp_input_event_t batch[64];
+    const uint32_t room = (uint32_t)(sizeof batch / sizeof batch[0]);
+    *count = pp_input_drain(batch, capacity < room ? capacity : room, lost);
+    if (*count > 0U) {
+        memcpy(events, batch, *count * sizeof batch[0]);
+    }
+    return PP_WINE_OK;
+}
+
+static int32_t bridge_get_gamepad(uint32_t slot, pp_wine_gamepad_t *gamepad) {
+    if (gamepad == NULL || gamepad->struct_size < sizeof(pp_wine_gamepad_t) ||
+        slot >= (uint32_t)PP_WINE_GAMEPAD_SLOTS) {
+        return PP_WINE_E_INVALID_ARGUMENT;
+    }
+    pp_gamepad_state_t state;
+    pp_input_read_gamepad(slot, &state);
+    gamepad->packet = state.packet;
+    gamepad->connected = state.connected;
+    gamepad->buttons = state.buttons;
+    gamepad->left_trigger = state.left_trigger;
+    gamepad->right_trigger = state.right_trigger;
+    gamepad->left_x = state.left_x;
+    gamepad->left_y = state.left_y;
+    gamepad->right_x = state.right_x;
+    gamepad->right_y = state.right_y;
+    return PP_WINE_OK;
+}
+
 // The table that the fork receives; it stays valid until the process ends.
 static const pp_wine_bridge_t k_bridge = {
     .struct_size = (uint32_t)sizeof(pp_wine_bridge_t),
@@ -540,6 +606,9 @@ static const pp_wine_bridge_t k_bridge = {
     .report_present = pp_frames_record_present,
     .get_audio_active = pp_audio_bridge_get_active,
     .set_audio_handler = pp_audio_bridge_set_handler,
+    .set_input_handler = bridge_set_input_handler,
+    .drain_input = bridge_drain_input,
+    .get_gamepad = bridge_get_gamepad,
 };
 
 // --- Checks of the arguments -------------------------------------------------------------------

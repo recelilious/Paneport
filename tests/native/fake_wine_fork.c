@@ -604,6 +604,9 @@ FAKE_EXPORT int fake_fork_bridge_ok(void) {
         (const void *)bridge->report_present,
         (const void *)bridge->get_audio_active,
         (const void *)bridge->set_audio_handler,
+        (const void *)bridge->set_input_handler,
+        (const void *)bridge->drain_input,
+        (const void *)bridge->get_gamepad,
     };
     for (size_t index = 0U; index < sizeof members / sizeof members[0]; index++) {
         if (members[index] == NULL) {

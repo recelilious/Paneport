@@ -63,7 +63,7 @@ flowchart LR
 
 **Types.** The source lists every such app with its type, as C-0007 section 4 says. The Library page shows games, demos, betas and applications, and offers "Everything" for the rest, such as tools. An app of an unknown type shows.
 
-**When.** After each logon, when the licenses change, and when the user asks. One sync runs at a time, and a request during a sync makes it run once more.
+**When.** After each logon, when the licenses change, and when the user asks. One sync runs at a time, and a request during a sync makes it run once more. A sign-out or another account's logon closes the gate (section 15), and a request does nothing until the next logon.
 
 **The cache.** The list is kept in `Library/Caches/Paneport/steam-library.json`, so that the page has content before the connection stands and without one. It holds app IDs, names, types, sizes and manifest IDs, and no account name or Steam ID. iOS may purge it, and sign-out deletes it. A file that cannot be read counts as missing.
 
@@ -116,7 +116,8 @@ library/
     common/<installdir>/            the game's files
   .paneport/
     steam-<appid>/<depot>-<manifest>.manifest   the installed manifests
-    kept/steam-<appid>/<n>/<name>               what an install or update moved aside
+    kept/steam-<appid>/<n>/         files that were found in a title's place and are not Paneport's
+    removing/steam-<appid>          the mark of a removal that has begun: the install folder's name
 downloads/
   steam-<appid>/
     download.json                   what is downloaded, and the state
@@ -130,7 +131,7 @@ downloads/
 - `library/` and `downloads/` are on one volume, so a finished file moves and is never copied, and an install needs its size only once.
 - Both folders are excluded from backup. The mark is renewed after each install, update and removal (C-0004 section 4).
 
-**The install folder's name** comes from Steam's `installdir`. It must be one plain folder name by the rules of section 9; otherwise the title cannot be installed. When the folder belongs to another installed title, the install is refused and says so. A folder that a removal marked is the rest of that removal, and an install replaces it. Any other folder or file in the way, one that no installed title owns and that no removal marked, is never deleted: it is moved to `library/.paneport/kept/steam-<appid>/<n>/<name>`, where `n` is the first free number from 1, by a rename on the same volume, and the log says so without a path. A folder that belongs to another installed title still refuses the install.
+**The install folder's name** comes from Steam's `installdir`. It must be one plain folder name by the rules of section 9; otherwise the title cannot be installed. When the folder belongs to another installed title, the install is refused and says so. A folder that the title's removal mark names (section 15) is the rest of that removal, and an install replaces it. Any other folder or file in the way may be the user's and is never deleted: it is moved to `kept/steam-<appid>/<n>/`, where `n` is the first free number from 1, and the log says so without a path. Removing the title deletes its kept files too.
 
 ## 7. Free space
 
@@ -255,13 +256,19 @@ Nothing in this section is verified on a device yet.
 
 ## 15. Removal, sign-out and privacy
 
-**Removal** deletes the app manifest first, then the title's folder, the installed manifests and any download of the title. From the first step on the title counts as not installed. The page says that saves inside the game's folder go with it, and that those in the Windows prefix stay.
+**Removal** stops the title's download, writes the removal mark (a small file that holds the install folder's name), and deletes the app manifest. From then on the title counts as not installed. Then the title's folder, the installed manifests, the files in `kept/` and the mark go, and any download of the title. The page says that saves inside the game's folder go with it, kept files included, and that those in the Windows prefix stay.
 
-**Sign-out** (C-0007 section 3), in this order: the active download stops; the steps that other parts registered run, which is where M8.2 deletes the cached state of Valve's client; the token is deleted and the session signed off; the cache of the library list is deleted.
+- When the app manifest cannot be deleted, the removal stops: the title stays installed, no file of the game is touched, and the mark is deleted again.
+- When a later step fails, the mark stays and the removal reports it. A second removal of the title works from the mark, although the title is not installed, and so does the next start, which finishes marked removals beside its other work without waiting for them. A mark of a title that has an app manifest, a mark that is not one plain folder name, and a mark that names the folder of another installed title are only deleted, and no folder is touched. A successful install of the title deletes a mark that is left.
+
+**Sign-out** (C-0007 section 3) first closes a gate: until the next logon no sync starts, and no download is queued or resumed (the page is told that Paneport is signed out). Then, in this order: every download stops, which never waits for a commit that has begun, since that finishes alone; the steps that other parts registered run, which is where M8.2 deletes the cached state of Valve's client; the token is deleted and the session signed off, also when the delete failed; the sync is cancelled and the list forgotten once more, and last the cache of the library list is deleted. A sign-out that could not delete the saved sign-in or the cache has done everything else, and says so ("Sign out again"). When the session is still logged on afterwards, the gate opens again at once.
+
+**Another account.** When a logon with another account than the last one of the run begins, the session says so before anything of it is used. The downloads pause with the signed-out note, the list and its cache are forgotten, and the next logon starts the next sync. The account's ID never leaves Paneport.Steam.
 
 - Installed titles stay installed, listed and removable. Their updates wait for the next sign-in.
 - Unfinished downloads stay as paused and can be cancelled. After a sign-in with an account that owns the title they can be resumed.
 - Titles that are not installed leave the list.
+- Files that were moved to `kept/` stay: only a removal of the title deletes them.
 
 **The token store** is the one of M1.3 and M2.3, unchanged: the keychain holds the account name and the refresh token as one item, and the desktop head keeps them in memory for one run.
 

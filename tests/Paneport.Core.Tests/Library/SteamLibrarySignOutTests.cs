@@ -167,6 +167,32 @@ public sealed class SteamLibrarySignOutTests
     }
 
     [Fact]
+    public async Task AnInstallThatWaitsAcrossASignOutAndTheNextLogonIsRefused()
+    {
+        await using var workspace = new LibraryWorkspace();
+        OfferTwo(workspace);
+        workspace.LogOn();
+        var library = await workspace.StartAsync();
+        using var watcher = new StateWatcher(library);
+        await watcher.WhenAsync(state => state.SyncedAt is not null && !state.IsSyncing);
+
+        // The install has asked Steam and waits for the settings, its last step before the queue.
+        var gate = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        workspace.Settings.LoadGate = gate;
+        var installing = library.InstallAsync(OtherAppId, Token);
+        Assert.False(installing.IsCompleted);
+
+        await library.SignOutAsync(Token);
+        workspace.LogOn();
+        gate.SetResult();
+        var answer = await installing;
+
+        Assert.False(answer.IsAccepted);
+        Assert.Equal(LibraryTexts.NotSignedIn, answer.Message);
+        Assert.Empty(library.Queue.Snapshot());
+    }
+
+    [Fact]
     public async Task ASignOutWithACancelledTokenStillStopsTheActiveDownloadAndSignsOff()
     {
         await using var workspace = new LibraryWorkspace();

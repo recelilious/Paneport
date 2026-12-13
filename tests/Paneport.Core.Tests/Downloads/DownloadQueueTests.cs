@@ -75,6 +75,29 @@ public sealed class DownloadQueueTests
     }
 
     [Fact]
+    public async Task AMoveToTheFrontThatCannotBeSavedLeavesTheOrderInMemoryAndOnDisk()
+    {
+        using var harness = new RunHarness();
+        await using var queue = new DownloadQueue(harness.Env);
+        await queue.LoadAsync(Token);
+        await using var hold = await queue.HoldAsync("A test holds the queue.", Token);
+        var other = Queued(new SyntheticDepot());
+        other.AppId = RunHarness.AppId + 100;
+        await queue.AddAsync(other, Token);
+        await queue.AddAsync(Queued(new SyntheticDepot()), Token);
+        var blocker = Block(harness);
+
+        await Assert.ThrowsAnyAsync<Exception>(() => queue.MoveToFrontAsync(RunHarness.AppId));
+
+        Assert.Equal([RunHarness.AppId + 100, RunHarness.AppId], queue.Snapshot().Select(static view => view.AppId));
+        Assert.Equal(1, (await harness.Download.LoadRecordAsync(Token))!.Order);
+        Directory.Delete(blocker);
+        await queue.MoveToFrontAsync(RunHarness.AppId);
+        Assert.Equal([RunHarness.AppId, RunHarness.AppId + 100], queue.Snapshot().Select(static view => view.AppId));
+        Assert.Equal(-1, (await harness.Download.LoadRecordAsync(Token))!.Order);
+    }
+
+    [Fact]
     public async Task ACommitThatTheUserDidNotStartFinishesInTheBackground()
     {
         using var harness = new RunHarness();

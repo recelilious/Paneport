@@ -34,6 +34,7 @@ internal sealed class LibrarySync(
     private bool _running;
     private bool _again;
     private bool _closed;
+    private int _closings;
 
     // True while a sign-out or another account has closed the gate.
     internal bool IsClosed
@@ -47,6 +48,19 @@ internal sealed class LibrarySync(
         }
     }
 
+    // How often the gate was closed. A request that waits for something compares it, so that it also
+    // notices a gate that was closed and opened again meanwhile.
+    internal int Closings
+    {
+        get
+        {
+            lock (_lock)
+            {
+                return _closings;
+            }
+        }
+    }
+
     // Closes the gate: a request does nothing, and the running sync does not run once more. The
     // running sync itself is ended by CancelAsync.
     internal void Close()
@@ -54,6 +68,7 @@ internal sealed class LibrarySync(
         lock (_lock)
         {
             _closed = true;
+            _closings++;
             _again = false;
         }
     }

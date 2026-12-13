@@ -75,7 +75,7 @@ public sealed class SteamLibraryRemovalTests
     }
 
     [Fact]
-    public async Task ARemovalThatWasInterruptedAfterTheAppManifestLeavesANotInstalledTitleThatInstallsOverTheLeftovers()
+    public async Task ARemovalThatWasInterruptedAfterTheAppManifestLeavesANotInstalledTitleThatInstallsAgain()
     {
         await using var workspace = new LibraryWorkspace();
         var (first, watcher) = await InstalledAsync(workspace);
@@ -88,6 +88,9 @@ public sealed class SteamLibraryRemovalTests
         var second = await workspace.StartAsync();
         using var secondWatcher = new StateWatcher(second);
         Assert.False(second.State.TitleOf(AppId)?.IsInstalled ?? false);
+
+        // The start finishes the removal. An install that comes before that is tested below.
+        await second.RemovalsDone;
         var answer = await second.InstallAsync(AppId, CancellationToken.None);
         await secondWatcher.WhenAsync(state => state.IsFinished(AppId));
 
@@ -320,6 +323,99 @@ public sealed class SteamLibraryRemovalTests
         Assert.True(File.Exists(workspace.Folders.AppManifestOf(AppId)));
         Assert.True(Directory.Exists(workspace.InstallFolder()));
         Assert.True(library.State.TitleOf(AppId)!.IsInstalled);
+    }
+
+    // An install that failed after its commit had moved the files: the app manifest could not be saved.
+    private static async Task<(SteamLibrary Library, FailingFileSystem Files)> FailedAfterTheMoveAsync(LibraryWorkspace workspace)
+    {
+        var files = new FailingFileSystem();
+        workspace.Files = files;
+        workspace.Offer(Game());
+        workspace.LogOn();
+        Directory.CreateDirectory(workspace.InstallFolder());
+        await File.WriteAllTextAsync(Path.Combine(workspace.InstallFolder(), "save.dat"), "mine", Token);
+        files.BeforeWrite = path =>
+        {
+            if (path.Contains("appmanifest", StringComparison.Ordinal))
+            {
+                throw new IOException("A volume that is full.");
+            }
+        };
+        var library = await workspace.StartAsync();
+        using var watcher = new StateWatcher(library);
+        await library.InstallAsync(AppId, CancellationToken.None);
+        await watcher.WhenAsync(state => state.IsStatus(AppId, InstallStatus.Failed));
+        files.BeforeWrite = null;
+        Assert.True(File.Exists(Path.Combine(workspace.InstallFolder(), "bin", "game.exe")));
+        Assert.False(Directory.Exists(Path.Combine(workspace.DownloadFolder(), "files")));
+        return (library, files);
+    }
+
+    private static string SaveKeptIn(LibraryWorkspace workspace) =>
+        Path.Combine(workspace.Folders.KeptOf(AppId), "1", "Lantern Test App", "save.dat");
+
+    [Fact]
+    public async Task CancellingAnInstallThatFailedAfterItsFilesWereMovedDeletesThemAndKeepsWhatIsTheUsers()
+    {
+        await using var workspace = new LibraryWorkspace();
+        var (library, _) = await FailedAfterTheMoveAsync(workspace);
+
+        await library.CancelAsync(AppId);
+
+        Assert.False(Directory.Exists(workspace.InstallFolder()));
+        Assert.False(Directory.Exists(workspace.Folders.InstalledManifestsOf(AppId)));
+        Assert.False(Directory.Exists(workspace.DownloadFolder()));
+        Assert.False(File.Exists(workspace.Folders.RemovalMarkOf(AppId)));
+        Assert.Equal("mine", await File.ReadAllTextAsync(SaveKeptIn(workspace), Token));
+
+        // A new install puts nothing more aside.
+        using var watcher = new StateWatcher(library);
+        await library.InstallAsync(AppId, CancellationToken.None);
+        await watcher.WhenAsync(state => state.IsFinished(AppId));
+        Assert.Single(Directory.GetDirectories(workspace.Folders.KeptOf(AppId)));
+    }
+
+    [Fact]
+    public async Task ACancelledInstallWhoseFilesCannotBeDeletedIsMarkedAndTheNextStartFinishesIt()
+    {
+        await using var workspace = new LibraryWorkspace();
+        var (first, _) = await FailedAfterTheMoveAsync(workspace);
+        using (DeletionBlock.Create(Path.Combine(workspace.InstallFolder(), "bin", "game.exe")))
+        {
+            await first.CancelAsync(AppId);
+        }
+
+        Assert.Null(first.State.DownloadOf(AppId));
+        Assert.Equal("Lantern Test App\nkeep", await File.ReadAllTextAsync(workspace.Folders.RemovalMarkOf(AppId), Token));
+        Assert.True(Directory.Exists(workspace.InstallFolder()));
+        await first.AbandonAsync();
+
+        var second = await workspace.StartAsync();
+        await second.RemovalsDone;
+
+        Assert.False(Directory.Exists(workspace.InstallFolder()));
+        Assert.False(File.Exists(workspace.Folders.RemovalMarkOf(AppId)));
+        Assert.Equal("mine", await File.ReadAllTextAsync(SaveKeptIn(workspace), Token));
+    }
+
+    [Fact]
+    public async Task CancellingAnInstallBeforeItsCommitTouchesNoFolderOfThatName()
+    {
+        await using var workspace = new LibraryWorkspace();
+        workspace.Offer(Game());
+        workspace.LogOn();
+        Directory.CreateDirectory(workspace.InstallFolder());
+        await File.WriteAllTextAsync(Path.Combine(workspace.InstallFolder(), "save.dat"), "mine", Token);
+        var library = await workspace.StartAsync();
+        var hold = workspace.Server.HoldFrom(1);
+        await library.InstallAsync(AppId, CancellationToken.None);
+        await hold.WhenEnteredAsync(1, Token);
+
+        await library.CancelAsync(AppId);
+        hold.Release();
+
+        Assert.Equal("mine", await File.ReadAllTextAsync(Path.Combine(workspace.InstallFolder(), "save.dat"), Token));
+        Assert.False(File.Exists(workspace.Folders.RemovalMarkOf(AppId)));
     }
 
     private static void WriteMark(LibraryWorkspace workspace, uint appId, string text)

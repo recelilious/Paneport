@@ -57,6 +57,7 @@ public sealed partial class SteamLibrary
     {
         using (await _gates.EnterAsync(appId, cancellationToken).ConfigureAwait(false))
         {
+            var closings = _sync.Closings;
             if (_sync.IsClosed)
             {
                 return InstallAnswer.Refused(LibraryTexts.NotSignedIn);
@@ -136,8 +137,12 @@ public sealed partial class SteamLibrary
                 Kind = installed is null ? DownloadKind.Install : DownloadKind.Update,
                 StartedByUser = startedByUser,
             };
-            await _queue.AddAsync(record, cancellationToken).ConfigureAwait(false);
-            return InstallAnswer.Accepted;
+
+            // No sign-out and no other account since the request began: the download would start
+            // under the next logon by itself. The title has no entry, so nothing else refuses it.
+            return await _queue.AddAsync(record, cancellationToken, () => _sync.Closings == closings).ConfigureAwait(false)
+                ? InstallAnswer.Accepted
+                : InstallAnswer.Refused(LibraryTexts.NotSignedIn);
         }
     }
 

@@ -55,8 +55,9 @@ internal sealed partial class DownloadQueue
     }
 
     // Stops a queued or active download and keeps what it has written. With relabel, a download
-    // that is paused already gets the reason too, as at a sign-out.
-    internal async Task PauseAsync(uint appId, DownloadStopReason reason, bool relabel = false)
+    // that is paused already gets the reason too, as at a sign-out. A commit that has begun cannot be
+    // stopped: the call waits for its end, or with waitForCommit false leaves it to finish alone.
+    internal async Task PauseAsync(uint appId, DownloadStopReason reason, bool relabel = false, bool waitForCommit = true)
     {
         while (true)
         {
@@ -76,6 +77,10 @@ internal sealed partial class DownloadQueue
                     if (!entry.NoCancel)
                     {
                         SetStop(entry, StopKind.Pause, reason);
+                    }
+                    else if (!waitForCommit)
+                    {
+                        return;
                     }
 
                     ended = entry.RunEnded!.Task;

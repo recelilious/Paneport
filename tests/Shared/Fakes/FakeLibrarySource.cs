@@ -45,6 +45,9 @@ internal sealed class FakeLibrarySource : ISteamLibrarySource
 
     public Exception? AppFailure { get; set; }
 
+    // A read of one app that is stopped on this task waits for it, and honors its cancellation.
+    public TaskCompletionSource? AppGate { get; set; }
+
     public int SyncCount => Volatile.Read(ref _syncs);
 
     public int AppReadCount => Volatile.Read(ref _appReads);
@@ -101,15 +104,20 @@ internal sealed class FakeLibrarySource : ISteamLibrarySource
         }
     }
 
-    public Task<SteamOwnedApp?> GetAppAsync(uint appId, CancellationToken cancellationToken)
+    public async Task<SteamOwnedApp?> GetAppAsync(uint appId, CancellationToken cancellationToken)
     {
         Interlocked.Increment(ref _appReads);
         cancellationToken.ThrowIfCancellationRequested();
+        if (AppGate is { } gate)
+        {
+            await gate.Task.WaitAsync(cancellationToken);
+        }
+
         if (AppFailure is { } failure)
         {
             throw failure;
         }
 
-        return Task.FromResult(Apps.FirstOrDefault(app => app.AppId == appId));
+        return Apps.FirstOrDefault(app => app.AppId == appId);
     }
 }

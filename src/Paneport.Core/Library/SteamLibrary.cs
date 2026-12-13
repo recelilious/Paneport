@@ -40,9 +40,13 @@ public sealed partial class SteamLibrary : ISteamLibrary, IAsyncDisposable
     private readonly Lock _dirtyLock = new();
     private readonly Lock _stepsLock = new();
     private readonly HashSet<uint> _dirty = [];
+    private readonly CancellationTokenSource _stopWork = new();
     private readonly List<Func<CancellationToken, Task>> _signOutSteps = [];
     private SteamLibraryState _state = SteamLibraryState.Empty;
     private bool _started;
+    private Task _forgetting = Task.CompletedTask;
+    private Task _removals = Task.CompletedTask;
+    private int _signOuts;
     private bool _wasLoggedOn;
     private bool _stopped;
     private int _disposed;
@@ -67,8 +71,8 @@ public sealed partial class SteamLibrary : ISteamLibrary, IAsyncDisposable
             FreeBytes = options.FreeBytes,
             MarkBackups = options.MarkBackups,
             InstalledOf = _installed.Get,
-            SaveAppManifest = _installed.SaveAsync,
-            FolderIsLeftover = (appId, folder) => !_installed.FolderUsedByOther(appId, folder),
+            SaveAppManifest = SaveAppManifestAsync,
+            FolderIsLeftover = MarkNames,
             FolderUsedByOther = _installed.FolderUsedByOther,
             RefreshDepots = RefreshDepotsAsync,
             CommitHook = options.CommitHook,
@@ -120,7 +124,11 @@ public sealed partial class SteamLibrary : ISteamLibrary, IAsyncDisposable
         PublishFull();
         await _queue.WhenCommitsDoneAsync(cancellationToken).ConfigureAwait(false);
         PublishFull();
+
+        // Removals that were cut short go on beside the start, which does not wait for them.
+        _removals = Task.Run(() => FinishMarkedRemovalsAsync(_stopWork.Token), CancellationToken.None);
         _options.Steam.StatusChanged += OnSteamChanged;
+        _options.Steam.AccountChanged += OnAccountChanged;
         _options.Source.LicensesChanged += OnLicensesChanged;
         OnSteamChanged(this, EventArgs.Empty);
     }
@@ -167,12 +175,31 @@ public sealed partial class SteamLibrary : ISteamLibrary, IAsyncDisposable
         }
 
         Unsubscribe();
+        await _stopWork.CancelAsync().ConfigureAwait(false);
         await _sync.CancelAsync(CancellationToken.None).ConfigureAwait(false);
+        await _removals.ConfigureAwait(false);
+        await _forgetting.ConfigureAwait(false);
         await _queue.DisposeAsync().ConfigureAwait(false);
         await _background.DisposeAsync().ConfigureAwait(false);
         _throttle.Dispose();
         _sync.Dispose();
+        _stopWork.Dispose();
     }
+
+    // The task that forgets what the last account had, for a test that waits for it.
+    internal Task Forgetting
+    {
+        get
+        {
+            lock (_stepsLock)
+            {
+                return _forgetting;
+            }
+        }
+    }
+
+    // The worker that finishes the removals that were cut short, for a test that waits for it.
+    internal Task RemovalsDone => _removals;
 
     // The queue, for a test that waits for progress, which the published state delays by its clock.
     internal DownloadQueue Queue => _queue;
@@ -186,6 +213,8 @@ public sealed partial class SteamLibrary : ISteamLibrary, IAsyncDisposable
         Interlocked.Exchange(ref _disposed, 1);
         Unsubscribe();
         await _abandon.CancelAsync().ConfigureAwait(false);
+        await _stopWork.CancelAsync().ConfigureAwait(false);
+        await _removals.ConfigureAwait(false);
         await _sync.CancelAsync(CancellationToken.None).ConfigureAwait(false);
         await _queue.AbandonAsync().ConfigureAwait(false);
         _throttle.Dispose();
@@ -196,6 +225,7 @@ public sealed partial class SteamLibrary : ISteamLibrary, IAsyncDisposable
     private void Unsubscribe()
     {
         _options.Steam.StatusChanged -= OnSteamChanged;
+        _options.Steam.AccountChanged -= OnAccountChanged;
         _options.Source.LicensesChanged -= OnLicensesChanged;
     }
 
@@ -206,14 +236,53 @@ public sealed partial class SteamLibrary : ISteamLibrary, IAsyncDisposable
         bool begin;
         lock (_stepsLock)
         {
-            begin = loggedOn && !_wasLoggedOn;
+            // A logon during a sign-out is not the next logon: the sign-out opens the gate itself.
+            begin = loggedOn && !_wasLoggedOn && _signOuts == 0;
             _wasLoggedOn = loggedOn;
         }
 
         if (begin && !_stopped)
         {
-            _ = _sync.Request();
+            StartSyncAfterLogon();
         }
+    }
+
+    // A logon opens the gate and starts a sync, once what another account left has been forgotten.
+    private void StartSyncAfterLogon()
+    {
+        Task forgetting;
+        lock (_stepsLock)
+        {
+            forgetting = _forgetting;
+        }
+
+        if (forgetting.IsCompleted)
+        {
+            OpenAndSync();
+        }
+        else
+        {
+            _ = forgetting.ContinueWith(
+                static (_, state) => ((SteamLibrary)state!).OpenAndSync(),
+                this,
+                CancellationToken.None,
+                TaskContinuationOptions.ExecuteSynchronously,
+                TaskScheduler.Default);
+        }
+    }
+
+    private void OpenAndSync()
+    {
+        lock (_stepsLock)
+        {
+            if (_signOuts > 0 || _stopped)
+            {
+                return;
+            }
+        }
+
+        _sync.Open();
+        _ = _sync.Request();
     }
 
     private void OnLicensesChanged(object? sender, EventArgs e)
@@ -282,7 +351,15 @@ public sealed partial class SteamLibrary : ISteamLibrary, IAsyncDisposable
             Volatile.Write(ref _state, full ? _builder.Build(views, Decorate) : _builder.Replace(views, changed, Decorate));
         }
 
-        Changed?.Invoke(this, EventArgs.Empty);
+        // A subscriber that throws must not end the work that published.
+        try
+        {
+            Changed?.Invoke(this, EventArgs.Empty);
+        }
+        catch (Exception exception)
+        {
+            _log.Write(LogLevel.Warning, nameof(SteamLibrary), $"A subscriber of Changed failed with {exception.GetType().Name}.");
+        }
     }
 
     private SteamLibraryState Decorate(SteamLibraryState state) => state with

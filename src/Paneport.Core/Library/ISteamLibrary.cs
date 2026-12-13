@@ -67,7 +67,11 @@ public interface ISteamLibrary
     /// <param name="appId">The title's app ID.</param>
     /// <param name="cancellationToken">Cancels the removal before it begins.</param>
     /// <returns>A task that completes when the files are deleted.</returns>
-    /// <exception cref="IOException">Some files could not be deleted. The title is not installed any more.</exception>
+    /// <exception cref="IOException">
+    /// Some files could not be deleted. When the app manifest could not, the title is still
+    /// installed and no file was touched; otherwise it is not installed any more, a mark of the
+    /// removal stays, and removing it again, or the next start, finishes the removal.
+    /// </exception>
     Task RemoveAsync(uint appId, CancellationToken cancellationToken);
 
     /// <summary>
@@ -96,10 +100,15 @@ public interface ISteamLibrary
 
     /// <summary>
     /// Signs out of Steam: stops the downloads, runs the registered steps, deletes the saved
-    /// sign-in and ends the session, and deletes the kept list. Installed titles stay.
+    /// sign-in and ends the session, and deletes the kept list. Installed titles stay. Until the
+    /// next logon no sync starts, and installing or resuming is refused.
     /// </summary>
     /// <param name="cancellationToken">Stops waiting; the sign-in is deleted all the same.</param>
     /// <returns>A task that completes when the user is signed out.</returns>
+    /// <exception cref="IOException">
+    /// The saved sign-in could not be deleted, or the saved list could not, and the text says
+    /// which. Everything else was done, and signing out again tries the deletions again.
+    /// </exception>
     Task SignOutAsync(CancellationToken cancellationToken);
 
     /// <summary>

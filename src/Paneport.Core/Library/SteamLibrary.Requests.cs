@@ -57,6 +57,11 @@ public sealed partial class SteamLibrary
     {
         using (await _gates.EnterAsync(appId, cancellationToken).ConfigureAwait(false))
         {
+            if (_sync.IsClosed)
+            {
+                return InstallAnswer.Refused(LibraryTexts.NotSignedIn);
+            }
+
             if (_queue.ViewOf(appId) is { } existing)
             {
                 return existing.Status is EntryStatus.Paused or EntryStatus.Failed
@@ -77,6 +82,12 @@ public sealed partial class SteamLibrary
             if (app is null)
             {
                 return InstallAnswer.Refused(LibraryTexts.NotListed);
+            }
+
+            // A sign-out may have begun while Steam was asked.
+            if (_sync.IsClosed)
+            {
+                return InstallAnswer.Refused(LibraryTexts.NotSignedIn);
             }
 
             var installed = _installed.Get(appId);
@@ -132,6 +143,11 @@ public sealed partial class SteamLibrary
 
     private async Task<InstallAnswer> ResumeCoreAsync(uint appId)
     {
+        if (_sync.IsClosed)
+        {
+            return InstallAnswer.Refused(LibraryTexts.NotSignedIn);
+        }
+
         if (_queue.ViewOf(appId) is not { } view)
         {
             return InstallAnswer.Refused(LibraryTexts.NoDownload);

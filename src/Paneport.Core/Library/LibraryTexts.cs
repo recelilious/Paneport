@@ -16,6 +16,9 @@ internal static class LibraryTexts
     internal const string NoDownload = "The title has no download to resume.";
     internal const string SyncFailed = "The library could not be read.";
     internal const string NotAllDeleted = "Some files of the title could not be deleted.";
+    internal const string NotSignedIn = "Paneport is signed out of Steam. Sign in first.";
+    internal const string SignInNotDeleted = "Paneport could not delete the saved sign-in. Sign out again.";
+    internal const string ListNotDeleted = "Paneport could not delete the saved game list. Sign out again.";
 
     internal static string Of(DepotChoiceProblem problem) => problem switch
     {

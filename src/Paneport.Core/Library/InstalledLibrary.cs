@@ -106,19 +106,35 @@ internal sealed class InstalledLibrary(InstalledTitles store, ILog log)
     }
 
     // The title counts as not installed from here on; the file follows. A file that cannot be
-    // deleted throws, and the title is gone from memory all the same.
+    // deleted throws, and the title is put back in memory, so that memory says what the disk does.
     internal async Task DeleteAsync(uint appId, CancellationToken cancellationToken)
     {
         try
         {
             using (await EnterAsync(appId, cancellationToken).ConfigureAwait(false))
             {
+                AppManifest? removed;
                 lock (_lock)
                 {
-                    _items.Remove(appId);
+                    _items.Remove(appId, out removed);
                 }
 
-                store.Delete(appId);
+                try
+                {
+                    store.Delete(appId);
+                }
+                catch
+                {
+                    if (removed is not null)
+                    {
+                        lock (_lock)
+                        {
+                            _items[appId] = removed;
+                        }
+                    }
+
+                    throw;
+                }
             }
         }
         finally

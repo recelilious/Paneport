@@ -83,6 +83,7 @@ public sealed class SteamLibraryRemovalTests
         await first.AbandonAsync();
         await File.WriteAllTextAsync(Path.Combine(workspace.InstallFolder(), "leftover.txt"), "old", Token);
         File.Delete(workspace.Folders.AppManifestOf(AppId));
+        WriteMark(workspace, AppId, "Lantern Test App");
 
         var second = await workspace.StartAsync();
         using var secondWatcher = new StateWatcher(second);
@@ -94,6 +95,208 @@ public sealed class SteamLibraryRemovalTests
         var tree = ReadTree(workspace.InstallFolder());
         Assert.Equal(Game().ContentOf("bin\\game.exe"), tree["bin/game.exe"]);
         Assert.DoesNotContain("leftover.txt", tree.Keys);
+        Assert.False(File.Exists(workspace.Folders.RemovalMarkOf(AppId)));
+    }
+
+    // A folder that no mark of this title names may hold files of the user. The install does not
+    // delete it, whatever it does with it instead.
+    [Fact]
+    public async Task AFolderThatNoMarkNamesIsNotDeletedByAnInstall()
+    {
+        await using var workspace = new LibraryWorkspace();
+        var (first, watcher) = await InstalledAsync(workspace);
+        watcher.Dispose();
+        await first.AbandonAsync();
+        await File.WriteAllTextAsync(Path.Combine(workspace.InstallFolder(), "save.dat"), "mine", Token);
+        File.Delete(workspace.Folders.AppManifestOf(AppId));
+
+        var second = await workspace.StartAsync();
+        using var secondWatcher = new StateWatcher(second);
+        await second.InstallAsync(AppId, CancellationToken.None);
+        await secondWatcher.WhenQueueAsync(views => views.All(view => view.AppId != AppId || view.Status is EntryStatus.Failed or EntryStatus.Paused) || second.State.IsFinished(AppId));
+
+        var saves = Directory.GetFiles(workspace.Folders.Library, "save.dat", SearchOption.AllDirectories);
+        Assert.Single(saves);
+        Assert.Equal("mine", await File.ReadAllTextAsync(saves[0], Token));
+    }
+
+    [Fact]
+    public async Task RemovalWritesItsMarkBeforeItDeletesAnythingAndDeletesTheKeptFilesToo()
+    {
+        await using var workspace = new LibraryWorkspace();
+        var files = new FailingFileSystem();
+        workspace.Files = files;
+        var (library, watcher) = await InstalledAsync(workspace);
+        using var _ = watcher;
+        var kept = Path.Combine(workspace.Folders.KeptOf(AppId), "1");
+        Directory.CreateDirectory(kept);
+        await File.WriteAllTextAsync(Path.Combine(kept, "save.dat"), "old", Token);
+        string? seen = null;
+        files.BeforeDelete = path =>
+        {
+            if (path == workspace.Folders.AppManifestOf(AppId))
+            {
+                seen = $"{File.ReadAllText(workspace.Folders.RemovalMarkOf(AppId))}, folder {Directory.Exists(workspace.InstallFolder())}";
+            }
+        };
+
+        await library.RemoveAsync(AppId, Token);
+
+        Assert.Equal("Lantern Test App, folder True", seen);
+        Assert.False(File.Exists(workspace.Folders.RemovalMarkOf(AppId)));
+        Assert.False(Directory.Exists(workspace.Folders.KeptOf(AppId)));
+    }
+
+    [Fact]
+    public async Task ARemovalThatCannotDeleteTheAppManifestTouchesNoFileAndTheTitleStaysInstalled()
+    {
+        await using var workspace = new LibraryWorkspace();
+        var files = new FailingFileSystem();
+        workspace.Files = files;
+        var (library, watcher) = await InstalledAsync(workspace);
+        using var _ = watcher;
+        files.BeforeDelete = path =>
+        {
+            if (path == workspace.Folders.AppManifestOf(AppId))
+            {
+                throw new IOException("A file that is locked.");
+            }
+        };
+
+        var failure = await Assert.ThrowsAsync<IOException>(() => library.RemoveAsync(AppId, Token));
+
+        Assert.Equal(LibraryTexts.NotAllDeleted, failure.Message);
+        Assert.True(Directory.Exists(workspace.InstallFolder()));
+        Assert.True(Directory.Exists(workspace.Folders.InstalledManifestsOf(AppId)));
+        Assert.True(File.Exists(workspace.Folders.AppManifestOf(AppId)));
+        Assert.False(File.Exists(workspace.Folders.RemovalMarkOf(AppId)));
+        Assert.True(library.State.TitleOf(AppId)!.IsInstalled);
+
+        files.BeforeDelete = null;
+        await library.RemoveAsync(AppId, Token);
+        Assert.False(Directory.Exists(workspace.InstallFolder()));
+    }
+
+    [Fact]
+    public async Task ARemovalThatFailsLaterKeepsItsMarkAndASecondRemovalFinishesFromIt()
+    {
+        await using var workspace = new LibraryWorkspace();
+        var (library, watcher) = await InstalledAsync(workspace);
+        using var _ = watcher;
+        var block = DeletionBlock.Create(Path.Combine(workspace.InstallFolder(), "bin", "game.exe"));
+        try
+        {
+            var failure = await Assert.ThrowsAsync<IOException>(() => library.RemoveAsync(AppId, Token));
+            Assert.Equal(LibraryTexts.NotAllDeleted, failure.Message);
+        }
+        finally
+        {
+            block.Dispose();
+        }
+
+        Assert.False(File.Exists(workspace.Folders.AppManifestOf(AppId)));
+        Assert.False(library.State.TitleOf(AppId)!.IsInstalled);
+        Assert.Equal("Lantern Test App", File.ReadAllText(workspace.Folders.RemovalMarkOf(AppId)));
+        Assert.True(Directory.Exists(workspace.InstallFolder()));
+
+        await library.RemoveAsync(AppId, Token);
+
+        Assert.False(Directory.Exists(workspace.InstallFolder()));
+        Assert.False(Directory.Exists(workspace.Folders.InstalledManifestsOf(AppId)));
+        Assert.False(File.Exists(workspace.Folders.RemovalMarkOf(AppId)));
+    }
+
+    [Fact]
+    public async Task AMarkedRemovalIsFinishedAtTheNextStartWithoutHoldingUpTheStart()
+    {
+        await using var workspace = new LibraryWorkspace();
+        var (first, watcher) = await InstalledAsync(workspace);
+        watcher.Dispose();
+        await first.AbandonAsync();
+        File.Delete(workspace.Folders.AppManifestOf(AppId));
+        WriteMark(workspace, AppId, "Lantern Test App");
+
+        var second = await workspace.StartAsync();
+        await second.RemovalsDone;
+
+        Assert.False(Directory.Exists(workspace.InstallFolder()));
+        Assert.False(Directory.Exists(workspace.Folders.InstalledManifestsOf(AppId)));
+        Assert.False(File.Exists(workspace.Folders.RemovalMarkOf(AppId)));
+    }
+
+    [Fact]
+    public async Task AMarkOfATitleThatIsInstalledIsOnlyDeleted()
+    {
+        await using var workspace = new LibraryWorkspace();
+        var (first, watcher) = await InstalledAsync(workspace);
+        watcher.Dispose();
+        await first.AbandonAsync();
+        WriteMark(workspace, AppId, "Lantern Test App");
+
+        var second = await workspace.StartAsync();
+        await second.RemovalsDone;
+
+        Assert.True(Directory.Exists(workspace.InstallFolder()));
+        Assert.True(second.State.TitleOf(AppId)!.IsInstalled);
+        Assert.False(File.Exists(workspace.Folders.RemovalMarkOf(AppId)));
+    }
+
+    [Theory]
+    [InlineData("..")]
+    [InlineData("one/two")]
+    [InlineData("Lantern Test App\n")]
+    [InlineData("Second Test App")]
+    [InlineData("")]
+    public async Task AMarkThatIsNoPlainFolderNameOrNamesAnotherTitlesFolderDeletesNoFolder(string text)
+    {
+        await using var workspace = new LibraryWorkspace();
+        var (first, watcher) = await InstalledAsync(workspace, withOther: true);
+        await first.InstallAsync(OtherAppId, CancellationToken.None);
+        await watcher.WhenAsync(state => state.IsFinished(OtherAppId));
+        watcher.Dispose();
+        await first.AbandonAsync();
+        var outside = Path.Combine(workspace.Folders.Common, "one");
+        Directory.CreateDirectory(outside);
+        File.Delete(workspace.Folders.AppManifestOf(AppId));
+        WriteMark(workspace, AppId, text);
+
+        var second = await workspace.StartAsync();
+        await second.RemovalsDone;
+
+        Assert.True(Directory.Exists(workspace.InstallFolder()));
+        Assert.True(Directory.Exists(workspace.InstallFolder("Second Test App")));
+        Assert.True(Directory.Exists(outside));
+        Assert.False(File.Exists(workspace.Folders.RemovalMarkOf(AppId)));
+    }
+
+    [Fact]
+    public async Task ARemovalThatCannotWriteItsMarkDeletesNothing()
+    {
+        await using var workspace = new LibraryWorkspace();
+        var files = new FailingFileSystem();
+        workspace.Files = files;
+        var (library, watcher) = await InstalledAsync(workspace);
+        using var _ = watcher;
+        files.BeforeWrite = path =>
+        {
+            if (path.Contains("removing", StringComparison.Ordinal))
+            {
+                throw new IOException("A volume that is full.");
+            }
+        };
+
+        await Assert.ThrowsAsync<IOException>(() => library.RemoveAsync(AppId, Token));
+
+        Assert.True(File.Exists(workspace.Folders.AppManifestOf(AppId)));
+        Assert.True(Directory.Exists(workspace.InstallFolder()));
+        Assert.True(library.State.TitleOf(AppId)!.IsInstalled);
+    }
+
+    private static void WriteMark(LibraryWorkspace workspace, uint appId, string text)
+    {
+        var path = workspace.Folders.RemovalMarkOf(appId);
+        Directory.CreateDirectory(Path.GetDirectoryName(path)!);
+        File.WriteAllText(path, text);
     }
 
     [Fact]

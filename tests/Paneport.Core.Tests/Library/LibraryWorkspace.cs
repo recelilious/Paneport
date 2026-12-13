@@ -52,6 +52,9 @@ internal sealed class LibraryWorkspace : IAsyncDisposable
 
     public RecordingLog Log { get; } = new();
 
+    // The file system of the small files. A test replaces it to make one of them fail.
+    public IFileSystem Files { get; set; } = new PhysicalFileSystem();
+
     public FakeBackgroundTask Background { get; } = new();
 
     // How often the backup marks were renewed.
@@ -105,7 +108,7 @@ internal sealed class LibraryWorkspace : IAsyncDisposable
         var library = new SteamLibrary(new SteamLibraryOptions
         {
             Folders = Folders,
-            Files = new PhysicalFileSystem(),
+            Files = Files,
             CacheFolder = CacheFolder,
             Source = Source,
             Content = Server,

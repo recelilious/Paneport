@@ -46,7 +46,7 @@ In single-process mode, `win32u` does not read the driver's name from the regist
 2. The handler takes the driver's one mutex, stores the values, changes the layer, and writes a byte to the pipe of every thread that has a window. It calls nothing of `win32u`.
 3. The pipe's read end is the file descriptor of the thread's message queue, so the thread runs `pProcessEvents`. The first thread to arrive handles the change: it has `win32u` read the devices again, resizes the desktop window, has the windows that covered the old monitor cover the new one, and broadcasts `WM_DISPLAYCHANGE`.
 
-Every present holds the mutex. `pp_display_detach` therefore returns only when the driver has stopped using the layer, after waiting for the last command buffer. The driver keeps the size after a detach, so programs keep running; the host itself forgets it. their images go nowhere until a layer is attached again. `nextDrawable` can block for up to one second, and a display call on the main thread then waits as long.
+Every present holds the mutex. `pp_display_detach` therefore returns only when the driver has stopped using the layer, after waiting for the last command buffer. The driver keeps the size after a detach, so programs keep running and their images go nowhere until a layer is attached again. The host itself forgets the size. `nextDrawable` can block for up to one second, and a display call on the main thread then waits as long.
 
 **The layer's owner.** Section 3 of [game-view-and-overlay.md](game-view-and-overlay.md) (M2.1) says what every owner of the layer does. The driver and the app share it:
 

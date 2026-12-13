@@ -117,6 +117,7 @@ public sealed partial class SteamLibrary : ISteamLibrary, IAsyncDisposable
         await _queue.LoadAsync(cancellationToken).ConfigureAwait(false);
         PublishFull();
         await _queue.WhenCommitsDoneAsync(cancellationToken).ConfigureAwait(false);
+        PublishFull();
         _options.Steam.StatusChanged += OnSteamChanged;
         _options.Source.LicensesChanged += OnLicensesChanged;
         OnSteamChanged(this, EventArgs.Empty);
@@ -170,6 +171,9 @@ public sealed partial class SteamLibrary : ISteamLibrary, IAsyncDisposable
         _throttle.Dispose();
         _sync.Dispose();
     }
+
+    // The queue, for a test that waits for progress, which the published state delays by its clock.
+    internal DownloadQueue Queue => _queue;
 
     // Drops the library as a killed app would be dropped: nothing is saved or raised after this, and
     // the files that its runs held are closed when it returns. A test starts a new library over the

@@ -271,6 +271,10 @@ internal sealed partial class DownloadQueue : IAsyncDisposable
         {
             _abandoned = true;
             _disposed = true;
+            foreach (var entry in _entries.Where(static e => e.Status == EntryStatus.Active))
+            {
+                SetStop(entry, StopKind.Dispose, DownloadStopReason.None);
+            }
         }
 
         CancelActive();
@@ -353,7 +357,8 @@ internal sealed partial class DownloadQueue : IAsyncDisposable
         entry.Status == EntryStatus.Active ? entry.Rate.PerSecond() : 0,
         NoteOf(entry, loggedOn),
         entry.Finishing,
-        entry.Record.Depots.Sum(static depot => (long)Math.Min(depot.Size, long.MaxValue / 64)));
+        entry.Record.Depots.Sum(static depot => (long)Math.Min(depot.Size, long.MaxValue / 64)),
+        entry.Waiters);
 
     // Must be called with the lock held.
     private string? NoteOf(QueueEntry entry, bool loggedOn)

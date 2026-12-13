@@ -78,8 +78,8 @@ internal sealed class DownloadRun
 
     private async Task DownloadAsync(CancellationToken cancellationToken)
     {
-        var steamWait = new SteamWait(_env.Steam, _env.Time);
-        var retry = new ContentRetry(steamWait, _env.Time, _env.Log, _sink);
+        var steamWait = new SteamWait(_env.Steam, _env.Time, _sink);
+        var retry = new ContentRetry(steamWait, _env.Time, _env.Log);
         var manifests = await new RunManifests(_env, _record, _folder, retry, _sink).LoadAsync(cancellationToken).ConfigureAwait(false);
 
         var installFolder = _env.Folders.InstallFolderOf(_record.InstallFolder);

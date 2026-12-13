@@ -16,4 +16,5 @@ internal sealed record EntryView(
     long BytesPerSecond,
     string? Note,
     bool Finishing,
-    long DepotBytes);
+    long DepotBytes,
+    int Waiters);

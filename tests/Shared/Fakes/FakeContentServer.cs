@@ -22,6 +22,7 @@ internal sealed class FakeContentServer : IDepotContentSource
     private int _calls;
     private int _manifestCalls;
     private int _failAfterCalls = int.MaxValue;
+    private int _failFirstCalls;
     private DepotContentFailure _failure = DepotContentFailure.ServersFailed;
     private bool _offline;
     private ServerHold? _hold;
@@ -86,6 +87,16 @@ internal sealed class FakeContentServer : IDepotContentSource
         lock (_lock)
         {
             _failAfterCalls = calls;
+            _failure = failure;
+        }
+    }
+
+    // The first n calls fail with this failure, and the ones after them are served.
+    public void FailFirst(int calls, DepotContentFailure failure = DepotContentFailure.ServersFailed)
+    {
+        lock (_lock)
+        {
+            _failFirstCalls = calls;
             _failure = failure;
         }
     }
@@ -188,7 +199,7 @@ internal sealed class FakeContentServer : IDepotContentSource
                 throw new DepotContentException(DepotContentFailure.Offline);
             }
 
-            if (call > _failAfterCalls)
+            if (call > _failAfterCalls || call <= _failFirstCalls)
             {
                 throw new DepotContentException(_failure);
             }

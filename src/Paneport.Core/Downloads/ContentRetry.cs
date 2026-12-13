@@ -8,7 +8,7 @@ namespace Paneport.Core.Downloads;
 // What happens when a request for content goes wrong (section 10). One instance serves all the
 // fetches of a run. A wait never holds up the others: each fetch waits on its own, and only the
 // number of waiting fetches is reported.
-internal sealed class ContentRetry(SteamWait steamWait, TimeProvider time, ILog log, IRunSink sink)
+internal sealed class ContentRetry(SteamWait steamWait, TimeProvider time, ILog log)
 {
     private const int ServerAttempts = 5;
     private const int RejectedAttempts = 3;
@@ -99,14 +99,6 @@ internal sealed class ContentRetry(SteamWait steamWait, TimeProvider time, ILog 
     internal async Task WaitForSteamAsync(CancellationToken cancellationToken)
     {
         log.Write(LogLevel.Debug, LogSource, "A fetch waits for Steam.");
-        sink.Waiting(1);
-        try
-        {
-            await steamWait.WaitAsync(cancellationToken).ConfigureAwait(false);
-        }
-        finally
-        {
-            sink.Waiting(-1);
-        }
+        await steamWait.WaitAsync(cancellationToken).ConfigureAwait(false);
     }
 }

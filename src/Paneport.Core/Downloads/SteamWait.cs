@@ -6,8 +6,9 @@ using Paneport.Core.Steam;
 namespace Paneport.Core.Downloads;
 
 // The wait of a fetch that has no connection (section 10): until the session is logged on again,
-// or 30 seconds when it stands. All waiting goes through the clock.
-internal sealed class SteamWait(ISteamService steam, TimeProvider time)
+// or 30 seconds when it stands. All waiting goes through the clock. The sink hears of the wait only
+// once it has begun, so that what a page shows is what the fetch does.
+internal sealed class SteamWait(ISteamService steam, TimeProvider time, IRunSink sink)
 {
     private static readonly TimeSpan s_whenConnected = TimeSpan.FromSeconds(30);
 
@@ -27,13 +28,22 @@ internal sealed class SteamWait(ISteamService steam, TimeProvider time)
         steam.StatusChanged += onStatus;
         try
         {
-            if (steam.Status.State == SteamSessionState.LoggedOn)
+            var connected = steam.Status.State == SteamSessionState.LoggedOn;
+            sink.Waiting(1);
+            try
             {
-                await Task.Delay(s_whenConnected, time, cancellationToken).ConfigureAwait(false);
+                if (connected)
+                {
+                    await Task.Delay(s_whenConnected, time, cancellationToken).ConfigureAwait(false);
+                }
+                else
+                {
+                    await loggedOn.Task.WaitAsync(cancellationToken).ConfigureAwait(false);
+                }
             }
-            else
+            finally
             {
-                await loggedOn.Task.WaitAsync(cancellationToken).ConfigureAwait(false);
+                sink.Waiting(-1);
             }
         }
         finally

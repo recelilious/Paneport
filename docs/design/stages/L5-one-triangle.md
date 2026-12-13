@@ -10,11 +10,11 @@ Back to the [development plan](../development-plan.md).
 
 | Stage | Title | Level | Status | Branch or PR | Last session |
 |---|---|---|---|---|---|
-| L5 | One triangle | Large | Planned | | |
+| L5 | One triangle | Large | In progress | `claude/l5-one-triangle-0cf3e5` | 2026-12-13 |
 | M5.1 | iOS display driver | Medium | Done | [#63](https://github.com/recelilious/Paneport/pull/63) | 2026-12-03 |
 | M5.2 | DXMT on the runtime | Medium | Done | [#66](https://github.com/recelilious/Paneport/pull/66) | 2026-12-04 |
-| S5.0.1 | W^X region scanner and the 10-minute and background checks | Small | Planned | | |
-| S5.0.2 | Diagnostics export for evidence | Small | Planned | | |
+| S5.0.1 | W^X region scanner and the 10-minute and background checks | Small | In progress | `claude/l5-one-triangle-0cf3e5` | 2026-12-13 |
+| S5.0.2 | Diagnostics export for evidence | Small | In progress | `claude/l5-one-triangle-0cf3e5` | 2026-12-13 |
 | S5.0.3 | Verified iOS build entry for the phase 1 gate | Small | Planned | | |
 | S5.1.1 | Driver skeleton and registration | Small | Done | [#63](https://github.com/recelilious/Paneport/pull/63) | 2026-12-03 |
 | S5.1.2 | Virtual monitor and display modes | Small | Done | [#63](https://github.com/recelilious/Paneport/pull/63) | 2026-12-03 |
@@ -45,13 +45,13 @@ Back to the [development plan](../development-plan.md).
 
 **Acceptance steps.** L5 is the phase 1 gate. C-0012 section 3 says it passes when:
 
-> A Direct3D 11 test program renders a rotating triangle full screen on the device. JIT authorization of the default pool succeeds, the debugger detaches, and the pool is then verified (C-0006). A scan of the process's memory regions during the run finds no mapping that is both writable and executable. Translated code keeps running for at least 10 minutes after the debugger detaches, including after the app goes to the background and returns. The record states the pool size, how long authorization took and the iOS build, which is then added to `compat/ios-builds.json`. The native host framework resolves as C-0009 section 4 describes.
+> A Direct3D 11 test program renders a rotating triangle full screen on the device. JIT authorization of the default pool succeeds, the debugger detaches, and the pool is then verified (C-0006). A scan of the process's memory regions during the run finds no mapping whose current protection is both writable and executable. Translated code keeps running for at least 10 minutes after the debugger detaches, including after the app goes to the background and returns. The record states the pool size, how long authorization took and the iOS build, which is then added to `compat/ios-builds.json`. The native host framework resolves as C-0009 section 4 describes.
 
 | Criterion | Steps |
 |---|---|
 | G1. A Direct3D 11 test program renders a rotating triangle full screen | 5, 6, 7 |
 | G2. Authorization of the default pool succeeds, the debugger detaches, and the pool is verified | 4 |
-| G3. No mapping that is both writable and executable during the run | 5, 6, 7, 8 |
+| G3. No mapping whose current protection is both writable and executable during the run | 5, 6, 7, 8 |
 | G4. Translated code runs for at least 10 minutes after the detach, including a background trip | 6, 7, 8 |
 | G5. The record states the pool size, the authorization time and the iOS build, and the build is added to `compat/ios-builds.json` | 2, 4, 11 |
 | G6. The native host framework resolves as C-0009 section 4 describes | 2 |

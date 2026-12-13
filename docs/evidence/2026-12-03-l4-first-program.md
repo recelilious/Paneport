@@ -39,6 +39,8 @@ The steps are those of the brief, in plain words for someone who holds the phone
 
 **Relaunch** below means: close Paneport in the app switcher, open it again, open Settings, "JIT setup", tap "Enable JIT", and wait until State reads "Ready (ready)", as in L3. Each launch of the app can run one Windows session only, so most steps begin with a relaunch. The steps use five or six launches.
 
+Since L5, the console's lines that come after the debugger detached start with the time since then, such as `[01:23.4]`, and "Export diagnostics" at the top of the page writes a file that holds the output, the Summary, the build, the device, the entitlements and the JIT states. One exported file for each launch replaces the screenshots of the console that the steps ask for.
+
 | Step | What to do | Expected | Send back | Observed |
 |---|---|---|---|---|
 | 1 | Before you start: StikDebug is installed, with its pairing file imported, and LocalDevVPN is installed and turned on, as in L3. Install Paneport Test from AltStore's My Apps. If an older Paneport is installed, delete it first, so that the first launch installs the prefix. **Deleting it removes everything that the app holds, such as its settings, its crash records and the downloads of the Steam gate. First note the results of earlier gates that only the app shows.** Open StikDebug and look for Paneport in its list of apps. Then close StikDebug. | StikDebug lists Paneport. | Yes or no, and the versions of StikDebug, AltStore and LocalDevVPN. No screenshot. | _pending_ |

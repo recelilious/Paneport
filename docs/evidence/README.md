@@ -51,6 +51,7 @@ Every record has a row here. The commit that fills in a record gives its row the
 | [2026-12-06-l2-steamkit2-waiver.md](2026-12-06-l2-steamkit2-waiver.md) | L2 Phase 0 gates | SteamKit2 on the device | Waived |
 | [2026-12-06-l3-jit.md](2026-12-06-l3-jit.md) | L3 JIT on the iPhone | None | Pass, with two deviations that the record states, and the times, the peak footprint and the thermal state not recorded; recelilious accepted L3 on 2026-12-06 |
 | [2026-12-09-l4-pool-diagnostics.md](2026-12-09-l4-pool-diagnostics.md) | L4 First Windows program on the iPhone (the diagnostic sitting for the JIT pool layout) | None | Pass for the diagnostic, no acceptance of L4: the layout suite answered, and layout D2 follows; the sample program's first run failed with `c0000017` |
+| [2026-12-13-l5-one-triangle.md](2026-12-13-l5-one-triangle.md) | L5 One triangle | One triangle | Template; the gate has not run |
 
 ## Record template
 

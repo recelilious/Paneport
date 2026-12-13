@@ -57,7 +57,15 @@ Every present holds the mutex. `pp_display_detach` therefore returns only when t
 | `GameView.SizeChanged` is followed | The app calls `pp_display_resize` |
 | The layer is returned on `RootViewController.Replaced` | The app calls `pp_display_detach` and then `ReturnLayer` |
 
-The app's side is L5's integration, which the device checks. A graphics layer that presents into the layer itself (M5.2) must follow the same rules (section 6).
+The app's side is `GameDisplay` in Paneport.iOS, which the game screen and the console of the device test flavor both use (L5). It is not yet verified on device. A graphics layer that presents into the layer itself (M5.2) must follow the same rules (section 6).
+
+**In the background** (decided in L5). Presentation pauses through the detach, and nothing else stops the program:
+
+- The app detaches when the scene deactivates, so also under the Control Center, and attaches again when the scene is active. The detach waits for the last present, so no drawable is in flight when the app enters the background.
+- The session goes on without a layer. `next_drawable` gives none after a pause of 16 ms (section 6), so a Direct3D program runs at about 60 frames per second whose images go nowhere, until iOS suspends the app. Its clock and its frame count go on in that time, and stop with the suspension.
+- DXMT still submits its render passes in that time. **Whether iOS refuses them is not yet verified on device.** DXMT logs a refused command buffer as `Device error at frame` and goes on, so a refusal costs the content of frames that nobody sees. L5's gate looks for that line.
+- If the device shows that a refusal does more harm than that, the program has to stop before it submits anything. That needs a `next_drawable` that blocks while no layer is attached, which is a change of the Wine fork.
+- The app never freezes the program's threads: a thread that is stopped while it holds a lock would block the others ([session-flow.md](session-flow.md) section 5).
 
 **Thread control and the mutex.** Thread control ends and suspends guest threads with SIGUSR1 and SIGUSR2, and the host's main thread takes the same mutex in the handler. A thread that ended inside the mutex would block the main thread for good. Every user therefore takes the mutex through `iosdrv_lock` and `iosdrv_unlock`, which block the signals of `server_block_set` before the mutex is taken and restore the mask after it is given back. The interruption then comes once the thread holds nothing. The driver's start blocks the same signals around its calls of the bridge ([single-process-wine.md](single-process-wine.md) section 7). The case `display_terminated` checks it (section 8).
 

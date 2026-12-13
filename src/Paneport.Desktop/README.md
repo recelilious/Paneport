@@ -22,7 +22,7 @@ Run it from the repository root:
 dotnet run --project src/Paneport.Desktop
 ```
 
-The window opens on the Library page with the sample titles. Diagnostics says that the host is a fake and shows its values. The JIT setup page, opened from Settings, says that the JIT state cannot be read, because the desktop has no JIT. Developer opens the Steam gate page of the L2 brief (M2.3), which signs in to Steam for real, with the account of whoever runs it, and keeps the sign-in in memory for that run only. Its test downloads go to the `downloads` folder of `LocalFolders`, below `%LOCALAPPDATA%/Paneport.Desktop`, and its Delete test data removes them.
+The window opens on the Library page with the sample titles. Diagnostics says that the host is a fake and shows its values. The JIT setup page, opened from Settings, says that the JIT state cannot be read, because the desktop has no JIT. Developer opens the Steam gate page of the L2 brief (M2.3), which signs in to Steam for real, with the account of whoever runs it, and keeps the sign-in in memory for that run only. Its test downloads go to the `downloads` folder of `LocalFolders`, below `%LOCALAPPDATA%/Paneport.Desktop`, and its Delete test data removes them; with `--folder` (below) they go to `downloads/steam-gate-test` in that folder instead.
 
 To work with the real Steam library, give the head a folder of its own, outside any git working tree:
 

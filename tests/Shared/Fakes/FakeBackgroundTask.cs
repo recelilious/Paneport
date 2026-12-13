@@ -14,6 +14,7 @@ internal sealed class FakeBackgroundTask : IBackgroundDownloadTask
     private readonly List<BackgroundReport> _reports = [];
     private readonly List<bool> _finishes = [];
     private Action? _expired;
+    private TaskCompletionSource _changed = new(TaskCreationOptions.RunContinuationsAsynchronously);
 
     // Whether TryBegin says yes.
     public bool Accepts { get; set; } = true;
@@ -57,6 +58,7 @@ internal sealed class FakeBackgroundTask : IBackgroundDownloadTask
         lock (_lock)
         {
             _begins.Add((title, subtitle));
+            Wake();
             if (!Accepts)
             {
                 return false;
@@ -72,6 +74,7 @@ internal sealed class FakeBackgroundTask : IBackgroundDownloadTask
         lock (_lock)
         {
             _reports.Add(new BackgroundReport(completed, total, title, subtitle));
+            Wake();
         }
     }
 
@@ -80,7 +83,28 @@ internal sealed class FakeBackgroundTask : IBackgroundDownloadTask
         lock (_lock)
         {
             _finishes.Add(succeeded);
+            Wake();
             _expired = null;
+        }
+    }
+
+    // Waits until the task has seen what the predicate asks for, such as a number of finishes.
+    public async Task WhenAsync(Func<FakeBackgroundTask, bool> predicate, CancellationToken cancellationToken)
+    {
+        while (true)
+        {
+            Task changed;
+            lock (_lock)
+            {
+                changed = _changed.Task;
+            }
+
+            if (predicate(this))
+            {
+                return;
+            }
+
+            await changed.WaitAsync(TimeSpan.FromSeconds(60), cancellationToken);
         }
     }
 
@@ -95,4 +119,7 @@ internal sealed class FakeBackgroundTask : IBackgroundDownloadTask
 
         expired?.Invoke();
     }
+
+    // Must be called with the lock held.
+    private void Wake() => Interlocked.Exchange(ref _changed, new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously)).TrySetResult();
 }

@@ -629,17 +629,18 @@ typedef struct pp_wine_bridge_t {
 
     /**
      * Takes up to capacity events out of the input queue, the oldest first. A call lets the host
-     * call the handler again before it looks into the queue, so a fork that drains until count is
-     * 0 misses nothing. Any thread, but only one at a time: the fork makes sure of that. It takes
-     * no lock. Version 8 appended this member.
+     * call the handler again before it looks into the queue, so a fork that drains until count and
+     * lost are both 0 misses nothing. Any thread, but only one at a time: the fork makes sure of
+     * that. It takes no lock. Version 8 appended this member.
      *
      * Memory: the host writes at most capacity events into the caller's array.
      *
      *  events Receives the events. May be NULL when capacity is 0.
      *  capacity How many events the array holds.
      *  count Receives how many events were written.
-     *  lost Receives how many events the full queue dropped since the last call. Releases of
-     * keys and buttons can be among them, so the fork then lets go of what it holds down.
+     *  lost Receives how many events the full queue dropped, once everything that was queued
+     * before the newest of them is out, where the call stops; 0 until then. Releases of keys and
+     * buttons can be among them, so after this call's events the fork lets go of what it holds.
      *  PP_WINE_OK; PP_WINE_E_INVALID_ARGUMENT for a NULL count or lost, or for NULL events
      * with a capacity above 0.
      */

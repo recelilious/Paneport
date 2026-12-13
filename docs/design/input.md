@@ -85,7 +85,7 @@ A session runs one Windows process ([single-process-wine.md](single-process-wine
 
 **What Option B does.**
 
-- `dlls/xinput1_3/main.c`, which `xinput1_4.dll` also compiles, gets the state with a private `NtUserCallTwoParam` code of `win32u`, which reads `get_gamepad` of the bridge. `xinput9_1_0.dll` already forwards to `xinput1_4.dll`. No new Unix library and no new framework are needed, and the call works without a window. The HID search stays for a session without the bridge.
+- `dlls/xinput1_3/main.c`, which `xinput1_4.dll` also compiles, gets the state with a private `NtUserCallTwoParam` code of `win32u`, which reads `get_gamepad` of the bridge. It looks the call up at run time, because `xinput1_1.dll` and `xinput1_2.dll` compile the same file and do not import `win32u`. `xinput9_1_0.dll` already forwards to `xinput1_4.dll`. No new Unix library and no new framework are needed, and the call works without a window. The HID search stays for a session without the bridge.
 - `XInputGetState` returns `ERROR_DEVICE_NOT_CONNECTED` for an empty slot, so a controller can come and go while the game runs. The packet number is the slot's.
 - `XInputGetCapabilities` reports a gamepad with every button and no vibration. `XInputSetState` succeeds and does nothing, until haptics come (plan section 10).
 - **What players lose.** A game that reads gamepads only through DirectInput, RawInput or `Windows.Gaming.Input` sees neither a controller nor the on-screen gamepad. The keyboard and the mouse still reach it. The test title of L6 must use XInput.

@@ -1,6 +1,8 @@
 // SPDX-FileCopyrightText: 2026 recelilious and the Paneport contributors
 // SPDX-License-Identifier: MIT
 
+using Paneport.Steam.Session;
+
 namespace Paneport.Steam.Ports;
 
 // The results of the connection's requests and what Steam sends on its own, as the adapter
@@ -18,6 +20,6 @@ internal interface IConnectionListener
 
     void OnLoggedOff(SteamResult result);
 
-    // The licenses of the logged-on account, by package ID, which Steam sends after the logon.
-    void OnLicenseList(SteamResult result, IReadOnlyList<uint> packageIds);
+    // The licenses of the logged-on account, which Steam sends after the logon and when they change.
+    void OnLicenseList(SteamResult result, SteamLicenseList licenses);
 }

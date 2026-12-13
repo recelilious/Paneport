@@ -44,7 +44,7 @@ public sealed class GateStepsTests : IDisposable
     public async Task CountsTheLicensesThatSteamSent()
     {
         await _kit.LogOnAsync();
-        _kit.Connection.Listener.OnLicenseList(SteamResult.OK, [1, 2, 3, 4]);
+        _kit.SendLicenses(SteamTestKit.Own(1), SteamTestKit.Own(2), SteamTestKit.Own(3), SteamTestKit.Own(4));
 
         Assert.Equal(4, await _kit.Gate.CountLicensesAsync(Token));
     }

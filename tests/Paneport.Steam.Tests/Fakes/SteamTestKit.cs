@@ -6,6 +6,7 @@ using Paneport.Core.Security;
 using Paneport.Core.Steam;
 using Paneport.Steam.Content;
 using Paneport.Steam.Gate;
+using Paneport.Steam.Library;
 using Paneport.Steam.Logging;
 using Paneport.Steam.Ports;
 using Paneport.Steam.Session;
@@ -35,6 +36,7 @@ internal sealed class SteamTestKit : IDisposable
         DownloadsPath = Path.Combine(Path.GetTempPath(), "paneport-steam-tests-" + Guid.NewGuid().ToString("N"));
         Folder = new TestDownloadFolder(DownloadsPath);
         Gate = new GateSteps(Service.Session, Apps, Content, Folder, Time, Log);
+        Library = new SteamLibrarySource(Service.Session, Apps, Log);
     }
 
     public SteamSamples Samples { get; } = new();
@@ -66,6 +68,15 @@ internal sealed class SteamTestKit : IDisposable
     public TestDownloadFolder Folder { get; }
 
     public GateSteps Gate { get; }
+
+    public SteamLibrarySource Library { get; }
+
+    // Steam sends the account's licenses.
+    public void SendLicenses(params SteamLicense[] licenses) =>
+        Connection.Listener.OnLicenseList(SteamResult.OK, new SteamLicenseList(Samples.AccountNumber, licenses));
+
+    // A license that the account owns itself and that is in good standing.
+    public static SteamLicense Own(uint packageId, ulong token = 0) => new(packageId, token, 0, SteamLicenseFlags.None);
 
     public SavedSignIn SampleSignIn() => new(Samples.AccountName, Samples.RefreshTokenSecret);
 

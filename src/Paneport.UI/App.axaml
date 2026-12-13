@@ -45,6 +45,23 @@ SPDX-License-Identifier: MIT
     </DataTemplate>
   </Application.DataTemplates>
 
+  <!--
+  The color of errors and warnings, one brush for both themes: a red on light backgrounds and a
+  lighter one on dark backgrounds, each with a contrast of at least 4.5 to 1.
+  -->
+  <Application.Resources>
+    <ResourceDictionary>
+      <ResourceDictionary.ThemeDictionaries>
+        <ResourceDictionary x:Key="Light">
+          <SolidColorBrush x:Key="PaneportErrorBrush" Color="#C42B1C" />
+        </ResourceDictionary>
+        <ResourceDictionary x:Key="Dark">
+          <SolidColorBrush x:Key="PaneportErrorBrush" Color="#FF8A80" />
+        </ResourceDictionary>
+      </ResourceDictionary.ThemeDictionaries>
+    </ResourceDictionary>
+  </Application.Resources>
+
   <Application.Styles>
     <FluentTheme />
 
@@ -95,13 +112,10 @@ SPDX-License-Identifier: MIT
       <Setter Property="FontWeight" Value="SemiBold" />
     </Style>
 
-    <!--
-    The theme's own error color: the red that was fixed here for the light theme, and a lighter one for
-    the dark theme, where the fixed red had a contrast of 3.7 to 1.
-    -->
+    <!-- Errors use the brush of both themes that is defined at the top of this file. -->
     <Style Selector="TextBlock.error">
       <Setter Property="Margin" Value="16,0,16,8" />
-      <Setter Property="Foreground" Value="{DynamicResource SystemControlErrorTextForegroundBrush}" />
+      <Setter Property="Foreground" Value="{DynamicResource PaneportErrorBrush}" />
     </Style>
 
     <!-- Secondary text works in light and dark themes alike by fading the theme's own color. -->
@@ -127,7 +141,16 @@ SPDX-License-Identifier: MIT
     <Style Selector="Button.touch">
       <Setter Property="MinHeight" Value="44" />
       <Setter Property="Margin" Value="0,0,12,8" />
-      <Setter Property="Padding" Value="16,8" />
+      <Setter Property="Padding" Value="16,0" />
+    </Style>
+    <Style Selector="Button.touch, Button.section">
+      <Setter Property="VerticalContentAlignment" Value="Center" />
+    </Style>
+    <!-- A box that is 44 points high keeps its text in the middle, not at the top. -->
+    <Style Selector="TextBox">
+      <Setter Property="MinHeight" Value="44" />
+      <Setter Property="VerticalContentAlignment" Value="Center" />
+      <Setter Property="Padding" Value="10,0" />
     </Style>
     <Style Selector="Button.wide">
       <Setter Property="HorizontalAlignment" Value="Stretch" />
@@ -191,7 +214,7 @@ SPDX-License-Identifier: MIT
       <Setter Property="FontSize" Value="12" />
     </Style>
     <Style Selector="TextBlock.warning">
-      <Setter Property="Foreground" Value="{DynamicResource SystemControlErrorTextForegroundBrush}" />
+      <Setter Property="Foreground" Value="{DynamicResource PaneportErrorBrush}" />
       <Setter Property="FontWeight" Value="SemiBold" />
     </Style>
   </Application.Styles>

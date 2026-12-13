@@ -14,13 +14,14 @@ SPDX-License-Identifier: MIT
 
       <!-- The Steam library: its sign-in and sync, the downloads, the search and the choice of titles. -->
       <StackPanel x:Name="Steam" Spacing="8" IsVisible="{Binding HasSteam}">
-        <TextBlock x:Name="SteamLine" Text="{Binding SteamLine}" TextWrapping="Wrap" />
-        <WrapPanel IsVisible="{Binding CanSignIn}">
-          <Button x:Name="SignIn" Classes="touch" Content="Sign in to Steam" Command="{Binding SignInCommand}" />
-        </WrapPanel>
-        <WrapPanel IsVisible="{Binding CanRefresh}">
-          <Button x:Name="Refresh" Classes="touch" Content="Refresh" Command="{Binding RefreshCommand}" />
-        </WrapPanel>
+        <!-- The line and its button share a row: the text wraps on the left, the button stays on the right. -->
+        <Grid ColumnDefinitions="*,Auto">
+          <TextBlock x:Name="SteamLine" Text="{Binding SteamLine}" TextWrapping="Wrap" VerticalAlignment="Center" />
+          <Button x:Name="SignIn" Grid.Column="1" Classes="touch" Margin="12,0,0,0" VerticalAlignment="Center"
+                  Content="Sign in to Steam" Command="{Binding SignInCommand}" IsVisible="{Binding CanSignIn}" />
+          <Button x:Name="Refresh" Grid.Column="1" Classes="touch" Margin="12,0,0,0" VerticalAlignment="Center"
+                  Content="Refresh" Command="{Binding RefreshCommand}" IsVisible="{Binding CanRefresh}" />
+        </Grid>
         <Button x:Name="OpenDownloads" Classes="touch wide"
                 Content="{Binding DownloadsLine}" Command="{Binding OpenDownloadsCommand}"
                 IsVisible="{Binding HasDownloads}" />
@@ -49,9 +50,11 @@ SPDX-License-Identifier: MIT
         </ItemsControl>
       </StackPanel>
 
-      <Button x:Name="AddGame" Content="Add a game" Command="{Binding AddGameCommand}" IsVisible="{Binding CanAddGames}" />
-      <Button x:Name="ExportSession" Content="Export the last session" Command="{Binding ExportSessionCommand}"
-              IsVisible="{Binding CanExport}" />
+      <WrapPanel>
+        <Button x:Name="AddGame" Classes="touch" Content="Add a game" Command="{Binding AddGameCommand}" IsVisible="{Binding CanAddGames}" />
+        <Button x:Name="ExportSession" Classes="touch" Content="Export the last session" Command="{Binding ExportSessionCommand}"
+                IsVisible="{Binding CanExport}" />
+      </WrapPanel>
       <TextBlock x:Name="ExportStatus" Text="{Binding ExportStatus}" TextWrapping="Wrap"
                  IsVisible="{Binding ExportStatus, Converter={x:Static StringConverters.IsNotNullOrEmpty}}" />
       <TextBlock x:Name="EmptyText" Classes="secondary" Text="{Binding EmptyText}" TextWrapping="Wrap"

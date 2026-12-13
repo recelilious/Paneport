@@ -26,16 +26,18 @@ SPDX-License-Identifier: MIT
             <Border Classes="card">
               <StackPanel Spacing="6">
                 <Button Classes="plain" Command="{Binding OpenTitleCommand}" AutomationProperties.Name="{Binding Name}">
-                  <TextBlock Classes="name" Text="{Binding Name}" TextWrapping="Wrap" />
+                  <StackPanel Spacing="6">
+                    <TextBlock Classes="name" Text="{Binding Name}" TextWrapping="Wrap" />
+                    <WrapPanel>
+                      <Border Classes="chip" Margin="0,0,8,0" IsVisible="{Binding KindText, Converter={x:Static StringConverters.IsNotNullOrEmpty}}">
+                        <TextBlock Text="{Binding KindText}" />
+                      </Border>
+                      <Border Classes="chip" Margin="0,0,8,0">
+                        <TextBlock Text="{Binding StateText}" />
+                      </Border>
+                    </WrapPanel>
+                  </StackPanel>
                 </Button>
-                <WrapPanel>
-                  <Border Classes="chip" Margin="0,0,8,0" IsVisible="{Binding KindText, Converter={x:Static StringConverters.IsNotNullOrEmpty}}">
-                    <TextBlock Text="{Binding KindText}" />
-                  </Border>
-                  <Border Classes="chip" Margin="0,0,8,0">
-                    <TextBlock Text="{Binding StateText}" />
-                  </Border>
-                </WrapPanel>
                 <ProgressBar Minimum="0" Maximum="1" Value="{Binding Progress}" />
                 <TextBlock Text="{Binding ProgressText}" TextWrapping="Wrap"
                            IsVisible="{Binding ProgressText, Converter={x:Static StringConverters.IsNotNullOrEmpty}}" />
@@ -57,7 +59,7 @@ SPDX-License-Identifier: MIT
                   <TextBlock Text="{Binding CancelQuestion}" TextWrapping="Wrap" />
                   <WrapPanel>
                     <Button Classes="touch" Content="Cancel download" Command="{Binding CancelCommand}" />
-                    <Button Classes="touch" Content="Keep downloading" Command="{Binding KeepDownloadCommand}" />
+                    <Button Classes="touch" Content="Keep it" Command="{Binding KeepDownloadCommand}" />
                   </WrapPanel>
                 </StackPanel>
               </StackPanel>

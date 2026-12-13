@@ -67,7 +67,7 @@ SPDX-License-Identifier: MIT
           <TextBlock Text="{Binding CancelQuestion}" TextWrapping="Wrap" />
           <WrapPanel>
             <Button x:Name="ConfirmCancel" Classes="touch" Content="Cancel download" Command="{Binding CancelCommand}" />
-            <Button x:Name="KeepDownload" Classes="touch" Content="Keep downloading" Command="{Binding KeepDownloadCommand}" />
+            <Button x:Name="KeepDownload" Classes="touch" Content="Keep it" Command="{Binding KeepDownloadCommand}" />
           </WrapPanel>
         </StackPanel>
         <StackPanel x:Name="RemovalConfirmation" Spacing="8" IsVisible="{Binding ConfirmsRemoval}">

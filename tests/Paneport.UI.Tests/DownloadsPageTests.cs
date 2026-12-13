@@ -105,7 +105,7 @@ public sealed class DownloadsPageTests
         Assert.Contains(ShellHarness.TextsIn(page), text => text.StartsWith("Cancel this download?", StringComparison.Ordinal));
         Assert.Empty(fakes.SteamLibrary.Calls);
 
-        harness.Click(RowButton(page, 0, "Keep downloading"));
+        harness.Click(RowButton(page, 0, "Keep it"));
         Assert.DoesNotContain(ShellHarness.TextsIn(page), text => text.StartsWith("Cancel this download?", StringComparison.Ordinal));
 
         harness.Click(RowButton(page, 0, "Cancel"));

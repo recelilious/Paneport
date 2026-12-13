@@ -349,16 +349,9 @@ public sealed partial class SteamTitleDetailsViewModel : PageViewModel
         {
             ProgressText = "Checking the files";
         }
-        else if (download.TotalBytes is { } total)
-        {
-            var written = $"{LibraryText.Size(download.WrittenBytes)} of {LibraryText.Size(total)}";
-            ProgressText = download.Status == InstallStatus.Downloading && download.BytesPerSecond > 0
-                ? $"{written}, {LibraryText.Speed(download.BytesPerSecond)}"
-                : written;
-        }
         else
         {
-            ProgressText = "Reading the list of files";
+            ProgressText = SteamTitleTexts.Progress(download);
         }
     }
 

@@ -84,6 +84,35 @@ public sealed class SteamLibraryViewModelTests
     }
 
     [Fact]
+    public async Task TheAgeFollowsTheClockWhileThePageIsShownAndStopsWhenItIsHidden()
+    {
+        var fixture = new SteamPageFixture();
+        fixture.SignedIn();
+        fixture.Library.Publish(SteamSamples.State([s_lantern]));
+        var page = await fixture.ShowAsync(fixture.NewLibraryPage());
+        Assert.Equal("Updated 5 minutes ago", page.SteamLine);
+        Assert.Equal(1, fixture.Time.ActiveTimers);
+
+        fixture.Time.Advance(TimeSpan.FromMinutes(1));
+        fixture.Dispatcher.RunPending();
+        Assert.Equal("Updated 6 minutes ago", page.SteamLine);
+
+        fixture.Time.Advance(TimeSpan.FromMinutes(54));
+        fixture.Dispatcher.RunPending();
+        Assert.Equal("Updated 1 hour ago", page.SteamLine);
+
+        page.NotifyHidden();
+        Assert.Equal(0, fixture.Time.ActiveTimers);
+        fixture.Time.Advance(TimeSpan.FromHours(2));
+        fixture.Dispatcher.RunPending();
+        Assert.Equal("Updated 1 hour ago", page.SteamLine);
+
+        page.NotifyShown();
+        Assert.Equal("Updated 3 hours ago", page.SteamLine);
+        Assert.Equal(1, fixture.Time.ActiveTimers);
+    }
+
+    [Fact]
     public async Task RefreshReadsTheListAgain()
     {
         var fixture = new SteamPageFixture();

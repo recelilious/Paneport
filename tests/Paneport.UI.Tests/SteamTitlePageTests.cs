@@ -71,12 +71,12 @@ public sealed class SteamTitlePageTests
         using var warnings = AvaloniaWarnings.Record();
         var (fakes, harness, page) = await OpenAsync(Title);
         using var _ = harness;
-        fakes.SteamLibrary.InstallAnswer = InstallAnswer.Refused("There is not enough space.") with { SpaceNeeded = 14_400_000_000, SpaceFree = 9_100_000_000 };
+        fakes.SteamLibrary.InstallAnswer = InstallAnswer.Refused("There is not enough space.") with { SpaceNeeded = 14_547_483_648, SpaceFree = 9_100_000_000 };
 
         harness.Click(SteamPageKit.Button(page, "Install"));
 
         Assert.Equal(["install 4100000100"], fakes.SteamLibrary.Calls);
-        Assert.Contains("Needs 14.4 GB free, with 2 GB to spare for the game. Free now: 9.1 GB.", ShellHarness.TextsIn(page));
+        Assert.Contains("Needs 14.5 GB free, with room to spare for the game. Free now: 9.1 GB.", ShellHarness.TextsIn(page));
         Assert.Empty(warnings.Entries);
     }
 

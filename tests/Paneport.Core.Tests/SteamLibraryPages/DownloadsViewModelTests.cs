@@ -37,6 +37,14 @@ public sealed class DownloadsViewModelTests
     }
 
     [Fact]
+    public async Task ADownloadWithNothingWrittenSaysHowMuchIsToCome()
+    {
+        var (_, page) = await OpenAsync(With(SteamSamples.Download(Id, "Lantern Test App", InstallStatus.Queued, 0)));
+
+        Assert.Equal("8.1 GB to download", Assert.Single(page.Downloads).ProgressText);
+    }
+
+    [Fact]
     public async Task AnActiveDownloadShowsItsProgressAndSpeed()
     {
         var download = SteamSamples.Download(Id, "Lantern Test App", InstallStatus.Downloading) with { WrittenBytes = 3_200_000_000 };
@@ -97,11 +105,11 @@ public sealed class DownloadsViewModelTests
     public async Task ARefusedResumeShowsWhyOnItsRow()
     {
         var (fixture, page) = await OpenAsync(With(SteamSamples.Download(Id, "Lantern Test App", InstallStatus.Paused, 0.4)));
-        fixture.Library.InstallAnswer = InstallAnswer.Refused("There is not enough space.") with { SpaceNeeded = 14_400_000_000, SpaceFree = 9_100_000_000 };
+        fixture.Library.InstallAnswer = InstallAnswer.Refused("There is not enough space.") with { SpaceNeeded = 14_547_483_648, SpaceFree = 9_100_000_000 };
 
         await page.Downloads[0].ResumeCommand.ExecuteAsync(null);
 
-        Assert.Equal("Needs 14.4 GB free, with 2 GB to spare for the game. Free now: 9.1 GB.", page.Downloads[0].AnswerText);
+        Assert.Equal("Needs 14.5 GB free, with room to spare for the game. Free now: 9.1 GB.", page.Downloads[0].AnswerText);
     }
 
     [Fact]

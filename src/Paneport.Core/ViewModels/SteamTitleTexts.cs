@@ -8,9 +8,30 @@ namespace Paneport.Core.ViewModels;
 // Words of the Steam pages that more than one page uses.
 internal static class SteamTitleTexts
 {
-    // Why the library did not take a request: both numbers when there is not enough space.
+    // Why the library did not take a request: both numbers when there is not enough space. The
+    // space needed is the answer's own figure, which already holds the room to spare.
     public static string Refusal(InstallAnswer answer) =>
         answer is { SpaceNeeded: { } needed, SpaceFree: { } free }
-            ? $"Needs {LibraryText.Size(needed)} free, with 2 GB to spare for the game. Free now: {LibraryText.Size(free)}."
+            ? $"Needs {LibraryText.Size(needed)} free, with room to spare for the game. Free now: {LibraryText.Size(free)}."
             : answer.Message ?? "The request was not accepted.";
+
+    // What a download that is not finishing says of its progress: nothing written yet is the size
+    // to come, otherwise the bytes written and the speed.
+    public static string Progress(SteamDownload download)
+    {
+        if (download.TotalBytes is not { } total)
+        {
+            return "Reading the list of files";
+        }
+
+        if (download.WrittenBytes <= 0)
+        {
+            return $"{LibraryText.Size(total)} to download";
+        }
+
+        var written = $"{LibraryText.Size(download.WrittenBytes)} of {LibraryText.Size(total)}";
+        return download.Status == InstallStatus.Downloading && download.BytesPerSecond > 0
+            ? $"{written}, {LibraryText.Speed(download.BytesPerSecond)}"
+            : written;
+    }
 }

@@ -90,13 +90,13 @@ public sealed class SteamTitleDetailsViewModelTests
         var (fixture, page) = await OpenAsync(NotInstalled);
         fixture.Library.InstallAnswer = InstallAnswer.Refused("There is not enough space.") with
         {
-            SpaceNeeded = 14_400_000_000,
+            SpaceNeeded = 14_547_483_648,
             SpaceFree = 9_100_000_000,
         };
 
         await page.InstallCommand.ExecuteAsync(null);
 
-        Assert.Equal("Needs 14.4 GB free, with 2 GB to spare for the game. Free now: 9.1 GB.", page.AnswerText);
+        Assert.Equal("Needs 14.5 GB free, with room to spare for the game. Free now: 9.1 GB.", page.AnswerText);
     }
 
     [Fact]

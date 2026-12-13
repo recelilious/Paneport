@@ -26,6 +26,7 @@ public sealed partial class LibraryViewModel : PageViewModel
 {
     // The most single changes to the list before it takes the whole new content at once.
     private const int MaxSingleChanges = 100;
+    private static readonly TimeSpan s_clockPeriod = TimeSpan.FromMinutes(1);
 
     private static readonly HashSet<string> s_otherTypes = new(StringComparer.OrdinalIgnoreCase)
     {
@@ -40,6 +41,7 @@ public sealed partial class LibraryViewModel : PageViewModel
     private readonly SteamLibraryServices? _steam;
     private readonly ISteamService? _steamService;
     private readonly SteamFollower? _follower;
+    private ITimer? _clock;
     private readonly Dictionary<TitleId, Row> _rows = [];
     private IReadOnlyList<Title> _local = [];
     private long _generation;
@@ -180,6 +182,10 @@ public sealed partial class LibraryViewModel : PageViewModel
             _follower.Activate();
             _steam.Library.Changed += _follower.Handler;
             _steamService!.StatusChanged += _follower.Handler;
+            // "Updated 5 minutes ago" follows the clock while the page is shown. The timer ticks
+            // on any thread, so it goes through the follower like every other change.
+            var follower = _follower;
+            _clock = _steam.Time.CreateTimer(_ => follower.Handler(this, EventArgs.Empty), null, s_clockPeriod, s_clockPeriod);
             Refresh();
         }
 
@@ -197,6 +203,8 @@ public sealed partial class LibraryViewModel : PageViewModel
             _follower.Deactivate();
             _steam.Library.Changed -= _follower.Handler;
             _steamService!.StatusChanged -= _follower.Handler;
+            _clock?.Dispose();
+            _clock = null;
         }
     }
 

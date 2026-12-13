@@ -55,7 +55,7 @@ public sealed class PageRenders
             File.Delete(old);
         }
 
-        var lantern = SteamSamples.Owned(Id, "Lantern Test App", size: 12_400_000_000);
+        var lantern = SteamSamples.Owned(Id, "Lantern Test App", size: 8_100_000_000);
         var harbor = SteamSamples.Installed(Id + 1, "Harbor Test App", 5_300_000_000);
         var quill = SteamSamples.Owned(Id + 2, "Quill Test App", size: 800_000_000);
         var orchard = SteamSamples.WithState(SteamSamples.Owned(Id + 3, "Orchard Test App", size: 3_900_000_000), InstallState.Paused(0.4));
@@ -64,7 +64,7 @@ public sealed class PageRenders
         var mapping = SteamSamples.Owned(Id + 6, "Mapping Test Tool", "tool", 90_000_000);
         var mixed = new[]
         {
-            SteamSamples.WithState(lantern, InstallState.Downloading(0.42)),
+            SteamSamples.WithState(lantern, InstallState.Downloading(0.39)),
             harbor,
             quill,
             orchard,
@@ -72,7 +72,11 @@ public sealed class PageRenders
             mango,
             mapping,
         };
-        var downloading = SteamSamples.Download(Id, lantern.Name, InstallStatus.Downloading, 0.42) with { WrittenBytes = 3_400_000_000, TotalBytes = 8_100_000_000 };
+        var compass = SteamSamples.Owned(Id + 7, "Compass Test App", size: 6_200_000_000);
+        var meadow = SteamSamples.Owned(Id + 8, "Meadow Test App", size: 1_400_000_000);
+
+        // One download has the same state, size and progress on every page.
+        var downloading = Dl(lantern, InstallStatus.Downloading, 0.39);
 
         // Library
         await Render(folder, "01-library-signed-out", landscape: false, (fakes, _) => fakes.SteamLibrary.Publish(SteamSamples.State([])));
@@ -107,7 +111,7 @@ public sealed class PageRenders
         await Render(folder, "07-library-paused-downloads", landscape: false, (fakes, _) =>
         {
             SteamPageKit.SignIn(fakes);
-            fakes.SteamLibrary.Publish(SteamSamples.State(mixed, SteamSamples.Download(Id + 3, orchard.Name, InstallStatus.Paused, 0.4), SteamSamples.Download(Id + 4, beacon.Name, InstallStatus.Failed, 0.1)));
+            fakes.SteamLibrary.Publish(SteamSamples.State(mixed, Dl(orchard, InstallStatus.Paused, 0.4), Dl(beacon, InstallStatus.Failed, 0.1)));
         });
         await Render(folder, "08-library-with-titles", landscape: true, (fakes, _) =>
         {
@@ -120,19 +124,19 @@ public sealed class PageRenders
         await Render(folder, "10-title-not-installed", landscape: false, (fakes, harness) => Title(fakes, harness, lantern));
         await Render(folder, "11-title-no-space", landscape: false, async (fakes, harness) =>
         {
-            fakes.SteamLibrary.InstallAnswer = InstallAnswer.Refused("There is not enough space.") with { SpaceNeeded = 14_400_000_000, SpaceFree = 9_100_000_000 };
+            fakes.SteamLibrary.InstallAnswer = InstallAnswer.Refused("There is not enough space.") with { SpaceNeeded = 10_247_483_648, SpaceFree = 9_100_000_000 };
             await Title(fakes, harness, lantern);
             harness.Click(SteamPageKit.Button(harness.Page<SteamTitleDetailsPage>(), "Install"));
         });
         await Render(folder, "12-title-cannot-install", landscape: false, (fakes, harness) => Title(fakes, harness, lantern with { InstallProblem = "This game has no files for Windows that Paneport can install." }));
         await Render(folder, "13-title-downloading", landscape: false, (fakes, harness) => Title(fakes, harness, mixed[0], downloading));
-        await Render(folder, "14-title-paused", landscape: false, (fakes, harness) => Title(fakes, harness, orchard, SteamSamples.Download(orchard.AppId, orchard.Name, InstallStatus.Paused, 0.4)));
+        await Render(folder, "14-title-paused", landscape: false, (fakes, harness) => Title(fakes, harness, orchard, Dl(orchard, InstallStatus.Paused, 0.4)));
         await Render(folder, "15-title-cancel-question", landscape: false, async (fakes, harness) =>
         {
-            await Title(fakes, harness, orchard, SteamSamples.Download(orchard.AppId, orchard.Name, InstallStatus.Paused, 0.4));
+            await Title(fakes, harness, orchard, Dl(orchard, InstallStatus.Paused, 0.4));
             harness.Click(SteamPageKit.Button(harness.Page<SteamTitleDetailsPage>(), "CancelDownload"));
         });
-        await Render(folder, "16-title-failed", landscape: false, (fakes, harness) => Title(fakes, harness, beacon, SteamSamples.Download(beacon.AppId, beacon.Name, InstallStatus.Failed, 0.1) with { Note = "Steam's servers sent damaged data." }));
+        await Render(folder, "16-title-failed", landscape: false, (fakes, harness) => Title(fakes, harness, beacon, Dl(beacon, InstallStatus.Failed, 0.1) with { Note = "Steam's servers sent damaged data." }));
         await Render(folder, "17-title-installed", landscape: false, (fakes, harness) => Title(fakes, harness, harbor));
         await Render(folder, "18-title-update-pending", landscape: false, (fakes, harness) => Title(fakes, harness, mango));
         await Render(folder, "19-title-removal-question", landscape: false, async (fakes, harness) =>
@@ -144,15 +148,15 @@ public sealed class PageRenders
         // Downloads
         var queue = new[]
         {
-            downloading with { IsUpdate = true },
-            SteamSamples.Download(Id + 7, "Compass Test App", InstallStatus.Queued, 0),
-            SteamSamples.Download(Id + 8, "Meadow Test App", InstallStatus.Queued, 0),
-            SteamSamples.Download(Id + 3, orchard.Name, InstallStatus.Paused, 0.4),
-            SteamSamples.Download(Id + 4, beacon.Name, InstallStatus.Failed, 0.1) with { Note = "Steam's servers sent damaged data." },
+            downloading,
+            Dl(compass, InstallStatus.Queued, 0) with { IsUpdate = true },
+            Dl(meadow, InstallStatus.Queued, 0),
+            Dl(orchard, InstallStatus.Paused, 0.4),
+            Dl(beacon, InstallStatus.Failed, 0.1) with { Note = "Steam's servers sent damaged data." },
         };
         await Render(folder, "20-downloads", landscape: false, (fakes, harness) => Downloads(fakes, harness, SteamSamples.State([], queue)));
         await Render(folder, "21-downloads-finishing", landscape: false, (fakes, harness) =>
-            Downloads(fakes, harness, SteamSamples.State([], SteamSamples.Download(Id, lantern.Name, InstallStatus.Downloading, 1) with { IsFinishing = true })));
+            Downloads(fakes, harness, SteamSamples.State([], Dl(lantern, InstallStatus.Downloading, 1) with { IsFinishing = true })));
         await Render(folder, "22-downloads-held-by-a-game", landscape: false, (fakes, harness) =>
             Downloads(fakes, harness, SteamSamples.State([], queue[3], queue[1]) with { HoldReason = "Downloads wait while a game is running.", RunsInBackground = false }));
         await Render(folder, "23-downloads-empty", landscape: false, (fakes, harness) => Downloads(fakes, harness, SteamSamples.State([])));
@@ -215,6 +219,15 @@ public sealed class PageRenders
         Assert.NotEmpty(Directory.EnumerateFiles(folder, "*.png"));
     }
 
+    // A download of a title, with the title's own size.
+    private static SteamDownload Dl(SteamTitle title, InstallStatus status, double progress) =>
+        new(title.AppId, title.Name, status)
+        {
+            TotalBytes = title.Size,
+            WrittenBytes = (long)(title.Size!.Value * progress),
+            BytesPerSecond = status == InstallStatus.Downloading ? 12_400_000 : 0,
+        };
+
     private static async Task Title(FakeServices fakes, ShellHarness harness, SteamTitle title, params SteamDownload[] downloads)
     {
         SteamPageKit.SignIn(fakes);
@@ -256,7 +269,15 @@ public sealed class PageRenders
     // Shows the shell with a state that the arrangement makes, and saves it in both themes.
     private static async Task Render(string folder, string name, bool landscape, Func<FakeServices, ShellHarness, Task> arrange, bool signedIn = false)
     {
-        var fakes = SteamPageKit.Fakes(signedIn);
+        // The game services of a head, so that the Library offers "Add a game".
+        using var games = new GameFixture();
+        var fakes = games.Fakes;
+        fakes.UseSteamLibrary = true;
+        if (signedIn)
+        {
+            SteamPageKit.SignIn(fakes);
+        }
+
         var width = landscape ? SteamPageKit.PhoneHeight : SteamPageKit.PhoneWidth;
         var height = landscape ? SteamPageKit.PhoneWidth : SteamPageKit.PhoneHeight;
         using var harness = SteamPageKit.Show(fakes, width, height);

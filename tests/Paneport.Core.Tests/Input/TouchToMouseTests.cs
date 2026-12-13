@@ -211,7 +211,7 @@ public sealed class TouchToMouseTests
     }
 
     [Fact]
-    public void TheFingerLeftAfterAScrollDoesNotClickOrMoveThePointer()
+    public void TheFingerLeftAfterTwoDoesNotClickOrMoveThePointer()
     {
         Send(1, TouchPhase.Began, 300, 100);
         Send(2, TouchPhase.Began, 400, 100);
@@ -268,6 +268,27 @@ public sealed class TouchToMouseTests
         Assert.Equal([InputEvent.MouseButton(MouseButton.Left, false)], _sink.Take());
         Send(1, TouchPhase.Ended, 140, 100);
         _scheduler.Advance(TimeSpan.FromSeconds(2));
+        Assert.Empty(_sink.Events);
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void ALongPressThatWaitsEndsWithTheTouch(bool modeChanges)
+    {
+        Send(1, TouchPhase.Began, 100, 100);
+        _sink.Take();
+        if (modeChanges)
+        {
+            _touch.Mode = TouchMouseMode.Trackpad;
+        }
+        else
+        {
+            _touch.ReleaseAll();
+        }
+
+        _scheduler.Advance(TimeSpan.FromSeconds(2));
+
         Assert.Empty(_sink.Events);
     }
 

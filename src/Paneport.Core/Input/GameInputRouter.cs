@@ -356,10 +356,17 @@ public sealed class GameInputRouter : IGameInput
         Finish();
     }
 
-    /// <summary>Releases every key and mouse button that the game holds, for a keyboard or a mouse that went away.</summary>
-    public void ReleaseKeysAndButtons()
+    /// <summary>Releases every key that the game holds, for a keyboard that went away.</summary>
+    public void ReleaseKeys()
     {
-        ReleaseHeld();
+        ReleaseHeldKeys();
+        Finish();
+    }
+
+    /// <summary>Releases every mouse button that the game holds, for a mouse that went away.</summary>
+    public void ReleaseMouseButtons()
+    {
+        ReleaseHeldButtons();
         Finish();
     }
 
@@ -453,12 +460,22 @@ public sealed class GameInputRouter : IGameInput
 
     private void ReleaseHeld()
     {
+        ReleaseHeldKeys();
+        ReleaseHeldButtons();
+    }
+
+    private void ReleaseHeldKeys()
+    {
         foreach (var usage in _heldKeys)
         {
             Emit(InputEvent.Key(usage, false));
         }
 
         _heldKeys.Clear();
+    }
+
+    private void ReleaseHeldButtons()
+    {
         foreach (var button in _heldButtons)
         {
             Emit(InputEvent.MouseButton(button, false));
@@ -493,7 +510,7 @@ public sealed class GameInputRouter : IGameInput
         else if (!watch.Fired && watch.Timer is null)
         {
             // No further event may come while the buttons are held still, so a timer asks again.
-            watch.Timer = _runLater(MenuChord.Hold, () =>
+            watch.Timer = _runLater(watch.Chord.Remaining, () =>
             {
                 watch.Timer = null;
                 FeedChord(watch, watch.Buttons);
@@ -514,16 +531,27 @@ public sealed class GameInputRouter : IGameInput
     private void Emit(InputEvent inputEvent) => _pending.Add(inputEvent);
 
     // Sends what the call produced as one ordered stream, and only then tells listeners, so that a
-    // handler that reacts sees the game's input already delivered.
+    // handler that reacts sees the game's input already delivered. A sink that throws loses the rest of
+    // the call's events: sent later, they would be older than what the game has by then.
     private void Finish()
     {
-        for (var start = 0; start < _pending.Count; start += MaxBatch)
+        try
         {
-            var count = Math.Min(MaxBatch, _pending.Count - start);
-            _sink.Submit(System.Runtime.InteropServices.CollectionsMarshal.AsSpan(_pending).Slice(start, count));
+            for (var start = 0; start < _pending.Count; start += MaxBatch)
+            {
+                var count = Math.Min(MaxBatch, _pending.Count - start);
+                _sink.Submit(System.Runtime.InteropServices.CollectionsMarshal.AsSpan(_pending).Slice(start, count));
+            }
         }
+        finally
+        {
+            _pending.Clear();
+            Announce();
+        }
+    }
 
-        _pending.Clear();
+    private void Announce()
+    {
         if (_screenChangedPending)
         {
             _screenChangedPending = false;

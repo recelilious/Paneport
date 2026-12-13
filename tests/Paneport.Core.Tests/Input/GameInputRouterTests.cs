@@ -383,7 +383,7 @@ public sealed class GameInputRouterTests
     }
 
     [Fact]
-    public void AKeyboardThatGoesAwayLetsGoOfKeysAndButtonsButNotOfTheGamepads()
+    public void AKeyboardOrMouseThatGoesAwayLetsGoOfItsOwnOnly()
     {
         _router.IsActive = true;
         var pad = new object();
@@ -393,9 +393,35 @@ public sealed class GameInputRouterTests
         _router.MouseButton(MouseButton.Left, true);
         _sink.Take();
 
-        _router.ReleaseKeysAndButtons();
+        _router.ReleaseMouseButtons();
+        Assert.Equal([InputEvent.MouseButton(MouseButton.Left, false)], _sink.Take());
 
-        Assert.Equal([InputEvent.Key(0x10, false), InputEvent.MouseButton(MouseButton.Left, false)], _sink.Take());
+        _router.MouseButton(MouseButton.Right, true);
+        _sink.Take();
+        _router.ReleaseKeys();
+        Assert.Equal([InputEvent.Key(0x10, false)], _sink.Take());
+
+        _router.MouseButton(MouseButton.Right, false);
+        Assert.Equal([InputEvent.MouseButton(MouseButton.Right, false)], _sink.Take());
+    }
+
+    [Fact]
+    public void ASinkThatThrowsLosesItsEventsAndNoAnnouncement()
+    {
+        var sink = new ThrowingSink();
+        var router = new GameInputRouter(sink, _time, _scheduler.Schedule) { IsActive = true };
+        router.UpdateOnScreen(s_pressedA);
+        var announced = 0;
+        router.OnScreenGamepadChanged += (_, _) => announced++;
+
+        sink.Throws = true;
+        Assert.Throws<InvalidOperationException>(() => router.Connected(new object()));
+        Assert.Equal(1, announced);
+        Assert.Throws<InvalidOperationException>(() => router.Key(4, true));
+
+        sink.Throws = false;
+        router.Key(4, false);
+        Assert.Equal([InputEvent.Key(4, false)], sink.Last);
     }
 
     [Fact]
@@ -689,5 +715,22 @@ public sealed class GameInputRouterTests
         _scheduler.Advance(TimeSpan.FromSeconds(2));
 
         Assert.Equal(0, _menuRequests);
+    }
+
+    private sealed class ThrowingSink : IInputSink
+    {
+        public bool Throws { get; set; }
+
+        public InputEvent[] Last { get; private set; } = [];
+
+        public void Submit(ReadOnlySpan<InputEvent> events)
+        {
+            if (Throws)
+            {
+                throw new InvalidOperationException();
+            }
+
+            Last = events.ToArray();
+        }
     }
 }

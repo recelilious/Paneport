@@ -5,7 +5,8 @@ namespace Paneport.Core.Input;
 
 /// <summary>
 /// What the in-game menu asks of the input that goes to the game (docs/design/session-flow.md
-/// section 5). The input layer of M6.1 implements it; until then the app has nothing to hold back.
+/// section 5). <see cref="GameInputRouter"/> implements it, and
+/// <see cref="NoGameInput"/> stands in where no input goes to a game.
 /// </summary>
 public interface IGameInput
 {
@@ -35,7 +36,7 @@ public interface IGameInput
     void UpdateOnScreen(PadState state);
 }
 
-/// <summary>The input of a build that sends none to the game yet.</summary>
+/// <summary>The input of a head or a test that sends none to a game.</summary>
 public sealed class NoGameInput : IGameInput
 {
     /// <inheritdoc/>

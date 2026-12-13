@@ -81,7 +81,8 @@ internal sealed class DownloadRun
     {
         var steamWait = new SteamWait(_env.Steam, _env.Time, _sink);
         var retry = new ContentRetry(steamWait, _env.Time, _env.Log);
-        var manifests = await new RunManifests(_env, _record, _folder, retry, _sink).LoadAsync(cancellationToken).ConfigureAwait(false);
+        var manifestLoader = new RunManifests(_env, _record, _folder, retry, _sink);
+        var manifests = await manifestLoader.LoadAsync(cancellationToken).ConfigureAwait(false);
 
         var installFolder = _env.Folders.InstallFolderOf(_record.InstallFolder);
         var rootBytes = Math.Max(Encoding.UTF8.GetByteCount(installFolder), Encoding.UTF8.GetByteCount(_folder.FilesPath));
@@ -94,34 +95,55 @@ internal sealed class DownloadRun
             _env.Log.Write(LogLevel.Information, LogSource, string.Create(CultureInfo.InvariantCulture, $"App {_record.AppId} has {plan.SkippedLinks} links, which are not created."));
         }
 
+        // The space is checked before the first file is created, from the journal alone (a refused
+        // download creates no file, section 7). The journal can claim chunks whose files are gone,
+        // so the check is made again when the read-back drops chunks.
+        var journalled = _folder.JournalledBytes(plan);
+        Interlocked.Exchange(ref _stillToWrite, plan.TotalBytes - journalled);
+        _sink.Total(plan.TotalBytes);
+        CheckSpace(plan.TotalBytes - journalled);
+
         using (var staged = _folder.OpenStaging(plan))
         {
             Interlocked.Exchange(ref _stillToWrite, plan.TotalBytes - staged.WrittenBytes);
-            _sink.Total(plan.TotalBytes);
             _sink.Written(() => staged.WrittenBytes);
-            CheckSpace(plan.TotalBytes - staged.WrittenBytes);
 
             var versions = _record.Depots.Select(static depot => depot.Version).ToList();
             var fetcher = new ChunkFetcher(_env.Content, versions, retry, new TrackingSink(_sink, this, plan.TotalBytes));
             var installed = _record.Kind == DownloadKind.Update ? new InstalledContent(plan, installFolder) : null;
             await fetcher.FetchAsync(staged, plan, staged.MissingChunks(), installed, cancellationToken).ConfigureAwait(false);
 
-            // The files are read back before anything moves. A chunk that fails is fetched again, a
-            // few rounds at most, and then the download fails and nothing reaches the library.
+            // The files are read back before anything moves, and every chunk of the plan must be
+            // there: a chunk that fails the check or was never written is fetched again, a few
+            // rounds at most, and then the download fails and nothing reaches the library.
             _sink.Finishing();
-            for (var round = 0; await staged.VerifyAsync(null, cancellationToken).ConfigureAwait(false) > 0; round++)
+            for (var round = 0; ; round++)
             {
+                await staged.VerifyAsync(null, cancellationToken).ConfigureAwait(false);
+                var missing = staged.MissingChunks();
+                if (missing.Count == 0)
+                {
+                    break;
+                }
+
                 if (round >= VerifyRounds)
                 {
                     throw new RunFailure(DownloadStopReason.DamagedData, DownloadTexts.DamagedData);
                 }
 
                 Interlocked.Exchange(ref _stillToWrite, plan.TotalBytes - staged.WrittenBytes);
+                CheckSpace(plan.TotalBytes - staged.WrittenBytes);
                 _sink.Written(() => staged.WrittenBytes);
-                await fetcher.FetchAsync(staged, plan, staged.MissingChunks(), installed, cancellationToken).ConfigureAwait(false);
+                await fetcher.FetchAsync(staged, plan, missing, installed, cancellationToken).ConfigureAwait(false);
             }
+
+            // Once, before the phase is saved: the files and the journal are on storage, not only
+            // in the cache that the read-back went through (section 8).
+            staged.FlushToDisk();
         }
 
+        // The manifests are whole once more before they are needed after a stop.
+        await manifestLoader.EnsureSavedAsync(cancellationToken).ConfigureAwait(false);
         await CommitAsync(cancellationToken).ConfigureAwait(false);
     }
 

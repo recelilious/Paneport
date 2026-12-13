@@ -91,7 +91,7 @@ internal sealed class RunCommit(RunEnvironment env, DownloadRecord record, Downl
                 applyDone |= manifest is not null;
             }
 
-            manifests.Add(manifest ?? throw new FileNotFoundException("A manifest of the download is missing."));
+            manifests.Add(manifest ?? throw new RunFailure(DownloadStopReason.Other, DownloadTexts.ManifestDamaged));
         }
 
         return (manifests, applyDone);

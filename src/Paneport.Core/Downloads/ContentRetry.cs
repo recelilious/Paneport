@@ -10,6 +10,10 @@ namespace Paneport.Core.Downloads;
 // number of waiting fetches is reported.
 internal sealed class ContentRetry(SteamWait steamWait, TimeProvider time, ILog log)
 {
+    // After this many rounds of attempts in a row in which every server refused the content while
+    // the session was logged on, Steam has dropped it for good.
+    internal const int RefusedRounds = 3;
+
     private const int ServerAttempts = 5;
     private const int RejectedAttempts = 3;
     private const string LogSource = nameof(ContentRetry);
@@ -22,6 +26,9 @@ internal sealed class ContentRetry(SteamWait steamWait, TimeProvider time, ILog 
         TimeSpan.FromSeconds(8),
     ];
 
+    // True when the session is logged on now.
+    internal bool IsLoggedOn => steamWait.IsLoggedOn;
+
     // Runs a request until it gives a result that passes the check. A request for a manifest
     // gives up with ContentGaveUp where a request for a chunk fails or waits for Steam, so that the
     // run can try the manifests that Steam gives now.
@@ -33,6 +40,8 @@ internal sealed class ContentRetry(SteamWait steamWait, TimeProvider time, ILog 
     {
         var serverFailures = 0;
         var rejected = 0;
+        var refusedRounds = 0;
+        var roundRefused = true;
         while (true)
         {
             cancellationToken.ThrowIfCancellationRequested();
@@ -75,15 +84,27 @@ internal sealed class ContentRetry(SteamWait steamWait, TimeProvider time, ILog 
                     await WaitForSteamAsync(cancellationToken).ConfigureAwait(false);
                     break;
                 default:
+                    roundRefused &= failure == DepotContentFailure.Refused;
                     serverFailures++;
                     if (serverFailures >= ServerAttempts)
                     {
                         if (forManifest)
                         {
-                            throw new ContentGaveUp(failure);
+                            throw new ContentGaveUp(roundRefused ? DepotContentFailure.Refused : DepotContentFailure.ServersFailed);
+                        }
+
+                        // A round that the servers refused with the session logged on counts; the
+                        // fifth refused one in a row ends the download. Any other round starts the
+                        // count again, and a refusal never ends a download for want of a connection.
+                        refusedRounds = roundRefused && IsLoggedOn ? refusedRounds + 1 : 0;
+                        if (refusedRounds >= RefusedRounds)
+                        {
+                            log.Write(LogLevel.Warning, LogSource, "Every server refused a chunk in three rounds.");
+                            throw new RunFailure(DownloadStopReason.ContentGone, DownloadTexts.ContentGone);
                         }
 
                         serverFailures = 0;
+                        roundRefused = true;
                         await WaitForSteamAsync(cancellationToken).ConfigureAwait(false);
                     }
                     else

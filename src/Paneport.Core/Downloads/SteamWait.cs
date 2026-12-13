@@ -12,6 +12,10 @@ internal sealed class SteamWait(ISteamService steam, TimeProvider time, IRunSink
 {
     private static readonly TimeSpan s_whenConnected = TimeSpan.FromSeconds(30);
 
+    // True when the session is logged on now, so that a failure of the servers is not for want of a
+    // connection.
+    internal bool IsLoggedOn => steam.Status.State == SteamSessionState.LoggedOn;
+
     internal async Task WaitAsync(CancellationToken cancellationToken)
     {
         var loggedOn = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);

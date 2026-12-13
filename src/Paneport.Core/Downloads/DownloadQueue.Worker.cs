@@ -106,7 +106,20 @@ internal sealed partial class DownloadQueue
         }
         catch (OperationCanceledException)
         {
-            // Stopped; the stop that was asked for says what the entry becomes.
+            // Stopped; the stop that was asked for says what the entry becomes. A cancellation that
+            // no stop caused, such as a source that lets a timeout escape, is a failure and must not
+            // send the entry back to the queue to start again at once.
+            bool stopped;
+            lock (_lock)
+            {
+                stopped = entry.Stop != StopKind.None || token.IsCancellationRequested || _disposed;
+            }
+
+            if (!stopped)
+            {
+                _log.Write(LogLevel.Error, LogSource, string.Create(CultureInfo.InvariantCulture, $"The download of app {entry.AppId} was cancelled by nobody."));
+                outcome = DownloadOutcome.Failed(DownloadStopReason.Other, DownloadTexts.Other);
+            }
         }
         catch (Exception exception)
         {

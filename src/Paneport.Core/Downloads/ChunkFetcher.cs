@@ -25,7 +25,8 @@ internal sealed class ChunkFetcher
         _sink = sink;
     }
 
-    // Returns when every listed chunk is written. The first failure of a worker stops the others.
+    // Returns when every listed chunk is written, and throws when the workers end without that and
+    // nobody cancelled them. The first failure of a worker stops the others.
     internal async Task FetchAsync(
         StagedFiles staged,
         InstallPlan plan,
@@ -79,6 +80,13 @@ internal sealed class ChunkFetcher
             {
                 ExceptionDispatchInfo.Capture(failure).Throw();
             }
+        }
+
+        // Workers that all ended with a cancellation that the caller did not ask for leave chunks
+        // missing; that is a failure, and not a run that went well.
+        if (indexes.Any(index => !staged.IsWritten(index)))
+        {
+            throw new RunFailure(DownloadStopReason.Other, DownloadTexts.Other);
         }
     }
 

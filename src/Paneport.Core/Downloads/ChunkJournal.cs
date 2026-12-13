@@ -77,6 +77,28 @@ internal sealed class ChunkJournal : IDisposable
         return journal;
     }
 
+    // The chunks that the journal at a path holds for a plan, without creating or changing
+    // anything: none when the file is missing, belongs to another plan or cannot be read.
+    internal static int[] Peek(string path, InstallPlan plan)
+    {
+        ArgumentException.ThrowIfNullOrEmpty(path);
+        ArgumentNullException.ThrowIfNull(plan);
+        using var journal = new ChunkJournal(path, plan);
+        if (!File.Exists(path))
+        {
+            return [];
+        }
+
+        var data = File.ReadAllBytes(path);
+        if (!journal.HeaderIsMine(data))
+        {
+            return [];
+        }
+
+        journal.ReadRecords(data);
+        return journal.WrittenIndexes();
+    }
+
     // The indexes of the written chunks, in ascending order.
     internal int[] WrittenIndexes()
     {
@@ -176,6 +198,16 @@ internal sealed class ChunkJournal : IDisposable
         }
     }
 
+    // Asks the system to write the journal to storage.
+    internal void Flush(Action<SafeFileHandle> flush)
+    {
+        ArgumentNullException.ThrowIfNull(flush);
+        lock (_lock)
+        {
+            flush(_handle);
+        }
+    }
+
     public void Dispose()
     {
         lock (_lock)
@@ -202,6 +234,20 @@ internal sealed class ChunkJournal : IDisposable
             return;
         }
 
+        var end = ReadRecords(data);
+
+        _handle = OpenHandle(FileMode.Open);
+        if (data.Length != end)
+        {
+            RandomAccess.SetLength(_handle, end);
+        }
+
+        _length = end;
+    }
+
+    // Reads the valid records after the header and returns where they end.
+    private int ReadRecords(byte[] data)
+    {
         var end = HeaderLength;
         while (end + RecordLength <= data.Length)
         {
@@ -221,13 +267,7 @@ internal sealed class ChunkJournal : IDisposable
             end += RecordLength;
         }
 
-        _handle = OpenHandle(FileMode.Open);
-        if (data.Length != end)
-        {
-            RandomAccess.SetLength(_handle, end);
-        }
-
-        _length = end;
+        return end;
     }
 
     private void Create()

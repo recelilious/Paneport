@@ -141,7 +141,7 @@ A download starts only when
 - The bytes still to write are the install size without the chunks that the journal holds already. For an update they are the sizes of the files that change, since each is assembled anew beside the installed one.
 - **Why a fixed 2 GiB.** Files are assembled in place and moved, so the download itself needs no extra share of the install size. The margin is for what comes next: the prefix and the shader cache that the game writes, and room for iOS itself, which deletes caches and slows down when storage runs short. These do not grow with the size of the game. The file-backed memory tier, once it is turned on, writes to the same volume and refuses a commit that would leave less than 1 GiB free ([memory.md](memory.md) section 9), so the margin leaves it 1 GiB. recelilious accepted the number on 2026-12-13. It is one constant in the code.
 - The page shows both numbers, the space needed with the margin and the free space. A refused download creates no file.
-- The check runs at the start, at each resume and between titles of the queue. Running out of space during a download stops it as failed, with the state kept, and Resume checks again.
+- The check runs at the start, at each resume and between titles of the queue. It comes before the first file of the download is created and counts the chunks of the journal only. It runs again when the read-back drops chunks, because the journal may have claimed chunks whose files were gone. Running out of space during a download stops it as failed, with the state kept, and Resume checks again.
 - When the system gives no free space, the download starts, as an import does.
 
 ## 8. The resume state
@@ -158,7 +158,7 @@ A download starts only when
 
 A stop between 2 and 3 makes only that chunk be fetched again. A torn or wrong record ends the reading, and the rest of the journal is cut off. A journal whose fingerprint is not the plan's is dropped with its files.
 
-**Power loss.** A record can reach storage before the chunk's bytes do. Therefore nothing trusts the journal alone: before anything moves to the library, every file is read back and each of its chunks is hashed again. A chunk that does not match is taken out of the journal and fetched again.
+**Power loss.** A record can reach storage before the chunk's bytes do. Therefore nothing trusts the journal alone: before anything moves to the library, every file is read back and each of its chunks is hashed again. A chunk that does not match is taken out of the journal and fetched again. Before the phase `committing` is saved, the staged files and the journal are flushed to storage once, so that the read-back does not rest on the cache alone. This covers the content of the files and of the journal. It does not cover the entries of the folders, and a power loss during the commit itself is met by the commit being repeatable (section 10), not by the flush. Every manifest of the download is also read and checked once more just before that, and one that is damaged is fetched again.
 
 **Manifests** are kept in a binary format of our own with a version, the depot and manifest IDs, the files and the chunks, and the SHA-256 of all that at the end. A file that fails its check is fetched again from Steam.
 
@@ -176,20 +176,21 @@ A manifest's paths come from outside, so they are checked before anything is cre
 
 **Verification.** Paneport.Steam decrypts and decompresses a chunk with SteamKit2, which checks its length and Adler-32 checksum. `ChunkVerifier` in Paneport.Core then compares the length and the SHA-1 hash with the manifest's entry (C-0007 section 4). Only a chunk that passes is written.
 
-**Fetching.** Six chunks of one title at a time. A chunk has about 1 MiB, and each worker holds the content in its compressed, its decrypted and its unpacked form, so the buffers stay near 18 MiB for chunks of that size. The plan refuses a chunk of more than 4 MiB, a compressed length of more than 4 MiB and 64 KiB, and a compressed length of zero for a chunk that is not empty, so that no manifest can ask for more; for chunks at that limit the six workers hold up to about 75 MiB. One title downloads at a time.
+**Fetching.** Six chunks of one title at a time. A chunk has about 1 MiB, and a worker may hold up to three copies of it at once (as sent, decrypted and unpacked), so the buffers stay near 18 MiB for chunks of that size. The plan refuses a chunk of more than 4 MiB, a compressed length of more than 4 MiB and 64 KiB, and a compressed length of zero for a chunk that is not empty, so that no manifest can ask for more; for chunks at that limit the six workers hold up to about 75 MiB. One title downloads at a time.
 
 | What goes wrong | What happens |
 |---|---|
 | A chunk that does not match | Fetched again, at most three times in all. Then the download fails with "Steam's servers sent damaged data", and nothing reaches the library. |
-| A server that fails | The next server, at most four for one attempt; then a wait of 1, 2, 4 and 8 seconds between attempts. After five attempts the download waits for the connection. |
+| A server that fails (a status of 5xx or a timeout) | The next server, at most four for one attempt; then a wait of 1, 2, 4 and 8 seconds between attempts. After five attempts the download waits for the connection. |
 | No connection to Steam | The download waits and goes on when the session is logged on again, or after 30 seconds when the session stands. It stays in the state Downloading, with "Waiting for Steam". |
 | Steam grants no depot key or request code | The download fails: the account has no access to the content. |
+| A chunk or a manifest that every server refuses (404, or 401 and 403 with a fresh token) | The same rounds of attempts, with the wait of 30 seconds between rounds while the session is logged on. After three rounds in a row the download fails with "Steam's servers no longer have this content. Cancel the download and install the game again." |
 | A request code or a server token that a server refuses | Asked for again, once for each request. |
 | A disk error | The download fails, with "not enough space" when the free space says so. |
 
 Every message is in plain words and names no path, key or code.
 
-**Assembly.** A file under `files/` gets its chunks at their offsets. A manifest whose chunks overlap, leave a gap or pass the end of their file is refused. When every chunk is written and every file has been read back (section 8), the commit starts.
+**Assembly.** A file under `files/` gets its chunks at their offsets. A manifest whose chunks overlap, leave a gap or pass the end of their file is refused. Every chunk of the plan must be written and checked before the commit starts: a chunk that is missing counts as one that does not match, and workers that end without finishing their chunks and without a cancellation fail the download. When that is so and every file has been read back (section 8), the commit starts.
 
 **Commit of an install.**
 
@@ -208,7 +209,7 @@ After each sync, the manifest IDs of every installed title are compared with the
 - **What is fetched.** The plan of an update holds only the files whose content changed or that are new. Each is assembled anew in the download's folder. A chunk that the installed files have is copied from there after its hash was checked, and everything else is fetched.
 - **Files of the user.** A file that the manifest marks as user configuration is not replaced when it exists. Files that no manifest names, such as saves in the game's folder, are never touched.
 - **Commit.** First the files that only the old manifests name are deleted, so that a path that changes from a file to a folder or back is free; then the changed files replace the installed ones one by one; then the folders that the new version no longer has are removed when they are empty; then the manifests and the app manifest are replaced. A folder where the new version has a file is removed when only empty folders are left in it. When a file is left in it, or a file stands where the new version has a folder, it is not Paneport's and is moved aside as in section 6. A stop in between is finished at the next start, and the update stays pending until then.
-- **A newer build during a download.** A download keeps the manifests that it started with, and an update follows when Steam has newer ones by then. What Steam said when the download was asked for replaces the older facts of the last sync. Only when a manifest cannot be had at the start, because Steam no longer gives it, does the download take the current ones instead. No chunk is written before all manifests are saved, so nothing is lost by that.
+- **A newer build during a download.** A download keeps the manifests that it started with, and an update follows when Steam has newer ones by then. What Steam said when the download was asked for replaces the older facts of the last sync. Only when a manifest cannot be had at the start, because Steam no longer gives it, does the download take the current ones instead; it does so once for each run, also when the manifests of other depots were had already. When the current ones are the same as before, the download ends if Steam grants no access to the manifest, ends as the table of section 10 says if every server refuses it, and waits as there if the servers fail. No chunk is written before all manifests are saved, so nothing is lost by that.
 
 **Who starts an update.** Paneport checks by itself and marks the title; the user starts the download. Nothing downloads without a tap, because the phone may be on a mobile connection. recelilious decided this on 2026-12-13. The queue can also hold downloads that the user did not start: they come after the user's, run only while the app is open, and never begin a background task (C-0007 section 4).
 

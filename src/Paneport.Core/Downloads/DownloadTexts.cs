@@ -16,6 +16,8 @@ internal static class DownloadTexts
     internal const string Other = "The download could not be finished.";
     internal const string FolderTaken = "Another title already uses the folder of this one.";
     internal const string WaitingForTheApp = "Waits for the app to be open";
+    internal const string ContentGone = "Steam's servers no longer have this content. Cancel the download and install the game again.";
+    internal const string ManifestDamaged = "A saved manifest of this download is damaged. Cancel the download and start it again.";
 
     // What a stopped download says after a restart, from the reason that its folder keeps. The
     // exact numbers of a lack of space are not kept, so the text is the short one.
@@ -29,6 +31,7 @@ internal static class DownloadTexts
         DownloadStopReason.DiskError => DiskError,
         DownloadStopReason.RefusedContent => "The content of this title cannot be written.",
         DownloadStopReason.Other => Other,
+        DownloadStopReason.ContentGone => ContentGone,
         _ => null,
     };
 }

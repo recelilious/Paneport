@@ -85,6 +85,21 @@ internal sealed class DownloadFolder
         return ManifestFileFormat.Read(bytes, version.DepotId, version.ManifestId);
     }
 
+    // The bytes that the journal of this folder holds for the plan, read without creating or
+    // changing anything. The files are not looked at, so this can be more than what the read-back
+    // later finds; it is what the check of free space needs before any file is created.
+    internal long JournalledBytes(InstallPlan plan)
+    {
+        ArgumentNullException.ThrowIfNull(plan);
+        long bytes = 0;
+        foreach (var index in ChunkJournal.Peek(JournalPath, plan))
+        {
+            bytes += plan.Chunks[index].BytesWritten;
+        }
+
+        return bytes;
+    }
+
     // Opens the files and the journal of a plan. When the journal belongs to another plan, or is
     // missing while files are there, the files go first: nothing in them can be trusted.
     internal StagedFiles OpenStaging(InstallPlan plan)

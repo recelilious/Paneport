@@ -31,7 +31,7 @@ internal sealed class StagedFiles : IDisposable
         foreach (var index in journal.WrittenIndexes())
         {
             _written[index] = true;
-            _writtenBytes += BytesOf(plan.Chunks[index]);
+            _writtenBytes += plan.Chunks[index].BytesWritten;
         }
 
         Directory.CreateDirectory(filesPath);
@@ -115,7 +115,7 @@ internal sealed class StagedFiles : IDisposable
             if (!_written[index])
             {
                 _written[index] = true;
-                _writtenBytes += BytesOf(chunk);
+                _writtenBytes += chunk.BytesWritten;
             }
         }
     }
@@ -191,9 +191,30 @@ internal sealed class StagedFiles : IDisposable
         return wrongList.Count;
     }
 
-    public void Dispose() => _journal.Dispose();
+    // Asks the system to write every file of the plan and the journal to storage, once before the
+    // commit, so that the read-back is not all that the commit stands on after a power loss. The
+    // entries of the folders are not covered; a folder that is lost comes back with the next file
+    // that is written (section 8). A file that is missing is left to the read-back, which creates it
+    // again. The flush is a parameter so that a test can count it.
+    internal void FlushToDisk(Action<SafeFileHandle>? flush = null)
+    {
+        flush ??= static handle => RandomAccess.FlushToDisk(handle);
+        foreach (var file in _plan.Files)
+        {
+            var path = InstallPath.Combine(_root, file.Path);
+            if (!File.Exists(path))
+            {
+                continue;
+            }
 
-    private static long BytesOf(PlannedChunk chunk) => (long)chunk.Length * chunk.Places.Count;
+            using var handle = File.OpenHandle(path, FileMode.Open, FileAccess.Write, FileShare.ReadWrite, FileOptions.None);
+            flush(handle);
+        }
+
+        _journal.Flush(flush);
+    }
+
+    public void Dispose() => _journal.Dispose();
 
     private void MarkWrongPiecesOf(PlannedFile file, bool[] wrong, List<int> wrongList)
     {
@@ -222,7 +243,7 @@ internal sealed class StagedFiles : IDisposable
                 if (_written[index])
                 {
                     _written[index] = false;
-                    _writtenBytes -= BytesOf(_plan.Chunks[index]);
+                    _writtenBytes -= _plan.Chunks[index].BytesWritten;
                 }
             }
         }

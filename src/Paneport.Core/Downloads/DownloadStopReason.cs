@@ -16,4 +16,5 @@ internal enum DownloadStopReason
     DiskError,
     RefusedContent,
     Other,
+    ContentGone,
 }

@@ -25,6 +25,7 @@ internal sealed class FakeContentServer : IDepotContentSource
     private int _failFirstCalls;
     private DepotContentFailure _failure = DepotContentFailure.ServersFailed;
     private bool _offline;
+    private bool _cancelChunks;
     private ServerHold? _hold;
 
     public int ChunkCalls => Volatile.Read(ref _calls);
@@ -138,6 +139,16 @@ internal sealed class FakeContentServer : IDepotContentSource
         }
     }
 
+    // Every chunk call ends with a cancellation that nobody asked for, as a source does that lets
+    // a timeout escape.
+    public void CancelChunks()
+    {
+        lock (_lock)
+        {
+            _cancelChunks = true;
+        }
+    }
+
     public void GoOffline()
     {
         lock (_lock)
@@ -194,6 +205,11 @@ internal sealed class FakeContentServer : IDepotContentSource
         cancellationToken.ThrowIfCancellationRequested();
         lock (_lock)
         {
+            if (_cancelChunks)
+            {
+                throw new OperationCanceledException();
+            }
+
             if (_offline)
             {
                 throw new DepotContentException(DepotContentFailure.Offline);

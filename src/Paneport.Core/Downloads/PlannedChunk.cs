@@ -24,5 +24,8 @@ internal sealed class PlannedChunk
 
     internal int Length => (int)Chunk.UncompressedLength;
 
+    // The bytes that writing the chunk takes in all: its length once for each place.
+    internal long BytesWritten => (long)Length * Places.Count;
+
     internal IReadOnlyList<ChunkPlace> Places { get; }
 }

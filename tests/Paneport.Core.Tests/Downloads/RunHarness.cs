@@ -51,13 +51,16 @@ internal sealed class RunHarness : IDisposable
 
     public Func<CommitStep, CancellationToken, Task>? CommitHook { get; set; }
 
+    // A source to use in place of the fake server, for content that breaks the contract.
+    public IDepotContentSource? ContentOverride { get; set; }
+
     public string Root => _folder.Path;
 
     public RunEnvironment Env => new()
     {
         Folders = Folders,
         Files = new PhysicalFileSystem(),
-        Content = Server,
+        Content = ContentOverride ?? Server,
         Steam = Steam,
         Time = Clock,
         Log = Log,
@@ -98,6 +101,9 @@ internal sealed class RunHarness : IDisposable
 
         public int Commits { get; private set; }
 
+        // Called each time the run says that it is checking and moving files.
+        public Action? OnFinishing { get; set; }
+
         public List<DownloadRecord> Records { get; } = [];
 
         void IRunSink.Total(long bytes) => Total = bytes;
@@ -114,9 +120,7 @@ internal sealed class RunHarness : IDisposable
         {
         }
 
-        void IRunSink.Finishing()
-        {
-        }
+        void IRunSink.Finishing() => OnFinishing?.Invoke();
 
         bool IRunSink.TryBeginCommit()
         {

@@ -20,7 +20,9 @@ namespace Paneport.UI.Tests;
 // PANEPORT_RENDER_DIR names a folder; then the headless platform draws with Skia (TestAppBuilder),
 // and each page and state is saved there as a PNG at 402 by 874 points with scale 2, in the light
 // and in the dark theme, and the Library and Downloads pages also at 874 by 402. The file names are
-// numbered and say what they show. The pictures use made-up names only.
+// numbered and say what they show. A file of the same name is replaced and nothing else in the
+// folder is touched, so a picture of a state that is gone stays until someone deletes it. The
+// pictures use made-up names only.
 public sealed class PageRenders
 {
     private const uint Id = SteamSamples.FirstId;
@@ -50,10 +52,6 @@ public sealed class PageRenders
         }
 
         Directory.CreateDirectory(folder);
-        foreach (var old in Directory.EnumerateFiles(folder, "*.png"))
-        {
-            File.Delete(old);
-        }
 
         var lantern = SteamSamples.Owned(Id, "Lantern Test App", size: 8_100_000_000);
         var harbor = SteamSamples.Installed(Id + 1, "Harbor Test App", 5_300_000_000);

@@ -1,0 +1,285 @@
+# Library and Downloads
+
+| Author | Timestamp (UTC) |
+|---|---|
+| Claude (Anthropic), for the Paneport project | 2026-12-13T03:30Z |
+
+Back to the [design index](README.md).
+
+This document describes the library manager of C-0007 sections 2 and 4 as stage M7.1 builds it (see the [L7 brief](stages/L7-steam-library.md#m71-sign-in-library-and-downloads)): how the list of owned titles is made, the install states, the free-space check, the download queue, the resume state on disk, how chunks are checked and files assembled, updates, removal, the app manifest, the background task, sign-out and privacy. The connection to Steam and the sign-in are in [steam-service.md](steam-service.md). Where this document and a contract differ, the [contracts](../contracts/README.md) win.
+
+## 1. Scope and state
+
+| Part | Stage | State |
+|---|---|---|
+| Library sync | S7.1.1 | In progress |
+| Queue, free-space check, resume state | S7.1.2 | In progress |
+| Chunk writer and file assembly | S7.1.3 | In progress |
+| Background task | S7.1.4 | Planned; not verified on a device |
+| App manifest | S7.1.5 | In progress |
+| Updates | S7.1.6 | In progress |
+| Sign-in pages | S7.1.7 | Planned |
+| Library, title details and downloads pages | S7.1.8 | Planned |
+| Token store and sign-out | S7.1.9 | In progress |
+
+Out of scope: classification and launch of Steam titles (M7.2), the Dock host (M8.2), and what C-0007 section 7 leaves for later. A choice of DLC, beta branches and a check of installed files on demand are not built either.
+
+**How the code was written.** Against SteamKit2's public API and documentation, the public documents of section 17 and this design. DepotDownloader's source was not opened (C-0007 section 2). What the research notes say about it was used only as observable behavior, never as an outline.
+
+## 2. Components
+
+| Where | What |
+|---|---|
+| `Paneport.Core/Steam` | `ISteamLibrarySource`, the owned apps and an app's content; `SteamOwnedApp` and `SteamAppDepot` |
+| `Paneport.Core/Downloads` | `IDepotContentSource`, manifests and chunks; the manifest types and `ChunkVerifier`, which M2.3 kept in Paneport.Steam; the install plan, the staging folder with its journal, the chunk writer, the download run, the queue, and the background task's interface |
+| `Paneport.Core/Library` | `SteamLibrary`, the library manager; the depot choice; the app manifest's writer and reader; the store of installed titles; the cache of the library list; `TitleLibrary`, which lists imported and Steam titles together |
+| `Paneport.Steam` | `SteamLibrarySource` and `DepotContentSource` on the ports of [steam-service.md](steam-service.md) section 3 |
+| `Paneport.iOS` | `BGContinuedProcessingTask`, the free space, the keychain |
+| `Paneport.Desktop` | The same flows on Windows, over a folder that the user chooses |
+
+Paneport.Core holds everything that decides something, so the tests run it against a fake source and a fake content server. Paneport.Steam only translates.
+
+```mermaid
+flowchart LR
+  UI["Pages"] --> Library["SteamLibrary"]
+  Library --> Queue["DownloadQueue"]
+  Queue --> Run["DownloadRun"]
+  Run --> Staging["Staging folder<br>and journal"]
+  Library --> Source["ISteamLibrarySource"]
+  Run --> Content["IDepotContentSource"]
+  Source --> Steam["Paneport.Steam"]
+  Content --> Steam
+  Queue --> Background["IBackgroundDownloadTask"]
+```
+
+## 3. Library sync
+
+**From licenses to titles.** Steam sends the account's licenses after each logon and again when they change.
+
+1. A license counts unless another account owns it or its flags say that it is borrowed (family sharing, C-0007 section 7), expired, cancelled, pending, refunded or not activated.
+2. The packages of these licenses give app IDs and depot IDs, from PICS product information, asked for in batches of at most 100, each with the license's access token where it has one.
+3. The apps of these packages give their name, type, install folder, build and depots, again in batches with access tokens. Each batch is read and dropped before the next one, so that an account with thousands of apps does not hold all of Steam's key-value trees at once.
+4. An app is in the library when at least one of its depots holds Windows content and one of the account's packages holds that depot. A depot holds Windows content as [steam-service.md](steam-service.md) section 6 says: its `oslist` names `windows`, or it has none and the app's own `oslist` names `windows` or is missing.
+
+**Types.** The source lists every such app with its type, as C-0007 section 4 says. The Library page shows games, demos, betas and applications, and offers "Everything" for the rest, such as tools. An app of an unknown type shows.
+
+**When.** After each logon, when the licenses change, and when the user asks. One sync runs at a time, and a request during a sync makes it run once more.
+
+**The cache.** The list is kept in `Library/Caches/Paneport/steam-library.json`, so that the page has content before the connection stands and without one. It holds app IDs, names, types, sizes and manifest IDs, and no account name or Steam ID. iOS may purge it, and sign-out deletes it. A file that cannot be read counts as missing.
+
+**Problems.** An app whose information Steam does not return, or returns only as an address to fetch it from, is left out and counted in the log. A sync that fails keeps the last list, and the page says that it may be old.
+
+**The compatibility entry.** A title's rating and launch path come from `CompatDatabase` ([compat-db.md](compat-db.md)). When the device runs another program than the reviewed one, the title's page says that the rating belongs to another program, as the page of a local title does.
+
+## 4. Which depots are installed
+
+The choice is a pure function of the app's depots, the account's depots and the language:
+
+| Depot | Installed |
+|---|---|
+| Without a public manifest, or not in the account's packages | No |
+| Without Windows content | No |
+| For 64-bit systems (`osarch` 64) | Yes |
+| For 32-bit systems (`osarch` 32) | Only when the app has no depot for 64-bit systems |
+| With a language | Only the user's language, or English when no depot has the user's language |
+| Of a DLC (`dlcappid`) | No; a choice of DLC is out of scope |
+| A low-violence variant | No |
+| Shared redistributables (`sharedinstall`) | No. They hold installers of Microsoft's runtimes; the prefix has Wine's own libraries first (plan section 7.5) |
+| Taken from another app (`depotfromapp`) without `sharedinstall` | Yes, with the manifest from that app's information |
+
+The language follows the locale of the app settings, with Steam's name for it, such as `schinese` for `zh-CN`. The install remembers it, so that an update does not change it. An app without an install folder name, or without any depot to install, cannot be installed, and its page says so.
+
+**Depot order.** Files of a depot further down in the app's list replace files of the same path of an earlier one. Whether Valve's client resolves such a conflict the same way is to be confirmed in M8.2; conflicts are rare.
+
+## 5. Install states
+
+`InstallStatus` has the seven states of the brief:
+
+| State | Meaning | Kept in |
+|---|---|---|
+| Not installed | No app manifest and no download | Nothing |
+| Queued | Waits for its turn | The download's folder |
+| Downloading | The active download, with its progress | The download's folder |
+| Paused | Stopped by the user or by iOS, with its resume state | The download's folder |
+| Failed | Stopped by an error that a retry alone does not cure, with a message | The download's folder |
+| Installed | The app manifest says that the files are complete | The app manifest |
+| Update pending | Installed, and Steam has other manifests than the installed ones | The app manifest's state flags |
+
+A title that updates shows the download's state, and its update stays pending until the end: `SteamLibrary.IsUpdatePending` is true from the moment the update is known until it has finished, also after a restart without a connection. M7.2's launch decision reads it (C-0007 section 4).
+
+## 6. The layout on disk
+
+```text
+library/
+  steamapps/
+    appmanifest_<appid>.acf         written last
+    common/<installdir>/            the game's files
+  .paneport/
+    steam-<appid>/<depot>-<manifest>.manifest   the installed manifests
+downloads/
+  steam-<appid>/
+    download.json                   what is downloaded, and the state
+    chunks.journal                  the chunks that are written
+    <depot>-<manifest>.manifest     the manifests of the download
+    files/                          the files under assembly
+```
+
+- `library/` has the layout of a Steam library folder, so that Valve's client can be pointed at it (M8.2). Imported titles keep their folders `library/local-<slug>` beside it.
+- The installed manifests are kept because an update needs to know what each installed chunk and file was. Their format is our own (section 8).
+- `library/` and `downloads/` are on one volume, so a finished file moves and is never copied, and an install needs its size only once.
+- Both folders are excluded from backup. The mark is renewed after each install, update and removal (C-0004 section 4).
+
+**The install folder's name** comes from Steam's `installdir`. It must be one plain folder name by the rules of section 9; otherwise the title cannot be installed. When the folder belongs to another installed title, the install is refused and says so. A folder that no app manifest names is the rest of an interrupted removal, and an install replaces it.
+
+## 7. Free space
+
+A download starts only when
+
+> free space ≥ bytes still to write + **2 GiB**
+
+- The bytes still to write are the install size without the chunks that the journal holds already. For an update they are the sizes of the files that change, since each is assembled anew beside the installed one.
+- **Why a fixed 2 GiB.** Files are assembled in place and moved, so the download itself needs no extra share of the install size. The margin is for what comes next: the prefix and the shader cache that the game writes, and room for iOS itself, which deletes caches and slows down when storage runs short. These do not grow with the size of the game. The number is proposed for recelilious's review, as the brief asks.
+- The page shows both numbers, the space needed with the margin and the free space. A refused download creates no file.
+- The check runs at the start, at each resume and between titles of the queue. Running out of space during a download stops it as failed, with the state kept, and Resume checks again.
+- When the system gives no free space, the download starts, as an import does.
+
+## 8. The resume state
+
+**`download.json`** holds a format version, the app ID, the name, the install folder's name, the build, the language, the depots with their manifest IDs and sizes, whether it is an install or an update, whether the user started it, its place in the queue, its state and its phase, `downloading` or `committing`. It is replaced in one step through a temporary file.
+
+**The plan.** From the manifests, `InstallPlan` makes the list of files and the list of distinct chunks in a fixed order. A chunk that occurs in several places is fetched once and written to all of them. The same manifests always give the same plan, so a chunk is named by its index.
+
+**`chunks.journal`** is a file that only grows: a header with the plan's fingerprint, then one record of eight bytes per written chunk, its index and a check value. The order is always
+
+1. fetch the chunk and check it (section 10),
+2. write it to every place it belongs to,
+3. append its record.
+
+A stop between 2 and 3 makes only that chunk be fetched again. A torn or wrong record ends the reading, and the rest of the journal is cut off. A journal whose fingerprint is not the plan's is dropped with its files.
+
+**Power loss.** A record can reach storage before the chunk's bytes do. Therefore nothing trusts the journal alone: before anything moves to the library, every file is read back and each of its chunks is hashed again. A chunk that does not match is taken out of the journal and fetched again.
+
+**Manifests** are kept in a binary format of our own with a version, the depot and manifest IDs, the files and the chunks, and the SHA-256 of all that at the end. A file that fails its check is fetched again from Steam.
+
+## 9. Paths
+
+A manifest's paths come from outside, so they are checked before anything is created. A path is split at `\` and `/`, and the whole download is refused when a path is empty, starts at a root or a drive, or has a part that is empty, is `.` or `..`, has a control character or one of `<>:"|?*`, ends with a dot or a space, or has more than 255 bytes in UTF-8.
+
+**Letter case.** Windows treats `Data\a.bin` and `data\b.bin` as one folder, and the file system of iOS does not. The first spelling of each folder that the plan meets is used for all. An update first takes the spellings of the installed files. Two files whose paths differ only in case are one file (section 4).
+
+**Links** are not created, and their number is logged. Windows depots are not expected to have any.
+
+## 10. Chunks and files
+
+**Verification.** Paneport.Steam decrypts and decompresses a chunk with SteamKit2, which checks its length and Adler-32 checksum. `ChunkVerifier` in Paneport.Core then compares the length and the SHA-1 hash with the manifest's entry (C-0007 section 4). Only a chunk that passes is written.
+
+**Fetching.** Six chunks of one title at a time; a chunk has about 1 MiB, so the buffers stay near 12 MiB. One title downloads at a time.
+
+| What goes wrong | What happens |
+|---|---|
+| A chunk that does not match | Fetched again, at most three times in all. Then the download fails with "Steam's servers sent damaged data", and nothing reaches the library. |
+| A server that fails | The next server, at most four for one attempt; then a wait of 1, 2, 4 and 8 seconds between attempts. After five attempts the download waits for the connection. |
+| No connection to Steam | The download waits and goes on when the session is logged on again, or after 30 seconds when the session stands. It stays in the state Downloading, with "Waiting for Steam". |
+| Steam grants no depot key or request code | The download fails: the account has no access to the content. |
+| A request code or a server token that a server refuses | Asked for again, once for each request. |
+| A disk error | The download fails, with "not enough space" when the free space says so. |
+
+Every message is in plain words and names no path, key or code.
+
+**Assembly.** A file under `files/` gets its chunks at their offsets. A manifest whose chunks overlap, leave a gap or pass the end of their file is refused. When every chunk is written and every file has been read back (section 8), the commit starts.
+
+**Commit of an install.**
+
+1. `download.json` gets the phase `committing`.
+2. The tree `files/` moves to `library/steamapps/common/<installdir>` in one step.
+3. The manifests move to `library/.paneport/`.
+4. The app manifest is written, in one step.
+5. The download's folder is deleted.
+
+A start of the app that finds the phase `committing` finishes these steps; each can run again. A title counts as installed only after step 4.
+
+## 11. Updates
+
+After each sync, the manifest IDs of every installed title are compared with the app's current ones. Where they differ, the app manifest's flags say that an update is needed.
+
+- **What is fetched.** The plan of an update holds only the files whose content changed or that are new. Each is assembled anew in the download's folder. A chunk that the installed files have is copied from there after its hash was checked, and everything else is fetched.
+- **Files of the user.** A file that the manifest marks as user configuration is not replaced when it exists. Files that no manifest names, such as saves in the game's folder, are never touched.
+- **Commit.** The changed files replace the installed ones one by one, the files that only the old manifests name are deleted, then the manifests and the app manifest are replaced. A stop in between is finished at the next start, and the update stays pending until then.
+- **A newer build during a download.** A download keeps its manifests. When one of them can no longer be had, the download starts over with the current manifests and takes over every written chunk that they still name.
+
+**Who starts an update.** Paneport checks by itself and marks the title; the user starts the download. Nothing downloads without a tap, because the phone may be on a mobile connection. This is the proposal for recelilious. The queue can also hold downloads that the user did not start: they come after the user's, run only while the app is open, and never begin a background task (C-0007 section 4).
+
+## 12. The queue
+
+- One title is active. The others wait in their order. A title can be moved to the front.
+- **Pause** ends the running fetches, keeps what is written, and lets the next title start. **Resume** puts the title back to its place. **Cancel** deletes the download's folder; a title that was updating stays installed with its update pending. A commit that has started cannot be cancelled.
+- **Holds.** `HoldAsync(reason)` stops the active download and returns when it has stopped; the queue goes on when the last hold is released. Two parts use it:
+  - a **game session**: downloads pause from the moment a launch prepares its prefix until the app is closed, because a game needs the memory and the cores. A launch that fails before its session releases the hold;
+  - the **Dock host** of M8.2, which needs Paneport signed off (C-0007 section 4).
+- **After a restart** the queue comes back from the folders in `downloads/`. Downloads that were active or queued go on by themselves once Steam is connected; paused and failed ones wait for the user.
+
+## 13. In the background
+
+`BGContinuedProcessingTask` (iOS 26) lets a download go on after the user leaves the app and shows it in a Live Activity (C-0007 section 4).
+
+- **When.** When a download that the user started becomes active while the app is in the foreground, `BackgroundContinuation` asks for the task. One task covers all downloads of the user that follow, and ends when none is left, or all wait for the user.
+- **Progress** is reported at most once a second: bytes written, and the title and percentage as text.
+- **Expiration.** iOS calls the expiration handler when it ends the task and when the user cancels it in the Live Activity, without saying which. The active download therefore becomes paused, with "iOS stopped the download in the background", and goes on after a tap on Resume. All work stops within **two seconds**: the fetches are cancelled at once, and only a chunk that is being written finishes. The journal is right at every moment, so nothing needs saving then.
+- **Closing the app** in the app switcher ends it without notice. The next start resumes as section 12 says.
+- **The identifier** is `io.github.recelilious.paneport.download`, the bundle identifier of D3 and a name, as Apple asks. It is registered once, at launch, since a second registration ends the app. A sideloading tool changes the bundle identifier, and Apple's pages do not say whether iOS then still accepts this one. The app reads the identifier from its own Info.plist. If iOS refuses it, downloads run only while the app is open, and the Downloads page says so. The device check of L7 settles it.
+
+Nothing in this section is verified on a device yet.
+
+## 14. The app manifest
+
+`appmanifest_<appid>.acf` is a text file in Valve's key-value format: quoted names and values, sections in braces, `\\`, `\"`, `\n` and `\t` as escapes. One section `AppState` holds:
+
+| Field | Value |
+|---|---|
+| `appid` | The app ID |
+| `Universe` | `1`, the public one |
+| `name` | The title's name |
+| `StateFlags` | `4`, fully installed; `6` when an update is needed as well |
+| `installdir` | The folder's name below `common/` |
+| `LastUpdated` | The end of the install or update, in seconds since 1970 |
+| `SizeOnDisk` | The size of the installed files in bytes |
+| `buildid` | The public branch's build |
+| `InstalledDepots` | One section per depot, with `manifest` and `size` |
+| `UserConfig`, `MountedConfig` | `language` |
+
+`LastOwner`, the owner's Steam ID, is left out, because it is personal data and nothing in this stage needs it. Whether Valve's client accepts the file without it, and the whole layout, is confirmed in M8.2; the writer is one class so that a correction stays small. The reader takes files with more fields, keeps none of them, and treats a file that it cannot read as missing. The tests also read our file with SteamKit2's own parser. No manifest of a real install is in the repository.
+
+## 15. Removal, sign-out and privacy
+
+**Removal** deletes the app manifest first, then the title's folder, the installed manifests and any download of the title. From the first step on the title counts as not installed. The page says that saves inside the game's folder go with it, and that those in the Windows prefix stay.
+
+**Sign-out** (C-0007 section 3), in this order: the active download stops; the steps that other parts registered run, which is where M8.2 deletes the cached state of Valve's client; the token is deleted and the session signed off; the cache of the library list is deleted.
+
+- Installed titles stay installed, listed and removable. Their updates wait for the next sign-in.
+- Unfinished downloads stay as paused and can be cancelled. After a sign-in with an account that owns the title they go on.
+- Titles that are not installed leave the list.
+
+**The token store** is the one of M1.3 and M2.3, unchanged: the keychain holds the account name and the refresh token as one item, and the desktop head keeps them in memory for one run.
+
+**Privacy.** Nothing about the account or the library leaves the device, except what Steam itself needs (C-0007 section 3). The log names app and depot IDs, counts and sizes, and never a title's path, the account name, a key, a code or a token. Exceptions are logged by type.
+
+## 16. Threads and tests
+
+The library, the queue and the runs work on the thread pool and publish immutable snapshots. Their events come on any thread, and the view models pass them to the UI thread through `IUiDispatcher`. Progress is published at most four times a second.
+
+The tests use a fake library source and a fake content server in `tests/Shared/Fakes/`, which serve licenses, apps, manifests and chunks that the tests make. The server can stop after a number of chunks, damage a chunk once or always, refuse a manifest and lose the connection. The files are real ones in a temporary folder. Waits go through a clock that the test moves.
+
+## 17. Open items and sources
+
+**Open:** everything on the device (section 13); the app manifest and the depot order with Valve's client (M8.2); the margin of section 7 and who starts updates (section 11), for recelilious; app information that Steam gives only as an address (section 3).
+
+**Public material consulted** (C-0001 section 6):
+
+- SteamKit2 4.0.0-Beta.2, its public API and XML documentation: `SteamApps`, `SteamContent`, `CDN.Client`, `DepotManifest`, `ELicenseFlags` and `EDepotFileFlag`: <https://github.com/SteamRE/SteamKit/tree/4.0.0-Beta.2>
+- Apple, "Performing long-running tasks on iOS and iPadOS": <https://developer.apple.com/documentation/backgroundtasks/performing-long-running-tasks-on-ios-and-ipados>
+- Apple, `BGContinuedProcessingTask` and `BGTaskScheduler`: <https://developer.apple.com/documentation/backgroundtasks/bgcontinuedprocessingtask>
+- Apple, `BGTaskSchedulerPermittedIdentifiers`: <https://developer.apple.com/documentation/bundleresources/information-property-list/bgtaskschedulerpermittedidentifiers>
+- Microsoft, the binding of `BGContinuedProcessingTask`: <https://learn.microsoft.com/en-us/dotnet/api/backgroundtasks.bgcontinuedprocessingtask>
+- The app manifest's field names and state flags are general knowledge of Steam's library folders, written down by the author without a source at hand; M8.2 confirms them.
+- Research notes: [steam_integration.md](../research/steam_integration.md) Key Questions 2 and 6, [avalonia_ui_layer.md](../research/avalonia_ui_layer.md) section 2.3, [precedents_and_ux_layer.md](../research/precedents_and_ux_layer.md) KQ5.
+- Contracts C-0001, C-0003, C-0004, C-0007, C-0008, C-0009, C-0010 and C-0011.

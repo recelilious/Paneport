@@ -195,7 +195,7 @@ public sealed class PadLayoutTests
         var frame = Place(874, 402);
 
         Assert.Throws<ArgumentException>(() => frame.Of(new PadElement(
-            "other", PadElementKind.Button, PadButtons.A, PadSide.Left, "?", PadAnchor.Left, 0.5, 0.5, 0.1, 0.1, 0.1, 0.1)));
+            "other", PadElementKind.Button, PadButtons.A, PadSide.Left, "?", "Other", PadAnchor.Left, 0.5, 0.5, 0.1, 0.1, 0.1, 0.1)));
     }
 
     private static PadElement Find(string id) => PadLayout.Standard.Elements.Single(element => element.Id == id);

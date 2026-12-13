@@ -2,12 +2,14 @@
 // SPDX-License-Identifier: MIT
 
 using Avalonia;
+using Avalonia.Automation.Peers;
 using Avalonia.Controls;
 using Avalonia.Headless;
 using Avalonia.Headless.XUnit;
 using Avalonia.Input;
 using Avalonia.Interactivity;
 using Avalonia.Threading;
+using Avalonia.VisualTree;
 using Paneport.Core.Input;
 using Paneport.UI.Input;
 using Xunit;
@@ -30,6 +32,23 @@ public sealed class OnScreenGamepadTests
         pad.Up(finger, pad.Center("a"));
         Assert.Equal(PadState.Neutral, pad.Gamepad.State);
         Assert.Equal(2, pad.Reports);
+    }
+
+    [AvaloniaFact]
+    public void EachControlHasANameInWordsForAScreenReader()
+    {
+        using var pad = new PadWindow();
+
+        var peers = pad.Gamepad.GetVisualChildren().OfType<Control>().Select(ControlAutomationPeer.CreatePeerForElement).ToList();
+
+        Assert.All(peers, peer => Assert.True(peer.IsControlElement()));
+        var names = peers.Select(peer => peer.GetName()).ToList();
+        Assert.Equal(PadLayout.Standard.Elements.Select(element => element.Name).Order(), names.Order());
+        Assert.Equal(names.Count, names.Distinct().Count());
+        Assert.Contains("Left stick", names);
+
+        // The overlay's own button is called Menu.
+        Assert.DoesNotContain("Menu", names);
     }
 
     [AvaloniaFact]

@@ -4,6 +4,7 @@
 using System.Globalization;
 using Avalonia;
 using Avalonia.Automation;
+using Avalonia.Automation.Peers;
 using Avalonia.Controls;
 using Avalonia.Media;
 using Paneport.Core.Input;
@@ -34,7 +35,7 @@ internal sealed class PadElementView : Control
         IsHitTestVisible = true;
 
         // It draws its label itself, so a screen reader has no text to find.
-        AutomationProperties.SetName(this, element.Label);
+        AutomationProperties.SetName(this, element.Name);
     }
 
     /// <summary>Gets the control that the view shows.</summary>
@@ -113,6 +114,10 @@ internal sealed class PadElementView : Control
                 break;
         }
     }
+
+    // A plain control has a peer that screen readers pass over, so its name would never be read.
+    /// <inheritdoc/>
+    protected override AutomationPeer OnCreateAutomationPeer() => new ControlAutomationPeer(this);
 
     private static Point Middle(Rect rect) => new(rect.X + (rect.Width / 2), rect.Y + (rect.Height / 2));
 

@@ -47,38 +47,38 @@ public sealed class PadLayout
 
     private static PadElement[] BuildStandard() =>
     [
-        Stick("left-stick", PadSide.Left, "LS", 0.20, 0.66, 0.30, 0.42),
-        new("dpad", PadElementKind.DPad, PadButtons.None, PadSide.Left, "D-pad", PadAnchor.Left, 0.59, 0.80, 0.28, 0.28, 0.32, 0.32),
-        Stick("right-stick", PadSide.Right, "RS", 0.61, 0.80, 0.30, 0.36),
-        Face("a", PadButtons.A, "A", 0.235, 0.77),
-        Face("b", PadButtons.B, "B", 0.09, 0.62),
-        Face("x", PadButtons.X, "X", 0.38, 0.62),
-        Face("y", PadButtons.Y, "Y", 0.235, 0.47),
-        Trigger("lt", PadSide.Left, "LT", 0.12),
-        Shoulder("lb", PadButtons.LeftShoulder, "LB", PadAnchor.Left, 0.375),
-        Shoulder("rb", PadButtons.RightShoulder, "RB", PadAnchor.Right, 0.375),
-        Trigger("rt", PadSide.Right, "RT", 0.12),
-        Small("view", PadButtons.View, "View", PadAnchor.Middle, -0.12, 0.93, 0.10, 0.14),
-        Small("menu", PadButtons.Menu, "Menu", PadAnchor.Middle, 0.12, 0.93, 0.10, 0.14),
-        Small("l3", PadButtons.LeftThumb, "L3", PadAnchor.Left, 0.43, 0.48, 0.11, 0.14),
-        Small("r3", PadButtons.RightThumb, "R3", PadAnchor.Right, 0.55, 0.48, 0.11, 0.14),
+        Stick("left-stick", PadSide.Left, "LS", "Left stick", 0.20, 0.66, 0.30, 0.42),
+        new("dpad", PadElementKind.DPad, PadButtons.None, PadSide.Left, "D-pad", "Directional pad", PadAnchor.Left, 0.59, 0.80, 0.28, 0.28, 0.32, 0.32),
+        Stick("right-stick", PadSide.Right, "RS", "Right stick", 0.61, 0.80, 0.30, 0.36),
+        Face("a", PadButtons.A, "A", "A button", 0.235, 0.77),
+        Face("b", PadButtons.B, "B", "B button", 0.09, 0.62),
+        Face("x", PadButtons.X, "X", "X button", 0.38, 0.62),
+        Face("y", PadButtons.Y, "Y", "Y button", 0.235, 0.47),
+        Trigger("lt", PadSide.Left, "LT", "Left trigger", 0.12),
+        Shoulder("lb", PadButtons.LeftShoulder, "LB", "Left bumper", PadAnchor.Left, 0.375),
+        Shoulder("rb", PadButtons.RightShoulder, "RB", "Right bumper", PadAnchor.Right, 0.375),
+        Trigger("rt", PadSide.Right, "RT", "Right trigger", 0.12),
+        Small("view", PadButtons.View, "View", "Controller View button", PadAnchor.Middle, -0.12, 0.93, 0.10, 0.14),
+        Small("menu", PadButtons.Menu, "Menu", "Controller Menu button", PadAnchor.Middle, 0.12, 0.93, 0.10, 0.14),
+        Small("l3", PadButtons.LeftThumb, "L3", "Left stick button", PadAnchor.Left, 0.43, 0.48, 0.11, 0.14),
+        Small("r3", PadButtons.RightThumb, "R3", "Right stick button", PadAnchor.Right, 0.55, 0.48, 0.11, 0.14),
     ];
 
-    private static PadElement Stick(string id, PadSide side, string label, double x, double y, double size, double hit) =>
-        new(id, PadElementKind.Stick, PadButtons.None, side, label, AnchorOf(side), x, y, size, size, hit, hit);
+    private static PadElement Stick(string id, PadSide side, string label, string name, double x, double y, double size, double hit) =>
+        new(id, PadElementKind.Stick, PadButtons.None, side, label, name, AnchorOf(side), x, y, size, size, hit, hit);
 
-    private static PadElement Face(string id, PadButtons button, string label, double x, double y) =>
-        new(id, PadElementKind.FaceButton, button, PadSide.Right, label, PadAnchor.Right, x, y, 0.14, 0.14, 0.16, 0.16);
+    private static PadElement Face(string id, PadButtons button, string label, string name, double x, double y) =>
+        new(id, PadElementKind.FaceButton, button, PadSide.Right, label, name, PadAnchor.Right, x, y, 0.14, 0.14, 0.16, 0.16);
 
-    private static PadElement Trigger(string id, PadSide side, string label, double x) =>
-        new(id, PadElementKind.Trigger, PadButtons.None, side, label, AnchorOf(side), x, 0.22, 0.22, 0.12, 0.24, 0.16);
+    private static PadElement Trigger(string id, PadSide side, string label, string name, double x) =>
+        new(id, PadElementKind.Trigger, PadButtons.None, side, label, name, AnchorOf(side), x, 0.22, 0.22, 0.12, 0.24, 0.16);
 
-    private static PadElement Shoulder(string id, PadButtons button, string label, PadAnchor anchor, double x) =>
-        new(id, PadElementKind.Button, button, PadSide.Left, label, anchor, x, 0.22, 0.22, 0.12, 0.24, 0.16);
+    private static PadElement Shoulder(string id, PadButtons button, string label, string name, PadAnchor anchor, double x) =>
+        new(id, PadElementKind.Button, button, PadSide.Left, label, name, anchor, x, 0.22, 0.22, 0.12, 0.24, 0.16);
 
     private static PadElement Small(
-        string id, PadButtons button, string label, PadAnchor anchor, double x, double y, double size, double hit) =>
-        new(id, PadElementKind.Button, button, PadSide.Left, label, anchor, x, y, size, size, hit, hit);
+        string id, PadButtons button, string label, string name, PadAnchor anchor, double x, double y, double size, double hit) =>
+        new(id, PadElementKind.Button, button, PadSide.Left, label, name, anchor, x, y, size, size, hit, hit);
 
     private static PadAnchor AnchorOf(PadSide side) => side == PadSide.Left ? PadAnchor.Left : PadAnchor.Right;
 }

@@ -13,6 +13,7 @@ namespace Paneport.Core.Input;
 /// <param name="Buttons">The buttons that a button presses, which is none for the other kinds.</param>
 /// <param name="Side">The side of a trigger or a stick.</param>
 /// <param name="Label">The short text that the control shows.</param>
+/// <param name="Name">What a screen reader calls the control, in words.</param>
 /// <param name="Anchor">What the center's x counts from.</param>
 /// <param name="CenterX">The center: the distance from the anchored edge, or right of the middle.</param>
 /// <param name="CenterY">The center, as a fraction of the unit height.</param>
@@ -26,6 +27,7 @@ public sealed record PadElement(
     PadButtons Buttons,
     PadSide Side,
     string Label,
+    string Name,
     PadAnchor Anchor,
     double CenterX,
     double CenterY,

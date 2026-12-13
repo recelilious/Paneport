@@ -1,1 +1,1 @@
-{"program": "input.exe", "input": "sequence", "display": {"width": 512, "height": 256, "scale": 2, "refresh_rate": 60}, "timeout_seconds": 300, "exit_code": 0, "expected": "input.txt"}
+{"program": "input.exe", "arguments": ["--seconds", "120"], "input": "sequence", "display": {"width": 512, "height": 256, "scale": 2, "refresh_rate": 60}, "timeout_seconds": 300, "exit_code": 0, "expected": "input.txt"}

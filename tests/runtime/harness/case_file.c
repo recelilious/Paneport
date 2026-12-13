@@ -658,8 +658,10 @@ static void read_input(reader_t *reader, pp_case_t *result) {
     }
     if (strcmp(value, "sequence") == 0) {
         result->input = PP_CASE_INPUT_SEQUENCE;
+    } else if (strcmp(value, "pads") == 0) {
+        result->input = PP_CASE_INPUT_PADS;
     } else {
-        fail_at(reader, "\"input\" must be \"sequence\"");
+        fail_at(reader, "\"input\" must be \"sequence\" or \"pads\"");
     }
     free(value);
 }

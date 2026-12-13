@@ -521,6 +521,12 @@ static void input_member(void) {
     PP_CHECK(pp_case_needs_session(&result));
     PP_CHECK(!pp_case_needs_pool(&result));
     pp_case_free(&result);
+    (void)snprintf(text, sizeof text,
+                   "{\"program\": \"a.exe\", \"input\": \"pads\", %s" PP_TAIL_PROGRAM, display);
+    PP_CHECK(parse(text, &result, error, sizeof error));
+    PP_CHECK(result.input == PP_CASE_INPUT_PADS);
+    PP_CHECK(pp_case_needs_session(&result));
+    pp_case_free(&result);
     PP_CHECK(parse("{\"program\": \"a.exe\", " PP_TAIL_PROGRAM, &result, error, sizeof error));
     PP_CHECK(result.input == PP_CASE_INPUT_NONE);
     pp_case_free(&result);

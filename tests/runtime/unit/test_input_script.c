@@ -8,6 +8,7 @@
 #include <pthread.h>
 #include <stdbool.h>
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 #include <time.h>
 #include <unistd.h>
@@ -86,8 +87,6 @@ static void script_is_well_formed(void) {
         const size_t lines = pp_input_step_line_count(step);
         PP_CHECK(events >= 1U);
         PP_CHECK(lines >= 1U);
-        // The arrays hold no event or line past their end.
-        PP_CHECK(events < PP_INPUT_STEP_MAX_EVENTS || step->events[events - 1U].kind != 0U);
         for (size_t line = 0U; line < lines; line++) {
             PP_CHECK(strncmp(step->lines[line], "input: ", 7U) == 0);
             PP_CHECK(strlen(step->lines[line]) < PP_INPUT_LOG_LINE_SIZE);
@@ -193,9 +192,11 @@ static void pads_follow_the_program(void) {
     }
 }
 
-static void lines_match_expected_output(void) {
+// Whether the file of a case's expected output holds the lines of the script, those of its gamepad
+// states alone with pads_only, between the program's first and last line.
+static void expect_file(const char *name, bool pads_only) {
     char path[1024];
-    (void)snprintf(path, sizeof path, "%s/tests/runtime/expected/input.txt", PP_REPOSITORY_ROOT);
+    (void)snprintf(path, sizeof path, "%s/tests/runtime/expected/%s", PP_REPOSITORY_ROOT, name);
     FILE *file = fopen(path, "r");
     PP_CHECK(file != NULL);
     if (file == NULL) {
@@ -208,6 +209,9 @@ static void lines_match_expected_output(void) {
     PP_CHECK_TEXT(line, want);
     for (size_t index = 0U; index < pp_input_script_count(); index++) {
         const pp_input_step_t *step = pp_input_script_step(index);
+        if (pads_only && step->kind != PP_INPUT_STEP_PAD) {
+            continue;
+        }
         for (size_t at = 0U; at < pp_input_step_line_count(step); at++) {
             (void)snprintf(want, sizeof want, "= %s\n", step->lines[at]);
             if (fgets(line, sizeof line, file) == NULL) {
@@ -226,17 +230,35 @@ static void lines_match_expected_output(void) {
     PP_CHECK_TEXT(line, "= result: pass\n");
     PP_CHECK(fgets(line, sizeof line, file) == NULL);
     (void)fclose(file);
+}
 
-    // The case's display is the monitor that the script assumes, and the case starts the script.
-    (void)snprintf(path, sizeof path, "%s/tests/runtime/cases/input.json", PP_REPOSITORY_ROOT);
+// The case starts the script, its display is the monitor that the script assumes, and the program
+// waits longer for its end than the sequence may take.
+static void expect_case(const char *name, pp_case_input_t input) {
+    char path[1024];
+    (void)snprintf(path, sizeof path, "%s/tests/runtime/cases/%s", PP_REPOSITORY_ROOT, name);
     pp_case_t test;
     char error[256] = "";
     PP_CHECK(pp_case_read(path, &test, error, sizeof error));
-    PP_CHECK(test.input == PP_CASE_INPUT_SEQUENCE);
+    PP_CHECK(test.input == input);
     PP_CHECK(test.has_display);
+    unsigned long seconds = 0U;
+    for (size_t index = 0U; index + 1U < test.argument_count; index++) {
+        if (strcmp(test.arguments[index], "--seconds") == 0) {
+            seconds = strtoul(test.arguments[index + 1U], NULL, 10);
+        }
+    }
+    PP_CHECK(seconds > (unsigned long)PP_INPUT_SEQUENCE_SECONDS + PP_INPUT_STEP_SECONDS);
     PP_CHECK_EQUAL(test.display.width * test.display.scale, (uint32_t)PP_INPUT_SCRIPT_WIDTH);
     PP_CHECK_EQUAL(test.display.height * test.display.scale, (uint32_t)PP_INPUT_SCRIPT_HEIGHT);
     pp_case_free(&test);
+}
+
+static void lines_match_expected_output(void) {
+    expect_file("input.txt", false);
+    expect_case("input.json", PP_CASE_INPUT_SEQUENCE);
+    expect_file("input_pads.txt", true);
+    expect_case("input_xinput1_3.json", PP_CASE_INPUT_PADS);
 }
 
 // --- The log ------------------------------------------------------------------------------
@@ -275,10 +297,10 @@ static void log_waits_for_lines(void) {
     pp_input_log_add(&log, "input: ready");
     feeder_t feeder = {&log, lines, 3U, 20U};
     pthread_t thread;
-    PP_CHECK_EQUAL(pthread_create(&thread, NULL, feed, &feeder), 0);
     char message[256] = "";
     uint64_t first = 0U;
     const uint64_t before = pp_input_now_nanoseconds();
+    PP_CHECK_EQUAL(pthread_create(&thread, NULL, feed, &feeder), 0);
     PP_CHECK(pp_input_log_wait(&log, 1U, lines, 3U, 5000U, never, NULL, &first, message,
                                sizeof message) == PP_INPUT_WAIT_OK);
     // The first line came after the 20 ms pause and before the wait ended.

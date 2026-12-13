@@ -175,6 +175,8 @@ typedef enum pp_case_input_t {
     PP_CASE_INPUT_NONE = 0,
     // "sequence": the harness plays the script of input_script.h and ends the program.
     PP_CASE_INPUT_SEQUENCE,
+    // "pads": the same with the script's gamepad states alone.
+    PP_CASE_INPUT_PADS,
 } pp_case_input_t;
 
 // A display of a case, as pp_display_size_t takes it.

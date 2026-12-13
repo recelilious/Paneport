@@ -1358,12 +1358,14 @@ static size_t show_input_lines(run_t *run, size_t first) {
     return count;
 }
 
-// Plays the script of input_script.h: waits for the program's "ready", then submits each step and
-// waits for its lines before the next (S6.1.3, S6.1.4), within PP_INPUT_SEQUENCE_SECONDS, and ends
-// the program by making its file. A step whose lines are wrong fails the case and the script goes
-// on from what the program has printed, so that one run names every wrong step. The delay from each
-// lockstep submit to the program's first line is summarized on the error output and judges nothing.
-static void play_input(run_t *run) {
+// Plays the script of input_script.h, all of it or its gamepad states alone: waits for the
+// program's "ready", then submits each step and waits for its lines before the next (S6.1.3,
+// S6.1.4), within PP_INPUT_SEQUENCE_SECONDS. A step whose lines are wrong fails the case and the
+// script goes on from what the program has printed, so that one run names every wrong step. The
+// delay from each lockstep submit to the program's first line is summarized on the error output and
+// judges nothing.
+static void play_script(run_t *run) {
+    const bool pads_only = run->test->input == PP_CASE_INPUT_PADS;
     pp_input_log_t *log = &run->child->input_log;
     char message[PP_RESULT_TEXT_SIZE];
     const char *const ready[] = {PP_INPUT_READY_LINE};
@@ -1379,6 +1381,9 @@ static void play_input(run_t *run) {
     pp_input_latency_t devices = {.count = 0U};
     for (size_t index = 0U; index < pp_input_script_count(); index++) {
         const pp_input_step_t *step = pp_input_script_step(index);
+        if (pads_only && step->kind != PP_INPUT_STEP_PAD) {
+            continue;
+        }
         const size_t lines = pp_input_step_line_count(step);
         uint32_t dropped = 0U;
         const uint64_t sent = pp_input_now_nanoseconds();
@@ -1422,6 +1427,12 @@ static void play_input(run_t *run) {
     write_line(STDERR_FILENO, "paneport_harness: ", summary);
     pp_input_latency_summary(&devices, "input delay, keys and mouse", summary, sizeof summary);
     write_line(STDERR_FILENO, "paneport_harness: ", summary);
+}
+
+// Plays the script and then ends the program by making its file, also after a step that could not
+// go on, so that a failed case does not wait for the program's own time to pass.
+static void play_input(run_t *run) {
+    play_script(run);
     make_mark(run, PP_INPUT_DONE_FILE);
 }
 

@@ -248,16 +248,16 @@ public sealed class InstallPlanTests
         var chunk = RawChunk(0, 10);
         var big = (ulong)long.MaxValue;
         var exception = Record.Exception(() => PlanOfRaw(
-            new ManifestFile("a", big, false, [RawChunk(0, 16 * 1024 * 1024)]),
+            new ManifestFile("a", big, false, [RawChunk(0, 4 * 1024 * 1024)]),
             new ManifestFile("b", big, false, [chunk])));
 
         Assert.IsType<DownloadRefusedException>(exception);
     }
 
     [Fact]
-    public void AChunkOfMoreThan16MiBIsRefusedAndOneOf16MiBIsNot()
+    public void AChunkOfMoreThan4MiBIsRefusedAndOneOf4MiBIsNot()
     {
-        const uint Limit = 16 * 1024 * 1024;
+        const uint Limit = 4 * 1024 * 1024;
 
         var plan = PlanOfRaw(RawFile("f", Limit, RawChunk(0, Limit)));
         var exception = Assert.Throws<DownloadRefusedException>(() => PlanOfRaw(RawFile("g", Limit + 1, RawChunk(0, Limit + 1))));

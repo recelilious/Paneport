@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: MIT
 
 using System.Globalization;
+using System.Text;
 using Paneport.Core.Logging;
 
 namespace Paneport.Core.Downloads;
@@ -83,7 +84,11 @@ internal sealed class DownloadRun
         var manifests = await new RunManifests(_env, _record, _folder, retry, _sink).LoadAsync(cancellationToken).ConfigureAwait(false);
 
         var installFolder = _env.Folders.InstallFolderOf(_record.InstallFolder);
-        var plan = InstallPlan.Create(manifests, _record.Kind == DownloadKind.Update ? await InstalledFilesAsync(installFolder, cancellationToken).ConfigureAwait(false) : null);
+        var rootBytes = Math.Max(Encoding.UTF8.GetByteCount(installFolder), Encoding.UTF8.GetByteCount(_folder.FilesPath));
+        var plan = InstallPlan.Create(
+            manifests,
+            _record.Kind == DownloadKind.Update ? await InstalledFilesAsync(installFolder, cancellationToken).ConfigureAwait(false) : null,
+            rootBytes);
         if (plan.SkippedLinks > 0)
         {
             _env.Log.Write(LogLevel.Information, LogSource, string.Create(CultureInfo.InvariantCulture, $"App {_record.AppId} has {plan.SkippedLinks} links, which are not created."));

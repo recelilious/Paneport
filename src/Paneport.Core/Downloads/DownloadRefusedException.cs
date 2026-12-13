@@ -47,6 +47,7 @@ public sealed class DownloadRefusedException : Exception
         DownloadRefusal.PathConflict => "The content uses one name for both a file and a folder.",
         DownloadRefusal.BadChunkLayout => "The content describes the parts of a file in a way that cannot be right.",
         DownloadRefusal.ChunkTooLarge => "The content has a part that is larger than allowed.",
+        DownloadRefusal.PathTooLong => "The content has a file name that is too long for this device.",
         _ => "The content is larger than this device can handle.",
     };
 }

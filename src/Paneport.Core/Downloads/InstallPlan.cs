@@ -13,8 +13,17 @@ namespace Paneport.Core.Downloads;
 // here, before a file is created: paths, the layout of the chunks of a file and chunk sizes.
 internal sealed class InstallPlan
 {
-    // No manifest can make the writer or the verifier ask for a larger buffer.
-    internal const int MaxChunkLength = 16 * 1024 * 1024;
+    // No manifest can make the writer or the verifier ask for a larger buffer. Steam's chunks have
+    // about 1 MiB, so this is four times what real content needs.
+    internal const int MaxChunkLength = 4 * 1024 * 1024;
+
+    // What the servers may send for one chunk: the content, which may grow a little when it does not
+    // compress, and the envelope of the encryption.
+    internal const int MaxCompressedLength = MaxChunkLength + (64 * 1024);
+
+    // The longest path that a file may have in bytes of UTF-8, the root of the title included. iOS
+    // refuses a path of 1024 bytes, and this leaves room for a name that the system adds.
+    internal const int MaxFullPathBytes = 1000;
 
     // Chunks that an update may copy from installed files are kept in a few places only.
     private const int MaxInstalledPlaces = 4;
@@ -75,7 +84,10 @@ internal sealed class InstallPlan
     internal ReadOnlyMemory<byte> Fingerprint => _fingerprint;
 
     // Makes the plan, or throws DownloadRefusedException when the manifests must not be written.
-    internal static InstallPlan Create(IReadOnlyList<DepotManifestData> manifests, InstalledFiles? installed)
+    // rootBytes is the length in UTF-8 of the longer of the two roots that the files are created
+    // under, the staging folder and the title's folder; a path that would pass the limit with it is
+    // refused. A caller that writes nothing may pass 0.
+    internal static InstallPlan Create(IReadOnlyList<DepotManifestData> manifests, InstalledFiles? installed, int rootBytes = 0)
     {
         ArgumentNullException.ThrowIfNull(manifests);
 
@@ -84,7 +96,7 @@ internal sealed class InstallPlan
         if (installed is not null)
         {
             oldTable = new PathTable(null);
-            oldFiles = Resolve(installed.Manifests, oldTable, out _);
+            oldFiles = Resolve(installed.Manifests, oldTable, 0, out _);
             foreach (var old in oldFiles)
             {
                 old.Size = ToSize(old.Source.Size);
@@ -95,7 +107,7 @@ internal sealed class InstallPlan
         // The new tree takes the spellings of the installed one, so that a file in another letter
         // case is replaced and not doubled.
         var table = new PathTable(oldTable);
-        var files = Resolve(manifests, table, out var links);
+        var files = Resolve(manifests, table, rootBytes, out var links);
         foreach (var file in files)
         {
             file.Size = ToSize(file.Source.Size);
@@ -199,7 +211,7 @@ internal sealed class InstallPlan
     }
 
     // Checks every path and lets a later depot's file replace an earlier one's. Links are counted.
-    private static List<Resolved> Resolve(IReadOnlyList<DepotManifestData> manifests, PathTable table, out int links)
+    private static List<Resolved> Resolve(IReadOnlyList<DepotManifestData> manifests, PathTable table, int rootBytes, out int links)
     {
         var files = new List<Resolved>();
         links = 0;
@@ -211,6 +223,11 @@ internal sealed class InstallPlan
                 if (!InstallPath.TryParse(entry.Name, out var path))
                 {
                     throw new DownloadRefusedException(DownloadRefusal.UnsafePath);
+                }
+
+                if (rootBytes > 0 && (long)rootBytes + 1 + Encoding.UTF8.GetByteCount(path) > MaxFullPathBytes)
+                {
+                    throw new DownloadRefusedException(DownloadRefusal.PathTooLong);
                 }
 
                 if (entry.IsLink)
@@ -276,13 +293,13 @@ internal sealed class InstallPlan
         foreach (var chunk in chunks)
         {
             var length = chunk.UncompressedLength;
-            if (length > MaxChunkLength)
+            if (length > MaxChunkLength || chunk.CompressedLength > MaxCompressedLength)
             {
                 throw new DownloadRefusedException(DownloadRefusal.ChunkTooLarge);
             }
 
             // expected never passes total, so the subtraction cannot wrap.
-            if (length == 0 || chunk.Offset != expected || length > total - expected)
+            if (length == 0 || chunk.CompressedLength == 0 || chunk.Offset != expected || length > total - expected)
             {
                 throw new DownloadRefusedException(DownloadRefusal.BadChunkLayout);
             }

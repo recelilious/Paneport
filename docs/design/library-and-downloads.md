@@ -164,9 +164,11 @@ A stop between 2 and 3 makes only that chunk be fetched again. A torn or wrong r
 
 ## 9. Paths
 
-A manifest's paths come from outside, so they are checked before anything is created. A path is split at `\` and `/`, and the whole download is refused when a path is empty, starts at a root or a drive, or has a part that is empty, is `.` or `..`, has a control character or one of `<>:"|?*`, ends with a dot or a space, or has more than 255 bytes in UTF-8.
+A manifest's paths come from outside, so they are checked before anything is created. A path is split at `\` and `/`, and the whole download is refused when a path is empty, starts at a root or a drive, or has a part that is empty, is `.` or `..`, has a control character or one of `<>:"|?*`, ends with a dot or a space, or has more than 255 bytes in UTF-8. A path is refused too when it, with the longer of the two roots that its file is created under (the staging folder and the title's folder) and a separator, would have more than 1000 bytes in UTF-8, since iOS opens no path of 1024 bytes or more.
 
 **Letter case.** Windows treats `Data\a.bin` and `data\b.bin` as one folder, and the file system of iOS does not. The first spelling of each folder that the plan meets is used for all. An update first takes the spellings of the installed files. Two files whose paths differ only in case are one file (section 4).
+
+**Unicode form.** APFS keeps names that differ only in Unicode form, such as an accented letter in one character and in two, as one name, and NTFS holds both. The plan folds every name to form C for its table, so two such names are one path like two that differ only in case, and the first spelling is used. A name that cannot be normalized, such as a lone surrogate, is refused.
 
 **Links** are not created, and their number is logged. Windows depots are not expected to have any.
 
@@ -174,7 +176,7 @@ A manifest's paths come from outside, so they are checked before anything is cre
 
 **Verification.** Paneport.Steam decrypts and decompresses a chunk with SteamKit2, which checks its length and Adler-32 checksum. `ChunkVerifier` in Paneport.Core then compares the length and the SHA-1 hash with the manifest's entry (C-0007 section 4). Only a chunk that passes is written.
 
-**Fetching.** Six chunks of one title at a time; a chunk has about 1 MiB, so the buffers stay near 12 MiB. One title downloads at a time.
+**Fetching.** Six chunks of one title at a time. A chunk has about 1 MiB, and each worker holds the content in its compressed, its decrypted and its unpacked form, so the buffers stay near 18 MiB for chunks of that size. The plan refuses a chunk of more than 4 MiB, a compressed length of more than 4 MiB and 64 KiB, and a compressed length of zero for a chunk that is not empty, so that no manifest can ask for more; for chunks at that limit the six workers hold up to about 75 MiB. One title downloads at a time.
 
 | What goes wrong | What happens |
 |---|---|

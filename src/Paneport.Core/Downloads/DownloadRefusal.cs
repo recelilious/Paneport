@@ -20,4 +20,7 @@ public enum DownloadRefusal
 
     /// <summary>A size is more than this device can count.</summary>
     TooLarge,
+
+    /// <summary>A path is too long for the device once the folder of the title is counted.</summary>
+    PathTooLong,
 }

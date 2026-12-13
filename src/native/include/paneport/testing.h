@@ -624,7 +624,7 @@ typedef struct pp_test_region_scan_t {
  * both. It is the check that a session's run repeats every ten seconds, so it logs nothing,
  * allocates nothing and does not read the loader's image list, and a map that changes while it
  * walks gives a count that is right for the instants at which it saw each region. It needs no
- * running host.
+ * running host. Version 1.16 added it.
  *
  * Thread rule: [any]. Memory: none; the caller owns the array.
  *

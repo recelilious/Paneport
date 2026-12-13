@@ -383,6 +383,38 @@ public sealed class GameInputRouterTests
     }
 
     [Fact]
+    public void AKeyboardThatGoesAwayLetsGoOfKeysAndButtonsButNotOfTheGamepads()
+    {
+        _router.IsActive = true;
+        var pad = new object();
+        _router.Connected(pad);
+        _router.Update(pad, s_pressedA);
+        _router.Key(0x10, true);
+        _router.MouseButton(MouseButton.Left, true);
+        _sink.Take();
+
+        _router.ReleaseKeysAndButtons();
+
+        Assert.Equal([InputEvent.Key(0x10, false), InputEvent.MouseButton(MouseButton.Left, false)], _sink.Take());
+    }
+
+    [Fact]
+    public void BlockingIsAnnouncedOncePerChangeAfterTheRelease()
+    {
+        _router.IsActive = true;
+        _router.Key(0x10, true);
+        _sink.Take();
+        var seen = new List<(bool Blocked, int Events)>();
+        _router.IsBlockedChanged += (_, _) => seen.Add((_router.IsBlocked, _sink.Take().Length));
+
+        _router.IsBlocked = true;
+        _router.IsBlocked = true;
+        _router.IsBlocked = false;
+
+        Assert.Equal([(true, 1), (false, 0)], seen);
+    }
+
+    [Fact]
     public void ReleaseAllOfAnIdleRouterSubmitsNothing()
     {
         _router.IsActive = true;

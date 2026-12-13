@@ -68,6 +68,9 @@ public sealed class GameInputRouter : IGameInput
     /// <summary>Raised when <see cref="HasOnScreenGamepad"/> or <see cref="IsOnScreenGamepadVisible"/> changed.</summary>
     public event EventHandler? OnScreenGamepadChanged;
 
+    /// <summary>Raised after <see cref="IsBlocked"/> changed, when the menu opened or closed.</summary>
+    public event EventHandler? IsBlockedChanged;
+
     private enum Source
     {
         None,
@@ -120,6 +123,7 @@ public sealed class GameInputRouter : IGameInput
 
             UpdateAll();
             Finish();
+            IsBlockedChanged?.Invoke(this, EventArgs.Empty);
         }
     }
 
@@ -349,6 +353,13 @@ public sealed class GameInputRouter : IGameInput
             }
         }
 
+        Finish();
+    }
+
+    /// <summary>Releases every key and mouse button that the game holds, for a keyboard or a mouse that went away.</summary>
+    public void ReleaseKeysAndButtons()
+    {
+        ReleaseHeld();
         Finish();
     }
 

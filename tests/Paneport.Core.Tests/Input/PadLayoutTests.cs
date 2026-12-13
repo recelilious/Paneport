@@ -6,13 +6,16 @@ using Xunit;
 
 namespace Paneport.Core.Tests.Input;
 
-// docs/design/input.md section 8: the standard layout on the two screens that the plan names.
+// docs/design/input.md section 8: the standard layout on the two screens that the plan names,
+// one with the safe area of the smallest iPhone, and one that is almost square.
 public sealed class PadLayoutTests
 {
     public static TheoryData<double, double> Screens() => new()
     {
         { 874, 402 },
         { 956, 440 },
+        { 791, 375 },
+        { 1133, 744 },
     };
 
     private static PadLayoutFrame Place(double width, double height) =>
@@ -72,12 +75,13 @@ public sealed class PadLayoutTests
     }
 
     [Fact]
-    public void AWideScreenIsLimitedToTheAspectOf1To1Point6()
+    public void AnAlmostSquareScreenIsLimitedByItsWidth()
     {
-        var frame = new PadLayoutFrame(PadLayout.Standard, 1000, 800, 0, 50, 0, 30);
+        var frame = new PadLayoutFrame(PadLayout.Standard, 980, 800, 0, 50, 0, 30);
 
-        Assert.Equal(625, frame.Unit);
-        Assert.Equal(new PadRect(0, 145, 1000, 625), frame.Frame);
+        Assert.Equal(500, frame.Unit, 9);
+        Assert.Equal(270, frame.Frame.Top, 9);
+        Assert.Equal(980, frame.Frame.Width);
     }
 
     [Theory]
@@ -191,7 +195,7 @@ public sealed class PadLayoutTests
         var frame = Place(874, 402);
 
         Assert.Throws<ArgumentException>(() => frame.Of(new PadElement(
-            "other", PadElementKind.Button, PadButtons.A, PadSide.Left, "?", 0.5, 0.5, 0.1, 0.1, 0.1, 0.1)));
+            "other", PadElementKind.Button, PadButtons.A, PadSide.Left, "?", PadAnchor.Left, 0.5, 0.5, 0.1, 0.1, 0.1, 0.1)));
     }
 
     private static PadElement Find(string id) => PadLayout.Standard.Elements.Single(element => element.Id == id);

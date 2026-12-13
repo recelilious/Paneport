@@ -112,27 +112,28 @@ A session runs one Windows process ([single-process-wine.md](single-process-wine
 
 It is one controller. It takes slot 0 when a game shows and no controller is connected, hides when one connects, and comes back when the last one is gone. The menu can hide it, after which the game sees no controller in slot 0.
 
-**The layout model** (`PadLayout`) is data: elements of the kinds button, trigger, stick and d-pad. All numbers are fractions, so one layout fits every screen:
+**The layout model** (`PadLayout`) is data: elements of the kinds button, trigger, stick and d-pad. All numbers are relative to the screen, so one layout fits every screen:
 
-- The **frame** is the safe area's full width, and its lowest part of height *u* = min(height, width / 1.6). In landscape that is the whole safe area.
-- An element's center is a fraction of the frame's width and of *u*. Its size is a fraction of *u*.
+- The **frame** is the safe area's full width, and its lowest part of height *u* = min(height, width / 1.96). On most iPhones in landscape that is the whole safe area; on a screen that is closer to square the controls get a little smaller and stay at the bottom, where the thumbs are.
+- Every number counts in *u*. An element's x counts from the left edge, from the right edge or from the middle, and its y from the top of the frame. The controls of one thumb so keep their distances on every screen, and nothing overlaps.
 - Each element has a hit area larger than what it draws, at least 44 points. Where two hit areas overlap, the element whose center is nearer, measured in its own size, gets the touch.
 
 **The default layout**, `standard`. Sizes are diameters, or width and height:
 
-| Element | Center (x, y) | Size | Hit size |
-|---|---|---|---|
-| Left stick | 0.10, 0.66 | 0.30 | 0.42 |
-| D-pad | 0.30, 0.80 | 0.28 | 0.32 |
-| Right stick | 0.69, 0.80 | 0.30 | 0.36 |
-| A | 0.88, 0.77 | 0.14 | 0.16 |
-| B | 0.955, 0.62 | 0.14 | 0.16 |
-| X | 0.805, 0.62 | 0.14 | 0.16 |
-| Y | 0.88, 0.47 | 0.14 | 0.16 |
-| LT, LB | 0.06, 0.22 and 0.19, 0.22 | 0.22 x 0.12 | 0.24 x 0.16 |
-| RB, RT | 0.81, 0.22 and 0.94, 0.22 | 0.22 x 0.12 | 0.24 x 0.16 |
-| View, Menu | 0.44, 0.93 and 0.56, 0.93 | 0.10 | 0.14 |
-| L3, R3 | 0.22, 0.48 and 0.72, 0.48 | 0.11 | 0.14 |
+| Element | x counts from | Center (x, y) | Size | Hit size |
+|---|---|---|---|---|
+| Left stick | left | 0.20, 0.66 | 0.30 | 0.42 |
+| D-pad | left | 0.59, 0.80 | 0.28 | 0.32 |
+| Right stick | right | 0.61, 0.80 | 0.30 | 0.36 |
+| A | right | 0.235, 0.77 | 0.14 | 0.16 |
+| B | right | 0.09, 0.62 | 0.14 | 0.16 |
+| X | right | 0.38, 0.62 | 0.14 | 0.16 |
+| Y | right | 0.235, 0.47 | 0.14 | 0.16 |
+| LT, RT | left, right | 0.12, 0.22 | 0.22 x 0.12 | 0.24 x 0.16 |
+| LB, RB | left, right | 0.375, 0.22 | 0.22 x 0.12 | 0.24 x 0.16 |
+| View, Menu | middle | -0.12, 0.93 and 0.12, 0.93 | 0.10 | 0.14 |
+| L3 | left | 0.43, 0.48 | 0.11 | 0.14 |
+| R3 | right | 0.55, 0.48 | 0.11 | 0.14 |
 
 The strip above the triggers stays free for the HUD and the menu button.
 

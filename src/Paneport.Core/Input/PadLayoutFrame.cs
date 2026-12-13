@@ -6,14 +6,15 @@ namespace Paneport.Core.Input;
 /// <summary>
 /// A layout placed on a screen: the frame, and for each control the rectangle that it draws and the
 /// one that takes its touches (docs/design/input.md section 8). The frame is as wide as the safe
-/// area and as tall as <c>min(safe height, safe width / 1.6)</c>, at the bottom of the safe area.
+/// area and as tall as <c>min(safe height, safe width / 1.96)</c>, at the bottom of the safe area.
 /// </summary>
 public sealed class PadLayoutFrame
 {
     /// <summary>The least size, in points, of a rectangle that takes touches.</summary>
     public const double MinimumHitSize = 44;
 
-    private const double WidestAspect = 1.6;
+    // The narrowest frame, in units, in which the standard layout's controls keep clear of each other.
+    private const double NarrowestAspect = 1.96;
 
     private readonly PadElementFrame[] _elements;
 
@@ -38,7 +39,7 @@ public sealed class PadLayoutFrame
         Layout = layout;
         var width = Math.Max(0, viewWidth - insetLeft - insetRight);
         var safeHeight = Math.Max(0, viewHeight - insetTop - insetBottom);
-        Unit = Math.Min(safeHeight, width / WidestAspect);
+        Unit = Math.Min(safeHeight, width / NarrowestAspect);
         var top = viewHeight - insetBottom - Unit;
         Frame = new PadRect(insetLeft, top, width, Unit);
 
@@ -46,7 +47,12 @@ public sealed class PadLayoutFrame
         for (var index = 0; index < _elements.Length; index++)
         {
             var element = layout.Elements[index];
-            var centerX = Frame.Left + (element.CenterX * width);
+            var centerX = element.Anchor switch
+            {
+                PadAnchor.Left => Frame.Left + (element.CenterX * Unit),
+                PadAnchor.Right => Frame.Right - (element.CenterX * Unit),
+                _ => Frame.Left + (width / 2) + (element.CenterX * Unit),
+            };
             var centerY = Frame.Top + (element.CenterY * Unit);
             var drawn = Around(centerX, centerY, element.Width * Unit, element.Height * Unit);
             var hit = Around(
@@ -61,7 +67,7 @@ public sealed class PadLayoutFrame
     /// <summary>Gets the layout.</summary>
     public PadLayout Layout { get; }
 
-    /// <summary>Gets the frame: the area that the layout's fractions refer to.</summary>
+    /// <summary>Gets the frame: the area whose edges and middle the controls count from.</summary>
     public PadRect Frame { get; }
 
     /// <summary>Gets the frame's height, which is the unit of every size.</summary>

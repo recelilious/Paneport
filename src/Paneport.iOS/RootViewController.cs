@@ -3,6 +3,7 @@
 
 using Avalonia;
 using Avalonia.Controls;
+using Foundation;
 using Paneport.Core.Display;
 using Paneport.Core.Logging;
 using Paneport.UI.Views;
@@ -26,6 +27,8 @@ internal sealed class RootViewController : UIViewController
     private RenderLoop? _renderLoop;
     private bool _shellViewFailed;
     private bool _gameShown;
+    private bool _pointerLockWanted;
+    private NSObject? _pointerLockObserver;
 
     public RootViewController(AppComposition composition)
     {
@@ -67,6 +70,13 @@ internal sealed class RootViewController : UIViewController
         }
 
         view.BackgroundColor = UIColor.Black;
+
+        // The pointer lock is a request that iOS may withdraw, and it grants it to an active scene only,
+        // so the controller asks again when the lock state changes and when the scene becomes active
+        // (docs/design/input.md section 7).
+        _pointerLockObserver = NSNotificationCenter.DefaultCenter.AddObserver(UIPointerLockState.DidChangeNotification, OnPointerLockChanged);
+        _composition.Lifecycle.Activated += OnSceneActivated;
+
         GameView.Frame = view.Bounds;
         GameView.AutoresizingMask = UIViewAutoresizing.FlexibleWidth | UIViewAutoresizing.FlexibleHeight;
         view.AddSubview(GameView);
@@ -143,9 +153,27 @@ internal sealed class RootViewController : UIViewController
 
     public override UIRectEdge PreferredScreenEdgesDeferringSystemGestures => _gameShown ? UIRectEdge.All : UIRectEdge.None;
 
+    // A game that shows with a mouse connected wants the pointer locked, so that the mouse turns the
+    // view without reaching an edge; the input layer says when, and not while the menu is open
+    // (docs/design/input.md section 7). iOS grants the lock only to a full-screen scene in front, and
+    // motion reaches the game with or without it.
+    public override bool PrefersPointerLocked => _gameShown && _pointerLockWanted;
+
+    public void SetPointerLockWanted(bool wanted)
+    {
+        if (wanted == _pointerLockWanted)
+        {
+            return;
+        }
+
+        _pointerLockWanted = wanted;
+        SetNeedsUpdateOfPrefersPointerLocked();
+    }
+
     public void SetGameShown(bool shown)
     {
         _gameShown = shown;
+        SetNeedsUpdateOfPrefersPointerLocked();
         UIApplication.SharedApplication.IdleTimerDisabled = shown;
         SetNeedsUpdateOfHomeIndicatorAutoHidden();
         SetNeedsUpdateOfScreenEdgesDeferringSystemGestures();
@@ -176,6 +204,34 @@ internal sealed class RootViewController : UIViewController
 
         _screen.Overlay = null;
         GameView.Hidden = true;
+    }
+
+    protected override void Dispose(bool disposing)
+    {
+        if (disposing)
+        {
+            if (_pointerLockObserver is { } observer)
+            {
+                NSNotificationCenter.DefaultCenter.RemoveObserver(observer);
+                _pointerLockObserver = null;
+            }
+
+            _composition.Lifecycle.Activated -= OnSceneActivated;
+        }
+
+        base.Dispose(disposing);
+    }
+
+    private void OnPointerLockChanged(NSNotification notification) => AskForPointerLock();
+
+    private void OnSceneActivated(object? sender, EventArgs e) => AskForPointerLock();
+
+    private void AskForPointerLock()
+    {
+        if (_gameShown && _pointerLockWanted && !IsReplaced)
+        {
+            SetNeedsUpdateOfPrefersPointerLocked();
+        }
     }
 
     private void MarkReplaced()

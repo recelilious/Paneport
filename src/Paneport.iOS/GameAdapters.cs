@@ -3,6 +3,7 @@
 
 using Foundation;
 using Paneport.Core.Hosting;
+using Paneport.Core.Input;
 using Paneport.Core.Library;
 using Paneport.Core.Logging;
 using Paneport.Core.Sessions;
@@ -105,41 +106,80 @@ internal sealed class DeviceGameSession : IGameSession
     });
 }
 
-// The screen of a running game: the overlay with the menu and the HUD over the game view, whose
-// layer goes to the host for the session (GameDisplay).
+// The screen of a running game: the overlay with the menu, the HUD and the on-screen controls over the
+// game view, whose layer goes to the host for the session (GameDisplay), and the input that the game
+// gets while it shows (DeviceGameInput).
 internal sealed class DeviceGameScreen : IGameScreen
 {
+    private readonly Func<RootViewController?> _root;
     private readonly GameDisplay _display;
     private readonly Func<GameOverlayViewModel> _overlay;
+    private readonly DeviceGameInput _input;
+    private RootViewController? _shownOn;
     private GameOverlayViewModel? _viewModel;
+    private GameOverlayView? _overlayView;
 
-    public DeviceGameScreen(Func<RootViewController?> root, Func<GameOverlayViewModel> overlay, ILog log)
+    public DeviceGameScreen(Func<RootViewController?> root, Func<GameOverlayViewModel> overlay, DeviceGameInput input, ILog log)
     {
+        _root = root;
         _display = new GameDisplay(root, log);
         _overlay = overlay;
+        _input = input;
     }
 
-    public Task ShowAsync()
+    // The touch mode comes from the settings file, which is read before anything on screen changes. A
+    // failure after that undoes what was done, so that Hide has nothing left to reverse.
+    public async Task ShowAsync()
     {
-        _viewModel = _overlay();
+        var mode = await _input.LoadModeAsync();
         try
         {
-            _display.Show(new GameOverlayView { DataContext = _viewModel });
+            Show(mode);
         }
-        catch
+        catch (Exception)
         {
             Hide();
             throw;
         }
-
-        return Task.CompletedTask;
     }
 
+    private void Show(TouchMouseMode mode)
+    {
+        var root = _root() ?? throw new InvalidOperationException("There is no screen to show the game on.");
+        _viewModel = _overlay();
+        var overlayView = new GameOverlayView { DataContext = _viewModel, SafeArea = root.SafeAreaInsets };
+        _display.Show(overlayView);
+        _overlayView = overlayView;
+        _shownOn = root;
+        root.SafeAreaChanged += OnSafeAreaChanged;
+
+        // The game has its picture and its display; now it may have input.
+        _input.Start(root, mode);
+    }
+
+    // The input ends first, so that nothing that is held stays held, and then the display.
     public void Hide()
     {
+        _input.Stop();
+        if (_shownOn is { } root)
+        {
+            _shownOn = null;
+            root.SafeAreaChanged -= OnSafeAreaChanged;
+        }
+
         _display.Hide();
         _viewModel?.Dispose();
         _viewModel = null;
+        _overlayView = null;
+    }
+
+    // The overlay keeps its controls out of the safe area, which a rotation changes.
+    private void OnSafeAreaChanged(object? sender, EventArgs e)
+    {
+        if (_shownOn is { } root && _overlayView is { } overlayView)
+        {
+            overlayView.SafeArea = root.SafeAreaInsets;
+        }
     }
 }
 

@@ -31,6 +31,11 @@ internal sealed class TouchReporter
         }
     }
 
+    // True while a mouse is connected and a game takes the touches: iOS then also makes touches of the mouse
+    // itself (UITouchType.IndirectPointer), which GCMouse reports a second time, so they are dropped
+    // (docs/design/input.md section 7). The gate page leaves it false and keeps every touch.
+    public bool DropsIndirectPointer { get; set; }
+
     // Reports the touches of one UIKit event. The positions are in the reference view's
     // coordinates, which is the root view that both views fill.
     public void Report(
@@ -48,6 +53,11 @@ internal sealed class TouchReporter
 
         foreach (var touch in touches.ToArray<UITouch>())
         {
+            if (DropsIndirectPointer && touch.Type == UITouchType.IndirectPointer)
+            {
+                continue;
+            }
+
             IntPtr key = touch.Handle;
             var uiPhase = touch.Phase;
             long id;

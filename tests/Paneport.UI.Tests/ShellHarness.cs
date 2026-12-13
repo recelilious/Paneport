@@ -82,6 +82,13 @@ internal sealed class ShellHarness : IDisposable
         Click(NavigationButtons().Single(button => Equals(button.Content, section.ToString())));
     }
 
+    // Runs what the Steam pages' fake dispatcher queued, as the UI thread would, then settles.
+    public void Flush()
+    {
+        Fakes.Dispatcher.RunPending();
+        Settle();
+    }
+
     // Runs what the dispatcher has queued and lays out the window, so that the view matches the
     // view models.
     public void Settle()

@@ -4,6 +4,7 @@
 using System.Collections.Specialized;
 using Paneport.Core.Library;
 using Paneport.Core.ViewModels;
+using Paneport.Tests.Fakes;
 using Xunit;
 
 namespace Paneport.Core.Tests.SteamLibraryPages;
@@ -12,7 +13,7 @@ namespace Paneport.Core.Tests.SteamLibraryPages;
 // reason, the warning when iOS gave no background time, and rows that change in place.
 public sealed class DownloadsViewModelTests
 {
-    private const uint Id = SteamPageFixture.FirstId;
+    private const uint Id = SteamSamples.FirstId;
 
     private static async Task<(SteamPageFixture Fixture, DownloadsViewModel Page)> OpenAsync(
         SteamLibraryState state)
@@ -23,7 +24,7 @@ public sealed class DownloadsViewModelTests
         return (fixture, page);
     }
 
-    private static SteamLibraryState With(params SteamDownload[] downloads) => SteamPageFixture.State([], downloads);
+    private static SteamLibraryState With(params SteamDownload[] downloads) => SteamSamples.State([], downloads);
 
     [Fact]
     public async Task NoDownloadsGiveAnEmptyText()
@@ -38,7 +39,7 @@ public sealed class DownloadsViewModelTests
     [Fact]
     public async Task AnActiveDownloadShowsItsProgressAndSpeed()
     {
-        var download = SteamPageFixture.Download(Id, "Lantern Test App", InstallStatus.Downloading) with { WrittenBytes = 3_200_000_000 };
+        var download = SteamSamples.Download(Id, "Lantern Test App", InstallStatus.Downloading) with { WrittenBytes = 3_200_000_000 };
         var (_, page) = await OpenAsync(With(download));
 
         var row = Assert.Single(page.Downloads);
@@ -54,7 +55,7 @@ public sealed class DownloadsViewModelTests
     [Fact]
     public async Task AnUpdateIsLabelled()
     {
-        var download = SteamPageFixture.Download(Id, "Lantern Test App", InstallStatus.Downloading) with { IsUpdate = true };
+        var download = SteamSamples.Download(Id, "Lantern Test App", InstallStatus.Downloading) with { IsUpdate = true };
         var (_, page) = await OpenAsync(With(download));
 
         Assert.Equal("Update", Assert.Single(page.Downloads).KindText);
@@ -64,9 +65,9 @@ public sealed class DownloadsViewModelTests
     public async Task OnlyAQueuedDownloadBehindAnotherCanBeMovedToTheFront()
     {
         var (fixture, page) = await OpenAsync(With(
-            SteamPageFixture.Download(Id, "Lantern Test App", InstallStatus.Downloading),
-            SteamPageFixture.Download(Id + 1, "Harbor Test App", InstallStatus.Queued, 0),
-            SteamPageFixture.Download(Id + 2, "Quill Test App", InstallStatus.Queued, 0)));
+            SteamSamples.Download(Id, "Lantern Test App", InstallStatus.Downloading),
+            SteamSamples.Download(Id + 1, "Harbor Test App", InstallStatus.Queued, 0),
+            SteamSamples.Download(Id + 2, "Quill Test App", InstallStatus.Queued, 0)));
 
         Assert.Equal([false, false, true], page.Downloads.Select(row => row.CanMoveToFront));
         Assert.All(page.Downloads, row => Assert.True(row.CanPause));
@@ -79,8 +80,8 @@ public sealed class DownloadsViewModelTests
     [Fact]
     public async Task APausedDownloadResumesAndAFailedOneShowsItsText()
     {
-        var failed = SteamPageFixture.Download(Id + 1, "Harbor Test App", InstallStatus.Failed, 0.2) with { Note = "Steam's servers sent damaged data." };
-        var (fixture, page) = await OpenAsync(With(SteamPageFixture.Download(Id, "Lantern Test App", InstallStatus.Paused, 0.4), failed));
+        var failed = SteamSamples.Download(Id + 1, "Harbor Test App", InstallStatus.Failed, 0.2) with { Note = "Steam's servers sent damaged data." };
+        var (fixture, page) = await OpenAsync(With(SteamSamples.Download(Id, "Lantern Test App", InstallStatus.Paused, 0.4), failed));
 
         Assert.All(page.Downloads, row => Assert.True(row.CanResume));
         Assert.Equal("Steam's servers sent damaged data.", page.Downloads[1].FailureText);
@@ -95,7 +96,7 @@ public sealed class DownloadsViewModelTests
     [Fact]
     public async Task ARefusedResumeShowsWhyOnItsRow()
     {
-        var (fixture, page) = await OpenAsync(With(SteamPageFixture.Download(Id, "Lantern Test App", InstallStatus.Paused, 0.4)));
+        var (fixture, page) = await OpenAsync(With(SteamSamples.Download(Id, "Lantern Test App", InstallStatus.Paused, 0.4)));
         fixture.Library.InstallAnswer = InstallAnswer.Refused("There is not enough space.") with { SpaceNeeded = 14_400_000_000, SpaceFree = 9_100_000_000 };
 
         await page.Downloads[0].ResumeCommand.ExecuteAsync(null);
@@ -106,7 +107,7 @@ public sealed class DownloadsViewModelTests
     [Fact]
     public async Task ADownloadThatFinishesShowsCheckingTheFilesAndOffersNothing()
     {
-        var download = SteamPageFixture.Download(Id, "Lantern Test App", InstallStatus.Downloading, 1) with { IsFinishing = true };
+        var download = SteamSamples.Download(Id, "Lantern Test App", InstallStatus.Downloading, 1) with { IsFinishing = true };
         var (_, page) = await OpenAsync(With(download));
 
         var row = Assert.Single(page.Downloads);
@@ -117,7 +118,7 @@ public sealed class DownloadsViewModelTests
     [Fact]
     public async Task ANoteOfAnActiveDownloadIsShown()
     {
-        var download = SteamPageFixture.Download(Id, "Lantern Test App", InstallStatus.Downloading) with { Note = "Waiting for Steam" };
+        var download = SteamSamples.Download(Id, "Lantern Test App", InstallStatus.Downloading) with { Note = "Waiting for Steam" };
         var (_, page) = await OpenAsync(With(download));
 
         Assert.Equal("Waiting for Steam", Assert.Single(page.Downloads).NoteText);
@@ -126,7 +127,7 @@ public sealed class DownloadsViewModelTests
     [Fact]
     public async Task CancelAsksFirstWhenSomethingWasWrittenAndDeletesAfterTheAnswer()
     {
-        var (fixture, page) = await OpenAsync(With(SteamPageFixture.Download(Id, "Lantern Test App", InstallStatus.Paused, 0.4)));
+        var (fixture, page) = await OpenAsync(With(SteamSamples.Download(Id, "Lantern Test App", InstallStatus.Paused, 0.4)));
         var row = page.Downloads[0];
 
         await row.CancelCommand.ExecuteAsync(null);
@@ -149,7 +150,7 @@ public sealed class DownloadsViewModelTests
     [Fact]
     public async Task TheHoldReasonAndTheBackgroundWarningAreShownWhenTheyApply()
     {
-        var (fixture, page) = await OpenAsync(With(SteamPageFixture.Download(Id, "Lantern Test App", InstallStatus.Paused, 0.4)) with
+        var (fixture, page) = await OpenAsync(With(SteamSamples.Download(Id, "Lantern Test App", InstallStatus.Paused, 0.4)) with
         {
             HoldReason = "A game is running.",
             RunsInBackground = false,
@@ -169,12 +170,12 @@ public sealed class DownloadsViewModelTests
     [Fact]
     public async Task ARowKeepsItsObjectWhileTheProgressMovesAndTheListDoesNotChange()
     {
-        var (fixture, page) = await OpenAsync(With(SteamPageFixture.Download(Id, "Lantern Test App", InstallStatus.Downloading, 0.1)));
+        var (fixture, page) = await OpenAsync(With(SteamSamples.Download(Id, "Lantern Test App", InstallStatus.Downloading, 0.1)));
         var row = page.Downloads[0];
         var changes = new List<NotifyCollectionChangedEventArgs>();
         page.Downloads.CollectionChanged += (_, change) => changes.Add(change);
 
-        fixture.Publish(With(SteamPageFixture.Download(Id, "Lantern Test App", InstallStatus.Downloading, 0.6)));
+        fixture.Publish(With(SteamSamples.Download(Id, "Lantern Test App", InstallStatus.Downloading, 0.6)));
 
         Assert.Empty(changes);
         Assert.Same(row, page.Downloads[0]);
@@ -185,11 +186,11 @@ public sealed class DownloadsViewModelTests
     public async Task RowsFollowTheOrderAndAFinishedDownloadLeaves()
     {
         var (fixture, page) = await OpenAsync(With(
-            SteamPageFixture.Download(Id, "Lantern Test App", InstallStatus.Downloading),
-            SteamPageFixture.Download(Id + 1, "Harbor Test App", InstallStatus.Queued, 0)));
+            SteamSamples.Download(Id, "Lantern Test App", InstallStatus.Downloading),
+            SteamSamples.Download(Id + 1, "Harbor Test App", InstallStatus.Queued, 0)));
         var harbor = page.Downloads[1];
 
-        fixture.Publish(With(SteamPageFixture.Download(Id + 1, "Harbor Test App", InstallStatus.Downloading, 0.1)));
+        fixture.Publish(With(SteamSamples.Download(Id + 1, "Harbor Test App", InstallStatus.Downloading, 0.1)));
 
         Assert.Same(harbor, Assert.Single(page.Downloads));
 
@@ -202,7 +203,7 @@ public sealed class DownloadsViewModelTests
     [Fact]
     public async Task TappingTheNameOpensTheTitle()
     {
-        var (fixture, page) = await OpenAsync(With(SteamPageFixture.Download(Id, "Lantern Test App", InstallStatus.Downloading)));
+        var (fixture, page) = await OpenAsync(With(SteamSamples.Download(Id, "Lantern Test App", InstallStatus.Downloading)));
 
         await page.Downloads[0].OpenTitleCommand.ExecuteAsync(null);
 
@@ -213,7 +214,7 @@ public sealed class DownloadsViewModelTests
     [Fact]
     public async Task AnActionThatThrowsNeverReachesThePage()
     {
-        var (fixture, page) = await OpenAsync(With(SteamPageFixture.Download(Id, "Lantern Test App", InstallStatus.Downloading)));
+        var (fixture, page) = await OpenAsync(With(SteamSamples.Download(Id, "Lantern Test App", InstallStatus.Downloading)));
         fixture.Library.Failure = new InvalidOperationException("detail that must not show");
 
         await page.Downloads[0].PauseCommand.ExecuteAsync(null);
@@ -231,7 +232,7 @@ public sealed class DownloadsViewModelTests
 
         page.NotifyHidden();
         Assert.Equal(0, fixture.Library.Listeners);
-        fixture.Publish(With(SteamPageFixture.Download(Id, "Lantern Test App", InstallStatus.Downloading)));
+        fixture.Publish(With(SteamSamples.Download(Id, "Lantern Test App", InstallStatus.Downloading)));
         Assert.Empty(page.Downloads);
 
         page.NotifyShown();

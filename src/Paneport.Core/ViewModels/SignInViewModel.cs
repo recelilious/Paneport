@@ -30,8 +30,11 @@ public sealed partial class SignInViewModel : PageViewModel
     /// <summary>The sentence that tells where the password goes.</summary>
     public const string PasswordNote = "Your password goes only to Steam. Paneport does not keep it.";
 
+    /// <summary>What the page says while it waits for the approval in the Steam mobile app.</summary>
+    public const string ApprovalNote = "Open the Steam app on this phone and approve the sign-in there. Paneport goes on by itself.";
+
     /// <summary>What the page says next to the QR code.</summary>
-    public const string QrNote =
+    public const string QrNoteText =
         "Open the Steam app on another device and scan this code with it. Use this only when you have a second device. The Steam app on this phone cannot scan it.";
 
     private readonly ISteamService _steam;
@@ -54,6 +57,15 @@ public sealed partial class SignInViewModel : PageViewModel
         _dispatcher = dispatcher;
         _navigator = navigator;
     }
+
+    /// <summary>Gets the sentence that tells where the password goes.</summary>
+    public string PasswordText { get; } = PasswordNote;
+
+    /// <summary>Gets what the page says while it waits for the approval.</summary>
+    public string ApprovalText { get; } = ApprovalNote;
+
+    /// <summary>Gets what the page says next to the QR code.</summary>
+    public string QrNote { get; } = QrNoteText;
 
     /// <inheritdoc/>
     public override string Header => "Sign in to Steam";

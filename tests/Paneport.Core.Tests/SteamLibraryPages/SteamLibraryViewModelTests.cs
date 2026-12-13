@@ -15,9 +15,9 @@ namespace Paneport.Core.Tests.SteamLibraryPages;
 // place.
 public sealed class SteamLibraryViewModelTests
 {
-    private static readonly SteamTitle s_lantern = SteamPageFixture.Owned(SteamPageFixture.FirstId, "Lantern Test App");
-    private static readonly SteamTitle s_orchard = SteamPageFixture.Owned(SteamPageFixture.FirstId + 1, "orchard Test App");
-    private static readonly SteamTitle s_tool = SteamPageFixture.Owned(SteamPageFixture.FirstId + 2, "Mapping Test Tool", "tool");
+    private static readonly SteamTitle s_lantern = SteamSamples.Owned(SteamSamples.FirstId, "Lantern Test App");
+    private static readonly SteamTitle s_orchard = SteamSamples.Owned(SteamSamples.FirstId + 1, "orchard Test App");
+    private static readonly SteamTitle s_tool = SteamSamples.Owned(SteamSamples.FirstId + 2, "Mapping Test Tool", "tool");
 
     [Fact]
     public async Task SignedOutTheLineOffersTheSignIn()
@@ -71,14 +71,14 @@ public sealed class SteamLibraryViewModelTests
     {
         var fixture = new SteamPageFixture();
         fixture.SignedIn();
-        fixture.Library.Publish(SteamPageFixture.State([s_lantern]));
+        fixture.Library.Publish(SteamSamples.State([s_lantern]));
         var page = await fixture.ShowAsync(fixture.NewLibraryPage());
 
         Assert.Equal("Updated 5 minutes ago", page.SteamLine);
         Assert.True(page.CanRefresh);
 
         fixture.Time.Advance(TimeSpan.FromHours(3));
-        fixture.Publish(SteamPageFixture.State([s_lantern]));
+        fixture.Publish(SteamSamples.State([s_lantern]));
 
         Assert.Equal("Updated 3 hours ago", page.SteamLine);
     }
@@ -139,9 +139,9 @@ public sealed class SteamLibraryViewModelTests
     {
         var fixture = new SteamPageFixture();
         var downloads = Enumerable.Range(0, count)
-            .Select(index => SteamPageFixture.Download(SteamPageFixture.FirstId + (uint)index, "Lantern Test App", status, 0.42))
+            .Select(index => SteamSamples.Download(SteamSamples.FirstId + (uint)index, "Lantern Test App", status, 0.42))
             .ToArray();
-        fixture.Library.Publish(SteamPageFixture.State([s_lantern], downloads));
+        fixture.Library.Publish(SteamSamples.State([s_lantern], downloads));
         var page = await fixture.ShowAsync(fixture.NewLibraryPage());
 
         Assert.True(page.HasDownloads);
@@ -163,10 +163,10 @@ public sealed class SteamLibraryViewModelTests
     public async Task GamesShowsGamesAndUnknownTypesAndEverythingAlsoShowsTools()
     {
         var fixture = new SteamPageFixture();
-        var unknown = SteamPageFixture.Owned(SteamPageFixture.FirstId + 3, "Zephyr Test App", "somethingnew");
-        var demo = SteamPageFixture.Owned(SteamPageFixture.FirstId + 4, "Beacon Test Demo", "demo");
-        var withoutType = SteamPageFixture.Owned(SteamPageFixture.FirstId + 5, "Quill Test App", string.Empty);
-        fixture.Library.Publish(SteamPageFixture.State([s_lantern, s_tool, unknown, demo, withoutType]));
+        var unknown = SteamSamples.Owned(SteamSamples.FirstId + 3, "Zephyr Test App", "somethingnew");
+        var demo = SteamSamples.Owned(SteamSamples.FirstId + 4, "Beacon Test Demo", "demo");
+        var withoutType = SteamSamples.Owned(SteamSamples.FirstId + 5, "Quill Test App", string.Empty);
+        fixture.Library.Publish(SteamSamples.State([s_lantern, s_tool, unknown, demo, withoutType]));
         var page = await fixture.ShowAsync(fixture.NewLibraryPage());
 
         Assert.Equal(LibraryFilter.Games, page.Filter);
@@ -185,8 +185,8 @@ public sealed class SteamLibraryViewModelTests
     public async Task InstalledShowsTheInstalledTitlesAndTheImportedOnes()
     {
         var fixture = new SteamPageFixture();
-        var installed = SteamPageFixture.Installed(SteamPageFixture.FirstId + 6, "Harbor Test App");
-        fixture.Library.Publish(SteamPageFixture.State([s_lantern, installed]));
+        var installed = SteamSamples.Installed(SteamSamples.FirstId + 6, "Harbor Test App");
+        fixture.Library.Publish(SteamSamples.State([s_lantern, installed]));
         var page = await fixture.ShowAsync(fixture.NewLibraryPage());
 
         page.ChooseFilterCommand.Execute(page.Filters.Single(option => option.Filter == LibraryFilter.Installed));
@@ -200,7 +200,7 @@ public sealed class SteamLibraryViewModelTests
     public async Task TheSearchKeepsTheTitlesWhoseNamesHoldTheTextWhateverItsCase()
     {
         var fixture = new SteamPageFixture();
-        fixture.Library.Publish(SteamPageFixture.State([s_lantern, s_orchard]));
+        fixture.Library.Publish(SteamSamples.State([s_lantern, s_orchard]));
         var page = await fixture.ShowAsync(fixture.NewLibraryPage());
 
         page.SearchText = "ORCHARD";
@@ -212,7 +212,7 @@ public sealed class SteamLibraryViewModelTests
     public async Task ImportedAndSteamTitlesAreListedTogetherByName()
     {
         var fixture = new SteamPageFixture();
-        fixture.Library.Publish(SteamPageFixture.State([s_orchard, s_lantern]));
+        fixture.Library.Publish(SteamSamples.State([s_orchard, s_lantern]));
         var page = await fixture.ShowAsync(fixture.NewLibraryPage());
 
         var expected = new[] { TestTitles.Local.Name, s_lantern.Name, s_orchard.Name }.Order(StringComparer.OrdinalIgnoreCase);
@@ -239,7 +239,7 @@ public sealed class SteamLibraryViewModelTests
 
         Assert.Equal("Your library is empty. Sign in to Steam to see your games.", page.EmptyText);
 
-        fixture.Publish(SteamPageFixture.State([s_lantern]));
+        fixture.Publish(SteamSamples.State([s_lantern]));
         page.SearchText = "nothing like it";
 
         Assert.Equal("No title matches. Change the search or the choice above.", page.EmptyText);
@@ -253,7 +253,7 @@ public sealed class SteamLibraryViewModelTests
     public async Task OpeningASteamTitleShowsItsSteamPage()
     {
         var fixture = new SteamPageFixture();
-        fixture.Library.Publish(SteamPageFixture.State([s_lantern]));
+        fixture.Library.Publish(SteamSamples.State([s_lantern]));
         var page = await fixture.ShowAsync(fixture.NewLibraryPage());
 
         await page.OpenTitleCommand.ExecuteAsync(page.Titles.Single(title => title.Name == s_lantern.Name));
@@ -277,7 +277,7 @@ public sealed class SteamLibraryViewModelTests
     public async Task ProgressChangesTheTextOfOneRowAndNothingOfTheList()
     {
         var fixture = new SteamPageFixture();
-        fixture.Library.Publish(SteamPageFixture.State([s_lantern, s_orchard]));
+        fixture.Library.Publish(SteamSamples.State([s_lantern, s_orchard]));
         var page = await fixture.ShowAsync(fixture.NewLibraryPage());
         var row = page.Titles.Single(title => title.Name == s_lantern.Name);
         var before = page.Titles.ToList();
@@ -286,7 +286,7 @@ public sealed class SteamLibraryViewModelTests
         var shown = new List<string>();
         row.PropertyChanged += (_, change) => shown.Add(change.PropertyName ?? string.Empty);
 
-        fixture.Publish(SteamPageFixture.State([SteamPageFixture.WithState(s_lantern, InstallState.Downloading(0.42)), s_orchard]));
+        fixture.Publish(SteamSamples.State([SteamSamples.WithState(s_lantern, InstallState.Downloading(0.42)), s_orchard]));
 
         Assert.Empty(changes);
         Assert.Equal(before, page.Titles);
@@ -300,9 +300,9 @@ public sealed class SteamLibraryViewModelTests
     {
         var fixture = new SteamPageFixture();
         var titles = Enumerable.Range(0, 5_000)
-            .Select(index => SteamPageFixture.Owned(SteamPageFixture.FirstId + (uint)index, $"Test App {index:D4}"))
+            .Select(index => SteamSamples.Owned(SteamSamples.FirstId + (uint)index, $"Test App {index:D4}"))
             .ToArray();
-        fixture.Library.Publish(SteamPageFixture.State(titles));
+        fixture.Library.Publish(SteamSamples.State(titles));
         var page = await fixture.ShowAsync(fixture.NewLibraryPage());
         Assert.Equal(5_001, page.Titles.Count);
         var changes = 0;
@@ -310,8 +310,8 @@ public sealed class SteamLibraryViewModelTests
 
         for (var step = 1; step <= 20; step++)
         {
-            titles[2_500] = SteamPageFixture.WithState(titles[2_500], InstallState.Downloading(step / 20.0));
-            fixture.Publish(SteamPageFixture.State(titles));
+            titles[2_500] = SteamSamples.WithState(titles[2_500], InstallState.Downloading(step / 20.0));
+            fixture.Publish(SteamSamples.State(titles));
         }
 
         Assert.Equal(0, changes);
@@ -322,13 +322,13 @@ public sealed class SteamLibraryViewModelTests
     public async Task ANewTitleIsInsertedWhereItBelongsAndTheOthersStayInPlace()
     {
         var fixture = new SteamPageFixture();
-        fixture.Library.Publish(SteamPageFixture.State([s_lantern, s_orchard]));
+        fixture.Library.Publish(SteamSamples.State([s_lantern, s_orchard]));
         var page = await fixture.ShowAsync(fixture.NewLibraryPage());
         var rows = page.Titles.ToList();
         var changes = new List<NotifyCollectionChangedEventArgs>();
         page.Titles.CollectionChanged += (_, change) => changes.Add(change);
 
-        fixture.Publish(SteamPageFixture.State([s_lantern, s_orchard, SteamPageFixture.Owned(SteamPageFixture.FirstId + 9, "Mango Test App")]));
+        fixture.Publish(SteamSamples.State([s_lantern, s_orchard, SteamSamples.Owned(SteamSamples.FirstId + 9, "Mango Test App")]));
 
         var change = Assert.Single(changes);
         Assert.Equal(NotifyCollectionChangedAction.Add, change.Action);
@@ -342,10 +342,10 @@ public sealed class SteamLibraryViewModelTests
     public async Task ARemovedTitleLeavesOneRowAndARenamedOneMoves()
     {
         var fixture = new SteamPageFixture();
-        fixture.Library.Publish(SteamPageFixture.State([s_lantern, s_orchard]));
+        fixture.Library.Publish(SteamSamples.State([s_lantern, s_orchard]));
         var page = await fixture.ShowAsync(fixture.NewLibraryPage());
 
-        fixture.Publish(SteamPageFixture.State([s_lantern with { Name = "Zebra Test App" }]));
+        fixture.Publish(SteamSamples.State([s_lantern with { Name = "Zebra Test App" }]));
 
         Assert.Equal(["Local Sample", "Zebra Test App"], page.Titles.Select(title => title.Name));
     }
@@ -354,13 +354,13 @@ public sealed class SteamLibraryViewModelTests
     public async Task APageThatIsNotShownFollowsNothingAndReadsAfreshWhenShownAgain()
     {
         var fixture = new SteamPageFixture();
-        fixture.Library.Publish(SteamPageFixture.State([s_lantern]));
+        fixture.Library.Publish(SteamSamples.State([s_lantern]));
         var page = await fixture.ShowAsync(fixture.NewLibraryPage());
         Assert.Equal(1, fixture.Library.Listeners);
 
         page.NotifyHidden();
         Assert.Equal(0, fixture.Library.Listeners);
-        fixture.Library.Publish(SteamPageFixture.State([s_lantern, s_orchard]));
+        fixture.Library.Publish(SteamSamples.State([s_lantern, s_orchard]));
         fixture.Dispatcher.RunPending();
 
         Assert.DoesNotContain(page.Titles, title => title.Name == s_orchard.Name);
@@ -379,7 +379,7 @@ public sealed class SteamLibraryViewModelTests
 
         for (var step = 0; step < 50; step++)
         {
-            fixture.Library.Publish(SteamPageFixture.State([s_lantern]));
+            fixture.Library.Publish(SteamSamples.State([s_lantern]));
         }
 
         Assert.Equal(1, fixture.Dispatcher.Pending);

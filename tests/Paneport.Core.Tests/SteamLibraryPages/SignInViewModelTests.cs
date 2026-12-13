@@ -3,6 +3,7 @@
 
 using Paneport.Core.Steam;
 using Paneport.Core.ViewModels;
+using Paneport.Tests.Fakes;
 using Xunit;
 
 namespace Paneport.Core.Tests.SteamLibraryPages;
@@ -152,7 +153,7 @@ public sealed class SignInViewModelTests
         fixture.Dispatcher.RunPending();
 
         Assert.Equal("challenge-two", page.QrChallenge);
-        Assert.Contains("only when you have a second device", SignInViewModel.QrNote, StringComparison.Ordinal);
+        Assert.Contains("only when you have a second device", SignInViewModel.QrNoteText, StringComparison.Ordinal);
     }
 
     [Fact]

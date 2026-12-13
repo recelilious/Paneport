@@ -34,6 +34,15 @@ SPDX-License-Identifier: MIT
     <DataTemplate DataType="vm:JitSetupViewModel">
       <views:JitSetupPage />
     </DataTemplate>
+    <DataTemplate DataType="vm:SteamTitleDetailsViewModel">
+      <views:SteamTitleDetailsPage />
+    </DataTemplate>
+    <DataTemplate DataType="vm:DownloadsViewModel">
+      <views:DownloadsPage />
+    </DataTemplate>
+    <DataTemplate DataType="vm:SignInViewModel">
+      <views:SignInPage />
+    </DataTemplate>
   </Application.DataTemplates>
 
   <Application.Styles>
@@ -86,9 +95,13 @@ SPDX-License-Identifier: MIT
       <Setter Property="FontWeight" Value="SemiBold" />
     </Style>
 
+    <!--
+    The theme's own error color: the red that was fixed here for the light theme, and a lighter one for
+    the dark theme, where the fixed red had a contrast of 3.7 to 1.
+    -->
     <Style Selector="TextBlock.error">
       <Setter Property="Margin" Value="16,0,16,8" />
-      <Setter Property="Foreground" Value="#C42B1C" />
+      <Setter Property="Foreground" Value="{DynamicResource SystemControlErrorTextForegroundBrush}" />
     </Style>
 
     <!-- Secondary text works in light and dark themes alike by fading the theme's own color. -->
@@ -110,6 +123,37 @@ SPDX-License-Identifier: MIT
       <Setter Property="HorizontalContentAlignment" Value="Stretch" />
       <Setter Property="Padding" Value="12" />
     </Style>
+    <!-- The main actions of the Steam pages are at least 44 points high, which a finger needs. -->
+    <Style Selector="Button.touch">
+      <Setter Property="MinHeight" Value="44" />
+      <Setter Property="Margin" Value="0,0,12,8" />
+      <Setter Property="Padding" Value="16,8" />
+    </Style>
+    <Style Selector="Button.wide">
+      <Setter Property="HorizontalAlignment" Value="Stretch" />
+      <Setter Property="HorizontalContentAlignment" Value="Left" />
+      <Setter Property="Margin" Value="0,0,0,8" />
+    </Style>
+    <!-- A name that opens its title: no frame, still 44 points high. -->
+    <Style Selector="Button.plain">
+      <Setter Property="Background" Value="Transparent" />
+      <Setter Property="HorizontalAlignment" Value="Left" />
+      <Setter Property="HorizontalContentAlignment" Value="Left" />
+      <Setter Property="MinHeight" Value="44" />
+      <Setter Property="Padding" Value="0" />
+    </Style>
+    <!-- A row of the virtualized Library list has no panel spacing, so each row keeps its own gap. -->
+    <Style Selector="ItemsControl.virtualized Button.title">
+      <Setter Property="Margin" Value="0,0,0,8" />
+    </Style>
+    <!-- One download of the Downloads page. -->
+    <Style Selector="Border.card">
+      <Setter Property="BorderBrush" Value="#40808080" />
+      <Setter Property="BorderThickness" Value="1" />
+      <Setter Property="CornerRadius" Value="6" />
+      <Setter Property="Padding" Value="12" />
+    </Style>
+
     <Style Selector="Border.chip">
       <Setter Property="BorderBrush" Value="#80808080" />
       <Setter Property="BorderThickness" Value="1" />
@@ -147,7 +191,7 @@ SPDX-License-Identifier: MIT
       <Setter Property="FontSize" Value="12" />
     </Style>
     <Style Selector="TextBlock.warning">
-      <Setter Property="Foreground" Value="#C42B1C" />
+      <Setter Property="Foreground" Value="{DynamicResource SystemControlErrorTextForegroundBrush}" />
       <Setter Property="FontWeight" Value="SemiBold" />
     </Style>
   </Application.Styles>

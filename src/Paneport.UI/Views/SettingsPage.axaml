@@ -68,6 +68,23 @@ SPDX-License-Identifier: MIT
       <StackPanel Spacing="6">
         <TextBlock Classes="section" Text="Steam account" />
         <TextBlock x:Name="SteamAccount" Text="{Binding SteamAccountText}" />
+        <StackPanel x:Name="SteamActions" Spacing="6" IsVisible="{Binding HasSteamLibrary}">
+          <WrapPanel IsVisible="{Binding !IsSignedIn}">
+            <Button x:Name="SignInToSteam" Classes="touch" Content="Sign in to Steam" Command="{Binding SignInToSteamCommand}" />
+          </WrapPanel>
+          <WrapPanel IsVisible="{Binding IsSignedIn}">
+            <Button x:Name="SignOutOfSteam" Classes="touch" Content="Sign out of Steam" Command="{Binding AskSignOutCommand}" />
+          </WrapPanel>
+          <StackPanel x:Name="SignOutConfirmation" Spacing="8" IsVisible="{Binding ConfirmsSignOut}">
+            <TextBlock Text="{Binding SignOutQuestion}" TextWrapping="Wrap" />
+            <WrapPanel>
+              <Button x:Name="ConfirmSignOut" Classes="touch" Content="Sign out" Command="{Binding SignOutCommand}" />
+              <Button x:Name="StaySignedIn" Classes="touch" Content="Stay signed in" Command="{Binding StaySignedInCommand}" />
+            </WrapPanel>
+          </StackPanel>
+          <TextBlock x:Name="SignOutProblem" Classes="error" Margin="0" Text="{Binding SignOutProblem}" TextWrapping="Wrap"
+                     IsVisible="{Binding SignOutProblem, Converter={x:Static StringConverters.IsNotNullOrEmpty}}" />
+        </StackPanel>
       </StackPanel>
 
       <StackPanel Spacing="6">

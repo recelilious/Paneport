@@ -1,8 +1,11 @@
 // SPDX-FileCopyrightText: 2026 recelilious and the Paneport contributors
 // SPDX-License-Identifier: MIT
 
+using Paneport.Core.Compat;
 using Paneport.Core.Library;
+using Paneport.Core.Tests.Compat;
 using Paneport.Core.ViewModels;
+using Paneport.Tests.Fakes;
 using Xunit;
 
 namespace Paneport.Core.Tests.SteamLibraryPages;
@@ -12,16 +15,16 @@ namespace Paneport.Core.Tests.SteamLibraryPages;
 // following of the library while the page is shown.
 public sealed class SteamTitleDetailsViewModelTests
 {
-    private const uint Id = SteamPageFixture.FirstId;
+    private const uint Id = SteamSamples.FirstId;
 
-    private static SteamTitle NotInstalled => SteamPageFixture.Owned(Id, "Lantern Test App", size: 12_400_000_000);
+    private static SteamTitle NotInstalled => SteamSamples.Owned(Id, "Lantern Test App", size: 12_400_000_000);
 
     private static async Task<(SteamPageFixture Fixture, SteamTitleDetailsViewModel Page)> OpenAsync(
         SteamTitle title,
         params SteamDownload[] downloads)
     {
         var fixture = new SteamPageFixture();
-        fixture.Library.Publish(SteamPageFixture.State([title], downloads));
+        fixture.Library.Publish(SteamSamples.State([title], downloads));
         var page = await fixture.ShowAsync(new SteamTitleDetailsViewModel(Id, title.Name, fixture.Services, fixture.Fakes.Log));
         return (fixture, page);
     }
@@ -45,7 +48,7 @@ public sealed class SteamTitleDetailsViewModelTests
     [Fact]
     public async Task ATitleWithoutAKnownSizeSaysSo()
     {
-        var (_, page) = await OpenAsync(SteamPageFixture.Owned(Id, "Lantern Test App"));
+        var (_, page) = await OpenAsync(SteamSamples.Owned(Id, "Lantern Test App"));
 
         Assert.Equal("Not known", page.SizeText);
     }
@@ -113,8 +116,8 @@ public sealed class SteamTitleDetailsViewModelTests
     [Fact]
     public async Task ADownloadShowsItsProgressSpeedAndTheButtonsToPauseAndCancel()
     {
-        var title = SteamPageFixture.WithState(NotInstalled, InstallState.Downloading(0.5));
-        var download = SteamPageFixture.Download(Id, title.Name, InstallStatus.Downloading, 0.5) with { WrittenBytes = 3_200_000_000, TotalBytes = 8_100_000_000 };
+        var title = SteamSamples.WithState(NotInstalled, InstallState.Downloading(0.5));
+        var download = SteamSamples.Download(Id, title.Name, InstallStatus.Downloading, 0.5) with { WrittenBytes = 3_200_000_000, TotalBytes = 8_100_000_000 };
         var (_, page) = await OpenAsync(title, download);
 
         Assert.Equal("Downloading, 39%", page.StateText);
@@ -129,8 +132,8 @@ public sealed class SteamTitleDetailsViewModelTests
     [Fact]
     public async Task AFinishingDownloadCanNeitherPauseNorCancel()
     {
-        var title = SteamPageFixture.WithState(NotInstalled, InstallState.Downloading(1));
-        var download = SteamPageFixture.Download(Id, title.Name, InstallStatus.Downloading, 1) with { IsFinishing = true };
+        var title = SteamSamples.WithState(NotInstalled, InstallState.Downloading(1));
+        var download = SteamSamples.Download(Id, title.Name, InstallStatus.Downloading, 1) with { IsFinishing = true };
         var (_, page) = await OpenAsync(title, download);
 
         Assert.Equal("Checking the files", page.ProgressText);
@@ -140,8 +143,8 @@ public sealed class SteamTitleDetailsViewModelTests
     [Fact]
     public async Task AQueuedDownloadCanPauseAndCancel()
     {
-        var title = SteamPageFixture.WithState(NotInstalled, InstallState.Queued(0));
-        var (_, page) = await OpenAsync(title, SteamPageFixture.Download(Id, title.Name, InstallStatus.Queued, 0));
+        var title = SteamSamples.WithState(NotInstalled, InstallState.Queued(0));
+        var (_, page) = await OpenAsync(title, SteamSamples.Download(Id, title.Name, InstallStatus.Queued, 0));
 
         Assert.Equal("Queued", page.StateText);
         Assert.True(page.CanPause && page.CanCancel);
@@ -150,8 +153,8 @@ public sealed class SteamTitleDetailsViewModelTests
     [Fact]
     public async Task APausedDownloadCanResumeAndCancel()
     {
-        var title = SteamPageFixture.WithState(NotInstalled, InstallState.Paused(0.4));
-        var (fixture, page) = await OpenAsync(title, SteamPageFixture.Download(Id, title.Name, InstallStatus.Paused, 0.4));
+        var title = SteamSamples.WithState(NotInstalled, InstallState.Paused(0.4));
+        var (fixture, page) = await OpenAsync(title, SteamSamples.Download(Id, title.Name, InstallStatus.Paused, 0.4));
 
         Assert.Equal("Paused, 40%", page.StateText);
         Assert.True(page.CanResume && page.CanCancel);
@@ -165,8 +168,8 @@ public sealed class SteamTitleDetailsViewModelTests
     [Fact]
     public async Task AFailedDownloadShowsItsTextAndCanResume()
     {
-        var title = SteamPageFixture.WithState(NotInstalled, InstallState.Failed(0.4));
-        var download = SteamPageFixture.Download(Id, title.Name, InstallStatus.Failed, 0.4) with { Note = "Steam's servers sent damaged data." };
+        var title = SteamSamples.WithState(NotInstalled, InstallState.Failed(0.4));
+        var download = SteamSamples.Download(Id, title.Name, InstallStatus.Failed, 0.4) with { Note = "Steam's servers sent damaged data." };
         var (_, page) = await OpenAsync(title, download);
 
         Assert.Equal("Download failed", page.StateText);
@@ -178,7 +181,7 @@ public sealed class SteamTitleDetailsViewModelTests
     [Fact]
     public async Task AnInstalledTitleCanBeRemovedAfterAQuestionThatSaysWhatStays()
     {
-        var (fixture, page) = await OpenAsync(SteamPageFixture.Installed(Id, "Lantern Test App"));
+        var (fixture, page) = await OpenAsync(SteamSamples.Installed(Id, "Lantern Test App"));
 
         Assert.Equal("Installed", page.StateText);
         Assert.True(page.CanRemove);
@@ -199,7 +202,7 @@ public sealed class SteamTitleDetailsViewModelTests
     [Fact]
     public async Task KeepingTheTitleAnswersNoRemoval()
     {
-        var (fixture, page) = await OpenAsync(SteamPageFixture.Installed(Id, "Lantern Test App"));
+        var (fixture, page) = await OpenAsync(SteamSamples.Installed(Id, "Lantern Test App"));
         page.AskRemovalCommand.Execute(null);
 
         page.KeepTitleCommand.Execute(null);
@@ -211,7 +214,7 @@ public sealed class SteamTitleDetailsViewModelTests
     [Fact]
     public async Task ARemovalThatLeavesFilesBehindSaysSo()
     {
-        var (fixture, page) = await OpenAsync(SteamPageFixture.Installed(Id, "Lantern Test App"));
+        var (fixture, page) = await OpenAsync(SteamSamples.Installed(Id, "Lantern Test App"));
         fixture.Library.RemoveFailure = new IOException("C:\\private\\path");
         page.AskRemovalCommand.Execute(null);
 
@@ -224,7 +227,7 @@ public sealed class SteamTitleDetailsViewModelTests
     [Fact]
     public async Task AnUpdateThatIsPendingSaysTheGameCannotStartAndOffersUpdate()
     {
-        var title = SteamPageFixture.WithState(SteamPageFixture.Installed(Id, "Lantern Test App"), InstallState.UpdatePending) with { IsUpdatePending = true };
+        var title = SteamSamples.WithState(SteamSamples.Installed(Id, "Lantern Test App"), InstallState.UpdatePending) with { IsUpdatePending = true };
         var (fixture, page) = await OpenAsync(title);
 
         Assert.Equal("Update pending", page.StateText);
@@ -240,8 +243,8 @@ public sealed class SteamTitleDetailsViewModelTests
     [Fact]
     public async Task AnUpdateThatRunsShowsTheDownloadAndKeepsTheUpdateText()
     {
-        var title = SteamPageFixture.WithState(SteamPageFixture.Installed(Id, "Lantern Test App"), InstallState.Downloading(0.3)) with { IsUpdatePending = true };
-        var download = SteamPageFixture.Download(Id, title.Name, InstallStatus.Downloading, 0.3) with { IsUpdate = true };
+        var title = SteamSamples.WithState(SteamSamples.Installed(Id, "Lantern Test App"), InstallState.Downloading(0.3)) with { IsUpdatePending = true };
+        var download = SteamSamples.Download(Id, title.Name, InstallStatus.Downloading, 0.3) with { IsUpdate = true };
         var (_, page) = await OpenAsync(title, download);
 
         Assert.Equal("Updating, 30%", page.StateText);
@@ -253,8 +256,8 @@ public sealed class SteamTitleDetailsViewModelTests
     [Fact]
     public async Task CancellingAfterSomethingWasWrittenAsksFirst()
     {
-        var title = SteamPageFixture.WithState(NotInstalled, InstallState.Paused(0.4));
-        var (fixture, page) = await OpenAsync(title, SteamPageFixture.Download(Id, title.Name, InstallStatus.Paused, 0.4));
+        var title = SteamSamples.WithState(NotInstalled, InstallState.Paused(0.4));
+        var (fixture, page) = await OpenAsync(title, SteamSamples.Download(Id, title.Name, InstallStatus.Paused, 0.4));
 
         await page.CancelCommand.ExecuteAsync(null);
 
@@ -271,8 +274,8 @@ public sealed class SteamTitleDetailsViewModelTests
     [Fact]
     public async Task CancellingWhenNothingWasWrittenDoesNotAsk()
     {
-        var title = SteamPageFixture.WithState(NotInstalled, InstallState.Queued(0));
-        var (fixture, page) = await OpenAsync(title, SteamPageFixture.Download(Id, title.Name, InstallStatus.Queued, 0));
+        var title = SteamSamples.WithState(NotInstalled, InstallState.Queued(0));
+        var (fixture, page) = await OpenAsync(title, SteamSamples.Download(Id, title.Name, InstallStatus.Queued, 0));
 
         await page.CancelCommand.ExecuteAsync(null);
 
@@ -283,8 +286,8 @@ public sealed class SteamTitleDetailsViewModelTests
     [Fact]
     public async Task KeepingTheDownloadDropsTheQuestion()
     {
-        var title = SteamPageFixture.WithState(NotInstalled, InstallState.Paused(0.4));
-        var (fixture, page) = await OpenAsync(title, SteamPageFixture.Download(Id, title.Name, InstallStatus.Paused, 0.4));
+        var title = SteamSamples.WithState(NotInstalled, InstallState.Paused(0.4));
+        var (fixture, page) = await OpenAsync(title, SteamSamples.Download(Id, title.Name, InstallStatus.Paused, 0.4));
         await page.CancelCommand.ExecuteAsync(null);
 
         page.KeepDownloadCommand.Execute(null);
@@ -296,8 +299,8 @@ public sealed class SteamTitleDetailsViewModelTests
     [Fact]
     public async Task PauseAsksTheLibraryToPause()
     {
-        var title = SteamPageFixture.WithState(NotInstalled, InstallState.Downloading(0.2));
-        var (fixture, page) = await OpenAsync(title, SteamPageFixture.Download(Id, title.Name, InstallStatus.Downloading, 0.2));
+        var title = SteamSamples.WithState(NotInstalled, InstallState.Downloading(0.2));
+        var (fixture, page) = await OpenAsync(title, SteamSamples.Download(Id, title.Name, InstallStatus.Downloading, 0.2));
 
         await page.PauseCommand.ExecuteAsync(null);
 
@@ -307,11 +310,11 @@ public sealed class SteamTitleDetailsViewModelTests
     [Fact]
     public async Task AQuestionGoesAwayWhenItsButtonDoes()
     {
-        var title = SteamPageFixture.WithState(NotInstalled, InstallState.Paused(0.4));
-        var (fixture, page) = await OpenAsync(title, SteamPageFixture.Download(Id, title.Name, InstallStatus.Paused, 0.4));
+        var title = SteamSamples.WithState(NotInstalled, InstallState.Paused(0.4));
+        var (fixture, page) = await OpenAsync(title, SteamSamples.Download(Id, title.Name, InstallStatus.Paused, 0.4));
         await page.CancelCommand.ExecuteAsync(null);
 
-        fixture.Publish(SteamPageFixture.State([NotInstalled]));
+        fixture.Publish(SteamSamples.State([NotInstalled]));
 
         Assert.False(page.ConfirmsCancel);
         Assert.True(page.CanInstall);
@@ -323,16 +326,59 @@ public sealed class SteamTitleDetailsViewModelTests
         var (fixture, page) = await OpenAsync(NotInstalled);
         Assert.Equal(1, fixture.Library.Listeners);
 
-        fixture.Publish(SteamPageFixture.State([SteamPageFixture.WithState(NotInstalled, InstallState.Downloading(0.1))], SteamPageFixture.Download(Id, NotInstalled.Name, InstallStatus.Downloading, 0.1)));
+        fixture.Publish(SteamSamples.State([SteamSamples.WithState(NotInstalled, InstallState.Downloading(0.1))], SteamSamples.Download(Id, NotInstalled.Name, InstallStatus.Downloading, 0.1)));
         Assert.Equal("Downloading, 10%", page.StateText);
 
         page.NotifyHidden();
         Assert.Equal(0, fixture.Library.Listeners);
-        fixture.Publish(SteamPageFixture.State([SteamPageFixture.Installed(Id, NotInstalled.Name)]));
+        fixture.Publish(SteamSamples.State([SteamSamples.Installed(Id, NotInstalled.Name)]));
         Assert.Equal("Downloading, 10%", page.StateText);
 
         page.NotifyShown();
         Assert.Equal("Installed", page.StateText);
+    }
+
+    [Fact]
+    public async Task TheRatingAndTheLaunchPathComeFromTheCompatibilityDatabase()
+    {
+        using var device = new TemporaryFolder().WithFixtures("valid", "device");
+        using var store = new DeviceLayerStore(device.Path);
+        var database = new CompatDatabase(new BundledSnapshot(CompatTestFiles.Fixture("valid", "bundled")), store);
+        var fixture = new SteamPageFixture();
+        var title = SteamSamples.Owned(4_100_000_120, "Quarry Test App");
+        fixture.Library.Publish(SteamSamples.State([title]));
+        var services = new SteamLibraryServices(fixture.Library, fixture.Dispatcher, database, fixture.Time);
+        var page = new SteamTitleDetailsViewModel(4_100_000_120, title.Name, services, fixture.Fakes.Log);
+
+        await page.LoadAsync(TestContext.Current.CancellationToken);
+
+        Assert.True(page.HasRating);
+        Assert.Equal("Playable", page.RatingText);
+        Assert.Equal("Dock", page.LaunchPathText);
+    }
+
+    [Fact]
+    public async Task ATitleWithoutAnEntryShowsAsUntested()
+    {
+        using var device = new TemporaryFolder().WithFixtures("valid", "device");
+        using var store = new DeviceLayerStore(device.Path);
+        var database = new CompatDatabase(new BundledSnapshot(CompatTestFiles.Fixture("valid", "bundled")), store);
+        var fixture = new SteamPageFixture();
+        var services = new SteamLibraryServices(fixture.Library, fixture.Dispatcher, database, fixture.Time);
+        var page = new SteamTitleDetailsViewModel(4_100_000_999, "Unlisted Test App", services, fixture.Fakes.Log);
+
+        await page.LoadAsync(TestContext.Current.CancellationToken);
+
+        Assert.Equal("Untested", page.RatingText);
+        Assert.Equal("Not classified yet", page.LaunchPathText);
+    }
+
+    [Fact]
+    public async Task WithoutADatabaseThePageShowsNoRating()
+    {
+        var (_, page) = await OpenAsync(NotInstalled);
+
+        Assert.False(page.HasRating);
     }
 
     [Fact]

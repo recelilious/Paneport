@@ -1,0 +1,83 @@
+<!--
+SPDX-FileCopyrightText: 2026 recelilious and the Paneport contributors
+SPDX-License-Identifier: MIT
+-->
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:vm="using:Paneport.Core.ViewModels"
+             x:Class="Paneport.UI.Views.SteamTitleDetailsPage"
+             x:DataType="vm:SteamTitleDetailsViewModel">
+  <ScrollViewer>
+    <StackPanel Margin="16" Spacing="16">
+      <TextBlock Classes="name" Text="{Binding Header}" TextWrapping="Wrap" />
+
+      <TextBlock x:Name="Missing" Text="{Binding MissingText}" TextWrapping="Wrap"
+                 IsVisible="{Binding MissingText, Converter={x:Static StringConverters.IsNotNullOrEmpty}}" />
+
+      <StackPanel Spacing="16" IsVisible="{Binding IsKnown}">
+        <Grid Classes="facts" ColumnDefinitions="Auto,*" RowDefinitions="Auto,Auto,Auto,Auto,Auto">
+          <TextBlock Grid.Row="0" Classes="label" Text="Source" />
+          <TextBlock Grid.Row="0" Grid.Column="1" Text="{Binding SourceText}" />
+
+          <TextBlock Grid.Row="1" Classes="label" Text="Install state" />
+          <TextBlock x:Name="State" Grid.Row="1" Grid.Column="1" Text="{Binding StateText}" TextWrapping="Wrap" />
+
+          <TextBlock Grid.Row="2" Classes="label" Text="Size" />
+          <TextBlock x:Name="Size" Grid.Row="2" Grid.Column="1" Text="{Binding SizeText}" />
+
+          <TextBlock Grid.Row="3" Classes="label" Text="Launch path" />
+          <TextBlock x:Name="LaunchPath" Grid.Row="3" Grid.Column="1" Text="{Binding LaunchPathText}" />
+
+          <TextBlock Grid.Row="4" Classes="label" Text="Rating" IsVisible="{Binding HasRating}" />
+          <StackPanel Grid.Row="4" Grid.Column="1" Spacing="2" IsVisible="{Binding HasRating}">
+            <TextBlock x:Name="Rating" Text="{Binding RatingText}" />
+            <TextBlock x:Name="RatingNote" Classes="secondary" Text="{Binding RatingNote}" TextWrapping="Wrap"
+                       IsVisible="{Binding RatingNote, Converter={x:Static StringConverters.IsNotNullOrEmpty}}" />
+          </StackPanel>
+        </Grid>
+
+        <StackPanel x:Name="Progress" Spacing="6" IsVisible="{Binding HasProgress}">
+          <ProgressBar Minimum="0" Maximum="1" Value="{Binding ProgressValue}" />
+          <TextBlock x:Name="ProgressText" Text="{Binding ProgressText}" TextWrapping="Wrap" />
+          <TextBlock x:Name="DownloadNote" Classes="secondary" Text="{Binding DownloadNote}" TextWrapping="Wrap"
+                     IsVisible="{Binding DownloadNote, Converter={x:Static StringConverters.IsNotNullOrEmpty}}" />
+        </StackPanel>
+
+        <TextBlock x:Name="UpdateText" Classes="section" Text="{Binding UpdateText}" TextWrapping="Wrap"
+                   IsVisible="{Binding UpdateText, Converter={x:Static StringConverters.IsNotNullOrEmpty}}" />
+        <TextBlock x:Name="ProblemText" Text="{Binding ProblemText}" TextWrapping="Wrap"
+                   IsVisible="{Binding ProblemText, Converter={x:Static StringConverters.IsNotNullOrEmpty}}" />
+        <TextBlock x:Name="AnswerText" Classes="error" Margin="0" Text="{Binding AnswerText}" TextWrapping="Wrap"
+                   IsVisible="{Binding AnswerText, Converter={x:Static StringConverters.IsNotNullOrEmpty}}" />
+
+        <!-- Where a local title has its Play button. The next stage starts Steam titles. -->
+        <TextBlock x:Name="CannotStart" Classes="secondary" Text="{Binding CannotStartText}" TextWrapping="Wrap" />
+
+        <WrapPanel>
+          <Button x:Name="Install" Classes="touch" Content="Install" Command="{Binding InstallCommand}" IsVisible="{Binding CanInstall}" />
+          <Button x:Name="Update" Classes="touch" Content="Update" Command="{Binding InstallCommand}" IsVisible="{Binding CanUpdate}" />
+          <Button x:Name="Resume" Classes="touch" Content="Resume" Command="{Binding ResumeCommand}" IsVisible="{Binding CanResume}" />
+          <Button x:Name="Pause" Classes="touch" Content="Pause" Command="{Binding PauseCommand}" IsVisible="{Binding CanPause}" />
+          <Button x:Name="CancelDownload" Classes="touch" Content="Cancel download" Command="{Binding CancelCommand}"
+                  IsVisible="{Binding CanCancel}" />
+          <Button x:Name="Remove" Classes="touch" Content="Remove" Command="{Binding AskRemovalCommand}" IsVisible="{Binding CanRemove}" />
+        </WrapPanel>
+
+        <StackPanel x:Name="CancelConfirmation" Spacing="8" IsVisible="{Binding ConfirmsCancel}">
+          <TextBlock Text="{Binding CancelQuestion}" TextWrapping="Wrap" />
+          <WrapPanel>
+            <Button x:Name="ConfirmCancel" Classes="touch" Content="Cancel download" Command="{Binding CancelCommand}" />
+            <Button x:Name="KeepDownload" Classes="touch" Content="Keep downloading" Command="{Binding KeepDownloadCommand}" />
+          </WrapPanel>
+        </StackPanel>
+        <StackPanel x:Name="RemovalConfirmation" Spacing="8" IsVisible="{Binding ConfirmsRemoval}">
+          <TextBlock Text="{Binding RemovalQuestion}" TextWrapping="Wrap" />
+          <WrapPanel>
+            <Button x:Name="ConfirmRemoval" Classes="touch" Content="Remove it" Command="{Binding RemoveCommand}" />
+            <Button x:Name="KeepTitle" Classes="touch" Content="Keep it" Command="{Binding KeepTitleCommand}" />
+          </WrapPanel>
+        </StackPanel>
+      </StackPanel>
+    </StackPanel>
+  </ScrollViewer>
+</UserControl>

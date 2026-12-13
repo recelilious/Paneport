@@ -49,9 +49,12 @@ SPDX-License-Identifier: MIT
   <!--
   Test libraries. Avalonia.Headless.XUnit 12.1.4 is built against xunit.v3 3.2.2, so
   xunit.v3 moves only together with it.
+  Avalonia.Skia is already in the shipped heads; the UI tests use it only to draw the page pictures
+  of PageRenders.cs, when PANEPORT_RENDER_DIR is set.
   -->
   <ItemGroup>
     <PackageVersion Include="Avalonia.Headless.XUnit" Version="12.1.4" />
+    <PackageVersion Include="Avalonia.Skia" Version="12.1.4" />
     <PackageVersion Include="xunit.v3" Version="3.2.2" />
   </ItemGroup>
 </Project>

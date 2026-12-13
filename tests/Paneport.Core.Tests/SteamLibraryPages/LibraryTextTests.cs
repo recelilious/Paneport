@@ -3,6 +3,7 @@
 
 using System.Globalization;
 using Paneport.Core.ViewModels;
+using Paneport.Tests.Fakes;
 using Xunit;
 
 namespace Paneport.Core.Tests.SteamLibraryPages;

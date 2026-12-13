@@ -15,12 +15,12 @@ This document describes the library manager of C-0007 sections 2 and 4 as stage 
 | Library sync | S7.1.1 | In progress |
 | Queue, free-space check, resume state | S7.1.2 | In progress |
 | Chunk writer and file assembly | S7.1.3 | In progress |
-| Background task | S7.1.4 | Planned; not verified on a device |
+| Background task | S7.1.4 | Built; not verified on a device |
 | App manifest | S7.1.5 | In progress |
 | Updates | S7.1.6 | In progress |
 | Sign-in pages | S7.1.7 | Planned |
 | Library, title details and downloads pages | S7.1.8 | Planned |
-| Token store and sign-out | S7.1.9 | In progress |
+| Token store and sign-out; the app heads | S7.1.9 | In progress |
 
 Out of scope: classification and launch of Steam titles (M7.2), the Dock host (M8.2), and what C-0007 section 7 leaves for later. A choice of DLC, beta branches and a check of installed files on demand are not built either.
 
@@ -34,7 +34,7 @@ Out of scope: classification and launch of Steam titles (M7.2), the Dock host (M
 | `Paneport.Core/Downloads` | `IDepotContentSource`, manifests and chunks; the manifest types and `ChunkVerifier`, which M2.3 kept in Paneport.Steam; the install plan, the staging folder with its journal, the chunk writer, the download run, the queue, and the background task's interface |
 | `Paneport.Core/Library` | `SteamLibrary`, the library manager; the depot choice; the app manifest's writer and reader; the store of installed titles; the cache of the library list; `TitleLibrary`, which lists imported and Steam titles together |
 | `Paneport.Steam` | `SteamLibrarySource` and `DepotContentSource` on the ports of [steam-service.md](steam-service.md) section 3 |
-| `Paneport.iOS` | `BGContinuedProcessingTask`, the free space, the keychain |
+| `Paneport.iOS` | `ContinuedTaskScheduler` and `ContinuedProcessingTaskHandle` over `BGTaskScheduler` and `BGContinuedProcessingTask`, the free space, the keychain; `ContinuedDownloadTask`, `GameDownloadHold` and `SteamAppLifecycle` in Paneport.Core hold what they decide |
 | `Paneport.Desktop` | The same flows on Windows, over a folder that the user chooses |
 
 Paneport.Core holds everything that decides something, so the tests run it against a fake source and a fake content server. Paneport.Steam only translates.
@@ -231,6 +231,7 @@ After each sync, the manifest IDs of every installed title are compared with the
 - **Progress** is reported at most once a second: bytes written, and the title and percentage as text.
 - **Expiration.** iOS calls the expiration handler when it ends the task and when the user cancels it in the Live Activity, without saying which. The active download therefore becomes paused, with "iOS stopped the download in the background", and goes on after a tap on Resume. In the background no other download starts until the app is open again. In the foreground only the active download is paused: the next one goes on, but no new task is asked for until the user starts or resumes a download or the app comes to the foreground again. The fetches, the read-back and the check of the files stop within **two seconds**: the fetches are cancelled at once, and only a chunk that is being written finishes. A commit that has begun is not cancelled and runs to its end, so the task may be finished while it goes on. The journal is right at every moment. `download.json` with the state paused and its reason is saved by the queue when the run has ended, which can come after the task was finished; when the process ends before that, the download comes back as queued at the next start and goes on by itself.
 - **Closing the app** in the app switcher ends it without notice. The next start resumes as section 12 says.
+- **The code.** `ContinuedDownloadTask` (Paneport.Core) is the `IBackgroundDownloadTask` over the port `IContinuedTaskScheduler`; it ends a task that no one finished within two seconds of an expiration, and delivers an expiration that comes before `TryBegin` has returned after it has, because `BackgroundContinuation` ignores an earlier one. While the total is unknown it reports 0 of 1, since `NSProgress` needs a total above zero. `GameDownloadHold` takes the hold of section 12 from the launch phase Preparing and releases it at Idle, Refused, NeedsJit and Failed; at Ended it keeps it until the app is closed.
 - **The identifier** is `io.github.recelilious.paneport.download`, the bundle identifier of D3 and a name, as Apple asks. It is registered once, at launch, since a second registration ends the app. A sideloading tool changes the bundle identifier, and Apple's pages do not say whether iOS then still accepts this one. The app reads the identifier from its own Info.plist. If iOS refuses it, downloads run only while the app is open, and the Downloads page says so. The device check of L7 settles it.
 
 Nothing in this section is verified on a device yet.

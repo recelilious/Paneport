@@ -150,6 +150,8 @@ The fake has no JIT: `GetJitStatus` and the three calls that change the JIT stat
 
 The titles were invented for Paneport and carry no game artwork or other game material (C-0008 section 5). Their app IDs lie far above any ID that Steam has assigned, so none names a real app. Nothing in the shell suggests an affiliation with Microsoft, Valve or Apple (C-0001 section 7 item 4).
 
+**The Steam library on the desktop.** Started with `--folder <path>`, the head makes the real `SteamLibrary` over `<path>/library` and `<path>/downloads`, with the cache in `<path>/cache`, the compatibility database over `LocalFolders`, free space from the drive (`FreeSpace`), no backup marks, no background task and a foreground that is always true. The sign-in stays in `InMemoryTokenStore`, so no sign-in is written to disk. `DesktopFolderChoice` in Paneport.Core reads the argument; a relative path is made full, and a path inside a git working tree (any ancestor with a `.git` file or folder) is refused with one line on the terminal and exit code 2, so that no game file comes into the repository (C-0002 section 6). Without the argument the head shows the sample titles and has no Steam library. Closing the window disposes the library first, waiting at most five seconds, so that a download resumes at the next run, and then the Steam services.
+
 **Other fakes.** The Steam service is the signed-out stub. `InMemorySettingsStore` and `InMemoryTokenStore` keep their values in memory for one run; the desktop head never writes a Steam token to disk (C-0004 section 2, C-0007 section 3). `ConsoleLog` writes each line to the terminal that runs the head, as `HH:mm:ss Level Source: message` with the time in UTC.
 
 ## 7. Threading

@@ -47,7 +47,8 @@ internal sealed partial class DeveloperToolViewModel : PageViewModel
         }
         catch (Exception exception)
         {
-            Result = $"FAIL: {exception.GetType().Name}: {exception.Message}";
+            // The type only: the message may hold a local path, and testers share screenshots.
+            Result = $"FAIL: {exception.GetType().Name}";
             Log.Write(LogLevel.Warning, Header, $"{action.Label} failed with {exception.GetType().Name}.");
         }
     }

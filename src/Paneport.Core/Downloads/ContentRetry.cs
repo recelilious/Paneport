@@ -94,7 +94,7 @@ internal sealed class ContentRetry(SteamWait steamWait, TimeProvider time, ILog 
                         }
 
                         // A round that the servers refused with the session logged on counts; the
-                        // fifth refused one in a row ends the download. Any other round starts the
+                        // third refused one in a row ends the download. Any other round starts the
                         // count again, and a refusal never ends a download for want of a connection.
                         refusedRounds = roundRefused && IsLoggedOn ? refusedRounds + 1 : 0;
                         if (refusedRounds >= RefusedRounds)

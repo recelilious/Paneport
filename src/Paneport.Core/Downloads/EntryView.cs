@@ -15,4 +15,5 @@ internal sealed record EntryView(
     long? Total,
     long BytesPerSecond,
     string? Note,
-    bool Finishing);
+    bool Finishing,
+    long DepotBytes);

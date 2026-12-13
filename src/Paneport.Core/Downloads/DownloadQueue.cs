@@ -352,7 +352,8 @@ internal sealed partial class DownloadQueue : IAsyncDisposable
         entry.Total,
         entry.Status == EntryStatus.Active ? entry.Rate.PerSecond() : 0,
         NoteOf(entry, loggedOn),
-        entry.Finishing);
+        entry.Finishing,
+        entry.Record.Depots.Sum(static depot => (long)Math.Min(depot.Size, long.MaxValue / 64)));
 
     // Must be called with the lock held.
     private string? NoteOf(QueueEntry entry, bool loggedOn)

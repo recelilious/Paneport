@@ -22,6 +22,8 @@ public sealed class InstallCommitTests
             .AddFile("data\\a.pak", 2000, seed: 2)
             .AddFolder("empty");
 
+    private static KeepAside Keep(TemporaryFolder folder) => new(folder.FileOf("kept"), null);
+
     private static void Stage(TemporaryFolder folder, SyntheticDepot depot)
     {
         var plan = PlanOf(depot);
@@ -37,7 +39,7 @@ public sealed class InstallCommitTests
         Stage(folder, depot);
         var target = folder.FileOf("library/steamapps/common/Game");
 
-        InstallCommit.MoveInstall(folder.FileOf("dl/files"), target, targetIsLeftover: false);
+        InstallCommit.MoveInstall(folder.FileOf("dl/files"), target, targetIsLeftover: false, Keep(folder));
 
         Assert.False(Directory.Exists(folder.FileOf("dl/files")));
         Assert.Equal(depot.ContentOf("bin\\game.exe"), File.ReadAllBytes(Path.Combine(target, "bin", "game.exe")));
@@ -50,11 +52,11 @@ public sealed class InstallCommitTests
         using var folder = new TemporaryFolder();
         Stage(folder, Game());
         var target = folder.FileOf("library/steamapps/common/Game");
-        InstallCommit.MoveInstall(folder.FileOf("dl/files"), target, targetIsLeftover: false);
+        InstallCommit.MoveInstall(folder.FileOf("dl/files"), target, targetIsLeftover: false, Keep(folder));
         var before = ReadTree(target);
 
-        InstallCommit.MoveInstall(folder.FileOf("dl/files"), target, targetIsLeftover: false);
-        InstallCommit.MoveInstall(folder.FileOf("dl/files"), target, targetIsLeftover: true);
+        InstallCommit.MoveInstall(folder.FileOf("dl/files"), target, targetIsLeftover: false, Keep(folder));
+        InstallCommit.MoveInstall(folder.FileOf("dl/files"), target, targetIsLeftover: true, Keep(folder));
 
         AssertSameTree(before, ReadTree(target));
     }
@@ -70,7 +72,7 @@ public sealed class InstallCommitTests
         File.WriteAllText(Path.Combine(target, "old", "deeper", "x.bin"), "x");
         File.WriteAllText(Path.Combine(target, "bin"), "a file where a folder goes");
 
-        InstallCommit.MoveInstall(folder.FileOf("dl/files"), target, targetIsLeftover: true);
+        InstallCommit.MoveInstall(folder.FileOf("dl/files"), target, targetIsLeftover: true, Keep(folder));
 
         Assert.Equal(["bin/game.exe", "data/a.pak"], ReadTree(target).Keys);
     }
@@ -83,14 +85,14 @@ public sealed class InstallCommitTests
         var target = folder.FileOf("library/steamapps/common/Game");
         Directory.CreateDirectory(Path.Combine(target, "old"));
 
-        InstallCommit.MoveInstall(folder.FileOf("dl/files"), target, targetIsLeftover: true);
+        InstallCommit.MoveInstall(folder.FileOf("dl/files"), target, targetIsLeftover: true, Keep(folder));
 
         Assert.False(Directory.Exists(Path.Combine(target, "old")));
         Assert.True(File.Exists(Path.Combine(target, "bin", "game.exe")));
     }
 
     [Fact]
-    public void ATargetThatIsNotALeftoverIsNeverReplaced()
+    public void ATargetThatIsNotALeftoverIsMovedAsideAndNotDeleted()
     {
         using var folder = new TemporaryFolder();
         Stage(folder, Game());
@@ -98,10 +100,11 @@ public sealed class InstallCommitTests
         Directory.CreateDirectory(target);
         File.WriteAllText(Path.Combine(target, "mine.txt"), "mine");
 
-        Assert.Throws<IOException>(() => InstallCommit.MoveInstall(folder.FileOf("dl/files"), target, targetIsLeftover: false));
+        InstallCommit.MoveInstall(folder.FileOf("dl/files"), target, targetIsLeftover: false, Keep(folder));
 
-        Assert.True(File.Exists(Path.Combine(target, "mine.txt")));
-        Assert.True(Directory.Exists(folder.FileOf("dl/files")));
+        Assert.Equal("mine", File.ReadAllText(folder.FileOf("kept/1/Game/mine.txt")));
+        Assert.True(File.Exists(Path.Combine(target, "bin", "game.exe")));
+        Assert.False(Directory.Exists(folder.FileOf("dl/files")));
     }
 
     [Fact]
@@ -110,7 +113,7 @@ public sealed class InstallCommitTests
         using var folder = new TemporaryFolder();
 
         Assert.Throws<DirectoryNotFoundException>(() =>
-            InstallCommit.MoveInstall(folder.FileOf("dl/files"), folder.FileOf("common/Game"), targetIsLeftover: false));
+            InstallCommit.MoveInstall(folder.FileOf("dl/files"), folder.FileOf("common/Game"), targetIsLeftover: false, Keep(folder)));
     }
 
     [Fact]
@@ -127,7 +130,7 @@ public sealed class InstallCommitTests
             Assert.Skip("This system does not let the test create links.");
         }
 
-        InstallCommit.MoveInstall(folder.FileOf("dl/files"), target, targetIsLeftover: true);
+        InstallCommit.MoveInstall(folder.FileOf("dl/files"), target, targetIsLeftover: true, Keep(folder));
 
         Assert.Equal("keep", File.ReadAllText(outside.FileOf("precious.txt")));
         Assert.False(Directory.Exists(Path.Combine(target, "linked")));
@@ -185,7 +188,7 @@ public sealed class InstallCommitTests
 
         public string Staged => _folder.FileOf("dl/files");
 
-        public void Apply() => InstallCommit.ApplyUpdate(Staged, Target, Plan.Deletions);
+        public void Apply() => InstallCommit.ApplyUpdate(Staged, Target, Plan.Deletions, new KeepAside(_folder.FileOf("kept"), null));
 
         public string Snapshot() =>
             string.Join(
@@ -354,7 +357,7 @@ public sealed class InstallCommitTests
             WriteAll(staged, plan, current);
         }
 
-        InstallCommit.ApplyUpdate(folder.FileOf("dl/files"), target, plan.Deletions);
+        InstallCommit.ApplyUpdate(folder.FileOf("dl/files"), target, plan.Deletions, Keep(folder));
 
         Assert.Equal(["one/y.bin", "two"], ReadTree(target).Keys);
     }
@@ -461,7 +464,7 @@ public sealed class InstallCommitTests
         using var folder = new TemporaryFolder();
         var deletions = new PlanDeletions(["../outside.txt"], []);
 
-        Assert.Throws<ArgumentException>(() => InstallCommit.ApplyUpdate(folder.FileOf("none"), folder.FileOf("target"), deletions));
+        Assert.Throws<ArgumentException>(() => InstallCommit.ApplyUpdate(folder.FileOf("none"), folder.FileOf("target"), deletions, Keep(folder)));
     }
 
     [Fact]

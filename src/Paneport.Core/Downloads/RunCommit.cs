@@ -32,17 +32,17 @@ internal sealed class RunCommit(RunEnvironment env, DownloadRecord record, Downl
         if (record.Kind == DownloadKind.Install)
         {
             await StepAsync(CommitStep.MoveFiles).ConfigureAwait(false);
-            if (Directory.Exists(staged) && Directory.Exists(target) && !env.FolderIsLeftover(record.AppId, record.InstallFolder))
+            if (Directory.Exists(staged) && Directory.Exists(target) && env.FolderUsedByOther(record.AppId, record.InstallFolder))
             {
                 throw new RunFailure(DownloadStopReason.Other, DownloadTexts.FolderTaken);
             }
 
-            InstallCommit.MoveInstall(staged, target, env.FolderIsLeftover(record.AppId, record.InstallFolder));
+            InstallCommit.MoveInstall(staged, target, env.FolderIsLeftover(record.AppId, record.InstallFolder), Keep());
         }
         else if (!applyDone)
         {
             await StepAsync(CommitStep.ApplyUpdate).ConfigureAwait(false);
-            InstallCommit.ApplyUpdate(staged, target, plan.Deletions);
+            InstallCommit.ApplyUpdate(staged, target, plan.Deletions, Keep());
         }
 
         await StepAsync(CommitStep.ReplaceManifests).ConfigureAwait(false);
@@ -55,6 +55,8 @@ internal sealed class RunCommit(RunEnvironment env, DownloadRecord record, Downl
         await StepAsync(CommitStep.DeleteDownload).ConfigureAwait(false);
         folder.Delete();
     }
+
+    private KeepAside Keep() => new(env.Folders.KeptOf(record.AppId), env.Log);
 
     private Task StepAsync(CommitStep step) =>
         env.CommitHook is { } hook ? hook(step, env.AbandonToken) : Task.CompletedTask;

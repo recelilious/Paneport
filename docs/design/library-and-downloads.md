@@ -116,6 +116,7 @@ library/
     common/<installdir>/            the game's files
   .paneport/
     steam-<appid>/<depot>-<manifest>.manifest   the installed manifests
+    kept/steam-<appid>/<n>/<name>               what an install or update moved aside
 downloads/
   steam-<appid>/
     download.json                   what is downloaded, and the state
@@ -129,7 +130,7 @@ downloads/
 - `library/` and `downloads/` are on one volume, so a finished file moves and is never copied, and an install needs its size only once.
 - Both folders are excluded from backup. The mark is renewed after each install, update and removal (C-0004 section 4).
 
-**The install folder's name** comes from Steam's `installdir`. It must be one plain folder name by the rules of section 9; otherwise the title cannot be installed. When the folder belongs to another installed title, the install is refused and says so. A folder that no app manifest names is the rest of an interrupted removal, and an install replaces it.
+**The install folder's name** comes from Steam's `installdir`. It must be one plain folder name by the rules of section 9; otherwise the title cannot be installed. When the folder belongs to another installed title, the install is refused and says so. A folder that a removal marked is the rest of that removal, and an install replaces it. Any other folder or file in the way, one that no installed title owns and that no removal marked, is never deleted: it is moved to `library/.paneport/kept/steam-<appid>/<n>/<name>`, where `n` is the first free number from 1, by a rename on the same volume, and the log says so without a path. A folder that belongs to another installed title still refuses the install.
 
 ## 7. Free space
 
@@ -204,7 +205,7 @@ After each sync, the manifest IDs of every installed title are compared with the
 
 - **What is fetched.** The plan of an update holds only the files whose content changed or that are new. Each is assembled anew in the download's folder. A chunk that the installed files have is copied from there after its hash was checked, and everything else is fetched.
 - **Files of the user.** A file that the manifest marks as user configuration is not replaced when it exists. Files that no manifest names, such as saves in the game's folder, are never touched.
-- **Commit.** The changed files replace the installed ones one by one, the files that only the old manifests name are deleted, then the manifests and the app manifest are replaced. A stop in between is finished at the next start, and the update stays pending until then.
+- **Commit.** First the files that only the old manifests name are deleted, so that a path that changes from a file to a folder or back is free; then the changed files replace the installed ones one by one; then the folders that the new version no longer has are removed when they are empty; then the manifests and the app manifest are replaced. A folder where the new version has a file is removed when only empty folders are left in it. When a file is left in it, or a file stands where the new version has a folder, it is not Paneport's and is moved aside as in section 6. A stop in between is finished at the next start, and the update stays pending until then.
 - **A newer build during a download.** A download keeps the manifests that it started with, and an update follows when Steam has newer ones by then. What Steam said when the download was asked for replaces the older facts of the last sync. Only when a manifest cannot be had at the start, because Steam no longer gives it, does the download take the current ones instead. No chunk is written before all manifests are saved, so nothing is lost by that.
 
 **Who starts an update.** Paneport checks by itself and marks the title; the user starts the download. Nothing downloads without a tap, because the phone may be on a mobile connection. recelilious decided this on 2026-12-13. The queue can also hold downloads that the user did not start: they come after the user's, run only while the app is open, and never begin a background task (C-0007 section 4).

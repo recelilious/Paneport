@@ -69,6 +69,7 @@ public sealed partial class SteamLibrary : ISteamLibrary, IAsyncDisposable
             InstalledOf = _installed.Get,
             SaveAppManifest = _installed.SaveAsync,
             FolderIsLeftover = (appId, folder) => !_installed.FolderUsedByOther(appId, folder),
+            FolderUsedByOther = _installed.FolderUsedByOther,
             RefreshDepots = RefreshDepotsAsync,
             CommitHook = options.CommitHook,
             AbandonToken = _abandon.Token,

@@ -40,6 +40,10 @@ internal sealed class RunEnvironment
     // an existing folder of that name is the rest of an interrupted removal.
     internal required Func<uint, string, bool> FolderIsLeftover { get; init; }
 
+    // True when the folder belongs to another installed title, so that an install into it is
+    // refused. A folder that no title owns is moved aside instead.
+    internal required Func<uint, string, bool> FolderUsedByOther { get; init; }
+
     // Reads the app again from Steam and returns its depots now, or null when that is not possible.
     internal required Func<DownloadRecord, CancellationToken, Task<RefreshedDepots?>> RefreshDepots { get; init; }
 

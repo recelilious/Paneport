@@ -5,6 +5,7 @@ using Avalonia.Controls;
 using Foundation;
 using Paneport.Core.Hosting;
 using Paneport.Core.Logging;
+using Paneport.Core.Sessions;
 using Paneport.Interop;
 using UIKit;
 
@@ -15,24 +16,35 @@ namespace Paneport.IOS;
 // screen and the console of the device test flavor both use it. Main thread only. Not yet verified on device.
 //
 // In the background. The layer belongs to the host only while the scene is active: it is detached when
-// the scene deactivates and attached again when the scene is active, which waits for the driver's last
-// command buffer. The program goes on meanwhile, at the pace that the driver gives it without a
-// layer, and its frames go nowhere until iOS suspends the app. Whether iOS refuses the work that DXMT
-// still submits in that time is for the device to show: DXMT logs "Device error at frame" and goes on.
+// the scene deactivates, which waits for the driver's last command buffer, and attached again when the
+// scene is active. The one exception is the time before the display driver has loaded, when nothing uses
+// the layer and a session that found none would stay without a picture (LayerAttachment). The program
+// goes on meanwhile, at the pace that the driver gives it without a layer, and its frames go nowhere
+// until iOS suspends the app. Whether iOS refuses the work that DXMT still submits in that time is for
+// the device to show: DXMT logs "Device error at frame" and goes on.
 internal sealed class GameDisplay
 {
+    // How often the app asks whether the driver has loaded, from the attach until it has.
+    private const double DriverCheckSeconds = 0.25;
+
     private readonly Func<RootViewController?> _root;
     private readonly ILog _log;
     private readonly List<NSObject> _observers = [];
+    private readonly LayerAttachment _layer;
     private RootViewController? _shownOn;
-    private bool _attached;
+    private NSTimer? _driverCheck;
     private bool _tookLayer;
 
     public GameDisplay(Func<RootViewController?> root, ILog log)
     {
         _root = root;
         _log = log;
+        _layer = new LayerAttachment(AttachLayer, HostDisplay.Detach, HostDisplay.DriverLoaded);
     }
+
+    // Raised with a few words when the display could not be attached again, so that a run's record
+    // says why its picture stopped.
+    public event EventHandler<string>? Failed;
 
     // Shows the overlay over the game view and attaches the layer. It throws when that fails, and the
     // caller then calls Hide, as after a run.
@@ -49,29 +61,29 @@ internal sealed class GameDisplay
 
         // The view fills the screen already; this lays it out before its size is read.
         root.View?.LayoutIfNeeded();
-        var layer = root.GameView.TakeLayer(this);
+        _ = root.GameView.TakeLayer(this);
         _tookLayer = true;
         try
         {
-            HostDisplay.Attach((nint)layer.Handle, Size(root));
+            _layer.Attach();
         }
         catch (HostException exception)
         {
             throw new NativeHostException(exception.Status.ToString(), "Attaching the display failed.", exception);
         }
 
-        _attached = true;
         root.GameView.SizeChanged += OnSizeChanged;
         root.Replaced += OnReplaced;
         _observers.Add(NSNotificationCenter.DefaultCenter.AddObserver(UIScene.WillDeactivateNotification, OnSceneInactive));
         _observers.Add(NSNotificationCenter.DefaultCenter.AddObserver(UIScene.DidEnterBackgroundNotification, OnSceneInactive));
         _observers.Add(NSNotificationCenter.DefaultCenter.AddObserver(UIScene.DidActivateNotification, OnSceneActive));
+        StartDriverCheck();
 
-        // A session takes the display driver only when a display was attached before it started, and the
-        // host keeps the size after a detach, so a scene that is not active still attaches once.
+        // The fork asks for the display once, at the program's first window, so a scene that is not
+        // active now keeps the layer attached until the driver has loaded.
         if (root.View?.Window?.WindowScene is { } scene && scene.ActivationState != UISceneActivationState.ForegroundActive)
         {
-            Detach();
+            HoldForInactiveScene();
         }
     }
 
@@ -110,17 +122,20 @@ internal sealed class GameDisplay
         }
     }
 
+    private void AttachLayer()
+    {
+        if (_shownOn is { } root)
+        {
+            HostDisplay.Attach((nint)root.GameView.MetalLayer.Handle, Size(root));
+        }
+    }
+
     private void Detach()
     {
-        if (!_attached)
-        {
-            return;
-        }
-
-        _attached = false;
+        StopDriverCheck();
         try
         {
-            HostDisplay.Detach();
+            _layer.Detach();
         }
         catch (HostException exception)
         {
@@ -139,7 +154,7 @@ internal sealed class GameDisplay
     // A change while the layer is detached needs nothing: the next attach reads the size.
     private void OnSizeChanged(object? sender, EventArgs e)
     {
-        if (!_attached || _shownOn is not { } root)
+        if (!_layer.IsAttached || _shownOn is not { } root)
         {
             return;
         }
@@ -156,29 +171,84 @@ internal sealed class GameDisplay
 
     private void OnSceneInactive(NSNotification notification)
     {
-        if (_attached && IsOurScene(notification))
+        if (IsOurScene(notification))
         {
-            Detach();
+            HoldForInactiveScene();
+        }
+    }
+
+    // Takes the layer back, or keeps it while the driver is still to load; the check then takes it.
+    private void HoldForInactiveScene()
+    {
+        UpdateInactive(_layer.SceneInactive);
+        if (_layer.WaitsForDriver)
+        {
+            _log.Write(LogLevel.Information, nameof(GameDisplay), "The scene is inactive, and the display stays attached until its driver has loaded.");
+        }
+    }
+
+    private void StartDriverCheck()
+    {
+        if (_layer.WaitsForDriver && _driverCheck is null)
+        {
+            _driverCheck = NSTimer.CreateRepeatingScheduledTimer(DriverCheckSeconds, _ =>
+            {
+                UpdateInactive(_layer.CheckDriver);
+                if (!_layer.WaitsForDriver)
+                {
+                    StopDriverCheck();
+                }
+            });
+        }
+    }
+
+    private void UpdateInactive(Action update)
+    {
+        var attached = _layer.IsAttached;
+        try
+        {
+            update();
+        }
+        catch (HostException exception)
+        {
+            StopDriverCheck();
+            _log.Write(LogLevel.Warning, nameof(GameDisplay), $"Following the display failed with {exception.Status}.");
+        }
+
+        if (attached && !_layer.IsAttached)
+        {
             _log.Write(LogLevel.Information, nameof(GameDisplay), "The scene is inactive, so the display is detached.");
         }
     }
 
+    private void StopDriverCheck()
+    {
+        _driverCheck?.Invalidate();
+        _driverCheck = null;
+    }
+
     private void OnSceneActive(NSNotification notification)
     {
-        if (_attached || _shownOn is not { } root || !IsOurScene(notification))
+        if (_shownOn is null || !IsOurScene(notification))
         {
             return;
         }
 
+        var attached = _layer.IsAttached;
         try
         {
-            HostDisplay.Attach((nint)root.GameView.MetalLayer.Handle, Size(root));
-            _attached = true;
-            _log.Write(LogLevel.Information, nameof(GameDisplay), "The scene is active, so the display is attached again.");
+            _layer.SceneActive();
         }
         catch (HostException exception)
         {
             _log.Write(LogLevel.Error, nameof(GameDisplay), $"Attaching the display again failed with {exception.Status}.");
+            Failed?.Invoke(this, $"attaching the display again failed with {exception.Status}");
+            return;
+        }
+
+        if (!attached)
+        {
+            _log.Write(LogLevel.Information, nameof(GameDisplay), "The scene is active, so the display is attached again.");
         }
     }
 

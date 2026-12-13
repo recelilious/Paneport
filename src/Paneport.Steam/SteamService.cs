@@ -1,6 +1,7 @@
 // SPDX-FileCopyrightText: 2026 recelilious and the Paneport contributors
 // SPDX-License-Identifier: MIT
 
+using System.Runtime.ExceptionServices;
 using Paneport.Core.Logging;
 using Paneport.Core.Security;
 using Paneport.Core.Steam;
@@ -53,10 +54,14 @@ public sealed class SteamService : ISteamService, IDisposable
         _tokens = new TokenKeeper(new ProtectingTokenStore(tokens, log), log);
         _session = new SteamSession(connection, _tokens, delays, policy, log);
         _session.StatusChanged += (_, _) => StatusChanged?.Invoke(this, EventArgs.Empty);
+        _session.AccountChanged += (_, _) => AccountChanged?.Invoke(this, EventArgs.Empty);
     }
 
     /// <inheritdoc />
     public event EventHandler? StatusChanged;
+
+    /// <inheritdoc />
+    public event EventHandler? AccountChanged;
 
     /// <inheritdoc />
     public SteamSignInState SignInState =>
@@ -121,9 +126,22 @@ public sealed class SteamService : ISteamService, IDisposable
             await previous.Completion.ConfigureAwait(false);
         }
 
-        await _tokens.DeleteAsync(CancellationToken.None).ConfigureAwait(false);
-        _session.SetSignInSaved(false);
+        // The session is signed off whether or not the delete worked: a session that stays on
+        // after the user signed out would go on with the account. The failure is reported after.
+        ExceptionDispatchInfo? failure = null;
+        try
+        {
+            await _tokens.DeleteAsync(CancellationToken.None).ConfigureAwait(false);
+            _session.SetSignInSaved(false);
+        }
+        catch (Exception exception)
+        {
+            _log.Write(LogLevel.Error, "SteamService", $"Deleting the saved sign-in failed with {exception.GetType().Name}.");
+            failure = ExceptionDispatchInfo.Capture(exception);
+        }
+
         await _session.SignOffAsync(cancellationToken).ConfigureAwait(false);
+        failure?.Throw();
     }
 
     /// <summary>

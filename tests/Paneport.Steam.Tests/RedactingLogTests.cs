@@ -139,7 +139,7 @@ public sealed class RedactingLogTests
         kit.Connection.Listener.OnLoggedOn(SteamResult.OK);
         Assert.Equal(SignInOutcome.LoggedOn, (await attempt.Completion.WaitAsync(SteamTestKit.Patience, Token)).Outcome);
         leak(samples.AccountName, samples.RefreshToken, samples.SteamId64, samples.SteamId3, samples.SteamId2, samples.AccountNumberText);
-        kit.Connection.Listener.OnLicenseList(SteamResult.OK, [1, 2]);
+        kit.SendLicenses(SteamTestKit.Own(1), SteamTestKit.Own(2));
 
         await kit.Gate.CountLicensesAsync(Token);
         await kit.Gate.ReadAppInfoAsync(AppId, Token);

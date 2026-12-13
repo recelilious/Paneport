@@ -8,6 +8,7 @@ using Paneport.Core.Security;
 using Paneport.Core.Steam;
 using Paneport.Steam.Logging;
 using Paneport.Steam.Ports;
+using Paneport.Steam.Session;
 using SteamKit2;
 using SteamKit2.Discovery;
 
@@ -52,7 +53,9 @@ internal sealed class SteamKitConnection : ISteamConnection, IDisposable
         _callbacks.Subscribe<SteamUser.LoggedOnCallback>(OnLoggedOn);
         _callbacks.Subscribe<SteamUser.LoggedOffCallback>(callback => Listener?.OnLoggedOff(Convert(callback.Result)));
         _callbacks.Subscribe<SteamApps.LicenseListCallback>(callback =>
-            Listener?.OnLicenseList(Convert(callback.Result), [.. callback.LicenseList.Select(license => license.PackageID)]));
+            Listener?.OnLicenseList(
+                Convert(callback.Result),
+                new SteamLicenseList(_client.SteamID?.AccountID ?? 0, [.. callback.LicenseList.Select(SteamKitLicenses.Copy)])));
         _thread = new Thread(RunCallbacks) { IsBackground = true, Name = "SteamKit2 callbacks" };
         _thread.Start();
     }

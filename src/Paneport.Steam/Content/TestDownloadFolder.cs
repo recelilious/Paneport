@@ -1,6 +1,8 @@
 // SPDX-FileCopyrightText: 2026 recelilious and the Paneport contributors
 // SPDX-License-Identifier: MIT
 
+using Paneport.Core.Downloads;
+
 namespace Paneport.Steam.Content;
 
 // The folder that the Steam gate's test downloads go to: steam-gate-test below the downloads

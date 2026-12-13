@@ -15,16 +15,16 @@ Back to the [development plan](../development-plan.md).
 | S7.0.2 | Save backup notice and export | Small | Planned | | |
 | S7.0.3 | Compatibility entries for the test titles | Small | Planned | | |
 | S7.0.4 | 32-bit Direct3D 11 path | Small | Planned | | |
-| M7.1 | Sign-in, library and downloads | Medium | Planned | | |
-| S7.1.1 | Library sync | Small | Planned | | |
-| S7.1.2 | Download queue, free-space check and resume state | Small | Planned | | |
-| S7.1.3 | Chunk writer and file assembly | Small | Planned | | |
+| M7.1 | Sign-in, library and downloads | Medium | In progress | `feat/m7-1-library-and-downloads` | 2026-12-13 |
+| S7.1.1 | Library sync | Small | In progress | | |
+| S7.1.2 | Download queue, free-space check and resume state | Small | In progress | | |
+| S7.1.3 | Chunk writer and file assembly | Small | In progress | | |
 | S7.1.4 | Background task integration | Small | Planned | | |
-| S7.1.5 | App manifest writer | Small | Planned | | |
-| S7.1.6 | Updates | Small | Planned | | |
+| S7.1.5 | App manifest writer | Small | In progress | | |
+| S7.1.6 | Updates | Small | In progress | | |
 | S7.1.7 | Sign-in UI | Small | Planned | | |
 | S7.1.8 | Library and downloads UI | Small | Planned | | |
-| S7.1.9 | Token store and sign-out | Small | Planned | | |
+| S7.1.9 | Token store and sign-out | Small | In progress | | |
 | M7.2 | Classification and direct launch of Steam titles | Medium | Planned | | |
 | S7.2.1 | Classifier on Steam install folders | Small | Planned | | |
 | S7.2.2 | SteamStub detector reuse | Small | Planned | | |

@@ -1,0 +1,124 @@
+// SPDX-FileCopyrightText: 2026 recelilious and the Paneport contributors
+// SPDX-License-Identifier: MIT
+
+using Paneport.Core.Library;
+
+namespace Paneport.Core.Downloads;
+
+// The commit of an install or an update (sections 10 and 11), written so that a run can start at
+// it after a stop at any point: each step looks at the disk and does what is still to do. Nothing
+// here is cancelled, so a title is never left half moved by a request.
+internal sealed class RunCommit(RunEnvironment env, DownloadRecord record, DownloadFolder folder)
+{
+    internal async Task RunAsync()
+    {
+        var versions = record.Depots.Select(static depot => depot.Version).ToList();
+        var installedFolder = env.Folders.InstalledManifestsOf(record.AppId);
+        var (manifests, applyDone) = await ReadNewManifestsAsync(versions, installedFolder).ConfigureAwait(false);
+
+        // An update's plan is made here only to know what it deletes, which the old and the new
+        // manifests alone say. When the old ones are missing or damaged, nothing is deleted.
+        InstalledFiles? old = null;
+        if (record.Kind == DownloadKind.Update && !applyDone)
+        {
+            old = await LoadOldAsync(installedFolder).ConfigureAwait(false) is { } oldManifests
+                ? new InstalledFiles(oldManifests, static _ => null)
+                : null;
+        }
+
+        var plan = InstallPlan.Create(manifests, old);
+        var target = env.Folders.InstallFolderOf(record.InstallFolder);
+        var staged = Path.Combine(folder.Path, "files");
+        if (record.Kind == DownloadKind.Install)
+        {
+            await StepAsync(CommitStep.MoveFiles).ConfigureAwait(false);
+            if (Directory.Exists(staged) && Directory.Exists(target) && env.FolderUsedByOther(record.AppId, record.InstallFolder))
+            {
+                throw new RunFailure(DownloadStopReason.Other, DownloadTexts.FolderTaken);
+            }
+
+            InstallCommit.MoveInstall(staged, target, env.FolderIsLeftover(record.AppId, record.InstallFolder), Keep());
+        }
+        else if (!applyDone)
+        {
+            await StepAsync(CommitStep.ApplyUpdate).ConfigureAwait(false);
+            InstallCommit.ApplyUpdate(staged, target, plan.Deletions, Keep());
+        }
+
+        await StepAsync(CommitStep.ReplaceManifests).ConfigureAwait(false);
+        InstallCommit.ReplaceManifests(folder, installedFolder, versions);
+
+        await StepAsync(CommitStep.AppManifest).ConfigureAwait(false);
+        await env.SaveAppManifest(ManifestOf(plan), CancellationToken.None).ConfigureAwait(false);
+        env.MarkBackups();
+
+        await StepAsync(CommitStep.DeleteDownload).ConfigureAwait(false);
+        folder.Delete();
+    }
+
+    private KeepAside Keep() => new(env.Folders.KeptOf(record.AppId), env.Log);
+
+    private Task StepAsync(CommitStep step) =>
+        env.CommitHook is { } hook ? hook(step, env.AbandonToken) : Task.CompletedTask;
+
+    private AppManifest ManifestOf(InstallPlan plan) => new(
+        record.AppId,
+        record.Name,
+        record.InstallFolder,
+        (uint)Math.Min(record.BuildId, uint.MaxValue),
+        record.Language,
+        UpdateNeeded: false,
+        env.Time.GetUtcNow(),
+        (ulong)plan.InstalledBytes,
+        [.. record.Depots.Select(static depot => new AppManifestDepot(depot.DepotId, depot.ManifestId, depot.Size))]);
+
+    // The new manifests are in the download's folder until ReplaceManifests moves them. One that is
+    // only in the installed folder was moved, so ApplyUpdate had finished before. One that is there
+    // and damaged says nothing of that: the commit fails, and nothing is taken for applied.
+    private async Task<(List<DepotManifestData> Manifests, bool ApplyDone)> ReadNewManifestsAsync(
+        List<DepotVersion> versions,
+        string installedFolder)
+    {
+        var installed = new DownloadFolder(env.Files, installedFolder);
+        var manifests = new List<DepotManifestData>(versions.Count);
+        var applyDone = false;
+        foreach (var version in versions)
+        {
+            var manifest = await folder.LoadManifestAsync(version, CancellationToken.None).ConfigureAwait(false);
+            if (manifest is null && !env.Files.FileExists(folder.ManifestPathOf(version)))
+            {
+                manifest = await installed.LoadManifestAsync(version, CancellationToken.None).ConfigureAwait(false);
+                applyDone |= manifest is not null;
+            }
+
+            manifests.Add(manifest ?? throw new RunFailure(DownloadStopReason.Other, DownloadTexts.ManifestDamaged));
+        }
+
+        return (manifests, applyDone);
+    }
+
+    // The manifests that the installed files came from, or null when one of them is missing or
+    // damaged.
+    private async Task<List<DepotManifestData>?> LoadOldAsync(string installedFolder)
+    {
+        if (env.InstalledOf(record.AppId) is not { } installed)
+        {
+            return null;
+        }
+
+        var store = new DownloadFolder(env.Files, installedFolder);
+        var manifests = new List<DepotManifestData>(installed.Depots.Count);
+        foreach (var depot in installed.Depots)
+        {
+            var version = new DepotVersion(record.AppId, depot.DepotId, depot.ManifestId);
+            if (await store.LoadManifestAsync(version, CancellationToken.None).ConfigureAwait(false) is not { } manifest)
+            {
+                return null;
+            }
+
+            manifests.Add(manifest);
+        }
+
+        return manifests;
+    }
+}

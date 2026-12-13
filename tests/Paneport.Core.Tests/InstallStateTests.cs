@@ -19,7 +19,7 @@ public sealed class InstallStateTests
     }
 
     [Fact]
-    public void StatesOtherThanDownloadingHaveNoProgress()
+    public void InstalledAndUpdatePendingHaveNoProgress()
     {
         Assert.Equal(InstallStatus.Installed, InstallState.Installed.Status);
         Assert.Null(InstallState.Installed.DownloadProgress);
@@ -40,6 +40,28 @@ public sealed class InstallStateTests
     }
 
     [Theory]
+    [InlineData(0.0)]
+    [InlineData(0.4)]
+    [InlineData(1.0)]
+    public void QueuedPausedAndFailedKeepTheirProgress(double progress)
+    {
+        Assert.Equal(InstallStatus.Queued, InstallState.Queued(progress).Status);
+        Assert.Equal(progress, InstallState.Queued(progress).DownloadProgress);
+        Assert.Equal(InstallStatus.Paused, InstallState.Paused(progress).Status);
+        Assert.Equal(progress, InstallState.Paused(progress).DownloadProgress);
+        Assert.Equal(InstallStatus.Failed, InstallState.Failed(progress).Status);
+        Assert.Equal(progress, InstallState.Failed(progress).DownloadProgress);
+    }
+
+    [Fact]
+    public void StatesWithTheSameProgressButOtherStatusesDiffer()
+    {
+        Assert.NotEqual(InstallState.Queued(0.5), InstallState.Paused(0.5));
+        Assert.NotEqual(InstallState.Paused(0.5), InstallState.Failed(0.5));
+        Assert.NotEqual(InstallState.Downloading(0.5), InstallState.Paused(0.5));
+    }
+
+    [Theory]
     [InlineData(-0.01)]
     [InlineData(1.01)]
     [InlineData(double.NaN)]
@@ -48,5 +70,8 @@ public sealed class InstallStateTests
     public void DownloadingRejectsProgressOutsideZeroToOne(double progress)
     {
         Assert.Throws<ArgumentOutOfRangeException>(() => InstallState.Downloading(progress));
+        Assert.Throws<ArgumentOutOfRangeException>(() => InstallState.Queued(progress));
+        Assert.Throws<ArgumentOutOfRangeException>(() => InstallState.Paused(progress));
+        Assert.Throws<ArgumentOutOfRangeException>(() => InstallState.Failed(progress));
     }
 }

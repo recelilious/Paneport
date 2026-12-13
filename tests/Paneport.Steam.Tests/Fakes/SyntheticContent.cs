@@ -3,6 +3,7 @@
 
 using System.Diagnostics.CodeAnalysis;
 using System.Security.Cryptography;
+using Paneport.Core.Downloads;
 using Paneport.Steam.Apps;
 using Paneport.Steam.Content;
 

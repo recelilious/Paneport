@@ -3,11 +3,15 @@
 
 using Avalonia;
 using Foundation;
+using Paneport.Core;
 using Paneport.Core.Gates;
+using Paneport.Core.Jit;
+using Paneport.Core.Sessions;
 using Paneport.Core.Storage;
 using Paneport.Core.ViewModels;
 using Paneport.DeviceTest;
 using Paneport.Steam;
+using UIKit;
 
 namespace Paneport.IOS;
 
@@ -73,10 +77,22 @@ internal static partial class CompositionRoot
             new AvaloniaUiDispatcher(),
             log));
 
+        // The time since the detach and the watch over the process's memory (S5.0.1), made at launch
+        // like the console, so that they see JIT come and the app go to the background.
+        var dispatcher = new AvaloniaUiDispatcher();
+        var detach = new DetachClock(services.Jit, TimeProvider.System);
+        var watch = new RunWatch(
+            new RegionScanner(), services.Jit, detach, services.Host, services.Diagnostics.Memory, TimeProvider.System, dispatcher, log);
+        NoteBackgroundTrips(watch);
+
         // One console for the life of the app, made at launch: it follows the host's lines from the start,
-        // and its output and summary stay when the tester looks elsewhere (S4.0.3).
+        // and its output and summary stay when the tester looks elsewhere (S4.0.3). A program that draws
+        // runs on the console's game screen, and the export reads the console, so both reach it lazily.
         var lateNavigator = new LateNavigator();
-        var console = new ConsoleViewModel(
+        Func<RootViewController?> screen = () => AppDelegate.Composition?.Screen;
+        var evidence = new EvidenceStore(context.CachesFolder, log);
+        ConsoleViewModel? console = null;
+        console = new ConsoleViewModel(
             new GuestSession(
                 NSBundle.MainBundle.BundlePath,
                 context.PrefixFolder,
@@ -86,7 +102,10 @@ internal static partial class CompositionRoot
             services,
             lateNavigator,
             TimeProvider.System,
-            new AvaloniaUiDispatcher());
+            dispatcher,
+            new ConsoleScreen(screen, () => new RunStatusViewModel(watch, console!), log),
+            detach,
+            () => ExportAsync(services, redactor, evidence, new DeviceFileShare(screen), console!, watch, detach));
 
         developerPage = navigator =>
         {
@@ -96,7 +115,7 @@ internal static partial class CompositionRoot
                 [
                     new DeveloperEntry(
                         "Console",
-                        "Runs a Windows test program in the launch's one session and shows its output, for L4.",
+                        "Runs a Windows test program in the launch's one session, shows its output or its picture, and exports the run's diagnostics, for L4 and L5.",
                         () => console),
                     new DeveloperEntry(
                         "Interface conformance",
@@ -154,5 +173,67 @@ internal static partial class CompositionRoot
                 log,
                 () => BuildAndDeviceText.Of(new DiagnosticsViewModel(services.Host, services.Diagnostics, log), redactor));
         };
+    }
+
+    // Tells the watch about the app's trips to the background, each of which it scans after. UIKit says
+    // that the scene enters the foreground at launch too, which is no return. The observers stay for the
+    // life of the app.
+    private static void NoteBackgroundTrips(RunWatch watch)
+    {
+        var away = false;
+        _ = NSNotificationCenter.DefaultCenter.AddObserver(UIScene.DidEnterBackgroundNotification, _ =>
+        {
+            away = true;
+            watch.NoteLifecycle("entered the background");
+        });
+        _ = NSNotificationCenter.DefaultCenter.AddObserver(UIScene.WillEnterForegroundNotification, _ =>
+        {
+            if (away)
+            {
+                away = false;
+                watch.NoteLifecycle("returned to the foreground");
+            }
+        });
+    }
+
+    // The diagnostics export (S5.0.2): reads everything on the main thread, writes the redacted text to
+    // the caches folder and offers the file in the share sheet. Returns the sentence for the console.
+    private static async Task<string> ExportAsync(
+        AppServices services,
+        PersonalDataRedactor redactor,
+        EvidenceStore store,
+        DeviceFileShare share,
+        ConsoleViewModel console,
+        RunWatch watch,
+        DetachClock detach)
+    {
+        var diagnostics = new DiagnosticsViewModel(services.Host, services.Diagnostics, services.Log);
+        var evidence = new RunEvidence
+        {
+            MadeAt = TimeProvider.System.GetUtcNow(),
+            Build = diagnostics.BuildRows,
+            Device = diagnostics.DeviceRows,
+            Entitlements = diagnostics.EntitlementRows,
+            Host =
+            [
+                new("Implementation", diagnostics.HostName),
+                new("Interface version", diagnostics.AbiVersion),
+                new("Compatibility", diagnostics.AbiCompatibility),
+                new("Import", diagnostics.HostImport),
+            ],
+            Jit = services.Jit.Status,
+            JitTimeline = services.Jit.Timeline,
+            DetachedAt = detach.DetachedAt,
+            Summary = console.SummaryRows,
+            Scans = watch.Scans,
+            Moments = watch.Moments,
+            Memory = watch.MemorySamples,
+            Console = console.KeptLines,
+            ConsoleLinesRemoved = console.RemovedLines,
+            Folders = [(ContainerFolders.FindRoot(), "container"), (NSBundle.MainBundle.BundlePath, "bundle")],
+        };
+        var path = await store.WriteAsync(EvidenceReport.Build(evidence, redactor), evidence.MadeAt, CancellationToken.None);
+        await share.ShareAsync(path);
+        return $"Exported {Path.GetFileName(path)}.";
     }
 }

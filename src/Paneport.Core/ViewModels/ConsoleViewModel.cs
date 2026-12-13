@@ -55,6 +55,9 @@ public sealed partial class ConsoleViewModel : PageViewModel
     private readonly IUiDispatcher _dispatcher;
     private readonly IDeviceInfo _device;
     private readonly MemoryMonitor _memory;
+    private readonly IGameScreen? _screen;
+    private readonly DetachClock? _detach;
+    private readonly Func<Task<string>>? _export;
     private readonly List<OutputLine> _lines = [];
     private readonly Task _prefixObserved;
     private int _removed;
@@ -66,6 +69,7 @@ public sealed partial class ConsoleViewModel : PageViewModel
     private bool _stopping;
     private ulong? _process;
     private bool _jitOffered;
+    private bool _screenShown;
     private string? _lastProgram;
 
     /// <summary>Creates the page and starts to follow the host.</summary>
@@ -74,7 +78,27 @@ public sealed partial class ConsoleViewModel : PageViewModel
     /// <param name="navigator">Opens the JIT setup page.</param>
     /// <param name="time">The clock of the summary's times.</param>
     /// <param name="dispatcher">Runs the blocking stop after the page has shown that it stops.</param>
-    public ConsoleViewModel(IGuestSession session, AppServices services, INavigator navigator, TimeProvider time, IUiDispatcher dispatcher)
+    /// <param name="screen">
+    /// The game screen that a program which uses the display runs on; null when the build has none,
+    /// and such a program is then refused.
+    /// </param>
+    /// <param name="detachClock">
+    /// Tells the time since the debugger detached, which prefixes each output line as <c>[mm:ss.f] </c>
+    /// once it is known; null for lines without a prefix.
+    /// </param>
+    /// <param name="export">
+    /// Writes the diagnostics export and returns the sentence to show; null when the build cannot
+    /// export, and the page then has no button for it.
+    /// </param>
+    public ConsoleViewModel(
+        IGuestSession session,
+        AppServices services,
+        INavigator navigator,
+        TimeProvider time,
+        IUiDispatcher dispatcher,
+        IGameScreen? screen = null,
+        DetachClock? detachClock = null,
+        Func<Task<string>>? export = null)
         : base((services ?? throw new ArgumentNullException(nameof(services))).Log)
     {
         ArgumentNullException.ThrowIfNull(session);
@@ -86,6 +110,9 @@ public sealed partial class ConsoleViewModel : PageViewModel
         _navigator = navigator;
         _time = time;
         _dispatcher = dispatcher;
+        _screen = screen;
+        _detach = detachClock;
+        _export = export;
         _device = services.Diagnostics.Device;
         _memory = services.Diagnostics.Memory;
         services.Host.LinesReceived += OnLines;
@@ -140,6 +167,22 @@ public sealed partial class ConsoleViewModel : PageViewModel
     [ObservableProperty]
     public partial IReadOnlyList<DiagnosticsRow> SummaryRows { get; private set; } = [];
 
+    /// <summary>Gets a value indicating whether the page offers the diagnostics export.</summary>
+    public bool ExportVisible => _export is not null;
+
+    /// <summary>Gets the sentence about the last export, or null before the first.</summary>
+    [ObservableProperty]
+    public partial string? ExportText { get; private set; }
+
+    /// <summary>
+    /// Gets the lines that the output keeps, with the time prefix they got, oldest first, for the
+    /// diagnostics export. A line that a continuation grew is one entry.
+    /// </summary>
+    public IReadOnlyList<string> KeptLines => [.. _lines.Select(line => line.Text)];
+
+    /// <summary>Gets how many older lines the output no longer keeps.</summary>
+    public int RemovedLines => _removed;
+
     /// <summary>Runs the sample program, <c>console.exe</c>.</summary>
     /// <returns>A task that completes when the program has started, or the page has said why it did not.</returns>
     [RelayCommand(CanExecute = nameof(CanRunSample))]
@@ -157,6 +200,29 @@ public sealed partial class ConsoleViewModel : PageViewModel
     [RelayCommand]
     private Task OpenJitSetupAsync(CancellationToken cancellationToken) =>
         _navigator.PushAsync(new JitSetupViewModel(_services.Jit, _device, _memory, Log), cancellationToken);
+
+    // The export works at any time, with or without a run. A second tap waits for the first.
+    [RelayCommand]
+    private async Task ExportAsync()
+    {
+        if (_export is not { } export)
+        {
+            return;
+        }
+
+        ExportText = "Writing the diagnostics export.";
+        try
+        {
+            ExportText = await export();
+            Log.Write(LogLevel.Information, LogSource, "The diagnostics export was written.");
+        }
+        catch (Exception exception)
+        {
+            // Only the type: a message of the file system names a path.
+            ExportText = $"Writing the diagnostics export failed ({exception.GetType().Name}).";
+            Log.Write(LogLevel.Warning, LogSource, $"The diagnostics export failed with {exception.GetType().Name}.");
+        }
+    }
 
     [RelayCommand(CanExecute = nameof(CanTerminate))]
     private void Terminate()
@@ -305,19 +371,40 @@ public sealed partial class ConsoleViewModel : PageViewModel
             return;
         }
 
+        // The host admits one session in a launch and refuses a second before anything is drawn, so
+        // a run after a session leaves the screen alone.
+        if (program.UsesDisplay && !_sessionRan)
+        {
+            if (_screen is null)
+            {
+                FailureText = $"{program.Name} draws to the game screen, which this build does not have, so it cannot run.";
+                return;
+            }
+
+            await _screen.ShowAsync();
+            _screenShown = true;
+        }
+
         try
         {
             _session.Start();
         }
         catch (NativeHostException exception) when (exception.Status == "JitNotReady")
         {
+            HideScreen();
             OfferJit();
             return;
         }
         catch (NativeHostException exception) when (exception.Status == "SessionExists")
         {
+            HideScreen();
             RelaunchMessage = RelaunchText;
             return;
+        }
+        catch
+        {
+            HideScreen();
+            throw;
         }
 
         _sessionRan = true;
@@ -344,6 +431,12 @@ public sealed partial class ConsoleViewModel : PageViewModel
         {
             // The session still runs, without a program; the caller shows the failure.
             run.Phase = RunPhase.NotLaunched;
+            HideScreen();
+            throw;
+        }
+        catch
+        {
+            HideScreen();
             throw;
         }
 
@@ -355,6 +448,25 @@ public sealed partial class ConsoleViewModel : PageViewModel
 
         UpdateStatus();
         NotifyStopCommands();
+    }
+
+    // Takes the game screen away once for each time it was shown.
+    private void HideScreen()
+    {
+        if (!_screenShown)
+        {
+            return;
+        }
+
+        _screenShown = false;
+        try
+        {
+            _screen?.Hide();
+        }
+        catch (Exception exception)
+        {
+            Log.Write(LogLevel.Warning, LogSource, $"Hiding the game screen failed with {exception.GetType().Name}.");
+        }
     }
 
     private void OfferJit()
@@ -408,6 +520,7 @@ public sealed partial class ConsoleViewModel : PageViewModel
                 }
 
                 _process = null;
+                HideScreen();
                 break;
             case SessionEvents.SessionEnded:
                 AddConsoleLine(hostEvent.Code == 0
@@ -415,6 +528,7 @@ public sealed partial class ConsoleViewModel : PageViewModel
                     : string.Create(CultureInfo.InvariantCulture, $"Session ended with status {hostEvent.Code}."));
                 _sessionRunning = false;
                 _process = null;
+                HideScreen();
                 NotifyRunCommands();
                 if (_run is { Frozen: false } ended)
                 {
@@ -511,7 +625,7 @@ public sealed partial class ConsoleViewModel : PageViewModel
         var prefix = PrefixOf(entry.Source);
         if (entry.DroppedLines > 0)
         {
-            _lines.Add(new OutputLine(string.Create(CultureInfo.InvariantCulture, $"{prefix}[{entry.DroppedLines} lines dropped]"), null, 0));
+            _lines.Add(new OutputLine(string.Create(CultureInfo.InvariantCulture, $"{TimePrefix()}{prefix}[{entry.DroppedLines} lines dropped]"), null, 0));
         }
         else if (entry.IsContinuation && _lines.Count > 0 && _lines[^1] is { Source: { } last } tail
             && last == entry.Source && tail.Process == entry.Process
@@ -521,7 +635,7 @@ public sealed partial class ConsoleViewModel : PageViewModel
         }
         else
         {
-            _lines.Add(new OutputLine(prefix + entry.Text, entry.Source, entry.Process));
+            _lines.Add(new OutputLine(TimePrefix() + prefix + entry.Text, entry.Source, entry.Process));
         }
 
         Trim();
@@ -529,10 +643,13 @@ public sealed partial class ConsoleViewModel : PageViewModel
 
     private void AddConsoleLine(string text)
     {
-        _lines.Add(new OutputLine("console: " + text, null, 0));
+        _lines.Add(new OutputLine(TimePrefix() + "console: " + text, null, 0));
         Trim();
         Show();
     }
+
+    // The time since the detach as "[mm:ss.f] ", or nothing while it is not known.
+    private string TimePrefix() => _detach?.SinceDetach is { } since ? $"[{DetachClock.Text(since)}] " : string.Empty;
 
     private void Trim()
     {

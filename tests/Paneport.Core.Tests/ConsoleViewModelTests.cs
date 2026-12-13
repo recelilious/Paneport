@@ -21,6 +21,9 @@ public sealed class ConsoleViewModelTests
     private readonly FakeNavigator _navigator = new();
     private readonly FakeUiDispatcher _dispatcher = new();
     private ConsoleViewModel? _console;
+    private IGameScreen? _screen;
+    private DetachClock? _clock;
+    private Func<Task<string>>? _export;
 
     private ConsoleViewModel Console => _console ??= Create();
 
@@ -486,6 +489,340 @@ public sealed class ConsoleViewModelTests
         Assert.True(Console.RunCommand.CanExecute(FakeGuestSession.Pool));
     }
 
+    // ---- the game screen ----
+
+    // A display program: the console shows the screen before the session starts and takes it away once.
+    private static readonly GuestProgram s_triangle = new("d3d11_triangle.exe", "d3d11_triangle.exe", [], "Draws a triangle.")
+    {
+        UsesDisplay = true,
+    };
+
+    [Fact]
+    public async Task AProgramThatUsesTheDisplayShowsTheScreenBeforeTheSessionStartsAndHidesItWhenTheSessionEnds()
+    {
+        var screen = new FakeGameScreen();
+        _screen = screen;
+        _session.OnStart = () => screen.Calls.Add("Start");
+        Ready();
+        _session.CompletePrefix();
+
+        await Console.RunCommand.ExecuteAsync(s_triangle);
+
+        Assert.Equal(["Show", "Start"], screen.Calls);
+        Assert.Equal(["Start", "Launch(d3d11_triangle.exe)"], _session.Calls);
+        Assert.Null(Console.FailureText);
+
+        _fakes.Host.Raise(Event(SessionEvents.SessionEnded));
+        Assert.Equal(["Show", "Start", "Hide"], screen.Calls);
+    }
+
+    [Fact]
+    public async Task TheScreenGoesAwayWhenTheProcessExitsAndOnlyOnce()
+    {
+        var screen = new FakeGameScreen();
+        _screen = screen;
+        Ready();
+        _session.CompletePrefix();
+        await Console.RunCommand.ExecuteAsync(s_triangle);
+
+        _fakes.Host.Raise(Event(SessionEvents.ProcessExited, 0, 7));
+        Assert.Equal(["Show", "Hide"], screen.Calls);
+
+        _fakes.Host.Raise(Event(SessionEvents.SessionEnded));
+        Assert.Equal(["Show", "Hide"], screen.Calls);
+    }
+
+    [Fact]
+    public async Task AProgramThatExitsBeforeTheLaunchReturnsHidesTheScreenOnce()
+    {
+        var screen = new FakeGameScreen();
+        _screen = screen;
+        Ready();
+        _session.CompletePrefix();
+        _session.LaunchGate = new TaskCompletionSource();
+        var running = Console.RunCommand.ExecuteAsync(s_triangle);
+
+        _fakes.Host.Raise(Event(SessionEvents.ProcessExited, 0, 7));
+        _fakes.Host.Raise(Event(SessionEvents.SessionEnded));
+        _session.LaunchGate.SetResult();
+        await running;
+
+        Assert.Equal(["Show", "Hide"], screen.Calls);
+    }
+
+    [Theory]
+    [InlineData("JitNotReady")]
+    [InlineData("SessionExists")]
+    [InlineData("InvalidArgument")]
+    public async Task AStartTheHostRefusesTakesTheScreenAwayAgain(string status)
+    {
+        var screen = new FakeGameScreen();
+        _screen = screen;
+        Ready();
+        _session.CompletePrefix();
+        _session.StartFailure = new NativeHostException(status, "refused", null);
+
+        await Console.RunCommand.ExecuteAsync(s_triangle);
+
+        Assert.Equal(["Show", "Hide"], screen.Calls);
+        Assert.False(Console.SummaryVisible);
+    }
+
+    [Fact]
+    public async Task AStartThatFailsInAnotherWayTakesTheScreenAwayAgain()
+    {
+        var screen = new FakeGameScreen();
+        _screen = screen;
+        Ready();
+        _session.CompletePrefix();
+        _session.StartFailure = new InvalidOperationException("x");
+
+        await Console.RunCommand.ExecuteAsync(s_triangle);
+
+        Assert.Equal(["Show", "Hide"], screen.Calls);
+        Assert.Equal("Running the program failed (InvalidOperationException).", Console.FailureText);
+    }
+
+    [Fact]
+    public async Task AFailedLaunchTakesTheScreenAwayAndKeepsTheSessionStoppable()
+    {
+        var screen = new FakeGameScreen();
+        _screen = screen;
+        Ready();
+        _session.CompletePrefix();
+        _session.LaunchFailure = new NativeHostException("NoSession", "No session runs.", null);
+
+        await Console.RunCommand.ExecuteAsync(s_triangle);
+
+        Assert.Equal(["Show", "Hide"], screen.Calls);
+        Assert.True(Console.StopSessionCommand.CanExecute(null));
+        _fakes.Host.Raise(Event(SessionEvents.SessionEnded));
+        Assert.Equal(["Show", "Hide"], screen.Calls);
+    }
+
+    [Fact]
+    public async Task AScreenThatCannotBeShownStartsNothingAndSaysSo()
+    {
+        var screen = new FakeGameScreen { ShowFailure = new InvalidOperationException("no screen") };
+        _screen = screen;
+        Ready();
+        _session.CompletePrefix();
+
+        await Console.RunCommand.ExecuteAsync(s_triangle);
+
+        Assert.Empty(_session.Calls);
+        Assert.Equal(["Show"], screen.Calls);
+        Assert.Equal("Running the program failed (InvalidOperationException).", Console.FailureText);
+        Assert.False(Console.SummaryVisible);
+        Assert.True(Console.RunCommand.CanExecute(s_triangle));
+    }
+
+    [Fact]
+    public async Task ABuildWithoutAScreenRefusesAProgramThatUsesTheDisplay()
+    {
+        Ready();
+        _session.CompletePrefix();
+
+        await Console.RunCommand.ExecuteAsync(s_triangle);
+
+        Assert.Empty(_session.Calls);
+        Assert.Equal(
+            "d3d11_triangle.exe draws to the game screen, which this build does not have, so it cannot run.",
+            Console.FailureText);
+        Assert.False(Console.SummaryVisible);
+
+        // A program without a display runs as before.
+        await Console.RunSampleCommand.ExecuteAsync(null);
+        Assert.Equal(["Start", "Launch(console.exe)"], _session.Calls);
+    }
+
+    [Fact]
+    public async Task AProgramWithoutADisplayNeverTouchesTheScreen()
+    {
+        var screen = new FakeGameScreen();
+        _screen = screen;
+
+        await RunSampleAsync();
+        _fakes.Host.Raise(Event(SessionEvents.ProcessExited, 0, 7));
+        _fakes.Host.Raise(Event(SessionEvents.SessionEnded));
+
+        Assert.Empty(screen.Calls);
+    }
+
+    [Fact]
+    public async Task NoScreenIsShownWhileJitIsNotReady()
+    {
+        var screen = new FakeGameScreen();
+        _screen = screen;
+        _fakes.Host.JitStatus = new JitStatus { State = JitState.NotDebugged };
+        _session.CompletePrefix();
+
+        await Console.RunCommand.ExecuteAsync(s_triangle);
+
+        Assert.True(Console.JitOfferVisible);
+        Assert.Empty(screen.Calls);
+        Assert.Empty(_session.Calls);
+    }
+
+    [Fact]
+    public async Task NoScreenIsShownWhenThePrefixIsMissing()
+    {
+        var screen = new FakeGameScreen();
+        _screen = screen;
+        Ready();
+        _session.CompletePrefix(new PrefixInstallResult(PrefixInstallOutcome.Failed, "prefixes/default", null, null, "template marker invalid"));
+
+        await Console.RunCommand.ExecuteAsync(s_triangle);
+
+        Assert.StartsWith("The template prefix is not installed", Console.FailureText, StringComparison.Ordinal);
+        Assert.Empty(screen.Calls);
+    }
+
+    [Fact]
+    public async Task ASecondRunTheHostRefusesLeavesTheScreenAlone()
+    {
+        var screen = new FakeGameScreen();
+        _screen = screen;
+        Ready();
+        _session.CompletePrefix();
+        await Console.RunCommand.ExecuteAsync(s_triangle);
+        _fakes.Host.Raise(Event(SessionEvents.ProcessExited, 0, 7));
+        _fakes.Host.Raise(Event(SessionEvents.SessionEnded));
+        Assert.Equal(["Show", "Hide"], screen.Calls);
+        _session.StartFailure = new NativeHostException("SessionExists", "A session has already run.", null);
+
+        await Console.RunCommand.ExecuteAsync(s_triangle);
+
+        Assert.Equal(["Show", "Hide"], screen.Calls);
+        Assert.Equal(ConsoleViewModel.RelaunchText, Console.RelaunchMessage);
+    }
+
+    // ---- the time since the detach ----
+
+    [Fact]
+    public void LinesCarryTheTimeSinceTheDetachOnceItIsKnown()
+    {
+        _clock = new DetachClock(_fakes.Jit, _fakes.Time);
+        _ = Console;
+        _fakes.Host.RaiseLines(Out("before"));
+        Ready();
+        _fakes.Host.Raise(Event(JitPool.StateChangedEvent, (long)JitState.Ready));
+        _fakes.Time.Advance(TimeSpan.FromMilliseconds(12_345));
+
+        _fakes.Host.RaiseLines(
+            Out("hello"),
+            new HostLogEntry(LogLevel.Warning, 1, "oops", HostLineSource.GuestErrors, 7),
+            new HostLogEntry(LogLevel.Information, 1, "wine started", HostLineSource.Runtime),
+            new HostLogEntry(LogLevel.Information, 1, "session up", HostLineSource.Host),
+            new HostLogEntry(LogLevel.Warning, 0, "2 lines dropped", HostLineSource.GuestOutput, 7, DroppedLines: 2));
+
+        Assert.Equal(
+            "before\n[00:12.3] hello\n[00:12.3] stderr: oops\n[00:12.3] runtime: wine started\n[00:12.3] host: session up\n[00:12.3] [2 lines dropped]",
+            Console.Output);
+    }
+
+    [Fact]
+    public void AContinuationPieceAddsNoPrefixButAnotherLineAndTheConsoleDo()
+    {
+        _clock = new DetachClock(_fakes.Jit, _fakes.Time);
+        Ready();
+        _ = Console;
+        _fakes.Host.Raise(Event(JitPool.StateChangedEvent, (long)JitState.Ready));
+        _fakes.Time.Advance(TimeSpan.FromSeconds(65));
+
+        _fakes.Host.RaiseLines(Out("a long li"), Out("ne that was cut", continuation: true));
+        _session.CompletePrefix();
+
+        Assert.Equal(
+            "[01:05.0] a long line that was cut\n[01:05.0] console: " + Console.PrefixText,
+            Console.Output);
+    }
+
+    [Fact]
+    public void WithoutADetachClockTheLinesStayAsTheyAre()
+    {
+        Ready();
+        _ = Console;
+        _fakes.Host.Raise(Event(JitPool.StateChangedEvent, (long)JitState.Ready));
+
+        _fakes.Host.RaiseLines(Out("hello"));
+
+        Assert.Equal("hello", Console.Output);
+    }
+
+    [Fact]
+    public void TheKeptLinesAndTheRemovedCountAreExposedForTheExport()
+    {
+        _ = Console;
+        Assert.Empty(Console.KeptLines);
+        Assert.Equal(0, Console.RemovedLines);
+
+        _fakes.Host.RaiseLines([.. Enumerable.Range(0, 503).Select(index => Out($"line {index}"))]);
+
+        Assert.Equal(ConsoleViewModel.MaxLines, Console.KeptLines.Count);
+        Assert.Equal("line 3", Console.KeptLines[0]);
+        Assert.Equal("line 502", Console.KeptLines[^1]);
+        Assert.Equal(3, Console.RemovedLines);
+    }
+
+    // ---- the export ----
+
+    [Fact]
+    public void WithoutAnExportTheButtonIsNotOffered()
+    {
+        Assert.False(Console.ExportVisible);
+        Assert.Null(Console.ExportText);
+    }
+
+    [Fact]
+    public async Task TheExportRunsAtAnyTimeAndShowsItsSentence()
+    {
+        var calls = 0;
+        _export = () =>
+        {
+            calls++;
+            return Task.FromResult("Wrote the export to evidence/paneport-evidence-1.txt.");
+        };
+
+        Assert.True(Console.ExportVisible);
+        await Console.ExportCommand.ExecuteAsync(null);
+        Assert.Equal("Wrote the export to evidence/paneport-evidence-1.txt.", Console.ExportText);
+
+        // Also while a program runs.
+        await RunSampleAsync();
+        await Console.ExportCommand.ExecuteAsync(null);
+        Assert.Equal(2, calls);
+        Assert.True(Console.StopSessionCommand.CanExecute(null));
+    }
+
+    [Fact]
+    public async Task AFailedExportShowsOnlyTheTypeOfTheException()
+    {
+        _export = () => throw new IOException("/private/var/containers/secret/evidence");
+
+        await Console.ExportCommand.ExecuteAsync(null);
+
+        Assert.Equal("Writing the diagnostics export failed (IOException).", Console.ExportText);
+        Assert.DoesNotContain(_fakes.Log.Lines, line => line.Message.Contains("secret", StringComparison.Ordinal));
+        Assert.Contains(_fakes.Log.Lines, line => line.Level == LogLevel.Warning && line.Message.Contains(nameof(IOException), StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public async Task ASecondExportWaitsForTheFirst()
+    {
+        var gate = new TaskCompletionSource<string>();
+        _export = () => gate.Task;
+
+        var first = Console.ExportCommand.ExecuteAsync(null);
+
+        Assert.Equal("Writing the diagnostics export.", Console.ExportText);
+        Assert.False(Console.ExportCommand.CanExecute(null));
+        gate.SetResult("Done.");
+        await first;
+        Assert.Equal("Done.", Console.ExportText);
+        Assert.True(Console.ExportCommand.CanExecute(null));
+    }
+
     // ---- events ----
 
     [Fact]
@@ -718,7 +1055,8 @@ public sealed class ConsoleViewModelTests
         Assert.Equal("while hidden", Console.Output);
     }
 
-    private ConsoleViewModel Create() => new(_session, _fakes.ToAppServices(), _navigator, _fakes.Time, _dispatcher);
+    private ConsoleViewModel Create() =>
+        new(_session, _fakes.ToAppServices(), _navigator, _fakes.Time, _dispatcher, _screen, _clock, _export);
 
     // The JIT is ready, as after StikDebug's work.
     private void Ready(uint poolMiB = 512) =>
@@ -733,6 +1071,22 @@ public sealed class ConsoleViewModelTests
 
     private static MemoryBudget Budget(ulong limit, ulong footprint) =>
         new(limit * FakeRuntimeHost.BytesPerMegabyte, (limit - footprint) * FakeRuntimeHost.BytesPerMegabyte, footprint * FakeRuntimeHost.BytesPerMegabyte, false);
+
+    // A game screen that records its calls.
+    private sealed class FakeGameScreen : IGameScreen
+    {
+        public List<string> Calls { get; } = [];
+
+        public Exception? ShowFailure { get; init; }
+
+        public Task ShowAsync()
+        {
+            Calls.Add("Show");
+            return ShowFailure is { } failure ? Task.FromException(failure) : Task.CompletedTask;
+        }
+
+        public void Hide() => Calls.Add("Hide");
+    }
 
     private string Row(string label) => Assert.Single(Console.SummaryRows, row => row.Label == label).Value;
 }

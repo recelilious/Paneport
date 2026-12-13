@@ -29,12 +29,12 @@ The record and its attachments never hold what C-0012 section 4 forbids: no UDID
 | Device model identifier | _pending_: the export's Device section |
 | iOS version and build | _pending_: the export's Device section |
 | Signing route | The free Apple account (D2) |
-| Sideloading tool and its version | _pending_ |
+| Sideloading tool and its version | AltStore 2.3.3, carried over from the [L3 record](2026-12-06-l3-jit.md); not asked again |
 | `get-task-allow` | _pending_: the export's Entitlements section |
 | `com.apple.developer.kernel.increased-memory-limit` | _pending_: the export's Entitlements section |
 | `com.apple.developer.kernel.extended-virtual-addressing` | _pending_: the export's Entitlements section. Absent is expected with the free account |
-| JIT enabler and its version | _pending_: StikDebug, version |
-| LocalDevVPN's version | _pending_ |
+| JIT enabler and its version | StikDebug. Its version is Not recorded: it was asked at two earlier sittings and is not asked again |
+| LocalDevVPN's version | Not recorded |
 | Game Mode | _pending_ |
 | Memory limit read during the run | _pending_: the export's Run summary |
 | Host's import and load path | _pending_: the export's Native host section |
@@ -42,7 +42,7 @@ The record and its attachments never hold what C-0012 section 4 forbids: no UDID
 
 ## Steps
 
-The steps are those of the brief. Text in quotation marks is what Paneport shows. **Relaunch** means: close Paneport in the app switcher, open it again, open Settings, "JIT setup", tap "Enable JIT", and wait until State reads "Ready (ready)". Each launch runs one Windows session, so the steps use two launches: one for the triangle and one for `window.exe`.
+The steps are those of the brief. Text in quotation marks is what Paneport shows. When the line at the top shows a writable and executable mapping ("W+X mapping") or a scan that failed, let the program run to its end, then export and send the file. **Relaunch** means: close Paneport in the app switcher, open it again, open Settings, "JIT setup", tap "Enable JIT", and wait until State reads "Ready (ready)". Each launch runs one Windows session, so the steps use two launches: one for the triangle and one for `window.exe`.
 
 | Step | Brief | What to do | Expected | Send back | Observed |
 |---|---|---|---|---|---|
@@ -53,7 +53,7 @@ The steps are those of the brief. Text in quotation marks is what Paneport shows
 | 5 | 5 | Go back to "Console" and tap `d3d11_triangle.exe --seconds 720` again. | Within a minute the whole screen, edge to edge, is dark blue (20, 40, 90), and an orange triangle (230, 120, 20) turns in its middle. The line at the top shows the time since the debugger detached, a frame count that grows every 10 seconds, and the latest scan, without a writable and executable mapping. | A photo or a screenshot without the status bar. | _pending_ |
 | 6 | 6 | When the line shows at least 3 minutes since the detach, go to the Home screen, wait at least one minute, and come back to Paneport. | Within a few seconds the triangle turns again. The frame count goes on from where it stopped, and the next scan has no finding. | Yes or no, and what you saw if it differs. | _pending_ |
 | 7 | 7 | Leave the program alone until it ends by itself, 12 minutes after its start. The screen stays on. | At 10:00 since the detach the triangle still turns, and no scan has a finding. Then the console comes back. | Yes or no. | _pending_ |
-| 8 | 8, 10 | In the same launch, look at the console, then tap "Export diagnostics" and send the file. | The console ends with `console: Process exited with exit code 0.` and `console: Session ended.` The export has the frames with the median and the 1% low, at least 72 scans without a finding, a last heartbeat at 10:00 or more since the detach, the trip to the background with its length, the peak footprint and the thermal states. | The file. | _pending_ |
+| 8 | 8, 10 | In the same launch, look at the console, then tap "Export diagnostics" and send the file. | The console shows `console: Process exited with exit code 0.` and `console: Session ended.`, and then the scan summary: the number of scans, no finding, no failed scan, and the times from the detach to the last heartbeat and to the end of the run. The export has the frames with the median and the 1% low, at least 72 scans without a finding, a last heartbeat at 10:00 or more since the detach, the trip to the background with its length, the peak footprint and the thermal states. | The file. | _pending_ |
 | 9 | 9 | Relaunch. In "Console", tap `window.exe`. Turn the phone once while a color shows. | The whole screen, edge to edge, is red (200, 30, 60) for five seconds, then blue (20, 120, 220) for five seconds, with no border, stretching or other color. After the turn the window fills the new orientation. Exit code 0. The line `display: monitor` has the screen's native pixels. The modes are 1/1, 3/4, 2/3, 1/2 and 1/3 of them, each at the screen's refresh rate and, above 60 Hz, at 60 Hz too. No scan has a finding. | What you saw, and the exported file of this launch. | _pending_ |
 | 10 | 10 | Open both files on Windows. | They open as text and hold none of the items that this record must never hold. | Yes or no. | _pending_ |
 | 11 | 11 | Nothing on the phone: Claude fills in this record and, after a Pass, adds the iOS build to `compat/ios-builds.json`. | | | _pending_ |
@@ -79,6 +79,7 @@ The steps are those of the brief. Text in quotation marks is what Paneport shows
 | Image regions, image spans and refusals (`pool_pe_regions`, `pool_pe_bytes`, `pool_pe_refusals`) | _pending_ | _pending_ |
 | Generated code at its largest (`pool_fex_peak_bytes`) | _pending_ | _pending_ |
 | Time from the detach to the last heartbeat | _pending_ | Does not apply |
+| Time from the detach to the end of the run | _pending_ | _pending_ |
 | Length of the trip to the background | _pending_ | Does not apply |
 | Scans and findings | _pending_ | _pending_ |
 | Mappings whose maximum protection allows both (a measure, no finding) | _pending_ | _pending_ |
@@ -91,7 +92,7 @@ The steps are those of the brief. Text in quotation marks is what Paneport shows
 
 | Question | Where | Answer |
 |---|---|---|
-| Does iOS refuse the GPU work that DXMT submits after the scene went inactive? ([display-driver.md](../design/display-driver.md) section 4) | Lines with `Device error at frame` near the trip to the background | _pending_ |
+| Does iOS refuse the GPU work that DXMT submits after the scene went inactive? ([display-driver.md](../design/display-driver.md) section 4) | Lines with `Device error at frame` near the trip to the background, and every other `err:` or `warn:` line there. The export says how many of the console's lines were removed | _pending_ |
 | How many image regions do Direct3D titles need, and how much is left for generated code? ([runtime-ios.md](../design/runtime-ios.md) section 5.7) | The `jit pool:` lines | _pending_ |
 | What does DXMT log when a program makes its device? ([session-flow.md](../design/session-flow.md) section 9) | The first `info:  ` lines of the triangle | _pending_ |
 

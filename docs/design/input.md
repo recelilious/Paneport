@@ -2,7 +2,7 @@
 
 | Author | Timestamp (UTC) |
 |---|---|
-| Claude (Anthropic), for the Paneport project | 2026-12-13T08:40Z |
+| Claude (Anthropic), for the Paneport project | 2026-12-13T10:20Z |
 
 Back to the [design index](README.md).
 
@@ -95,14 +95,14 @@ A session runs one Windows process ([single-process-wine.md](single-process-wine
 
 **A cheaper follow-up than Option A, for DirectInput alone.** `dinput` already keeps its joysticks behind one internal device interface, with the HID joystick as one source of it. A second source over the same bridge state, with a fixed set of axes, buttons and one hat, would serve DirectInput games in the one process of today, without drivers or services. It is a change to one DLL, where Option A needs M8.1 and a bus backend. It does not serve RawInput. Whether it is worth it depends on the titles: M6.6 decides for the test title, and Option A stays the complete answer after M8.1.
 
-**Evidence.** The harness case `input` (section 11) plays the sequence through Wine. Its expected lines were written from the source of the fork's driver, `win32u` and the server, and a run on a Mac prints exactly those. The case `input_xinput1_3` plays the gamepad states again through `xinput1_3.dll`, in a program without a window.
+**Evidence.** The harness case `input` (section 11) plays the sequence through Wine. Its expected lines were written from the source of the fork's driver, `win32u` and the server, and the `runtime` job printed exactly those in single and in pool mode: in run 49067267881 at `f4839576`, and in run 49088071427 at `67bc3c91`, with the driver as it is now. The case `input_xinput1_3` plays the gamepad states again through `xinput1_3.dll`, in a program without a window and a session without a display, so `wineios.drv` is not even loaded. In run 49088071427 the program printed every state, and the case failed on the harness's own check, which then wanted the driver; the case has had no display since.
 
-**The delay** from the submit to the program's line, which is no criterion, in the two modes of the `runtime` job (run 49067267881; the program polls the gamepads every 2 ms):
+**The delay** from the submit to the program's line, which is no criterion, in the two modes of the `runtime` job (run 49088071427, the case `input`; the program polls the gamepads every 2 ms):
 
 | Steps | Median | 95th percentile | Maximum |
 |---|---|---|---|
-| 71 gamepad states | 3.7 and 3.0 ms | 3.9 and 12.7 ms | 4.6 and 16.0 ms |
-| 45 steps of keys and mouse | 0.1 and 0.1 ms | 1.9 and 0.3 ms | 8.6 and 1.0 ms |
+| 71 gamepad states | 3.7 and 2.8 ms | 12.6 and 12.6 ms | 12.7 and 12.8 ms |
+| 45 steps of keys and mouse | 0.1 and 0.1 ms | 0.2 and 0.2 ms | 0.3 and 0.4 ms |
 
 ## 6. Keyboard, mouse and cursor in the driver (part 2)
 
@@ -188,7 +188,7 @@ A name that the app does not know falls back to `standard`, with a warning in th
 | Conversions, slots, blocking and release, the menu chord, layout, hit mapping, sticks, touch-to-mouse | `tests/Paneport.Core.Tests/Input/` |
 | Taps and drags on the drawn controls, pass-through | `tests/Paneport.UI.Tests/` |
 | A scripted sequence through Wine to `input.exe` | `tests/win32/programs/input.c`, `tests/runtime/cases/input.json` and `tests/runtime/harness/input_script.c`: the case `input` plays more than 50 gamepad states and more than 30 key and mouse events in lockstep, with two bursts, and compares the whole transcript; the planted case `input_wrong_line` must fail |
-| The gamepad states through `xinput1_3.dll` | `tests/runtime/cases/input_xinput1_3.json`, the same script with `"input": "pads"` |
+| The gamepad states through `xinput1_3.dll` | `tests/runtime/cases/input_xinput1_3.json`, the same script with `"input": "pads"` and no display |
 | The load order that a game's session asks for | `tests/Paneport.Core.Tests/Sessions/GameSessionConfigTests.cs` |
 
 **The developer screen** "Input" of the device test flavor shows what the host received: the state of each slot, and the last keys and mouse events, with a count of dropped ones. Touches on that page are the page's own and are not shown. The host's test builds let it take the events in the driver's place, so it needs no session.

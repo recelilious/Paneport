@@ -787,6 +787,24 @@ static void read_member(reader_t *reader, pp_case_t *result, seen_t *seen) {
     free(name);
 }
 
+// Whether the members beside "input" go with it. The whole script needs the monitor of a display;
+// its gamepad states alone are for a program without a window, which loads no display driver.
+static bool check_input(reader_t *reader, const pp_case_t *result, const seen_t *seen) {
+    if (result->input == PP_CASE_INPUT_SEQUENCE && !seen->display) {
+        fail_at(reader, "\"input\" as \"sequence\" needs \"display\"");
+        return false;
+    }
+    if (result->input == PP_CASE_INPUT_PADS && seen->display) {
+        fail_at(reader, "\"input\" as \"pads\" does not go with \"display\"");
+        return false;
+    }
+    if (seen->resize || seen->image || seen->audio) {
+        fail_at(reader, "\"input\" does not go with \"resize\", \"image\" or \"audio\"");
+        return false;
+    }
+    return true;
+}
+
 static void check_complete(reader_t *reader, const pp_case_t *result, const seen_t *seen) {
     if (seen->session) {
         if (seen->program || seen->arguments || seen->exit_code || seen->expected ||
@@ -818,12 +836,7 @@ static void check_complete(reader_t *reader, const pp_case_t *result, const seen
         fail_at(reader, "\"image\" and \"resize\" do not go together");
         return;
     }
-    if (seen->input && !seen->display) {
-        fail_at(reader, "\"input\" needs \"display\"");
-        return;
-    }
-    if (seen->input && (seen->resize || seen->image || seen->audio)) {
-        fail_at(reader, "\"input\" does not go with \"resize\", \"image\" or \"audio\"");
+    if (seen->input && !check_input(reader, result, seen)) {
         return;
     }
     // Two image regions leave at least one region of generated code, so the pool has three.

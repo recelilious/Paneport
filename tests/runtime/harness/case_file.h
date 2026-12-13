@@ -79,11 +79,13 @@
 //                      tone with the harness reporting audio inactive for a second during it,
 //                      "late" for the same tone through an output that cannot start at first,
 //                      "left" for the stream that tone.exe --leave leaves playing
-//   "input"            optional, for a program, with "display": "sequence" makes the harness play
+//   "input"            optional, for a program: "sequence", with "display", makes the harness play
 //                      the scripted input of input_script.h through pp_input_submit once the
 //                      program says "input: ready", one step after another as the program prints
 //                      what the step must cause, and end the program by making the file that it
-//                      waits for. It does not go with "resize", "image" or "audio"
+//                      waits for. "pads", without "display", plays the gamepad states alone, into
+//                      a program that makes no window, so the display driver must stay unloaded.
+//                      Neither goes with "resize", "image" or "audio"
 //
 // A case with a display, a memory stub, program_folder, audio or input needs a session, so multi
 // mode skips it. A case with pool_mib, pool_check or memory_tier runs in pool mode only; the other
@@ -175,7 +177,7 @@ typedef enum pp_case_input_t {
     PP_CASE_INPUT_NONE = 0,
     // "sequence": the harness plays the script of input_script.h and ends the program.
     PP_CASE_INPUT_SEQUENCE,
-    // "pads": the same with the script's gamepad states alone.
+    // "pads": the same with the script's gamepad states alone, for a program without a window.
     PP_CASE_INPUT_PADS,
 } pp_case_input_t;
 

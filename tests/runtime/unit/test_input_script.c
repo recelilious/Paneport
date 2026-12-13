@@ -232,8 +232,9 @@ static void expect_file(const char *name, bool pads_only) {
     (void)fclose(file);
 }
 
-// The case starts the script, its display is the monitor that the script assumes, and the program
-// waits longer for its end than the sequence may take.
+// The case starts the script, its display is the monitor that the script assumes, or it has none
+// for the gamepad states alone, and the program waits longer for its end than the sequence may
+// take.
 static void expect_case(const char *name, pp_case_input_t input) {
     char path[1024];
     (void)snprintf(path, sizeof path, "%s/tests/runtime/cases/%s", PP_REPOSITORY_ROOT, name);
@@ -241,7 +242,7 @@ static void expect_case(const char *name, pp_case_input_t input) {
     char error[256] = "";
     PP_CHECK(pp_case_read(path, &test, error, sizeof error));
     PP_CHECK(test.input == input);
-    PP_CHECK(test.has_display);
+    PP_CHECK(test.has_display == (input == PP_CASE_INPUT_SEQUENCE));
     unsigned long seconds = 0U;
     for (size_t index = 0U; index + 1U < test.argument_count; index++) {
         if (strcmp(test.arguments[index], "--seconds") == 0) {
@@ -249,8 +250,10 @@ static void expect_case(const char *name, pp_case_input_t input) {
         }
     }
     PP_CHECK(seconds > (unsigned long)PP_INPUT_SEQUENCE_SECONDS + PP_INPUT_STEP_SECONDS);
-    PP_CHECK_EQUAL(test.display.width * test.display.scale, (uint32_t)PP_INPUT_SCRIPT_WIDTH);
-    PP_CHECK_EQUAL(test.display.height * test.display.scale, (uint32_t)PP_INPUT_SCRIPT_HEIGHT);
+    if (test.has_display) {
+        PP_CHECK_EQUAL(test.display.width * test.display.scale, (uint32_t)PP_INPUT_SCRIPT_WIDTH);
+        PP_CHECK_EQUAL(test.display.height * test.display.scale, (uint32_t)PP_INPUT_SCRIPT_HEIGHT);
+    }
     pp_case_free(&test);
 }
 

@@ -1436,12 +1436,18 @@ static void play_input(run_t *run) {
     make_mark(run, PP_INPUT_DONE_FILE);
 }
 
-// What the harness does with the layer while the program runs, by the members of its case. A case
-// has an image or a resize, not both.
-static void watch_layer(run_t *run, pp_layer_host_t *layer, uint64_t process) {
+// What the harness does while the program runs, by the members of its case: it plays the input, or
+// it works with the layer, which is NULL for a case without a display. A case has an image or a
+// resize, not both.
+static void accompany_program(run_t *run, pp_layer_host_t *layer, uint64_t process) {
     if (run->test->input != PP_CASE_INPUT_NONE) {
         play_input(run);
-    } else if (run->test->has_resize) {
+        return;
+    }
+    if (layer == NULL) {
+        return;
+    }
+    if (run->test->has_resize) {
         follow_display(run, layer);
     } else if (run->test->has_image) {
         check_held_image(run, layer);
@@ -1681,7 +1687,7 @@ static bool is_attached_at_the_end(const pp_case_t *test) {
     if (test->has_image) {
         return true;
     }
-    return test->input != PP_CASE_INPUT_NONE;
+    return test->input == PP_CASE_INPUT_SEQUENCE;
 }
 
 // A program case: the session starts, the program runs in it with its output captured, and the
@@ -1751,9 +1757,7 @@ static void run_program(run_t *run) {
     // may come before the program fails to load its DLLs, and its exit code then says why, which
     // the comparison of exit codes names; the order of the two events says nothing about the run.
     if (process != 0U) {
-        if (layer != NULL) {
-            watch_layer(run, layer, process);
-        }
+        accompany_program(run, layer, process);
         allow_late_output(run);
         interrupt_audio(run);
         pp_event_t exited;

@@ -86,4 +86,9 @@ public sealed class AppServices
     /// Gets what imports and runs games, or null in a head or a test that has none.
     /// </summary>
     public GameServices? Games { get; init; }
+
+    /// <summary>
+    /// Gets what the pages need to show the Steam library, or null in a head or a test that has none.
+    /// </summary>
+    public SteamLibraryServices? SteamLibrary { get; init; }
 }

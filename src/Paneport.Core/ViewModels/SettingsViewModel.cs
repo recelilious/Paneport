@@ -21,6 +21,8 @@ public sealed partial class SettingsViewModel : PageViewModel
     private readonly JitFlow _jit;
     private readonly DiagnosticsSources _diagnostics;
     private readonly INavigator _navigator;
+    private readonly SteamLibraryServices? _steamLibrary;
+    private readonly SteamFollower? _follower;
     private AppSettings _settings = AppSettings.Default;
 
     /// <summary>Creates the page.</summary>
@@ -30,13 +32,15 @@ public sealed partial class SettingsViewModel : PageViewModel
     /// <param name="diagnostics">What the JIT setup page reads besides the flow.</param>
     /// <param name="navigator">Opens the JIT setup page.</param>
     /// <param name="log">The log.</param>
+    /// <param name="steamLibrary">The Steam library, which the sign-in and sign-out buttons use, or null where there is none.</param>
     public SettingsViewModel(
         ISettingsStore store,
         ISteamService steam,
         JitFlow jit,
         DiagnosticsSources diagnostics,
         INavigator navigator,
-        ILog log)
+        ILog log,
+        SteamLibraryServices? steamLibrary = null)
         : base(log)
     {
         ArgumentNullException.ThrowIfNull(store);
@@ -49,6 +53,12 @@ public sealed partial class SettingsViewModel : PageViewModel
         _jit = jit;
         _diagnostics = diagnostics;
         _navigator = navigator;
+        _steamLibrary = steamLibrary;
+        if (steamLibrary is not null)
+        {
+            _follower = new SteamFollower(steamLibrary.Dispatcher, ShowSteamAccount);
+        }
+
         JitStateText = JitTexts.State(jit.Status);
     }
 
@@ -86,6 +96,24 @@ public sealed partial class SettingsViewModel : PageViewModel
     /// <summary>Gets whether the user is signed in to Steam, as text.</summary>
     public string SteamAccountText => _steam.SignInState == SteamSignInState.SignedIn ? "Signed in" : "Signed out";
 
+    /// <summary>Gets whether the page offers the Steam sign-in and sign-out, which needs the Steam library.</summary>
+    public bool HasSteamLibrary => _steamLibrary is not null;
+
+    /// <summary>Gets whether the user is signed in to Steam.</summary>
+    public bool IsSignedIn => _steam.SignInState == SteamSignInState.SignedIn;
+
+    /// <summary>Gets whether the page waits for the user to confirm the sign-out.</summary>
+    [ObservableProperty]
+    public partial bool ConfirmsSignOut { get; private set; }
+
+    /// <summary>Gets what the sign-out question says.</summary>
+    public string SignOutQuestion { get; } =
+        "Downloads stop. Installed games stay. You need to sign in again to install or update games.";
+
+    /// <summary>Gets what a failed sign-out says, or an empty text.</summary>
+    [ObservableProperty]
+    public partial string SignOutProblem { get; private set; } = string.Empty;
+
     /// <summary>Gets the JIT state in plain words with the contract's name; it follows the JIT flow while the page is shown.</summary>
     [ObservableProperty]
     public partial string JitStateText { get; private set; }
@@ -95,10 +123,25 @@ public sealed partial class SettingsViewModel : PageViewModel
     {
         _jit.Changed += OnJitChanged;
         JitStateText = JitTexts.State(_jit.Status);
+        if (_follower is not null)
+        {
+            _follower.Activate();
+            _steam.StatusChanged += _follower.Handler;
+            ShowSteamAccount();
+        }
     }
 
     /// <inheritdoc />
-    protected override void OnHidden() => _jit.Changed -= OnJitChanged;
+    protected override void OnHidden()
+    {
+        _jit.Changed -= OnJitChanged;
+        if (_follower is not null)
+        {
+            _follower.Deactivate();
+            _steam.StatusChanged -= _follower.Handler;
+            ConfirmsSignOut = false;
+        }
+    }
 
     /// <inheritdoc />
     protected override async Task OnLoadAsync(CancellationToken cancellationToken)
@@ -109,6 +152,13 @@ public sealed partial class SettingsViewModel : PageViewModel
     }
 
     private void OnJitChanged(object? sender, EventArgs e) => JitStateText = JitTexts.State(_jit.Status);
+
+    private void ShowSteamAccount()
+    {
+        OnPropertyChanged(nameof(SteamAccountText));
+        OnPropertyChanged(nameof(IsSignedIn));
+        ConfirmsSignOut &= IsSignedIn;
+    }
 
     partial void OnSelectedLocaleChanged(LocaleOption? value)
     {
@@ -141,6 +191,41 @@ public sealed partial class SettingsViewModel : PageViewModel
     [RelayCommand]
     private Task OpenJitSetupAsync(CancellationToken cancellationToken) =>
         _navigator.PushAsync(new JitSetupViewModel(_jit, _diagnostics.Device, _diagnostics.Memory, Log), cancellationToken);
+
+    [RelayCommand]
+    private Task SignInToSteamAsync(CancellationToken cancellationToken) =>
+        _steamLibrary is null
+            ? Task.CompletedTask
+            : _navigator.PushAsync(new SignInViewModel(_steam, _steamLibrary.Dispatcher, _navigator, Log), cancellationToken);
+
+    [RelayCommand]
+    private void AskSignOut() => ConfirmsSignOut = true;
+
+    [RelayCommand]
+    private void StaySignedIn() => ConfirmsSignOut = false;
+
+    [RelayCommand]
+    private async Task SignOutAsync()
+    {
+        if (_steamLibrary is null || !ConfirmsSignOut)
+        {
+            return;
+        }
+
+        ConfirmsSignOut = false;
+        SignOutProblem = string.Empty;
+        try
+        {
+            await _steamLibrary.Library.SignOutAsync(CancellationToken.None);
+        }
+        catch (Exception exception)
+        {
+            Log.Write(LogLevel.Warning, nameof(SettingsViewModel), $"Signing out failed with {exception.GetType().Name}.");
+            SignOutProblem = "Signing out did not work. Try again.";
+        }
+
+        ShowSteamAccount();
+    }
 
     /// <summary>Saves the settings as the page shows them.</summary>
     /// <param name="cancellationToken">Cancels the save.</param>

@@ -1,0 +1,406 @@
+// SPDX-FileCopyrightText: 2026 recelilious and the Paneport contributors
+// SPDX-License-Identifier: MIT
+
+using System.Globalization;
+using CommunityToolkit.Mvvm.ComponentModel;
+using CommunityToolkit.Mvvm.Input;
+using Paneport.Core.Compat;
+using Paneport.Core.Library;
+using Paneport.Core.Logging;
+
+namespace Paneport.Core.ViewModels;
+
+/// <summary>
+/// The page of one Steam title: its state with the progress of a download, its size, the rating
+/// from the compatibility database, and the actions that fit its state (S7.1.8,
+/// <c>docs/design/library-and-downloads.md</c> sections 5 and 15).
+/// </summary>
+/// <remarks>
+/// The page follows the Steam library while it is shown and reads the state afresh when it is shown
+/// again. A command never throws to the UI thread: a failure shows a short text and is logged by the
+/// type of the exception only.
+/// </remarks>
+public sealed partial class SteamTitleDetailsViewModel : PageViewModel
+{
+    /// <summary>
+    /// What stands where a local title has its Play button, until the next stage starts Steam titles.
+    /// </summary>
+    public const string CannotStartYet = "This version installs Steam games. It cannot start them yet.";
+
+    /// <summary>What an update that is pending says, because the title does not start before it.</summary>
+    public const string UpdateNeeded = "An update is needed before this game can start.";
+
+    private readonly uint _appId;
+    private readonly string _name;
+    private readonly SteamLibraryServices _steam;
+    private readonly SteamFollower _follower;
+    private SteamTitle? _title;
+    private SteamDownload? _download;
+
+    /// <summary>Creates the page.</summary>
+    /// <param name="appId">The title's app ID.</param>
+    /// <param name="name">The name that the page shows until the library gives one.</param>
+    /// <param name="steam">The Steam library and what goes with it.</param>
+    /// <param name="log">The log.</param>
+    public SteamTitleDetailsViewModel(uint appId, string name, SteamLibraryServices steam, ILog log)
+        : base(log)
+    {
+        ArgumentNullException.ThrowIfNull(steam);
+        ArgumentException.ThrowIfNullOrWhiteSpace(name);
+        _appId = appId;
+        _name = name;
+        _steam = steam;
+        _follower = new SteamFollower(steam.Dispatcher, Refresh);
+        SourceText = string.Create(CultureInfo.InvariantCulture, $"Steam app {appId}");
+        Refresh();
+    }
+
+    /// <inheritdoc/>
+    public override string Header => _name;
+
+    /// <summary>Gets where the title comes from, such as <c>Steam app 480</c>.</summary>
+    public string SourceText { get; }
+
+    /// <summary>Gets the line that stands where a local title has its Play button.</summary>
+    public string CannotStartText { get; } = CannotStartYet;
+
+    /// <summary>Gets the install state in words, with the progress of a download.</summary>
+    [ObservableProperty]
+    public partial string StateText { get; private set; } = string.Empty;
+
+    /// <summary>Gets the size of the files, or "Not known".</summary>
+    [ObservableProperty]
+    public partial string SizeText { get; private set; } = string.Empty;
+
+    /// <summary>Gets the way the title starts, as the compatibility database gives it.</summary>
+    [ObservableProperty]
+    public partial string LaunchPathText { get; private set; } = "Not classified yet";
+
+    /// <summary>Gets whether the compatibility database gave a rating to show.</summary>
+    [ObservableProperty]
+    public partial bool HasRating { get; private set; }
+
+    /// <summary>Gets the rating, such as "Playable" or "Untested".</summary>
+    [ObservableProperty]
+    public partial string RatingText { get; private set; } = string.Empty;
+
+    /// <summary>Gets a note on the rating, or an empty text.</summary>
+    [ObservableProperty]
+    public partial string RatingNote { get; private set; } = string.Empty;
+
+    /// <summary>Gets whether the page is showing a title; false when the library does not have it any more.</summary>
+    [ObservableProperty]
+    public partial bool IsKnown { get; private set; }
+
+    /// <summary>Gets what the page says of a title that the library does not have, or an empty text.</summary>
+    [ObservableProperty]
+    public partial string MissingText { get; private set; } = string.Empty;
+
+    /// <summary>Gets whether a download of the title is shown, with its progress.</summary>
+    [ObservableProperty]
+    public partial bool HasProgress { get; private set; }
+
+    /// <summary>Gets the part of the download that is written, from 0 to 1.</summary>
+    [ObservableProperty]
+    public partial double ProgressValue { get; private set; }
+
+    /// <summary>Gets the bytes written, the total and the speed in words, or what the download does.</summary>
+    [ObservableProperty]
+    public partial string ProgressText { get; private set; } = string.Empty;
+
+    /// <summary>Gets a note of the download: what it waits for or why it stopped; or an empty text.</summary>
+    [ObservableProperty]
+    public partial string DownloadNote { get; private set; } = string.Empty;
+
+    /// <summary>Gets whether the download stopped by an error.</summary>
+    [ObservableProperty]
+    public partial bool IsFailed { get; private set; }
+
+    /// <summary>Gets why the title cannot be installed, or an empty text.</summary>
+    [ObservableProperty]
+    public partial string ProblemText { get; private set; } = string.Empty;
+
+    /// <summary>Gets what an update that is pending says, or an empty text.</summary>
+    [ObservableProperty]
+    public partial string UpdateText { get; private set; } = string.Empty;
+
+    /// <summary>Gets what the latest refused or failed request says, or an empty text.</summary>
+    [ObservableProperty]
+    public partial string AnswerText { get; private set; } = string.Empty;
+
+    /// <summary>Gets whether the Install button shows.</summary>
+    [ObservableProperty]
+    public partial bool CanInstall { get; private set; }
+
+    /// <summary>Gets whether the Update button shows.</summary>
+    [ObservableProperty]
+    public partial bool CanUpdate { get; private set; }
+
+    /// <summary>Gets whether the Pause button shows.</summary>
+    [ObservableProperty]
+    public partial bool CanPause { get; private set; }
+
+    /// <summary>Gets whether the Resume button shows.</summary>
+    [ObservableProperty]
+    public partial bool CanResume { get; private set; }
+
+    /// <summary>Gets whether the Cancel download button shows.</summary>
+    [ObservableProperty]
+    public partial bool CanCancel { get; private set; }
+
+    /// <summary>Gets whether the Remove button shows.</summary>
+    [ObservableProperty]
+    public partial bool CanRemove { get; private set; }
+
+    /// <summary>Gets whether the page waits for the user to confirm the removal.</summary>
+    [ObservableProperty]
+    public partial bool ConfirmsRemoval { get; private set; }
+
+    /// <summary>Gets whether the page waits for the user to confirm that the download is cancelled.</summary>
+    [ObservableProperty]
+    public partial bool ConfirmsCancel { get; private set; }
+
+    /// <summary>Gets what the removal's question says, which also tells what stays.</summary>
+    public string RemovalQuestion { get; } =
+        "Remove this game from this device? Its files are deleted. Saves inside the game's folder go with it. Saves in the Windows files stay.";
+
+    /// <summary>Gets what the cancel question says, with the size that was written.</summary>
+    [ObservableProperty]
+    public partial string CancelQuestion { get; private set; } = string.Empty;
+
+    /// <inheritdoc/>
+    protected override async Task OnLoadAsync(CancellationToken cancellationToken)
+    {
+        if (_steam.Compat is not { } compat)
+        {
+            return;
+        }
+
+        try
+        {
+            ShowRating(await compat.LoadAsync(TitleId.Steam(_appId), cancellationToken));
+        }
+        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
+        {
+            // The message of such an exception can hold a path, so only its type is logged.
+            Log.Write(LogLevel.Warning, nameof(SteamTitleDetailsViewModel), $"Reading the rating failed with {exception.GetType().Name}.");
+            HasRating = false;
+        }
+    }
+
+    /// <inheritdoc/>
+    protected override void OnShown()
+    {
+        _follower.Activate();
+        _steam.Library.Changed += _follower.Handler;
+        Refresh();
+    }
+
+    /// <inheritdoc/>
+    protected override void OnHidden()
+    {
+        _follower.Deactivate();
+        _steam.Library.Changed -= _follower.Handler;
+    }
+
+    [RelayCommand]
+    private Task InstallAsync() => RequestAsync(static (library, appId) => library.InstallAsync(appId, CancellationToken.None));
+
+    [RelayCommand]
+    private Task ResumeAsync() => RequestAsync(static (library, appId) => library.ResumeAsync(appId, CancellationToken.None));
+
+    [RelayCommand]
+    private async Task PauseAsync()
+    {
+        try
+        {
+            await _steam.Library.PauseAsync(_appId);
+        }
+        catch (Exception exception)
+        {
+            Failed("Pausing", exception);
+        }
+    }
+
+    [RelayCommand]
+    private async Task CancelAsync()
+    {
+        if (_download is { WrittenBytes: > 0 } download && !ConfirmsCancel)
+        {
+            CancelQuestion = download.IsUpdate
+                ? $"Cancel this update? The {LibraryText.Size(download.WrittenBytes)} that was written is deleted. The installed game stays."
+                : $"Cancel this download? The {LibraryText.Size(download.WrittenBytes)} that was written is deleted.";
+            ConfirmsCancel = true;
+            return;
+        }
+
+        ConfirmsCancel = false;
+        try
+        {
+            await _steam.Library.CancelAsync(_appId);
+        }
+        catch (Exception exception)
+        {
+            Failed("Cancelling", exception);
+        }
+    }
+
+    [RelayCommand]
+    private void KeepDownload() => ConfirmsCancel = false;
+
+    [RelayCommand]
+    private void AskRemoval() => ConfirmsRemoval = true;
+
+    [RelayCommand]
+    private void KeepTitle() => ConfirmsRemoval = false;
+
+    [RelayCommand]
+    private async Task RemoveAsync()
+    {
+        if (!ConfirmsRemoval)
+        {
+            return;
+        }
+
+        ConfirmsRemoval = false;
+        try
+        {
+            await _steam.Library.RemoveAsync(_appId, CancellationToken.None);
+            AnswerText = string.Empty;
+        }
+        catch (IOException exception)
+        {
+            // The title counts as removed, but some of its files are still there.
+            Log.Write(LogLevel.Warning, nameof(SteamTitleDetailsViewModel), $"Removing a title failed with {exception.GetType().Name}.");
+            AnswerText = "The game was removed, but some of its files could not be deleted.";
+        }
+        catch (Exception exception)
+        {
+            Failed("Removing", exception);
+        }
+    }
+
+    // Asks the library for an install, an update or a resume, and shows why it refuses one.
+    private async Task RequestAsync(Func<ISteamLibrary, uint, Task<InstallAnswer>> request)
+    {
+        try
+        {
+            var answer = await request(_steam.Library, _appId);
+            AnswerText = answer.IsAccepted ? string.Empty : SteamTitleTexts.Refusal(answer);
+        }
+        catch (Exception exception)
+        {
+            Failed("The request", exception);
+        }
+    }
+
+    private void Failed(string what, Exception exception)
+    {
+        Log.Write(LogLevel.Warning, nameof(SteamTitleDetailsViewModel), $"{what} failed with {exception.GetType().Name}.");
+        AnswerText = "That did not work. Try again.";
+    }
+
+    // Reads the library's state afresh and shows it. It runs on the UI thread.
+    private void Refresh()
+    {
+        var state = _steam.Library.State;
+        _title = state.Titles.FirstOrDefault(title => title.AppId == _appId);
+        _download = state.Downloads.FirstOrDefault(download => download.AppId == _appId);
+        IsKnown = _title is not null || _download is not null;
+        MissingText = IsKnown ? string.Empty : "This title is not in your library any more.";
+
+        var status = _download?.Status ?? _title?.Install.Status ?? InstallStatus.NotInstalled;
+        var installed = _title is { IsInstalled: true } || status is InstallStatus.Installed or InstallStatus.UpdatePending;
+        var finishing = _download is { IsFinishing: true };
+        var updatePending = _title is { IsUpdatePending: true } || status == InstallStatus.UpdatePending;
+
+        StateText = StateWords(status, _download, _title);
+        SizeText = (_download?.TotalBytes ?? _title?.Size) is { } size ? LibraryText.Size(size) : "Not known";
+        ShowProgress();
+        UpdateText = installed && updatePending ? UpdateNeeded : string.Empty;
+        ProblemText = _title is { InstallProblem: { Length: > 0 } problem } && !installed && _download is null ? problem : string.Empty;
+
+        CanInstall = IsKnown && _download is null && status == InstallStatus.NotInstalled && ProblemText.Length == 0;
+        CanUpdate = _download is null && installed && updatePending;
+        CanPause = _download is { Status: InstallStatus.Queued or InstallStatus.Downloading } && !finishing;
+        CanResume = _download is { Status: InstallStatus.Paused or InstallStatus.Failed };
+        CanCancel = _download is not null && !finishing;
+        CanRemove = installed && _download is not { Status: InstallStatus.Queued or InstallStatus.Downloading };
+
+        // A question that no longer fits the state goes away with the button that asked it.
+        ConfirmsRemoval &= CanRemove;
+        ConfirmsCancel &= CanCancel;
+    }
+
+    private void ShowProgress()
+    {
+        HasProgress = _download is not null;
+        IsFailed = _download?.Status == InstallStatus.Failed;
+        DownloadNote = _download?.Note ?? string.Empty;
+        if (_download is not { } download)
+        {
+            ProgressValue = 0;
+            ProgressText = string.Empty;
+            return;
+        }
+
+        ProgressValue = download.Progress;
+        if (download.IsFinishing)
+        {
+            ProgressText = "Checking the files";
+        }
+        else if (download.TotalBytes is { } total)
+        {
+            var written = $"{LibraryText.Size(download.WrittenBytes)} of {LibraryText.Size(total)}";
+            ProgressText = download.Status == InstallStatus.Downloading && download.BytesPerSecond > 0
+                ? $"{written}, {LibraryText.Speed(download.BytesPerSecond)}"
+                : written;
+        }
+        else
+        {
+            ProgressText = "Reading the list of files";
+        }
+    }
+
+    private static string StateWords(InstallStatus status, SteamDownload? download, SteamTitle? title)
+    {
+        var updating = download?.IsUpdate == true;
+        var percent = LibraryText.Percent(download?.Progress ?? title?.Install.DownloadProgress ?? 0);
+        return status switch
+        {
+            InstallStatus.NotInstalled => "Not installed",
+            InstallStatus.Queued => updating ? "Update queued" : "Queued",
+            InstallStatus.Downloading => string.Create(CultureInfo.InvariantCulture, $"{(updating ? "Updating" : "Downloading")}, {percent}%"),
+            InstallStatus.Paused => string.Create(CultureInfo.InvariantCulture, $"Paused, {percent}%"),
+            InstallStatus.Failed => updating ? "Update failed" : "Download failed",
+            InstallStatus.Installed => "Installed",
+            InstallStatus.UpdatePending => "Update pending",
+            _ => "Not installed",
+        };
+    }
+
+    private void ShowRating(CompatTitle compat)
+    {
+        var settings = compat.Effective;
+        HasRating = true;
+        RatingText = settings.Rating switch
+        {
+            CompatRating.Perfect => "Perfect",
+            CompatRating.Playable => "Playable",
+            CompatRating.Runs => "Runs",
+            CompatRating.Boots => "Boots",
+            CompatRating.Broken => "Broken",
+            _ => "Untested",
+        };
+        LaunchPathText = settings.Launch switch
+        {
+            LaunchDecision.Direct => "Direct",
+            LaunchDecision.Dock => "Dock",
+            LaunchDecision.Refused => "Cannot start",
+            _ => "Not classified yet",
+        };
+        RatingNote = settings.ReviewedClassification == ReviewedClassificationUse.OtherProgram
+            ? "The rating and the reviewed settings of this title belong to another program than the one this device runs."
+            : settings.Reports.LastOrDefault(report => !string.IsNullOrWhiteSpace(report.Notes))?.Notes ?? string.Empty;
+    }
+}

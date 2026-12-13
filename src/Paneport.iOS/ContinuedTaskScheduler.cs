@@ -96,7 +96,14 @@ internal sealed class ContinuedTaskScheduler(ILog log) : IContinuedTaskScheduler
             {
                 Strategy = BGContinuedProcessingTaskRequestSubmissionStrategy.Queue,
             };
-            if (BGTaskScheduler.Shared.Submit(request, out var error))
+
+            // iOS 27 adds a form with a completion handler, which reports more errors and later. The
+            // app supports iOS 26, and the caller needs the answer at once: a download that gets no
+            // background time says so on its page. This form still works on iOS 27.
+#pragma warning disable CA1422
+            var submitted = BGTaskScheduler.Shared.Submit(request, out var error);
+#pragma warning restore CA1422
+            if (submitted)
             {
                 return true;
             }

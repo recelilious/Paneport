@@ -7,6 +7,7 @@ using Paneport.Core.Logging;
 using Paneport.Core.Steam;
 using Paneport.Steam.Content;
 using Paneport.Steam.Gate;
+using Paneport.Steam.Library;
 using Paneport.Steam.Logging;
 using Paneport.Steam.Ports;
 using Paneport.Steam.Session;
@@ -34,6 +35,7 @@ public sealed class SteamServices : IDisposable
 
     private readonly SteamKitConnection _connection;
     private readonly SteamKitContent _content;
+    private readonly DepotContentSource _depotContent;
     private readonly Action<string, string>? _debugListener;
 
     private SteamServices(SteamServiceOptions options)
@@ -70,13 +72,16 @@ public sealed class SteamServices : IDisposable
             ReconnectPolicy.Default,
             options.Time,
             log);
+        var apps = new SteamKitApps(_connection.Client);
         Gate = new GateSteps(
             Service.Session,
-            new SteamKitApps(_connection.Client),
+            apps,
             _content,
             new TestDownloadFolder(options.DownloadsFolder),
             options.Time,
             log);
+        LibrarySource = new SteamLibrarySource(Service.Session, apps, log);
+        _depotContent = new DepotContentSource(Service.Session, apps, _content, options.Time, log);
         log.Write(
             LogLevel.Information,
             LogSource,
@@ -90,6 +95,12 @@ public sealed class SteamServices : IDisposable
 
     /// <summary>Gets the steps of the Steam gate's page.</summary>
     public ISteamGateSteps Gate { get; }
+
+    /// <summary>Gets the account's library as Steam knows it, over the one session of <see cref="Service"/>.</summary>
+    public ISteamLibrarySource LibrarySource { get; }
+
+    /// <summary>Gets the manifests and chunks of Steam's content servers, over the one session of <see cref="Service"/>.</summary>
+    public IDepotContentSource ContentSource => _depotContent;
 
     /// <summary>Creates the service over a new SteamKit2 client. It connects to nothing yet.</summary>
     /// <param name="options">What the head gives the service.</param>
@@ -105,6 +116,7 @@ public sealed class SteamServices : IDisposable
     /// <summary>Ends the connection and stops SteamKit2's callback thread.</summary>
     public void Dispose()
     {
+        _depotContent.Dispose();
         Service.Dispose();
         _content.Dispose();
         _connection.Dispose();

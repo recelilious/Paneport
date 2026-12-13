@@ -154,12 +154,16 @@ internal sealed class SteamKitContent : ISteamContent, IDisposable
         _ => null,
     };
 
-    private static DepotManifestData Copy(uint depotId, ulong manifestId, DepotManifest manifest)
+    internal static DepotManifestData Copy(uint depotId, ulong manifestId, DepotManifest manifest)
     {
         var files = new List<ManifestFile>();
         foreach (var file in manifest.Files ?? [])
         {
-            files.Add(new ManifestFile(file.FileName ?? string.Empty, file.TotalSize, file.Flags.HasFlag(EDepotFileFlag.Directory), ChunksOf(file.Chunks)));
+            files.Add(new ManifestFile(file.FileName ?? string.Empty, file.TotalSize, file.Flags.HasFlag(EDepotFileFlag.Directory), ChunksOf(file.Chunks))
+            {
+                IsLink = file.Flags.HasFlag(EDepotFileFlag.Symlink),
+                IsUserConfig = (file.Flags & (EDepotFileFlag.UserConfig | EDepotFileFlag.VersionedUserConfig)) != 0,
+            });
         }
 
         return new DepotManifestData(depotId, manifestId, files);

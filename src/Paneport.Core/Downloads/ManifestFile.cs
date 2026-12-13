@@ -7,7 +7,7 @@ namespace Paneport.Core.Downloads;
 public sealed class ManifestFile
 {
     /// <summary>Creates an entry.</summary>
-    /// <param name="name">The path as the manifest gives it, with backslashes. It is not checked yet.</param>
+    /// <param name="name">The path as SteamKit2 gives it, with the separator of the platform that read the manifest: backslashes on Windows, slashes elsewhere. It is not checked yet, and consumers accept both.</param>
     /// <param name="size">The file's size in bytes.</param>
     /// <param name="isDirectory">Whether the entry is a folder.</param>
     /// <param name="chunks">The file's chunks.</param>
@@ -21,7 +21,7 @@ public sealed class ManifestFile
         Chunks = chunks;
     }
 
-    /// <summary>Gets the path as the manifest gives it, with backslashes. It is not checked yet.</summary>
+    /// <summary>Gets the path with the separator of the platform that read the manifest (backslashes on Windows, slashes elsewhere), as SteamKit2 gives it. It is not checked yet, and consumers accept both.</summary>
     public string Name { get; }
 
     /// <summary>Gets the file's size in bytes.</summary>

@@ -37,6 +37,7 @@ internal sealed class SteamTestKit : IDisposable
         Folder = new TestDownloadFolder(DownloadsPath);
         Gate = new GateSteps(Service.Session, Apps, Content, Folder, Time, Log);
         Library = new SteamLibrarySource(Service.Session, Apps, Log);
+        DepotContent = new DepotContentSource(Service.Session, Apps, Content, Time, Log);
     }
 
     public SteamSamples Samples { get; } = new();
@@ -70,6 +71,8 @@ internal sealed class SteamTestKit : IDisposable
     public GateSteps Gate { get; }
 
     public SteamLibrarySource Library { get; }
+
+    public DepotContentSource DepotContent { get; }
 
     // Steam sends the account's licenses.
     public void SendLicenses(params SteamLicense[] licenses) =>
@@ -117,6 +120,7 @@ internal sealed class SteamTestKit : IDisposable
 
     public void Dispose()
     {
+        DepotContent.Dispose();
         Service.Dispose();
         try
         {

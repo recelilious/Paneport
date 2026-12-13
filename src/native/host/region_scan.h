@@ -7,8 +7,9 @@
 // current protection; the maximum protection is a measure. The scan is the cheap sibling of the
 // address map walk (address_space.h): it keeps no counts of where executable pages lie, so it
 // needs neither the image list of the loader nor the pool's registry, it logs nothing and it
-// allocates nothing. Only test builds compile this file: the shipped framework has no scanner
-// (tests/native/check_not_compiled.cmake fails when it gains one).
+// allocates nothing. Only test builds compile this file: a build check
+// (tests/native/check_not_compiled.cmake) fails when the shipped build's list of sources holds the
+// scanner, or its objects hold it or define its symbols. It does not read the framework itself.
 
 #ifndef PANEPORT_HOST_REGION_SCAN_H
 #define PANEPORT_HOST_REGION_SCAN_H

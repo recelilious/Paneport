@@ -8,7 +8,8 @@ using Paneport.Core.Logging;
 namespace Paneport.Core.Downloads;
 
 // Drives the system's background task (section 13). When a download that the user started becomes
-// active while the app is in the foreground and no task exists, it asks for one; the task then
+// active while the app is in the foreground and no task exists, or the app comes to the foreground
+// while such a download runs without a task, it asks for one; the task then
 // covers all downloads of the user that follow and ends when none is left to run. Progress goes to
 // the system at most once a second. When the system ends the task, the active download is paused,
 // nothing starts until the app is in the foreground again, and the task is finished within two
@@ -29,6 +30,7 @@ internal sealed class BackgroundContinuation : IAsyncDisposable
     private Task _expiry = Task.CompletedTask;
     private bool _foreground;
     private bool _active;
+    private bool _asking;
     private long _doneWritten;
     private long _doneTotal;
     private long _completed;
@@ -54,6 +56,12 @@ internal sealed class BackgroundContinuation : IAsyncDisposable
         {
             _foreground = isForeground;
         }
+
+        if (isForeground && _task is not null
+            && _queue.Snapshot().FirstOrDefault(static view => view.Status == EntryStatus.Active) is { } active)
+        {
+            OnActive(active.AppId, active.StartedByUser);
+        }
     }
 
     // A download became the active one. Only one that the user started asks for the task.
@@ -64,18 +72,36 @@ internal sealed class BackgroundContinuation : IAsyncDisposable
             return;
         }
 
+        // The worker and the foreground event can come at once; only one of them asks.
         lock (_lock)
         {
-            if (!_foreground || _active)
+            if (!_foreground || _active || _asking)
             {
                 return;
             }
+
+            _asking = true;
         }
 
         var name = _queue.ViewOf(appId)?.Name ?? string.Empty;
-        var accepted = _task.TryBegin(name, "0%", OnExpired);
+        bool accepted;
+        try
+        {
+            accepted = _task.TryBegin(name, "0%", OnExpired);
+        }
+        catch
+        {
+            lock (_lock)
+            {
+                _asking = false;
+            }
+
+            throw;
+        }
+
         lock (_lock)
         {
+            _asking = false;
             RunsInBackground = accepted;
             if (accepted)
             {

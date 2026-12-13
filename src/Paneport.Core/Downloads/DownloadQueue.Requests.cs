@@ -207,7 +207,8 @@ internal sealed partial class DownloadQueue
 
             if (ended is null)
             {
-                DeleteQuietly(new DownloadFolder(_env.Files, _env.Folders.DownloadOf(appId)));
+                // A download can have thousands of files, and the caller may be the UI thread.
+                await Task.Run(() => DeleteQuietly(new DownloadFolder(_env.Files, _env.Folders.DownloadOf(appId)))).ConfigureAwait(false);
                 Raise(ChangeKind.Structure, appId);
                 return;
             }

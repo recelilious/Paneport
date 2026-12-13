@@ -111,7 +111,8 @@ public sealed partial class SteamLibrary : ISteamLibrary, IAsyncDisposable
         await _installed.LoadAsync(cancellationToken).ConfigureAwait(false);
         if (await _cache.LoadAsync(cancellationToken).ConfigureAwait(false) is { } kept)
         {
-            _owned.Set(kept.Snapshot.Apps, await LanguageAsync(cancellationToken).ConfigureAwait(false), kept.SyncedAt);
+            var language = await InstallLanguage.LoadAsync(_options.Settings, _log, cancellationToken).ConfigureAwait(false);
+            _owned.Set(kept.Snapshot.Apps, language, kept.SyncedAt, _owned.Epoch);
         }
 
         await _queue.LoadAsync(cancellationToken).ConfigureAwait(false);
@@ -292,19 +293,6 @@ public sealed partial class SteamLibrary : ISteamLibrary, IAsyncDisposable
         RunsInBackground = _background.RunsInBackground,
     };
 
-    private async Task<string> LanguageAsync(CancellationToken cancellationToken)
-    {
-        try
-        {
-            return SteamLanguages.NameFor((await _options.Settings.LoadAsync(cancellationToken).ConfigureAwait(false)).Locale);
-        }
-        catch (Exception exception) when (exception is not OperationCanceledException)
-        {
-            _log.Write(LogLevel.Warning, nameof(SteamLibrary), $"Loading the settings failed with {exception.GetType().Name}.");
-            return SteamLanguages.Fallback;
-        }
-    }
-
     // Reads the app again for a download whose manifests Steam no longer gives.
     private async Task<RefreshedDepots?> RefreshDepotsAsync(DownloadRecord record, CancellationToken cancellationToken)
     {
@@ -315,6 +303,7 @@ public sealed partial class SteamLibrary : ISteamLibrary, IAsyncDisposable
                 return null;
             }
 
+            _owned.Refresh(app, record.Language);
             var choice = DepotChoice.Choose(app, record.Language, InstallPath.IsFolderName);
             return choice.CanInstall
                 ? new RefreshedDepots([.. choice.Depots.Select(static depot => new DownloadDepot(depot.Version, depot.Size ?? 0))], app.BuildId ?? 0)

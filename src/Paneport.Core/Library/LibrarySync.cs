@@ -82,13 +82,7 @@ internal sealed class LibrarySync(
 
     // Sets the update flag of one title again, after its download finished. Without a list that
     // holds the app, the flag stays.
-    internal async Task RecheckAsync(uint appId)
-    {
-        if (installed.Get(appId) is { } manifest && owned.Get(appId) is { } app)
-        {
-            await ApplyFlagAsync(manifest, app, CancellationToken.None).ConfigureAwait(false);
-        }
-    }
+    internal Task RecheckAsync(uint appId) => ApplyFlagAsync(appId, CancellationToken.None);
 
     private async Task ChainAsync()
     {
@@ -123,10 +117,7 @@ internal sealed class LibrarySync(
         {
             var snapshot = await source.GetLibraryAsync(cancellationToken).ConfigureAwait(false);
             cancellationToken.ThrowIfCancellationRequested();
-            if (owned.Epoch == epoch)
-            {
-                await ApplyAsync(snapshot, epoch, cancellationToken).ConfigureAwait(false);
-            }
+            await ApplyAsync(snapshot, epoch, cancellationToken).ConfigureAwait(false);
         }
         catch (OperationCanceledException)
         {
@@ -148,21 +139,21 @@ internal sealed class LibrarySync(
 
     private async Task ApplyAsync(SteamLibrarySnapshot snapshot, int epoch, CancellationToken cancellationToken)
     {
-        var language = await LanguageAsync(cancellationToken).ConfigureAwait(false);
+        var language = await InstallLanguage.LoadAsync(settings, log, cancellationToken).ConfigureAwait(false);
         var syncedAt = time.GetUtcNow();
-        owned.Set(snapshot.Apps, language, syncedAt);
+        if (!owned.Set(snapshot.Apps, language, syncedAt, epoch))
+        {
+            return;
+        }
+
         if (snapshot.Unreadable > 0)
         {
             log.Write(LogLevel.Information, LogSource, string.Create(CultureInfo.InvariantCulture, $"{snapshot.Unreadable} apps gave no information that could be read."));
         }
 
-        var byId = snapshot.Apps.ToDictionary(static app => app.AppId);
         foreach (var manifest in installed.All())
         {
-            if (byId.TryGetValue(manifest.AppId, out var app))
-            {
-                await ApplyFlagAsync(manifest, app, cancellationToken).ConfigureAwait(false);
-            }
+            await ApplyFlagAsync(manifest.AppId, cancellationToken).ConfigureAwait(false);
         }
 
         if (owned.Epoch != epoch)
@@ -180,39 +171,27 @@ internal sealed class LibrarySync(
         }
     }
 
-    // A title that the sync did not return keeps its flag. A flag is not cleared while an update of
+    // A title that the list does not hold keeps its flag. A flag is not cleared while an update of
     // the title is unfinished.
-    private async Task ApplyFlagAsync(AppManifest manifest, SteamOwnedApp app, CancellationToken cancellationToken)
+    private async Task ApplyFlagAsync(uint appId, CancellationToken cancellationToken)
     {
-        if (UpdateCheck.IsNeeded(manifest, app) is not { } needed || (!needed && queue.HasUpdate(manifest.AppId)))
+        bool? decide(AppManifest manifest)
         {
-            return;
+            var needed = owned.Get(appId) is { } app ? UpdateCheck.IsNeeded(manifest, app) : null;
+            return needed == false && queue.HasUpdate(appId) ? null : needed;
         }
 
         try
         {
-            await installed.SetUpdateNeededAsync(manifest.AppId, needed, cancellationToken).ConfigureAwait(false);
-            if (needed && UpdateCheck.StartsUpdatesByItself)
+            await installed.SetUpdateNeededAsync(appId, decide, cancellationToken).ConfigureAwait(false);
+            if (UpdateCheck.StartsUpdatesByItself && installed.Get(appId) is { UpdateNeeded: true })
             {
-                await startUpdate(manifest.AppId).ConfigureAwait(false);
+                await startUpdate(appId).ConfigureAwait(false);
             }
         }
         catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
         {
             log.Write(LogLevel.Warning, LogSource, $"Saving an update flag failed with {exception.GetType().Name}.");
-        }
-    }
-
-    private async Task<string> LanguageAsync(CancellationToken cancellationToken)
-    {
-        try
-        {
-            return SteamLanguages.NameFor((await settings.LoadAsync(cancellationToken).ConfigureAwait(false)).Locale);
-        }
-        catch (Exception exception) when (exception is not OperationCanceledException)
-        {
-            log.Write(LogLevel.Warning, LogSource, $"Loading the settings failed with {exception.GetType().Name}.");
-            return SteamLanguages.Fallback;
         }
     }
 }

@@ -133,4 +133,27 @@ public sealed class SteamLibraryResumeTests
         Assert.Equal(7000UL, manifest.SizeOnDisk);
         Assert.Equal(8, workspace.Server.ChunkCalls);
     }
+
+    [Fact]
+    public async Task APausedDownloadShowsItsProgressAfterARestart()
+    {
+        await using var workspace = new LibraryWorkspace();
+        workspace.Offer(Even());
+        workspace.LogOn();
+        var first = await workspace.StartAsync();
+        using var watcher = new StateWatcher(first);
+        var hold = workspace.Server.HoldFrom(4);
+        await first.InstallAsync(AppId, CancellationToken.None);
+        await watcher.WhenWrittenAsync(AppId, 3000);
+        await first.PauseAsync(AppId);
+        await first.DisposeAsync();
+        hold.Release();
+
+        var second = await workspace.StartAsync();
+
+        var paused = second.State.DownloadOf(AppId)!;
+        Assert.Equal(InstallStatus.Paused, paused.Status);
+        Assert.Equal(3000, paused.WrittenBytes);
+        Assert.Equal(7000, paused.TotalBytes);
+    }
 }

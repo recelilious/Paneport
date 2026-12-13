@@ -5,6 +5,7 @@ using System.Text;
 using Paneport.Core.Downloads;
 using Paneport.Core.Library;
 using Paneport.Core.Steam;
+using Paneport.Core.Storage;
 using Paneport.Tests.Fakes;
 using Xunit;
 using static Paneport.Core.Tests.Downloads.DownloadTestSupport;
@@ -229,5 +230,79 @@ public sealed class SteamLibraryUpdateTests
         Assert.Equal(InstallStatus.Paused, download.Status);
         Assert.True(second.State.TitleOf(AppId)!.IsInstalled);
         Assert.True(second.State.TitleOf(AppId)!.IsUpdatePending);
+    }
+
+    [Fact]
+    public async Task ATitleInstalledFromANewerBuildThanTheListHasNoUpdatePending()
+    {
+        await using var workspace = new LibraryWorkspace();
+        workspace.Offer(V1());
+        workspace.LogOn();
+        var library = await workspace.StartAsync();
+        using var watcher = new StateWatcher(library);
+        await library.SyncAsync(Token);
+
+        // Steam has a new build since the sync; the install takes it.
+        workspace.Offer(V2(), build: 200);
+        await library.InstallAsync(AppId, CancellationToken.None);
+        await watcher.WhenAsync(state => state.IsFinished(AppId));
+        await library.SyncAsync(Token);
+
+        Assert.False(library.IsUpdatePending(AppId));
+        Assert.Equal(InstallStatus.Installed, library.State.TitleOf(AppId)!.Install.Status);
+    }
+
+    [Fact]
+    public async Task AnUpdateThatSteamTookBackIsNoLongerPendingAfterTheTap()
+    {
+        await using var workspace = new LibraryWorkspace();
+        var (library, watcher) = await InstalledAsync(workspace);
+        using var _ = watcher;
+        workspace.Offer(V2(), build: 200);
+        await library.SyncAsync(Token);
+        Assert.True(library.IsUpdatePending(AppId));
+        workspace.Offer(V1());
+
+        var answer = await library.InstallAsync(AppId, CancellationToken.None);
+
+        Assert.False(answer.IsAccepted);
+        Assert.False(library.IsUpdatePending(AppId));
+    }
+
+    [Fact]
+    public async Task ADamagedManifestAtTheCommitIsNotTakenForAnAppliedUpdate()
+    {
+        await using var workspace = new LibraryWorkspace();
+        var other = new SyntheticDepot(OtherAppId + 5, 1).AddFile("shared.bin", 900, seed: 9);
+        workspace.Server.Add(V1());
+        workspace.Server.Add(V2());
+        workspace.Server.Add(other);
+        workspace.Source.Apps = [AppOf(AppId, "Lantern Test App", "Lantern Test App", 100, V1(), other)];
+        workspace.LogOn();
+        var stopped = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var first = await workspace.StartAsync(async (step, abandoned) =>
+        {
+            if (step == CommitStep.ApplyUpdate)
+            {
+                stopped.TrySetResult();
+                await Task.Delay(Timeout.Infinite, abandoned);
+            }
+        });
+        using var watcher = new StateWatcher(first);
+        await first.InstallAsync(AppId, CancellationToken.None);
+        await watcher.WhenAsync(state => state.IsFinished(AppId));
+        workspace.Source.Apps = [AppOf(AppId, "Lantern Test App", "Lantern Test App", 200, V2(), other)];
+        await first.InstallAsync(AppId, CancellationToken.None);
+        await stopped.Task.WaitAsync(Token);
+        await first.AbandonAsync();
+
+        // The depot that did not change has the same manifest among the installed ones.
+        var damaged = new DownloadFolder(new PhysicalFileSystem(), workspace.DownloadFolder())
+            .ManifestPathOf(new DepotVersion(AppId, other.DepotId, 1));
+        await File.WriteAllBytesAsync(damaged, [1, 2, 3], Token);
+        var second = await workspace.StartAsync();
+
+        Assert.Equal(InstallStatus.Failed, second.State.DownloadOf(AppId)!.Status);
+        Assert.True(second.IsUpdatePending(AppId));
     }
 }

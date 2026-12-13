@@ -90,6 +90,8 @@ internal sealed partial class DownloadQueue : IAsyncDisposable
                     _ => EntryStatus.Queued,
                 },
                 Note = record.State == DownloadState.Queued ? null : DownloadTexts.ForReason(record.Reason),
+                Written = record.WrittenBytes,
+                Total = record.TotalBytes,
             };
             lock (_lock)
             {
@@ -187,14 +189,15 @@ internal sealed partial class DownloadQueue : IAsyncDisposable
         Raise(ChangeKind.Structure, 0);
     }
 
-    // The system ends the background task: the active download is paused, and nothing starts until
-    // the app is in the foreground again. Waits for the run to end for at most the bound, which a
+    // The system ends the background task: the active download is paused, and when the app is in the
+    // background, nothing starts until it is in the foreground again. Waits for the run to end for at most the bound, which a
     // source that ignores its cancellation cannot make longer.
     internal async Task ExpireAsync(TimeSpan bound)
     {
         lock (_lock)
         {
-            _suspended = true;
+            // In the foreground no event would come that ends the suspension.
+            _suspended = !_foreground;
         }
 
         var stop = StopActiveAsync(static _ => true, StopKind.Pause, DownloadStopReason.StoppedBySystem);
@@ -416,7 +419,20 @@ internal sealed partial class DownloadQueue : IAsyncDisposable
             old.TrySetResult();
         }
 
-        Changed?.Invoke(kind, appId);
+        Guard(() => Changed?.Invoke(kind, appId), "A listener");
+    }
+
+    // Runs what is not the queue's own. An exception there must not end the worker or a run.
+    private void Guard(Action action, string what)
+    {
+        try
+        {
+            action();
+        }
+        catch (Exception exception)
+        {
+            _log.Write(LogLevel.Error, LogSource, $"{what} of the download queue failed with {exception.GetType().Name}.");
+        }
     }
 
     private void Track(Task task)

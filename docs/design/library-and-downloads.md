@@ -145,7 +145,7 @@ A download starts only when
 
 ## 8. The resume state
 
-**`download.json`** holds a format version, the app ID, the name, the install folder's name, the build, the language, the depots with their manifest IDs and sizes, whether it is an install or an update, whether the user started it, its place in the queue, its state and its phase, `downloading` or `committing`. It is replaced in one step through a temporary file.
+**`download.json`** holds a format version, the app ID, the name, the install folder's name, the build, the language, the depots with their manifest IDs and sizes, whether it is an install or an update, whether the user started it, its place in the queue, its state, its phase, `downloading` or `committing`, and the progress at the last stop, which is only shown. It is replaced in one step through a temporary file.
 
 **The plan.** From the manifests, `InstallPlan` makes the list of files and the list of distinct chunks in a fixed order. A chunk that occurs in several places is fetched once and written to all of them. The same manifests always give the same plan, so a chunk is named by its index.
 
@@ -205,14 +205,14 @@ After each sync, the manifest IDs of every installed title are compared with the
 - **What is fetched.** The plan of an update holds only the files whose content changed or that are new. Each is assembled anew in the download's folder. A chunk that the installed files have is copied from there after its hash was checked, and everything else is fetched.
 - **Files of the user.** A file that the manifest marks as user configuration is not replaced when it exists. Files that no manifest names, such as saves in the game's folder, are never touched.
 - **Commit.** The changed files replace the installed ones one by one, the files that only the old manifests name are deleted, then the manifests and the app manifest are replaced. A stop in between is finished at the next start, and the update stays pending until then.
-- **A newer build during a download.** A download keeps the manifests that it started with, and an update follows when Steam has newer ones by then. Only when a manifest cannot be had at the start, because Steam no longer gives it, does the download take the current ones instead. No chunk is written before all manifests are saved, so nothing is lost by that.
+- **A newer build during a download.** A download keeps the manifests that it started with, and an update follows when Steam has newer ones by then. What Steam said when the download was asked for replaces the older facts of the last sync. Only when a manifest cannot be had at the start, because Steam no longer gives it, does the download take the current ones instead. No chunk is written before all manifests are saved, so nothing is lost by that.
 
 **Who starts an update.** Paneport checks by itself and marks the title; the user starts the download. Nothing downloads without a tap, because the phone may be on a mobile connection. recelilious decided this on 2026-12-13. The queue can also hold downloads that the user did not start: they come after the user's, run only while the app is open, and never begin a background task (C-0007 section 4).
 
 ## 12. The queue
 
 - One title is active. The others wait in their order. A title can be moved to the front.
-- **Pause** ends the running fetches, keeps what is written, and lets the next title start. **Resume** puts the title back to its place. **Cancel** deletes the download's folder; a title that was updating stays installed with its update pending. A commit that has started cannot be cancelled.
+- **Pause** ends the running fetches, keeps what is written, and lets the next title start. **Resume** puts the title at the end of the queue. **Cancel** deletes the download's folder; a title that was updating stays installed with its update pending. A commit that has started cannot be cancelled.
 - **Holds.** `HoldAsync(reason)` stops the active download and returns when it has stopped; the queue goes on when the last hold is released. Two parts use it:
   - a **game session**: downloads pause from the moment a launch prepares its prefix until the app is closed, because a game needs the memory and the cores. A launch that fails before its session releases the hold;
   - the **Dock host** of M8.2, which needs Paneport signed off (C-0007 section 4).
@@ -222,9 +222,9 @@ After each sync, the manifest IDs of every installed title are compared with the
 
 `BGContinuedProcessingTask` (iOS 26) lets a download go on after the user leaves the app and shows it in a Live Activity (C-0007 section 4).
 
-- **When.** When a download that the user started becomes active while the app is in the foreground, `BackgroundContinuation` asks for the task. One task covers all downloads of the user that follow, and ends when none is left, or all wait for the user.
+- **When.** When a download that the user started becomes active while the app is in the foreground, `BackgroundContinuation` asks for the task. It asks too when the app comes to the foreground while such a download runs without one. One task covers all downloads of the user that follow, and ends when none is left, or all wait for the user.
 - **Progress** is reported at most once a second: bytes written, and the title and percentage as text.
-- **Expiration.** iOS calls the expiration handler when it ends the task and when the user cancels it in the Live Activity, without saying which. The active download therefore becomes paused, with "iOS stopped the download in the background", and goes on after a tap on Resume. All work stops within **two seconds**: the fetches are cancelled at once, and only a chunk that is being written finishes. The journal is right at every moment, so nothing needs saving then.
+- **Expiration.** iOS calls the expiration handler when it ends the task and when the user cancels it in the Live Activity, without saying which. The active download therefore becomes paused, with "iOS stopped the download in the background", and goes on after a tap on Resume. In the background no other download starts until the app is open again. All work stops within **two seconds**: the fetches are cancelled at once, and only a chunk that is being written finishes. The journal is right at every moment, so nothing needs saving then.
 - **Closing the app** in the app switcher ends it without notice. The next start resumes as section 12 says.
 - **The identifier** is `io.github.recelilious.paneport.download`, the bundle identifier of D3 and a name, as Apple asks. It is registered once, at launch, since a second registration ends the app. A sideloading tool changes the bundle identifier, and Apple's pages do not say whether iOS then still accepts this one. The app reads the identifier from its own Info.plist. If iOS refuses it, downloads run only while the app is open, and the Downloads page says so. The device check of L7 settles it.
 

@@ -69,8 +69,9 @@ public sealed partial class SteamLibrary
             await TryAsync(() => step(cancellationToken)).ConfigureAwait(false);
         }
 
-        // 3. The saved sign-in is deleted and the session signed off, whatever came before.
-        await TryAsync(() => _options.Steam.SignOutAsync(cancellationToken)).ConfigureAwait(false);
+        // 3. The saved sign-in is deleted and the session signed off, whatever came before, also
+        // when the caller gave up waiting meanwhile.
+        await TryAsync(() => _options.Steam.SignOutAsync(CancellationToken.None)).ConfigureAwait(false);
 
         // 4. The cache of the list.
         await TryAsync(() =>
@@ -81,11 +82,8 @@ public sealed partial class SteamLibrary
         PublishFull();
     }
 
-    private static Task DeleteTreeAsync(string path)
-    {
-        SafeTree.DeleteTree(path);
-        return Task.CompletedTask;
-    }
+    // A title can have thousands of files, and the caller may be the UI thread.
+    private static Task DeleteTreeAsync(string path) => Task.Run(() => SafeTree.DeleteTree(path));
 
     // Runs one step of a removal or a sign-out; a step that fails is logged by its exception's type
     // and does not stop the next. Returns whether it succeeded.

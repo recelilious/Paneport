@@ -190,4 +190,84 @@ public sealed class SteamLibraryBackgroundTests
         Assert.Equal([false], workspace.Background.Finishes);
         Assert.Equal(InstallStatus.Paused, library.State.DownloadOf(OtherAppId)!.Status);
     }
+
+    [Fact]
+    public async Task ADownloadThatRunsWhenTheAppComesToTheForegroundGetsATaskThen()
+    {
+        await using var workspace = new LibraryWorkspace();
+        workspace.Offer(Game());
+        workspace.LogOn();
+        var library = await workspace.StartAsync(withBackground: true, foreground: false);
+        using var watcher = new StateWatcher(library);
+        var hold = workspace.Server.HoldFrom(1);
+        await library.InstallAsync(AppId, CancellationToken.None);
+        await hold.WhenEnteredAsync(ChunkFetcher.Workers, Token);
+        Assert.Empty(workspace.Background.Begins);
+
+        library.SetForeground(true);
+
+        Assert.Single(workspace.Background.Begins);
+        hold.Release();
+        await watcher.WhenAsync(state => state.IsFinished(AppId));
+        await workspace.Background.WhenAsync(task => task.Finishes.Count == 1, Token);
+        Assert.Equal([true], workspace.Background.Finishes);
+    }
+
+    [Fact]
+    public async Task ATaskThatEndsWhileAGameHoldsTheQueueDoesNotKeepTheDownloadsFromGoingOnAfterIt()
+    {
+        await using var workspace = new LibraryWorkspace();
+        workspace.Offer(Game());
+        workspace.LogOn();
+        var library = await workspace.StartAsync(withBackground: true);
+        using var watcher = new StateWatcher(library);
+        var hold = workspace.Server.HoldFrom(1);
+        await library.InstallAsync(AppId, CancellationToken.None);
+        await hold.WhenEnteredAsync(ChunkFetcher.Workers, Token);
+
+        // The app stays in the foreground during the game, and the task has nothing to report.
+        var game = await library.HoldAsync("A game is running.", Token);
+        workspace.Background.Expire();
+        await workspace.Background.WhenAsync(task => task.Finishes.Count == 1, Token);
+        hold.Release();
+        await game.DisposeAsync();
+
+        await watcher.WhenAsync(state => state.IsFinished(AppId));
+        Assert.Equal(2, workspace.Background.Begins.Count);
+    }
+
+    [Fact]
+    public async Task ACommitThatRunsLongDoesNotHoldTheEndOfTheTask()
+    {
+        await using var workspace = new LibraryWorkspace();
+        workspace.Offer(Game());
+        workspace.LogOn();
+        var entered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var release = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var library = await workspace.StartAsync(
+            async (step, _) =>
+            {
+                if (step == CommitStep.MoveFiles)
+                {
+                    entered.TrySetResult();
+                    await release.Task;
+                }
+            },
+            withBackground: true);
+        using var watcher = new StateWatcher(library);
+        await library.InstallAsync(AppId, CancellationToken.None);
+        await entered.Task.WaitAsync(Token);
+        var timers = workspace.Clock.TimerCount;
+
+        workspace.Background.Expire();
+        await workspace.Clock.WhenTimersAsync(timers + 1, Token);
+        Assert.Empty(workspace.Background.Finishes);
+        workspace.Clock.Advance(TimeSpan.FromMilliseconds(1500));
+        await workspace.Background.WhenAsync(task => task.Finishes.Count == 1, Token);
+
+        // The commit goes on to its end all the same.
+        Assert.Equal([false], workspace.Background.Finishes);
+        release.SetResult();
+        await watcher.WhenAsync(state => state.IsFinished(AppId));
+    }
 }

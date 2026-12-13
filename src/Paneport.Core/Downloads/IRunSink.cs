@@ -10,8 +10,9 @@ internal interface IRunSink
     // The bytes that the run has to write in all, once the plan is made.
     void Total(long bytes);
 
-    // The bytes that are written so far, installed chunks that were copied included.
-    void Written(long bytes);
+    // Reads the bytes that are written so far, installed chunks that were copied included. The reader
+    // is called while nothing else reports, so that a late report never takes the number back.
+    void Written(Func<long> bytes);
 
     // Bytes that came from Steam and were written just now, for the speed.
     void Fetched(long bytes);

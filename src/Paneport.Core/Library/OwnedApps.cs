@@ -67,22 +67,39 @@ internal sealed class OwnedApps
         }
     }
 
-    internal void Set(IReadOnlyList<SteamOwnedApp> apps, string language, DateTimeOffset? syncedAt)
+    // Takes a list, unless a sign-out has ended the list of that epoch meanwhile. Returns whether it did.
+    internal bool Set(IReadOnlyList<SteamOwnedApp> apps, string language, DateTimeOffset? syncedAt, int epoch)
     {
         var next = new Dictionary<uint, Entry>(apps.Count);
         foreach (var app in apps)
         {
-            var choice = DepotChoice.Choose(app, language, InstallPath.IsFolderName);
-            next[app.AppId] = new Entry(
-                app,
-                choice.TotalSize is { } size && size <= long.MaxValue ? (long)size : null,
-                choice.CanInstall ? null : LibraryTexts.Of(choice.Problem));
+            next[app.AppId] = EntryOf(app, language);
         }
 
         lock (_lock)
         {
+            if (_epoch != epoch)
+            {
+                return false;
+            }
+
             _apps = next;
             SyncedAt = syncedAt ?? SyncedAt;
+            return true;
+        }
+    }
+
+    // Takes what Steam says now of one app of the list, so that a title that was installed from it is
+    // not compared with the older facts of the last sync.
+    internal void Refresh(SteamOwnedApp app, string language)
+    {
+        var entry = EntryOf(app, language);
+        lock (_lock)
+        {
+            if (_apps.ContainsKey(app.AppId))
+            {
+                _apps[app.AppId] = entry;
+            }
         }
     }
 
@@ -113,6 +130,15 @@ internal sealed class OwnedApps
             IsSyncing = false;
             Problem = problem;
         }
+    }
+
+    private static Entry EntryOf(SteamOwnedApp app, string language)
+    {
+        var choice = DepotChoice.Choose(app, language, InstallPath.IsFolderName);
+        return new Entry(
+            app,
+            choice.TotalSize is { } size && size <= long.MaxValue ? (long)size : null,
+            choice.CanInstall ? null : LibraryTexts.Of(choice.Problem));
     }
 
     private sealed record Entry(SteamOwnedApp App, long? Size, string? Problem);

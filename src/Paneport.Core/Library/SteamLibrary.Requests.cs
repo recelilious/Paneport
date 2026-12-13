@@ -80,7 +80,8 @@ public sealed partial class SteamLibrary
             }
 
             var installed = _installed.Get(appId);
-            var language = installed?.Language ?? await LanguageAsync(cancellationToken).ConfigureAwait(false);
+            var language = installed?.Language ?? await InstallLanguage.LoadAsync(_options.Settings, _log, cancellationToken).ConfigureAwait(false);
+            _owned.Refresh(app, language);
             var choice = DepotChoice.Choose(app, language, InstallPath.IsFolderName);
             if (!choice.CanInstall)
             {
@@ -89,6 +90,8 @@ public sealed partial class SteamLibrary
 
             if (installed is not null && UpdateCheck.SameDepots(choice.Depots, installed.Depots))
             {
+                // Steam went back to the installed version, or the list was older than the install.
+                await _installed.SetUpdateNeededAsync(appId, false, cancellationToken).ConfigureAwait(false);
                 return InstallAnswer.Refused(LibraryTexts.AlreadyInstalled);
             }
 

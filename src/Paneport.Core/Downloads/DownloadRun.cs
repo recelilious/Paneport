@@ -93,7 +93,7 @@ internal sealed class DownloadRun
         {
             Interlocked.Exchange(ref _stillToWrite, plan.TotalBytes - staged.WrittenBytes);
             _sink.Total(plan.TotalBytes);
-            _sink.Written(staged.WrittenBytes);
+            _sink.Written(() => staged.WrittenBytes);
             CheckSpace(plan.TotalBytes - staged.WrittenBytes);
 
             var versions = _record.Depots.Select(static depot => depot.Version).ToList();
@@ -112,7 +112,7 @@ internal sealed class DownloadRun
                 }
 
                 Interlocked.Exchange(ref _stillToWrite, plan.TotalBytes - staged.WrittenBytes);
-                _sink.Written(staged.WrittenBytes);
+                _sink.Written(() => staged.WrittenBytes);
                 await fetcher.FetchAsync(staged, plan, staged.MissingChunks(), installed, cancellationToken).ConfigureAwait(false);
             }
         }
@@ -189,11 +189,12 @@ internal sealed class DownloadRun
     {
         public void Total(long bytes) => inner.Total(bytes);
 
-        public void Written(long bytes)
+        public void Written(Func<long> bytes) => inner.Written(() =>
         {
-            Interlocked.Exchange(ref run._stillToWrite, Math.Max(0, total - bytes));
-            inner.Written(bytes);
-        }
+            var written = bytes();
+            Interlocked.Exchange(ref run._stillToWrite, Math.Max(0, total - written));
+            return written;
+        });
 
         public void Fetched(long bytes) => inner.Fetched(bytes);
 

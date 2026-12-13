@@ -36,7 +36,7 @@ internal sealed partial class DownloadQueue
                 }
 
                 Raise(ChangeKind.Structure, entry.AppId);
-                ActiveStarted?.Invoke(entry.AppId, entry.Record.StartedByUser);
+                Guard(() => ActiveStarted?.Invoke(entry.AppId, entry.Record.StartedByUser), "The start handler");
                 await RunEntryAsync(entry).ConfigureAwait(false);
             }
         }
@@ -153,10 +153,17 @@ internal sealed partial class DownloadQueue
                 status = EntryStatus.Queued;
             }
 
-            if (status is EntryStatus.Failed or EntryStatus.Paused)
+            if (status is { } stopped)
             {
+                entry.Record.WrittenBytes = entry.Total is { } total ? Math.Clamp(entry.Written, 0, total) : 0;
+                entry.Record.TotalBytes = entry.Total;
                 save = entry.Record.Clone();
-                save.State = status == EntryStatus.Failed ? DownloadState.Failed : DownloadState.Paused;
+                save.State = stopped switch
+                {
+                    EntryStatus.Failed => DownloadState.Failed,
+                    EntryStatus.Paused => DownloadState.Paused,
+                    _ => DownloadState.Queued,
+                };
                 save.Reason = reason;
             }
         }
@@ -195,14 +202,28 @@ internal sealed partial class DownloadQueue
         }
 
         source?.Dispose();
+
+        // The new state is published before a request that waited for the end goes on, so that its
+        // caller finds it.
+        if (!abandoned)
+        {
+            Raise(ChangeKind.Structure, entry.AppId);
+        }
+
         ended?.TrySetResult();
         Signal();
         if (!abandoned)
         {
-            Raise(ChangeKind.Structure, entry.AppId);
             if (finished && FinishedHandler is { } handler)
             {
-                await handler(entry.AppId).ConfigureAwait(false);
+                try
+                {
+                    await handler(entry.AppId).ConfigureAwait(false);
+                }
+                catch (Exception exception)
+                {
+                    _log.Write(LogLevel.Error, LogSource, $"The end handler of the download queue failed with {exception.GetType().Name}.");
+                }
             }
         }
     }

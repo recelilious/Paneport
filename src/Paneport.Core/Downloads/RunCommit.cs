@@ -71,7 +71,8 @@ internal sealed class RunCommit(RunEnvironment env, DownloadRecord record, Downl
         [.. record.Depots.Select(static depot => new AppManifestDepot(depot.DepotId, depot.ManifestId, depot.Size))]);
 
     // The new manifests are in the download's folder until ReplaceManifests moves them. One that is
-    // only in the installed folder was moved, so ApplyUpdate had finished before.
+    // only in the installed folder was moved, so ApplyUpdate had finished before. One that is there
+    // and damaged says nothing of that: the commit fails, and nothing is taken for applied.
     private async Task<(List<DepotManifestData> Manifests, bool ApplyDone)> ReadNewManifestsAsync(
         List<DepotVersion> versions,
         string installedFolder)
@@ -82,7 +83,7 @@ internal sealed class RunCommit(RunEnvironment env, DownloadRecord record, Downl
         foreach (var version in versions)
         {
             var manifest = await folder.LoadManifestAsync(version, CancellationToken.None).ConfigureAwait(false);
-            if (manifest is null)
+            if (manifest is null && !env.Files.FileExists(folder.ManifestPathOf(version)))
             {
                 manifest = await installed.LoadManifestAsync(version, CancellationToken.None).ConfigureAwait(false);
                 applyDone |= manifest is not null;

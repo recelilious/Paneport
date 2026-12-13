@@ -38,6 +38,13 @@ internal sealed class DownloadRecord
 
     public DownloadPhase Phase { get; set; }
 
+    // The bytes written and the plan's size when the download last stopped, only to be shown and
+    // for the early check of free space: the journal says what is really written. Null for a
+    // download that never had a plan.
+    public long WrittenBytes { get; set; }
+
+    public long? TotalBytes { get; set; }
+
     // A copy that no one else changes, so that it can be saved while the original goes on changing.
     internal DownloadRecord Clone() => new()
     {
@@ -54,6 +61,8 @@ internal sealed class DownloadRecord
         State = State,
         Reason = Reason,
         Phase = Phase,
+        WrittenBytes = WrittenBytes,
+        TotalBytes = TotalBytes,
     };
 
     internal byte[] ToBytes()
@@ -84,7 +93,9 @@ internal sealed class DownloadRecord
             || !Enum.IsDefined(record.Kind)
             || !Enum.IsDefined(record.State)
             || !Enum.IsDefined(record.Reason)
-            || !Enum.IsDefined(record.Phase))
+            || !Enum.IsDefined(record.Phase)
+            || record.WrittenBytes < 0
+            || record.WrittenBytes > (record.TotalBytes ?? 0))
         {
             return null;
         }

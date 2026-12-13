@@ -9,7 +9,7 @@ internal sealed class EntrySink(DownloadQueue queue, QueueEntry entry) : IRunSin
 {
     public void Total(long bytes) => queue.Update(entry, ChangeKind.Structure, () => entry.Total = bytes);
 
-    public void Written(long bytes) => queue.Update(entry, ChangeKind.Progress, () => entry.Written = bytes);
+    public void Written(Func<long> bytes) => queue.Update(entry, ChangeKind.Progress, () => entry.Written = bytes());
 
     public void Fetched(long bytes) => queue.Update(entry, ChangeKind.Progress, () => entry.Rate.Add(bytes));
 

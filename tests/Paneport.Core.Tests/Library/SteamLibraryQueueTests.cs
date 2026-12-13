@@ -301,4 +301,19 @@ public sealed class SteamLibraryQueueTests
         Assert.Null(library.State.DownloadOf(OtherAppId));
         Assert.Equal(7000, ReadTree(workspace.InstallFolder()).Values.Sum(content => content.Length));
     }
+
+    [Fact]
+    public async Task AListenerThatThrowsDoesNotStopTheQueue()
+    {
+        await using var workspace = new LibraryWorkspace();
+        workspace.Offer(Game());
+        workspace.LogOn();
+        var library = await workspace.StartAsync();
+        using var watcher = new StateWatcher(library);
+        library.Queue.Changed += static (_, _) => throw new InvalidOperationException("A test's listener.");
+
+        await library.InstallAsync(AppId, CancellationToken.None);
+
+        await watcher.WhenAsync(state => state.IsFinished(AppId));
+    }
 }

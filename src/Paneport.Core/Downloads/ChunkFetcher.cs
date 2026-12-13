@@ -89,7 +89,7 @@ internal sealed class ChunkFetcher
         {
             cancellationToken.ThrowIfCancellationRequested();
             staged.WriteChunk(index, local);
-            _sink.Written(staged.WrittenBytes);
+            _sink.Written(() => staged.WrittenBytes);
             return;
         }
 
@@ -102,6 +102,6 @@ internal sealed class ChunkFetcher
         cancellationToken.ThrowIfCancellationRequested();
         staged.WriteChunk(index, content.Span);
         _sink.Fetched((long)chunk.Length * chunk.Places.Count);
-        _sink.Written(staged.WrittenBytes);
+        _sink.Written(() => staged.WrittenBytes);
     }
 }

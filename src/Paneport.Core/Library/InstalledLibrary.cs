@@ -79,11 +79,16 @@ internal sealed class InstalledLibrary(InstalledTitles store, ILog log)
     }
 
     // Sets the update flag of an installed title; false when it has none or the flag is the same.
-    internal async Task<bool> SetUpdateNeededAsync(uint appId, bool needed, CancellationToken cancellationToken)
+    internal Task<bool> SetUpdateNeededAsync(uint appId, bool needed, CancellationToken cancellationToken) =>
+        SetUpdateNeededAsync(appId, _ => needed, cancellationToken);
+
+    // The same with a decision that is made while nothing else changes the title, so that two that
+    // decide at once cannot leave the older answer. Null leaves the flag as it is.
+    internal async Task<bool> SetUpdateNeededAsync(uint appId, Func<AppManifest, bool?> decide, CancellationToken cancellationToken)
     {
         using (await EnterAsync(appId, cancellationToken).ConfigureAwait(false))
         {
-            if (Get(appId) is not { } current || current.UpdateNeeded == needed)
+            if (Get(appId) is not { } current || decide(current) is not { } needed || current.UpdateNeeded == needed)
             {
                 return false;
             }

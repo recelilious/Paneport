@@ -125,7 +125,7 @@ downloads/
 ```
 
 - `library/` has the layout of a Steam library folder, so that Valve's client can be pointed at it (M8.2). Imported titles keep their folders `library/local-<slug>` beside it.
-- The installed manifests are kept because an update needs to know what each installed chunk and file was. Their format is our own (section 8).
+- The installed manifests are kept because an update needs to know what each installed chunk and file was. Their format is our own (section 8). They describe installed game files, are left out of backups and go when the title goes, so this document counts them among the "installed game files and Steam app manifests" that C-0004 section 4 gives `library/`.
 - `library/` and `downloads/` are on one volume, so a finished file moves and is never copied, and an install needs its size only once.
 - Both folders are excluded from backup. The mark is renewed after each install, update and removal (C-0004 section 4).
 
@@ -138,7 +138,7 @@ A download starts only when
 > free space ≥ bytes still to write + **2 GiB**
 
 - The bytes still to write are the install size without the chunks that the journal holds already. For an update they are the sizes of the files that change, since each is assembled anew beside the installed one.
-- **Why a fixed 2 GiB.** Files are assembled in place and moved, so the download itself needs no extra share of the install size. The margin is for what comes next: the prefix and the shader cache that the game writes, and room for iOS itself, which deletes caches and slows down when storage runs short. These do not grow with the size of the game. The number is proposed for recelilious's review, as the brief asks.
+- **Why a fixed 2 GiB.** Files are assembled in place and moved, so the download itself needs no extra share of the install size. The margin is for what comes next: the prefix and the shader cache that the game writes, and room for iOS itself, which deletes caches and slows down when storage runs short. These do not grow with the size of the game. The file-backed memory tier, once it is turned on, writes to the same volume and refuses a commit that would leave less than 1 GiB free ([memory.md](memory.md) section 9), so the margin leaves it 1 GiB. recelilious accepted the number on 2026-12-13. It is one constant in the code.
 - The page shows both numbers, the space needed with the margin and the free space. A refused download creates no file.
 - The check runs at the start, at each resume and between titles of the queue. Running out of space during a download stops it as failed, with the state kept, and Resume checks again.
 - When the system gives no free space, the download starts, as an import does.
@@ -205,9 +205,9 @@ After each sync, the manifest IDs of every installed title are compared with the
 - **What is fetched.** The plan of an update holds only the files whose content changed or that are new. Each is assembled anew in the download's folder. A chunk that the installed files have is copied from there after its hash was checked, and everything else is fetched.
 - **Files of the user.** A file that the manifest marks as user configuration is not replaced when it exists. Files that no manifest names, such as saves in the game's folder, are never touched.
 - **Commit.** The changed files replace the installed ones one by one, the files that only the old manifests name are deleted, then the manifests and the app manifest are replaced. A stop in between is finished at the next start, and the update stays pending until then.
-- **A newer build during a download.** A download keeps its manifests. When one of them can no longer be had, the download starts over with the current manifests and takes over every written chunk that they still name.
+- **A newer build during a download.** A download keeps the manifests that it started with, and an update follows when Steam has newer ones by then. Only when a manifest cannot be had at the start, because Steam no longer gives it, does the download take the current ones instead. No chunk is written before all manifests are saved, so nothing is lost by that.
 
-**Who starts an update.** Paneport checks by itself and marks the title; the user starts the download. Nothing downloads without a tap, because the phone may be on a mobile connection. This is the proposal for recelilious. The queue can also hold downloads that the user did not start: they come after the user's, run only while the app is open, and never begin a background task (C-0007 section 4).
+**Who starts an update.** Paneport checks by itself and marks the title; the user starts the download. Nothing downloads without a tap, because the phone may be on a mobile connection. recelilious decided this on 2026-12-13. The queue can also hold downloads that the user did not start: they come after the user's, run only while the app is open, and never begin a background task (C-0007 section 4).
 
 ## 12. The queue
 
@@ -256,7 +256,7 @@ Nothing in this section is verified on a device yet.
 **Sign-out** (C-0007 section 3), in this order: the active download stops; the steps that other parts registered run, which is where M8.2 deletes the cached state of Valve's client; the token is deleted and the session signed off; the cache of the library list is deleted.
 
 - Installed titles stay installed, listed and removable. Their updates wait for the next sign-in.
-- Unfinished downloads stay as paused and can be cancelled. After a sign-in with an account that owns the title they go on.
+- Unfinished downloads stay as paused and can be cancelled. After a sign-in with an account that owns the title they can be resumed.
 - Titles that are not installed leave the list.
 
 **The token store** is the one of M1.3 and M2.3, unchanged: the keychain holds the account name and the refresh token as one item, and the desktop head keeps them in memory for one run.
@@ -271,7 +271,7 @@ The tests use a fake library source and a fake content server in `tests/Shared/F
 
 ## 17. Open items and sources
 
-**Open:** everything on the device (section 13); the app manifest and the depot order with Valve's client (M8.2); the margin of section 7 and who starts updates (section 11), for recelilious; app information that Steam gives only as an address (section 3).
+**Open:** everything on the device (section 13); the app manifest and the depot order with Valve's client (M8.2); app information that Steam gives only as an address (section 3).
 
 **Public material consulted** (C-0001 section 6):
 

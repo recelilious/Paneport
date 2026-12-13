@@ -102,6 +102,13 @@ public sealed partial class SettingsViewModel : PageViewModel
     /// <summary>Gets whether the user is signed in to Steam.</summary>
     public bool IsSignedIn => _steam.SignInState == SteamSignInState.SignedIn;
 
+    /// <summary>
+    /// Gets whether the page offers the sign-out: while the user is signed in, while a sign-in is
+    /// saved, as without a connection or after a sign-out that could not delete it, and after a
+    /// sign-out that has to be repeated.
+    /// </summary>
+    public bool OffersSignOut => IsSignedIn || _steam.Status.SignInSaved == true || SignOutProblem.Length > 0;
+
     /// <summary>Gets whether the page waits for the user to confirm the sign-out.</summary>
     [ObservableProperty]
     public partial bool ConfirmsSignOut { get; private set; }
@@ -157,7 +164,8 @@ public sealed partial class SettingsViewModel : PageViewModel
     {
         OnPropertyChanged(nameof(SteamAccountText));
         OnPropertyChanged(nameof(IsSignedIn));
-        ConfirmsSignOut &= IsSignedIn;
+        OnPropertyChanged(nameof(OffersSignOut));
+        ConfirmsSignOut &= OffersSignOut;
     }
 
     partial void OnSelectedLocaleChanged(LocaleOption? value)
@@ -217,6 +225,12 @@ public sealed partial class SettingsViewModel : PageViewModel
         try
         {
             await _steamLibrary.Library.SignOutAsync(CancellationToken.None);
+        }
+        catch (IOException exception)
+        {
+            // The text is the library's own and says what is left to delete.
+            Log.Write(LogLevel.Warning, nameof(SettingsViewModel), $"Signing out failed with {exception.GetType().Name}.");
+            SignOutProblem = exception.Message;
         }
         catch (Exception exception)
         {

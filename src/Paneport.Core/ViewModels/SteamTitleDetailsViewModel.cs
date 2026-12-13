@@ -270,9 +270,13 @@ public sealed partial class SteamTitleDetailsViewModel : PageViewModel
         }
         catch (IOException exception)
         {
-            // The title counts as removed, but some of its files are still there.
+            // Either the title counts as removed and the next start deletes the rest, or the removal
+            // could not begin and the title is untouched; the library's state says which.
             Log.Write(LogLevel.Warning, nameof(SteamTitleDetailsViewModel), $"Removing a title failed with {exception.GetType().Name}.");
-            AnswerText = "The game was removed, but some of its files could not be deleted.";
+            var untouched = _steam.Library.State.Titles.Any(title => title.AppId == _appId && title.IsInstalled);
+            AnswerText = untouched
+                ? "The game could not be removed. Try again."
+                : "The game was removed, but some of its files could not be deleted. Paneport tries again at its next start.";
         }
         catch (Exception exception)
         {

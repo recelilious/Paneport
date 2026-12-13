@@ -96,6 +96,42 @@ public sealed class SteamSettingsTests
     }
 
     [Fact]
+    public async Task ASignOutThatLeftTheSavedSignInSaysSoAndCanBeRepeated()
+    {
+        var fixture = WithSteam();
+        fixture.Fakes.Steam.SignInState = SteamSignInState.SignedIn;
+        fixture.Fakes.SteamLibrary.Failure = new IOException("Paneport could not delete the saved sign-in. Sign out again.");
+        var page = NewPage(fixture);
+        page.AskSignOutCommand.Execute(null);
+        fixture.Fakes.Steam.SignInState = SteamSignInState.SignedOut;
+
+        await page.SignOutCommand.ExecuteAsync(null);
+
+        Assert.Equal("Paneport could not delete the saved sign-in. Sign out again.", page.SignOutProblem);
+        Assert.False(page.IsSignedIn);
+        Assert.True(page.OffersSignOut);
+
+        fixture.Fakes.SteamLibrary.Failure = null;
+        page.AskSignOutCommand.Execute(null);
+        await page.SignOutCommand.ExecuteAsync(null);
+
+        Assert.Equal(string.Empty, page.SignOutProblem);
+        Assert.False(page.OffersSignOut);
+        Assert.Equal(["sign out", "sign out"], fixture.Fakes.SteamLibrary.Calls);
+    }
+
+    [Fact]
+    public void ASavedSignInCanBeSignedOutWithoutAConnection()
+    {
+        var fixture = WithSteam();
+        fixture.Fakes.Steam.Status = SteamSessionStatus.Initial with { State = SteamSessionState.Offline, SignInSaved = true };
+        var page = NewPage(fixture);
+
+        Assert.False(page.IsSignedIn);
+        Assert.True(page.OffersSignOut);
+    }
+
+    [Fact]
     public void TheAccountTextFollowsTheServiceOnlyWhileShown()
     {
         var fixture = WithSteam();

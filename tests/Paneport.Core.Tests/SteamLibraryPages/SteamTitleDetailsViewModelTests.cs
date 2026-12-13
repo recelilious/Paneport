@@ -218,9 +218,15 @@ public sealed class SteamTitleDetailsViewModelTests
         fixture.Library.RemoveFailure = new IOException("C:\\private\\path");
         page.AskRemovalCommand.Execute(null);
 
+        // The title is still installed: the removal could not begin.
         await page.RemoveCommand.ExecuteAsync(null);
+        Assert.Equal("The game could not be removed. Try again.", page.AnswerText);
 
-        Assert.Equal("The game was removed, but some of its files could not be deleted.", page.AnswerText);
+        // The title counts as not installed: only files are left.
+        page.AskRemovalCommand.Execute(null);
+        fixture.Library.Publish(new SteamLibraryState([], []));
+        await page.RemoveCommand.ExecuteAsync(null);
+        Assert.Equal("The game was removed, but some of its files could not be deleted. Paneport tries again at its next start.", page.AnswerText);
         Assert.DoesNotContain(fixture.Fakes.Log.Lines, line => line.Message.Contains("private", StringComparison.Ordinal));
     }
 

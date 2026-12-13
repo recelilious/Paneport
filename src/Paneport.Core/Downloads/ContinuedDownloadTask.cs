@@ -97,7 +97,7 @@ public sealed class ContinuedDownloadTask : IBackgroundDownloadTask
 
         if (deliverExpiry)
         {
-            // BackgroundContinuation ignores an expiry before TryBegin has returned, so it comes after.
+            // An expiry that came during the call is told after it, and never on the caller's stack.
             _ = Task.Run(() => Expire(request));
         }
 

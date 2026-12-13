@@ -13,7 +13,7 @@ The runtime harness: our own C17 code under MIT that runs the Win32 test program
 | [trap/](trap/) | The fork and exec trap of single mode, `libpaneport_trap.dylib` |
 | [cases/](cases/) | One JSON file per case |
 | [expected/](expected/) | The expected outputs that the cases name |
-| [planted/](planted/) | Four cases that must fail: one with a wrong expected line, one with a wrong exit code, one whose window has another color than its output says, and one whose Direct3D 11 image has another center color than the case expects |
+| [planted/](planted/) | Five cases that must fail: one with a wrong expected line, one with a wrong exit code, one whose window has another color than its output says, one whose Direct3D 11 image has another center color than the case expects, and one whose expected output of `input.exe` has a wrong button mask in its third line |
 | [unit/](unit/) | The CTest cases of the harness's own parts, and `fake_single_child.c`, a fake of single mode's child role, with which one of them runs the harness's parent role |
 | [fixtures/](fixtures/) | The title entry whose session configuration the case `session_config` starts |
 
@@ -77,6 +77,14 @@ In the modes that run a session, the cases `d3d11_clear` and `d3d11_triangle` st
 {"program": "tone.exe", "arguments": ["--xaudio2"], "audio": "tone", "timeout_seconds": 300, "exit_code": 0, "expected": "audio_xaudio2.txt"}
 ```
 
+`input`, `"sequence"`, plays a scripted sequence of gamepad states, keys and mouse events into `input.exe` through `pp_input_submit` ([input.md](../../docs/design/input.md) sections 5 and 11). It needs `display`, because the program's window fills the monitor that the display makes, and it does not go with `resize`, `image` or `audio`. The script is data in [harness/input_script.c](harness/input_script.c): more than 50 gamepad states of three slots and more than 30 key and mouse events, with the lines that each step must make the program print. The child attaches the display as a display case does, waits for the line `input: ready`, and then runs in lockstep: it submits one step, waits for the lines of that step, and only then submits the next, because a gamepad is state and a writer faster than the program's polling would hide states. Two steps are bursts, each one batch of 10 or 12 events whose order shows in the lines. A step whose lines do not show within 5 seconds fails the case, and so does a sequence that takes more than 60 seconds; `timeout_seconds` covers the whole run, the wait for the program's start included. The child ends the program by creating the file that `input.exe` waits for. The whole transcript is then compared with the expected file by the usual rules, so a line that no step expects fails the case too. The child writes one line of the error output for the gamepad steps and one for the key and mouse steps, with the median, the 95th percentile and the maximum of the time from a submit to the program's first line for that step. They are not a criterion. A case with `input` needs a session, so multi mode prints `SKIP`:
+
+```json
+{"program": "input.exe", "input": "sequence", "display": {"width": 512, "height": 256, "scale": 2, "refresh_rate": 60}, "timeout_seconds": 300, "exit_code": 0, "expected": "input.txt"}
+```
+
+The monitor of that display is 1024 by 512 pixels; the script's positions are the ones that the driver maps exactly to a pixel.
+
 ## Expected outputs
 
 Each line of an expected file stands for one line of the program's standard output. A line that starts with `= ` must match exactly; a line that starts with `~ ` is a POSIX extended regular expression that must match the whole line, as for the CPU feature line and the throughput. No other line may appear. An output line that ends in a carriage return matches without it. The files hold no host path and no user name.
@@ -115,6 +123,7 @@ The CTest presets `asan-ubsan` and `tsan` of `src/native` build the harness and 
 - the copy and removal of single mode's prefixes. The copy runs both as a run makes it, cloning each file on macOS, and without clones, as a file system that cannot clone takes it and the runner's APFS never does, and it must refuse a folder that it cannot read and an entry that is not a folder, a file or a symbolic link;
 - single mode's result file;
 - the parent's judgement of a run of single mode, which compares the program's whole exit code, against `fake_single_child.c`, a fake of the child role that reports the exit code that its case's argument names, above 255 too, as no Win32 test program can;
+- the scripted input of the case `input`: the script has more than 50 gamepad states, more than 30 key and mouse events and two bursts, its events obey the host's rules, its gamepad lines follow from its events, and the expected output equals its lines; the log in which the child collects the program's lines, with its wait for lines that arrive, differ, are late or are cut off by the program's end; and the summary of the delays;
 - a check that every case and expected output here parses and names a program and an expected output that exist, with every kind of session case there;
 - on macOS, the layer host without Wine: a known image is presented into the layer and read back at the five points (S5.1.6);
 - the trap (S4.3.9). The trap and its test are built without the sanitizers, whose runtimes interpose some of the same calls.

@@ -79,10 +79,15 @@
 //                      tone with the harness reporting audio inactive for a second during it,
 //                      "late" for the same tone through an output that cannot start at first,
 //                      "left" for the stream that tone.exe --leave leaves playing
+//   "input"            optional, for a program, with "display": "sequence" makes the harness play
+//                      the scripted input of input_script.h through pp_input_submit once the
+//                      program says "input: ready", one step after another as the program prints
+//                      what the step must cause, and end the program by making the file that it
+//                      waits for. It does not go with "resize", "image" or "audio"
 //
-// A case with a display, a memory stub, program_folder or audio needs a session, so multi mode
-// skips it. A case with pool_mib, pool_check or memory_tier runs in pool mode only; the other modes
-// skip it. pool_image_regions does not make a case one of pool mode only.
+// A case with a display, a memory stub, program_folder, audio or input needs a session, so multi
+// mode skips it. A case with pool_mib, pool_check or memory_tier runs in pool mode only; the other
+// modes skip it. pool_image_regions does not make a case one of pool mode only.
 //
 // Any other member, a missing one or a value of another type is an error, so that a typo fails
 // the case instead of being ignored. Strings are ASCII; the reader refuses the JSON escape of a
@@ -164,6 +169,14 @@ typedef enum pp_case_audio_t {
     PP_CASE_AUDIO_LEFT,
 } pp_case_audio_t;
 
+// What a case does with input.
+typedef enum pp_case_input_t {
+    // Nothing: the program gets no input from the harness.
+    PP_CASE_INPUT_NONE = 0,
+    // "sequence": the harness plays the script of input_script.h and ends the program.
+    PP_CASE_INPUT_SEQUENCE,
+} pp_case_input_t;
+
 // A display of a case, as pp_display_size_t takes it.
 typedef struct pp_case_display_t {
     unsigned width;
@@ -223,6 +236,8 @@ typedef struct pp_case_t {
     bool present_count;
     // What the case checks of the program's sound.
     pp_case_audio_t audio;
+    // What the case does with input.
+    pp_case_input_t input;
 } pp_case_t;
 
 // The prefix of the program's output lines that the comparison of a case with an image ignores.
@@ -232,7 +247,7 @@ typedef struct pp_case_t {
 bool pp_case_needs_pool(const pp_case_t *test);
 
 // Whether a program case needs a session, which multi mode does not have: it has a display, a
-// memory stub, program_folder or audio.
+// memory stub, program_folder, audio or input.
 bool pp_case_needs_session(const pp_case_t *test);
 
 // Parses the text of a case file, length bytes long. On success it fills result, which the

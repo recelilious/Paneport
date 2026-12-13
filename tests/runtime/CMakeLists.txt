@@ -20,6 +20,7 @@ add_library(paneport_harness_core STATIC
     harness/child.c
     harness/crash_copy.c
     harness/expected.c
+    harness/input_script.c
     harness/prefix.c
     harness/run_result.c
     harness/shader_cache.c
@@ -78,7 +79,7 @@ if(PANEPORT_TESTS)
         valid_case environment_and_runs environment_and_runs_refused environment_of_the_runs
         inherited_environment session_cases session_cases_refused arguments_are_optional
         displays images_and_shader_cache images_and_shader_cache_refused program_folder present_count
-        memory_members memory_members_refused audio_member image_regions_member
+        memory_members memory_members_refused audio_member input_member image_regions_member
         missing_or_repeated_member unknown_member wrong_type_or_range file_names_only malformed
         error_names_the_line)
     paneport_harness_test(test_expected CASES
@@ -94,6 +95,13 @@ if(PANEPORT_TESTS)
         record_kept_with_run_number summary_decoded summary_without_first_fault summary_of_version_1
         summary_of_mismatched_version stale_record_cleared no_record_no_file
         odd_sized_record_kept)
+    paneport_harness_test(test_input_script CASES
+        script_is_well_formed pads_follow_the_program lines_match_expected_output
+        log_waits_for_lines log_names_a_wrong_line log_times_out_and_cancels
+        log_keeps_what_it_can
+        latency_summary)
+    target_compile_definitions(test_input_script PRIVATE
+        "PP_REPOSITORY_ROOT=\"${PANEPORT_REPOSITORY_ROOT}\"")
     paneport_harness_test(test_files CASES cases_are_valid expected_outputs_are_valid)
     target_compile_definitions(test_files PRIVATE
         "PP_REPOSITORY_ROOT=\"${PANEPORT_REPOSITORY_ROOT}\"")

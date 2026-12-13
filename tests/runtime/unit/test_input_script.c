@@ -1,0 +1,406 @@
+// SPDX-FileCopyrightText: 2026 recelilious and the Paneport contributors
+// SPDX-License-Identifier: MIT
+
+// S6.1.3, S6.1.4: the scripted input of the case "input" (harness/input_script.c) is well formed,
+// follows the rules of the host's input queue and the program's format, and equals the expected
+// output of the case; the log and the summary of the delays that the child uses work.
+
+#include <pthread.h>
+#include <stdbool.h>
+#include <stdio.h>
+#include <string.h>
+#include <time.h>
+#include <unistd.h>
+
+#include "case_file.h"
+#include "input_script.h"
+#include "pp_check.h"
+
+#ifndef PP_REPOSITORY_ROOT
+#error "tests/runtime/CMakeLists.txt defines PP_REPOSITORY_ROOT."
+#endif
+
+// Checks that an event obeys the rules of pp_input_submit for its kind.
+static void check_event(const pp_input_event_t *event) {
+    PP_CHECK_EQUAL(event->struct_size, (uint32_t)sizeof(pp_input_event_t));
+    PP_CHECK_EQUAL(event->time_ns, 0U);
+    PP_CHECK_EQUAL(event->reserved, 0U);
+    switch (event->kind) {
+    case PP_INPUT_GAMEPAD:
+        PP_CHECK(event->id < PP_INPUT_GAMEPAD_SLOTS);
+        PP_CHECK(event->state <= 1U);
+        PP_CHECK((event->code & ~(uint32_t)PP_PAD_ALL) == 0U);
+        PP_CHECK(event->x >= -32768 && event->x <= 32767);
+        PP_CHECK(event->y >= -32768 && event->y <= 32767);
+        PP_CHECK(event->right_x >= -32768 && event->right_x <= 32767);
+        PP_CHECK(event->right_y >= -32768 && event->right_y <= 32767);
+        PP_CHECK(event->left_trigger <= 255U);
+        PP_CHECK(event->right_trigger <= 255U);
+        if (event->state == 0U) {
+            PP_CHECK(event->code == 0U && event->x == 0 && event->y == 0 && event->right_x == 0 &&
+                     event->right_y == 0 && event->left_trigger == 0U &&
+                     event->right_trigger == 0U);
+        }
+        break;
+    case PP_INPUT_KEY:
+        PP_CHECK(event->code >= 1U && event->code <= 65535U);
+        PP_CHECK(event->state <= 1U);
+        PP_CHECK(event->id == 0U && event->x == 0 && event->y == 0);
+        break;
+    case PP_INPUT_MOUSE_MOVE:
+        // A motion of nothing is dropped by the driver, and so would make no line.
+        PP_CHECK(event->x != 0 || event->y != 0);
+        break;
+    case PP_INPUT_MOUSE_POSITION:
+        PP_CHECK(event->x >= 0 && event->x <= PP_INPUT_POSITION_MAX);
+        PP_CHECK(event->y >= 0 && event->y <= PP_INPUT_POSITION_MAX);
+        break;
+    case PP_INPUT_MOUSE_BUTTON:
+        PP_CHECK(event->code >= PP_MOUSE_LEFT && event->code <= PP_MOUSE_EXTRA_2);
+        PP_CHECK(event->state <= 1U);
+        break;
+    case PP_INPUT_MOUSE_WHEEL:
+        PP_CHECK(event->x != 0 || event->y != 0);
+        break;
+    default:
+        PP_CHECK(false);
+        break;
+    }
+}
+
+static bool is_motion(uint32_t kind) {
+    if (kind == PP_INPUT_MOUSE_MOVE) {
+        return true;
+    }
+    return kind == PP_INPUT_MOUSE_POSITION;
+}
+
+static void script_is_well_formed(void) {
+    size_t pad_states = 0U;
+    size_t device_events = 0U;
+    unsigned bursts = 0U;
+    for (size_t index = 0U; index < pp_input_script_count(); index++) {
+        const pp_input_step_t *step = pp_input_script_step(index);
+        PP_CHECK(step->name != NULL && step->name[0] != '\0');
+        const size_t events = pp_input_step_event_count(step);
+        const size_t lines = pp_input_step_line_count(step);
+        PP_CHECK(events >= 1U);
+        PP_CHECK(lines >= 1U);
+        // The arrays hold no event or line past their end.
+        PP_CHECK(events < PP_INPUT_STEP_MAX_EVENTS || step->events[events - 1U].kind != 0U);
+        for (size_t line = 0U; line < lines; line++) {
+            PP_CHECK(strncmp(step->lines[line], "input: ", 7U) == 0);
+            PP_CHECK(strlen(step->lines[line]) < PP_INPUT_LOG_LINE_SIZE);
+        }
+        for (size_t event = 0U; event < events; event++) {
+            check_event(&step->events[event]);
+        }
+        if (step->kind == PP_INPUT_STEP_PAD) {
+            PP_CHECK_EQUAL(events, 1U);
+            PP_CHECK_EQUAL(step->events[0].kind, (uint32_t)PP_INPUT_GAMEPAD);
+            pad_states++;
+            continue;
+        }
+        PP_CHECK(step->kind == PP_INPUT_STEP_DEVICE || step->kind == PP_INPUT_STEP_BURST);
+        device_events += events;
+        if (step->kind == PP_INPUT_STEP_BURST) {
+            bursts++;
+            PP_CHECK(events >= 8U && events <= 16U);
+        }
+        bool last_was_motion = false;
+        bool last_was_wheel = false;
+        for (size_t event = 0U; event < events; event++) {
+            const uint32_t kind = step->events[event].kind;
+            PP_CHECK(kind != PP_INPUT_GAMEPAD);
+            // The driver may drain a batch in parts, and the server merges neighbors, so a batch
+            // has no two motions or two wheel turns without another event between them.
+            PP_CHECK(!(is_motion(kind) && last_was_motion));
+            PP_CHECK(!(kind == PP_INPUT_MOUSE_WHEEL && last_was_wheel));
+            last_was_motion = is_motion(kind);
+            last_was_wheel = kind == PP_INPUT_MOUSE_WHEEL;
+        }
+    }
+    PP_CHECK(pad_states >= 50U);
+    PP_CHECK(device_events >= 30U);
+    PP_CHECK(bursts >= 2U);
+}
+
+typedef struct pad_state_t {
+    bool connected;
+    pp_input_event_t last;
+} pad_state_t;
+
+// Writes the lines that the program's poll makes of a gamepad event, as input.c prints them, and
+// returns how many; 0 where the event repeats the slot's state.
+static size_t pad_lines(pad_state_t *slots, const pp_input_event_t *event, char lines[][160]) {
+    pad_state_t *slot = &slots[event->id];
+    size_t count = 0U;
+    if (event->state == 0U) {
+        PP_CHECK(slot->connected);
+        slot->connected = false;
+        (void)snprintf(lines[count++], 160, "input: pad %u gone", event->id);
+        return count;
+    }
+    const uint32_t bits = event->code | (uint32_t)event->x | (uint32_t)event->y |
+                          (uint32_t)event->right_x | (uint32_t)event->right_y |
+                          event->left_trigger | event->right_trigger;
+    const bool neutral = bits == 0U;
+    if (!slot->connected) {
+        (void)snprintf(lines[count++], 160, "input: pad %u connected", event->id);
+        slot->connected = true;
+        // A state that is neutral at the first poll is not printed; any other is.
+        memset(&slot->last, 0, sizeof slot->last);
+        if (neutral) {
+            return count;
+        }
+    }
+    if (slot->last.code == event->code && slot->last.x == event->x && slot->last.y == event->y &&
+        slot->last.right_x == event->right_x && slot->last.right_y == event->right_y &&
+        slot->last.left_trigger == event->left_trigger &&
+        slot->last.right_trigger == event->right_trigger) {
+        return count;
+    }
+    slot->last = *event;
+    (void)snprintf(lines[count++], 160,
+                   "input: pad %u buttons=%04x lt=%u rt=%u lx=%d ly=%d rx=%d ry=%d", event->id,
+                   event->code, event->left_trigger, event->right_trigger, event->x, event->y,
+                   event->right_x, event->right_y);
+    return count;
+}
+
+static void pads_follow_the_program(void) {
+    pad_state_t slots[PP_INPUT_GAMEPAD_SLOTS];
+    memset(slots, 0, sizeof slots);
+    for (size_t index = 0U; index < pp_input_script_count(); index++) {
+        const pp_input_step_t *step = pp_input_script_step(index);
+        if (step->kind != PP_INPUT_STEP_PAD) {
+            continue;
+        }
+        char lines[4][160];
+        const size_t count = pad_lines(slots, &step->events[0], lines);
+        if (count != pp_input_step_line_count(step)) {
+            (void)fprintf(stderr, "step \"%s\": %zu lines derived, %zu in the script\n", step->name,
+                          count, pp_input_step_line_count(step));
+        }
+        PP_CHECK_EQUAL(count, pp_input_step_line_count(step));
+        for (size_t line = 0U; line < count && line < pp_input_step_line_count(step); line++) {
+            if (strcmp(lines[line], step->lines[line]) != 0) {
+                (void)fprintf(stderr, "step \"%s\": derived \"%s\", script \"%s\"\n", step->name,
+                              lines[line], step->lines[line]);
+            }
+            PP_CHECK_TEXT(lines[line], step->lines[line]);
+        }
+    }
+}
+
+static void lines_match_expected_output(void) {
+    char path[1024];
+    (void)snprintf(path, sizeof path, "%s/tests/runtime/expected/input.txt", PP_REPOSITORY_ROOT);
+    FILE *file = fopen(path, "r");
+    PP_CHECK(file != NULL);
+    if (file == NULL) {
+        return;
+    }
+    char line[512];
+    char want[512];
+    (void)snprintf(want, sizeof want, "= %s\n", PP_INPUT_READY_LINE);
+    PP_CHECK(fgets(line, sizeof line, file) != NULL);
+    PP_CHECK_TEXT(line, want);
+    for (size_t index = 0U; index < pp_input_script_count(); index++) {
+        const pp_input_step_t *step = pp_input_script_step(index);
+        for (size_t at = 0U; at < pp_input_step_line_count(step); at++) {
+            (void)snprintf(want, sizeof want, "= %s\n", step->lines[at]);
+            if (fgets(line, sizeof line, file) == NULL) {
+                PP_CHECK(false);
+                (void)fclose(file);
+                return;
+            }
+            if (strcmp(line, want) != 0) {
+                (void)fprintf(stderr, "step \"%s\": expected file has %s, script %s", step->name,
+                              line, want);
+            }
+            PP_CHECK_TEXT(line, want);
+        }
+    }
+    PP_CHECK(fgets(line, sizeof line, file) != NULL);
+    PP_CHECK_TEXT(line, "= result: pass\n");
+    PP_CHECK(fgets(line, sizeof line, file) == NULL);
+    (void)fclose(file);
+
+    // The case's display is the monitor that the script assumes, and the case starts the script.
+    (void)snprintf(path, sizeof path, "%s/tests/runtime/cases/input.json", PP_REPOSITORY_ROOT);
+    pp_case_t test;
+    char error[256] = "";
+    PP_CHECK(pp_case_read(path, &test, error, sizeof error));
+    PP_CHECK(test.input == PP_CASE_INPUT_SEQUENCE);
+    PP_CHECK(test.has_display);
+    PP_CHECK_EQUAL(test.display.width * test.display.scale, (uint32_t)PP_INPUT_SCRIPT_WIDTH);
+    PP_CHECK_EQUAL(test.display.height * test.display.scale, (uint32_t)PP_INPUT_SCRIPT_HEIGHT);
+    pp_case_free(&test);
+}
+
+// --- The log ------------------------------------------------------------------------------
+
+typedef struct feeder_t {
+    pp_input_log_t *log;
+    const char *const *lines;
+    size_t count;
+    unsigned pause_milliseconds;
+} feeder_t;
+
+static void *feed(void *argument) {
+    feeder_t *feeder = argument;
+    for (size_t index = 0U; index < feeder->count; index++) {
+        const struct timespec pause = {0, (long)feeder->pause_milliseconds * 1000000L};
+        (void)nanosleep(&pause, NULL);
+        pp_input_log_add(feeder->log, feeder->lines[index]);
+    }
+    return NULL;
+}
+
+static bool never(void *context) {
+    (void)context;
+    return false;
+}
+
+static bool always(void *context) {
+    (void)context;
+    return true;
+}
+
+static void log_waits_for_lines(void) {
+    static pp_input_log_t log;
+    PP_CHECK(pp_input_log_init(&log));
+    const char *const lines[] = {"input: a", "input: b", "input: c"};
+    pp_input_log_add(&log, "input: ready");
+    feeder_t feeder = {&log, lines, 3U, 20U};
+    pthread_t thread;
+    PP_CHECK_EQUAL(pthread_create(&thread, NULL, feed, &feeder), 0);
+    char message[256] = "";
+    uint64_t first = 0U;
+    const uint64_t before = pp_input_now_nanoseconds();
+    PP_CHECK(pp_input_log_wait(&log, 1U, lines, 3U, 5000U, never, NULL, &first, message,
+                               sizeof message) == PP_INPUT_WAIT_OK);
+    // The first line came after the 20 ms pause and before the wait ended.
+    PP_CHECK(first >= before + 15000000U);
+    PP_CHECK(first <= pp_input_now_nanoseconds());
+    (void)pthread_join(thread, NULL);
+    PP_CHECK_EQUAL(pp_input_log_count(&log), 4U);
+    // Lines that are already there end the wait at once, and extra lines are not looked at.
+    pp_input_log_add(&log, "input: more");
+    PP_CHECK(pp_input_log_wait(&log, 1U, lines, 3U, 100U, NULL, NULL, NULL, message,
+                               sizeof message) == PP_INPUT_WAIT_OK);
+    // A wait for no lines is done.
+    PP_CHECK(pp_input_log_wait(&log, 1U, lines, 0U, 100U, NULL, NULL, NULL, message,
+                               sizeof message) == PP_INPUT_WAIT_OK);
+    // A line longer than the log holds is cut, so it differs from every line of the script.
+    char long_line[400];
+    memset(long_line, 'x', sizeof long_line);
+    long_line[sizeof long_line - 1U] = '\0';
+    pp_input_log_add(&log, long_line);
+    const char *const wanted[] = {long_line};
+    PP_CHECK(pp_input_log_wait(&log, 5U, wanted, 1U, 100U, NULL, NULL, NULL, message,
+                               sizeof message) == PP_INPUT_WAIT_MISMATCH);
+    pp_input_log_destroy(&log);
+}
+
+static void log_names_a_wrong_line(void) {
+    static pp_input_log_t log;
+    PP_CHECK(pp_input_log_init(&log));
+    const char *const lines[] = {"input: a", "input: b", "input: c"};
+    pp_input_log_add(&log, "input: a");
+    pp_input_log_add(&log, "input: x");
+    char message[256] = "";
+    // The wrong second line ends the wait before the third arrives or the time passes.
+    const uint64_t before = pp_input_now_nanoseconds();
+    PP_CHECK(pp_input_log_wait(&log, 0U, lines, 3U, 5000U, never, NULL, NULL, message,
+                               sizeof message) == PP_INPUT_WAIT_MISMATCH);
+    PP_CHECK(pp_input_now_nanoseconds() - before < 1000000000U);
+    PP_CHECK(strstr(message, "line 2") != NULL);
+    PP_CHECK(strstr(message, "input: x") != NULL);
+    PP_CHECK(strstr(message, "input: b") != NULL);
+    pp_input_log_destroy(&log);
+}
+
+static void log_times_out_and_cancels(void) {
+    static pp_input_log_t log;
+    PP_CHECK(pp_input_log_init(&log));
+    const char *const lines[] = {"input: a", "input: b"};
+    pp_input_log_add(&log, "input: a");
+    char message[256] = "";
+    const uint64_t before = pp_input_now_nanoseconds();
+    PP_CHECK(pp_input_log_wait(&log, 0U, lines, 2U, 120U, never, NULL, NULL, message,
+                               sizeof message) == PP_INPUT_WAIT_TIMEOUT);
+    PP_CHECK(pp_input_now_nanoseconds() - before >= 100000000U);
+    PP_CHECK(strstr(message, "input: b") != NULL);
+    PP_CHECK(strstr(message, "1 of 2") != NULL);
+    PP_CHECK(pp_input_log_wait(&log, 0U, lines, 2U, 5000U, always, NULL, NULL, message,
+                               sizeof message) == PP_INPUT_WAIT_CANCELLED);
+    PP_CHECK(strstr(message, "input: b") != NULL);
+    // A line that arrives is found even where the program has ended, as long as it is there.
+    PP_CHECK(pp_input_log_wait(&log, 0U, lines, 1U, 5000U, always, NULL, NULL, message,
+                               sizeof message) == PP_INPUT_WAIT_OK);
+    pp_input_log_destroy(&log);
+}
+
+static void log_keeps_what_it_can(void) {
+    static pp_input_log_t log;
+    PP_CHECK(pp_input_log_init(&log));
+    for (size_t index = 0U; index < PP_INPUT_LOG_LINES + 3U; index++) {
+        pp_input_log_add(&log, "input: line");
+    }
+    PP_CHECK_EQUAL(pp_input_log_count(&log), (size_t)PP_INPUT_LOG_LINES);
+    PP_CHECK_EQUAL(pp_input_log_overflow(&log), 3U);
+    pp_input_log_destroy(&log);
+}
+
+static void latency_summary(void) {
+    pp_input_latency_t latency = {.count = 0U};
+    char text[256];
+    pp_input_latency_summary(&latency, "pads", text, sizeof text);
+    PP_CHECK_TEXT(text, "pads: no steps");
+    PP_CHECK_EQUAL(pp_input_latency_percentile(&latency, 50U), 0U);
+    // 1 to 100 ms, added in an order that is not sorted.
+    for (uint64_t value = 100U; value >= 1U; value--) {
+        pp_input_latency_add(&latency, (value % 2U == 0U ? value : 101U - value) * 1000000U);
+    }
+    PP_CHECK_EQUAL(latency.count, 100U);
+    // Odd values were replaced by 101 - value, which is even for odd value, so the samples are
+    // the even numbers 2 to 100 twice over; check the percentiles by rank instead of by value.
+    PP_CHECK_EQUAL(pp_input_latency_percentile(&latency, 100U), 100000000U);
+    PP_CHECK(pp_input_latency_percentile(&latency, 50U) <=
+             pp_input_latency_percentile(&latency, 95U));
+    PP_CHECK(pp_input_latency_percentile(&latency, 95U) <= 100000000U);
+
+    pp_input_latency_t exact = {.count = 0U};
+    for (uint64_t value = 1U; value <= 20U; value++) {
+        pp_input_latency_add(&exact, (21U - value) * 1000000U);
+    }
+    // The nearest rank of 20 samples: the 10th is 10 ms, the 19th is 19 ms.
+    PP_CHECK_EQUAL(pp_input_latency_percentile(&exact, 50U), 10000000U);
+    PP_CHECK_EQUAL(pp_input_latency_percentile(&exact, 95U), 19000000U);
+    PP_CHECK_EQUAL(pp_input_latency_percentile(&exact, 100U), 20000000U);
+    pp_input_latency_summary(&exact, "keys", text, sizeof text);
+    PP_CHECK_TEXT(text, "keys: 20 steps, median 10.0 ms, 95th percentile 19.0 ms, maximum 20.0 ms");
+    // The samples stay in the order they were added in.
+    PP_CHECK_EQUAL(exact.samples[0], 20000000U);
+    // Samples past the capacity are not kept.
+    for (size_t count = 0U; count < PP_INPUT_LATENCY_SAMPLES + 5U; count++) {
+        pp_input_latency_add(&exact, 1U);
+    }
+    PP_CHECK_EQUAL(exact.count, (size_t)PP_INPUT_LATENCY_SAMPLES);
+}
+
+int main(int argc, char **argv) {
+    static const pp_test_case_t cases[] = {
+        {"script_is_well_formed", script_is_well_formed},
+        {"pads_follow_the_program", pads_follow_the_program},
+        {"lines_match_expected_output", lines_match_expected_output},
+        {"log_waits_for_lines", log_waits_for_lines},
+        {"log_names_a_wrong_line", log_names_a_wrong_line},
+        {"log_times_out_and_cancels", log_times_out_and_cancels},
+        {"log_keeps_what_it_can", log_keeps_what_it_can},
+        {"latency_summary", latency_summary},
+    };
+    return pp_run_case(argc, argv, cases, PP_CASE_COUNT(cases));
+}

@@ -28,11 +28,13 @@
 #include "address_space.h"
 #include "audio_capture.h"
 #include "case_file.h"
+#include "input_script.h"
 #include "layer_host.h"
 #include "paneport/audio.h"
 #include "paneport/display.h"
 #include "paneport/frames.h"
 #include "paneport/host.h"
+#include "paneport/input.h"
 #include "paneport/jit.h"
 #include "paneport/session.h"
 #include "paneport/testing.h"
@@ -178,6 +180,10 @@ typedef struct child_t {
     uint64_t frames_drawn;
     // Whether the runtime said that an audio output did not start.
     bool output_failed_seen;
+    // The program's lines for a case with input, kept from the start of the session, and
+    // whether the case wants them (set before the callbacks, never changed).
+    bool input_wanted;
+    pp_input_log_t input_log;
 } child_t;
 
 // What one run works with: its paths, its case, the session's block of variables, its deadline on
@@ -484,6 +490,9 @@ static void on_log(const pp_log_line_t *line, void *user_data) {
         note_holding(child, text);
         note_tier(child, text);
         note_frames(child, text);
+        if (child->input_wanted) {
+            pp_input_log_add(&child->input_log, text);
+        }
     } else if (source == PP_LOG_SOURCE_HOST) {
         write_line(STDERR_FILENO, "paneport host: ", text);
     } else {
@@ -1320,10 +1329,105 @@ static void follow_display(run_t *run, pp_layer_host_t *layer) {
     }
 }
 
+// Whether a wait for the program's lines should end: it has exited, the harness's parent has gone
+// or the run's deadline has passed.
+static bool input_cancelled(void *context) {
+    run_t *run = context;
+    pp_event_t exited;
+    (void)pthread_mutex_lock(&run->child->mutex);
+    const bool gone = find_event(run->child, PP_EVENT_PROCESS_EXITED, &exited);
+    (void)pthread_mutex_unlock(&run->child->mutex);
+    return gone || getppid() != run->parent || past(&run->deadline);
+}
+
+// Writes the program's lines from line number first on to the error output, after the time in which
+// late ones arrive, and returns how many lines there are in all.
+static size_t show_input_lines(run_t *run, size_t first) {
+    const struct timespec settle = {0, (long)PP_INPUT_SETTLE_MILLISECONDS * 1000000L};
+    (void)nanosleep(&settle, NULL);
+    pp_input_log_t *log = &run->child->input_log;
+    const size_t count = pp_input_log_count(log);
+    for (size_t index = first; index < count; index++) {
+        char line[PP_INPUT_LOG_LINE_SIZE];
+        pp_input_log_read(log, index, line, sizeof line);
+        write_line(STDERR_FILENO, "paneport_harness: printed instead: ", line);
+    }
+    return count;
+}
+
+// Plays the script of input_script.h: waits for the program's "ready", then submits each step and
+// waits for its lines before the next (S6.1.3, S6.1.4), within PP_INPUT_SEQUENCE_SECONDS, and ends
+// the program by making its file. A step whose lines are wrong fails the case and the script goes
+// on from what the program has printed, so that one run names every wrong step. The delay from each
+// lockstep submit to the program's first line is summarized on the error output and judges nothing.
+static void play_input(run_t *run) {
+    pp_input_log_t *log = &run->child->input_log;
+    char message[PP_RESULT_TEXT_SIZE];
+    const char *const ready[] = {PP_INPUT_READY_LINE};
+    unsigned wait_ms = run->test->timeout_seconds * 1000U;
+    if (pp_input_log_wait(log, 0U, ready, 1U, wait_ms, input_cancelled, run, NULL, message,
+                          sizeof message) != PP_INPUT_WAIT_OK) {
+        fail(run, "the program did not get ready: %s", message);
+        return;
+    }
+    const uint64_t start = pp_input_now_nanoseconds();
+    size_t next = 1U;
+    pp_input_latency_t pads = {.count = 0U};
+    pp_input_latency_t devices = {.count = 0U};
+    for (size_t index = 0U; index < pp_input_script_count(); index++) {
+        const pp_input_step_t *step = pp_input_script_step(index);
+        const size_t lines = pp_input_step_line_count(step);
+        uint32_t dropped = 0U;
+        const uint64_t sent = pp_input_now_nanoseconds();
+        const pp_status_t status =
+            pp_input_submit(step->events, (uint32_t)pp_input_step_event_count(step), &dropped);
+        if (status != PP_OK || dropped != 0U) {
+            fail(run, "step \"%s\": pp_input_submit returned %s and dropped %u", step->name,
+                 status_name(status), (unsigned)dropped);
+            return;
+        }
+        uint64_t first = sent;
+        const unsigned limit = PP_INPUT_STEP_SECONDS * 1000U;
+        if (pp_input_log_wait(log, next, step->lines, lines, limit, input_cancelled, run, &first,
+                              message, sizeof message) != PP_INPUT_WAIT_OK) {
+            fail(run, "step \"%s\" (%zu of %zu): %s", step->name, index + 1U,
+                 pp_input_script_count(), message);
+            if (input_cancelled(run)) {
+                return;
+            }
+            next = show_input_lines(run, next);
+        } else {
+            next += lines;
+        }
+        if (step->kind != PP_INPUT_STEP_BURST) {
+            pp_input_latency_add(step->kind == PP_INPUT_STEP_PAD ? &pads : &devices,
+                                 first > sent ? first - sent : 0U);
+        }
+        if (pp_input_now_nanoseconds() - start >
+            (uint64_t)PP_INPUT_SEQUENCE_SECONDS * UINT64_C(1000000000)) {
+            fail(run, "the sequence took more than %u s", PP_INPUT_SEQUENCE_SECONDS);
+            break;
+        }
+    }
+    // A line that no step expects would show up by now.
+    const size_t printed = show_input_lines(run, next);
+    if (printed != next) {
+        fail(run, "the program printed %zu lines after the last step", printed - next);
+    }
+    char summary[PP_RESULT_TEXT_SIZE];
+    pp_input_latency_summary(&pads, "input delay, gamepads", summary, sizeof summary);
+    write_line(STDERR_FILENO, "paneport_harness: ", summary);
+    pp_input_latency_summary(&devices, "input delay, keys and mouse", summary, sizeof summary);
+    write_line(STDERR_FILENO, "paneport_harness: ", summary);
+    make_mark(run, PP_INPUT_DONE_FILE);
+}
+
 // What the harness does with the layer while the program runs, by the members of its case. A case
 // has an image or a resize, not both.
 static void watch_layer(run_t *run, pp_layer_host_t *layer, uint64_t process) {
-    if (run->test->has_resize) {
+    if (run->test->input != PP_CASE_INPUT_NONE) {
+        play_input(run);
+    } else if (run->test->has_resize) {
         follow_display(run, layer);
     } else if (run->test->has_image) {
         check_held_image(run, layer);
@@ -1637,7 +1741,7 @@ static void run_program(run_t *run) {
             check_present_count(run, presents_before);
         }
         // The other display cases detached it while the program ran.
-        if (test->has_image) {
+        if (test->has_image || test->input != PP_CASE_INPUT_NONE) {
             (void)expect(run, "pp_display_detach", pp_display_detach(), PP_OK);
         }
         expect_session_end(run, PP_OK);
@@ -1879,7 +1983,13 @@ int pp_single_child_run(const pp_single_child_t *paths) {
                    pthread_cond_init(&child.changed, NULL) != 0) {
             fail(&run, "cannot make the lock of the run's events");
         } else {
-            run_case(&run);
+            child.input_wanted = test.input != PP_CASE_INPUT_NONE;
+            if (pp_input_log_init(&child.input_log)) {
+                run_case(&run);
+                pp_input_log_destroy(&child.input_log);
+            } else {
+                fail(&run, "cannot make the lock of the program's lines");
+            }
             (void)pthread_cond_destroy(&child.changed);
             (void)pthread_mutex_destroy(&child.mutex);
         }

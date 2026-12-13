@@ -93,7 +93,7 @@ A session runs one Windows process ([single-process-wine.md](single-process-wine
 
 **A cheaper follow-up than Option A, for DirectInput alone.** `dinput` already keeps its joysticks behind one internal device interface, with the HID joystick as one source of it. A second source over the same bridge state, with a fixed set of axes, buttons and one hat, would serve DirectInput games in the one process of today, without drivers or services. It is a change to one DLL, where Option A needs M8.1 and a bus backend. It does not serve RawInput. Whether it is worth it depends on the titles: M6.6 decides for the test title, and Option A stays the complete answer after M8.1.
 
-**Evidence.** The harness case of part 2 goes here.
+**Evidence.** The harness case `input` of part 2 (section 11) plays the sequence through Wine; its expected lines come from reading the fork's driver, `win32u` and server, and the first run on a Mac confirms them.
 
 ## 6. Keyboard, mouse and cursor in the driver (part 2)
 
@@ -178,7 +178,7 @@ A name that the app does not know falls back to `standard`, with a warning in th
 | Binding and struct layout | `tests/Paneport.Interop.Tests/` |
 | Conversions, slots, blocking and release, the menu chord, layout, hit mapping, sticks, touch-to-mouse | `tests/Paneport.Core.Tests/Input/` |
 | Taps and drags on the drawn controls, pass-through | `tests/Paneport.UI.Tests/` |
-| A scripted sequence through Wine to `input.exe` | `tests/win32/programs/input.c`; the case comes with part 2 |
+| A scripted sequence through Wine to `input.exe` | `tests/win32/programs/input.c`, `tests/runtime/cases/input.json` and `tests/runtime/harness/input_script.c`: the case `input` plays more than 50 gamepad states and more than 30 key and mouse events in lockstep, with two bursts, and compares the whole transcript; the planted case `input_wrong_line` must fail |
 
 **The developer screen** "Input" of the device test flavor shows what the host received: the state of each slot, and the last keys and mouse events, with a count of dropped ones. Touches on that page are the page's own and are not shown. The host's test builds let it take the events in the driver's place, so it needs no session.
 

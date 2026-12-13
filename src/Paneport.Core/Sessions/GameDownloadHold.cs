@@ -48,6 +48,18 @@ public sealed class GameDownloadHold : IAsyncDisposable
         Apply(_controller.Phase);
     }
 
+    // Completes when every phase so far has been handled; for the tests.
+    internal Task Idle
+    {
+        get
+        {
+            lock (_lock)
+            {
+                return _pump;
+            }
+        }
+    }
+
     /// <summary>Stops following and gives the hold back.</summary>
     /// <returns>A task that completes when the hold is released.</returns>
     public async ValueTask DisposeAsync()

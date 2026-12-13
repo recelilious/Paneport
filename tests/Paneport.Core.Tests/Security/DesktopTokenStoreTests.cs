@@ -9,19 +9,16 @@ using Xunit;
 
 namespace Paneport.Core.Tests.Security;
 
-// S7.1.9: the desktop head's token store keeps a sign-in in memory and writes no file. The source
+// S7.1.9: the desktop head's token store keeps a sign-in in memory. It has nothing to write a file
+// with, which the second test checks by the types of its fields. The source
 // of InMemoryTokenStore is linked into this project, since the desktop head is an executable that
 // no test project can reference.
-public sealed class DesktopTokenStoreTests : IDisposable
+public sealed class DesktopTokenStoreTests
 {
-    private readonly TemporaryFolder _profile = new();
-
-    public void Dispose() => _profile.Dispose();
-
     private static CancellationToken Token => TestContext.Current.CancellationToken;
 
     [Fact]
-    public async Task ASignInIsKeptForTheRunAndLeavesNoFileInTheProfileFolder()
+    public async Task ASignInIsKeptForTheRunAndDeletedOnRequest()
     {
         var store = new InMemoryTokenStore();
         var saved = new SavedSignIn("account-" + Guid.NewGuid().ToString("N"), new Secret("token-" + Guid.NewGuid().ToString("N")));
@@ -31,7 +28,6 @@ public sealed class DesktopTokenStoreTests : IDisposable
 
         await store.DeleteAsync(Token);
         Assert.Null(await store.ReadAsync(Token));
-        Assert.Empty(Directory.EnumerateFileSystemEntries(_profile.Path));
     }
 
     [Fact]

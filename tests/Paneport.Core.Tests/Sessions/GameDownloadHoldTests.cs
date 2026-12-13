@@ -80,7 +80,8 @@ public sealed class GameDownloadHoldTests : IDisposable
         _dispatcher.RunPending();
 
         Assert.Equal(GameLaunchPhase.Ended, _controller.Phase);
-        // A release would run on the thread pool; the hold is dropped only when the test ends it.
+        // A release would run on the thread pool, so the test waits until nothing is left to do.
+        await hold.Idle.WaitAsync(Token);
         Assert.Single(Snapshot());
         Assert.False(Snapshot()[0].Released);
     }

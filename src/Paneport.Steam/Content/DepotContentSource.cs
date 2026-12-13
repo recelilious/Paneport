@@ -21,9 +21,9 @@ namespace Paneport.Steam.Content;
 // and tokens are asked for again when a server refuses them. A request tries at most four servers;
 // one that fails goes to the end of the list for everyone, and the list is fetched again after ten
 // minutes and when a request has used it up; a refresh that failed is not tried again for a minute.
-// A chunk or manifest that SteamKit2 rejects also sends its server to the end. It never waits or retries after a delay: the download
-// run does that. Every failure but the caller's cancel is a DepotContentException, whose message
-// names no key, code, token, server or path.
+// A chunk or manifest that SteamKit2 rejects also sends its server to the end. It never waits or
+// retries after a delay: the download run does that. Every failure but the caller's cancel is a
+// DepotContentException, whose message names no key, code, token, server or path.
 internal sealed class DepotContentSource : IDepotContentSource, IDisposable
 {
     // How many different content servers a request tries.
@@ -370,9 +370,9 @@ internal sealed class DepotContentSource : IDepotContentSource, IDisposable
     // token gets one token request and a second try; a token that is refused is asked for again
     // once; and when renewCode is given, a refusal with 401 or 403 asks for a new request code once
     // for the whole request. A server that fails, or whose chunk or manifest SteamKit2 rejects, moves
-    // to the end of the list for everyone. When every server that was asked refused for good, the
-    // failure is Refused: a 404, or a 401 or 403 that stayed although the token or the request code
-    // was fresh. Any other mix of failures is ServersFailed.
+    // to the end of the list for everyone. When every server that was asked refused, the failure is
+    // Refused: a 404, or a 401 or 403 that is left once the token and the request code were asked
+    // for. Any other mix of failures is ServersFailed.
     private async Task<T> OnServersAsync<T>(
         DepotVersion depot,
         Func<ContentServer, string?, Task<T>> attempt,
@@ -382,7 +382,7 @@ internal sealed class DepotContentSource : IDepotContentSource, IDisposable
         var tried = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         var refetched = false;
         var codeRenewed = false;
-        var refusedForGood = 0;
+        var refused = 0;
         IReadOnlyList<ContentServer> servers = await ServersAsync(refetch: false, cancellationToken).ConfigureAwait(false) ?? [];
         while (tried.Count < MaxServers)
         {
@@ -408,7 +408,6 @@ internal sealed class DepotContentSource : IDepotContentSource, IDisposable
             tried.Add(server.Host);
             var token = TokenOf(server, depot);
             var tokenAsked = false;
-            var freshToken = false;
             while (true)
             {
                 try
@@ -423,7 +422,6 @@ internal sealed class DepotContentSource : IDepotContentSource, IDisposable
                         token = await AskTokenAsync(server, depot, cancellationToken).ConfigureAwait(false);
                         if (token is not null)
                         {
-                            freshToken = true;
                             continue;
                         }
                     }
@@ -435,13 +433,8 @@ internal sealed class DepotContentSource : IDepotContentSource, IDisposable
                         continue;
                     }
 
-                    // A manifest is refused for good after its code was renewed, a chunk after a
-                    // token that was asked for in this request.
-                    if (renewCode is not null ? codeRenewed : freshToken)
-                    {
-                        refusedForGood++;
-                    }
-
+                    // Nothing is left to ask for: the token and the code were, where they could help.
+                    refused++;
                     LogServerFailure(exception);
                     break;
                 }
@@ -449,7 +442,7 @@ internal sealed class DepotContentSource : IDepotContentSource, IDisposable
                 {
                     if (exception.Status == HttpStatusCode.NotFound)
                     {
-                        refusedForGood++;
+                        refused++;
                     }
 
                     LogServerFailure(exception);
@@ -468,7 +461,7 @@ internal sealed class DepotContentSource : IDepotContentSource, IDisposable
             servers = SnapshotServers();
         }
 
-        throw new DepotContentException(tried.Count > 0 && refusedForGood == tried.Count ? DepotContentFailure.Refused : DepotContentFailure.ServersFailed);
+        throw new DepotContentException(tried.Count > 0 && refused == tried.Count ? DepotContentFailure.Refused : DepotContentFailure.ServersFailed);
     }
 
     private void LogServerFailure(ContentDownloadException exception) =>

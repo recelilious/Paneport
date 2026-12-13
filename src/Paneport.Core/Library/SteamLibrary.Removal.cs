@@ -236,6 +236,13 @@ public sealed partial class SteamLibrary
                 using (await _gates.EnterAsync(appId, cancellationToken).ConfigureAwait(false))
                 {
                     cancellationToken.ThrowIfCancellationRequested();
+                    if (_queue.ViewOf(appId) is not null)
+                    {
+                        // The title is being installed again. Its commit replaces the folder that the
+                        // mark names and may be at it now, so nothing is deleted under it.
+                        continue;
+                    }
+
                     var name = ReadMark(appId, out _);
                     if (name is null || IsStale(appId, name))
                     {

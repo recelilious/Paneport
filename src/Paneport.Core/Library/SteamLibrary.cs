@@ -212,11 +212,16 @@ public sealed partial class SteamLibrary : ISteamLibrary, IAsyncDisposable
         _stopped = true;
         Interlocked.Exchange(ref _disposed, 1);
         Unsubscribe();
+
+        // The queue is told first, so that nothing that ends from here on is saved, as when the
+        // system ends the app.
+        var queue = _queue.AbandonAsync();
         await _abandon.CancelAsync().ConfigureAwait(false);
+        await queue.ConfigureAwait(false);
         await _stopWork.CancelAsync().ConfigureAwait(false);
         await _removals.ConfigureAwait(false);
+        await _forgetting.ConfigureAwait(false);
         await _sync.CancelAsync(CancellationToken.None).ConfigureAwait(false);
-        await _queue.AbandonAsync().ConfigureAwait(false);
         _throttle.Dispose();
         await _background.DisposeAsync().ConfigureAwait(false);
         _sync.Dispose();

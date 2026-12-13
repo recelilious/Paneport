@@ -84,8 +84,12 @@ internal sealed class LibrarySync(
                 return _chain;
             }
 
+            // The token is taken here and not when the worker begins: a cancel that comes between
+            // the two replaces it, and would miss the sync that it waits for.
             _running = true;
-            _chain = Task.Run(ChainAsync, CancellationToken.None);
+            _again = false;
+            var token = _cancel.Token;
+            _chain = Task.Run(() => ChainAsync(token), CancellationToken.None);
             return _chain;
         }
     }
@@ -143,20 +147,13 @@ internal sealed class LibrarySync(
     // holds the app, the flag stays.
     internal Task RecheckAsync(uint appId) => ApplyFlagAsync(appId, CancellationToken.None);
 
-    private async Task ChainAsync()
+    private async Task ChainAsync(CancellationToken token)
     {
         var finished = false;
         try
         {
             while (true)
             {
-                CancellationToken token;
-                lock (_lock)
-                {
-                    _again = false;
-                    token = _cancel.Token;
-                }
-
                 await OnceAsync(token).ConfigureAwait(false);
                 lock (_lock)
                 {
@@ -166,6 +163,9 @@ internal sealed class LibrarySync(
                         finished = true;
                         return;
                     }
+
+                    _again = false;
+                    token = _cancel.Token;
                 }
             }
         }

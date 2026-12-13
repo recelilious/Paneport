@@ -225,6 +225,36 @@ public sealed class SteamLibraryRemovalTests
     }
 
     [Fact]
+    public async Task AMarkedRemovalLeavesTheFolderOfATitleThatIsBeingInstalledAgain()
+    {
+        await using var workspace = new LibraryWorkspace();
+        workspace.Offer(Game());
+        workspace.LogOn();
+        var first = await workspace.StartAsync();
+        var hold = workspace.Server.HoldFrom(1);
+        await first.InstallAsync(AppId, CancellationToken.None);
+        await hold.WhenEnteredAsync(1, CancellationToken.None);
+        await first.PauseAsync(AppId);
+        await first.AbandonAsync();
+        hold.Release();
+        Directory.CreateDirectory(workspace.InstallFolder());
+        WriteMark(workspace, AppId, "Lantern Test App");
+
+        var second = await workspace.StartAsync();
+        await second.RemovalsDone;
+
+        Assert.True(Directory.Exists(workspace.InstallFolder()));
+        Assert.True(File.Exists(workspace.Folders.RemovalMarkOf(AppId)));
+
+        // The commit of the install takes the folder for the rest of the removal, and ends the mark.
+        using var watcher = new StateWatcher(second);
+        await second.ResumeAsync(AppId, CancellationToken.None);
+        await watcher.WhenAsync(state => state.IsFinished(AppId));
+        Assert.False(File.Exists(workspace.Folders.RemovalMarkOf(AppId)));
+        Assert.False(Directory.Exists(workspace.Folders.KeptOf(AppId)));
+    }
+
+    [Fact]
     public async Task AMarkOfATitleThatIsInstalledIsOnlyDeleted()
     {
         await using var workspace = new LibraryWorkspace();

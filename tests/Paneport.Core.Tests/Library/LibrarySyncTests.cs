@@ -85,6 +85,21 @@ public sealed class LibrarySyncTests : IAsyncDisposable
     }
 
     [Fact]
+    public async Task ACancelRightAfterARequestAlwaysReachesTheSync()
+    {
+        // The source never answers, so a sync that the cancel misses would never end. The worker of
+        // the sync may begin before or after the cancel; many rounds meet both.
+        var sync = Create();
+        _source.SyncGate = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        for (var round = 0; round < 300; round++)
+        {
+            var chain = sync.Request();
+            await sync.CancelAsync(Token).WaitAsync(TimeSpan.FromSeconds(30), Token);
+            Assert.True(chain.IsCompletedSuccessfully);
+        }
+    }
+
+    [Fact]
     public async Task ClosingTheGateDropsTheRequestForAnotherRunAndTheSyncThatIsRunningEndsWithTheCancel()
     {
         var sync = Create();
@@ -97,7 +112,7 @@ public sealed class LibrarySyncTests : IAsyncDisposable
         await sync.CancelAsync(Token);
         await first.WaitAsync(TimeSpan.FromSeconds(30), Token);
 
-        Assert.Equal(1, _source.SyncCount);
+        Assert.InRange(_source.SyncCount, 0, 1);
         Assert.False(File.Exists(Path.Combine(_workspace.CacheFolder, SteamLibraryCache.FileName)));
     }
 }

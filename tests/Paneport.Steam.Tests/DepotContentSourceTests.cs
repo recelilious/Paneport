@@ -308,14 +308,13 @@ public sealed class DepotContentSourceTests : IDisposable
     }
 
     [Fact]
-    public async Task AChunkThatAServerRefusesWith401IsNotYetRefusedForGood()
+    public async Task AChunkThatEveryServerRefusesWith401IsRefusedWithoutATokenRequest()
     {
-        // No token was asked for, so the refusal may be a stale one.
         _kit.Content.FailingHosts["cache1.example.invalid"] = HttpStatusCode.Unauthorized;
         var (entry, _) = Chunk(64, 9);
         await _kit.LogOnAsync();
 
-        await AssertFailureAsync(DepotContentFailure.ServersFailed, () => _kit.DepotContent.GetChunkAsync(s_depot, entry, Token));
+        await AssertFailureAsync(DepotContentFailure.Refused, () => _kit.DepotContent.GetChunkAsync(s_depot, entry, Token));
 
         Assert.Equal(0, _kit.Content.TokenRequests);
     }

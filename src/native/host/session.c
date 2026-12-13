@@ -559,7 +559,7 @@ static int32_t bridge_drain_input(pp_wine_input_event_t *events, uint32_t capaci
     pp_input_event_t batch[64];
     const uint32_t room = (uint32_t)(sizeof batch / sizeof batch[0]);
     *count = pp_input_drain(batch, capacity < room ? capacity : room, lost);
-    if (*count > 0U) {
+    if (events != NULL && *count > 0U) {
         memcpy(events, batch, *count * sizeof batch[0]);
     }
     return PP_WINE_OK;

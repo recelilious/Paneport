@@ -12,8 +12,8 @@ Back to the [development plan](../development-plan.md).
 |---|---|---|---|---|---|
 | L6 | A 2D game | Large | Planned | | |
 | S6.0.1 | L6 smoke program | Small | Planned | | |
-| M6.1 | Input stack | Medium | Planned | | |
-| S6.1.1 | Input queue and API | Small | Planned | | |
+| M6.1 | Input stack | Medium | In progress | `feat/m6-1-input-stack` | 2026-12-13 |
+| S6.1.1 | Input queue and API | Small | In progress | `feat/m6-1-input-stack` | 2026-12-13 |
 | S6.1.2 | GameController capture | Small | Planned | | |
 | S6.1.3 | Gamepad path into Wine | Small | Planned | | |
 | S6.1.4 | Keyboard and mouse in the driver | Small | Planned | | |

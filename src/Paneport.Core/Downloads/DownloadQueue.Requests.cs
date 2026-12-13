@@ -45,6 +45,11 @@ internal sealed partial class DownloadQueue
             throw;
         }
 
+        if (record.StartedByUser)
+        {
+            RaiseUserActed();
+        }
+
         Unreserve(entry);
         return true;
     }
@@ -57,6 +62,7 @@ internal sealed partial class DownloadQueue
         {
             Task? ended = null;
             DownloadRecord? save = null;
+            QueueEntry? kept = null;
             lock (_lock)
             {
                 var entry = _entries.Find(e => e.AppId == appId);
@@ -76,18 +82,37 @@ internal sealed partial class DownloadQueue
                 }
                 else
                 {
-                    entry.Status = EntryStatus.Paused;
-                    entry.Note = DownloadTexts.ForReason(reason);
-                    entry.Record.State = DownloadState.Paused;
-                    entry.Record.Reason = reason;
+                    // The disk is changed first and the memory after it, so that a save that fails
+                    // leaves both as they were. Meanwhile the worker may not take the entry.
+                    entry.Reserved = true;
                     save = entry.Record.Clone();
+                    save.State = DownloadState.Paused;
+                    save.Reason = reason;
+                    kept = entry;
                 }
             }
 
             if (save is not null)
             {
-                await SaveAsync(appId, save).ConfigureAwait(false);
-                Raise(ChangeKind.Structure, appId);
+                try
+                {
+                    await SaveAsync(appId, save).ConfigureAwait(false);
+                }
+                catch
+                {
+                    Unreserve(kept!);
+                    throw;
+                }
+
+                lock (_lock)
+                {
+                    kept!.Status = EntryStatus.Paused;
+                    kept.Note = DownloadTexts.ForReason(reason);
+                    kept.Record.State = DownloadState.Paused;
+                    kept.Record.Reason = reason;
+                }
+
+                Unreserve(kept);
                 return;
             }
 
@@ -109,25 +134,38 @@ internal sealed partial class DownloadQueue
                 return false;
             }
 
+            // Saved first and applied after it, so that a save that fails leaves memory and disk as
+            // they were. Two entries that are resumed at once may get one place; the title's ID
+            // then decides.
             entry = found;
-            entry.Status = EntryStatus.Queued;
-            entry.Note = null;
             entry.Reserved = true;
-            entry.Record.State = DownloadState.Queued;
-            entry.Record.Reason = DownloadStopReason.None;
-            entry.Record.Order = NextOrder(entry.Record.StartedByUser);
             save = entry.Record.Clone();
+            save.State = DownloadState.Queued;
+            save.Reason = DownloadStopReason.None;
+            save.Order = NextOrder(save.StartedByUser);
         }
 
         try
         {
             await SaveAsync(appId, save).ConfigureAwait(false);
         }
-        finally
+        catch
         {
             Unreserve(entry);
+            throw;
         }
 
+        lock (_lock)
+        {
+            entry.Status = EntryStatus.Queued;
+            entry.Note = null;
+            entry.Record.State = DownloadState.Queued;
+            entry.Record.Reason = DownloadStopReason.None;
+            entry.Record.Order = save.Order;
+        }
+
+        RaiseUserActed();
+        Unreserve(entry);
         return true;
     }
 

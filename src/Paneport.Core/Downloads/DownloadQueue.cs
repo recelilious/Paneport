@@ -45,6 +45,13 @@ internal sealed partial class DownloadQueue : IAsyncDisposable
     // Raised on any thread after the state changed, never with the lock held.
     internal event Action<ChangeKind, uint>? Changed;
 
+    // Raised when the user starts or resumes a download, before the queue shows the new state. The
+    // background task does not ask for a new task after an expiry before this or a return to the
+    // foreground (section 13).
+    internal event Action? UserActed;
+
+    private void RaiseUserActed() => Guard(() => UserActed?.Invoke(), "The user handler");
+
     // Called by the worker before it runs an entry: the title and whether the user started it.
     internal Action<uint, bool>? ActiveStarted { get; set; }
 
@@ -196,7 +203,8 @@ internal sealed partial class DownloadQueue : IAsyncDisposable
     {
         lock (_lock)
         {
-            // In the foreground no event would come that ends the suspension.
+            // Only in the background: in the foreground the next download goes on, and the task
+            // that it would ask for is held back by BackgroundContinuation until the user acts.
             _suspended = !_foreground;
         }
 
@@ -381,7 +389,9 @@ internal sealed partial class DownloadQueue : IAsyncDisposable
                     return DownloadTexts.WaitingForSteam;
                 }
 
-                return !entry.Record.StartedByUser && !_foreground ? DownloadTexts.WaitingForTheApp : null;
+                return !entry.Record.StartedByUser && !_foreground && entry.Record.Phase != DownloadPhase.Committing
+                    ? DownloadTexts.WaitingForTheApp
+                    : null;
             default:
                 return entry.Note;
         }

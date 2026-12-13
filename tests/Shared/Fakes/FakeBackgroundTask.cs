@@ -19,6 +19,12 @@ internal sealed class FakeBackgroundTask : IBackgroundDownloadTask
     // Whether TryBegin says yes.
     public bool Accepts { get; set; } = true;
 
+    // Whether the system ends the task while TryBegin has not answered yet.
+    public bool ExpireInsideBegin { get; set; }
+
+    // Whether Finish records the call and then fails, as a platform call may.
+    public bool FinishThrows { get; set; }
+
     public IReadOnlyList<(string Title, string Subtitle)> Begins
     {
         get
@@ -65,8 +71,14 @@ internal sealed class FakeBackgroundTask : IBackgroundDownloadTask
             }
 
             _expired = expired;
-            return true;
         }
+
+        if (ExpireInsideBegin)
+        {
+            expired();
+        }
+
+        return true;
     }
 
     public void Report(long completed, long total, string title, string subtitle)
@@ -85,6 +97,10 @@ internal sealed class FakeBackgroundTask : IBackgroundDownloadTask
             _finishes.Add(succeeded);
             Wake();
             _expired = null;
+            if (FinishThrows)
+            {
+                throw new InvalidOperationException("The platform call failed.");
+            }
         }
     }
 

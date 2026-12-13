@@ -232,8 +232,10 @@ public sealed class SteamLibraryBackgroundTests
         hold.Release();
         await game.DisposeAsync();
 
+        // The download goes on in the foreground, and no new task is asked for after the expiry
+        // until the user acts or the app comes back (section 13).
         await watcher.WhenAsync(state => state.IsFinished(AppId));
-        Assert.Equal(2, workspace.Background.Begins.Count);
+        Assert.Single(workspace.Background.Begins);
     }
 
     [Fact]

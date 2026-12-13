@@ -13,7 +13,9 @@ namespace Paneport.Core.Downloads;
 // covers all downloads of the user that follow and ends when none is left to run. Progress goes to
 // the system at most once a second. When the system ends the task, the active download is paused,
 // nothing starts until the app is in the foreground again, and the task is finished within two
-// seconds, whatever a fetch does.
+// seconds, whatever a fetch does. An expiry in the foreground pauses the active download only: the
+// next one goes on, but asks for no new task until the user starts or resumes a download or the
+// app comes to the foreground again.
 internal sealed class BackgroundContinuation : IAsyncDisposable
 {
     private static readonly TimeSpan s_expiryBound = TimeSpan.FromMilliseconds(1500);
@@ -27,10 +29,12 @@ internal sealed class BackgroundContinuation : IAsyncDisposable
     private readonly Lock _lock = new();
     private readonly HashSet<uint> _tracked = [];
     private readonly Dictionary<uint, (long Written, long Total)> _last = [];
+    private readonly Func<IReadOnlyList<EntryView>> _snapshot;
     private Task _expiry = Task.CompletedTask;
     private bool _foreground;
     private bool _active;
     private bool _asking;
+    private bool _heldBack;
     private long _doneWritten;
     private long _doneTotal;
     private long _completed;
@@ -38,10 +42,18 @@ internal sealed class BackgroundContinuation : IAsyncDisposable
     private string _title = string.Empty;
     private string _subtitle = string.Empty;
 
-    internal BackgroundContinuation(IBackgroundDownloadTask? task, DownloadQueue queue, TimeProvider time, ILog log, Action stateChanged)
+    internal BackgroundContinuation(
+        IBackgroundDownloadTask? task,
+        DownloadQueue queue,
+        TimeProvider time,
+        ILog log,
+        Action stateChanged,
+        Func<IReadOnlyList<EntryView>>? snapshot = null)
     {
         _task = task;
         _queue = queue;
+        _snapshot = snapshot ?? queue.Snapshot;
+        queue.UserActed += OnUserActed;
         _log = log;
         _stateChanged = stateChanged;
         _throttle = new ProgressThrottle(time, s_reportInterval, Report);
@@ -50,11 +62,18 @@ internal sealed class BackgroundContinuation : IAsyncDisposable
     // Whether downloads go on after the user leaves the app: null until the system was asked.
     internal bool? RunsInBackground { get; private set; }
 
+    // True while the calling thread holds the lock that orders the snapshots; for the tests.
+    internal bool HoldsLock => _lock.IsHeldByCurrentThread;
+
     internal void SetForeground(bool isForeground)
     {
         lock (_lock)
         {
             _foreground = isForeground;
+            if (isForeground)
+            {
+                _heldBack = false;
+            }
         }
 
         if (isForeground && _task is not null
@@ -75,12 +94,15 @@ internal sealed class BackgroundContinuation : IAsyncDisposable
         // The worker and the foreground event can come at once; only one of them asks.
         lock (_lock)
         {
-            if (!_foreground || _active || _asking)
+            if (!_foreground || _active || _asking || _heldBack)
             {
                 return;
             }
 
+            // The task counts as begun from now, so that an expiry inside TryBegin is not lost;
+            // nothing is reported before TryBegin has answered.
             _asking = true;
+            _active = true;
         }
 
         var name = _queue.ViewOf(appId)?.Name ?? string.Empty;
@@ -94,28 +116,36 @@ internal sealed class BackgroundContinuation : IAsyncDisposable
             lock (_lock)
             {
                 _asking = false;
+                _active = false;
             }
 
             throw;
         }
 
+        bool expiredAtOnce;
         lock (_lock)
         {
             _asking = false;
             RunsInBackground = accepted;
-            if (accepted)
+
+            // The system may end the task before it has answered; OnExpired has finished it then.
+            expiredAtOnce = accepted && !_active;
+            if (accepted && _active)
             {
-                _active = true;
                 _tracked.Clear();
                 _last.Clear();
                 _doneWritten = 0;
                 _doneTotal = 0;
             }
+            else
+            {
+                _active = false;
+            }
         }
 
         _log.Write(LogLevel.Information, nameof(BackgroundContinuation), accepted ? "The system accepted the background task." : "The system refused the background task.");
         _stateChanged();
-        if (accepted)
+        if (accepted && !expiredAtOnce)
         {
             OnQueueChanged();
         }
@@ -129,23 +159,18 @@ internal sealed class BackgroundContinuation : IAsyncDisposable
             return;
         }
 
-        lock (_lock)
-        {
-            if (!_active)
-            {
-                return;
-            }
-        }
-
-        var views = _queue.Snapshot();
         bool? finish = null;
         lock (_lock)
         {
-            if (!_active)
+            if (!_active || _asking)
             {
                 return;
             }
 
+            // The snapshot is taken here, so that snapshots are applied in the order they were
+            // taken. The queue never calls this class with its own lock held, so the order of the
+            // two locks is always this one first.
+            var views = _snapshot();
             finish = Follow(views);
             if (finish is not null)
             {
@@ -155,11 +180,20 @@ internal sealed class BackgroundContinuation : IAsyncDisposable
 
         if (finish is { } succeeded)
         {
-            _task.Finish(succeeded);
+            FinishQuietly(succeeded);
         }
         else
         {
             _throttle.Request();
+        }
+    }
+
+    // The user started or resumed a download: a new task may be asked for again.
+    private void OnUserActed()
+    {
+        lock (_lock)
+        {
+            _heldBack = false;
         }
     }
 
@@ -176,7 +210,21 @@ internal sealed class BackgroundContinuation : IAsyncDisposable
 
         if (finish)
         {
-            _task?.Finish(false);
+            FinishQuietly(false);
+        }
+    }
+
+    // Tells the system that the task has ended. A failure of the platform is logged by type and goes
+    // no further: it must not stop an expiry or a dispose half way.
+    private void FinishQuietly(bool succeeded)
+    {
+        try
+        {
+            _task?.Finish(succeeded);
+        }
+        catch (Exception exception)
+        {
+            _log.Write(LogLevel.Error, nameof(BackgroundContinuation), $"Finishing the background task failed with {exception.GetType().Name}.");
         }
     }
 
@@ -223,7 +271,7 @@ internal sealed class BackgroundContinuation : IAsyncDisposable
         string subtitle;
         lock (_lock)
         {
-            if (!_active)
+            if (!_active || _asking)
             {
                 return;
             }
@@ -232,6 +280,24 @@ internal sealed class BackgroundContinuation : IAsyncDisposable
         }
 
         _task?.Report(completed, total, title, subtitle);
+    }
+
+    // Pauses the active download and ends the task, whatever goes wrong on the way: the end of the
+    // task is the one thing that must happen.
+    private async Task ExpireAsync()
+    {
+        try
+        {
+            await _queue.ExpireAsync(s_expiryBound).ConfigureAwait(false);
+        }
+        catch (Exception exception)
+        {
+            _log.Write(LogLevel.Error, nameof(BackgroundContinuation), $"Pausing the download at the expiry failed with {exception.GetType().Name}.");
+        }
+        finally
+        {
+            FinishQuietly(false);
+        }
     }
 
     private void OnExpired()
@@ -244,11 +310,8 @@ internal sealed class BackgroundContinuation : IAsyncDisposable
             }
 
             _active = false;
-            _expiry = Task.Run(async () =>
-            {
-                await _queue.ExpireAsync(s_expiryBound).ConfigureAwait(false);
-                _task?.Finish(false);
-            });
+            _heldBack = _foreground;
+            _expiry = Task.Run(ExpireAsync);
         }
     }
 }

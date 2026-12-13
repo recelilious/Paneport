@@ -47,7 +47,8 @@ internal sealed partial class DownloadQueue
     }
 
     // Must be called with the lock held. The first entry that may run: the user's before the
-    // others, a commit without a connection, and the others only in the foreground.
+    // others, a commit without a connection or in the background, and the others only in the
+    // foreground.
     private QueueEntry? PickNext()
     {
         if (_disposed || _suspended || _holdReasons.Count > 0)
@@ -63,7 +64,9 @@ internal sealed partial class DownloadQueue
                 continue;
             }
 
-            if (!entry.Record.StartedByUser && !_foreground)
+            // A commit needs no network and is not a download that the user would see, so it may
+            // finish in the background too.
+            if (!entry.Record.StartedByUser && !_foreground && entry.Record.Phase != DownloadPhase.Committing)
             {
                 continue;
             }

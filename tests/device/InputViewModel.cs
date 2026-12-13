@@ -12,7 +12,7 @@ using Paneport.IOS;
 namespace Paneport.DeviceTest;
 
 // The Input page of the developer menu (docs/design/input.md section 11): while it is shown, the host's
-// stand-in for the Wine fork's input driver takes the key, mouse and touch events, the capture and the
+// stand-in for the Wine fork's input driver takes the key and mouse events, the capture and the
 // app's router are on, and ten times a second the page shows each gamepad slot as the host holds it and
 // the last events that the host gave back, with the count of dropped ones. Leaving the page undoes all
 // of it. While a game shows or a Windows session is active the page says so and does nothing, since

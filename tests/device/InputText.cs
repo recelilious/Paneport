@@ -8,8 +8,7 @@ using Paneport.Core.Input;
 namespace Paneport.DeviceTest;
 
 // What the Input page shows (docs/design/input.md section 11): for each gamepad slot the packet and
-// the state as the host holds them, and the last key, mouse and touch events as the host gave them
-// back. Pure, which Paneport.Core.Tests compiles too; it names no host type, so the page converts
+// the state as the host holds them, and the last key and mouse events as the host gave them back. Pure, which Paneport.Core.Tests compiles too; it names no host type, so the page converts
 // what the host returned to the events of Paneport.Core.
 internal static class InputText
 {

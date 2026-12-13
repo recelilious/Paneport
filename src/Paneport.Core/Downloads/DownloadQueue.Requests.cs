@@ -1,0 +1,314 @@
+// SPDX-FileCopyrightText: 2026 recelilious and the Paneport contributors
+// SPDX-License-Identifier: MIT
+
+namespace Paneport.Core.Downloads;
+
+// The requests that change the queue: add, pause, resume, move, cancel and hold. A request for a
+// title is made while the caller holds the title's gate. Each looks at the entry again after it
+// has waited for a run to end, so that two requests at once leave the state that the later one
+// finds after the earlier one.
+internal sealed partial class DownloadQueue
+{
+    // Puts a new download at the end of its group and saves its record, which creates the folder.
+    // False when the title already has an entry.
+    internal async Task<bool> AddAsync(DownloadRecord record, CancellationToken cancellationToken)
+    {
+        QueueEntry entry;
+        DownloadRecord save;
+        lock (_lock)
+        {
+            if (_entries.Exists(e => e.AppId == record.AppId))
+            {
+                return false;
+            }
+
+            record.State = DownloadState.Queued;
+            record.Reason = DownloadStopReason.None;
+            record.Order = NextOrder(record.StartedByUser);
+            entry = new QueueEntry(record, new RateWindow(_env.Time)) { Status = EntryStatus.Queued, Reserved = true };
+            _entries.Add(entry);
+            save = record.Clone();
+        }
+
+        try
+        {
+            await new DownloadFolder(_env.Files, _env.Folders.DownloadOf(record.AppId)).SaveRecordAsync(save, cancellationToken).ConfigureAwait(false);
+        }
+        catch
+        {
+            lock (_lock)
+            {
+                _entries.Remove(entry);
+            }
+
+            Raise(ChangeKind.Structure, record.AppId);
+            throw;
+        }
+
+        Unreserve(entry);
+        return true;
+    }
+
+    // Stops a queued or active download and keeps what it has written. With relabel, a download
+    // that is paused already gets the reason too, as at a sign-out.
+    internal async Task PauseAsync(uint appId, DownloadStopReason reason, bool relabel = false)
+    {
+        while (true)
+        {
+            Task? ended = null;
+            DownloadRecord? save = null;
+            lock (_lock)
+            {
+                var entry = _entries.Find(e => e.AppId == appId);
+                if (entry is null || entry.Status == EntryStatus.Failed || (entry.Status == EntryStatus.Paused && !relabel))
+                {
+                    return;
+                }
+
+                if (entry.Status == EntryStatus.Active)
+                {
+                    if (!entry.NoCancel)
+                    {
+                        SetStop(entry, StopKind.Pause, reason);
+                    }
+
+                    ended = entry.RunEnded!.Task;
+                }
+                else
+                {
+                    entry.Status = EntryStatus.Paused;
+                    entry.Note = DownloadTexts.ForReason(reason);
+                    entry.Record.State = DownloadState.Paused;
+                    entry.Record.Reason = reason;
+                    save = entry.Record.Clone();
+                }
+            }
+
+            if (save is not null)
+            {
+                await SaveAsync(appId, save).ConfigureAwait(false);
+                Raise(ChangeKind.Structure, appId);
+                return;
+            }
+
+            CancelActive();
+            await ended!.ConfigureAwait(false);
+        }
+    }
+
+    // Puts a paused or failed download back to the end of its group. False when the title has no
+    // such download.
+    internal async Task<bool> ResumeAsync(uint appId)
+    {
+        QueueEntry entry;
+        DownloadRecord save;
+        lock (_lock)
+        {
+            if (_entries.Find(e => e.AppId == appId) is not { Status: EntryStatus.Paused or EntryStatus.Failed } found)
+            {
+                return false;
+            }
+
+            entry = found;
+            entry.Status = EntryStatus.Queued;
+            entry.Note = null;
+            entry.Reserved = true;
+            entry.Record.State = DownloadState.Queued;
+            entry.Record.Reason = DownloadStopReason.None;
+            entry.Record.Order = NextOrder(entry.Record.StartedByUser);
+            save = entry.Record.Clone();
+        }
+
+        try
+        {
+            await SaveAsync(appId, save).ConfigureAwait(false);
+        }
+        finally
+        {
+            Unreserve(entry);
+        }
+
+        return true;
+    }
+
+    // Makes a queued download the next one. An active download that it passes goes back to the
+    // queue as the second.
+    internal async Task MoveToFrontAsync(uint appId)
+    {
+        QueueEntry entry;
+        DownloadRecord save;
+        bool stopActive;
+        lock (_lock)
+        {
+            if (_entries.Find(e => e.AppId == appId) is not { Status: EntryStatus.Queued } found)
+            {
+                return;
+            }
+
+            var running = InRunOrder(_entries.Where(static e => e.Status is EntryStatus.Queued or EntryStatus.Active)).ToList();
+            if (running[0] == found)
+            {
+                return;
+            }
+
+            entry = found;
+            var sameGroup = running.Where(e => e.Record.StartedByUser == entry.Record.StartedByUser).Min(static e => e.Record.Order);
+            entry.Record.Order = sameGroup - 1;
+            entry.Reserved = true;
+            save = entry.Record.Clone();
+            var active = running.Find(static e => e.Status == EntryStatus.Active);
+            stopActive = active is not null && InRunOrder([entry, active]).First() == entry;
+        }
+
+        try
+        {
+            await SaveAsync(appId, save).ConfigureAwait(false);
+        }
+        finally
+        {
+            Unreserve(entry);
+        }
+
+        if (stopActive)
+        {
+            await StopActiveAsync(static _ => true, StopKind.Requeue, DownloadStopReason.None).ConfigureAwait(false);
+        }
+    }
+
+    // Deletes a download with its folder. An active run is stopped first, and a commit that has
+    // begun is awaited.
+    internal async Task CancelAsync(uint appId)
+    {
+        while (true)
+        {
+            Task? ended = null;
+            lock (_lock)
+            {
+                var entry = _entries.Find(e => e.AppId == appId);
+                if (entry is null)
+                {
+                    return;
+                }
+
+                if (entry.Status == EntryStatus.Active)
+                {
+                    if (!entry.NoCancel)
+                    {
+                        SetStop(entry, StopKind.Cancel, DownloadStopReason.None);
+                    }
+
+                    ended = entry.RunEnded!.Task;
+                }
+                else
+                {
+                    _entries.Remove(entry);
+                }
+            }
+
+            if (ended is null)
+            {
+                DeleteQuietly(new DownloadFolder(_env.Files, _env.Folders.DownloadOf(appId)));
+                Raise(ChangeKind.Structure, appId);
+                return;
+            }
+
+            CancelActive();
+            await ended.ConfigureAwait(false);
+        }
+    }
+
+    // Stops the active download, waits until no run is active and then returns a hold. A hold that
+    // is cancelled while it waits is given back.
+    internal async Task<IAsyncDisposable> HoldAsync(string reason, CancellationToken cancellationToken)
+    {
+        lock (_lock)
+        {
+            _holdReasons.Add(reason);
+        }
+
+        Raise(ChangeKind.Structure, 0);
+        try
+        {
+            while (true)
+            {
+                Task? ended;
+                lock (_lock)
+                {
+                    var active = _entries.Find(static e => e.Status == EntryStatus.Active);
+                    if (active is null)
+                    {
+                        break;
+                    }
+
+                    if (!active.NoCancel)
+                    {
+                        SetStop(active, StopKind.Requeue, DownloadStopReason.None);
+                    }
+
+                    ended = active.RunEnded!.Task;
+                }
+
+                CancelActive();
+                await ended.WaitAsync(cancellationToken).ConfigureAwait(false);
+            }
+        }
+        catch
+        {
+            ReleaseHold(reason);
+            throw;
+        }
+
+        return new QueueHold(this, reason);
+    }
+
+    // Stops the active download when the predicate says so. The task completes when its run has
+    // ended; for a commit that has begun, when the commit is done.
+    internal Task StopActiveAsync(Func<QueueEntry, bool> matches, StopKind kind, DownloadStopReason reason)
+    {
+        Task? ended = null;
+        lock (_lock)
+        {
+            var active = _entries.Find(e => e.Status == EntryStatus.Active && matches(e));
+            if (active is not null)
+            {
+                if (!active.NoCancel)
+                {
+                    SetStop(active, kind, reason);
+                }
+
+                ended = active.RunEnded!.Task;
+            }
+        }
+
+        CancelActive();
+        return ended ?? Task.CompletedTask;
+    }
+
+    // Must be called with the lock held.
+    private long NextOrder(bool startedByUser)
+    {
+        var group = _entries.Where(e => e.Record.StartedByUser == startedByUser).Select(static e => e.Record.Order).ToList();
+        return group.Count == 0 ? 0 : group.Max() + 1;
+    }
+
+    private void Unreserve(QueueEntry entry)
+    {
+        lock (_lock)
+        {
+            entry.Reserved = false;
+        }
+
+        Signal();
+        Raise(ChangeKind.Structure, entry.AppId);
+    }
+
+    private async Task SaveAsync(uint appId, DownloadRecord record)
+    {
+        if (_abandoned)
+        {
+            return;
+        }
+
+        await new DownloadFolder(_env.Files, _env.Folders.DownloadOf(appId)).SaveRecordAsync(record, CancellationToken.None).ConfigureAwait(false);
+    }
+}

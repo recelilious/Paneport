@@ -1337,7 +1337,10 @@ static bool input_cancelled(void *context) {
     (void)pthread_mutex_lock(&run->child->mutex);
     const bool gone = find_event(run->child, PP_EVENT_PROCESS_EXITED, &exited);
     (void)pthread_mutex_unlock(&run->child->mutex);
-    return gone || getppid() != run->parent || past(&run->deadline);
+    if (gone || getppid() != run->parent) {
+        return true;
+    }
+    return past(&run->deadline);
 }
 
 // Writes the program's lines from line number first on to the error output, after the time in which
@@ -1661,6 +1664,15 @@ static void check_audio(run_t *run) {
     (void)unlink(run->capture);
 }
 
+// Whether the display is still attached when the program of a display case has ended: the cases of
+// the display's own detach it while the program runs.
+static bool is_attached_at_the_end(const pp_case_t *test) {
+    if (test->has_image) {
+        return true;
+    }
+    return test->input != PP_CASE_INPUT_NONE;
+}
+
 // A program case: the session starts, the program runs in it with its output captured, and the
 // session ends after the program's end, as it does after its one process.
 static void run_program(run_t *run) {
@@ -1740,8 +1752,7 @@ static void run_program(run_t *run) {
             check_tier(run);
             check_present_count(run, presents_before);
         }
-        // The other display cases detached it while the program ran.
-        if (test->has_image || test->input != PP_CASE_INPUT_NONE) {
+        if (is_attached_at_the_end(test)) {
             (void)expect(run, "pp_display_detach", pp_display_detach(), PP_OK);
         }
         expect_session_end(run, PP_OK);

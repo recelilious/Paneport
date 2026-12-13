@@ -120,24 +120,25 @@ enum {
 #define MOVED(x, y) "input: move x=" x " y=" y
 #define BUTTON_LINE(name, state, x, y) "input: button " name " " state " x=" x " y=" y
 
+// The braces of a list of lines. clang-format 22 and 23 lay them out differently inside a macro.
+// clang-format off
+#define LINES(...) {__VA_ARGS__}
+// clang-format on
+
 // A gamepad step: one state in the slot, and the lines that the program's poll makes of it. The
 // program prints "connected" for a slot that was not connected, and then the state when it is not
 // neutral, and prints the state whenever it differs from the last one; a slot that goes prints
 // "gone".
 #define PAD_STEP(step_name, slot, buttons, left, right, lx, ly, rx, ry, ...)                       \
-    {                                                                                              \
-        .name = (step_name), .kind = PP_INPUT_STEP_PAD,                                            \
-        .events = {PAD(slot, 1U, buttons, left, right, lx, ly, rx, ry)}, .lines = {                \
-            __VA_ARGS__                                                                            \
-        }                                                                                          \
-    }
+    {.name = (step_name),                                                                          \
+     .kind = PP_INPUT_STEP_PAD,                                                                    \
+     .events = {PAD(slot, 1U, buttons, left, right, lx, ly, rx, ry)},                              \
+     .lines = LINES(__VA_ARGS__)}
 #define PAD_GONE_STEP(step_name, slot, text)                                                       \
-    {                                                                                              \
-        .name = (step_name), .kind = PP_INPUT_STEP_PAD,                                            \
-        .events = {PAD(slot, 0U, 0U, 0U, 0U, 0, 0, 0, 0)}, .lines = {                              \
-            text                                                                                   \
-        }                                                                                          \
-    }
+    {.name = (step_name),                                                                          \
+     .kind = PP_INPUT_STEP_PAD,                                                                    \
+     .events = {PAD(slot, 0U, 0U, 0U, 0U, 0, 0, 0, 0)},                                            \
+     .lines = LINES(text)}
 
 static const pp_input_step_t k_script[] = {
     // --- Gamepads. Slot 0 first: every button alone, some together, the triggers, the sticks.

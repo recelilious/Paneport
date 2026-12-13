@@ -25,7 +25,9 @@ add_library(paneport_harness_core STATIC
     harness/run_result.c
     harness/shader_cache.c
 )
-target_include_directories(paneport_harness_core PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}/harness")
+# The host's public headers serve the scripted input, whose events are pp_input_event_t.
+target_include_directories(paneport_harness_core PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}/harness"
+    "${PANEPORT_REPOSITORY_ROOT}/src/native/include")
 
 # The layer host of the display cases (S5.1.6): a CAMetalLayer of the harness's own and its
 # readback, a library of its own because nothing else of the harness needs these frameworks.

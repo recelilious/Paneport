@@ -57,6 +57,22 @@ public sealed class LibraryFolders
     /// <returns>The full path.</returns>
     public string InstalledManifestsOf(uint appId) => Path.Combine(Library, ".paneport", NameOf(appId));
 
+    /// <summary>
+    /// Gets the folder of files that Paneport found in a title's place and did not put there. They
+    /// may be the user's, so they are moved here instead of being deleted.
+    /// </summary>
+    /// <param name="appId">The title's app ID.</param>
+    /// <returns>The full path.</returns>
+    public string KeptOf(uint appId) => Path.Combine(Library, ".paneport", "kept", NameOf(appId));
+
+    /// <summary>
+    /// Gets the path of the mark that a removal writes before it deletes anything. It holds the name
+    /// of the install folder, and goes when the folder is gone.
+    /// </summary>
+    /// <param name="appId">The title's app ID.</param>
+    /// <returns>The full path.</returns>
+    public string RemovalMarkOf(uint appId) => Path.Combine(Library, ".paneport", "removing", NameOf(appId));
+
     /// <summary>Gets the folder of a title's download.</summary>
     /// <param name="appId">The title's app ID.</param>
     /// <returns>The full path.</returns>

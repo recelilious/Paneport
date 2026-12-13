@@ -1178,11 +1178,20 @@ static void bridge_events_arrive_through_the_same_members(void) {
     // The events are the submitted ones, byte for byte, and nothing is written behind them.
     PP_CHECK_EQUAL(memcmp(out, batch, sizeof batch), 0);
     PP_CHECK_EQUAL(out[5].kind, 0xaaaaaaaaU);
-    // Nothing is left, and a drain with no room takes nothing and loses nothing.
+    // Nothing is left.
     PP_CHECK_EQUAL(fake.drain(out, 8U, &count, &lost), PP_WINE_OK);
     PP_CHECK_EQUAL(count, 0U);
+    // A drain with no room takes nothing and loses nothing: the event comes with the next one.
+    PP_CHECK_EQUAL(pp_input_submit(batch, 1U, NULL), PP_OK);
+    count = 99U;
+    lost = 99U;
     PP_CHECK_EQUAL(fake.drain(NULL, 0U, &count, &lost), PP_WINE_OK);
     PP_CHECK_EQUAL(count, 0U);
+    PP_CHECK_EQUAL(lost, 0U);
+    PP_CHECK_EQUAL(fake.drain(out, 8U, &count, &lost), PP_WINE_OK);
+    PP_CHECK_EQUAL(count, 1U);
+    PP_CHECK_EQUAL(lost, 0U);
+    PP_CHECK_EQUAL(memcmp(out, batch, sizeof batch[0]), 0);
 
     // More events than one call takes, 64 at most from a batch, come in the next calls, in order.
     pp_input_event_t many[100];

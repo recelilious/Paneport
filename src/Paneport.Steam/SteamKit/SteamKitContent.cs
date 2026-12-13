@@ -16,6 +16,11 @@ namespace Paneport.Steam.SteamKit;
 // port's own exceptions, whose messages hold no URL, since SteamKit2's carry the server token.
 internal sealed class SteamKitContent : ISteamContent, IDisposable
 {
+    // The most that a chunk's compressed length may be: a chunk has about 1 MiB, and a manifest that
+    // asks for more is damaged. The bound is checked before the buffer is made, so that no manifest
+    // can make a worker ask for gigabytes.
+    internal const long MaxCompressedLength = (4L * 1024 * 1024) + (64 * 1024);
+
     private readonly SteamClient _client;
     private readonly SteamContent _content;
     private readonly Client _cdn;
@@ -94,11 +99,16 @@ internal sealed class SteamKitContent : ISteamContent, IDisposable
     {
         ArgumentNullException.ThrowIfNull(chunk);
         ArgumentNullException.ThrowIfNull(server);
+        if (chunk.CompressedLength > MaxCompressedLength)
+        {
+            throw new ChunkRejectedException("The chunk claims a length that no chunk has.");
+        }
+
         var entry = new DepotManifest.ChunkData(chunk.Id, chunk.Checksum, chunk.Offset, chunk.CompressedLength, chunk.UncompressedLength);
         // A buffer of this download's own, never one from a pool: SteamKit2's download takes no
         // token, so after a cancel it may still write into the buffer until its own timeouts, when
         // a pooled buffer would already be someone else's.
-        var raw = new byte[checked((int)Math.Max(1, chunk.CompressedLength))];
+        var raw = new byte[(int)Math.Max(1, chunk.CompressedLength)];
         int length;
         try
         {
@@ -154,8 +164,15 @@ internal sealed class SteamKitContent : ISteamContent, IDisposable
         _ => null,
     };
 
+    // A manifest of another depot or version than the one asked for is refused: a cache that answers
+    // with another one would install files that do not match what the app manifest then records.
     internal static DepotManifestData Copy(uint depotId, ulong manifestId, DepotManifest manifest)
     {
+        if (manifest.DepotID != depotId || manifest.ManifestGID != manifestId)
+        {
+            throw new SteamStepException("The manifest is not the one that was asked for.");
+        }
+
         var files = new List<ManifestFile>();
         foreach (var file in manifest.Files ?? [])
         {

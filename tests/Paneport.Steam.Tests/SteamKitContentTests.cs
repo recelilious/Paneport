@@ -3,6 +3,7 @@
 
 using System.Reflection;
 using Paneport.Core.Downloads;
+using Paneport.Core.Steam;
 using Paneport.Steam.SteamKit;
 using SteamKit2;
 using Xunit;
@@ -21,7 +22,7 @@ public sealed class SteamKitContentTests
     [InlineData(EDepotFileFlag.Symlink | EDepotFileFlag.UserConfig, true, true)]
     public void TheFileFlagsGiveLinksAndUserConfiguration(EDepotFileFlag flags, bool link, bool userConfig)
     {
-        var manifest = ManifestOf(File("data/a.bin", flags));
+        var manifest = ManifestOf(4_100_000_111, 4_100_000_000_111, File("data/a.bin", flags));
 
         var file = Assert.Single(SteamKitContent.Copy(4_100_000_111, 4_100_000_000_111, manifest).Files);
 
@@ -33,7 +34,7 @@ public sealed class SteamKitContentTests
     [Fact]
     public void AFolderKeepsItsFlagAndNoLinkOrConfigurationMark()
     {
-        var manifest = ManifestOf(File("data", EDepotFileFlag.Directory));
+        var manifest = ManifestOf(1, 2, File("data", EDepotFileFlag.Directory));
 
         var file = Assert.Single(SteamKitContent.Copy(1, 2, manifest).Files);
 
@@ -47,11 +48,29 @@ public sealed class SteamKitContentTests
     [Fact]
     public void FileNamesKeepTheirPartsWhateverTheSeparator()
     {
-        var manifest = ManifestOf(File("Data\\sub/a.bin", EDepotFileFlag.Executable));
+        var manifest = ManifestOf(1, 2, File("Data\\sub/a.bin", EDepotFileFlag.Executable));
 
         var file = Assert.Single(SteamKitContent.Copy(1, 2, manifest).Files);
 
         Assert.Equal("Data/sub/a.bin", file.Name.Replace('\\', '/'));
+    }
+
+    [Theory]
+    [InlineData(1UL, 2UL, true)]
+    [InlineData(9UL, 2UL, false)]
+    [InlineData(1UL, 9UL, false)]
+    public void AManifestOfAnotherDepotOrVersionThanTheOneAskedForIsRefused(ulong depotId, ulong manifestId, bool accepted)
+    {
+        var manifest = ManifestOf((uint)depotId, manifestId, File("data/a.bin", EDepotFileFlag.Executable));
+
+        if (accepted)
+        {
+            Assert.Single(SteamKitContent.Copy(1, 2, manifest).Files);
+        }
+        else
+        {
+            Assert.Throws<SteamStepException>(() => SteamKitContent.Copy(1, 2, manifest));
+        }
     }
 
     private static DepotManifest.FileData File(string name, EDepotFileFlag flags)
@@ -62,13 +81,15 @@ public sealed class SteamKitContentTests
     }
 
     // SteamKit2 makes its manifests by parsing them, so the test builds one with its files set.
-    private static DepotManifest ManifestOf(params DepotManifest.FileData[] files)
+    private static DepotManifest ManifestOf(uint depotId, ulong manifestId, params DepotManifest.FileData[] files)
     {
         var constructor = typeof(DepotManifest).GetConstructor(BindingFlags.NonPublic | BindingFlags.Public | BindingFlags.Instance, [])
             ?? throw new InvalidOperationException("SteamKit2's DepotManifest has no empty constructor.");
         var manifest = (DepotManifest)constructor.Invoke([]);
         var property = typeof(DepotManifest).GetProperty(nameof(DepotManifest.Files))!;
         property.GetSetMethod(nonPublic: true)!.Invoke(manifest, [files.ToList()]);
+        typeof(DepotManifest).GetProperty(nameof(DepotManifest.DepotID))!.GetSetMethod(nonPublic: true)!.Invoke(manifest, [depotId]);
+        typeof(DepotManifest).GetProperty(nameof(DepotManifest.ManifestGID))!.GetSetMethod(nonPublic: true)!.Invoke(manifest, [manifestId]);
         return manifest;
     }
 }

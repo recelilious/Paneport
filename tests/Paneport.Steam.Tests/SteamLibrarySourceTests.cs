@@ -83,7 +83,7 @@ public sealed class SteamLibrarySourceTests : IDisposable
     }
 
     [Fact]
-    public async Task AnAppOfARefundedOrBorrowedLicenseIsNotInTheLibrary()
+    public async Task AnAppOfAnUnusableLicenseIsNotInTheLibrary()
     {
         _kit.Apps.Packages[Package] = Package_(Package, App, Depot);
         await SteamLogOnWithLicensesAsync(License(Package, flags: SteamLicenseFlags.Unusable));

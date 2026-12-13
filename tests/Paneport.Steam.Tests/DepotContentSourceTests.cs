@@ -238,7 +238,7 @@ public sealed class DepotContentSourceTests : IDisposable
         var fresh = _kit.Samples.ManifestCode + 1;
         _kit.Content.CodeSequence.AddRange([_kit.Samples.ManifestCode, fresh]);
         _kit.Content.AcceptedCode = fresh;
-        Assert.NotEqual(HttpStatusCode.OK, refusal);
+        _kit.Content.AcceptedCodeRefusal = refusal;
 
         var manifest = await _kit.DepotContent.GetManifestAsync(s_depot, Token);
 
@@ -247,18 +247,77 @@ public sealed class DepotContentSourceTests : IDisposable
         Assert.Equal(2, _kit.Content.CodeRequests);
         Assert.False(_kit.Log.Holds(_kit.Samples.ManifestCodeText));
         Assert.False(_kit.Log.Holds(fresh.ToString(System.Globalization.CultureInfo.InvariantCulture)));
+
+        // A 401 goes straight to the new code; only a 403 first asks for a token.
+        Assert.Equal(refusal == HttpStatusCode.Unauthorized ? 0 : 1, _kit.Content.TokenRequests);
     }
 
     [Fact]
-    public async Task ACodeThatStaysRefusedIsAskedForOnlyOnceMoreAndEndsAsServersFailed()
+    public async Task ACodeThatStaysRefusedIsAskedForOnlyOnceMoreAndEndsAsRefused()
     {
         await _kit.LogOnAsync();
         _kit.Content.AcceptedCode = 12345;
         _kit.Content.Servers.Add(new ContentServer("cache2.example.invalid", "second"));
 
-        await AssertFailureAsync(DepotContentFailure.ServersFailed, () => _kit.DepotContent.GetManifestAsync(s_depot, Token));
+        await AssertFailureAsync(DepotContentFailure.Refused, () => _kit.DepotContent.GetManifestAsync(s_depot, Token));
 
         Assert.Equal(2, _kit.Content.CodeRequests);
+    }
+
+    [Fact]
+    public async Task AManifestThatOneServerRefusesAndAnotherFailsEndsAsServersFailed()
+    {
+        await _kit.LogOnAsync();
+        _kit.Content.AcceptedCode = 12345;
+        AddServers("b");
+        _kit.Content.FailingHosts["b.example.invalid"] = HttpStatusCode.BadGateway;
+
+        await AssertFailureAsync(DepotContentFailure.ServersFailed, () => _kit.DepotContent.GetManifestAsync(s_depot, Token));
+    }
+
+    [Fact]
+    public async Task AChunkThatEveryServerAnswersWith404IsRefused()
+    {
+        AddServers("b");
+        foreach (var host in _kit.Content.Servers.Select(server => server.Host))
+        {
+            _kit.Content.FailingHosts[host] = HttpStatusCode.NotFound;
+        }
+
+        var (entry, _) = Chunk(64, 9);
+        await _kit.LogOnAsync();
+
+        await AssertFailureAsync(DepotContentFailure.Refused, () => _kit.DepotContent.GetChunkAsync(s_depot, entry, Token));
+
+        Assert.Equal(2, _kit.Content.Attempts.Count);
+    }
+
+    [Theory]
+    [InlineData(HttpStatusCode.InternalServerError)]
+    [InlineData(HttpStatusCode.TooManyRequests)]
+    [InlineData(null)]
+    public async Task AChunkThatOneServerAnswersWith404AndAnotherOtherwiseIsServersFailed(HttpStatusCode? other)
+    {
+        AddServers("b");
+        _kit.Content.FailingHosts["cache1.example.invalid"] = HttpStatusCode.NotFound;
+        _kit.Content.FailingHosts["b.example.invalid"] = other;
+        var (entry, _) = Chunk(64, 9);
+        await _kit.LogOnAsync();
+
+        await AssertFailureAsync(DepotContentFailure.ServersFailed, () => _kit.DepotContent.GetChunkAsync(s_depot, entry, Token));
+    }
+
+    [Fact]
+    public async Task AChunkThatAServerRefusesWith401IsNotYetRefusedForGood()
+    {
+        // No token was asked for, so the refusal may be a stale one.
+        _kit.Content.FailingHosts["cache1.example.invalid"] = HttpStatusCode.Unauthorized;
+        var (entry, _) = Chunk(64, 9);
+        await _kit.LogOnAsync();
+
+        await AssertFailureAsync(DepotContentFailure.ServersFailed, () => _kit.DepotContent.GetChunkAsync(s_depot, entry, Token));
+
+        Assert.Equal(0, _kit.Content.TokenRequests);
     }
 
     [Fact]
@@ -304,7 +363,7 @@ public sealed class DepotContentSourceTests : IDisposable
     }
 
     [Fact]
-    public async Task ATokenThatStaysRefusedIsNotAskedForAgainInTheSameRequest()
+    public async Task ATokenThatStaysRefusedIsNotAskedForAgainInTheSameRequestAndTheChunkIsRefused()
     {
         await _kit.LogOnAsync();
         var (entry, content) = Chunk(64, 9);
@@ -313,7 +372,7 @@ public sealed class DepotContentSourceTests : IDisposable
         await _kit.DepotContent.GetChunkAsync(s_depot, entry, Token);
         _kit.Content.FailingHosts["cache1.example.invalid"] = HttpStatusCode.Forbidden;
 
-        await AssertFailureAsync(DepotContentFailure.ServersFailed, () => _kit.DepotContent.GetChunkAsync(s_depot, entry, Token));
+        await AssertFailureAsync(DepotContentFailure.Refused, () => _kit.DepotContent.GetChunkAsync(s_depot, entry, Token));
 
         Assert.Equal(2, _kit.Content.TokenRequests);
     }
@@ -424,7 +483,7 @@ public sealed class DepotContentSourceTests : IDisposable
     }
 
     [Fact]
-    public async Task AChunkThatSteamKit2RejectsIsRejectedWithoutAskingAnotherServer()
+    public async Task AChunkThatSteamKit2RejectsIsRejectedAndTheNextTryMeetsAnotherServer()
     {
         AddServers("b");
         var (entry, content) = Chunk(64, 9);
@@ -433,8 +492,149 @@ public sealed class DepotContentSourceTests : IDisposable
         await _kit.LogOnAsync();
 
         await AssertFailureAsync(DepotContentFailure.Rejected, () => _kit.DepotContent.GetChunkAsync(s_depot, entry, Token));
-
         Assert.Single(_kit.Content.Attempts);
+        await AssertFailureAsync(DepotContentFailure.Rejected, () => _kit.DepotContent.GetChunkAsync(s_depot, entry, Token));
+
+        Assert.Equal(["cache1.example.invalid", "b.example.invalid"], _kit.Content.Attempts);
+    }
+
+    [Fact]
+    public async Task AManifestThatIsDamagedSendsItsServerToTheEndToo()
+    {
+        AddServers("b");
+        _kit.Content.ManifestDamaged = true;
+        await _kit.LogOnAsync();
+
+        await AssertFailureAsync(DepotContentFailure.Rejected, () => _kit.DepotContent.GetManifestAsync(s_depot, Token));
+        await AssertFailureAsync(DepotContentFailure.Rejected, () => _kit.DepotContent.GetManifestAsync(s_depot, Token));
+
+        Assert.Equal(["cache1.example.invalid", "b.example.invalid"], _kit.Content.Attempts);
+    }
+
+    [Fact]
+    public async Task AFailedRefreshOfTheServerListIsNotAskedAgainForAMinuteAndTheOldListServes()
+    {
+        var (entry, content) = Chunk(64, 9);
+        _kit.Content.Chunks[entry.IdText] = content;
+        await _kit.LogOnAsync();
+        await _kit.DepotContent.GetChunkAsync(s_depot, entry, Token);
+        _kit.Time.Advance(TimeSpan.FromMinutes(11));
+        _kit.Content.Failure = new SteamStepException(SteamKitJobs.NoAnswer);
+
+        for (var i = 0; i < 5; i++)
+        {
+            Assert.Equal(content, (await _kit.DepotContent.GetChunkAsync(s_depot, entry, Token)).ToArray());
+        }
+
+        Assert.Equal(2, _kit.Content.ServerFetches);
+        _kit.Time.Advance(DepotContentSource.ServerListRetryDelay + TimeSpan.FromSeconds(1));
+        await _kit.DepotContent.GetChunkAsync(s_depot, entry, Token);
+        Assert.Equal(3, _kit.Content.ServerFetches);
+        _kit.Content.Failure = null;
+        _kit.Time.Advance(DepotContentSource.ServerListRetryDelay + TimeSpan.FromSeconds(1));
+        await _kit.DepotContent.GetChunkAsync(s_depot, entry, Token);
+        Assert.Equal(4, _kit.Content.ServerFetches);
+        await _kit.DepotContent.GetChunkAsync(s_depot, entry, Token);
+        Assert.Equal(4, _kit.Content.ServerFetches);
+    }
+
+    [Fact]
+    public async Task ATokenThatArrivesAfterASignOutIsDroppedAndNotKept()
+    {
+        var (entry, content) = Chunk(64, 9);
+        _kit.Content.Chunks[entry.IdText] = content;
+        _kit.Content.RequiredServerToken = _kit.Samples.ServerToken;
+        var release = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var asked = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        _kit.Content.BeforeToken = () =>
+        {
+            asked.TrySetResult();
+            return release.Task;
+        };
+        await _kit.LogOnAsync();
+
+        var request = _kit.DepotContent.GetChunkAsync(s_depot, entry, Token);
+        await asked.Task.WaitAsync(SteamTestKit.Patience, Token);
+        var signOff = _kit.Session.SignOffAsync(Token);
+        _kit.Connection.Listener.OnLoggedOff(SteamResult.OK);
+        _kit.Connection.Listener.OnDisconnected(userInitiated: true);
+        await signOff.WaitAsync(SteamTestKit.Patience, Token);
+        release.SetResult();
+
+        await AssertFailureAsync(DepotContentFailure.Offline, () => request);
+        Assert.False(_kit.Log.Holds(_kit.Samples.ServerToken));
+    }
+
+    [Fact]
+    public async Task AServerListThatArrivesAfterASignOutIsDropped()
+    {
+        var (entry, content) = Chunk(64, 9);
+        _kit.Content.Chunks[entry.IdText] = content;
+        var release = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var asked = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        _kit.Content.BeforeServers = () =>
+        {
+            asked.TrySetResult();
+            return release.Task;
+        };
+        await _kit.LogOnAsync();
+
+        var request = _kit.DepotContent.GetChunkAsync(s_depot, entry, Token);
+        await asked.Task.WaitAsync(SteamTestKit.Patience, Token);
+        var signOff = _kit.Session.SignOffAsync(Token);
+        _kit.Connection.Listener.OnLoggedOff(SteamResult.OK);
+        _kit.Connection.Listener.OnDisconnected(userInitiated: true);
+        await signOff.WaitAsync(SteamTestKit.Patience, Token);
+        release.SetResult();
+        await Assert.ThrowsAnyAsync<DepotContentException>(() => request);
+        _kit.Content.BeforeServers = null;
+
+        // The list that came late was not kept: a session that logs on again asks for one.
+        await _kit.LogOnAsync();
+        await _kit.DepotContent.GetChunkAsync(s_depot, entry, Token);
+        Assert.Equal(2, _kit.Content.ServerFetches);
+    }
+
+    [Fact]
+    public async Task AnotherAccountEndsWhatTheLastOneHadBeforeItsLogonIsUsed()
+    {
+        var (entry, content) = Chunk(64, 9);
+        _kit.Content.Chunks[entry.IdText] = content;
+        _kit.Content.RequiredServerToken = _kit.Samples.ServerToken;
+        await _kit.LogOnAsync();
+        await _kit.DepotContent.GetChunkAsync(s_depot, entry, Token);
+        Assert.Equal(1, _kit.Apps.DepotKeyCalls);
+        Assert.True(_kit.Log.Holds(_kit.Samples.ServerToken));
+        var told = 0;
+        _kit.Service.AccountChanged += (_, _) => told++;
+
+        // A logon of another account, while the first is still logged on: the state never reaches
+        // SignedOut, so only the account change can end the kept keys.
+        var other = new Paneport.Core.Security.SavedSignIn("lantern_other", _kit.Samples.RefreshTokenSecret);
+        _ = _kit.Session.LogOnAsync(other, CancellationToken.None);
+        await SteamTestKit.Until(() => told == 1, "the account change");
+
+        Assert.False(_kit.Log.Holds(_kit.Samples.ServerToken));
+        Assert.False(_kit.Log.Holds(Convert.ToHexString(_kit.Samples.DepotKey)));
+    }
+
+    [Fact]
+    public async Task ANewLogonOfTheSameAccountChangesNothing()
+    {
+        var (entry, content) = Chunk(64, 9);
+        _kit.Content.Chunks[entry.IdText] = content;
+        await _kit.LogOnAsync();
+        await _kit.DepotContent.GetChunkAsync(s_depot, entry, Token);
+        var told = 0;
+        _kit.Service.AccountChanged += (_, _) => told++;
+
+        var same = new Paneport.Core.Security.SavedSignIn(_kit.Samples.AccountName.ToUpperInvariant(), _kit.Samples.RefreshTokenSecret);
+        _ = _kit.Session.LogOnAsync(same, CancellationToken.None);
+        await SteamTestKit.Until(() => _kit.Connection.Count(FakeConnection.Disconnect) >= 1, "the restart");
+        await _kit.DepotContent.GetChunkAsync(s_depot, entry, Token);
+
+        Assert.Equal(0, told);
+        Assert.Equal(1, _kit.Apps.DepotKeyCalls);
     }
 
     [Fact]

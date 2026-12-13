@@ -27,8 +27,17 @@ internal sealed class FakeContent : ISteamContent
     // The codes that successive requests get; the last one repeats. Empty means ManifestCode.
     public List<ulong> CodeSequence { get; } = [];
 
-    // When set, a manifest download with another request code is refused with HTTP 403.
+    // When set, a manifest download with another request code is refused with AcceptedCodeRefusal.
     public ulong? AcceptedCode { get; set; }
+
+    // The status of that refusal.
+    public HttpStatusCode AcceptedCodeRefusal { get; set; } = HttpStatusCode.Forbidden;
+
+    // Runs when a token or the server list is asked for, before it is answered; a test can hold the
+    // answer there.
+    public Func<Task>? BeforeToken { get; set; }
+
+    public Func<Task>? BeforeServers { get; set; }
 
     public List<ContentServer> Servers { get; } = [new ContentServer("cache1.example.invalid", "first")];
 
@@ -114,7 +123,7 @@ internal sealed class FakeContent : ISteamContent
         return Task.FromResult(CodeSequence.Count == 0 ? ManifestCode : CodeSequence[Math.Min(number, CodeSequence.Count) - 1]);
     }
 
-    public Task<IReadOnlyList<ContentServer>> GetServersAsync(CancellationToken cancellationToken)
+    public async Task<IReadOnlyList<ContentServer>> GetServersAsync(CancellationToken cancellationToken)
     {
         Interlocked.Increment(ref _serverFetches);
         if (Failure is { } failure)
@@ -122,10 +131,15 @@ internal sealed class FakeContent : ISteamContent
             throw failure;
         }
 
-        return Task.FromResult<IReadOnlyList<ContentServer>>([.. Servers]);
+        if (BeforeServers is { } before)
+        {
+            await before();
+        }
+
+        return [.. Servers];
     }
 
-    public Task<string?> GetServerTokenAsync(uint appId, uint depotId, ContentServer server, CancellationToken cancellationToken)
+    public async Task<string?> GetServerTokenAsync(uint appId, uint depotId, ContentServer server, CancellationToken cancellationToken)
     {
         Interlocked.Increment(ref _tokenRequests);
         if (Failure is { } failure)
@@ -133,7 +147,12 @@ internal sealed class FakeContent : ISteamContent
             throw failure;
         }
 
-        return Task.FromResult(RequiredServerToken);
+        if (BeforeToken is { } before)
+        {
+            await before();
+        }
+
+        return RequiredServerToken;
     }
 
     public Task<DepotManifestData> DownloadManifestAsync(
@@ -154,7 +173,7 @@ internal sealed class FakeContent : ISteamContent
         Use(server, serverToken);
         if (AcceptedCode is { } accepted && accepted != requestCode)
         {
-            throw new ContentDownloadException(HttpStatusCode.Forbidden, null);
+            throw new ContentDownloadException(AcceptedCodeRefusal, null);
         }
 
         if (ManifestDamaged)

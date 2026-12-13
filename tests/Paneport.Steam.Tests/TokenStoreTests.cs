@@ -157,6 +157,31 @@ public sealed class TokenStoreTests : IDisposable
         Assert.Equal(SteamSessionState.SignedOut, _kit.Service.Status.State);
         Assert.Equal(SteamSignInState.SignedOut, _kit.Service.SignInState);
     }
+    // A store that cannot delete must not leave the session logged on: the user asked to sign out.
+    // The failure is reported after the sign-off, and a second sign-out tries the delete again.
+    [Fact]
+    public async Task ASignOutWhoseDeleteFailsSignsOffAllTheSameAndThenReportsTheFailure()
+    {
+        var token = TestContext.Current.CancellationToken;
+        _kit.Store.SignIn = _kit.SampleSignIn();
+        await _kit.LogOnAsync();
+        _kit.Store.DeleteFailure = new IOException("A keychain that refuses.");
+
+        var signOut = _kit.Service.SignOutAsync(token);
+        await _kit.UntilRequested(FakeConnection.LogOff, 1);
+        _kit.Connection.Listener.OnLoggedOff(SteamResult.OK);
+        _kit.Connection.Listener.OnDisconnected(userInitiated: true);
+        await Assert.ThrowsAsync<IOException>(() => signOut.WaitAsync(SteamTestKit.Patience, token));
+
+        Assert.Equal(SteamSessionState.SignedOut, _kit.Service.Status.State);
+        Assert.NotNull(_kit.Store.SignIn);
+        Assert.NotEqual(false, _kit.Service.Status.SignInSaved);
+        _kit.Store.DeleteFailure = null;
+        await _kit.Service.SignOutAsync(token).WaitAsync(SteamTestKit.Patience, token);
+        Assert.Null(_kit.Store.SignIn);
+        Assert.Equal(false, _kit.Service.Status.SignInSaved);
+    }
+
     // A fresh token that Steam refuses is not the saved one: the store keeps the saved sign-in,
     // which may be another account's.
     [Fact]

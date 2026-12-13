@@ -50,6 +50,7 @@ internal sealed class SteamSession : IConnectionListener
     private int _logOffs;
     private int _serverSwitches;
     private bool? _signInSaved;
+    private string? _lastAccount;
     private string? _problem;
     private CancellationTokenSource? _wait;
 
@@ -76,6 +77,11 @@ internal sealed class SteamSession : IConnectionListener
     }
 
     public event EventHandler? StatusChanged;
+
+    // Raised on the session's queue when a logon is asked for with another account than the last
+    // one of this run, before anything of that logon is used. The account is told apart by its name,
+    // which never leaves this class.
+    public event EventHandler? AccountChanged;
 
     // Raised on the session's queue each time Steam sends a license list, after a logon and when
     // the licenses change.
@@ -150,6 +156,7 @@ internal sealed class SteamSession : IConnectionListener
             }
 
             var switching = _loggedOn || (_loggingOn && !same);
+            NoteAccount(signIn);
             if (switching)
             {
                 CompleteLogOns(SteamResult.Cancelled);
@@ -602,6 +609,29 @@ internal sealed class SteamSession : IConnectionListener
 
     private static TaskCompletionSource<SteamLicenseList> NewLicenses() =>
         new(TaskCreationOptions.RunContinuationsAsynchronously);
+
+    // Tells the listeners when another account than the last one is about to log on, so that they
+    // drop what the last one had before the new logon can use it. A guard keeps a listener that
+    // throws from stopping the logon.
+    private void NoteAccount(SavedSignIn signIn)
+    {
+        var changed = _lastAccount is not null && !string.Equals(_lastAccount, signIn.AccountName, StringComparison.OrdinalIgnoreCase);
+        _lastAccount = signIn.AccountName;
+        if (!changed)
+        {
+            return;
+        }
+
+        _log.Write(LogLevel.Information, LogSource, "Another account is about to log on.");
+        try
+        {
+            AccountChanged?.Invoke(this, EventArgs.Empty);
+        }
+        catch (Exception exception)
+        {
+            _log.Write(LogLevel.Error, LogSource, $"A listener of the account change failed with {exception.GetType().Name}.");
+        }
+    }
 
     private void ConnectIfIdle()
     {

@@ -31,6 +31,13 @@ public interface ISteamService
     event EventHandler? StatusChanged;
 
     /// <summary>
+    /// Raised when another account than the last one of this run is logged on, before
+    /// <see cref="StatusChanged"/> reports the logon. What the old account had, such as its
+    /// content keys, must not serve the new one.
+    /// </summary>
+    event EventHandler? AccountChanged;
+
+    /// <summary>
     /// Logs on with the saved sign-in, when there is one and the session is not logged on yet.
     /// </summary>
     /// <param name="cancellationToken">Stops waiting for the result.</param>
@@ -52,9 +59,15 @@ public interface ISteamService
     ISignInAttempt StartQrSignIn();
 
     /// <summary>
-    /// Signs out: logs off, disconnects and deletes the saved sign-in (C-0007 section 3).
+    /// Signs out: deletes the saved sign-in, logs off and disconnects (C-0007 section 3). The
+    /// session is signed off in any case, also when the saved sign-in could not be deleted.
     /// </summary>
     /// <param name="cancellationToken">Stops waiting for the disconnection; the sign-in is deleted first.</param>
     /// <returns>A task that completes when the session is signed out.</returns>
+    /// <exception cref="Exception">
+    /// The token store failed to delete the saved sign-in (its own exception, so the next start
+    /// logs on with it). The session is signed off all the same; signing out again tries the
+    /// deletion again.
+    /// </exception>
     Task SignOutAsync(CancellationToken cancellationToken);
 }

@@ -20,7 +20,8 @@ namespace Paneport.Steam.Content;
 // depot and kept in memory until sign-out, and every download works on a copy that it wipes; codes
 // and tokens are asked for again when a server refuses them. A request tries at most four servers;
 // one that fails goes to the end of the list for everyone, and the list is fetched again after ten
-// minutes and when a request has used it up. It never waits or retries after a delay: the download
+// minutes and when a request has used it up; a refresh that failed is not tried again for a minute.
+// A chunk or manifest that SteamKit2 rejects also sends its server to the end. It never waits or retries after a delay: the download
 // run does that. Every failure but the caller's cancel is a DepotContentException, whose message
 // names no key, code, token, server or path.
 internal sealed class DepotContentSource : IDepotContentSource, IDisposable
@@ -30,6 +31,9 @@ internal sealed class DepotContentSource : IDepotContentSource, IDisposable
 
     // How long a list of content servers is used before it is fetched again.
     public static readonly TimeSpan ServerListLifetime = TimeSpan.FromMinutes(10);
+
+    // How long a failed refresh of the list is not tried again, while the old list serves.
+    public static readonly TimeSpan ServerListRetryDelay = TimeSpan.FromMinutes(1);
 
     private const string LogSource = "SteamContent";
 
@@ -41,10 +45,13 @@ internal sealed class DepotContentSource : IDepotContentSource, IDisposable
     private readonly Lock _lock = new();
     private readonly CancellationTokenSource _stop = new();
     private readonly EventHandler _statusChanged;
+    private readonly EventHandler _accountChanged;
     private readonly Dictionary<uint, KeyEntry> _keys = [];
     private readonly Dictionary<string, string> _serverTokens = new(StringComparer.OrdinalIgnoreCase);
     private List<ContentServer> _servers = [];
     private long _serversAt;
+    private long? _serversFailedAt;
+    private int _epoch;
     private TaskCompletionSource? _serversFetch;
     private bool _disposed;
 
@@ -67,7 +74,9 @@ internal sealed class DepotContentSource : IDepotContentSource, IDisposable
                 Forget();
             }
         };
+        _accountChanged = (_, _) => Forget();
         session.StatusChanged += _statusChanged;
+        session.AccountChanged += _accountChanged;
     }
 
     public async Task<DepotManifestData> GetManifestAsync(DepotVersion depot, CancellationToken cancellationToken)
@@ -168,6 +177,7 @@ internal sealed class DepotContentSource : IDepotContentSource, IDisposable
         }
 
         _session.StatusChanged -= _statusChanged;
+        _session.AccountChanged -= _accountChanged;
         _stop.Cancel();
         Forget();
         _stop.Dispose();
@@ -188,12 +198,15 @@ internal sealed class DepotContentSource : IDepotContentSource, IDisposable
             exception);
     }
 
-    // Forgets what a sign-out ends: wipes the kept keys and takes them, and the tokens, out of the
-    // log filter. A key that is still being asked for is wiped when it arrives.
+    // Forgets what a sign-out or another account ends: wipes the kept keys and takes them, and the
+    // tokens, out of the log filter. A key that is still being asked for is wiped when it arrives,
+    // and a token or a list that is still being asked for is dropped when it arrives, which the
+    // epoch tells.
     private void Forget()
     {
         lock (_lock)
         {
+            _epoch++;
             foreach (var entry in _keys.Values)
             {
                 if (entry.Key is { } key)
@@ -212,6 +225,7 @@ internal sealed class DepotContentSource : IDepotContentSource, IDisposable
 
             _serverTokens.Clear();
             _servers = [];
+            _serversFailedAt = null;
         }
     }
 
@@ -355,7 +369,10 @@ internal sealed class DepotContentSource : IDepotContentSource, IDisposable
     // Runs an attempt on up to four different servers. A server that refuses with 403 and has no
     // token gets one token request and a second try; a token that is refused is asked for again
     // once; and when renewCode is given, a refusal with 401 or 403 asks for a new request code once
-    // for the whole request. A server that fails moves to the end of the list for everyone.
+    // for the whole request. A server that fails, or whose chunk or manifest SteamKit2 rejects, moves
+    // to the end of the list for everyone. When every server that was asked refused for good, the
+    // failure is Refused: a 404, or a 401 or 403 that stayed although the token or the request code
+    // was fresh. Any other mix of failures is ServersFailed.
     private async Task<T> OnServersAsync<T>(
         DepotVersion depot,
         Func<ContentServer, string?, Task<T>> attempt,
@@ -365,6 +382,7 @@ internal sealed class DepotContentSource : IDepotContentSource, IDisposable
         var tried = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         var refetched = false;
         var codeRenewed = false;
+        var refusedForGood = 0;
         IReadOnlyList<ContentServer> servers = await ServersAsync(refetch: false, cancellationToken).ConfigureAwait(false) ?? [];
         while (tried.Count < MaxServers)
         {
@@ -390,6 +408,7 @@ internal sealed class DepotContentSource : IDepotContentSource, IDisposable
             tried.Add(server.Host);
             var token = TokenOf(server, depot);
             var tokenAsked = false;
+            var freshToken = false;
             while (true)
             {
                 try
@@ -404,6 +423,7 @@ internal sealed class DepotContentSource : IDepotContentSource, IDisposable
                         token = await AskTokenAsync(server, depot, cancellationToken).ConfigureAwait(false);
                         if (token is not null)
                         {
+                            freshToken = true;
                             continue;
                         }
                     }
@@ -415,13 +435,32 @@ internal sealed class DepotContentSource : IDepotContentSource, IDisposable
                         continue;
                     }
 
+                    // A manifest is refused for good after its code was renewed, a chunk after a
+                    // token that was asked for in this request.
+                    if (renewCode is not null ? codeRenewed : freshToken)
+                    {
+                        refusedForGood++;
+                    }
+
                     LogServerFailure(exception);
                     break;
                 }
                 catch (ContentDownloadException exception)
                 {
+                    if (exception.Status == HttpStatusCode.NotFound)
+                    {
+                        refusedForGood++;
+                    }
+
                     LogServerFailure(exception);
                     break;
+                }
+                catch (Exception exception) when (exception is ChunkRejectedException or SteamStepException)
+                {
+                    // The server sent content that does not match, and the next try of this chunk
+                    // meets another server. This request does not ask another: it is Rejected.
+                    MoveToEnd(server);
+                    throw;
                 }
             }
 
@@ -429,7 +468,7 @@ internal sealed class DepotContentSource : IDepotContentSource, IDisposable
             servers = SnapshotServers();
         }
 
-        throw new DepotContentException(DepotContentFailure.ServersFailed);
+        throw new DepotContentException(tried.Count > 0 && refusedForGood == tried.Count ? DepotContentFailure.Refused : DepotContentFailure.ServersFailed);
     }
 
     private void LogServerFailure(ContentDownloadException exception) =>
@@ -454,6 +493,13 @@ internal sealed class DepotContentSource : IDepotContentSource, IDisposable
             if (known && !refetch && _time.GetElapsedTime(_serversAt) < ServerListLifetime)
             {
                 return [.. _servers];
+            }
+
+            if (known && _serversFailedAt is { } failedAt && _time.GetElapsedTime(failedAt) < ServerListRetryDelay)
+            {
+                // The last refresh failed a moment ago; the old list serves meanwhile, so that Steam
+                // is not asked once for each chunk.
+                return refetch ? null : [.. _servers];
             }
 
             if (!_session.IsLoggedOn)
@@ -500,6 +546,12 @@ internal sealed class DepotContentSource : IDepotContentSource, IDisposable
     // Fetches the list on behalf of every request that waits for it. Never throws.
     private async Task FetchServersAsync(TaskCompletionSource done)
     {
+        int epoch;
+        lock (_lock)
+        {
+            epoch = _epoch;
+        }
+
         try
         {
             IReadOnlyList<ContentServer> list;
@@ -520,8 +572,15 @@ internal sealed class DepotContentSource : IDepotContentSource, IDisposable
 
             lock (_lock)
             {
+                if (_epoch != epoch)
+                {
+                    // A sign-out or another account came first; the list belongs to the old session.
+                    throw new DepotContentException(DepotContentFailure.Offline);
+                }
+
                 _servers = [.. list];
                 _serversAt = _time.GetTimestamp();
+                _serversFailedAt = null;
             }
 
             _log.Write(LogLevel.Information, LogSource, Invariant($"Steam named {list.Count} content servers."));
@@ -529,6 +588,14 @@ internal sealed class DepotContentSource : IDepotContentSource, IDisposable
         }
         catch (Exception exception)
         {
+            lock (_lock)
+            {
+                if (_epoch == epoch)
+                {
+                    _serversFailedAt = _time.GetTimestamp();
+                }
+            }
+
             Finish(done, exception is DepotContentException ? exception : new DepotContentException(DepotContentFailure.Offline, exception));
         }
     }
@@ -589,6 +656,12 @@ internal sealed class DepotContentSource : IDepotContentSource, IDisposable
     private async Task<string?> AskTokenAsync(ContentServer server, DepotVersion depot, CancellationToken cancellationToken)
     {
         RequireSession();
+        int epoch;
+        lock (_lock)
+        {
+            epoch = _epoch;
+        }
+
         string? fresh;
         try
         {
@@ -606,11 +679,23 @@ internal sealed class DepotContentSource : IDepotContentSource, IDisposable
         }
 
         _log.Protect(fresh);
-        string? old;
+        string? old = null;
+        var kept = false;
         lock (_lock)
         {
-            _serverTokens.TryGetValue(name, out old);
-            _serverTokens[name] = fresh;
+            if (_epoch == epoch)
+            {
+                _serverTokens.TryGetValue(name, out old);
+                _serverTokens[name] = fresh;
+                kept = true;
+            }
+        }
+
+        if (!kept)
+        {
+            // A sign-out or another account came first; the token must not outlive it.
+            _log.Unprotect(fresh);
+            throw new DepotContentException(DepotContentFailure.Offline);
         }
 
         // The new token's registration came first, so a token with the same text is never out of

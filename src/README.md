@@ -10,7 +10,7 @@ Paneport's own source code. Everything here is original and released under the M
 | Folder | What it holds | State |
 |---|---|---|
 | [Paneport.Core](Paneport.Core/README.md) | The domain model, view models, settings, and the interfaces that platform code implements | The shell's domain model, service interfaces and view models (M0.3). |
-| [Paneport.Steam](Paneport.Steam/README.md) | Steam sign-in, licenses, app information and depot downloads, built on SteamKit2 | No code yet. M2.3 adds the first. |
+| [Paneport.Steam](Paneport.Steam/README.md) | Steam sign-in, licenses, app information and depot downloads, built on SteamKit2 | The session, the sign-in flows, the SteamKit2 adapters, the gate steps, and the library and content sources (M2.3, M7.1). |
 | [Paneport.UI](Paneport.UI/README.md) | The Avalonia application class, and the views and styles that both app heads share | The shell's main view and its four pages (M0.3). |
 | [Paneport.Interop](Paneport.Interop/README.md) | Source-generated bindings to the native host interface | The bindings of the life cycle, diagnostics and memory groups, and the layout conformance test (M1.2). |
 | [Paneport.iOS](Paneport.iOS/README.md) | The iOS app head: the entry point, the scene and its views, the game view, the keychain token store, and later input and background tasks | The app head of M1.3: the shell over an idle game view, the native host, the device's storage and keychain, and Diagnostics |

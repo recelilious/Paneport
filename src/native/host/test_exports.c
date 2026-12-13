@@ -4,6 +4,9 @@
 // The exports of paneport/testing.h. CMake compiles this file into test builds only
 // (PANEPORT_TEST_BUILD), so the framework that the main app ships exports none of them.
 
+#include <pthread.h>
+#include <stdatomic.h>
+#include <stdbool.h>
 #include <stddef.h>
 #include <stdlib.h>
 #include <string.h>
@@ -15,6 +18,7 @@
 #include "frames.h"
 #include "governor/governor_platform.h"
 #include "host_state.h"
+#include "input_state.h"
 #include "jit/jit_layout_probe.h"
 #include "jit/jit_layout_suite.h"
 #include "jit/jit_provider.h"
@@ -24,6 +28,7 @@
 #include "memory_budget.h"
 #include "paneport/display.h"
 #include "paneport/host.h"
+#include "paneport/input.h"
 #include "paneport/jit.h"
 #include "paneport/memory.h"
 #include "paneport/session.h"
@@ -33,6 +38,7 @@
 #include "thread_role.h"
 #include "tier/tier.h"
 #include "tier/tier_canary.h"
+#include "wine_session.h"
 
 #define PP_MEMBER(type, member)                                                                    \
     {(uint32_t)sizeof(pp_test_layout_member_t), #member, (uint32_t)offsetof(type, member),         \
@@ -92,6 +98,22 @@ static const pp_test_layout_member_t k_display_size_members[] = {
     PP_MEMBER(pp_display_size_t, struct_size), PP_MEMBER(pp_display_size_t, reserved),
     PP_MEMBER(pp_display_size_t, width),       PP_MEMBER(pp_display_size_t, height),
     PP_MEMBER(pp_display_size_t, scale),       PP_MEMBER(pp_display_size_t, refresh_rate),
+};
+
+static const pp_test_layout_member_t k_input_event_members[] = {
+    PP_MEMBER(pp_input_event_t, struct_size),
+    PP_MEMBER(pp_input_event_t, kind),
+    PP_MEMBER(pp_input_event_t, time_ns),
+    PP_MEMBER(pp_input_event_t, id),
+    PP_MEMBER(pp_input_event_t, code),
+    PP_MEMBER(pp_input_event_t, state),
+    PP_MEMBER(pp_input_event_t, x),
+    PP_MEMBER(pp_input_event_t, y),
+    PP_MEMBER(pp_input_event_t, right_x),
+    PP_MEMBER(pp_input_event_t, right_y),
+    PP_MEMBER(pp_input_event_t, left_trigger),
+    PP_MEMBER(pp_input_event_t, right_trigger),
+    PP_MEMBER(pp_input_event_t, reserved),
 };
 
 static const pp_test_layout_member_t k_layout_member_members[] = {
@@ -218,6 +240,7 @@ static const pp_test_layout_struct_t k_layout_table[] = {
     PP_STRUCT(pp_process_config_t, k_process_config_members),
     PP_STRUCT(pp_process_state_t, k_process_state_members),
     PP_STRUCT(pp_display_size_t, k_display_size_members),
+    PP_STRUCT(pp_input_event_t, k_input_event_members),
     PP_STRUCT(pp_test_layout_member_t, k_layout_member_members),
     PP_STRUCT(pp_test_layout_struct_t, k_layout_struct_members),
     PP_STRUCT(pp_test_signal_harness_config_t, k_harness_config_members),
@@ -565,5 +588,120 @@ PP_EXPORT pp_status_t pp_test_scan_regions(pp_test_region_scan_t *result,
 PP_EXPORT pp_status_t pp_test_record_present(uint64_t time_ns) {
     pp_error_clear();
     pp_frames_record(time_ns);
+    return PP_OK;
+}
+
+// The stand-in consumer of the input queue: a wake function that only counts, so that the queue
+// keeps events as it does for the fork's driver. Both mutexes belong to the test builds: the first
+// makes install and removal one step, the second lets one reader drain at a time.
+static struct {
+    pthread_mutex_t consumer_mutex;
+    pthread_mutex_t read_mutex;
+    bool installed;
+    _Atomic(uint64_t) wakes;
+} s_test_input = {
+    .consumer_mutex = PTHREAD_MUTEX_INITIALIZER,
+    .read_mutex = PTHREAD_MUTEX_INITIALIZER,
+};
+
+static void count_input_wake(void *user_data) {
+    (void)user_data;
+    (void)atomic_fetch_add_explicit(&s_test_input.wakes, 1U, memory_order_relaxed);
+}
+
+static pp_status_t check_input_export(const char *function) {
+    if (!pp_host_is_running()) {
+        return pp_error_set(PP_E_NOT_INITIALIZED, "%s needs a running host: call pp_init first.",
+                            function);
+    }
+    return PP_OK;
+}
+
+PP_EXPORT pp_status_t pp_test_input_consume(uint8_t on) {
+    pp_error_clear();
+    pp_status_t status = check_input_export("pp_test_input_consume");
+    if (status != PP_OK) {
+        return status;
+    }
+    if (on > 1U) {
+        return pp_error_set(PP_E_INVALID_ARGUMENT, "pp_test_input_consume needs 0 or 1, not %u.",
+                            (unsigned)on);
+    }
+    if (pp_session_is_active()) {
+        return pp_error_set(PP_E_BUSY,
+                            "pp_test_input_consume needs no Wine session: the session's driver is "
+                            "the consumer then.");
+    }
+    (void)pthread_mutex_lock(&s_test_input.consumer_mutex);
+    bool want = false;
+    if (on != 0U) {
+        want = true;
+    }
+    if (want != s_test_input.installed) {
+        pp_input_wake_t wake = NULL;
+        if (on != 0U) {
+            wake = count_input_wake;
+        }
+        status = pp_input_set_wake(wake, NULL);
+        if (status == PP_OK) {
+            s_test_input.installed = want;
+        } else {
+            status = pp_error_set(status, "The input queue's wake function could not change.");
+        }
+    }
+    (void)pthread_mutex_unlock(&s_test_input.consumer_mutex);
+    return status;
+}
+
+PP_EXPORT pp_status_t pp_test_input_read(pp_input_event_t *events, uint32_t capacity,
+                                         uint32_t *count, uint32_t *lost) {
+    pp_error_clear();
+    const pp_status_t status = check_input_export("pp_test_input_read");
+    if (status != PP_OK) {
+        return status;
+    }
+    if (count == NULL || lost == NULL || (events == NULL && capacity > 0U)) {
+        return pp_error_set(PP_E_INVALID_ARGUMENT,
+                            "pp_test_input_read needs count and lost, and an array for a "
+                            "capacity.");
+    }
+    if (pp_session_is_active()) {
+        return pp_error_set(PP_E_BUSY,
+                            "pp_test_input_read needs no Wine session: the session's driver "
+                            "drains the queue.");
+    }
+    (void)pthread_mutex_lock(&s_test_input.read_mutex);
+    *count = pp_input_drain(events, capacity, lost);
+    (void)pthread_mutex_unlock(&s_test_input.read_mutex);
+    return PP_OK;
+}
+
+PP_EXPORT pp_status_t pp_test_input_read_gamepad(uint32_t slot, uint32_t *packet,
+                                                 pp_input_event_t *state) {
+    pp_error_clear();
+    const pp_status_t status = check_input_export("pp_test_input_read_gamepad");
+    if (status != PP_OK) {
+        return status;
+    }
+    if (slot >= (uint32_t)PP_INPUT_GAMEPAD_SLOTS || packet == NULL || state == NULL) {
+        return pp_error_set(PP_E_INVALID_ARGUMENT,
+                            "pp_test_input_read_gamepad needs a slot from 0 to 3, a packet and a "
+                            "state.");
+    }
+    pp_gamepad_state_t pad;
+    pp_input_read_gamepad(slot, &pad);
+    memset(state, 0, sizeof *state);
+    state->struct_size = (uint32_t)sizeof *state;
+    state->kind = (uint32_t)PP_INPUT_GAMEPAD;
+    state->id = slot;
+    state->code = pad.buttons;
+    state->state = pad.connected;
+    state->x = pad.left_x;
+    state->y = pad.left_y;
+    state->right_x = pad.right_x;
+    state->right_y = pad.right_y;
+    state->left_trigger = pad.left_trigger;
+    state->right_trigger = pad.right_trigger;
+    *packet = pad.packet;
     return PP_OK;
 }

@@ -3,7 +3,7 @@
 
 /**
  * @file
- * The input group of the host interface (C-0005 section 2), which version 1.15 added: the app
+ * The input group of the host interface (C-0005 section 2), which version 1.16 added: the app
  * submits batches of fixed-size input events, and the Wine fork takes them (docs/design/input.md).
  *
  * Gamepads are state, not a stream: the host keeps the newest state of each player slot, and a

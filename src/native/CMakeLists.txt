@@ -73,6 +73,7 @@ set(PANEPORT_HOST_SOURCES
     host/tier/tier.c
     host/guest_output.c
     host/host.c
+    host/input.c
     host/jit/jit_flags.c
     host/jit/jit_machine.c
     host/jit/jit_map.c

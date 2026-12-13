@@ -15,6 +15,7 @@
 #include <stdint.h>
 
 #include "paneport/common.h"
+#include "paneport/input.h"
 
 PP_EXTERN_C_BEGIN
 
@@ -648,6 +649,54 @@ PP_EXPORT pp_status_t pp_test_scan_regions(pp_test_region_scan_t *result,
  * @return PP_OK.
  */
 PP_EXPORT pp_status_t pp_test_record_present(uint64_t time_ns);
+
+/**
+ * Installs or removes a stand-in for the Wine fork's input driver, so that key, mouse and touch
+ * events of pp_input_submit() are kept for pp_test_input_read() instead of being discarded, as
+ * they are while no driver is registered. The stand-in's wake function only counts. Installing it
+ * when it is installed already changes nothing; removing it drops the events that wait. Version
+ * 1.16 added it.
+ *
+ * Thread rule: [any]. Memory: none.
+ *
+ * @param on 1 to install the stand-in, 0 to remove it.
+ * @return PP_OK; PP_E_INVALID_ARGUMENT for another value; PP_E_NOT_INITIALIZED; PP_E_BUSY while a
+ *         Wine session is active, because the session's driver is the consumer then.
+ */
+PP_EXPORT pp_status_t pp_test_input_consume(uint8_t on);
+
+/**
+ * Takes up to capacity events out of the input queue in the driver's place, the oldest first,
+ * as the bridge's drain_input does. Version 1.16 added it.
+ *
+ * Thread rule: [any], one call at a time. Memory: the caller owns events.
+ *
+ * @param events Receives the events, each with struct_size set to sizeof(pp_input_event_t). May
+ *        be NULL only when capacity is 0.
+ * @param capacity How many events fit.
+ * @param count Receives how many events were written.
+ * @param lost Receives how many events were dropped since the last read, which are missing after
+ *        the ones taken before.
+ * @return PP_OK; PP_E_INVALID_ARGUMENT for a NULL count or lost, or NULL events for a capacity;
+ *         PP_E_NOT_INITIALIZED; PP_E_BUSY while a Wine session is active.
+ */
+PP_EXPORT pp_status_t pp_test_input_read(pp_input_event_t *events, uint32_t capacity,
+                                         uint32_t *count, uint32_t *lost);
+
+/**
+ * Reads the newest state of a gamepad slot, as the fork's XInput does, and writes it as a
+ * PP_INPUT_GAMEPAD event: id is the slot, state 1 while a gamepad is connected, and the other
+ * members as pp_input_submit() takes them. Version 1.16 added it.
+ *
+ * Thread rule: [any]. Memory: the caller owns packet and state.
+ *
+ * @param slot The slot, 0 to 3.
+ * @param packet Receives the slot's packet number, which grows with each change of the state.
+ * @param state Receives the state; struct_size is sizeof(pp_input_event_t) and time_ns is 0.
+ * @return PP_OK; PP_E_INVALID_ARGUMENT for a slot above 3 or a NULL pointer; PP_E_NOT_INITIALIZED.
+ */
+PP_EXPORT pp_status_t pp_test_input_read_gamepad(uint32_t slot, uint32_t *packet,
+                                                 pp_input_event_t *state);
 
 PP_EXTERN_C_END
 

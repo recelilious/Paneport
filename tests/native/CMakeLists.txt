@@ -68,6 +68,15 @@ paneport_native_test(test_frames CASES
     lapped_writer_does_not_clobber writer_lapped_twice_does_not_clobber
     unpublished_present_is_skipped_once_lapped pending_present_waits_for_its_writer
     older_writer_publishes_before_the_newer concurrent_writes_and_reads)
+# The input group (M6.1, docs/design/input.md section 3): validation, the queue with its producers,
+# overflow and wake-ups, and the gamepad slots under concurrent writers.
+paneport_native_test(test_input CASES
+    invalid_arguments one_invalid_event_takes_none events_pass_through_intact
+    producers_arrive_once_in_order overflow_is_counted_and_reported wake_goes_out_once_per_drain
+    wake_leaves_no_event_unseen discarded_without_a_consumer
+    set_wake_replaces_and_refuses_inside gamepad_packet_changes_only_on_change
+    gamepad_reads_are_never_torn shutdown_leaves_a_clean_state
+    test_exports_stand_in_for_the_driver)
 paneport_native_test(test_crash_record CASES
     encode_layout message_cut written_in_signal_handler test_record_flag)
 # The redaction of paths in the text that an abort's crash record keeps (src/native/host/redact.h).

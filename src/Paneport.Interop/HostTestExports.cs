@@ -104,6 +104,55 @@ public static unsafe class HostTestExports
     public static void RecordPresent(ulong timeNs) => HostCalls.Check(NativeMethods.TestRecordPresent(timeNs));
 
     /// <summary>
+    /// Installs or removes a stand-in for the Wine fork's input driver (<c>pp_test_input_consume</c>),
+    /// which version 1.16 added. While it is installed, key, mouse and touch events are kept for
+    /// <see cref="ReadInput"/>; without it the host discards them. Any thread.
+    /// </summary>
+    /// <param name="on">True to install the stand-in, false to remove it, which drops the events that wait.</param>
+    /// <exception cref="HostException">A Wine session is active (<see cref="HostStatus.Busy"/>).</exception>
+    public static void ConsumeInput(bool on) => HostCalls.Check(NativeMethods.TestInputConsume(on ? (byte)1 : (byte)0));
+
+    /// <summary>
+    /// Takes input events out of the queue in the driver's place, the oldest first
+    /// (<c>pp_test_input_read</c>), which version 1.16 added. One call at a time.
+    /// </summary>
+    /// <param name="events">Receives the events.</param>
+    /// <returns>How many events were written, and how many the full queue dropped since the last read.</returns>
+    /// <exception cref="HostException">A Wine session is active (<see cref="HostStatus.Busy"/>), or the host is not running.</exception>
+    public static (int Count, uint Lost) ReadInput(Span<HostInputEvent> events)
+    {
+        var native = new NativeInputEvent[events.Length];
+        uint count;
+        uint lost;
+        fixed (NativeInputEvent* first = native)
+        {
+            HostCalls.Check(NativeMethods.TestInputRead(first, (uint)native.Length, &count, &lost));
+        }
+
+        for (var index = 0; index < count; index++)
+        {
+            events[index] = HostInput.FromNative(native[index]);
+        }
+
+        return ((int)count, lost);
+    }
+
+    /// <summary>
+    /// Reads the newest state of a gamepad slot (<c>pp_test_input_read_gamepad</c>), which version 1.16
+    /// added, as the fork's XInput does. Any thread.
+    /// </summary>
+    /// <param name="slot">The slot, 0 to 3.</param>
+    /// <returns>The slot's packet number, which grows with each change, and its state as a gamepad event.</returns>
+    /// <exception cref="HostException">The slot is above 3 (<see cref="HostStatus.InvalidArgument"/>), or the host is not running.</exception>
+    public static (uint Packet, HostInputEvent State) ReadGamepad(uint slot)
+    {
+        uint packet;
+        NativeInputEvent state;
+        HostCalls.Check(NativeMethods.TestInputReadGamepad(slot, &packet, &state));
+        return (packet, HostInput.FromNative(state));
+    }
+
+    /// <summary>
     /// Makes <see cref="NativeHost.GetJitStatus"/> report one of the three planted statuses that
     /// <c>paneport/testing.h</c> lists, in which the members can be told apart, or the provider's
     /// own status again (<c>pp_test_jit_plant_status</c>, version 1.3). The JIT state does not

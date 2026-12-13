@@ -52,4 +52,13 @@ uint32_t pp_input_drain(pp_input_event_t *events, uint32_t capacity, uint32_t *l
 // the last one reads as not connected. Any thread.
 void pp_input_read_gamepad(uint32_t slot, pp_gamepad_state_t *state);
 
+// Allocates the queue, which pp_init does once. The memory stays until the process ends, so that a
+// thread that submits while pp_shutdown runs never reads freed memory. Returns PP_OK or
+// PP_E_OUT_OF_MEMORY.
+pp_status_t pp_input_start(void);
+
+// Leaves the state as pp_init found it, which pp_shutdown calls: removes the wake function, which
+// empties the queue, and disconnects every gamepad. Main thread.
+void pp_input_stop(void);
+
 #endif // PANEPORT_HOST_INPUT_STATE_H

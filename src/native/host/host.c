@@ -14,6 +14,7 @@
 #include "event_thread.h"
 #include "governor/governor.h"
 #include "host_state.h"
+#include "input_state.h"
 #include "jit/jit_provider.h"
 #include "log.h"
 #include "paneport/host.h"
@@ -89,6 +90,11 @@ PP_EXPORT pp_status_t pp_init(const pp_init_config_t *config) {
     if (folder != NULL) {
         status = pp_crash_record_prepare(folder);
     }
+    // The input queue is plain memory, so it comes before anything that can fail for a reason of
+    // the system.
+    if (status == PP_OK) {
+        status = pp_input_start();
+    }
     // The dispatcher comes after the crash record folder, so that a fault it ends the app with
     // leaves a record, and before any guest thread can exist (C-0005 section 4).
     if (status == PP_OK) {
@@ -156,6 +162,7 @@ PP_EXPORT pp_status_t pp_shutdown(void) {
     // A session that ended by itself may still owe its process's last lines, its process's end
     // and its own, and have threads to join: they come while the event thread still delivers.
     pp_session_collect();
+    pp_input_stop();
 
     (void)pp_log(PP_LOG_INFO, "The native host is stopping.");
     // The JIT provider's last events still reach the callback, before the event thread stops.

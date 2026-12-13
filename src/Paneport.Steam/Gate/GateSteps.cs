@@ -4,6 +4,7 @@
 using System.Globalization;
 using System.Net;
 using System.Security.Cryptography;
+using Paneport.Core.Downloads;
 using Paneport.Core.Logging;
 using Paneport.Core.Steam;
 using Paneport.Steam.Apps;

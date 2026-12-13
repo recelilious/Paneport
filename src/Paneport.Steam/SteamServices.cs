@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: MIT
 
 using System.Net;
+using Paneport.Core.Downloads;
 using Paneport.Core.Logging;
 using Paneport.Core.Steam;
 using Paneport.Steam.Content;

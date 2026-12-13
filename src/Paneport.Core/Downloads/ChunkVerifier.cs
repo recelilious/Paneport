@@ -4,14 +4,18 @@
 using System.Diagnostics.CodeAnalysis;
 using System.Security.Cryptography;
 
-namespace Paneport.Steam.Content;
+namespace Paneport.Core.Downloads;
 
-// Checks a chunk against its manifest entry before anything uses it (C-0007 section 4,
-// steam-service.md section 7). SteamKit2's chunk processing has already decrypted and decompressed
-// it and checked its length and Adler-32 checksum; this check adds the entry's chunk ID, which is
-// the SHA-1 hash of the processed content, so a chunk is accepted only with a cryptographic match.
-internal static class ChunkVerifier
+/// <summary>
+/// Checks a chunk's content against its manifest entry before anything uses it (C-0007 section 4,
+/// <c>docs/design/steam-service.md</c> section 7).
+/// </summary>
+public static class ChunkVerifier
 {
+    /// <summary>Compares the content's length and its SHA-1 hash with the entry.</summary>
+    /// <param name="entry">The manifest entry.</param>
+    /// <param name="content">The content after decryption and decompression.</param>
+    /// <returns>How the content compares.</returns>
     [SuppressMessage(
         "Security",
         "CA5350:Do Not Use Weak Cryptographic Algorithms",

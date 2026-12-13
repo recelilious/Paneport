@@ -9,7 +9,10 @@ namespace Paneport.Core.Input;
 /// </summary>
 public interface IInputSink
 {
-    /// <summary>Submits a batch, in the order in which the events happened.</summary>
+    /// <summary>
+    /// Submits a batch, in the order in which the events happened. It must not throw: the router has
+    /// already noted the events as sent, so a lost release would leave a key or a gamepad held.
+    /// </summary>
     /// <param name="events">The events, at most 256 of them.</param>
     void Submit(ReadOnlySpan<InputEvent> events);
 }

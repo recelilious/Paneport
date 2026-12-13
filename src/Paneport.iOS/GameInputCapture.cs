@@ -190,7 +190,7 @@ internal sealed class GameInputCapture
         {
             foreach (var pad in _pads.ToArray())
             {
-                Remove(pad);
+                Guard("Letting go of a controller", () => Remove(pad));
             }
         });
         Guard("Letting go of the keyboard", DetachKeyboard);
@@ -199,7 +199,7 @@ internal sealed class GameInputCapture
             var hadMouse = HasMouse;
             foreach (var mouse in _mice.ToArray())
             {
-                DetachMouse(mouse);
+                Guard("Letting go of a mouse", () => DetachMouse(mouse));
             }
 
             if (hadMouse)
@@ -297,12 +297,19 @@ internal sealed class GameInputCapture
         }
     }
 
+    // The router hears of it in any case, or the pad's slot and what it holds would stay.
     private void Remove(Pad pad)
     {
         _pads.Remove(pad);
-        pad.Gamepad.ValueChangedHandler = null;
-        RestoreGestures(pad);
-        _router.Disconnected(pad);
+        try
+        {
+            pad.Gamepad.ValueChangedHandler = null;
+            RestoreGestures(pad);
+        }
+        finally
+        {
+            _router.Disconnected(pad);
+        }
     }
 
     // The router keeps a free slot for the first controller that asks, so after a slot is freed the
@@ -396,8 +403,8 @@ internal sealed class GameInputCapture
     private void OnKeyboardDisconnected(NSNotification notification) =>
         Guard("Letting go of a keyboard", () =>
         {
-            SyncKeyboard();
             _router.ReleaseKeys();
+            SyncKeyboard();
         });
 
     private void SyncKeyboard()
@@ -421,10 +428,15 @@ internal sealed class GameInputCapture
         if (_keyboard is { } keyboard)
         {
             _keyboard = null;
-            keyboard.KeyChangedHandler = null;
-
-            // No release comes for a key that was held when the keyboard went away.
-            _router.ReleaseKeys();
+            try
+            {
+                keyboard.KeyChangedHandler = null;
+            }
+            finally
+            {
+                // No release comes for a key that was held when the keyboard went away.
+                _router.ReleaseKeys();
+            }
         }
     }
 
@@ -514,15 +526,21 @@ internal sealed class GameInputCapture
     private void DetachMouse(Mouse mouse)
     {
         _mice.Remove(mouse);
-        mouse.Input.MouseMovedHandler = null;
-        mouse.Input.Scroll.ValueChangedHandler = null;
-        foreach (var (button, _) in mouse.Buttons)
+        try
         {
-            button.PressedChangedHandler = null;
-        }
+            mouse.Input.MouseMovedHandler = null;
+            mouse.Input.Scroll.ValueChangedHandler = null;
+            foreach (var (button, _) in mouse.Buttons)
+            {
+                button.PressedChangedHandler = null;
+            }
 
-        mouse.Buttons.Clear();
-        _router.ReleaseMouseButtons();
+            mouse.Buttons.Clear();
+        }
+        finally
+        {
+            _router.ReleaseMouseButtons();
+        }
     }
 
     private sealed class Pad(GCController controller, GCExtendedGamepad gamepad)

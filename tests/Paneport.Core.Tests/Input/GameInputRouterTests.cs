@@ -406,7 +406,7 @@ public sealed class GameInputRouterTests
     }
 
     [Fact]
-    public void ASinkThatThrowsLosesItsEventsAndNoAnnouncement()
+    public void AThrowingSinkLosesItsEventsButTheAnnouncementStillComes()
     {
         var sink = new ThrowingSink();
         var router = new GameInputRouter(sink, _time, _scheduler.Schedule) { IsActive = true };

@@ -9,6 +9,7 @@ internal enum DownloadStopReason
     None,
     PausedByUser,
     StoppedBySystem,
+    SignedOut,
     NoSpace,
     NoAccess,
     DamagedData,

@@ -30,6 +30,7 @@ internal sealed class InstallPlan
         int skippedLinks,
         int skippedUserFiles,
         long totalBytes,
+        long installedBytes,
         byte[] fingerprint,
         InstalledPlace[]?[]? installedPlaces)
     {
@@ -40,6 +41,7 @@ internal sealed class InstallPlan
         SkippedLinks = skippedLinks;
         SkippedUserFiles = skippedUserFiles;
         TotalBytes = totalBytes;
+        InstalledBytes = installedBytes;
         _fingerprint = fingerprint;
         _installedPlaces = installedPlaces;
     }
@@ -64,6 +66,10 @@ internal sealed class InstallPlan
 
     // The sizes of the plan's files added up.
     internal long TotalBytes { get; }
+
+    // The sizes of all files of the manifests added up, also those that the plan does not write:
+    // the size that the title takes on the disk once the plan is done.
+    internal long InstalledBytes { get; }
 
     // SHA-256 over everything that the writer depends on. A journal belongs to one fingerprint.
     internal ReadOnlyMemory<byte> Fingerprint => _fingerprint;
@@ -94,6 +100,17 @@ internal sealed class InstallPlan
         {
             file.Size = ToSize(file.Source.Size);
             file.Chunks = CheckLayout(file.Source, file.Size);
+        }
+
+        long installedBytes = 0;
+        foreach (var file in files)
+        {
+            if (file.Size > long.MaxValue - installedBytes)
+            {
+                throw new DownloadRefusedException(DownloadRefusal.TooLarge);
+            }
+
+            installedBytes += file.Size;
         }
 
         var skippedUserFiles = 0;
@@ -160,7 +177,7 @@ internal sealed class InstallPlan
         }
 
         var fingerprint = Fingerprint256(table.Folders, plannedFiles, chunks);
-        return new InstallPlan(plannedFiles, table.Folders, chunks, deletions, links, skippedUserFiles, total, fingerprint, installedPlaces);
+        return new InstallPlan(plannedFiles, table.Folders, chunks, deletions, links, skippedUserFiles, total, installedBytes, fingerprint, installedPlaces);
     }
 
     // Where the old manifests put the same chunk in installed files that still have their size.

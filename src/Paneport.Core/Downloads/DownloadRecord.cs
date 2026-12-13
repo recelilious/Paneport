@@ -38,6 +38,24 @@ internal sealed class DownloadRecord
 
     public DownloadPhase Phase { get; set; }
 
+    // A copy that no one else changes, so that it can be saved while the original goes on changing.
+    internal DownloadRecord Clone() => new()
+    {
+        Format = Format,
+        AppId = AppId,
+        Name = Name,
+        InstallFolder = InstallFolder,
+        BuildId = BuildId,
+        Language = Language,
+        Depots = [.. Depots.Select(static depot => new DownloadDepot { AppId = depot.AppId, DepotId = depot.DepotId, ManifestId = depot.ManifestId, Size = depot.Size })],
+        Kind = Kind,
+        StartedByUser = StartedByUser,
+        Order = Order,
+        State = State,
+        Reason = Reason,
+        Phase = Phase,
+    };
+
     internal byte[] ToBytes()
     {
         Format = CurrentFormat;

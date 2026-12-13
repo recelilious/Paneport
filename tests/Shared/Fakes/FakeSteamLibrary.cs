@@ -12,6 +12,7 @@ internal sealed class FakeSteamLibrary : ISteamLibrary
 {
     private readonly Lock _lock = new();
     private readonly List<string> _calls = [];
+    private readonly List<bool> _foreground = [];
     private SteamLibraryState _state = SteamLibraryState.Empty;
 
     public event EventHandler? Changed;
@@ -60,7 +61,11 @@ internal sealed class FakeSteamLibrary : ISteamLibrary
         Changed?.Invoke(this, EventArgs.Empty);
     }
 
-    public Task StartAsync(CancellationToken cancellationToken) => Record("start");
+    public Task StartAsync(CancellationToken cancellationToken)
+    {
+        OnStart?.Invoke();
+        return Record("start");
+    }
 
     public Task SyncAsync(CancellationToken cancellationToken) => Record("sync");
 
@@ -87,8 +92,11 @@ internal sealed class FakeSteamLibrary : ISteamLibrary
 
     public bool IsUpdatePending(uint appId) => State.Titles.Any(title => title.AppId == appId && title.IsUpdatePending);
 
+    // What HoldAsync does, or null where the pages never hold the downloads.
+    public Func<string, CancellationToken, Task<IAsyncDisposable>>? OnHold { get; set; }
+
     public Task<IAsyncDisposable> HoldAsync(string reason, CancellationToken cancellationToken) =>
-        throw new NotSupportedException("The pages never hold the downloads.");
+        OnHold?.Invoke(reason, cancellationToken) ?? throw new NotSupportedException("The pages never hold the downloads.");
 
     public void AddSignOutStep(Func<CancellationToken, Task> signOutStep)
     {
@@ -96,8 +104,36 @@ internal sealed class FakeSteamLibrary : ISteamLibrary
 
     public Task SignOutAsync(CancellationToken cancellationToken) => Record("sign out");
 
+    // What SetForeground does besides recording, and what StartAsync does, for the tests of the order.
+    public Action<bool>? OnForeground { get; set; }
+
+    public Action? OnStart { get; set; }
+
+    public Exception? ForegroundFailure { get; set; }
+
+    public IReadOnlyList<bool> ForegroundCalls
+    {
+        get
+        {
+            lock (_lock)
+            {
+                return [.. _foreground];
+            }
+        }
+    }
+
     public void SetForeground(bool isForeground)
     {
+        lock (_lock)
+        {
+            _foreground.Add(isForeground);
+        }
+
+        OnForeground?.Invoke(isForeground);
+        if (ForegroundFailure is { } failure)
+        {
+            throw failure;
+        }
     }
 
     private Task Record(string call)

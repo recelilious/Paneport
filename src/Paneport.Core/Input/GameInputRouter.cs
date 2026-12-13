@@ -1,0 +1,539 @@
+// SPDX-FileCopyrightText: 2026 recelilious and the Paneport contributors
+// SPDX-License-Identifier: MIT
+
+using Buttons = Paneport.Core.Input.MouseButton;
+
+namespace Paneport.Core.Input;
+
+/// <summary>
+/// The one place that decides what reaches the game (docs/design/input.md sections 7 and 8): it
+/// gives controllers their slots, lets the on-screen gamepad stand in for a missing one, holds the
+/// input back while the menu is open and lets go of everything that is held when it does. Used from
+/// the main thread only; the delayed action that the constructor takes must run on that thread too.
+/// </summary>
+public sealed class GameInputRouter : IGameInput
+{
+    private const int MaxBatch = 256;
+    private const double CountsPerNotch = 120;
+    private const double PositionMax = 65535;
+
+    private readonly IInputSink _sink;
+    private readonly Func<TimeSpan, Action, IDisposable> _runLater;
+    private readonly PlayerSlots _slots = new();
+    private readonly PadState?[] _controllers = new PadState?[PlayerSlots.Count];
+    private readonly PadState?[] _sent = new PadState?[PlayerSlots.Count];
+    private readonly PadButtons[] _ignored = new PadButtons[PlayerSlots.Count];
+    private readonly Source[] _sources = new Source[PlayerSlots.Count];
+    private readonly ChordWatch[] _chords = new ChordWatch[PlayerSlots.Count];
+    private readonly ChordWatch _onScreenChord;
+    private readonly HashSet<int> _heldKeys = [];
+    private readonly HashSet<Buttons> _heldButtons = [];
+    private readonly List<InputEvent> _pending = [];
+    private PadState _onScreen;
+    private bool _isActive;
+    private bool _isBlocked;
+    private bool _showsOnScreenGamepad = true;
+    private bool _menuPending;
+    private bool _screenChangedPending;
+    private double _moveX;
+    private double _moveY;
+    private double _wheelX;
+    private double _wheelY;
+
+    /// <summary>Creates the router.</summary>
+    /// <param name="sink">Where the events go.</param>
+    /// <param name="time">The clock of the menu chord.</param>
+    /// <param name="runLater">
+    /// Runs an action on the UI thread after a delay, so that the menu chord fires while no further
+    /// event arrives. Disposing what it returns cancels the action.
+    /// </param>
+    public GameInputRouter(IInputSink sink, TimeProvider time, Func<TimeSpan, Action, IDisposable> runLater)
+    {
+        ArgumentNullException.ThrowIfNull(sink);
+        ArgumentNullException.ThrowIfNull(time);
+        ArgumentNullException.ThrowIfNull(runLater);
+        _sink = sink;
+        _runLater = runLater;
+        for (var slot = 0; slot < _chords.Length; slot++)
+        {
+            _chords[slot] = new ChordWatch(new MenuChord(time));
+        }
+
+        _onScreenChord = new ChordWatch(new MenuChord(time));
+    }
+
+    /// <inheritdoc/>
+    public event EventHandler? MenuRequested;
+
+    /// <summary>Raised when <see cref="HasOnScreenGamepad"/> or <see cref="IsOnScreenGamepadVisible"/> changed.</summary>
+    public event EventHandler? OnScreenGamepadChanged;
+
+    private enum Source
+    {
+        None,
+        Controller,
+        OnScreen,
+    }
+
+    /// <summary>
+    /// Gets or sets whether a game shows. While it does not, nothing is submitted, and the game sees
+    /// no gamepad. When it turns true, the controllers that are present connect.
+    /// </summary>
+    public bool IsActive
+    {
+        get => _isActive;
+        set
+        {
+            if (value == _isActive)
+            {
+                return;
+            }
+
+            var before = Snapshot();
+            _isActive = value;
+            if (!value)
+            {
+                ReleaseHeld();
+            }
+
+            Apply(before);
+            Finish();
+        }
+    }
+
+    /// <inheritdoc/>
+    public bool IsBlocked
+    {
+        get => _isBlocked;
+        set
+        {
+            if (value == _isBlocked)
+            {
+                return;
+            }
+
+            _isBlocked = value;
+            if (value)
+            {
+                ReleaseHeld();
+            }
+
+            UpdateAll();
+            Finish();
+        }
+    }
+
+    /// <inheritdoc/>
+    public bool HasOnScreenGamepad => _isActive && _slots.Connected == 0;
+
+    /// <inheritdoc/>
+    /// <remarks>This is the user's wish; <see cref="IsOnScreenGamepadVisible"/> says what is shown now.</remarks>
+    public bool ShowsOnScreenGamepad
+    {
+        get => _showsOnScreenGamepad;
+        set
+        {
+            if (value == _showsOnScreenGamepad)
+            {
+                return;
+            }
+
+            var before = Snapshot();
+            _showsOnScreenGamepad = value;
+            Apply(before);
+            Finish();
+        }
+    }
+
+    /// <summary>
+    /// Gets whether the on-screen gamepad is shown now, and takes slot 0: a game shows, the user
+    /// wants it, and no controller is connected.
+    /// </summary>
+    public bool IsOnScreenGamepadVisible => HasOnScreenGamepad && _showsOnScreenGamepad;
+
+    private bool Passing => _isActive && !_isBlocked;
+
+    /// <summary>Takes a controller. A controller that already has a slot keeps it; a fifth one is ignored.</summary>
+    /// <param name="key">An object that stands for the controller.</param>
+    public void Connected(object key)
+    {
+        var before = Snapshot();
+        var slot = _slots.Connect(key);
+        if (slot < 0)
+        {
+            return;
+        }
+
+        _controllers[slot] ??= PadState.Neutral;
+        Apply(before);
+        Finish();
+    }
+
+    /// <summary>Takes a controller's new state. A controller that has no slot is ignored.</summary>
+    /// <param name="key">The controller.</param>
+    /// <param name="state">The state.</param>
+    public void Update(object key, PadState state)
+    {
+        var slot = _slots.SlotOf(key);
+        if (slot < 0)
+        {
+            return;
+        }
+
+        _controllers[slot] = state;
+        FeedChord(_chords[slot], state.Buttons);
+        UpdateSlot(slot);
+        Finish();
+    }
+
+    /// <summary>Frees a controller's slot. When it was the last controller, the on-screen gamepad may return.</summary>
+    /// <param name="key">The controller.</param>
+    public void Disconnected(object key)
+    {
+        var before = Snapshot();
+        var slot = _slots.Disconnect(key);
+        if (slot < 0)
+        {
+            return;
+        }
+
+        _controllers[slot] = null;
+        ResetChord(_chords[slot]);
+        Apply(before);
+        Finish();
+    }
+
+    /// <summary>Takes the state of the on-screen gamepad. It counts only while that gamepad is visible.</summary>
+    /// <param name="state">The state.</param>
+    public void UpdateOnScreen(PadState state)
+    {
+        if (!IsOnScreenGamepadVisible)
+        {
+            return;
+        }
+
+        _onScreen = state;
+        FeedChord(_onScreenChord, state.Buttons);
+        UpdateSlot(0);
+        Finish();
+    }
+
+    /// <summary>Takes a key. A key that is already down, or a release of one that is not, is dropped.</summary>
+    /// <param name="usage">The usage on the HID page 7, 1 to 65535.</param>
+    /// <param name="down">Whether it went down.</param>
+    public void Key(int usage, bool down)
+    {
+        if (!Passing || usage is < 1 or > ushort.MaxValue)
+        {
+            return;
+        }
+
+        if (down)
+        {
+            if (_heldKeys.Add(usage))
+            {
+                Emit(InputEvent.Key(usage, true));
+            }
+        }
+        else if (_heldKeys.Remove(usage))
+        {
+            Emit(InputEvent.Key(usage, false));
+        }
+
+        Finish();
+    }
+
+    /// <summary>Takes a motion of the mouse. What is less than one count is kept for the next call.</summary>
+    /// <param name="dx">The counts to the right.</param>
+    /// <param name="dy">The counts down.</param>
+    public void MouseMove(float dx, float dy)
+    {
+        if (!Passing || !float.IsFinite(dx) || !float.IsFinite(dy))
+        {
+            return;
+        }
+
+        _moveX += dx;
+        _moveY += dy;
+        var x = TakeWhole(ref _moveX);
+        var y = TakeWhole(ref _moveY);
+        if (x != 0 || y != 0)
+        {
+            Emit(InputEvent.MouseMove(x, y));
+        }
+
+        Finish();
+    }
+
+    /// <summary>Takes a mouse button.</summary>
+    /// <param name="button">The button.</param>
+    /// <param name="down">Whether it went down.</param>
+    public void MouseButton(Buttons button, bool down)
+    {
+        if (!Passing || button is < Buttons.Left or > Buttons.Extra2)
+        {
+            return;
+        }
+
+        if (down)
+        {
+            if (_heldButtons.Add(button))
+            {
+                Emit(InputEvent.MouseButton(button, true));
+            }
+        }
+        else if (_heldButtons.Remove(button))
+        {
+            Emit(InputEvent.MouseButton(button, false));
+        }
+
+        Finish();
+    }
+
+    /// <summary>Takes a turn of the wheel. What is less than 1/120 of a notch is kept for the next call.</summary>
+    /// <param name="x">Notches of the horizontal wheel, right positive.</param>
+    /// <param name="y">Notches of the wheel, away from the user positive.</param>
+    public void MouseWheel(float x, float y)
+    {
+        if (!Passing || !float.IsFinite(x) || !float.IsFinite(y))
+        {
+            return;
+        }
+
+        _wheelX += x * CountsPerNotch;
+        _wheelY += y * CountsPerNotch;
+        var wholeX = TakeWhole(ref _wheelX);
+        var wholeY = TakeWhole(ref _wheelY);
+        if (wholeX != 0 || wholeY != 0)
+        {
+            Emit(InputEvent.MouseWheel(wholeX, wholeY));
+        }
+
+        Finish();
+    }
+
+    /// <summary>Takes the position of the pointer across the game view.</summary>
+    /// <param name="x">From 0 at the left edge to 1 at the right edge; others are clamped.</param>
+    /// <param name="y">From 0 at the top edge to 1 at the bottom edge; others are clamped.</param>
+    public void MousePosition(float x, float y)
+    {
+        if (!Passing || !float.IsFinite(x) || !float.IsFinite(y))
+        {
+            return;
+        }
+
+        Emit(InputEvent.MousePosition(ToPosition(x), ToPosition(y)));
+        Finish();
+    }
+
+    /// <summary>
+    /// Lets go of everything that the game holds: the gamepads go neutral and stay connected, and
+    /// every key and button is released. A button that is still held counts again only after its
+    /// release; a stick or trigger counts with the next state.
+    /// </summary>
+    public void ReleaseAll()
+    {
+        ReleaseHeld();
+        for (var slot = 0; slot < PlayerSlots.Count; slot++)
+        {
+            if (SourceState(slot) is not { } state)
+            {
+                continue;
+            }
+
+            _ignored[slot] = state.Buttons;
+            if (_sent[slot] is { } sent && sent != PadState.Neutral)
+            {
+                _sent[slot] = PadState.Neutral;
+                Emit(InputEvent.Gamepad(slot, PadState.Neutral));
+            }
+        }
+
+        Finish();
+    }
+
+    private static int TakeWhole(ref double accumulated)
+    {
+        accumulated = Math.Clamp(accumulated, -1e6, 1e6);
+        var whole = (int)Math.Truncate(accumulated);
+        accumulated -= whole;
+        return whole;
+    }
+
+    private static int ToPosition(float value) =>
+        (int)Math.Round(Math.Clamp(value, 0f, 1f) * PositionMax, MidpointRounding.AwayFromZero);
+
+    private (bool Has, bool Visible) Snapshot() => (HasOnScreenGamepad, IsOnScreenGamepadVisible);
+
+    // Called after a change that can alter which source a slot has.
+    private void Apply((bool Has, bool Visible) before)
+    {
+        if (before.Visible && !IsOnScreenGamepadVisible)
+        {
+            _onScreen = PadState.Neutral;
+            ResetChord(_onScreenChord);
+        }
+
+        UpdateAll();
+        if (before != Snapshot())
+        {
+            _screenChangedPending = true;
+        }
+    }
+
+    private Source SourceOf(int slot)
+    {
+        if (_controllers[slot] is not null)
+        {
+            return Source.Controller;
+        }
+
+        return slot == 0 && IsOnScreenGamepadVisible ? Source.OnScreen : Source.None;
+    }
+
+    private PadState? SourceState(int slot) => SourceOf(slot) switch
+    {
+        Source.Controller => _controllers[slot],
+        Source.OnScreen => _onScreen,
+        _ => null,
+    };
+
+    private void UpdateAll()
+    {
+        for (var slot = 0; slot < PlayerSlots.Count; slot++)
+        {
+            UpdateSlot(slot);
+        }
+    }
+
+    // Brings what the game sees of one slot in line with its source. Buttons that were held while
+    // the input was held back, or when everything was released, stay out until they are let go.
+    private void UpdateSlot(int slot)
+    {
+        var kind = SourceOf(slot);
+        if (kind != _sources[slot])
+        {
+            _sources[slot] = kind;
+            _ignored[slot] = PadButtons.None;
+        }
+
+        PadState? target = null;
+        if (SourceState(slot) is { } source)
+        {
+            _ignored[slot] = _isActive && !_isBlocked ? _ignored[slot] & source.Buttons : source.Buttons;
+            if (_isActive)
+            {
+                target = _isBlocked ? PadState.Neutral : source with { Buttons = source.Buttons & ~_ignored[slot] };
+            }
+        }
+        else
+        {
+            _ignored[slot] = PadButtons.None;
+        }
+
+        if (target == _sent[slot])
+        {
+            return;
+        }
+
+        _sent[slot] = target;
+        Emit(target is { } state ? InputEvent.Gamepad(slot, state) : InputEvent.GamepadGone(slot));
+    }
+
+    private void ReleaseHeld()
+    {
+        foreach (var usage in _heldKeys)
+        {
+            Emit(InputEvent.Key(usage, false));
+        }
+
+        _heldKeys.Clear();
+        foreach (var button in _heldButtons)
+        {
+            Emit(InputEvent.MouseButton(button, false));
+        }
+
+        _heldButtons.Clear();
+        _moveX = 0;
+        _moveY = 0;
+        _wheelX = 0;
+        _wheelY = 0;
+    }
+
+    private void FeedChord(ChordWatch watch, PadButtons buttons)
+    {
+        watch.Buttons = buttons;
+        var view = (buttons & PadButtons.View) != 0;
+        var menu = (buttons & PadButtons.Menu) != 0;
+        if (!view || !menu)
+        {
+            watch.Timer?.Dispose();
+            watch.Timer = null;
+            watch.Chord.Update(view, menu);
+            watch.Fired &= view || menu;
+            return;
+        }
+
+        if (watch.Chord.Update(true, true))
+        {
+            watch.Fired = true;
+            _menuPending |= _isActive;
+        }
+        else if (!watch.Fired && watch.Timer is null)
+        {
+            // No further event may come while the buttons are held still, so a timer asks again.
+            watch.Timer = _runLater(MenuChord.Hold, () =>
+            {
+                watch.Timer = null;
+                FeedChord(watch, watch.Buttons);
+                Finish();
+            });
+        }
+    }
+
+    private static void ResetChord(ChordWatch watch)
+    {
+        watch.Timer?.Dispose();
+        watch.Timer = null;
+        watch.Buttons = PadButtons.None;
+        watch.Fired = false;
+        watch.Chord.Update(false, false);
+    }
+
+    private void Emit(InputEvent inputEvent) => _pending.Add(inputEvent);
+
+    // Sends what the call produced as one ordered stream, and only then tells listeners, so that a
+    // handler that reacts sees the game's input already delivered.
+    private void Finish()
+    {
+        for (var start = 0; start < _pending.Count; start += MaxBatch)
+        {
+            var count = Math.Min(MaxBatch, _pending.Count - start);
+            _sink.Submit(System.Runtime.InteropServices.CollectionsMarshal.AsSpan(_pending).Slice(start, count));
+        }
+
+        _pending.Clear();
+        if (_screenChangedPending)
+        {
+            _screenChangedPending = false;
+            OnScreenGamepadChanged?.Invoke(this, EventArgs.Empty);
+        }
+
+        if (_menuPending)
+        {
+            _menuPending = false;
+            MenuRequested?.Invoke(this, EventArgs.Empty);
+        }
+    }
+
+    private sealed class ChordWatch(MenuChord chord)
+    {
+        public MenuChord Chord { get; } = chord;
+
+        public PadButtons Buttons { get; set; }
+
+        public IDisposable? Timer { get; set; }
+
+        public bool Fired { get; set; }
+    }
+}

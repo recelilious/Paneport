@@ -124,7 +124,7 @@ It is one controller. It takes slot 0 when a game shows and no controller is con
 |---|---|---|---|
 | Left stick | 0.10, 0.66 | 0.30 | 0.42 |
 | D-pad | 0.30, 0.80 | 0.28 | 0.32 |
-| Right stick | 0.70, 0.80 | 0.30 | 0.36 |
+| Right stick | 0.69, 0.80 | 0.30 | 0.36 |
 | A | 0.88, 0.77 | 0.14 | 0.16 |
 | B | 0.955, 0.62 | 0.14 | 0.16 |
 | X | 0.805, 0.62 | 0.14 | 0.16 |
@@ -154,7 +154,7 @@ The strip above the triggers stays free for the HUD and the menu button.
 | Trackpad | The finger moves the pointer by its motion, 1.5 counts per point. A tap clicks. A tap followed by a drag holds the left button | A tap with two fingers | Two fingers moved up or down |
 | Off | Nothing | | |
 
-A tap is a touch of at most 0.25 s and 10 points. Positions are clamped to the game view. The default mode is direct, because launchers and dialogs need a click (recelilious decides, pending).
+A tap is a touch of at most 0.25 s and 10 points. A trackpad drag starts with a touch within 0.3 s of a tap. The wheel starts after two fingers moved 10 points and turns one notch for each 30 points; fingers that move down turn it away from the user, so the content follows them. A cancelled touch never clicks. Positions are clamped to the game view. The default mode is direct, because launchers and dialogs need a click (recelilious decides, pending).
 
 ## 10. The layout field of C-0008
 

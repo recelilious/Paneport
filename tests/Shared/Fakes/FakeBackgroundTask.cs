@@ -14,6 +14,7 @@ internal sealed class FakeBackgroundTask : IBackgroundDownloadTask
     private readonly List<BackgroundReport> _reports = [];
     private readonly List<bool> _finishes = [];
     private Action? _expired;
+    private object? _request;
     private TaskCompletionSource _changed = new(TaskCreationOptions.RunContinuationsAsynchronously);
 
     // Whether TryBegin says yes.
@@ -59,7 +60,21 @@ internal sealed class FakeBackgroundTask : IBackgroundDownloadTask
         }
     }
 
-    public bool TryBegin(string title, string subtitle, Action expired)
+    // Whether the system has started the accepted task, which it does at once unless a test says no.
+    public bool Starts { get; set; } = true;
+
+    public bool IsRunning
+    {
+        get
+        {
+            lock (_lock)
+            {
+                return Starts && _expired is not null;
+            }
+        }
+    }
+
+    public bool TryBegin(object request, string title, string subtitle, Action expired)
     {
         lock (_lock)
         {
@@ -71,6 +86,7 @@ internal sealed class FakeBackgroundTask : IBackgroundDownloadTask
             }
 
             _expired = expired;
+            _request = request;
         }
 
         if (ExpireInsideBegin)
@@ -90,10 +106,16 @@ internal sealed class FakeBackgroundTask : IBackgroundDownloadTask
         }
     }
 
-    public void Finish(bool succeeded)
+    // A finish of a request that is not the current one is not recorded: the task ignores it.
+    public void Finish(object request, bool succeeded)
     {
         lock (_lock)
         {
+            if (!ReferenceEquals(_request, request))
+            {
+                return;
+            }
+
             _finishes.Add(succeeded);
             Wake();
             _expired = null;

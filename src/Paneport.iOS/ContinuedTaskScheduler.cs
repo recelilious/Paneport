@@ -9,8 +9,9 @@ using Paneport.Core.Logging;
 namespace Paneport.IOS;
 
 // The scheduler of the downloads' background task over BGTaskScheduler (library-and-downloads.md
-// section 13). The identifier comes from the app's own Info.plist, because a sideloading tool may
-// change the bundle identifier and the permitted identifiers with it. It is registered once, at
+// section 13). The identifier is the installed app's bundle identifier and a name, because Apple wants
+// that prefix and a sideloading tool changes the bundle identifier. Info.plist permits it with a
+// wildcard; when it does not, the system is not asked at all. The identifier is registered once, at
 // launch before the launch ends, since a second registration ends the app. No member throws.
 internal sealed class ContinuedTaskScheduler(ILog log) : IContinuedTaskScheduler
 {
@@ -18,6 +19,10 @@ internal sealed class ContinuedTaskScheduler(ILog log) : IContinuedTaskScheduler
     private const string PermittedIdentifiersKey = "BGTaskSchedulerPermittedIdentifiers";
 
     private readonly Lock _lock = new();
+
+    // Held around the calls that submit and take back a request, so that taking an old one back never
+    // drops a newer one, which has the same identifier. The system's launch handler does not take it.
+    private readonly Lock _calls = new();
     private string? _identifier;
     private Action<IContinuedTask>? _started;
     private bool _registered;
@@ -34,8 +39,7 @@ internal sealed class ContinuedTaskScheduler(ILog log) : IContinuedTaskScheduler
         }
     }
 
-    // Registers the identifier of Info.plist's first permitted entry. Called once, from the
-    // composition root; a second call does nothing.
+    // Registers the identifier. Called once, from the composition root; a second call does nothing.
     public void Register()
     {
         lock (_lock)
@@ -50,10 +54,10 @@ internal sealed class ContinuedTaskScheduler(ILog log) : IContinuedTaskScheduler
 
         try
         {
-            var identifier = ReadIdentifier();
+            var identifier = BackgroundTaskIdentifier.ForApp(NSBundle.MainBundle.BundleIdentifier, ReadPermitted());
             if (identifier is null)
             {
-                log.Write(LogLevel.Warning, LogSource, "Info.plist names no identifier for the background task.");
+                log.Write(LogLevel.Warning, LogSource, "Info.plist does not permit the background task of the installed bundle identifier.");
                 return;
             }
 
@@ -77,6 +81,14 @@ internal sealed class ContinuedTaskScheduler(ILog log) : IContinuedTaskScheduler
 
     public bool Submit(string title, string subtitle, Action<IContinuedTask> started)
     {
+        lock (_calls)
+        {
+            return SubmitAlone(title, subtitle, started);
+        }
+    }
+
+    private bool SubmitAlone(string title, string subtitle, Action<IContinuedTask> started)
+    {
         string? identifier;
         lock (_lock)
         {
@@ -91,10 +103,11 @@ internal sealed class ContinuedTaskScheduler(ILog log) : IContinuedTaskScheduler
 
         try
         {
-            // Queue: the system starts the task when it can, instead of failing the request.
+            // Fail: a request that the system cannot run now is refused, so that an accepted one runs
+            // and the Downloads page says the truth at once. The next download asks again.
             using var request = new BGContinuedProcessingTaskRequest(identifier, title, subtitle)
             {
-                Strategy = BGContinuedProcessingTaskRequestSubmissionStrategy.Queue,
+                Strategy = BGContinuedProcessingTaskRequestSubmissionStrategy.Fail,
             };
 
             // iOS 27 adds a form with a completion handler, which reports more errors and later. The
@@ -126,27 +139,35 @@ internal sealed class ContinuedTaskScheduler(ILog log) : IContinuedTaskScheduler
         return false;
     }
 
-    public void Cancel()
+    public void Cancel(Action<IContinuedTask> started)
     {
-        string? identifier;
-        lock (_lock)
+        lock (_calls)
         {
-            identifier = _identifier;
-            _started = null;
-        }
+            string? identifier;
+            lock (_lock)
+            {
+                if (!ReferenceEquals(_started, started))
+                {
+                    return;
+                }
 
-        if (identifier is null)
-        {
-            return;
-        }
+                identifier = _identifier;
+                _started = null;
+            }
 
-        try
-        {
-            BGTaskScheduler.Shared.Cancel(identifier);
-        }
-        catch (Exception exception)
-        {
-            log.Write(LogLevel.Warning, LogSource, $"Taking the background task request back failed with {exception.GetType().Name}.");
+            if (identifier is null)
+            {
+                return;
+            }
+
+            try
+            {
+                BGTaskScheduler.Shared.Cancel(identifier);
+            }
+            catch (Exception exception)
+            {
+                log.Write(LogLevel.Warning, LogSource, $"Taking the background task request back failed with {exception.GetType().Name}.");
+            }
         }
     }
 
@@ -178,15 +199,20 @@ internal sealed class ContinuedTaskScheduler(ILog log) : IContinuedTaskScheduler
         }
     }
 
-    private static string? ReadIdentifier()
+    private static List<string> ReadPermitted()
     {
-        var entries = NSBundle.MainBundle.InfoDictionary?.ObjectForKey(new NSString(PermittedIdentifiersKey)) as NSArray;
-        if (entries is null || entries.Count == 0)
+        var permitted = new List<string>();
+        if (NSBundle.MainBundle.InfoDictionary?.ObjectForKey(new NSString(PermittedIdentifiersKey)) is NSArray entries)
         {
-            return null;
+            for (nuint index = 0; index < entries.Count; index++)
+            {
+                if (entries.GetItem<NSString>(index)?.ToString() is { Length: > 0 } entry)
+                {
+                    permitted.Add(entry);
+                }
+            }
         }
 
-        var first = entries.GetItem<NSString>(0)?.ToString();
-        return string.IsNullOrWhiteSpace(first) ? null : first;
+        return permitted;
     }
 }

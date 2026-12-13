@@ -10,6 +10,7 @@ namespace Paneport.Tests.Fakes;
 internal sealed class FakeContinuedTaskScheduler : IContinuedTaskScheduler
 {
     private Action<IContinuedTask>? _started;
+    private Action<IContinuedTask>? _waiting;
 
     public bool IsRegistered { get; set; } = true;
 
@@ -24,6 +25,9 @@ internal sealed class FakeContinuedTaskScheduler : IContinuedTaskScheduler
     public int Submits { get; private set; }
 
     public int Cancels { get; private set; }
+
+    // Called when a request is taken back, before the fake acts on it.
+    public Action? OnCancel { get; set; }
 
     public string? SubmittedTitle { get; private set; }
 
@@ -45,6 +49,7 @@ internal sealed class FakeContinuedTaskScheduler : IContinuedTaskScheduler
         }
 
         _started = started;
+        _waiting = started;
         if (StartAtOnce is { } task)
         {
             started(task);
@@ -53,9 +58,19 @@ internal sealed class FakeContinuedTaskScheduler : IContinuedTaskScheduler
         return true;
     }
 
-    public void Cancel() => Cancels++;
+    // As the adapter: only the request that still waits is taken back.
+    public void Cancel(Action<IContinuedTask> started)
+    {
+        OnCancel?.Invoke();
+        if (ReferenceEquals(_waiting, started))
+        {
+            Cancels++;
+            _waiting = null;
+        }
+    }
 
-    // Plays the system starting the task of the latest accepted request.
+    // Plays the system starting the task of the latest accepted request, also when it was taken back
+    // just before.
     public FakeContinuedTask Start()
     {
         var task = new FakeContinuedTask();

@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: MIT
 
 using Paneport.Core.Library;
+using Paneport.Core.Steam;
 using Paneport.Tests.Fakes;
 using Xunit;
 
@@ -66,6 +67,38 @@ public sealed class SteamAppLifecycleTests
 
         Assert.Equal(1, _returns);
         Assert.Equal([true, false, true], _library.ForegroundCalls);
+    }
+
+    [Fact]
+    public void AReturnWhileTheBackgroundTaskKeptTheSessionUpLeavesTheConnectionAlone()
+    {
+        var lifecycle = Make();
+        lifecycle.EnteredForeground();
+        lifecycle.EnteredBackground();
+        _library.KeptRunning = true;
+        _service.Status = SteamSessionStatus.Initial with { State = SteamSessionState.LoggedOn };
+
+        lifecycle.EnteredForeground();
+
+        Assert.Equal(0, _returns);
+        Assert.Equal([true, false, true], _library.ForegroundCalls);
+    }
+
+    [Theory]
+    [InlineData(false, SteamSessionState.LoggedOn)]
+    [InlineData(true, SteamSessionState.Reconnecting)]
+    [InlineData(true, SteamSessionState.Offline)]
+    public void AReturnAfterASuspensionOrWithoutASessionConnectsAgain(bool keptRunning, SteamSessionState state)
+    {
+        var lifecycle = Make();
+        lifecycle.EnteredForeground();
+        lifecycle.EnteredBackground();
+        _library.KeptRunning = keptRunning;
+        _service.Status = SteamSessionStatus.Initial with { State = state };
+
+        lifecycle.EnteredForeground();
+
+        Assert.Equal(1, _returns);
     }
 
     [Fact]

@@ -37,8 +37,21 @@ public sealed class ContinuedDownloadTask : IBackgroundDownloadTask
     }
 
     /// <inheritdoc />
-    public bool TryBegin(string title, string subtitle, Action expired)
+    public bool IsRunning
     {
+        get
+        {
+            lock (_lock)
+            {
+                return _current is { Task: not null, Done: false };
+            }
+        }
+    }
+
+    /// <inheritdoc />
+    public bool TryBegin(object request, string title, string subtitle, Action expired)
+    {
+        ArgumentNullException.ThrowIfNull(request);
         ArgumentNullException.ThrowIfNull(title);
         ArgumentNullException.ThrowIfNull(subtitle);
         ArgumentNullException.ThrowIfNull(expired);
@@ -47,7 +60,7 @@ public sealed class ContinuedDownloadTask : IBackgroundDownloadTask
             return false;
         }
 
-        Request request;
+        Request current;
         lock (_lock)
         {
             if (_current is not null)
@@ -55,14 +68,15 @@ public sealed class ContinuedDownloadTask : IBackgroundDownloadTask
                 return false;
             }
 
-            request = new Request(expired) { Title = title, Subtitle = subtitle };
-            _current = request;
+            current = new Request(request, expired) { Title = title, Subtitle = subtitle };
+            current.Started = task => OnStarted(current, task);
+            _current = current;
         }
 
         var accepted = false;
         try
         {
-            accepted = _scheduler.Submit(title, subtitle, task => OnStarted(request, task));
+            accepted = _scheduler.Submit(title, subtitle, current.Started);
         }
         catch (Exception exception)
         {
@@ -73,19 +87,19 @@ public sealed class ContinuedDownloadTask : IBackgroundDownloadTask
         var deliverExpiry = false;
         lock (_lock)
         {
-            request.Returned = true;
+            current.Returned = true;
             if (!accepted)
             {
-                request.Done = true;
-                stray = request.Task;
-                if (ReferenceEquals(_current, request))
+                current.Done = true;
+                stray = current.Task;
+                if (ReferenceEquals(_current, current))
                 {
                     _current = null;
                 }
             }
             else
             {
-                deliverExpiry = request.ExpiryPending && !request.Done;
+                deliverExpiry = current.ExpiryPending && !current.Done;
             }
         }
 
@@ -98,7 +112,7 @@ public sealed class ContinuedDownloadTask : IBackgroundDownloadTask
         if (deliverExpiry)
         {
             // An expiry that came during the call is told after it, and never on the caller's stack.
-            _ = Task.Run(() => Expire(request));
+            _ = Task.Run(() => Expire(current));
         }
 
         return true;
@@ -135,23 +149,25 @@ public sealed class ContinuedDownloadTask : IBackgroundDownloadTask
     }
 
     /// <inheritdoc />
-    public void Finish(bool succeeded)
+    public void Finish(object request, bool succeeded)
     {
-        Request? request;
+        ArgumentNullException.ThrowIfNull(request);
+        Request? current;
         lock (_lock)
         {
-            request = _current;
-            if (request is null)
+            // A request that ended by itself is not current any more; a newer one may be.
+            current = _current;
+            if (current is null || !ReferenceEquals(current.Key, request))
             {
                 return;
             }
 
             _current = null;
-            request.Done = true;
+            current.Done = true;
         }
 
-        request.Timer?.Dispose();
-        if (request.Task is { } task)
+        current.Timer?.Dispose();
+        if (current.Task is { } task)
         {
             Complete(task, succeeded);
         }
@@ -159,7 +175,7 @@ public sealed class ContinuedDownloadTask : IBackgroundDownloadTask
         {
             try
             {
-                _scheduler.Cancel();
+                _scheduler.Cancel(current.Started);
             }
             catch (Exception exception)
             {
@@ -334,9 +350,14 @@ public sealed class ContinuedDownloadTask : IBackgroundDownloadTask
         _log.Write(LogLevel.Warning, nameof(ContinuedDownloadTask), $"{what} failed with {exception.GetType().Name}.");
 
     // One request of TryBegin and what became of it. Every field is guarded by the lock.
-    private sealed class Request(Action expired)
+    private sealed class Request(object key, Action expired)
     {
+        public object Key { get; } = key;
+
         public Action ExpiredCallback { get; } = expired;
+
+        // What the scheduler was given, which names the request there too.
+        public Action<IContinuedTask> Started { get; set; } = static _ => { };
 
         public IContinuedTask? Task { get; set; }
 

@@ -23,6 +23,10 @@ public interface IContinuedTaskScheduler
     /// <returns>False when the system refuses the request.</returns>
     bool Submit(string title, string subtitle, Action<IContinuedTask> started);
 
-    /// <summary>Takes a request back that the system has not started.</summary>
-    void Cancel();
+    /// <summary>
+    /// Takes a request back that the system has not started. It does nothing when a newer request
+    /// took its place or the system started its task.
+    /// </summary>
+    /// <param name="started">The callback that <see cref="Submit"/> was given, which names the request.</param>
+    void Cancel(Action<IContinuedTask> started);
 }

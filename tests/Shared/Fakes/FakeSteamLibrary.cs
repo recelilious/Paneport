@@ -104,6 +104,8 @@ internal sealed class FakeSteamLibrary : ISteamLibrary
 
     public Task SignOutAsync(CancellationToken cancellationToken) => Record("sign out");
 
+    public bool KeptRunning { get; set; }
+
     // What SetForeground does besides recording, and what StartAsync does, for the tests of the order.
     public Action<bool>? OnForeground { get; set; }
 

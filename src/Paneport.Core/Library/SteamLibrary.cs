@@ -160,6 +160,9 @@ public sealed partial class SteamLibrary : ISteamLibrary, IAsyncDisposable
     }
 
     /// <inheritdoc />
+    public bool KeptRunning => _background.KeptRunning;
+
+    /// <inheritdoc />
     public async Task<IAsyncDisposable> HoldAsync(string reason, CancellationToken cancellationToken)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(reason);

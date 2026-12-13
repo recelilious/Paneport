@@ -12,9 +12,16 @@ namespace Paneport.Core.Downloads;
 public interface IBackgroundDownloadTask
 {
     /// <summary>
+    /// Gets whether the system has started the task and it has not ended. While it does, the system
+    /// does not suspend the app.
+    /// </summary>
+    bool IsRunning { get; }
+
+    /// <summary>
     /// Asks the system for the task. The system may start it at once, later or never; the
     /// implementation keeps the latest progress for that moment.
     /// </summary>
+    /// <param name="request">What names this request in <see cref="Finish"/>; a new object for each call.</param>
     /// <param name="title">What is downloaded, for the Live Activity.</param>
     /// <param name="subtitle">How far it is, for the Live Activity.</param>
     /// <param name="expired">
@@ -22,7 +29,7 @@ public interface IBackgroundDownloadTask
     /// caller stops all work within two seconds and then calls <see cref="Finish"/>.
     /// </param>
     /// <returns>False when the system refuses, so that downloads run only while the app is open.</returns>
-    bool TryBegin(string title, string subtitle, Action expired);
+    bool TryBegin(object request, string title, string subtitle, Action expired);
 
     /// <summary>Tells the system how far the downloads are. Without a task it does nothing.</summary>
     /// <param name="completed">The bytes that are written.</param>
@@ -31,7 +38,11 @@ public interface IBackgroundDownloadTask
     /// <param name="subtitle">How far it is.</param>
     void Report(long completed, long total, string title, string subtitle);
 
-    /// <summary>Ends the task, or takes the request back. Without a task it does nothing.</summary>
+    /// <summary>
+    /// Ends the task of a request, or takes the request back. It does nothing when that request has
+    /// ended, so a late answer to an expiration never ends the task of a newer one.
+    /// </summary>
+    /// <param name="request">The request that <see cref="TryBegin"/> was given.</param>
     /// <param name="succeeded">Whether every download finished.</param>
-    void Finish(bool succeeded);
+    void Finish(object request, bool succeeded);
 }

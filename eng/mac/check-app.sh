@@ -7,7 +7,7 @@
 #   eng/mac/check-app.sh <app> <main|test>
 #
 # - Info.plist: the bundle identifier of D3, the flavor's display name, iOS 26.0, the scene
-#   delegate, every key of C-0009 section 4 with its value, and the identifier of the background
+#   delegate, every key of C-0009 section 4 with its value, and the entry that permits the background
 #   download task (M7.1), which both flavors share.
 # - The executable: arm64 code only, linked against @rpath/paneport_host.framework/paneport_host
 #   with @executable_path/Frameworks among its run paths, and exporting Mono's
@@ -80,9 +80,11 @@ for key in LSSupportsGameMode GCSupportsGameMode CADisableMinimumFrameDurationOn
     LSSupportsOpeningDocumentsInPlace; do
     expect "$plist" "$key" true
 done
-# The background download task's identifier (library-and-downloads.md section 13), the same in both flavors
-# because they share the bundle identifier.
-expect "$plist" BGTaskSchedulerPermittedIdentifiers.0 "$bundle_id.download"
+# The background download task (library-and-downloads.md section 13). Its identifier is the bundle
+# identifier of the installed app and .download, and sideloading tools append to the bundle identifier,
+# so the only entry is the wildcard that covers both. Both flavors share it with the bundle identifier.
+expect "$plist" BGTaskSchedulerPermittedIdentifiers.0 "$bundle_id.*"
+expect "$plist" BGTaskSchedulerPermittedIdentifiers.1 "(none)"
 short_version=$(value "$plist" CFBundleShortVersionString)
 build_number=$(value "$plist" CFBundleVersion)
 echo "Version: $short_version ($build_number)"

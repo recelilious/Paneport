@@ -14,6 +14,7 @@ public sealed class ContinuedDownloadTaskTests
     private readonly ManualClock _clock = new();
     private readonly RecordingLog _log = new();
     private readonly ContinuedDownloadTask _task;
+    private readonly object _request = new();
 
     public ContinuedDownloadTaskTests() => _task = new ContinuedDownloadTask(_scheduler, _clock, _log);
 
@@ -24,7 +25,7 @@ public sealed class ContinuedDownloadTaskTests
     {
         _scheduler.IsRegistered = false;
 
-        Assert.False(_task.TryBegin("Lantern Test App", "0%", () => { }));
+        Assert.False(_task.TryBegin(_request, "Lantern Test App", "0%", () => { }));
         Assert.Equal(0, _scheduler.Submits);
     }
 
@@ -32,22 +33,22 @@ public sealed class ContinuedDownloadTaskTests
     public void ARequestFailsWhenTheSystemRefusesOrThrows()
     {
         _scheduler.Accepts = false;
-        Assert.False(_task.TryBegin("Lantern Test App", "0%", () => { }));
+        Assert.False(_task.TryBegin(_request, "Lantern Test App", "0%", () => { }));
 
         _scheduler.Accepts = true;
         _scheduler.Throws = true;
-        Assert.False(_task.TryBegin("Lantern Test App", "0%", () => { }));
+        Assert.False(_task.TryBegin(_request, "Lantern Test App", "0%", () => { }));
         Assert.Contains(_log.Lines, line => line.Message.Contains("InvalidOperationException", StringComparison.Ordinal));
 
         // The failed requests left nothing behind.
         _scheduler.Throws = false;
-        Assert.True(_task.TryBegin("Lantern Test App", "0%", () => { }));
+        Assert.True(_task.TryBegin(_request, "Lantern Test App", "0%", () => { }));
     }
 
     [Fact]
     public void TheLatestProgressAndTextsGoToTheTaskWhenTheSystemStartsIt()
     {
-        Assert.True(_task.TryBegin("Lantern Test App", "0%", () => { }));
+        Assert.True(_task.TryBegin(_request, "Lantern Test App", "0%", () => { }));
         _task.Report(10, 100, "Lantern Test App", "10%");
         _task.Report(50, 100, "Lantern Test App", "50%");
 
@@ -64,7 +65,7 @@ public sealed class ContinuedDownloadTaskTests
         var system = new FakeContinuedTask();
         _scheduler.StartAtOnce = system;
 
-        Assert.True(_task.TryBegin("Lantern Test App", "0%", () => { }));
+        Assert.True(_task.TryBegin(_request, "Lantern Test App", "0%", () => { }));
 
         Assert.Equal([("Lantern Test App", "0%")], system.Texts);
         Assert.Equal([(0L, 1L)], system.Progress);
@@ -73,7 +74,7 @@ public sealed class ContinuedDownloadTaskTests
     [Fact]
     public void AnUnknownTotalIsReportedAsZeroOfOne()
     {
-        Assert.True(_task.TryBegin("Lantern Test App", "0%", () => { }));
+        Assert.True(_task.TryBegin(_request, "Lantern Test App", "0%", () => { }));
         var system = _scheduler.Start();
 
         _task.Report(500, 0, "Lantern Test App", "0%");
@@ -85,7 +86,7 @@ public sealed class ContinuedDownloadTaskTests
     [Fact]
     public void ProgressAfterTheStartGoesOnToTheTask()
     {
-        Assert.True(_task.TryBegin("Lantern Test App", "0%", () => { }));
+        Assert.True(_task.TryBegin(_request, "Lantern Test App", "0%", () => { }));
         var system = _scheduler.Start();
 
         _task.Report(30, 60, "Lantern Test App", "50%");
@@ -97,9 +98,9 @@ public sealed class ContinuedDownloadTaskTests
     [Fact]
     public void FinishBeforeTheStartTakesTheRequestBack()
     {
-        Assert.True(_task.TryBegin("Lantern Test App", "0%", () => { }));
+        Assert.True(_task.TryBegin(_request, "Lantern Test App", "0%", () => { }));
 
-        _task.Finish(succeeded: true);
+        _task.Finish(_request, succeeded: true);
 
         Assert.Equal(1, _scheduler.Cancels);
     }
@@ -107,8 +108,8 @@ public sealed class ContinuedDownloadTaskTests
     [Fact]
     public void ATaskThatTheSystemHandsOverAfterFinishIsCompletedAtOnceWithFailure()
     {
-        Assert.True(_task.TryBegin("Lantern Test App", "0%", () => { }));
-        _task.Finish(succeeded: true);
+        Assert.True(_task.TryBegin(_request, "Lantern Test App", "0%", () => { }));
+        _task.Finish(_request, succeeded: true);
 
         var system = _scheduler.Start();
 
@@ -119,11 +120,11 @@ public sealed class ContinuedDownloadTaskTests
     [Fact]
     public void FinishAfterTheStartCompletesTheTaskExactlyOnce()
     {
-        Assert.True(_task.TryBegin("Lantern Test App", "0%", () => { }));
+        Assert.True(_task.TryBegin(_request, "Lantern Test App", "0%", () => { }));
         var system = _scheduler.Start();
 
-        _task.Finish(succeeded: true);
-        _task.Finish(succeeded: false);
+        _task.Finish(_request, succeeded: true);
+        _task.Finish(_request, succeeded: false);
 
         Assert.Equal([true], system.Completions);
         Assert.Equal(0, _scheduler.Cancels);
@@ -132,9 +133,9 @@ public sealed class ContinuedDownloadTaskTests
     [Fact]
     public void ReportAfterFinishDoesNothing()
     {
-        Assert.True(_task.TryBegin("Lantern Test App", "0%", () => { }));
+        Assert.True(_task.TryBegin(_request, "Lantern Test App", "0%", () => { }));
         var system = _scheduler.Start();
-        _task.Finish(succeeded: true);
+        _task.Finish(_request, succeeded: true);
         var before = system.Progress.Count;
 
         _task.Report(10, 20, "Lantern Test App", "50%");
@@ -145,11 +146,11 @@ public sealed class ContinuedDownloadTaskTests
     [Fact]
     public void ASecondRequestAfterFinishWorks()
     {
-        Assert.True(_task.TryBegin("Lantern Test App", "0%", () => { }));
+        Assert.True(_task.TryBegin(_request, "Lantern Test App", "0%", () => { }));
         var first = _scheduler.Start();
-        _task.Finish(succeeded: true);
+        _task.Finish(_request, succeeded: true);
 
-        Assert.True(_task.TryBegin("Lantern Test App", "0%", () => { }));
+        Assert.True(_task.TryBegin(_request, "Lantern Test App", "0%", () => { }));
         var second = _scheduler.Start();
         _task.Report(1, 2, "Lantern Test App", "50%");
 
@@ -161,9 +162,9 @@ public sealed class ContinuedDownloadTaskTests
     [Fact]
     public void ARequestWhileAnotherIsOpenIsRefused()
     {
-        Assert.True(_task.TryBegin("Lantern Test App", "0%", () => { }));
+        Assert.True(_task.TryBegin(_request, "Lantern Test App", "0%", () => { }));
 
-        Assert.False(_task.TryBegin("Another Lantern", "0%", () => { }));
+        Assert.False(_task.TryBegin(_request, "Another Lantern", "0%", () => { }));
         Assert.Equal(1, _scheduler.Submits);
     }
 
@@ -171,7 +172,7 @@ public sealed class ContinuedDownloadTaskTests
     public void ExpirationCallsTheCallerOnce()
     {
         var expired = 0;
-        Assert.True(_task.TryBegin("Lantern Test App", "0%", () => expired++));
+        Assert.True(_task.TryBegin(_request, "Lantern Test App", "0%", () => expired++));
         var system = _scheduler.Start();
 
         system.ExpirationHandler!();
@@ -183,7 +184,7 @@ public sealed class ContinuedDownloadTaskTests
     [Fact]
     public void ATaskThatTheCallerDoesNotFinishEndsByItselfAfterTwoSeconds()
     {
-        Assert.True(_task.TryBegin("Lantern Test App", "0%", () => { }));
+        Assert.True(_task.TryBegin(_request, "Lantern Test App", "0%", () => { }));
         var system = _scheduler.Start();
         system.ExpirationHandler!();
 
@@ -194,18 +195,70 @@ public sealed class ContinuedDownloadTaskTests
         Assert.Equal([false], system.Completions);
 
         // A late Finish finds nothing to complete.
-        _task.Finish(succeeded: true);
+        _task.Finish(_request, succeeded: true);
         Assert.Equal([false], system.Completions);
+    }
+
+    // B4: the answer to an old expiry comes after the two seconds, when a newer request is open.
+    [Fact]
+    public void ALateFinishOfAnEndedRequestLeavesANewerOneAlone()
+    {
+        Assert.True(_task.TryBegin(_request, "Lantern Test App", "0%", () => { }));
+        _scheduler.Start().ExpirationHandler!();
+        _clock.Advance(TimeSpan.FromSeconds(2));
+        var newer = new object();
+        Assert.True(_task.TryBegin(newer, "Lantern Test App", "0%", () => { }));
+        var system = _scheduler.Start();
+
+        _task.Finish(_request, succeeded: false);
+
+        Assert.Empty(system.Completions);
+        Assert.True(_task.IsRunning);
+        _task.Finish(newer, succeeded: true);
+        Assert.Equal([true], system.Completions);
+        Assert.False(_task.IsRunning);
+    }
+
+    // A7: between the end of a request and its way back to the system, a newer one is submitted.
+    [Fact]
+    public void TakingARequestBackNeverDropsANewerOne()
+    {
+        Assert.True(_task.TryBegin(_request, "Lantern Test App", "0%", () => { }));
+        var newer = new object();
+        _scheduler.OnCancel = () =>
+        {
+            _scheduler.OnCancel = null;
+            Assert.True(_task.TryBegin(newer, "Second Test App", "0%", () => { }));
+        };
+
+        _task.Finish(_request, succeeded: false);
+
+        Assert.Equal(0, _scheduler.Cancels);
+        var system = _scheduler.Start();
+        Assert.True(_task.IsRunning);
+        Assert.Empty(system.Completions);
+    }
+
+    [Fact]
+    public void ARequestRunsOnlyOnceTheSystemHasStartedIt()
+    {
+        Assert.False(_task.IsRunning);
+        Assert.True(_task.TryBegin(_request, "Lantern Test App", "0%", () => { }));
+        Assert.False(_task.IsRunning);
+
+        _scheduler.Start();
+
+        Assert.True(_task.IsRunning);
     }
 
     [Fact]
     public void FinishWithinTwoSecondsOfAnExpirationCompletesOnlyOnce()
     {
-        Assert.True(_task.TryBegin("Lantern Test App", "0%", () => { }));
+        Assert.True(_task.TryBegin(_request, "Lantern Test App", "0%", () => { }));
         var system = _scheduler.Start();
         system.ExpirationHandler!();
 
-        _task.Finish(succeeded: false);
+        _task.Finish(_request, succeeded: false);
         _clock.Advance(TimeSpan.FromSeconds(5));
 
         Assert.Equal([false], system.Completions);
@@ -221,7 +274,7 @@ public sealed class ContinuedDownloadTaskTests
         var calls = 0;
         scheduler.CallsSoFar = () => Volatile.Read(ref calls);
 
-        var accepted = task.TryBegin("Lantern Test App", "0%", () =>
+        var accepted = task.TryBegin(_request, "Lantern Test App", "0%", () =>
         {
             Interlocked.Increment(ref calls);
             delivered.TrySetResult();
@@ -255,7 +308,7 @@ public sealed class ContinuedDownloadTaskTests
             return true;
         }
 
-        public void Cancel()
+        public void Cancel(Action<IContinuedTask> started)
         {
         }
     }

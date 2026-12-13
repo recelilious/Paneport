@@ -43,10 +43,11 @@ SPDX-License-Identifier: MIT
   <!--
   The keys of C-0009 section 4: a game, Apple's Game Mode opt-ins for iOS 18.6 and later and for
   18.0 to 18.5, 120 Hz presentation on ProMotion iPhones, and file sharing through the Files app,
-  which shows Documents/ with its Import folder. BGTaskSchedulerPermittedIdentifiers names the
-  background download task of M7.1 (library-and-downloads.md section 13). The identifier is
-  the bundle identifier of D3 and a name, and the device test flavor shares that bundle identifier
-  (D12), so both flavors take this one entry from this file. eng/mac/check-app.sh checks it.
+  which shows Documents/ with its Import folder. BGTaskSchedulerPermittedIdentifiers permits the
+  background download task of M7.1 (library-and-downloads.md section 13). The task's identifier is
+  the bundle identifier of the installed app and ".download". A sideloading tool appends to the
+  bundle identifier of D3, so the entry is that one with a wildcard, which covers both. The device
+  test flavor shares the bundle identifier (D12) and this file. eng/mac/check-app.sh checks it.
   -->
   <key>LSApplicationCategoryType</key>
   <string>public.app-category.games</string>
@@ -62,7 +63,7 @@ SPDX-License-Identifier: MIT
   <true/>
   <key>BGTaskSchedulerPermittedIdentifiers</key>
   <array>
-    <string>io.github.recelilious.paneport.download</string>
+    <string>io.github.recelilious.paneport.*</string>
   </array>
 </dict>
 </plist>

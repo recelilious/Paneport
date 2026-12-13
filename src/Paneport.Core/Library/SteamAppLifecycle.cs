@@ -74,14 +74,22 @@ public sealed class SteamAppLifecycle
 
     /// <summary>
     /// The app entered the foreground. The first call is the scene's connection at launch, which is
-    /// no return from the background, so only the library hears it.
+    /// no return from the background, so only the library hears it. The service hears nothing either
+    /// when the downloads' background task kept the app running and the session is logged on: its
+    /// connection is alive, and ending it would stop the downloads and read the library again.
     /// </summary>
     public void EnteredForeground()
     {
         var returned = _foregroundSeen;
         _foregroundSeen = true;
+
+        // Read before the library hears of the foreground, where the task may end at any moment.
+        var connected = false;
+        Guard(
+            "Asking the library about the background",
+            () => connected = _library is { KeptRunning: true } && _service.Status.State == SteamSessionState.LoggedOn);
         Guard("Telling the library about the foreground", () => _library?.SetForeground(true));
-        if (returned)
+        if (returned && !connected)
         {
             Guard("Telling the service about the return", _foregroundReturned);
         }

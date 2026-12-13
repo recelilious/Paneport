@@ -10,7 +10,9 @@ namespace Paneport.Core.Downloads;
 // Drives the system's background task (section 13). When a download that the user started becomes
 // active while the app is in the foreground and no task exists, or the app comes to the foreground
 // while such a download runs without a task, it asks for one; the task then
-// covers all downloads of the user that follow and ends when none is left to run. Progress goes to
+// covers all downloads of the user that follow and ends when none is left to run, also while the
+// queue is held: a game that holds it counts on iOS suspending the app in the background, which an
+// open task prevents. Progress goes to
 // the system at most once a second. When the system ends the task, the active download is paused,
 // nothing starts until the app is in the foreground again, and the task is finished within two
 // seconds, whatever a fetch does. An expiry in the foreground pauses the active download only: the
@@ -35,6 +37,8 @@ internal sealed class BackgroundContinuation : IAsyncDisposable
     private bool _active;
     private bool _asking;
     private bool _heldBack;
+    private bool _keptRunning;
+    private object _request = new();
     private long _doneWritten;
     private long _doneTotal;
     private long _completed;
@@ -62,6 +66,19 @@ internal sealed class BackgroundContinuation : IAsyncDisposable
     // Whether downloads go on after the user leaves the app: null until the system was asked.
     internal bool? RunsInBackground { get; private set; }
 
+    // Whether the task has run without a break since the app last entered the background, so that iOS
+    // did not suspend the app and its connections meanwhile.
+    internal bool KeptRunning
+    {
+        get
+        {
+            lock (_lock)
+            {
+                return _keptRunning;
+            }
+        }
+    }
+
     // True while the calling thread holds the lock that orders the snapshots; for the tests.
     internal bool HoldsLock => _lock.IsHeldByCurrentThread;
 
@@ -73,6 +90,10 @@ internal sealed class BackgroundContinuation : IAsyncDisposable
             if (isForeground)
             {
                 _heldBack = false;
+            }
+            else
+            {
+                _keptRunning = _active && !_asking && _task is { IsRunning: true };
             }
         }
 
@@ -86,12 +107,14 @@ internal sealed class BackgroundContinuation : IAsyncDisposable
     // A download became the active one. Only one that the user started asks for the task.
     internal void OnActive(uint appId, bool startedByUser)
     {
-        if (_task is null || !startedByUser)
+        // A commit can still run while the queue is held, but nothing follows it.
+        if (_task is null || !startedByUser || _queue.HoldReason is not null)
         {
             return;
         }
 
         // The worker and the foreground event can come at once; only one of them asks.
+        var request = new object();
         lock (_lock)
         {
             if (!_foreground || _active || _asking || _heldBack)
@@ -103,13 +126,14 @@ internal sealed class BackgroundContinuation : IAsyncDisposable
             // nothing is reported before TryBegin has answered.
             _asking = true;
             _active = true;
+            _request = request;
         }
 
         var name = _queue.ViewOf(appId)?.Name ?? string.Empty;
         bool accepted;
         try
         {
-            accepted = _task.TryBegin(name, "0%", OnExpired);
+            accepted = _task.TryBegin(request, name, "0%", () => OnExpired(request));
         }
         catch
         {
@@ -160,8 +184,10 @@ internal sealed class BackgroundContinuation : IAsyncDisposable
         }
 
         bool? finish = null;
+        object request;
         lock (_lock)
         {
+            request = _request;
             if (!_active || _asking)
             {
                 return;
@@ -171,16 +197,17 @@ internal sealed class BackgroundContinuation : IAsyncDisposable
             // taken. The queue never calls this class with its own lock held, so the order of the
             // two locks is always this one first.
             var views = _snapshot();
-            finish = Follow(views);
+            finish = Follow(views, _queue.HoldReason is not null);
             if (finish is not null)
             {
                 _active = false;
+                _keptRunning = false;
             }
         }
 
         if (finish is { } succeeded)
         {
-            FinishQuietly(succeeded);
+            FinishQuietly(request, succeeded);
         }
         else
         {
@@ -201,26 +228,29 @@ internal sealed class BackgroundContinuation : IAsyncDisposable
     {
         _throttle.Dispose();
         await _expiry.ConfigureAwait(false);
-        var finish = false;
+        bool finish;
+        object request;
         lock (_lock)
         {
             finish = _active;
+            request = _request;
             _active = false;
+            _keptRunning = false;
         }
 
         if (finish)
         {
-            FinishQuietly(false);
+            FinishQuietly(request, false);
         }
     }
 
     // Tells the system that the task has ended. A failure of the platform is logged by type and goes
     // no further: it must not stop an expiry or a dispose half way.
-    private void FinishQuietly(bool succeeded)
+    private void FinishQuietly(object request, bool succeeded)
     {
         try
         {
-            _task?.Finish(succeeded);
+            _task?.Finish(request, succeeded);
         }
         catch (Exception exception)
         {
@@ -230,8 +260,8 @@ internal sealed class BackgroundContinuation : IAsyncDisposable
 
     // Must be called with the lock held. Updates what the task covers and the text to report;
     // returns whether the task ends, and how: true when the last downloads finished, false when
-    // the ones that are left wait for the user.
-    private bool? Follow(IReadOnlyList<EntryView> views)
+    // the ones that are left wait for the user, or for whoever holds the queue.
+    private bool? Follow(IReadOnlyList<EntryView> views, bool isHeld)
     {
         var present = new HashSet<uint>();
         foreach (var view in views.Where(static v => v.StartedByUser))
@@ -260,7 +290,10 @@ internal sealed class BackgroundContinuation : IAsyncDisposable
             : string.Create(CultureInfo.InvariantCulture, $"{percent}%");
         _completed = written;
         _all = total;
-        return running.Count == 0 ? _tracked.Count == 0 : null;
+
+        // While the queue is held only a commit that has begun goes on; the waiting ones do not count.
+        var goesOn = isHeld ? running.Exists(static v => v.Status == EntryStatus.Active) : running.Count > 0;
+        return goesOn ? null : _tracked.Count == 0;
     }
 
     private void Report()
@@ -284,7 +317,7 @@ internal sealed class BackgroundContinuation : IAsyncDisposable
 
     // Pauses the active download and ends the task, whatever goes wrong on the way: the end of the
     // task is the one thing that must happen.
-    private async Task ExpireAsync()
+    private async Task ExpireAsync(object request)
     {
         try
         {
@@ -296,22 +329,23 @@ internal sealed class BackgroundContinuation : IAsyncDisposable
         }
         finally
         {
-            FinishQuietly(false);
+            FinishQuietly(request, false);
         }
     }
 
-    private void OnExpired()
+    private void OnExpired(object request)
     {
         lock (_lock)
         {
-            if (!_active)
+            if (!_active || !ReferenceEquals(_request, request))
             {
                 return;
             }
 
             _active = false;
+            _keptRunning = false;
             _heldBack = _foreground;
-            _expiry = Task.Run(ExpireAsync);
+            _expiry = Task.Run(() => ExpireAsync(request));
         }
     }
 }

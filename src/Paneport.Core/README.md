@@ -28,6 +28,7 @@ The domain model, the view models, the settings, the compatibility database read
 | `Jit/` | The request with which the app asks StikDebug for JIT: the URL that names StikDebug's built-in script with the app's bundle identifier and process identifier (C-0006 section 3 step 2); the JIT state, failure and status that mirror the host's; the URL opener interface; `JitFlow`, which opens StikDebug, follows the state and asks for the pool; and the list of verified iOS builds with its strict reader |
 | `Sessions/` | The launch's one Windows session: what the console needs of it (S4.0.2); and for games (M6.5) the launch flow, the session configuration, the refusal rule, the monitor, the session records with their redacted export, and the services that a head provides ([session-flow.md](../../docs/design/session-flow.md)) |
 | `ViewModels/` | The shell, its navigation and the Library, Title details, Settings, Diagnostics, JIT setup, Console and Import pages, the in-game overlay and the relaunch prompt, made with the CommunityToolkit.Mvvm generators |
+| `SteamLibraryServices.cs` | The Steam library, the UI dispatcher, the compatibility database and the clock, which `AppServices.SteamLibrary` hands to the Steam pages. Null means no Steam pages.
 | `AppServices.cs` | The services that an app head provides to the shell |
 | `AppStart.cs` | The start of the run, once per process: the memory timeline's first sample and timer, then the shell's first load |
 

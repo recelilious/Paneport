@@ -18,8 +18,8 @@ This document describes the library manager of C-0007 sections 2 and 4 as stage 
 | Background task | S7.1.4 | Built; not verified on a device |
 | App manifest | S7.1.5 | In progress |
 | Updates | S7.1.6 | In progress |
-| Sign-in pages | S7.1.7 | Planned |
-| Library, title details and downloads pages | S7.1.8 | Planned |
+| Sign-in pages | S7.1.7 | In progress |
+| Library, title details and downloads pages | S7.1.8 | In progress |
 | Token store and sign-out; the app heads | S7.1.9 | In progress |
 
 Out of scope: classification and launch of Steam titles (M7.2), the Dock host (M8.2), and what C-0007 section 7 leaves for later. A choice of DLC, beta branches and a check of installed files on demand are not built either.

@@ -1,6 +1,8 @@
 // SPDX-FileCopyrightText: 2026 recelilious and the Paneport contributors
 // SPDX-License-Identifier: MIT
 
+using System.Buffers;
+
 namespace Paneport.Core.Downloads;
 
 // The file part of the commit of an install and of an update (sections 10 and 11). Every step can
@@ -9,6 +11,8 @@ namespace Paneport.Core.Downloads;
 // title's folder, also when a folder inside it is a symbolic link.
 internal static class InstallCommit
 {
+    private const int CompareBytes = 128 * 1024;
+
     // Moves the finished tree to the title's folder in one step. A target that a removal marked is
     // the leftover of that removal and is deleted first; any other target was not put there by this
     // install, so it is moved aside and not deleted. When the staged tree is gone and the target is
@@ -53,8 +57,10 @@ internal static class InstallCommit
     // has. The deletions go first, so that a path that changes from a file to a folder or back
     // finds its place free; then each staged file is moved, which leaves only what is still to do
     // in the staged folder; then the empty folders go and last the staged folder itself. What the
-    // manifests do not name and that stands in the way of a new file or folder is moved aside.
-    internal static void ApplyUpdate(string stagedFiles, string target, PlanDeletions deletions, KeepAside keep)
+    // old manifests do not name and that stands in the way of a new file or folder is moved aside.
+    // isInstalled says whether they name a file; it is null when they cannot be read, and then
+    // nothing tells a file of the user from one of Paneport's, so a new file replaces what is there.
+    internal static void ApplyUpdate(string stagedFiles, string target, PlanDeletions deletions, Func<string, bool>? isInstalled, KeepAside keep)
     {
         ArgumentException.ThrowIfNullOrEmpty(stagedFiles);
         ArgumentException.ThrowIfNullOrEmpty(target);
@@ -68,7 +74,7 @@ internal static class InstallCommit
         if (Directory.Exists(stagedFiles) && !SafeTree.IsLink(stagedFiles))
         {
             Directory.CreateDirectory(target);
-            MoveStaged(stagedFiles, target, string.Empty, [], keep);
+            MoveStaged(stagedFiles, target, string.Empty, [], isInstalled, keep);
         }
 
         foreach (var path in deletions.Folders)
@@ -149,7 +155,13 @@ internal static class InstallCommit
         }
     }
 
-    private static void MoveStaged(string staged, string target, string relative, HashSet<string> ready, KeepAside keep)
+    private static void MoveStaged(
+        string staged,
+        string target,
+        string relative,
+        HashSet<string> ready,
+        Func<string, bool>? isInstalled,
+        KeepAside keep)
     {
         foreach (var entry in Directory.GetFileSystemEntries(staged))
         {
@@ -163,7 +175,7 @@ internal static class InstallCommit
             if (Directory.Exists(entry))
             {
                 EnsureFolder(target, entryRelative, ready, keep);
-                MoveStaged(entry, target, entryRelative, ready, keep);
+                MoveStaged(entry, target, entryRelative, ready, isInstalled, keep);
             }
             else
             {
@@ -172,7 +184,7 @@ internal static class InstallCommit
                     EnsureFolder(target, relative, ready, keep);
                 }
 
-                MoveOver(entry, InstallPath.Combine(target, entryRelative), keep);
+                MoveOver(entry, InstallPath.Combine(target, entryRelative), isInstalled?.Invoke(entryRelative) ?? true, keep);
             }
         }
     }
@@ -212,9 +224,10 @@ internal static class InstallCommit
 
     // Puts a staged file in its place. A folder that is there gives way when nothing is left in it
     // but empty folders, which are removed deepest first. One that still holds a file or a link is
-    // moved aside with all that is in it. This works from what is on the disk, so a run that stopped
-    // at any point of it can run again.
-    private static void MoveOver(string source, string destination, KeepAside keep)
+    // moved aside with all that is in it, and so is a file that the installed version did not have,
+    // unless it holds the same bytes as the new one. This works from what is on the disk, so a run
+    // that stopped at any point of it can run again.
+    private static void MoveOver(string source, string destination, bool isInstalled, KeepAside keep)
     {
         if (SafeTree.IsLink(destination))
         {
@@ -227,12 +240,56 @@ internal static class InstallCommit
                 keep.Move(destination);
             }
         }
-        else if (File.Exists(destination) && (File.GetAttributes(destination) & FileAttributes.ReadOnly) != 0)
+        else if (File.Exists(destination))
         {
-            File.SetAttributes(destination, FileAttributes.Normal);
+            if (!isInstalled && !HaveSameBytes(source, destination))
+            {
+                keep.Move(destination);
+            }
+            else if ((File.GetAttributes(destination) & FileAttributes.ReadOnly) != 0)
+            {
+                File.SetAttributes(destination, FileAttributes.Normal);
+            }
         }
 
         File.Move(source, destination, overwrite: true);
+    }
+
+    // The same content needs no second copy. A commit that failed half way and was then cancelled
+    // leaves such files: new ones of the version that the next update brings again.
+    private static bool HaveSameBytes(string left, string right)
+    {
+        using var a = new FileStream(left, FileMode.Open, FileAccess.Read, FileShare.Read, bufferSize: 0);
+        using var b = new FileStream(right, FileMode.Open, FileAccess.Read, FileShare.Read, bufferSize: 0);
+        if (a.Length != b.Length)
+        {
+            return false;
+        }
+
+        var first = ArrayPool<byte>.Shared.Rent(CompareBytes);
+        var second = ArrayPool<byte>.Shared.Rent(CompareBytes);
+        try
+        {
+            while (true)
+            {
+                var read = a.ReadAtLeast(first.AsSpan(0, CompareBytes), CompareBytes, throwOnEndOfStream: false);
+                if (b.ReadAtLeast(second.AsSpan(0, CompareBytes), CompareBytes, throwOnEndOfStream: false) != read
+                    || !first.AsSpan(0, read).SequenceEqual(second.AsSpan(0, read)))
+                {
+                    return false;
+                }
+
+                if (read < CompareBytes)
+                {
+                    return true;
+                }
+            }
+        }
+        finally
+        {
+            ArrayPool<byte>.Shared.Return(first);
+            ArrayPool<byte>.Shared.Return(second);
+        }
     }
 
     // Deletes the folder and the folders in it when no file and no link is in the tree. Returns

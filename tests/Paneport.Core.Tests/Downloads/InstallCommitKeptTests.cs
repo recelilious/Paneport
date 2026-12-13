@@ -34,7 +34,7 @@ public sealed class InstallCommitKeptTests
         old.WriteTo(target);
         var plan = Stage(folder, target, old, current);
 
-        InstallCommit.ApplyUpdate(Staged(folder), target, plan.Deletions, new KeepAside(folder.FileOf("kept"), null));
+        InstallCommit.ApplyUpdate(Staged(folder), target, plan.Deletions, plan.IsInstalledFile, new KeepAside(folder.FileOf("kept"), null));
 
         Assert.Equal(["two"], ReadTree(target).Keys);
         Assert.Equal(current.ContentOf("two"), File.ReadAllBytes(Path.Combine(target, "two")));
@@ -54,9 +54,9 @@ public sealed class InstallCommitKeptTests
         var plan = Stage(folder, target, old, current);
         var keep = new KeepAside(folder.FileOf("kept"), null);
 
-        InstallCommit.ApplyUpdate(Staged(folder), target, plan.Deletions, keep);
+        InstallCommit.ApplyUpdate(Staged(folder), target, plan.Deletions, plan.IsInstalledFile, keep);
         var after = ReadTree(target);
-        InstallCommit.ApplyUpdate(Staged(folder), target, plan.Deletions, keep);
+        InstallCommit.ApplyUpdate(Staged(folder), target, plan.Deletions, plan.IsInstalledFile, keep);
 
         Assert.Equal(["two"], after.Keys);
         Assert.Equal("mine", File.ReadAllText(folder.FileOf("kept/1/two/saves/slot.sav")));
@@ -75,10 +75,54 @@ public sealed class InstallCommitKeptTests
         var plan = Stage(folder, target, old, current);
         File.Delete(Path.Combine(target, "two", "sub", "x.bin"));
 
-        InstallCommit.ApplyUpdate(Staged(folder), target, plan.Deletions, new KeepAside(folder.FileOf("kept"), null));
+        InstallCommit.ApplyUpdate(Staged(folder), target, plan.Deletions, plan.IsInstalledFile, new KeepAside(folder.FileOf("kept"), null));
 
         Assert.Equal(["two"], ReadTree(target).Keys);
         Assert.Equal("mine", File.ReadAllText(folder.FileOf("kept/1/two/sub/mine.txt")));
+    }
+
+    // D1: a file of the user, or one that the game made, stands where the new version adds a file. A
+    // file that the old version had is Paneport's, also when somebody changed it.
+    [Fact]
+    public void AFileThatTheOldVersionDidNotHaveIsMovedAsideForTheNewFileOfItsName()
+    {
+        using var folder = new TemporaryFolder();
+        var old = new SyntheticDepot(manifestId: 1).AddFile("bin\\game.exe", 10, seed: 2);
+        var current = new SyntheticDepot(manifestId: 2).AddFile("bin\\game.exe", 12, seed: 3).AddFile("bin\\mods.cfg", 10, seed: 4);
+        var target = folder.FileOf("common/Game");
+        old.WriteTo(target);
+        File.WriteAllText(Path.Combine(target, "bin", "mods.cfg"), "mine");
+        File.WriteAllText(Path.Combine(target, "bin", "game.exe"), "patched");
+        var plan = Stage(folder, target, old, current);
+        var keep = new KeepAside(folder.FileOf("kept"), null);
+
+        InstallCommit.ApplyUpdate(Staged(folder), target, plan.Deletions, plan.IsInstalledFile, keep);
+        InstallCommit.ApplyUpdate(Staged(folder), target, plan.Deletions, plan.IsInstalledFile, keep);
+
+        Assert.Equal(current.ContentOf("bin\\mods.cfg"), File.ReadAllBytes(Path.Combine(target, "bin", "mods.cfg")));
+        Assert.Equal(current.ContentOf("bin\\game.exe"), File.ReadAllBytes(Path.Combine(target, "bin", "game.exe")));
+        Assert.Equal(["1/mods.cfg"], ReadTree(folder.FileOf("kept")).Keys);
+        Assert.Equal("mine", File.ReadAllText(folder.FileOf("kept/1/mods.cfg")));
+    }
+
+    [Fact]
+    public void AFileWithTheBytesOfTheNewOneIsNotKeptTwice()
+    {
+        using var folder = new TemporaryFolder();
+        var old = new SyntheticDepot(manifestId: 1).AddFile("a.bin", 10, seed: 2);
+        var current = new SyntheticDepot(manifestId: 2).AddFile("a.bin", 10, seed: 2).AddFile("new.pak", 300_000, seed: 4).AddFile("other.pak", 300_000, seed: 5);
+        var target = folder.FileOf("common/Game");
+        old.WriteTo(target);
+        File.WriteAllBytes(Path.Combine(target, "new.pak"), current.ContentOf("new.pak"));
+        var changed = current.ContentOf("other.pak").ToArray();
+        changed[^1] ^= 1;
+        File.WriteAllBytes(Path.Combine(target, "other.pak"), changed);
+        var plan = Stage(folder, target, old, current);
+
+        InstallCommit.ApplyUpdate(Staged(folder), target, plan.Deletions, plan.IsInstalledFile, new KeepAside(folder.FileOf("kept"), null));
+
+        Assert.Equal(["1/other.pak"], ReadTree(folder.FileOf("kept")).Keys);
+        Assert.Equal(current.ContentOf("other.pak"), File.ReadAllBytes(Path.Combine(target, "other.pak")));
     }
 
     [Fact]
@@ -92,7 +136,7 @@ public sealed class InstallCommitKeptTests
         File.WriteAllText(Path.Combine(target, "data"), "mine");
         var plan = Stage(folder, target, old, current);
 
-        InstallCommit.ApplyUpdate(Staged(folder), target, plan.Deletions, new KeepAside(folder.FileOf("kept"), null));
+        InstallCommit.ApplyUpdate(Staged(folder), target, plan.Deletions, plan.IsInstalledFile, new KeepAside(folder.FileOf("kept"), null));
 
         Assert.Equal(current.ContentOf("data\\y.bin"), File.ReadAllBytes(Path.Combine(target, "data", "y.bin")));
         Assert.Equal("mine", File.ReadAllText(folder.FileOf("kept/1/data")));

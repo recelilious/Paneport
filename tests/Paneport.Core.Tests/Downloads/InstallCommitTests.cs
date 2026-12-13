@@ -188,7 +188,7 @@ public sealed class InstallCommitTests
 
         public string Staged => _folder.FileOf("dl/files");
 
-        public void Apply() => InstallCommit.ApplyUpdate(Staged, Target, Plan.Deletions, new KeepAside(_folder.FileOf("kept"), null));
+        public void Apply() => InstallCommit.ApplyUpdate(Staged, Target, Plan.Deletions, Plan.IsInstalledFile, new KeepAside(_folder.FileOf("kept"), null));
 
         public string Snapshot() =>
             string.Join(
@@ -357,7 +357,7 @@ public sealed class InstallCommitTests
             WriteAll(staged, plan, current);
         }
 
-        InstallCommit.ApplyUpdate(folder.FileOf("dl/files"), target, plan.Deletions, Keep(folder));
+        InstallCommit.ApplyUpdate(folder.FileOf("dl/files"), target, plan.Deletions, plan.IsInstalledFile, Keep(folder));
 
         Assert.Equal(["one/y.bin", "two"], ReadTree(target).Keys);
     }
@@ -464,7 +464,7 @@ public sealed class InstallCommitTests
         using var folder = new TemporaryFolder();
         var deletions = new PlanDeletions(["../outside.txt"], []);
 
-        Assert.Throws<ArgumentException>(() => InstallCommit.ApplyUpdate(folder.FileOf("none"), folder.FileOf("target"), deletions, Keep(folder)));
+        Assert.Throws<ArgumentException>(() => InstallCommit.ApplyUpdate(folder.FileOf("none"), folder.FileOf("target"), deletions, isInstalled: null, Keep(folder)));
     }
 
     [Fact]

@@ -192,7 +192,7 @@ A device line is a line of the guest's standard output or standard error that st
 
 ## 11. The iOS side
 
-`GameAdapters.cs` implements the host's session calls over `HostSession` with the bundle's `wine/` folder (a build without it says that no game can run), the game screen (overlay, system gestures, the game view's layer attached with `pp_display_attach` and resized with it), the present times, the end of the app, the document picker, the share sheet and the free space. The compatibility database reads `compat/titles` from the bundle, which the app head now bundles, and `Library/Application Support/Paneport/compat/` ([compat-db.md](compat-db.md) section 7). The desktop head has no game services: its Library keeps the sample titles.
+`GameAdapters.cs` implements the host's session calls over `HostSession` with the bundle's `wine/` folder (a build without it says that no game can run), the game screen (overlay, system gestures, the game view's layer through `GameDisplay`, which attaches it with `pp_display_attach`, resizes it with the view and detaches it while the scene is not active, [display-driver.md](display-driver.md) section 4), the present times, the end of the app, the document picker, the share sheet and the free space. The compatibility database reads `compat/titles` from the bundle, which the app head now bundles, and `Library/Application Support/Paneport/compat/` ([compat-db.md](compat-db.md) section 7). The desktop head has no game services: its Library keeps the sample titles.
 
 ## 12. Open items
 

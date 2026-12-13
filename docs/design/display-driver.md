@@ -28,7 +28,7 @@ The driver links CoreGraphics, Foundation, Metal and QuartzCore, and neither UIK
 In single-process mode, `win32u` does not read the driver's name from the registry. At the first use of a window or a device context it asks the bridge:
 
 - **A display is attached:** it loads `wineios.drv` in the Windows process, as upstream loads the driver that the registry names.
-- **None is attached:** it takes the null driver, whose windows work and show nothing. Attaching a display later in the session does not change the driver.
+- **None is attached:** it takes the null driver, whose windows work and show nothing. Attaching a display later in the session does not change the driver. The app therefore keeps the layer attached until the driver has loaded (section 4).
 
 **The rule for what a prefix lacks.** An update of the template never rewrites the registry of an installed prefix ([runtime-ios.md](runtime-ios.md) section 7). What a version of the runtime needs is therefore set by the session when it starts, and never by a registry value that only a new template has. The template keeps `Graphics=null`, which `wineboot` needs while CI makes the template, and single-process mode ignores it. The template's version is 2, because the template's `drive_c/windows` gains the file `wineios.drv`, which an update copies into an installed prefix.
 
@@ -46,18 +46,27 @@ In single-process mode, `win32u` does not read the driver's name from the regist
 2. The handler takes the driver's one mutex, stores the values, changes the layer, and writes a byte to the pipe of every thread that has a window. It calls nothing of `win32u`.
 3. The pipe's read end is the file descriptor of the thread's message queue, so the thread runs `pProcessEvents`. The first thread to arrive handles the change: it has `win32u` read the devices again, resizes the desktop window, has the windows that covered the old monitor cover the new one, and broadcasts `WM_DISPLAYCHANGE`.
 
-Every present holds the mutex. `pp_display_detach` therefore returns only when the driver has stopped using the layer, after waiting for the last command buffer. The size stays after a detach, so programs keep running; their images go nowhere until a layer is attached again. `nextDrawable` can block for up to one second, and a display call on the main thread then waits as long.
+Every present holds the mutex. `pp_display_detach` therefore returns only when the driver has stopped using the layer, after waiting for the last command buffer. The driver keeps the size after a detach, so programs keep running; the host itself forgets it. their images go nowhere until a layer is attached again. `nextDrawable` can block for up to one second, and a display call on the main thread then waits as long.
 
 **The layer's owner.** Section 3 of [game-view-and-overlay.md](game-view-and-overlay.md) (M2.1) says what every owner of the layer does. The driver and the app share it:
 
 | Rule | Who does it |
 |---|---|
 | The drawable size changes only after the GPU is done with the old one | The driver waits for its last command buffer before a present of another size |
-| The last command buffer is scheduled before the scene deactivates, and nothing is submitted until it is active again | The app calls `pp_display_detach` when the scene deactivates, which waits for the last command buffer to complete, and `pp_display_attach` when it is active again. The driver then presents the windows anew without the program painting |
+| The last command buffer is scheduled before the scene deactivates, and nothing is submitted until it is active again | The first half: the app calls `pp_display_detach` when the scene deactivates, which waits for the last command buffer that presents, and `pp_display_attach` when it is active again. The driver then presents the windows anew without the program painting. The second half is not met: DXMT goes on submitting without a layer, as the text on the background below says |
 | `GameView.SizeChanged` is followed | The app calls `pp_display_resize` |
 | The layer is returned on `RootViewController.Replaced` | The app calls `pp_display_detach` and then `ReturnLayer` |
 
-The app's side is L5's integration, which the device checks. A graphics layer that presents into the layer itself (M5.2) must follow the same rules (section 6).
+The app's side is `GameDisplay` in Paneport.iOS, which the game screen and the console of the device test flavor both use (L5). It is not yet verified on device. A graphics layer that presents into the layer itself (M5.2) must follow the same rules (section 6).
+
+**In the background** (decided in L5). Presentation pauses through the detach, and nothing else stops the program:
+
+- The app detaches when the scene deactivates, so also under the Control Center, and attaches again when the scene is active. The detach waits for the last present, so no drawable is in flight when the app enters the background.
+- **Until the driver has loaded, the layer stays attached**, because a session that finds none at its program's first window has no picture until it ends (section 2), and nothing uses the layer before that. From the attach on, the app asks `pp_display_driver_loaded` four times a second whether the driver has registered its handler. The driver registers a moment before it reads the display, so the app counts it as loaded at the check after the one that first saw it, and then takes the layer of a scene that is still inactive. `LayerAttachment` of Paneport.Core holds the rule, with unit tests of the order "inactive, driver loads, active"; `layer_stays_until_the_driver_has_loaded` in `tests/native/test_display.c` checks the host's side.
+- The session goes on without a layer. `next_drawable` gives none after a pause of 16 ms (section 6), so a Direct3D program runs at about 60 frames per second whose images go nowhere, until iOS suspends the app. Its clock and its frame count go on in that time, and stop with the suspension.
+- DXMT still submits its render passes in that time. **Whether iOS refuses them is not yet verified on device.** DXMT logs a refused command buffer as `Device error at frame` (`src/dxmt/dxmt_command_queue.cpp`, line 201, at the fork's commit 9020b40d) and goes on, so a refusal costs the content of frames that nobody sees. L5's gate looks for that line.
+- If the device shows that a refusal does more harm than that, the program has to stop before it submits anything. That needs a `next_drawable` that blocks while no layer is attached, which is a change of the Wine fork.
+- The app never freezes the program's threads: a thread that is stopped while it holds a lock would block the others ([session-flow.md](session-flow.md) section 5).
 
 **Thread control and the mutex.** Thread control ends and suspends guest threads with SIGUSR1 and SIGUSR2, and the host's main thread takes the same mutex in the handler. A thread that ended inside the mutex would block the main thread for good. Every user therefore takes the mutex through `iosdrv_lock` and `iosdrv_unlock`, which block the signals of `server_block_set` before the mutex is taken and restore the mask after it is given back. The interruption then comes once the thread holds nothing. The driver's start blocks the same signals around its calls of the bridge ([single-process-wine.md](single-process-wine.md) section 7). The case `display_terminated` checks it (section 8).
 

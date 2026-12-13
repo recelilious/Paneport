@@ -252,6 +252,39 @@ public sealed class ConsolePageTests
         Assert.Empty(warnings.Entries);
     }
 
+    [AvaloniaFact]
+    public void ABuildWithoutAnExportHasNoExportButton()
+    {
+        using var warnings = AvaloniaWarnings.Record();
+        using var rig = new Rig();
+        var page = rig.OpenPage();
+
+        Assert.False(Control<StackPanel>(page, "Export").IsEffectivelyVisible);
+        Assert.DoesNotContain(ShellHarness.TextsIn(page), text => text == "Export diagnostics");
+        Assert.Empty(warnings.Entries);
+    }
+
+    [AvaloniaFact]
+    public void TheExportButtonRunsTheExportWithoutARunAndShowsItsSentenceWithinTheWidth()
+    {
+        using var warnings = AvaloniaWarnings.Record();
+        var sentence = "Wrote the export to evidence/paneport-evidence-20261213-080000.txt. " + new string('x', 150);
+        using var rig = new Rig(() => Task.FromResult(sentence));
+        var page = rig.OpenPage();
+        Assert.True(Control<StackPanel>(page, "Export").IsEffectivelyVisible);
+        Assert.False(Control<SelectableTextBlock>(page, "ExportText").IsEffectivelyVisible);
+
+        rig.Harness.Click(Control<Button>(page, "ExportButton"));
+        rig.Harness.Settle();
+
+        Assert.Empty(rig.Session.Calls);
+        Assert.Equal(sentence, Control<SelectableTextBlock>(page, "ExportText").Text);
+        Assert.True(Control<SelectableTextBlock>(page, "ExportText").IsEffectivelyVisible);
+        var scroll = Control<ScrollViewer>(page, "Scroll");
+        Assert.True(scroll.Extent.Width <= scroll.Viewport.Width + 0.5, $"The page is {scroll.Extent.Width} wide in a view of {scroll.Viewport.Width}.");
+        Assert.Empty(warnings.Entries);
+    }
+
     private static List<Button> Buttons(Visual root) => [.. root.GetVisualDescendants().OfType<Button>()];
 
     private static JitStatus Ready() => new() { State = JitState.Ready, RequestedMiB = 512, PoolMiB = 512 };
@@ -266,10 +299,14 @@ public sealed class ConsolePageTests
     {
         private readonly IDataTemplate _template = ViewTemplates.For<ConsoleViewModel>(_ => new ConsolePage());
 
-        public Rig()
+        public Rig(Func<Task<string>>? export = null)
         {
             Application.Current!.DataTemplates.Add(_template);
-            Harness = ShellHarness.Show(Fakes, 390, 844, navigator => Console ??= new ConsoleViewModel(Session, Fakes.ToAppServices(), navigator, Fakes.Time, Dispatcher));
+            Harness = ShellHarness.Show(
+                Fakes,
+                390,
+                844,
+                navigator => Console ??= new ConsoleViewModel(Session, Fakes.ToAppServices(), navigator, Fakes.Time, Dispatcher, export: export));
         }
 
         public FakeServices Fakes { get; } = new();

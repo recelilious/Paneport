@@ -567,6 +567,76 @@ PP_EXPORT pp_status_t pp_test_jit_layout_suite(uint32_t probe, char *text, uint3
 PP_EXPORT pp_status_t pp_test_log_address_map(uint64_t limit, uint64_t *free_bytes,
                                               uint64_t *other_executable_pages);
 
+/** The protection bits that pp_test_region_range_t reports, as the system's VM_PROT_ bits. */
+#define PP_TEST_REGION_READ 1U
+#define PP_TEST_REGION_WRITE 2U
+#define PP_TEST_REGION_EXECUTE 4U
+
+/**
+ * One mapping that pp_test_scan_regions() found writable and executable by its current
+ * protection. Added with the function.
+ */
+typedef struct pp_test_region_range_t {
+    /**
+     * sizeof(pp_test_region_range_t) as the host knows it. The host sets it on every entry that
+     * it writes.
+     */
+    uint32_t struct_size;
+    /** The current protection: PP_TEST_REGION_ bits. Always writable and executable. */
+    uint32_t protection;
+    /** The most that the system would allow the mapping: PP_TEST_REGION_ bits. */
+    uint32_t max_protection;
+    /** Zero. */
+    uint32_t reserved;
+    /** Where the mapping starts. */
+    uint64_t start;
+    /** The mapping's size in bytes. */
+    uint64_t size;
+} pp_test_region_range_t;
+
+/**
+ * What one scan of the process's regions saw (pp_test_scan_regions()). Added with the function.
+ */
+typedef struct pp_test_region_scan_t {
+    /**
+     * sizeof(pp_test_region_scan_t) as the caller knows it. Set by the caller: the host refuses a
+     * smaller one.
+     */
+    uint32_t struct_size;
+    /** How many entries of the caller's array the scan wrote: the findings, up to its capacity. */
+    uint32_t kept;
+    /** How many regions the walk saw. */
+    uint64_t regions;
+    /** How many regions are writable and executable by their current protection. */
+    uint64_t findings;
+    /** How many regions have a maximum protection that allows both, a measure and no finding. */
+    uint64_t max_both_regions;
+    /** The size of those regions in bytes. */
+    uint64_t max_both_bytes;
+} pp_test_region_scan_t;
+
+/**
+ * Walks every region of the process, the maps that the system shares between processes
+ * included, and reports each region whose current protection is both writable and executable
+ * (C-0012 section 3), with its start, size, protection and maximum protection, up to a capacity
+ * that the caller gives. result->findings is the true count even when it exceeds the capacity.
+ * As a measure it also counts the regions, and their bytes, whose maximum protection allows
+ * both. It is the check that a session's run repeats every ten seconds, so it logs nothing,
+ * allocates nothing and does not read the loader's image list, and a map that changes while it
+ * walks gives a count that is right for the instants at which it saw each region. It needs no
+ * running host. Version 1.15 added it.
+ *
+ * Thread rule: [any]. Memory: none; the caller owns the array.
+ *
+ *  result Receives the counts; its struct_size is set by the caller.
+ *  ranges Receives the first findings in address order, or is NULL when capacity is 0.
+ *  capacity The number of entries of ranges.
+ *  PP_OK; PP_E_INVALID_ARGUMENT for a NULL result, a short struct_size, or a NULL ranges with a
+ *         capacity above 0; PP_E_SYSTEM when the system refuses the walk.
+ */
+PP_EXPORT pp_status_t pp_test_scan_regions(pp_test_region_scan_t *result,
+                                           pp_test_region_range_t *ranges, uint32_t capacity);
+
 /**
  * Records a present with a given time, as the runtime's report through the Wine bridge does with
  * the clock's time, so that the binding and tool tests can fill the ring of pp_frames_read().

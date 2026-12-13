@@ -86,6 +86,9 @@ internal static unsafe partial class NativeMethods
     [LibraryImport(NativeHost.LibraryName, EntryPoint = "pp_display_detach")]
     internal static partial int DisplayDetach();
 
+    [LibraryImport(NativeHost.LibraryName, EntryPoint = "pp_display_driver_loaded")]
+    internal static partial int DisplayDriverLoaded(uint* loaded);
+
     [LibraryImport(NativeHost.LibraryName, EntryPoint = "pp_audio_set_active")]
     internal static partial int AudioSetActive(byte active);
 
@@ -154,6 +157,9 @@ internal static unsafe partial class NativeMethods
 
     [LibraryImport(NativeHost.LibraryName, EntryPoint = "pp_test_log_address_map")]
     internal static partial int TestLogAddressMap(ulong limit, ulong* freeBytes, ulong* otherExecutablePages);
+
+    [LibraryImport(NativeHost.LibraryName, EntryPoint = "pp_test_scan_regions")]
+    internal static partial int TestScanRegions(NativeRegionScan* result, NativeRegionRange* ranges, uint capacity);
 
     [LibraryImport(NativeHost.LibraryName, EntryPoint = "pp_test_memory_tier_canary", StringMarshalling = StringMarshalling.Utf8)]
     internal static partial int TestMemoryTierCanary(string directory, ulong bytes, NativeTierCanary* result);

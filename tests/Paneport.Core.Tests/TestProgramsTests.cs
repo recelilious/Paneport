@@ -31,6 +31,46 @@ public sealed class TestProgramsTests : IDisposable
         Assert.Equal("pool.exe", programs.Programs[2].File);
     }
 
+    // S5.0.1: the programs that draw to the display ask the console for the game screen.
+    [Fact]
+    public void OnlyTheProgramsThatDrawUseTheDisplayAndTheTriangleHasTheLongRuns()
+    {
+        Put("console.exe", "window.exe", "d3d11_triangle.exe", "tone.exe", "extra.exe");
+
+        var programs = TestPrograms.Read(_folder);
+
+        Assert.Null(programs.Problem);
+        Assert.Equal(
+            [
+                "console.exe",
+                "window.exe",
+                "d3d11_triangle.exe",
+                "d3d11_triangle.exe --seconds 60",
+                "d3d11_triangle.exe --seconds 720",
+                "tone.exe",
+                "tone.exe --xaudio2",
+                "tone.exe --seconds 30",
+                "extra.exe",
+            ],
+            programs.Programs.Select(program => program.Name));
+        Assert.Equal(
+            ["window.exe", "d3d11_triangle.exe", "d3d11_triangle.exe --seconds 60", "d3d11_triangle.exe --seconds 720"],
+            programs.Programs.Where(program => program.UsesDisplay).Select(program => program.Name));
+        var twelve = Assert.Single(programs.Programs, program => program.Name.EndsWith("720", StringComparison.Ordinal));
+        Assert.Equal(["--seconds", "720"], twelve.Arguments);
+        Assert.Equal("d3d11_triangle.exe", twelve.File);
+        Assert.Contains("12 minutes", twelve.Description, StringComparison.Ordinal);
+        Assert.DoesNotContain("attaches no display", programs.Programs.Single(program => program.Name == "window.exe").Description, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void AProgramTheTableDoesNotKnowDoesNotUseTheDisplay()
+    {
+        Put("console.exe", "extra.exe");
+
+        Assert.All(TestPrograms.Read(_folder).Programs, program => Assert.False(program.UsesDisplay));
+    }
+
     [Fact]
     public void AChangedProgramMakesTheListUnusable()
     {

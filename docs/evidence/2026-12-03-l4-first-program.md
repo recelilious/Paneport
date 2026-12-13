@@ -24,12 +24,12 @@ The record and its attachments never hold what C-0012 section 4 forbids. On this
 | Device model identifier | _pending_: Device section of Diagnostics |
 | iOS version and build | _pending_: Device section of Diagnostics |
 | Signing route | The free Apple account (D2) |
-| Sideloading tool and its version | _pending_ |
+| Sideloading tool and its version | AltStore 2.3.3, carried over from the [L3 record](2026-12-06-l3-jit.md); not asked again |
 | `get-task-allow` | _pending_: Entitlements section of Diagnostics |
 | `com.apple.developer.kernel.increased-memory-limit` | _pending_: Entitlements section of Diagnostics |
 | `com.apple.developer.kernel.extended-virtual-addressing` | _pending_: Entitlements section of Diagnostics. Absent is expected with the free account |
-| JIT enabler and its version | _pending_: StikDebug, version |
-| LocalDevVPN's version | _pending_ |
+| JIT enabler and its version | StikDebug. Its version is Not recorded: it was asked at two earlier sittings and is not asked again |
+| LocalDevVPN's version | Not recorded |
 | Game Mode | _pending_: Game Mode level in the Memory section of Diagnostics |
 | Memory limit read during the run | _pending_: Memory limit in the Console page's Summary |
 
@@ -39,9 +39,11 @@ The steps are those of the brief, in plain words for someone who holds the phone
 
 **Relaunch** below means: close Paneport in the app switcher, open it again, open Settings, "JIT setup", tap "Enable JIT", and wait until State reads "Ready (ready)", as in L3. Each launch of the app can run one Windows session only, so most steps begin with a relaunch. The steps use five or six launches.
 
+Since L5, the console's lines that come after the debugger detached start with the time since then, such as `[01:23.4]`, and "Export diagnostics" at the top of the page writes a file that holds the output, the Summary, the build, the device, the entitlements and the JIT states. One exported file for each launch replaces the screenshots of the console that the steps ask for.
+
 | Step | What to do | Expected | Send back | Observed |
 |---|---|---|---|---|
-| 1 | Before you start: StikDebug is installed, with its pairing file imported, and LocalDevVPN is installed and turned on, as in L3. Install Paneport Test from AltStore's My Apps. If an older Paneport is installed, delete it first, so that the first launch installs the prefix. **Deleting it removes everything that the app holds, such as its settings, its crash records and the downloads of the Steam gate. First note the results of earlier gates that only the app shows.** Open StikDebug and look for Paneport in its list of apps. Then close StikDebug. | StikDebug lists Paneport. | Yes or no, and the versions of StikDebug, AltStore and LocalDevVPN. No screenshot. | _pending_ |
+| 1 | Before you start: StikDebug is installed, with its pairing file imported, and LocalDevVPN is installed and turned on, as in L3. Install Paneport Test from AltStore's My Apps. If an older Paneport is installed, delete it first, so that the first launch installs the prefix. **Deleting it removes everything that the app holds, such as its settings, its crash records and the downloads of the Steam gate. First note the results of earlier gates that only the app shows.** Open StikDebug and look for Paneport in its list of apps. Then close StikDebug. | StikDebug lists Paneport. | Yes or no. No screenshot, and no version numbers. | _pending_ |
 | 2 | Open Paneport Test. Open Developer, then "Console". Scroll the page while it works. | The page first says "The template prefix is being installed." and then "The template prefix was installed into ...", with a folder that starts with `Library/`, and with how many files were materialized and how long that took. The page scrolls without sticking. The list shows `console.exe` first. | The sentence, word for word, and whether the app stuck. | _pending_ |
 | 3 | Do not enable JIT yet. Tap "Run sample program". | No program starts. "Windows programs need JIT. Open JIT setup, enable JIT, and come back." shows, with the button "Open JIT setup". | A screenshot. | _pending_ |
 | 4 | Tap "Open JIT setup", then "Enable JIT", as in L3. Wait until State ends. If StikDebug says that the device connection or the developer disk image is not ready, re-download the developer disk image in StikDebug's settings and tap Enable JIT again, as in the L3 run of 2026-12-06. | State reads "Ready (ready)". "Pool granted" in Details says 512 MiB, or less when the memory limit is below 4,096 MB. The log has the line `JIT: region 3 keeps its view's maximum for the images (layout D2).` and no warning that a maximum "could not be lowered"; the Previous run page of the next launch shows the last 40 lines of the log. | A screenshot of Details and the timeline. | _pending_ |

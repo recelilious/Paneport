@@ -8,4 +8,11 @@ namespace Paneport.Core.Sessions;
 /// <param name="File">The program's file, relative to the prefix's folder for test programs.</param>
 /// <param name="Arguments">The arguments after the program's name.</param>
 /// <param name="Description">One sentence about what the program does.</param>
-public sealed record GuestProgram(string Name, string File, IReadOnlyList<string> Arguments, string Description);
+public sealed record GuestProgram(string Name, string File, IReadOnlyList<string> Arguments, string Description)
+{
+    /// <summary>
+    /// Gets a value indicating whether the program draws to the display (S5.0.1). The console then
+    /// shows the game screen before the session starts and takes it away when the program ends.
+    /// </summary>
+    public bool UsesDisplay { get; init; }
+}

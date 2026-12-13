@@ -43,6 +43,11 @@ public sealed partial class PersonalDataRedactor
     public string Redact(string text)
     {
         ArgumentNullException.ThrowIfNull(text);
+
+        // Before the known values: a team prefix in front of a bundle identifier that is a known
+        // value would otherwise stand in front of "<redacted>", which the rule does not take for
+        // a bundle identifier, and the team identifier would stay.
+        text = TeamPrefixed().Replace(text, "<team>.");
         foreach (var value in _known)
         {
             text = text.Replace(value, "<redacted>", StringComparison.OrdinalIgnoreCase);
@@ -52,7 +57,6 @@ public sealed partial class PersonalDataRedactor
         text = Email().Replace(text, "<email>");
         text = Labeled().Replace(text, "${label}<redacted>");
         text = Jwt().Replace(text, "<token>");
-        text = TeamPrefixed().Replace(text, "<team>.");
         text = Uuid().Replace(text, "<uuid>");
         text = Udid().Replace(text, "<udid>");
         text = LongHex().Replace(text, "<hex>");

@@ -19,23 +19,26 @@ internal sealed record TestPrograms(IReadOnlyList<GuestProgram> Programs, string
 
     // What each program is for, in the order of the page's list. A program that the list of hashes
     // names and this table lacks is shown after them, without a description.
-    private static readonly (string File, string[] Arguments, string Description)[] s_known =
+    private static readonly (string File, string[] Arguments, string Description, bool UsesDisplay)[] s_known =
     [
-        (SampleFile, [], "L4's sample program: a greeting, the CPU features, a checksum, exception handling and threads."),
-        ("file_io.exe", [], "File operations on drive C:, the user name and the profile folder."),
-        ("threads.exe", [], "Threads, events, clocks, and a thread suspended again and again."),
-        ("cpu_features.exe", [], "What CPUID reports, compared with Windows."),
-        ("checksum.exe", [], "The checksum of a fixed 64 MiB buffer, with its throughput."),
-        ("seh.exe", [], "Structured exception handling, with vectored handlers."),
-        ("shared_data.exe", [], "The shared user data at its fixed address, 0x7ffe0000."),
-        ("pool.exe", ["requests"], "Requests for executable memory that the JIT code pool serves or refuses."),
-        ("pool.exe", ["generated"], "40000 functions that the program generates itself, called in two passes."),
-        ("memory.exe", [], "The physical memory that each Windows call reports, which the app derives from its memory limit."),
-        ("tier.exe", [], "256 MiB committed, filled, read back and freed in blocks of 16 MiB."),
-        ("window.exe", [], "The window of the display driver's cases. The console attaches no display, so L4 does not need it."),
-        ("tone.exe", [], "The audio endpoints, then a 440 Hz tone of 2 seconds through WASAPI."),
-        ("tone.exe", ["--xaudio2"], "The same tone through XAudio2."),
-        ("tone.exe", ["--seconds", "30"], "A tone of 30 seconds, for a check of an interruption."),
+        (SampleFile, [], "L4's sample program: a greeting, the CPU features, a checksum, exception handling and threads.", false),
+        ("file_io.exe", [], "File operations on drive C:, the user name and the profile folder.", false),
+        ("threads.exe", [], "Threads, events, clocks, and a thread suspended again and again.", false),
+        ("cpu_features.exe", [], "What CPUID reports, compared with Windows.", false),
+        ("checksum.exe", [], "The checksum of a fixed 64 MiB buffer, with its throughput.", false),
+        ("seh.exe", [], "Structured exception handling, with vectored handlers.", false),
+        ("shared_data.exe", [], "The shared user data at its fixed address, 0x7ffe0000.", false),
+        ("pool.exe", ["requests"], "Requests for executable memory that the JIT code pool serves or refuses.", false),
+        ("pool.exe", ["generated"], "40000 functions that the program generates itself, called in two passes.", false),
+        ("memory.exe", [], "The physical memory that each Windows call reports, which the app derives from its memory limit.", false),
+        ("tier.exe", [], "256 MiB committed, filled, read back and freed in blocks of 16 MiB.", false),
+        ("window.exe", [], "A borderless window over the whole game screen, filled with one color and then another, five seconds each. The console shows the game screen for it.", true),
+        ("d3d11_triangle.exe", [], "A Direct3D 11 triangle in a window over the game screen for 10 seconds, with the frame rate at the end.", true),
+        ("d3d11_triangle.exe", ["--seconds", "60"], "The same triangle for 60 seconds, with a heartbeat every 10 seconds, for a short check of the display.", true),
+        ("d3d11_triangle.exe", ["--seconds", "720"], "The same triangle for 12 minutes, the run of the phase 1 gate: the status line shows the time since the detach, the frames and the memory scans.", true),
+        ("tone.exe", [], "The audio endpoints, then a 440 Hz tone of 2 seconds through WASAPI.", false),
+        ("tone.exe", ["--xaudio2"], "The same tone through XAudio2.", false),
+        ("tone.exe", ["--seconds", "30"], "A tone of 30 seconds, for a check of an interruption.", false),
     ];
 
     public GuestProgram? Sample => Programs.FirstOrDefault(program => program.File == SampleFile);
@@ -80,7 +83,10 @@ internal sealed record TestPrograms(IReadOnlyList<GuestProgram> Programs, string
 
             var known = s_known
                 .Where(entry => files.Contains(entry.File, StringComparer.Ordinal))
-                .Select(entry => new GuestProgram(string.Join(' ', [entry.File, .. entry.Arguments]), entry.File, entry.Arguments, entry.Description));
+                .Select(entry => new GuestProgram(string.Join(' ', [entry.File, .. entry.Arguments]), entry.File, entry.Arguments, entry.Description)
+                {
+                    UsesDisplay = entry.UsesDisplay,
+                });
             var others = files
                 .Where(file => !s_known.Any(entry => entry.File == file))
                 .Select(file => new GuestProgram(file, file, [], string.Empty));

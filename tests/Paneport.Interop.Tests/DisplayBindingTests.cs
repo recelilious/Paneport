@@ -77,6 +77,17 @@ public sealed class DisplayBindingTests(HostFixture host)
         });
     }
 
+    // The library holds no fork, so no driver ever registers.
+    [Fact]
+    public void NoDriverHasLoadedWithoutAFork()
+    {
+        var loaded = true;
+        host.Main.Run(() => loaded = HostDisplay.DriverLoaded());
+        Assert.False(loaded);
+        var wrongThread = Assert.Throws<HostException>(() => HostDisplay.DriverLoaded());
+        Assert.Equal(HostStatus.WrongThread, wrongThread.Status);
+    }
+
     [Fact]
     public void ResizingOrDetachingWithoutALayerHasNoDisplay()
     {

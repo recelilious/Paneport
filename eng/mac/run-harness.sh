@@ -292,6 +292,26 @@ unset DISPLAY
 
 # --- The template prefix --------------------------------------------------------------------
 
+# Copies the shipped template, $shipped_template, to $2 and adds the PE modules that its marker
+# lists, from the folder $1.
+materialize_template() {
+    local modules=$1 out=$2 count=0 tab destination source
+    rm -rf "$out"
+    cp -Rc "$shipped_template" "$out" 2> /dev/null || cp -R "$shipped_template" "$out"
+    tab=$(printf '\t')
+    while IFS="$tab" read -r destination source; do
+        [ -n "$destination" ] || continue
+        [ -f "$modules/$source" ] || fail "the template's marker lists the source $source, and $modules has none."
+        mkdir -p "$(dirname "$out/$destination")"
+        cp -c "$modules/$source" "$out/$destination" 2> /dev/null ||
+            cp "$modules/$source" "$out/$destination" || fail "a file of the template could not be materialized."
+        count=$((count + 1))
+    done < <(grep -o '"path": "[^"]*", "from": "[^"]*"' "$shipped_template/paneport-template.json" |
+        sed "s/^\"path\": \"\\(.*\\)\", \"from\": \"\\(.*\\)\"\$/\\1${tab}\\2/")
+    [ "$count" -gt 0 ] || fail "the template's marker lists no file to materialize."
+    say "materialized $count files of the template from the modules of $modules"
+}
+
 started=$(date +%s)
 if [ "$in_process" = true ]; then
     # Single mode and pool mode run each case from a fresh copy of the template that
@@ -343,23 +363,10 @@ if [ "$in_process" = true ]; then
     # (runtime-ios.md section 7). The harness does the same once, into a copy of the template, from
     # the modules of the runtime that it runs, with a clone where the file system makes one, and
     # then clones that copy for each case, so that the cases run a prefix as the installer makes it.
-    materialized="$runtime/prefix-materialized"
-    rm -rf "$materialized"
-    cp -Rc "$template" "$materialized" 2> /dev/null || cp -R "$template" "$materialized"
-    count=0
-    tab=$(printf '\t')
-    while IFS="$tab" read -r destination source; do
-        [ -n "$destination" ] || continue
-        [ -f "$wine/lib/wine/$source" ] || fail "the template's marker lists the source $source, and the runtime has none."
-        mkdir -p "$(dirname "$materialized/$destination")"
-        cp -c "$wine/lib/wine/$source" "$materialized/$destination" 2> /dev/null ||
-            cp "$wine/lib/wine/$source" "$materialized/$destination" || fail "a file of the template could not be materialized."
-        count=$((count + 1))
-    done < <(grep -o '"path": "[^"]*", "from": "[^"]*"' "$template/paneport-template.json" |
-        sed "s/^\"path\": \"\\(.*\\)\", \"from\": \"\\(.*\\)\"\$/\\1${tab}\\2/")
-    [ "$count" -gt 0 ] || fail "the template's marker lists no file to materialize."
-    template=$materialized
-    say "materialized $count files of the template from the runtime's modules"
+    # The app's shape below gets a copy of its own, from its own modules.
+    shipped_template=$template
+    materialize_template "$wine/lib/wine" "$runtime/prefix-materialized"
+    template="$runtime/prefix-materialized"
 fi
 say "template prefix ready in $(($(date +%s) - started)) s"
 
@@ -388,23 +395,44 @@ fi
 # made from this build with the packaging script of the ios job: each Unix library as a framework
 # in Frameworks/, and wine/ with the PE modules and the NLS files. The tree has no lib/wine, so
 # only the framework layout can start the session there (docs/design/runtime-ios.md section 2).
+#
+# L5: the two Direct3D cases run from that tree too, because its PE modules are the ones that the
+# app loads, without their debug sections. An image's span in the pool counts those sections, so
+# only these modules show whether the images of a Direct3D 11 program fit the image region of the
+# product's pool (docs/design/runtime-ios.md section 5.7).
 app="$runtime/app"
+app_template="$runtime/prefix-materialized-app"
+
+# Whether the case $1 runs from the app's shape of the runtime.
+runs_from_app() {
+    [ "$in_process" = true ] && [ "$planted" = false ] || return 1
+    case $1 in
+        session_bundle_layout | d3d11_clear | d3d11_triangle) return 0 ;;
+        *) return 1 ;;
+    esac
+}
+
 for name in "${names[@]}"; do
-    if [ "$name" = session_bundle_layout ] && [ "$in_process" = true ] && [ "$planted" = false ]; then
+    if runs_from_app "$name"; then
         say "laying out the app's shape of the runtime"
         rm -rf "$runtime/app-unix"
         mkdir -p "$runtime/app-unix"
         cp "$wine"/lib/wine/aarch64-unix/*.so "$wine/bin/wineserver.so" "$runtime/app-unix/"
-        # The PE modules lose their debug sections, as in the app: the case runs those files.
+        # The PE modules lose their debug sections, as in the app: the cases run those files.
+        # Without the tool, the images of the Direct3D cases do not fit pool mode's image region.
         strip_args=()
         if [ -n "${LLVM_MINGW:-}" ] && [ -x "$LLVM_MINGW/bin/llvm-strip" ]; then
             strip_args=(--strip "$LLVM_MINGW/bin/llvm-strip")
+        else
+            say "note: LLVM_MINGW names no llvm-strip, so the app's shape keeps the debug sections of its modules"
         fi
         eng/mac/package-wine-frameworks.sh --platform macos --unix "$runtime/app-unix" \
             ${strip_args[@]+"${strip_args[@]}"} --pe "$wine/lib/wine/aarch64-windows" --nls "$wine/share/wine/nls" \
             --identifier io.github.recelilious.paneport --out "$app" > "$logs/app-shape.log" 2>&1 ||
             { tail -n 30 "$logs/app-shape.log" >&2; fail "the app's shape of the runtime could not be made."; }
         tail -n 3 "$logs/app-shape.log"
+        # The marker names its sources aarch64-windows/<module>, which wine/ of the app holds.
+        materialize_template "$app/wine" "$app_template"
         break
     fi
 done
@@ -455,11 +483,13 @@ for name in "${names[@]}"; do
         # The app's shape has no loader, but its wine/ folder is the runtime folder, so the path
         # names where bin/wine would be.
         case_loader=$loader
-        if [ "$name" = session_bundle_layout ]; then
+        case_template=$template
+        if runs_from_app "$name"; then
             case_loader="$app/wine/bin/wine"
+            case_template=$app_template
         fi
         line=$("$harness" --mode "$mode" --case "$case_file" --programs "$programs" \
-            --expected "$expected" --template "$template" --prefix "$prefix" \
+            --expected "$expected" --template "$case_template" --prefix "$prefix" \
             --loader "$case_loader" --logs "$logs" ${map_options[@]+"${map_options[@]}"}) || true
         trap - INT TERM
     else

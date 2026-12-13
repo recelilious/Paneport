@@ -210,16 +210,22 @@ internal sealed class RootViewController : UIViewController
     {
         if (disposing)
         {
-            if (_pointerLockObserver is { } observer)
-            {
-                NSNotificationCenter.DefaultCenter.RemoveObserver(observer);
-                _pointerLockObserver = null;
-            }
-
-            _composition.Lifecycle.Activated -= OnSceneActivated;
+            StopFollowingThePointerLock();
         }
 
         base.Dispose(disposing);
+    }
+
+    // The observer and the subscription keep the controller alive, so a replaced one ends them too.
+    private void StopFollowingThePointerLock()
+    {
+        if (_pointerLockObserver is { } observer)
+        {
+            NSNotificationCenter.DefaultCenter.RemoveObserver(observer);
+            _pointerLockObserver = null;
+        }
+
+        _composition.Lifecycle.Activated -= OnSceneActivated;
     }
 
     private void OnPointerLockChanged(NSNotification notification) => AskForPointerLock();
@@ -242,6 +248,7 @@ internal sealed class RootViewController : UIViewController
         }
 
         IsReplaced = true;
+        StopFollowingThePointerLock();
         try
         {
             _renderLoop?.Detach();

@@ -168,9 +168,6 @@ internal static partial class CompositionRoot
             Games = games,
         };
 
-        // The Steam service of SteamKit2 stays out of the main app's launch until its sign-in pages
-        // come (M7.1); the device test flavor creates it for the Steam gate page (steam-service.md).
-
         // The host reads the debugger flags again on every entry into the foreground, which is how the
         // app sees StikDebug attach while it was away (C-0006 section 3 step 1).
         lifecycle.EnteredForeground += (_, _) => jit.NoteForeground();

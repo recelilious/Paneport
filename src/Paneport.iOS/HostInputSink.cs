@@ -11,8 +11,7 @@ namespace Paneport.IOS;
 // The router's sink over pp_input_submit (docs/design/input.md section 1). It runs inside UIKit and
 // GameController callbacks, so it never throws: a failed batch is dropped and logged once for each
 // kind of failure. Only the status or the exception's type is logged, never a message. The events go
-// through one buffer that the sink reuses, and the call through one delegate that it makes once, so
-// that a batch allocates nothing. Main thread. Not yet verified on device.
+// through one buffer that the sink reuses, so a batch makes no array of its own. Main thread. Not yet verified on device.
 internal sealed class HostInputSink : IInputSink
 {
     // The most that pp_input_submit takes; the router never sends more, and a longer batch is cut.

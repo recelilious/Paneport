@@ -31,7 +31,7 @@ internal sealed class GameInputCapture
     private GCKeyboardInput? _keyboard;
     private int _leases;
     private int _gameLeases;
-    private bool _padFailureLogged;
+    private readonly HashSet<string> _handlerFailures = [];
 
     public GameInputCapture(GameInputRouter router, ILog log)
     {
@@ -72,7 +72,7 @@ internal sealed class GameInputCapture
         {
             foreach (var pad in _pads)
             {
-                DisableGestures(pad);
+                TakeGestures(pad);
             }
         }
 
@@ -166,7 +166,7 @@ internal sealed class GameInputCapture
         Guard("Observing the keyboard", () =>
         {
             _observers.Add(Observe(GCKeyboard.DidConnectNotification, OnKeyboardChanged));
-            _observers.Add(Observe(GCKeyboard.DidDisconnectNotification, OnKeyboardChanged));
+            _observers.Add(Observe(GCKeyboard.DidDisconnectNotification, OnKeyboardDisconnected));
         });
         Guard("Observing the mice", () =>
         {
@@ -286,14 +286,15 @@ internal sealed class GameInputCapture
         var pad = new Pad(controller, gamepad);
         pad.Handler = (_, _) => OnPadChanged(pad);
         _pads.Add(pad);
-        if (_gameLeases > 0)
-        {
-            DisableGestures(pad);
-        }
-
         gamepad.ValueChangedHandler = pad.Handler;
         _router.Connected(pad);
         _router.Update(pad, PadMapping.ToState(Read(gamepad)));
+
+        // Last and guarded, so that a controller whose gestures cannot change still plays.
+        if (_gameLeases > 0)
+        {
+            TakeGestures(pad);
+        }
     }
 
     private void Remove(Pad pad)
@@ -315,22 +316,28 @@ internal sealed class GameInputCapture
         }
     }
 
-    // Runs inside GameController's callback, so a reading that fails is logged once and not thrown.
-    private void OnPadChanged(Pad pad)
+    private void OnPadChanged(Pad pad) =>
+        Deliver(pad, static (router, changed) => router.Update(changed, PadMapping.ToState(Read(changed.Gamepad))));
+
+    // Every handler runs inside a callback of GameController and reaches the router's listeners, so an
+    // exception is logged, once for each type, and not thrown.
+    private void Deliver<T>(T value, Action<GameInputRouter, T> deliver)
     {
         try
         {
-            _router.Update(pad, PadMapping.ToState(Read(pad.Gamepad)));
+            deliver(_router, value);
         }
         catch (Exception exception)
         {
-            if (!_padFailureLogged)
+            var type = exception.GetType().Name;
+            if (_handlerFailures.Add(type))
             {
-                _padFailureLogged = true;
-                _log.Write(LogLevel.Warning, nameof(GameInputCapture), $"Reading a controller failed with {exception.GetType().Name}.");
+                _log.Write(LogLevel.Warning, nameof(GameInputCapture), $"Handling input failed with {type}; later failures of this type are not logged.");
             }
         }
     }
+
+    private void TakeGestures(Pad pad) => Guard("Turning off a controller's gestures", () => DisableGestures(pad));
 
     // The Menu and View buttons, and every other button that the system binds to a gesture, such as
     // Share, go to the game while it shows. Home stays the system's, because it is how the player
@@ -384,6 +391,15 @@ internal sealed class GameInputCapture
 
     private void OnKeyboardChanged(NSNotification notification) => Guard("Taking the keyboard", SyncKeyboard);
 
+    // While another keyboard stays, the keyboard that stands for all of them stays too. Which keys the
+    // lost one held is not known, so all are let go.
+    private void OnKeyboardDisconnected(NSNotification notification) =>
+        Guard("Letting go of a keyboard", () =>
+        {
+            SyncKeyboard();
+            _router.ReleaseKeys();
+        });
+
     private void SyncKeyboard()
     {
         var input = GCKeyboard.CoalescedKeyboard?.KeyboardInput;
@@ -408,7 +424,7 @@ internal sealed class GameInputCapture
             keyboard.KeyChangedHandler = null;
 
             // No release comes for a key that was held when the keyboard went away.
-            _router.ReleaseKeysAndButtons();
+            _router.ReleaseKeys();
         }
     }
 
@@ -416,7 +432,7 @@ internal sealed class GameInputCapture
     {
         if (keyCode >= 1 && keyCode <= ushort.MaxValue)
         {
-            _router.Key((int)keyCode, pressed);
+            Deliver(((int)keyCode, pressed), static (router, change) => router.Key(change.Item1, change.pressed));
         }
     }
 
@@ -457,7 +473,8 @@ internal sealed class GameInputCapture
 
         // GameController reports up as positive and the host wants down, so the motion is turned
         // round (docs/design/input.md section 2).
-        mouse.Moved = (_, deltaX, deltaY) => _router.MouseMove(deltaX, -deltaY);
+        mouse.Moved = (_, deltaX, deltaY) =>
+            Deliver((deltaX, deltaY), static (router, delta) => router.MouseMove(delta.deltaX, -delta.deltaY));
         input.MouseMovedHandler = mouse.Moved;
         Bind(mouse, input.LeftButton, MouseButton.Left);
         Bind(mouse, input.RightButton, MouseButton.Right);
@@ -476,7 +493,8 @@ internal sealed class GameInputCapture
         }
 
         // The wheel: up is positive on both sides. One unit is taken for one notch.
-        mouse.Scrolled = (_, x, y) => _router.MouseWheel(x * NotchesPerScrollUnit, y * NotchesPerScrollUnit);
+        mouse.Scrolled = (_, x, y) =>
+            Deliver((x, y), static (router, turn) => router.MouseWheel(turn.x * NotchesPerScrollUnit, turn.y * NotchesPerScrollUnit));
         input.Scroll.ValueChangedHandler = mouse.Scrolled;
     }
 
@@ -487,7 +505,8 @@ internal sealed class GameInputCapture
             return;
         }
 
-        GCControllerButtonValueChanged handler = (_, _, pressed) => _router.MouseButton(which, pressed);
+        GCControllerButtonValueChanged handler = (_, _, pressed) =>
+            Deliver((which, pressed), static (router, change) => router.MouseButton(change.which, change.pressed));
         button.PressedChangedHandler = handler;
         mouse.Buttons.Add((button, handler));
     }
@@ -503,7 +522,7 @@ internal sealed class GameInputCapture
         }
 
         mouse.Buttons.Clear();
-        _router.ReleaseKeysAndButtons();
+        _router.ReleaseMouseButtons();
     }
 
     private sealed class Pad(GCController controller, GCExtendedGamepad gamepad)

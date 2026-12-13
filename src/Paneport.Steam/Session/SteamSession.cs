@@ -50,12 +50,14 @@ internal sealed class SteamSession : IConnectionListener
     private int _logOffs;
     private int _serverSwitches;
     private bool? _signInSaved;
+    private string? _lastAccount;
     private string? _problem;
     private CancellationTokenSource? _wait;
 
     // Published for any thread.
     private SteamSessionStatus _status = SteamSessionStatus.Initial;
-    private TaskCompletionSource<IReadOnlyList<uint>> _licenses = NewLicenses();
+    private TaskCompletionSource<SteamLicenseList> _licenses = NewLicenses();
+    private SteamLicenseList? _lastLicenses;
 
     public SteamSession(ISteamConnection connection, TokenKeeper tokens, IDelays delays, ReconnectPolicy policy, ILog log)
     {
@@ -75,6 +77,15 @@ internal sealed class SteamSession : IConnectionListener
     }
 
     public event EventHandler? StatusChanged;
+
+    // Raised on the session's queue when a logon is asked for with another account than the last
+    // one of this run, before anything of that logon is used. The account is told apart by its name,
+    // which never leaves this class.
+    public event EventHandler? AccountChanged;
+
+    // Raised on the session's queue each time Steam sends a license list, after a logon and when
+    // the licenses change.
+    public event EventHandler? LicensesChanged;
 
     // What the session works towards.
     private enum Goal
@@ -145,6 +156,7 @@ internal sealed class SteamSession : IConnectionListener
             }
 
             var switching = _loggedOn || (_loggingOn && !same);
+            NoteAccount(signIn);
             if (switching)
             {
                 CompleteLogOns(SteamResult.Cancelled);
@@ -192,6 +204,7 @@ internal sealed class SteamSession : IConnectionListener
             _offline = false;
             _restartDelay = null;
             _logOffs = 0;
+            ResetLicenses();
             CancelWait();
             EndWaiters(SteamResult.Cancelled, new OperationCanceledException("The session signed off."));
             if (!_connected && !_connecting)
@@ -308,9 +321,12 @@ internal sealed class SteamSession : IConnectionListener
         });
     }
 
-    // The package IDs of the account's licenses, which Steam sends after each logon.
-    public Task<IReadOnlyList<uint>> GetLicensesAsync(CancellationToken cancellationToken) =>
+    // The account's licenses, which Steam sends after each logon. Waits until they are there.
+    public Task<SteamLicenseList> GetLicensesAsync(CancellationToken cancellationToken) =>
         Volatile.Read(ref _licenses).Task.WaitAsync(cancellationToken);
+
+    // The last license list that Steam sent, or null before the first one and after a logoff.
+    public SteamLicenseList? LastLicenses => Volatile.Read(ref _lastLicenses);
 
     void IConnectionListener.OnConnected() => _queue.Post(() =>
     {
@@ -567,7 +583,7 @@ internal sealed class SteamSession : IConnectionListener
         Publish();
     });
 
-    void IConnectionListener.OnLicenseList(SteamResult result, IReadOnlyList<uint> packageIds) => _queue.Post(() =>
+    void IConnectionListener.OnLicenseList(SteamResult result, SteamLicenseList list) => _queue.Post(() =>
     {
         if (result != SteamResult.OK)
         {
@@ -576,16 +592,46 @@ internal sealed class SteamSession : IConnectionListener
         }
 
         var licenses = Volatile.Read(ref _licenses);
-        if (!licenses.TrySetResult(packageIds))
+        if (!licenses.TrySetResult(list))
         {
             var fresh = NewLicenses();
-            fresh.TrySetResult(packageIds);
+            fresh.TrySetResult(list);
             Volatile.Write(ref _licenses, fresh);
         }
+
+        Volatile.Write(ref _lastLicenses, list);
+        _log.Write(
+            LogLevel.Information,
+            LogSource,
+            string.Create(CultureInfo.InvariantCulture, $"Steam sent {list.Count} licenses."));
+        LicensesChanged?.Invoke(this, EventArgs.Empty);
     });
 
-    private static TaskCompletionSource<IReadOnlyList<uint>> NewLicenses() =>
+    private static TaskCompletionSource<SteamLicenseList> NewLicenses() =>
         new(TaskCreationOptions.RunContinuationsAsynchronously);
+
+    // Tells the listeners when another account than the last one is about to log on, so that they
+    // drop what the last one had before the new logon can use it. A guard keeps a listener that
+    // throws from stopping the logon.
+    private void NoteAccount(SavedSignIn signIn)
+    {
+        var changed = _lastAccount is not null && !string.Equals(_lastAccount, signIn.AccountName, StringComparison.OrdinalIgnoreCase);
+        _lastAccount = signIn.AccountName;
+        if (!changed)
+        {
+            return;
+        }
+
+        _log.Write(LogLevel.Information, LogSource, "Another account is about to log on.");
+        try
+        {
+            AccountChanged?.Invoke(this, EventArgs.Empty);
+        }
+        catch (Exception exception)
+        {
+            _log.Write(LogLevel.Error, LogSource, $"A listener of the account change failed with {exception.GetType().Name}.");
+        }
+    }
 
     private void ConnectIfIdle()
     {
@@ -753,6 +799,7 @@ internal sealed class SteamSession : IConnectionListener
 
     private void ResetLicenses()
     {
+        Volatile.Write(ref _lastLicenses, null);
         if (Volatile.Read(ref _licenses).Task.IsCompleted)
         {
             Volatile.Write(ref _licenses, NewLicenses());

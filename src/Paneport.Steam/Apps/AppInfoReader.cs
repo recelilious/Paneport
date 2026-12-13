@@ -38,6 +38,7 @@ internal static class AppInfoReader
             name = null;
         }
 
+        var appOsList = info["common"]?["oslist"]?.Value;
         var depots = new List<SteamDepotInfo>();
         if (info["depots"] is not { } depotSection)
         {
@@ -47,7 +48,7 @@ internal static class AppInfoReader
         {
             foreach (var depot in depotSection.Children)
             {
-                if (ReadDepot(depot, problems) is { } read)
+                if (ReadDepot(depot, appOsList, problems) is { } read)
                 {
                     depots.Add(read);
                 }
@@ -64,14 +65,14 @@ internal static class AppInfoReader
 
     // A depot with Windows content, or null for an entry that is no depot or holds no Windows
     // content. Entries of the depots section that are not numbered, such as branches, are no depots.
-    private static SteamDepotInfo? ReadDepot(KeyValueNode depot, List<string> problems)
+    private static SteamDepotInfo? ReadDepot(KeyValueNode depot, string? appOsList, List<string> problems)
     {
         if (!uint.TryParse(depot.Name, NumberStyles.None, CultureInfo.InvariantCulture, out var depotId) || depotId == 0)
         {
             return null;
         }
 
-        if (!HoldsWindowsContent(depot))
+        if (!HoldsWindowsContent(depot, appOsList))
         {
             return null;
         }
@@ -103,11 +104,17 @@ internal static class AppInfoReader
     public static ulong? ReadManifestId(KeyValueNode? publicManifest) =>
         publicManifest is null ? null : ReadNumber(publicManifest.Value is not null ? publicManifest : publicManifest["gid"]);
 
-    // A depot holds Windows content when its oslist names windows, or when it has no oslist at all,
-    // which means every platform.
-    private static bool HoldsWindowsContent(KeyValueNode depot)
+    // The one rule for Windows content (steam-service.md section 6, library-and-downloads.md
+    // section 3): a depot holds it when its oslist names windows, or when it has none and the app's
+    // own oslist names windows or is missing, which means every platform.
+    internal static bool HoldsWindowsContent(KeyValueNode depot, string? appOsList)
     {
         var osList = depot["config"]?["oslist"]?.Value;
+        if (string.IsNullOrWhiteSpace(osList))
+        {
+            osList = appOsList;
+        }
+
         if (string.IsNullOrWhiteSpace(osList))
         {
             return true;
@@ -117,7 +124,115 @@ internal static class AppInfoReader
             .Contains("windows", StringComparer.OrdinalIgnoreCase);
     }
 
-    private static ulong? ReadNumber(KeyValueNode? node) =>
+    // Reads what the library needs from an app's information (library-and-downloads.md sections 3
+    // and 4). Returns null when nothing useful is in it: no information, or neither a common nor a
+    // depots section. Text where a section is expected, numbers out of range and missing parts
+    // never throw; a depot whose fields cannot be read is left out.
+    public static LibraryAppInfo? ReadLibraryApp(uint appId, KeyValueNode? info)
+    {
+        if (info is null || (!IsSection(info["common"]) && !IsSection(info["depots"])))
+        {
+            return null;
+        }
+
+        var common = IsSection(info["common"]) ? info["common"] : null;
+        var name = common?["name"]?.Value;
+        var type = common?["type"]?.Value?.Trim().ToLowerInvariant() ?? string.Empty;
+        var installFolder = info["config"]?["installdir"]?.Value;
+        var depots = new List<LibraryDepotInfo>();
+        if (info["depots"] is { } section && IsSection(section))
+        {
+            var appOsList = common?["oslist"]?.Value;
+            foreach (var depot in section.Children)
+            {
+                if (ReadLibraryDepot(depot, appOsList) is { } read)
+                {
+                    depots.Add(read);
+                }
+            }
+        }
+
+        var build = ReadNumber(info["depots"]?["branches"]?["public"]?["buildid"]);
+        return new LibraryAppInfo(
+            appId,
+            string.IsNullOrWhiteSpace(name) ? string.Create(CultureInfo.InvariantCulture, $"App {appId}") : name.Trim(),
+            type,
+            string.IsNullOrWhiteSpace(installFolder) ? null : installFolder,
+            build is <= uint.MaxValue ? (uint?)build : null,
+            depots);
+    }
+
+    // The public manifest and size of a depot as another app's information names it, for a depot
+    // that this app takes from it. Both are null when the other app does not list the depot.
+    public static (ulong? ManifestId, ulong? Size) ReadDepotManifest(KeyValueNode? info, uint depotId)
+    {
+        var depot = info?["depots"]?[depotId.ToString(CultureInfo.InvariantCulture)];
+        return depot is null ? (null, null) : (ManifestOf(depot), SizeOf(depot));
+    }
+
+    private static LibraryDepotInfo? ReadLibraryDepot(KeyValueNode depot, string? appOsList)
+    {
+        if (!uint.TryParse(depot.Name, NumberStyles.None, CultureInfo.InvariantCulture, out var depotId) || depotId == 0 || !IsSection(depot))
+        {
+            return null;
+        }
+
+        if (!TryReadOptionalId(depot["dlcappid"], out var dlc) || !TryReadOptionalId(depot["depotfromapp"], out var fromApp))
+        {
+            return null;
+        }
+
+        var config = depot["config"];
+        var architecture = config?["osarch"]?.Value?.Trim() switch
+        {
+            "64" => 64,
+            "32" => 32,
+            _ => (int?)null,
+        };
+        var language = config?["language"]?.Value;
+        return new LibraryDepotInfo(
+            depotId,
+            ManifestOf(depot),
+            SizeOf(depot),
+            HoldsWindowsContent(depot, appOsList),
+            architecture,
+            string.IsNullOrWhiteSpace(language) ? null : language.Trim().ToLowerInvariant(),
+            dlc,
+            IsSet(config?["lowviolence"]),
+            IsSet(depot["sharedinstall"]),
+            fromApp);
+    }
+
+    private static ulong? ManifestOf(KeyValueNode depot) => ReadManifestId(depot["manifests"]?["public"]);
+
+    // The public manifest's size, or the depot's largest size when the manifest gives none.
+    private static ulong? SizeOf(KeyValueNode depot) =>
+        ReadNumber(depot["manifests"]?["public"]?["size"]) ?? ReadNumber(depot["maxsize"]);
+
+    private static bool IsSection(KeyValueNode? node) => node is { Children.Count: > 0 };
+
+    private static bool IsSet(KeyValueNode? node) =>
+        node?.Value is { } text && ulong.TryParse(text, NumberStyles.None, CultureInfo.InvariantCulture, out var number) && number != 0;
+
+    // An optional ID: fine when absent or 0, false when a value is there that is no ID.
+    private static bool TryReadOptionalId(KeyValueNode? node, out uint? id)
+    {
+        id = null;
+        if (node is null || string.IsNullOrWhiteSpace(node.Value))
+        {
+            return node is null || node.Children.Count == 0;
+        }
+
+        if (!uint.TryParse(node.Value, NumberStyles.None, CultureInfo.InvariantCulture, out var parsed))
+        {
+            return false;
+        }
+
+        id = parsed == 0 ? null : parsed;
+        return true;
+    }
+
+    internal static ulong? ReadNumber(KeyValueNode? node) =>
         node?.Value is { } text
             && ulong.TryParse(text, NumberStyles.None, CultureInfo.InvariantCulture, out var number)
             && number > 0

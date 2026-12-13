@@ -1,0 +1,276 @@
+// SPDX-FileCopyrightText: 2026 recelilious and the Paneport contributors
+// SPDX-License-Identifier: MIT
+
+using Paneport.Core.Logging;
+using Paneport.Core.Steam;
+using Paneport.Steam.Apps;
+using Paneport.Steam.Logging;
+using Paneport.Steam.Ports;
+using Paneport.Steam.Session;
+using static System.FormattableString;
+
+namespace Paneport.Steam.Library;
+
+// The account's library from Steam's product information (S7.1.1, library-and-downloads.md
+// section 3): the licenses that count give packages, the packages give apps and depots, and the
+// apps give names, types and depots. Packages and apps are read in batches of at most 100, each
+// batch dropped before the next, so that an account with thousands of apps never holds all of
+// Steam's key-value trees at once. Logs hold counts only.
+internal sealed class SteamLibrarySource : ISteamLibrarySource
+{
+    private const string LogSource = "SteamLibrary";
+
+    private readonly SteamSession _session;
+    private readonly ISteamApps _apps;
+    private readonly RedactingLog _log;
+    private readonly Lock _lock = new();
+
+    // The owned sets of the license list last read, kept so that GetAppAsync does not read every
+    // package again.
+    private OwnedSets? _owned;
+
+    public SteamLibrarySource(SteamSession session, ISteamApps apps, RedactingLog log)
+    {
+        ArgumentNullException.ThrowIfNull(session);
+        ArgumentNullException.ThrowIfNull(apps);
+        ArgumentNullException.ThrowIfNull(log);
+        _session = session;
+        _apps = apps;
+        _log = log;
+        session.LicensesChanged += (_, _) =>
+        {
+            Forget();
+            LicensesChanged?.Invoke(this, EventArgs.Empty);
+        };
+        session.StatusChanged += (_, _) =>
+        {
+            if (session.Status.State is SteamSessionState.SignedOut or SteamSessionState.SigningOut)
+            {
+                Forget();
+            }
+        };
+    }
+
+    public event EventHandler? LicensesChanged;
+
+    public async Task<SteamLibrarySnapshot> GetLibraryAsync(CancellationToken cancellationToken)
+    {
+        try
+        {
+            var owned = await OwnedAsync(cancellationToken).ConfigureAwait(false);
+            var (apps, unreadable) = await ReadAppsAsync([.. owned.Apps.Order()], owned, cancellationToken).ConfigureAwait(false);
+            _log.Write(
+                LogLevel.Information,
+                LogSource,
+                Invariant($"Read the library: {owned.Apps.Count} owned apps, {apps.Count} with Windows depots, {unreadable} unreadable."));
+            return new SteamLibrarySnapshot(apps, unreadable);
+        }
+        catch (Exception exception) when (Translate(exception, cancellationToken) is { } failure)
+        {
+            throw failure;
+        }
+    }
+
+    public async Task<SteamOwnedApp?> GetAppAsync(uint appId, CancellationToken cancellationToken)
+    {
+        try
+        {
+            var owned = await OwnedAsync(cancellationToken).ConfigureAwait(false);
+            if (!owned.Apps.Contains(appId))
+            {
+                return null;
+            }
+
+            var (apps, _) = await ReadAppsAsync([appId], owned, cancellationToken).ConfigureAwait(false);
+            return apps.Count == 0 ? null : apps[0];
+        }
+        catch (Exception exception) when (Translate(exception, cancellationToken) is { } failure)
+        {
+            throw failure;
+        }
+    }
+
+    // The cancel of the caller and the step exceptions stay as they are; anything else that a
+    // port throws becomes a plain failure whose message names nothing, and only its type is logged.
+    private SteamStepException? Translate(Exception exception, CancellationToken cancellationToken)
+    {
+        if (exception is SteamStepException or ArgumentException || (exception is OperationCanceledException && cancellationToken.IsCancellationRequested))
+        {
+            return null;
+        }
+
+        _log.Write(LogLevel.Warning, LogSource, $"Reading the library failed with {exception.GetType().Name}.");
+        return new SteamStepException("Steam's library could not be read. Try again.", exception);
+    }
+
+    private void Forget()
+    {
+        lock (_lock)
+        {
+            _owned = null;
+        }
+    }
+
+    // The apps and depots of the packages that the licenses give, from the last read when the
+    // license list is still the same one.
+    private async Task<OwnedSets> OwnedAsync(CancellationToken cancellationToken)
+    {
+        if (!_session.IsLoggedOn)
+        {
+            throw new SteamStepException("Sign in first.");
+        }
+
+        var list = await _session.GetLicensesAsync(cancellationToken).ConfigureAwait(false);
+        lock (_lock)
+        {
+            if (_owned is { } known && ReferenceEquals(known.List, list))
+            {
+                return known;
+            }
+        }
+
+        var requests = list.Counting()
+            .GroupBy(license => license.PackageId)
+            .Select(group => new ProductRequest(group.Key, group.Max(license => license.AccessToken)))
+            .ToList();
+        var apps = new HashSet<uint>();
+        var depots = new HashSet<uint>();
+        foreach (var batch in requests.Chunk(ISteamApps.MaxBatch))
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            var contents = await _apps.GetPackageContentsAsync(batch, cancellationToken).ConfigureAwait(false);
+            foreach (var content in contents)
+            {
+                apps.UnionWith(content.AppIds);
+                depots.UnionWith(content.DepotIds);
+            }
+        }
+
+        _log.Write(
+            LogLevel.Information,
+            LogSource,
+            Invariant($"Read {requests.Count} packages of {list.Count} licenses: {apps.Count} apps, {depots.Count} depots."));
+        var owned = new OwnedSets(list, apps, depots);
+        lock (_lock)
+        {
+            _owned = owned;
+        }
+
+        return owned;
+    }
+
+    // The apps of the IDs that have at least one owned Windows depot, and how many gave no
+    // information that could be read.
+    private async Task<(List<SteamOwnedApp> Apps, int Unreadable)> ReadAppsAsync(
+        IReadOnlyList<uint> appIds,
+        OwnedSets owned,
+        CancellationToken cancellationToken)
+    {
+        var read = new List<LibraryAppInfo>();
+        var unreadable = 0;
+        foreach (var batch in appIds.Chunk(ISteamApps.MaxBatch))
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            var infos = await ReadInfosAsync(batch, cancellationToken).ConfigureAwait(false);
+            foreach (var appId in batch)
+            {
+                // The tree is dropped with the batch; only the small record stays.
+                if (!infos.TryGetValue(appId, out var tree) || AppInfoReader.ReadLibraryApp(appId, tree) is not { } app)
+                {
+                    unreadable++;
+                    continue;
+                }
+
+                if (app.Depots.Any(depot => depot.IsWindows && owned.Depots.Contains(depot.DepotId)))
+                {
+                    read.Add(app);
+                }
+            }
+        }
+
+        var taken = await ReadTakenManifestsAsync(read, cancellationToken).ConfigureAwait(false);
+        return ([.. read.Select(app => Build(app, owned, taken))], unreadable);
+    }
+
+    // The information of a batch of apps, with their access tokens.
+    private async Task<IReadOnlyDictionary<uint, KeyValueNode>> ReadInfosAsync(IReadOnlyList<uint> appIds, CancellationToken cancellationToken)
+    {
+        var tokens = await _apps.GetAppAccessTokensAsync(appIds, cancellationToken).ConfigureAwait(false);
+        var requests = appIds.Select(id => new ProductRequest(id, tokens.TryGetValue(id, out var token) ? token : 0)).ToList();
+        return await _apps.GetAppInfosAsync(requests, cancellationToken).ConfigureAwait(false);
+    }
+
+    // The manifests of depots that an app takes from another app (depotfromapp) without sharing
+    // the install, from that other app's information, read in batches as well.
+    private async Task<Dictionary<(uint AppId, uint DepotId), (ulong? ManifestId, ulong? Size)>> ReadTakenManifestsAsync(
+        List<LibraryAppInfo> apps,
+        CancellationToken cancellationToken)
+    {
+        var wanted = new Dictionary<uint, HashSet<uint>>();
+        foreach (var depot in apps.SelectMany(app => app.Depots))
+        {
+            if (depot.DepotFromApp is { } other && !depot.IsSharedInstall)
+            {
+                if (!wanted.TryGetValue(other, out var depots))
+                {
+                    wanted[other] = depots = [];
+                }
+
+                depots.Add(depot.DepotId);
+            }
+        }
+
+        var taken = new Dictionary<(uint AppId, uint DepotId), (ulong? ManifestId, ulong? Size)>();
+        foreach (var batch in wanted.Keys.Order().Chunk(ISteamApps.MaxBatch))
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            var infos = await ReadInfosAsync(batch, cancellationToken).ConfigureAwait(false);
+            foreach (var otherId in batch)
+            {
+                infos.TryGetValue(otherId, out var tree);
+                foreach (var depotId in wanted[otherId])
+                {
+                    taken[(otherId, depotId)] = AppInfoReader.ReadDepotManifest(tree, depotId);
+                }
+            }
+        }
+
+        return taken;
+    }
+
+    private static SteamOwnedApp Build(
+        LibraryAppInfo app,
+        OwnedSets owned,
+        Dictionary<(uint AppId, uint DepotId), (ulong? ManifestId, ulong? Size)> taken)
+    {
+        var depots = new List<SteamAppDepot>(app.Depots.Count);
+        foreach (var depot in app.Depots)
+        {
+            var contentApp = app.AppId;
+            var manifest = depot.ManifestId;
+            var size = depot.Size;
+            if (depot.DepotFromApp is { } other && !depot.IsSharedInstall)
+            {
+                contentApp = other;
+                (manifest, var otherSize) = taken.GetValueOrDefault((other, depot.DepotId));
+                size = otherSize ?? size;
+            }
+
+            depots.Add(new SteamAppDepot(depot.DepotId, contentApp, manifest, size)
+            {
+                IsOwned = owned.Depots.Contains(depot.DepotId),
+                IsWindows = depot.IsWindows,
+                Architecture = depot.Architecture,
+                Language = depot.Language,
+                DlcAppId = depot.DlcAppId,
+                IsLowViolence = depot.IsLowViolence,
+                IsSharedInstall = depot.IsSharedInstall,
+            });
+        }
+
+        return new SteamOwnedApp(app.AppId, app.Name, app.Type, app.InstallFolder, app.BuildId, depots);
+    }
+
+    // The apps and depots that the packages of the counting licenses hold, for one license list.
+    private sealed record OwnedSets(SteamLicenseList List, HashSet<uint> Apps, HashSet<uint> Depots);
+}

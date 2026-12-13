@@ -1,6 +1,7 @@
 // SPDX-FileCopyrightText: 2026 recelilious and the Paneport contributors
 // SPDX-License-Identifier: MIT
 
+using Paneport.Core.Downloads;
 using Paneport.Core.Steam;
 
 namespace Paneport.Steam.Content;

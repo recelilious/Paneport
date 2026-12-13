@@ -4,7 +4,7 @@
 namespace Paneport.Core.Library;
 
 /// <summary>
-/// A title's install status, with the download progress while the title downloads
+/// A title's install status, with the download progress while the title has a download
 /// (C-0007 section 4).
 /// </summary>
 /// <remarks>The default value is <see cref="NotInstalled"/>.</remarks>
@@ -30,7 +30,8 @@ public readonly record struct InstallState
 
     /// <summary>
     /// Gets the part of the download that has finished, from 0 to 1, while the status is
-    /// <see cref="InstallStatus.Downloading"/>; otherwise null.
+    /// <see cref="InstallStatus.Queued"/>, <see cref="InstallStatus.Downloading"/>,
+    /// <see cref="InstallStatus.Paused"/> or <see cref="InstallStatus.Failed"/>; otherwise null.
     /// </summary>
     public double? DownloadProgress { get; }
 
@@ -40,7 +41,33 @@ public readonly record struct InstallState
     /// <exception cref="ArgumentOutOfRangeException">
     /// <paramref name="progress"/> is not a number, or is outside 0 to 1.
     /// </exception>
-    public static InstallState Downloading(double progress)
+    public static InstallState Downloading(double progress) => WithProgress(InstallStatus.Downloading, progress);
+
+    /// <summary>Creates the state of a title whose download waits for its turn.</summary>
+    /// <param name="progress">The part that was written before, from 0 to 1; 0 for a new download.</param>
+    /// <returns>A <see cref="InstallStatus.Queued"/> state with that progress.</returns>
+    /// <exception cref="ArgumentOutOfRangeException">
+    /// <paramref name="progress"/> is not a number, or is outside 0 to 1.
+    /// </exception>
+    public static InstallState Queued(double progress) => WithProgress(InstallStatus.Queued, progress);
+
+    /// <summary>Creates the state of a title whose download was stopped and can be resumed.</summary>
+    /// <param name="progress">The part of the download that was written, from 0 to 1.</param>
+    /// <returns>A <see cref="InstallStatus.Paused"/> state with that progress.</returns>
+    /// <exception cref="ArgumentOutOfRangeException">
+    /// <paramref name="progress"/> is not a number, or is outside 0 to 1.
+    /// </exception>
+    public static InstallState Paused(double progress) => WithProgress(InstallStatus.Paused, progress);
+
+    /// <summary>Creates the state of a title whose download was stopped by an error.</summary>
+    /// <param name="progress">The part of the download that was written, from 0 to 1.</param>
+    /// <returns>A <see cref="InstallStatus.Failed"/> state with that progress.</returns>
+    /// <exception cref="ArgumentOutOfRangeException">
+    /// <paramref name="progress"/> is not a number, or is outside 0 to 1.
+    /// </exception>
+    public static InstallState Failed(double progress) => WithProgress(InstallStatus.Failed, progress);
+
+    private static InstallState WithProgress(InstallStatus status, double progress)
     {
         // The range checks below let NaN through, because every comparison with NaN is false.
         if (double.IsNaN(progress))
@@ -50,6 +77,6 @@ public readonly record struct InstallState
 
         ArgumentOutOfRangeException.ThrowIfNegative(progress);
         ArgumentOutOfRangeException.ThrowIfGreaterThan(progress, 1.0);
-        return new InstallState(InstallStatus.Downloading, progress);
+        return new InstallState(status, progress);
     }
 }

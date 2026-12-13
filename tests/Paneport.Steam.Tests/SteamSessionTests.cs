@@ -235,9 +235,9 @@ public sealed class SteamSessionTests : IDisposable
 
         var licenses = _kit.Session.GetLicensesAsync(TestContext.Current.CancellationToken);
         Assert.False(licenses.IsCompleted);
-        _kit.Connection.Listener.OnLicenseList(SteamResult.OK, [11, 12, 13]);
+        _kit.SendLicenses(SteamTestKit.Own(11), SteamTestKit.Own(12), SteamTestKit.Own(13));
 
-        Assert.Equal([11u, 12u, 13u], await licenses.WaitAsync(SteamTestKit.Patience, TestContext.Current.CancellationToken));
+        Assert.Equal([11u, 12u, 13u], (await licenses.WaitAsync(SteamTestKit.Patience, TestContext.Current.CancellationToken)).Licenses.Select(license => license.PackageId));
     }
 
     [Fact]

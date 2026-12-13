@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: MIT
 
 using Paneport.Steam.Apps;
+using Paneport.Steam.Ports;
 using Paneport.Steam.Tests.Fakes;
 using Xunit;
 using static Paneport.Steam.Tests.Fakes.SyntheticContent;
@@ -119,5 +120,35 @@ public sealed class AppInfoReaderTests
         Assert.Null(depot.Size);
         Assert.False(depot.HasPublicManifest);
         Assert.Contains("The app's information names no app name.", info.Problems);
+    }
+
+    // One rule for Windows content, for the gate and for the library: a depot without a list takes
+    // the app's own list.
+    [Fact]
+    public void ADepotWithoutAnOsListTakesTheAppsOwn()
+    {
+        var macApp = Section(
+            "appinfo",
+            Section("common", Value("name", "Lantern Test App"), Value("oslist", "macos")),
+            Section("depots", Section("4100000111", Value("maxsize", "5")), Section("4100000112", Section("config", Value("oslist", "windows")))));
+
+        var info = AppInfoReader.Read(AppId, macApp);
+
+        Assert.Equal([4100000112u], info.WindowsDepots.Select(depot => depot.DepotId));
+    }
+
+    [Fact]
+    public void ThePackageReaderTakesTheAppsAndDepotsAndSkipsWhatItCannotRead()
+    {
+        var package = Section(
+            "4100002200",
+            Section("appids", Value("0", "4100000200"), Value("1", "x"), Value("2", "99999999999"), Section("3", Value("a", "1"))),
+            Value("depotids", "text"));
+
+        var content = PackageReader.Read(4100002200, package);
+
+        Assert.Equal([4100000200u], content.AppIds);
+        Assert.Empty(content.DepotIds);
+        Assert.Empty(PackageReader.Read(1, null).AppIds);
     }
 }

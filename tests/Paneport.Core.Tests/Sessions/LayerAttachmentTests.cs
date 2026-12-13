@@ -52,6 +52,25 @@ public sealed class LayerAttachmentTests
         Assert.Equal(["attach", "detach", "attach"], _calls);
     }
 
+    // The object lives as long as the app: a run that ended while the scene was inactive must not
+    // leave its state to the next one, which starts in an active scene.
+    [Fact]
+    public void ASecondRunAfterAnEndInAnInactiveSceneKeepsItsLayer()
+    {
+        _layer.Attach();
+        _layer.SceneInactive();
+        _layer.Detach();
+
+        _layer.Attach();
+        _layer.CheckDriver();
+        _driverLoaded = true;
+        _layer.CheckDriver();
+        _layer.CheckDriver();
+
+        Assert.True(_layer.IsAttached);
+        Assert.Equal(["attach", "detach", "attach"], _calls);
+    }
+
     [Fact]
     public void AReturnBeforeTheDriverLoadsChangesNothing()
     {

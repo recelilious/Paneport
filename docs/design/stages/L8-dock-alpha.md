@@ -464,6 +464,7 @@ _No sessions yet._
 **Notes from earlier stages.**
 
 - M6.5 ([L6 brief](L6-2d-game.md#m65-game-import-and-session-flow), session log of 2026-12-04): the session record, its export and `tools/SessionMetrics.cs` give the median, the 1% low, the peak footprint and the thermal states (`docs/design/session-flow.md` sections 7 to 9).
+- M7.1 ([L7 brief](L7-steam-library.md#m71-sign-in-library-and-downloads), design of 2026-12-13): the launch check `LaunchMemoryCheck` looks at memory only. A download leaves at least 2 GiB free, but nothing tells the player later that the volume has become too full for the file-backed tier, which refuses a commit that would leave less than 1 GiB (`docs/design/memory.md` section 9). Whether a launch checks this, and what it says, is for this stage to decide, if M6.6 has not.
 
 **Session log.**
 

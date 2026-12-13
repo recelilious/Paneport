@@ -8,6 +8,7 @@ using System.Net;
 using System.Net.Sockets;
 using System.Security.Cryptography;
 using System.Text;
+using Paneport.Core.Downloads;
 using Paneport.Core.Steam;
 using Paneport.Steam.Content;
 using Paneport.Steam.Ports;
@@ -161,6 +162,26 @@ public sealed class SteamKitChunkTests
         {
             listener.Stop();
         }
+    }
+
+    // A chunk whose manifest entry claims a huge compressed length is refused before any buffer is
+    // made for it, so that no manifest can make a worker allocate gigabytes. A length at the bound
+    // passes the check and reaches the server, which here is nobody.
+    [Theory]
+    [InlineData(uint.MaxValue)]
+    [InlineData(int.MaxValue)]
+    [InlineData((uint)SteamKitContent.MaxCompressedLength + 1)]
+    public async Task AChunkWithAHugeCompressedLengthIsRejectedBeforeItsBufferIsMade(uint compressedLength)
+    {
+        var client = new SteamClient(SteamConfiguration.Create(builder => builder.WithDirectoryFetch(false)), "Paneport tests");
+        using var content = new SteamKitContent(client);
+        var id = new byte[ManifestChunk.IdLength];
+        id[0] = 1;
+        var entry = new ManifestChunk(id, 1, 0, compressedLength, 2000);
+        Server server = new IPEndPoint(IPAddress.Loopback, 9);
+
+        await Assert.ThrowsAsync<ChunkRejectedException>(() => content.DownloadChunkAsync(
+            4_100_000_101, entry, new ContentServer(IPAddress.Loopback.ToString(), server), new byte[32], new byte[2000], null, TestContext.Current.CancellationToken));
     }
 
     // Reads one request and answers it with the body, chunked or with its length. The client may

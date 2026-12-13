@@ -126,6 +126,15 @@ public sealed class PersonalDataRedactorTests
         Assert.Equal("of <device>", redactor.Redact($"of {named}"));
     }
 
+    // The host name of an iPhone can be "localhost", which names nobody.
+    [Fact]
+    public void ALocalHostNameIsIgnored()
+    {
+        var redactor = new PersonalDataRedactor(["localhost", "LocalHost"]);
+
+        Assert.Equal("connected to localhost:8080", redactor.Redact("connected to localhost:8080"));
+    }
+
     // The values that the device's redactor gets: the generic name, the re-signed bundle identifier
     // as AltStore writes it, and a host name. The team prefix goes before the known value does.
     [Fact]

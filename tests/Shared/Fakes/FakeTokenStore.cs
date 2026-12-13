@@ -97,11 +97,19 @@ internal sealed class FakeTokenStore : ITokenStore
         return Task.CompletedTask;
     }
 
+    // When set, each delete fails with it and keeps the sign-in, as a keychain that refuses a delete.
+    public Exception? DeleteFailure { get; set; }
+
     public Task DeleteAsync(CancellationToken cancellationToken)
     {
         lock (_lock)
         {
             _calls.Add("delete");
+            if (DeleteFailure is { } failure)
+            {
+                return Task.FromException(failure);
+            }
+
             _signIn = null;
         }
 

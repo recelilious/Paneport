@@ -15,6 +15,8 @@ internal sealed class FakeSteamService : ISteamService
 
     public event EventHandler? StatusChanged;
 
+    public event EventHandler? AccountChanged;
+
     public SteamSignInState SignInState { get; set; } = SteamSignInState.SignedOut;
 
     public SteamSessionStatus Status
@@ -62,6 +64,15 @@ internal sealed class FakeSteamService : ISteamService
         }
     }
 
+    // Plays the logon of another account: raised before the status that reports the logon.
+    public void RaiseAccountChanged() => AccountChanged?.Invoke(this, EventArgs.Empty);
+
+    // When set, SignOutAsync fails with it.
+    public Exception? SignOutFailure { get; set; }
+
+    // Whether a failing SignOutAsync has signed the session off all the same, as the real service does.
+    public bool SignsOffWhenSignOutFails { get; set; } = true;
+
     public async Task<SignInResult> ResumeAsync(CancellationToken cancellationToken)
     {
         ResumeCalls++;
@@ -94,6 +105,16 @@ internal sealed class FakeSteamService : ISteamService
     public Task SignOutAsync(CancellationToken cancellationToken)
     {
         SignOutCalls++;
+        if (SignOutFailure is { } failure)
+        {
+            if (SignsOffWhenSignOutFails)
+            {
+                Status = Status with { State = SteamSessionState.SignedOut };
+            }
+
+            return Task.FromException(failure);
+        }
+
         Status = Status with { State = SteamSessionState.SignedOut, SignInSaved = false };
         return Task.CompletedTask;
     }

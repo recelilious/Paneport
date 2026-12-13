@@ -37,13 +37,18 @@ public sealed class TitleViewModel
         _ => throw new UnreachableException(),
     };
 
-    /// <summary>Gets the install state, such as <c>Installed</c> or <c>Downloading, 42%</c>.</summary>
+    /// <summary>Gets the install state, such as <c>Installed</c>, <c>Downloading, 42%</c> or <c>Paused, 40%</c>.</summary>
     public string InstallStateText => Title.InstallState.Status switch
     {
         InstallStatus.NotInstalled => "Not installed",
+        InstallStatus.Queued => "Queued",
         InstallStatus.Downloading => string.Create(
             CultureInfo.InvariantCulture,
             $"Downloading, {DownloadPercent(Title.InstallState.DownloadProgress.GetValueOrDefault())}%"),
+        InstallStatus.Paused => string.Create(
+            CultureInfo.InvariantCulture,
+            $"Paused, {DownloadPercent(Title.InstallState.DownloadProgress.GetValueOrDefault())}%"),
+        InstallStatus.Failed => "Download failed",
         InstallStatus.Installed => "Installed",
         InstallStatus.UpdatePending => "Update pending",
         _ => throw new UnreachableException(),

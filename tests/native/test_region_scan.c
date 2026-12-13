@@ -5,8 +5,9 @@
 // which the device test flavor repeats every ten seconds during a run (L5, S5.0.1). The cases
 // check the function that decides about one region with regions that no system would map, with
 // exact numbers, and then the export against a real walk: a clean process, a planted mapping,
-// a capacity below the count, and the arguments that the export refuses. The shipped build must
-// not hold the scanner: tests/native/check_not_compiled.cmake checks that.
+// a capacity below the count, and the arguments that the export refuses. A build check
+// (tests/native/check_not_compiled.cmake) fails when the shipped build's list of sources, its
+// objects or their symbols hold the scanner; it does not read the framework itself.
 
 #include <mach/vm_prot.h>
 #include <stdint.h>

@@ -129,9 +129,9 @@ The tool's self-test makes its PNG files at run time: correct blends pass; a gre
 L2's overlay run on 2026-12-05 ([record](../evidence/2026-12-05-l2-overlay.md)) confirmed on the device what this design had taken from sources:
 
 - The style gives a transparent root on iOS, and Core Animation blends the two layers as section 9 expects: the blend check passed in all 20 regions, with a worst value of at most 1.
-- UIKit honors the overrides of section 6 and keeps a touch's owner: taps outside the controls reached the game view, taps on the controls stayed with the overlay, and two touches kept their owners. This rests on recelilious's report, since the counters survive only for the last of two runs: 27 touches began and 27 ended, none swallowed and none lost.
-- The loop reaches 120 Hz: a median of 120.0 fps and a 1% low of 90.0 fps from presented times, over the 54.4 s of the 97.3 s run that the app spent in front.
-- A screenshot in the SDR format carries an sRGB chunk, and the blend tool reads it as sRGB.
+- UIKit honors the overrides of section 6 and keeps a touch's owner, as far as the run shows: recelilious reported no problems with taps outside the controls, taps on the controls, and two and then four touches at once (steps 6 to 9 of the record), over two runs of the page. The counters survive only for the last run: 27 touches began and 27 ended, none cancelled, swallowed or lost, none left open.
+- The loop reaches 120 Hz: a median of 120.0 fps and a 1% low of 90.0 fps from presented times, over the 54.4 s of the 97.3 s run for which frames were measured; the app was left during the run, and the page does not measure a pause.
+- The tool of the blend check read the screenshot, a PNG in the SDR format, as sRGB ("space: sRGB (sRGB chunk)").
 
 **Known limits.** Avalonia 12.1.4 delivers touch drags at about 60 Hz on ProMotion, and its display link never idles (`avalonia_ui_layer.md` section 3.1). The gate page only measures this; M6.1 chooses the stick's path. Touches near the edges of the screen can be delayed or cancelled by the system's gestures; deferring those is for M6.5.
 

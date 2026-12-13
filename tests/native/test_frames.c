@@ -170,6 +170,10 @@ static void writer_lapped_twice_does_not_clobber(void) {
 static void unpublished_present_is_skipped_once_lapped(void) {
     const uint64_t lost = pp_frames_take();
     PP_CHECK_EQUAL(lost, 0U);
+    // Before the lap the reader is held at number 0.
+    const read_result_t held = read_from(0U, s_all, PP_FRAMES_CAPACITY);
+    PP_CHECK_EQUAL(held.first, 0U);
+    PP_CHECK_EQUAL(held.count, 0U);
     for (uint64_t i = 0U; i < PP_FRAMES_CAPACITY; i++) {
         pp_frames_record(1000U + i);
     }

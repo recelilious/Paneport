@@ -24,6 +24,18 @@ public sealed class SignedOutSteamService : ISteamService
         }
     }
 
+    /// <inheritdoc />
+    event EventHandler? ISteamService.AccountChanged
+    {
+        add
+        {
+        }
+
+        remove
+        {
+        }
+    }
+
     /// <summary>Gets <see cref="SteamSignInState.SignedOut"/>, always.</summary>
     public SteamSignInState SignInState => SteamSignInState.SignedOut;
 

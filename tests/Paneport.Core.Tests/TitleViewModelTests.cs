@@ -33,6 +33,12 @@ public sealed class TitleViewModelTests
         Assert.Equal("Downloading, 0%", InstallStateText(InstallState.Downloading(0)));
         Assert.Equal("Downloading, 42%", InstallStateText(InstallState.Downloading(0.42)));
         Assert.Equal("Downloading, 99%", InstallStateText(InstallState.Downloading(0.999)));
+        Assert.Equal("Queued", InstallStateText(InstallState.Queued(0)));
+        Assert.Equal("Queued", InstallStateText(InstallState.Queued(0.4)));
+        Assert.Equal("Paused, 40%", InstallStateText(InstallState.Paused(0.4)));
+        Assert.Equal("Paused, 0%", InstallStateText(InstallState.Paused(0)));
+        Assert.Equal("Paused, 99%", InstallStateText(InstallState.Paused(0.9999999)));
+        Assert.Equal("Download failed", InstallStateText(InstallState.Failed(0.4)));
     }
 
     // The doubles nearest to these fractions lie just below them, so their product with 100 does

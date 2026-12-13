@@ -9,7 +9,7 @@ The domain model, the view models, the settings, the compatibility database read
 
 | Folder or file | What it holds |
 |---|---|
-| `Library/` | Titles: their identity, install state and launch path, the library service interface, the importer, the folder picker's interface and the library of imported titles |
+| `Library/` | Titles: their identity, install state and launch path, the library service interface, the importer, the folder picker's interface and the library of imported titles; and for the Steam library of M7.1, the choice of depots, the app manifest's writer and reader, the store of installed titles and the cache of the library list |
 | `Classification/` | The classifier of an imported game's files: the PE reader and the Steam markers ([pe-classifier.md](../../docs/design/pe-classifier.md)) |
 | `Compat/` | The compatibility database core (C-0008): the typed model of title entries, the reader and writer of title files, the precedence rules and the launch rule, the bundled snapshot, the device layer store, and the database over both |
 | `Hosting/` | The runtime host interface, the host ABI version, the memory budget and iOS's thermal states; the native host's calls as an interface, the guard for functions that a later minor version added, the host adapter over them, the startup sequence and the UI dispatcher interface; and the queue that brings the host's lines and events to the UI thread in order |

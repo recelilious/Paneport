@@ -675,8 +675,8 @@ PP_EXPORT pp_status_t pp_test_input_consume(uint8_t on);
  *        be NULL only when capacity is 0.
  * @param capacity How many events fit.
  * @param count Receives how many events were written.
- * @param lost Receives how many events were dropped since the last read, which are missing after
- *        the ones taken before.
+ * @param lost Receives how many events the full queue dropped, once the read has given out every
+ *        event from before the gap, where it then stops; 0 until then.
  * @return PP_OK; PP_E_INVALID_ARGUMENT for a NULL count or lost, or NULL events for a capacity;
  *         PP_E_NOT_INITIALIZED; PP_E_BUSY while a Wine session is active.
  */

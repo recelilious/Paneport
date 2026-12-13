@@ -79,7 +79,7 @@ static uint32_t drain_all(pp_input_event_t *events, uint32_t capacity, uint32_t 
         const uint32_t taken = pp_input_drain(&events[total], capacity - total, &lost_now);
         *lost += lost_now;
         total += taken;
-        if (taken == 0U) {
+        if (taken == 0U && lost_now == 0U) {
             return total;
         }
     }
@@ -232,6 +232,13 @@ static void invalid_arguments(void) {
     pair[0].struct_size = 0U;
     pair[1].struct_size = 0U;
     PP_CHECK_EQUAL(pp_input_submit(pair, 2U, NULL), PP_E_INVALID_ARGUMENT);
+    // Nothing past a struct that is too small is read, which the address sanitizer checks.
+    const uint32_t small_size = (uint32_t)sizeof small_size;
+    void *small = malloc(sizeof small_size);
+    PP_CHECK(small != NULL);
+    memcpy(small, &small_size, sizeof small_size);
+    PP_CHECK_EQUAL(pp_input_submit(small, 1U, NULL), PP_E_INVALID_ARGUMENT);
+    free(small);
     pair[0] = good;
     pair[1] = good;
     pair[1].struct_size = (uint32_t)sizeof(pp_input_event_t) + 8U;
@@ -345,6 +352,7 @@ typedef struct stream_t {
     bool signalled;
     _Atomic(uint64_t) wakes;
     _Atomic(uint64_t) retries;
+    uint64_t lost;
     uint32_t next[PRODUCERS];
     uint64_t received;
     bool use_wake;
@@ -359,13 +367,14 @@ static void signal_wake(void *user_data) {
     (void)pthread_mutex_unlock(&stream->mutex);
 }
 
-// A producer sends its events one at a time as mouse motions: x is its own number and y a
+// A producer sends its events one at a time as turns of the wheel: x is its own number and y a
 // counter. An event that the full queue drops is sent again, so every event arrives once.
 static void *produce(void *argument) {
     pp_thread_argument_t *self = argument;
     stream_t *stream = self->context;
     for (int32_t sequence = 0; sequence < EVENTS_PER_PRODUCER; sequence++) {
-        const pp_input_event_t event = move_event((int32_t)self->number, sequence);
+        const pp_input_event_t event =
+            with_xy(make_event(PP_INPUT_MOUSE_WHEEL), (int32_t)self->number, sequence);
         uint32_t dropped = 1U;
         while (dropped != 0U) {
             PP_CHECK_EQUAL(submit_one(&event, &dropped), PP_OK);
@@ -381,7 +390,7 @@ static void *produce(void *argument) {
 // Checks events against the per-producer counters.
 static void take_events(stream_t *stream, const pp_input_event_t *events, uint32_t count) {
     for (uint32_t index = 0U; index < count; index++) {
-        PP_CHECK_EQUAL(events[index].kind, PP_INPUT_MOUSE_MOVE);
+        PP_CHECK_EQUAL(events[index].kind, PP_INPUT_MOUSE_WHEEL);
         PP_CHECK(events[index].x >= 0 && events[index].x < PRODUCERS);
         const uint32_t producer = (uint32_t)events[index].x;
         PP_CHECK_EQUAL(events[index].y, stream->next[producer]);
@@ -425,7 +434,8 @@ static void run_stream(bool use_wake) {
             uint32_t lost = 0U;
             const uint32_t taken = pp_input_drain(events, DRAIN_CAPACITY, &lost);
             take_events(&stream, events, taken);
-            if (taken == 0U) {
+            stream.lost += lost;
+            if (taken == 0U && lost == 0U) {
                 break;
             }
         }
@@ -439,12 +449,11 @@ static void run_stream(bool use_wake) {
     for (uint32_t producer = 0U; producer < PRODUCERS; producer++) {
         PP_CHECK_EQUAL(stream.next[producer], EVENTS_PER_PRODUCER);
     }
-    expect_empty();
-    if (use_wake) {
-        // Fewer wakes than events: the flag does its work.
-        PP_CHECK(atomic_load(&stream.wakes) > 0U);
-        PP_CHECK(atomic_load(&stream.wakes) <= total);
-    }
+    // A refusal can come after the last event that it delayed was taken.
+    uint32_t lost_at_the_end = 0U;
+    PP_CHECK_EQUAL(drain_all(events, DRAIN_CAPACITY, &lost_at_the_end), 0U);
+    PP_CHECK_EQUAL(stream.lost + lost_at_the_end, atomic_load(&stream.retries));
+    PP_CHECK(atomic_load(&stream.wakes) > 0U);
     PP_CHECK_EQUAL(pp_shutdown(), PP_OK);
 }
 
@@ -484,8 +493,8 @@ static void overflow_is_counted_and_reported(void) {
 
     // 1300 events in batches of 100, then a gamepad event that the full queue does not affect.
     pp_input_event_t batch[100];
-    for (int32_t index = 0; index < 100; index++) {
-        batch[index] = move_event(index, 0);
+    for (uint32_t index = 0U; index < 100U; index++) {
+        batch[index] = key_event(index + 1U, 1U);
     }
     uint32_t dropped_total = 0U;
     for (int round = 0; round < 13; round++) {
@@ -502,19 +511,32 @@ static void overflow_is_counted_and_reported(void) {
     flush_log(&warnings, 1U);
     PP_CHECK_EQUAL(atomic_load(&warnings.full), 1U);
 
-    // The oldest events stay, the newest were dropped, and the drain says how many.
+    // The oldest events stay, and the newest were dropped. The drains say so only when they have
+    // given out everything that came before the gap: an earlier report would have the driver let go
+    // of keys that the rest of the queue then presses again for good.
     pp_input_event_t events[DRAIN_CAPACITY];
-    uint32_t lost = 0U;
-    const uint32_t taken = pp_input_drain(events, DRAIN_CAPACITY, &lost);
-    PP_CHECK_EQUAL(taken, DRAIN_CAPACITY);
+    uint32_t lost = 5U;
+    PP_CHECK_EQUAL(pp_input_drain(events, DRAIN_CAPACITY, &lost), DRAIN_CAPACITY);
+    PP_CHECK_EQUAL(lost, 0U);
+    PP_CHECK_EQUAL(events[0].code, 1U);
+    // An event that finds room again comes after the gap.
+    const pp_input_event_t later = key_event(500U, 1U);
+    PP_CHECK_EQUAL(submit_one(&later, &dropped), PP_OK);
+    PP_CHECK_EQUAL(dropped, 0U);
+    uint32_t taken = DRAIN_CAPACITY;
+    while (lost == 0U) {
+        const uint32_t now = pp_input_drain(events, DRAIN_CAPACITY - 1U, &lost);
+        PP_CHECK(now > 0U);
+        PP_CHECK(events[now - 1U].code <= 100U);
+        taken += now;
+    }
+    PP_CHECK_EQUAL(taken, PP_INPUT_QUEUE_CAPACITY);
     PP_CHECK_EQUAL(lost, dropped_total);
-    PP_CHECK_EQUAL(events[0].x, 0);
-    // The next drain has nothing more to report.
-    uint32_t lost_again = 5U;
-    PP_CHECK_EQUAL(pp_input_drain(events, DRAIN_CAPACITY, &lost_again), DRAIN_CAPACITY);
-    PP_CHECK_EQUAL(lost_again, 0U);
+    PP_CHECK_EQUAL(pp_input_drain(events, DRAIN_CAPACITY, &lost), 1U);
+    PP_CHECK_EQUAL(events[0].code, 500U);
+    PP_CHECK_EQUAL(lost, 0U);
 
-    // The stretch ended with that drain, so a new overflow warns once more, and a second
+    // The stretch ended with those drains, so a new overflow warns once more, and a second
     // overflow within it does not.
     PP_CHECK_EQUAL(pp_input_submit(batch, 100U, &dropped), PP_OK);
     for (int round = 0; round < 12; round++) {
@@ -522,6 +544,53 @@ static void overflow_is_counted_and_reported(void) {
     }
     flush_log(&warnings, 2U);
     PP_CHECK_EQUAL(atomic_load(&warnings.full), 2U);
+    PP_CHECK_EQUAL(pp_shutdown(), PP_OK);
+}
+
+// Motion that a program does not read takes no room from the keys: from three quarters of the queue
+// on it is summed, and the sum keeps its place in the order.
+static void motion_is_summed_in_a_filling_queue(void) {
+    enum { SINGLE = 3 * PP_INPUT_QUEUE_CAPACITY / 4, SUMMED = 5000 };
+    pp_start_host(NULL);
+    wake_count_t count = {0};
+    PP_CHECK_EQUAL(pp_input_set_wake(count_wake, &count), PP_OK);
+    const pp_input_event_t motion = move_event(1, -2);
+    uint32_t dropped = 0U;
+    for (int round = 0; round < SINGLE + SUMMED; round++) {
+        PP_CHECK_EQUAL(submit_one(&motion, &dropped), PP_OK);
+        PP_CHECK_EQUAL(dropped, 0U);
+    }
+    const pp_input_event_t key = key_event(4U, 0U);
+    PP_CHECK_EQUAL(submit_one(&key, &dropped), PP_OK);
+    PP_CHECK_EQUAL(dropped, 0U);
+    // The sum ends at the limits of its type, and goes out without another event behind it.
+    const pp_input_event_t far = move_event(INT32_MAX, INT32_MIN);
+    PP_CHECK_EQUAL(submit_one(&motion, &dropped), PP_OK);
+    PP_CHECK_EQUAL(submit_one(&far, &dropped), PP_OK);
+
+    pp_input_event_t events[SINGLE + 8];
+    uint32_t lost = 9U;
+    PP_CHECK_EQUAL(drain_all(events, SINGLE + 8U, &lost), SINGLE + 3U);
+    PP_CHECK_EQUAL(lost, 0U);
+    for (uint32_t index = 0U; index < SINGLE; index++) {
+        PP_CHECK(memcmp(&events[index], &motion, sizeof motion) == 0);
+    }
+    const pp_input_event_t sum = move_event(SUMMED, -2 * SUMMED);
+    PP_CHECK(memcmp(&events[SINGLE], &sum, sizeof sum) == 0);
+    PP_CHECK(memcmp(&events[SINGLE + 1], &key, sizeof key) == 0);
+    PP_CHECK(memcmp(&events[SINGLE + 2], &far, sizeof far) == 0);
+
+    // With room again, each motion is an event of its own.
+    PP_CHECK_EQUAL(submit_one(&motion, NULL), PP_OK);
+    PP_CHECK_EQUAL(submit_one(&motion, NULL), PP_OK);
+    PP_CHECK_EQUAL(drain_all(events, 8U, &lost), 2U);
+
+    // A change of the consumer drops a waiting sum too.
+    for (int round = 0; round < SINGLE + 1; round++) {
+        PP_CHECK_EQUAL(submit_one(&motion, NULL), PP_OK);
+    }
+    PP_CHECK_EQUAL(pp_input_set_wake(count_wake, &count), PP_OK);
+    expect_empty();
     PP_CHECK_EQUAL(pp_shutdown(), PP_OK);
 }
 
@@ -833,8 +902,7 @@ static void shutdown_leaves_a_clean_state(void) {
     PP_CHECK(strstr(pp_last_error(), "pp_init") != NULL);
     PP_CHECK_EQUAL(atomic_load(&count.calls), 1U);
 
-    // The wake function is gone too, so a late submit that raced the check would have been
-    // discarded, and the queue stays empty.
+    // The wake function is gone too, and the queue stays empty.
     PP_CHECK_EQUAL(pp_input_set_wake(NULL, NULL), PP_OK);
     expect_empty();
 }
@@ -874,6 +942,7 @@ int main(int argc, char **argv) {
         {"events_pass_through_intact", events_pass_through_intact},
         {"producers_arrive_once_in_order", producers_arrive_once_in_order},
         {"overflow_is_counted_and_reported", overflow_is_counted_and_reported},
+        {"motion_is_summed_in_a_filling_queue", motion_is_summed_in_a_filling_queue},
         {"wake_goes_out_once_per_drain", wake_goes_out_once_per_drain},
         {"wake_leaves_no_event_unseen", wake_leaves_no_event_unseen},
         {"discarded_without_a_consumer", discarded_without_a_consumer},

@@ -54,7 +54,8 @@ game view touches -> TouchToMouse -/            gamepads: a state per slot   the
 **The rest is a queue** of 1024 events, the host's bounded queue with many producers and one consumer ([native-host.md](native-host.md) section 4). A push takes no lock.
 
 - **No consumer.** Until the fork's driver registers, which it does when the program first uses a window, the host discards keys, mouse events and touches. Otherwise a program would start with the input of its loading time.
-- **Overflow.** A program that does not read its messages for long fills the queue. The newest events are then dropped and counted, and one warning is logged per stretch. The next drain tells the driver how many are missing. A lost key release would leave a key held, so the driver then releases every key and button that it holds.
+- **Overflow.** A program that does not read its messages for long fills the queue. The newest events are then dropped and counted, and one warning is logged per stretch. A lost key release would leave a key held, so the driver releases every key and button that it holds when it hears of a loss. The host reports it only when a drain has given out everything that was queued before the newest lost event: an earlier report would come before older presses that are still in the queue, and those would then stay down.
+- **Motion.** A mouse sends far more motion than keys. From three quarters of the queue on, relative motion takes no more room and is summed into one event, which goes out before the next event of another kind. The last quarter is therefore left for keys and buttons, and motion is never dropped.
 - **The wake-up.** The producer that puts an event into the queue after the last drain began calls the consumer's wake function. A drain first allows the next wake and then looks into the queue, so no event stays unseen. At most one wake goes out per drain, however fast a mouse is.
 
 ## 4. The wake-up in the fork (part 2)
@@ -63,6 +64,8 @@ Bridge version 8 appends `set_input_handler`, `drain_input` and `get_gamepad`, w
 
 - The handler writes a byte to the pipe of each thread that has a window, as a change of the display does ([display-driver.md](display-driver.md) section 4). The pipe's read end is the file descriptor of the thread's message queue, so `GetMessage`, `MsgWaitForMultipleObjects` and `GetAsyncKeyState` all lead to `pProcessEvents`.
 - The handler runs on the app's main thread. It takes a lock of its own around the list of pipes, and never the driver's display lock, which a present can hold for up to a second.
+- The host calls the handler while it holds a lock that `set_input_handler` takes too. The driver therefore calls `set_input_handler` without its pipe lock, or the two threads could wait for each other.
+- The driver drains until a call returns neither an event nor a loss, since a loss can come alone and before further events.
 - The first thread to arrive drains the queue and sends each event to the server with `NtUserSendHardwareInput`, which routes it to the foreground window whatever thread sends it. Drain and send happen under one mutex, with thread control's signals blocked, so that two threads never swap events.
 - **No thread of our own.** A dedicated input thread would be independent of the program's message loop, but the messages only count once the program reads them, and the thread would show up in the program and in thread control.
 
@@ -171,13 +174,13 @@ A name that the app does not know falls back to `standard`, with a warning in th
 
 | What | Where |
 |---|---|
-| Queue: many producers, order per producer, overflow, wake-ups, discard without a consumer, gamepad slots under concurrent writes, under `asan-ubsan` and `tsan` | `tests/native/test_input.c` |
+| Queue: many producers, order per producer, overflow, summed motion, wake-ups, discard without a consumer, gamepad slots under concurrent writes, under `asan-ubsan` and `tsan` | `tests/native/test_input.c` |
 | Binding and struct layout | `tests/Paneport.Interop.Tests/` |
 | Conversions, slots, blocking and release, the menu chord, layout, hit mapping, sticks, touch-to-mouse | `tests/Paneport.Core.Tests/Input/` |
 | Taps and drags on the drawn controls, pass-through | `tests/Paneport.UI.Tests/` |
 | A scripted sequence through Wine to `input.exe` | `tests/win32/programs/input.c`; the case comes with part 2 |
 
-**The developer screen** "Input" of the device test flavor shows what the host received: the state of each slot, and the last keys, mouse events and touches, with a count of dropped ones. The host's test builds let it take the events in the driver's place, so it needs no session.
+**The developer screen** "Input" of the device test flavor shows what the host received: the state of each slot, and the last keys and mouse events, with a count of dropped ones. Touches on that page are the page's own and are not shown. The host's test builds let it take the events in the driver's place, so it needs no session.
 
 ## 12. Open items
 

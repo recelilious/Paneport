@@ -591,23 +591,17 @@ PP_EXPORT pp_status_t pp_test_record_present(uint64_t time_ns) {
     return PP_OK;
 }
 
-// The stand-in consumer of the input queue: a wake function that only counts, so that the queue
-// keeps events as it does for the fork's driver. Both mutexes belong to the test builds: the first
-// makes install and removal one step, the second lets one reader drain at a time.
+// The stand-in consumer of the input queue: a wake function that does nothing, so that the queue
+// keeps events as it does for the fork's driver. The mutex belongs to the test builds: it makes
+// install and removal one step, and keeps them and the readers apart.
 static struct {
-    pthread_mutex_t consumer_mutex;
-    pthread_mutex_t read_mutex;
+    pthread_mutex_t mutex;
     bool installed;
-    _Atomic(uint64_t) wakes;
 } s_test_input = {
-    .consumer_mutex = PTHREAD_MUTEX_INITIALIZER,
-    .read_mutex = PTHREAD_MUTEX_INITIALIZER,
+    .mutex = PTHREAD_MUTEX_INITIALIZER,
 };
 
-static void count_input_wake(void *user_data) {
-    (void)user_data;
-    (void)atomic_fetch_add_explicit(&s_test_input.wakes, 1U, memory_order_relaxed);
-}
+static void ignore_input_wake(void *user_data) { (void)user_data; }
 
 static pp_status_t check_input_export(const char *function) {
     if (!pp_host_is_running()) {
@@ -632,7 +626,7 @@ PP_EXPORT pp_status_t pp_test_input_consume(uint8_t on) {
                             "pp_test_input_consume needs no Wine session: the session's driver is "
                             "the consumer then.");
     }
-    (void)pthread_mutex_lock(&s_test_input.consumer_mutex);
+    (void)pthread_mutex_lock(&s_test_input.mutex);
     bool want = false;
     if (on != 0U) {
         want = true;
@@ -640,7 +634,7 @@ PP_EXPORT pp_status_t pp_test_input_consume(uint8_t on) {
     if (want != s_test_input.installed) {
         pp_input_wake_t wake = NULL;
         if (on != 0U) {
-            wake = count_input_wake;
+            wake = ignore_input_wake;
         }
         status = pp_input_set_wake(wake, NULL);
         if (status == PP_OK) {
@@ -649,7 +643,7 @@ PP_EXPORT pp_status_t pp_test_input_consume(uint8_t on) {
             status = pp_error_set(status, "The input queue's wake function could not change.");
         }
     }
-    (void)pthread_mutex_unlock(&s_test_input.consumer_mutex);
+    (void)pthread_mutex_unlock(&s_test_input.mutex);
     return status;
 }
 
@@ -670,9 +664,9 @@ PP_EXPORT pp_status_t pp_test_input_read(pp_input_event_t *events, uint32_t capa
                             "pp_test_input_read needs no Wine session: the session's driver "
                             "drains the queue.");
     }
-    (void)pthread_mutex_lock(&s_test_input.read_mutex);
+    (void)pthread_mutex_lock(&s_test_input.mutex);
     *count = pp_input_drain(events, capacity, lost);
-    (void)pthread_mutex_unlock(&s_test_input.read_mutex);
+    (void)pthread_mutex_unlock(&s_test_input.mutex);
     return PP_OK;
 }
 

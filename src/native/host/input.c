@@ -10,6 +10,7 @@
 #include "input_state.h"
 
 #include <pthread.h>
+#include <sched.h>
 #include <stdatomic.h>
 #include <stdbool.h>
 #include <stddef.h>
@@ -25,6 +26,13 @@
 
 // A slot keeps the connected flag in a bit of the buttons that PP_PAD_ALL leaves unused.
 #define PP_SLOT_CONNECTED_BIT UINT64_C(0x0400)
+
+// How full the queue may be before relative motion stops taking slots of it and is summed instead,
+// so that a program that does not read for a while still gets the releases of its keys and buttons.
+#define PP_MOTION_LIMIT (3U * (uint32_t)PP_INPUT_QUEUE_CAPACITY / 4U)
+
+// How often a reader of a slot tries again before it lets other threads run.
+#define PP_SLOT_SPINS 64U
 
 // One gamepad slot as two words. word0 holds the packet in bits 0 to 31, the buttons and the
 // connected bit in bits 32 to 47, the left trigger in 48 to 55 and the right trigger in 56 to 63;
@@ -59,8 +67,16 @@ static struct {
     _Atomic(pthread_t) wake_thread;
     // Whether a wake went out since the last drain began.
     _Atomic(bool) woken;
-    // Events dropped since the last drain, and whether this stretch of overflow has logged.
+    // How far the consumer has read, as the last drain left it, for the producers.
+    _Atomic(uint64_t) read_position;
+    // The motion that is summed outside the queue: x in the low half and y in the high one, 0 for
+    // none. It comes after everything in the queue.
+    _Atomic(uint64_t) summed_motion;
+    // Events dropped and not yet reported, the position in the queue behind which the newest of
+    // them would have been, which is written first, and whether this stretch of overflow has
+    // logged.
     _Atomic(uint64_t) lost;
+    _Atomic(uint64_t) gap;
     _Atomic(bool) overflow_logged;
 } s_input = {
     .writers_mutex = PTHREAD_MUTEX_INITIALIZER,
@@ -119,7 +135,11 @@ void pp_input_read_gamepad(uint32_t slot, pp_gamepad_state_t *state) {
         return;
     }
     const gamepad_slot_t *source = &s_input.slots[slot];
-    for (;;) {
+    for (uint32_t tries = 1U;; tries++) {
+        // A writer that was preempted in the middle needs the processor to finish.
+        if (tries % PP_SLOT_SPINS == 0U) {
+            (void)sched_yield();
+        }
         const uint64_t before = atomic_load_explicit(&source->sequence, memory_order_acquire);
         if ((before & 1U) != 0U) {
             continue;
@@ -299,9 +319,9 @@ static void copy_event(const pp_input_event_t *events, uint32_t stride, uint32_t
 }
 
 static pp_status_t check_batch(const pp_input_event_t *events, uint32_t count) {
-    pp_input_event_t first;
-    memcpy(&first, events, sizeof first);
-    const uint32_t stride = first.struct_size;
+    // Only struct_size first: the caller's struct may end before the rest of this version's.
+    uint32_t stride = 0U;
+    memcpy(&stride, events, sizeof stride);
     if (stride < (uint32_t)sizeof(pp_input_event_t)) {
         return pp_error_set(PP_E_INVALID_ARGUMENT,
                             "pp_input_submit needs a struct_size of at least %u, not %u.",
@@ -342,9 +362,69 @@ static void call_wake(void) {
     (void)pthread_mutex_unlock(&s_input.wake_mutex);
 }
 
-// Counts events that the full queue refused, and logs the first of a stretch.
-static void note_dropped(uint32_t dropped) {
-    (void)atomic_fetch_add_explicit(&s_input.lost, (uint64_t)dropped, memory_order_relaxed);
+static uint64_t pack_motion(int32_t delta_x, int32_t delta_y) {
+    return (uint64_t)(uint32_t)delta_x | ((uint64_t)(uint32_t)delta_y << 32U);
+}
+
+static int32_t add_clamped(int32_t value, int32_t delta) {
+    const int64_t sum = (int64_t)value + delta;
+    if (sum > INT32_MAX) {
+        return INT32_MAX;
+    }
+    return sum < INT32_MIN ? INT32_MIN : (int32_t)sum;
+}
+
+static void unpack_motion(uint64_t motion, pp_input_event_t *event) {
+    memset(event, 0, sizeof *event);
+    event->struct_size = (uint32_t)sizeof *event;
+    event->kind = PP_INPUT_MOUSE_MOVE;
+    event->x = (int32_t)(uint32_t)(motion & 0xFFFFFFFFU);
+    event->y = (int32_t)(uint32_t)(motion >> 32U);
+}
+
+// Adds a motion to the one that waits outside the queue.
+static void sum_motion(int32_t delta_x, int32_t delta_y) {
+    uint64_t old = atomic_load(&s_input.summed_motion);
+    uint64_t sum = 0U;
+    do {
+        pp_input_event_t waiting;
+        unpack_motion(old, &waiting);
+        sum = pack_motion(add_clamped(waiting.x, delta_x), add_clamped(waiting.y, delta_y));
+    } while (!atomic_compare_exchange_weak(&s_input.summed_motion, &old, sum));
+}
+
+// Puts a key, mouse or touch event behind the ones that came before it. Returns false when the
+// queue is full.
+static bool enqueue(const pp_input_event_t *event) {
+    if (event->kind == (uint32_t)PP_INPUT_MOUSE_MOVE) {
+        const uint64_t waiting = pp_queue_tail(&s_input.queue) -
+                                 atomic_load_explicit(&s_input.read_position, memory_order_relaxed);
+        if (waiting >= PP_MOTION_LIMIT || atomic_load(&s_input.summed_motion) != 0U) {
+            sum_motion(event->x, event->y);
+            return true;
+        }
+        return pp_queue_push(&s_input.queue, event);
+    }
+    const uint64_t motion = atomic_exchange(&s_input.summed_motion, 0U);
+    if (motion != 0U) {
+        pp_input_event_t summed;
+        unpack_motion(motion, &summed);
+        if (!pp_queue_try_push(&s_input.queue, &summed)) {
+            sum_motion(summed.x, summed.y);
+        }
+    }
+    return pp_queue_push(&s_input.queue, event);
+}
+
+// Notes an event that the full queue refused, where it would have been, and logs the first of a
+// stretch. The position is written before the count, so a drain that sees the count sees a position
+// that is at least this one.
+static void note_dropped(void) {
+    const uint64_t position = pp_queue_tail(&s_input.queue);
+    uint64_t gap = atomic_load(&s_input.gap);
+    while (gap < position && !atomic_compare_exchange_weak(&s_input.gap, &gap, position)) {
+    }
+    (void)atomic_fetch_add(&s_input.lost, 1U);
     if (!atomic_exchange(&s_input.overflow_logged, true)) {
         (void)pp_log(PP_LOG_WARNING,
                      "The input queue is full, so the newest key, mouse and touch events are "
@@ -389,19 +469,17 @@ PP_EXPORT pp_status_t pp_input_submit(const pp_input_event_t *events, uint32_t c
             apply_gamepad(&event);
         } else if (consumer) {
             event.struct_size = (uint32_t)sizeof(pp_input_event_t);
-            if (pp_queue_push(&s_input.queue, &event)) {
+            if (enqueue(&event)) {
                 pushed++;
             } else {
                 refused++;
+                note_dropped();
             }
         }
     }
 
     // A refusal also wakes: the consumer must come to take the count of what is missing, which
     // could be all of this batch if it emptied the queue a moment after the push failed.
-    if (refused > 0U) {
-        note_dropped(refused);
-    }
     if ((pushed > 0U || refused > 0U) && !atomic_exchange(&s_input.woken, true)) {
         call_wake();
     }
@@ -423,6 +501,9 @@ pp_status_t pp_input_set_wake(pp_input_wake_t wake, void *user_data) {
     pp_input_event_t discarded;
     while (s_input.queue.capacity != 0U && pp_queue_pop(&s_input.queue, &discarded)) {
     }
+    atomic_store(&s_input.read_position,
+                 s_input.queue.capacity != 0U ? pp_queue_head(&s_input.queue) : 0U);
+    atomic_store(&s_input.summed_motion, 0U);
     (void)atomic_exchange(&s_input.lost, 0U);
     atomic_store(&s_input.overflow_logged, false);
     atomic_store(&s_input.woken, false);
@@ -431,18 +512,50 @@ pp_status_t pp_input_set_wake(pp_input_wake_t wake, void *user_data) {
     return PP_OK;
 }
 
+// Takes the count of dropped events once everything that was queued before the newest of them is
+// out, and returns 0 until then.
+static uint64_t take_lost(void) {
+    if (atomic_load(&s_input.lost) == 0U ||
+        pp_queue_head(&s_input.queue) < atomic_load(&s_input.gap)) {
+        return 0U;
+    }
+    const uint64_t lost = atomic_exchange(&s_input.lost, 0U);
+    // A drop between the two looks moved the gap on before it raised the count.
+    if (pp_queue_head(&s_input.queue) < atomic_load(&s_input.gap)) {
+        (void)atomic_fetch_add(&s_input.lost, lost);
+        return 0U;
+    }
+    return lost;
+}
+
 uint32_t pp_input_drain(pp_input_event_t *events, uint32_t capacity, uint32_t *lost) {
+    *lost = 0U;
+    if (s_input.queue.capacity == 0U || capacity == 0U) {
+        return 0U;
+    }
     // Before the look into the queue: an event that arrives after the look finds the flag clear
     // and wakes the consumer again.
     atomic_store(&s_input.woken, false);
     uint32_t taken = 0U;
-    while (taken < capacity && pp_queue_pop(&s_input.queue, &events[taken])) {
+    uint64_t missing = take_lost();
+    while (missing == 0U && taken < capacity) {
+        if (!pp_queue_pop(&s_input.queue, &events[taken])) {
+            // The queue is empty, so the summed motion is next.
+            const uint64_t motion = atomic_exchange(&s_input.summed_motion, 0U);
+            if (motion != 0U) {
+                unpack_motion(motion, &events[taken]);
+                taken++;
+            }
+            break;
+        }
         taken++;
+        missing = take_lost();
     }
+    atomic_store_explicit(&s_input.read_position, pp_queue_head(&s_input.queue),
+                          memory_order_relaxed);
     if (taken > 0U) {
         atomic_store(&s_input.overflow_logged, false);
     }
-    const uint64_t missing = atomic_exchange_explicit(&s_input.lost, 0U, memory_order_relaxed);
     *lost = missing > UINT32_MAX ? UINT32_MAX : (uint32_t)missing;
     return taken;
 }

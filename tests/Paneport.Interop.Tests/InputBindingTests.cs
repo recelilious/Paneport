@@ -105,7 +105,8 @@ public sealed class InputBindingTests(HostFixture host)
     [Fact]
     public void AFullQueueDropsTheNewestEventsAndCountsThem()
     {
-        var batch = Enumerable.Range(0, 250).Select(index => HostInputEvent.MouseMove(index, 0)).ToArray();
+        // Not motion, which a filling queue sums.
+        var batch = Enumerable.Range(1, 250).Select(index => HostInputEvent.Key((uint)index, true)).ToArray();
 
         WithConsumer(() =>
         {
@@ -121,7 +122,7 @@ public sealed class InputBindingTests(HostFixture host)
             var (count, lost) = HostTestExports.ReadInput(received);
             Assert.Equal(Capacity, count);
             Assert.Equal((uint)dropped, lost);
-            Assert.Equal(0, received[0].X);
+            Assert.Equal(1u, received[0].Code);
             Assert.Equal(0u, HostTestExports.ReadInput(received).Lost);
         });
     }

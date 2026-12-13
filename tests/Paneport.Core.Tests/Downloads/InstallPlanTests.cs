@@ -88,7 +88,7 @@ public sealed class InstallPlanTests
     [InlineData("..\\x")]
     [InlineData("a\\..\\b")]
     [InlineData("C:\\x")]
-    [InlineData("\\\\server\\share")]
+    [InlineData("\\\\" + "server\\share")]
     [InlineData("/etc/x")]
     [InlineData("trailing.")]
     [InlineData("a\\nul.txt")]

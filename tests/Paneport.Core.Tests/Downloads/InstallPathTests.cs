@@ -38,7 +38,7 @@ public sealed class InstallPathTests
     [InlineData("a/./b")]
     [InlineData("/a")]
     [InlineData("\\a")]
-    [InlineData("\\\\server\\share\\a")]
+    [InlineData("\\\\" + "server\\share\\a")]
     [InlineData("//server/share/a")]
     [InlineData("C:")]
     [InlineData("C:\\a")]

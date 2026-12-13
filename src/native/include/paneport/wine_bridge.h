@@ -636,7 +636,8 @@ typedef struct pp_wine_bridge_t {
      * Memory: the host writes at most capacity events into the caller's array.
      *
      *  events Receives the events. May be NULL when capacity is 0.
-     *  capacity How many events the array holds.
+     *  capacity How many events the array holds. A call with 0 does nothing: it takes
+     * no event, reports no loss and does not let the host call the handler again.
      *  count Receives how many events were written.
      *  lost Receives how many events the full queue dropped, once everything that was queued
      * before the newest of them is out, where the call stops; 0 until then. Releases of keys and

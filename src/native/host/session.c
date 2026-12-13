@@ -79,6 +79,10 @@ PP_SAME_INPUT_MEMBER(code);
 PP_SAME_INPUT_MEMBER(state);
 PP_SAME_INPUT_MEMBER(x);
 PP_SAME_INPUT_MEMBER(y);
+PP_SAME_INPUT_MEMBER(right_x);
+PP_SAME_INPUT_MEMBER(right_y);
+PP_SAME_INPUT_MEMBER(left_trigger);
+PP_SAME_INPUT_MEMBER(right_trigger);
 PP_SAME_INPUT_MEMBER(reserved);
 _Static_assert(sizeof(pp_wine_input_event_t) == sizeof(pp_input_event_t),
                "The bridge's input event differs from pp_input_event_t.");

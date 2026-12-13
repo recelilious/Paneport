@@ -1147,6 +1147,7 @@ static void bridge_events_arrive_through_the_same_members(void) {
         make_event(PP_INPUT_MOUSE_BUTTON),
         make_event(PP_INPUT_MOUSE_WHEEL),
     };
+    batch[0].time_ns = UINT64_C(0x123456789ABCDEF0);
     batch[3].code = PP_MOUSE_RIGHT;
     batch[3].state = 1U;
     batch[4].y = -120;
@@ -1174,11 +1175,9 @@ static void bridge_events_arrive_through_the_same_members(void) {
     PP_CHECK_EQUAL(out[4].kind, PP_WINE_INPUT_MOUSE_WHEEL);
     PP_CHECK_EQUAL(out[4].x, 120);
     PP_CHECK_EQUAL(out[4].y, -120);
-    // The events are the host's, byte for byte, apart from the time that the host stamps.
-    for (uint32_t index = 0U; index < 5U; index++) {
-        PP_CHECK_EQUAL(out[index].right_x, 0);
-        PP_CHECK_EQUAL(out[index].reserved, 0U);
-    }
+    // The events are the submitted ones, byte for byte, and nothing is written behind them.
+    PP_CHECK_EQUAL(memcmp(out, batch, sizeof batch), 0);
+    PP_CHECK_EQUAL(out[5].kind, 0xaaaaaaaaU);
     // Nothing is left, and a drain with no room takes nothing and loses nothing.
     PP_CHECK_EQUAL(fake.drain(out, 8U, &count, &lost), PP_WINE_OK);
     PP_CHECK_EQUAL(count, 0U);
@@ -1208,7 +1207,7 @@ static void bridge_events_arrive_through_the_same_members(void) {
 }
 
 // The handler is called once for the events that arrive until the next drain, and again for those
-// after it; a registered handler also hears of lost events.
+// after it. A drain with no room leaves the events and the next call of the handler as they are.
 static void bridge_wake_goes_out_once_until_a_drain(void) {
     fixture_t fixture;
     make_fixture(&fixture);
@@ -1226,10 +1225,15 @@ static void bridge_wake_goes_out_once_until_a_drain(void) {
     PP_CHECK_EQUAL(fake.wakes(), 1U);
 
     pp_wine_input_event_t out[8];
-    uint32_t count = 0U;
-    uint32_t lost = 0U;
+    uint32_t count = 99U;
+    uint32_t lost = 99U;
+    PP_CHECK_EQUAL(fake.drain(NULL, 0U, &count, &lost), PP_WINE_OK);
+    PP_CHECK_EQUAL(count, 0U);
+    PP_CHECK_EQUAL(lost, 0U);
+    PP_CHECK_EQUAL(submit_one(&key, NULL), PP_OK);
+    PP_CHECK_EQUAL(fake.wakes(), 1U);
     PP_CHECK_EQUAL(fake.drain(out, 8U, &count, &lost), PP_WINE_OK);
-    PP_CHECK_EQUAL(count, 3U);
+    PP_CHECK_EQUAL(count, 4U);
     PP_CHECK_EQUAL(submit_one(&key, NULL), PP_OK);
     PP_CHECK_EQUAL(submit_one(&key, NULL), PP_OK);
     PP_CHECK_EQUAL(fake.wakes(), 2U);

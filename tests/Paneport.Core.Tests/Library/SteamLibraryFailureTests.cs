@@ -72,7 +72,7 @@ public sealed class SteamLibraryFailureTests
         await library.InstallAsync(AppId, CancellationToken.None);
         foreach (var (wait, calls) in new[] { (1, 1), (2, 2), (4, 3), (8, 4) })
         {
-            await workspace.Clock.WhenTimersAsync(1, Token);
+            await workspace.Clock.WhenDueInAsync(TimeSpan.FromSeconds(wait), Token);
             Assert.Equal(calls, workspace.Server.ChunkCalls);
             workspace.Clock.Advance(TimeSpan.FromSeconds(wait) - TimeSpan.FromMilliseconds(1));
             Assert.Equal(calls, workspace.Server.ChunkCalls);
@@ -96,13 +96,13 @@ public sealed class SteamLibraryFailureTests
         await library.InstallAsync(AppId, CancellationToken.None);
         foreach (var wait in new[] { 1, 2, 4, 8 })
         {
-            await workspace.Clock.WhenTimersAsync(1, Token);
+            await workspace.Clock.WhenDueInAsync(TimeSpan.FromSeconds(wait), Token);
             workspace.Clock.Advance(TimeSpan.FromSeconds(wait));
         }
 
         var waiting = await watcher.WhenAsync(state => state.DownloadOf(AppId)?.Note == "Waiting for Steam");
         Assert.Equal(InstallStatus.Downloading, waiting.DownloadOf(AppId)!.Status);
-        await workspace.Clock.WhenTimersAsync(1, Token);
+        await workspace.Clock.WhenDueInAsync(TimeSpan.FromSeconds(30), Token);
         workspace.Clock.Advance(TimeSpan.FromSeconds(29));
         Assert.Equal(5, workspace.Server.ChunkCalls);
         workspace.Clock.Advance(TimeSpan.FromSeconds(1));

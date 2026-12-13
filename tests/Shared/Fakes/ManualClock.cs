@@ -90,6 +90,29 @@ internal sealed class ManualClock : TimeProvider
         }
     }
 
+    // Completes when a timer is set that falls due after exactly this time. Another timer, such as
+    // the one that spaces out progress, does not count.
+    public async Task WhenDueInAsync(TimeSpan time, CancellationToken cancellationToken)
+    {
+        while (true)
+        {
+            Task changed;
+            lock (_lock)
+            {
+                if (_timers.Exists(timer => timer.IsSet && timer.Due == _now + time))
+                {
+                    return;
+                }
+
+                var waiter = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+                _timerWaiters.Add(waiter);
+                changed = waiter.Task;
+            }
+
+            await changed.WaitAsync(cancellationToken);
+        }
+    }
+
     private async Task WaitAgainAsync(Task first, int count, CancellationToken cancellationToken)
     {
         await first.WaitAsync(cancellationToken);

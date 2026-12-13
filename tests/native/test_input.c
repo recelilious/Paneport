@@ -251,8 +251,12 @@ static void one_invalid_event_takes_none(void) {
     wake_count_t count = {0};
     PP_CHECK_EQUAL(pp_input_set_wake(count_wake, &count), PP_OK);
 
-    pp_input_event_t batch[4] = {key_event(4U, 1U), pad_event(1U, PP_PAD_B), move_event(3, 4),
-                                 key_event(0U, 1U)};
+    pp_input_event_t batch[4] = {
+        key_event(4U, 1U),
+        pad_event(1U, PP_PAD_B),
+        move_event(3, 4),
+        key_event(0U, 1U),
+    };
     uint32_t dropped = 7U;
     PP_CHECK_EQUAL(pp_input_submit(batch, 4U, &dropped), PP_E_INVALID_ARGUMENT);
     PP_CHECK(strstr(pp_last_error(), "event 3") != NULL);
@@ -674,7 +678,7 @@ static void gamepad_packet_changes_only_on_change(void) {
     PP_CHECK_EQUAL(read_pad(4U).connected, 0U);
     PP_CHECK_EQUAL(read_pad(UINT32_MAX).packet, 0U);
 
-    pp_input_event_t pad = pad_event(0U, PP_PAD_A | PP_PAD_DPAD_LEFT);
+    pp_input_event_t pad = pad_event(0U, (uint32_t)PP_PAD_A | (uint32_t)PP_PAD_DPAD_LEFT);
     pad.x = -32768;
     pad.y = 32767;
     pad.right_x = -1;
@@ -685,7 +689,7 @@ static void gamepad_packet_changes_only_on_change(void) {
     pp_gamepad_state_t state = read_pad(0U);
     PP_CHECK_EQUAL(state.packet, 1U);
     PP_CHECK_EQUAL(state.connected, 1U);
-    PP_CHECK_EQUAL(state.buttons, PP_PAD_A | PP_PAD_DPAD_LEFT);
+    PP_CHECK_EQUAL(state.buttons, (uint32_t)PP_PAD_A | (uint32_t)PP_PAD_DPAD_LEFT);
     PP_CHECK_EQUAL(state.left_x, -32768);
     PP_CHECK_EQUAL(state.left_y, 32767);
     PP_CHECK_EQUAL(state.right_x, -1);
@@ -745,7 +749,7 @@ typedef struct pad_race_t {
 } pad_race_t;
 
 static pp_input_event_t pad_from_number(uint32_t slot, uint32_t number) {
-    pp_input_event_t event = pad_event(slot, (number * 7U) & PP_PAD_ALL);
+    pp_input_event_t event = pad_event(slot, (number * 7U) & (uint32_t)PP_PAD_ALL);
     event.x = (int32_t)(int16_t)(number * 3U);
     event.y = (int32_t)(int16_t)(number * 5U);
     event.right_x = (int32_t)(int16_t)(number * 11U);

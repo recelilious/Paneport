@@ -38,8 +38,9 @@ typedef void (*pp_input_wake_t)(void *user_data);
 // events are discarded; setting one drops what the queue holds and wakes the new consumer first
 // with the next event. When it returns, no call of the function that it replaced is running,
 // so the caller must hold no lock that the function takes. An event that a thread was submitting
-// while the function changed can still reach the new consumer. Returns PP_OK, or PP_E_BUSY when
-// called from inside the wake function.
+// while the function changed can still reach the new consumer, and so can the events that were
+// queued behind it and the count of dropped ones. Returns PP_OK, or PP_E_BUSY when called from
+// inside the wake function.
 pp_status_t pp_input_set_wake(pp_input_wake_t wake, void *user_data);
 
 // Takes up to capacity events out of the queue, the oldest first, and allows the next wake before
@@ -47,7 +48,8 @@ pp_status_t pp_input_set_wake(pp_input_wake_t wake, void *user_data);
 // consumer therefore drains until it gets 0 events and lost is 0. Returns how many it took. lost
 // receives how many events a full queue dropped: a call that has taken everything that was queued
 // before the newest of them stops there and reports them, so they are missing after the events of
-// this call and before those of the next one. Until then it stays 0. Relative motion is not
+// this call and before those of the next one. Until then it stays 0, and each new drop moves that
+// point on, so the count waits for as long as producers keep the queue full. Relative motion is not
 // dropped: when the queue fills, it is summed into one event. The caller makes sure that one thread
 // at a time drains, and that no drain runs during pp_input_set_wake.
 uint32_t pp_input_drain(pp_input_event_t *events, uint32_t capacity, uint32_t *lost);

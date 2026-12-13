@@ -117,7 +117,10 @@ public static unsafe class HostTestExports
     /// (<c>pp_test_input_read</c>), which version 1.16 added. One call at a time.
     /// </summary>
     /// <param name="events">Receives the events.</param>
-    /// <returns>How many events were written, and how many the full queue dropped since the last read.</returns>
+    /// <returns>
+    /// How many events were written, and how many the full queue dropped. The second is 0 until the reads
+    /// have given out every event that was queued before the newest dropped one.
+    /// </returns>
     /// <exception cref="HostException">A Wine session is active (<see cref="HostStatus.Busy"/>), or the host is not running.</exception>
     public static (int Count, uint Lost) ReadInput(Span<HostInputEvent> events)
     {

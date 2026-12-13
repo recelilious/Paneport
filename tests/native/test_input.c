@@ -457,6 +457,92 @@ static void run_stream(bool use_wake) {
     PP_CHECK_EQUAL(pp_shutdown(), PP_OK);
 }
 
+// What the producers of the motion case send: motion, with a key after every eighth one. Each
+// producer has its own step and its own key, whose state alternates.
+enum { MOTIONS_PER_PRODUCER = 40000, MOTIONS_PER_KEY = 8 };
+
+static void *produce_motion(void *argument) {
+    pp_thread_argument_t *self = argument;
+    stream_t *stream = self->context;
+    const pp_input_event_t motion = move_event((int32_t)self->number + 1, -1);
+    uint32_t keys = 0U;
+    for (int32_t sequence = 1; sequence <= MOTIONS_PER_PRODUCER; sequence++) {
+        uint32_t dropped = 1U;
+        PP_CHECK_EQUAL(submit_one(&motion, &dropped), PP_OK);
+        PP_CHECK_EQUAL(dropped, 0U);
+        if (sequence % MOTIONS_PER_KEY != 0) {
+            continue;
+        }
+        const pp_input_event_t key = key_event(self->number + 1U, keys % 2U);
+        keys++;
+        for (;;) {
+            PP_CHECK_EQUAL(submit_one(&key, &dropped), PP_OK);
+            if (dropped == 0U) {
+                break;
+            }
+            (void)atomic_fetch_add(&stream->retries, 1U);
+            pp_sleep_milliseconds(1);
+        }
+    }
+    return NULL;
+}
+
+// Several producers of motion against a consumer that falls behind, so that the motion is summed
+// and the sum is taken by producers and by the consumer at the same time. The motion must add up,
+// and each producer's keys must come once and in order. Where one producer's motion lies between
+// another's keys is not checked, because the sum is one for all.
+static void summed_motion_adds_up_under_contention(void) {
+    pp_start_host(NULL);
+    stream_t stream = {.mutex = PTHREAD_MUTEX_INITIALIZER, .woken = PTHREAD_COND_INITIALIZER};
+    PP_CHECK_EQUAL(pp_input_set_wake(signal_wake, &stream), PP_OK);
+    pthread_t threads[PRODUCERS];
+    pp_thread_argument_t arguments[PRODUCERS];
+    pp_start_threads(threads, arguments, PRODUCERS, produce_motion, &stream);
+
+    // The first key that the full queue refuses says that motion has been summed.
+    for (int round = 0; atomic_load(&stream.retries) == 0U; round++) {
+        PP_CHECK(round < 60000);
+        pp_sleep_milliseconds(1);
+    }
+
+    const uint64_t keys = (uint64_t)PRODUCERS * (MOTIONS_PER_PRODUCER / MOTIONS_PER_KEY);
+    int64_t steps_x = MOTIONS_PER_PRODUCER * (int64_t)(PRODUCERS * (PRODUCERS + 1) / 2);
+    int64_t steps_y = -(int64_t)MOTIONS_PER_PRODUCER * PRODUCERS;
+    uint64_t motions = 0U;
+    pp_input_event_t events[DRAIN_CAPACITY];
+    for (int round = 0; stream.received < keys || steps_y != 0; round++) {
+        PP_CHECK(round < 600000);
+        uint32_t lost = 0U;
+        const uint32_t taken = pp_input_drain(events, DRAIN_CAPACITY, &lost);
+        stream.lost += lost;
+        for (uint32_t index = 0U; index < taken; index++) {
+            if (events[index].kind == (uint32_t)PP_INPUT_MOUSE_MOVE) {
+                steps_x -= events[index].x;
+                steps_y -= events[index].y;
+                motions++;
+                continue;
+            }
+            PP_CHECK_EQUAL(events[index].kind, PP_INPUT_KEY);
+            PP_CHECK(events[index].code >= 1U && events[index].code <= PRODUCERS);
+            uint32_t *next = &stream.next[events[index].code - 1U];
+            PP_CHECK_EQUAL(events[index].state, *next % 2U);
+            (*next)++;
+            stream.received++;
+        }
+        if (taken == 0U && lost == 0U) {
+            pp_sleep_milliseconds(1);
+        }
+    }
+    pp_join_threads(threads, PRODUCERS);
+    PP_CHECK_EQUAL(steps_x, 0);
+    PP_CHECK_EQUAL(stream.received, keys);
+    PP_CHECK(motions < (uint64_t)MOTIONS_PER_PRODUCER * PRODUCERS);
+    uint32_t lost_at_the_end = 0U;
+    PP_CHECK_EQUAL(drain_all(events, DRAIN_CAPACITY, &lost_at_the_end), 0U);
+    PP_CHECK_EQUAL(stream.lost + lost_at_the_end, atomic_load(&stream.retries));
+    PP_CHECK_EQUAL(pp_shutdown(), PP_OK);
+}
+
 static void producers_arrive_once_in_order(void) { run_stream(false); }
 
 static void wake_leaves_no_event_unseen(void) { run_stream(true); }
@@ -568,7 +654,7 @@ static void motion_is_summed_in_a_filling_queue(void) {
     PP_CHECK_EQUAL(submit_one(&motion, &dropped), PP_OK);
     PP_CHECK_EQUAL(submit_one(&far, &dropped), PP_OK);
 
-    pp_input_event_t events[SINGLE + 8];
+    pp_input_event_t events[PP_INPUT_QUEUE_CAPACITY + 8];
     uint32_t lost = 9U;
     PP_CHECK_EQUAL(drain_all(events, SINGLE + 8U, &lost), SINGLE + 3U);
     PP_CHECK_EQUAL(lost, 0U);
@@ -591,6 +677,27 @@ static void motion_is_summed_in_a_filling_queue(void) {
     }
     PP_CHECK_EQUAL(pp_input_set_wake(count_wake, &count), PP_OK);
     expect_empty();
+
+    // A key that finds no room for the sum before it is refused, and the sum waits on: the key
+    // must not overtake it.
+    for (int round = 0; round < SINGLE; round++) {
+        PP_CHECK_EQUAL(submit_one(&motion, NULL), PP_OK);
+    }
+    for (int round = SINGLE; round < PP_INPUT_QUEUE_CAPACITY; round++) {
+        PP_CHECK_EQUAL(submit_one(&key, &dropped), PP_OK);
+        PP_CHECK_EQUAL(dropped, 0U);
+    }
+    PP_CHECK_EQUAL(submit_one(&motion, &dropped), PP_OK);
+    PP_CHECK_EQUAL(dropped, 0U);
+    PP_CHECK_EQUAL(submit_one(&key, &dropped), PP_OK);
+    PP_CHECK_EQUAL(dropped, 1U);
+    PP_CHECK_EQUAL(pp_input_drain(events, 2U, &lost), 2U);
+    PP_CHECK_EQUAL(submit_one(&key, &dropped), PP_OK);
+    PP_CHECK_EQUAL(dropped, 0U);
+    PP_CHECK_EQUAL(drain_all(events, PP_INPUT_QUEUE_CAPACITY + 8U, &lost), PP_INPUT_QUEUE_CAPACITY);
+    PP_CHECK_EQUAL(lost, 1U);
+    PP_CHECK(memcmp(&events[PP_INPUT_QUEUE_CAPACITY - 2], &motion, sizeof motion) == 0);
+    PP_CHECK(memcmp(&events[PP_INPUT_QUEUE_CAPACITY - 1], &key, sizeof key) == 0);
     PP_CHECK_EQUAL(pp_shutdown(), PP_OK);
 }
 
@@ -943,6 +1050,7 @@ int main(int argc, char **argv) {
         {"producers_arrive_once_in_order", producers_arrive_once_in_order},
         {"overflow_is_counted_and_reported", overflow_is_counted_and_reported},
         {"motion_is_summed_in_a_filling_queue", motion_is_summed_in_a_filling_queue},
+        {"summed_motion_adds_up_under_contention", summed_motion_adds_up_under_contention},
         {"wake_goes_out_once_per_drain", wake_goes_out_once_per_drain},
         {"wake_leaves_no_event_unseen", wake_leaves_no_event_unseen},
         {"discarded_without_a_consumer", discarded_without_a_consumer},

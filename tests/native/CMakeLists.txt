@@ -76,7 +76,7 @@ paneport_native_test(test_input CASES
     wake_leaves_no_event_unseen discarded_without_a_consumer
     set_wake_replaces_and_refuses_inside gamepad_packet_changes_only_on_change
     gamepad_reads_are_never_torn shutdown_leaves_a_clean_state
-    motion_is_summed_in_a_filling_queue
+    motion_is_summed_in_a_filling_queue summed_motion_adds_up_under_contention
     test_exports_stand_in_for_the_driver)
 paneport_native_test(test_crash_record CASES
     encode_layout message_cut written_in_signal_handler test_record_flag)

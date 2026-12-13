@@ -394,7 +394,7 @@ static void sum_motion(int32_t delta_x, int32_t delta_y) {
 }
 
 // Puts a key, mouse or touch event behind the ones that came before it. Returns false when the
-// queue is full.
+// queue is full, which never happens to motion.
 static bool enqueue(const pp_input_event_t *event) {
     if (event->kind == (uint32_t)PP_INPUT_MOUSE_MOVE) {
         const uint64_t waiting = pp_queue_tail(&s_input.queue) -
@@ -403,14 +403,20 @@ static bool enqueue(const pp_input_event_t *event) {
             sum_motion(event->x, event->y);
             return true;
         }
-        return pp_queue_push(&s_input.queue, event);
+        if (!pp_queue_try_push(&s_input.queue, event)) {
+            // Other threads filled the rest since the look.
+            sum_motion(event->x, event->y);
+        }
+        return true;
     }
     const uint64_t motion = atomic_exchange(&s_input.summed_motion, 0U);
     if (motion != 0U) {
         pp_input_event_t summed;
         unpack_motion(motion, &summed);
         if (!pp_queue_try_push(&s_input.queue, &summed)) {
+            // The event is refused too, or it would overtake the motion that came before it.
             sum_motion(summed.x, summed.y);
+            return false;
         }
     }
     return pp_queue_push(&s_input.queue, event);
@@ -528,6 +534,25 @@ static uint64_t take_lost(void) {
     return lost;
 }
 
+// Takes the summed motion after a pop that gave nothing, and returns how many events that makes. A
+// pop also fails when a producer has claimed the next place and not filled it. Events may wait
+// behind that place, and the sum belongs after them, so it stays for the drain that the producer's
+// wake brings.
+static uint32_t take_summed_motion(pp_input_event_t *event) {
+    const uint64_t head = pp_queue_head(&s_input.queue);
+    if (head != pp_queue_tail(&s_input.queue)) {
+        return 0U;
+    }
+    // Known before the sum is taken, so that newer motion goes into the empty queue again.
+    atomic_store_explicit(&s_input.read_position, head, memory_order_relaxed);
+    const uint64_t motion = atomic_exchange(&s_input.summed_motion, 0U);
+    if (motion == 0U) {
+        return 0U;
+    }
+    unpack_motion(motion, event);
+    return 1U;
+}
+
 uint32_t pp_input_drain(pp_input_event_t *events, uint32_t capacity, uint32_t *lost) {
     *lost = 0U;
     if (s_input.queue.capacity == 0U || capacity == 0U) {
@@ -540,12 +565,7 @@ uint32_t pp_input_drain(pp_input_event_t *events, uint32_t capacity, uint32_t *l
     uint64_t missing = take_lost();
     while (missing == 0U && taken < capacity) {
         if (!pp_queue_pop(&s_input.queue, &events[taken])) {
-            // The queue is empty, so the summed motion is next.
-            const uint64_t motion = atomic_exchange(&s_input.summed_motion, 0U);
-            if (motion != 0U) {
-                unpack_motion(motion, &events[taken]);
-                taken++;
-            }
+            taken += take_summed_motion(&events[taken]);
             break;
         }
         taken++;

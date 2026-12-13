@@ -5,7 +5,6 @@
 // (PANEPORT_TEST_BUILD), so the framework that the main app ships exports none of them.
 
 #include <pthread.h>
-#include <stdatomic.h>
 #include <stdbool.h>
 #include <stddef.h>
 #include <stdlib.h>

@@ -14,12 +14,12 @@ Back to the [development plan](../development-plan.md).
 | S6.0.1 | L6 smoke program | Small | Planned | | |
 | M6.1 | Input stack | Medium | In progress | `feat/m6-1-input-stack` | 2026-12-13 |
 | S6.1.1 | Input queue and API | Small | In progress | `feat/m6-1-input-stack` | 2026-12-13 |
-| S6.1.2 | GameController capture | Small | Planned | | |
-| S6.1.3 | Gamepad path into Wine | Small | Planned | | |
-| S6.1.4 | Keyboard and mouse in the driver | Small | Planned | | |
-| S6.1.5 | Virtual gamepad overlay | Small | Planned | | |
-| S6.1.6 | Touch-to-mouse mode | Small | Planned | | |
-| S6.1.7 | XInput reader test program | Small | Planned | | |
+| S6.1.2 | GameController capture | Small | In progress | `feat/m6-1-input-stack` | 2026-12-13 |
+| S6.1.3 | Gamepad path into Wine | Small | In progress | `feat/m6-1-wine-input` | 2026-12-13 |
+| S6.1.4 | Keyboard and mouse in the driver | Small | In progress | `feat/m6-1-wine-input` | 2026-12-13 |
+| S6.1.5 | Virtual gamepad overlay | Small | In progress | `feat/m6-1-input-stack` | 2026-12-13 |
+| S6.1.6 | Touch-to-mouse mode | Small | In progress | `feat/m6-1-input-stack` | 2026-12-13 |
+| S6.1.7 | XInput reader test program | Small | In progress | `feat/m6-1-input-stack` | 2026-12-13 |
 | M6.2 | Audio stack | Medium | Done | [#82](https://github.com/recelilious/Paneport/pull/82) | 2026-12-05 |
 | S6.2.1 | RemoteIO output | Small | Done | [#82](https://github.com/recelilious/Paneport/pull/82) | 2026-12-05 |
 | S6.2.2 | Audio session and interruptions | Small | Done | [#82](https://github.com/recelilious/Paneport/pull/82) | 2026-12-05 |

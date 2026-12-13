@@ -138,9 +138,9 @@ paneport_native_test(test_address_map CASES
 # The scan for writable and executable mappings (L5, S5.0.1): the decision about one region, the
 # export against a clean process, a planted mapping and a capacity below the count.
 paneport_native_test(test_region_scan CASES
-    a_region_is_a_finding_by_its_current_protection the_count_goes_on_past_the_capacity
+    finding_by_current_protection the_count_goes_on_past_the_capacity
     clean_process_has_no_finding planted_mapping_is_reported
-    small_capacity_keeps_the_first_and_counts_all arguments_are_checked)
+    small_capacity_counts_all arguments_are_checked)
 paneport_native_test(test_jit_probe CASES
     probed_offsets healthy_pool_passes fault_on_first_page fault_on_last_page
     fault_on_interval_page fault_off_the_probed_pages routine_of_another_page_fails
@@ -204,7 +204,8 @@ paneport_native_test(test_display CASES
     changes_reach_the_fork_in_order handler_stays_after_the_session another_thread_is_refused
     refused_without_a_host invalid_arguments_change_nothing
     pixels_and_limits busy_and_no_display
-    display_is_readable_inside_the_handler removing_the_handler_waits shutdown_detaches
+    display_is_readable_inside_the_handler layer_stays_until_the_driver_has_loaded
+    removing_the_handler_waits shutdown_detaches
     shutdown_without_a_layer_calls_nothing)
 target_compile_definitions(test_display PRIVATE "FAKE_FORK_PATH=\"$<TARGET_FILE:fake_wine_fork>\"")
 add_dependencies(test_display fake_wine_fork)

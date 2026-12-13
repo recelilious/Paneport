@@ -30,7 +30,7 @@
 
 #define CAPACITY 64U
 
-static void a_region_is_a_finding_by_its_current_protection(void) {
+static void finding_by_current_protection(void) {
     pp_test_region_scan_t scan = {.struct_size = (uint32_t)sizeof scan};
     pp_test_region_range_t ranges[4];
     memset(ranges, 0xAB, sizeof ranges);
@@ -148,8 +148,8 @@ static void planted_mapping_is_reported(void) {
     const pp_test_region_range_t *found = range_of(ranges, scan.kept, address, (uint64_t)size);
     PP_CHECK(found != NULL);
     PP_CHECK_EQUAL(found->struct_size, sizeof *found);
-    PP_CHECK_EQUAL(found->protection & WRITE_EXECUTE, WRITE_EXECUTE);
-    PP_CHECK_EQUAL(found->max_protection & WRITE_EXECUTE, WRITE_EXECUTE);
+    PP_CHECK_EQUAL(found->protection & (uint32_t)WRITE_EXECUTE, WRITE_EXECUTE);
+    PP_CHECK_EQUAL(found->max_protection & (uint32_t)WRITE_EXECUTE, WRITE_EXECUTE);
     PP_CHECK(scan.max_both_regions >= scan.findings);
     PP_CHECK(scan.max_both_bytes >= (uint64_t)size);
 
@@ -161,7 +161,7 @@ static void planted_mapping_is_reported(void) {
     PP_CHECK(range_of(ranges, after.kept, address, (uint64_t)size) == NULL);
 }
 
-static void small_capacity_keeps_the_first_and_counts_all(void) {
+static void small_capacity_counts_all(void) {
     const uint64_t page = (uint64_t)getpagesize();
     const size_t size = (size_t)(7U * page);
     char *memory = map_writable_executable(size);
@@ -217,13 +217,11 @@ static void arguments_are_checked(void) {
 
 int main(int argc, char **argv) {
     static const pp_test_case_t cases[] = {
-        {"a_region_is_a_finding_by_its_current_protection",
-         a_region_is_a_finding_by_its_current_protection},
+        {"finding_by_current_protection", finding_by_current_protection},
         {"the_count_goes_on_past_the_capacity", the_count_goes_on_past_the_capacity},
         {"clean_process_has_no_finding", clean_process_has_no_finding},
         {"planted_mapping_is_reported", planted_mapping_is_reported},
-        {"small_capacity_keeps_the_first_and_counts_all",
-         small_capacity_keeps_the_first_and_counts_all},
+        {"small_capacity_counts_all", small_capacity_counts_all},
         {"arguments_are_checked", arguments_are_checked},
     };
     return pp_run_case(argc, argv, cases, PP_CASE_COUNT(cases));

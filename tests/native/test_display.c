@@ -513,6 +513,47 @@ static void display_is_readable_inside_the_handler(void) {
     PP_CHECK_EQUAL(pp_shutdown(), PP_OK);
 }
 
+// Whether the fork's driver has loaded, as the app asks before it detaches for an inactive scene.
+static uint32_t driver_loaded(void) {
+    uint32_t loaded = 77U;
+    PP_CHECK_EQUAL(pp_display_driver_loaded(&loaded), PP_OK);
+    return loaded;
+}
+
+// The order that would leave a session without a picture: the scene goes inactive before the
+// program's first window. The app sees that no driver has loaded and keeps the layer, so the
+// driver finds it when it registers and asks; from then on the app detaches and attaches again,
+// and the driver hears both.
+static void layer_stays_until_the_driver_has_loaded(void) {
+    pp_start_host(NULL);
+    int marker = 0;
+    const pp_display_size_t size = make_size(390.0, 844.0, 3.0, 120.0);
+    PP_CHECK_EQUAL(driver_loaded(), 0U);
+    PP_CHECK_EQUAL(pp_display_attach(&marker, &size), PP_OK);
+    PP_CHECK_EQUAL(driver_loaded(), 0U);
+
+    recorder_t recorder;
+    init_recorder(&recorder);
+    PP_CHECK_EQUAL(pp_display_bridge_set_handler(record_display, &recorder), PP_WINE_OK);
+    PP_CHECK_EQUAL(driver_loaded(), 1U);
+    check_display(1U, 1170U, 2532U, &marker, 1U);
+
+    PP_CHECK_EQUAL(pp_display_detach(), PP_OK);
+    PP_CHECK_EQUAL(driver_loaded(), 1U);
+    PP_CHECK_EQUAL(pp_display_attach(&marker, &size), PP_OK);
+    PP_CHECK_EQUAL(recorder.count, 2U);
+    PP_CHECK_EQUAL(recorder.calls[0].attached, 0U);
+    PP_CHECK_EQUAL(recorder.calls[1].attached, 1U);
+
+    PP_CHECK_EQUAL(pp_display_driver_loaded(NULL), PP_E_INVALID_ARGUMENT);
+    PP_CHECK_EQUAL(pp_display_bridge_set_handler(NULL, NULL), PP_WINE_OK);
+    PP_CHECK_EQUAL(driver_loaded(), 0U);
+    PP_CHECK_EQUAL(pp_shutdown(), PP_OK);
+    uint32_t untouched = 77U;
+    PP_CHECK_EQUAL(pp_display_driver_loaded(&untouched), PP_E_NOT_INITIALIZED);
+    PP_CHECK_EQUAL(untouched, 77U);
+}
+
 // What the two threads of the waiting test share.
 typedef struct wait_context_t {
     recorder_t recorder;
@@ -605,6 +646,7 @@ int main(int argc, char **argv) {
         {"pixels_and_limits", pixels_and_limits},
         {"busy_and_no_display", busy_and_no_display},
         {"display_is_readable_inside_the_handler", display_is_readable_inside_the_handler},
+        {"layer_stays_until_the_driver_has_loaded", layer_stays_until_the_driver_has_loaded},
         {"removing_the_handler_waits", removing_the_handler_waits},
         {"shutdown_detaches", shutdown_detaches},
         {"shutdown_without_a_layer_calls_nothing", shutdown_without_a_layer_calls_nothing},

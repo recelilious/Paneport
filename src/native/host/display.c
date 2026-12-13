@@ -50,6 +50,8 @@ static struct {
     pthread_mutex_t handler_mutex;
     pp_wine_display_handler_t handler;
     void *handler_data;
+    // Whether handler is set, for pp_display_driver_loaded, which takes no lock.
+    _Atomic(bool) has_handler;
     // Set by the main thread while it runs the handler, so that set_display_handler from inside
     // the handler is refused instead of waiting for itself.
     _Atomic(bool) in_handler;
@@ -218,6 +220,20 @@ PP_EXPORT pp_status_t pp_display_detach(void) {
     return apply_change("pp_display_detach", DISPLAY_DETACH, NULL, NULL, 0U, 0U);
 }
 
+PP_EXPORT pp_status_t pp_display_driver_loaded(uint32_t *loaded) {
+    pp_error_clear();
+    const pp_status_t status = pp_host_check_main_call("pp_display_driver_loaded");
+    if (status != PP_OK) {
+        return status;
+    }
+    if (loaded == NULL) {
+        return pp_error_set(PP_E_INVALID_ARGUMENT, "pp_display_driver_loaded needs a result.");
+    }
+    // The fork's driver registers its handler when it loads, before it reads the display.
+    *loaded = atomic_load_explicit(&s_display.has_handler, memory_order_acquire) ? 1U : 0U;
+    return PP_OK;
+}
+
 void pp_display_detach_for_shutdown(void) {
     // pp_shutdown has checked the host and the thread, and a failure here only means that no
     // layer is attached, which is no error of the shutdown, so its message goes.
@@ -250,6 +266,7 @@ int32_t pp_display_bridge_set_handler(pp_wine_display_handler_t handler, void *u
     (void)pthread_mutex_lock(&s_display.handler_mutex);
     s_display.handler = handler;
     s_display.handler_data = user_data;
+    atomic_store_explicit(&s_display.has_handler, handler != NULL, memory_order_release);
     (void)pthread_mutex_unlock(&s_display.handler_mutex);
     return PP_WINE_OK;
 }

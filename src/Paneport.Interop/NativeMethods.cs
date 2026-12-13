@@ -86,6 +86,9 @@ internal static unsafe partial class NativeMethods
     [LibraryImport(NativeHost.LibraryName, EntryPoint = "pp_display_detach")]
     internal static partial int DisplayDetach();
 
+    [LibraryImport(NativeHost.LibraryName, EntryPoint = "pp_display_driver_loaded")]
+    internal static partial int DisplayDriverLoaded(uint* loaded);
+
     [LibraryImport(NativeHost.LibraryName, EntryPoint = "pp_audio_set_active")]
     internal static partial int AudioSetActive(byte active);
 

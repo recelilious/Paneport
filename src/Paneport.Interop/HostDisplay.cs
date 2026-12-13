@@ -54,6 +54,20 @@ public static unsafe class HostDisplay
     /// </exception>
     public static void Detach() => HostCalls.Check(NativeMethods.DisplayDetach());
 
+    /// <summary>
+    /// Tells whether the fork's display driver has loaded (<c>pp_display_driver_loaded</c>, version
+    /// 1.15). It asks for the display once, at the program's first window, so a layer that is detached
+    /// before then leaves the session without a picture until it ends. Main thread only.
+    /// </summary>
+    /// <returns>True once the driver has registered for changes of the display.</returns>
+    /// <exception cref="HostException">The host is not running, or the thread is not the main thread.</exception>
+    public static bool DriverLoaded()
+    {
+        uint loaded;
+        HostCalls.Check(NativeMethods.DisplayDriverLoaded(&loaded));
+        return loaded != 0;
+    }
+
     private static NativeDisplaySize ToNative(HostDisplaySize size) =>
         new()
         {

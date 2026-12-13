@@ -102,6 +102,22 @@ PP_EXPORT pp_status_t pp_display_resize(const pp_display_size_t *size);
  */
 PP_EXPORT pp_status_t pp_display_detach(void);
 
+/**
+ * Tells whether the fork's display driver has loaded in this launch. The fork asks for the
+ * display once, at the program's first window, and a session that finds no layer attached then
+ * keeps the driver without a picture until it ends. Until the driver has loaded nothing uses the
+ * layer, so an app whose scene goes inactive keeps it attached. The driver registers a moment
+ * before it reads the display, so the app waits a little longer after this function first says 1.
+ * Version 1.15 added it.
+ *
+ * Thread rule: [main]. Memory: the caller owns loaded.
+ *
+ * @param loaded Receives 1 when a driver has registered for changes of the display, else 0. Not
+ *               written on failure. Must not be NULL.
+ * @return PP_OK; PP_E_INVALID_ARGUMENT; PP_E_NOT_INITIALIZED; PP_E_WRONG_THREAD.
+ */
+PP_EXPORT pp_status_t pp_display_driver_loaded(uint32_t *loaded);
+
 PP_EXTERN_C_END
 
 #endif /* PP_DISPLAY_H */

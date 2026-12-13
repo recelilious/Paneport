@@ -1,6 +1,7 @@
 // SPDX-FileCopyrightText: 2026 recelilious and the Paneport contributors
 // SPDX-License-Identifier: MIT
 
+using System.Collections.Concurrent;
 using Paneport.Core.Downloads;
 using Paneport.Core.Library;
 using Paneport.Tests.Fakes;
@@ -63,6 +64,23 @@ public sealed class SteamLibraryQueueTests
     {
         await using var workspace = new LibraryWorkspace();
         OfferThree(workspace);
+
+        // The order of the installs, from the app manifests, each of which is written last. The state
+        // would not do: the next title can be installed as well before the test looks at it.
+        var installed = new ConcurrentQueue<uint>();
+        workspace.Files = new FailingFileSystem
+        {
+            BeforeWrite = path =>
+            {
+                foreach (var appId in new[] { AppId, OtherAppId, ThirdAppId })
+                {
+                    if (Path.GetFileName(path).StartsWith(Path.GetFileName(workspace.Folders.AppManifestOf(appId)), StringComparison.Ordinal))
+                    {
+                        installed.Enqueue(appId);
+                    }
+                }
+            },
+        };
         workspace.LogOn();
         var library = await workspace.StartAsync();
         using var watcher = new StateWatcher(library);
@@ -77,10 +95,8 @@ public sealed class SteamLibraryQueueTests
         // The front of the queue is the download that runs: the active one goes back to the line.
         Assert.Equal([ThirdAppId, AppId, OtherAppId], Order(library.Queue.Snapshot()));
         hold.Release();
-        await watcher.WhenAsync(state => state.IsFinished(ThirdAppId));
-        Assert.False(library.State.IsFinished(OtherAppId));
-        await watcher.WhenAsync(state => state.IsFinished(AppId));
-        await watcher.WhenAsync(state => state.IsFinished(OtherAppId));
+        await watcher.WhenAsync(state => state.IsFinished(ThirdAppId) && state.IsFinished(AppId) && state.IsFinished(OtherAppId));
+        Assert.Equal([ThirdAppId, AppId, OtherAppId], installed);
     }
 
     [Fact]

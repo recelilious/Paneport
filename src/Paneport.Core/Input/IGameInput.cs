@@ -20,6 +20,19 @@ public interface IGameInput
 
     /// <summary>Gets or sets whether the on-screen gamepad is shown.</summary>
     bool ShowsOnScreenGamepad { get; set; }
+
+    /// <summary>
+    /// Gets whether the on-screen gamepad is shown now: a game shows, the user wants it and no
+    /// controller is connected.
+    /// </summary>
+    bool IsOnScreenGamepadVisible { get; }
+
+    /// <summary>Raised when <see cref="HasOnScreenGamepad"/> or <see cref="IsOnScreenGamepadVisible"/> changed.</summary>
+    event EventHandler? OnScreenGamepadChanged;
+
+    /// <summary>Takes the state of the on-screen gamepad. It counts only while that gamepad is visible.</summary>
+    /// <param name="state">The state that the touches make.</param>
+    void UpdateOnScreen(PadState state);
 }
 
 /// <summary>The input of a build that sends none to the game yet.</summary>
@@ -45,4 +58,24 @@ public sealed class NoGameInput : IGameInput
 
     /// <inheritdoc/>
     public bool ShowsOnScreenGamepad { get; set; }
+
+    /// <inheritdoc/>
+    public bool IsOnScreenGamepadVisible => false;
+
+    /// <inheritdoc/>
+    public event EventHandler? OnScreenGamepadChanged
+    {
+        add
+        {
+        }
+
+        remove
+        {
+        }
+    }
+
+    /// <inheritdoc/>
+    public void UpdateOnScreen(PadState state)
+    {
+    }
 }

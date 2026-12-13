@@ -3,6 +3,7 @@
 
 using Avalonia.Controls;
 using Avalonia.Headless.XUnit;
+using Paneport.Core.Input;
 using Paneport.Core.Settings;
 using Paneport.Core.ViewModels;
 using Paneport.Tests.Fakes;
@@ -27,6 +28,34 @@ public sealed class SettingsAndDiagnosticsPageTests
         Assert.Equal(AppSettings.Default.Locale, Assert.IsType<LocaleOption>(locale.SelectedItem).Tag);
         Assert.Equal("Signed out", page.FindControl<TextBlock>("SteamAccount")?.Text);
         Assert.Equal("Settings", harness.View.FindControl<TextBlock>("Heading")?.Text);
+        Assert.Empty(warnings.Entries);
+    }
+
+    // S6.1.5: the three ways of treating touches on the game are listed in plain words, and a
+    // choice is saved at once.
+    [AvaloniaFact]
+    public void SettingsOffersTheThreeTouchModesAndSavesTheChoice()
+    {
+        using var warnings = AvaloniaWarnings.Record();
+        using var harness = ShellHarness.Show();
+        harness.OpenSection(ShellSection.Settings);
+        var choice = harness.Page<SettingsPage>().FindControl<ListBox>("TouchModeChoice");
+        Assert.NotNull(choice);
+        Assert.True(choice.IsEnabled);
+        Assert.Equal(TouchMouseMode.Direct, Assert.IsType<TouchModeOption>(choice.SelectedItem).Mode);
+        var texts = ShellHarness.TextsIn(choice);
+        Assert.Contains("The pointer jumps to the finger", texts);
+        Assert.Contains("The finger moves the pointer", texts);
+        Assert.Contains("Off", texts);
+
+        choice.SelectedItem = TouchModeOption.Find(TouchMouseMode.Trackpad);
+        harness.Settle();
+
+        Assert.Equal(TouchMouseMode.Trackpad, harness.Fakes.Settings.Saved?.TouchMouseMode);
+        harness.OpenSection(ShellSection.Diagnostics);
+        harness.OpenSection(ShellSection.Settings);
+        var again = harness.Page<SettingsPage>().FindControl<ListBox>("TouchModeChoice");
+        Assert.Equal(TouchMouseMode.Trackpad, Assert.IsType<TouchModeOption>(again?.SelectedItem).Mode);
         Assert.Empty(warnings.Entries);
     }
 

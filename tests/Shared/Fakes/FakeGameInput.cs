@@ -12,16 +12,45 @@ namespace Paneport.Tests.Fakes;
 internal sealed class FakeGameInput : IGameInput
 {
     private readonly List<string> _delivered = [];
+    private readonly List<PadState> _onScreenStates = [];
+    private bool _hasOnScreenGamepad = true;
+    private bool _showsOnScreenGamepad;
 
     public event EventHandler? MenuRequested;
+
+    public event EventHandler? OnScreenGamepadChanged;
 
     public IReadOnlyList<string> Delivered => _delivered;
 
     public bool IsBlocked { get; set; }
 
-    public bool HasOnScreenGamepad { get; set; } = true;
+    // The states that the on-screen gamepad reported, in order.
+    public IReadOnlyList<PadState> OnScreenStates => _onScreenStates;
 
-    public bool ShowsOnScreenGamepad { get; set; }
+    // As the router has it: a test changes what is shown by changing these two, which raises the event.
+    public bool HasOnScreenGamepad
+    {
+        get => _hasOnScreenGamepad;
+        set
+        {
+            _hasOnScreenGamepad = value;
+            OnScreenGamepadChanged?.Invoke(this, EventArgs.Empty);
+        }
+    }
+
+    public bool ShowsOnScreenGamepad
+    {
+        get => _showsOnScreenGamepad;
+        set
+        {
+            _showsOnScreenGamepad = value;
+            OnScreenGamepadChanged?.Invoke(this, EventArgs.Empty);
+        }
+    }
+
+    public bool IsOnScreenGamepadVisible => _hasOnScreenGamepad && _showsOnScreenGamepad;
+
+    public void UpdateOnScreen(PadState state) => _onScreenStates.Add(state);
 
     public void Send(string input)
     {

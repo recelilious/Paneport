@@ -39,6 +39,33 @@ SPDX-License-Identifier: MIT
       </StackPanel>
 
       <StackPanel Spacing="6">
+        <TextBlock Classes="section" Text="Touches on the game" />
+        <TextBlock Classes="secondary"
+                   Text="What a finger on the game does where no on-screen control is. It acts as the mouse."
+                   TextWrapping="Wrap" />
+        <!--
+        Disabled until the saved value arrives, as the locale is. The three modes are a list of
+        their own and not a drop-down, whose box would look up a template for null while nothing
+        is chosen.
+        -->
+        <ListBox x:Name="TouchModeChoice"
+                 MaxWidth="420"
+                 HorizontalAlignment="Left"
+                 IsEnabled="{Binding !IsLoading}"
+                 ItemsSource="{Binding TouchModes}"
+                 SelectedItem="{Binding SelectedTouchMode}">
+          <ListBox.ItemTemplate>
+            <DataTemplate x:DataType="settings:TouchModeOption">
+              <StackPanel>
+                <TextBlock Classes="name" Text="{Binding Name}" />
+                <TextBlock Classes="secondary" Text="{Binding Description}" TextWrapping="Wrap" />
+              </StackPanel>
+            </DataTemplate>
+          </ListBox.ItemTemplate>
+        </ListBox>
+      </StackPanel>
+
+      <StackPanel Spacing="6">
         <TextBlock Classes="section" Text="Steam account" />
         <TextBlock x:Name="SteamAccount" Text="{Binding SteamAccountText}" />
       </StackPanel>

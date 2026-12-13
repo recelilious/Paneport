@@ -66,6 +66,16 @@ public sealed partial class SettingsViewModel : PageViewModel
     [ObservableProperty]
     public partial LocaleOption? SelectedLocale { get; set; }
 
+    /// <summary>Gets the ways of turning touches on the game into mouse input to choose from.</summary>
+    public IReadOnlyList<TouchModeOption> TouchModes { get; } = TouchModeOption.Supported;
+
+    /// <summary>
+    /// Gets or sets how touches on the game become mouse input (docs/design/input.md section 9).
+    /// Setting it saves the settings, except while the page loads. It is null until the page has loaded.
+    /// </summary>
+    [ObservableProperty]
+    public partial TouchModeOption? SelectedTouchMode { get; set; }
+
     /// <summary>
     /// Gets a message for the user when the latest save failed; otherwise null. The next save that
     /// works clears it (docs/design/ios-app-head.md section 5).
@@ -95,6 +105,7 @@ public sealed partial class SettingsViewModel : PageViewModel
     {
         _settings = await _store.LoadAsync(cancellationToken);
         SelectedLocale = LocaleOption.Find(_settings.Locale);
+        SelectedTouchMode = TouchModeOption.Find(_settings.TouchMouseMode);
     }
 
     private void OnJitChanged(object? sender, EventArgs e) => JitStateText = JitTexts.State(_jit.Status);
@@ -109,6 +120,18 @@ public sealed partial class SettingsViewModel : PageViewModel
         }
 
         _settings = _settings with { Locale = value.Tag };
+        SaveCommand.Execute(null);
+    }
+
+    partial void OnSelectedTouchModeChanged(TouchModeOption? value)
+    {
+        // As with the locale, a change while the page loads is not saved.
+        if (IsLoading || value is null || value.Mode == _settings.TouchMouseMode)
+        {
+            return;
+        }
+
+        _settings = _settings with { TouchMouseMode = value.Mode };
         SaveCommand.Execute(null);
     }
 
@@ -131,7 +154,7 @@ public sealed partial class SettingsViewModel : PageViewModel
         {
             await _store.SaveAsync(settings, cancellationToken);
             SaveError = null;
-            Log.Write(LogLevel.Information, nameof(SettingsViewModel), $"Saved the settings, locale {settings.Locale}.");
+            Log.Write(LogLevel.Information, nameof(SettingsViewModel), $"Saved the settings, locale {settings.Locale}, touch mode {settings.TouchMouseMode}.");
         }
         catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
         {

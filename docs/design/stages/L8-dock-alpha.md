@@ -120,6 +120,7 @@ _No sessions yet._
 
 - `docs/design/pseudo-processes.md`: the inventory of per-process Unix-side state, the re-indexing plan, the POSIX state model, the `CreateProcess` design, and a statement that a fault outside the guest exception path ends the whole app, with the helper policy as the mitigation.
 - `external/Paneport-wine` (fork changes on `paneport/M8.1`, with the submodule pointer moved on the stage branch, plan section 3.3): per-process re-indexing of Unix-side globals, POSIX state emulation, the `CreateProcess` path with a per-process wineserver connection, cross-process handles, waits, pipes, shared memory and exit codes, and the helper policy layer.
+- `external/Paneport-dxmt` (fork changes on `paneport/M8.1`, with the submodule pointer moved on the stage branch): winemetal's event listeners get a slot in the process's record, a stop flag and a reap hook, so that a process with a D3D device can end (S8.1.4, [pseudo-processes.md](../pseudo-processes.md) section 7.5).
 - `tests/win32/`: multi-process test programs that we write and build with llvm-mingw for x86-64 (a parent and children, pipes, named events, shared memory, and a 25-child stress test), plan section 7.2.
 - `tests/runtime/`: harness cases that run the multi-process programs and assert that no `fork`, `exec` or `posix_spawn` was called (plan section 7.1).
 
@@ -130,7 +131,7 @@ _No sessions yet._
 | S8.1.1 | State inventory and design | `docs/design/pseudo-processes.md` | Review checklist: every per-process Unix-side global is listed with its re-indexing plan and its owning library |
 | S8.1.2 | PEB and TEB re-indexing | `external/Paneport-wine` | Harness unit: two pseudo-processes report distinct PEB and TEB identity and distinct process ids |
 | S8.1.3 | POSIX state emulation | `external/Paneport-wine` | Harness: environment, working directory, file descriptor table, `exit` and `kill` behave per pseudo-process, not process-wide |
-| S8.1.4 | CreateProcess path | `external/Paneport-wine` | Harness: a parent starts a child pseudo-process with its own wineserver connection, with no `fork` or `exec` |
+| S8.1.4 | CreateProcess path | `external/Paneport-wine`, `external/Paneport-dxmt` | Harness: a parent starts a child pseudo-process with its own wineserver connection, with no `fork` or `exec` |
 | S8.1.5 | Cross-process handles and waits | `external/Paneport-wine` | A `tests/win32` program shows a pipe, a named event, a shared-memory mapping and a wait on the child's exit code working across pseudo-processes |
 | S8.1.6 | Helper policy | `external/Paneport-wine` | Unit: a program named in `blockedExecutables` is refused, a crash reporter and an updater are refused, and a Chromium-based helper is forced into single-process mode |
 | S8.1.7 | Multi-process test programs | `tests/win32` | The programs build with llvm-mingw and run under the harness; the 25-child stress test completes |

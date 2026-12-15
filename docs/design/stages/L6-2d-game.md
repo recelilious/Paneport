@@ -11,7 +11,7 @@ Back to the [development plan](../development-plan.md).
 | Stage | Title | Level | Status | Branch or PR | Last session |
 |---|---|---|---|---|---|
 | L6 | A 2D game | Large | Planned | | |
-| S6.0.1 | L6 smoke program | Small | In progress | [#100](https://github.com/recelilious/Paneport/pull/100) | 2026-12-15 |
+| S6.0.1 | L6 smoke program | Small | Done | [#100](https://github.com/recelilious/Paneport/pull/100) | 2026-12-15 |
 | M6.1 | Input stack | Medium | Done | [#93](https://github.com/recelilious/Paneport/pull/93), [#92](https://github.com/recelilious/Paneport/pull/92) | 2026-12-13 |
 | S6.1.1 | Input queue and API | Small | Done | [#93](https://github.com/recelilious/Paneport/pull/93), [#92](https://github.com/recelilious/Paneport/pull/92) | 2026-12-13 |
 | S6.1.2 | GameController capture | Small | Done | [#93](https://github.com/recelilious/Paneport/pull/93) | 2026-12-13 |
@@ -111,7 +111,7 @@ Steps:
 5. In Paneport, choose Import and pick the game folder. Expected: a progress bar, then the title in the library with its name and install size.
 6. Open the title's details. Expected: Steam API "no", SteamStub "no", `steam_appid.txt` "no", CEG "no", launch path "Direct", rating "untested".
 7. Import the synthetic folder and try to start it. Expected: Steam API "yes", and the app refuses to start it and names the marker it found (C-0008 section 5). Remove the synthetic title. Expected: it leaves the library.
-8. Open the in-app console and run the L6 smoke program (S6.0.1). Expected: the JIT setup with StikDebug runs as in L3 and JIT reaches `ready` (C-0006 section 5). A rotating triangle then fills the screen and a steady tone plays. With the controller connected, the left stick changes the rotation and the bottom face button changes the color.
+8. Open the in-app console and run the L6 smoke program (S6.0.1) from its 10-minute entry, `smoke.exe --seconds 600`. Expected: the JIT setup with StikDebug runs as in L3 and JIT reaches `ready` (C-0006 section 5). A rotating triangle then fills the screen and a steady tone plays. With the controller connected, the left stick changes the rotation and the bottom face button changes the color.
 9. While the tone plays, start Siri and dismiss it. Expected: the tone stops while Siri is active and comes back afterwards.
 10. Quit the smoke program from the in-game menu. Expected: the relaunch prompt chosen in D9 appears, and nothing else can be started in this launch (C-0004 section 1). The in-app console still shows the program's output: the controller states it read and the memory status it printed.
 11. Relaunch Paneport as the prompt asks. Stay on the library screen for about 10 seconds, then open the memory developer screen (M6.3). Expected: it shows the memory limit and whether Game Mode is active. Another project saw the limit rise to about 8,192 MB a few seconds after the app came to the front, on a different model (process_and_memory_model.md Q6). Record what you see. A lower limit is not a failure in itself.
@@ -162,7 +162,7 @@ The gate passes when the steps in the table meet their expected results. The oth
 
 1. Check that M6.1 to M6.6 are Done and that D6 is recorded. Update `main` and create `feat/l6-2d-game`.
 2. Complete and check the wiring of the Medium stages in the app (plan section 3.1): the input sink and the in-game menu, the audio session, the memory launch check and the HUD data, and the title's reviewed entry with M6.6's settings in the bundled snapshot.
-3. Run S6.0.1's case `smoke` on the harness together with every harness case of M6.1 to M6.6. S6.0.1 was built ahead of this session, because the program needs neither M6.6 nor D6 (plan edit of 2026-12-15, session log below). It ships in the device test app next to the test programs that the in-app console of L4 runs, and its case plays a script of its own, `"input": "smoke"`, beside `sequence` and `pads` (`tests/runtime/README.md`).
+3. Run S6.0.1's case `smoke` on the harness together with every harness case of M6.1 to M6.6. S6.0.1 was built ahead of this session, because the program needs neither M6.6 nor D6. The coordinating session proposed this plan edit on 2026-12-15, and recelilious sees it in [#100](https://github.com/recelilious/Paneport/pull/100) (session log below). It ships in the device test app next to the test programs that the in-app console of L4 runs, and its case plays a script of its own, `"input": "smoke"`, beside `sequence` and `pads` (`tests/runtime/README.md`).
 4. Run the `dotnet`, `native`, `ios`, `runtime` and `checks` jobs on the branch. The `runtime` job is the one M4.2 adds (plan section 8).
 5. Write the evidence record template with every field above. Update the acceptance steps in this brief with the final names of screens and menu items.
 6. Open the pull request with the device test app build for recelilious, from the `ios` job or from a Mac (D1), and mark device behavior "not yet verified on device" (C-0012 section 1 item 9). recelilious installs it through the L1 install route.
@@ -179,15 +179,20 @@ The gate passes when the steps in the table meet their expected results. The oth
 **Session log.**
 
 - **2026-12-15 (UTC), branch `feat/s6-0-1-smoke-program`, based on `main`: S6.0.1, the L6 smoke program ([#100](https://github.com/recelilious/Paneport/pull/100)).**
-  - **Plan edit.** This brief built S6.0.1 in the integration session, after M6.6 and D6. The program needs neither, so it was built ahead, on its own, and step 3 of the integration session now runs its case.
-  - **Done.** `smoke.exe` (`tests/win32/programs/smoke.c`) prints the physical memory that Windows reports. It then turns a Direct3D 11 triangle in a borderless window over the monitor, plays a 440 Hz tone through WASAPI and reads XInput's slot 0: the left stick sets the speed and direction of the turn in five steps, and the A button changes the triangle's color among four. Each state of the pad and each change of the turn or the color is a line. The harness's case `smoke` plays a script of its own, `"input": "smoke"`: 13 states, each submitted once the lines of the one before have arrived. In the same session it reads the held image, checks the captured tone and compares the printed memory with the value that the session derives from the case's memory stub. Like the two Direct3D cases, it runs from the app's shape of the runtime. The device test app lists the program for its in-app console, and the bundle layout requires it.
+  - **Plan edit.** This brief built S6.0.1 in the integration session, after M6.6 and D6. The program needs neither, so it was built ahead, on its own, and step 3 of the integration session now runs its case. The coordinating session proposed the edit on 2026-12-15, and recelilious sees it in [#100](https://github.com/recelilious/Paneport/pull/100).
+  - **Done.** `smoke.exe` (`tests/win32/programs/smoke.c`) prints the physical memory that Windows reports. It then turns a Direct3D 11 triangle in a borderless window over the monitor, plays a 440 Hz tone through WASAPI and reads XInput's slot 0: the left stick sets the speed and direction of the turn in five steps, and the A button changes the triangle's color among four. Each state of the pad and each change of the turn or the color is a line. The harness's case `smoke` plays a script of its own, `"input": "smoke"`: 13 states, each submitted once the lines of the one before have arrived. In the same session it reads the held image, checks the captured tone and compares the printed memory lines with the expected file, which holds those of `memory_report` because the case plants the same stub. Like the two Direct3D cases, it runs from the app's shape of the runtime. With `--hold` the program reads its last frame back before the Present and checks it. The device test app lists the program twice for its in-app console, for 60 seconds and for the 10 minutes of acceptance steps 8 to 10, and the bundle layout requires it.
+  - **Finding.** In the first CI run the held frame showed only the clear color, with no triangle at the center, while the case's transcript, tone, memory lines and exit code passed in single and pool mode. That version's pixel shader read the color from the constant buffer, which no harness case had done before. The pixel shader of `d3d11_triangle.exe` binds nothing, and its `--self-check` reads the last frame back before the Present. `smoke.exe` now does both: the vertex shader passes the color on. The cause is not known. Whether a pixel shader's constant buffer works on the harness's Metal device, and on the phone, is still open.
   - **Verification.** Locally:
     - the harness's unit tests of the case reader and of the two scripts, 36 cases, built in WSL with clang 22 under AddressSanitizer and UndefinedBehaviorSanitizer, and clang-tidy 22 on those files;
-    - the tests of the device test app's list of programs;
+    - the tests of the device test app's list of programs, and the bundle check's self-test;
     - clang-format, the personal-data scan and the check for non-ASCII text.
 
-    `smoke.exe` builds only with the pinned llvm-mingw, and the harness's child only on macOS, so CI's `runtime` job is their first build and run.
-  - **Left.** The run on the phone, in acceptance step 8.
+    `smoke.exe` builds only with the pinned llvm-mingw, and the harness's child only on macOS. CI's first run built the program. It failed on clang-tidy 23 (three logical results stored as bool in the program, and three findings in the harness), on the bundle check's self-test, and on the case's image (the finding above). The second round fixes all of them, and the merge follows a green run.
+  - **Left.**
+    - The run on the phone, in acceptance steps 8 to 10.
+    - The cause of the finding above.
+    - Unit tests that tie the case's `--tone-seconds` and `--hold` to its checks, and the memory lines of `smoke.txt` to those of `memory_report.txt`.
+    - What a pass does not show: the center is the same at every angle, so only the printed spin lines show the turn; and the tone of 2 seconds overlaps only part of the drawing.
 
 ## M6.1 Input stack
 

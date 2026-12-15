@@ -20,7 +20,7 @@ Nothing here has run on a device. What only a device can show is **not yet verif
 | Bridge, version 6 | `paneport/wine_bridge.h` | `get_audio_active` and `set_audio_handler`, through which the fork reads whether audio is active and hears of its changes (C-0005 section 3) |
 | Audio API | `src/native/include/paneport/audio.h`, `src/native/host/audio.c` | `pp_audio_set_active` (C-0005 section 2) |
 | Audio session | `src/Paneport.iOS/` | The category, the activation and the interruption observer |
-| Test program | `tests/win32/programs/tone.c` | `tone.exe`, which lists the endpoints and plays a tone |
+| Test programs | `tests/win32/programs/tone.c`, `tests/win32/programs/smoke.c` | `tone.exe`, which lists the endpoints and plays a tone; `smoke.exe`, the L6 smoke program, which plays the same tone while it draws (S6.0.1) |
 | Cases | `tests/runtime/` | The tone through WASAPI and XAudio2 into the capture back end |
 
 ## 2. The driver and its back ends
@@ -130,6 +130,7 @@ XAudio2 titles use Wine's built-in `xaudio2_*.dll`, which are built on the FAudi
 | `audio_xaudio2` | `tone.exe --xaudio2` | The same, through XAudio2 (S6.2.5) |
 | `audio_interrupted` | `tone.exe` | Once the capture holds half a second of sound, the harness reports audio inactive and, a second later, active; the tone's checks hold, and the pulls paused for at least 900 ms |
 | `audio_late` | `tone.exe` | The output cannot start at first, because the folder of the capture file does not exist. The harness makes it once the driver logged the failure; the program gets its stream anyway, and the tone's checks hold |
+| `smoke` | `smoke.exe --tone-seconds 2` | The tone's checks, in one session with the image, the gamepad script and the memory report (S6.0.1) |
 | `audio_left` | `tone.exe --leave` | The program ends in the middle of the tone without releasing anything. After the session has ended its stream is still pulled, and after the harness reported audio inactive, as the app does at the end of a session, no pull comes |
 
 These two cases show the driver's retry and what the app's end of a session relies on, with the capture back end; neither runs the iOS back end or the app's code.

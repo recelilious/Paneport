@@ -77,6 +77,7 @@ Measured in CI run 47106713392 of 2026-12-03 on a runner with three cores: 14 mi
 - `eng/bundle-layout.json` requires the framework and the four modules in both apps.
 - `tests/win32/programs/d3d11_triangle.c` draws a triangle and checks pixels of its back buffer.
 - The harness cases `d3d11_clear` (60 frames of the clear color) and `d3d11_triangle` (1,000 frames, run twice on one cache folder) read the layer's center and corners while the program keeps its last frame, with Metal's API validation on ([tests/runtime/README.md](../../tests/runtime/README.md)). The first run must leave a compiled library in the cache and the second must write nothing. The planted case `d3d11_wrong_color` must fail with the color it read.
+- The harness case `smoke` (S6.0.1) reads the layer's center and corners in the same way for `smoke.exe`, whose turning triangle has the color that the case's gamepad script chose, while the program keeps its last frame.
 
 ## 7. Open points
 

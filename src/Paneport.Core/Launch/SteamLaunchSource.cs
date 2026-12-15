@@ -52,8 +52,4 @@ public sealed class SteamLaunchSource : ISteamLaunchSource
         var decision = SteamLaunchDecision.Decide(install is not null, updatePending, title, scan);
         return new SteamLaunchPreparation(decision, title, install);
     }
-
-    /// <inheritdoc />
-    public Task<IAsyncDisposable> HoldDownloadsAsync(string reason, CancellationToken cancellationToken) =>
-        _library.HoldAsync(reason, cancellationToken);
 }

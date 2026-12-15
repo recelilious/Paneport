@@ -1,6 +1,7 @@
 // SPDX-FileCopyrightText: 2026 recelilious and the Paneport contributors
 // SPDX-License-Identifier: MIT
 
+using System.Diagnostics;
 using System.Globalization;
 using Paneport.Core.Classification;
 using Paneport.Core.Compat;
@@ -256,6 +257,7 @@ public sealed class SteamTitleClassifier : IDisposable
         var title = await _compat.LoadAsync(id, cancellationToken).ConfigureAwait(false);
         var main = title.Effective.Executable?.Path;
         ClassificationResult? result;
+        var started = Stopwatch.GetTimestamp();
         try
         {
             result = await Task.Run(
@@ -287,10 +289,14 @@ public sealed class SteamTitleClassifier : IDisposable
             _latest[install.AppId] = scan;
         }
 
-        if (result is not null)
-        {
-            _log.Write(LogLevel.Information, LogSource, "Classified a Steam title: " + Describe(result));
-        }
+        // The cost of the scan, with no path, so that a device run shows it (steam-classification.md
+        // section 6).
+        var milliseconds = (long)Stopwatch.GetElapsedTime(started).TotalMilliseconds;
+        _log.Write(LogLevel.Information, LogSource, result is null
+            ? string.Create(CultureInfo.InvariantCulture, $"A Steam title was not classified; the scan took {milliseconds} ms.")
+            : string.Create(
+                CultureInfo.InvariantCulture,
+                $"Classified a Steam title in {milliseconds} ms, {result.FilesSeen} files, {result.BytesRead} bytes read: {Describe(result)}"));
 
         Classified?.Invoke(this, install.AppId);
         return scan;

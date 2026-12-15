@@ -75,7 +75,14 @@ public sealed record ClassificationFinding(
 /// <param name="Findings">What set each marker, empty for a clean folder.</param>
 /// <param name="Machine">The machine of the main program, or null when it could not be read.</param>
 public sealed record ClassificationResult(
-    DrmClassification Drm, IReadOnlyList<ClassificationFinding> Findings, PeMachine? Machine);
+    DrmClassification Drm, IReadOnlyList<ClassificationFinding> Findings, PeMachine? Machine)
+{
+    /// <summary>Gets how many files the walk met, of every kind.</summary>
+    public int FilesSeen { get; init; }
+
+    /// <summary>Gets how many bytes the classifier read from them.</summary>
+    public long BytesRead { get; init; }
+}
 
 /// <summary>
 /// The classifier of C-0007 section 5 for an install folder: it reads files and never changes them.
@@ -126,9 +133,12 @@ public static class FolderClassifier
 
         PeImage? main = null;
         var mainSeen = false;
+        var filesSeen = 0;
+        long bytesRead = 0;
         foreach (var file in Directory.EnumerateFiles(installFolder, "*", options))
         {
             cancellationToken.ThrowIfCancellationRequested();
+            filesSeen++;
             var relative = Path.GetRelativePath(installFolder, file).Replace(Path.DirectorySeparatorChar, '/');
             var name = Path.GetFileName(file);
             if (string.Equals(name, AppIdFileName, StringComparison.OrdinalIgnoreCase))
@@ -144,7 +154,7 @@ public static class FolderClassifier
             var isMain = mainProgram is not null && string.Equals(relative, mainProgram, StringComparison.Ordinal);
             mainSeen |= isMain;
             var named = s_programExtensions.Any(extension => name.EndsWith(extension, StringComparison.OrdinalIgnoreCase));
-            var image = ReadProgram(file, named || isMain, out var looksLikeProgram);
+            var image = ReadProgram(file, named || isMain, out var looksLikeProgram, ref bytesRead);
             if (isMain)
             {
                 main = image;
@@ -190,7 +200,7 @@ public static class FolderClassifier
             SteamAppIdFile = appIdFile,
             Ceg = CegStatus.Unknown,
         };
-        return new ClassificationResult(drm, findings, main?.Machine);
+        return new ClassificationResult(drm, findings, main?.Machine) { FilesSeen = filesSeen, BytesRead = bytesRead };
     }
 
     // The signals of the main program. A named wrapper section is a finding; anything unusual about
@@ -232,17 +242,24 @@ public static class FolderClassifier
     // Reads a file that is named like a program, or that starts like one. looksLikeProgram says
     // that the file starts with the signatures of a PE image, so a file that fails to read counts
     // as a program file whatever its name.
-    private static PeImage? ReadProgram(string file, bool named, out bool looksLikeProgram)
+    private static PeImage? ReadProgram(string file, bool named, out bool looksLikeProgram, ref long bytesRead)
     {
-        using var stream = new FileStream(file, FileMode.Open, FileAccess.Read, FileShare.Read);
-        looksLikeProgram = StartsLikeImage(stream);
-        if (!named && !looksLikeProgram)
+        using var stream = new ReadCountingStream(new FileStream(file, FileMode.Open, FileAccess.Read, FileShare.Read));
+        try
         {
-            return null;
-        }
+            looksLikeProgram = StartsLikeImage(stream);
+            if (!named && !looksLikeProgram)
+            {
+                return null;
+            }
 
-        stream.Position = 0;
-        return PeImage.Read(stream);
+            stream.Position = 0;
+            return PeImage.Read(stream);
+        }
+        finally
+        {
+            bytesRead += stream.BytesRead;
+        }
     }
 
     private static bool StartsLikeImage(Stream stream)

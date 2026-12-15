@@ -141,6 +141,22 @@ public sealed class SteamFolderScanTests : IDisposable
         Assert.False(File.Exists(_folder.FileOf("steam_appid.txt")));
     }
 
+    [Fact]
+    public void TheScanCountsEveryFileAndReadsOnlyTheStartOfAnArchive()
+    {
+        SyntheticFolder.Write(_folder.Path, "clean");
+        Directory.CreateDirectory(_folder.FileOf("content"));
+        File.WriteAllBytes(_folder.FileOf("content/level.pak"), new byte[4 * 1024 * 1024]);
+        var files = Directory.EnumerateFiles(_folder.Path, "*", SearchOption.AllDirectories).ToList();
+        var programs = new FileInfo(_folder.FileOf(Main)).Length + new FileInfo(_folder.FileOf("engine.dll")).Length;
+
+        var result = Classify();
+
+        // The archive costs its first 64 bytes; the two programs at most their own size.
+        Assert.Equal(files.Count, result.FilesSeen);
+        Assert.InRange(result.BytesRead, 64 + 1, programs + (files.Count * 68));
+    }
+
     private ClassificationResult ClassifyKind(string kind)
     {
         SyntheticFolder.Write(_folder.Path, kind);

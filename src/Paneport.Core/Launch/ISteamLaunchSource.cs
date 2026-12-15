@@ -7,7 +7,7 @@ namespace Paneport.Core.Launch;
 
 /// <summary>
 /// What a launch of a Steam title gets from the Steam side: the title's current classification and
-/// decision, its install, and the hold of the downloads (docs/design/steam-classification.md section 9).
+/// decision, and its install (docs/design/steam-classification.md section 9).
 /// </summary>
 public interface ISteamLaunchSource
 {
@@ -19,12 +19,6 @@ public interface ISteamLaunchSource
     /// <param name="cancellationToken">Cancels the scan; nothing is stored then.</param>
     /// <returns>The decision, the merged title and its install.</returns>
     Task<SteamLaunchPreparation> PrepareAsync(uint appId, CancellationToken cancellationToken);
-
-    /// <summary>Pauses the downloads until the hold is disposed, as a game session asks.</summary>
-    /// <param name="reason">Why, for the Downloads page.</param>
-    /// <param name="cancellationToken">Cancels the wait for the queue.</param>
-    /// <returns>The hold.</returns>
-    Task<IAsyncDisposable> HoldDownloadsAsync(string reason, CancellationToken cancellationToken);
 }
 
 /// <summary>What <see cref="ISteamLaunchSource.PrepareAsync"/> found.</summary>

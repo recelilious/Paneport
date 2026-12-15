@@ -90,7 +90,8 @@ public sealed record GameSessionConfig(
         // (steam-classification.md section 10).
         if (!IsProgramFolder(executable.WorkingDirectory, program))
         {
-            return (null, "This game asks for a working folder other than its program's own, which Paneport does not support yet.");
+            return (null, "This game's settings ask to start it in another folder than the one that holds its program. "
+                + "Paneport can start a program only in its own folder, so the setting must be left out or name that folder.");
         }
 
         var environment = new SortedDictionary<string, string>(StringComparer.Ordinal);

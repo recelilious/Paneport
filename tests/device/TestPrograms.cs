@@ -39,6 +39,7 @@ internal sealed record TestPrograms(IReadOnlyList<GuestProgram> Programs, string
         ("tone.exe", [], "The audio endpoints, then a 440 Hz tone of 2 seconds through WASAPI.", false),
         ("tone.exe", ["--xaudio2"], "The same tone through XAudio2.", false),
         ("tone.exe", ["--seconds", "30"], "A tone of 30 seconds, for a check of an interruption.", false),
+        ("smoke.exe", [], "The L6 smoke program: its memory status, then a turning Direct3D 11 triangle with a steady 440 Hz tone for 60 seconds. With a controller, the left stick changes the turn and the bottom face button the color.", true),
     ];
 
     public GuestProgram? Sample => Programs.FirstOrDefault(program => program.File == SampleFile);

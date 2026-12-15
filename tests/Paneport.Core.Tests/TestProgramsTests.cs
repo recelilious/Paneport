@@ -35,7 +35,7 @@ public sealed class TestProgramsTests : IDisposable
     [Fact]
     public void OnlyTheProgramsThatDrawUseTheDisplayAndTheTriangleHasTheLongRuns()
     {
-        Put("console.exe", "window.exe", "d3d11_triangle.exe", "tone.exe", "extra.exe");
+        Put("console.exe", "window.exe", "d3d11_triangle.exe", "tone.exe", "smoke.exe", "extra.exe");
 
         var programs = TestPrograms.Read(_folder);
 
@@ -50,11 +50,12 @@ public sealed class TestProgramsTests : IDisposable
                 "tone.exe",
                 "tone.exe --xaudio2",
                 "tone.exe --seconds 30",
+                "smoke.exe",
                 "extra.exe",
             ],
             programs.Programs.Select(program => program.Name));
         Assert.Equal(
-            ["window.exe", "d3d11_triangle.exe", "d3d11_triangle.exe --seconds 60", "d3d11_triangle.exe --seconds 720"],
+            ["window.exe", "d3d11_triangle.exe", "d3d11_triangle.exe --seconds 60", "d3d11_triangle.exe --seconds 720", "smoke.exe"],
             programs.Programs.Where(program => program.UsesDisplay).Select(program => program.Name));
         var twelve = Assert.Single(programs.Programs, program => program.Name.EndsWith("720", StringComparison.Ordinal));
         Assert.Equal(["--seconds", "720"], twelve.Arguments);

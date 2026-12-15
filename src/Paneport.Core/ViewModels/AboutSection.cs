@@ -36,14 +36,25 @@ public sealed partial class AboutSection : ObservableObject
     /// <summary>Gets the version, such as <c>0.1.0 (123)</c>.</summary>
     public string VersionText => _sources.Version.Text;
 
-    /// <summary>Gets what the section says of Paneport's own license.</summary>
+    /// <summary>Gets what the section says of Paneport's own license, whose text its button opens.</summary>
     public string LicenseText { get; } =
         "Paneport's own code is under the MIT license. Each component that it contains keeps its own license.";
 
-    /// <summary>Gets the notice of the LGPL components.</summary>
+    /// <summary>Gets the heading of the notice of the LGPL components.</summary>
+    public string LgplHeading { get; } = "LGPL components";
+
+    /// <summary>Gets the notice of the LGPL components, which LGPL-2.1 section 6 asks to be prominent.</summary>
     public string LgplText { get; } =
-        "Paneport contains components under the GNU Lesser General Public License (LGPL), version 2.1. "
-        + "You may change them and build the app with your changes. Their source, with the source of this version of Paneport, is here:";
+        "Paneport contains components under the GNU Lesser General Public License (LGPL), version 2.1, among them Wine, DXMT and SteamKit2. "
+        + "Their license texts are under Open-source licenses. You may change them and build the app with your changes.";
+
+    /// <summary>Gets what the section says of the link, which depends on what the link leads to.</summary>
+    public string SourceText => _sources.Version.Source switch
+    {
+        SourceKind.Release => "Their source, with the source of this version of Paneport, is on this release's page:",
+        SourceKind.Run => "This is a development build. Their source, with the source of this version of Paneport, is among the artifacts of the CI run that built it:",
+        _ => "This build comes from neither a release nor a CI run, which carry the source of those components. Paneport's own source is here:",
+    };
 
     /// <summary>Gets the link to the source of this version.</summary>
     public string SourceLink => _sources.Version.SourceLink;
@@ -65,6 +76,10 @@ public sealed partial class AboutSection : ObservableObject
 
         OpenProblem = await opener.OpenAsync(SourceLink) ? null : "The link could not be opened. It is shown above.";
     }
+
+    [RelayCommand]
+    private Task OpenOwnLicenseAsync(CancellationToken cancellationToken) =>
+        _navigator.PushAsync(new LicenseTextViewModel(PaneportLicense.Component, new PaneportLicense(), _log), cancellationToken);
 
     [RelayCommand]
     private Task OpenLicensesAsync(CancellationToken cancellationToken) =>

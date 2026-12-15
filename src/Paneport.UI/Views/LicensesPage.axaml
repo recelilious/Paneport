@@ -24,17 +24,20 @@ SPDX-License-Identifier: MIT
         </ItemsControl.ItemsPanel>
         <ItemsControl.ItemTemplate>
           <DataTemplate x:DataType="about:NoticeComponent">
-            <Border Classes="card">
-              <Button Classes="plain"
-                      Command="{Binding $parent[ItemsControl].((vm:LicensesViewModel)DataContext).OpenCommand}"
-                      CommandParameter="{Binding}"
-                      AutomationProperties.Name="{Binding Name}">
+            <!-- The button holds the whole card, so that a tap anywhere on it opens the text. -->
+            <Button Classes="plain"
+                    HorizontalAlignment="Stretch"
+                    HorizontalContentAlignment="Stretch"
+                    Command="{Binding $parent[ItemsControl].((vm:LicensesViewModel)DataContext).OpenCommand}"
+                    CommandParameter="{Binding}"
+                    AutomationProperties.Name="{Binding Name}">
+              <Border Classes="card">
                 <StackPanel Spacing="4">
                   <TextBlock Classes="name" Text="{Binding Name}" TextWrapping="Wrap" />
                   <TextBlock Classes="secondary" Text="{Binding License}" TextWrapping="Wrap" />
                 </StackPanel>
-              </Button>
-            </Border>
+              </Border>
+            </Button>
           </DataTemplate>
         </ItemsControl.ItemTemplate>
       </ItemsControl>

@@ -22,9 +22,34 @@ public sealed class AppVersionTests
     }
 
     [Fact]
-    public void ABuildThatNoReleaseMadeLinksToItsCommit()
+    public void ABuildOfTheIosJobLinksToItsRun()
     {
-        Assert.Equal($"https://github.com/recelilious/Paneport/tree/{Commit}", new AppVersion("0.1.0", "439", Commit).SourceLink);
+        var version = new AppVersion("0.1.0", "439", Commit, "Not recorded", "https://github.com/recelilious/Paneport/actions/runs/49514158747");
+
+        Assert.Equal(SourceKind.Run, version.Source);
+        Assert.Equal("https://github.com/recelilious/Paneport/actions/runs/49514158747", version.SourceLink);
+        Assert.Equal(SourceKind.Release, (version with { ReleaseTag = "v0.1.0" }).Source);
+    }
+
+    [Fact]
+    public void ABuildThatNeitherMadeLinksToItsCommit()
+    {
+        var version = new AppVersion("0.1.0", "439", Commit, "Not recorded", "Not recorded");
+
+        Assert.Equal(SourceKind.Repository, version.Source);
+        Assert.Equal($"https://github.com/recelilious/Paneport/tree/{Commit}", version.SourceLink);
+    }
+
+    [Theory]
+    [InlineData("https://github.com/recelilious/Paneport/actions/runs/")]
+    [InlineData("https://github.com/recelilious/Paneport/actions/runs/12a")]
+    [InlineData("https://github.com/recelilious/Paneport/actions/runs/12/attempts/2")]
+    [InlineData("https://github.com/someone-else/Paneport/actions/runs/12")]
+    [InlineData("http://github.com/recelilious/Paneport/actions/runs/12")]
+    [InlineData("https://github.com/recelilious/Paneport/actions/runs/123456789012345678901")]
+    public void APageThatIsNotARunOfTheRepositoryIsNotLinked(string url)
+    {
+        Assert.Equal(SourceKind.Repository, new AppVersion("0.1.0", "1", RunUrl: url).Source);
     }
 
     [Theory]
@@ -46,6 +71,20 @@ public sealed class AppVersionTests
     public void ABuildWithoutABuildNumberShowsTheVersionAlone()
     {
         Assert.Equal("Desktop build", new AppVersion("Desktop build", string.Empty).Text);
+        Assert.Equal("unknown", AppVersion.Unknown.Text);
+    }
+
+    [Fact]
+    public async Task PaneportsOwnLicenseIsTheMitText()
+    {
+        var license = new PaneportLicense();
+
+        var text = await license.ReadAsync(PaneportLicense.Component.Text, TestContext.Current.CancellationToken);
+
+        Assert.NotNull(text);
+        Assert.StartsWith("MIT License", text, StringComparison.Ordinal);
+        Assert.Contains("Copyright (c) 2026 recelilious and the Paneport contributors", text, StringComparison.Ordinal);
+        Assert.Null(await license.ReadAsync("index.json", TestContext.Current.CancellationToken));
     }
 
     [Fact]

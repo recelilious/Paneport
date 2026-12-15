@@ -132,7 +132,7 @@ If something goes wrong:
 **Session log.**
 
 - **2026-12-15 (UTC), branch `feat/m9-0-about`, based on `feat/m7-1-pages` at `6a9e21c` (#96), which `main` takes before the branch is pushed.** S9.0.1 and S9.0.2, ahead of the integration session at the coordinator's request.
-  - **Done.** The About section at the end of Settings and the open-source licenses screen, with their Core models, the iOS head's readers and the desktop placeholder; `release-engineering.md` section 12 describes them. The `release` workflow passes the tag as `PaneportReleaseTag`, so that a release links to its release page. Unit tests and headless UI tests pass; the pictures are in the coordinator's notes folder, not in the repository.
+  - **Done.** The About section at the end of Settings and the open-source licenses screen, with their Core models, the iOS head's readers and the desktop placeholder; `release-engineering.md` section 12 describes them. The `release` workflow passes the tag as `PaneportReleaseTag`, so that a release links to its release page, and the `ios` job passes its run's page as `PaneportRunUrl`, so that its builds link to the run whose artifacts hold the source archives. A "Paneport license" button shows Paneport's own MIT text. Unit tests and headless UI tests pass; the pictures are in the coordinator's notes folder, not in the repository.
   - **Left.** recelilious answers the three questions of `release-engineering.md` section 12; then the stages go to Done in the branch's last commit. Nothing has run on a device.
 
 ## M9.1 Release workflow and compliance artifacts

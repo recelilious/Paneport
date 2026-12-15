@@ -76,7 +76,7 @@ public sealed partial class LicensesViewModel : PageViewModel
             return;
         }
 
-        if (NoticeIndex.Parse(text) is not { } index)
+        if (NoticeIndex.Parse(text) is not { Components.Count: > 0 } index)
         {
             Message = MalformedText;
             Log.Write(LogLevel.Warning, nameof(LicensesViewModel), "The notices index cannot be read.");

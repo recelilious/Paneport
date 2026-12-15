@@ -8,8 +8,8 @@ SPDX-License-Identifier: MIT
              x:Class="Paneport.UI.Views.LicenseTextPage"
              x:DataType="vm:LicenseTextViewModel">
   <!--
-  The text comes in paragraphs, each a text block of its own, so that a long notice, such as the
-  .NET runtime's, is laid out piece by piece rather than as one block of thousands of lines.
+  The text comes in paragraphs, each a text block of its own, rather than as one block of thousands
+  of lines. They are all created and measured at once, as the list does not virtualize.
   -->
   <ScrollViewer>
     <StackPanel Margin="16" MaxWidth="720" HorizontalAlignment="Left" Spacing="12">

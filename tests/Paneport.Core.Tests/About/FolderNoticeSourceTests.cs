@@ -41,6 +41,18 @@ public sealed class FolderNoticeSourceTests : IDisposable
         Assert.Null(await source.ReadAsync("texts", Token));
     }
 
+    [Fact]
+    public async Task AFileLongerThanTheLimitReadsAsMissing()
+    {
+        Directory.CreateDirectory(Licenses);
+        await using (var file = File.Create(Path.Combine(Licenses, "index.json")))
+        {
+            file.SetLength(FolderNoticeSource.MaxLength + 1);
+        }
+
+        Assert.Null(await new FolderNoticeSource(Licenses).ReadAsync("index.json", Token));
+    }
+
     [Theory]
     [InlineData("../Info.plist")]
     [InlineData("texts/../../Info.plist")]

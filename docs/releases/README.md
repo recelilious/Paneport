@@ -39,6 +39,7 @@ One line for each item of C-0012 section 5 and each release item of C-0009 secti
 | Source archives of this repository, of every fork at exactly the released revisions, and of each LGPL component that is neither, are attached, and the notes link to the tag, to each fork revision and to each such component's upstream commit (C-0009 section 6; C-0012 section 5 item 4) | The workflow's source archives and the generated sources section of the release body. |
 | The archive of each LGPL component that is neither this repository nor a fork comes from `git archive` at the pinned upstream commit, checked against the package; the `ios` job uploads the same archives (C-0009 section 6) | `eng/mac/make-source-archives.sh`, in the `ios` job and in the workflow. |
 | Every gate in scope has passed or been waived (C-0012 section 5 item 1) | In release mode the workflow checks the notes' gate table against `docs/evidence/README.md`. |
+| The app's source link leads to the published release (release-engineering.md section 12) | After publishing, recelilious opens Settings, About, "Open the source" once in the installed release and sees the release page with its source archives. |
 | Known issues are listed (C-0012 section 5 item 6) | In release mode the workflow refuses notes without a known issue. |
 | Release acceptance follows C-0012 section 5 (C-0009 section 6) | The evidence record of the release. |
 

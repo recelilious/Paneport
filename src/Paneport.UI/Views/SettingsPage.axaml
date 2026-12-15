@@ -101,14 +101,25 @@ SPDX-License-Identifier: MIT
         <TextBlock Classes="section" Text="About" />
         <TextBlock x:Name="AppVersion" Text="{Binding VersionText, StringFormat='Version {0}'}" />
         <TextBlock x:Name="OwnLicense" Text="{Binding LicenseText}" TextWrapping="Wrap" />
-        <TextBlock x:Name="LgplNotice" Text="{Binding LgplText}" TextWrapping="Wrap" />
-        <SelectableTextBlock x:Name="SourceLink" Text="{Binding SourceLink}" TextWrapping="Wrap" />
         <WrapPanel>
-          <Button x:Name="OpenSource" Classes="touch" Content="Open the source"
-                  Command="{Binding OpenSourceCommand}" IsVisible="{Binding CanOpenSource}" />
+          <Button x:Name="OpenOwnLicense" Classes="touch" Content="Paneport license"
+                  Command="{Binding OpenOwnLicenseCommand}" />
           <Button x:Name="OpenLicenses" Classes="touch" Content="Open-source licenses"
                   Command="{Binding OpenLicensesCommand}" />
         </WrapPanel>
+        <!-- The notice of LGPL-2.1 section 6, under a heading of its own so that it stands out. -->
+        <Border x:Name="LgplBlock" Classes="card" Margin="0,6,0,0">
+          <StackPanel Spacing="6">
+            <TextBlock Classes="name" Text="{Binding LgplHeading}" />
+            <TextBlock x:Name="LgplNotice" Text="{Binding LgplText}" TextWrapping="Wrap" />
+            <TextBlock x:Name="SourceText" Text="{Binding SourceText}" TextWrapping="Wrap" />
+            <SelectableTextBlock x:Name="SourceLink" Text="{Binding SourceLink}" TextWrapping="Wrap" />
+            <WrapPanel>
+              <Button x:Name="OpenSource" Classes="touch" Content="Open the source"
+                      Command="{Binding OpenSourceCommand}" IsVisible="{Binding CanOpenSource}" />
+            </WrapPanel>
+          </StackPanel>
+        </Border>
         <TextBlock x:Name="OpenProblem" Classes="error" Margin="0" Text="{Binding OpenProblem}" TextWrapping="Wrap"
                    IsVisible="{Binding OpenProblem, Converter={x:Static StringConverters.IsNotNullOrEmpty}}" />
       </StackPanel>

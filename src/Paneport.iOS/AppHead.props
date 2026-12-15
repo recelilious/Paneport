@@ -136,12 +136,15 @@ SPDX-License-Identifier: MIT
   AssemblyMetadataAttribute, so assembly metadata would be lost (IL2045). CI passes the
   pull request's head commit as PaneportCommit, because it checks out the merge commit; a local
   build records none. Only the release workflow passes PaneportReleaseTag, the tag that it builds,
-  which the About section links to (release-engineering.md section 12); every other build records
-  it empty.
+  and only the ios job PaneportRunUrl, the page of its run; the About section links to either
+  (release-engineering.md section 12). Every other build records "Not recorded", which the app
+  does not take for a tag or a page.
   -->
   <PropertyGroup>
     <PaneportCommit Condition="'$(PaneportCommit)' == ''">Not recorded: a local build</PaneportCommit>
     <PaneportFlavor Condition="'$(PaneportFlavor)' == ''">main app</PaneportFlavor>
+    <PaneportReleaseTag Condition="'$(PaneportReleaseTag)' == ''">Not recorded</PaneportReleaseTag>
+    <PaneportRunUrl Condition="'$(PaneportRunUrl)' == ''">Not recorded</PaneportRunUrl>
   </PropertyGroup>
 
   <ItemGroup>
@@ -151,6 +154,7 @@ SPDX-License-Identifier: MIT
     <RuntimeHostConfigurationOption Include="Paneport.HostPreset" Value="$(PaneportHostPreset)" />
     <RuntimeHostConfigurationOption Include="Paneport.Flavor" Value="$(PaneportFlavor)" />
     <RuntimeHostConfigurationOption Include="Paneport.ReleaseTag" Value="$(PaneportReleaseTag)" />
+    <RuntimeHostConfigurationOption Include="Paneport.RunUrl" Value="$(PaneportRunUrl)" />
   </ItemGroup>
 
   <ItemGroup>

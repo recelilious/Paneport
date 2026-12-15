@@ -10,6 +10,9 @@ namespace Paneport.Core.About;
 /// </summary>
 public sealed class FolderNoticeSource : INoticeSource
 {
+    /// <summary>The longest file that the source reads, 16 MiB; a longer one reads as missing.</summary>
+    public const long MaxLength = 16L * 1024 * 1024;
+
     private readonly string _root;
 
     /// <summary>Creates the source.</summary>
@@ -29,7 +32,8 @@ public sealed class FolderNoticeSource : INoticeSource
         }
 
         var full = Path.GetFullPath(Path.Combine(_root, path));
-        if (!full.StartsWith(_root, StringComparison.Ordinal) || !File.Exists(full))
+        var file = new FileInfo(full);
+        if (!full.StartsWith(_root, StringComparison.Ordinal) || !file.Exists || file.Length > MaxLength)
         {
             return null;
         }

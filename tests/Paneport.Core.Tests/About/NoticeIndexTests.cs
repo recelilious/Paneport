@@ -71,5 +71,8 @@ public sealed class NoticeIndexTests
     [InlineData("""{"format":1,"components":[{"name":"A","license":"MIT","category":"Allowed","sources":[],"text":"C:a.txt"}]}""")]
     [InlineData("""{"format":1,"components":[{"name":"A","license":"MIT","category":"Allowed","sources":[],"text":"texts//a.txt"}]}""")]
     [InlineData("""{"format":1,"components":[{"name":"A","license":"MIT","category":"Allowed","sources":[],"text":"./a.txt"}]}""")]
+    [InlineData("""{"format":1,"components":[null]}""")]
+    [InlineData("""{"format":1,"components":[{"name":"A","license":"MIT","category":"Allowed","sources":[null],"text":"texts/a.txt"}]}""")]
+    [InlineData("""{"format":1,"components":[{"name":"A","license":"MIT","category":null,"sources":[],"text":"texts/a.txt"}]}""")]
     public void AnIndexThatCannotBeReadGivesNothing(string json) => Assert.Null(NoticeIndex.Parse(json));
 }

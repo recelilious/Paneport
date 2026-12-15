@@ -27,7 +27,9 @@ public sealed class AboutAndLicensesPageTests
         var texts = ShellHarness.TextsIn(page);
         Assert.Contains("Version 0.1.0 (123)", texts);
         Assert.Contains("https://github.com/recelilious/Paneport/releases/tag/v0.1.0", texts);
-        Assert.Contains(texts, static text => text.Contains("GNU Lesser General Public License", StringComparison.Ordinal));
+        Assert.Contains(texts, static text => text.Contains("GNU Lesser General Public License", StringComparison.Ordinal) && text.Contains("Wine, DXMT and SteamKit2", StringComparison.Ordinal));
+        Assert.Contains("LGPL components", texts);
+        Assert.Contains("Their source, with the source of this version of Paneport, is on this release's page:", texts);
         Assert.Contains(texts, static text => text.Contains("MIT license", StringComparison.Ordinal));
         var licenses = SteamPageKit.Button(page, "OpenLicenses");
         Assert.True(licenses.Bounds.Height >= 44);
@@ -61,6 +63,7 @@ public sealed class AboutAndLicensesPageTests
             harness.OpenSection(ShellSection.Settings);
             var page = harness.Page<SettingsPage>();
             Assert.Contains("Version Desktop build", ShellHarness.TextsIn(page));
+            Assert.Contains(ShellHarness.TextsIn(page), static text => text.StartsWith("This build comes from neither a release nor a CI run", StringComparison.Ordinal));
             Assert.Contains("https://github.com/recelilious/Paneport", ShellHarness.TextsIn(page));
             Assert.False(SteamPageKit.IsShown(page, "OpenSource"));
         }
@@ -106,7 +109,59 @@ public sealed class AboutAndLicensesPageTests
         Assert.Empty(warnings.Entries);
     }
 
+    [AvaloniaFact]
+    public void ADevelopmentBuildPointsToItsRun()
+    {
+        using var warnings = AvaloniaWarnings.Record();
+        var fakes = new FakeServices();
+        fakes.About = fakes.About with { Version = new AppVersion("0.1.0", "439", RunUrl: "https://github.com/recelilious/Paneport/actions/runs/42") };
+        using var harness = SteamPageKit.Show(fakes);
+        harness.OpenSection(ShellSection.Settings);
+        var texts = ShellHarness.TextsIn(harness.Page<SettingsPage>());
+
+        Assert.Contains(texts, static text => text.StartsWith("This is a development build.", StringComparison.Ordinal));
+        Assert.Contains("https://github.com/recelilious/Paneport/actions/runs/42", texts);
+        Assert.Empty(warnings.Entries);
+    }
+
+    [AvaloniaFact]
+    public void PaneportsLicenseOpensItsText()
+    {
+        using var warnings = AvaloniaWarnings.Record();
+        using var harness = SteamPageKit.Show(new FakeServices());
+        harness.OpenSection(ShellSection.Settings);
+
+        SteamPageKit.Tap(harness, SteamPageKit.Button(harness.Page<SettingsPage>(), "OpenOwnLicense"));
+        harness.Settle();
+
+        var page = Assert.IsType<LicenseTextViewModel>(harness.Shell.CurrentPage);
+        Assert.Equal("Paneport", page.Header);
+        var blocks = harness.Page<LicenseTextPage>().GetVisualDescendantsOf<SelectableTextBlock>().Select(static block => block.Text).ToList();
+        Assert.Equal("MIT License", blocks[0]);
+        Assert.Contains("Copyright (c) 2026 recelilious and the Paneport contributors", blocks);
+        Assert.Empty(warnings.Entries);
+    }
+
+    [AvaloniaFact]
+    public async Task ATapOnTheRightOfACardOpensItsText()
+    {
+        using var warnings = AvaloniaWarnings.Record();
+        using var harness = SteamPageKit.Show(new FakeServices());
+        await SteamPageKit.PushAsync(harness, new LicensesViewModel(FakeNoticeSource.Sample(), harness.Shell, harness.Fakes.Log));
+        // The row's container spans the list's width, whatever the button inside it does.
+        var list = SteamPageKit.Named<ItemsControl>(harness.Page<LicensesPage>(), "ComponentList");
+        var row = (Control)list.ContainerFromIndex(1)!;
+        Assert.True(row.Bounds.Width >= list.Bounds.Width - 1);
+
+        harness.ClickTimes(row, 1, height: 0.9, width: 0.95);
+        harness.Settle();
+
+        Assert.Equal("Birch Sample", Assert.IsType<LicenseTextViewModel>(harness.Shell.CurrentPage).Header);
+        Assert.Empty(warnings.Entries);
+    }
+
     [AvaloniaTheory]
+    [InlineData("""{"format":1,"components":[]}""", LicensesViewModel.MalformedText)]
     [InlineData(null, LicensesViewModel.MissingText)]
     [InlineData("{ not json", LicensesViewModel.MalformedText)]
     [InlineData("""{"format":2,"components":[]}""", LicensesViewModel.MalformedText)]

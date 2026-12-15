@@ -34,17 +34,18 @@ internal static class BuildInfo
     }
 
     // The version of the About section (S9.0.2), which Diagnostics shows too: the bundle's versions,
-    // the commit, and the tag of the release that made the build, which only the release workflow
-    // records.
+    // the commit, the tag of the release that made the build, which only the release workflow
+    // records, and the page of the CI run that built it, which only the ios job records. AppVersion
+    // checks the tag and the page before it links to them.
     public static AppVersion ReadVersion()
     {
         var bundle = NSBundle.MainBundle;
-        var tag = AppContext.GetData("Paneport.ReleaseTag") as string;
         return new AppVersion(
             bundle.ObjectForInfoDictionary("CFBundleShortVersionString")?.ToString() ?? "unknown",
-            bundle.ObjectForInfoDictionary("CFBundleVersion")?.ToString() ?? "unknown",
+            bundle.ObjectForInfoDictionary("CFBundleVersion")?.ToString() ?? string.Empty,
             AppContext.GetData("Paneport.Commit") as string,
-            string.IsNullOrEmpty(tag) ? null : tag);
+            AppContext.GetData("Paneport.ReleaseTag") as string,
+            AppContext.GetData("Paneport.RunUrl") as string);
     }
 
     private static string Value(string name) => AppContext.GetData(name) as string ?? "Not recorded";

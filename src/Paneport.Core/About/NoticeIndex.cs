@@ -21,7 +21,7 @@ public sealed record NoticeIndex(int Format, IReadOnlyList<NoticeComponent> Comp
 
     /// <summary>Reads an index.</summary>
     /// <param name="json">The file's text.</param>
-    /// <returns>The index, or null when the text is not an index of format 1 whose every component has a name, a license and a relative text path.</returns>
+    /// <returns>The index, or null when the text is not an index of format 1 whose every component has a name, a license, sources and a relative text path.</returns>
     public static NoticeIndex? Parse(string json)
     {
         ArgumentNullException.ThrowIfNull(json);
@@ -30,14 +30,17 @@ public sealed record NoticeIndex(int Format, IReadOnlyList<NoticeComponent> Comp
         {
             index = JsonSerializer.Deserialize(json, NoticeIndexJsonContext.Default.NoticeIndex);
         }
-        catch (JsonException)
+        catch (Exception exception) when (exception is JsonException or InvalidOperationException or NotSupportedException)
         {
             return null;
         }
 
-        return index is { Format: ReadableFormat }
-            && index.Components.All(static component =>
-                component.Name.Length > 0 && component.License.Length > 0 && IsRelativePath(component.Text))
+        // A null element of a list is not covered by the nullable annotations, so it is checked here.
+        return index is { Format: ReadableFormat, Components: { } components }
+            && components.All(static component =>
+                component is { Name.Length: > 0, License.Length: > 0, Category: not null, Sources: { } sources }
+                && !sources.Contains(null!)
+                && IsRelativePath(component.Text))
             ? index
             : null;
     }

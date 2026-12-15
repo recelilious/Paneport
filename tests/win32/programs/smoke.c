@@ -13,7 +13,8 @@
 //                      plays until the program ends.
 //   --hold             keeps the last frame, with the swap chain, until the harness made the file
 //                      C:\paneport-tests\read, which says that it read the layer, and for a minute
-//                      at most; it holds nothing when the window got WM_CLOSE or a frame failed
+//                      at most; before that it draws one last frame, reads it back and checks
+//                      it, and it holds nothing when the window got WM_CLOSE or a frame failed
 //
 // An unknown or malformed argument prints one line on the standard error and exits with 2.
 //
@@ -120,16 +121,21 @@ static const unsigned palette[PALETTE_SIZE][3] = {
 #define JOIN_MILLISECONDS 5000U
 
 // The vertex shader turns the corner by the angle (z and w of the transform hold its cosine and
-// sine) and scales the two axes to NDC; the pixel shader returns the color of the constant buffer.
+// sine), scales the two axes to NDC and passes the color of the constant buffer on. The pixel
+// shader binds no resource and returns that color, as the one of d3d11_triangle.c binds none.
 static const char shader_source[] =
     "cbuffer Frame : register(b0) { float4 transform; float4 color; };\n"
-    "float4 vs_main(float2 local : POSITION) : SV_POSITION {\n"
+    "struct vs_output { float4 position : SV_POSITION; float4 color : COLOR; };\n"
+    "vs_output vs_main(float2 local : POSITION) {\n"
     "    float2 turned = float2(transform.z * local.x - transform.w * local.y,\n"
     "                           transform.w * local.x + transform.z * local.y);\n"
-    "    return float4(turned * transform.xy, 0.0, 1.0);\n"
+    "    vs_output output;\n"
+    "    output.position = float4(turned * transform.xy, 0.0, 1.0);\n"
+    "    output.color = color;\n"
+    "    return output;\n"
     "}\n"
-    "float4 ps_main(float4 position : SV_POSITION) : SV_TARGET {\n"
-    "    return color;\n"
+    "float4 ps_main(vs_output input) : SV_TARGET {\n"
+    "    return input.color;\n"
     "}\n";
 
 // The unit triangle that the vertex shader turns and scales, clockwise as the front face is.
@@ -208,6 +214,8 @@ struct app {
     ID3D11InputLayout *input_layout;
     ID3D11Buffer *vertex_buffer;
     ID3D11Buffer *constants;
+    // The CPU-readable copy of the back buffer; made only with --hold.
+    ID3D11Texture2D *staging;
     ID3D11RasterizerState *rasterizer;
     xinput_get_state_function get_state;
     // What the transcript remembers of slot 0.
@@ -340,6 +348,7 @@ static void release_all(struct app *app) {
         ID3D11DeviceContext_Flush(app->context);
     }
     RELEASE(app->rasterizer);
+    RELEASE(app->staging);
     RELEASE(app->constants);
     RELEASE(app->vertex_buffer);
     RELEASE(app->input_layout);
@@ -582,14 +591,89 @@ static void draw_triangle(struct app *app) {
     ID3D11DeviceContext_VSSetShader(context, app->vertex_shader, NULL, 0U);
     ID3D11DeviceContext_VSSetConstantBuffers(context, 0U, 1U, &app->constants);
     ID3D11DeviceContext_PSSetShader(context, app->pixel_shader, NULL, 0U);
-    ID3D11DeviceContext_PSSetConstantBuffers(context, 0U, 1U, &app->constants);
     ID3D11DeviceContext_RSSetState(context, app->rasterizer);
     ID3D11DeviceContext_RSSetViewports(context, 1U, &viewport);
     ID3D11DeviceContext_Draw(context, 3U, 0U);
 }
 
-// Clears, draws and presents one frame with a sync interval of 1.
-static bool render_frame(struct app *app) {
+// A texture that the CPU reads, of the size and format of the back buffer.
+static bool create_staging(struct app *app) {
+    const D3D11_TEXTURE2D_DESC description = {
+        .Width = app->width,
+        .Height = app->height,
+        .MipLevels = 1U,
+        .ArraySize = 1U,
+        .Format = DXGI_FORMAT_B8G8R8A8_UNORM,
+        .SampleDesc = {.Count = 1U, .Quality = 0U},
+        .Usage = D3D11_USAGE_STAGING,
+        .CPUAccessFlags = D3D11_CPU_ACCESS_READ,
+    };
+    return succeeded(app, "ID3D11Device::CreateTexture2D (staging)",
+                     ID3D11Device_CreateTexture2D(app->device, &description, NULL, &app->staging));
+}
+
+// Compares one pixel of the mapped copy, a B8G8R8A8 row after row, with the expected color. The
+// alpha byte is not compared, because the window has no alpha.
+static bool pixel_matches(const D3D11_MAPPED_SUBRESOURCE *mapped, unsigned x, unsigned y,
+                          const unsigned *expected, const char *name) {
+    const uint8_t *pixel =
+        (const uint8_t *)mapped->pData + ((size_t)y * mapped->RowPitch) + ((size_t)x * 4U);
+    if (pixel[2] == expected[0] && pixel[1] == expected[1] && pixel[0] == expected[2]) {
+        return true;
+    }
+    (void)fprintf(stderr, "smoke: last frame: %s pixel (%u, %u) is %u %u %u, not %u %u %u\n", name,
+                  x, y, (unsigned)pixel[2], (unsigned)pixel[1], (unsigned)pixel[0], expected[0],
+                  expected[1], expected[2]);
+    return false;
+}
+
+// Checks the center against the triangle's color and the four corners against the clear color.
+static bool check_pixels(const struct app *app, const D3D11_MAPPED_SUBRESOURCE *mapped) {
+    static const unsigned clear[3] = {CLEAR_RED, CLEAR_GREEN, CLEAR_BLUE};
+    const unsigned right = app->width - 1U;
+    const unsigned bottom = app->height - 1U;
+    bool passed = pixel_matches(mapped, app->width / 2U, app->height / 2U,
+                                palette[app->color_index], "center");
+    const unsigned corner_x[4] = {0U, right, 0U, right};
+    const unsigned corner_y[4] = {0U, 0U, bottom, bottom};
+    for (unsigned index = 0U; index < 4U; index++) {
+        if (!pixel_matches(mapped, corner_x[index], corner_y[index], clear, "corner")) {
+            passed = false;
+        }
+    }
+    return passed;
+}
+
+// Copies the back buffer, as drawn and not yet presented, to the staging texture, and checks it.
+// The frame is read before its Present, like the --self-check of d3d11_triangle.c, so that the
+// frame that the harness reads is complete. False only when an API call failed; a mismatch fails a
+// check.
+static bool read_back_last_frame(struct app *app) {
+    ID3D11Texture2D *back_buffer = NULL;
+    if (!succeeded(app, "IDXGISwapChain::GetBuffer",
+                   IDXGISwapChain_GetBuffer(app->swap_chain, 0U, &IID_ID3D11Texture2D,
+                                            (void **)&back_buffer))) {
+        return false;
+    }
+    ID3D11DeviceContext_CopyResource(app->context, (ID3D11Resource *)app->staging,
+                                     (ID3D11Resource *)back_buffer);
+    RELEASE(back_buffer);
+    D3D11_MAPPED_SUBRESOURCE mapped = {0};
+    if (!succeeded(app, "ID3D11DeviceContext::Map",
+                   ID3D11DeviceContext_Map(app->context, (ID3D11Resource *)app->staging, 0U,
+                                           D3D11_MAP_READ, 0U, &mapped))) {
+        return false;
+    }
+    const bool passed = check_pixels(app, &mapped);
+    ID3D11DeviceContext_Unmap(app->context, (ID3D11Resource *)app->staging, 0U);
+    (void)pp_test_check(app->run, passed, "the last frame shows the triangle in its color");
+    return true;
+}
+
+// Clears, draws and presents one frame with a sync interval of 1. The last frame of --hold is read
+// back before its Present, as the --self-check of d3d11_triangle.c does, so that the frame that
+// the harness reads is complete; after the Present a flip-model back buffer holds nothing defined.
+static bool render_frame(struct app *app, bool last) {
     static const float clear_color[4] = {
         (float)CLEAR_RED / 255.0F,
         (float)CLEAR_GREEN / 255.0F,
@@ -599,6 +683,9 @@ static bool render_frame(struct app *app) {
     ID3D11DeviceContext_OMSetRenderTargets(app->context, 1U, &app->target, NULL);
     ID3D11DeviceContext_ClearRenderTargetView(app->context, app->target, clear_color);
     draw_triangle(app);
+    if (last && !read_back_last_frame(app)) {
+        return false;
+    }
     return succeeded(app, "IDXGISwapChain::Present",
                      IDXGISwapChain_Present(app->swap_chain, 1U, 0U));
 }
@@ -736,7 +823,7 @@ static bool run_frames(struct app *app) {
         poll_pad(app);
         turn_triangle(app, (double)(now - previous) / frequency);
         previous = now;
-        if (!render_frame(app)) {
+        if (!render_frame(app, false)) {
             return false;
         }
     }
@@ -1055,10 +1142,10 @@ static void run_session(struct app *app, struct tone *tone) {
     pp_test_line(app->run, "smoke: window %ux%u, Direct3D feature level 11_0", app->width,
                  app->height);
     load_xinput(app);
-    if (render_frame(app)) {
+    if (render_frame(app, false)) {
         start_tone(app, tone);
         pp_test_line(app->run, "input: ready");
-        if (run_frames(app)) {
+        if (run_frames(app) && app->options->hold && render_frame(app, true)) {
             hold_last_frame(app);
         }
     }
@@ -1074,6 +1161,9 @@ static void run_program(struct app *app, struct tone *tone) {
     }
     if (ready) {
         ready = create_target(app);
+    }
+    if (ready && app->options->hold) {
+        ready = create_staging(app);
     }
     if (ready) {
         ready = create_shaders(app);

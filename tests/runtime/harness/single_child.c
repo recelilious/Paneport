@@ -1363,6 +1363,21 @@ static size_t show_input_lines(run_t *run, size_t first) {
     return count;
 }
 
+// The number of steps of the script that the case plays, and one of its steps.
+static size_t script_count(const run_t *run) {
+    if (run->test->input == PP_CASE_INPUT_SMOKE) {
+        return pp_input_smoke_count();
+    }
+    return pp_input_script_count();
+}
+
+static const pp_input_step_t *script_step(const run_t *run, size_t index) {
+    if (run->test->input == PP_CASE_INPUT_SMOKE) {
+        return pp_input_smoke_step(index);
+    }
+    return pp_input_script_step(index);
+}
+
 // Plays the script of input_script.h, all of it, its gamepad states alone or the smoke script:
 // waits for the program's "ready", then submits each step and waits for its lines before the next
 // (S6.1.3, S6.1.4), within PP_INPUT_SEQUENCE_SECONDS. A step whose lines are wrong fails the case
@@ -1371,8 +1386,7 @@ static size_t show_input_lines(run_t *run, size_t first) {
 // output and judges nothing.
 static void play_script(run_t *run) {
     const bool pads_only = run->test->input == PP_CASE_INPUT_PADS;
-    const bool smoke = run->test->input == PP_CASE_INPUT_SMOKE;
-    const size_t step_count = smoke ? pp_input_smoke_count() : pp_input_script_count();
+    const size_t step_count = script_count(run);
     pp_input_log_t *log = &run->child->input_log;
     char message[PP_RESULT_TEXT_SIZE];
     const char *const ready[] = {PP_INPUT_READY_LINE};
@@ -1387,8 +1401,7 @@ static void play_script(run_t *run) {
     pp_input_latency_t pads = {.count = 0U};
     pp_input_latency_t devices = {.count = 0U};
     for (size_t index = 0U; index < step_count; index++) {
-        const pp_input_step_t *step =
-            smoke ? pp_input_smoke_step(index) : pp_input_script_step(index);
+        const pp_input_step_t *step = script_step(run, index);
         if (pads_only && step->kind != PP_INPUT_STEP_PAD) {
             continue;
         }
@@ -1698,7 +1711,10 @@ static bool is_attached_at_the_end(const pp_case_t *test) {
     if (test->has_image) {
         return true;
     }
-    return test->input == PP_CASE_INPUT_SEQUENCE || test->input == PP_CASE_INPUT_SMOKE;
+    if (test->input == PP_CASE_INPUT_SEQUENCE) {
+        return true;
+    }
+    return test->input == PP_CASE_INPUT_SMOKE;
 }
 
 // A program case: the session starts, the program runs in it with its output captured, and the

@@ -791,8 +791,9 @@ static void read_member(reader_t *reader, pp_case_t *result, seen_t *seen) {
 
 // Whether the members beside "input" go with it. The whole script needs the monitor of a display;
 // its gamepad states alone are for a program without a window, which loads no display driver. The
-// smoke script needs the display too, and goes with an image, audio and a memory stub, because
-// smoke.exe makes all of them in one run; the others take none of them.
+// smoke script needs the display and an image, because smoke.exe with --hold waits for the file
+// that the image check makes, and goes with audio and a memory stub too, because smoke.exe makes
+// all of them in one run; the others take none of them.
 static bool check_input(reader_t *reader, const pp_case_t *result, const seen_t *seen) {
     if (result->input == PP_CASE_INPUT_SEQUENCE && !seen->display) {
         fail_at(reader, "\"input\" as \"sequence\" needs \"display\"");
@@ -805,6 +806,10 @@ static bool check_input(reader_t *reader, const pp_case_t *result, const seen_t 
         }
         if (seen->resize) {
             fail_at(reader, "\"input\" as \"smoke\" does not go with \"resize\"");
+            return false;
+        }
+        if (!seen->image) {
+            fail_at(reader, "\"input\" as \"smoke\" needs \"image\"");
             return false;
         }
         return true;

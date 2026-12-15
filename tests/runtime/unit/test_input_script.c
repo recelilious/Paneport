@@ -288,7 +288,11 @@ static int smoke_level(int stick) {
 }
 
 static const unsigned k_smoke_palette[4][3] = {
-    {230U, 120U, 20U}, {40U, 200U, 90U}, {70U, 110U, 240U}, {240U, 220U, 60U}};
+    {230U, 120U, 20U},
+    {40U, 200U, 90U},
+    {70U, 110U, 240U},
+    {240U, 220U, 60U},
+};
 
 // What the smoke program remembers beside the state of its slot: the level of the spin and the
 // index of the color, both 0 at the start.

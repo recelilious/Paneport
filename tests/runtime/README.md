@@ -89,14 +89,13 @@ In the modes that run a session, the cases `d3d11_clear`, `d3d11_triangle` and `
 {"program": "input.exe", "arguments": ["--xinput", "xinput1_3.dll", "--pads-only", "--seconds", "120"], "input": "pads", "timeout_seconds": 300, "exit_code": 0, "expected": "input_pads.txt"}
 ```
 
-`"smoke"` plays the smoke script of [harness/input_script.c](harness/input_script.c) into `smoke.exe`, the L6 smoke program: 13 states of the gamepad in slot 0, in which the left stick turns the triangle and button A changes its color. It needs `display`, does not go with `resize`, and goes with `image`, `audio` and `memory`, because the program makes a window, a Direct3D 11 image, a tone and a memory report in one run. The program prints other lines before `input: ready` and after the last step, so the child keeps in the input log only the lines that start with `input: `; the expected file still holds every line. The child plays the script, which makes the done file that ends the program's loop, and then waits for the program to keep its last frame and checks the image, as for any case with `image`. The program plays the tone for exactly 2 seconds, which `audio` checks after the session. The display is attached at the end of the run, as for `"sequence"`:
+The monitor of the display of `input` is 1024 by 512 pixels; the script's positions are the ones that the driver maps exactly to a pixel.
+
+`"smoke"` plays the smoke script of [harness/input_script.c](harness/input_script.c) into `smoke.exe`, the L6 smoke program: 13 states of the gamepad in slot 0, in which the left stick turns the triangle and button A changes its color. It needs `display` and `image`, does not go with `resize`, and goes with `audio` and `memory`, because the program makes a window, a Direct3D 11 image, a tone and a memory report in one run. The program prints other lines before `input: ready` and after the last step, so the child keeps in the input log only the lines that start with `input: `; the expected file still holds every other line, but not the lines that start with `info: `, which the comparison of a case with `image` ignores. The child plays the script, which makes the done file that ends the program's loop, and then waits for the program to keep its last frame and checks the image, as for any case with `image`. The program plays the tone for exactly 2 seconds, which `audio` checks after the session. The display is attached at the end of the run, as for `"sequence"`:
 
 ```json
 {"program": "smoke.exe", "arguments": ["--tone-seconds", "2", "--hold", "--seconds", "120"], "input": "smoke", "display": {"width": 512, "height": 256, "scale": 2, "refresh_rate": 60}, "image": {"center": [40, 200, 90], "corners": [20, 40, 90]}, "audio": "tone", "memory": {"available_mib": 5000, "footprint_mib": 1144}, "timeout_seconds": 300, "exit_code": 0, "expected": "smoke.txt"}
 ```
-
-
-The monitor of the display of `input` is 1024 by 512 pixels; the script's positions are the ones that the driver maps exactly to a pixel.
 
 ## Expected outputs
 

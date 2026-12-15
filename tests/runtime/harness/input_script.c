@@ -734,7 +734,7 @@ static const pp_input_step_t k_smoke[] = {
     PAD_STEP("left stick half right", 0, 0x0000, 0, 0, 16384, 0, 0, 0,
              "input: pad 0 buttons=0000 lt=0 rt=0 lx=16384 ly=0 rx=0 ry=0",
              "input: spin 180 degrees per second"),
-    PAD_STEP("left stick inside the dead zone", 0, 0x0000, 0, 0, 4096, 0, 0, 0,
+    PAD_STEP("left stick below the slow threshold", 0, 0x0000, 0, 0, 4096, 0, 0, 0,
              "input: pad 0 buttons=0000 lt=0 rt=0 lx=4096 ly=0 rx=0 ry=0",
              "input: spin 90 degrees per second"),
     PAD_STEP("left stick left", 0, 0x0000, 0, 0, -32768, 0, 0, 0,

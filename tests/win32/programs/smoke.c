@@ -13,9 +13,9 @@
 //                      plays until the program ends.
 //   --hold             keeps the last frame, with the swap chain, until the harness made the file
 //                      C:\paneport-tests\read, which says that it read the layer, and for a minute
-//                      at most
+//                      at most; it holds nothing when the window got WM_CLOSE or a frame failed
 //
-// An unknown or malformed argument prints one line on the standard error and exits with 1.
+// An unknown or malformed argument prints one line on the standard error and exits with 2.
 //
 // The program ends its frame loop when the file C:\paneport-tests\input-done exists, which the
 // harness makes once it has read what it waited for, when --seconds have passed, or when the
@@ -278,7 +278,7 @@ static bool read_seconds_option(int argc, char *const *argv, int *index, struct 
 }
 
 // Fills the options from the arguments. An unknown or malformed argument prints one line on the
-// standard error and gives false; main then exits with 1.
+// standard error and gives false; main then exits with 2.
 static bool parse_options(int argc, char *const *argv, struct options *options) {
     for (int index = 1; index < argc; index++) {
         const char *argument = argv[index];
@@ -717,8 +717,9 @@ static void turn_triangle(struct app *app, double seconds) {
 }
 
 // Draws frames until the file exists, the time is over or the window is closed, or a call failed.
-// Each frame polls the gamepad first, so that a state takes effect in the frame after it.
-static void run_frames(struct app *app) {
+// Each frame polls the gamepad first, so that a state takes effect in the frame after it. Gives
+// true when the loop ended by the file or the time, and false after a close or a failed frame.
+static bool run_frames(struct app *app) {
     const LONGLONG start = now_ticks();
     const double limit = (double)app->options->seconds;
     const double frequency = (double)app->frequency;
@@ -726,14 +727,17 @@ static void run_frames(struct app *app) {
     for (;;) {
         pump_messages();
         const LONGLONG now = now_ticks();
-        if (app->closed || ((double)(now - start) / frequency) >= limit || is_done()) {
-            return;
+        if (app->closed) {
+            return false;
+        }
+        if (((double)(now - start) / frequency) >= limit || is_done()) {
+            return true;
         }
         poll_pad(app);
         turn_triangle(app, (double)(now - previous) / frequency);
         previous = now;
         if (!render_frame(app)) {
-            return;
+            return false;
         }
     }
 }
@@ -891,19 +895,24 @@ static DWORD WINAPI tone_thread(LPVOID parameter) {
 static bool activate_client(struct pp_test_run *run, struct tone *tone) {
     IMMDeviceEnumerator *enumerator = NULL;
     IMMDevice *device = NULL;
-    const bool activated =
+    bool activated =
         pp_test_check(run,
                       SUCCEEDED(CoCreateInstance(&CLSID_MMDeviceEnumerator, NULL, CLSCTX_ALL,
                                                  &IID_IMMDeviceEnumerator, (void **)&enumerator)),
-                      "the device enumerator is created") &&
-        pp_test_check(run,
-                      SUCCEEDED(IMMDeviceEnumerator_GetDefaultAudioEndpoint(enumerator, eRender,
-                                                                            eConsole, &device)),
-                      "there is a default render endpoint") &&
-        pp_test_check(run,
-                      SUCCEEDED(IMMDevice_Activate(device, &IID_IAudioClient, CLSCTX_ALL, NULL,
-                                                   (void **)&tone->client)),
-                      "the endpoint activates an audio client");
+                      "the device enumerator is created");
+    if (activated) {
+        activated = pp_test_check(run,
+                                  SUCCEEDED(IMMDeviceEnumerator_GetDefaultAudioEndpoint(
+                                      enumerator, eRender, eConsole, &device)),
+                                  "there is a default render endpoint");
+    }
+    if (activated) {
+        activated =
+            pp_test_check(run,
+                          SUCCEEDED(IMMDevice_Activate(device, &IID_IAudioClient, CLSCTX_ALL, NULL,
+                                                       (void **)&tone->client)),
+                          "the endpoint activates an audio client");
+    }
     if (device != NULL) {
         (void)IMMDevice_Release(device);
     }
@@ -940,11 +949,14 @@ static bool prepare_stream(struct pp_test_run *run, struct tone *tone) {
                        "the stream takes an event")) {
         return false;
     }
+    if (!pp_test_check(run, SUCCEEDED(IAudioClient_GetBufferSize(tone->client, &tone->frames)),
+                       "the stream has a buffer")) {
+        return false;
+    }
     return pp_test_check(run,
-                         SUCCEEDED(IAudioClient_GetBufferSize(tone->client, &tone->frames)) &&
-                             SUCCEEDED(IAudioClient_GetService(
-                                 tone->client, &IID_IAudioRenderClient, (void **)&tone->renderer)),
-                         "the stream has a buffer and a render client");
+                         SUCCEEDED(IAudioClient_GetService(tone->client, &IID_IAudioRenderClient,
+                                                           (void **)&tone->renderer)),
+                         "the stream has a render client");
 }
 
 // Starts COM and opens the stream. False after a failed check, which has printed its line.
@@ -954,8 +966,11 @@ static bool open_tone(struct pp_test_run *run, struct tone *tone) {
         return false;
     }
     tone->com_ready = SUCCEEDED(CoInitializeEx(NULL, COINIT_MULTITHREADED));
-    return pp_test_check(run, tone->com_ready, "CoInitializeEx works") &&
-           activate_client(run, tone) && prepare_stream(run, tone);
+    if (!pp_test_check(run, tone->com_ready, "CoInitializeEx works") ||
+        !activate_client(run, tone)) {
+        return false;
+    }
+    return prepare_stream(run, tone);
 }
 
 // Opens the stream and starts the thread that plays the tone: for the seconds of --tone-seconds,
@@ -998,12 +1013,12 @@ static void close_tone(struct tone *tone) {
 
 // Ends the tone: asks a steady one to stop, waits for the thread, prints what it did and
 // releases the stream. A thread that does not end is left alone, with its stream, to the end of
-// the process.
-static void finish_tone(struct app *app, struct tone *tone) {
+// the process. Gives false for such a thread, and true otherwise.
+static bool finish_tone(struct app *app, struct tone *tone) {
     struct pp_test_run *run = app->run;
     if (tone->thread == NULL) {
         close_tone(tone);
-        return;
+        return true;
     }
     const unsigned seconds = app->options->tone_seconds;
     DWORD wait = JOIN_MILLISECONDS;
@@ -1014,7 +1029,7 @@ static void finish_tone(struct app *app, struct tone *tone) {
     }
     if (!pp_test_check(run, WaitForSingleObject(tone->thread, wait) == WAIT_OBJECT_0,
                        "the tone's thread ends")) {
-        return;
+        return false;
     }
     if (tone->failure != NULL) {
         (void)pp_test_check(run, false, tone->failure);
@@ -1029,6 +1044,7 @@ static void finish_tone(struct app *app, struct tone *tone) {
         pp_test_line(run, "info: wrote %llu frames of the tone", (unsigned long long)tone->written);
     }
     close_tone(tone);
+    return true;
 }
 
 // ---- The run --------------------------------------------------------------------------------
@@ -1042,8 +1058,9 @@ static void run_session(struct app *app, struct tone *tone) {
     if (render_frame(app)) {
         start_tone(app, tone);
         pp_test_line(app->run, "input: ready");
-        run_frames(app);
-        hold_last_frame(app);
+        if (run_frames(app)) {
+            hold_last_frame(app);
+        }
     }
 }
 
@@ -1051,14 +1068,26 @@ static void run_program(struct app *app, struct tone *tone) {
     LARGE_INTEGER frequency;
     (void)QueryPerformanceFrequency(&frequency);
     app->frequency = frequency.QuadPart;
-    const bool ready = create_window(app) && create_device(app) && create_target(app) &&
-                       create_shaders(app) && create_geometry(app);
+    bool ready = create_window(app);
+    if (ready) {
+        ready = create_device(app);
+    }
+    if (ready) {
+        ready = create_target(app);
+    }
+    if (ready) {
+        ready = create_shaders(app);
+    }
+    if (ready) {
+        ready = create_geometry(app);
+    }
     if (ready) {
         run_session(app, tone);
     }
-    finish_tone(app, tone);
+    const bool tone_ended = finish_tone(app, tone);
     release_all(app);
-    if (tone->com_ready) {
+    // A thread that did not end may still be inside IAudioClient calls, which need COM.
+    if (tone->com_ready && tone_ended) {
         CoUninitialize();
     }
 }
@@ -1066,7 +1095,7 @@ static void run_program(struct app *app, struct tone *tone) {
 int main(int argc, char **argv) {
     struct options options = {DEFAULT_SECONDS, 0U, false};
     if (!parse_options(argc, argv, &options)) {
-        return 1;
+        return 2;
     }
     struct pp_test_run run = {"smoke", 0U, false};
     struct app app = {.run = &run, .options = &options};

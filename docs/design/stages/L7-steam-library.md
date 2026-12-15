@@ -25,11 +25,11 @@ Back to the [development plan](../development-plan.md).
 | S7.1.7 | Sign-in UI | Small | Planned | | |
 | S7.1.8 | Library and downloads UI | Small | Planned | | |
 | S7.1.9 | Token store and sign-out | Small | In progress | | |
-| M7.2 | Classification and direct launch of Steam titles | Medium | Planned | | |
-| S7.2.1 | Classifier on Steam install folders | Small | Planned | | |
-| S7.2.2 | SteamStub detector reuse | Small | Planned | | |
-| S7.2.3 | Launch decision | Small | Planned | | |
-| S7.2.4 | Direct launch wiring | Small | Planned | | |
+| M7.2 | Classification and direct launch of Steam titles | Medium | In progress | `feat/m7-2-steam-classification` | 2026-12-15 |
+| S7.2.1 | Classifier on Steam install folders | Small | In progress | | |
+| S7.2.2 | SteamStub detector reuse | Small | In progress | | |
+| S7.2.3 | Launch decision | Small | In progress | | |
+| S7.2.4 | Direct launch wiring | Small | In progress | | |
 | M7.3 | 32-bit and fixed-base programs | Medium | Planned | | |
 | S7.3.1 | i686 and fixed-base test programs | Small | Planned | | |
 | S7.3.2 | WoW64 module build | Small | Planned | | |

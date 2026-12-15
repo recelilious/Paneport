@@ -97,6 +97,22 @@ The compatibility check of section 1 uses no schema library. Its validator is ou
 
 Not allowed: FluentAssertions 8 and later. They are under Xceed's proprietary Community License, which is free only for non-commercial use (it counts open-source development as non-commercial) and needs a paid license for any commercial use. That makes it a non-commercial-only license, which C-0003 section 5 forbids.
 
+## Proposed changes for 1.8
+
+**Not yet accepted.** Version 1.7 above stays binding until recelilious approves these changes. They come from a security review of the CI and release workflows on 2026-12-16, which confirmed two findings of medium severity. They need C-0003 1.13, which registers actions/download-artifact.
+
+GitHub serves a commit of any fork of a repository under that repository's URL. A pull request can therefore move the pointer of a fork in `external/` to a commit that only someone else's copy of the fork holds; the diff shows one hash, and CI fetches and builds that commit. The release workflow now checks each fork's URL, and that its commit is on the fork's `paneport/integration`, before it builds anything; that needs no change to this contract. The same check belongs in the `checks` job, so that a pull request shows the problem before it is merged. There a commit on any `paneport/*` branch or tag of the fork passes, because the fork's stage branch of an open pull request is not on `paneport/integration` yet.
+
+The `release` job holds the right to write the repository's contents for its whole run of up to 180 minutes, while it runs the build scripts of the forks, LLVM, Meson and the NuGet packages' build tasks. Code in any of them could use that right to publish the draft, replace assets, move tags or push to `main`. Only the last two steps need it. The proposal splits the job: the build keeps read access only and hands its assets over as an artifact of the run, and a short job of its own, which checks out nothing and runs no code of the repository, checks them against their checksums and creates the draft.
+
+Section 4 would read, in the rows of these jobs:
+
+| Job | Runner | Steps |
+|---|---|---|
+| `checks` | Ubuntu | REUSE, gitleaks, personal-data and forbidden-file check, lychee, compatibility data, dependency licenses, and the fork pointers: each submodule in `external/` comes from its fork beside this repository, and the commit that this repository records for it is on a `paneport/*` branch or tag of that fork. |
+| `release` | macOS | Runs only for a `v*` tag. Builds and packages the release as C-0009 section 6 describes, with read access to the repository's contents only, and hands the checked assets, their checksums and the release notes to the `publish` job as an artifact of the run. |
+| `publish` | Ubuntu | Runs only after the `release` job passed. The only job of the release with write access to the repository's contents. It checks out nothing and runs no code of the repository: it checks the assets against their checksums, creates the draft release and checks the uploaded assets. |
+
 ## Change log
 
 | Version | Date | Notes |

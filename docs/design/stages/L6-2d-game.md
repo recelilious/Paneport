@@ -11,7 +11,7 @@ Back to the [development plan](../development-plan.md).
 | Stage | Title | Level | Status | Branch or PR | Last session |
 |---|---|---|---|---|---|
 | L6 | A 2D game | Large | Planned | | |
-| S6.0.1 | L6 smoke program | Small | Planned | | |
+| S6.0.1 | L6 smoke program | Small | In progress | [#100](https://github.com/recelilious/Paneport/pull/100) | 2026-12-15 |
 | M6.1 | Input stack | Medium | Done | [#93](https://github.com/recelilious/Paneport/pull/93), [#92](https://github.com/recelilious/Paneport/pull/92) | 2026-12-13 |
 | S6.1.1 | Input queue and API | Small | Done | [#93](https://github.com/recelilious/Paneport/pull/93), [#92](https://github.com/recelilious/Paneport/pull/92) | 2026-12-13 |
 | S6.1.2 | GameController capture | Small | Done | [#93](https://github.com/recelilious/Paneport/pull/93) | 2026-12-13 |
@@ -162,7 +162,7 @@ The gate passes when the steps in the table meet their expected results. The oth
 
 1. Check that M6.1 to M6.6 are Done and that D6 is recorded. Update `main` and create `feat/l6-2d-game`.
 2. Complete and check the wiring of the Medium stages in the app (plan section 3.1): the input sink and the in-game menu, the audio session, the memory launch check and the HUD data, and the title's reviewed entry with M6.6's settings in the bundled snapshot.
-3. Build S6.0.1 and ship it in the device test app next to the test programs that the in-app console of L4 runs. Run it on the harness together with every harness case of M6.1 to M6.6. For its scripted input, the harness's case member `input` (`tests/runtime/README.md`, M6.1) plays gamepad states, keys and mouse events while a program runs and waits for the lines that each must print; S6.0.1 needs a script of its own beside `sequence` and `pads`.
+3. Run S6.0.1's case `smoke` on the harness together with every harness case of M6.1 to M6.6. S6.0.1 was built ahead of this session, because the program needs neither M6.6 nor D6 (plan edit of 2026-12-15, session log below). It ships in the device test app next to the test programs that the in-app console of L4 runs, and its case plays a script of its own, `"input": "smoke"`, beside `sequence` and `pads` (`tests/runtime/README.md`).
 4. Run the `dotnet`, `native`, `ios`, `runtime` and `checks` jobs on the branch. The `runtime` job is the one M4.2 adds (plan section 8).
 5. Write the evidence record template with every field above. Update the acceptance steps in this brief with the final names of screens and menu items.
 6. Open the pull request with the device test app build for recelilious, from the `ios` job or from a Mac (D1), and mark device behavior "not yet verified on device" (C-0012 section 1 item 9). recelilious installs it through the L1 install route.
@@ -178,7 +178,16 @@ The gate passes when the steps in the table meet their expected results. The oth
 
 **Session log.**
 
-_No sessions yet._
+- **2026-12-15 (UTC), branch `feat/s6-0-1-smoke-program`, based on `main`: S6.0.1, the L6 smoke program ([#100](https://github.com/recelilious/Paneport/pull/100)).**
+  - **Plan edit.** This brief built S6.0.1 in the integration session, after M6.6 and D6. The program needs neither, so it was built ahead, on its own, and step 3 of the integration session now runs its case.
+  - **Done.** `smoke.exe` (`tests/win32/programs/smoke.c`) prints the physical memory that Windows reports. It then turns a Direct3D 11 triangle in a borderless window over the monitor, plays a 440 Hz tone through WASAPI and reads XInput's slot 0: the left stick sets the speed and direction of the turn in five steps, and the A button changes the triangle's color among four. Each state of the pad and each change of the turn or the color is a line. The harness's case `smoke` plays a script of its own, `"input": "smoke"`: 13 states, each submitted once the lines of the one before have arrived. In the same session it reads the held image, checks the captured tone and compares the printed memory with the value that the session derives from the case's memory stub. Like the two Direct3D cases, it runs from the app's shape of the runtime. The device test app lists the program for its in-app console, and the bundle layout requires it.
+  - **Verification.** Locally:
+    - the harness's unit tests of the case reader and of the two scripts, 36 cases, built in WSL with clang 22 under AddressSanitizer and UndefinedBehaviorSanitizer, and clang-tidy 22 on those files;
+    - the tests of the device test app's list of programs;
+    - clang-format, the personal-data scan and the check for non-ASCII text.
+
+    `smoke.exe` builds only with the pinned llvm-mingw, and the harness's child only on macOS, so CI's `runtime` job is their first build and run.
+  - **Left.** The run on the phone, in acceptance step 8.
 
 ## M6.1 Input stack
 

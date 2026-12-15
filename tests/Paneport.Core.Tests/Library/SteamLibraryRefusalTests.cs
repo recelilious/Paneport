@@ -40,17 +40,9 @@ public sealed class SteamLibraryRefusalTests
         return (library, watcher);
     }
 
-    // Moves the clock a second at a time until the condition holds. A timer that the code under test
-    // has not set yet is simply met by a later step, so no step depends on the order of two threads.
-    private static async Task DriveAsync(LibraryWorkspace workspace, Func<bool> done)
-    {
-        for (var step = 0; !done(); step++)
-        {
-            Assert.True(step < 1_000_000, "The condition was never reached.");
-            workspace.Clock.Advance(TimeSpan.FromSeconds(1));
-            await Task.Yield();
-        }
-    }
+    // Moves the clock while the code under test waits on it, until the condition holds.
+    private static Task DriveAsync(LibraryWorkspace workspace, Func<bool> done) =>
+        workspace.Clock.DriveAsync(done, "The condition was never reached.", Token);
 
     [Fact]
     public async Task ASecondDepotThatSteamNoLongerGivesIsReplacedByTheCurrentManifestsAlthoughTheFirstWasHad()

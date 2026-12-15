@@ -84,16 +84,10 @@ public sealed class DownloadRunTests
         }
     }
 
-    // Moves the clock until the run has ended. A timer that is not set yet is met by a later step.
+    // Moves the clock while the run waits on it, until the run has ended.
     private static async Task<DownloadOutcome> DriveAsync(RunHarness harness, Task<DownloadOutcome> run)
     {
-        for (var step = 0; !run.IsCompleted; step++)
-        {
-            Assert.True(step < 1_000_000, "The run never ended.");
-            harness.Clock.Advance(TimeSpan.FromSeconds(1));
-            await Task.Yield();
-        }
-
+        await harness.Clock.DriveAsync(() => run.IsCompleted, "The run never ended.", Token);
         return await run;
     }
 

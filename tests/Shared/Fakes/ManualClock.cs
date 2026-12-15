@@ -73,6 +73,27 @@ internal sealed class ManualClock : TimeProvider
         }
     }
 
+    // Moves the clock a second at a time until the condition holds, but only while a timer is set:
+    // while none is, the code under test is busy rather than waiting, so the test waits a moment of
+    // real time instead. The bound is real time too, so a slow machine that needs many looks at a
+    // busy run does not fail; a timer that is not set yet is met by a later step.
+    public async Task DriveAsync(Func<bool> done, string failure, CancellationToken cancellationToken)
+    {
+        var started = global::System.Diagnostics.Stopwatch.StartNew();
+        while (!done())
+        {
+            Xunit.Assert.True(started.Elapsed < TimeSpan.FromSeconds(60), failure);
+            if (TimerCount == 0)
+            {
+                await Task.Delay(1, cancellationToken);
+                continue;
+            }
+
+            Advance(TimeSpan.FromSeconds(1));
+            await Task.Yield();
+        }
+    }
+
     // Completes when at least this many timers are set; a test calls it before it advances, so that
     // the code under test has reached its wait.
     public Task WhenTimersAsync(int count, CancellationToken cancellationToken)

@@ -330,10 +330,10 @@ public sealed class SteamLibraryBackgroundTests
         using var watcher = new StateWatcher(library);
         await library.InstallAsync(AppId, CancellationToken.None);
         await entered.Task.WaitAsync(Token);
-        var timers = workspace.Clock.TimerCount;
 
+        // The bound of the expiry's own wait; the timer that spaces out progress does not count.
         workspace.Background.Expire();
-        await workspace.Clock.WhenTimersAsync(timers + 1, Token);
+        await workspace.Clock.WhenDueInAsync(TimeSpan.FromMilliseconds(1500), Token);
         Assert.Empty(workspace.Background.Finishes);
         workspace.Clock.Advance(TimeSpan.FromMilliseconds(1500));
         await workspace.Background.WhenAsync(task => task.Finishes.Count == 1, Token);

@@ -413,6 +413,9 @@ runs_from_app() {
     [ "$in_process" = true ] && [ "$planted" = false ] || return 1
     case $1 in
         session_bundle_layout | d3d11_clear | d3d11_triangle | smoke) return 0 ;;
+        # The temporary cases of the S6.0.1 image experiment.
+        smoke_ps_shared | smoke_ps_null | smoke_ps_initial | smoke_ps_dynamic) return 0 ;;
+        smoke_ps_slot1 | smoke_ps_texture | smoke_vs_fixed | smoke_sv_shared) return 0 ;;
         *) return 1 ;;
     esac
 }

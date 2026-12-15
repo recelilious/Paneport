@@ -16,6 +16,22 @@
 //                      at most; before that it draws one last frame, reads it back and checks
 //                      it, and it holds nothing when the window got WM_CLOSE or a frame failed
 //
+// Two more options are temporary options of the S6.0.1 image experiment, which leave with it:
+//
+//   --ps-constants M   M is one of the modes below. The program then uses a legacy shader pair,
+//                      whose vertex shader returns only the position. In "shared", "separate",
+//                      "null", "initial", "dynamic" and "slot1" the pixel shader reads its color
+//                      from a constant buffer. "shared" binds the vertex stage's buffer to pixel
+//                      slot 0; "separate" binds a second buffer, which gets the same constants
+//                      by UpdateSubresource, to the pixel stage alone; "null" binds nothing to
+//                      the pixel stage; "initial" binds an immutable buffer that holds the color
+//                      of the held frame; "dynamic" binds a dynamic buffer that Map fills every
+//                      frame; "slot1" reads the buffer at b1 and binds the vertex stage's buffer
+//                      to pixel slot 1. "texture" returns a texel of a 1x1 texture and reads no
+//                      constant buffer, and "fixed-vs" has a vertex shader that reads none.
+//   --no-readback      with --hold, draws and presents the last frame without the read-back, so
+//                      that no CPU-GPU sync comes before its Present
+//
 // An unknown or malformed argument prints one line on the standard error and exits with 2.
 //
 // The program ends its frame loop when the file C:\paneport-tests\input-done exists, which the
@@ -120,6 +136,56 @@ static const unsigned palette[PALETTE_SIZE][3] = {
 #define POLL_MILLISECONDS 5U
 #define JOIN_MILLISECONDS 5000U
 
+// Temporary (S6.0.1 image experiment): the shaders used with --ps-constants. The vertex shader
+// returns only the position. In this one the pixel shader reads the color of cb0.
+static const char legacy_shader_source[] =
+    "cbuffer Frame : register(b0) { float4 transform; float4 color; };\n"
+    "float4 vs_main(float2 local : POSITION) : SV_POSITION {\n"
+    "    float2 turned = float2(transform.z * local.x - transform.w * local.y,\n"
+    "                           transform.w * local.x + transform.z * local.y);\n"
+    "    return float4(turned * transform.xy, 0.0, 1.0);\n"
+    "}\n"
+    "float4 ps_main(float4 position : SV_POSITION) : SV_TARGET {\n"
+    "    return color;\n"
+    "}\n";
+
+// Temporary: as above, but the pixel shader reads the color from a second constant buffer, at b1.
+static const char slot1_shader_source[] =
+    "cbuffer Frame : register(b0) { float4 transform; float4 color; };\n"
+    "cbuffer Pixel : register(b1) { float4 pixel_transform; float4 pixel_color; };\n"
+    "float4 vs_main(float2 local : POSITION) : SV_POSITION {\n"
+    "    float2 turned = float2(transform.z * local.x - transform.w * local.y,\n"
+    "                           transform.w * local.x + transform.z * local.y);\n"
+    "    return float4(turned * transform.xy, 0.0, 1.0);\n"
+    "}\n"
+    "float4 ps_main(float4 position : SV_POSITION) : SV_TARGET {\n"
+    "    return pixel_color;\n"
+    "}\n";
+
+// Temporary: as above, but the pixel shader reads a texel of a texture and no constant buffer.
+static const char texture_shader_source[] =
+    "cbuffer Frame : register(b0) { float4 transform; float4 color; };\n"
+    "Texture2D<float4> pixel_texture : register(t0);\n"
+    "float4 vs_main(float2 local : POSITION) : SV_POSITION {\n"
+    "    float2 turned = float2(transform.z * local.x - transform.w * local.y,\n"
+    "                           transform.w * local.x + transform.z * local.y);\n"
+    "    return float4(turned * transform.xy, 0.0, 1.0);\n"
+    "}\n"
+    "float4 ps_main(float4 position : SV_POSITION) : SV_TARGET {\n"
+    "    return pixel_texture.Load(int3(0, 0, 0));\n"
+    "}\n";
+
+// Temporary: as the legacy pair, but the vertex shader reads no constant buffer and does not turn
+// the triangle. It still has the POSITION input, because the input layout is made from its code.
+static const char fixed_vs_shader_source[] =
+    "cbuffer Frame : register(b0) { float4 transform; float4 color; };\n"
+    "float4 vs_main(float2 local : POSITION) : SV_POSITION {\n"
+    "    return float4(local * 0.5, 0.0, 1.0);\n"
+    "}\n"
+    "float4 ps_main(float4 position : SV_POSITION) : SV_TARGET {\n"
+    "    return color;\n"
+    "}\n";
+
 // The vertex shader turns the corner by the angle (z and w of the transform hold its cosine and
 // sine), scales the two axes to NDC and passes the color of the constant buffer on. The pixel
 // shader binds no resource and returns that color, as the one of d3d11_triangle.c binds none.
@@ -189,10 +255,30 @@ static const GUID k_float_subtype = {
     {0x80, 0x00, 0x00, 0xaa, 0x00, 0x38, 0x9b, 0x71},
 };
 
+// Temporary (S6.0.1 image experiment): what --ps-constants gives the pixel stage.
+enum ps_constants {
+    PS_CONSTANTS_OFF,
+    PS_CONSTANTS_SHARED,
+    PS_CONSTANTS_SEPARATE,
+    PS_CONSTANTS_NULL,
+    PS_CONSTANTS_INITIAL,
+    PS_CONSTANTS_DYNAMIC,
+    PS_CONSTANTS_SLOT1,
+    PS_CONSTANTS_TEXTURE,
+    PS_CONSTANTS_FIXED_VS,
+};
+
+// The color of the held frame, which is the palette entry that the A press of the input script
+// chooses.
+#define HELD_COLOR_INDEX 1U
+
 struct options {
     unsigned seconds;
     unsigned tone_seconds;
     bool hold;
+    // Temporary (S6.0.1 image experiment).
+    bool no_readback;
+    enum ps_constants ps_constants;
 };
 
 // Everything the program holds apart from the tone, so that one function releases it all. The
@@ -214,7 +300,12 @@ struct app {
     ID3D11InputLayout *input_layout;
     ID3D11Buffer *vertex_buffer;
     ID3D11Buffer *constants;
-    // The CPU-readable copy of the back buffer; made only with --hold.
+    // Temporary (S6.0.1 image experiment): the pixel stage's own buffer of --ps-constants
+    // separate, initial and dynamic, and the texture and its view of --ps-constants texture.
+    ID3D11Buffer *pixel_constants;
+    ID3D11Texture2D *pixel_texture;
+    ID3D11ShaderResourceView *pixel_view;
+    // The CPU-readable copy of the back buffer; made only with --hold and without --no-readback.
     ID3D11Texture2D *staging;
     ID3D11RasterizerState *rasterizer;
     xinput_get_state_function get_state;
@@ -285,6 +376,41 @@ static bool read_seconds_option(int argc, char *const *argv, int *index, struct 
     return true;
 }
 
+// Temporary (S6.0.1 image experiment): the modes that --ps-constants takes.
+struct ps_mode_name {
+    const char *name;
+    enum ps_constants mode;
+};
+
+static const struct ps_mode_name ps_mode_names[] = {
+    {"shared", PS_CONSTANTS_SHARED},
+    {"separate", PS_CONSTANTS_SEPARATE},
+    {"null", PS_CONSTANTS_NULL},
+    {"initial", PS_CONSTANTS_INITIAL},
+    {"dynamic", PS_CONSTANTS_DYNAMIC},
+    {"slot1", PS_CONSTANTS_SLOT1},
+    {"texture", PS_CONSTANTS_TEXTURE},
+    {"fixed-vs", PS_CONSTANTS_FIXED_VS},
+};
+
+// Temporary (S6.0.1 image experiment): reads the mode after --ps-constants, at argv[*index], and
+// moves the index past it.
+static bool read_ps_constants_option(int argc, char *const *argv, int *index,
+                                     struct options *options) {
+    if (*index + 1 >= argc) {
+        return bad_argument("missing mode after", argv[*index]);
+    }
+    const char *mode = argv[*index + 1];
+    for (size_t entry = 0U; entry < sizeof ps_mode_names / sizeof ps_mode_names[0]; entry++) {
+        if (strcmp(mode, ps_mode_names[entry].name) == 0) {
+            options->ps_constants = ps_mode_names[entry].mode;
+            (*index)++;
+            return true;
+        }
+    }
+    return bad_argument("not a mode of --ps-constants", mode);
+}
+
 // Fills the options from the arguments. An unknown or malformed argument prints one line on the
 // standard error and gives false; main then exits with 2.
 static bool parse_options(int argc, char *const *argv, struct options *options) {
@@ -296,6 +422,12 @@ static bool parse_options(int argc, char *const *argv, struct options *options) 
             }
         } else if (strcmp(argument, "--hold") == 0) {
             options->hold = true;
+        } else if (strcmp(argument, "--no-readback") == 0) {
+            options->no_readback = true;
+        } else if (strcmp(argument, "--ps-constants") == 0) {
+            if (!read_ps_constants_option(argc, argv, &index, options)) {
+                return false;
+            }
         } else {
             return bad_argument("unknown argument", argument);
         }
@@ -349,6 +481,9 @@ static void release_all(struct app *app) {
     }
     RELEASE(app->rasterizer);
     RELEASE(app->staging);
+    RELEASE(app->pixel_view);
+    RELEASE(app->pixel_texture);
+    RELEASE(app->pixel_constants);
     RELEASE(app->constants);
     RELEASE(app->vertex_buffer);
     RELEASE(app->input_layout);
@@ -471,13 +606,30 @@ static bool create_target(struct app *app) {
     return created;
 }
 
+// The shader source of the run: the legacy pair, or a variant of it, with --ps-constants
+// (temporary, S6.0.1 image experiment), and the program's own otherwise.
+static const char *shader_text(const struct app *app) {
+    switch (app->options->ps_constants) {
+    case PS_CONSTANTS_OFF:
+        return shader_source;
+    case PS_CONSTANTS_SLOT1:
+        return slot1_shader_source;
+    case PS_CONSTANTS_TEXTURE:
+        return texture_shader_source;
+    case PS_CONSTANTS_FIXED_VS:
+        return fixed_vs_shader_source;
+    default:
+        return legacy_shader_source;
+    }
+}
+
 // Compiles one entry point of the shader source. A compiler message goes to the standard error.
 static bool compile_shader(struct app *app, const char *entry, const char *target,
                            ID3D10Blob **code) {
     ID3D10Blob *messages = NULL;
-    const HRESULT result =
-        D3DCompile(shader_source, sizeof shader_source - 1U, NULL, NULL, NULL, entry, target,
-                   D3DCOMPILE_ENABLE_STRICTNESS, 0U, code, &messages);
+    const char *source = shader_text(app);
+    const HRESULT result = D3DCompile(source, strlen(source), NULL, NULL, NULL, entry, target,
+                                      D3DCOMPILE_ENABLE_STRICTNESS, 0U, code, &messages);
     if (messages != NULL) {
         (void)fprintf(stderr, "%.*s\n", (int)ID3D10Blob_GetBufferSize(messages),
                       (const char *)ID3D10Blob_GetBufferPointer(messages));
@@ -520,6 +672,94 @@ static bool create_shaders(struct app *app) {
     return created;
 }
 
+// Makes one constant buffer of the frame's constants.
+static bool create_constant_buffer(struct app *app, const char *call, ID3D11Buffer **buffer) {
+    const D3D11_BUFFER_DESC description = {
+        .ByteWidth = sizeof(struct frame_constants),
+        .Usage = D3D11_USAGE_DEFAULT,
+        .BindFlags = D3D11_BIND_CONSTANT_BUFFER,
+    };
+    return succeeded(app, call, ID3D11Device_CreateBuffer(app->device, &description, NULL, buffer));
+}
+
+// Temporary (S6.0.1 image experiment): an immutable constant buffer that holds the color of the
+// held frame, for --ps-constants initial.
+static bool create_initial_constants(struct app *app) {
+    const unsigned *color = palette[HELD_COLOR_INDEX];
+    const struct frame_constants initial = {
+        .red = (float)color[0] / 255.0F,
+        .green = (float)color[1] / 255.0F,
+        .blue = (float)color[2] / 255.0F,
+        .alpha = 1.0F,
+    };
+    const D3D11_BUFFER_DESC description = {
+        .ByteWidth = sizeof(struct frame_constants),
+        .Usage = D3D11_USAGE_IMMUTABLE,
+        .BindFlags = D3D11_BIND_CONSTANT_BUFFER,
+    };
+    const D3D11_SUBRESOURCE_DATA data = {.pSysMem = &initial};
+    return succeeded(
+        app, "ID3D11Device::CreateBuffer (initial pixel constants)",
+        ID3D11Device_CreateBuffer(app->device, &description, &data, &app->pixel_constants));
+}
+
+// Temporary (S6.0.1 image experiment): a dynamic constant buffer, for --ps-constants dynamic.
+static bool create_dynamic_constants(struct app *app) {
+    const D3D11_BUFFER_DESC description = {
+        .ByteWidth = sizeof(struct frame_constants),
+        .Usage = D3D11_USAGE_DYNAMIC,
+        .BindFlags = D3D11_BIND_CONSTANT_BUFFER,
+        .CPUAccessFlags = D3D11_CPU_ACCESS_WRITE,
+    };
+    return succeeded(
+        app, "ID3D11Device::CreateBuffer (dynamic pixel constants)",
+        ID3D11Device_CreateBuffer(app->device, &description, NULL, &app->pixel_constants));
+}
+
+// Temporary (S6.0.1 image experiment): the 1x1 texture of --ps-constants texture, whose one texel
+// is the color of the held frame, and its view.
+static bool create_pixel_texture(struct app *app) {
+    static const uint8_t texel[4] = {40U, 200U, 90U, 255U};
+    const D3D11_TEXTURE2D_DESC description = {
+        .Width = 1U,
+        .Height = 1U,
+        .MipLevels = 1U,
+        .ArraySize = 1U,
+        .Format = DXGI_FORMAT_R8G8B8A8_UNORM,
+        .SampleDesc = {.Count = 1U, .Quality = 0U},
+        .Usage = D3D11_USAGE_IMMUTABLE,
+        .BindFlags = D3D11_BIND_SHADER_RESOURCE,
+    };
+    const D3D11_SUBRESOURCE_DATA data = {.pSysMem = texel, .SysMemPitch = sizeof texel};
+    if (!succeeded(app, "ID3D11Device::CreateTexture2D (pixel texture)",
+                   ID3D11Device_CreateTexture2D(app->device, &description, &data,
+                                                &app->pixel_texture))) {
+        return false;
+    }
+    return succeeded(app, "ID3D11Device::CreateShaderResourceView (pixel texture)",
+                     ID3D11Device_CreateShaderResourceView(
+                         app->device, (ID3D11Resource *)app->pixel_texture, NULL,
+                         &app->pixel_view));
+}
+
+// Temporary (S6.0.1 image experiment): makes the object that the mode of --ps-constants binds to
+// the pixel stage, besides the vertex stage's buffer.
+static bool create_pixel_resources(struct app *app) {
+    switch (app->options->ps_constants) {
+    case PS_CONSTANTS_SEPARATE:
+        return create_constant_buffer(app, "ID3D11Device::CreateBuffer (pixel constants)",
+                                      &app->pixel_constants);
+    case PS_CONSTANTS_INITIAL:
+        return create_initial_constants(app);
+    case PS_CONSTANTS_DYNAMIC:
+        return create_dynamic_constants(app);
+    case PS_CONSTANTS_TEXTURE:
+        return create_pixel_texture(app);
+    default:
+        return true;
+    }
+}
+
 // The vertex buffer, the constant buffer and a rasterizer state that culls nothing.
 static bool create_geometry(struct app *app) {
     const D3D11_BUFFER_DESC vertex_description = {
@@ -533,14 +773,10 @@ static bool create_geometry(struct app *app) {
                                              &app->vertex_buffer))) {
         return false;
     }
-    const D3D11_BUFFER_DESC constants_description = {
-        .ByteWidth = sizeof(struct frame_constants),
-        .Usage = D3D11_USAGE_DEFAULT,
-        .BindFlags = D3D11_BIND_CONSTANT_BUFFER,
-    };
-    if (!succeeded(app, "ID3D11Device::CreateBuffer (constants)",
-                   ID3D11Device_CreateBuffer(app->device, &constants_description, NULL,
-                                             &app->constants))) {
+    if (!create_constant_buffer(app, "ID3D11Device::CreateBuffer (constants)", &app->constants)) {
+        return false;
+    }
+    if (!create_pixel_resources(app)) {
         return false;
     }
     const D3D11_RASTERIZER_DESC rasterizer_description = {
@@ -573,7 +809,60 @@ static struct frame_constants make_constants(const struct app *app) {
     };
 }
 
-static void draw_triangle(struct app *app) {
+// Temporary (S6.0.1 image experiment): fills the dynamic buffer of --ps-constants dynamic with
+// the frame's constants.
+static bool update_dynamic_constants(struct app *app, const struct frame_constants *constants) {
+    D3D11_MAPPED_SUBRESOURCE mapped = {0};
+    if (!succeeded(app, "ID3D11DeviceContext::Map (pixel constants)",
+                   ID3D11DeviceContext_Map(app->context, (ID3D11Resource *)app->pixel_constants,
+                                           0U, D3D11_MAP_WRITE_DISCARD, 0U, &mapped))) {
+        return false;
+    }
+    (void)memcpy(mapped.pData, constants, sizeof *constants);
+    ID3D11DeviceContext_Unmap(app->context, (ID3D11Resource *)app->pixel_constants, 0U);
+    return true;
+}
+
+// Temporary (S6.0.1 image experiment): gives the pixel stage what --ps-constants chose: a buffer
+// in slot 0, or in slot 1 for "slot1", or the texture's view for "texture". Without the option,
+// and for "null", nothing is bound. False when a call failed.
+static bool bind_pixel_constants(struct app *app, const struct frame_constants *constants) {
+    ID3D11Buffer *buffer = NULL;
+    UINT slot = 0U;
+    switch (app->options->ps_constants) {
+    case PS_CONSTANTS_SHARED:
+    case PS_CONSTANTS_FIXED_VS:
+        buffer = app->constants;
+        break;
+    case PS_CONSTANTS_SLOT1:
+        buffer = app->constants;
+        slot = 1U;
+        break;
+    case PS_CONSTANTS_SEPARATE:
+        ID3D11DeviceContext_UpdateSubresource(app->context, (ID3D11Resource *)app->pixel_constants,
+                                              0U, NULL, constants, 0U, 0U);
+        buffer = app->pixel_constants;
+        break;
+    case PS_CONSTANTS_INITIAL:
+        buffer = app->pixel_constants;
+        break;
+    case PS_CONSTANTS_DYNAMIC:
+        if (!update_dynamic_constants(app, constants)) {
+            return false;
+        }
+        buffer = app->pixel_constants;
+        break;
+    case PS_CONSTANTS_TEXTURE:
+        ID3D11DeviceContext_PSSetShaderResources(app->context, 0U, 1U, &app->pixel_view);
+        return true;
+    default:
+        return true;
+    }
+    ID3D11DeviceContext_PSSetConstantBuffers(app->context, slot, 1U, &buffer);
+    return true;
+}
+
+static bool draw_triangle(struct app *app) {
     const struct frame_constants constants = make_constants(app);
     const D3D11_VIEWPORT viewport = {
         .Width = (float)app->width,
@@ -591,9 +880,13 @@ static void draw_triangle(struct app *app) {
     ID3D11DeviceContext_VSSetShader(context, app->vertex_shader, NULL, 0U);
     ID3D11DeviceContext_VSSetConstantBuffers(context, 0U, 1U, &app->constants);
     ID3D11DeviceContext_PSSetShader(context, app->pixel_shader, NULL, 0U);
+    if (!bind_pixel_constants(app, &constants)) {
+        return false;
+    }
     ID3D11DeviceContext_RSSetState(context, app->rasterizer);
     ID3D11DeviceContext_RSSetViewports(context, 1U, &viewport);
     ID3D11DeviceContext_Draw(context, 3U, 0U);
+    return true;
 }
 
 // A texture that the CPU reads, of the size and format of the back buffer.
@@ -682,8 +975,10 @@ static bool render_frame(struct app *app, bool last) {
     };
     ID3D11DeviceContext_OMSetRenderTargets(app->context, 1U, &app->target, NULL);
     ID3D11DeviceContext_ClearRenderTargetView(app->context, app->target, clear_color);
-    draw_triangle(app);
-    if (last && !read_back_last_frame(app)) {
+    if (!draw_triangle(app)) {
+        return false;
+    }
+    if (last && !app->options->no_readback && !read_back_last_frame(app)) {
         return false;
     }
     return succeeded(app, "IDXGISwapChain::Present",
@@ -1162,7 +1457,7 @@ static void run_program(struct app *app, struct tone *tone) {
     if (ready) {
         ready = create_target(app);
     }
-    if (ready && app->options->hold) {
+    if (ready && app->options->hold && !app->options->no_readback) {
         ready = create_staging(app);
     }
     if (ready) {
@@ -1183,7 +1478,7 @@ static void run_program(struct app *app, struct tone *tone) {
 }
 
 int main(int argc, char **argv) {
-    struct options options = {DEFAULT_SECONDS, 0U, false};
+    struct options options = {DEFAULT_SECONDS, 0U, false, false, PS_CONSTANTS_OFF};
     if (!parse_options(argc, argv, &options)) {
         return 2;
     }

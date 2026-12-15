@@ -850,7 +850,8 @@ jobs:
   # cancels its own earlier run. Every push to main is built: each gets a group of its own
   # commit, because a group keeps one pending run and a newer run would cancel it.
   ios:
-    if: github.event_name == 'pull_request' || (github.event_name == 'push' && github.ref == 'refs/heads/main')
+    # Skipped on the temporary branch of the S6.0.1 image experiment, which is never merged.
+    if: false
     # The app embeds the PE modules and FEX's module that the runtime job built and tested, from
     # the caches that it saved (S4.4.1), so this job waits for it. A run in which the runtime job
     # does not run, or fails, skips this one too.

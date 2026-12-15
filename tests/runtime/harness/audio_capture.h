@@ -29,7 +29,8 @@
 // The most that a capture file may hold: more than two minutes of 48 kHz stereo floats.
 #define PP_AUDIO_CAPTURE_LIMIT ((size_t)64U * 1024U * 1024U)
 
-// The tone of tone.exe without arguments, which the tone's checks expect.
+// The tone of tone.exe without arguments and of smoke.exe --tone-seconds 2, which the tone's
+// checks expect.
 #define PP_AUDIO_TONE_HZ 440U
 #define PP_AUDIO_TONE_SECONDS 2U
 // The frames of tone.exe --pattern in the mix format, a quarter of a second at 48 kHz, and the

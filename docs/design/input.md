@@ -189,6 +189,7 @@ A name that the app does not know falls back to `standard`, with a warning in th
 | Taps and drags on the drawn controls, pass-through | `tests/Paneport.UI.Tests/` |
 | A scripted sequence through Wine to `input.exe` | `tests/win32/programs/input.c`, `tests/runtime/cases/input.json` and `tests/runtime/harness/input_script.c`: the case `input` plays more than 50 gamepad states and more than 30 key and mouse events in lockstep, with two bursts, and compares the whole transcript; the planted case `input_wrong_line` must fail |
 | The gamepad states through `xinput1_3.dll` | `tests/runtime/cases/input_xinput1_3.json`, the same script with `"input": "pads"` and no display |
+| The L6 smoke program's controls, in one session with its image, tone and memory checks | `tests/win32/programs/smoke.c`, `tests/runtime/cases/smoke.json` and the smoke script of `tests/runtime/harness/input_script.c`: `"input": "smoke"` plays 13 states of slot 0 in lockstep; the program prints each state and what it does to the triangle, and the harness then reads the color that the A button gave the triangle (S6.0.1) |
 | The load order that a game's session asks for | `tests/Paneport.Core.Tests/Sessions/GameSessionConfigTests.cs` |
 
 **The developer screen** "Input" of the device test flavor shows what the host received: the state of each slot, and the last keys and mouse events, with a count of dropped ones. Touches on that page are the page's own and are not shown. The host's test builds let it take the events in the driver's place, so it needs no session.

@@ -97,6 +97,7 @@
       "pool.exe",
       "seh.exe",
       "shared_data.exe",
+      "smoke.exe",
       "threads.exe",
       "tone.exe",
       "window.exe"

@@ -557,6 +557,44 @@ static void input_member(void) {
     refused(text, "does not go with");
     refused("{\"session\": \"start_stop\", \"timeout_seconds\": 5, \"input\": \"sequence\"}",
             "runs no program");
+
+    // The smoke script goes with the display, an image, audio and a memory stub, and not with a
+    // resize, or without a display or an image.
+    (void)snprintf(
+        text, sizeof text,
+        "{\"program\": \"a.exe\", \"input\": \"smoke\", %s"
+        "\"image\": {\"center\": [40, 200, 90], \"corners\": [20, 40, 90]}, "
+        "\"audio\": \"tone\", "
+        "\"memory\": {\"available_mib\": 5000, \"footprint_mib\": 1144}, " PP_TAIL_PROGRAM,
+        display);
+    PP_CHECK(parse(text, &result, error, sizeof error));
+    PP_CHECK(result.input == PP_CASE_INPUT_SMOKE);
+    PP_CHECK(result.has_display);
+    PP_CHECK(result.has_image);
+    PP_CHECK(result.audio == PP_CASE_AUDIO_TONE);
+    PP_CHECK(result.has_memory);
+    PP_CHECK(pp_case_needs_session(&result));
+    PP_CHECK(!pp_case_needs_pool(&result));
+    pp_case_free(&result);
+    (void)snprintf(
+        text, sizeof text,
+        "{\"program\": \"a.exe\", \"input\": \"smoke\", %s"
+        "\"image\": {\"center\": [40, 200, 90], \"corners\": [20, 40, 90]}, " PP_TAIL_PROGRAM,
+        display);
+    PP_CHECK(parse(text, &result, error, sizeof error));
+    PP_CHECK(result.input == PP_CASE_INPUT_SMOKE);
+    pp_case_free(&result);
+    (void)snprintf(text, sizeof text,
+                   "{\"program\": \"a.exe\", \"input\": \"smoke\", %s" PP_TAIL_PROGRAM, display);
+    refused(text, "needs \"image\"");
+    refused("{\"program\": \"a.exe\", \"input\": \"smoke\", " PP_TAIL_PROGRAM, "needs \"display\"");
+    (void)snprintf(text, sizeof text,
+                   "{\"program\": \"a.exe\", \"input\": \"smoke\", %s\"resize\": {\"width\": 5, "
+                   "\"height\": 6, \"scale\": 1, \"refresh_rate\": 60}, " PP_TAIL_PROGRAM,
+                   display);
+    refused(text, "does not go with \"resize\"");
+    refused("{\"program\": \"a.exe\", \"input\": \"keys\", " PP_TAIL_PROGRAM,
+            "must be \"sequence\", \"pads\" or \"smoke\"");
 }
 
 // S6.3.2 and S6.3.3: the memory stub of a case, and what it does with the memory tier.

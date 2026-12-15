@@ -85,7 +85,9 @@
 //                      what the step must cause, and end the program by making the file that it
 //                      waits for. "pads", without "display", plays the gamepad states alone, into
 //                      a program that makes no window, so the display driver must stay unloaded.
-//                      Neither goes with "resize", "image" or "audio"
+//                      Neither goes with "resize", "image" or "audio". "smoke" plays the smoke
+//                      script of input_script.h into smoke.exe in the same way, with "display",
+//                      and goes with "image", "audio" and "memory" but not with "resize"
 //
 // A case with a display, a memory stub, program_folder, audio or input needs a session, so multi
 // mode skips it. A case with pool_mib, pool_check or memory_tier runs in pool mode only; the other
@@ -179,6 +181,9 @@ typedef enum pp_case_input_t {
     PP_CASE_INPUT_SEQUENCE,
     // "pads": the same with the script's gamepad states alone, for a program without a window.
     PP_CASE_INPUT_PADS,
+    // "smoke": the smoke script of input_script.h, slot 0 of the gamepad, into smoke.exe, which has
+    // a window, an image, a tone and a memory report beside it.
+    PP_CASE_INPUT_SMOKE,
 } pp_case_input_t;
 
 // A display of a case, as pp_display_size_t takes it.

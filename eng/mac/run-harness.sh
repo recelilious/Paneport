@@ -402,6 +402,9 @@ fi
 # app loads, without their debug sections. An image's span in the pool counts those sections, so
 # only these modules show whether the images of a Direct3D 11 program fit the image region of the
 # product's pool (docs/design/runtime-ios.md section 5.7).
+#
+# S6.0.1: the case smoke runs from that tree as well. Its program, smoke.exe, makes a Direct3D 11
+# device, so its images need the same region as the two Direct3D cases.
 app="$runtime/app"
 app_template="$runtime/prefix-materialized-app"
 
@@ -409,7 +412,7 @@ app_template="$runtime/prefix-materialized-app"
 runs_from_app() {
     [ "$in_process" = true ] && [ "$planted" = false ] || return 1
     case $1 in
-        session_bundle_layout | d3d11_clear | d3d11_triangle) return 0 ;;
+        session_bundle_layout | d3d11_clear | d3d11_triangle | smoke) return 0 ;;
         *) return 1 ;;
     esac
 }

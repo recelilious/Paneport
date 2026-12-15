@@ -309,7 +309,7 @@ If an explicit patent grant becomes necessary, our own code can move to `MIT OR 
 The changes:
 
 1. **Section 6, a row after actions/upload-artifact.** Add: "| actions/download-artifact | GitHub Action that downloads what an earlier job of the same run uploaded, such as the release's assets for the job that creates the draft | MIT | Tool |". Its license was read from the repository's license file on 2026-12-16. As for the other actions, `eng/license-map.json` maps it, and the workflow pins it by its full commit hash.
-2. **Section 6, the first paragraph.** After "on 2026-12-03 for the rows that version 1.12 adds", add ", and on 2026-12-16 for the row that version 1.13 adds".
+2. **Section 6, the first paragraph.** Change "and on 2026-12-03 for the rows that version 1.12 adds" to "on 2026-12-03 for the rows that version 1.12 adds, and on 2026-12-16 for the row that version 1.13 adds".
 3. **Sources, after the actions/upload-artifact license.** Add: "- actions/download-artifact license: <https://github.com/actions/download-artifact/blob/HEAD/LICENSE>".
 4. **Change log.** On acceptance, add a row for 1.13, dated the day of acceptance, with the notes "Accepted by recelilious, together with C-0011 1.8. Registers in section 6 actions/download-artifact, which the `publish` job of C-0011 section 4 uses to take the release's assets from the `release` job."
 

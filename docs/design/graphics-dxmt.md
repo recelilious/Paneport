@@ -85,6 +85,10 @@ Measured in CI run 47106713392 of 2026-12-03 on a runner with three cores: 14 mi
 - Wine logs `map_fixed_area out of memory for 0x7b490000-0x7bff0000` in the Direct3D cases, and the program goes on. Which module asks for that range is not examined.
 - `winemetal.so` is about 27 MB, most of it LLVM.
 - `execute_on_main` of the Unix side uses `dispatch_sync` to the main thread, which must not meet a main thread that waits for the driver (S5.2.2).
+- A draw whose pixel shader reads a constant buffer writes nothing on the harness's Metal device. The back buffer keeps the clear color where the triangle should be, even when the program reads it back before the Present, and neither DXMT, Wine nor Metal's API validation logs an error. It makes no difference whether the pixel stage gets the vertex stage's buffer or a buffer of its own. The same draw is correct when its pixel shader binds no resource, and a frame presented without a CPU-GPU sync shows its draws.
+  - The first `smoke.exe` of S6.0.1 found it ([#100](https://github.com/recelilious/Paneport/pull/100)). A temporary experiment settled it on 2026-12-15 ([#101](https://github.com/recelilious/Paneport/pull/101), closed unmerged), running each of the six combinations once in single and pool mode.
+  - Not examined: the cause, whether in DXMT's binding of the fragment stage, its shader conversion, or the paravirtual Metal device of the macOS runner. Whether the phone does the same is not known (not yet verified on device).
+  - Nearly every pixel shader of a game reads a constant buffer, so L6's game depends on this. Until it is settled, the image cases avoid it: the pixel shaders of `d3d11_triangle.exe` and `smoke.exe` bind no resource. A fix in DXMT would be a fork change.
 
 ## 8. Sources
 

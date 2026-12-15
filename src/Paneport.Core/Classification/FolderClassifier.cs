@@ -48,12 +48,21 @@ public enum ClassificationReason
 
     /// <summary>The main program's entry point lies in its last section.</summary>
     EntryInLastSection,
+
+    /// <summary>
+    /// No compatibility entry names a main program, so a SteamStub wrapper cannot be ruled out
+    /// (docs/design/steam-classification.md section 4).
+    /// </summary>
+    NoMainProgram,
 }
 
 /// <summary>One thing that the classifier found, or could not rule out.</summary>
 /// <param name="Marker">The marker that it sets.</param>
 /// <param name="Reason">Why it sets it.</param>
-/// <param name="Path">The file, relative to the install folder, with forward slashes.</param>
+/// <param name="Path">
+/// The file, relative to the install folder, with forward slashes; empty for a finding about no file,
+/// such as <see cref="ClassificationReason.NoMainProgram"/>.
+/// </param>
 /// <param name="Certain">True when the marker was found, false when it only could not be ruled out.</param>
 public sealed record ClassificationFinding(
     ClassificationMarker Marker, ClassificationReason Reason, string Path, bool Certain);
@@ -87,16 +96,22 @@ public static class FolderClassifier
 
     /// <summary>Classifies an install folder.</summary>
     /// <param name="installFolder">The folder's full path.</param>
-    /// <param name="mainProgram">The main program, relative to the folder, with forward slashes.</param>
+    /// <param name="mainProgram">
+    /// The main program, relative to the folder, with forward slashes; null when no entry names one,
+    /// which leaves <c>steamStub</c> not ruled out.
+    /// </param>
     /// <param name="cancellationToken">Cancels the classification between files.</param>
     /// <returns>The classification and what led to it.</returns>
     /// <exception cref="IOException">The folder or a file could not be read.</exception>
     /// <exception cref="UnauthorizedAccessException">The folder or a file could not be read.</exception>
     public static ClassificationResult Classify(
-        string installFolder, string mainProgram, CancellationToken cancellationToken = default)
+        string installFolder, string? mainProgram, CancellationToken cancellationToken = default)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(installFolder);
-        ArgumentException.ThrowIfNullOrWhiteSpace(mainProgram);
+        if (mainProgram is not null)
+        {
+            ArgumentException.ThrowIfNullOrWhiteSpace(mainProgram);
+        }
 
         var findings = new List<ClassificationFinding>();
         var appIdFile = false;
@@ -126,7 +141,7 @@ public static class FolderClassifier
                 findings.Add(new(ClassificationMarker.SteamApi, ClassificationReason.SteamApiFile, relative, true));
             }
 
-            var isMain = string.Equals(relative, mainProgram, StringComparison.Ordinal);
+            var isMain = mainProgram is not null && string.Equals(relative, mainProgram, StringComparison.Ordinal);
             mainSeen |= isMain;
             var named = s_programExtensions.Any(extension => name.EndsWith(extension, StringComparison.OrdinalIgnoreCase));
             var image = ReadProgram(file, named || isMain, out var looksLikeProgram);
@@ -155,7 +170,11 @@ public static class FolderClassifier
             }
         }
 
-        if (!mainSeen || main is null)
+        if (mainProgram is null)
+        {
+            findings.Add(new(ClassificationMarker.SteamStub, ClassificationReason.NoMainProgram, string.Empty, false));
+        }
+        else if (!mainSeen || main is null)
         {
             findings.Add(new(ClassificationMarker.SteamStub, ClassificationReason.UnreadableMainProgram, mainProgram, false));
         }

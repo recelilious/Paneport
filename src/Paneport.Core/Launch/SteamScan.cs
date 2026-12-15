@@ -1,0 +1,19 @@
+// SPDX-FileCopyrightText: 2026 recelilious and the Paneport contributors
+// SPDX-License-Identifier: MIT
+
+using Paneport.Core.Classification;
+
+namespace Paneport.Core.Launch;
+
+/// <summary>
+/// The latest scan of a Steam title's install folder in this run of the app
+/// (docs/design/steam-classification.md sections 5 and 6).
+/// </summary>
+/// <param name="AppId">The title's app ID.</param>
+/// <param name="Content">The installed content that was scanned, as <see cref="SteamInstall.Content"/> gives it.</param>
+/// <param name="Result">The classification, or null when the scan failed.</param>
+public sealed record SteamScan(uint AppId, string Content, ClassificationResult? Result)
+{
+    /// <summary>Gets whether the folder could not be read, so nothing was classified.</summary>
+    public bool Failed => Result is null;
+}

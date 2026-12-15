@@ -381,6 +381,8 @@ if [ "$planted" = true ]; then
     mkdir -p "$expected"
     cp "$repo"/tests/runtime/expected/*.txt "$expected/"
     sed '1s/x86-64/i686/' "$repo/tests/runtime/expected/console.txt" > "$expected/console_wrong_line.txt"
+    # input_wrong_line.txt has the wrong button mask in the first state line of pad 0 (line 3).
+    sed '3s/buttons=0001/buttons=0002/' "$repo/tests/runtime/expected/input.txt" > "$expected/input_wrong_line.txt"
 else
     case_folder="$repo/tests/runtime/cases"
     expected="$repo/tests/runtime/expected"
@@ -540,7 +542,11 @@ for name in "${names[@]}"; do
     fi
     # A session case has no session to run in multi mode, so it neither passes nor fails there.
     case "$line" in
-        "PASS "*) passed=$((passed + 1)) ;;
+        "PASS "*)
+            passed=$((passed + 1))
+            # The delay from a submitted event to the program, which the case "input" measures.
+            sed -n "s/^paneport_harness: input delay/    input delay/p" "$logs/$name/stderr.txt" 2> /dev/null || true
+            ;;
         "SKIP "*) ;;
         *)
             failed=$((failed + 1))

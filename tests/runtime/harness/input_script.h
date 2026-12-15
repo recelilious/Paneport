@@ -1,0 +1,160 @@
+// SPDX-FileCopyrightText: 2026 recelilious and the Paneport contributors
+// SPDX-License-Identifier: MIT
+
+// The scripted input of the case "input" (S6.1.3, S6.1.4; docs/design/input.md section 11): the
+// sequence of steps that the harness's child plays through pp_input_submit while input.exe runs,
+// with the lines that input.exe must print for each step, and the log in which the child collects
+// the program's lines. The script is data, so that a unit test can check it against the expected
+// output of the case without a session. Nothing here needs the host, Wine or macOS.
+//
+// A step is one call of pp_input_submit and the lines that it must make the program print, in
+// order. The child submits a step, waits until the program has printed the step's lines, and only
+// then submits the next one, because a gamepad is state, not an event: a writer that is faster
+// than the program's polling would hide states. The steps of keys and the mouse wait too, except
+// that a burst is one batch of 8 to 16 events whose order the lines show.
+//
+// The script assumes the display of tests/runtime/cases/input.json, 512 x 256 points at scale 2,
+// which is a monitor of 1024 x 512 pixels: the driver maps an absolute position to the pixel
+// (x * 1024) >> 16 and (y * 512) >> 16, so the script's positions are multiples of 64 and 128.
+//
+// Every function here runs on the harness's child; the log may be added to from any thread.
+
+#ifndef PP_HARNESS_INPUT_SCRIPT_H
+#define PP_HARNESS_INPUT_SCRIPT_H
+
+#include <pthread.h>
+#include <stdbool.h>
+#include <stddef.h>
+#include <stdint.h>
+
+#include "paneport/input.h"
+
+// The most events and the most lines of one step.
+#define PP_INPUT_STEP_MAX_EVENTS 16U
+#define PP_INPUT_STEP_MAX_LINES 40U
+
+// The monitor that the script assumes, in pixels: the case's display in points times its scale.
+#define PP_INPUT_SCRIPT_WIDTH 1024
+#define PP_INPUT_SCRIPT_HEIGHT 512
+
+// The longest that the whole sequence may take from "input: ready" to its last line, and the
+// longest that one step may wait for its lines, in seconds.
+#define PP_INPUT_SEQUENCE_SECONDS 60U
+#define PP_INPUT_STEP_SECONDS 5U
+
+// How long the child waits after the last step for a line that no step expects, in milliseconds.
+#define PP_INPUT_SETTLE_MILLISECONDS 300U
+
+// The program's first line, which the sequence waits for, and the file in the program's drive C:
+// that ends the program, relative to the prefix.
+#define PP_INPUT_READY_LINE "input: ready"
+#define PP_INPUT_DONE_FILE "drive_c/paneport-tests/input-done"
+
+// What a step is, for the statistics of the delay and for the checks of the script.
+typedef enum pp_input_step_kind_t {
+    // A gamepad state, which the program polls.
+    PP_INPUT_STEP_PAD = 1,
+    // Keys and mouse events that the program reads from its message queue.
+    PP_INPUT_STEP_DEVICE,
+    // One batch of 8 to 16 key and mouse events whose order is the check; it takes no part in the
+    // statistics of the delay.
+    PP_INPUT_STEP_BURST,
+} pp_input_step_kind_t;
+
+// One step. The events end at the first one whose kind is 0, and the lines at the first NULL.
+// A line is the whole line as the program prints it, such as "input: pad 0 connected".
+typedef struct pp_input_step_t {
+    const char *name;
+    pp_input_step_kind_t kind;
+    pp_input_event_t events[PP_INPUT_STEP_MAX_EVENTS];
+    const char *lines[PP_INPUT_STEP_MAX_LINES];
+} pp_input_step_t;
+
+// The steps of the sequence, in order.
+size_t pp_input_script_count(void);
+const pp_input_step_t *pp_input_script_step(size_t index);
+
+// How many events and lines a step has.
+size_t pp_input_step_event_count(const pp_input_step_t *step);
+size_t pp_input_step_line_count(const pp_input_step_t *step);
+
+// --- The program's lines -------------------------------------------------------------------
+
+#define PP_INPUT_LOG_LINES 1024U
+#define PP_INPUT_LOG_LINE_SIZE 128U
+
+// The lines of the program since its start, each with the time at which the log got it. A line
+// longer than PP_INPUT_LOG_LINE_SIZE - 1 is cut, which makes it differ from every line of the
+// script. Lines past PP_INPUT_LOG_LINES are counted and not kept.
+typedef struct pp_input_log_t {
+    pthread_mutex_t mutex;
+    pthread_cond_t changed;
+    size_t count;
+    size_t overflow;
+    char lines[PP_INPUT_LOG_LINES][PP_INPUT_LOG_LINE_SIZE];
+    uint64_t arrived[PP_INPUT_LOG_LINES];
+} pp_input_log_t;
+
+// Starts the log empty. Returns false when the lock cannot be made.
+bool pp_input_log_init(pp_input_log_t *log);
+void pp_input_log_destroy(pp_input_log_t *log);
+
+// Adds a line of the program. Thread rule: any.
+void pp_input_log_add(pp_input_log_t *log, const char *line);
+
+// How many lines the log holds, and how many it had to drop.
+size_t pp_input_log_count(pp_input_log_t *log);
+size_t pp_input_log_overflow(pp_input_log_t *log);
+
+// Copies line number index of the log to line, cut to size, or an empty text when there is none.
+void pp_input_log_read(pp_input_log_t *log, size_t index, char *line, size_t size);
+
+// How a wait for lines ended.
+typedef enum pp_input_wait_t {
+    // The log holds all the lines, each equal to the one expected.
+    PP_INPUT_WAIT_OK = 0,
+    // A line of the log differs from the one expected; the message names both.
+    PP_INPUT_WAIT_MISMATCH,
+    // The time passed before all the lines arrived.
+    PP_INPUT_WAIT_TIMEOUT,
+    // The callback said that the program is gone.
+    PP_INPUT_WAIT_CANCELLED,
+} pp_input_wait_t;
+
+// Waits until the log holds count lines from index first on, and compares each with the line of
+// the same place in lines, as soon as it arrives, so that a wrong line ends the wait at once. At
+// most timeout_milliseconds pass; cancelled, which may be NULL, is asked about every 50 ms with
+// its context and ends the wait with PP_INPUT_WAIT_CANCELLED when it returns true. The time at
+// which the first of the lines arrived, in nanoseconds of the monotonic clock, goes to
+// first_arrival when it is not NULL and the wait did not time out before it. A message for the
+// outcomes other than OK goes to message. Lines beyond the expected ones are not looked at.
+pp_input_wait_t pp_input_log_wait(pp_input_log_t *log, size_t first, const char *const *lines,
+                                  size_t count, unsigned timeout_milliseconds,
+                                  bool (*cancelled)(void *), void *context, uint64_t *first_arrival,
+                                  char *message, size_t message_size);
+
+// The time now on the monotonic clock, in nanoseconds, as the log's arrival times are taken.
+uint64_t pp_input_now_nanoseconds(void);
+
+// --- The delay from a submit to the program's line ---------------------------------------------
+
+#define PP_INPUT_LATENCY_SAMPLES 256U
+
+// The delays of one group of steps, in nanoseconds. Samples past the capacity are not kept.
+typedef struct pp_input_latency_t {
+    uint64_t samples[PP_INPUT_LATENCY_SAMPLES];
+    size_t count;
+} pp_input_latency_t;
+
+void pp_input_latency_add(pp_input_latency_t *latency, uint64_t nanoseconds);
+
+// The p-th percentile of the samples, p from 0 to 100, by the nearest rank, or 0 when there are
+// none. It sorts a copy, so the samples stay in their order.
+uint64_t pp_input_latency_percentile(const pp_input_latency_t *latency, unsigned percent);
+
+// Writes "<label>: <n> steps, median 1.2 ms, 95th percentile 3.4 ms, maximum 5.6 ms", or the label
+// and "no steps". The delays are never a criterion.
+void pp_input_latency_summary(const pp_input_latency_t *latency, const char *label, char *text,
+                              size_t size);
+
+#endif

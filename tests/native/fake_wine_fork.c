@@ -62,10 +62,13 @@
 // the handler heard, and fake_fork_display_read reads the display through the bridge.
 // fake_fork_audio_register sets the fake's audio handler, a fake output that stops and starts,
 // and fake_fork_audio_report tells what it did.
+// fake_fork_input_register sets the fake's input handler, and fake_fork_input_drain and
+// fake_fork_input_gamepad call the bridge's drain_input and get_gamepad (M6.1).
 
 #include <limits.h>
 #include <pthread.h>
 #include <signal.h>
+#include <stdatomic.h>
 #include <stdbool.h>
 #include <stdint.h>
 #include <stdio.h>
@@ -604,6 +607,9 @@ FAKE_EXPORT int fake_fork_bridge_ok(void) {
         (const void *)bridge->report_present,
         (const void *)bridge->get_audio_active,
         (const void *)bridge->set_audio_handler,
+        (const void *)bridge->set_input_handler,
+        (const void *)bridge->drain_input,
+        (const void *)bridge->get_gamepad,
     };
     for (size_t index = 0U; index < sizeof members / sizeof members[0]; index++) {
         if (members[index] == NULL) {
@@ -727,3 +733,36 @@ FAKE_EXPORT int fake_fork_audio_register(void) {
 }
 
 FAKE_EXPORT const char *fake_fork_audio_report(void) { return s_fake.audio_report; }
+
+// The fork's input handler: counts its calls and records what set_input_handler answers when the
+// driver calls it from inside the handler. The input members below pass a call on to the bridge,
+// so that a test can make it as the driver does and see the answer (M6.1).
+static atomic_uint s_input_wakes;
+static atomic_int s_input_inside = INT32_MIN;
+
+static void record_input_wake(void *user_data) {
+    (void)user_data;
+    atomic_fetch_add(&s_input_wakes, 1U);
+    atomic_store(&s_input_inside, s_fake.bridge->set_input_handler(NULL, NULL));
+}
+
+FAKE_EXPORT int fake_fork_input_register(void) {
+    return s_fake.bridge->set_input_handler(record_input_wake, NULL);
+}
+
+FAKE_EXPORT int fake_fork_input_unregister(void) {
+    return s_fake.bridge->set_input_handler(NULL, NULL);
+}
+
+FAKE_EXPORT unsigned fake_fork_input_wakes(void) { return atomic_load(&s_input_wakes); }
+
+FAKE_EXPORT int fake_fork_input_inside_status(void) { return atomic_load(&s_input_inside); }
+
+FAKE_EXPORT int fake_fork_input_drain(pp_wine_input_event_t *events, uint32_t capacity,
+                                      uint32_t *count, uint32_t *lost) {
+    return s_fake.bridge->drain_input(events, capacity, count, lost);
+}
+
+FAKE_EXPORT int fake_fork_input_gamepad(uint32_t slot, pp_wine_gamepad_t *gamepad) {
+    return s_fake.bridge->get_gamepad(slot, gamepad);
+}

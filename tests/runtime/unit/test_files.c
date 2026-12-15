@@ -112,7 +112,7 @@ static void cases_are_valid(void) {
     PP_CHECK_EQUAL(kinds, every_kind);
     // The planted cases run a program, whose wrong line, wrong exit code and wrong colors the
     // runtime job looks for in their lines.
-    PP_CHECK_EQUAL(check_cases("tests/runtime/planted", true, &kinds), 4);
+    PP_CHECK_EQUAL(check_cases("tests/runtime/planted", true, &kinds), 5);
     PP_CHECK_EQUAL(kinds, 1U << (unsigned)PP_CASE_PROGRAM);
 }
 

@@ -10,9 +10,10 @@
  * with the signal dispatcher (C-0005 section 4), reports its process events, and reads the
  * display that the app attached and hears of its changes, reads the memory that the session
  * reports to Windows, puts large guest commits into the host's file-backed memory tier,
- * reports each present of a guest's swapchain, and reads whether audio is active and hears of
- * its changes. Later stages append the members they need: M4.4 appended the JIT code pool, M5.1
- * the display, M6.3 the memory and the tier, M6.5 the report of presents, and M6.2 the audio.
+ * reports each present of a guest's swapchain, reads whether audio is active and hears of its
+ * changes, and takes the keyboard, mouse and gamepad input that the app submitted. Later stages
+ * append the members they need: M4.4 appended the JIT code pool, M5.1 the display, M6.3 the
+ * memory and the tier, M6.5 the report of presents, M6.2 the audio, and M6.1 the input.
  *
  * This header includes no other Paneport header, so that the Wine fork's build can add
  * src/native/include to its include path and use it alone; the header is never copied into
@@ -42,8 +43,9 @@ extern "C" {
  * regions, keep the maximum protection of their views, which the fork lowers page by page as it
  * gives their memory to the images of the native machine, and the fork needs that. The host
  * decides K, which is 1 in the product, and the fork derives it (see pp_wine_jit_region_t).
+ * Version 8 (M6.1) appended set_input_handler, drain_input and get_gamepad.
  */
-#define PP_WINE_BRIDGE_VERSION 7
+#define PP_WINE_BRIDGE_VERSION 8
 
 /**
  * The smallest commit that tier_map takes, in bytes. The fork offers the tier no smaller one.
@@ -257,6 +259,107 @@ typedef struct pp_wine_memory_t {
  * @param user_data The value given to set_audio_handler.
  */
 typedef void (*pp_wine_audio_handler_t)(uint32_t active, void *user_data);
+
+/** The limits of the input members. Version 8 (M6.1) added them. */
+enum {
+    /** The gamepad slots that get_gamepad reads, as many as XInput has. */
+    PP_WINE_GAMEPAD_SLOTS = 4,
+    /** The largest position of a mouse or touch event: the right or the bottom edge. */
+    PP_WINE_INPUT_POSITION_MAX = 65535,
+};
+
+/**
+ * The kinds of events that drain_input takes out of the host's queue. Each has the value of the
+ * PP_INPUT_ kind of the same name in paneport/input.h. Gamepads never come through the queue:
+ * get_gamepad reads them. The fork ignores a kind that it does not know. Version 8 (M6.1) added
+ * them.
+ */
+enum {
+    /** A key: code is the usage on HID page 7, and state 1 for down or 0 for up. The app submits
+     * one event for a press however long the key is held, so the fork makes the repeats. */
+    PP_WINE_INPUT_KEY = 2,
+    /** A motion of the mouse: x and y in the device's counts, right and down positive. */
+    PP_WINE_INPUT_MOUSE_MOVE = 3,
+    /** A position of the pointer: x and y from 0 to PP_WINE_INPUT_POSITION_MAX across and down
+     * the game view. */
+    PP_WINE_INPUT_MOUSE_POSITION = 4,
+    /** A mouse button: code 1 is the left, 2 the right, 3 the middle, 4 and 5 the extra buttons,
+     * and state 1 for down or 0 for up. */
+    PP_WINE_INPUT_MOUSE_BUTTON = 5,
+    /** The wheel: y for the wheel, away from the user positive, and x for the horizontal one,
+     * right positive, 120 for a notch. */
+    PP_WINE_INPUT_MOUSE_WHEEL = 6,
+    /** A touch, which the fork's driver ignores so far. */
+    PP_WINE_INPUT_TOUCH = 7,
+};
+
+/**
+ * One event of the input queue. It has the layout of pp_input_event_t in paneport/input.h, which
+ * this header cannot include. The members that a kind does not name are 0. Version 8 (M6.1)
+ * added it.
+ */
+typedef struct pp_wine_input_event_t {
+    /** sizeof(pp_wine_input_event_t), set by the host. */
+    uint32_t struct_size;
+    /** One of the PP_WINE_INPUT_ kinds. */
+    uint32_t kind;
+    /** When it happened, in nanoseconds of the system's uptime clock, or 0 when not known. */
+    uint64_t time_ns;
+    /** The number of a finger. */
+    uint32_t id;
+    /** The usage of a key, or a mouse button. */
+    uint32_t code;
+    /** 1 for down, 0 for up, or the phase of a touch. */
+    uint32_t state;
+    /** See the kinds. */
+    int32_t x;
+    /** See the kinds. */
+    int32_t y;
+    /** 0 for every kind of the queue, as the members after it. */
+    int32_t right_x;
+    /** 0. */
+    int32_t right_y;
+    /** 0. */
+    uint32_t left_trigger;
+    /** 0. */
+    uint32_t right_trigger;
+    /** 0. */
+    uint32_t reserved;
+} pp_wine_input_event_t;
+
+/** The newest state of a gamepad slot, in XInput's units. Version 8 (M6.1) added it. */
+typedef struct pp_wine_gamepad_t {
+    /** sizeof(pp_wine_gamepad_t): set by the caller of get_gamepad. */
+    uint32_t struct_size;
+    /** A number that grows by one with each change of the slot, the connection included. */
+    uint32_t packet;
+    /** 1 while a gamepad is in the slot, else 0, and then the members below are 0. */
+    uint32_t connected;
+    /** The buttons that are down, as XInput's XINPUT_GAMEPAD_ masks. */
+    uint16_t buttons;
+    /** The left trigger, 0 to 255. */
+    uint8_t left_trigger;
+    /** The right trigger, 0 to 255. */
+    uint8_t right_trigger;
+    /** The left stick, right positive. */
+    int16_t left_x;
+    /** The left stick, up positive. */
+    int16_t left_y;
+    /** The right stick, right positive. */
+    int16_t right_x;
+    /** The right stick, up positive. */
+    int16_t right_y;
+} pp_wine_gamepad_t;
+
+/**
+ * Tells the fork that the input queue holds something to drain, or lost something. It runs on the
+ * thread of the app that submits the input, mostly the main thread and never a thread of the
+ * fork. It must return quickly, calls no member of the bridge, and waits for no thread of a
+ * program. The host calls it once, and again only after a drain began. Version 8 (M6.1) added it.
+ *
+ *  user_data The value given to set_input_handler.
+ */
+typedef void (*pp_wine_input_handler_t)(void *user_data);
 
 /**
  * The body of a thread that the host creates for the fork.
@@ -506,6 +609,58 @@ typedef struct pp_wine_bridge_t {
      * @return PP_WINE_OK; PP_WINE_E_BUSY when called from inside the handler.
      */
     int32_t (*set_audio_handler)(pp_wine_audio_handler_t handler, void *user_data);
+
+    /**
+     * Sets the input handler, or removes it with NULL. Until a handler is set, the host discards
+     * keys, mouse events and touches, and it also discards what waits in the queue when the
+     * handler changes. When set_input_handler returns, no call of the handler that it replaced is
+     * running. The handler stays registered when the session ends, because the fork's library
+     * stays loaded. Version 8 appended this member.
+     *
+     * Lock order: the host holds the handler's lock while a handler runs, so no thread may call
+     * set_input_handler while it holds a lock that the handler takes, and a thread that thread
+     * control can interrupt blocks its signals around the call.
+     *
+     *  handler The handler, or NULL.
+     *  user_data A value passed to every call of the handler.
+     *  PP_WINE_OK; PP_WINE_E_BUSY when called from inside the handler.
+     */
+    int32_t (*set_input_handler)(pp_wine_input_handler_t handler, void *user_data);
+
+    /**
+     * Takes up to capacity events out of the input queue, the oldest first. A call lets the host
+     * call the handler again before it looks into the queue, so a fork that drains until count and
+     * lost are both 0 misses nothing. Any thread, but only one at a time: the fork makes sure of
+     * that. It takes no lock. Version 8 appended this member.
+     *
+     * Memory: the host writes at most capacity events into the caller's array.
+     *
+     *  events Receives the events. May be NULL when capacity is 0.
+     *  capacity How many events the array holds. A call with 0 does nothing: it takes
+     * no event, reports no loss and does not let the host call the handler again.
+     *  count Receives how many events were written.
+     *  lost Receives how many events the full queue dropped, once everything that was queued
+     * before the newest of them is out, where the call stops; 0 until then. Releases of keys and
+     * buttons can be among them, so after this call's events the fork lets go of what it holds.
+     *  PP_WINE_OK; PP_WINE_E_INVALID_ARGUMENT for a NULL count or lost, or for NULL events
+     * with a capacity above 0.
+     */
+    int32_t (*drain_input)(pp_wine_input_event_t *events, uint32_t capacity, uint32_t *count,
+                           uint32_t *lost);
+
+    /**
+     * Reads the newest state of a gamepad slot. It takes no lock, so any thread may call it as
+     * often as a game polls its gamepads. Version 8 appended this member.
+     *
+     * Memory: the host writes the caller's struct, up to its own size.
+     *
+     *  slot The player slot, 0 to PP_WINE_GAMEPAD_SLOTS - 1.
+     *  gamepad The caller's struct, with struct_size set to at least
+     * sizeof(pp_wine_gamepad_t) of version 8. The host leaves struct_size as it is.
+     *  PP_WINE_OK; PP_WINE_E_INVALID_ARGUMENT for another slot, for NULL, or for a
+     * struct_size smaller than the struct of version 8.
+     */
+    int32_t (*get_gamepad)(uint32_t slot, pp_wine_gamepad_t *gamepad);
 } pp_wine_bridge_t;
 
 #ifdef __cplusplus

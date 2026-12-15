@@ -308,6 +308,7 @@ typedef struct seen_t {
     bool program_folder;
     bool present_count;
     bool audio;
+    bool input;
 } seen_t;
 
 // The kinds of session case, by the value of their "session" member.
@@ -331,7 +332,8 @@ bool pp_case_needs_pool(const pp_case_t *test) {
 }
 
 bool pp_case_needs_session(const pp_case_t *test) {
-    if (test->has_display || test->program_folder || test->audio != PP_CASE_AUDIO_NONE) {
+    if (test->has_display || test->program_folder || test->audio != PP_CASE_AUDIO_NONE ||
+        test->input != PP_CASE_INPUT_NONE) {
         return true;
     }
     return test->has_memory;
@@ -648,8 +650,25 @@ static void read_audio(reader_t *reader, pp_case_t *result) {
     free(value);
 }
 
+// Reads the value of "input".
+static void read_input(reader_t *reader, pp_case_t *result) {
+    char *value = read_string(reader);
+    if (value == NULL) {
+        return;
+    }
+    if (strcmp(value, "sequence") == 0) {
+        result->input = PP_CASE_INPUT_SEQUENCE;
+    } else if (strcmp(value, "pads") == 0) {
+        result->input = PP_CASE_INPUT_PADS;
+    } else {
+        fail_at(reader, "\"input\" must be \"sequence\" or \"pads\"");
+    }
+    free(value);
+}
+
 // Reads a member that describes the program, when name is one: program, arguments, exit_code,
-// expected, program_folder or audio. Returns whether it was one; a failure shows in reader->failed.
+// expected, program_folder, audio or input. Returns whether it was one; a failure shows in
+// reader->failed.
 static bool read_program_member(reader_t *reader, const char *name, pp_case_t *result,
                                 seen_t *seen) {
     long number = 0;
@@ -677,6 +696,10 @@ static bool read_program_member(reader_t *reader, const char *name, pp_case_t *r
     } else if (strcmp(name, "audio") == 0) {
         if (first_time(reader, &seen->audio)) {
             read_audio(reader, result);
+        }
+    } else if (strcmp(name, "input") == 0) {
+        if (first_time(reader, &seen->input)) {
+            read_input(reader, result);
         }
     } else {
         return false;
@@ -759,9 +782,27 @@ static void read_member(reader_t *reader, pp_case_t *result, seen_t *seen) {
         fail_at(reader, "unknown member; a case has program, arguments, environment, runs, "
                         "timeout_seconds, exit_code, expected, session, pool_mib, pool_check, "
                         "pool_image_regions, display, resize, image, shader_cache, "
-                        "present_count, program_folder, memory, memory_tier and audio");
+                        "present_count, program_folder, memory, memory_tier, audio and input");
     }
     free(name);
+}
+
+// Whether the members beside "input" go with it. The whole script needs the monitor of a display;
+// its gamepad states alone are for a program without a window, which loads no display driver.
+static bool check_input(reader_t *reader, const pp_case_t *result, const seen_t *seen) {
+    if (result->input == PP_CASE_INPUT_SEQUENCE && !seen->display) {
+        fail_at(reader, "\"input\" as \"sequence\" needs \"display\"");
+        return false;
+    }
+    if (result->input == PP_CASE_INPUT_PADS && seen->display) {
+        fail_at(reader, "\"input\" as \"pads\" does not go with \"display\"");
+        return false;
+    }
+    if (seen->resize || seen->image || seen->audio) {
+        fail_at(reader, "\"input\" does not go with \"resize\", \"image\" or \"audio\"");
+        return false;
+    }
+    return true;
 }
 
 static void check_complete(reader_t *reader, const pp_case_t *result, const seen_t *seen) {
@@ -769,11 +810,11 @@ static void check_complete(reader_t *reader, const pp_case_t *result, const seen
         if (seen->program || seen->arguments || seen->exit_code || seen->expected ||
             seen->pool_check || seen->pool_image_regions || seen->display || seen->resize ||
             seen->image || seen->shader_cache || seen->present_count || seen->program_folder ||
-            seen->memory || seen->memory_tier || seen->audio) {
+            seen->memory || seen->memory_tier || seen->audio || seen->input) {
             fail_at(reader, "a session case runs no program, so it has no program, arguments, "
                             "exit_code, expected, pool_check, pool_image_regions, display, "
                             "resize, image, shader_cache, present_count, program_folder, memory, "
-                            "memory_tier or audio");
+                            "memory_tier, audio or input");
         } else if (!seen->timeout) {
             fail_at(reader, "a session case needs timeout_seconds");
         }
@@ -793,6 +834,9 @@ static void check_complete(reader_t *reader, const pp_case_t *result, const seen
     }
     if (seen->image && seen->resize) {
         fail_at(reader, "\"image\" and \"resize\" do not go together");
+        return;
+    }
+    if (seen->input && !check_input(reader, result, seen)) {
         return;
     }
     // Two image regions leave at least one region of generated code, so the pool has three.

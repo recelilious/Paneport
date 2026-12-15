@@ -505,6 +505,60 @@ static void audio_member(void) {
             "runs no program");
 }
 
+// S6.1.3 and S6.1.4: the scripted input of a case needs a display, its gamepad states alone must
+// not have one, and neither goes with another check of the layer or of the sound.
+static void input_member(void) {
+    pp_case_t result;
+    char error[256] = "";
+    static const char display[] =
+        "\"display\": {\"width\": 512, \"height\": 256, \"scale\": 2, \"refresh_rate\": 60}, ";
+    char text[512];
+    (void)snprintf(text, sizeof text,
+                   "{\"program\": \"a.exe\", \"input\": \"sequence\", %s" PP_TAIL_PROGRAM, display);
+    PP_CHECK(parse(text, &result, error, sizeof error));
+    PP_CHECK(result.input == PP_CASE_INPUT_SEQUENCE);
+    PP_CHECK(result.has_display);
+    PP_CHECK(pp_case_needs_session(&result));
+    PP_CHECK(!pp_case_needs_pool(&result));
+    pp_case_free(&result);
+    PP_CHECK(parse("{\"program\": \"a.exe\", \"input\": \"pads\", " PP_TAIL_PROGRAM, &result, error,
+                   sizeof error));
+    PP_CHECK(result.input == PP_CASE_INPUT_PADS);
+    PP_CHECK(!result.has_display);
+    PP_CHECK(pp_case_needs_session(&result));
+    pp_case_free(&result);
+    PP_CHECK(parse("{\"program\": \"a.exe\", " PP_TAIL_PROGRAM, &result, error, sizeof error));
+    PP_CHECK(result.input == PP_CASE_INPUT_NONE);
+    pp_case_free(&result);
+
+    refused("{\"program\": \"a.exe\", \"input\": \"sequence\", " PP_TAIL_PROGRAM,
+            "needs \"display\"");
+    (void)snprintf(text, sizeof text,
+                   "{\"program\": \"a.exe\", \"input\": \"pads\", %s" PP_TAIL_PROGRAM, display);
+    refused(text, "does not go with \"display\"");
+    refused("{\"program\": \"a.exe\", \"input\": \"pads\", \"audio\": \"tone\", " PP_TAIL_PROGRAM,
+            "does not go with");
+    refused("{\"program\": \"a.exe\", \"input\": \"keys\", " PP_TAIL_PROGRAM, "\"input\" must be");
+    refused("{\"program\": \"a.exe\", \"input\": true, " PP_TAIL_PROGRAM, "expected a string");
+    (void)snprintf(text, sizeof text,
+                   "{\"program\": \"a.exe\", \"input\": \"sequence\", \"input\": \"sequence\", "
+                   "%s" PP_TAIL_PROGRAM,
+                   display);
+    refused(text, "twice");
+    (void)snprintf(text, sizeof text,
+                   "{\"program\": \"a.exe\", \"input\": \"sequence\", %s\"resize\": {\"width\": 5, "
+                   "\"height\": 6, \"scale\": 1, \"refresh_rate\": 60}, " PP_TAIL_PROGRAM,
+                   display);
+    refused(text, "does not go with");
+    (void)snprintf(
+        text, sizeof text,
+        "{\"program\": \"a.exe\", \"input\": \"sequence\", %s\"audio\": \"tone\", " PP_TAIL_PROGRAM,
+        display);
+    refused(text, "does not go with");
+    refused("{\"session\": \"start_stop\", \"timeout_seconds\": 5, \"input\": \"sequence\"}",
+            "runs no program");
+}
+
 // S6.3.2 and S6.3.3: the memory stub of a case, and what it does with the memory tier.
 static void memory_members(void) {
     pp_case_t result;
@@ -660,6 +714,7 @@ int main(int argc, char **argv) {
         {"program_folder", program_folder},
         {"present_count", present_count},
         {"audio_member", audio_member},
+        {"input_member", input_member},
         {"image_regions_member", image_regions_member},
         {"malformed", malformed},
         {"error_names_the_line", error_names_the_line},

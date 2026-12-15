@@ -43,7 +43,7 @@ In single-process mode, `win32u` does not read the driver's name from the regist
 ## 4. A change of the display
 
 1. The app calls `pp_display_attach`, `pp_display_resize` or `pp_display_detach` on the main thread. The host calls the driver's handler inside the call.
-2. The handler takes the driver's one mutex, stores the values, changes the layer, and writes a byte to the pipe of every thread that has a window. It calls nothing of `win32u`.
+2. The handler takes the driver's display mutex, stores the values, changes the layer, and writes a byte to the pipe of every thread that has a window. The list of the pipes has a lock of its own since M6.1, which the handler takes under the mutex. It calls nothing of `win32u`.
 3. The pipe's read end is the file descriptor of the thread's message queue, so the thread runs `pProcessEvents`. The first thread to arrive handles the change: it has `win32u` read the devices again, resizes the desktop window, has the windows that covered the old monitor cover the new one, and broadcasts `WM_DISPLAYCHANGE`.
 
 Every present holds the mutex. `pp_display_detach` therefore returns only when the driver has stopped using the layer, after waiting for the last command buffer. The driver keeps the size after a detach, so programs keep running and their images go nowhere until a layer is attached again. The host itself forgets the size. `nextDrawable` can block for up to one second, and a display call on the main thread then waits as long.
@@ -68,7 +68,7 @@ The app's side is `GameDisplay` in Paneport.iOS, which the game screen and the c
 - If the device shows that a refusal does more harm than that, the program has to stop before it submits anything. That needs a `next_drawable` that blocks while no layer is attached, which is a change of the Wine fork.
 - The app never freezes the program's threads: a thread that is stopped while it holds a lock would block the others ([session-flow.md](session-flow.md) section 5).
 
-**Thread control and the mutex.** Thread control ends and suspends guest threads with SIGUSR1 and SIGUSR2, and the host's main thread takes the same mutex in the handler. A thread that ended inside the mutex would block the main thread for good. Every user therefore takes the mutex through `iosdrv_lock` and `iosdrv_unlock`, which block the signals of `server_block_set` before the mutex is taken and restore the mask after it is given back. The interruption then comes once the thread holds nothing. The driver's start blocks the same signals around its calls of the bridge ([single-process-wine.md](single-process-wine.md) section 7). The case `display_terminated` checks it (section 8).
+**Thread control and the mutex.** Thread control ends and suspends guest threads with SIGUSR1 and SIGUSR2, and the host's main thread takes the same mutex in the handler. The lock of the pipes and the mutex of the input's drain, with the order of all three, are in section 4 of [input.md](input.md); the same rule holds for them. A thread that ended inside the mutex would block the main thread for good. Every user therefore takes the mutex through `iosdrv_lock` and `iosdrv_unlock`, which block the signals of `server_block_set` before the mutex is taken and restore the mask after it is given back. The interruption then comes once the thread holds nothing. The driver's start blocks the same signals around its calls of the bridge ([single-process-wine.md](single-process-wine.md) section 7). The case `display_terminated` checks it (section 8).
 
 ## 5. Windows drawn with GDI
 

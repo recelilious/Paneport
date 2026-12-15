@@ -14,13 +14,26 @@
 //
 //   dotnet run tools/ArchiveSources.cs -- --mode release|dry-run --tag <tag> --out <folder>
 //       --list <sources.json> [--components eng/release/bundle-components.json]
+//   dotnet run tools/ArchiveSources.cs -- --check-forks --mode release|dry-run --tag <tag>
+//       only check the forks of the tag, before anything is built; fetch no revision and write nothing
 //   dotnet run tools/ArchiveSources.cs -- --self-test   check every rule on generated repositories
 //
+// Two rules keep an outsider's code out of the archives. GitHub serves a commit of any repository in a
+// fork network under the URL of any other repository of that network, so a fetch of a commit proves
+// nothing about whose commit it is. First, the URL of each top-level submodule, update = none ones
+// included, must be the sibling of this repository's origin that has the submodule's folder name: the
+// parent of the origin's URL plus "/" plus that name. Second, the recorded commit of each top-level
+// submodule that is fetched must be listed by git rev-list of the fork's branch paneport/integration,
+// within its last 10000 generations; the tool fetches only that branch, as commits without trees, and
+// never asks for the commit itself. A fork's own submodules are third-party upstreams on other hosts, and
+// are not checked in this way.
+//
 // In dry-run mode, a tag or revision that cannot be read without credentials is a warning, and the
-// archive of such a fork comes from its checked-out submodule. An archive holds each tree exactly as
-// committed: git archive runs in a temporary bare repository with --worktree-attributes and apart
-// from the user's configuration, so that neither .gitattributes nor the machine changes a path or
-// a byte. After a failure nothing is written. Findings name repositories, paths, URLs and commits.
+// archive of such a fork comes from its checked-out submodule; so is a commit that is not on that branch.
+// An archive holds each tree exactly as committed: git archive runs in a temporary bare repository with
+// --worktree-attributes and apart from the user's configuration, so that neither .gitattributes nor
+// the machine changes a path or a byte. After a failure nothing is written. Findings name repositories,
+// paths, URLs and commits.
 // Exit codes: 0 every archive is made, 1 a check failed, 2 usage or an input that cannot be read.
 
 #:property PublishAot=false
@@ -59,9 +72,100 @@ internal enum Mode
 
 internal sealed record Options(Mode Mode, string Tag, string Out, string List, string? Components);
 
+// The options of --check-forks, which only checks the forks of the tag.
+internal sealed record CheckOptions(Mode Mode, string Tag);
+
 internal static class Arguments
 {
+    public const string CheckForks = "--check-forks";
+
+    private static readonly string[] s_checked = ["--mode", "--tag"];
+
     private static readonly string[] s_required = ["--mode", "--tag", "--out", "--list"];
+
+    // The options of --check-forks, or null and what is wrong: the flag once, which takes no value, and exactly
+    // --mode and --tag.
+    public static CheckOptions? ParseCheck(IReadOnlyList<string> args, out string problem)
+    {
+        var values = new Dictionary<string, string>(StringComparer.Ordinal);
+        var flagged = false;
+        for (var index = 0; index < args.Count;)
+        {
+            var name = args[index];
+            if (name == CheckForks)
+            {
+                if (flagged)
+                {
+                    problem = $"{CheckForks} is given twice";
+                    return null;
+                }
+
+                flagged = true;
+                index++;
+                continue;
+            }
+
+            if (name is not ("--mode" or "--tag"))
+            {
+                problem = $"unknown argument {name}: {CheckForks} takes no value and needs only --mode and --tag";
+                return null;
+            }
+
+            if (index + 1 == args.Count || args[index + 1].Length == 0)
+            {
+                problem = $"{name} needs a value";
+                return null;
+            }
+
+            if (!values.TryAdd(name, args[index + 1]))
+            {
+                problem = $"{name} is given twice";
+                return null;
+            }
+
+            index += 2;
+        }
+
+        if (!flagged)
+        {
+            problem = $"{CheckForks} is missing";
+            return null;
+        }
+
+        if (s_checked.FirstOrDefault(name => !values.ContainsKey(name)) is { } missing)
+        {
+            problem = $"{missing} is missing";
+            return null;
+        }
+
+        return ModeAndTag(values, out problem) is { } chosen ? new CheckOptions(chosen.Mode, chosen.Tag) : null;
+    }
+
+    // The mode and tag that --mode and --tag give, or null and what is wrong with them.
+    private static (Mode Mode, string Tag)? ModeAndTag(Dictionary<string, string> values, out string problem)
+    {
+        Mode? mode = values["--mode"] switch
+        {
+            "release" => Mode.Release,
+            "dry-run" => Mode.DryRun,
+            _ => null,
+        };
+        if (mode is not { } chosen)
+        {
+            problem = $"the mode {values["--mode"]} is neither release nor dry-run";
+            return null;
+        }
+
+        var tag = values["--tag"];
+        if (!Names.IsPlain(tag))
+        {
+            problem = $"the tag {tag} cannot name an archive, which takes letters, digits, '.', '_', '+' and '-'";
+            return null;
+        }
+
+        problem = string.Empty;
+        return (chosen, tag);
+    }
 
     // The options of a run, or null and what is wrong with the arguments.
     public static Options? Parse(IReadOnlyList<string> args, out string problem)
@@ -95,27 +199,17 @@ internal static class Arguments
             return null;
         }
 
-        Mode? mode = values["--mode"] switch
+        if (ModeAndTag(values, out problem) is not { } chosen)
         {
-            "release" => Mode.Release,
-            "dry-run" => Mode.DryRun,
-            _ => null,
-        };
-        if (mode is not { } chosen)
-        {
-            problem = $"the mode {values["--mode"]} is neither release nor dry-run";
             return null;
         }
 
-        var tag = values["--tag"];
-        if (!Names.IsPlain(tag))
-        {
-            problem = $"the tag {tag} cannot name an archive, which takes letters, digits, '.', '_', '+' and '-'";
-            return null;
-        }
-
-        problem = string.Empty;
-        return new Options(chosen, tag, values["--out"], values["--list"], values.GetValueOrDefault("--components"));
+        return new Options(
+            chosen.Mode,
+            chosen.Tag,
+            values["--out"],
+            values["--list"],
+            values.GetValueOrDefault("--components"));
     }
 }
 
@@ -162,6 +256,17 @@ internal static class Urls
     {
         var trimmed = url.TrimEnd('/');
         return trimmed.EndsWith(".git", StringComparison.Ordinal) ? trimmed[..^4].TrimEnd('/') : trimmed;
+    }
+
+    // The URL of the repository that lies beside the one at the URL, under the same parent, with the given
+    // name: the parent of the normalized URL plus "/" plus the name. Null when the URL has no parent below its
+    // host.
+    public static string? Sibling(string url, string name)
+    {
+        var normal = Normalize(url);
+        var scheme = normal.IndexOf("://", StringComparison.Ordinal);
+        var slash = normal.LastIndexOf('/');
+        return scheme < 0 || slash <= scheme + 3 ? null : $"{normal[..slash]}/{name}";
     }
 
     // A relative submodule URL, one that starts with ./ or ../, resolved as git resolves it against the URL of
@@ -290,7 +395,8 @@ internal static class Cli
 {
     private const string Usage =
         "usage: dotnet run tools/ArchiveSources.cs -- --mode release|dry-run --tag <tag> --out <folder> "
-            + "--list <sources.json> [--components <bundle-components.json>]";
+            + "--list <sources.json> [--components <bundle-components.json>]\n"
+            + "       dotnet run tools/ArchiveSources.cs -- --check-forks --mode release|dry-run --tag <tag>";
 
     // Runs the tool for the git repository that holds the directory. allowFile lets the self-test fetch from
     // file:// URLs, which a run of the tool never does.
@@ -302,7 +408,11 @@ internal static class Cli
         TextWriter error,
         bool actions)
     {
-        if (Arguments.Parse(args, out var problem) is not { } options)
+        var problem = string.Empty;
+        var checking = args.Contains(Arguments.CheckForks);
+        var check = checking ? Arguments.ParseCheck(args, out problem) : null;
+        var options = checking ? null : Arguments.Parse(args, out problem);
+        if (options is null && check is null)
         {
             error.WriteLine($"error: {problem}");
             error.WriteLine(Usage);
@@ -311,7 +421,12 @@ internal static class Cli
 
         try
         {
-            return Make(options, directory, allowFile, output, actions);
+            return (options, check) switch
+            {
+                ({ } make, _) => Make(make, directory, allowFile, output, actions),
+                (_, { } forks) => CheckForks(forks, directory, allowFile, output, actions),
+                _ => 2,
+            };
         }
         catch (Exception exception) when (
             exception is InvalidDataException or IOException or UnauthorizedAccessException)
@@ -326,17 +441,46 @@ internal static class Cli
         }
     }
 
-    private static int Make(Options options, string directory, bool allowFile, TextWriter output, bool actions)
+    // Checks the URL and the branch of each top-level submodule of the tag and nothing else.
+    private static int CheckForks(
+        CheckOptions options,
+        string directory,
+        bool allowFile,
+        TextWriter output,
+        bool actions)
     {
         using var workspace = new Workspace(allowFile);
-        var git = workspace.Git;
+        var root = Root(workspace.Git, directory);
+        var findings = new Findings(options.Mode);
+        var lines = new List<string>();
+        new Planner(workspace, findings, options.Mode).CheckForks(root, options.Tag, lines);
+        var mode = options.Mode == Mode.Release ? "release" : "dry-run";
+        var counts = $"{Count(findings.Failures.Count, "failure")} and {Count(findings.Warnings.Count, "warning")}";
+        Report.Print(
+            output,
+            actions,
+            [$"Forks of {options.Tag}, in {mode} mode:", .. lines],
+            findings,
+            $"{Count(lines.Count, "fork")} checked; {counts}.");
+        return findings.Failures.Count > 0 ? 1 : 0;
+    }
+
+    private static Repository Root(Git git, string directory)
+    {
         var top = git.Run(new Repository(directory, Temporary: false), "rev-parse", "--show-toplevel");
         if (!top.Ok)
         {
             throw new InvalidDataException($"the current folder is not in a git repository: {top.Reason}");
         }
 
-        var root = new Repository(Path.GetFullPath(top.Text.Trim()), Temporary: false);
+        return new Repository(Path.GetFullPath(top.Text.Trim()), Temporary: false);
+    }
+
+    private static int Make(Options options, string directory, bool allowFile, TextWriter output, bool actions)
+    {
+        using var workspace = new Workspace(allowFile);
+        var git = workspace.Git;
+        var root = Root(git, directory);
         var mapping = options.Components is { } given
             ? Path.GetFullPath(given, directory)
             : Path.GetFullPath(Path.Combine(root.Folder, Mapping.DefaultPath));
@@ -446,6 +590,11 @@ internal sealed class Planner(Workspace workspace, Findings findings, Mode mode)
     // How many levels of submodules a fork's archive holds; the fork's own submodules are the first.
     public const int Levels = 3;
 
+    // The branch of a fork that its recorded commit must be on, and how many generations of it the tool reads.
+    public const string Branch = "paneport/integration";
+
+    public const int Generations = 10000;
+
     private Git Git => workspace.Git;
 
     // What the archives of the tag hold, or null after a failure that leaves nothing to check.
@@ -455,6 +604,28 @@ internal sealed class Planner(Workspace workspace, Findings findings, Mode mode)
         IReadOnlyList<ComponentSource> components,
         string outFolder,
         string shownOut)
+    {
+        if (Locate(root, tag) is not var (commit, url))
+        {
+            return null;
+        }
+
+        var plan = new Plan(
+            url,
+            tag,
+            commit,
+            $"{Name}-{tag}-source.tar.gz",
+            Pushed(url, tag, commit),
+            new Tree(workspace.Borrow(root), commit, $"{Name}-{tag}/"),
+            Forks(root, url, commit),
+            components);
+        Check(components, outFolder, shownOut);
+        Unique(plan);
+        return plan;
+    }
+
+    // The commit that the tag names and the URL of the remote origin, or null after a failure.
+    private (string Commit, string Url)? Locate(Repository root, string tag)
     {
         var resolved = Git.Run(root, "rev-parse", "--verify", "--quiet", $"refs/tags/{tag}^{{commit}}");
         var commit = resolved.Text.Trim();
@@ -478,18 +649,127 @@ internal sealed class Planner(Workspace workspace, Findings findings, Mode mode)
             return null;
         }
 
-        var plan = new Plan(
+        return (commit, url);
+    }
+
+    // The checks of --check-forks: for each top-level submodule of the tag, its URL and then, unless it is marked
+    // update = none, its branch. A line of lines tells of each fork that passed.
+    public void CheckForks(Repository root, string tag, List<string> lines)
+    {
+        if (Locate(root, tag) is not var (commit, origin))
+        {
+            return;
+        }
+
+        foreach (var module in Submodules.Read(Git, root, commit, string.Empty, findings))
+        {
+            if (Pin(module, origin) is not { } resolved)
+            {
+                continue;
+            }
+
+            if (module.UpdateNone)
+            {
+                lines.Add($"  {module.Path}: {Urls.Normalize(resolved)}, update = none, so its branch is not read");
+            }
+            else if (OnBranch(module.Path, resolved, module.Commit))
+            {
+                lines.Add($"  {module.Path} at {module.Commit}: on {Branch} of {Urls.Normalize(resolved)}");
+            }
+        }
+    }
+
+    // The URL of a top-level submodule, resolved against the origin, when it is the one that a fork must have:
+    // the sibling of the origin with the folder's name. Otherwise null, after a failure. This holds for a
+    // submodule marked update = none too, and never for the submodules of a fork.
+    private string? Pin(Submodule module, string origin)
+    {
+        if (Resolve(module.Path, origin, module.Url) is not { } resolved)
+        {
+            return null;
+        }
+
+        var name = module.Path[(module.Path.LastIndexOf('/') + 1)..];
+        var shown = Urls.Normalize(resolved);
+        var expected = Urls.Sibling(origin, name);
+        if (expected is null)
+        {
+            findings.Fail(
+                $"{module.Path}: the URL {shown} cannot be checked, because the URL of the remote origin, {origin}, "
+                    + "has no parent for a fork to lie beside");
+            return null;
+        }
+
+        if (shown != expected)
+        {
+            findings.Fail(
+                $"{module.Path}: the URL {shown} is not the URL {expected} that a fork has: the URL of the remote "
+                    + "origin with its last part replaced by the folder's name");
+            return null;
+        }
+
+        return resolved;
+    }
+
+    // Whether the commit is within the last Generations generations of the branch of the fork at the URL; if
+    // not, a problem is found. Only the branch is fetched, in a partial clone that takes commits without trees,
+    // and rev-list lists its commits: nothing asks the fork for the commit itself, and no command here may fetch
+    // an object that is missing, which would bring the commit of anyone in the fork's network
+    // (GIT_NO_LAZY_FETCH=1 holds for every git command of the tool).
+    private const string Remote = "fork";
+
+    private const string Tip = "refs/checked/integration";
+
+    private bool OnBranch(string path, string url, string commit)
+    {
+        var repository = workspace.Create();
+        foreach (var (key, value) in new[]
+        {
+            ($"remote.{Remote}.url", url),
+            ($"remote.{Remote}.promisor", "true"),
+            ($"remote.{Remote}.partialclonefilter", "tree:0"),
+        })
+        {
+            Git.Run(repository, "config", key, value).Require("git config");
+        }
+
+        var fetched = Git.Network(
+            repository,
             url,
-            tag,
-            commit,
-            $"{Name}-{tag}-source.tar.gz",
-            Pushed(url, tag, commit),
-            new Tree(workspace.Borrow(root), commit, $"{Name}-{tag}/"),
-            Forks(root, url, commit),
-            components);
-        Check(components, outFolder, shownOut);
-        Unique(plan);
-        return plan;
+            "fetch",
+            "--no-tags",
+            "--depth",
+            Generations.ToString(CultureInfo.InvariantCulture),
+            "--filter=tree:0",
+            Remote,
+            $"+refs/heads/{Branch}:{Tip}");
+        string why;
+        if (!fetched.Ok)
+        {
+            why = $"the branch cannot be fetched: {fetched.Reason}";
+        }
+        else
+        {
+            var listed = Git.Run(repository, "rev-list", Tip);
+            if (!listed.Ok)
+            {
+                why = $"the branch cannot be listed: {listed.Reason}";
+            }
+            else if (listed.Text.Split('\n').Any(line => line.TrimEnd('\r') == commit))
+            {
+                return true;
+            }
+            else
+            {
+                why = "the branch does not list it";
+            }
+        }
+
+        findings.Problem(
+            $"{path}: the revision {commit} is not on the branch {Branch} of {url} within its last {Generations} "
+                + $"generations ({why}): a commit that is only in the fork network of that repository is not one of "
+                + "its own");
+        return false;
     }
 
     private static string CannotFetch(string commit, string url) =>
@@ -539,7 +819,7 @@ internal sealed class Planner(Workspace workspace, Findings findings, Mode mode)
         foreach (var module in Submodules.Read(Git, root, commit, string.Empty, findings))
         {
             var name = module.Path[(module.Path.LastIndexOf('/') + 1)..];
-            if (Resolve(module.Path, url, module.Url) is not { } resolved)
+            if (Pin(module, url) is not { } resolved)
             {
                 continue;
             }
@@ -559,6 +839,9 @@ internal sealed class Planner(Workspace workspace, Findings findings, Mode mode)
                 continue;
             }
 
+            // A commit that is not on the fork's branch is a failure in release mode; the revision is still fetched,
+            // so that the findings hold what else is wrong with it.
+            OnBranch(module.Path, resolved, module.Commit);
             var repository = Fetch(resolved, module.Commit, out var reason);
             var fetched = repository is not null;
             if (repository is null)
@@ -1267,6 +1550,10 @@ internal static class GitProcess
         }
 
         start.Environment["GIT_TERMINAL_PROMPT"] = "0";
+
+        // A repository that holds only some of its objects would fetch a missing one from its remote when a
+        // command wants it; no command of the tool may do that.
+        start.Environment["GIT_NO_LAZY_FETCH"] = "1";
         if (home is not null)
         {
             foreach (var name in s_passedOn)
@@ -1657,11 +1944,16 @@ internal sealed class Fixture : IDisposable
     public void Dispose() => Folders.Delete(Root);
 }
 
-// The repositories of the self-test. nested and excluded are submodules of the fork, fork.git, in which nested
-// has a relative URL and excluded is marked update = none. super stands for this repository, with the fork and a
-// submodule marked update = none, and with its remote super-remote.git. Its tag v0.1.0 is pushed; v0.2.0, pushed
-// too, has the fork's URL point at lacking.git, which lacks the fork's commits; v0.3.0 is not pushed; v0.4.0 is
-// pushed at another commit than here. orphan records a submodule that its .gitmodules does not name.
+// The repositories of the self-test. nested and excluded (the folder skipped-one) are submodules of the fork,
+// Paneport-fork, in which nested has a relative URL and excluded is marked update = none. super stands for this
+// repository, with the fork and a submodule marked update = none, and with its remote super-remote.git; the
+// folders of the forks lie beside it, as the fork rule asks. The fork's branch paneport/integration ends at its
+// first commit, and its branch main has a second. Tags of super, all pushed but v0.3.0: v0.1.0 is the good one;
+// v0.2.0 has the fork's URL point at Paneport-fork.git, which lacks the fork's commits; v0.3.0 is not pushed;
+// v0.4.0 is pushed at another commit than here; v0.5.0 records the fork's second commit, which is on main and
+// not on paneport/integration; v0.6.0 has the URLs of the fork and of the submodule marked update = none point
+// at a folder that is not beside super; v0.7.0 adds a fork, Paneport-nobranch, that has no branch
+// paneport/integration. orphan records a submodule that its .gitmodules does not name.
 internal sealed record World(
     string Super,
     string RemoteUrl,
@@ -1676,7 +1968,8 @@ internal sealed record World(
     string X1,
     string Orphan,
     string NoSources,
-    string Sources)
+    string Sources,
+    string F2)
 {
     // A file name longer than a ustar header holds, which git archive writes with a pax extended header.
     public static readonly string LongName = new string('n', 110) + ".txt";
@@ -1694,33 +1987,36 @@ internal sealed record World(
         fixture.Git("nested", "update-index", "--add", "--cacheinfo", $"120000,{target.Text.Trim()},link");
         var n1 = fixture.Commit("nested", "nested one");
 
-        fixture.Git(".", "init", "--quiet", "excluded");
-        fixture.Write("excluded", "secret.txt", "never fetched\n");
-        fixture.Git("excluded", "add", "--all");
-        var x1 = fixture.Commit("excluded", "excluded one");
+        fixture.Git(".", "init", "--quiet", "skipped-one");
+        fixture.Write("skipped-one", "secret.txt", "never fetched\n");
+        fixture.Git("skipped-one", "add", "--all");
+        var x1 = fixture.Commit("skipped-one", "excluded one");
 
-        fixture.Git(".", "init", "--quiet", "fork.git");
-        fixture.Write("fork.git", "f1.txt", "fork one\n");
-        fixture.Write("fork.git", "src/f2.c", "int fork;\n");
-        fixture.Write("fork.git", "ignored.txt", "left out by export-ignore\n");
-        fixture.Write("fork.git", "subst.txt", "$Format:%H$\n");
+        fixture.Git(".", "init", "--quiet", "Paneport-fork");
+        fixture.Write("Paneport-fork", "f1.txt", "fork one\n");
+        fixture.Write("Paneport-fork", "src/f2.c", "int fork;\n");
+        fixture.Write("Paneport-fork", "ignored.txt", "left out by export-ignore\n");
+        fixture.Write("Paneport-fork", "subst.txt", "$Format:%H$\n");
         // Attributes that git archive would apply, and that the archives must not.
         fixture.Write(
-            "fork.git",
+            "Paneport-fork",
             ".gitattributes",
             "*.txt text eol=crlf\nignored.txt export-ignore\nsubst.txt export-subst\n");
-        fixture.Git("fork.git", "submodule", "--quiet", "add", "../nested", "External/nested");
-        fixture.Git("fork.git", "submodule", "--quiet", "add", fixture.Url("excluded"), "External/excluded");
-        fixture.Git("fork.git", "config", "--file", ".gitmodules", "submodule.External/excluded.update", "none");
-        fixture.Git("fork.git", "add", "--all");
-        var f1 = fixture.Commit("fork.git", "fork one");
+        fixture.Git("Paneport-fork", "submodule", "--quiet", "add", "../nested", "External/nested");
+        fixture.Git("Paneport-fork", "submodule", "--quiet", "add", fixture.Url("skipped-one"), "External/excluded");
+        fixture.Git("Paneport-fork", "config", "--file", ".gitmodules", "submodule.External/excluded.update", "none");
+        fixture.Git("Paneport-fork", "add", "--all");
+        var f1 = fixture.Commit("Paneport-fork", "fork one");
+        fixture.Git("Paneport-fork", "branch", Planner.Branch);
+        // Over file://, a server that does not allow filters would only make git warn and ignore the filter.
+        fixture.Git("Paneport-fork", "config", "uploadpack.allowFilter", "true");
 
         fixture.Git(".", "init", "--quiet", "super");
         fixture.Write("super", "README.md", "super\n");
         fixture.Write("super", "ci-only.txt", "left out by export-ignore\n");
         fixture.Write("super", ".gitattributes", "*.md text eol=crlf\nci-only.txt export-ignore\n");
-        fixture.Git("super", "submodule", "--quiet", "add", fixture.Url("fork.git"), SelfTest.ForkPath);
-        fixture.Git("super", "submodule", "--quiet", "add", fixture.Url("excluded"), SelfTest.SkippedPath);
+        fixture.Git("super", "submodule", "--quiet", "add", fixture.Url("Paneport-fork"), SelfTest.ForkPath);
+        fixture.Git("super", "submodule", "--quiet", "add", fixture.Url("skipped-one"), SelfTest.SkippedPath);
         fixture.Git("super", "config", "--file", ".gitmodules", $"submodule.{SelfTest.SkippedPath}.update", "none");
         fixture.Git("super", "add", "--all");
         var s1 = fixture.Commit("super", "super one");
@@ -1731,25 +2027,77 @@ internal sealed record World(
         fixture.Git("super", "tag", "v0.4.0");
         fixture.Git("super", "push", "--quiet", "origin", "HEAD:refs/heads/main", "refs/tags/v0.1.0");
 
-        fixture.Git(".", "init", "--quiet", "lacking.git");
-        fixture.Write("lacking.git", "other.txt", "none of the fork's commits\n");
-        fixture.Git("lacking.git", "add", "--all");
-        fixture.Commit("lacking.git", "lacking one");
+        fixture.Git(".", "init", "--quiet", "Paneport-fork.git");
+        fixture.Write("Paneport-fork.git", "other.txt", "none of the fork's commits\n");
+        fixture.Git("Paneport-fork.git", "add", "--all");
+        fixture.Commit("Paneport-fork.git", "lacking one");
+        fixture.Git("Paneport-fork.git", "branch", Planner.Branch);
+        fixture.Git("Paneport-fork.git", "config", "uploadpack.allowFilter", "true");
         var forkUrl = $"submodule.{SelfTest.ForkPath}.url";
-        fixture.Git("super", "config", "--file", ".gitmodules", forkUrl, fixture.Url("lacking.git"));
+        fixture.Git("super", "config", "--file", ".gitmodules", forkUrl, fixture.Url("Paneport-fork.git"));
         fixture.Git("super", "add", ".gitmodules");
         var s2 = fixture.Commit("super", "super two");
         fixture.Git("super", "tag", "v0.2.0");
         fixture.Git("super", "push", "--quiet", "origin", "refs/tags/v0.2.0", $"{s2}:refs/tags/v0.4.0");
 
         // Later commits of the fork and of its nested submodule, which no archive may hold.
-        fixture.Write("fork.git", "f1.txt", "fork one, changed later\n");
-        fixture.Write("fork.git", "later.txt", "a later commit\n");
-        fixture.Git("fork.git", "add", "f1.txt", "later.txt");
-        fixture.Commit("fork.git", "fork two");
+        fixture.Write("Paneport-fork", "f1.txt", "fork one, changed later\n");
+        fixture.Write("Paneport-fork", "later.txt", "a later commit\n");
+        fixture.Git("Paneport-fork", "add", "f1.txt", "later.txt");
+        var f2 = fixture.Commit("Paneport-fork", "fork two");
         fixture.Write("nested", "n1.txt", "nested one, changed later\n");
         fixture.Git("nested", "add", "n1.txt");
         fixture.Commit("nested", "nested two");
+
+        // v0.5.0: the fork's commit that is on main and not on paneport/integration.
+        string record(string path, string commit) => $"160000,{commit},{path}";
+        fixture.Git("super", "config", "--file", ".gitmodules", forkUrl, fixture.Url("Paneport-fork"));
+        fixture.Git("super", "update-index", "--cacheinfo", record(SelfTest.ForkPath, f2));
+        fixture.Git("super", "add", ".gitmodules");
+        fixture.Commit("super", "super three");
+        fixture.Git("super", "tag", "v0.5.0");
+        fixture.Git("super", "push", "--quiet", "origin", "refs/tags/v0.5.0");
+
+        // v0.6.0: URLs of forks that are not beside this repository, the one marked update = none among them.
+        fixture.Git("super", "config", "--file", ".gitmodules", forkUrl, fixture.Url("stranger/Paneport-fork"));
+        fixture.Git(
+            "super",
+            "config",
+            "--file",
+            ".gitmodules",
+            $"submodule.{SelfTest.SkippedPath}.url",
+            fixture.Url("stranger/skipped-one"));
+        fixture.Git("super", "update-index", "--cacheinfo", record(SelfTest.ForkPath, f1));
+        fixture.Git("super", "add", ".gitmodules");
+        fixture.Commit("super", "super four");
+        fixture.Git("super", "tag", "v0.6.0");
+        fixture.Git("super", "push", "--quiet", "origin", "refs/tags/v0.6.0");
+
+        // v0.7.0: a fork without the branch paneport/integration.
+        fixture.Git(".", "init", "--quiet", "Paneport-nobranch");
+        fixture.Write("Paneport-nobranch", "b.txt", "a fork whose work is on another branch\n");
+        fixture.Git("Paneport-nobranch", "add", "--all");
+        fixture.Commit("Paneport-nobranch", "nobranch one");
+        fixture.Git("Paneport-nobranch", "config", "uploadpack.allowFilter", "true");
+        fixture.Git("super", "config", "--file", ".gitmodules", forkUrl, fixture.Url("Paneport-fork"));
+        fixture.Git(
+            "super",
+            "config",
+            "--file",
+            ".gitmodules",
+            $"submodule.{SelfTest.SkippedPath}.url",
+            fixture.Url("skipped-one"));
+        fixture.Git("super", "add", ".gitmodules");
+        fixture.Git(
+            "super",
+            "submodule",
+            "--quiet",
+            "add",
+            fixture.Url("Paneport-nobranch"),
+            SelfTest.NoBranchPath);
+        fixture.Commit("super", "super five");
+        fixture.Git("super", "tag", "v0.7.0");
+        fixture.Git("super", "push", "--quiet", "origin", "refs/tags/v0.7.0");
 
         fixture.Git(".", "init", "--quiet", "orphan");
         fixture.Write("orphan", "a.txt", "a\n");
@@ -1785,10 +2133,10 @@ internal sealed record World(
         return new World(
             fixture.Folder("super"),
             fixture.Url("super-remote.git"),
-            fixture.Url("fork.git"),
+            fixture.Url("Paneport-fork"),
             fixture.Url("nested"),
-            fixture.Url("excluded"),
-            fixture.Url("lacking.git"),
+            fixture.Url("skipped-one"),
+            fixture.Url("Paneport-fork.git"),
             s1,
             s2,
             f1,
@@ -1796,7 +2144,8 @@ internal sealed record World(
             x1,
             o1,
             noSources,
-            sources);
+            sources,
+            f2);
     }
 }
 
@@ -1805,6 +2154,8 @@ internal static class SelfTest
     public const string ForkPath = "external/Paneport-fork";
 
     public const string SkippedPath = "external/skipped-one";
+
+    public const string NoBranchPath = "external/Paneport-nobranch";
 
     public const string SteamKitArchive = "SteamKit2-4.0.0-Beta.2-source.tar.gz";
 
@@ -1837,6 +2188,10 @@ internal static class SelfTest
             Tags(tally, fixture, world);
             Console.WriteLine("Components:");
             Components(tally, fixture, world);
+            Console.WriteLine("The URL and the branch of each fork:");
+            ForkRules(tally, fixture, world);
+            Console.WriteLine("--check-forks:");
+            CheckForks(tally, fixture, world);
             Console.WriteLine("A submodule that .gitmodules does not name:");
             var findings = new Findings(Mode.Release);
             var orphan = new Repository(fixture.Folder("orphan"), Temporary: false);
@@ -1937,6 +2292,37 @@ internal static class SelfTest
             tally.Expect(code == 2, $"exits with 2 on {what}", writer.ToString());
         }
 
+        tally.Expect(
+            Arguments.ParseCheck(["--check-forks", "--mode", "release", "--tag", "v0.1.0"], out _)
+                is { Mode: Mode.Release, Tag: "v0.1.0" }
+                && Arguments.ParseCheck(["--tag", "v0.1.0", "--mode", "dry-run", "--check-forks"], out _)
+                    is { Mode: Mode.DryRun },
+            "reads the arguments of --check-forks in any order");
+        List<(string[] Args, string What)> wrongCheck =
+        [
+            (["--check-forks"], "--check-forks alone"),
+            (["--check-forks", "--mode", "release"], "--check-forks without --tag"),
+            (["--check-forks", "--tag", "v0.1.0"], "--check-forks without --mode"),
+            (["--check-forks", "yes", "--mode", "release", "--tag", "v0.1.0"], "a value for --check-forks"),
+            (["--check-forks", "--check-forks", "--mode", "release", "--tag", "v0.1.0"], "--check-forks twice"),
+            (["--check-forks", "--mode", "release", "--tag", "v0.1.0", "--out", "o"], "--check-forks with --out"),
+            (["--check-forks", "--mode", "release", "--tag", "v0.1.0", "--list", "l"], "--check-forks with --list"),
+            (
+                ["--check-forks", "--mode", "release", "--tag", "v0.1.0", "--components", "m"],
+                "--check-forks with --components"
+            ),
+            (["--check-forks", "--mode", "publish", "--tag", "v0.1.0"], "--check-forks with another mode"),
+            (["--check-forks", "--mode", "release", "--tag", "release/v0.1.0"], "--check-forks with a bad tag"),
+            (["--check-forks", "--mode", "release", "--mode", "release", "--tag", "v0.1.0"], "--mode twice"),
+            (["--check-forks", "--mode", "release", "--tag"], "--tag without a value"),
+        ];
+        foreach (var (args, what) in wrongCheck)
+        {
+            var writer = new StringWriter();
+            var code = Cli.Run(args, Directory.GetCurrentDirectory(), allowFile: true, writer, writer, false);
+            tally.Expect(code == 2, $"exits with 2 on {what}", writer.ToString());
+        }
+
         if (File.Exists(Mapping.DefaultPath))
         {
             string? problem = null;
@@ -1994,7 +2380,7 @@ internal static class SelfTest
         tally.Expect(
             StartsWithHeaderOf(fork, world.F1),
             "the fork's archive keeps only the outermost pax global header, the fork's");
-        var forkTime = fixture.Time("fork.git", world.F1);
+        var forkTime = fixture.Time("Paneport-fork", world.F1);
         var nestedTime = fixture.Time("nested", world.N1);
         tally.Expect(
             fork is not null
@@ -2195,12 +2581,125 @@ internal static class SelfTest
         tally.Expect(code == 2, "exits with 2 on the source of a component without its tag, commit and archive", text);
     }
 
+    private static string Sibling(World world, string name) => Urls.Sibling(world.RemoteUrl, name)!;
+
+    private static void ForkRules(Tally tally, Fixture fixture, World world)
+    {
+        var stranger = Urls.Normalize(fixture.Url("stranger/Paneport-fork"));
+        var strangerSkipped = Urls.Normalize(fixture.Url("stranger/skipped-one"));
+        foreach (var mode in new[] { "release", "dry-run" })
+        {
+            var output = fixture.Folder($"out-stranger-{mode}");
+            var (code, text) = Invoke(world, mode, "v0.6.0", output);
+            tally.Expect(
+                code == 1
+                    && text.Contains(
+                        $"error: {ForkPath}: the URL {stranger} is not the URL {Sibling(world, "Paneport-fork")} "
+                            + "that a fork has",
+                        StringComparison.Ordinal),
+                $"fails in {mode} mode on a fork whose URL is not beside this repository, naming the path and "
+                    + "both URLs",
+                text);
+            tally.Expect(
+                text.Contains(
+                    $"error: {SkippedPath}: the URL {strangerSkipped} is not the URL "
+                        + $"{Sibling(world, "skipped-one")} that a fork has",
+                    StringComparison.Ordinal),
+                $"fails in {mode} mode on that URL of a submodule marked update = none too",
+                text);
+            tally.Expect(!Directory.Exists(output), "writes nothing after it");
+        }
+
+        var (_, other) = Invoke(world, "release", "v0.6.0", fixture.Folder("out-stranger-third"));
+        tally.Expect(
+            !other.Contains("External/", StringComparison.Ordinal),
+            "does not pin the URLs of a fork's own submodules, which are other projects",
+            other);
+
+        var named = $"{ForkPath}: the revision {world.F2} is not on the branch {Planner.Branch} of {world.ForkUrl} "
+            + $"within its last {Planner.Generations} generations";
+        var (release, releaseText) = Invoke(world, "release", "v0.5.0", fixture.Folder("out-offbranch"));
+        tally.Expect(
+            release == 1 && releaseText.Contains($"error: {named}", StringComparison.Ordinal),
+            "fails in release mode on a fork's commit that is on another branch of the fork, not on "
+                + $"{Planner.Branch}",
+            releaseText);
+        var (dry, dryText) = Invoke(world, "dry-run", "v0.5.0", fixture.Folder("out-offbranch-dry-run"));
+        tally.Expect(
+            dry == 0 && dryText.Contains($"warning: {named}", StringComparison.Ordinal),
+            "only warns about it in dry-run mode",
+            dryText);
+
+        var absent = $"{SelfTest.NoBranchPath}: the revision";
+        var (none, noneText) = Invoke(world, "release", "v0.7.0", fixture.Folder("out-nobranch"));
+        tally.Expect(
+            none == 1
+                && noneText.Contains($"error: {absent}", StringComparison.Ordinal)
+                && noneText.Contains(
+                    $"the branch {Planner.Branch} of {Sibling(world, "Paneport-nobranch")}",
+                    StringComparison.Ordinal)
+                && noneText.Contains("the branch cannot be fetched", StringComparison.Ordinal),
+            "fails in release mode on a fork that has no branch " + Planner.Branch,
+            noneText);
+    }
+
+    private static (int Code, string Text) Check(string tag, string mode, World world)
+    {
+        var writer = new StringWriter();
+        string[] args = ["--check-forks", "--mode", mode, "--tag", tag];
+        var code = Cli.Run(args, world.Super, allowFile: true, writer, writer, false);
+        return (code, writer.ToString().ReplaceLineEndings("\n"));
+    }
+
+    private static void CheckForks(Tally tally, Fixture fixture, World world)
+    {
+        foreach (var mode in new[] { "release", "dry-run" })
+        {
+            var (code, text) = Check("v0.1.0", mode, world);
+            tally.Expect(
+                code == 0
+                    && text.Contains($"  {ForkPath} at {world.F1}: on {Planner.Branch} of ", StringComparison.Ordinal)
+                    && text.Contains($"  {SkippedPath}: ", StringComparison.Ordinal)
+                    && text.Contains("2 forks checked; 0 failures and 0 warnings.", StringComparison.Ordinal),
+                $"passes in {mode} mode on the good world",
+                text);
+        }
+
+        var (code2, text2) = Check("v0.3.0", "release", world);
+        tally.Expect(code2 == 0, "does not ask the remote whether the tag is pushed", text2);
+        (code2, text2) = Check("v0.6.0", "dry-run", world);
+        tally.Expect(
+            code2 == 1 && text2.Contains($"error: {ForkPath}: the URL ", StringComparison.Ordinal),
+            "fails in dry-run mode on a URL that is not beside this repository",
+            text2);
+        (code2, text2) = Check("v0.5.0", "release", world);
+        tally.Expect(
+            code2 == 1 && text2.Contains($"error: {ForkPath}: the revision {world.F2} ", StringComparison.Ordinal),
+            "fails in release mode on a commit that is not on the branch",
+            text2);
+        (code2, text2) = Check("v0.5.0", "dry-run", world);
+        tally.Expect(
+            code2 == 0 && text2.Contains($"warning: {ForkPath}: the revision {world.F2} ", StringComparison.Ordinal),
+            "only warns about it in dry-run mode",
+            text2);
+        (code2, text2) = Check("v0.7.0", "release", world);
+        tally.Expect(
+            code2 == 1 && text2.Contains($"error: {SelfTest.NoBranchPath}: ", StringComparison.Ordinal),
+            "fails in release mode on a fork without the branch",
+            text2);
+        (code2, text2) = Check("v9.9.9", "release", world);
+        tally.Expect(code2 == 1, "fails on a tag that this repository does not have", text2);
+        tally.Expect(
+            !Directory.Exists(fixture.Folder("out-check")) && !File.Exists(Path.Combine(world.Super, "sources.json")),
+            "writes nothing");
+    }
+
     // What git archive gives of the fork's recorded revision, with the files of its nested submodule at their
     // recorded revision under its path.
     private static Dictionary<string, (TarEntryType Type, byte[] Data)> ForkTree(Fixture fixture, World world)
     {
         var top = $"Paneport-fork-{world.F1[..12]}/";
-        var tree = fixture.Tree("fork.git", world.F1, top);
+        var tree = fixture.Tree("Paneport-fork", world.F1, top);
         foreach (var (name, entry) in fixture.Tree("nested", world.N1, $"{top}External/nested/"))
         {
             tree[name] = entry;

@@ -20,13 +20,20 @@ public sealed class SteamTitlePageTests
 
     private static SteamTitle Title => SteamSamples.Owned(Id, "Lantern Test App", size: 12_400_000_000);
 
+    private static Task<(FakeServices Fakes, ShellHarness Harness, SteamTitleDetailsPage Page)> OpenAsync(
+        SteamTitle title,
+        params SteamDownload[] downloads) =>
+        OpenAsync(SteamPageKit.PhoneWidth, SteamPageKit.PhoneHeight, title, downloads);
+
     private static async Task<(FakeServices Fakes, ShellHarness Harness, SteamTitleDetailsPage Page)> OpenAsync(
+        double width,
+        double height,
         SteamTitle title,
         params SteamDownload[] downloads)
     {
         var fakes = SteamPageKit.Fakes(signedIn: true);
         fakes.SteamLibrary.Publish(SteamSamples.State([title], downloads));
-        var harness = SteamPageKit.Show(fakes);
+        var harness = SteamPageKit.Show(fakes, width, height);
         await SteamPageKit.PushAsync(harness, new SteamTitleDetailsViewModel(Id, title.Name, fakes.ToSteamLibraryServices()!, fakes.Log));
         return (fakes, harness, harness.Page<SteamTitleDetailsPage>());
     }
@@ -127,22 +134,38 @@ public sealed class SteamTitlePageTests
         Assert.Empty(warnings.Entries);
     }
 
-    // C1: the finger that tapped Cancel download taps the same place again before the question is read.
+    // C1 and P2: the finger that tapped a button taps the same place again before the question is
+    // read. An update of an installed title shows Cancel download and Remove side by side.
     [AvaloniaTheory]
-    [InlineData(0.1)]
-    [InlineData(0.5)]
-    [InlineData(0.9)]
-    public async Task ADoubleTapOnCancelDownloadOnlyAsks(double height)
+    [InlineData("CancelDownload", "CancelConfirmation", 0.1, SteamPageKit.PhoneWidth, SteamPageKit.PhoneHeight)]
+    [InlineData("CancelDownload", "CancelConfirmation", 0.5, SteamPageKit.PhoneWidth, SteamPageKit.PhoneHeight)]
+    [InlineData("CancelDownload", "CancelConfirmation", 0.9, SteamPageKit.PhoneWidth, SteamPageKit.PhoneHeight)]
+    [InlineData("CancelDownload", "CancelConfirmation", 0.5, 1280, 800)]
+    [InlineData("CancelDownload", "CancelConfirmation", 0.9, 1280, 800)]
+    [InlineData("Remove", "RemovalConfirmation", 0.5, SteamPageKit.PhoneWidth, SteamPageKit.PhoneHeight)]
+    [InlineData("Remove", "RemovalConfirmation", 0.9, 1280, 800)]
+    public async Task ADoubleTapOnAnActionOnlyAsksItsOwnQuestion(string button, string question, double height, double width, double windowHeight)
+    {
+        foreach (var across in new[] { 0.1, 0.5, 0.9 })
+        {
+            await DoubleTapAsync(button, question, height, across, width, windowHeight);
+        }
+    }
+
+    private static async Task DoubleTapAsync(string button, string question, double height, double across, double width, double windowHeight)
     {
         var (fakes, harness, page) = await OpenAsync(
-            SteamSamples.WithState(Title, InstallState.Paused(0.4)),
-            SteamSamples.Download(Id, Title.Name, InstallStatus.Paused, 0.4));
+            width,
+            windowHeight,
+            SteamSamples.WithState(Title with { IsInstalled = true }, InstallState.Paused(0.4)) with { IsUpdatePending = true },
+            SteamSamples.Download(Id, Title.Name, InstallStatus.Paused, 0.4) with { IsUpdate = true });
         using var _ = harness;
+        Assert.True(SteamPageKit.IsShown(page, "CancelDownload") && SteamPageKit.IsShown(page, "Remove"));
 
-        harness.ClickTimes(SteamPageKit.Button(page, "CancelDownload"), 2, height);
+        harness.ClickTimes(SteamPageKit.Button(page, button), 2, height, across);
 
-        Assert.True(SteamPageKit.IsShown(page, "CancelConfirmation"));
-        Assert.False(SteamPageKit.IsShown(page, "CancelDownload"));
+        Assert.True(SteamPageKit.IsShown(page, question));
+        Assert.False(SteamPageKit.IsShown(page, question == "CancelConfirmation" ? "RemovalConfirmation" : "CancelConfirmation"));
         Assert.Empty(fakes.SteamLibrary.Calls);
     }
 

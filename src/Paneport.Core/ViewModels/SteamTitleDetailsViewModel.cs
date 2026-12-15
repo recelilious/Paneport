@@ -144,16 +144,13 @@ public sealed partial class SteamTitleDetailsViewModel : PageViewModel
     [ObservableProperty]
     public partial bool CanResume { get; private set; }
 
-    /// <summary>Gets whether the download can be cancelled.</summary>
-    [ObservableProperty]
-    [NotifyPropertyChangedFor(nameof(OffersCancel))]
-    public partial bool CanCancel { get; private set; }
-
     /// <summary>
-    /// Gets whether the Cancel download button shows, which it does not while the page asks to
-    /// confirm the cancel.
+    /// Gets whether the download can be cancelled, and the Cancel download button shows. It stays
+    /// while the page asks to confirm, so that the buttons keep their places and the second tap of a
+    /// double tap meets the button that asked, which only asks again.
     /// </summary>
-    public bool OffersCancel => CanCancel && !ConfirmsCancel;
+    [ObservableProperty]
+    public partial bool CanCancel { get; private set; }
 
     /// <summary>Gets whether the Remove button shows.</summary>
     [ObservableProperty]
@@ -165,7 +162,6 @@ public sealed partial class SteamTitleDetailsViewModel : PageViewModel
 
     /// <summary>Gets whether the page waits for the user to confirm that the download is cancelled.</summary>
     [ObservableProperty]
-    [NotifyPropertyChangedFor(nameof(OffersCancel))]
     public partial bool ConfirmsCancel { get; private set; }
 
     /// <summary>Gets what the removal's question says, which also tells what stays.</summary>
@@ -350,6 +346,12 @@ public sealed partial class SteamTitleDetailsViewModel : PageViewModel
         // A question that no longer fits the state goes away with the button that asked it.
         ConfirmsRemoval &= CanRemove;
         ConfirmsCancel &= CanCancel;
+
+        // An open question says how much would be deleted now.
+        if (ConfirmsCancel && _download is { } download)
+        {
+            CancelQuestion = SteamTitleTexts.CancelQuestion(download.WrittenBytes, download.IsUpdate);
+        }
     }
 
     private void ShowProgress()

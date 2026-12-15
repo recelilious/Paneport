@@ -141,13 +141,11 @@ public sealed class DownloadsViewModelTests
         await row.AskCancelCommand.ExecuteAsync(null);
 
         Assert.True(row.ConfirmsCancel);
-        Assert.False(row.ShowsButtons);
         Assert.Contains("3.2 GB", row.CancelQuestion, StringComparison.Ordinal);
         Assert.Empty(fixture.Library.Calls);
 
         row.KeepDownloadCommand.Execute(null);
         Assert.False(row.ConfirmsCancel);
-        Assert.True(row.ShowsButtons);
 
         await row.AskCancelCommand.ExecuteAsync(null);
         await row.AskCancelCommand.ExecuteAsync(null);
@@ -230,6 +228,19 @@ public sealed class DownloadsViewModelTests
         await row.AskCancelCommand.ExecuteAsync(null);
 
         Assert.Equal("Cancel this update? The 3.2 GB that was written is deleted. The installed game stays.", row.CancelQuestion);
+    }
+
+    [Fact]
+    public async Task AnOpenCancelQuestionFollowsWhatIsWritten()
+    {
+        var (fixture, page) = await OpenAsync(With(SteamSamples.Download(Id, "Lantern Test App", InstallStatus.Downloading, 0.4)));
+        var row = page.Downloads[0];
+        await row.AskCancelCommand.ExecuteAsync(null);
+
+        fixture.Publish(With(SteamSamples.Download(Id, "Lantern Test App", InstallStatus.Downloading, 0.5)));
+
+        Assert.True(row.ConfirmsCancel);
+        Assert.Equal("Cancel this download? The 4.1 GB that was written is deleted.", page.Downloads[0].CancelQuestion);
     }
 
     [Theory]

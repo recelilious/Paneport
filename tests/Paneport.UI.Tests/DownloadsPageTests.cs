@@ -18,11 +18,14 @@ public sealed class DownloadsPageTests
 {
     private const uint Id = SteamSamples.FirstId;
 
-    private static async Task<(FakeServices Fakes, ShellHarness Harness, DownloadsPage Page)> OpenAsync(SteamLibraryState state)
+    private static async Task<(FakeServices Fakes, ShellHarness Harness, DownloadsPage Page)> OpenAsync(
+        SteamLibraryState state,
+        double width = SteamPageKit.PhoneWidth,
+        double height = SteamPageKit.PhoneHeight)
     {
         var fakes = SteamPageKit.Fakes(signedIn: true);
         fakes.SteamLibrary.Publish(state);
-        var harness = SteamPageKit.Show(fakes);
+        var harness = SteamPageKit.Show(fakes, width, height);
         await SteamPageKit.PushAsync(harness, new DownloadsViewModel(fakes.ToSteamLibraryServices()!, harness.Shell, fakes.Log));
         return (fakes, harness, harness.Page<DownloadsPage>());
     }
@@ -93,15 +96,21 @@ public sealed class DownloadsPageTests
         Assert.Empty(warnings.Entries);
     }
 
+    // C1 and P1: on a phone the question wraps, and in a wide window it fits on one line.
     [AvaloniaTheory]
-    [InlineData(0.1)]
-    [InlineData(0.5)]
-    [InlineData(0.9)]
-    public async Task ADoubleTapOnCancelOnlyAsks(double height)
+    [InlineData(0.1, SteamPageKit.PhoneWidth, SteamPageKit.PhoneHeight)]
+    [InlineData(0.5, SteamPageKit.PhoneWidth, SteamPageKit.PhoneHeight)]
+    [InlineData(0.9, SteamPageKit.PhoneWidth, SteamPageKit.PhoneHeight)]
+    [InlineData(0.1, 1280, 800)]
+    [InlineData(0.5, 1280, 800)]
+    [InlineData(0.9, 1280, 800)]
+    [InlineData(0.9, SteamPageKit.PhoneHeight, SteamPageKit.PhoneWidth)]
+    public async Task ADoubleTapOnCancelOnlyAsks(double height, double windowWidth, double windowHeight)
     {
         foreach (var status in new[] { InstallStatus.Paused, InstallStatus.Downloading, InstallStatus.Queued })
         {
-            var (fakes, harness, page) = await OpenAsync(SteamSamples.State([], SteamSamples.Download(Id, "Lantern Test App", status, 0.4)));
+            var (fakes, harness, page) = await OpenAsync(
+                SteamSamples.State([], SteamSamples.Download(Id, "Lantern Test App", status, 0.4)), windowWidth, windowHeight);
             using var _ = harness;
 
             harness.ClickTimes(RowButton(page, 0, "Cancel"), 2, height);

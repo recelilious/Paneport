@@ -268,7 +268,7 @@ public sealed class SteamTitleDetailsViewModelTests
         await page.AskCancelCommand.ExecuteAsync(null);
 
         Assert.True(page.ConfirmsCancel);
-        Assert.False(page.OffersCancel);
+        Assert.True(page.CanCancel);
         Assert.Contains("3.2 GB", page.CancelQuestion, StringComparison.Ordinal);
 
         // A second tap on the first button only asks again.
@@ -281,6 +281,21 @@ public sealed class SteamTitleDetailsViewModelTests
 
         Assert.False(page.ConfirmsCancel);
         Assert.Equal(["cancel 4100000100"], fixture.Library.Calls);
+    }
+
+    // P4: an open question says how much would be deleted now.
+    [Fact]
+    public async Task AnOpenCancelQuestionFollowsWhatIsWritten()
+    {
+        var title = SteamSamples.WithState(NotInstalled, InstallState.Downloading(0.4));
+        var (fixture, page) = await OpenAsync(title, SteamSamples.Download(Id, title.Name, InstallStatus.Downloading, 0.4));
+        await page.AskCancelCommand.ExecuteAsync(null);
+        Assert.Contains("3.2 GB", page.CancelQuestion, StringComparison.Ordinal);
+
+        fixture.Publish(SteamSamples.State([title], SteamSamples.Download(Id, title.Name, InstallStatus.Downloading, 0.5)));
+
+        Assert.True(page.ConfirmsCancel);
+        Assert.Equal("Cancel this download? The 4.1 GB that was written is deleted.", page.CancelQuestion);
     }
 
     [Fact]
@@ -305,7 +320,7 @@ public sealed class SteamTitleDetailsViewModelTests
         page.KeepDownloadCommand.Execute(null);
 
         Assert.False(page.ConfirmsCancel);
-        Assert.True(page.OffersCancel);
+        Assert.True(page.CanCancel);
 
         // Without the question the confirming command does nothing.
         await page.CancelCommand.ExecuteAsync(null);

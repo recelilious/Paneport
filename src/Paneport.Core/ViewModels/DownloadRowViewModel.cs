@@ -84,8 +84,6 @@ public sealed partial class DownloadRowViewModel : ObservableObject
     [ObservableProperty]
     public partial bool ConfirmsCancel { get; private set; }
 
-    /// <summary>Gets whether the row shows the buttons, which it does not while it asks to confirm the cancel.</summary>
-    public bool ShowsButtons => !ConfirmsCancel;
 
     /// <summary>Gets what the cancel question says.</summary>
     [ObservableProperty]
@@ -127,6 +125,11 @@ public sealed partial class DownloadRowViewModel : ObservableObject
         if (!CanCancel)
         {
             SetConfirmsCancel(false);
+        }
+        else if (ConfirmsCancel)
+        {
+            // An open question says how much would be deleted now.
+            CancelQuestion = SteamTitleTexts.CancelQuestion(_writtenBytes, _isUpdate);
         }
     }
 
@@ -172,6 +175,5 @@ public sealed partial class DownloadRowViewModel : ObservableObject
     private void SetConfirmsCancel(bool value)
     {
         ConfirmsCancel = value;
-        OnPropertyChanged(nameof(ShowsButtons));
     }
 }

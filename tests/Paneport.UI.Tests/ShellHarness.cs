@@ -61,11 +61,11 @@ internal sealed class ShellHarness : IDisposable
     // Clicks the middle of a control with the mouse, as a user would.
     public void Click(Control control) => ClickTimes(control, 1);
 
-    // Clicks the place where the middle of a control is now, again and again, whatever is there by
-    // then, as a double tap does.
-    public void ClickTimes(Control control, int times, double height = 0.5)
+    // Clicks a place of a control again and again, whatever is there by then, as a double tap does.
+    // The place is given as fractions of the control's width and height.
+    public void ClickTimes(Control control, int times, double height = 0.5, double width = 0.5)
     {
-        var place = control.TranslatePoint(new Point(control.Bounds.Width / 2, control.Bounds.Height * height), Window)
+        var place = control.TranslatePoint(new Point(control.Bounds.Width * width, control.Bounds.Height * height), Window)
             ?? throw new InvalidOperationException("The control is not in the window.");
         for (var time = 0; time < times; time++)
         {

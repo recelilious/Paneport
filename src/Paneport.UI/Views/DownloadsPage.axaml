@@ -49,7 +49,9 @@ SPDX-License-Identifier: MIT
                            IsVisible="{Binding FailureText, Converter={x:Static StringConverters.IsNotNullOrEmpty}}" />
                 <TextBlock Classes="error" Margin="0" Text="{Binding AnswerText}" TextWrapping="Wrap"
                            IsVisible="{Binding AnswerText, Converter={x:Static StringConverters.IsNotNullOrEmpty}}" />
-                <WrapPanel Margin="0,6,0,0" IsVisible="{Binding ShowsButtons}">
+                <!-- The buttons keep their places while the question below them shows, so that the second tap of a
+                     double tap on Cancel meets Cancel again and never the question's answer. -->
+                <WrapPanel Margin="0,6,0,0">
                   <Button Classes="touch" Content="Pause" Command="{Binding PauseCommand}" IsVisible="{Binding CanPause}" />
                   <Button Classes="touch" Content="Resume" Command="{Binding ResumeCommand}" IsVisible="{Binding CanResume}" />
                   <Button Classes="touch" Content="Download next" Command="{Binding MoveToFrontCommand}" IsVisible="{Binding CanMoveToFront}" />

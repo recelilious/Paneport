@@ -302,6 +302,20 @@ If an explicit patent grant becomes necessary, our own code can move to `MIT OR 
 - DXVK's license: <https://github.com/doitsujin/dxvk/blob/736e80bedeb48a74c882fef0f96745eacd694b4e/LICENSE>
 - The Free Software Foundation on Apache-2.0: <https://www.gnu.org/licenses/license-list.html#apache2>
 
+## Proposed changes for 1.13
+
+**Not yet accepted.** Version 1.12 above stays binding until recelilious approves these changes. They go with C-0011 1.8, whose `publish` job takes over the assets of the `release` job as an artifact of the run.
+
+Section 6 would gain this row, after actions/upload-artifact:
+
+| Component | Purpose | License | Category |
+|---|---|---|---|
+| actions/download-artifact | GitHub Action that downloads what an earlier job of the same run uploaded, such as the release's assets for the job that creates the draft | MIT | Tool |
+
+and its sources would gain:
+
+- actions/download-artifact license: <https://github.com/actions/download-artifact/blob/HEAD/LICENSE>
+
 ## Change log
 
 | Version | Date | Notes |

@@ -107,6 +107,8 @@ jobs:
             echo "::error title=Release::The checkout is at $head, but $TAG names $COMMIT."
             exit 1
           fi
+          # The source archiver checks itself here, before it gates the run.
+          dotnet run tools/ArchiveSources.cs -- --self-test
           dotnet run tools/ArchiveSources.cs -- --check-forks --mode "$MODE" --tag "$TAG"
           echo "commit=${COMMIT:0:12}" >> "$GITHUB_ENV"
 
@@ -124,13 +126,13 @@ jobs:
         id: toolchain
         run: eng/mac/bootstrap.sh --ios --forks
 
-      # The tools check themselves on this runner before the job uses them (M9.1 verification).
-      - name: Self-test the notices generator, the source archivers, the bundle check and the package scan
+      # The tools check themselves on this runner before the job uses them (M9.1 verification);
+      # tools/ArchiveSources.cs did so in the check of the tagged commit.
+      - name: Self-test the notices generator, the source archive script, the bundle check and the package scan
         if: ${{ !cancelled() && steps.tag.outcome == 'success' }}
         run: |
           status=0
           dotnet run tools/GenerateNotices.cs -- --self-test || status=1
-          dotnet run tools/ArchiveSources.cs -- --self-test || status=1
           eng/mac/make-source-archives.sh --self-test || status=1
           dotnet run tools/CheckBundle.cs -- --self-test || status=1
           dotnet run tools/ScanPackage.cs -- --self-test || status=1

@@ -219,22 +219,22 @@ The page of a Steam title shows its launch state where a local title has its Pla
 | Direct | "Starts directly." | Play |
 | Dock | "Needs the Dock path, which this version does not have yet.", and the decision's reasons | None |
 | Not classified | "Not classified yet.", and the reasons other than "not classified" itself, such as a folder that could not be read or a device entry from another version | Check again, which calls `ClassifyAsync` |
-| A scan of the title waits or runs (any of the three above) | "Checking the game's files.", and no reasons, because the scan may change them | Play or Check again stay where they are, disabled |
+| A scan of the title waits or runs, a scan newer than the entries the page read has ended, or the page was shown again and reads its entries (any of the three above) | "Checking the game's files.", and no reasons, because the scan may change them | Play or Check again stay where they are, disabled |
 | The entries could not be read | "The game's classification on this device could not be read." No decision from older entries is kept | Check again, which scans and reads the entries again |
 | Update pending | Nothing in this place: M7.1's line "An update is needed before this game can start." and its Update button speak | None |
 | Not installed | Nothing in this place: the install controls of M7.1 speak | None |
 
 Each reason is its own item in a list. The "Launch path" row of the facts follows the decision (Direct, Dock, Not classified yet) and is hidden for a title that is not installed or waits for an update.
 
-**What the head offers.** `SteamLibraryServices` carries the classifier as `ISteamClassification` and the game services; the iOS head sets both, and a failure to make the classifier leaves both Steam parts out and the app running. The desktop sets neither: a title that is not classified, or one that a reviewed entry makes Direct, adds "This version of Paneport does not classify Steam games, so it does not start them." and shows no button. A head that classifies but starts no games adds "This version of Paneport does not start games." to a Direct title. Without a compatibility database the page keeps M7.1's line that this version cannot start Steam games.
+**What the head offers.** `SteamLibraryServices` carries the classifier as `ISteamClassification` and the game services; the iOS head sets both. A failure to make the classifier leaves both Steam parts out and the app running, and sets `ClassificationFailed`, so that the page says "Paneport could not start its check of Steam games, so it does not start them. Close Paneport and open it again." in place of the desktop's line. The desktop sets neither: a title that is not classified, or one that a reviewed entry makes Direct, adds "This version of Paneport does not classify Steam games, so it does not start them." and shows no button. A head that classifies but starts no games adds "This version of Paneport does not start games." to a Direct title. Without a compatibility database the page keeps M7.1's line that this version cannot start Steam games.
 
 **The launch flow on the page.**
 - Play is enabled while no scan of the title runs and the launch flow is free. It calls `GameSessionController.LaunchAsync` with the title's ID.
-- While the flow works on this title (Checking to Stopping), the page shows the flow's message, and Remove and Update are not offered: a launch needs the files. An open removal question closes.
-- After the flow ends with a refusal, a failure or a wait for JIT, its message shows only while the decision is the one that Play was tapped under. Lines of a refusal that the page already lists are left out. "Set up JIT" shows in that case when the page can open the JIT setup page, which it can from the Library and from Downloads.
+- While the flow works on this title (Checking to Stopping), the flow's message is the headline in place of the decision's, and Remove and Update are neither offered nor carried out: a launch needs the files. An open removal question closes.
+- After the flow ends, its outcome shows only while the decision is the one that Play was tapped under; once the decision changes, that outcome never shows again. A refusal or failure puts "The game did not start." as the headline and the flow's lines beneath it, without lines that the page already lists as reasons. A wait for JIT puts the flow's message as the headline, and "Set up JIT" shows when the page can open the JIT setup page, which it can from the Library and from Downloads.
 - For a Direct title the page also says that a game already ran in this run, or that the runtime is unavailable.
 
-**Check again** clears the page's last error first, says "The game's files were not found." when the scan finds no install, and is cancelled when the page is left.
+**Check again** clears only an answer of an earlier check, not one of a removal or an install, says "The game's files were not found." when the scan finds no install, and is cancelled when the page is left.
 
 The texts are English, as on M7.1's pages. A headless UI test shows that a Dock title has no Play button.
 

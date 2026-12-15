@@ -351,8 +351,9 @@ public sealed class SteamTitleClassifier : ISteamClassification, IDisposable
         IDisposable active;
         lock (_lock)
         {
-            // Counted as active before it leaves the queue, so that IsScanning has no gap.
-            active = Begin(appId);
+            // Counted as active before it leaves the queue, so that IsScanning has no gap. The title is
+            // still queued here, so nothing turns scanning and no event is raised under the lock.
+            active = CountLocked(appId);
             force = _pending.Remove(appId, out var forced) && forced;
         }
 
@@ -397,10 +398,11 @@ public sealed class SteamTitleClassifier : ISteamClassification, IDisposable
     private Activity Begin(uint appId)
     {
         bool started;
+        Activity activity;
         lock (_lock)
         {
             started = !_active.ContainsKey(appId) && !_pending.ContainsKey(appId);
-            _active[appId] = _active.GetValueOrDefault(appId) + 1;
+            activity = CountLocked(appId);
         }
 
         if (started)
@@ -408,6 +410,13 @@ public sealed class SteamTitleClassifier : ISteamClassification, IDisposable
             RaiseScanningChanged(appId);
         }
 
+        return activity;
+    }
+
+    // Counts a scan of the title; the caller holds the lock and raises any event after it.
+    private Activity CountLocked(uint appId)
+    {
+        _active[appId] = _active.GetValueOrDefault(appId) + 1;
         return new Activity(this, appId);
     }
 

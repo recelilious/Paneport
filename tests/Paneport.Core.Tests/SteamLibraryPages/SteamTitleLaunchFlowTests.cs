@@ -95,6 +95,219 @@ public sealed class SteamTitleLaunchFlowTests : IDisposable
         _games.Dispatcher.RunPending();
     }
 
+    // Holds every read of the device layer until released: the store's gate stays taken by a change that waits.
+    private ReadHold HoldReads()
+    {
+        var entered = new ManualResetEventSlim();
+        var release = new ManualResetEventSlim();
+        var task = Task.Run(() => Files.Database.Device.UpdateAsync(
+            TitleId.Steam(Id),
+            _ =>
+            {
+                entered.Set();
+                release.Wait(TimeSpan.FromSeconds(30));
+                return null;
+            },
+            CancellationToken.None));
+        Assert.True(entered.Wait(TimeSpan.FromSeconds(10)));
+        return new ReadHold(release, task);
+    }
+
+    private sealed class ReadHold(ManualResetEventSlim release, Task task)
+    {
+        public async Task ReleaseAsync()
+        {
+            release.Set();
+            await task;
+        }
+    }
+
+    [Fact]
+    public async Task ANewerScanWithNoClassifiedEventYetShowsCheckingWithPlayDisabledUntilTheReloadGivesDock()
+    {
+        await Files.DirectAsync(Id);
+        var page = await OpenAsync(Installed);
+        Assert.True(page.CanLaunch);
+
+        await Files.DockAsync(Id);
+        _classification.SetLatest(Id, CleanScan());
+        _classification.SetScanning(Id, false);
+        _fixture.Dispatcher.RunPending();
+
+        Assert.Equal(SteamTitleDetailsViewModel.Checking, page.LaunchText);
+        Assert.True(page.ShowsPlay);
+        Assert.False(page.CanLaunch);
+        Assert.Empty(Lines(page));
+
+        _classification.RaiseOffThread(Id);
+        await RunUntilAsync(() => page.LaunchText == SteamTitleDetailsViewModel.NeedsDock && !page.ShowsPlay && !page.CanLaunch);
+
+        Assert.NotEmpty(Lines(page));
+    }
+
+    [Fact]
+    public async Task AForgottenScanDoesNotLeaveThePageChecking()
+    {
+        await Files.DirectAsync(Id);
+        _classification.SetLatest(Id, CleanScan());
+        var page = await OpenAsync(Installed);
+        Assert.True(page.CanLaunch);
+
+        _classification.SetLatest(Id, null);
+        _fixture.Publish(SteamSamples.State([Installed with { Size = 1 }]));
+
+        Assert.Equal(SteamTitleDetailsViewModel.StartsDirectly, page.LaunchText);
+        Assert.True(page.CanLaunch);
+    }
+
+    [Fact]
+    public async Task AShownAgainPageChecksUntilItsEntriesAreReadAgain()
+    {
+        await Files.DirectAsync(Id);
+        var page = await OpenAsync(Installed);
+        page.NotifyHidden();
+        var hold = HoldReads();
+
+        page.NotifyShown();
+
+        Assert.Equal(SteamTitleDetailsViewModel.Checking, page.LaunchText);
+        Assert.True(page.ShowsPlay);
+        Assert.False(page.CanLaunch);
+        Assert.Empty(Lines(page));
+
+        await hold.ReleaseAsync();
+        await RunUntilAsync(() => page.LaunchText == SteamTitleDetailsViewModel.StartsDirectly && page.CanLaunch);
+    }
+
+    [Fact]
+    public async Task ARefusalDoesNotComeBackWhenTheVerdictGoesDirectDockDirectWhileTheFlowStaysRefused()
+    {
+        await Files.DirectAsync(Id);
+        await _games.PrepareAsync(Id, new SteamLaunchDecision(SteamLaunchVerdict.NotInstalled, [SteamLaunchReason.NotInstalled]));
+        var page = await OpenAsync(Installed);
+        await page.LaunchCommand.ExecuteAsync(null);
+        Assert.Equal(SteamTitleDetailsViewModel.NotStarted, page.LaunchText);
+
+        await Files.DockAsync(Id);
+        _classification.RaiseOffThread(Id);
+        await RunUntilAsync(() => page.Decision!.Verdict == SteamLaunchVerdict.Dock && !page.CanLaunch && page.LaunchText == SteamTitleDetailsViewModel.NeedsDock);
+        await Files.DirectAsync(Id);
+        _classification.RaiseOffThread(Id);
+        await RunUntilAsync(() => page.Decision!.Verdict == SteamLaunchVerdict.Direct && page.CanLaunch);
+
+        Assert.Equal(GameLaunchPhase.Refused, _games.Controller.Phase);
+        Assert.Equal(SteamTitleDetailsViewModel.StartsDirectly, page.LaunchText);
+        Assert.Equal(string.Empty, page.LaunchStatus);
+    }
+
+    [Fact]
+    public async Task CheckAgainEndsWithItsButtonsRightWhenTheFinalReadFails()
+    {
+        var page = await OpenAsync(Installed);
+        _classification.SetLatest(Id, CleanScan());
+        _classification.OnClassify = _ =>
+        {
+            Directory.CreateDirectory(BundledFile);
+            return Task.CompletedTask;
+        };
+
+        await page.CheckAgainCommand.ExecuteAsync(null);
+
+        Assert.False(page.IsChecking);
+        Assert.Equal(SteamTitleDetailsViewModel.ClassificationUnreadable, page.LaunchText);
+        Assert.True(page.ShowsCheckAgain);
+        Assert.True(page.CanCheckAgain);
+        Assert.False(page.CanLaunch);
+    }
+
+    [Fact]
+    public async Task WhileTheTitleLaunchesTheRemovalIsNotAskedForAndRemoveDoesNothing()
+    {
+        await Files.DirectAsync(Id);
+        var page = await OpenAsync(Installed);
+        var (running, gate) = await HoldPreparingAsync(page);
+
+        page.AskRemovalCommand.Execute(null);
+
+        Assert.False(page.ConfirmsRemoval);
+        await page.RemoveCommand.ExecuteAsync(null);
+        Assert.DoesNotContain(_fixture.Library.Calls, call => call.StartsWith("remove", StringComparison.Ordinal));
+
+        gate.SetResult();
+        await running;
+    }
+
+    [Fact]
+    public async Task LaunchDoesNothingOnADockPageEvenWhenTheFlowWouldPrepareADirectLaunch()
+    {
+        await Files.DockAsync(Id);
+        var page = await OpenAsync(Installed);
+        Assert.NotNull(_games.Source.Preparation);
+
+        await page.LaunchCommand.ExecuteAsync(null);
+
+        Assert.Equal(0, _games.Source.Prepares);
+        Assert.Equal(GameLaunchPhase.Idle, _games.Controller.Phase);
+    }
+
+    [Fact]
+    public async Task LaunchDoesNothingOnAFailedScanPageEvenWhenTheFlowWouldPrepareADirectLaunch()
+    {
+        await Files.DirectAsync(Id);
+        _classification.SetLatest(Id, FailedScan());
+        var page = await OpenAsync(Installed);
+
+        await page.LaunchCommand.ExecuteAsync(null);
+
+        Assert.Equal(0, _games.Source.Prepares);
+        Assert.Equal(GameLaunchPhase.Idle, _games.Controller.Phase);
+    }
+
+    [Fact]
+    public async Task AHeadWhoseClassifierFailedToStartSaysSoInsteadOfSayingItDoesNotClassify()
+    {
+        var services = new SteamLibraryServices(_fixture.Library, _fixture.Dispatcher, Files.Database, _fixture.Time)
+        {
+            ClassificationFailed = true,
+        };
+        _fixture.Library.Publish(SteamSamples.State([Installed]));
+        var notClassified = await _fixture.ShowAsync(new SteamTitleDetailsViewModel(Id, "Lantern Test App", services, _fixture.Fakes.Log));
+
+        Assert.Equal([SteamTitleDetailsViewModel.ClassifierFailed], Lines(notClassified));
+
+        await Files.DirectAsync(Id);
+        var direct = await _fixture.ShowAsync(new SteamTitleDetailsViewModel(Id, "Lantern Test App", services, _fixture.Fakes.Log));
+
+        Assert.Equal([SteamTitleDetailsViewModel.ClassifierFailed], Lines(direct));
+        Assert.False(direct.ShowsPlay);
+        Assert.False(direct.ShowsCheckAgain);
+    }
+
+    [Fact]
+    public async Task ARemovalsErrorAnswerSurvivesCheckAgainAndTheChecksOwnAnswerGoesWithTheNextCheck()
+    {
+        var page = await OpenAsync(Installed);
+        _fixture.Library.RemoveFailure = new IOException("private");
+        page.AskRemovalCommand.Execute(null);
+        await page.RemoveCommand.ExecuteAsync(null);
+        var removal = page.AnswerText;
+        Assert.NotEqual(string.Empty, removal);
+
+        _classification.SetLatest(Id, CleanScan());
+        await page.CheckAgainCommand.ExecuteAsync(null);
+
+        Assert.Equal(removal, page.AnswerText);
+
+        _classification.SetLatest(Id, null);
+        await page.CheckAgainCommand.ExecuteAsync(null);
+        Assert.Equal(SteamTitleDetailsViewModel.FilesNotFound, page.AnswerText);
+
+        _classification.SetLatest(Id, CleanScan());
+        await page.CheckAgainCommand.ExecuteAsync(null);
+
+        Assert.Equal(string.Empty, page.AnswerText);
+    }
+
     [Fact]
     public async Task ADirectEntryWithAFailedScanIsNotClassifiedSaysSoAndHasNoPlay()
     {
@@ -268,7 +481,8 @@ public sealed class SteamTitleLaunchFlowTests : IDisposable
         Assert.True(page.ShowsPlay);
         Assert.False(page.CanLaunch);
         Assert.False(page.LaunchCommand.CanExecute(null));
-        Assert.Equal("Preparing the Windows files.", page.LaunchStatus);
+        Assert.Equal("Preparing the Windows files.", page.LaunchText);
+        Assert.Equal(string.Empty, page.LaunchStatus);
 
         gate.SetResult();
         await running;
@@ -280,7 +494,7 @@ public sealed class SteamTitleLaunchFlowTests : IDisposable
         EndGame();
 
         Assert.Equal(GameLaunchPhase.Ended, _games.Controller.Phase);
-        Assert.Equal("The game ended with exit code 3.", page.LaunchStatus);
+        Assert.Equal("The game ended with exit code 3.", page.LaunchText);
         Assert.False(page.CanLaunch);
     }
 
@@ -369,7 +583,8 @@ public sealed class SteamTitleLaunchFlowTests : IDisposable
 
         Assert.Equal(GameLaunchPhase.NeedsJit, _games.Controller.Phase);
         Assert.True(page.NeedsJit);
-        Assert.Equal("Enable JIT, then start the game again.", page.LaunchStatus);
+        Assert.Equal("Enable JIT, then start the game again.", page.LaunchText);
+        Assert.Equal(string.Empty, page.LaunchStatus);
         Assert.True(page.CanLaunch);
 
         await page.OpenJitSetupCommand.ExecuteAsync(null);
@@ -387,7 +602,7 @@ public sealed class SteamTitleLaunchFlowTests : IDisposable
 
         Assert.Equal(GameLaunchPhase.NeedsJit, _games.Controller.Phase);
         Assert.False(withoutNavigator.NeedsJit);
-        Assert.Equal("Enable JIT, then start the game again.", withoutNavigator.LaunchStatus);
+        Assert.Equal("Enable JIT, then start the game again.", withoutNavigator.LaunchText);
         withoutNavigator.NotifyHidden();
 
         var withoutPage = await OpenAsync(Installed, _fixture.Navigator, null);
@@ -414,12 +629,11 @@ public sealed class SteamTitleLaunchFlowTests : IDisposable
         Assert.Equal(
             string.Join(
                 Environment.NewLine,
-                SteamTitleDetailsViewModel.NotStarted,
                 SteamLaunchDecision.TextOf(SteamLaunchReason.SteamApiFound),
                 SteamLaunchDecision.TextOf(SteamLaunchReason.CegUnknown)),
             page.LaunchStatus);
         Assert.DoesNotContain(SteamLaunchDecision.TextOf(SteamLaunchReason.NeedsDockPath), page.LaunchStatus, StringComparison.Ordinal);
-        Assert.Equal(SteamTitleDetailsViewModel.NotStarted, page.LaunchStatus.Split(Environment.NewLine)[0]);
+        Assert.Equal(SteamTitleDetailsViewModel.NotStarted, page.LaunchText);
         Assert.False(page.NeedsJit);
     }
 
@@ -430,15 +644,15 @@ public sealed class SteamTitleLaunchFlowTests : IDisposable
         await _games.PrepareAsync(Id, new SteamLaunchDecision(SteamLaunchVerdict.NotInstalled, [SteamLaunchReason.NotInstalled]));
         var page = await OpenAsync(Installed);
         await page.LaunchCommand.ExecuteAsync(null);
-        Assert.Equal(
-            string.Join(Environment.NewLine, SteamTitleDetailsViewModel.NotStarted, SteamLaunchDecision.TextOf(SteamLaunchReason.NotInstalled)),
-            page.LaunchStatus);
+        Assert.Equal(SteamTitleDetailsViewModel.NotStarted, page.LaunchText);
+        Assert.Equal(SteamLaunchDecision.TextOf(SteamLaunchReason.NotInstalled), page.LaunchStatus);
 
         await Files.DockAsync(Id);
         _classification.RaiseOffThread(Id);
         await RunUntilAsync(() => page.Decision!.Verdict == SteamLaunchVerdict.Dock && page.LaunchStatus.Length == 0);
 
         Assert.Equal(string.Empty, page.LaunchStatus);
+        Assert.NotEqual(SteamTitleDetailsViewModel.NotStarted, page.LaunchText);
         Assert.False(page.NeedsJit);
     }
 
@@ -504,9 +718,12 @@ public sealed class SteamTitleLaunchFlowTests : IDisposable
         page.NotifyHidden();
 
         await Files.DockAsync(Id);
+        var hold = HoldReads();
         page.NotifyShown();
 
-        Assert.Equal(SteamTitleDetailsViewModel.NotClassifiedYet, page.LaunchText);
+        // Until the entries are read again, the page says that it checks.
+        Assert.Equal(SteamTitleDetailsViewModel.Checking, page.LaunchText);
+        await hold.ReleaseAsync();
         await RunUntilAsync(() => page.LaunchText == SteamTitleDetailsViewModel.NeedsDock && !page.CanCheckAgain);
     }
 

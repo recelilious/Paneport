@@ -45,6 +45,9 @@ public sealed partial class SteamTitleDetailsViewModel : PageViewModel
     /// <summary>What the page adds where the head classifies no Steam titles, such as the desktop's.</summary>
     public const string DoesNotClassify = "This version of Paneport does not classify Steam games, so it does not start them.";
 
+    /// <summary>What the page adds where the head meant to classify Steam titles but could not start its classifier.</summary>
+    public const string ClassifierFailed = "Paneport could not start its check of Steam games, so it does not start them. Close Paneport and open it again.";
+
     /// <summary>What the page adds where the head classifies Steam titles but starts no games.</summary>
     public const string StartsNoGames = "This version of Paneport does not start games.";
 
@@ -77,6 +80,9 @@ public sealed partial class SteamTitleDetailsViewModel : PageViewModel
     private SteamDownload? _download;
     private CompatTitle? _compat;
     private bool _compatFailed;
+    private SteamScan? _compatScan;
+    private bool _stale;
+    private string? _checkAnswer;
     private int _readGeneration;
     private bool _installed;
     private bool _updatePending;
@@ -321,9 +327,10 @@ public sealed partial class SteamTitleDetailsViewModel : PageViewModel
             games.Controller.PropertyChanged += OnControllerChanged;
         }
 
+        // A scan may have ended while the page was hidden: until the entries are read again, the page
+        // shows no decision that a newer scan may have changed.
+        _stale = _steam.Compat is not null;
         Refresh();
-
-        // A scan may have ended while the page was hidden, so the entries are read again.
         _ = ReloadCompatAsync();
     }
 
@@ -359,6 +366,8 @@ public sealed partial class SteamTitleDetailsViewModel : PageViewModel
         catch (Exception exception)
         {
             Log.Write(LogLevel.Warning, nameof(SteamTitleDetailsViewModel), $"Reading the classification failed with {exception.GetType().Name}.");
+            _stale = false;
+            ShowLaunch();
         }
     }
 
@@ -372,6 +381,10 @@ public sealed partial class SteamTitleDetailsViewModel : PageViewModel
         }
 
         var generation = ++_readGeneration;
+
+        // The classifier stores a scan's entry before it records the scan, so entries read after this
+        // point are at least as new as this scan.
+        var seen = _steam.Classification?.LatestOf(_appId);
         try
         {
             var title = await compat.LoadAsync(TitleId.Steam(_appId), cancellationToken);
@@ -381,6 +394,8 @@ public sealed partial class SteamTitleDetailsViewModel : PageViewModel
             }
 
             _compat = title;
+            _compatScan = seen;
+            _stale = false;
             _compatFailed = false;
             ShowRating(title);
         }
@@ -396,6 +411,8 @@ public sealed partial class SteamTitleDetailsViewModel : PageViewModel
             Log.Write(LogLevel.Warning, nameof(SteamTitleDetailsViewModel), $"Reading the rating failed with {exception.GetType().Name}.");
             HasRating = false;
             _compat = null;
+            _compatScan = seen;
+            _stale = false;
             _compatFailed = true;
         }
 
@@ -424,7 +441,13 @@ public sealed partial class SteamTitleDetailsViewModel : PageViewModel
             return;
         }
 
-        AnswerText = string.Empty;
+        // Only an answer of an earlier check goes; one of a removal or an install stays.
+        if (_checkAnswer is not null && AnswerText == _checkAnswer)
+        {
+            AnswerText = string.Empty;
+        }
+
+        _checkAnswer = null;
         using var check = new CancellationTokenSource();
         _cancelCheck = check.Cancel;
         var token = check.Token;
@@ -435,6 +458,7 @@ public sealed partial class SteamTitleDetailsViewModel : PageViewModel
             if (await classification.ClassifyAsync(_appId, token) is null && !token.IsCancellationRequested)
             {
                 AnswerText = FilesNotFound;
+                _checkAnswer = AnswerText;
             }
         }
         catch (OperationCanceledException) when (token.IsCancellationRequested)
@@ -444,6 +468,7 @@ public sealed partial class SteamTitleDetailsViewModel : PageViewModel
         catch (Exception exception)
         {
             Failed("Checking the files", exception);
+            _checkAnswer = AnswerText;
         }
         finally
         {
@@ -452,6 +477,9 @@ public sealed partial class SteamTitleDetailsViewModel : PageViewModel
         }
 
         await ReloadCompatAsync();
+
+        // A read that a newer one overtook shows nothing itself, and the check has ended either way.
+        ShowLaunch();
     }
 
     [RelayCommand]
@@ -473,7 +501,12 @@ public sealed partial class SteamTitleDetailsViewModel : PageViewModel
     {
         var classifies = _steam.Classification is not null;
         var starts = classifies && _steam.Games is not null;
-        var scanning = IsChecking || (_steam.Classification?.IsScanning(_appId) ?? false);
+        // A scan newer than the one the entries were read after counts as running until they are read
+        // again. A null latest scan is not compared: a removal forgets it without a Classified event.
+        var latest = _steam.Classification?.LatestOf(_appId);
+        var stale = _stale || (latest is not null && !ReferenceEquals(latest, _compatScan));
+        var scanning = IsChecking || stale || (_steam.Classification?.IsScanning(_appId) ?? false);
+        var noClassifier = _steam.ClassificationFailed ? ClassifierFailed : DoesNotClassify;
         var lines = new List<string>();
         var showsPlay = false;
         var showsCheckAgain = false;
@@ -497,7 +530,7 @@ public sealed partial class SteamTitleDetailsViewModel : PageViewModel
         }
         else
         {
-            var decision = SteamLaunchDecision.Decide(_installed, _updatePending, _compat, _steam.Classification?.LatestOf(_appId));
+            var decision = SteamLaunchDecision.Decide(_installed, _updatePending, _compat, latest);
             Decision = decision;
             ShowsLaunchPath = decision.Verdict is not (SteamLaunchVerdict.NotInstalled or SteamLaunchVerdict.UpdatePending);
             switch (decision.Verdict)
@@ -507,7 +540,7 @@ public sealed partial class SteamTitleDetailsViewModel : PageViewModel
                     showsPlay = starts;
                     if (!starts)
                     {
-                        lines.Add(classifies ? StartsNoGames : DoesNotClassify);
+                        lines.Add(classifies ? StartsNoGames : noClassifier);
                     }
 
                     break;
@@ -521,7 +554,7 @@ public sealed partial class SteamTitleDetailsViewModel : PageViewModel
                     lines.AddRange(TextsOf(decision, SteamLaunchReason.NotClassified));
                     if (!classifies)
                     {
-                        lines.Add(DoesNotClassify);
+                        lines.Add(noClassifier);
                     }
 
                     break;
@@ -565,6 +598,12 @@ public sealed partial class SteamTitleDetailsViewModel : PageViewModel
             return;
         }
 
+        // A decision that changed since the tap ends what the tap's outcome may show, for good.
+        if (_launchVerdict is { } tapped && tapped != Decision?.Verdict)
+        {
+            _launchVerdict = null;
+        }
+
         var controller = games.Controller;
         var ours = controller.Title == TitleId.Steam(_appId);
         var live = ours && controller.Phase is GameLaunchPhase.Checking or GameLaunchPhase.Preparing or GameLaunchPhase.Starting
@@ -576,19 +615,25 @@ public sealed partial class SteamTitleDetailsViewModel : PageViewModel
         NeedsJit = outcome && controller.Phase == GameLaunchPhase.NeedsJit && _navigator is not null && _jitSetup is not null;
         if (live)
         {
-            LaunchStatus = controller.Message;
+            // While the flow works on this title, its message is the headline.
+            LaunchText = controller.Message.Length > 0 ? controller.Message : LaunchText;
+            LaunchStatus = string.Empty;
+        }
+        else if (outcome && controller.Phase is GameLaunchPhase.Refused or GameLaunchPhase.Failed)
+        {
+            // A refused or failed launch heads the place; a refusal's lines that the page already
+            // lists as reasons are left out.
+            var repeated = new HashSet<string>(shown, StringComparer.Ordinal) { SteamLaunchDecision.TextOf(SteamLaunchReason.NeedsDockPath) };
+            LaunchText = NotStarted;
+            LaunchStatus = string.Join(
+                Environment.NewLine,
+                controller.Message.Split(Environment.NewLine).Where(line => line.Length > 0 && !repeated.Contains(line)));
         }
         else if (outcome)
         {
-            // A refusal names the decision's reasons, which the page already lists.
-            var repeated = new HashSet<string>(shown, StringComparer.Ordinal) { SteamLaunchDecision.TextOf(SteamLaunchReason.NeedsDockPath) };
-            var lines = controller.Message.Split(Environment.NewLine).Where(line => line.Length > 0 && !repeated.Contains(line));
-            if (controller.Phase is GameLaunchPhase.Refused or GameLaunchPhase.Failed)
-            {
-                lines = lines.Prepend(NotStarted);
-            }
-
-            LaunchStatus = string.Join(Environment.NewLine, lines);
+            // Waiting for JIT, or a session that ended: the flow's message is the headline.
+            LaunchText = controller.Message.Length > 0 ? controller.Message : LaunchText;
+            LaunchStatus = string.Empty;
         }
         else if (ShowsPlay && controller.Unavailable is { } unavailable)
         {
@@ -670,7 +715,7 @@ public sealed partial class SteamTitleDetailsViewModel : PageViewModel
     private void KeepDownload() => ConfirmsCancel = false;
 
     [RelayCommand]
-    private void AskRemoval() => ConfirmsRemoval = true;
+    private void AskRemoval() => ConfirmsRemoval = CanRemove;
 
     [RelayCommand]
     private void KeepTitle() => ConfirmsRemoval = false;
@@ -678,7 +723,7 @@ public sealed partial class SteamTitleDetailsViewModel : PageViewModel
     [RelayCommand]
     private async Task RemoveAsync()
     {
-        if (!ConfirmsRemoval)
+        if (!ConfirmsRemoval || !CanRemove)
         {
             return;
         }

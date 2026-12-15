@@ -97,9 +97,8 @@ public sealed class SteamTitleLaunchPageTests : IDisposable
         Assert.Equal(TitleId.Steam(Id), _games.Controller.Title);
         Assert.Equal(GameLaunchPhase.Refused, _games.Controller.Phase);
         var status = SteamPageKit.Named<TextBlock>(page, "LaunchStatus").Text!;
-        Assert.Equal(
-            string.Join(Environment.NewLine, SteamTitleDetailsViewModel.NotStarted, "This build of Paneport cannot start Steam games."),
-            status);
+        Assert.Equal("This build of Paneport cannot start Steam games.", status);
+        Assert.Contains(SteamTitleDetailsViewModel.NotStarted, ShellHarness.TextsIn(page));
         Assert.Empty(warnings.Entries);
     }
 

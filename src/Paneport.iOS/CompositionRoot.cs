@@ -52,9 +52,6 @@ internal static partial class CompositionRoot
     // The hold that keeps the downloads waiting while a game runs; it lives as long as the app.
     private static GameDownloadHold? s_gameHold;
 
-    // The classifier of Steam titles (stage M7.2); it follows the library as long as the app lives.
-    private static SteamTitleClassifier? s_classifier;
-
     public static AppComposition Compose()
     {
         ILog log = new ConsoleLog();
@@ -181,7 +178,6 @@ internal static partial class CompositionRoot
                 classifier = new SteamTitleClassifier(compat, installs, log);
                 steamLaunch = new SteamLaunchSource(steamTitles, classifier, compat, installs);
                 classifier.Follow(steamTitles);
-                s_classifier = classifier;
             }
             catch (Exception exception)
             {
@@ -212,6 +208,7 @@ internal static partial class CompositionRoot
                 ? new SteamLibraryServices(steamLibrary, new AvaloniaUiDispatcher(), compat, TimeProvider.System)
                 {
                     Classification = classifier,
+                    ClassificationFailed = classifier is null,
                     Games = games,
                 }
                 : null,

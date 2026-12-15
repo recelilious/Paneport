@@ -51,6 +51,12 @@ public sealed class SteamLibraryServices
     public ISteamClassification? Classification { get; init; }
 
     /// <summary>
+    /// Gets whether the head meant to classify Steam titles but could not make its classifier, so
+    /// that a title's page says so instead of saying that this version does not classify them.
+    /// </summary>
+    public bool ClassificationFailed { get; init; }
+
+    /// <summary>
     /// Gets the launch flow and what goes with it, or null in a head that starts no games. A Steam
     /// title starts only where both this and <see cref="Classification"/> are set.
     /// </summary>

@@ -18,6 +18,7 @@ namespace Paneport.Core.Tests.Launch;
 public sealed class SteamTitleClassifierTests : IDisposable
 {
     private const uint AppId = 4_100_000_730;
+    private const uint OtherAppId = AppId + 1;
     private const string BundledSlug = "copper-orchard-steam";
 
     private readonly TemporaryFolder _root = new();
@@ -90,16 +91,41 @@ public sealed class SteamTitleClassifierTests : IDisposable
     }
 
     [Fact]
-    public async Task SteamApiFileAndAppIdFileAreWritten()
+    public async Task ASteamApiFileAndAnAppIdFileAreBothStoredAndSurviveAReload()
     {
-        var builder = Install("steam-api-file");
+        var builder = Install("app-id");
+        builder.AddFile("steam_api64.dll", new SyntheticImage { IsDll = true }.Build());
         await builder.SaveManifestAsync();
         WriteBundled(cegNo: true);
         await Classifier(builder).ClassifyAsync(AppId, Token);
 
         var entry = await DeviceEntryAsync();
         Assert.True(entry!.Drm!.SteamApi);
-        Assert.False(entry.Drm.SteamAppIdFile);
+        Assert.True(entry.Drm.SteamAppIdFile);
+
+        var reloaded = await new CompatDatabase(new BundledSnapshot(BundledFolder), DeviceStore()).LoadAsync(Id, Token);
+        Assert.True(reloaded.Device.Entry!.Drm!.SteamApi);
+        Assert.True(reloaded.Device.Entry.Drm.SteamAppIdFile);
+        Assert.True(reloaded.Effective.Drm!.SteamApi);
+        Assert.True(reloaded.Effective.Drm.SteamAppIdFile);
+    }
+
+    [Fact]
+    public async Task TheCostOfAScanIsLoggedWithCountsAndNoPath()
+    {
+        var builder = Install("clean");
+        await builder.SaveManifestAsync();
+
+        await Classifier(builder).ClassifyAsync(AppId, Token);
+
+        var line = Assert.Single(_log.Lines, line => line.Message.StartsWith("Classified a Steam title in ", StringComparison.Ordinal));
+        Assert.Contains(" files, ", line.Message, StringComparison.Ordinal);
+        Assert.Contains(" bytes read: ", line.Message, StringComparison.Ordinal);
+        Assert.All(_log.Lines, each =>
+        {
+            Assert.DoesNotContain(builder.InstallFolder, each.Message, StringComparison.OrdinalIgnoreCase);
+            Assert.DoesNotContain(_root.Path, each.Message, StringComparison.OrdinalIgnoreCase);
+        });
     }
 
     [Fact]
@@ -129,20 +155,45 @@ public sealed class SteamTitleClassifierTests : IDisposable
     }
 
     [Fact]
-    public async Task ARejectedDeviceFileIsReplacedByAValidEntry()
+    public async Task ARejectedDeviceFileStaysAsItIsAndTheScanSaysSo()
     {
         var builder = Install("clean");
         await builder.SaveManifestAsync();
         WriteBundled(cegNo: true);
         Directory.CreateDirectory(DeviceFolder);
         await File.WriteAllTextAsync(DeviceFileOf(), "{ this is not json", Token);
+        var before = await File.ReadAllBytesAsync(DeviceFileOf(), Token);
         var classifier = Classifier(builder);
 
-        await classifier.ClassifyAsync(AppId, Token);
+        var scan = await classifier.ClassifyAsync(AppId, Token);
 
-        var loaded = await DeviceStore().LoadAsync(Id, Token);
-        Assert.Equal(TitleEntryStatus.Loaded, loaded.Status);
-        Assert.False(loaded.Entry!.Drm!.SteamApi);
+        Assert.Equal(before, await File.ReadAllBytesAsync(DeviceFileOf(), Token));
+        Assert.Equal(TitleEntryStatus.Rejected, (await DeviceStore().LoadAsync(Id, Token)).Status);
+        Assert.True(scan!.DeviceEntryRejected);
+        Assert.NotNull(scan.Result);
+        Assert.False(scan.Failed);
+        Assert.Same(scan, classifier.LatestOf(AppId));
+
+        var title = await new CompatDatabase(new BundledSnapshot(BundledFolder), DeviceStore()).LoadAsync(Id, Token);
+        var decision = SteamLaunchDecision.Decide(installed: true, updatePending: false, title, scan);
+        Assert.Equal(SteamLaunchVerdict.NotClassified, decision.Verdict);
+        Assert.Equal([SteamLaunchReason.DeviceEntryRejected], decision.Reasons);
+    }
+
+    [Fact]
+    public async Task AThrowingHandlerOfClassifiedIsLoggedAndTheScanStillReturns()
+    {
+        var builder = Install("clean");
+        await builder.SaveManifestAsync();
+        var classifier = Classifier(builder);
+        classifier.Classified += (_, _) => throw new InvalidOperationException("A handler failed.");
+
+        var scan = await classifier.ClassifyAsync(AppId, Token);
+
+        Assert.False(scan!.Failed);
+        Assert.Contains(
+            _log.Lines,
+            line => line.Message.StartsWith("A handler of a classification failed", StringComparison.Ordinal));
     }
 
     [Fact]
@@ -333,7 +384,7 @@ public sealed class SteamTitleClassifierTests : IDisposable
 
         Assert.Equal(before, Snapshot(builder.InstallFolder));
         Assert.False(File.Exists(Path.Combine(builder.InstallFolder, "steam_appid.txt")));
-        Assert.Empty(Directory.EnumerateFiles(builder.InstallFolder, "steam_appid.txt", SearchOption.AllDirectories));
+        Assert.Empty(FilesOf.Matching(builder.InstallFolder, "steam_appid.txt"));
     }
 
     [Fact]
@@ -369,6 +420,248 @@ public sealed class SteamTitleClassifierTests : IDisposable
             Assert.DoesNotContain(builder.InstallFolder, line.Message, StringComparison.OrdinalIgnoreCase);
             Assert.DoesNotContain(_root.Path, line.Message, StringComparison.OrdinalIgnoreCase);
         });
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task ACancellationInsideAScanStoresNothingAndPlansNoRetry(bool ensure)
+    {
+        var builder = Install("clean");
+        await builder.SaveManifestAsync();
+        WriteBundled(cegNo: true);
+        using var cancel = new CancellationTokenSource();
+        var installs = new ScriptedInstalls
+        {
+            Before = (_, _) =>
+            {
+                cancel.Cancel();
+                return Task.CompletedTask;
+            },
+        };
+        installs.Set(new SteamInstall(AppId, builder.InstallFolder, "build 1"));
+        var clock = new ManualClock();
+        var classifier = Classifier(installs, clock);
+
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(
+            () => ensure ? classifier.EnsureCurrentAsync(AppId, cancel.Token) : classifier.ClassifyAsync(AppId, cancel.Token));
+
+        Assert.Equal(1, installs.FindsOf(AppId));
+        Assert.Null(classifier.LatestOf(AppId));
+        Assert.False(File.Exists(DeviceFileOf()));
+        Assert.Equal(0, _scans);
+        Assert.Equal(0, clock.TimerCount);
+    }
+
+    [Fact]
+    public async Task TwoReadyChangesOfATitleWhileAnotherScanRunsEndInOneScan()
+    {
+        var builder = Install("clean");
+        await builder.SaveManifestAsync();
+        var held = await HoldOtherTitleAsync(builder);
+
+        held.Publish(FakeSteamLibrary.Title(AppId, InstallState.Downloading(0.5), installed: false));
+        held.Publish(FakeSteamLibrary.Title(AppId, InstallState.Installed, installed: true));
+        held.Publish(FakeSteamLibrary.Title(AppId, InstallState.UpdatePending, installed: true, updatePending: true));
+        held.Publish(FakeSteamLibrary.Title(AppId, InstallState.Installed, installed: true));
+        held.Release.SetResult();
+        await held.Classifier.WhenIdleAsync();
+
+        Assert.Equal(1, held.Installs.FindsOf(AppId));
+        Assert.Equal(1, held.Installs.FindsOf(OtherAppId));
+    }
+
+    [Fact]
+    public async Task AClassifiedTitleThatWaitsBehindASlowScanIsSkippedWhenNothingChanged()
+    {
+        var builder = Install("clean");
+        await builder.SaveManifestAsync();
+        await StoreAsync(new TitleEntry
+        {
+            Id = new TitleEntryId { SteamAppId = AppId, Slug = $"steam-{AppId}" },
+            Drm = TestEntries.Clean,
+        });
+        var held = await HoldOtherTitleAsync(builder, FakeSteamLibrary.Title(AppId, InstallState.Installed, installed: true));
+
+        held.Release.SetResult();
+        await held.Classifier.WhenIdleAsync();
+
+        Assert.Equal(0, held.Installs.FindsOf(AppId));
+        Assert.Equal(1, held.Installs.FindsOf(OtherAppId));
+    }
+
+    [Fact]
+    public async Task AnUpdateCycleUpgradesAWaitingUnforcedRequestToARealScan()
+    {
+        var builder = Install("clean");
+        await builder.SaveManifestAsync();
+        await StoreAsync(new TitleEntry
+        {
+            Id = new TitleEntryId { SteamAppId = AppId, Slug = $"steam-{AppId}" },
+            Drm = TestEntries.Clean,
+        });
+        var held = await HoldOtherTitleAsync(builder, FakeSteamLibrary.Title(AppId, InstallState.Installed, installed: true));
+
+        held.Publish(FakeSteamLibrary.Title(AppId, InstallState.UpdatePending, installed: true, updatePending: true));
+        held.Publish(FakeSteamLibrary.Title(AppId, InstallState.Installed, installed: true));
+        held.Release.SetResult();
+        await held.Classifier.WhenIdleAsync();
+
+        Assert.Equal(1, held.Installs.FindsOf(AppId));
+        Assert.NotNull(held.Classifier.LatestOf(AppId));
+    }
+
+    [Fact]
+    public async Task AQueuedRunForATitleWhoseUpdateBecamePendingIsSkipped()
+    {
+        var builder = Install("clean");
+        await builder.SaveManifestAsync();
+        var held = await HoldOtherTitleAsync(builder, FakeSteamLibrary.Title(AppId, InstallState.Installed, installed: true));
+
+        held.Publish(FakeSteamLibrary.Title(AppId, InstallState.UpdatePending, installed: true, updatePending: true));
+        held.Release.SetResult();
+        await held.Classifier.WhenIdleAsync();
+
+        Assert.Equal(0, held.Installs.FindsOf(AppId));
+        Assert.Null(held.Classifier.LatestOf(AppId));
+        Assert.Equal(1, held.Installs.FindsOf(OtherAppId));
+    }
+
+    [Fact]
+    public async Task AQueuedRunForATitleThatIsNotInstalledAnyMoreIsSkipped()
+    {
+        var builder = Install("clean");
+        await builder.SaveManifestAsync();
+        var held = await HoldOtherTitleAsync(builder, FakeSteamLibrary.Title(AppId, InstallState.Installed, installed: true));
+
+        held.Publish(FakeSteamLibrary.Title(AppId, InstallState.Downloading(0.1), installed: false));
+        held.Release.SetResult();
+        await held.Classifier.WhenIdleAsync();
+
+        Assert.Equal(0, held.Installs.FindsOf(AppId));
+    }
+
+    [Fact]
+    public async Task AFailedScanIsTriedAgainAfterTheDelayUpToTheLimit()
+    {
+        var clock = new ManualClock();
+        var installs = new ScriptedInstalls();
+        installs.Set(new SteamInstall(AppId, _root.FileOf("not-there"), "build 1"));
+        var classifier = Classifier(installs, clock);
+
+        await classifier.ClassifyAsync(AppId, Token);
+
+        Assert.Equal(1, installs.FindsOf(AppId));
+        Assert.Equal(1, clock.TimerCount);
+        clock.Advance(SteamTitleClassifier.RetryDelay - TimeSpan.FromSeconds(1));
+        await classifier.WhenIdleAsync();
+        Assert.Equal(1, installs.FindsOf(AppId));
+
+        for (var retry = 1; retry <= SteamTitleClassifier.MaxRetries; retry++)
+        {
+            clock.Advance(retry == 1 ? TimeSpan.FromSeconds(1) : SteamTitleClassifier.RetryDelay);
+            await classifier.WhenIdleAsync();
+            Assert.Equal(1 + retry, installs.FindsOf(AppId));
+            Assert.Equal(retry < SteamTitleClassifier.MaxRetries ? 1 : 0, clock.TimerCount);
+        }
+
+        clock.Advance(TimeSpan.FromHours(1));
+        await classifier.WhenIdleAsync();
+        Assert.Equal(1 + SteamTitleClassifier.MaxRetries, installs.FindsOf(AppId));
+        Assert.True(classifier.LatestOf(AppId)!.Failed);
+    }
+
+    [Fact]
+    public async Task ARetrySucceedsOnceTheFolderExistsAndTheCountOfFailuresStartsAgain()
+    {
+        var clock = new ManualClock();
+        var installs = new ScriptedInstalls();
+        var late = _root.FileOf("late");
+        installs.Set(new SteamInstall(AppId, late, "build 1"));
+        var classifier = Classifier(installs, clock);
+        await classifier.ClassifyAsync(AppId, Token);
+        for (var failure = 2; failure <= SteamTitleClassifier.MaxRetries; failure++)
+        {
+            clock.Advance(SteamTitleClassifier.RetryDelay);
+            await classifier.WhenIdleAsync();
+        }
+
+        Assert.Equal(SteamTitleClassifier.MaxRetries, installs.FindsOf(AppId));
+        Assert.Equal(1, clock.TimerCount);
+        SyntheticFolder.Write(late, "clean");
+
+        clock.Advance(SteamTitleClassifier.RetryDelay);
+        await classifier.WhenIdleAsync();
+
+        Assert.Equal(SteamTitleClassifier.MaxRetries + 1, installs.FindsOf(AppId));
+        Assert.False(classifier.LatestOf(AppId)!.Failed);
+        Assert.Equal(0, clock.TimerCount);
+
+        // Another failure counts as the first again, so all the retries are there once more.
+        Directory.Delete(late, recursive: true);
+        await classifier.ClassifyAsync(AppId, Token);
+        Assert.Equal(1, clock.TimerCount);
+        var finds = installs.FindsOf(AppId);
+        for (var retry = 1; retry <= SteamTitleClassifier.MaxRetries; retry++)
+        {
+            clock.Advance(SteamTitleClassifier.RetryDelay);
+            await classifier.WhenIdleAsync();
+            Assert.Equal(finds + retry, installs.FindsOf(AppId));
+        }
+
+        Assert.Equal(0, clock.TimerCount);
+    }
+
+    [Fact]
+    public async Task DisposingTheClassifierCancelsAPlannedRetry()
+    {
+        var clock = new ManualClock();
+        var installs = new ScriptedInstalls();
+        installs.Set(new SteamInstall(AppId, _root.FileOf("not-there"), "build 1"));
+        var classifier = Classifier(installs, clock);
+        await classifier.ClassifyAsync(AppId, Token);
+        Assert.Equal(1, clock.TimerCount);
+
+        classifier.Dispose();
+
+        Assert.Equal(0, clock.TimerCount);
+        clock.Advance(TimeSpan.FromHours(1));
+        Assert.Equal(1, installs.FindsOf(AppId));
+    }
+
+    // A classifier that follows a library of one other title, whose scan is held at its start until the
+    // test releases it, so that what the test publishes meanwhile waits in the queue behind it.
+    private async Task<Held> HoldOtherTitleAsync(SteamInstallBuilder builder, params SteamTitle[] followed)
+    {
+        WriteBundled(cegNo: true);
+        var installs = new ScriptedInstalls();
+        installs.Set(new SteamInstall(AppId, builder.InstallFolder, "build 1"));
+        installs.Set(new SteamInstall(OtherAppId, builder.InstallFolder, "build 1"));
+        var entered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var release = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        installs.Before = async (appId, token) =>
+        {
+            if (appId == OtherAppId)
+            {
+                entered.TrySetResult();
+                await release.Task.WaitAsync(token);
+            }
+        };
+        var classifier = Classifier(installs);
+        var library = new FakeSteamLibrary();
+        var held = new Held(classifier, library, installs, release);
+        held.Publish(followed);
+        classifier.Follow(library);
+        await entered.Task.WaitAsync(TimeSpan.FromSeconds(30), Token);
+        return held;
+    }
+
+    private sealed record Held(
+        SteamTitleClassifier Classifier, FakeSteamLibrary Library, ScriptedInstalls Installs, TaskCompletionSource Release)
+    {
+        // Publishes the held title, installed and unchanged, with the titles given.
+        public void Publish(params SteamTitle[] titles) =>
+            Library.Publish([FakeSteamLibrary.Title(OtherAppId, InstallState.Installed, installed: true), .. titles]);
     }
 
     private static string[] Snapshot(string folder) =>
@@ -417,10 +710,10 @@ public sealed class SteamTitleClassifierTests : IDisposable
     private SteamTitleClassifier Classifier(SteamInstallBuilder builder) =>
         Classifier(new AppManifestInstalls(builder.Folders, new PhysicalFileSystem(), _log));
 
-    private SteamTitleClassifier Classifier(ISteamInstalls installs)
+    private SteamTitleClassifier Classifier(ISteamInstalls installs, TimeProvider? time = null)
     {
         var compat = new CompatDatabase(new BundledSnapshot(BundledFolder), DeviceStore());
-        var classifier = new SteamTitleClassifier(compat, installs, _log);
+        var classifier = new SteamTitleClassifier(compat, installs, _log, time);
         classifier.Classified += (_, _) => Interlocked.Increment(ref _scans);
         _disposables.Add(classifier);
         return classifier;

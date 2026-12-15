@@ -17,21 +17,35 @@ namespace Paneport.Core.Launch;
 /// </summary>
 /// <remarks>
 /// One scan runs at a time. The classifier remembers, for this run of the app only, which installed
-/// content each scan read, so that a launch skips the scan only when the content is the same.
+/// content each scan read, so that a launch skips the scan only when the content is the same. A scan
+/// that could not read the folder is tried again after <see cref="RetryDelay"/>, up to
+/// <see cref="MaxRetries"/> times in a row.
 /// </remarks>
 public sealed class SteamTitleClassifier : IDisposable
 {
+    /// <summary>How long after a failed scan the classifier tries again.</summary>
+    public static readonly TimeSpan RetryDelay = TimeSpan.FromMinutes(1);
+
+    /// <summary>How many failed scans of a title in a row the classifier tries again by itself.</summary>
+    public const int MaxRetries = 3;
+
     private const string LogSource = nameof(SteamTitleClassifier);
 
     private readonly CompatDatabase _compat;
     private readonly ISteamInstalls _installs;
     private readonly ILog _log;
+    private readonly TimeProvider _time;
     private readonly SemaphoreSlim _gate = new(1, 1);
     private readonly CancellationTokenSource _stop = new();
     private readonly object _lock = new();
     private readonly Dictionary<uint, SteamScan> _latest = [];
     private readonly Dictionary<uint, bool> _ready = [];
-    private readonly HashSet<uint> _pending = [];
+
+    // The titles whose background scan waits, each with whether the scan is forced (true) or runs
+    // only for a title without a computed classification (false).
+    private readonly Dictionary<uint, bool> _pending = [];
+    private readonly Dictionary<uint, int> _failures = [];
+    private readonly Dictionary<uint, ITimer> _retries = [];
     private ISteamLibrary? _library;
     private Task _tail = Task.CompletedTask;
     private bool _disposed;
@@ -40,7 +54,8 @@ public sealed class SteamTitleClassifier : IDisposable
     /// <param name="compat">The compatibility database, whose device layer holds the result.</param>
     /// <param name="installs">Finds the install folders.</param>
     /// <param name="log">The log, which gets reasons only, never a path.</param>
-    public SteamTitleClassifier(CompatDatabase compat, ISteamInstalls installs, ILog log)
+    /// <param name="time">The clock of the retries; the system's when null.</param>
+    public SteamTitleClassifier(CompatDatabase compat, ISteamInstalls installs, ILog log, TimeProvider? time = null)
     {
         ArgumentNullException.ThrowIfNull(compat);
         ArgumentNullException.ThrowIfNull(installs);
@@ -48,9 +63,13 @@ public sealed class SteamTitleClassifier : IDisposable
         _compat = compat;
         _installs = installs;
         _log = log;
+        _time = time ?? TimeProvider.System;
     }
 
-    /// <summary>Occurs on any thread after a scan stored its result, with the title's app ID.</summary>
+    /// <summary>
+    /// Occurs on any thread after a scan ended, with the title's app ID, once no scan holds the
+    /// classifier. An exception of a handler is logged and goes no further.
+    /// </summary>
     public event EventHandler<uint>? Classified;
 
     /// <summary>Gets the latest scan of a title in this run, or null.</summary>
@@ -103,6 +122,7 @@ public sealed class SteamTitleClassifier : IDisposable
     public async Task<SteamScan?> EnsureCurrentAsync(uint appId, CancellationToken cancellationToken)
     {
         ObjectDisposedException.ThrowIf(_disposed, this);
+        SteamScan? fresh = null;
         await _gate.WaitAsync(cancellationToken).ConfigureAwait(false);
         try
         {
@@ -116,43 +136,63 @@ public sealed class SteamTitleClassifier : IDisposable
                 return latest;
             }
 
-            return await ScanAsync(install, cancellationToken).ConfigureAwait(false);
+            fresh = await ScanAsync(install, cancellationToken).ConfigureAwait(false);
+            return fresh;
         }
         finally
         {
             _gate.Release();
+            Ended(fresh);
         }
     }
 
-    /// <summary>Scans the title's install folder, whatever this run scanned before.</summary>
+    /// <summary>
+    /// Scans the title's install folder, whatever this run scanned before, as a "Check again" on the
+    /// title's page asks.
+    /// </summary>
     /// <param name="appId">The title's app ID.</param>
     /// <param name="cancellationToken">Cancels the scan; nothing is stored then.</param>
     /// <returns>The scan, or null when the title is not installed.</returns>
     public async Task<SteamScan?> ClassifyAsync(uint appId, CancellationToken cancellationToken)
     {
         ObjectDisposedException.ThrowIf(_disposed, this);
+        SteamScan? fresh = null;
         await _gate.WaitAsync(cancellationToken).ConfigureAwait(false);
         try
         {
-            return await _installs.FindAsync(appId, cancellationToken).ConfigureAwait(false) is { } install
-                ? await ScanAsync(install, cancellationToken).ConfigureAwait(false)
-                : null;
+            if (await _installs.FindAsync(appId, cancellationToken).ConfigureAwait(false) is { } install)
+            {
+                fresh = await ScanAsync(install, cancellationToken).ConfigureAwait(false);
+            }
+
+            return fresh;
         }
         finally
         {
             _gate.Release();
+            Ended(fresh);
         }
     }
 
     /// <inheritdoc />
     public void Dispose()
     {
-        if (_disposed)
+        lock (_lock)
         {
-            return;
+            if (_disposed)
+            {
+                return;
+            }
+
+            _disposed = true;
+            foreach (var timer in _retries.Values)
+            {
+                timer.Dispose();
+            }
+
+            _retries.Clear();
         }
 
-        _disposed = true;
         if (Volatile.Read(ref _library) is { } library)
         {
             library.Changed -= OnLibraryChanged;
@@ -173,6 +213,33 @@ public sealed class SteamTitleClassifier : IDisposable
     private static bool IsClassified(TitleEntry? entry) =>
         entry?.Drm is { SteamApi: not null, SteamStub: not null };
 
+    private static bool IsReady(SteamTitle title) => title.IsInstalled && !title.IsUpdatePending;
+
+    // The device entry with the new result. Only the computed members of drm and the architecture
+    // change; ceg stays unknown, since a Steam title's device entry never holds another value.
+    private static TitleEntry? Change(TitleEntry? entry, uint appId, string slug, ClassificationResult? result)
+    {
+        if (result is null)
+        {
+            // A folder that could not be listed leaves the title unclassified, never with a stale result.
+            return entry is null ? null : entry with { Drm = null };
+        }
+
+        var current = entry ?? new TitleEntry { Id = new TitleEntryId { SteamAppId = appId, Slug = slug } };
+        return current with
+        {
+            Architecture = ArchitectureOf(result.Machine) ?? current.Architecture,
+            Drm = result.Drm with { Ceg = CegStatus.Unknown },
+        };
+    }
+
+    private static string Describe(ClassificationResult result) =>
+        result.Findings.Count == 0
+            ? "no marker."
+            : string.Join(", ", result.Findings.Select(finding => finding.Certain
+                ? finding.Reason.ToString()
+                : finding.Reason + " (not ruled out)").Distinct(StringComparer.Ordinal)) + ".";
+
     private void OnLibraryChanged(object? sender, EventArgs e)
     {
         if (sender is ISteamLibrary library && !_disposed)
@@ -187,7 +254,7 @@ public sealed class SteamTitleClassifier : IDisposable
     {
         foreach (var title in state.Titles)
         {
-            var ready = title.IsInstalled && !title.IsUpdatePending;
+            var ready = IsReady(title);
             bool? before;
             lock (_lock)
             {
@@ -197,39 +264,57 @@ public sealed class SteamTitleClassifier : IDisposable
 
             if (ready && before != true)
             {
-                Enqueue(title.AppId, onlyIfUnclassified: before is null);
+                Enqueue(title.AppId, force: before is not null);
             }
         }
     }
 
-    private void Enqueue(uint appId, bool onlyIfUnclassified)
+    // Queues a background scan. A request for a title that waits already joins it, and a forced
+    // request makes the waiting one forced.
+    private void Enqueue(uint appId, bool force)
     {
         lock (_lock)
         {
-            if (_disposed || !_pending.Add(appId))
+            if (_disposed)
             {
                 return;
             }
 
+            if (_pending.TryGetValue(appId, out var waiting))
+            {
+                _pending[appId] = waiting || force;
+                return;
+            }
+
+            _pending[appId] = force;
             _tail = _tail.ContinueWith(
-                _ => RunInBackgroundAsync(appId, onlyIfUnclassified),
+                _ => RunInBackgroundAsync(appId),
                 CancellationToken.None,
                 TaskContinuationOptions.None,
                 TaskScheduler.Default).Unwrap();
         }
     }
 
-    private async Task RunInBackgroundAsync(uint appId, bool onlyIfUnclassified)
+    private async Task RunInBackgroundAsync(uint appId)
     {
+        bool force;
         lock (_lock)
         {
-            _pending.Remove(appId);
+            force = _pending.Remove(appId, out var forced) && forced;
         }
 
         try
         {
+            // The title may have changed while the scan waited: one whose update began is not read.
+            if (Volatile.Read(ref _library) is { } library
+                && library.State.Titles.FirstOrDefault(title => title.AppId == appId) is { } title
+                && (!IsReady(title) || library.IsUpdatePending(appId)))
+            {
+                return;
+            }
+
             var token = _stop.Token;
-            if (onlyIfUnclassified)
+            if (!force)
             {
                 var device = await _compat.Device.LoadAsync(TitleId.Steam(appId), token).ConfigureAwait(false);
                 if (IsClassified(device.Entry))
@@ -250,6 +335,62 @@ public sealed class SteamTitleClassifier : IDisposable
         }
     }
 
+    // After a scan, with the gate released: counts a failure and plans the next try, then tells the
+    // handlers.
+    private void Ended(SteamScan? scan)
+    {
+        if (scan is null)
+        {
+            return;
+        }
+
+        var appId = scan.AppId;
+        lock (_lock)
+        {
+            if (_retries.Remove(appId, out var planned))
+            {
+                planned.Dispose();
+            }
+
+            if (!scan.Failed)
+            {
+                _failures.Remove(appId);
+            }
+            else if (!_disposed)
+            {
+                var failures = _failures.GetValueOrDefault(appId) + 1;
+                _failures[appId] = failures;
+                if (failures <= MaxRetries)
+                {
+                    _retries[appId] = _time.CreateTimer(
+                        _ => Retry(appId), null, RetryDelay, Timeout.InfiniteTimeSpan);
+                }
+            }
+        }
+
+        try
+        {
+            Classified?.Invoke(this, appId);
+        }
+        catch (Exception exception)
+        {
+            _log.Write(LogLevel.Warning, LogSource, $"A handler of a classification failed with {exception.GetType().Name}.");
+        }
+    }
+
+    private void Retry(uint appId)
+    {
+        lock (_lock)
+        {
+            if (_retries.Remove(appId, out var timer))
+            {
+                timer.Dispose();
+            }
+        }
+
+        Enqueue(appId, force: true);
+    }
+
     // Scans an install folder and stores the result; the caller holds the gate.
     private async Task<SteamScan> ScanAsync(SteamInstall install, CancellationToken cancellationToken)
     {
@@ -266,24 +407,34 @@ public sealed class SteamTitleClassifier : IDisposable
         }
         catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
         {
-            _log.Write(LogLevel.Warning, LogSource, $"A Steam title's files could not be read ({exception.GetType().Name}).");
+            _log.Write(LogLevel.Warning, LogSource, $"A Steam title's folder could not be listed ({exception.GetType().Name}).");
             result = null;
         }
 
-        try
+        // A device file that this build cannot read, such as one that a newer build wrote, stays as it
+        // is: replacing it would lose the settings in it (compat-db.md section 6).
+        var rejected = title.Device.Status == TitleEntryStatus.Rejected;
+        if (rejected)
         {
-            var slug = title.Bundled.Entry?.Id.Slug ?? string.Create(CultureInfo.InvariantCulture, $"steam-{install.AppId}");
-            await _compat.Device.UpdateAsync(id, entry => Change(entry, install.AppId, slug, result), cancellationToken)
-                .ConfigureAwait(false);
+            _log.Write(LogLevel.Warning, LogSource, "A Steam title's device entry could not be read, so its classification is not stored.");
         }
-        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
+        else
         {
-            // A result that is not stored does not count: the decision reads the stored one.
-            _log.Write(LogLevel.Warning, LogSource, $"Saving a Steam title's classification failed ({exception.GetType().Name}).");
-            result = null;
+            try
+            {
+                var slug = title.Bundled.Entry?.Id.Slug ?? string.Create(CultureInfo.InvariantCulture, $"steam-{install.AppId}");
+                await _compat.Device.UpdateAsync(id, entry => Change(entry, install.AppId, slug, result), cancellationToken)
+                    .ConfigureAwait(false);
+            }
+            catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
+            {
+                // A result that is not stored does not count: the decision reads the stored one.
+                _log.Write(LogLevel.Warning, LogSource, $"Saving a Steam title's classification failed ({exception.GetType().Name}).");
+                result = null;
+            }
         }
 
-        var scan = new SteamScan(install.AppId, install.Content, result);
+        var scan = new SteamScan(install.AppId, install.Content, result) { DeviceEntryRejected = rejected && result is not null };
         lock (_lock)
         {
             _latest[install.AppId] = scan;
@@ -297,33 +448,6 @@ public sealed class SteamTitleClassifier : IDisposable
             : string.Create(
                 CultureInfo.InvariantCulture,
                 $"Classified a Steam title in {milliseconds} ms, {result.FilesSeen} files, {result.BytesRead} bytes read: {Describe(result)}"));
-
-        Classified?.Invoke(this, install.AppId);
         return scan;
     }
-
-    // The device entry with the new result. Only the computed members of drm and the architecture
-    // change; ceg stays unknown, since a Steam title's device entry never holds another value.
-    private static TitleEntry? Change(TitleEntry? entry, uint appId, string slug, ClassificationResult? result)
-    {
-        if (result is null)
-        {
-            // A folder that could not be read leaves the title unclassified, never with a stale result.
-            return entry is null ? null : entry with { Drm = null };
-        }
-
-        var current = entry ?? new TitleEntry { Id = new TitleEntryId { SteamAppId = appId, Slug = slug } };
-        return current with
-        {
-            Architecture = ArchitectureOf(result.Machine) ?? current.Architecture,
-            Drm = result.Drm with { Ceg = CegStatus.Unknown },
-        };
-    }
-
-    private static string Describe(ClassificationResult result) =>
-        result.Findings.Count == 0
-            ? "no marker."
-            : string.Join(", ", result.Findings.Select(finding => finding.Certain
-                ? finding.Reason.ToString()
-                : finding.Reason + " (not ruled out)").Distinct(StringComparer.Ordinal)) + ".";
 }

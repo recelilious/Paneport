@@ -45,9 +45,21 @@ public sealed class SteamLaunchSource : ISteamLaunchSource
             : null;
 
         // A title whose files are about to change is not scanned (section 6).
-        var scan = install is not null && !updatePending
-            ? await _classifier.EnsureCurrentAsync(appId, cancellationToken).ConfigureAwait(false)
-            : _classifier.LatestOf(appId);
+        SteamScan? scan;
+        if (install is not null && !updatePending)
+        {
+            scan = await _classifier.EnsureCurrentAsync(appId, cancellationToken).ConfigureAwait(false);
+
+            // The app manifest went away while the scan waited: the title is not installed any more.
+            // An update that became known meanwhile keeps the title from starting.
+            install = scan is null ? null : install;
+            updatePending |= _library.IsUpdatePending(appId);
+        }
+        else
+        {
+            scan = _classifier.LatestOf(appId);
+        }
+
         var title = await _compat.LoadAsync(TitleId.Steam(appId), cancellationToken).ConfigureAwait(false);
         var decision = SteamLaunchDecision.Decide(install is not null, updatePending, title, scan);
         return new SteamLaunchPreparation(decision, title, install);

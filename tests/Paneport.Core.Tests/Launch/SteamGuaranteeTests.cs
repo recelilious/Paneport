@@ -69,7 +69,7 @@ public sealed class SteamGuaranteeTests : IDisposable
         Assert.All(config.Environment, pair => Assert.False(DirectLaunchRequest.IsSteamVariable(pair.Key)));
         Assert.Equal(steamVariablesBefore, SteamVariables());
 
-        Assert.Empty(Directory.GetFiles(libraryRoot, "steam_appid.txt", SearchOption.AllDirectories));
+        Assert.Empty(FilesOf.Matching(libraryRoot, "steam_appid.txt"));
         Assert.Equal(installBefore, Snapshot(builder.InstallFolder));
         Assert.Equal(libraryBefore, Snapshot(libraryRoot));
 
@@ -89,7 +89,7 @@ public sealed class SteamGuaranteeTests : IDisposable
         var libraryRoot = Path.GetDirectoryName(builder.Folders.Library)!;
         var apiBefore = SteamApiHashes(builder.InstallFolder);
         var installBefore = Snapshot(builder.InstallFolder);
-        var appIdFilesBefore = Directory.GetFiles(libraryRoot, "steam_appid.txt", SearchOption.AllDirectories);
+        var appIdFilesBefore = FilesOf.Matching(libraryRoot, "steam_appid.txt");
         var steamVariablesBefore = SteamVariables();
         Assert.NotEmpty(apiBefore);
 
@@ -102,7 +102,7 @@ public sealed class SteamGuaranteeTests : IDisposable
         Assert.Equal(apiBefore, SteamApiHashes(builder.InstallFolder));
         Assert.Equal(installBefore, Snapshot(builder.InstallFolder));
         Assert.Equal(
-            appIdFilesBefore, Directory.GetFiles(libraryRoot, "steam_appid.txt", SearchOption.AllDirectories));
+            appIdFilesBefore, FilesOf.Matching(libraryRoot, "steam_appid.txt"));
         Assert.Equal(steamVariablesBefore, SteamVariables());
     }
 
@@ -121,6 +121,28 @@ public sealed class SteamGuaranteeTests : IDisposable
 
         Assert.Equal(SteamLaunchVerdict.Dock, second.Decision.Verdict);
         Assert.Contains(SteamLaunchReason.SteamApiFound, second.Decision.Reasons);
+    }
+
+    [Fact]
+    public async Task AReviewedDirectTitleWithASteamApiLibraryStartsAndLeavesTheLibraryAndTheFolderAlone()
+    {
+        var builder = await InstallAsync("clean", cegNo: true, steamApiFalse: true);
+        builder.AddFile("steam_api64.dll", new SyntheticImage { IsDll = true }.Build());
+        await builder.UpdateManifestAsync(1001, 112);
+        var (controller, _) = Controller(builder);
+        var libraryRoot = Path.GetDirectoryName(builder.Folders.Library)!;
+        var apiBefore = SteamApiHashes(builder.InstallFolder);
+        var installBefore = Snapshot(builder.InstallFolder);
+        Assert.NotEmpty(apiBefore);
+
+        await controller.LaunchAsync(TitleId.Steam(AppId), Token);
+
+        Assert.Equal(GameLaunchPhase.Running, controller.Phase);
+        Assert.Equal(["Show", "Start", "Launch"], _session.Calls);
+        Assert.NotNull(_session.Config);
+        Assert.Equal(apiBefore, SteamApiHashes(builder.InstallFolder));
+        Assert.Equal(installBefore, Snapshot(builder.InstallFolder));
+        Assert.Empty(FilesOf.Matching(libraryRoot, "steam_appid.txt"));
     }
 
     [Fact]
@@ -144,8 +166,7 @@ public sealed class SteamGuaranteeTests : IDisposable
             .Order(StringComparer.Ordinal)];
 
     private static string[] SteamApiHashes(string folder) =>
-        [.. Directory.EnumerateFiles(folder, "steam_api*.dll", SearchOption.AllDirectories)
-            .Order(StringComparer.Ordinal)
+        [.. FilesOf.Matching(folder, "steam_api*.dll")
             .Select(path => $"{path}|{Convert.ToHexString(SHA256.HashData(File.ReadAllBytes(path)))}")];
 
     private static string[] Snapshot(string folder) =>

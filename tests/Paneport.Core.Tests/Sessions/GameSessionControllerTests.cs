@@ -225,7 +225,7 @@ public sealed class GameSessionControllerTests : IDisposable
         Assert.Empty(_session.Calls);
     }
 
-    // M7.2: the Steam branch of the launch flow and the hold of the downloads.
+    // M7.2: the Steam branch of the launch flow.
     [Fact]
     public async Task ADockDecisionIsRefusedWithItsReasonsAndStartsNothing()
     {
@@ -275,7 +275,7 @@ public sealed class GameSessionControllerTests : IDisposable
     [Fact]
     public async Task ADirectDecisionStartsTheSessionWithTheEntrysProgramAndNoSteamVariable()
     {
-        var install = SteamInstallOf();
+        var install = SteamInstallOf() with { BuildId = 9876 };
         _steam.Preparation = new SteamLaunchPreparation(
             new SteamLaunchDecision(SteamLaunchVerdict.Direct, []), SteamTitle(["--windowed", "-nosplash"]), install);
 
@@ -287,6 +287,7 @@ public sealed class GameSessionControllerTests : IDisposable
         Assert.Equal("bin/game.exe", config.Program);
         Assert.Equal(["--windowed", "-nosplash"], config.Arguments);
         Assert.Equal(install.InstallFolder, config.ProgramFolder);
+        Assert.Equal("9876", config.GameBuild);
         Assert.All(config.Environment, pair => Assert.False(DirectLaunchRequest.IsSteamVariable(pair.Key)));
         Assert.True(_controller.SessionUsed);
     }
@@ -315,9 +316,6 @@ public sealed class GameSessionControllerTests : IDisposable
         Assert.Empty(_session.Calls);
         Assert.Equal(0, _steam.Prepares);
     }
-
-    private SteamLaunchPreparation DirectPreparation() =>
-        new(new SteamLaunchDecision(SteamLaunchVerdict.Direct, []), SteamTitle(["--windowed"]), SteamInstallOf());
 
     // An install folder with the program in it, below the test's temporary folder.
     private SteamInstall SteamInstallOf()

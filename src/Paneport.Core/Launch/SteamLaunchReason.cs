@@ -21,6 +21,9 @@ public enum SteamLaunchReason
     /// <summary>The title has not been classified yet.</summary>
     NotClassified,
 
+    /// <summary>The title's device entry cannot be read by this build, so the classification is not stored.</summary>
+    DeviceEntryRejected,
+
     /// <summary>The Steam API is in the install folder or imported by a program in it.</summary>
     SteamApiFound,
 

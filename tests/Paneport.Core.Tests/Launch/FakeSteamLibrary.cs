@@ -6,7 +6,7 @@ using Paneport.Core.Library;
 namespace Paneport.Core.Tests.Launch;
 
 // A minimal library manager for the classifier's tests (docs/design/steam-classification.md
-// section 12): a state the test sets, a pending set, and a hold that counts.
+// section 12): a state the test sets, a pending set, and a hold that does nothing.
 internal sealed class FakeSteamLibrary : ISteamLibrary
 {
     private readonly HashSet<uint> _pending = [];
@@ -19,10 +19,6 @@ internal sealed class FakeSteamLibrary : ISteamLibrary
         get => _state;
         set => _state = value;
     }
-
-    public int Acquisitions { get; private set; }
-
-    public int Disposals { get; private set; }
 
     public static SteamTitle Title(uint appId, InstallState install, bool installed, bool updatePending = false) =>
         new(appId, "Copper Orchard", "game", install) { IsOwned = true, IsInstalled = installed, IsUpdatePending = updatePending };
@@ -44,8 +40,7 @@ internal sealed class FakeSteamLibrary : ISteamLibrary
 
     public Task<IAsyncDisposable> HoldAsync(string reason, CancellationToken cancellationToken)
     {
-        Acquisitions++;
-        return Task.FromResult<IAsyncDisposable>(new Hold(this));
+        return Task.FromResult<IAsyncDisposable>(new Hold());
     }
 
     public Task StartAsync(CancellationToken cancellationToken) => Task.CompletedTask;
@@ -74,12 +69,8 @@ internal sealed class FakeSteamLibrary : ISteamLibrary
     {
     }
 
-    private sealed class Hold(FakeSteamLibrary owner) : IAsyncDisposable
+    private sealed class Hold : IAsyncDisposable
     {
-        public ValueTask DisposeAsync()
-        {
-            owner.Disposals++;
-            return ValueTask.CompletedTask;
-        }
+        public ValueTask DisposeAsync() => ValueTask.CompletedTask;
     }
 }

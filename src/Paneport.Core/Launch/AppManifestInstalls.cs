@@ -3,6 +3,7 @@
 
 using System.Globalization;
 using System.Text;
+using Paneport.Core.Downloads;
 using Paneport.Core.Library;
 using Paneport.Core.Logging;
 using Paneport.Core.Storage;
@@ -17,6 +18,7 @@ public sealed class AppManifestInstalls : ISteamInstalls
 {
     private readonly LibraryFolders _folders;
     private readonly InstalledTitles _titles;
+    private readonly ILog _log;
 
     /// <summary>Creates the finder.</summary>
     /// <param name="folders">The library's folders.</param>
@@ -25,7 +27,9 @@ public sealed class AppManifestInstalls : ISteamInstalls
     public AppManifestInstalls(LibraryFolders folders, IFileSystem files, ILog log)
     {
         ArgumentNullException.ThrowIfNull(folders);
+        ArgumentNullException.ThrowIfNull(log);
         _folders = folders;
+        _log = log;
         _titles = new InstalledTitles(folders, files, log);
     }
 
@@ -38,7 +42,20 @@ public sealed class AppManifestInstalls : ISteamInstalls
             return null;
         }
 
-        return new SteamInstall(appId, _folders.InstallFolderOf(found.InstallFolder), ContentOf(found));
+        // The install folder is one plain folder name below steamapps/common, as the library manager
+        // checks it (library-and-downloads.md section 6): a name such as ".." or a rooted path would
+        // let the scan and the session see more than the title's own files.
+        if (!InstallPath.IsFolderName(found.InstallFolder))
+        {
+            _log.Write(LogLevel.Warning, nameof(AppManifestInstalls), string.Create(
+                CultureInfo.InvariantCulture, $"The app manifest of app {appId} names no plain install folder."));
+            return null;
+        }
+
+        return new SteamInstall(appId, _folders.InstallFolderOf(found.InstallFolder), ContentOf(found))
+        {
+            BuildId = found.BuildId,
+        };
     }
 
     // The build and the manifest of each depot, in the order of the depot IDs, so that two app

@@ -25,7 +25,10 @@ public enum ClassificationReason
     /// <summary>A program file imports the Steam API.</summary>
     SteamApiImport,
 
-    /// <summary>A program file could not be read as a PE image, so the Steam API cannot be ruled out.</summary>
+    /// <summary>
+    /// A program file could not be read as a PE image, or a file could not be opened at all, so the
+    /// Steam API cannot be ruled out.
+    /// </summary>
     UnreadableProgram,
 
     /// <summary>A program file's import tables could not be read to their end.</summary>
@@ -154,7 +157,22 @@ public static class FolderClassifier
             var isMain = mainProgram is not null && string.Equals(relative, mainProgram, StringComparison.Ordinal);
             mainSeen |= isMain;
             var named = s_programExtensions.Any(extension => name.EndsWith(extension, StringComparison.OrdinalIgnoreCase));
-            var image = ReadProgram(file, named || isMain, out var looksLikeProgram, ref bytesRead);
+            PeImage? image;
+            bool looksLikeProgram;
+            var opened = true;
+            try
+            {
+                image = ReadProgram(file, named || isMain, out looksLikeProgram, ref bytesRead);
+            }
+            catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
+            {
+                // A file that cannot be opened or read might hold the import: it leaves the Steam API
+                // not ruled out, and the rest of the folder is still read (pe-classifier.md section 3).
+                image = null;
+                looksLikeProgram = false;
+                opened = false;
+            }
+
             if (isMain)
             {
                 main = image;
@@ -162,7 +180,7 @@ public static class FolderClassifier
 
             if (image is null)
             {
-                if (named || looksLikeProgram)
+                if (named || looksLikeProgram || !opened)
                 {
                     findings.Add(new(ClassificationMarker.SteamApi, ClassificationReason.UnreadableProgram, relative, false));
                 }

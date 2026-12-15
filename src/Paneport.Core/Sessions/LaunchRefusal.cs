@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: MIT
 
 using Paneport.Core.Compat;
+using Paneport.Core.Launch;
 using Paneport.Core.Library;
 
 namespace Paneport.Core.Sessions;
@@ -26,7 +27,10 @@ public static class LaunchRefusal
 
         if (settings.Id.Source == TitleSource.Steam)
         {
-            return ["Steam games start through Steam, which Paneport does not do yet."];
+            // The compatibility side of a Steam title's decision: what its classification and its
+            // entries say. The install state and this run's scan come from the library; a page that has
+            // them passes the whole decision to the overload below (steam-classification.md section 8).
+            return Reasons(SteamLaunchDecision.Decide(installed: true, updatePending: false, title, scan: null));
         }
 
         var reasons = new List<string>();
@@ -66,6 +70,15 @@ public static class LaunchRefusal
         }
 
         return reasons;
+    }
+
+    /// <summary>The reasons of a Steam title's launch decision, one line each; empty on the Direct path.</summary>
+    /// <param name="decision">The decision of the title (docs/design/steam-classification.md section 8).</param>
+    /// <returns>The lines for the user.</returns>
+    public static IReadOnlyList<string> Reasons(SteamLaunchDecision decision)
+    {
+        ArgumentNullException.ThrowIfNull(decision);
+        return [.. decision.Reasons.Select(SteamLaunchDecision.TextOf)];
     }
 
     /// <summary>

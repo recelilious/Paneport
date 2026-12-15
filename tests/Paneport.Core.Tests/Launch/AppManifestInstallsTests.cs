@@ -37,6 +37,45 @@ public sealed class AppManifestInstallsTests
     }
 
     [Fact]
+    public async Task TheInstallCarriesTheBuildOfTheManifest()
+    {
+        var log = new RecordingLog();
+        using var builder = new SteamInstallBuilder(AppId, "clean", log);
+        await builder.SaveManifestAsync();
+        await builder.UpdateManifestAsync(4321, 111);
+
+        var install = await InstallsOf(builder, log).FindAsync(AppId, Token);
+
+        Assert.Equal(4321u, install!.BuildId);
+        Assert.StartsWith("build 4321", install.Content, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task AnInstallDirThatIsNotOnePlainFolderNameGivesNullAndAnAppIdOnlyLogLine()
+    {
+        using var root = new TemporaryFolder();
+        var outside = root.FileOf("outside");
+        Directory.CreateDirectory(outside);
+        string[] names = ["..", ".", "a/b", "a\\b", Path.GetFullPath(root.Path), outside, "../outside"];
+        for (var index = 0; index < names.Length; index++)
+        {
+            var log = new RecordingLog();
+            var appId = AppId + (uint)index;
+            var folders = new LibraryFolders(root.FileOf("library" + index), root.FileOf("downloads"));
+            var manifest = new AppManifest(
+                appId, "Copper Orchard", names[index], 1000, "english", false, DateTimeOffset.UnixEpoch, 1024, []);
+            await new InstalledTitles(folders, new PhysicalFileSystem(), log).SaveAsync(manifest, Token);
+            var finder = new AppManifestInstalls(folders, new PhysicalFileSystem(), log);
+
+            var install = await finder.FindAsync(appId, Token);
+
+            Assert.True(install is null, $"The install dir '{names[index]}' was accepted.");
+            Assert.Contains(log.Lines, line => line.Message.Contains(appId.ToString(System.Globalization.CultureInfo.InvariantCulture), StringComparison.Ordinal));
+            Assert.All(log.Lines, line => Assert.DoesNotContain(root.Path, line.Message, StringComparison.OrdinalIgnoreCase));
+        }
+    }
+
+    [Fact]
     public async Task ReturnsNullForATitleWithoutAnAppManifest()
     {
         var log = new RecordingLog();

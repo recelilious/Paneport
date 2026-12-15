@@ -5,6 +5,7 @@ using System.Security.Cryptography;
 using Paneport.Core.Classification;
 using Paneport.Core.Compat;
 using Paneport.Core.Tests.Compat;
+using Paneport.Core.Tests.Launch;
 using Xunit;
 
 namespace Paneport.Core.Tests.Classification;
@@ -137,7 +138,7 @@ public sealed class SteamFolderScanTests : IDisposable
 
         Classify();
 
-        Assert.Empty(Directory.EnumerateFiles(_folder.Path, "steam_appid.txt", SearchOption.AllDirectories));
+        Assert.Empty(FilesOf.Matching(_folder.Path, "steam_appid.txt"));
         Assert.False(File.Exists(_folder.FileOf("steam_appid.txt")));
     }
 
@@ -155,6 +156,60 @@ public sealed class SteamFolderScanTests : IDisposable
         // The archive costs its first 64 bytes; the two programs at most their own size.
         Assert.Equal(files.Count, result.FilesSeen);
         Assert.InRange(result.BytesRead, 64 + 1, programs + (files.Count * 68));
+    }
+
+    [Fact]
+    public void AFileThatCannotBeOpenedLeavesTheApiNotRuledOutAndTheRestOfTheFolderIsStillRead()
+    {
+        SyntheticFolder.Write(_folder.Path, "steam-api-nested");
+        var locked = _folder.FileOf("locked.pak");
+        File.WriteAllBytes(locked, [1, 2, 3, 4]);
+        FileStream? held = null;
+        var blocked = true;
+        try
+        {
+            if (OperatingSystem.IsWindows())
+            {
+                held = new FileStream(locked, FileMode.Open, FileAccess.ReadWrite, FileShare.None);
+            }
+            else
+            {
+                File.SetUnixFileMode(locked, UnixFileMode.None);
+
+                // A user that is root reads the file whatever its mode, so the scan finds nothing to
+                // refuse; then the test only checks that the scan does not throw.
+                blocked = !string.Equals(Environment.UserName, "root", StringComparison.Ordinal);
+            }
+
+            var result = Classify();
+
+            if (!blocked)
+            {
+                Assert.NotNull(result);
+                return;
+            }
+
+            Assert.Contains(
+                result.Findings,
+                finding => finding.Reason == ClassificationReason.UnreadableProgram
+                    && finding.Marker == ClassificationMarker.SteamApi
+                    && !finding.Certain
+                    && finding.Path == "locked.pak");
+            Assert.Contains(
+                result.Findings,
+                finding => finding.Reason == ClassificationReason.SteamApiFile && finding.Certain);
+            Assert.True(result.Drm.SteamApi);
+            Assert.False(result.Drm.SteamStub);
+            Assert.False(result.Drm.SteamAppIdFile);
+        }
+        finally
+        {
+            held?.Dispose();
+            if (!OperatingSystem.IsWindows())
+            {
+                File.SetUnixFileMode(locked, UnixFileMode.UserRead | UnixFileMode.UserWrite);
+            }
+        }
     }
 
     private ClassificationResult ClassifyKind(string kind)

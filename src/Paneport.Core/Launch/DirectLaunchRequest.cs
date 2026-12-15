@@ -83,8 +83,12 @@ public static class DirectLaunchRequest
             return (null, "This game's settings name a Steam variable, which Paneport never sets.");
         }
 
-        // A Steam title's build is not the hash of a program.
-        return (config with { GameBuild = null }, null);
+        // A Steam title's build is its Steam build ID, as a report names it (C-0008 section 4), not the
+        // hash of a program.
+        return (config with
+        {
+            GameBuild = install.BuildId?.ToString(System.Globalization.CultureInfo.InvariantCulture),
+        }, null);
     }
 
     /// <summary>

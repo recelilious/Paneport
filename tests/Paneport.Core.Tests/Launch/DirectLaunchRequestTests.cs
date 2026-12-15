@@ -33,6 +33,19 @@ public sealed class DirectLaunchRequestTests : IDisposable
     }
 
     [Fact]
+    public void TheGameBuildIsTheBuildIdAsInvariantTextOrNullWhenUnknown()
+    {
+        var known = Install() with { BuildId = 12_345_678 };
+
+        var (withBuild, _) = DirectLaunchRequest.Create(s_direct, Title(["-a"]), known, "en-US", "/caches");
+        var (withoutBuild, _) = DirectLaunchRequest.Create(
+            s_direct, Title(["-a"]), known with { BuildId = null }, "en-US", "/caches");
+
+        Assert.Equal("12345678", withBuild!.GameBuild);
+        Assert.Null(withoutBuild!.GameBuild);
+    }
+
+    [Fact]
     public void TheEnvironmentHoldsNoSteamVariable()
     {
         var (config, _) = DirectLaunchRequest.Create(s_direct, Title(["-a"]), Install(), "en-US", "/caches");
@@ -53,7 +66,7 @@ public sealed class DirectLaunchRequestTests : IDisposable
         DirectLaunchRequest.Create(s_direct, Title(["-a"]), install, "en-US", "/caches");
 
         Assert.Equal(before, Snapshot(install.InstallFolder));
-        Assert.Empty(Directory.GetFiles(install.InstallFolder, "steam_appid.txt", SearchOption.AllDirectories));
+        Assert.Empty(FilesOf.Matching(install.InstallFolder, "steam_appid.txt"));
     }
 
     [Fact]

@@ -5,6 +5,7 @@ using Paneport.Core.Classification;
 using Paneport.Core.Compat;
 using Paneport.Core.Launch;
 using Paneport.Core.Library;
+using Paneport.Core.Sessions;
 using Paneport.Core.Tests.Compat;
 using Xunit;
 using Reason = Paneport.Core.Launch.SteamLaunchReason;
@@ -355,6 +356,46 @@ public sealed class SteamLaunchDecisionTests
     }
 
     [Fact]
+    public void AScanThatKeptARejectedDeviceFileGivesItsOwnReasonOnlyWhenTheTitleIsUnclassified()
+    {
+        var unclassified = Title(Bundled(CegStatus.No), null);
+        var rejected = CleanScan() with { DeviceEntryRejected = true };
+
+        Check(SteamLaunchDecision.Decide(true, false, unclassified, rejected), Verdict.NotClassified, Reason.DeviceEntryRejected);
+        Check(SteamLaunchDecision.Decide(true, false, unclassified, CleanScan()), Verdict.NotClassified, Reason.NotClassified);
+        Check(SteamLaunchDecision.Decide(true, false, unclassified, null), Verdict.NotClassified, Reason.NotClassified);
+        Check(
+            SteamLaunchDecision.Decide(true, false, Title(Bundled(CegStatus.No), Device(false, false)), rejected),
+            Verdict.Direct);
+    }
+
+    [Fact]
+    public void TheRefusalOfADockSteamTitleIsTheLinesOfItsDecision()
+    {
+        var dock = Title(Bundled(CegStatus.No), Device(true, false));
+        var direct = Title(Bundled(CegStatus.No), Device(false, false));
+        var expected = SteamLaunchDecision.Decide(true, false, dock, null).Reasons.Select(SteamLaunchDecision.TextOf).ToArray();
+
+        var lines = LaunchRefusal.Reasons(dock);
+
+        Assert.Equal(expected, lines);
+        Assert.Contains(SteamLaunchDecision.TextOf(Reason.NeedsDockPath), lines);
+        Assert.Contains(SteamLaunchDecision.TextOf(Reason.SteamApiFound), lines);
+        Assert.Empty(LaunchRefusal.Reasons(direct));
+    }
+
+    [Fact]
+    public void TheRefusalOfADecisionMapsEveryReasonThroughItsText()
+    {
+        var reasons = Enum.GetValues<Reason>();
+        var decision = new SteamLaunchDecision(Verdict.Dock, reasons);
+
+        Assert.Equal(reasons.Select(SteamLaunchDecision.TextOf), LaunchRefusal.Reasons(decision));
+        Assert.Empty(LaunchRefusal.Reasons(new SteamLaunchDecision(Verdict.Direct, [])));
+        Assert.Throws<ArgumentNullException>(() => LaunchRefusal.Reasons((SteamLaunchDecision)null!));
+    }
+
+    [Fact]
     public void NotInstalledAndPendingUpdateComeFirst()
     {
         var direct = Title(Bundled(CegStatus.No), Device(false, false));
@@ -526,7 +567,7 @@ public sealed class SteamLaunchDecisionTests
         Assert.Equal(texts.Count, texts.Distinct().Count());
         Assert.Equal("Needs the Dock path, which is not available yet.", SteamLaunchDecision.TextOf(Reason.NeedsDockPath));
         Assert.Equal(
-            "The Steam API could not be ruled out: a program file could not be read.",
+            "The Steam API could not be ruled out: a file could not be read, or a program's imports could not be followed.",
             SteamLaunchDecision.TextOf(Reason.SteamApiNotRuledOut));
         Assert.Throws<ArgumentOutOfRangeException>(() => SteamLaunchDecision.TextOf((Reason)999));
     }

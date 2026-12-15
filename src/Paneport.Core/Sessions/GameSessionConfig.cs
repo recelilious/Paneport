@@ -48,7 +48,7 @@ public sealed record GameSessionConfig(
 
     /// <summary>
     /// Gets the build of the title's files, which a session record names: the SHA-256 of a local
-    /// title's program, or null.
+    /// title's program, the Steam build ID of a Steam title, or null.
     /// </summary>
     public string? GameBuild { get; init; }
 
@@ -126,7 +126,8 @@ public sealed record GameSessionConfig(
     }
 
     // Whether a working directory of an entry is the folder of the program, both relative to the
-    // install folder. Missing and "" mean the program's folder; a trailing "/" does not count.
+    // install folder. Missing means the program's folder; "" means ".", the install folder itself; a
+    // trailing "/" does not count.
     private static bool IsProgramFolder(string? workingDirectory, string program)
     {
         if (workingDirectory is null)

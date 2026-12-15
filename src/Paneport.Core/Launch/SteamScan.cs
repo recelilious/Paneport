@@ -16,4 +16,10 @@ public sealed record SteamScan(uint AppId, string Content, ClassificationResult?
 {
     /// <summary>Gets whether the folder could not be read, so nothing was classified.</summary>
     public bool Failed => Result is null;
+
+    /// <summary>
+    /// Gets whether the result was not stored, because this build cannot read the title's device
+    /// entry, such as one that a newer build wrote (docs/design/steam-classification.md section 7).
+    /// </summary>
+    public bool DeviceEntryRejected { get; init; }
 }

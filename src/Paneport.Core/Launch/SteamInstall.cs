@@ -13,4 +13,8 @@ namespace Paneport.Core.Launch;
 /// What the installed files are: the build ID and the depot manifest IDs, in one text. Two equal
 /// texts mean the same installed content.
 /// </param>
-public sealed record SteamInstall(uint AppId, string InstallFolder, string Content);
+public sealed record SteamInstall(uint AppId, string InstallFolder, string Content)
+{
+    /// <summary>Gets the installed build ID, which a session record names as the game's build; null when unknown.</summary>
+    public uint? BuildId { get; init; }
+}

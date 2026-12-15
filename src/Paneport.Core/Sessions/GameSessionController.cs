@@ -269,8 +269,7 @@ public sealed partial class GameSessionController : ObservableObject
             title = prepared.Title;
             if (!prepared.Decision.CanLaunch || prepared.Install is null)
             {
-                Set(GameLaunchPhase.Refused, string.Join(
-                    Environment.NewLine, prepared.Decision.Reasons.Select(SteamLaunchDecision.TextOf)));
+                Set(GameLaunchPhase.Refused, string.Join(Environment.NewLine, LaunchRefusal.Reasons(prepared.Decision)));
                 return null;
             }
 
@@ -338,7 +337,10 @@ public sealed partial class GameSessionController : ObservableObject
 
         cancellationToken.ThrowIfCancellationRequested();
         Directory.CreateDirectory(config.ShaderCacheFolder);
-        config = config with { GameBuild = title.Device.Entry?.Id.ExeSha256 is [var build, ..] ? build : null };
+        if (id.Source == TitleSource.Local)
+        {
+            config = config with { GameBuild = title.Device.Entry?.Id.ExeSha256 is [var build, ..] ? build : null };
+        }
         return (config, _prefixes.PathOf(config.PrefixName));
     }
 

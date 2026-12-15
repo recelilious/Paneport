@@ -52,7 +52,9 @@ public sealed record SteamLaunchDecision(SteamLaunchVerdict Verdict, IReadOnlyLi
         switch (settings.Launch)
         {
             case LaunchDecision.Unclassified:
-                return Of(SteamLaunchVerdict.NotClassified, SteamLaunchReason.NotClassified);
+                return Of(
+                    SteamLaunchVerdict.NotClassified,
+                    scan is { DeviceEntryRejected: true } ? SteamLaunchReason.DeviceEntryRejected : SteamLaunchReason.NotClassified);
             case LaunchDecision.Direct:
                 return new SteamLaunchDecision(SteamLaunchVerdict.Direct, []);
             case LaunchDecision.Dock:
@@ -70,10 +72,11 @@ public sealed record SteamLaunchDecision(SteamLaunchVerdict Verdict, IReadOnlyLi
     {
         SteamLaunchReason.NotInstalled => "Not installed, or a download of it is not finished.",
         SteamLaunchReason.UpdatePending => "An update is pending, so the game does not start.",
-        SteamLaunchReason.FilesUnreadable => "The game's files could not be read.",
+        SteamLaunchReason.FilesUnreadable => "The game's folder could not be read. Paneport tries again shortly.",
         SteamLaunchReason.NotClassified => "Paneport has not classified this game's files yet.",
+        SteamLaunchReason.DeviceEntryRejected => "This game's settings on this device come from another version of Paneport and cannot be read, so its classification is not kept.",
         SteamLaunchReason.SteamApiFound => "The Steam API is in the game's files or imported by a program in them.",
-        SteamLaunchReason.SteamApiNotRuledOut => "The Steam API could not be ruled out: a program file could not be read.",
+        SteamLaunchReason.SteamApiNotRuledOut => "The Steam API could not be ruled out: a file could not be read, or a program's imports could not be followed.",
         SteamLaunchReason.SteamStubFound => "The main program carries a SteamStub wrapper.",
         SteamLaunchReason.SteamStubNotRuledOut => "A SteamStub wrapper on the main program could not be ruled out.",
         SteamLaunchReason.NoMainProgram => "No program is chosen for this game.",

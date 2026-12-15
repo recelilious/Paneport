@@ -137,19 +137,19 @@ The reasons of a Dock verdict, each one line on the title page:
 | `OtherProgram` | `ReviewedClassification` is `OtherProgram`: the device names another program, so the reviewed values do not count |
 | `NeedsDockPath` | Always, last: "Needs the Dock path, which is not available yet" (L8) |
 
-After a restart, the device file holds true for both a found and an uncertain marker, so the page shows the "found or not ruled out" text until the next scan of the run.
+After a restart, the device file holds true for both a found and an uncertain marker, and without a scan of this run the reason is given as found; the scan that every launch makes (section 6) tells the two apart again. The reasons come in the order of this table.
 
 **What the rule gives, as tests check it** (C-0008 sections 1 and 5):
 
 | Bundled entry | Computed scan | Device extra | Verdict |
 |---|---|---|---|
-| None | any | none | Dock (`CegUnknown`, and `NoMainProgram`) |
+| None | scanned, any result | none | Dock (`CegUnknown`, and `NoMainProgram`); before the first scan, Not classified |
 | `ceg` `no`, `executable` | clean | none | Direct |
 | `ceg` `unknown`, `executable` | clean | none | Dock (`CegUnknown`) |
 | `ceg` `no`, `executable` | `steamApi` true | none | Dock (`SteamApiFound`) |
 | `ceg` `no`, `steamApi` false, `executable` | `steamApi` true | none | Direct: the reviewed member wins at the reviewed path |
 | `ceg` `no`, `steamStub` true, `executable` | clean | none | Dock: a reviewed blocker wins |
-| `ceg` `no`, `executable` | clean | `executable` of another path | Dock (`OtherProgram`, `CegUnknown`) |
+| `ceg` `no`, `executable` | clean | `executable` of another path | Dock (`CegUnknown`, `OtherProgram`) |
 | `ceg` `unknown`, `executable` | clean | a device file with `ceg` `no` | Dock: the reader rejects that device file (compat-db.md section 3), and the merge would not take a Steam title's device `ceg` of `no` in any case |
 | `ceg` `no`, `executable` | not yet scanned | none | Not classified |
 | any | any | update pending | Update pending |

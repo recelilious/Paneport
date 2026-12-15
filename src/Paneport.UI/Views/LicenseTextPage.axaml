@@ -1,0 +1,35 @@
+<!--
+SPDX-FileCopyrightText: 2026 recelilious and the Paneport contributors
+SPDX-License-Identifier: MIT
+-->
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:vm="using:Paneport.Core.ViewModels"
+             x:Class="Paneport.UI.Views.LicenseTextPage"
+             x:DataType="vm:LicenseTextViewModel">
+  <!--
+  The text comes in paragraphs, each a text block of its own, so that a long notice, such as the
+  .NET runtime's, is laid out piece by piece rather than as one block of thousands of lines.
+  -->
+  <ScrollViewer>
+    <StackPanel Margin="16" MaxWidth="720" HorizontalAlignment="Left" Spacing="12">
+      <TextBlock x:Name="License" Classes="secondary" Text="{Binding Component.License}" TextWrapping="Wrap" />
+      <TextBlock x:Name="Credit" Text="{Binding Component.Credit}" TextWrapping="Wrap"
+                 IsVisible="{Binding Component.Credit, Converter={x:Static StringConverters.IsNotNullOrEmpty}}" />
+      <TextBlock x:Name="Message" Classes="error" Margin="0" Text="{Binding Message}" TextWrapping="Wrap"
+                 IsVisible="{Binding Message, Converter={x:Static StringConverters.IsNotNullOrEmpty}}" />
+      <ItemsControl x:Name="Paragraphs" ItemsSource="{Binding Paragraphs}">
+        <ItemsControl.ItemsPanel>
+          <ItemsPanelTemplate>
+            <StackPanel Spacing="12" />
+          </ItemsPanelTemplate>
+        </ItemsControl.ItemsPanel>
+        <ItemsControl.ItemTemplate>
+          <DataTemplate x:DataType="x:String">
+            <SelectableTextBlock Text="{Binding}" TextWrapping="Wrap" />
+          </DataTemplate>
+        </ItemsControl.ItemTemplate>
+      </ItemsControl>
+    </StackPanel>
+  </ScrollViewer>
+</UserControl>

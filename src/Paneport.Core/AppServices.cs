@@ -1,6 +1,7 @@
 // SPDX-FileCopyrightText: 2026 recelilious and the Paneport contributors
 // SPDX-License-Identifier: MIT
 
+using Paneport.Core.About;
 using Paneport.Core.Diagnostics;
 using Paneport.Core.Hosting;
 using Paneport.Core.Jit;
@@ -91,4 +92,10 @@ public sealed class AppServices
     /// Gets what the pages need to show the Steam library, or null in a head or a test that has none.
     /// </summary>
     public SteamLibraryServices? SteamLibrary { get; init; }
+
+    /// <summary>
+    /// Gets what the About section and the open-source licenses screen read; by default a version
+    /// that is not known and no notices.
+    /// </summary>
+    public AboutSources About { get; init; } = AboutSources.None;
 }

@@ -95,6 +95,23 @@ SPDX-License-Identifier: MIT
                 Content="JIT setup"
                 Command="{Binding OpenJitSetupCommand}" />
       </StackPanel>
+
+      <!-- S9.0.2: the version, the licenses, and the LGPL notice with the source of this version. -->
+      <StackPanel x:Name="About" Spacing="6" DataContext="{Binding About}" x:DataType="vm:AboutSection">
+        <TextBlock Classes="section" Text="About" />
+        <TextBlock x:Name="AppVersion" Text="{Binding VersionText, StringFormat='Version {0}'}" />
+        <TextBlock x:Name="OwnLicense" Text="{Binding LicenseText}" TextWrapping="Wrap" />
+        <TextBlock x:Name="LgplNotice" Text="{Binding LgplText}" TextWrapping="Wrap" />
+        <SelectableTextBlock x:Name="SourceLink" Text="{Binding SourceLink}" TextWrapping="Wrap" />
+        <WrapPanel>
+          <Button x:Name="OpenSource" Classes="touch" Content="Open the source"
+                  Command="{Binding OpenSourceCommand}" IsVisible="{Binding CanOpenSource}" />
+          <Button x:Name="OpenLicenses" Classes="touch" Content="Open-source licenses"
+                  Command="{Binding OpenLicensesCommand}" />
+        </WrapPanel>
+        <TextBlock x:Name="OpenProblem" Classes="error" Margin="0" Text="{Binding OpenProblem}" TextWrapping="Wrap"
+                   IsVisible="{Binding OpenProblem, Converter={x:Static StringConverters.IsNotNullOrEmpty}}" />
+      </StackPanel>
     </StackPanel>
   </ScrollViewer>
 </UserControl>

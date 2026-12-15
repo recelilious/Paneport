@@ -7,6 +7,7 @@ using Avalonia.Headless;
 using Avalonia.Headless.XUnit;
 using Avalonia.Media.Imaging;
 using Avalonia.Styling;
+using Paneport.Core.About;
 using Paneport.Core.Library;
 using Paneport.Core.Steam;
 using Paneport.Core.ViewModels;
@@ -226,6 +227,53 @@ public sealed class PageRenders
         });
 
         Assert.NotEmpty(Directory.EnumerateFiles(folder, "*.png"));
+    }
+
+    // The About section and the open-source licenses screen of S9.0.1 and S9.0.2, over the sample
+    // notices of made-up components. Run it on its own to keep its pictures apart from M7.1's.
+    [AvaloniaFact]
+    public async Task RendersTheAboutAndLicensesPagesToPngFilesWhenAFolderIsNamed()
+    {
+        if (Folder is not { } folder)
+        {
+            return;
+        }
+
+        Directory.CreateDirectory(folder);
+        await Render(folder, "40-settings-about", landscape: false, static (fakes, harness) =>
+        {
+            harness.OpenSection(ShellSection.Settings);
+            var about = SteamPageKit.Named<StackPanel>(harness.Page<SettingsPage>(), "About");
+            about.BringIntoView();
+            harness.Settle();
+        });
+        await Render(folder, "41-licenses", landscape: false, static (fakes, harness) =>
+            FromSettings(harness, new LicensesViewModel(FakeNoticeSource.Sample(), harness.Shell, fakes.Log)));
+        await Render(folder, "41-licenses", landscape: true, static (fakes, harness) =>
+            FromSettings(harness, new LicensesViewModel(FakeNoticeSource.Sample(), harness.Shell, fakes.Log)));
+        await Render(folder, "42-license-text", landscape: false, static async (fakes, harness) =>
+        {
+            var notices = FakeNoticeSource.Sample();
+            var index = NoticeIndex.Parse(FakeNoticeSource.SampleIndex)!;
+            await FromSettings(harness, new LicenseTextViewModel(index.Components[2], notices, fakes.Log));
+        });
+        await Render(folder, "43-licenses-missing", landscape: false, static (fakes, harness) =>
+        {
+            var notices = FakeNoticeSource.Sample();
+            notices.Remove(NoticeIndex.Path);
+            return FromSettings(harness, new LicensesViewModel(notices, harness.Shell, fakes.Log));
+        });
+        await Render(folder, "44-licenses-placeholder", landscape: false, static (fakes, harness) =>
+            FromSettings(harness, new LicensesViewModel(null, harness.Shell, fakes.Log)));
+
+        Assert.NotEmpty(Directory.EnumerateFiles(folder, "4*.png"));
+    }
+
+    // Opens a page of the About section from Settings, as its button does.
+    private static Task FromSettings(ShellHarness harness, PageViewModel page)
+    {
+        harness.OpenSection(ShellSection.Settings);
+        return SteamPageKit.PushAsync(harness, page);
     }
 
     // A download of a title, with the title's own size.

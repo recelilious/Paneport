@@ -30,11 +30,11 @@ The iOS app head (C-0004 section 2): .NET for iOS on Mono (C-0010 section 1), bu
 | `GameAdapters.cs` | The device's side of games: the host's session calls, the game screen, the present times, the end of the app, the folder picker, the share sheet and the free space ([session-flow.md](../../docs/design/session-flow.md) section 11). Not yet verified on device. |
 | `InteropNativeHost.cs` | Paneport.Core's `INativeHost` over the bindings of Paneport.Interop, the JIT group included. |
 | `UrlOpener.cs` | Paneport.Core's `IUrlOpener` over UIKit's `OpenUrl`, which opens StikDebug's request. It never logs the URL. |
+| `BuildInfo.cs` | The build stamp of Diagnostics, and the version of the About section with the commit and the release tag (S9.0.2). The notices come from the bundle's `licenses/` folder through Paneport.Core's `FolderNoticeSource`. |
 | `AvaloniaUiDispatcher.cs` | Runs the host's events on the UI thread. |
 | `KeychainItemStore.cs` | The secure items of the token store in the keychain. |
 | `BackupMarks.cs` | The backup marks of the storage folders. |
 | `DeviceInfo.cs` | The model identifier, the iOS version and build, and the thermal state. |
-| `BuildInfo.cs` | The build stamp of Diagnostics. |
 | `NativeBoundaryExceptions.cs` | The entry point of the managed exception record at the native boundary, which records what `ObjCRuntime.Runtime.MarshalManagedException` reports and leaves its mode as it is, and the key function that gives the recorder an `ObjCException`'s native handle ([managed-exception-record.md](../../docs/design/managed-exception-record.md) sections 3 and 4). |
 | `ContainerFolders.cs`, `ConsoleLog.cs` | The app container's root, and the log when the log file cannot be opened. |
 | `AppHead.props` | The build of the head, which the device test flavor in `tests/device` imports too: the target, the bundle identifier, the versions, the signing settings, the embedded host framework, the Wine runtime, the bundled `compat/ios-builds.json`, the build stamp and the references. |

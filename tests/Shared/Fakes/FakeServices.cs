@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: MIT
 
 using Paneport.Core;
+using Paneport.Core.About;
 using Paneport.Core.Compat;
 using Paneport.Core.Diagnostics;
 using Paneport.Core.Jit;
@@ -16,6 +17,7 @@ namespace Paneport.Tests.Fakes;
 internal sealed class FakeServices
 {
     private JitFlow? _jit;
+    private AboutSources? _about;
 
     public FakeServices()
     {
@@ -72,6 +74,14 @@ internal sealed class FakeServices
 
     public IReadOnlyList<EntitlementReading> Entitlements { get; set; } = [];
 
+    // What the About section and the licenses screen read: a release's version, no notices and the
+    // fake URL opener, made on first use.
+    public AboutSources About
+    {
+        get => _about ??= new(new AppVersion("0.1.0", "123", ReleaseTag: "v0.1.0"), null, UrlOpener);
+        set => _about = value;
+    }
+
     public CrashRecordStore? CrashRecords { get; set; }
 
     public IReadOnlyList<FolderState> Folders { get; set; } = [];
@@ -87,11 +97,11 @@ internal sealed class FakeServices
 
     // The Settings page over these fakes, with the navigator that opens the JIT setup page.
     public SettingsViewModel ToSettingsViewModel(INavigator navigator) =>
-        new(Settings, Steam, Jit, ToDiagnosticsSources(), navigator, Log, ToSteamLibraryServices());
+        new(Settings, Steam, Jit, ToDiagnosticsSources(), navigator, Log, ToSteamLibraryServices(), About);
 
     public SteamLibraryServices? ToSteamLibraryServices() =>
         UseSteamLibrary ? new SteamLibraryServices(SteamLibrary, Dispatcher, Compat, Time) : null;
 
     public AppServices ToAppServices() =>
-        new(Host, ImportedTitles ?? Library, Steam, Settings, Tokens, Log, ToDiagnosticsSources(), Jit) { Games = Games, SteamLibrary = ToSteamLibraryServices() };
+        new(Host, ImportedTitles ?? Library, Steam, Settings, Tokens, Log, ToDiagnosticsSources(), Jit) { Games = Games, SteamLibrary = ToSteamLibraryServices(), About = About };
 }

@@ -3,6 +3,7 @@
 
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
+using Paneport.Core.About;
 using Paneport.Core.Diagnostics;
 using Paneport.Core.Jit;
 using Paneport.Core.Library;
@@ -34,6 +35,7 @@ public sealed partial class SettingsViewModel : PageViewModel
     /// <param name="navigator">Opens the JIT setup page.</param>
     /// <param name="log">The log.</param>
     /// <param name="steamLibrary">The Steam library, which the sign-in and sign-out buttons use, or null where there is none.</param>
+    /// <param name="about">What the About section reads; by default a version that is not known and no notices.</param>
     public SettingsViewModel(
         ISettingsStore store,
         ISteamService steam,
@@ -41,7 +43,8 @@ public sealed partial class SettingsViewModel : PageViewModel
         DiagnosticsSources diagnostics,
         INavigator navigator,
         ILog log,
-        SteamLibraryServices? steamLibrary = null)
+        SteamLibraryServices? steamLibrary = null,
+        AboutSources? about = null)
         : base(log)
     {
         ArgumentNullException.ThrowIfNull(store);
@@ -61,7 +64,11 @@ public sealed partial class SettingsViewModel : PageViewModel
         }
 
         JitStateText = JitTexts.State(jit.Status);
+        About = new AboutSection(about ?? AboutSources.None, navigator, log);
     }
+
+    /// <summary>Gets the About section.</summary>
+    public AboutSection About { get; }
 
     /// <summary>Gets the page's heading.</summary>
     public override string Header => "Settings";

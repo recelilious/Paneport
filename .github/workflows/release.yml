@@ -312,7 +312,8 @@ jobs:
 
       # Release with full ahead-of-time compilation and the interpreter off (C-0009 section 3),
       # stripped (AppHead.props) and without signing, with the version and the build number of the
-      # tag. The build stamp gets the tagged commit.
+      # tag. The build stamp gets the tagged commit, and the About section the tag, whose release
+      # page holds the source archives.
       - name: Build the main app for ios-arm64 in Release, without signing
         if: ${{ !cancelled() && steps.tag.outcome == 'success' }}
         env:
@@ -321,7 +322,7 @@ jobs:
           COMMIT: ${{ steps.version.outputs.commit }}
         run: |
           dotnet build src/Paneport.iOS/Paneport.iOS.csproj -c Release --no-restore \
-            -p:ApplicationDisplayVersion="$VERSION" -p:PaneportBuildNumber="$BUILD" -p:PaneportCommit="$COMMIT" \
+            -p:ApplicationDisplayVersion="$VERSION" -p:PaneportBuildNumber="$BUILD" -p:PaneportCommit="$COMMIT" -p:PaneportReleaseTag="$TAG" \
             -p:PaneportExtendedVirtualAddressing="$PANEPORT_EXTENDED_VIRTUAL_ADDRESSING"
 
       - name: Find the app

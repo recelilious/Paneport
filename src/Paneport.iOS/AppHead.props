@@ -135,7 +135,9 @@ SPDX-License-Identifier: MIT
   configuration, which AppContext.GetData reads; the trimmer of iOS builds removes every
   AssemblyMetadataAttribute, so assembly metadata would be lost (IL2045). CI passes the
   pull request's head commit as PaneportCommit, because it checks out the merge commit; a local
-  build records none.
+  build records none. Only the release workflow passes PaneportReleaseTag, the tag that it builds,
+  which the About section links to (release-engineering.md section 12); every other build records
+  it empty.
   -->
   <PropertyGroup>
     <PaneportCommit Condition="'$(PaneportCommit)' == ''">Not recorded: a local build</PaneportCommit>
@@ -148,6 +150,7 @@ SPDX-License-Identifier: MIT
     <RuntimeHostConfigurationOption Include="Paneport.Interpreter" Value="$(UseInterpreter)" />
     <RuntimeHostConfigurationOption Include="Paneport.HostPreset" Value="$(PaneportHostPreset)" />
     <RuntimeHostConfigurationOption Include="Paneport.Flavor" Value="$(PaneportFlavor)" />
+    <RuntimeHostConfigurationOption Include="Paneport.ReleaseTag" Value="$(PaneportReleaseTag)" />
   </ItemGroup>
 
   <ItemGroup>

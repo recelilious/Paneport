@@ -13,7 +13,7 @@ namespace Paneport.Core.About;
 /// <param name="Build">The bundle's <c>CFBundleVersion</c>, such as <c>123</c>; empty where there is none, as on the desktop.</param>
 /// <param name="Commit">The commit that was built, or null where none was recorded.</param>
 /// <param name="ReleaseTag">The release tag that the build was made from, such as <c>v0.1.0</c>, or null for a build that no release made.</param>
-/// <param name="RunUrl">The page of the CI run that built the app, whose artifacts hold the source archives, or null where no CI run built it.</param>
+/// <param name="RunUrl">The page of the CI run that built the app, whose artifacts hold the archives of SteamKit2 and LLVM, or null where no CI run built it.</param>
 public sealed record AppVersion(string Version, string Build, string? Commit = null, string? ReleaseTag = null, string? RunUrl = null)
 {
     /// <summary>The public repository of Paneport.</summary>

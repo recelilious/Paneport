@@ -16,6 +16,16 @@
 //                      at most; before that it draws one last frame, reads it back and checks
 //                      it, and it holds nothing when the window got WM_CLOSE or a frame failed
 //
+// Two more options are temporary options of the S6.0.1 image experiment, which leave with it:
+//
+//   --ps-constants M   M is "shared" or "separate". The program then uses the shader pair of
+//                      commit bf7b3737, whose pixel shader reads its color from cb0. "shared"
+//                      binds the vertex stage's constant buffer to the pixel stage; "separate"
+//                      binds a second buffer, which gets the same constants, to the pixel stage
+//                      alone.
+//   --no-readback      with --hold, draws and presents the last frame without the read-back, so
+//                      that no CPU-GPU sync comes before its Present
+//
 // An unknown or malformed argument prints one line on the standard error and exits with 2.
 //
 // The program ends its frame loop when the file C:\paneport-tests\input-done exists, which the
@@ -120,6 +130,19 @@ static const unsigned palette[PALETTE_SIZE][3] = {
 #define POLL_MILLISECONDS 5U
 #define JOIN_MILLISECONDS 5000U
 
+// Temporary (S6.0.1 image experiment): the shaders of commit bf7b3737, used with --ps-constants.
+// The vertex shader returns only the position, and the pixel shader reads the color of cb0.
+static const char legacy_shader_source[] =
+    "cbuffer Frame : register(b0) { float4 transform; float4 color; };\n"
+    "float4 vs_main(float2 local : POSITION) : SV_POSITION {\n"
+    "    float2 turned = float2(transform.z * local.x - transform.w * local.y,\n"
+    "                           transform.w * local.x + transform.z * local.y);\n"
+    "    return float4(turned * transform.xy, 0.0, 1.0);\n"
+    "}\n"
+    "float4 ps_main(float4 position : SV_POSITION) : SV_TARGET {\n"
+    "    return color;\n"
+    "}\n";
+
 // The vertex shader turns the corner by the angle (z and w of the transform hold its cosine and
 // sine), scales the two axes to NDC and passes the color of the constant buffer on. The pixel
 // shader binds no resource and returns that color, as the one of d3d11_triangle.c binds none.
@@ -189,10 +212,16 @@ static const GUID k_float_subtype = {
     {0x80, 0x00, 0x00, 0xaa, 0x00, 0x38, 0x9b, 0x71},
 };
 
+// Temporary (S6.0.1 image experiment): how --ps-constants binds the pixel stage's constants.
+enum ps_constants { PS_CONSTANTS_OFF, PS_CONSTANTS_SHARED, PS_CONSTANTS_SEPARATE };
+
 struct options {
     unsigned seconds;
     unsigned tone_seconds;
     bool hold;
+    // Temporary (S6.0.1 image experiment).
+    bool no_readback;
+    enum ps_constants ps_constants;
 };
 
 // Everything the program holds apart from the tone, so that one function releases it all. The
@@ -214,7 +243,9 @@ struct app {
     ID3D11InputLayout *input_layout;
     ID3D11Buffer *vertex_buffer;
     ID3D11Buffer *constants;
-    // The CPU-readable copy of the back buffer; made only with --hold.
+    // Temporary (S6.0.1 image experiment): the pixel stage's own buffer of --ps-constants separate.
+    ID3D11Buffer *pixel_constants;
+    // The CPU-readable copy of the back buffer; made only with --hold and without --no-readback.
     ID3D11Texture2D *staging;
     ID3D11RasterizerState *rasterizer;
     xinput_get_state_function get_state;
@@ -285,6 +316,25 @@ static bool read_seconds_option(int argc, char *const *argv, int *index, struct 
     return true;
 }
 
+// Temporary (S6.0.1 image experiment): reads "shared" or "separate" after --ps-constants, at
+// argv[*index], and moves the index past it.
+static bool read_ps_constants_option(int argc, char *const *argv, int *index,
+                                     struct options *options) {
+    if (*index + 1 >= argc) {
+        return bad_argument("missing mode after", argv[*index]);
+    }
+    const char *mode = argv[*index + 1];
+    if (strcmp(mode, "shared") == 0) {
+        options->ps_constants = PS_CONSTANTS_SHARED;
+    } else if (strcmp(mode, "separate") == 0) {
+        options->ps_constants = PS_CONSTANTS_SEPARATE;
+    } else {
+        return bad_argument("not shared or separate", mode);
+    }
+    (*index)++;
+    return true;
+}
+
 // Fills the options from the arguments. An unknown or malformed argument prints one line on the
 // standard error and gives false; main then exits with 2.
 static bool parse_options(int argc, char *const *argv, struct options *options) {
@@ -296,6 +346,12 @@ static bool parse_options(int argc, char *const *argv, struct options *options) 
             }
         } else if (strcmp(argument, "--hold") == 0) {
             options->hold = true;
+        } else if (strcmp(argument, "--no-readback") == 0) {
+            options->no_readback = true;
+        } else if (strcmp(argument, "--ps-constants") == 0) {
+            if (!read_ps_constants_option(argc, argv, &index, options)) {
+                return false;
+            }
         } else {
             return bad_argument("unknown argument", argument);
         }
@@ -349,6 +405,7 @@ static void release_all(struct app *app) {
     }
     RELEASE(app->rasterizer);
     RELEASE(app->staging);
+    RELEASE(app->pixel_constants);
     RELEASE(app->constants);
     RELEASE(app->vertex_buffer);
     RELEASE(app->input_layout);
@@ -471,13 +528,22 @@ static bool create_target(struct app *app) {
     return created;
 }
 
+// The shader source of the run: the one of commit bf7b3737 with --ps-constants (temporary,
+// S6.0.1 image experiment), and the program's own otherwise.
+static const char *shader_text(const struct app *app) {
+    if (app->options->ps_constants != PS_CONSTANTS_OFF) {
+        return legacy_shader_source;
+    }
+    return shader_source;
+}
+
 // Compiles one entry point of the shader source. A compiler message goes to the standard error.
 static bool compile_shader(struct app *app, const char *entry, const char *target,
                            ID3D10Blob **code) {
     ID3D10Blob *messages = NULL;
-    const HRESULT result =
-        D3DCompile(shader_source, sizeof shader_source - 1U, NULL, NULL, NULL, entry, target,
-                   D3DCOMPILE_ENABLE_STRICTNESS, 0U, code, &messages);
+    const char *source = shader_text(app);
+    const HRESULT result = D3DCompile(source, strlen(source), NULL, NULL, NULL, entry, target,
+                                      D3DCOMPILE_ENABLE_STRICTNESS, 0U, code, &messages);
     if (messages != NULL) {
         (void)fprintf(stderr, "%.*s\n", (int)ID3D10Blob_GetBufferSize(messages),
                       (const char *)ID3D10Blob_GetBufferPointer(messages));
@@ -520,6 +586,16 @@ static bool create_shaders(struct app *app) {
     return created;
 }
 
+// Makes one constant buffer of the frame's constants.
+static bool create_constant_buffer(struct app *app, const char *call, ID3D11Buffer **buffer) {
+    const D3D11_BUFFER_DESC description = {
+        .ByteWidth = sizeof(struct frame_constants),
+        .Usage = D3D11_USAGE_DEFAULT,
+        .BindFlags = D3D11_BIND_CONSTANT_BUFFER,
+    };
+    return succeeded(app, call, ID3D11Device_CreateBuffer(app->device, &description, NULL, buffer));
+}
+
 // The vertex buffer, the constant buffer and a rasterizer state that culls nothing.
 static bool create_geometry(struct app *app) {
     const D3D11_BUFFER_DESC vertex_description = {
@@ -533,14 +609,12 @@ static bool create_geometry(struct app *app) {
                                              &app->vertex_buffer))) {
         return false;
     }
-    const D3D11_BUFFER_DESC constants_description = {
-        .ByteWidth = sizeof(struct frame_constants),
-        .Usage = D3D11_USAGE_DEFAULT,
-        .BindFlags = D3D11_BIND_CONSTANT_BUFFER,
-    };
-    if (!succeeded(app, "ID3D11Device::CreateBuffer (constants)",
-                   ID3D11Device_CreateBuffer(app->device, &constants_description, NULL,
-                                             &app->constants))) {
+    if (!create_constant_buffer(app, "ID3D11Device::CreateBuffer (constants)", &app->constants)) {
+        return false;
+    }
+    if (app->options->ps_constants == PS_CONSTANTS_SEPARATE &&
+        !create_constant_buffer(app, "ID3D11Device::CreateBuffer (pixel constants)",
+                                &app->pixel_constants)) {
         return false;
     }
     const D3D11_RASTERIZER_DESC rasterizer_description = {
@@ -573,6 +647,23 @@ static struct frame_constants make_constants(const struct app *app) {
     };
 }
 
+// Temporary (S6.0.1 image experiment): binds a constant buffer to the pixel stage for
+// --ps-constants: the vertex stage's buffer for "shared", and for "separate" a second buffer that
+// gets the same constants. Without the option nothing is bound.
+static void bind_pixel_constants(struct app *app, const struct frame_constants *constants) {
+    ID3D11Buffer *buffer = NULL;
+    if (app->options->ps_constants == PS_CONSTANTS_SHARED) {
+        buffer = app->constants;
+    } else if (app->options->ps_constants == PS_CONSTANTS_SEPARATE) {
+        ID3D11DeviceContext_UpdateSubresource(app->context, (ID3D11Resource *)app->pixel_constants,
+                                              0U, NULL, constants, 0U, 0U);
+        buffer = app->pixel_constants;
+    } else {
+        return;
+    }
+    ID3D11DeviceContext_PSSetConstantBuffers(app->context, 0U, 1U, &buffer);
+}
+
 static void draw_triangle(struct app *app) {
     const struct frame_constants constants = make_constants(app);
     const D3D11_VIEWPORT viewport = {
@@ -591,6 +682,7 @@ static void draw_triangle(struct app *app) {
     ID3D11DeviceContext_VSSetShader(context, app->vertex_shader, NULL, 0U);
     ID3D11DeviceContext_VSSetConstantBuffers(context, 0U, 1U, &app->constants);
     ID3D11DeviceContext_PSSetShader(context, app->pixel_shader, NULL, 0U);
+    bind_pixel_constants(app, &constants);
     ID3D11DeviceContext_RSSetState(context, app->rasterizer);
     ID3D11DeviceContext_RSSetViewports(context, 1U, &viewport);
     ID3D11DeviceContext_Draw(context, 3U, 0U);
@@ -683,7 +775,7 @@ static bool render_frame(struct app *app, bool last) {
     ID3D11DeviceContext_OMSetRenderTargets(app->context, 1U, &app->target, NULL);
     ID3D11DeviceContext_ClearRenderTargetView(app->context, app->target, clear_color);
     draw_triangle(app);
-    if (last && !read_back_last_frame(app)) {
+    if (last && !app->options->no_readback && !read_back_last_frame(app)) {
         return false;
     }
     return succeeded(app, "IDXGISwapChain::Present",
@@ -1162,7 +1254,7 @@ static void run_program(struct app *app, struct tone *tone) {
     if (ready) {
         ready = create_target(app);
     }
-    if (ready && app->options->hold) {
+    if (ready && app->options->hold && !app->options->no_readback) {
         ready = create_staging(app);
     }
     if (ready) {
@@ -1183,7 +1275,7 @@ static void run_program(struct app *app, struct tone *tone) {
 }
 
 int main(int argc, char **argv) {
-    struct options options = {DEFAULT_SECONDS, 0U, false};
+    struct options options = {DEFAULT_SECONDS, 0U, false, false, PS_CONSTANTS_OFF};
     if (!parse_options(argc, argv, &options)) {
         return 2;
     }

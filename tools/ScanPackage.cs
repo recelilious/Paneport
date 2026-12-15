@@ -975,16 +975,18 @@ internal static class ManagedAssembly
     // runs at the same time on another flow is not touched.
     private static readonly AsyncLocal<Func<byte[], List<(int Start, int End, bool Signed, string? Part)>?>?> s_reader = new();
 
-    // Puts this reader in place of Read on the calling flow until the result is disposed.
+    // Puts this reader in place of Read on the calling flow until the result is disposed, which puts
+    // back the reader that was there before, so that scopes can nest.
     internal static IDisposable UseReader(Func<byte[], List<(int Start, int End, bool Signed, string? Part)>?> reader)
     {
+        var scope = new ReaderScope(s_reader.Value);
         s_reader.Value = reader;
-        return new ReaderScope();
+        return scope;
     }
 
-    private sealed class ReaderScope : IDisposable
+    private sealed class ReaderScope(Func<byte[], List<(int Start, int End, bool Signed, string? Part)>?>? previous) : IDisposable
     {
-        public void Dispose() => s_reader.Value = null;
+        public void Dispose() => s_reader.Value = previous;
     }
 
     private static List<(int Start, int End, bool Signed, string? Part)>? Read(byte[] bytes)

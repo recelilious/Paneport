@@ -64,7 +64,7 @@ M6.5's detector runs on the main program that the title's **effective entry** na
 | Named, but missing, in another letter case, or not a PE image | true | `UnreadableMainProgram`, not certain |
 | **No layer names an `executable`** | true | `NoMainProgram`, not certain (new in M7.2) |
 
-The brief asks that the marker "stays unknown" without a main program. `drm.steamStub` holds only true and false, and a missing member means "not classified yet" (compat-db.md section 3), so the device file records true and the classifier's finding says that it was not ruled out. Such a title cannot take the Direct path in any case, because the Direct path needs a program that an entry names (compat-db.md section 5).
+The brief asks that the marker "stays unknown" without a main program. `drm.steamStub` holds only true and false, and a missing member means "not classified yet" (compat-db.md section 3), so the device file records true and the classifier's finding says that it was not ruled out. Such a title cannot take the Direct path in any case, because the Direct path needs a program that an entry names (compat-db.md section 5). C-0008's `drm.steamStub` has no value for "unknown"; a later change of C-0008 could add one, and then this case would record it. No page, log or reason says that a program is wrapped when the finding is `NoMainProgram` or another uncertain one: they say "not ruled out" (section 8).
 
 `FolderClassifier.Classify` takes the main program as optional for this. M6.5's import always names one, so imported titles do not change.
 
@@ -85,7 +85,9 @@ A program file that cannot be read as a PE image, or whose import tables cannot 
 | The app starts | An installed, current title whose device entry has no computed `steamApi` or `steamStub` is scanned in the background; the others keep their stored result |
 | Before every launch | The scan runs unless this run of the app already classified the same content (below) |
 
-**"Current" content.** `SteamTitleClassifier` remembers, for this run of the app only, the content that each scan read: the build ID and the depot manifest IDs of the title's app manifest. A launch skips the scan only when the app manifest still shows the same content. Nothing of this is written to disk: since every game session ends the app (D9, [session-flow.md](session-flow.md) section 3.3), each launch is the first of its run, and in practice every launch scans. That also covers a scan after an update that iOS ended with the app before it finished.
+**"Current" content.** `SteamTitleClassifier` remembers, for this run of the app only, the content that each scan read: the build ID and the depot manifest IDs of the title's app manifest. A launch skips the scan only when the app manifest still shows the same content. Nothing of this is written to disk: since every game session ends the app (D9, [session-flow.md](session-flow.md) section 3.3), each launch is the first of its run, and in practice every launch scans. That also covers a scan after an update that iOS ended with the app before it finished. Should the scan of a large folder prove slow on the device, keeping the content of the last scan on disk comes later.
+
+**What a scan costs.** Each scan logs its time in milliseconds, the number of files that the walk met and the bytes it read, with no path or name, for example "Classified a Steam title in 840 ms, 2113 files, 1572864 bytes read: no marker." L7's acceptance reads that line for the largest Steam title of the run (step 9).
 
 **How the classifier learns of an install or update.** It follows `ISteamLibrary.Changed` and compares each title's state with the one it saw last: a title that turns from anything else into installed without a pending update is scanned. One scan runs at a time, in the order the titles became ready; a scan asked for while one runs for the same title runs once more after it. The library's state carries no path, so the install folder comes from the app manifest (section 9).
 
@@ -174,7 +176,7 @@ The request is refused, with a reason for the page, when the verdict is not Dire
 
 **The launch flow.** `GameSessionController.PrepareAsync` takes a Steam title through the same phases as an imported one ([session-flow.md](session-flow.md) section 3): the classifier makes sure the title's result is current (section 6), the decision runs, the request is made, the memory check and JIT follow, then the prefix and the session. A Steam title on any verdict but Direct ends in `Refused` with the decision's reasons. The controller gets the Steam side through `ISteamLaunchSource`, which is null where no Steam library exists, such as on the desktop and in M6.5's tests; there a Steam title is refused as before.
 
-**Downloads during a game.** From the moment a launch prepares its prefix, downloads pause until the app ends, because a game needs the memory and the cores ([library-and-downloads.md](library-and-downloads.md) section 12). The controller takes `ISteamLibrary.HoldAsync` at that point, for every title, through the same source; a launch that fails before its session starts releases it.
+**Downloads during a game.** From the moment a launch prepares its prefix, downloads pause, because a game needs the memory and the cores ([library-and-downloads.md](library-and-downloads.md) section 12). M7.1's `GameDownloadHold` does it for every title: it follows the controller's phase and holds the queue from `Preparing` to `Stopping`. M7.2 adds nothing to it.
 
 ## 10. How the library folder appears in the Wine session
 
@@ -216,7 +218,7 @@ The texts are English; the UI's own strings follow M7.1's pages. A headless UI t
 | The decision table of section 8, every combination of markers, reviewed `ceg`, entry presence, device overrides and pending update | `SteamLaunchDecisionTests.cs` |
 | The update that adds `steam_api.dll` | The same |
 | The request: program, working directory and arguments; no Steam variable; no new file in the install folder; the working directory table | `DirectLaunchRequestTests.cs`, `GameSessionConfigTests.cs` |
-| The launch flow of a Steam title with a fake host: refused on Dock, started on Direct, downloads held | `GameSessionControllerTests.cs` |
+| The launch flow of a Steam title with a fake host: refused on Dock, started on Direct | `GameSessionControllerTests.cs` |
 | No `steam_appid.txt`, no Steam variable, no replaced `steam_api` library, no written file, over a whole launch | `SteamGuaranteeTests.cs` |
 | A Dock title shows no Launch button | `tests/Paneport.UI.Tests/` (after M7.1's pages) |
 

@@ -34,7 +34,7 @@ dotnet run tools/ScanPersonalData.cs -- --self-test
 
 `ScanPackage.cs` takes the packages to scan as its arguments, after `--`, with the options of the full scan: `--allow-list eng/release/scan-allowlist.json` and `--strict-allow-list`, `--entitlements src/Paneport.iOS/Entitlements.plist` with `--extended-virtual-addressing` when that entitlement is on, `--build-path <folder>`, once for each folder of the build that no file may name, and `--text <file>`. `--self-test` builds its packages in memory.
 
-`ReleaseVersion.cs` takes `--tag <tag>`, `--check-app <bundle.app> --version <x.y.z> --build <n>` or `--compose` with the tag, mode, version, build, commit, notes, source list and checksums, and `ArchiveSources.cs` takes `--mode release|dry-run --tag <tag> --out <folder> --list <sources.json>`; the `release` workflow runs both ([release-engineering.md](../docs/design/release-engineering.md) section 9). Their self-tests build temporary git repositories.
+`ReleaseVersion.cs` takes `--tag <tag>`, `--check-app <bundle.app> --version <x.y.z> --build <n>` or `--compose` with the tag, mode, version, build, commit, notes, source list and checksums, and `ArchiveSources.cs` takes `--mode release|dry-run --tag <tag> --out <folder> --list <sources.json>`, or `--check-forks --mode release|dry-run --tag <tag>` for the checks of the forks alone, before the build; the `release` workflow runs both ([release-engineering.md](../docs/design/release-engineering.md) section 9). Their self-tests build temporary git repositories.
 
 `CheckOverlayBlend.cs` takes one PNG: `dotnet run tools/CheckOverlayBlend.cs -- <screenshot.png>`; `--self-test` builds its PNG files in memory.
 

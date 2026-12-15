@@ -27,8 +27,10 @@
 // within its last 10000 generations. That check fetches only the branch, as commits without trees, and
 // never asks for the commit itself; the revision is fetched only after it, and in release mode not after a
 // failed check. A fork's own submodules are third-party upstreams on other hosts, and are not checked in
-// this way. A .gitmodules that names one path twice, or names a path that the tree does not record exactly,
-// fails, because git would not use the entry that the tool read.
+// this way. In every .gitmodules that the tool reads, this repository's, a fork's and a nested one, an entry
+// whose path another entry claims too, also but for a trailing '/' or '.git', fails, because the tool and git
+// might use different ones. Only in this repository's own .gitmodules, which decides what is built, does an
+// entry whose path matches no submodule of the tree fail too: git ignores such an entry in the others.
 //
 // In dry-run mode, a tag or revision that cannot be read without credentials is a warning, and the
 // archive of such a fork comes from its checked-out submodule; so is a commit that is not on that branch.
@@ -450,7 +452,9 @@ internal static class Cli
         }
     }
 
-    // Checks the URL and the branch of each top-level submodule of the tag and nothing else.
+    // Checks each top-level submodule of the tag, and nothing of its archive: this repository's .gitmodules, read
+    // as strictly as a release reads it, then each submodule's folder name, URL and, unless it is marked
+    // update = none, branch. No revision is fetched and nothing is written.
     private static int CheckForks(
         CheckOptions options,
         string directory,
@@ -1094,11 +1098,19 @@ internal static class Submodules
         }
 
         var modules = new List<Submodule>();
+        if (links.Count == 0 && shown.Length > 0)
+        {
+            return modules;
+        }
+
         var entries = gitmodules is null ? [] : Entries(git, repository, gitmodules, where);
 
         // git takes the last entry that names a path, and finds a gitlink only by its exact path. An entry that
-        // shares a path with another, also but for a trailing '/' or '.git', or that matches no gitlink, is one
-        // that the tool and git might read differently, so it fails.
+        // shares a path with another, also but for a trailing '/' or '.git', is one that the tool and git might
+        // read differently, so it fails, in every tree. So does an entry that matches no gitlink, but only in this
+        // repository's own tree (shown is empty): that .gitmodules decides what is built, while git ignores a
+        // stale entry in a fork's or an upstream's, which only the archive step reads. Without a gitlink, a tree
+        // below this one has nothing to read.
         var claims = new Dictionary<string, List<string>>(StringComparer.Ordinal);
         foreach (var entry in entries.Where(entry => entry.Path is not null))
         {
@@ -1136,9 +1148,13 @@ internal static class Submodules
 
             if (!links.Remove(entry.Path, out var linked))
             {
-                findings.Fail(
-                    $"{shown}{entry.Path}: .gitmodules gives the submodule {entry.Name} a path at which the tree "
-                        + "records no submodule, exactly as written, so git would not use it");
+                if (shown.Length == 0)
+                {
+                    findings.Fail(
+                        $"{entry.Path}: .gitmodules gives the submodule {entry.Name} a path at which the tree "
+                            + "records no submodule, exactly as written, so git would not use it");
+                }
+
                 continue;
             }
 
@@ -2120,6 +2136,27 @@ internal sealed record World(
             .Git("Paneport-fork", "commit-tree", forkTree, "-p", f1, "-p", f3, "-m", "merge")
             .Text.Trim();
         fixture.Git("Paneport-fork", "update-ref", $"refs/heads/{Planner.Branch}", merged);
+
+        // Two commits whose own .gitmodules differ from the others: one names a submodule that its tree does not
+        // record, the other claims the path of a submodule twice. Both are on paneport/integration, through a merge.
+        var forkModules = Path.Combine("Paneport-fork", ".gitmodules");
+        fixture.Git("Paneport-fork", "checkout", "--quiet", "-b", "stale", merged);
+        File.AppendAllText(
+            Path.Combine(fixture.Root, forkModules),
+            $"[submodule \"gone\"]\n\tpath = External/gone\n\turl = {fixture.Url("skipped-one")}\n");
+        fixture.Git("Paneport-fork", "add", ".gitmodules");
+        var f4 = fixture.Commit("Paneport-fork", "stale entry");
+        fixture.Git("Paneport-fork", "checkout", "--quiet", "-b", "twin", merged);
+        File.AppendAllText(
+            Path.Combine(fixture.Root, forkModules),
+            $"[submodule \"twin\"]\n\tpath = External/nested\n\turl = {fixture.Url("skipped-one")}\n");
+        fixture.Git("Paneport-fork", "add", ".gitmodules");
+        var f5 = fixture.Commit("Paneport-fork", "twin entry");
+        var joined = fixture
+            .Git("Paneport-fork", "commit-tree", $"{f4}^{{tree}}", "-p", f4, "-p", f5, "-m", "merge both")
+            .Text.Trim();
+        fixture.Git("Paneport-fork", "update-ref", $"refs/heads/{Planner.Branch}", joined);
+        fixture.Git("Paneport-fork", "checkout", "--quiet", "main");
         fixture.Write("nested", "n1.txt", "nested one, changed later\n");
         fixture.Git("nested", "add", "n1.txt");
         fixture.Commit("nested", "nested two");
@@ -2207,6 +2244,15 @@ internal sealed record World(
         fixture.Git("super", "rm", "--cached", "--quiet", "external/bad~name");
         fixture.Write("super", ".gitmodules", good);
         fixture.Git("super", "add", ".gitmodules");
+
+        // v1.0.0 and v1.0.1: the fork at a commit whose own .gitmodules has a stale entry, and at one that
+        // claims a path twice. Both tags are pushed.
+        fixture.Git("super", "update-index", "--cacheinfo", record(SelfTest.ForkPath, f4));
+        world(good, "v1.0.0", "super seven");
+        fixture.Git("super", "update-index", "--cacheinfo", record(SelfTest.ForkPath, f5));
+        world(good, "v1.0.1", "super eight");
+        fixture.Git("super", "push", "--quiet", "origin", "refs/tags/v1.0.0", "refs/tags/v1.0.1");
+        fixture.Git("super", "update-index", "--cacheinfo", record(SelfTest.ForkPath, f3));
 
         // v0.7.0: a fork without the branch paneport/integration.
         fixture.Git(".", "init", "--quiet", "Paneport-nobranch");
@@ -2330,6 +2376,7 @@ internal static class SelfTest
             CheckForks(tally, fixture, world);
             Console.WriteLine("A .gitmodules that git and the tool might read differently:");
             Modules(tally, world);
+            NestedModules(tally, fixture, world);
             Console.WriteLine("A submodule that .gitmodules does not name:");
             var findings = new Findings(Mode.Release);
             var orphan = new Repository(fixture.Folder("orphan"), Temporary: false);
@@ -2826,6 +2873,27 @@ internal static class SelfTest
                     $"--check-forks fails in {mode} mode on a .gitmodules that {what}",
                     text);
             }
+        }
+    }
+
+    // The rules for the .gitmodules of a fork, which is below this repository's own.
+    private static void NestedModules(Tally tally, Fixture fixture, World world)
+    {
+        var (code, text) = Invoke(world, "release", "v1.0.0", fixture.Folder("out-stale"));
+        tally.Expect(
+            code == 0 && !text.Contains("External/gone", StringComparison.Ordinal),
+            "makes the archives when a fork's own .gitmodules has an entry whose path its tree does not record",
+            text);
+        foreach (var mode in new[] { "release", "dry-run" })
+        {
+            (code, text) = Invoke(world, mode, "v1.0.1", fixture.Folder($"out-twin-{mode}"));
+            tally.Expect(
+                code == 1
+                    && text.Contains(
+                        $"error: {ForkPath}/External/nested: .gitmodules names this path",
+                        StringComparison.Ordinal),
+                $"fails in {mode} mode when a fork's own .gitmodules claims the path of a submodule twice",
+                text);
         }
     }
 

@@ -60,7 +60,7 @@ public sealed partial class SteamTitleDetailsViewModel : PageViewModel
     /// <summary>What the page says when Check again found no installed files.</summary>
     public const string FilesNotFound = "The game's files were not found.";
 
-    /// <summary>The first line of a launch that was refused or failed, above the flow's own lines.</summary>
+    /// <summary>The headline of a launch that was refused or failed; the flow's own lines go beneath it.</summary>
     public const string NotStarted = "The game did not start.";
 
     /// <summary>What a Direct title says after a game ran in this run (decision D9).</summary>
@@ -82,7 +82,7 @@ public sealed partial class SteamTitleDetailsViewModel : PageViewModel
     private bool _compatFailed;
     private SteamScan? _compatScan;
     private bool _stale;
-    private string? _checkAnswer;
+    private bool _answerFromCheck;
     private int _readGeneration;
     private bool _installed;
     private bool _updatePending;
@@ -142,10 +142,13 @@ public sealed partial class SteamTitleDetailsViewModel : PageViewModel
     public string SourceText { get; }
 
     /// <summary>
-    /// Gets the launch state in a few words where a local title has its Play button: from the
-    /// decision of steam-classification.md section 8, "Checking the game's files." while a scan of
-    /// the title waits or runs, or an empty text while the title is not installed or waits for an
-    /// update, where the install controls and the update line speak.
+    /// Gets the launch state in a few words, the headline where a local title has its Play button.
+    /// It is the launch flow's message while the flow works on this title or waits for JIT after
+    /// it, <see cref="NotStarted"/> after a refused or failed launch, and otherwise the decision of
+    /// steam-classification.md section 8: "Checking the game's files." while a scan of the title
+    /// waits or runs or the entries are read again, <see cref="ClassificationUnreadable"/> or
+    /// <see cref="CannotStartYet"/> without entries, or an empty text while the title is not
+    /// installed or waits for an update, where the install controls and the update line speak.
     /// </summary>
     [ObservableProperty]
     public partial string LaunchText { get; private set; } = CannotStartYet;
@@ -399,8 +402,10 @@ public sealed partial class SteamTitleDetailsViewModel : PageViewModel
             _compatFailed = false;
             ShowRating(title);
         }
-        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
+        catch (Exception exception) when (exception is not OperationCanceledException)
         {
+            // Any failed read, not only an IO one, leaves the page with unreadable entries rather than
+            // in Checking.
             if (generation != _readGeneration)
             {
                 return;
@@ -442,12 +447,12 @@ public sealed partial class SteamTitleDetailsViewModel : PageViewModel
         }
 
         // Only an answer of an earlier check goes; one of a removal or an install stays.
-        if (_checkAnswer is not null && AnswerText == _checkAnswer)
+        if (_answerFromCheck)
         {
             AnswerText = string.Empty;
+            _answerFromCheck = false;
         }
 
-        _checkAnswer = null;
         using var check = new CancellationTokenSource();
         _cancelCheck = check.Cancel;
         var token = check.Token;
@@ -458,7 +463,7 @@ public sealed partial class SteamTitleDetailsViewModel : PageViewModel
             if (await classification.ClassifyAsync(_appId, token) is null && !token.IsCancellationRequested)
             {
                 AnswerText = FilesNotFound;
-                _checkAnswer = AnswerText;
+                _answerFromCheck = true;
             }
         }
         catch (OperationCanceledException) when (token.IsCancellationRequested)
@@ -468,7 +473,7 @@ public sealed partial class SteamTitleDetailsViewModel : PageViewModel
         catch (Exception exception)
         {
             Failed("Checking the files", exception);
-            _checkAnswer = AnswerText;
+            _answerFromCheck = true;
         }
         finally
         {
@@ -662,7 +667,9 @@ public sealed partial class SteamTitleDetailsViewModel : PageViewModel
         decision.Reasons.Where(reason => reason != headline).Select(SteamLaunchDecision.TextOf);
 
     [RelayCommand]
-    private Task InstallAsync() => RequestAsync(static (library, appId) => library.InstallAsync(appId, CancellationToken.None));
+    private Task InstallAsync() => _updatable && !CanUpdate
+        ? Task.CompletedTask // An update waits while a launch of this title needs its files.
+        : RequestAsync(static (library, appId) => library.InstallAsync(appId, CancellationToken.None));
 
     [RelayCommand]
     private Task ResumeAsync() => RequestAsync(static (library, appId) => library.ResumeAsync(appId, CancellationToken.None));
@@ -733,6 +740,7 @@ public sealed partial class SteamTitleDetailsViewModel : PageViewModel
         {
             await _steam.Library.RemoveAsync(_appId, CancellationToken.None);
             AnswerText = string.Empty;
+            _answerFromCheck = false;
         }
         catch (IOException exception)
         {
@@ -743,6 +751,7 @@ public sealed partial class SteamTitleDetailsViewModel : PageViewModel
             AnswerText = untouched
                 ? "The game could not be removed. Try again."
                 : "The game was removed, but some of its files could not be deleted. Paneport tries again at its next start.";
+            _answerFromCheck = false;
         }
         catch (Exception exception)
         {
@@ -757,6 +766,7 @@ public sealed partial class SteamTitleDetailsViewModel : PageViewModel
         {
             var answer = await request(_steam.Library, _appId);
             AnswerText = answer.IsAccepted ? string.Empty : SteamTitleTexts.Refusal(answer);
+            _answerFromCheck = false;
         }
         catch (Exception exception)
         {
@@ -768,6 +778,7 @@ public sealed partial class SteamTitleDetailsViewModel : PageViewModel
     {
         Log.Write(LogLevel.Warning, nameof(SteamTitleDetailsViewModel), $"{what} failed with {exception.GetType().Name}.");
         AnswerText = SteamTitleTexts.DidNotWork;
+        _answerFromCheck = false;
     }
 
     // Reads the library's state afresh and shows it. It runs on the UI thread.

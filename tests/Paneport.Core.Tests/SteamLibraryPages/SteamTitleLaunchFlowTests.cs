@@ -309,6 +309,68 @@ public sealed class SteamTitleLaunchFlowTests : IDisposable
     }
 
     [Fact]
+    public async Task AReadThatThrowsAnyOtherExceptionLeavesTheEntriesUnreadableAndNotChecking()
+    {
+        await Files.DirectAsync(Id);
+        var page = await OpenAsync(Installed);
+        Assert.True(page.CanLaunch);
+
+        // A disposed device store makes the next read throw an ObjectDisposedException, which is no IOException.
+        Files.Database.Device.Dispose();
+        _classification.SetLatest(Id, CleanScan());
+        _classification.RaiseOffThread(Id);
+        await RunUntilAsync(() => page.LaunchText == SteamTitleDetailsViewModel.ClassificationUnreadable && !page.CanLaunch);
+
+        Assert.NotEqual(SteamTitleDetailsViewModel.Checking, page.LaunchText);
+        Assert.True(page.ShowsCheckAgain);
+        Assert.True(page.CanCheckAgain);
+        Assert.False(page.ShowsPlay);
+    }
+
+    [Fact]
+    public async Task UpdateDoesNothingDuringALaunchOfTheTitleAndReachesTheLibraryAfterIt()
+    {
+        await Files.DirectAsync(Id);
+        var page = await OpenAsync(Installed);
+        var (running, gate) = await HoldPreparingAsync(page);
+        _fixture.Publish(SteamSamples.State([SteamSamples.WithState(Installed, InstallState.UpdatePending) with { IsUpdatePending = true }]));
+        Assert.False(page.CanUpdate);
+
+        await page.InstallCommand.ExecuteAsync(null);
+
+        Assert.DoesNotContain(_fixture.Library.Calls, call => call.StartsWith("install", StringComparison.Ordinal));
+
+        gate.SetResult();
+        await running;
+        EndGame();
+        Assert.True(page.CanUpdate);
+
+        await page.InstallCommand.ExecuteAsync(null);
+
+        Assert.Contains($"install {Id}", _fixture.Library.Calls);
+    }
+
+    [Fact]
+    public async Task ACheckAgainDoesNotClearTheDidNotWorkAnswerOfAFailedRemoval()
+    {
+        var page = await OpenAsync(Installed);
+        _classification.Failure = new InvalidOperationException("detail");
+        await page.CheckAgainCommand.ExecuteAsync(null);
+        Assert.Equal(SteamTitleTexts.DidNotWork, page.AnswerText);
+
+        _classification.Failure = null;
+        _fixture.Library.RemoveFailure = new InvalidOperationException("detail");
+        page.AskRemovalCommand.Execute(null);
+        await page.RemoveCommand.ExecuteAsync(null);
+        Assert.Equal(SteamTitleTexts.DidNotWork, page.AnswerText);
+
+        _classification.SetLatest(Id, CleanScan());
+        await page.CheckAgainCommand.ExecuteAsync(null);
+
+        Assert.Equal(SteamTitleTexts.DidNotWork, page.AnswerText);
+    }
+
+    [Fact]
     public async Task ADirectEntryWithAFailedScanIsNotClassifiedSaysSoAndHasNoPlay()
     {
         await Files.DirectAsync(Id);

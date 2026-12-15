@@ -1,0 +1,203 @@
+// SPDX-FileCopyrightText: 2026 recelilious and the Paneport contributors
+// SPDX-License-Identifier: MIT
+
+using Paneport.Core.Compat;
+using Paneport.Core.Launch;
+using Paneport.Core.Tests.Compat;
+using Xunit;
+
+namespace Paneport.Core.Tests.Launch;
+
+// S7.2.4: the session configuration of a Steam title that starts directly.
+public sealed class DirectLaunchRequestTests : IDisposable
+{
+    private static readonly SteamLaunchDecision s_direct = new(SteamLaunchVerdict.Direct, []);
+
+    private readonly TemporaryFolder _folder = new();
+
+    public void Dispose() => _folder.Dispose();
+
+    [Fact]
+    public void TheRequestCarriesTheEntrysProgramFolderAndArguments()
+    {
+        var install = Install();
+
+        var (config, problem) = DirectLaunchRequest.Create(
+            s_direct, Title(["--windowed"]), install, "en-US", "/caches");
+
+        Assert.Null(problem);
+        Assert.Equal("bin/game.exe", config!.Program);
+        Assert.Equal(install.InstallFolder, config.ProgramFolder);
+        Assert.Equal(["--windowed"], config.Arguments);
+        Assert.Null(config.GameBuild);
+    }
+
+    [Fact]
+    public void TheEnvironmentHoldsNoSteamVariable()
+    {
+        var (config, _) = DirectLaunchRequest.Create(s_direct, Title(["-a"]), Install(), "en-US", "/caches");
+
+        Assert.All(config!.Environment, pair => Assert.False(DirectLaunchRequest.IsSteamVariable(pair.Key)));
+        var names = config.Environment.Select(pair => pair.Key).ToArray();
+        Assert.Contains("LANG", names);
+        Assert.Contains("LC_ALL", names);
+        Assert.Contains("WINEDLLOVERRIDES", names);
+    }
+
+    [Fact]
+    public void TheInstallFolderIsNeitherChangedNorGivenAnAppIdFile()
+    {
+        var install = Install();
+        var before = Snapshot(install.InstallFolder);
+
+        DirectLaunchRequest.Create(s_direct, Title(["-a"]), install, "en-US", "/caches");
+
+        Assert.Equal(before, Snapshot(install.InstallFolder));
+        Assert.Empty(Directory.GetFiles(install.InstallFolder, "steam_appid.txt", SearchOption.AllDirectories));
+    }
+
+    [Fact]
+    public void ADecisionThatIsNotDirectIsRefused()
+    {
+        var (config, problem) = DirectLaunchRequest.Create(
+            new SteamLaunchDecision(SteamLaunchVerdict.Dock, []), Title(["-a"]), Install(), "en-US", "/caches");
+
+        Assert.Null(config);
+        Assert.NotNull(problem);
+    }
+
+    [Fact]
+    public void AMissingProgramFileIsRefused()
+    {
+        var install = Install();
+        File.Delete(Path.Combine(install.InstallFolder, "bin", "game.exe"));
+
+        var (config, problem) = DirectLaunchRequest.Create(s_direct, Title(["-a"]), install, "en-US", "/caches");
+
+        Assert.Null(config);
+        Assert.NotNull(problem);
+    }
+
+    [Fact]
+    public void AMissingInstallFolderIsRefused()
+    {
+        var install = Install() with { InstallFolder = _folder.FileOf("nowhere") };
+
+        var (config, problem) = DirectLaunchRequest.Create(s_direct, Title(["-a"]), install, "en-US", "/caches");
+
+        Assert.Null(config);
+        Assert.NotNull(problem);
+    }
+
+    [Fact]
+    public void DeviceArgumentsMustBeTheReviewedOnes()
+    {
+        var install = Install();
+
+        var (equal, _) = DirectLaunchRequest.Create(
+            s_direct, Title(["-a", "b"], deviceArguments: ["-a", "b"]), install, "en-US", "/caches");
+        var (differ, problem) = DirectLaunchRequest.Create(
+            s_direct, Title(["-a", "b"], deviceArguments: ["-a", "c"]), install, "en-US", "/caches");
+        var (extra, _) = DirectLaunchRequest.Create(
+            s_direct, Title(["-a"], deviceArguments: ["-a", "-x"]), install, "en-US", "/caches");
+
+        Assert.NotNull(equal);
+        Assert.Null(differ);
+        Assert.Equal("The program's arguments on this device are not the reviewed ones.", problem);
+        Assert.Null(extra);
+    }
+
+    [Fact]
+    public void NullAndEmptyDeviceArgumentsAreEqual()
+    {
+        var (config, problem) = DirectLaunchRequest.Create(
+            s_direct, Title(null, deviceArguments: []), Install(), "en-US", "/caches");
+
+        Assert.Null(problem);
+        Assert.NotNull(config);
+    }
+
+    [Theory]
+    [InlineData("SteamAppId")]
+    [InlineData("SteamGameId")]
+    [InlineData("SteamAppPath")]
+    [InlineData("SteamClientLaunch")]
+    [InlineData("SteamEnv")]
+    [InlineData("SteamPath")]
+    [InlineData("SteamOverlayGameId")]
+    [InlineData("SteamNoOverlayUIDrawing")]
+    [InlineData("STEAMAPPID")]
+    [InlineData("steamgameid")]
+    [InlineData("sTeAmPath")]
+    [InlineData("SteamAnythingElse")]
+    public void ASteamVariableIsRecognised(string name) => Assert.True(DirectLaunchRequest.IsSteamVariable(name));
+
+    [Theory]
+    [InlineData("LANG")]
+    [InlineData("WINEDLLOVERRIDES")]
+    [InlineData("PATH")]
+    [InlineData("MySteam")]
+    public void OtherVariablesAreNotSteamVariables(string name) =>
+        Assert.False(DirectLaunchRequest.IsSteamVariable(name));
+
+    [Fact]
+    public void AnEnvironmentWithASteamKeyIsRefused()
+    {
+        var title = Title(["-a"]);
+        title = title with
+        {
+            Effective = title.Effective with
+            {
+                Environment = new Dictionary<string, string> { ["SteamAppId"] = "1" },
+            },
+        };
+
+        var (config, problem) = DirectLaunchRequest.Create(s_direct, title, Install(), "en-US", "/caches");
+
+        Assert.Null(config);
+        Assert.Equal("This game's settings name a Steam variable, which Paneport never sets.", problem);
+    }
+
+    [Fact]
+    public void AnInstallOfAnotherAppIsABug()
+    {
+        var install = Install() with { AppId = TestEntries.SteamAppId + 1 };
+
+        Assert.Throws<ArgumentException>(
+            () => DirectLaunchRequest.Create(s_direct, Title(["-a"]), install, "en-US", "/caches"));
+    }
+
+    private SteamInstall Install()
+    {
+        var folder = Path.Combine(_folder.Path, "common", "Orchard");
+        Directory.CreateDirectory(Path.Combine(folder, "bin"));
+        File.WriteAllBytes(Path.Combine(folder, "bin", "game.exe"), [0x4D, 0x5A]);
+        File.WriteAllBytes(Path.Combine(folder, "data.pak"), [1, 2, 3]);
+        return new SteamInstall(TestEntries.SteamAppId, folder, "content");
+    }
+
+    private static CompatTitle Title(string[]? arguments, string[]? deviceArguments = null)
+    {
+        var executable = new ExecutableSpec { Path = "bin/game.exe", WorkingDirectory = "bin", Arguments = arguments };
+        var bundled = TestEntries.Steam() with
+        {
+            Executable = executable,
+            Architecture = TitleArchitecture.X64,
+            Drm = new DrmClassification { Ceg = CegStatus.No },
+        };
+        var device = TestEntries.Steam() with
+        {
+            Executable = deviceArguments is null ? null : executable with { Arguments = deviceArguments },
+            Drm = new DrmClassification { SteamApi = false, SteamStub = false, SteamAppIdFile = false },
+        };
+        return new CompatTitle(
+            TitleEntryResult.Loaded(bundled),
+            TitleEntryResult.Loaded(device),
+            CompatPrecedence.Merge(TestEntries.SteamId, bundled, device));
+    }
+
+    private static string[] Snapshot(string folder) =>
+        [.. Directory.EnumerateFileSystemEntries(folder, "*", SearchOption.AllDirectories)
+            .Order(StringComparer.Ordinal)
+            .Select(path => $"{path}|{(File.Exists(path) ? new FileInfo(path).Length : -1)}|{File.GetLastWriteTimeUtc(path):O}")];
+}

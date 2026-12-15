@@ -557,6 +557,16 @@ jobs:
         if: ${{ !cancelled() && (steps.wine-cache.outputs.cache-hit == 'true' || steps.wine.outcome == 'success') && (steps.fex-cache.outputs.cache-hit == 'true' || steps.fex.outcome == 'success') && (steps.dxmt-cache.outputs.cache-hit == 'true' || steps.dxmt.outcome == 'success') && steps.win32.outcome == 'success' && steps.harness.outcome == 'success' && steps.template-check.outcome == 'success' }}
         run: eng/mac/run-harness.sh --mode single --no-build --template build/prefix-template
 
+      # Temporary, for the S6.0.1 pixel-stage experiment. Metal reads this variable from the process
+      # environment, so a case file cannot set it.
+      - name: Run smoke_sv_shared again with Metal's shader validation (temporary)
+        if: ${{ !cancelled() && steps.cases.outcome != 'skipped' }}
+        continue-on-error: true
+        env:
+          MTL_SHADER_VALIDATION: "1"
+          MTL_SHADER_VALIDATION_REPORT_TO_STDERR: "1"
+        run: eng/mac/run-harness.sh --mode single --no-build --template build/prefix-template smoke_sv_shared
+
       # S4.0.3: the hashes of the programs that the cases ran, which the ios job compares with those
       # that it bundles into the device test flavor. The harness ran the files of build/win32/x86_64.
       - name: List the SHA-256 hashes of the test programs that the cases ran (eng/mac/stage-test-programs.sh)
@@ -850,7 +860,8 @@ jobs:
   # cancels its own earlier run. Every push to main is built: each gets a group of its own
   # commit, because a group keeps one pending run and a newer run would cancel it.
   ios:
-    if: github.event_name == 'pull_request' || (github.event_name == 'push' && github.ref == 'refs/heads/main')
+    # Skipped on the temporary branch of the S6.0.1 pixel-stage experiment, which is never merged.
+    if: false
     # The app embeds the PE modules and FEX's module that the runtime job built and tested, from
     # the caches that it saved (S4.4.1), so this job waits for it. A run in which the runtime job
     # does not run, or fails, skips this one too.
@@ -1634,3 +1645,22 @@ jobs:
         if: ${{ !cancelled() && steps.simulator-app.outcome == 'success' }}
         timeout-minutes: 30
         run: eng/mac/walk-pages.sh tests/device/bin/Release/net10.0-ios/iossimulator-arm64/Paneport.DeviceTest.app
+
+  # Temporary, never merged: a native Metal probe of whether this runner's device loses fragments
+  # of a draw whose pixel shader reads a buffer through an address table (S6.0.1 experiment).
+  fragment-probe:
+    if: github.event_name == 'pull_request'
+    runs-on: xcode-27
+    timeout-minutes: 15
+    steps:
+      - name: Check out
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Build and run the fragment probe (temporary)
+        run: |
+          xcrun clang -fobjc-arc -Wall -framework Foundation -framework Metal -o "$RUNNER_TEMP/fragment_probe" tests/runtime/experiment/fragment_probe.m
+          echo "probe run: without API validation"
+          "$RUNNER_TEMP/fragment_probe" || echo "probe exited with $?"
+          echo "probe run: with MTL_DEBUG_LAYER=1"
+          MTL_DEBUG_LAYER=1 "$RUNNER_TEMP/fragment_probe" || echo "probe exited with $?"

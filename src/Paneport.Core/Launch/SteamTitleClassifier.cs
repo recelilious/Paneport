@@ -21,7 +21,7 @@ namespace Paneport.Core.Launch;
 /// that could not read the folder is tried again after <see cref="RetryDelay"/>, up to
 /// <see cref="MaxRetries"/> times in a row.
 /// </remarks>
-public sealed class SteamTitleClassifier : IDisposable
+public sealed class SteamTitleClassifier : ISteamClassification, IDisposable
 {
     /// <summary>How long after a failed scan the classifier tries again.</summary>
     public static readonly TimeSpan RetryDelay = TimeSpan.FromMinutes(1);

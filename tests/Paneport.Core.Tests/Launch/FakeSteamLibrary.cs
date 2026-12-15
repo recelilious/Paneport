@@ -69,6 +69,8 @@ internal sealed class FakeSteamLibrary : ISteamLibrary
     {
     }
 
+    public bool KeptRunning => false;
+
     private sealed class Hold : IAsyncDisposable
     {
         public ValueTask DisposeAsync() => ValueTask.CompletedTask;

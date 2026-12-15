@@ -1,9 +1,10 @@
 // SPDX-FileCopyrightText: 2026 recelilious and the Paneport contributors
 // SPDX-License-Identifier: MIT
 
-// S6.1.3, S6.1.4: the scripted input of the case "input" (harness/input_script.c) is well formed,
-// follows the rules of the host's input queue and the program's format, and equals the expected
-// output of the case; the log and the summary of the delays that the child uses work.
+// S6.1.3, S6.1.4, S6.0.1: the scripted input of the cases "input" and "smoke"
+// (harness/input_script.c) is well formed, follows the rules of the host's input queue and the
+// program's format, and equals the expected output of the case; the log and the summary of the
+// delays that the child uses work.
 
 #include <pthread.h>
 #include <stdbool.h>
@@ -264,6 +265,193 @@ static void lines_match_expected_output(void) {
     expect_case("input_xinput1_3.json", PP_CASE_INPUT_PADS);
 }
 
+// --- The smoke script ---------------------------------------------------------------------
+
+#define SMOKE_STEPS 13U
+#define SMOKE_BUTTON_A 0x1000U
+
+// The smoke program's rules for the left stick: the level of the spin, from lx.
+static int smoke_level(int stick) {
+    if (stick >= 24576) {
+        return 2;
+    }
+    if (stick >= 8192) {
+        return 1;
+    }
+    if (stick > -8192) {
+        return 0;
+    }
+    if (stick > -24576) {
+        return -1;
+    }
+    return -2;
+}
+
+static const unsigned k_smoke_palette[4][3] = {
+    {230U, 120U, 20U}, {40U, 200U, 90U}, {70U, 110U, 240U}, {240U, 220U, 60U}};
+
+// What the smoke program remembers beside the state of its slot: the level of the spin and the
+// index of the color, both 0 at the start.
+typedef struct smoke_state_t {
+    int level;
+    unsigned color;
+} smoke_state_t;
+
+// Writes the lines that the smoke program makes of a gamepad event of slot 0, and returns how many:
+// the lines of input.c's poll, then the new spin when the level changed after a state line, then
+// the new color when A went from up to down.
+static size_t smoke_lines(pad_state_t *slots, smoke_state_t *smoke, const pp_input_event_t *event,
+                          char lines[][160]) {
+    const pad_state_t *slot = &slots[event->id];
+    uint32_t before = 0U;
+    if (slot->connected) {
+        before = slot->last.code;
+    }
+    size_t count = pad_lines(slots, event, lines);
+    // The state line is the last of the poll's lines, when there is one.
+    if (count == 0U || strstr(lines[count - 1U], " buttons=") == NULL) {
+        return count;
+    }
+    const int level = smoke_level(event->x);
+    if (level != smoke->level) {
+        smoke->level = level;
+        (void)snprintf(lines[count++], 160, "input: spin %d degrees per second", 90 + (90 * level));
+    }
+    if ((event->code & SMOKE_BUTTON_A) != 0U && (before & SMOKE_BUTTON_A) == 0U) {
+        smoke->color = (smoke->color + 1U) % 4U;
+        (void)snprintf(lines[count++], 160, "input: color %u = %u %u %u", smoke->color,
+                       k_smoke_palette[smoke->color][0], k_smoke_palette[smoke->color][1],
+                       k_smoke_palette[smoke->color][2]);
+    }
+    return count;
+}
+
+static void smoke_is_well_formed(void) {
+    PP_CHECK_EQUAL(pp_input_smoke_count(), (size_t)SMOKE_STEPS);
+    PP_CHECK(pp_input_smoke_step(SMOKE_STEPS) == NULL);
+    for (size_t index = 0U; index < pp_input_smoke_count(); index++) {
+        const pp_input_step_t *step = pp_input_smoke_step(index);
+        PP_CHECK(step->name != NULL && step->name[0] != '\0');
+        PP_CHECK(step->kind == PP_INPUT_STEP_PAD);
+        PP_CHECK_EQUAL(pp_input_step_event_count(step), 1U);
+        PP_CHECK(pp_input_step_line_count(step) >= 1U);
+        check_event(&step->events[0]);
+        PP_CHECK_EQUAL(step->events[0].kind, (uint32_t)PP_INPUT_GAMEPAD);
+        // Slot 0 only, connected, and no trigger or right stick.
+        PP_CHECK_EQUAL(step->events[0].id, 0U);
+        PP_CHECK_EQUAL(step->events[0].state, 1U);
+        PP_CHECK_EQUAL(step->events[0].left_trigger, 0U);
+        PP_CHECK_EQUAL(step->events[0].right_trigger, 0U);
+        PP_CHECK_EQUAL(step->events[0].right_x, 0);
+        PP_CHECK_EQUAL(step->events[0].right_y, 0);
+        for (size_t line = 0U; line < pp_input_step_line_count(step); line++) {
+            PP_CHECK(strncmp(step->lines[line], PP_INPUT_TRANSCRIPT_PREFIX,
+                             strlen(PP_INPUT_TRANSCRIPT_PREFIX)) == 0);
+            PP_CHECK(strlen(step->lines[line]) < PP_INPUT_LOG_LINE_SIZE);
+        }
+    }
+}
+
+static void smoke_follows_the_program(void) {
+    pad_state_t slots[PP_INPUT_GAMEPAD_SLOTS];
+    memset(slots, 0, sizeof slots);
+    smoke_state_t smoke = {0, 0U};
+    for (size_t index = 0U; index < pp_input_smoke_count(); index++) {
+        const pp_input_step_t *step = pp_input_smoke_step(index);
+        char lines[6][160];
+        const size_t count = smoke_lines(slots, &smoke, &step->events[0], lines);
+        if (count != pp_input_step_line_count(step)) {
+            (void)fprintf(stderr, "step \"%s\": %zu lines derived, %zu in the script\n", step->name,
+                          count, pp_input_step_line_count(step));
+        }
+        PP_CHECK_EQUAL(count, pp_input_step_line_count(step));
+        for (size_t line = 0U; line < count && line < pp_input_step_line_count(step); line++) {
+            if (strcmp(lines[line], step->lines[line]) != 0) {
+                (void)fprintf(stderr, "step \"%s\": derived \"%s\", script \"%s\"\n", step->name,
+                              lines[line], step->lines[line]);
+            }
+            PP_CHECK_TEXT(lines[line], step->lines[line]);
+        }
+    }
+    // The script ends with the level and the color as the case's image expects: color 1.
+    PP_CHECK_EQUAL(smoke.level, 0);
+    PP_CHECK_EQUAL(smoke.color, 1U);
+}
+
+// The lines of the expected file of the smoke case that start with "= input: " are the ready line
+// and the script's lines, in order, and the file holds no others of that kind.
+static void smoke_matches_expected_output(void) {
+    char path[1024];
+    (void)snprintf(path, sizeof path, "%s/tests/runtime/expected/smoke.txt", PP_REPOSITORY_ROOT);
+    FILE *file = fopen(path, "r");
+    PP_CHECK(file != NULL);
+    if (file == NULL) {
+        return;
+    }
+    char want[512];
+    char line[512];
+    const char *const marker = "= " PP_INPUT_TRANSCRIPT_PREFIX;
+    size_t step_index = 0U;
+    size_t at = 0U;
+    bool ready = false;
+    bool passed = false;
+    while (fgets(line, sizeof line, file) != NULL) {
+        if (strncmp(line, marker, strlen(marker)) != 0) {
+            passed = strcmp(line, "= result: pass\n") == 0;
+            continue;
+        }
+        const pp_input_step_t *step = pp_input_smoke_step(step_index);
+        if (!ready) {
+            (void)snprintf(want, sizeof want, "= %s\n", PP_INPUT_READY_LINE);
+            ready = true;
+        } else if (step != NULL) {
+            (void)snprintf(want, sizeof want, "= %s\n", step->lines[at]);
+            if (++at >= pp_input_step_line_count(step)) {
+                at = 0U;
+                step_index++;
+            }
+        } else {
+            (void)fprintf(stderr, "smoke.txt has a line after the script's last: %s", line);
+            PP_CHECK(false);
+            break;
+        }
+        if (strcmp(line, want) != 0) {
+            (void)fprintf(stderr, "smoke.txt has %s, the script %s", line, want);
+        }
+        PP_CHECK_TEXT(line, want);
+    }
+    (void)fclose(file);
+    PP_CHECK(ready);
+    PP_CHECK_EQUAL(step_index, pp_input_smoke_count());
+    PP_CHECK_EQUAL(at, 0U);
+    // The last line is the result.
+    PP_CHECK(passed);
+}
+
+// The case of the smoke program has the display that the script assumes, an image and the tone.
+static void smoke_case_matches_script(void) {
+    char path[1024];
+    (void)snprintf(path, sizeof path, "%s/tests/runtime/cases/smoke.json", PP_REPOSITORY_ROOT);
+    pp_case_t test;
+    char error[256] = "";
+    PP_CHECK(pp_case_read(path, &test, error, sizeof error));
+    PP_CHECK(test.input == PP_CASE_INPUT_SMOKE);
+    PP_CHECK(test.has_display);
+    PP_CHECK_EQUAL(test.display.width * test.display.scale, (uint32_t)PP_INPUT_SCRIPT_WIDTH);
+    PP_CHECK_EQUAL(test.display.height * test.display.scale, (uint32_t)PP_INPUT_SCRIPT_HEIGHT);
+    PP_CHECK(test.has_image);
+    PP_CHECK(test.audio == PP_CASE_AUDIO_TONE);
+    PP_CHECK(test.has_memory);
+    unsigned long seconds = 0U;
+    for (size_t index = 0U; index + 1U < test.argument_count; index++) {
+        if (strcmp(test.arguments[index], "--seconds") == 0) {
+            seconds = strtoul(test.arguments[index + 1U], NULL, 10);
+        }
+    }
+    PP_CHECK(seconds > (unsigned long)PP_INPUT_SEQUENCE_SECONDS + PP_INPUT_STEP_SECONDS);
+    pp_case_free(&test);
+}
+
 // --- The log ------------------------------------------------------------------------------
 
 typedef struct feeder_t {
@@ -421,6 +609,10 @@ int main(int argc, char **argv) {
         {"script_is_well_formed", script_is_well_formed},
         {"pads_follow_the_program", pads_follow_the_program},
         {"lines_match_expected_output", lines_match_expected_output},
+        {"smoke_is_well_formed", smoke_is_well_formed},
+        {"smoke_follows_the_program", smoke_follows_the_program},
+        {"smoke_matches_expected_output", smoke_matches_expected_output},
+        {"smoke_case_matches_script", smoke_case_matches_script},
         {"log_waits_for_lines", log_waits_for_lines},
         {"log_names_a_wrong_line", log_names_a_wrong_line},
         {"log_times_out_and_cancels", log_times_out_and_cancels},

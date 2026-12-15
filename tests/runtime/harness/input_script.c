@@ -717,6 +717,59 @@ static const pp_input_step_t k_script[] = {
     },
 };
 
+// --- The smoke script ----------------------------------------------------------------------
+//
+// The steps of the case "smoke", which tests/win32/programs/smoke.c answers. Only the slot 0 of
+// XInput is played. The program prints the state line, in the format of input.c, when the state
+// differs from the last one, then the new spin when the level of the left stick changed, then the
+// new color when A went down. The spin is 90 + 90 x level degrees per second, with the level 2 from
+// lx 24576 on, 1 from 8192, 0 above -8192, -1 above -24576 and -2 below. The palette's color 1 is
+// 40 200 90. A step that leaves the level as it was prints no spin line.
+
+static const pp_input_step_t k_smoke[] = {
+    PAD_STEP("pad 0 connects", 0, 0x0000, 0, 0, 0, 0, 0, 0, "input: pad 0 connected"),
+    PAD_STEP("left stick right", 0, 0x0000, 0, 0, 32767, 0, 0, 0,
+             "input: pad 0 buttons=0000 lt=0 rt=0 lx=32767 ly=0 rx=0 ry=0",
+             "input: spin 270 degrees per second"),
+    PAD_STEP("left stick half right", 0, 0x0000, 0, 0, 16384, 0, 0, 0,
+             "input: pad 0 buttons=0000 lt=0 rt=0 lx=16384 ly=0 rx=0 ry=0",
+             "input: spin 180 degrees per second"),
+    PAD_STEP("left stick inside the dead zone", 0, 0x0000, 0, 0, 4096, 0, 0, 0,
+             "input: pad 0 buttons=0000 lt=0 rt=0 lx=4096 ly=0 rx=0 ry=0",
+             "input: spin 90 degrees per second"),
+    PAD_STEP("left stick left", 0, 0x0000, 0, 0, -32768, 0, 0, 0,
+             "input: pad 0 buttons=0000 lt=0 rt=0 lx=-32768 ly=0 rx=0 ry=0",
+             "input: spin -90 degrees per second"),
+    PAD_STEP("left stick half left", 0, 0x0000, 0, 0, -16384, 0, 0, 0,
+             "input: pad 0 buttons=0000 lt=0 rt=0 lx=-16384 ly=0 rx=0 ry=0",
+             "input: spin 0 degrees per second"),
+    PAD_STEP("left stick centered", 0, 0x0000, 0, 0, 0, 0, 0, 0,
+             "input: pad 0 buttons=0000 lt=0 rt=0 lx=0 ly=0 rx=0 ry=0",
+             "input: spin 90 degrees per second"),
+    PAD_STEP("left stick up", 0, 0x0000, 0, 0, 0, 32767, 0, 0,
+             "input: pad 0 buttons=0000 lt=0 rt=0 lx=0 ly=32767 rx=0 ry=0"),
+    PAD_STEP("left stick back", 0, 0x0000, 0, 0, 0, 0, 0, 0,
+             "input: pad 0 buttons=0000 lt=0 rt=0 lx=0 ly=0 rx=0 ry=0"),
+    PAD_STEP("button a down", 0, 0x1000, 0, 0, 0, 0, 0, 0,
+             "input: pad 0 buttons=1000 lt=0 rt=0 lx=0 ly=0 rx=0 ry=0",
+             "input: color 1 = 40 200 90"),
+    PAD_STEP("button a up", 0, 0x0000, 0, 0, 0, 0, 0, 0,
+             "input: pad 0 buttons=0000 lt=0 rt=0 lx=0 ly=0 rx=0 ry=0"),
+    PAD_STEP("button b down", 0, 0x2000, 0, 0, 0, 0, 0, 0,
+             "input: pad 0 buttons=2000 lt=0 rt=0 lx=0 ly=0 rx=0 ry=0"),
+    PAD_STEP("button b up", 0, 0x0000, 0, 0, 0, 0, 0, 0,
+             "input: pad 0 buttons=0000 lt=0 rt=0 lx=0 ly=0 rx=0 ry=0"),
+};
+
+size_t pp_input_smoke_count(void) { return sizeof k_smoke / sizeof k_smoke[0]; }
+
+const pp_input_step_t *pp_input_smoke_step(size_t index) {
+    if (index >= pp_input_smoke_count()) {
+        return NULL;
+    }
+    return &k_smoke[index];
+}
+
 size_t pp_input_script_count(void) { return sizeof k_script / sizeof k_script[0]; }
 
 const pp_input_step_t *pp_input_script_step(size_t index) {

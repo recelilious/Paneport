@@ -153,8 +153,8 @@ public sealed class SteamTitlePageTests
         }
     }
 
-    // fixes-8: a question below the buttons is scrolled into view when it opens, here on a phone in
-    // landscape, where the page is longer than the screen.
+    // A question below the buttons is scrolled into view when it opens, here on a phone in landscape,
+    // where the page is longer than the screen.
     [AvaloniaTheory]
     [InlineData("CancelDownload", "CancelConfirmation")]
     [InlineData("Remove", "RemovalConfirmation")]
@@ -170,10 +170,14 @@ public sealed class SteamTitlePageTests
         SteamPageKit.Tap(harness, SteamPageKit.Button(page, button));
         harness.Settle();
 
+        // Inside the viewport of the page's own scroll viewer, top and bottom.
         var shown = SteamPageKit.Named<StackPanel>(page, question);
-        var bottom = shown.TranslatePoint(new Point(0, shown.Bounds.Height), harness.Window);
-        Assert.NotNull(bottom);
-        Assert.InRange(bottom.Value.Y, 0, harness.Window.Bounds.Height);
+        var scroll = page.GetVisualDescendantsOf<ScrollViewer>().First();
+        var top = shown.TranslatePoint(default, scroll);
+        var bottom = shown.TranslatePoint(new Point(0, shown.Bounds.Height), scroll);
+        Assert.True(top is not null && bottom is not null);
+        Assert.InRange(top.Value.Y, 0, scroll.Viewport.Height);
+        Assert.InRange(bottom.Value.Y, 0, scroll.Viewport.Height);
     }
 
     private static async Task DoubleTapAsync(string button, string question, double height, double across, double width, double windowHeight)

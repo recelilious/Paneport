@@ -39,8 +39,8 @@
 //   heaps, the blob heap, the resources, the debug directory's data, the fields' data and every
 //   other byte are read, and a hit in a heap, in the resources or in the debug directory also names
 //   it. They are left out only when every method body lies inside its section and clear of those
-//   parts and of the metadata; of any other assembly, and of one that cannot be read, every byte is
-//   read.
+//   parts, of the metadata and of the start of each field's data; of any other assembly, and of one
+//   that cannot be read for any reason, every byte is read.
 // - Signatures: every code directory carries the ad-hoc flag and not the linker's
 //   (signature-not-ad-hoc, signature-linker-signed). With --entitlements, a Mach-O file without a
 //   code signature fails (unsigned), and the app's executable must carry exactly the declared
@@ -961,7 +961,7 @@ internal static class ManagedAssembly
     {
         try
         {
-            return Read(bytes);
+            return Reader(bytes);
         }
 #pragma warning disable CA1031 // Whatever the reader throws, the safe answer is to read every byte.
         catch (Exception)
@@ -970,6 +970,9 @@ internal static class ManagedAssembly
             return null;
         }
     }
+
+    // The reader that Pieces calls; the self-test puts one in its place that throws.
+    internal static Func<byte[], List<(int Start, int End, bool Signed, string? Part)>?> Reader { get; set; } = Read;
 
     private static List<(int Start, int End, bool Signed, string? Part)>? Read(byte[] bytes)
     {
@@ -3159,6 +3162,26 @@ internal static class SelfTest
             "email",
             Email,
             $"byte {AssemblyHeader}");
+        foreach (var target in Enum.GetValues<Target>())
+        {
+            Expect($"a real assembly whose second method's body is claimed {target} is read whole",
+                Files(("Paneport.Core.dll", Misplaced(target))),
+                [new Finding($"{App}Paneport.Core.dll", "email")]);
+        }
+
+        var reader = global::ManagedAssembly.Reader;
+        global::ManagedAssembly.Reader = _ => throw new NotSupportedException("planted");
+        try
+        {
+            Expect("a real assembly whose reader throws anything is read whole",
+                Files(("Paneport.Core.dll", RealAssembly($"Contact: {Email}", Place.Code))),
+                [new Finding($"{App}Paneport.Core.dll", "email")]);
+        }
+        finally
+        {
+            global::ManagedAssembly.Reader = reader;
+        }
+
         foreach (var (place, part) in new (Place, string?)[]
         {
             (Place.Literal, global::ManagedAssembly.UserStrings),
@@ -4095,8 +4118,9 @@ internal static class SelfTest
     private static byte[] ManagedAssembly(string text) =>
         [.. "MZ"u8, .. new byte[AssemblyHeader - 2], .. Encoding.Unicode.GetBytes(text), 0, 0];
 
-    // A managed assembly as a compiler writes one, with one method, whose body loads a literal and
-    // returns, one field with data and the given text at the given place. In the code, the text
+    // A managed assembly as a compiler writes one, with a method whose body loads a literal and
+    // returns, a second one that only returns, one field with data, a resource, a debug entry and the
+    // given text at the given place. In the code, the text
     // follows the return, where it lies in the method's body without being reached.
     private static byte[] RealAssembly(string text, Place place)
     {
@@ -4115,20 +4139,18 @@ internal static class SelfTest
         }
 
         var resources = new BlobBuilder();
-        if (place == Place.Resource)
-        {
-            resources.WriteInt32(bytes.Length);
-            resources.WriteBytes(bytes);
-            metadata.AddManifestResource(ManifestResourceAttributes.Public, metadata.GetOrAddString("Probe.txt"), default, 0);
-        }
+        var resource = place == Place.Resource ? bytes : Encoding.UTF8.GetBytes("Probe resource");
+        resources.WriteInt32(resource.Length);
+        resources.WriteBytes(resource);
+        metadata.AddManifestResource(ManifestResourceAttributes.Public, metadata.GetOrAddString("Probe.txt"), default, 0);
 
         var fieldData = new BlobBuilder();
         fieldData.WriteBytes(place == Place.FieldData ? bytes : [1, 2, 3, 4, 5, 6, 7, 8]);
         var debug = new DebugDirectoryBuilder();
-        if (place == Place.Debug)
-        {
-            debug.AddCodeViewEntry(text, new BlobContentId(new Guid(0x5A1E_0003, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11), 1), 0x0100);
-        }
+        debug.AddCodeViewEntry(
+            place == Place.Debug ? text : "Probe.pdb",
+            new BlobContentId(new Guid(0x5A1E_0003, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11), 1),
+            0x0100);
 
         metadata.AddModule(0, metadata.GetOrAddString("Probe.dll"), metadata.GetOrAddGuid(new Guid(0x5A1E_0001, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11)), default, default);
         metadata.AddAssembly(metadata.GetOrAddString("Probe"), new Version(1, 0, 0, 0), default, default, 0, AssemblyHashAlgorithm.None);
@@ -4142,6 +4164,9 @@ internal static class SelfTest
         instructions.WriteBytes(code);
         var bodies = new MethodBodyStreamEncoder(new BlobBuilder());
         var body = bodies.AddMethodBody(new InstructionEncoder(instructions));
+        var other = new BlobBuilder();
+        other.WriteByte(0x2A);
+        var otherBody = bodies.AddMethodBody(new InstructionEncoder(other));
         metadata.AddTypeDefinition(
             default,
             default,
@@ -4163,6 +4188,13 @@ internal static class SelfTest
             metadata.GetOrAddBlob(signature),
             body,
             MetadataTokens.ParameterHandle(1));
+        metadata.AddMethodDefinition(
+            MethodAttributes.Public | MethodAttributes.Static,
+            MethodImplAttributes.IL,
+            metadata.GetOrAddString("Other"),
+            metadata.GetOrAddBlob(signature),
+            otherBody,
+            MetadataTokens.ParameterHandle(1));
         var image = new BlobBuilder();
         new ManagedPEBuilder(
             PEHeaderBuilder.CreateLibraryHeader(),
@@ -4173,6 +4205,70 @@ internal static class SelfTest
             debugDirectoryBuilder: debug,
             deterministicIdProvider: content => new BlobContentId(new Guid(0x5A1E_0002, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11), 1)).Serialize(image);
         return image.ToArray();
+    }
+
+    // A real assembly with an address in the code of its first method, whose second method's body is
+    // claimed where the target says: there the claim does not hold, and every byte must be read. The
+    // byte there is made a tiny method header first, as the reader would otherwise refuse the body by
+    // throwing, which reads the file whole too and so tests nothing. A body that runs past its
+    // section is the exception: System.Reflection.Metadata refuses it by throwing before the scan's
+    // own check, so that case shows the outcome and not which of the two checks gave it.
+    private static byte[] Misplaced(Target target)
+    {
+        var image = RealAssembly($"Contact: {Email}", Place.Code);
+        long offset;
+        long methods;
+        int methodRow;
+        long sectionEnd = 0;
+        IReadOnlyList<SectionHeader> sections;
+        using (var pe = new PEReader(new MemoryStream(image, writable: false), PEStreamOptions.PrefetchEntireImage))
+        {
+            var headers = pe.PEHeaders;
+            var reader = pe.GetMetadataReader();
+            var metadata = headers.MetadataStartOffset;
+            sections = headers.SectionHeaders;
+            long section(int address) =>
+                sections.Where(s => address >= s.VirtualAddress && address - s.VirtualAddress < s.SizeOfRawData)
+                    .Select(s => (long)s.PointerToRawData + address - s.VirtualAddress)
+                    .First();
+            var first = reader.GetMethodDefinition(MetadataTokens.MethodDefinitionHandle(1)).RelativeVirtualAddress;
+            var text = sections.First(s => first >= s.VirtualAddress && first - s.VirtualAddress < s.SizeOfRawData);
+            sectionEnd = text.PointerToRawData + (long)text.SizeOfRawData;
+            offset = target switch
+            {
+                Target.UserStrings => metadata + reader.GetHeapMetadataOffset(HeapIndex.UserString) + 1,
+                Target.Resources => section(headers.CorHeader!.ResourcesDirectory.RelativeVirtualAddress) + 1,
+                Target.Debug => pe.ReadDebugDirectory()[0].DataPointer + 1,
+                Target.Metadata => metadata,
+                Target.FieldData => section(reader.GetFieldDefinition(MetadataTokens.FieldDefinitionHandle(1)).GetRelativeVirtualAddress()),
+                _ => sectionEnd - 1,
+            };
+            methods = metadata + reader.GetTableMetadataOffset(TableIndex.MethodDef);
+            methodRow = reader.GetTableRowSize(TableIndex.MethodDef);
+        }
+
+        // Metadata starts with "BSJB", and B (0x42) is a tiny header already; 0xFE claims 63 bytes.
+        if (target != Target.Metadata)
+        {
+            image[offset] = target == Target.PastSection ? (byte)0xFE : (byte)0x0A;
+        }
+
+        var holder = sections.First(s => offset >= s.PointerToRawData && offset < s.PointerToRawData + (long)s.SizeOfRawData);
+        BinaryPrimitives.WriteInt32LittleEndian(
+            image.AsSpan((int)(methods + methodRow)),
+            (int)(offset - holder.PointerToRawData + holder.VirtualAddress));
+        return image;
+    }
+
+    // Where Misplaced claims the second method's body.
+    private enum Target
+    {
+        UserStrings,
+        Resources,
+        Debug,
+        Metadata,
+        FieldData,
+        PastSection,
     }
 
     // Where RealAssembly puts its text.

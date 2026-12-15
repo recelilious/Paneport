@@ -169,14 +169,27 @@ internal static partial class CompositionRoot
         // The classifier of installed Steam titles and what a launch of one asks (steam-classification.md
         // sections 6 and 9). It reads the app manifests and the install folders and writes only the
         // device layer of the compatibility database.
+        // A failure leaves Steam titles unclassified and unstartable, and the app runs on.
+        SteamTitleClassifier? classifier = null;
         SteamLaunchSource? steamLaunch = null;
         if (steam.Library is { } steamTitles)
         {
-            var installs = new AppManifestInstalls(
-                new LibraryFolders(storage.PathOf(StorageLayout.Library), storage.PathOf(StorageLayout.Downloads)), files, log);
-            s_classifier = new SteamTitleClassifier(compat, installs, log);
-            s_classifier.Follow(steamTitles);
-            steamLaunch = new SteamLaunchSource(steamTitles, s_classifier, compat, installs);
+            try
+            {
+                var installs = new AppManifestInstalls(
+                    new LibraryFolders(storage.PathOf(StorageLayout.Library), storage.PathOf(StorageLayout.Downloads)), files, log);
+                classifier = new SteamTitleClassifier(compat, installs, log);
+                steamLaunch = new SteamLaunchSource(steamTitles, classifier, compat, installs);
+                classifier.Follow(steamTitles);
+                s_classifier = classifier;
+            }
+            catch (Exception exception)
+            {
+                log.Write(LogLevel.Error, LogSource, $"Creating the classifier of Steam titles failed with {exception.GetType().Name}.");
+                classifier?.Dispose();
+                classifier = null;
+                steamLaunch = null;
+            }
         }
 
         var games = ComposeGames(
@@ -198,7 +211,7 @@ internal static partial class CompositionRoot
             SteamLibrary = steam.Library is { } steamLibrary
                 ? new SteamLibraryServices(steamLibrary, new AvaloniaUiDispatcher(), compat, TimeProvider.System)
                 {
-                    Classification = s_classifier,
+                    Classification = classifier,
                     Games = games,
                 }
                 : null,

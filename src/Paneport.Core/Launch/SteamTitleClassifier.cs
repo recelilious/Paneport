@@ -46,6 +46,7 @@ public sealed class SteamTitleClassifier : ISteamClassification, IDisposable
     // only for a title without a computed classification (false).
     private readonly Dictionary<uint, bool> _pending = [];
     private readonly Dictionary<uint, int> _failures = [];
+    private readonly Dictionary<uint, int> _active = [];
     private readonly Dictionary<uint, ITimer> _retries = [];
     private ISteamLibrary? _library;
     private Task _tail = Task.CompletedTask;
@@ -73,6 +74,12 @@ public sealed class SteamTitleClassifier : ISteamClassification, IDisposable
     /// </summary>
     public event EventHandler<uint>? Classified;
 
+    /// <summary>
+    /// Occurs on any thread when <see cref="IsScanning"/> of a title turns true or false, with the
+    /// title's app ID. An exception of a handler is logged and goes no further.
+    /// </summary>
+    public event EventHandler<uint>? ScanningChanged;
+
     /// <summary>Gets the latest scan of a title in this run, or null.</summary>
     /// <param name="appId">The title's app ID.</param>
     /// <returns>The scan.</returns>
@@ -81,6 +88,20 @@ public sealed class SteamTitleClassifier : ISteamClassification, IDisposable
         lock (_lock)
         {
             return _latest.GetValueOrDefault(appId);
+        }
+    }
+
+    /// <summary>
+    /// Gets whether a scan of the title waits or runs, in the background or for a caller, so that a
+    /// page can show that its files are being checked.
+    /// </summary>
+    /// <param name="appId">The title's app ID.</param>
+    /// <returns>True while a scan of the title waits or runs.</returns>
+    public bool IsScanning(uint appId)
+    {
+        lock (_lock)
+        {
+            return _pending.ContainsKey(appId) || _active.ContainsKey(appId);
         }
     }
 
@@ -123,6 +144,7 @@ public sealed class SteamTitleClassifier : ISteamClassification, IDisposable
     public async Task<SteamScan?> EnsureCurrentAsync(uint appId, CancellationToken cancellationToken)
     {
         ObjectDisposedException.ThrowIf(_disposed, this);
+        using var active = Begin(appId);
         using var linked = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, _stop.Token);
         cancellationToken = linked.Token;
         SteamScan? fresh = null;
@@ -145,6 +167,9 @@ public sealed class SteamTitleClassifier : ISteamClassification, IDisposable
         finally
         {
             _gate.Release();
+
+            // No longer counted as scanning when the handlers hear of the result.
+            active.Dispose();
             Ended(fresh);
         }
     }
@@ -159,6 +184,7 @@ public sealed class SteamTitleClassifier : ISteamClassification, IDisposable
     public async Task<SteamScan?> ClassifyAsync(uint appId, CancellationToken cancellationToken)
     {
         ObjectDisposedException.ThrowIf(_disposed, this);
+        using var active = Begin(appId);
         using var linked = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, _stop.Token);
         cancellationToken = linked.Token;
         SteamScan? fresh = null;
@@ -175,6 +201,9 @@ public sealed class SteamTitleClassifier : ISteamClassification, IDisposable
         finally
         {
             _gate.Release();
+
+            // No longer counted as scanning when the handlers hear of the result.
+            active.Dispose();
             Ended(fresh);
         }
     }
@@ -287,6 +316,7 @@ public sealed class SteamTitleClassifier : ISteamClassification, IDisposable
     // request makes the waiting one forced.
     private void Enqueue(uint appId, bool force)
     {
+        var started = false;
         lock (_lock)
         {
             if (_disposed)
@@ -300,6 +330,7 @@ public sealed class SteamTitleClassifier : ISteamClassification, IDisposable
                 return;
             }
 
+            started = !_active.ContainsKey(appId);
             _pending[appId] = force;
             _tail = _tail.ContinueWith(
                 _ => RunInBackgroundAsync(appId),
@@ -307,15 +338,25 @@ public sealed class SteamTitleClassifier : ISteamClassification, IDisposable
                 TaskContinuationOptions.None,
                 TaskScheduler.Default).Unwrap();
         }
+
+        if (started)
+        {
+            RaiseScanningChanged(appId);
+        }
     }
 
     private async Task RunInBackgroundAsync(uint appId)
     {
         bool force;
+        IDisposable active;
         lock (_lock)
         {
+            // Counted as active before it leaves the queue, so that IsScanning has no gap.
+            active = Begin(appId);
             force = _pending.Remove(appId, out var forced) && forced;
         }
+
+        using var _ = active;
 
         try
         {
@@ -337,7 +378,10 @@ public sealed class SteamTitleClassifier : ISteamClassification, IDisposable
                 }
             }
 
-            await ClassifyAsync(appId, token).ConfigureAwait(false);
+            // ClassifyAsync counts itself as active before it first waits, so the queue's count ends here.
+            var scan = ClassifyAsync(appId, token);
+            active.Dispose();
+            await scan.ConfigureAwait(false);
         }
         catch (Exception exception) when (exception is OperationCanceledException or ObjectDisposedException)
         {
@@ -346,6 +390,59 @@ public sealed class SteamTitleClassifier : ISteamClassification, IDisposable
         catch (Exception exception)
         {
             _log.Write(LogLevel.Warning, LogSource, $"A background classification failed with {exception.GetType().Name}.");
+        }
+    }
+
+    // Counts a scan of the title as waiting or running until the result is disposed.
+    private Activity Begin(uint appId)
+    {
+        bool started;
+        lock (_lock)
+        {
+            started = !_active.ContainsKey(appId) && !_pending.ContainsKey(appId);
+            _active[appId] = _active.GetValueOrDefault(appId) + 1;
+        }
+
+        if (started)
+        {
+            RaiseScanningChanged(appId);
+        }
+
+        return new Activity(this, appId);
+    }
+
+    private void EndActivity(uint appId)
+    {
+        bool ended;
+        lock (_lock)
+        {
+            if (_active.TryGetValue(appId, out var count) && count > 1)
+            {
+                _active[appId] = count - 1;
+            }
+            else
+            {
+                _active.Remove(appId);
+            }
+
+            ended = !_active.ContainsKey(appId) && !_pending.ContainsKey(appId);
+        }
+
+        if (ended)
+        {
+            RaiseScanningChanged(appId);
+        }
+    }
+
+    private void RaiseScanningChanged(uint appId)
+    {
+        try
+        {
+            ScanningChanged?.Invoke(this, appId);
+        }
+        catch (Exception exception)
+        {
+            _log.Write(LogLevel.Warning, LogSource, $"A handler of ScanningChanged failed with {exception.GetType().Name}.");
         }
     }
 
@@ -478,5 +575,18 @@ public sealed class SteamTitleClassifier : ISteamClassification, IDisposable
                 CultureInfo.InvariantCulture,
                 $"Classified a Steam title in {milliseconds} ms, {result.FilesSeen} files, {result.BytesRead} bytes read: {Describe(result)}"));
         return scan;
+    }
+
+    private sealed class Activity(SteamTitleClassifier owner, uint appId) : IDisposable
+    {
+        private int _ended;
+
+        public void Dispose()
+        {
+            if (Interlocked.Exchange(ref _ended, 1) == 0)
+            {
+                owner.EndActivity(appId);
+            }
+        }
     }
 }

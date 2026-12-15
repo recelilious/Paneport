@@ -12,6 +12,7 @@ internal sealed class FakeSteamClassification : ISteamClassification
     private readonly Lock _lock = new();
     private readonly Dictionary<uint, SteamScan?> _latest = [];
     private readonly List<uint> _calls = [];
+    private readonly HashSet<uint> _scanning = [];
     private EventHandler<uint>? _classified;
     private int _subscribers;
     private TaskCompletionSource? _hold;
@@ -36,6 +37,8 @@ internal sealed class FakeSteamClassification : ISteamClassification
             }
         }
     }
+
+    public event EventHandler<uint>? ScanningChanged;
 
     // How many handlers listen to Classified now.
     public int Subscribers
@@ -70,6 +73,9 @@ internal sealed class FakeSteamClassification : ISteamClassification
     // Completes when a ClassifyAsync has begun and, with a hold, waits.
     public TaskCompletionSource Entered { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
 
+    // The token of the latest ClassifyAsync, so that a test sees whether it was cancelled.
+    public CancellationToken LastToken { get; private set; }
+
     // How many LatestOf calls were made, to show that a page does not read when it should not.
     public int Reads { get; private set; }
 
@@ -102,6 +108,7 @@ internal sealed class FakeSteamClassification : ISteamClassification
         lock (_lock)
         {
             _calls.Add(appId);
+            LastToken = cancellationToken;
         }
 
         Entered.TrySetResult();
@@ -122,6 +129,28 @@ internal sealed class FakeSteamClassification : ISteamClassification
 
         return LatestOf(appId);
     }
+
+    public bool IsScanning(uint appId)
+    {
+        lock (_lock)
+        {
+            return _scanning.Contains(appId);
+        }
+    }
+
+    // Says that a scan of the title waits or runs, or does not any more, and raises ScanningChanged.
+    public void SetScanning(uint appId, bool scanning)
+    {
+        lock (_lock)
+        {
+            _ = scanning ? _scanning.Add(appId) : _scanning.Remove(appId);
+        }
+
+        ScanningChanged?.Invoke(this, appId);
+    }
+
+    // How many handlers listen to ScanningChanged now.
+    public int ScanningSubscribers => ScanningChanged?.GetInvocationList().Length ?? 0;
 
     // Raises Classified on the caller's thread.
     public void Raise(uint appId)

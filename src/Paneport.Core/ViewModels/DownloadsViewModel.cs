@@ -23,6 +23,7 @@ public sealed partial class DownloadsViewModel : PageViewModel
 
     private readonly SteamLibraryServices _steam;
     private readonly INavigator _navigator;
+    private readonly Func<PageViewModel>? _jitSetup;
     private readonly SteamFollower _follower;
     private readonly Dictionary<uint, DownloadRowViewModel> _rows = [];
 
@@ -30,13 +31,15 @@ public sealed partial class DownloadsViewModel : PageViewModel
     /// <param name="steam">The Steam library and what goes with it.</param>
     /// <param name="navigator">Opens a title's page.</param>
     /// <param name="log">The log.</param>
-    public DownloadsViewModel(SteamLibraryServices steam, INavigator navigator, ILog log)
+    /// <param name="jitSetup">Makes the JIT setup page that a title's page opens, or null where the head has none.</param>
+    public DownloadsViewModel(SteamLibraryServices steam, INavigator navigator, ILog log, Func<PageViewModel>? jitSetup = null)
         : base(log)
     {
         ArgumentNullException.ThrowIfNull(steam);
         ArgumentNullException.ThrowIfNull(navigator);
         _steam = steam;
         _navigator = navigator;
+        _jitSetup = jitSetup;
         _follower = new SteamFollower(steam.Dispatcher, Refresh);
         Refresh();
     }
@@ -105,7 +108,7 @@ public sealed partial class DownloadsViewModel : PageViewModel
     }
 
     internal Task OpenTitleAsync(uint appId, string name) =>
-        _navigator.PushAsync(new SteamTitleDetailsViewModel(appId, name, _steam, Log, _navigator), CancellationToken.None);
+        _navigator.PushAsync(new SteamTitleDetailsViewModel(appId, name, _steam, Log, _navigator, _jitSetup), CancellationToken.None);
 
     // Reads the library's state afresh and shows it. It runs on the UI thread.
     private void Refresh()

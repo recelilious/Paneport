@@ -7,7 +7,13 @@ using Avalonia.Headless;
 using Avalonia.Headless.XUnit;
 using Avalonia.Media.Imaging;
 using Avalonia.Styling;
+using Paneport.Core.Classification;
+using Paneport.Core.Compat;
+using Paneport.Core.Hosting;
+using Paneport.Core.Jit;
+using Paneport.Core.Launch;
 using Paneport.Core.Library;
+using Paneport.Core.Sessions;
 using Paneport.Core.Steam;
 using Paneport.Core.ViewModels;
 using Paneport.Tests.Fakes;
@@ -172,6 +178,71 @@ public sealed class PageRenders
         await Render(folder, "39-title-launch-not-installed", landscape: false, (fakes, harness) => LaunchTitle(fakes, harness, compat, glade, classifies: true));
         await Render(folder, "40-title-launch-desktop-not-classified", landscape: false, (fakes, harness) => LaunchTitle(fakes, harness, compat, heath, classifies: false));
 
+        // Title launch states of the review (M7.2): a check that runs, a launch that waits for JIT, one that
+        // is under way, one that was refused, files that could not be read, and a long list of reasons.
+        var ivory = SteamSamples.Installed(Id + 20, "Ivory Test App");
+        var jasper = SteamSamples.Installed(Id + 21, "Jasper Test App");
+        var kestrel = SteamSamples.Installed(Id + 22, "Kestrel Test App");
+        var linden = SteamSamples.Installed(Id + 23, "Linden Test App");
+        var marble = SteamSamples.Installed(Id + 24, "Marble Test App");
+        var nectar = SteamSamples.Installed(Id + 25, "Nectar Test App");
+        foreach (var direct in new[] { ivory, jasper, kestrel, linden, marble })
+        {
+            await compat.DirectAsync(direct.AppId);
+        }
+
+        compat.Bundled(nectar.AppId, CegStatus.Unknown);
+        await compat.DeviceAsync(nectar.AppId, steamApi: true, steamStub: true, program: "Launcher.exe");
+        await RenderGames(folder, "41-title-launch-checking", landscape: false, async (games, fakes, harness) =>
+        {
+            await LaunchTitle(fakes, harness, compat, ivory, classifies: true);
+            fakes.SteamClassification.SetScanning(ivory.AppId, true);
+        });
+        await RenderGames(folder, "42-title-launch-needs-jit", landscape: false, async (games, fakes, harness) =>
+        {
+            games.Fakes.Host.JitStatus = new JitStatus { State = JitState.NotDebugged };
+            await games.Steam.SetDirectAsync(jasper.AppId, compat.Database, Path.Combine(games.Workspace.Root, "steam-installs", "jasper"));
+            await LaunchTitle(fakes, harness, compat, jasper, classifies: true, jitPage: true);
+            TapPlay(harness);
+            WaitFor(harness, () => games.Controller.Phase == GameLaunchPhase.NeedsJit);
+        });
+        await RenderGames(folder, "43-title-launch-status", landscape: false, async (games, fakes, harness) =>
+        {
+            games.Prefixes.Gate = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+            await games.Steam.SetDirectAsync(kestrel.AppId, compat.Database, Path.Combine(games.Workspace.Root, "steam-installs", "kestrel"));
+            await LaunchTitle(fakes, harness, compat, kestrel, classifies: true);
+            TapPlay(harness);
+            WaitFor(harness, () => games.Controller.Phase == GameLaunchPhase.Preparing);
+        });
+        await RenderGames(folder, "44-title-launch-refused", landscape: false, async (games, fakes, harness) =>
+        {
+            // The memory check refuses a game that does not fit; the decision does not cover it.
+            games.Fakes.Host.Budget = new MemoryBudget(
+                limitBytes: 900 * FakeRuntimeHost.BytesPerMegabyte,
+                availableBytes: 100 * FakeRuntimeHost.BytesPerMegabyte,
+                footprintBytes: 800 * FakeRuntimeHost.BytesPerMegabyte,
+                gameModeLevelReached: true);
+            await compat.Database.Device.UpdateAsync(TitleId.Steam(linden.AppId), entry => entry! with { MemoryEstimateMiB = 4000 }, CancellationToken.None);
+            await games.Steam.SetDirectAsync(linden.AppId, compat.Database, Path.Combine(games.Workspace.Root, "steam-installs", "linden"));
+            await LaunchTitle(fakes, harness, compat, linden, classifies: true);
+            TapPlay(harness);
+            WaitFor(harness, () => games.Controller.Phase == GameLaunchPhase.Refused);
+        });
+        await RenderGames(folder, "45-title-launch-files-unreadable", landscape: false, async (games, fakes, harness) =>
+        {
+            fakes.SteamClassification.SetLatest(marble.AppId, new SteamScan(marble.AppId, "content", null));
+            await LaunchTitle(fakes, harness, compat, marble, classifies: true);
+        });
+        await RenderGames(folder, "46-title-launch-long-reasons", landscape: false, async (games, fakes, harness) =>
+        {
+            var finding = new ClassificationFinding(ClassificationMarker.SteamStub, ClassificationReason.UnreadableMainProgram, "Launcher.exe", false);
+            fakes.SteamClassification.SetLatest(
+                nectar.AppId,
+                new SteamScan(nectar.AppId, "content", new ClassificationResult(new DrmClassification { SteamApi = true, SteamStub = true }, [finding], null)));
+            await LaunchTitle(fakes, harness, compat, nectar, classifies: true);
+        });
+        await RenderGames(folder, "47-title-launch-dock", landscape: true, (games, fakes, harness) => LaunchTitle(fakes, harness, compat, dune, classifies: true));
+
         // Downloads
         var queue = new[]
         {
@@ -263,13 +334,37 @@ public sealed class PageRenders
     }
 
     // The title page with the classification and the launch flow of a head that starts Steam games, or
-    // with neither, as the desktop head has it.
-    private static Task LaunchTitle(FakeServices fakes, ShellHarness harness, SteamCompatFiles compat, SteamTitle title, bool classifies)
+    // with neither, as the desktop head has it; with a JIT setup page when the test taps Play for it.
+    private static async Task LaunchTitle(
+        FakeServices fakes, ShellHarness harness, SteamCompatFiles compat, SteamTitle title, bool classifies, bool jitPage = false)
     {
         fakes.UseSteamClassification = classifies;
         fakes.Compat = compat.Database;
-        return Title(fakes, harness, title);
+        SteamPageKit.SignIn(fakes);
+        fakes.SteamLibrary.Publish(SteamSamples.State([title]));
+        await SteamPageKit.PushAsync(
+            harness,
+            new SteamTitleDetailsViewModel(
+                title.AppId,
+                title.Name,
+                fakes.ToSteamLibraryServices()!,
+                fakes.Log,
+                jitPage ? harness.Shell : null,
+                jitPage ? () => new JitSetupViewModel(fakes.Jit, fakes.Device, fakes.Memory, fakes.Log) : null));
     }
+
+    private static void TapPlay(ShellHarness harness) =>
+        SteamPageKit.Tap(harness, SteamPageKit.Button(harness.Page<SteamTitleDetailsPage>(), "Play"));
+
+    // Lets the UI thread run until the state is reached.
+    private static void WaitFor(ShellHarness harness, Func<bool> reached) =>
+        Assert.True(SpinWait.SpinUntil(
+            () =>
+            {
+                harness.Flush();
+                return reached();
+            },
+            TimeSpan.FromSeconds(10)));
 
     private static async Task Downloads(FakeServices fakes, ShellHarness harness, SteamLibraryState state)
     {
@@ -303,10 +398,14 @@ public sealed class PageRenders
             signedIn);
 
     // Shows the shell with a state that the arrangement makes, and saves it in both themes.
-    private static async Task Render(string folder, string name, bool landscape, Func<FakeServices, ShellHarness, Task> arrange, bool signedIn = false)
+    private static Task Render(string folder, string name, bool landscape, Func<FakeServices, ShellHarness, Task> arrange, bool signedIn = false) =>
+        RenderGames(folder, name, landscape, (_, fakes, harness) => arrange(fakes, harness), signedIn);
+
+    // The same with the game services at hand, whose launch flow has a Steam side.
+    private static async Task RenderGames(string folder, string name, bool landscape, Func<GameFixture, FakeServices, ShellHarness, Task> arrange, bool signedIn = false)
     {
         // The game services of a head, so that the Library offers "Add a game".
-        using var games = new GameFixture();
+        using var games = new GameFixture(steamSource: true);
         var fakes = games.Fakes;
         fakes.UseSteamLibrary = true;
         if (signedIn)
@@ -321,7 +420,7 @@ public sealed class PageRenders
         harness.Window.Content = new ScreenView(harness.View) { SafeArea = landscape ? s_landscapeSafeArea : s_portraitSafeArea };
         harness.Settle();
 
-        await arrange(fakes, harness);
+        await arrange(games, fakes, harness);
         harness.Flush();
 
         foreach (var (theme, label) in new[] { (ThemeVariant.Light, "light"), (ThemeVariant.Dark, "dark") })

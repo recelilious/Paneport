@@ -269,6 +269,81 @@ public sealed class SteamFolderScanTests : IDisposable
     }
 
     [Fact]
+    public void ALinkThreeFoldersDownIsNotFollowedAndLeavesTheApiNotRuledOut()
+    {
+        using var outside = new TemporaryFolder();
+        var outsideFolder = outside.FileOf("elsewhere");
+        Directory.CreateDirectory(outsideFolder);
+        File.WriteAllBytes(Path.Combine(outsideFolder, "steam_api64.dll"), new SyntheticImage { IsDll = true }.Build());
+        SyntheticFolder.Write(_folder.Path, "clean");
+        var deep = Path.Combine(_folder.Path, "one", "two", "three");
+        Directory.CreateDirectory(deep);
+        if (!LinkSupport.TryCreateFolderLink(Path.Combine(deep, "linked-folder"), outsideFolder))
+        {
+            Assert.Skip("This system does not let the test create links.");
+            return;
+        }
+
+        var before = SnapshotOf(outside.Path);
+
+        var result = Classify();
+
+        Assert.DoesNotContain(result.Findings, finding => finding.Reason == ClassificationReason.SteamApiFile);
+        var link = Assert.Single(result.Findings);
+        Assert.Equal(
+            new ClassificationFinding(ClassificationMarker.SteamApi, ClassificationReason.LinkNotFollowed, "one/two/three/linked-folder", false),
+            link);
+        Assert.True(result.Drm.SteamApi);
+        Assert.Equal(before, SnapshotOf(outside.Path));
+    }
+
+    [Fact]
+    public void ALinkAsTheInstallFolderItselfIsNotFollowedAndLeavesTheApiNotRuledOut()
+    {
+        using var outside = new TemporaryFolder();
+        var outsideFolder = outside.FileOf("elsewhere");
+        Directory.CreateDirectory(outsideFolder);
+        File.WriteAllBytes(Path.Combine(outsideFolder, "steam_api64.dll"), new SyntheticImage { IsDll = true }.Build());
+        using var home = new TemporaryFolder();
+        var root = home.FileOf("install");
+        if (!LinkSupport.TryCreateFolderLink(root, outsideFolder))
+        {
+            Assert.Skip("This system does not let the test create links.");
+            return;
+        }
+
+        var before = SnapshotOf(outside.Path);
+
+        var result = FolderClassifier.Classify(root, Main, TestContext.Current.CancellationToken);
+
+        Assert.DoesNotContain(result.Findings, finding => finding.Reason == ClassificationReason.SteamApiFile);
+        Assert.Contains(
+            new ClassificationFinding(ClassificationMarker.SteamApi, ClassificationReason.LinkNotFollowed, string.Empty, false),
+            result.Findings);
+        Assert.True(result.Drm.SteamApi);
+        Assert.Equal(before, SnapshotOf(outside.Path));
+    }
+
+    [Fact]
+    public void ADanglingLinkIsReportedAndNotOpened()
+    {
+        SyntheticFolder.Write(_folder.Path, "clean");
+        if (!LinkSupport.TryCreateFileLink(_folder.FileOf("dangling.dll"), _folder.FileOf("missing-target.dll")))
+        {
+            Assert.Skip("This system does not let the test create links.");
+            return;
+        }
+
+        var result = Classify();
+
+        var link = Assert.Single(result.Findings);
+        Assert.Equal(
+            new ClassificationFinding(ClassificationMarker.SteamApi, ClassificationReason.LinkNotFollowed, "dangling.dll", false),
+            link);
+        Assert.True(result.Drm.SteamApi);
+    }
+
+    [Fact]
     public void AnArchiveCostsExactlyItsFirst64BytesOfReads()
     {
         Directory.CreateDirectory(_folder.Path);

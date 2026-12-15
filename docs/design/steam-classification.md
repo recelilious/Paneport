@@ -15,8 +15,8 @@ This document describes how the app classifies an installed Steam title by readi
 | Install-folder scan of a Steam title | S7.2.1 | In progress |
 | SteamStub detector on the entry's main program | S7.2.2 | In progress |
 | Device-layer result and launch decision | S7.2.3 | In progress |
-| Direct launch request and its place in the launch flow | S7.2.4 | In progress (Core) |
-| Classification and launch states of the title page | S7.2.4 | Waits for M7.1's title page |
+| Direct launch request and its place in the launch flow | S7.2.4 | In progress |
+| Classification and launch states of the title page | S7.2.4 | In progress |
 
 Out of scope: the Dock path itself (M8.2), imported titles (M6.5), new SteamStub logic, and the compatibility check in CI (M8.3).
 
@@ -24,7 +24,7 @@ Out of scope: the Dock path itself (M8.2), imported titles (M6.5), new SteamStub
 
 ## 2. Rules
 
-- **Only reading.** The scan opens every file for reading, with `FileShare.Read`, and never for writing. It follows no link: a link in the install folder, to a file or to a folder, is neither opened nor entered, and counts as an uncertain finding (section 5). It runs nothing of the game and changes no timestamp that reading does not change by itself.
+- **Only reading.** The scan opens every file for reading, with `FileShare.Read`, and never for writing. It follows no link: a link in the install folder, to a file or to a folder, is not followed (unless it is swapped in while the scan runs), and counts as an uncertain finding (section 5). It runs nothing of the game and changes no timestamp that reading does not change by itself.
 - **Nothing that skips a check.** No part of M7.2 creates a `steam_appid.txt`, sets `SteamAppId`, `SteamGameId`, `SteamAppPath` or any other variable that `steam_api` or a DRM wrapper reads, replaces a `steam_api` library, or writes, moves or patches a file in the install folder (C-0007 section 5, C-0008 section 5). Each of these guarantees has a test (section 12).
 - **Our own code.** The classifier is M6.5's, written from Microsoft's public PE documentation. The source of DRM-removal tools such as Steamless is not read (C-0007 section 5), and none was read for this stage.
 - **Synthetic files only** in the tests, built at test time by our own generator (C-0011 section 1). Nothing generated is committed.
@@ -50,7 +50,7 @@ Files that are neither named like a program nor start like one, such as `.pak` a
 
 **What sets `steamApi`.** A file named `steam_api.dll` or `steam_api64.dll`, or a program file whose import table or delay-load import table names either, with or without `.dll`, in any letter case. A file that cannot be opened or read at all, and a link, also set it, as uncertain findings (section 5).
 
-**Links.** The walk lists each folder itself and does not enter a symbolic link, a junction or any other reparse point, and does not open one that points at a file. Each such entry sets `steamApi` as an uncertain finding with the reason `LinkNotFollowed`, because what it points at might be the Steam API and is not part of the install folder. Windows depots are not expected to hold any (library-and-downloads.md section 9). Hidden and system files are read like the others. The same holds for a local title that the importer classifies with the same `FolderClassifier` (M6.5): a link in an imported folder also sets `steamApi`, so such a title takes the Dock path.
+**Links.** The walk first checks the install folder itself, then lists each folder. It does not enter a symbolic link, a junction or any other reparse point, and does not open one that points at a file, unless one is swapped in while the scan runs. For entries inside the folder the check is the reparse point attribute alone (.NET sets it on Unix symbolic links too). Each such entry, the install folder itself included (reported with an empty path), sets `steamApi` as an uncertain finding with the reason `LinkNotFollowed`, because what it points at might be the Steam API and is not part of the install folder. Windows depots are not expected to hold any (library-and-downloads.md section 9). Hidden and system files are read like the others. The same holds for a local title that the importer classifies with the same `FolderClassifier` (M6.5). An import copies without links, or moves only a folder that holds none, so only a later refresh of a local title can meet a link; it then also sets `steamApi`, and such a title takes the Dock path.
 
 **`steam_appid.txt`.** A file of that name anywhere in the folder sets `steamAppIdFile`. It is recorded and decides nothing (C-0008 section 5). Nothing in the app creates one.
 
@@ -91,7 +91,7 @@ What counts as a folder that cannot be listed: an `IOException` (which includes 
 
 **"Current" content.** `SteamTitleClassifier` remembers, for this run of the app only, the content that each scan read: the build ID and the depot manifest IDs of the title's app manifest. A launch skips the scan only when the app manifest still shows the same content. Nothing of this is written to disk: since every game session ends the app (D9, [session-flow.md](session-flow.md) section 3.3), each launch is the first of its run, and in practice every launch scans. That also covers a scan after an update that iOS ended with the app before it finished. Should the scan of a large folder prove slow on the device, keeping the content of the last scan on disk comes later.
 
-**What a scan costs.** Each scan logs its time in milliseconds, the number of files that the walk met (links included) and the bytes it read, with no path or name, for example "Classified a Steam title in 840 ms, 2113 files, 1572864 bytes read: no marker." The bytes are the sizes of the reads that the classifier makes on its files. The files are opened without a buffer of the stream's own (`bufferSize` 0), so each read is one request to the operating system and the count is what was asked of the disk, not rounded up to a block. The operating system's own read-ahead and cache are not counted. L7's acceptance reads that line for the largest Steam title of the run (step 9).
+**What a scan costs.** Each scan logs its time in milliseconds, the number of files that the walk met (links included) and the bytes it read, with no path or name, for example "Classified a Steam title in 840 ms, 2113 files, 1572864 bytes read: no marker." The bytes are the sizes of the reads that the classifier makes on its files. The files are opened without a buffer of the stream's own (`bufferSize` 0), so each read is one request to the operating system. The number is the bytes the classifier asked for, not the bytes the disk delivered: the system may still read whole pages, and its own read-ahead and cache are not counted. L7's acceptance reads that line for the largest Steam title of the run (step 9).
 
 **The app manifest.** `AppManifestInstalls.FindAsync` reads only the manifest of the one app, `steamapps/appmanifest_<appid>.acf`, and none of the others. A manifest that is there and cannot be used, or an install folder name that is not one plain name, is logged once per run and app ID (until a good manifest of that app is read), because every scan and every launch asks again.
 
@@ -101,7 +101,9 @@ What counts as a folder that cannot be listed: an `IOException` (which includes 
 
 **A title that is removed during its scan** stores nothing. After the folder was read and before the result is stored, the scan asks `ISteamInstalls.FindAsync` again: the title must still be found with the same install folder, and, for a result, the folder must still exist. If not, the scan returns null like a title that is not installed, keeps no record of this run and writes no device file, so that a title that is being removed does not get its file written again. A manifest that is still there while its folder is missing is not a removal: that scan fails and is tried again.
 
-**A failed scan** is tried again after one minute (`SteamTitleClassifier.RetryDelay`), up to three failures in a row (`MaxRetries`); a success resets the count. After the third failure the title waits for the next launch, which scans in any case, or for "Check again" on its page (section 11), which calls `ClassifyAsync`. `Classified` is raised after the scan has released the classifier, and a handler that throws is only logged.
+**A failed scan** is tried again after one minute (`SteamTitleClassifier.RetryDelay`), up to three failures in a row (`MaxRetries`); a success resets the count. After the third failure the title waits for the next launch, which scans in any case, or for "Check again" on its page (section 11), which calls `ClassifyAsync`. The reason the page shows for such a title, "The game's folder could not be read.", promises no retry, because none may follow. `Classified` is raised after the scan has released the classifier, and a handler that throws is only logged.
+
+**Whether a scan runs.** `IsScanning(appId)` is true while a background request for the title waits in the queue, or while any scan of it waits for the classifier or runs; `ScanningChanged` is raised when that turns true or false. The count ends before `Classified` is raised, so a handler of `Classified` sees no scan. Both are part of `ISteamClassification`, which is what the title page uses (section 11).
 
 **A title with a pending update** is not scanned: its files are about to change, and it cannot start (section 8).
 
@@ -170,7 +172,9 @@ After a restart, the device file holds true for both a found and an uncertain ma
 
 **An update that adds `steam_api.dll`** to a title whose reviewed entry sets only `ceg` moves it from Direct to Dock at the scan after the update; a reviewed `steamApi` of false would keep it Direct at the same path (compat-db.md section 4). A test runs both.
 
-**The decision and the shell.** `TitleLibrary` keeps mapping the effective `launch` to `LaunchPath`, so the Library shows Direct, Dock or not classified. `LaunchRefusal.Reasons` has two overloads for it. `Reasons(CompatTitle)` gives a Steam title the lines of the decision computed from its compatibility entries, taking it as installed, with no update pending and no scan of this run, in place of M6.5's one line. `Reasons(SteamLaunchDecision)` gives the lines of a whole decision; the controller uses it, and the title page will.
+**The decision and the shell.** `TitleLibrary` keeps mapping the effective `launch` to `LaunchPath`, so the Library shows Direct, Dock or not classified. `LaunchRefusal.Reasons` has two overloads for it. `Reasons(CompatTitle)` gives a Steam title the lines of the decision computed from its compatibility entries, taking it as installed, with no update pending and no scan of this run, in place of M6.5's one line. `Reasons(SteamLaunchDecision)` gives the lines of a whole decision, and the controller uses it. The title page lists the same lines through `SteamLaunchDecision.TextOf`, without the one that its headline says (section 11).
+
+**Found or not ruled out.** The device file keeps only true or false, and a scan's findings live only in its run. After a restart, a `steamApi` or `steamStub` that a scan recorded from an uncertain finding is read back as a plain true. So the texts of `SteamApiFound` and `SteamStubFound` say either: "The Steam API is in the game's files, or a check of them could not rule it out." and "The main program carries a SteamStub wrapper, or a check of it could not rule one out." The `NotRuledOut` reasons, which need this run's scan, stay specific.
 
 ## 9. Direct launch
 
@@ -208,19 +212,29 @@ A missing working directory means the program's folder, as a Windows shortcut or
 
 ## 11. The title page
 
-The page of a Steam title shows its launch state where a local title has its Play button, from the decision of section 8. The page decides with the same inputs as a launch: the library's install and update state, the title's compatibility entries, and this run's latest scan. It does not scan by itself; a launch, the classifier's own triggers (section 6) and "Check again" do. It decides again when the library changes, when a scan of the title ends (the classifier's `Classified` event, which reloads the entries), and when the launch flow's phase or message changes.
+The page of a Steam title shows its launch state where a local title has its Play button, from the decision of section 8. The page decides with the same inputs as a launch: the library's install and update state, the title's compatibility entries, and this run's latest scan. It does not scan by itself; a launch, the classifier's own triggers (section 6) and "Check again" do. It decides again when the library changes, when a scan of the title starts or ends (`ScanningChanged`), when a scan of the title ended (`Classified`, which reloads the entries), when the launch flow's phase or message changes, and each time the page is shown again, which also reloads the entries.
 
-| Verdict | Shows | Buttons |
+| State | Shows | Buttons |
 |---|---|---|
-| Direct | "Starts directly." The facts above it give the launch path | Play |
+| Direct | "Starts directly." | Play |
 | Dock | "Needs the Dock path, which this version does not have yet.", and the decision's reasons | None |
-| Not classified | "Not classified yet.", and the reasons other than "not classified" itself, such as a folder that could not be read or a device entry from another version. While a check runs: "Checking the game's files." | Check again, which calls `ClassifyAsync` |
+| Not classified | "Not classified yet.", and the reasons other than "not classified" itself, such as a folder that could not be read or a device entry from another version | Check again, which calls `ClassifyAsync` |
+| A scan of the title waits or runs (any of the three above) | "Checking the game's files.", and no reasons, because the scan may change them | Play or Check again stay where they are, disabled |
+| The entries could not be read | "The game's classification on this device could not be read." No decision from older entries is kept | Check again, which scans and reads the entries again |
 | Update pending | Nothing in this place: M7.1's line "An update is needed before this game can start." and its Update button speak | None |
 | Not installed | Nothing in this place: the install controls of M7.1 speak | None |
 
-**What the head offers.** `SteamLibraryServices` carries the classifier as `ISteamClassification` and the game services; the iOS head sets both. The desktop sets neither: a title that is not classified, or one that a reviewed entry makes Direct, adds "This version of Paneport does not classify Steam games, so it does not start them." and shows no button. A head that classifies but starts no games adds "This version of Paneport does not start games." to a Direct title. Without a compatibility database the page keeps M7.1's line that this version cannot start Steam games.
+Each reason is its own item in a list. The "Launch path" row of the facts follows the decision (Direct, Dock, Not classified yet) and is hidden for a title that is not installed or waits for an update.
 
-**The launch flow on the page.** Play calls `GameSessionController.LaunchAsync` with the title's ID. The page then shows the flow's message for this title, a refusal with its reasons included; for a Direct title also that a session already ran in this run, or that the runtime is unavailable. When the flow waits for JIT, "Set up JIT" opens the JIT setup page where the page was opened from the Library.
+**What the head offers.** `SteamLibraryServices` carries the classifier as `ISteamClassification` and the game services; the iOS head sets both, and a failure to make the classifier leaves both Steam parts out and the app running. The desktop sets neither: a title that is not classified, or one that a reviewed entry makes Direct, adds "This version of Paneport does not classify Steam games, so it does not start them." and shows no button. A head that classifies but starts no games adds "This version of Paneport does not start games." to a Direct title. Without a compatibility database the page keeps M7.1's line that this version cannot start Steam games.
+
+**The launch flow on the page.**
+- Play is enabled while no scan of the title runs and the launch flow is free. It calls `GameSessionController.LaunchAsync` with the title's ID.
+- While the flow works on this title (Checking to Stopping), the page shows the flow's message, and Remove and Update are not offered: a launch needs the files. An open removal question closes.
+- After the flow ends with a refusal, a failure or a wait for JIT, its message shows only while the decision is the one that Play was tapped under. Lines of a refusal that the page already lists are left out. "Set up JIT" shows in that case when the page can open the JIT setup page, which it can from the Library and from Downloads.
+- For a Direct title the page also says that a game already ran in this run, or that the runtime is unavailable.
+
+**Check again** clears the page's last error first, says "The game's files were not found." when the scan finds no install, and is cancelled when the page is left.
 
 The texts are English, as on M7.1's pages. A headless UI test shows that a Dock title has no Play button.
 
@@ -249,8 +263,10 @@ The texts are English, as on M7.1's pages. A headless UI test shows that a Dock 
 | The working directory table (section 10) | `GameSessionConfigTests.cs` |
 | The launch flow of a Steam title with a fake host: refused on Dock, started on Direct | `GameSessionControllerTests.cs` |
 | No `steam_appid.txt`, no Steam variable, no replaced `steam_api` library, no written file, over a whole launch | `SteamGuaranteeTests.cs` |
-| The title page: each verdict, its reasons, Check again, the `Classified` event, a head without a classifier | `SteamTitleLaunchTests.cs` |
-| A Dock title shows no Play button; Play and Check again at touch size; the desktop case | `tests/Paneport.UI.Tests/SteamTitleLaunchPageTests.cs` |
+| The title page without a launch flow: the texts of each verdict, Check again, the `Classified` event, a head without a classifier | `SteamTitleLaunchTests.cs` |
+| The title page with a real launch flow over fakes: Play only for Direct and an idle flow, disabled during a scan or a launch; moves out of Direct (a failed scan, Dock, an update, a download); refusals and JIT; Remove and Update locked during a launch; entries read again when shown, or unreadable; `IsScanning` | `SteamTitleLaunchFlowTests.cs` |
+| A Dock title shows no Play button, one item per reason; Play and Check again at touch size; the desktop case; Play stays in place, disabled, during a launch | `tests/Paneport.UI.Tests/SteamTitleLaunchPageTests.cs`, `SteamTitleLaunchFlowPageTests.cs` |
+| `IsScanning` and `ScanningChanged` around a scan, and before `Classified` | `SteamTitleClassifierTests.cs` |
 
 The synthetic folders come from `SyntheticFolder` in `tools/Shared/SyntheticImage.cs`, which gains the kinds `steam-api-nested`, `steam-api-delay-upper`, `odd-program-name` and `unparseable-program`, and a builder of a Steam install with its app manifest for the classifier's tests.
 

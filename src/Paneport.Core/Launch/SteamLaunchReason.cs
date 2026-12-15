@@ -24,13 +24,16 @@ public enum SteamLaunchReason
     /// <summary>The title's device entry cannot be read by this build, so the classification is not stored.</summary>
     DeviceEntryRejected,
 
-    /// <summary>The Steam API is in the install folder or imported by a program in it.</summary>
+    /// <summary>
+    /// The recorded <c>steamApi</c> is true. With no scan of this run behind it, the record cannot say
+    /// whether a finding was certain, so the text says either.
+    /// </summary>
     SteamApiFound,
 
     /// <summary>The Steam API could not be ruled out, such as in a program file that cannot be read.</summary>
     SteamApiNotRuledOut,
 
-    /// <summary>The main program carries a SteamStub wrapper.</summary>
+    /// <summary>The recorded <c>steamStub</c> is true; as with <see cref="SteamApiFound"/>, found or not ruled out.</summary>
     SteamStubFound,
 
     /// <summary>A SteamStub wrapper on the main program could not be ruled out.</summary>

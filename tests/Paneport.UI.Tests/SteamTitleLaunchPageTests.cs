@@ -19,6 +19,7 @@ namespace Paneport.UI.Tests;
 public sealed class SteamTitleLaunchPageTests : IDisposable
 {
     private const uint Id = SteamSamples.FirstId;
+    private static readonly string s_bullet = ((char)0x2022).ToString();
 
     private readonly GameFixture _games = new();
     private readonly SteamCompatFiles _files;
@@ -50,6 +51,12 @@ public sealed class SteamTitleLaunchPageTests : IDisposable
             .Where(button => button.IsEffectivelyVisible)
             .Select(button => (string)button.Content!)];
 
+    // The reasons as the page lists them: one text per item, without the bullets.
+    private static string[] Reasons(SteamTitleDetailsPage page) =>
+        [.. SteamPageKit.Named<ItemsControl>(page, "LaunchReasons").GetVisualDescendantsOf<TextBlock>()
+            .Where(text => text.IsEffectivelyVisible && text.Text != s_bullet)
+            .Select(text => text.Text!)];
+
     [AvaloniaFact]
     public async Task ADockTitleShowsTheDockTextAndItsReasonsAndNoLaunchButton()
     {
@@ -60,10 +67,12 @@ public sealed class SteamTitleLaunchPageTests : IDisposable
 
         var texts = ShellHarness.TextsIn(page);
         Assert.Contains(SteamTitleDetailsViewModel.NeedsDock, texts);
-        var reasons = SteamPageKit.Named<TextBlock>(page, "LaunchReasons").Text;
-        Assert.Contains(SteamLaunchDecision.TextOf(SteamLaunchReason.SteamApiFound), reasons, StringComparison.Ordinal);
-        Assert.Contains(SteamLaunchDecision.TextOf(SteamLaunchReason.CegUnknown), reasons, StringComparison.Ordinal);
-        Assert.DoesNotContain(SteamLaunchDecision.TextOf(SteamLaunchReason.NeedsDockPath), reasons, StringComparison.Ordinal);
+        Assert.Equal(
+            [
+                SteamLaunchDecision.TextOf(SteamLaunchReason.SteamApiFound),
+                SteamLaunchDecision.TextOf(SteamLaunchReason.CegUnknown),
+            ],
+            Reasons(page));
         Assert.False(SteamPageKit.IsShown(page, "Play"));
         Assert.Empty(LaunchButtons(page));
         Assert.Empty(warnings.Entries);
@@ -87,7 +96,10 @@ public sealed class SteamTitleLaunchPageTests : IDisposable
         // The launch flow of this fixture has no Steam launch source, so it refuses, and the page says so.
         Assert.Equal(TitleId.Steam(Id), _games.Controller.Title);
         Assert.Equal(GameLaunchPhase.Refused, _games.Controller.Phase);
-        Assert.Contains("This build of Paneport cannot start Steam games.", ShellHarness.TextsIn(page));
+        var status = SteamPageKit.Named<TextBlock>(page, "LaunchStatus").Text!;
+        Assert.Equal(
+            string.Join(Environment.NewLine, SteamTitleDetailsViewModel.NotStarted, "This build of Paneport cannot start Steam games."),
+            status);
         Assert.Empty(warnings.Entries);
     }
 
@@ -123,7 +135,7 @@ public sealed class SteamTitleLaunchPageTests : IDisposable
 
         var texts = ShellHarness.TextsIn(page);
         Assert.Contains(SteamTitleDetailsViewModel.NotClassifiedYet, texts);
-        Assert.Equal(SteamTitleDetailsViewModel.DoesNotClassify, SteamPageKit.Named<TextBlock>(page, "LaunchReasons").Text);
+        Assert.Equal([SteamTitleDetailsViewModel.DoesNotClassify], Reasons(page));
         Assert.Empty(LaunchButtons(page));
         Assert.Empty(warnings.Entries);
     }

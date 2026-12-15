@@ -142,6 +142,12 @@ public static class FolderClassifier
             filesSeen++;
             var file = entry.Path;
             var relative = Path.GetRelativePath(installFolder, file).Replace(Path.DirectorySeparatorChar, '/');
+            if (relative == ".")
+            {
+                // The install folder itself, when it is a link.
+                relative = string.Empty;
+            }
+
             if (entry.IsLink)
             {
                 // A link is neither opened nor followed: what it points at is not part of the install
@@ -239,6 +245,17 @@ public static class FolderClassifier
             IgnoreInaccessible = false,
         };
 
+        // The install folder itself may be a link (symlink, junction or other reparse point): it is
+        // reported and not entered, like a link inside it.
+        var rootInfo = new DirectoryInfo(root);
+        // A folder that is missing reads as all attributes set (-1): that is not a link.
+        var rootAttributes = rootInfo.Attributes;
+        if ((int)rootAttributes != -1 && (rootAttributes.HasFlag(FileAttributes.ReparsePoint) || rootInfo.LinkTarget is not null))
+        {
+            yield return new WalkEntry(root, true);
+            yield break;
+        }
+
         var folders = new Stack<string>();
         folders.Push(root);
         while (folders.Count > 0)
@@ -247,7 +264,8 @@ public static class FolderClassifier
             var folder = folders.Pop();
             foreach (var info in new DirectoryInfo(folder).EnumerateFileSystemInfos("*", options))
             {
-                if (info.Attributes.HasFlag(FileAttributes.ReparsePoint) || info.LinkTarget is not null)
+                // .NET sets ReparsePoint on symlinks on Unix too, so the attribute is the whole test.
+                if (info.Attributes.HasFlag(FileAttributes.ReparsePoint))
                 {
                     yield return new WalkEntry(info.FullName, true);
                 }

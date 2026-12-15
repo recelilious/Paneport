@@ -256,7 +256,7 @@ public sealed partial class LibraryViewModel : PageViewModel
     private Task OpenDownloadsAsync(CancellationToken cancellationToken) =>
         _steam is null
             ? Task.CompletedTask
-            : _navigator.PushAsync(new DownloadsViewModel(_steam, _navigator, Log), cancellationToken);
+            : _navigator.PushAsync(new DownloadsViewModel(_steam, _navigator, Log, _jitSetup), cancellationToken);
 
     [RelayCommand]
     private async Task RefreshAsync()

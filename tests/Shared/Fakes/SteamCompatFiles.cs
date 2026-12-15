@@ -43,17 +43,20 @@ internal sealed class SteamCompatFiles : IDisposable
         var entry = EntryOf(appId) with
         {
             Executable = program is null ? null : new ExecutableSpec { Path = program },
+            Architecture = TitleArchitecture.X64,
             Drm = new DrmClassification { Ceg = ceg },
         };
         File.WriteAllBytes(Path.Combine(_bundledFolder, $"steam-{appId}.json"), TitleEntryJson.Write(entry, CompatLayer.Bundled));
         return this;
     }
 
-    // What a scan stored on the device: the two markers, with CEG left unknown as the device leaves it.
-    public async Task<SteamCompatFiles> DeviceAsync(uint appId, bool steamApi, bool steamStub)
+    // What a scan stored on the device: the two markers, with CEG left unknown as the device leaves it, and
+    // the program that the device starts when it is not the reviewed one.
+    public async Task<SteamCompatFiles> DeviceAsync(uint appId, bool steamApi, bool steamStub, string? program = null)
     {
         var entry = EntryOf(appId) with
         {
+            Executable = program is null ? null : new ExecutableSpec { Path = program },
             Drm = new DrmClassification { SteamApi = steamApi, SteamStub = steamStub, Ceg = CegStatus.Unknown },
         };
         await _device.SaveAsync(entry, CancellationToken.None);

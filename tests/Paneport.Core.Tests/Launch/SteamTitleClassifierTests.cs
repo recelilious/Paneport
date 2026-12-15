@@ -1,6 +1,7 @@
 // SPDX-FileCopyrightText: 2026 recelilious and the Paneport contributors
 // SPDX-License-Identifier: MIT
 
+using System.Collections.Concurrent;
 using System.Security.Cryptography;
 using Paneport.Core.Classification;
 using Paneport.Core.Compat;
@@ -722,6 +723,103 @@ public sealed class SteamTitleClassifierTests : IDisposable
 
         Assert.Null(scan);
         Assert.False(File.Exists(DeviceFileOf()));
+    }
+
+    [Fact]
+    public async Task ATitleCountsAsScanningWhileItsBackgroundRequestWaitsAndEndsWhenItIsDone()
+    {
+        var builder = Install("clean");
+        await builder.SaveManifestAsync();
+        var held = await HoldOtherTitleAsync(builder);
+        var changes = new ConcurrentQueue<(uint AppId, bool Scanning)>();
+        held.Classifier.ScanningChanged += (_, appId) => changes.Enqueue((appId, held.Classifier.IsScanning(appId)));
+        Assert.False(held.Classifier.IsScanning(AppId));
+
+        held.Publish(FakeSteamLibrary.Title(AppId, InstallState.Installed, installed: true));
+
+        Assert.True(held.Classifier.IsScanning(AppId));
+        Assert.True(held.Classifier.IsScanning(OtherAppId));
+        Assert.Equal([(AppId, true)], changes);
+
+        held.Release.SetResult();
+        await held.Classifier.WhenIdleAsync();
+
+        Assert.False(held.Classifier.IsScanning(AppId));
+        Assert.False(held.Classifier.IsScanning(OtherAppId));
+        Assert.Equal([(AppId, true), (OtherAppId, false), (AppId, false)], changes);
+    }
+
+    [Fact]
+    public async Task ATitleCountsAsScanningWhileAScanRunsAndNotWhenClassifiedIsRaised()
+    {
+        var builder = Install("clean");
+        await builder.SaveManifestAsync();
+        var installs = new ScriptedInstalls();
+        installs.Set(new SteamInstall(AppId, builder.InstallFolder, "build 1"));
+        var entered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var release = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        installs.Before = async (_, token) =>
+        {
+            entered.TrySetResult();
+            await release.Task.WaitAsync(token);
+        };
+        var classifier = Classifier(installs);
+        var events = new ConcurrentQueue<string>();
+        classifier.ScanningChanged += (_, appId) => events.Enqueue($"scanning {appId} {classifier.IsScanning(appId)}");
+
+        // The scan's own check runs inside the handler; a failed assertion there would only be logged,
+        // so the handler records what it saw.
+        classifier.Classified += (_, appId) => events.Enqueue($"classified {appId} {classifier.IsScanning(appId)}");
+        var running = classifier.ClassifyAsync(AppId, Token);
+        await entered.Task.WaitAsync(TimeSpan.FromSeconds(30), Token);
+
+        Assert.True(classifier.IsScanning(AppId));
+        Assert.False(classifier.IsScanning(OtherAppId));
+
+        release.SetResult();
+        await running;
+
+        Assert.False(classifier.IsScanning(AppId));
+        Assert.Equal(
+            [$"scanning {AppId} True", $"scanning {AppId} False", $"classified {AppId} False"],
+            events);
+    }
+
+    [Fact]
+    public async Task AWaitingBackgroundRequestThatIsSkippedEndsWithAScanningChangedToFalse()
+    {
+        var builder = Install("clean");
+        await builder.SaveManifestAsync();
+        await StoreAsync(new TitleEntry
+        {
+            Id = new TitleEntryId { SteamAppId = AppId, Slug = $"steam-{AppId}" },
+            Drm = TestEntries.Clean,
+        });
+        var held = await HoldOtherTitleAsync(builder);
+        var events = new ConcurrentQueue<string>();
+        held.Classifier.ScanningChanged += (_, appId) =>
+        {
+            if (appId == AppId)
+            {
+                events.Enqueue($"scanning {held.Classifier.IsScanning(appId)}");
+            }
+        };
+        held.Classifier.Classified += (_, appId) =>
+        {
+            if (appId == AppId)
+            {
+                events.Enqueue("classified");
+            }
+        };
+
+        held.Publish(FakeSteamLibrary.Title(AppId, InstallState.Installed, installed: true));
+        Assert.True(held.Classifier.IsScanning(AppId));
+        held.Release.SetResult();
+        await held.Classifier.WhenIdleAsync();
+
+        Assert.Equal(0, held.Installs.FindsOf(AppId));
+        Assert.False(held.Classifier.IsScanning(AppId));
+        Assert.Equal(["scanning True", "scanning False"], events);
     }
 
     // A classifier that follows a library of one other title, whose scan is held at its start until the

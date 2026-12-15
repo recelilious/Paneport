@@ -51,19 +51,39 @@ public sealed partial class SteamTitleDetailsViewModel : PageViewModel
     /// <summary>What the page says while it scans the title's files again.</summary>
     public const string Checking = "Checking the game's files.";
 
+    /// <summary>What the page says when the title's entries on this device could not be read.</summary>
+    public const string ClassificationUnreadable = "The game's classification on this device could not be read.";
+
+    /// <summary>What the page says when Check again found no installed files.</summary>
+    public const string FilesNotFound = "The game's files were not found.";
+
+    /// <summary>The first line of a launch that was refused or failed, above the flow's own lines.</summary>
+    public const string NotStarted = "The game did not start.";
+
+    /// <summary>What a Direct title says after a game ran in this run (decision D9).</summary>
+    public const string SessionUsedText = "A game already ran since Paneport was opened. Close it and open it again to play.";
+
     private readonly uint _appId;
     private readonly string _name;
     private readonly SteamLibraryServices _steam;
     private readonly SteamFollower _follower;
     private readonly SteamFollower _classifiedFollower;
+    private readonly SteamFollower _scanningFollower;
     private readonly EventHandler<uint> _onClassified;
+    private readonly EventHandler<uint> _onScanning;
     private readonly INavigator? _navigator;
     private readonly Func<PageViewModel>? _jitSetup;
     private SteamTitle? _title;
     private SteamDownload? _download;
     private CompatTitle? _compat;
+    private bool _compatFailed;
+    private int _readGeneration;
     private bool _installed;
     private bool _updatePending;
+    private bool _removable;
+    private bool _updatable;
+    private SteamLaunchVerdict? _launchVerdict;
+    private Action? _cancelCheck;
 
     /// <summary>Creates the page.</summary>
     /// <param name="appId">The title's app ID.</param>
@@ -90,11 +110,19 @@ public sealed partial class SteamTitleDetailsViewModel : PageViewModel
         _jitSetup = jitSetup;
         _follower = new SteamFollower(steam.Dispatcher, Refresh);
         _classifiedFollower = new SteamFollower(steam.Dispatcher, () => _ = ReloadCompatAsync());
+        _scanningFollower = new SteamFollower(steam.Dispatcher, ShowLaunch);
         _onClassified = (_, classified) =>
         {
             if (classified == _appId)
             {
                 _classifiedFollower.Handler(this, EventArgs.Empty);
+            }
+        };
+        _onScanning = (_, scanned) =>
+        {
+            if (scanned == _appId)
+            {
+                _scanningFollower.Handler(this, EventArgs.Empty);
             }
         };
         SourceText = string.Create(CultureInfo.InvariantCulture, $"Steam app {appId}");
@@ -109,8 +137,9 @@ public sealed partial class SteamTitleDetailsViewModel : PageViewModel
 
     /// <summary>
     /// Gets the launch state in a few words where a local title has its Play button: from the
-    /// decision of steam-classification.md section 8, or an empty text while the title is not
-    /// installed or waits for an update, where the install controls and the update line speak.
+    /// decision of steam-classification.md section 8, "Checking the game's files." while a scan of
+    /// the title waits or runs, or an empty text while the title is not installed or waits for an
+    /// update, where the install controls and the update line speak.
     /// </summary>
     [ObservableProperty]
     public partial string LaunchText { get; private set; } = CannotStartYet;
@@ -119,16 +148,31 @@ public sealed partial class SteamTitleDetailsViewModel : PageViewModel
     [ObservableProperty]
     public partial string LaunchReasons { get; private set; } = string.Empty;
 
+    /// <summary>Gets the reasons of the launch decision, one item each, as the page lists them.</summary>
+    [ObservableProperty]
+    public partial IReadOnlyList<string> LaunchReasonItems { get; private set; } = [];
+
     /// <summary>Gets what the launch flow says of this title, or an empty text.</summary>
     [ObservableProperty]
     public partial string LaunchStatus { get; private set; } = string.Empty;
 
-    /// <summary>Gets whether the Play button shows: the decision is Direct and the head starts Steam games.</summary>
+    /// <summary>
+    /// Gets whether the Play button shows: the decision is Direct and the head starts Steam games. It
+    /// stays while a launch or a scan runs, disabled, so that the buttons keep their places.
+    /// </summary>
+    [ObservableProperty]
+    public partial bool ShowsPlay { get; private set; }
+
+    /// <summary>Gets whether Play can be tapped: it shows, no scan of the title runs and the launch flow is free.</summary>
     [ObservableProperty]
     [NotifyCanExecuteChangedFor(nameof(LaunchCommand))]
     public partial bool CanLaunch { get; private set; }
 
-    /// <summary>Gets whether the Check again button shows, for a title that is not classified.</summary>
+    /// <summary>Gets whether the Check again button shows, for a title that is not classified or whose entries could not be read.</summary>
+    [ObservableProperty]
+    public partial bool ShowsCheckAgain { get; private set; }
+
+    /// <summary>Gets whether Check again can be tapped: no scan of the title waits or runs.</summary>
     [ObservableProperty]
     [NotifyCanExecuteChangedFor(nameof(CheckAgainCommand))]
     public partial bool CanCheckAgain { get; private set; }
@@ -141,6 +185,10 @@ public sealed partial class SteamTitleDetailsViewModel : PageViewModel
     [ObservableProperty]
     public partial bool NeedsJit { get; private set; }
 
+    /// <summary>Gets whether the Launch path row shows; not for a title that is not installed or waits for an update.</summary>
+    [ObservableProperty]
+    public partial bool ShowsLaunchPath { get; private set; } = true;
+
     /// <summary>Gets the launch decision of the title, or null until the compatibility database was read.</summary>
     public SteamLaunchDecision? Decision { get; private set; }
 
@@ -152,7 +200,7 @@ public sealed partial class SteamTitleDetailsViewModel : PageViewModel
     [ObservableProperty]
     public partial string SizeText { get; private set; } = string.Empty;
 
-    /// <summary>Gets the way the title starts, as the compatibility database gives it.</summary>
+    /// <summary>Gets the way the title starts: from the launch decision, or as the compatibility database gives it before there is one.</summary>
     [ObservableProperty]
     public partial string LaunchPathText { get; private set; } = "Not classified yet";
 
@@ -260,10 +308,12 @@ public sealed partial class SteamTitleDetailsViewModel : PageViewModel
     {
         _follower.Activate();
         _classifiedFollower.Activate();
+        _scanningFollower.Activate();
         _steam.Library.Changed += _follower.Handler;
         if (_steam.Classification is { } classification)
         {
             classification.Classified += _onClassified;
+            classification.ScanningChanged += _onScanning;
         }
 
         if (_steam.Games is { } games)
@@ -272,6 +322,9 @@ public sealed partial class SteamTitleDetailsViewModel : PageViewModel
         }
 
         Refresh();
+
+        // A scan may have ended while the page was hidden, so the entries are read again.
+        _ = ReloadCompatAsync();
     }
 
     /// <inheritdoc/>
@@ -279,16 +332,21 @@ public sealed partial class SteamTitleDetailsViewModel : PageViewModel
     {
         _follower.Deactivate();
         _classifiedFollower.Deactivate();
+        _scanningFollower.Deactivate();
         _steam.Library.Changed -= _follower.Handler;
         if (_steam.Classification is { } classification)
         {
             classification.Classified -= _onClassified;
+            classification.ScanningChanged -= _onScanning;
         }
 
         if (_steam.Games is { } games)
         {
             games.Controller.PropertyChanged -= OnControllerChanged;
         }
+
+        // A check that the user left does not keep the classifier busy.
+        _cancelCheck?.Invoke();
     }
 
     // Reads the title's entries afresh, after a scan changed its device entry. It runs on the UI thread.
@@ -304,23 +362,41 @@ public sealed partial class SteamTitleDetailsViewModel : PageViewModel
         }
     }
 
+    // Reads the title's entries. Reads may overlap; only the newest one is shown.
     private async Task LoadCompatAsync(CancellationToken cancellationToken)
     {
         if (_steam.Compat is not { } compat)
         {
+            ShowLaunch();
             return;
         }
 
+        var generation = ++_readGeneration;
         try
         {
-            _compat = await compat.LoadAsync(TitleId.Steam(_appId), cancellationToken);
-            ShowRating(_compat);
+            var title = await compat.LoadAsync(TitleId.Steam(_appId), cancellationToken);
+            if (generation != _readGeneration)
+            {
+                return;
+            }
+
+            _compat = title;
+            _compatFailed = false;
+            ShowRating(title);
         }
         catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
         {
-            // The message of such an exception can hold a path, so only its type is logged.
+            if (generation != _readGeneration)
+            {
+                return;
+            }
+
+            // The message of such an exception can hold a path, so only its type is logged. A stale
+            // decision is not kept: the page says that the entries could not be read.
             Log.Write(LogLevel.Warning, nameof(SteamTitleDetailsViewModel), $"Reading the rating failed with {exception.GetType().Name}.");
             HasRating = false;
+            _compat = null;
+            _compatFailed = true;
         }
 
         ShowLaunch();
@@ -334,6 +410,8 @@ public sealed partial class SteamTitleDetailsViewModel : PageViewModel
             return;
         }
 
+        // The flow's outcome shows only while the decision stays the one it was tapped under.
+        _launchVerdict = Decision?.Verdict;
         await games.Controller.LaunchAsync(TitleId.Steam(_appId), cancellationToken);
         ShowLaunch();
     }
@@ -346,11 +424,22 @@ public sealed partial class SteamTitleDetailsViewModel : PageViewModel
             return;
         }
 
+        AnswerText = string.Empty;
+        using var check = new CancellationTokenSource();
+        _cancelCheck = check.Cancel;
+        var token = check.Token;
         IsChecking = true;
         ShowLaunch();
         try
         {
-            await classification.ClassifyAsync(_appId, CancellationToken.None);
+            if (await classification.ClassifyAsync(_appId, token) is null && !token.IsCancellationRequested)
+            {
+                AnswerText = FilesNotFound;
+            }
+        }
+        catch (OperationCanceledException) when (token.IsCancellationRequested)
+        {
+            // The page was left; the next visit shows the state afresh.
         }
         catch (Exception exception)
         {
@@ -358,10 +447,11 @@ public sealed partial class SteamTitleDetailsViewModel : PageViewModel
         }
         finally
         {
+            _cancelCheck = null;
             IsChecking = false;
         }
 
-        await LoadCompatAsync(CancellationToken.None);
+        await ReloadCompatAsync();
     }
 
     [RelayCommand]
@@ -381,87 +471,145 @@ public sealed partial class SteamTitleDetailsViewModel : PageViewModel
     // Shows the launch decision and what the launch flow says. It runs on the UI thread.
     private void ShowLaunch()
     {
+        var classifies = _steam.Classification is not null;
+        var starts = classifies && _steam.Games is not null;
+        var scanning = IsChecking || (_steam.Classification?.IsScanning(_appId) ?? false);
+        var lines = new List<string>();
+        var showsPlay = false;
+        var showsCheckAgain = false;
         if (_compat is null)
         {
             Decision = null;
-            LaunchText = _steam.Compat is null ? CannotStartYet : string.Empty;
-            LaunchReasons = string.Empty;
-            CanLaunch = false;
-            CanCheckAgain = false;
-            NeedsJit = false;
-            LaunchStatus = string.Empty;
-            return;
-        }
-
-        var decision = SteamLaunchDecision.Decide(_installed, _updatePending, _compat, _steam.Classification?.LatestOf(_appId));
-        Decision = decision;
-        var classifies = _steam.Classification is not null;
-        var starts = classifies && _steam.Games is not null;
-        var lines = new List<string>();
-        switch (decision.Verdict)
-        {
-            case SteamLaunchVerdict.Direct:
-                LaunchText = StartsDirectly;
-                if (!starts)
-                {
-                    lines.Add(classifies ? StartsNoGames : DoesNotClassify);
-                }
-
-                break;
-            case SteamLaunchVerdict.Dock:
-                LaunchText = NeedsDock;
-                lines.AddRange(TextsOf(decision, SteamLaunchReason.NeedsDockPath));
-                break;
-            case SteamLaunchVerdict.NotClassified:
-                LaunchText = IsChecking ? Checking : NotClassifiedYet;
-                lines.AddRange(TextsOf(decision, SteamLaunchReason.NotClassified));
-                if (!classifies)
-                {
-                    lines.Add(DoesNotClassify);
-                }
-
-                break;
-            default:
-                // Not installed or waiting for an update: the install controls and the update line speak.
+            ShowsLaunchPath = true;
+            if (_steam.Compat is null)
+            {
+                LaunchText = CannotStartYet;
+            }
+            else if (_compatFailed)
+            {
+                LaunchText = ClassificationUnreadable;
+                showsCheckAgain = classifies;
+            }
+            else
+            {
                 LaunchText = string.Empty;
-                break;
+            }
+        }
+        else
+        {
+            var decision = SteamLaunchDecision.Decide(_installed, _updatePending, _compat, _steam.Classification?.LatestOf(_appId));
+            Decision = decision;
+            ShowsLaunchPath = decision.Verdict is not (SteamLaunchVerdict.NotInstalled or SteamLaunchVerdict.UpdatePending);
+            switch (decision.Verdict)
+            {
+                case SteamLaunchVerdict.Direct:
+                    LaunchPathText = "Direct";
+                    showsPlay = starts;
+                    if (!starts)
+                    {
+                        lines.Add(classifies ? StartsNoGames : DoesNotClassify);
+                    }
+
+                    break;
+                case SteamLaunchVerdict.Dock:
+                    LaunchPathText = "Dock";
+                    lines.AddRange(TextsOf(decision, SteamLaunchReason.NeedsDockPath));
+                    break;
+                case SteamLaunchVerdict.NotClassified:
+                    LaunchPathText = "Not classified yet";
+                    showsCheckAgain = classifies;
+                    lines.AddRange(TextsOf(decision, SteamLaunchReason.NotClassified));
+                    if (!classifies)
+                    {
+                        lines.Add(DoesNotClassify);
+                    }
+
+                    break;
+            }
+
+            LaunchText = decision.Verdict switch
+            {
+                SteamLaunchVerdict.Direct or SteamLaunchVerdict.Dock or SteamLaunchVerdict.NotClassified when scanning => Checking,
+                SteamLaunchVerdict.Direct => StartsDirectly,
+                SteamLaunchVerdict.Dock => NeedsDock,
+                SteamLaunchVerdict.NotClassified => NotClassifiedYet,
+
+                // Not installed or waiting for an update: the install controls and the update line speak.
+                _ => string.Empty,
+            };
+
+            // The reasons of a decision that a running scan may change are not shown.
+            if (scanning && LaunchText == Checking)
+            {
+                lines.Clear();
+            }
         }
 
+        LaunchReasonItems = lines;
         LaunchReasons = string.Join(Environment.NewLine, lines);
-        CanCheckAgain = classifies && decision.Verdict == SteamLaunchVerdict.NotClassified && !IsChecking;
-        ShowController(starts && decision.CanLaunch);
+        ShowsPlay = showsPlay;
+        ShowsCheckAgain = showsCheckAgain;
+        CanCheckAgain = showsCheckAgain && !scanning;
+        ShowController(scanning, lines);
     }
 
-    private void ShowController(bool direct)
+    // What the launch flow allows and says, and the controls that a launch of this title locks.
+    private void ShowController(bool scanning, List<string> shown)
     {
         if (_steam.Games is not { } games)
         {
             CanLaunch = false;
             NeedsJit = false;
             LaunchStatus = string.Empty;
+            Lock(busy: false);
             return;
         }
 
         var controller = games.Controller;
         var ours = controller.Title == TitleId.Steam(_appId);
-        CanLaunch = direct && controller.CanLaunch;
-        NeedsJit = ours && controller.Phase == GameLaunchPhase.NeedsJit && _navigator is not null && _jitSetup is not null;
-        if (!direct)
+        var live = ours && controller.Phase is GameLaunchPhase.Checking or GameLaunchPhase.Preparing or GameLaunchPhase.Starting
+            or GameLaunchPhase.Launching or GameLaunchPhase.Running or GameLaunchPhase.Stopping;
+        var outcome = ours && !live && controller.Phase != GameLaunchPhase.Idle
+            && _launchVerdict is { } verdict && verdict == Decision?.Verdict;
+        Lock(busy: live);
+        CanLaunch = ShowsPlay && !scanning && controller.CanLaunch;
+        NeedsJit = outcome && controller.Phase == GameLaunchPhase.NeedsJit && _navigator is not null && _jitSetup is not null;
+        if (live)
         {
-            LaunchStatus = ours && controller.Message.Length > 0 ? controller.Message : string.Empty;
+            LaunchStatus = controller.Message;
         }
-        else if (controller.Unavailable is { } unavailable)
+        else if (outcome)
+        {
+            // A refusal names the decision's reasons, which the page already lists.
+            var repeated = new HashSet<string>(shown, StringComparer.Ordinal) { SteamLaunchDecision.TextOf(SteamLaunchReason.NeedsDockPath) };
+            var lines = controller.Message.Split(Environment.NewLine).Where(line => line.Length > 0 && !repeated.Contains(line));
+            if (controller.Phase is GameLaunchPhase.Refused or GameLaunchPhase.Failed)
+            {
+                lines = lines.Prepend(NotStarted);
+            }
+
+            LaunchStatus = string.Join(Environment.NewLine, lines);
+        }
+        else if (ShowsPlay && controller.Unavailable is { } unavailable)
         {
             LaunchStatus = unavailable;
         }
-        else if (controller.SessionUsed)
+        else if (ShowsPlay && controller.SessionUsed)
         {
-            LaunchStatus = "A game already ran since Paneport was opened. Close it and open it again to play.";
+            LaunchStatus = SessionUsedText;
         }
         else
         {
-            LaunchStatus = ours ? controller.Message : string.Empty;
+            LaunchStatus = string.Empty;
         }
+    }
+
+    // While a launch of this title runs, its files must stay: no removal and no update.
+    private void Lock(bool busy)
+    {
+        CanRemove = _removable && !busy;
+        CanUpdate = _updatable && !busy;
+        ConfirmsRemoval &= CanRemove;
     }
 
     // The decision's lines without the one that the headline already says.
@@ -598,19 +746,19 @@ public sealed partial class SteamTitleDetailsViewModel : PageViewModel
         ProblemText = _title is { InstallProblem: { Length: > 0 } problem } && !installed && _download is null ? problem : string.Empty;
 
         CanInstall = IsKnown && _download is null && status == InstallStatus.NotInstalled && ProblemText.Length == 0;
-        CanUpdate = _download is null && installed && updatePending;
+        _updatable = _download is null && installed && updatePending;
         CanPause = _download is { Status: InstallStatus.Queued or InstallStatus.Downloading } && !finishing;
         CanResume = _download is { Status: InstallStatus.Paused or InstallStatus.Failed };
         CanCancel = _download is not null && !finishing;
-        CanRemove = installed && _download is not { Status: InstallStatus.Queued or InstallStatus.Downloading };
+        _removable = installed && _download is not { Status: InstallStatus.Queued or InstallStatus.Downloading };
 
         // As the launch decides it: an installed title with any download of it waits for that update.
         _installed = _title is { IsInstalled: true };
         _updatePending = _steam.Library.IsUpdatePending(_appId) || _title is { IsUpdatePending: true } || (_installed && _download is not null);
         ShowLaunch();
 
-        // A question that no longer fits the state goes away with the button that asked it.
-        ConfirmsRemoval &= CanRemove;
+        // A question that no longer fits the state goes away with the button that asked it; the
+        // removal's question goes in ShowLaunch, which also knows of a launch.
         ConfirmsCancel &= CanCancel;
 
         // An open question says how much would be deleted now.

@@ -15,7 +15,9 @@ namespace Paneport.UI.Tests;
 // fakes for the host, the session and the input.
 internal sealed class GameFixture : IDisposable
 {
-    public GameFixture()
+    // A steamSource gives the launch flow the Steam side that Steam titles start through; without it a
+    // Steam title is refused as the build of a head with no Steam library would.
+    public GameFixture(bool steamSource = false)
     {
         Fakes = new FakeServices();
         Fakes.Host.JitStatus = new JitStatus { State = JitState.Ready };
@@ -24,14 +26,15 @@ internal sealed class GameFixture : IDisposable
             Workspace.Importer,
             Fakes.Host,
             Fakes.Jit,
-            new FakePrefixInstaller(),
+            Prefixes,
             Session,
             Session,
             Fakes.Settings,
             Path.Combine(Workspace.Root, "shader-caches"),
             Dispatcher,
             TimeProvider.System,
-            Fakes.Log);
+            Fakes.Log,
+            steamSource ? Steam : null);
         var records = new SessionRecordStore(Path.Combine(Workspace.Root, "sessions"), Fakes.Log);
         Monitor = new SessionMonitor(
             Controller,
@@ -71,6 +74,10 @@ internal sealed class GameFixture : IDisposable
 
     public FakeUiDispatcher Dispatcher { get; } = new();
 
+    public FakePrefixInstaller Prefixes { get; } = new();
+
+    public FakeSteamLaunchSource Steam { get; } = new();
+
     public FakeFrameSource Frames { get; } = new();
 
     public FakeGameInput Input { get; } = new();
@@ -92,6 +99,15 @@ internal sealed class GameFixture : IDisposable
         await Workspace.Importer.DeclareNoCegAsync(id, true, CancellationToken.None);
         return id;
     }
+
+    // Makes the Steam side answer Direct for the title, whose entries the test wrote.
+    public Task PrepareSteamDirectAsync(uint appId) => Steam.SetDirectAsync(appId, Workspace.Compat, InstallFolderOf(appId));
+
+    // Makes the Steam side answer with a decision, which the launch flow refuses unless it is Direct.
+    public Task PrepareSteamAsync(uint appId, Paneport.Core.Launch.SteamLaunchDecision decision) =>
+        Steam.SetAsync(appId, decision, Workspace.Compat, InstallFolderOf(appId));
+
+    private string InstallFolderOf(uint appId) => Path.Combine(Workspace.Root, "steam-installs", $"app-{appId}");
 
     public void Dispose()
     {

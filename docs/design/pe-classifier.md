@@ -9,14 +9,14 @@ This document describes how the app classifies the files of an imported game (C-
 
 ## 1. Rules
 
-- The classifier only reads. It changes no file, follows no link and runs nothing of the game.
+- The classifier only reads. It changes no file, follows no link (unless one is swapped in while it runs) and runs nothing of the game.
 - It errs toward refusal: what it cannot rule out is stored as a marker, because `drm` holds only booleans and a missing member means not yet classified ([compat-db.md](compat-db.md) sections 3 and 5). A local title with such a marker does not start.
 - It is written from public documentation of the PE format, with our own structure definitions (C-0003 section 5). Its writers do not read the source code of DRM-removal tools (C-0007 section 5), and none was read for it.
 - CEG cannot be detected by reading files. The computed `ceg` is always `unknown`.
 
 ## 2. What it reads
 
-`FolderClassifier` walks the install folder, never entering or opening a link (a link is reported as `LinkNotFollowed`, below), and reads with `PeImage` every file that is named `.exe` or `.dll` or that starts with the signatures of a PE image, plus the main program whatever its name. `PeImage` reads the DOS header, the PE signature, the COFF header, the optional header of PE32 or PE32+, the section table, and the names in the import table and the delay-load import table. Delay-load descriptors without the attribute bit that marks relative addresses hold virtual addresses, as older linkers wrote them, and are converted with the image base. It reads no more than 96 sections, 4096 import descriptors and 260 bytes of a name, so that a malformed or hostile file costs little. A file whose headers do not hold together is not an image.
+`FolderClassifier` walks the install folder, not following a link, the install folder itself included, unless one is swapped in while the scan runs (a link is reported as `LinkNotFollowed`, below), and reads with `PeImage` every file that is named `.exe` or `.dll` or that starts with the signatures of a PE image, plus the main program whatever its name. `PeImage` reads the DOS header, the PE signature, the COFF header, the optional header of PE32 or PE32+, the section table, and the names in the import table and the delay-load import table. Delay-load descriptors without the attribute bit that marks relative addresses hold virtual addresses, as older linkers wrote them, and are converted with the image base. It reads no more than 96 sections, 4096 import descriptors and 260 bytes of a name, so that a malformed or hostile file costs little. A file whose headers do not hold together is not an image.
 
 Names of files and of imported libraries match in any letter case, with or without `.dll`, because the iOS file system is case-sensitive and Windows names are not ([precedents_and_ux_layer.md](../research/precedents_and_ux_layer.md) KQ5).
 
@@ -27,7 +27,7 @@ Names of files and of imported libraries match in any letter case, with or witho
 | A file named `steam_api.dll` or `steam_api64.dll` anywhere in the folder | `steamApi` | yes | C-0007 section 5; Steamworks' `steam_api` documentation, as [steam_launch_single_process.md](../research/steam_launch_single_process.md) Key Question 6 cites it |
 | A program file that imports one of the two, through its import table or its delay-load import table | `steamApi` | yes | The same; Microsoft's PE format |
 | A file that is named or starts like a program and cannot be read as a PE image, or that cannot be opened or read at all (`UnreadableProgram`) | `steamApi` | no | Our rule: it might hold the import |
-| A link in the folder, to a file or to a folder: a symbolic link, a junction or another reparse point, neither opened nor followed (`LinkNotFollowed`; an imported local title with a link also gets `steamApi` true) | `steamApi` | no | Our rule: what it points at might be the Steam API |
+| A link in the folder, to a file or to a folder: a symbolic link, a junction or another reparse point, neither opened nor followed, the install folder itself included (`LinkNotFollowed`; an import copies without links or moves only a folder that holds none, so only a later refresh of a local title can meet a link, and it then gets `steamApi` true) | `steamApi` | no | Our rule: what it points at might be the Steam API |
 | A program whose import tables cannot be read to their end, and name neither file in what was read | `steamApi` | no | Our rule |
 | A section of the main program named `.bind`, in any letter case | `steamStub` | yes | A community report, which the research calls **unverified**: one forum comment with one example ([steam_launch_single_process.md](../research/steam_launch_single_process.md) Key Question 6) |
 | The main program is missing or is not a PE image | `steamStub` | no | Our rule |

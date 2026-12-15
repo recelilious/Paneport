@@ -1,0 +1,181 @@
+// SPDX-FileCopyrightText: 2026 recelilious and the Paneport contributors
+// SPDX-License-Identifier: MIT
+
+using System.Security.Cryptography;
+using Paneport.Core.Classification;
+using Paneport.Core.Compat;
+using Paneport.Core.Tests.Compat;
+using Xunit;
+
+namespace Paneport.Core.Tests.Classification;
+
+// S7.2.1: the install-folder scan of a Steam title, one test for each marker case of
+// docs/design/steam-classification.md section 3, and the guarantee that the scan only reads
+// (section 2). The folders are synthetic (tools/Shared/SyntheticImage.cs).
+public sealed class SteamFolderScanTests : IDisposable
+{
+    private const string Main = SyntheticFolder.MainProgram;
+
+    private readonly TemporaryFolder _folder = new();
+
+    public void Dispose() => _folder.Dispose();
+
+    [Fact]
+    public void ASteamApiLibraryInANestedFolderIsFound()
+    {
+        var result = ClassifyKind("steam-api-nested");
+
+        var finding = Assert.Single(result.Findings);
+        Assert.Equal(
+            new ClassificationFinding(
+                ClassificationMarker.SteamApi,
+                ClassificationReason.SteamApiFile,
+                "Engine/Binaries/ThirdParty/Steamworks/Win64/steam_api64.dll",
+                true),
+            finding);
+        Assert.True(result.Drm.SteamApi);
+        Assert.False(result.Drm.SteamStub);
+        Assert.False(result.Drm.SteamAppIdFile);
+    }
+
+    [Fact]
+    public void AnImportOfTheApiThroughTheImportTableIsFound()
+    {
+        var result = ClassifyKind("steam-api-import");
+
+        var finding = Assert.Single(result.Findings);
+        Assert.Equal(ClassificationReason.SteamApiImport, finding.Reason);
+        Assert.Equal("engine.dll", finding.Path);
+        Assert.True(finding.Certain);
+        Assert.True(result.Drm.SteamApi);
+    }
+
+    [Fact]
+    public void AnImportOfTheApiInCapitalsThroughTheDelayLoadTableOnlyIsFound()
+    {
+        var result = ClassifyKind("steam-api-delay-upper");
+
+        var finding = Assert.Single(result.Findings);
+        Assert.Equal(ClassificationReason.SteamApiImport, finding.Reason);
+        Assert.Equal("engine.dll", finding.Path);
+        Assert.True(finding.Certain);
+        Assert.True(result.Drm.SteamApi);
+    }
+
+    [Fact]
+    public void ASteamAppIdFileSetsOnlyItsOwnMarker()
+    {
+        var result = ClassifyKind("app-id");
+
+        Assert.True(result.Drm.SteamAppIdFile);
+        Assert.False(result.Drm.SteamApi);
+        Assert.False(result.Drm.SteamStub);
+        Assert.Empty(result.Findings);
+    }
+
+    [Fact]
+    public void AProgramFileThatCannotBeParsedLeavesTheApiNotRuledOut()
+    {
+        var result = ClassifyKind("unparseable-program");
+
+        var finding = Assert.Single(result.Findings);
+        Assert.Equal(
+            new ClassificationFinding(
+                ClassificationMarker.SteamApi, ClassificationReason.UnreadableProgram, "tools/helper.exe", false),
+            finding);
+        Assert.True(result.Drm.SteamApi);
+        Assert.False(result.Drm.SteamStub);
+    }
+
+    [Fact]
+    public void APeImageOfAnOddNameIsReadAndItsImportIsFound()
+    {
+        var result = ClassifyKind("odd-program-name");
+
+        var finding = Assert.Single(result.Findings);
+        Assert.Equal(
+            new ClassificationFinding(
+                ClassificationMarker.SteamApi, ClassificationReason.SteamApiImport, "plugins/render.asi", true),
+            finding);
+        Assert.True(result.Drm.SteamApi);
+    }
+
+    [Fact]
+    public void ACleanFolderSetsNoMarkerAndLeavesCegUnknown()
+    {
+        var result = ClassifyKind("clean");
+
+        Assert.Empty(result.Findings);
+        Assert.Equal(
+            new DrmClassification { SteamApi = false, SteamStub = false, SteamAppIdFile = false, Ceg = CegStatus.Unknown },
+            result.Drm);
+    }
+
+    [Fact]
+    public void TheScanChangesNothingInAFolderOfEveryKind()
+    {
+        // Every kind goes into a folder of its own below the title's folder, so that the scan meets
+        // all of their files in one walk.
+        foreach (var kind in SyntheticFolder.Kinds)
+        {
+            SyntheticFolder.Write(Path.Combine(_folder.Path, kind), kind);
+        }
+
+        var before = Snapshot();
+        Assert.NotEmpty(before.Files);
+
+        var result = FolderClassifier.Classify(_folder.Path, "clean/" + Main, TestContext.Current.CancellationToken);
+
+        Assert.True(result.Drm.SteamApi);
+        Assert.Equal(before, Snapshot());
+    }
+
+    [Fact]
+    public void NoAppIdFileIsCreatedInAFolderThatHadNone()
+    {
+        SyntheticFolder.Write(_folder.Path, "steam-api-import");
+
+        Classify();
+
+        Assert.Empty(Directory.EnumerateFiles(_folder.Path, "steam_appid.txt", SearchOption.AllDirectories));
+        Assert.False(File.Exists(_folder.FileOf("steam_appid.txt")));
+    }
+
+    private ClassificationResult ClassifyKind(string kind)
+    {
+        SyntheticFolder.Write(_folder.Path, kind);
+        return Classify();
+    }
+
+    private ClassificationResult Classify() =>
+        FolderClassifier.Classify(_folder.Path, Main, TestContext.Current.CancellationToken);
+
+    // Every file with its relative path, size, hash and both timestamps, and every directory.
+    private FolderSnapshot Snapshot()
+    {
+        var files = Directory.EnumerateFiles(_folder.Path, "*", SearchOption.AllDirectories)
+            .Order(StringComparer.Ordinal)
+            .Select(file => new FileState(
+                System.IO.Path.GetRelativePath(_folder.Path, file),
+                new FileInfo(file).Length,
+                Convert.ToHexString(SHA256.HashData(File.ReadAllBytes(file))),
+                File.GetLastWriteTimeUtc(file),
+                File.GetCreationTimeUtc(file)))
+            .ToList();
+        var directories = Directory.EnumerateDirectories(_folder.Path, "*", SearchOption.AllDirectories)
+            .Select(directory => System.IO.Path.GetRelativePath(_folder.Path, directory))
+            .Order(StringComparer.Ordinal)
+            .ToList();
+        return new FolderSnapshot(files, directories);
+    }
+
+    private sealed record FileState(string Path, long Size, string Hash, DateTime Written, DateTime Created);
+
+    private sealed record FolderSnapshot(IReadOnlyList<FileState> Files, IReadOnlyList<string> Directories)
+    {
+        public bool Equals(FolderSnapshot? other) =>
+            other is not null && Files.SequenceEqual(other.Files) && Directories.SequenceEqual(other.Directories);
+
+        public override int GetHashCode() => Files.Count;
+    }
+}

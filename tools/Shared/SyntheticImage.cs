@@ -222,6 +222,7 @@ internal static class SyntheticFolder
     public static readonly IReadOnlyList<string> Kinds =
     [
         "clean", "steam-api-file", "steam-api-import", "steam-api-delay", "wrapper", "app-id", "malformed",
+        "steam-api-nested", "steam-api-delay-upper", "odd-program-name", "unparseable-program",
     ];
 
     // The main program of every kind.
@@ -266,6 +267,32 @@ internal static class SyntheticFolder
                 break;
             case "malformed":
                 main.Truncate = 600;
+                break;
+            case "steam-api-nested":
+                // The library sits several folders deep, as an engine ships it.
+                var nested = Path.Combine(folder, "Engine", "Binaries", "ThirdParty", "Steamworks", "Win64");
+                Directory.CreateDirectory(nested);
+                File.WriteAllBytes(Path.Combine(nested, "steam_api64.dll"), library.Build());
+                break;
+            case "steam-api-delay-upper":
+                // The name is in the delay-load table only, in capitals and with its extension.
+                library.DelayImports.Add("STEAM_API.DLL");
+                break;
+            case "odd-program-name":
+                // A PE image of a name that is no program name; it counts because it starts like one.
+                var plugin = new SyntheticImage { IsDll = true };
+                plugin.Imports.Add("steam_api64.dll");
+                Directory.CreateDirectory(Path.Combine(folder, "plugins"));
+                File.WriteAllBytes(Path.Combine(folder, "plugins", "render.asi"), plugin.Build());
+                break;
+            case "unparseable-program":
+                // A program name whose file starts with MZ, then names a PE header far outside the file.
+                var broken = new byte[256];
+                broken[0] = (byte)'M';
+                broken[1] = (byte)'Z';
+                BinaryPrimitives.WriteUInt32LittleEndian(broken.AsSpan(0x3C), 0x7FFF_0000);
+                Directory.CreateDirectory(Path.Combine(folder, "tools"));
+                File.WriteAllBytes(Path.Combine(folder, "tools", "helper.exe"), broken);
                 break;
         }
 

@@ -52,7 +52,7 @@ The importer classifies on import and again before every launch of a local title
 dotnet run tools/SyntheticPe.cs -- steam-api-import <empty-folder>
 ```
 
-The kinds are `clean`, `steam-api-file`, `steam-api-import`, `steam-api-delay`, `wrapper`, `app-id` and `malformed`. The tool's output is never committed (C-0011 section 1).
+The kinds are `clean`, `steam-api-file`, `steam-api-import`, `steam-api-delay`, `wrapper`, `app-id`, `malformed`, `steam-api-nested`, `steam-api-delay-upper`, `odd-program-name` and `unparseable-program`. M7.2 added the last four ([steam-classification.md](steam-classification.md)). The tool's output is never committed (C-0011 section 1).
 
 Because the writer and the reader are both ours, the tests show that they agree and that the rules of section 3 are applied, not that the reader matches every real linker's output.
 

@@ -27,10 +27,12 @@
 // within its last 10000 generations. That check fetches only the branch, as commits without trees, and
 // never asks for the commit itself; the revision is fetched only after it, and in release mode not after a
 // failed check. A fork's own submodules are third-party upstreams on other hosts, and are not checked in
-// this way. In every .gitmodules that the tool reads, this repository's, a fork's and a nested one, an entry
-// whose path another entry claims too, also but for a trailing '/' or '.git', fails, because the tool and git
-// might use different ones. Only in this repository's own .gitmodules, which decides what is built, does an
-// entry whose path matches no submodule of the tree fail too: git ignores such an entry in the others.
+// this way. In this repository's .gitmodules, and in a fork's or a nested one whose tree records a
+// submodule, an entry whose path another entry claims too, also but for a trailing '/' or '.git', fails,
+// because the tool and git might use different ones; so do a recorded submodule that no entry names and an
+// entry with no url. A fork's or nested tree that records no submodule is not read. Only in this
+// repository's own .gitmodules, which decides what is built, does an entry whose path matches no submodule
+// of the tree fail too: git ignores such an entry in the others.
 //
 // In dry-run mode, a tag or revision that cannot be read without credentials is a warning, and the
 // archive of such a fork comes from its checked-out submodule; so is a commit that is not on that branch.

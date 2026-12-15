@@ -51,16 +51,20 @@ public sealed class TestProgramsTests : IDisposable
                 "tone.exe --xaudio2",
                 "tone.exe --seconds 30",
                 "smoke.exe",
+                "smoke.exe --seconds 600",
                 "extra.exe",
             ],
             programs.Programs.Select(program => program.Name));
         Assert.Equal(
-            ["window.exe", "d3d11_triangle.exe", "d3d11_triangle.exe --seconds 60", "d3d11_triangle.exe --seconds 720", "smoke.exe"],
+            ["window.exe", "d3d11_triangle.exe", "d3d11_triangle.exe --seconds 60", "d3d11_triangle.exe --seconds 720", "smoke.exe", "smoke.exe --seconds 600"],
             programs.Programs.Where(program => program.UsesDisplay).Select(program => program.Name));
         var twelve = Assert.Single(programs.Programs, program => program.Name.EndsWith("720", StringComparison.Ordinal));
         Assert.Equal(["--seconds", "720"], twelve.Arguments);
         Assert.Equal("d3d11_triangle.exe", twelve.File);
         Assert.Contains("12 minutes", twelve.Description, StringComparison.Ordinal);
+        var gate = Assert.Single(programs.Programs, program => program.Name == "smoke.exe --seconds 600");
+        Assert.Equal(["--seconds", "600"], gate.Arguments);
+        Assert.Contains("10 minutes", gate.Description, StringComparison.Ordinal);
         Assert.DoesNotContain("attaches no display", programs.Programs.Single(program => program.Name == "window.exe").Description, StringComparison.Ordinal);
     }
 

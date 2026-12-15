@@ -45,9 +45,9 @@ A session holds one wineserver, one address space, one JIT code pool and one cop
 
 **How.**
 
-1. A mechanical pass over every C and Objective-C file of those libraries at the pinned revisions listed the declarations at file scope and the statics inside functions that are not constant: about 250 in ntdll's Unix part, 213 in win32u, 43 in `wineios.drv`, 23 in `winecoreaudio.drv`, 3 in `ws2_32`'s Unix part and 9 in `server/paneport.c`.
+1. A mechanical pass over every C and Objective-C file of those libraries at the pinned revisions listed the declarations at file scope and the statics inside functions that are not constant, about 580 of them.
 2. Four readers (Sonnet 5.5), one for each group of libraries, read each file through `gh api` at the pin, in memory, and classified every candidate and every declaration that the pass missed, such as `static struct { ... } name;` over several lines and the ARM64EC map's pointer, with where each is written and read.
-3. A script fetched each file again and checked that every row's symbol stands within two lines of the line that the row gives. Every row of the inventory tables was found, except families of objects that one macro defines, rows of the tables of calls, which name a call rather than a symbol, and rows whose file the script could not tell from the heading; those were checked by hand.
+3. A script fetched each file again and checked that every row's symbol stands within two lines of the line that the row gives. It found nearly all of them. The rest were families of objects that one macro defines, names declared over several lines, rows of the tables of calls, which name a call rather than a symbol, and rows whose file the script could not tell from the heading; those that this document relies on were checked by hand.
 4. Every claim that this document relies on was checked in the source at its line, and so were the source claims of the Fable 5.2 analysis behind section 4.
 
 Nothing was saved, cloned or built.
@@ -60,16 +60,16 @@ Nothing was saved, cloned or built.
 |---|---|---|---|---|---|---|
 | `ntdll.so` | 262 | 63 | 25 | 172 | 2 | The process's identity, wineserver connection, descriptor cache, PE entry points, thread count and TEB allocator are globals; a second start re-runs the session's setup (sections 4 and 5) |
 | `win32u.so` | 233 | 79 | 27 | 109 | 16 | Most of its per-process setup runs once per app behind `pthread_once`, and nothing ends a process (sections 4.6 and 7.5) |
-| `wineios.so` | 30 | 1 | 5 | 24 | 0 | The swapchain views, the windows and the threads' wake pipes carry no process, and a dead process's view can keep the layer (section 7.5) |
+| `wineios.so` | 30 | 1 | 5 | 24 | 0 | The swapchain views, the windows and the list of threads carry no process, and a dead process's view can keep the layer (section 7.5) |
 | `winecoreaudio.so` | 9 | 2 | 1 | 5 | 1 | Streams are released only by the program (section 7.5) |
 | `ws2_32.so` | 2 | 0 | 0 | 2 | 0 | Nothing per process |
 | `wineserver.so`, client side | 8 | 0 | 1 | 7 | 0 | The server ends when the last user process is gone (question Q1) |
 | FEX's module | 41 | 38 | 1 | 2 | 0 | Per process by construction; the code limit that it reads must be the process's (section 9.2) |
 | `winemetal.so` | 19 | 5 | 2 | 12 | 0 | Its objects have no owner, so a dead process's stay (section 7.5) |
 
-Two rows of win32u are headers with no variable. A few externs appear twice, under the file that declares them and under the file that defines them. Appendix A holds every row, with its line, class, re-index and reason. Where sections 4 to 7 decide otherwise than a reader did, the row says what the section decides: `WINEDLLOVERRIDES` and the debug options stay the session's, the process's identity moves into the record, and FEX's sizing of its buffers needs no change.
+Two rows of win32u are not state: hits in headers that are false positives, and externs counted where they are defined. A few externs appear twice, under the file that declares them and under the file that defines them. Appendix A holds every row, with its line, class, re-index and reason. Where sections 4 to 7 decide otherwise than a reader did, the row says what the section decides: `WINEDLLOVERRIDES` and the debug options stay the session's, the process's identity moves into the record, and FEX's sizing of its buffers needs no change.
 
-**The calls on the host's state** are in section 6, one row for each kind, with their lines. win32u, `ws2_32` and FEX make none; FEX reads its settings from the process's Windows environment with its own C library and installs no signal handler.
+**The calls on the host's state** are in section 6, one row for each kind, with their lines. FEX reads its settings through its own C library from the process's Windows environment (`Source/Windows/Common/CRT/Misc.cpp:19-74`).
 
 **The long tail.** The brief's risk holds: some per-process state shows only under a real title. Each one found later gets a row in appendix A and a harness case (section 11).
 
@@ -415,7 +415,7 @@ Sizes are the plan's: XS part of a session, S one session, M one or two, L two t
 | Order | Stage | Size | What it does | Interfaces | Harness cases |
 |---|---|---|---|---|---|
 | 1 | S8.1.7 Multi-process test programs | M | Our own programs in `tests/win32` (a parent and children, pipes, named events, shared memory, the 25-child stress test, a child that sets environment, folder and descriptors, a fixed-base pair), built with llvm-mingw, and their cases, which run first in the harness's multi mode, where Wine runs as upstream, so that their expected outputs exist before the fork changes. With it, the check of section 3.3 and its list | None | The cases below, in multi mode |
-| 2 | S8.1.2 PEB and TEB re-indexing | L | The record and its accessor, the table, the owners of views, the reaper, the split of the session's work (section 4.6) in ntdll and win32u, the libraries' slots and reap hooks, and the counters: acquisitions of `virtual_mutex` that found it held, the views of each owner in the `address space:` line, a disassembly check of the accessor's cost | None of the host's | A unit case that starts a second process through a test entry of the fork, ahead of S8.1.4's path, and checks distinct PEB, TEB and process id; the existing single-mode cases unchanged |
+| 2 | S8.1.2 PEB and TEB re-indexing | L | The record and its accessor, the table, the owners of views, the reaper, the split of the session's work (section 4.6) in ntdll and win32u, the libraries' slots and reap hooks, and the counters: acquisitions of `virtual_mutex` that found it held, the sum of each owner's views, logged at a process's end, a disassembly check of the accessor's cost | None of the host's | A unit case that starts a second process through a test entry of the fork, ahead of S8.1.4's path, and checks distinct PEB, TEB and process id; the existing single-mode cases unchanged |
 | 3 | S8.1.4 CreateProcess path | L | Section 7: the new path in `NtCreateUserProcess`, the second connection, the host's table of processes, the bridge member, the events with the parent's handle, terminate and query of any process, the session's configuration with the policy and the code classes, and the session's end (Q1) | A new host interface minor (events, configuration), a new bridge version (the member that registers a child) and a new fork entry header version (the policy and the classes); the coordinator assigns the numbers, which at `6723c254` would be minor 17, bridge 9 and header 5 | `child_start` (a parent starts a child with its own connection, no `fork`, `exec` or `posix_spawn`), `fixed_base_pair` (the second fixed-base image fails with `STATUS_CONFLICTING_ADDRESSES`, a relocatable one loads elsewhere), `child_suspended` |
 | 4 | S8.1.3 POSIX state emulation | M | Section 6: listing without `fchdir`, the descriptor limit and its log, the session's handlers once, the lookup by Unix pid, the memory counters | None | `posix_child` (environment, current directory, descriptors and exit in a child do not reach the parent), a listing case beside a thread that uses relative paths |
 | 5 | S8.1.5 Cross-process handles and waits | M | Section 8, with the per-process halves that S8.1.2 made, and the reap hooks of the drivers proved by cases | None | `cross_process` (a pipe, a named event, a shared mapping and a wait on the child's exit code), `remote_alloc` (`VirtualAllocEx` into a child that blocks in a pipe read, within a time limit), `child_window` (a dead child's window and swapchain view leave the layer) |
@@ -431,8 +431,8 @@ These are the passages that would change, not the changes. Each would be a `cont
 
 | Contract | Passage | Why, and which stage |
 |---|---|---|
-| C-0005 section 2 | What a session holds: today one Windows process, whose end ends the session | A session runs the launched program and its children; the events of a process's start and end carry the parent's handle; the session's end follows Q1. S8.1.4 |
-| C-0005 section 2 | The session's configuration | It carries the helper policy and the classes of generated code. S8.1.4 and S8.1.6 |
+| C-0005 section 2 | The events of a process's start and end, and of the session's end | A session runs the launched program and its children: the events of a process's start and end carry the parent's handle, and the session ends as Q1 decides. S8.1.4 |
+| C-0005 section 2 | The session's configuration, which already carries the blocked helper programs | It also carries the rest of the helper policy and the classes of generated code. S8.1.4 and S8.1.6 |
 | C-0005 section 3 | The members of the bridge | A member that registers a child and returns the host's handle for it; the fork's reaper is a thread that it starts through `start_thread`. S8.1.4 and S8.1.2 |
 | C-0006 section 3, the step on the limit of generated code | ntdll reports the pool's code part as the limit | The limit is each process's budget, from its class, and ntdll enforces it. S8.1.2 |
 | C-0007 section 6 | The Dock host never loads `steam.exe` or Steam's web helper | If Q5 is answered yes: no program of any session starts them. S8.1.6 |
@@ -444,10 +444,10 @@ These are the passages that would change, not the changes. Each would be a `cont
 | # | Question | Options | Recommendation |
 |---|---|---|---|
 | Q1 | When does a session with several processes end? | (a) when its last process ends, as the server already does in single-process mode; (b) when the launched program ends, ending its children with it; (c) only when the user stops it from the app | (a). It is what the code does today, it lets a launcher end after it started the game, and the user can still stop the session from the app at any time |
-| Q2 | Are updaters refused as a class, as the brief says? | (a) refuse every program that looks like an updater, by a list of names; (b) refuse an updater only when the title's `blockedExecutables` names it, and refuse crash reporters by exact names as a class | (b). A launcher may need its updater to start, an updater may perform a license check, which C-0008 section 5 forbids blocking, and a list of updater names would be a guess; crash reporters have a few well-known names and are safe to refuse |
-| Q3 | How does the 25-child stress test run? | (a) in the harness's single mode without the pool, plus a small pool-mode case that checks a clean refusal; (b) in pool mode, with three image regions and every child in the smallest class, a layout that the product does not use | (a). The phone cannot hold 25 children in any layout (section 9.4), and (a) tests what it does hold and how it refuses the rest |
-| Q4 | Who sets each process's budget of generated code? | (a) the host names a class for the launched program and a default for children, and the policy can name a child's class by its program; (b) the fork splits the code part evenly among the live processes; (c) one budget for every process | (a), with large for the title's program, medium for the Dock host and for an unnamed child, and small for a program that the policy lists as a helper. (b) would shrink the game's buffers whenever a helper starts |
-| Q5 | Is `steam.exe` with `steamwebhelper.exe` refused in every session, not only in the Dock host? | (a) yes, by base name, in every session; (b) only in Dock sessions, as C-0007 section 6 says now | (a). No title can run Steam's own client in Paneport, and refusing it everywhere keeps a game's launcher from starting it; it needs the C-0007 passage of section 12 |
+| Q2 | Are updaters refused as a class, as the brief says? | (a) refuse every program that looks like an updater, by a list of names; (b) refuse an updater only when the title's `blockedExecutables` names it, and refuse crash reporters by exact names as a class | (b). A launcher may need its updater to start, an updater may carry a license check that no field may skip (C-0008 section 5), and a list of updater names would be a guess; crash reporters have a few well-known names and are safe to refuse |
+| Q3 | How does the 25-child stress test run? | (a) in the harness's single mode without the pool, plus a small pool-mode case that checks a clean refusal; (b) in pool mode, with a layout made for the test, with more image regions and every child in the tiny class, which the product does not use | (a). The pool of section 9.4 cannot hold 25 children, and (a) tests what it does hold and how it refuses the rest |
+| Q4 | Who sets each process's budget of generated code? | (a) the host names a class for the launched program and a default for children, and the policy can name a child's class by its program; (b) the fork splits the code part evenly among the live processes; (c) one budget for every process | (a), with large for the title's program, medium for the Dock host and for an unnamed child, and small for a program that the policy lists as a helper. (b) does not fit FEX, which sizes its buffers once, at a process's start, and (c) gives a helper as much as the game |
+| Q5 | Is `steam.exe` with `steamwebhelper.exe` refused in every session, not only in the Dock host? | (a) yes, by base name, in every session; (b) only in Dock sessions, as C-0007 section 6 says now | (a). Paneport does not run Steam's own client, and refusing it everywhere keeps a game or its launcher from starting it; it needs the C-0007 passage of section 12 |
 | Q6 | What of M8.1 may start before D2 has run on the phone? | (a) S8.1.7's programs and cases, and the check of section 3.3, now, with the fork's stages after D2; (b) nothing until D2 has run | (a). Neither touches the fork's memory layer, and both make the fork's stages faster to check |
 
 ## 14. Sources
@@ -462,7 +462,7 @@ These are the passages that would change, not the changes. Each would be a `cont
 
 ## Appendix A. The inventory
 
-Every row of the four readers' tables, checked as section 3.1 says. **Class** and **Re-index** use the words of section 3.1. **Hot** marks state that a hot path reads (section 4.4). **Line** is the line at the pinned revision; a row whose symbol names a file in brackets lies in that file. The text is the reader's, shortened, or what sections 4 to 7 decide where they differ.
+Every row of the four readers' tables, checked as section 3.1 says. **Class** and **Re-index** use the words of section 3.1. **Hot** marks state that a hot path reads (section 4.4). **Line** is the line at the pinned revision; a row whose symbol names a file in brackets lies in that file. The text is the reader's, shortened, or what this document decides where they differ.
 
 ### A.1 `ntdll.so`, first part
 
@@ -520,7 +520,7 @@ Files in `dlls/ntdll/unix/` of the Wine fork. The table of `unix_private.h` list
 
 | Symbol | Line | Class | Re-index | Hot | What and why |
 |---|---|---|---|---|---|
-| pid | 67 | Per process | record |  | Read on every exception today; moves into the record (section 4.5), and a guest thread also finds it in `TEB->ClientId` |
+| pid | 67 | Per process | record |  | Moves into the record (section 4.5); a guest thread also finds it in `TEB->ClientId` |
 | peb | 68 | Per process | record | yes | Moves into the record (section 4.5); a guest thread also finds it through `TEB->Peb` |
 | wow_peb | 69 | Per process | record |  | Moves into the record with `peb` |
 | uctable | 70 | Needs change | once | yes | Re-read and re-assigned (old block leaked) on every process start while other threads read |
@@ -705,7 +705,7 @@ Files in `dlls/ntdll/unix/` of the Wine fork.
 | session_range_count | 3311 | Shared | once |  | Number of ranges |
 | session_address_limit | 3312 | Shared | once |  | Guard at 3361 refuses a second call |
 | session_address_stats | 3313 | Shared | once |  | Counters of the window; written 3382, 3429-3430, 3448-3450; read 3470 |
-| ldt_copy | 5581 | Not built | n/a |  | x86 only (`virtual.c:5572-5693`), not built for ARM64 |
+| ldt_copy | 5581 | Not built | n/a |  | x86 only, not built for ARM64 |
 | ldt_bitmap | 5583 | Not built | n/a |  | x86 only, not built for ARM64 |
 | pagemap_fd | 7313 | Shared | once |  | Open fails on iOS; unlocked lazy init. A different variable from the one at 254 |
 | once | 8292 | Shared | once |  | FIXME flag in prefetch_memory |
@@ -1370,7 +1370,7 @@ Paths of the Wine fork (`dlls/`, `server/`), of the FEX fork (`Source/`, `FEXCor
 | MTLCommandBuffer presentDrawable | 1332-1353 | Shared | shared | yes | goes through iosdrv_mutex-guarded completion handler |
 | _MetalLayer_nextDrawable | 1644-1652 | Shared | shared | yes | owner policy is in wineios (Part 1) |
 | _MetalLayer_setProps, colorspace | 1669-1693, 2362-2376 | Shared | shared |  | view properties go to the driver; |
-| temp_handler, SIGNALS, signal swap in _MTLDevice_newTemporalScaler | 1417-1455, 1480-1494 | Shared | shared |  | Swaps every signal action around a MetalFX scaler's creation, but only on macOS before 16: its test, `@available(macOS 16, *)`, is true on iOS, so it never runs there (section 6) |
+| temp_handler, SIGNALS, signal swap in _MTLDevice_newTemporalScaler | 1417-1455, 1480-1494 | Shared | shared |  | Swaps signal handlers around a MetalFX scaler's creation, but only on macOS before 16: its test, `@available(macOS 16, *)`, is true on iOS, so it never runs there (section 6) |
 | g_display_settings[2] | 2512 | Shared | shared |  | HDR display settings; only macOS functions use it (2566-2636); iOS stubs in winemetal_ios.c:108-128 |
 | _SharedEventListener objects (shared_event_listener_t) | 2654-2724 (inside `#ifndef DXMT_NATIVE`) | Per process | table |  | the run loop thread is a thread of the creating process; |
 | __wine_unix_call_funcs, __wine_unix_call_wow64_funcs | 3312, 3463 | Shared | shared |  | const tables |

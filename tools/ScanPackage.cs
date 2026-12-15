@@ -961,7 +961,7 @@ internal static class ManagedAssembly
     {
         try
         {
-            return Reader(bytes);
+            return (s_reader.Value ?? Read)(bytes);
         }
 #pragma warning disable CA1031 // Whatever the reader throws, the safe answer is to read every byte.
         catch (Exception)
@@ -971,8 +971,21 @@ internal static class ManagedAssembly
         }
     }
 
-    // The reader that Pieces calls; the self-test puts one in its place that throws.
-    internal static Func<byte[], List<(int Start, int End, bool Signed, string? Part)>?> Reader { get; set; } = Read;
+    // A reader that the self-test puts in place of Read for its own flow only, so that a scan that
+    // runs at the same time on another flow is not touched.
+    private static readonly AsyncLocal<Func<byte[], List<(int Start, int End, bool Signed, string? Part)>?>?> s_reader = new();
+
+    // Puts this reader in place of Read on the calling flow until the result is disposed.
+    internal static IDisposable UseReader(Func<byte[], List<(int Start, int End, bool Signed, string? Part)>?> reader)
+    {
+        s_reader.Value = reader;
+        return new ReaderScope();
+    }
+
+    private sealed class ReaderScope : IDisposable
+    {
+        public void Dispose() => s_reader.Value = null;
+    }
 
     private static List<(int Start, int End, bool Signed, string? Part)>? Read(byte[] bytes)
     {
@@ -1017,6 +1030,10 @@ internal static class ManagedAssembly
             {
                 var (start, sectionEnd) = Offset(headers, address);
                 var end = start + pe.GetMethodBody(address).Size;
+
+                // System.Reflection.Metadata reads a body of a file only within the smaller of its
+                // section's raw and virtual sizes, and throws otherwise, so today this check is
+                // never reached; it stays for a reader that grows more lenient.
                 if (end > sectionEnd)
                 {
                     return null;
@@ -3169,17 +3186,11 @@ internal static class SelfTest
                 [new Finding($"{App}Paneport.Core.dll", "email")]);
         }
 
-        var reader = global::ManagedAssembly.Reader;
-        global::ManagedAssembly.Reader = _ => throw new NotSupportedException("planted");
-        try
+        using (global::ManagedAssembly.UseReader(_ => throw new NotSupportedException("planted")))
         {
             Expect("a real assembly whose reader throws anything is read whole",
                 Files(("Paneport.Core.dll", RealAssembly($"Contact: {Email}", Place.Code))),
                 [new Finding($"{App}Paneport.Core.dll", "email")]);
-        }
-        finally
-        {
-            global::ManagedAssembly.Reader = reader;
         }
 
         foreach (var (place, part) in new (Place, string?)[]
@@ -4212,7 +4223,10 @@ internal static class SelfTest
     // byte there is made a tiny method header first, as the reader would otherwise refuse the body by
     // throwing, which reads the file whole too and so tests nothing. A body that runs past its
     // section is the exception: System.Reflection.Metadata refuses it by throwing before the scan's
-    // own check, so that case shows the outcome and not which of the two checks gave it.
+    // own check, which a file cannot reach, so that case shows only the outcome. The user strings
+    // lie inside the metadata, as every heap does, so that case meets both of those guards; the
+    // resources and the debug data show the guard of the parts that hold text alone, and the
+    // metadata's first byte shows the guard of the metadata alone.
     private static byte[] Misplaced(Target target)
     {
         var image = RealAssembly($"Contact: {Email}", Place.Code);

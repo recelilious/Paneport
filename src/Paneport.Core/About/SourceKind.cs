@@ -9,9 +9,9 @@ public enum SourceKind
     /// <summary>The release's page, whose assets hold every source archive.</summary>
     Release,
 
-    /// <summary>The page of the CI run that built the app, whose artifacts hold every source archive.</summary>
+    /// <summary>The page of the CI run that built the app, whose artifacts hold the archives of SteamKit2 and LLVM.</summary>
     Run,
 
-    /// <summary>The repository, which holds Paneport's own source but not the archives.</summary>
+    /// <summary>The repository, which holds Paneport's own source and the forks as submodules, but no archive.</summary>
     Repository,
 }

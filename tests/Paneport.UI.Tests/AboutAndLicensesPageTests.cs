@@ -63,7 +63,7 @@ public sealed class AboutAndLicensesPageTests
             harness.OpenSection(ShellSection.Settings);
             var page = harness.Page<SettingsPage>();
             Assert.Contains("Version Desktop build", ShellHarness.TextsIn(page));
-            Assert.Contains(ShellHarness.TextsIn(page), static text => text.StartsWith("This build comes from neither a release nor a CI run", StringComparison.Ordinal));
+            Assert.Contains("The source of the components named above is not offered with this build. Paneport's own source is here:", ShellHarness.TextsIn(page));
             Assert.Contains("https://github.com/recelilious/Paneport", ShellHarness.TextsIn(page));
             Assert.False(SteamPageKit.IsShown(page, "OpenSource"));
         }
@@ -114,12 +114,15 @@ public sealed class AboutAndLicensesPageTests
     {
         using var warnings = AvaloniaWarnings.Record();
         var fakes = new FakeServices();
-        fakes.About = fakes.About with { Version = new AppVersion("0.1.0", "439", RunUrl: "https://github.com/recelilious/Paneport/actions/runs/42") };
+        fakes.About = fakes.About with { Version = new AppVersion("0.1.0", "439", "0123456789abcdef0123456789abcdef01234567", RunUrl: "https://github.com/recelilious/Paneport/actions/runs/42") };
         using var harness = SteamPageKit.Show(fakes);
         harness.OpenSection(ShellSection.Settings);
         var texts = ShellHarness.TextsIn(harness.Page<SettingsPage>());
 
-        Assert.Contains(texts, static text => text.StartsWith("This is a development build.", StringComparison.Ordinal));
+        Assert.Contains(
+            "This is a development build. The source archives of SteamKit2 and LLVM are among the artifacts of the CI run that built it, at the link below. "
+            + "The source of Wine, DXMT and Paneport is in the repository at commit 0123456789ab, with the forks as its submodules.",
+            texts);
         Assert.Contains("https://github.com/recelilious/Paneport/actions/runs/42", texts);
         Assert.Empty(warnings.Entries);
     }

@@ -32,6 +32,9 @@ public sealed record AppVersion(string Version, string Build, string? Commit = n
     /// <summary>Gets a version that says it is not known.</summary>
     public static AppVersion Unknown { get; } = new("unknown", string.Empty);
 
+    /// <summary>Gets the first 12 digits of the commit, or null when no commit was recorded.</summary>
+    public string? ShortCommit => IsCommit(Commit) ? Commit![..12] : null;
+
     /// <summary>Gets what <see cref="SourceLink"/> leads to.</summary>
     public SourceKind Source =>
         IsTag(ReleaseTag) ? SourceKind.Release
@@ -45,8 +48,9 @@ public sealed record AppVersion(string Version, string Build, string? Commit = n
     /// Gets the page that holds the source of this version: the release's page, whose assets hold
     /// the source archives of this repository, of every fork and of the other LGPL components
     /// (C-0009 section 6); for a build of the ios job, the page of its CI run, whose artifacts hold
-    /// the same archives (C-0003 section 3); and otherwise the repository, at the commit that was
-    /// built when one was recorded, which holds Paneport's own source but not the archives.
+    /// the archives of SteamKit2 and LLVM, while Paneport and the forks are in the repository at its
+    /// commit (C-0003 section 3); and otherwise the repository, at the commit that was built when one
+    /// was recorded, which holds Paneport's own source and the forks as submodules but no archive.
     /// </summary>
     public string SourceLink => Source switch
     {

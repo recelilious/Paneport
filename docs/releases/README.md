@@ -22,7 +22,7 @@ If a check fails before the draft is published, the fix goes through a branch. r
 
 ## Checklist
 
-One line for each item of C-0012 section 5 and each release item of C-0009 section 6, with where it is checked.
+One line for each item of C-0012 section 5 and each release item of C-0009 section 6, and for the checks of the app's own screens, with where it is checked.
 
 | Item | Where it is checked |
 |---|---|

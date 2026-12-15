@@ -35,7 +35,8 @@ internal static class BuildInfo
 
     // The version of the About section (S9.0.2), which Diagnostics shows too: the bundle's versions,
     // the commit, the tag of the release that made the build, which only the release workflow
-    // records, and the page of the CI run that built it, which only the ios job records. AppVersion
+    // records, and the page of the CI run that built it, whose artifacts hold the archives of
+    // SteamKit2 and LLVM, which only the ios job records. AppVersion
     // checks the tag and the page before it links to them.
     public static AppVersion ReadVersion()
     {

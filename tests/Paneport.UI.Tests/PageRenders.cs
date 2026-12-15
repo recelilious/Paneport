@@ -247,6 +247,21 @@ public sealed class PageRenders
             about.BringIntoView();
             harness.Settle();
         });
+        foreach (var (name, version) in new (string, AppVersion)[]
+        {
+            ("40-settings-about-ci-build", new AppVersion("0.1.0", "439", "0123456789abcdef0123456789abcdef01234567", RunUrl: "https://github.com/recelilious/Paneport/actions/runs/49514158747")),
+            ("40-settings-about-local-build", new AppVersion("0.1.0", "1", "Not recorded: a local build")),
+        })
+        {
+            await Render(folder, name, landscape: false, static (fakes, harness) =>
+            {
+                harness.OpenSection(ShellSection.Settings);
+                harness.Page<SettingsPage>().GetVisualDescendantsOf<ScrollViewer>().First().ScrollToEnd();
+                harness.Settle();
+                return Task.CompletedTask;
+            }, version: version);
+        }
+
         await Render(folder, "41-licenses", landscape: false, static (fakes, harness) =>
             FromSettings(harness, new LicensesViewModel(FakeNoticeSource.Sample(), harness.Shell, fakes.Log)));
         await Render(folder, "41-licenses", landscape: true, static (fakes, harness) =>
@@ -324,11 +339,16 @@ public sealed class PageRenders
             signedIn);
 
     // Shows the shell with a state that the arrangement makes, and saves it in both themes.
-    private static async Task Render(string folder, string name, bool landscape, Func<FakeServices, ShellHarness, Task> arrange, bool signedIn = false)
+    private static async Task Render(string folder, string name, bool landscape, Func<FakeServices, ShellHarness, Task> arrange, bool signedIn = false, AppVersion? version = null)
     {
         // The game services of a head, so that the Library offers "Add a game".
         using var games = new GameFixture();
         var fakes = games.Fakes;
+        if (version is not null)
+        {
+            fakes.About = fakes.About with { Version = version };
+        }
+
         fakes.UseSteamLibrary = true;
         if (signedIn)
         {

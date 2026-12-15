@@ -1249,7 +1249,8 @@ jobs:
         env:
           HEAD_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
           RUN_NUMBER: ${{ github.run_number }}
-          # The page of this run, whose artifacts hold the source archives; the About section links to it.
+          # The page of this run, whose artifacts hold the archives of SteamKit2 and LLVM; the About
+          # section links to it.
           RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
         run: |
           status=0

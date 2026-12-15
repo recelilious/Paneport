@@ -45,16 +45,21 @@ public sealed partial class AboutSection : ObservableObject
 
     /// <summary>Gets the notice of the LGPL components, which LGPL-2.1 section 6 asks to be prominent.</summary>
     public string LgplText { get; } =
-        "Paneport contains components under the GNU Lesser General Public License (LGPL), version 2.1, among them Wine, DXMT and SteamKit2. "
+        "Paneport contains components under the GNU Lesser General Public License (LGPL), among them Wine, DXMT and SteamKit2. "
         + "Their license texts are under Open-source licenses. You may change them and build the app with your changes.";
 
     /// <summary>Gets what the section says of the link, which depends on what the link leads to.</summary>
     public string SourceText => _sources.Version.Source switch
     {
         SourceKind.Release => "Their source, with the source of this version of Paneport, is on this release's page:",
-        SourceKind.Run => "This is a development build. Their source, with the source of this version of Paneport, is among the artifacts of the CI run that built it:",
-        _ => "This build comes from neither a release nor a CI run, which carry the source of those components. Paneport's own source is here:",
+        SourceKind.Run =>
+            "This is a development build. The source archives of SteamKit2 and LLVM are among the artifacts of the CI run that built it, at the link below. "
+            + $"The source of Wine, DXMT and Paneport is in the repository{AtCommit}, with the forks as its submodules.",
+        _ => $"The source of the components named above is not offered with this build. Paneport's own source{AtCommit} is here:",
     };
+
+    // " at commit <first 12 digits>" when the build recorded its commit, else nothing.
+    private string AtCommit => _sources.Version.ShortCommit is { } commit ? $" at commit {commit}" : string.Empty;
 
     /// <summary>Gets the link to the source of this version.</summary>
     public string SourceLink => _sources.Version.SourceLink;

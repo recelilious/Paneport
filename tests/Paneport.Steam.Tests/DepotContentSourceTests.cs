@@ -605,16 +605,27 @@ public sealed class DepotContentSourceTests : IDisposable
         Assert.Equal(1, _kit.Apps.DepotKeyCalls);
         Assert.True(_kit.Log.Holds(_kit.Samples.ServerToken));
         var told = 0;
+        _kit.Service.AccountChanged += (_, _) => throw new InvalidOperationException("A listener that fails.");
         _kit.Service.AccountChanged += (_, _) => told++;
 
         // A logon of another account, while the first is still logged on: the state never reaches
-        // SignedOut, so only the account change can end the kept keys.
+        // SignedOut, so only the account change can end the kept keys. A listener that throws keeps
+        // neither the next one nor the content source from hearing of it.
         var other = new Paneport.Core.Security.SavedSignIn("lantern_other", _kit.Samples.RefreshTokenSecret);
-        _ = _kit.Session.LogOnAsync(other, CancellationToken.None);
-        await SteamTestKit.Until(() => told == 1, "the account change");
+        var logOn = _kit.Session.LogOnAsync(other, CancellationToken.None);
+        await SteamTestKit.Until(
+            () => !_kit.Log.Holds(_kit.Samples.ServerToken) && !_kit.Log.Holds(Convert.ToHexString(_kit.Samples.DepotKey)),
+            "the end of the last account's keys and tokens");
+        Assert.Equal(1, told);
 
-        Assert.False(_kit.Log.Holds(_kit.Samples.ServerToken));
-        Assert.False(_kit.Log.Holds(Convert.ToHexString(_kit.Samples.DepotKey)));
+        // The new session asks for a key of its own.
+        await SteamTestKit.Until(() => _kit.Connection.Count(FakeConnection.Disconnect) >= 1, "the restart");
+        _kit.Connection.Listener.OnDisconnected(userInitiated: true);
+        _kit.Connection.Listener.OnConnected();
+        _kit.Connection.Listener.OnLoggedOn(SteamResult.OK);
+        Assert.Equal(SteamResult.OK, await logOn.WaitAsync(SteamTestKit.Patience, Token));
+        await _kit.DepotContent.GetChunkAsync(s_depot, entry, Token);
+        Assert.Equal(2, _kit.Apps.DepotKeyCalls);
     }
 
     [Fact]

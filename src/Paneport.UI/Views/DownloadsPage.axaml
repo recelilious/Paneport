@@ -1,0 +1,75 @@
+<!--
+SPDX-FileCopyrightText: 2026 recelilious and the Paneport contributors
+SPDX-License-Identifier: MIT
+-->
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:vm="using:Paneport.Core.ViewModels"
+             xmlns:c="using:Paneport.UI.Controls"
+             x:Class="Paneport.UI.Views.DownloadsPage"
+             x:DataType="vm:DownloadsViewModel">
+  <ScrollViewer>
+    <StackPanel Margin="16" Spacing="12">
+      <TextBlock x:Name="HoldText" Text="{Binding HoldText}" TextWrapping="Wrap"
+                 IsVisible="{Binding HoldText, Converter={x:Static StringConverters.IsNotNullOrEmpty}}" />
+      <TextBlock x:Name="BackgroundText" Classes="warning" Text="{Binding BackgroundText}" TextWrapping="Wrap"
+                 IsVisible="{Binding BackgroundText, Converter={x:Static StringConverters.IsNotNullOrEmpty}}" />
+      <TextBlock x:Name="EmptyText" Classes="secondary" Text="{Binding EmptyText}" TextWrapping="Wrap"
+                 IsVisible="{Binding EmptyText, Converter={x:Static StringConverters.IsNotNullOrEmpty}}" />
+      <ItemsControl x:Name="DownloadList" ItemsSource="{Binding Downloads}">
+        <ItemsControl.ItemsPanel>
+          <ItemsPanelTemplate>
+            <StackPanel Spacing="12" />
+          </ItemsPanelTemplate>
+        </ItemsControl.ItemsPanel>
+        <ItemsControl.ItemTemplate>
+          <DataTemplate x:DataType="vm:DownloadRowViewModel">
+            <Border Classes="card">
+              <StackPanel Spacing="6">
+                <Button Classes="plain" Command="{Binding OpenTitleCommand}" AutomationProperties.Name="{Binding Name}">
+                  <StackPanel Spacing="6">
+                    <TextBlock Classes="name" Text="{Binding Name}" TextWrapping="Wrap" />
+                    <WrapPanel>
+                      <Border Classes="chip" Margin="0,0,8,0" IsVisible="{Binding KindText, Converter={x:Static StringConverters.IsNotNullOrEmpty}}">
+                        <TextBlock Text="{Binding KindText}" />
+                      </Border>
+                      <Border Classes="chip" Margin="0,0,8,0">
+                        <TextBlock Text="{Binding StateText}" />
+                      </Border>
+                    </WrapPanel>
+                  </StackPanel>
+                </Button>
+                <ProgressBar Minimum="0" Maximum="1" Value="{Binding Progress}" />
+                <TextBlock Text="{Binding ProgressText}" TextWrapping="Wrap"
+                           IsVisible="{Binding ProgressText, Converter={x:Static StringConverters.IsNotNullOrEmpty}}" />
+                <TextBlock Text="{Binding FinishingText}" TextWrapping="Wrap"
+                           IsVisible="{Binding FinishingText, Converter={x:Static StringConverters.IsNotNullOrEmpty}}" />
+                <TextBlock Classes="secondary" Text="{Binding NoteText}" TextWrapping="Wrap"
+                           IsVisible="{Binding NoteText, Converter={x:Static StringConverters.IsNotNullOrEmpty}}" />
+                <TextBlock Classes="error" Margin="0" Text="{Binding FailureText}" TextWrapping="Wrap"
+                           IsVisible="{Binding FailureText, Converter={x:Static StringConverters.IsNotNullOrEmpty}}" />
+                <TextBlock Classes="error" Margin="0" Text="{Binding AnswerText}" TextWrapping="Wrap"
+                           IsVisible="{Binding AnswerText, Converter={x:Static StringConverters.IsNotNullOrEmpty}}" />
+                <!-- The buttons keep their places while the question below them shows, so that the second tap of a
+                     double tap on Cancel meets Cancel again and never the question's answer. -->
+                <WrapPanel Margin="0,6,0,0">
+                  <Button Classes="touch" Content="Pause" Command="{Binding PauseCommand}" IsVisible="{Binding CanPause}" />
+                  <Button Classes="touch" Content="Resume" Command="{Binding ResumeCommand}" IsVisible="{Binding CanResume}" />
+                  <Button Classes="touch" Content="Download next" Command="{Binding MoveToFrontCommand}" IsVisible="{Binding CanMoveToFront}" />
+                  <Button Classes="touch" Content="Cancel" Command="{Binding AskCancelCommand}" IsVisible="{Binding CanCancel}" />
+                </WrapPanel>
+                <StackPanel Spacing="8" Margin="0,6,0,0" IsVisible="{Binding ConfirmsCancel}" c:ShowInView.WhenShown="True">
+                  <TextBlock Text="{Binding CancelQuestion}" TextWrapping="Wrap" />
+                  <WrapPanel>
+                    <Button Classes="touch" Content="Cancel download" Command="{Binding CancelCommand}" />
+                    <Button Classes="touch" Content="Keep it" Command="{Binding KeepDownloadCommand}" />
+                  </WrapPanel>
+                </StackPanel>
+              </StackPanel>
+            </Border>
+          </DataTemplate>
+        </ItemsControl.ItemTemplate>
+      </ItemsControl>
+    </StackPanel>
+  </ScrollViewer>
+</UserControl>

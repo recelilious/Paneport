@@ -47,6 +47,10 @@ internal sealed class RunEnvironment
     // Reads the app again from Steam and returns its depots now, or null when that is not possible.
     internal required Func<DownloadRecord, CancellationToken, Task<RefreshedDepots?>> RefreshDepots { get; init; }
 
+    // Deletes the files of a cancelled install that its commit had moved to the library. It is called
+    // before the download's folder goes and does not throw.
+    internal Func<DownloadRecord, Task>? DiscardInstall { get; init; }
+
     // Called before each step of the commit; a test that stops here plays an app that was ended.
     internal Func<CommitStep, CancellationToken, Task>? CommitHook { get; init; }
 

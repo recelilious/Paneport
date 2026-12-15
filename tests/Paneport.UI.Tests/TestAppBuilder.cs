@@ -16,9 +16,16 @@ using Xunit;
 namespace Paneport.UI.Tests;
 
 // Every [AvaloniaFact] and [AvaloniaTheory] test runs inside the real Paneport application on the
-// headless platform.
+// headless platform. The platform draws nothing by default, which is all that the tests need. When
+// PANEPORT_RENDER_DIR names a folder, it draws with Skia instead, so that PageRenders can save the
+// pages as pictures; the other tests then run on the drawing platform as well.
 public static class TestAppBuilder
 {
-    public static AppBuilder BuildAvaloniaApp() =>
-        AppBuilder.Configure<App>().UseHeadless(new AvaloniaHeadlessPlatformOptions());
+    public static AppBuilder BuildAvaloniaApp()
+    {
+        var builder = AppBuilder.Configure<App>();
+        return PageRenders.IsEnabled
+            ? builder.UseSkia().UseHeadless(new AvaloniaHeadlessPlatformOptions { UseHeadlessDrawing = false })
+            : builder.UseHeadless(new AvaloniaHeadlessPlatformOptions());
+    }
 }

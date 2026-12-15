@@ -10,14 +10,15 @@ namespace Paneport.Core.Downloads;
 internal sealed partial class DownloadQueue
 {
     // Puts a new download at the end of its group and saves its record, which creates the folder.
-    // False when the title already has an entry.
-    internal async Task<bool> AddAsync(DownloadRecord record, CancellationToken cancellationToken)
+    // False when the title already has an entry, or when isAllowed says no. It is asked while the
+    // queue is locked, so a sign-out that came before is seen, and one that comes after finds the entry.
+    internal async Task<bool> AddAsync(DownloadRecord record, CancellationToken cancellationToken, Func<bool>? isAllowed = null)
     {
         QueueEntry entry;
         DownloadRecord save;
         lock (_lock)
         {
-            if (_entries.Exists(e => e.AppId == record.AppId))
+            if (_entries.Exists(e => e.AppId == record.AppId) || isAllowed?.Invoke() == false)
             {
                 return false;
             }
@@ -180,7 +181,6 @@ internal sealed partial class DownloadQueue
     {
         QueueEntry entry;
         DownloadRecord save;
-        bool stopActive;
         lock (_lock)
         {
             if (_entries.Find(e => e.AppId == appId) is not { Status: EntryStatus.Queued } found)
@@ -196,21 +196,31 @@ internal sealed partial class DownloadQueue
 
             entry = found;
             var sameGroup = running.Where(e => e.Record.StartedByUser == entry.Record.StartedByUser).Min(static e => e.Record.Order);
-            entry.Record.Order = sameGroup - 1;
             entry.Reserved = true;
             save = entry.Record.Clone();
-            var active = running.Find(static e => e.Status == EntryStatus.Active);
-            stopActive = active is not null && InRunOrder([entry, active]).First() == entry;
+            save.Order = sameGroup - 1;
         }
 
         try
         {
             await SaveAsync(appId, save).ConfigureAwait(false);
         }
-        finally
+        catch
         {
             Unreserve(entry);
+            throw;
         }
+
+        bool stopActive;
+        lock (_lock)
+        {
+            // Applied after the save, as for a resume; the download that runs now is the one to pass.
+            entry.Record.Order = save.Order;
+            var active = _entries.Find(static e => e.Status == EntryStatus.Active);
+            stopActive = active is not null && InRunOrder([entry, active]).First() == entry;
+        }
+
+        Unreserve(entry);
 
         if (stopActive)
         {
@@ -219,12 +229,14 @@ internal sealed partial class DownloadQueue
     }
 
     // Deletes a download with its folder. An active run is stopped first, and a commit that has
-    // begun is awaited.
+    // begun is awaited. An install whose commit began and then failed may have moved its files to the
+    // library already, and those go too.
     internal async Task CancelAsync(uint appId)
     {
         while (true)
         {
             Task? ended = null;
+            DownloadRecord? committed = null;
             lock (_lock)
             {
                 var entry = _entries.Find(e => e.AppId == appId);
@@ -245,11 +257,17 @@ internal sealed partial class DownloadQueue
                 else
                 {
                     _entries.Remove(entry);
+                    committed = entry.Record is { Kind: DownloadKind.Install, Phase: DownloadPhase.Committing } ? entry.Record.Clone() : null;
                 }
             }
 
             if (ended is null)
             {
+                if (committed is not null && _env.DiscardInstall is { } discard)
+                {
+                    await discard(committed).ConfigureAwait(false);
+                }
+
                 // A download can have thousands of files, and the caller may be the UI thread.
                 await Task.Run(() => DeleteQuietly(new DownloadFolder(_env.Files, _env.Folders.DownloadOf(appId)))).ConfigureAwait(false);
                 Raise(ChangeKind.Structure, appId);

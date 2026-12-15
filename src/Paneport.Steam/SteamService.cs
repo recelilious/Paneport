@@ -54,7 +54,7 @@ public sealed class SteamService : ISteamService, IDisposable
         _tokens = new TokenKeeper(new ProtectingTokenStore(tokens, log), log);
         _session = new SteamSession(connection, _tokens, delays, policy, log);
         _session.StatusChanged += (_, _) => StatusChanged?.Invoke(this, EventArgs.Empty);
-        _session.AccountChanged += (_, _) => AccountChanged?.Invoke(this, EventArgs.Empty);
+        _session.AccountChanged += (_, _) => TellAccountChanged();
     }
 
     /// <inheritdoc />
@@ -155,6 +155,23 @@ public sealed class SteamService : ISteamService, IDisposable
     {
         Replace(null);
         _tokens.Dispose();
+    }
+
+    // Each listener is called on its own: one that throws must not keep the others, the content
+    // source with its keys above all, from forgetting the last account.
+    private void TellAccountChanged()
+    {
+        foreach (var listener in Delegate.EnumerateInvocationList(AccountChanged))
+        {
+            try
+            {
+                listener(this, EventArgs.Empty);
+            }
+            catch (Exception exception)
+            {
+                _log.Write(LogLevel.Error, "SteamService", $"A listener of the account change failed with {exception.GetType().Name}.");
+            }
+        }
     }
 
     // Makes the flow the current one and cancels the one before, which it returns. The old flow ends

@@ -41,8 +41,9 @@ public sealed class SteamTitleDetailsViewModelTests
         Assert.True(page.CanInstall);
         Assert.False(page.CanPause || page.CanResume || page.CanCancel || page.CanRemove || page.CanUpdate);
         Assert.False(page.HasProgress);
-        Assert.Equal(SteamTitleDetailsViewModel.CannotStartYet, page.CannotStartText);
-        Assert.Equal("This version installs Steam games. It cannot start them yet.", page.CannotStartText);
+        Assert.Equal(SteamTitleDetailsViewModel.CannotStartYet, page.LaunchText);
+        Assert.Equal("This version installs Steam games. It cannot start them yet.", page.LaunchText);
+        Assert.False(page.CanLaunch || page.CanCheckAgain);
     }
 
     [Fact]

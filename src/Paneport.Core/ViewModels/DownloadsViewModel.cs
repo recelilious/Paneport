@@ -105,7 +105,7 @@ public sealed partial class DownloadsViewModel : PageViewModel
     }
 
     internal Task OpenTitleAsync(uint appId, string name) =>
-        _navigator.PushAsync(new SteamTitleDetailsViewModel(appId, name, _steam, Log), CancellationToken.None);
+        _navigator.PushAsync(new SteamTitleDetailsViewModel(appId, name, _steam, Log, _navigator), CancellationToken.None);
 
     // Reads the library's state afresh and shows it. It runs on the UI thread.
     private void Refresh()

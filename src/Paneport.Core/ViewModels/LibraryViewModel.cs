@@ -224,7 +224,7 @@ public sealed partial class LibraryViewModel : PageViewModel
         ArgumentNullException.ThrowIfNull(title);
         if (_steam is not null && title.Title.Id.SteamAppId is { } appId)
         {
-            return _navigator.PushAsync(new SteamTitleDetailsViewModel(appId, title.Name, _steam, Log), cancellationToken);
+            return _navigator.PushAsync(new SteamTitleDetailsViewModel(appId, title.Name, _steam, Log, _navigator, _jitSetup), cancellationToken);
         }
 
         return _navigator.PushAsync(

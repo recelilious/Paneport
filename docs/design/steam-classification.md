@@ -206,19 +206,23 @@ M6.5's mapping covers Steam titles without anything new: the launch names the in
 
 A missing working directory means the program's folder, as a Windows shortcut or Steam's launch option without one does. M6.5 took `.` for a program in a subfolder, which would have started it in another folder than the entry asked for; `GameSessionConfig.Create` now applies this table to imported titles too. A game that needs another folder waits for a member of `pp_process_config_t` (C-0005 section 2), which needs a host interface version and is not part of this stage.
 
-## 11. The title page (after M7.1's pages)
+## 11. The title page
 
-The page of a Steam title shows its classification and its launch state, from the decision of section 8:
+The page of a Steam title shows its launch state where a local title has its Play button, from the decision of section 8. The page decides with the same inputs as a launch: the library's install and update state, the title's compatibility entries, and this run's latest scan. It does not scan by itself; a launch, the classifier's own triggers (section 6) and "Check again" do. It decides again when the library changes, when a scan of the title ends (the classifier's `Classified` event, which reloads the entries), and when the launch flow's phase or message changes.
 
-| Verdict | Shows | Launch button |
+| Verdict | Shows | Buttons |
 |---|---|---|
-| Direct | "Starts directly" and the classification | Yes |
-| Dock | "Needs the Dock path, not available yet", and the reasons | No |
-| Not classified | "Not classified yet", and on the desktop that the desktop does not classify Steam titles. After #96 the page offers "Check again", which calls `ClassifyAsync` | No |
-| Update pending | "Update the game before you play it" | No |
-| Not installed | The install controls of M7.1 | No |
+| Direct | "Starts directly." The facts above it give the launch path | Play |
+| Dock | "Needs the Dock path, which this version does not have yet.", and the decision's reasons | None |
+| Not classified | "Not classified yet.", and the reasons other than "not classified" itself, such as a folder that could not be read or a device entry from another version. While a check runs: "Checking the game's files." | Check again, which calls `ClassifyAsync` |
+| Update pending | Nothing in this place: M7.1's line "An update is needed before this game can start." and its Update button speak | None |
+| Not installed | Nothing in this place: the install controls of M7.1 speak | None |
 
-The texts are English; the UI's own strings follow M7.1's pages. A headless UI test shows that a Dock title has no Launch button.
+**What the head offers.** `SteamLibraryServices` carries the classifier as `ISteamClassification` and the game services; the iOS head sets both. The desktop sets neither: a title that is not classified, or one that a reviewed entry makes Direct, adds "This version of Paneport does not classify Steam games, so it does not start them." and shows no button. A head that classifies but starts no games adds "This version of Paneport does not start games." to a Direct title. Without a compatibility database the page keeps M7.1's line that this version cannot start Steam games.
+
+**The launch flow on the page.** Play calls `GameSessionController.LaunchAsync` with the title's ID. The page then shows the flow's message for this title, a refusal with its reasons included; for a Direct title also that a session already ran in this run, or that the runtime is unavailable. When the flow waits for JIT, "Set up JIT" opens the JIT setup page where the page was opened from the Library.
+
+The texts are English, as on M7.1's pages. A headless UI test shows that a Dock title has no Play button.
 
 ## 12. Tests
 
@@ -245,7 +249,8 @@ The texts are English; the UI's own strings follow M7.1's pages. A headless UI t
 | The working directory table (section 10) | `GameSessionConfigTests.cs` |
 | The launch flow of a Steam title with a fake host: refused on Dock, started on Direct | `GameSessionControllerTests.cs` |
 | No `steam_appid.txt`, no Steam variable, no replaced `steam_api` library, no written file, over a whole launch | `SteamGuaranteeTests.cs` |
-| A Dock title shows no Launch button | `tests/Paneport.UI.Tests/` (after M7.1's pages) |
+| The title page: each verdict, its reasons, Check again, the `Classified` event, a head without a classifier | `SteamTitleLaunchTests.cs` |
+| A Dock title shows no Play button; Play and Check again at touch size; the desktop case | `tests/Paneport.UI.Tests/SteamTitleLaunchPageTests.cs` |
 
 The synthetic folders come from `SyntheticFolder` in `tools/Shared/SyntheticImage.cs`, which gains the kinds `steam-api-nested`, `steam-api-delay-upper`, `odd-program-name` and `unparseable-program`, and a builder of a Steam install with its app manifest for the classifier's tests.
 

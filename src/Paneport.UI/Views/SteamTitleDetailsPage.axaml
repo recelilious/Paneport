@@ -52,8 +52,23 @@ SPDX-License-Identifier: MIT
         <TextBlock x:Name="AnswerText" Classes="error" Margin="0" Text="{Binding AnswerText}" TextWrapping="Wrap"
                    IsVisible="{Binding AnswerText, Converter={x:Static StringConverters.IsNotNullOrEmpty}}" />
 
-        <!-- Where a local title has its Play button. The next stage starts Steam titles. -->
-        <TextBlock x:Name="CannotStart" Classes="secondary" Text="{Binding CannotStartText}" TextWrapping="Wrap" />
+        <!-- The launch state of steam-classification.md section 11, where a local title has its Play button.
+             A title that is not installed or waits for an update shows nothing here. -->
+        <StackPanel x:Name="Launch" Spacing="8"
+                    IsVisible="{Binding LaunchText, Converter={x:Static StringConverters.IsNotNullOrEmpty}}">
+          <TextBlock x:Name="LaunchText" Classes="section" Text="{Binding LaunchText}" TextWrapping="Wrap" />
+          <TextBlock x:Name="LaunchReasons" Classes="secondary" Text="{Binding LaunchReasons}" TextWrapping="Wrap"
+                     IsVisible="{Binding LaunchReasons, Converter={x:Static StringConverters.IsNotNullOrEmpty}}" />
+          <TextBlock x:Name="LaunchStatus" Text="{Binding LaunchStatus}" TextWrapping="Wrap"
+                     IsVisible="{Binding LaunchStatus, Converter={x:Static StringConverters.IsNotNullOrEmpty}}" />
+          <WrapPanel x:Name="LaunchActions">
+            <Button x:Name="Play" Classes="touch" Content="Play" Command="{Binding LaunchCommand}" IsVisible="{Binding CanLaunch}" />
+            <Button x:Name="CheckAgain" Classes="touch" Content="Check again" Command="{Binding CheckAgainCommand}"
+                    IsVisible="{Binding CanCheckAgain}" />
+            <Button x:Name="JitSetup" Classes="touch" Content="Set up JIT" Command="{Binding OpenJitSetupCommand}"
+                    IsVisible="{Binding NeedsJit}" />
+          </WrapPanel>
+        </StackPanel>
 
         <!-- The buttons keep their places while a question below them shows, so that the second tap of a
              double tap meets the button that asked again, never another one or the question's answer. -->

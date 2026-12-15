@@ -44,6 +44,9 @@ internal sealed class ImportWorkspace : IDisposable
 
     public CompatDatabase Compat { get; }
 
+    // The folder of the bundled entries, which a test may write steam-<app ID>.json files to.
+    public string BundledFolder => _bundledFolder;
+
     public GameImporter Importer { get; }
 
     public ImportedLibrary Library { get; }

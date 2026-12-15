@@ -154,6 +154,24 @@ public sealed class PageRenders
             harness.Click(SteamPageKit.Button(harness.Page<SteamTitleDetailsPage>(), "Remove"));
         });
 
+        // Title launch states (M7.2): the five states of steam-classification.md section 11 and the desktop's.
+        using var compat = new SteamCompatFiles();
+        var cedar = SteamSamples.Installed(Id + 10, "Cedar Test App");
+        var dune = SteamSamples.Installed(Id + 11, "Dune Test App");
+        var ember = SteamSamples.Installed(Id + 12, "Ember Test App");
+        var fjord = SteamSamples.WithState(SteamSamples.Installed(Id + 13, "Fjord Test App"), InstallState.UpdatePending) with { IsUpdatePending = true };
+        var glade = SteamSamples.Owned(Id + 14, "Glade Test App", size: 2_300_000_000);
+        var heath = SteamSamples.Installed(Id + 15, "Heath Test App");
+        await compat.DirectAsync(cedar.AppId);
+        await compat.DockAsync(dune.AppId);
+        await compat.DirectAsync(fjord.AppId);
+        await Render(folder, "35-title-launch-direct", landscape: false, (fakes, harness) => LaunchTitle(fakes, harness, compat, cedar, classifies: true));
+        await Render(folder, "36-title-launch-dock", landscape: false, (fakes, harness) => LaunchTitle(fakes, harness, compat, dune, classifies: true));
+        await Render(folder, "37-title-launch-not-classified", landscape: false, (fakes, harness) => LaunchTitle(fakes, harness, compat, ember, classifies: true));
+        await Render(folder, "38-title-launch-update-pending", landscape: false, (fakes, harness) => LaunchTitle(fakes, harness, compat, fjord, classifies: true));
+        await Render(folder, "39-title-launch-not-installed", landscape: false, (fakes, harness) => LaunchTitle(fakes, harness, compat, glade, classifies: true));
+        await Render(folder, "40-title-launch-desktop-not-classified", landscape: false, (fakes, harness) => LaunchTitle(fakes, harness, compat, heath, classifies: false));
+
         // Downloads
         var queue = new[]
         {
@@ -242,6 +260,15 @@ public sealed class PageRenders
         SteamPageKit.SignIn(fakes);
         fakes.SteamLibrary.Publish(SteamSamples.State([title], downloads));
         await SteamPageKit.PushAsync(harness, new SteamTitleDetailsViewModel(title.AppId, title.Name, fakes.ToSteamLibraryServices()!, fakes.Log));
+    }
+
+    // The title page with the classification and the launch flow of a head that starts Steam games, or
+    // with neither, as the desktop head has it.
+    private static Task LaunchTitle(FakeServices fakes, ShellHarness harness, SteamCompatFiles compat, SteamTitle title, bool classifies)
+    {
+        fakes.UseSteamClassification = classifies;
+        fakes.Compat = compat.Database;
+        return Title(fakes, harness, title);
     }
 
     private static async Task Downloads(FakeServices fakes, ShellHarness harness, SteamLibraryState state)

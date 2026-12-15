@@ -26,10 +26,11 @@ Names of files and of imported libraries match in any letter case, with or witho
 |---|---|---|---|
 | A file named `steam_api.dll` or `steam_api64.dll` anywhere in the folder | `steamApi` | yes | C-0007 section 5; Steamworks' `steam_api` documentation, as [steam_launch_single_process.md](../research/steam_launch_single_process.md) Key Question 6 cites it |
 | A program file that imports one of the two, through its import table or its delay-load import table | `steamApi` | yes | The same; Microsoft's PE format |
-| A file that is named or starts like a program and cannot be read as a PE image | `steamApi` | no | Our rule: it might hold the import |
+| A file that is named or starts like a program and cannot be read as a PE image, or that cannot be opened or read at all (`UnreadableProgram`) | `steamApi` | no | Our rule: it might hold the import |
 | A program whose import tables cannot be read to their end, and name neither file in what was read | `steamApi` | no | Our rule |
 | A section of the main program named `.bind`, in any letter case | `steamStub` | yes | A community report, which the research calls **unverified**: one forum comment with one example ([steam_launch_single_process.md](../research/steam_launch_single_process.md) Key Question 6) |
 | The main program is missing or is not a PE image | `steamStub` | no | Our rule |
+| No entry names a main program (`NoMainProgram`) | `steamStub` | no | Our rule; M7.2: no entry names a main program |
 | The main program has no entry point or no sections, a section reaches past the file's end, or it is a library | `steamStub` | no | Our rule: an unusual image |
 | Its entry point lies outside every section, or in a section that is not executable | `steamStub` | no | Our rule |
 | Its entry point lies in a section that is both writable and executable | `steamStub` | no | Our rule |
@@ -40,7 +41,7 @@ The signals of our own rules look at the shape of the image only. They are not d
 
 ## 4. The result
 
-`ClassificationResult` holds `drm`, the findings (marker, reason, file relative to the folder, certain or not) and the machine of the main program, from which the entry's `architecture` follows. The log names only the reasons, never a file or a path.
+`ClassificationResult` holds `drm`, the findings (marker, reason, file relative to the folder, certain or not) and the machine of the main program, from which the entry's `architecture` follows. The main program may be absent for a Steam title (M7.2), where no layer names one; the finding is then `NoMainProgram` and there is no machine. The log names only the reasons, never a file or a path.
 
 The importer classifies on import and again before every launch of a local title, because its files can change. A bundled entry's `drm` wins while the device runs the reviewed program (C-0008 section 1, [compat-db.md](compat-db.md) section 4).
 

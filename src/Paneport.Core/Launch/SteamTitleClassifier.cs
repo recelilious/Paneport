@@ -3,6 +3,7 @@
 
 using System.Diagnostics;
 using System.Globalization;
+using System.Security;
 using Paneport.Core.Classification;
 using Paneport.Core.Compat;
 using Paneport.Core.Library;
@@ -122,6 +123,8 @@ public sealed class SteamTitleClassifier : ISteamClassification, IDisposable
     public async Task<SteamScan?> EnsureCurrentAsync(uint appId, CancellationToken cancellationToken)
     {
         ObjectDisposedException.ThrowIf(_disposed, this);
+        using var linked = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, _stop.Token);
+        cancellationToken = linked.Token;
         SteamScan? fresh = null;
         await _gate.WaitAsync(cancellationToken).ConfigureAwait(false);
         try
@@ -156,6 +159,8 @@ public sealed class SteamTitleClassifier : ISteamClassification, IDisposable
     public async Task<SteamScan?> ClassifyAsync(uint appId, CancellationToken cancellationToken)
     {
         ObjectDisposedException.ThrowIf(_disposed, this);
+        using var linked = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, _stop.Token);
+        cancellationToken = linked.Token;
         SteamScan? fresh = null;
         await _gate.WaitAsync(cancellationToken).ConfigureAwait(false);
         try
@@ -198,9 +203,10 @@ public sealed class SteamTitleClassifier : ISteamClassification, IDisposable
             library.Changed -= OnLibraryChanged;
         }
 
+        // A scan that runs holds the gate and reads the stop token, so neither is disposed here: that
+        // would throw inside the scan's release. Cancelling ends the scan and the queued ones; a
+        // semaphore and a source that nothing waits on hold no handle that needs a dispose.
         _stop.Cancel();
-        _stop.Dispose();
-        _gate.Dispose();
     }
 
     private static TitleArchitecture? ArchitectureOf(PeMachine? machine) => machine switch
@@ -239,6 +245,14 @@ public sealed class SteamTitleClassifier : ISteamClassification, IDisposable
             : string.Join(", ", result.Findings.Select(finding => finding.Certain
                 ? finding.Reason.ToString()
                 : finding.Reason + " (not ruled out)").Distinct(StringComparer.Ordinal)) + ".";
+
+    private async Task<bool> StillInstalledAsync(SteamInstall install, bool folderMustExist, CancellationToken cancellationToken)
+    {
+        var again = await _installs.FindAsync(install.AppId, cancellationToken).ConfigureAwait(false);
+        return again is not null
+            && string.Equals(again.InstallFolder, install.InstallFolder, StringComparison.Ordinal)
+            && (!folderMustExist || Directory.Exists(install.InstallFolder));
+    }
 
     private void OnLibraryChanged(object? sender, EventArgs e)
     {
@@ -391,8 +405,9 @@ public sealed class SteamTitleClassifier : ISteamClassification, IDisposable
         Enqueue(appId, force: true);
     }
 
-    // Scans an install folder and stores the result; the caller holds the gate.
-    private async Task<SteamScan> ScanAsync(SteamInstall install, CancellationToken cancellationToken)
+    // Scans an install folder and stores the result; the caller holds the gate. Returns null, with
+    // nothing stored, when the title is gone by the time the scan has read its folder.
+    private async Task<SteamScan?> ScanAsync(SteamInstall install, CancellationToken cancellationToken)
     {
         var id = TitleId.Steam(install.AppId);
         var title = await _compat.LoadAsync(id, cancellationToken).ConfigureAwait(false);
@@ -405,10 +420,24 @@ public sealed class SteamTitleClassifier : ISteamClassification, IDisposable
                 () => FolderClassifier.Classify(install.InstallFolder, main, cancellationToken),
                 cancellationToken).ConfigureAwait(false);
         }
-        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
+        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException or SecurityException)
         {
+            // IOException covers a folder that is gone and a path that is too long.
             _log.Write(LogLevel.Warning, LogSource, $"A Steam title's folder could not be listed ({exception.GetType().Name}).");
             result = null;
+        }
+
+        // A title that is being removed must not get its device file written again: the install must
+        // still be found at the same folder, and a result needs the folder to be there.
+        if (!await StillInstalledAsync(install, result is not null, cancellationToken).ConfigureAwait(false))
+        {
+            lock (_lock)
+            {
+                _latest.Remove(install.AppId);
+            }
+
+            _log.Write(LogLevel.Information, LogSource, "A Steam title was removed during its scan; nothing is stored.");
+            return null;
         }
 
         // A device file that this build cannot read, such as one that a newer build wrote, stays as it

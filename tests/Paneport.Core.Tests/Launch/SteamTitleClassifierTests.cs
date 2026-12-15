@@ -19,6 +19,8 @@ public sealed class SteamTitleClassifierTests : IDisposable
 {
     private const uint AppId = 4_100_000_730;
     private const uint OtherAppId = AppId + 1;
+    // A scan searches for its title twice: to find the folder, and again before it stores its result.
+    private const int SearchesPerScan = 2;
     private const string BundledSlug = "copper-orchard-steam";
 
     private readonly TemporaryFolder _root = new();
@@ -467,8 +469,8 @@ public sealed class SteamTitleClassifierTests : IDisposable
         held.Release.SetResult();
         await held.Classifier.WhenIdleAsync();
 
-        Assert.Equal(1, held.Installs.FindsOf(AppId));
-        Assert.Equal(1, held.Installs.FindsOf(OtherAppId));
+        Assert.Equal(SearchesPerScan, held.Installs.FindsOf(AppId));
+        Assert.Equal(SearchesPerScan, held.Installs.FindsOf(OtherAppId));
     }
 
     [Fact]
@@ -487,7 +489,7 @@ public sealed class SteamTitleClassifierTests : IDisposable
         await held.Classifier.WhenIdleAsync();
 
         Assert.Equal(0, held.Installs.FindsOf(AppId));
-        Assert.Equal(1, held.Installs.FindsOf(OtherAppId));
+        Assert.Equal(SearchesPerScan, held.Installs.FindsOf(OtherAppId));
     }
 
     [Fact]
@@ -507,7 +509,7 @@ public sealed class SteamTitleClassifierTests : IDisposable
         held.Release.SetResult();
         await held.Classifier.WhenIdleAsync();
 
-        Assert.Equal(1, held.Installs.FindsOf(AppId));
+        Assert.Equal(SearchesPerScan, held.Installs.FindsOf(AppId));
         Assert.NotNull(held.Classifier.LatestOf(AppId));
     }
 
@@ -524,7 +526,7 @@ public sealed class SteamTitleClassifierTests : IDisposable
 
         Assert.Equal(0, held.Installs.FindsOf(AppId));
         Assert.Null(held.Classifier.LatestOf(AppId));
-        Assert.Equal(1, held.Installs.FindsOf(OtherAppId));
+        Assert.Equal(SearchesPerScan, held.Installs.FindsOf(OtherAppId));
     }
 
     [Fact]
@@ -551,23 +553,23 @@ public sealed class SteamTitleClassifierTests : IDisposable
 
         await classifier.ClassifyAsync(AppId, Token);
 
-        Assert.Equal(1, installs.FindsOf(AppId));
+        Assert.Equal(SearchesPerScan, installs.FindsOf(AppId));
         Assert.Equal(1, clock.TimerCount);
         clock.Advance(SteamTitleClassifier.RetryDelay - TimeSpan.FromSeconds(1));
         await classifier.WhenIdleAsync();
-        Assert.Equal(1, installs.FindsOf(AppId));
+        Assert.Equal(SearchesPerScan, installs.FindsOf(AppId));
 
         for (var retry = 1; retry <= SteamTitleClassifier.MaxRetries; retry++)
         {
             clock.Advance(retry == 1 ? TimeSpan.FromSeconds(1) : SteamTitleClassifier.RetryDelay);
             await classifier.WhenIdleAsync();
-            Assert.Equal(1 + retry, installs.FindsOf(AppId));
+            Assert.Equal(SearchesPerScan * (1 + retry), installs.FindsOf(AppId));
             Assert.Equal(retry < SteamTitleClassifier.MaxRetries ? 1 : 0, clock.TimerCount);
         }
 
         clock.Advance(TimeSpan.FromHours(1));
         await classifier.WhenIdleAsync();
-        Assert.Equal(1 + SteamTitleClassifier.MaxRetries, installs.FindsOf(AppId));
+        Assert.Equal(SearchesPerScan * (1 + SteamTitleClassifier.MaxRetries), installs.FindsOf(AppId));
         Assert.True(classifier.LatestOf(AppId)!.Failed);
     }
 
@@ -586,14 +588,14 @@ public sealed class SteamTitleClassifierTests : IDisposable
             await classifier.WhenIdleAsync();
         }
 
-        Assert.Equal(SteamTitleClassifier.MaxRetries, installs.FindsOf(AppId));
+        Assert.Equal(SearchesPerScan * SteamTitleClassifier.MaxRetries, installs.FindsOf(AppId));
         Assert.Equal(1, clock.TimerCount);
         SyntheticFolder.Write(late, "clean");
 
         clock.Advance(SteamTitleClassifier.RetryDelay);
         await classifier.WhenIdleAsync();
 
-        Assert.Equal(SteamTitleClassifier.MaxRetries + 1, installs.FindsOf(AppId));
+        Assert.Equal(SearchesPerScan * (SteamTitleClassifier.MaxRetries + 1), installs.FindsOf(AppId));
         Assert.False(classifier.LatestOf(AppId)!.Failed);
         Assert.Equal(0, clock.TimerCount);
 
@@ -606,7 +608,7 @@ public sealed class SteamTitleClassifierTests : IDisposable
         {
             clock.Advance(SteamTitleClassifier.RetryDelay);
             await classifier.WhenIdleAsync();
-            Assert.Equal(finds + retry, installs.FindsOf(AppId));
+            Assert.Equal(finds + (SearchesPerScan * retry), installs.FindsOf(AppId));
         }
 
         Assert.Equal(0, clock.TimerCount);
@@ -626,7 +628,100 @@ public sealed class SteamTitleClassifierTests : IDisposable
 
         Assert.Equal(0, clock.TimerCount);
         clock.Advance(TimeSpan.FromHours(1));
-        Assert.Equal(1, installs.FindsOf(AppId));
+        Assert.Equal(SearchesPerScan, installs.FindsOf(AppId));
+    }
+
+    [Fact]
+    public async Task DisposingWhileAScanRunsEndsItCleanlyAndPlansNoRetry()
+    {
+        var clock = new ManualClock();
+        var installs = new ScriptedInstalls();
+        installs.Set(new SteamInstall(AppId, _root.FileOf("not-there"), "build 1"));
+        var entered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var release = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        installs.Before = async (_, _) =>
+        {
+            entered.TrySetResult();
+            await release.Task;
+        };
+        var classifier = Classifier(installs, clock);
+        var running = classifier.ClassifyAsync(AppId, Token);
+        await entered.Task.WaitAsync(TimeSpan.FromSeconds(30), Token);
+
+        classifier.Dispose();
+        release.SetResult();
+
+        // The scan holds the gate while the classifier is disposed: it ends, or is cancelled, and its
+        // release of the gate never meets a disposed semaphore.
+        var outcome = await Record.ExceptionAsync(() => running);
+        Assert.True(outcome is null or OperationCanceledException, outcome?.ToString());
+        Assert.Equal(0, clock.TimerCount);
+        var finds = installs.FindsOf(AppId);
+        clock.Advance(TimeSpan.FromHours(1));
+        await classifier.WhenIdleAsync();
+        Assert.Equal(finds, installs.FindsOf(AppId));
+        Assert.Equal(0, clock.TimerCount);
+        await Assert.ThrowsAsync<ObjectDisposedException>(() => classifier.ClassifyAsync(AppId, Token));
+        await Assert.ThrowsAsync<ObjectDisposedException>(() => classifier.EnsureCurrentAsync(AppId, Token));
+        classifier.Dispose();
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task ATitleThatIsRemovedDuringTheScanStoresNothingAndGivesNull(bool ensure)
+    {
+        var builder = Install("clean");
+        await builder.SaveManifestAsync();
+        WriteBundled(cegNo: true);
+        var installs = new ScriptedInstalls();
+        installs.Set(new SteamInstall(AppId, builder.InstallFolder, "build 1"));
+
+        // The first search finds the title; the second, after the folder was read, does not.
+        installs.Before = (appId, _) =>
+        {
+            if (installs.FindsOf(appId) == 2)
+            {
+                installs.Remove(appId);
+            }
+
+            return Task.CompletedTask;
+        };
+        var clock = new ManualClock();
+        var classifier = Classifier(installs, clock);
+
+        var scan = await (ensure ? classifier.EnsureCurrentAsync(AppId, Token) : classifier.ClassifyAsync(AppId, Token));
+
+        Assert.Null(scan);
+        Assert.Equal(2, installs.FindsOf(AppId));
+        Assert.Null(classifier.LatestOf(AppId));
+        Assert.False(File.Exists(DeviceFileOf()));
+        Assert.Equal(0, _scans);
+        Assert.Equal(0, clock.TimerCount);
+    }
+
+    [Fact]
+    public async Task ATitleWhoseFolderVanishesAfterTheReadStoresNothing()
+    {
+        var builder = Install("clean");
+        await builder.SaveManifestAsync();
+        var installs = new ScriptedInstalls();
+        installs.Set(new SteamInstall(AppId, builder.InstallFolder, "build 1"));
+        installs.Before = (appId, _) =>
+        {
+            if (installs.FindsOf(appId) == 2)
+            {
+                Directory.Delete(builder.InstallFolder, recursive: true);
+            }
+
+            return Task.CompletedTask;
+        };
+        var classifier = Classifier(installs);
+
+        var scan = await classifier.ClassifyAsync(AppId, Token);
+
+        Assert.Null(scan);
+        Assert.False(File.Exists(DeviceFileOf()));
     }
 
     // A classifier that follows a library of one other title, whose scan is held at its start until the

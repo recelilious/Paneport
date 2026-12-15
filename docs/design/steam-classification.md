@@ -24,7 +24,7 @@ Out of scope: the Dock path itself (M8.2), imported titles (M6.5), new SteamStub
 
 ## 2. Rules
 
-- **Only reading.** The scan opens every file for reading, with `FileShare.Read`, and never for writing. It follows no link, runs nothing of the game and changes no timestamp that reading does not change by itself.
+- **Only reading.** The scan opens every file for reading, with `FileShare.Read`, and never for writing. It follows no link: a link in the install folder, to a file or to a folder, is neither opened nor entered, and counts as an uncertain finding (section 5). It runs nothing of the game and changes no timestamp that reading does not change by itself.
 - **Nothing that skips a check.** No part of M7.2 creates a `steam_appid.txt`, sets `SteamAppId`, `SteamGameId`, `SteamAppPath` or any other variable that `steam_api` or a DRM wrapper reads, replaces a `steam_api` library, or writes, moves or patches a file in the install folder (C-0007 section 5, C-0008 section 5). Each of these guarantees has a test (section 12).
 - **Our own code.** The classifier is M6.5's, written from Microsoft's public PE documentation. The source of DRM-removal tools such as Steamless is not read (C-0007 section 5), and none was read for this stage.
 - **Synthetic files only** in the tests, built at test time by our own generator (C-0011 section 1). Nothing generated is committed.
@@ -48,7 +48,9 @@ The install folder is the title's folder `library/steamapps/common/<installdir>/
 
 Files that are neither named like a program nor start like one, such as `.pak` archives, are read only for their first 64 bytes and, when those begin with `MZ`, four more at the offset the DOS header names. A large install folder therefore costs one open and a few reads per file, and the reads of a program file stop at M6.5's limits: 96 sections, 4096 import descriptors, 260 bytes of a name ([pe-classifier.md](pe-classifier.md) section 2).
 
-**What sets `steamApi`.** A file named `steam_api.dll` or `steam_api64.dll`, or a program file whose import table or delay-load import table names either, with or without `.dll`, in any letter case. A file that cannot be opened or read at all also sets it, as an uncertain finding (section 5).
+**What sets `steamApi`.** A file named `steam_api.dll` or `steam_api64.dll`, or a program file whose import table or delay-load import table names either, with or without `.dll`, in any letter case. A file that cannot be opened or read at all, and a link, also set it, as uncertain findings (section 5).
+
+**Links.** The walk lists each folder itself and does not enter a symbolic link, a junction or any other reparse point, and does not open one that points at a file. Each such entry sets `steamApi` as an uncertain finding with the reason `LinkNotFollowed`, because what it points at might be the Steam API and is not part of the install folder. Windows depots are not expected to hold any (library-and-downloads.md section 9). Hidden and system files are read like the others. The same holds for a local title that the importer classifies with the same `FolderClassifier` (M6.5): a link in an imported folder also sets `steamApi`, so such a title takes the Dock path.
 
 **`steam_appid.txt`.** A file of that name anywhere in the folder sets `steamAppIdFile`. It is recorded and decides nothing (C-0008 section 5). Nothing in the app creates one.
 
@@ -70,9 +72,11 @@ The brief asks that the marker stays unknown without a main program. `drm.steamS
 
 ## 5. The marker for a file that cannot be parsed
 
-A program file that cannot be opened or read, or cannot be read as a PE image, or whose import tables cannot be read to their end without naming `steam_api`, gives the finding `UnreadableProgram` or `UnreadableImports` with `Certain` false, and the walk goes on. In each case `steamApi` is true in the device file (compat-db.md section 3). The decision's reasons say "the Steam API could not be ruled out" and name the reason, never the file's path in a log. The title takes the Dock path.
+A link in the folder gives the finding `LinkNotFollowed` with `Certain` false, and the walk goes on. A program file that cannot be opened or read, or cannot be read as a PE image, or whose import tables cannot be read to their end without naming `steam_api`, gives the finding `UnreadableProgram` or `UnreadableImports` with `Certain` false, and the walk goes on. In each case `steamApi` is true in the device file (compat-db.md section 3). The decision's reasons say "the Steam API could not be ruled out" and name the reason, never the file's path in a log. The title takes the Dock path.
 
-**A folder that cannot be listed.** A single file that cannot be opened is not this case: it counts as `steamApi` true, as above. Only when a folder cannot be listed (`IOException` or `UnauthorizedAccessException`) does the scan store nothing new and remove the computed members `steamApi`, `steamStub` and `steamAppIdFile` from the device entry, which keeps every other field. The title is then Unclassified and cannot start (section 8), and its reason says that its files could not be read. The scan is tried again after a minute, up to three failures in a row, and at every launch (section 6); the Not classified page offers "Check again" (section 11). A stale result of the old files never stands for the new ones.
+**A folder that cannot be listed.** A single file that cannot be opened is not this case: it counts as `steamApi` true, as above. Only when a folder cannot be listed does the scan store nothing new and remove the computed members `steamApi`, `steamStub` and `steamAppIdFile` from the device entry, which keeps every other field. The title is then Unclassified and cannot start (section 8), and its reason says that its files could not be read. The scan is tried again after a minute, up to three failures in a row, and at every launch (section 6); the Not classified page offers "Check again" (section 11). A stale result of the old files never stands for the new ones.
+
+What counts as a folder that cannot be listed: an `IOException` (which includes a folder that is gone, `DirectoryNotFoundException`, and a path that is too long, `PathTooLongException`), an `UnauthorizedAccessException` and a `SecurityException`. Any other exception is a fault of the app, not of the folder: it is not turned into an unreadable folder, the scan ends with it, and a background scan logs the exception type only.
 
 **Cancellation** stores nothing and changes nothing. The run's record of what was classified (section 6) is not updated, so the next launch scans again.
 
@@ -87,9 +91,15 @@ A program file that cannot be opened or read, or cannot be read as a PE image, o
 
 **"Current" content.** `SteamTitleClassifier` remembers, for this run of the app only, the content that each scan read: the build ID and the depot manifest IDs of the title's app manifest. A launch skips the scan only when the app manifest still shows the same content. Nothing of this is written to disk: since every game session ends the app (D9, [session-flow.md](session-flow.md) section 3.3), each launch is the first of its run, and in practice every launch scans. That also covers a scan after an update that iOS ended with the app before it finished. Should the scan of a large folder prove slow on the device, keeping the content of the last scan on disk comes later.
 
-**What a scan costs.** Each scan logs its time in milliseconds, the number of files that the walk met and the bytes it read, with no path or name, for example "Classified a Steam title in 840 ms, 2113 files, 1572864 bytes read: no marker." L7's acceptance reads that line for the largest Steam title of the run (step 9).
+**What a scan costs.** Each scan logs its time in milliseconds, the number of files that the walk met (links included) and the bytes it read, with no path or name, for example "Classified a Steam title in 840 ms, 2113 files, 1572864 bytes read: no marker." The bytes are the sizes of the reads that the classifier makes on its files. The files are opened without a buffer of the stream's own (`bufferSize` 0), so each read is one request to the operating system and the count is what was asked of the disk, not rounded up to a block. The operating system's own read-ahead and cache are not counted. L7's acceptance reads that line for the largest Steam title of the run (step 9).
+
+**The app manifest.** `AppManifestInstalls.FindAsync` reads only the manifest of the one app, `steamapps/appmanifest_<appid>.acf`, and none of the others. A manifest that is there and cannot be used, or an install folder name that is not one plain name, is logged once per run and app ID (until a good manifest of that app is read), because every scan and every launch asks again.
 
 **How the classifier learns of an install or update.** It follows `ISteamLibrary.Changed` and compares each title's state with the one it saw last: a title that turns from anything else into installed without a pending update is scanned. One scan runs at a time, in the order the titles became ready; a scan asked for while one runs for the same title runs once more after it. A request for a title that is already waiting joins the waiting one, and a forced request upgrades a waiting "only if unclassified" one. A queued scan checks the library again when its turn comes and skips a title that is no longer ready, that is, no longer installed or with an update pending. The library's state carries no path, so the install folder comes from the app manifest (section 9).
+
+**Dispose** cancels the classifier's own token, which stops a running scan and the queued ones, drops the planned retries and ends the following of the library. It does not dispose the gate that serializes the scans or the token source, since a running scan holds the gate and reads the token; a scan that runs at that moment ends cancelled, with an `OperationCanceledException`, or finishes without storing, and never fails in its release of the gate. A scan that is asked for after `Dispose` throws `ObjectDisposedException`, and a failed scan that ends after `Dispose` plans no retry.
+
+**A title that is removed during its scan** stores nothing. After the folder was read and before the result is stored, the scan asks `ISteamInstalls.FindAsync` again: the title must still be found with the same install folder, and, for a result, the folder must still exist. If not, the scan returns null like a title that is not installed, keeps no record of this run and writes no device file, so that a title that is being removed does not get its file written again. A manifest that is still there while its folder is missing is not a removal: that scan fails and is tried again.
 
 **A failed scan** is tried again after one minute (`SteamTitleClassifier.RetryDelay`), up to three failures in a row (`MaxRetries`); a success resets the count. After the third failure the title waits for the next launch, which scans in any case, or for "Check again" on its page (section 11), which calls `ClassifyAsync`. `Classified` is raised after the scan has released the classifier, and a handler that throws is only logged.
 
@@ -133,7 +143,7 @@ The reasons of a Dock verdict, each one line on the title page:
 
 | Reason | When |
 |---|---|
-| `SteamApiFound` / `SteamApiNotRuledOut` | Effective `steamApi` is true; the second when this run's scan set it from an uncertain finding only (an unreadable file, or imports that could not be followed) and no reviewed value stands for it |
+| `SteamApiFound` / `SteamApiNotRuledOut` | Effective `steamApi` is true; the second when this run's scan set it from an uncertain finding only (an unreadable file, a link that was not followed, or imports that could not be followed) and no reviewed value stands for it |
 | `SteamStubFound` / `SteamStubNotRuledOut` | The same for `steamStub` |
 | `NoMainProgram` | No layer names an `executable` |
 | `CegYes` | Effective `ceg` is `yes` |
@@ -219,6 +229,10 @@ The texts are English; the UI's own strings follow M7.1's pages. A headless UI t
 | SteamStub follows the entry's main program and is not ruled out without one | `SteamStubReuseTests.cs` |
 | The device file: fields written and kept, slug, `ceg` `unknown`, a folder that cannot be listed removes the computed members, a rejected file is kept and its result is not stored | `SteamTitleClassifierTests.cs` |
 | An unreadable file counts as `steamApi` true and the walk goes on | `SteamFolderScanTests.cs` |
+| A link to a folder outside the install folder (with a `steam_api64.dll`) and a link to a file are not followed, give `LinkNotFollowed`, and nothing outside changes; skipped where the system does not let the test create links | The same |
+| An archive costs exactly its first 64 bytes of reads | The same |
+| `Dispose` while a scan runs: the scan ends without an `ObjectDisposedException`, no retry runs; a title removed during the scan stores nothing | `SteamTitleClassifierTests.cs` |
+| One app manifest is read, a bad one of another app is neither read nor logged, a bad one of the title is logged once per run | `AppManifestInstallsTests.cs` |
 | The `installdir` check and the build ID of an install | `AppManifestInstallsTests.cs` |
 | The cost log line; a throwing `Classified` handler; a cancelled scan stores nothing; joined and skipped requests | `SteamTitleClassifierTests.cs` |
 | The launch source: not installed, update pending, a failed scan, a manifest that vanishes or an update that becomes known during the scan | `SteamLaunchSourceTests.cs` |

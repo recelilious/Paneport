@@ -76,7 +76,7 @@ public sealed record SteamLaunchDecision(SteamLaunchVerdict Verdict, IReadOnlyLi
         SteamLaunchReason.NotClassified => "Paneport has not classified this game's files yet.",
         SteamLaunchReason.DeviceEntryRejected => "This game's settings on this device come from another version of Paneport and cannot be read, so its classification is not kept.",
         SteamLaunchReason.SteamApiFound => "The Steam API is in the game's files or imported by a program in them.",
-        SteamLaunchReason.SteamApiNotRuledOut => "The Steam API could not be ruled out: a file could not be read, or a program's imports could not be followed.",
+        SteamLaunchReason.SteamApiNotRuledOut => "The Steam API could not be ruled out: a file could not be read, a link was not followed, or a program's imports could not be followed.",
         SteamLaunchReason.SteamStubFound => "The main program carries a SteamStub wrapper.",
         SteamLaunchReason.SteamStubNotRuledOut => "A SteamStub wrapper on the main program could not be ruled out.",
         SteamLaunchReason.NoMainProgram => "No program is chosen for this game.",

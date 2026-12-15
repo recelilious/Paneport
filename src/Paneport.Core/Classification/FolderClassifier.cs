@@ -57,6 +57,13 @@ public enum ClassificationReason
     /// (docs/design/steam-classification.md section 4).
     /// </summary>
     NoMainProgram,
+
+    /// <summary>
+    /// A file or folder in the install folder is a link (a symbolic link or another reparse point).
+    /// The classifier neither opens nor follows it, so what it points at is not ruled out as the
+    /// Steam API.
+    /// </summary>
+    LinkNotFollowed,
 }
 
 /// <summary>One thing that the classifier found, or could not rule out.</summary>
@@ -125,24 +132,24 @@ public static class FolderClassifier
 
         var findings = new List<ClassificationFinding>();
         var appIdFile = false;
-        var options = new EnumerationOptions
-        {
-            RecurseSubdirectories = true,
-
-            // Links are not followed: what they point at is not part of the install folder.
-            AttributesToSkip = FileAttributes.ReparsePoint,
-            IgnoreInaccessible = false,
-        };
-
         PeImage? main = null;
         var mainSeen = false;
         var filesSeen = 0;
         long bytesRead = 0;
-        foreach (var file in Directory.EnumerateFiles(installFolder, "*", options))
+        foreach (var entry in Walk(installFolder, cancellationToken))
         {
             cancellationToken.ThrowIfCancellationRequested();
             filesSeen++;
+            var file = entry.Path;
             var relative = Path.GetRelativePath(installFolder, file).Replace(Path.DirectorySeparatorChar, '/');
+            if (entry.IsLink)
+            {
+                // A link is neither opened nor followed: what it points at is not part of the install
+                // folder, and it might point at the Steam API, so the API is not ruled out.
+                findings.Add(new(ClassificationMarker.SteamApi, ClassificationReason.LinkNotFollowed, relative, false));
+                continue;
+            }
+
             var name = Path.GetFileName(file);
             if (string.Equals(name, AppIdFileName, StringComparison.OrdinalIgnoreCase))
             {
@@ -221,6 +228,43 @@ public static class FolderClassifier
         return new ClassificationResult(drm, findings, main?.Machine) { FilesSeen = filesSeen, BytesRead = bytesRead };
     }
 
+    // Walks the folder by hand, so that a link, whether to a file or to a folder, is reported and never
+    // entered. Hidden and system files are included. A folder that cannot be listed throws.
+    private static IEnumerable<WalkEntry> Walk(string root, CancellationToken cancellationToken)
+    {
+        var options = new EnumerationOptions
+        {
+            RecurseSubdirectories = false,
+            AttributesToSkip = 0,
+            IgnoreInaccessible = false,
+        };
+
+        var folders = new Stack<string>();
+        folders.Push(root);
+        while (folders.Count > 0)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            var folder = folders.Pop();
+            foreach (var info in new DirectoryInfo(folder).EnumerateFileSystemInfos("*", options))
+            {
+                if (info.Attributes.HasFlag(FileAttributes.ReparsePoint) || info.LinkTarget is not null)
+                {
+                    yield return new WalkEntry(info.FullName, true);
+                }
+                else if (info is DirectoryInfo)
+                {
+                    folders.Push(info.FullName);
+                }
+                else
+                {
+                    yield return new WalkEntry(info.FullName, false);
+                }
+            }
+        }
+    }
+
+    private readonly record struct WalkEntry(string Path, bool IsLink);
+
     // The signals of the main program. A named wrapper section is a finding; anything unusual about
     // the image is a marker that cannot be ruled out, never a clean program.
     private static void ClassifyMainProgram(PeImage image, string path, List<ClassificationFinding> findings)
@@ -262,7 +306,10 @@ public static class FolderClassifier
     // as a program file whatever its name.
     private static PeImage? ReadProgram(string file, bool named, out bool looksLikeProgram, ref long bytesRead)
     {
-        using var stream = new ReadCountingStream(new FileStream(file, FileMode.Open, FileAccess.Read, FileShare.Read));
+        // No buffer: the stream's own 4096 bytes would make every read cost a block, and the count
+        // would not be what was asked of the disk. The reads are small and few (pe-classifier.md).
+        using var stream = new ReadCountingStream(
+            new FileStream(file, FileMode.Open, FileAccess.Read, FileShare.Read, bufferSize: 0));
         try
         {
             looksLikeProgram = StartsLikeImage(stream);

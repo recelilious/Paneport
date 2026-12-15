@@ -138,4 +138,91 @@ public sealed class AppManifestInstallsTests
 
         Assert.NotEqual(before!.Content, after!.Content);
     }
+
+    [Fact]
+    public async Task ABadManifestOfAnotherAppIsNeitherReadNorLogged()
+    {
+        var log = new RecordingLog();
+        using var builder = new SteamInstallBuilder(AppId, "clean", log);
+        await builder.SaveManifestAsync();
+        var other = AppId + 1;
+        File.WriteAllText(builder.Folders.AppManifestOf(other), "this is not an app manifest");
+        var files = new RecordingFileSystem();
+
+        var install = await new AppManifestInstalls(builder.Folders, files, log).FindAsync(AppId, Token);
+
+        Assert.NotNull(install);
+        Assert.Equal([builder.Folders.AppManifestOf(AppId)], files.Read);
+        Assert.DoesNotContain(log.Lines, line => line.Message.Contains(other.ToString(System.Globalization.CultureInfo.InvariantCulture), StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public async Task ABadManifestOfThisAppIsLoggedOnceAcrossTwoCallsAndAgainAfterAGoodOne()
+    {
+        var log = new RecordingLog();
+        using var builder = new SteamInstallBuilder(AppId, "clean", log);
+        var finder = InstallsOf(builder, log);
+        var path = builder.Folders.AppManifestOf(AppId);
+        Directory.CreateDirectory(builder.Folders.SteamApps);
+        File.WriteAllText(path, "this is not an app manifest");
+        var id = AppId.ToString(System.Globalization.CultureInfo.InvariantCulture);
+
+        Assert.Null(await finder.FindAsync(AppId, Token));
+        Assert.Null(await finder.FindAsync(AppId, Token));
+
+        Assert.Single(log.Lines, line => line.Message.Contains(id, StringComparison.Ordinal));
+
+        // A good manifest, and then a bad one again: the second time is news.
+        await builder.SaveManifestAsync();
+        Assert.NotNull(await finder.FindAsync(AppId, Token));
+        File.WriteAllText(path, "broken again");
+        Assert.Null(await finder.FindAsync(AppId, Token));
+        Assert.Equal(2, log.Lines.Count(line => line.Message.Contains(id, StringComparison.Ordinal)));
+    }
+
+    [Fact]
+    public async Task AnInstallDirThatIsNotAPlainNameIsLoggedOnceAcrossTwoCalls()
+    {
+        var log = new RecordingLog();
+        var root = new TemporaryFolder();
+        using var _ = root;
+        var folders = new LibraryFolders(root.FileOf("library"), root.FileOf("downloads"));
+        var manifest = new AppManifest(AppId, "Copper Orchard", "..", 1000, "english", false, DateTimeOffset.UnixEpoch, 1024, []);
+        await new InstalledTitles(folders, new PhysicalFileSystem(), log).SaveAsync(manifest, Token);
+        var finder = new AppManifestInstalls(folders, new PhysicalFileSystem(), log);
+
+        Assert.Null(await finder.FindAsync(AppId, Token));
+        Assert.Null(await finder.FindAsync(AppId, Token));
+
+        Assert.Single(log.Lines, line => line.Message.Contains("plain install folder", StringComparison.Ordinal));
+    }
+
+    // Records the files that are read, and reads them for real.
+    private sealed class RecordingFileSystem : IFileSystem
+    {
+        private readonly PhysicalFileSystem _inner = new();
+
+        public List<string> Read { get; } = [];
+
+        public bool DirectoryExists(string path) => _inner.DirectoryExists(path);
+
+        public void CreateDirectory(string path) => _inner.CreateDirectory(path);
+
+        public bool FileExists(string path) => _inner.FileExists(path);
+
+        public Task<byte[]> ReadAllBytesAsync(string path, CancellationToken cancellationToken)
+        {
+            Read.Add(path);
+            return _inner.ReadAllBytesAsync(path, cancellationToken);
+        }
+
+        public Task WriteAllBytesAsync(string path, ReadOnlyMemory<byte> bytes, CancellationToken cancellationToken) =>
+            _inner.WriteAllBytesAsync(path, bytes, cancellationToken);
+
+        public void WriteAllBytes(string path, ReadOnlySpan<byte> bytes) => _inner.WriteAllBytes(path, bytes);
+
+        public void ReplaceFile(string sourcePath, string destinationPath) => _inner.ReplaceFile(sourcePath, destinationPath);
+
+        public void DeleteFile(string path) => _inner.DeleteFile(path);
+    }
 }

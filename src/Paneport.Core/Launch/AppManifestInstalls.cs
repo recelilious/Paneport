@@ -19,6 +19,11 @@ public sealed class AppManifestInstalls : ISteamInstalls
     private readonly LibraryFolders _folders;
     private readonly InstalledTitles _titles;
     private readonly ILog _log;
+    private readonly IFileSystem _files;
+    private readonly object _lock = new();
+
+    // The apps whose manifest was reported as bad in this run, so that a bad one is logged once.
+    private readonly HashSet<uint> _reported = [];
 
     /// <summary>Creates the finder.</summary>
     /// <param name="folders">The library's folders.</param>
@@ -30,15 +35,32 @@ public sealed class AppManifestInstalls : ISteamInstalls
         ArgumentNullException.ThrowIfNull(log);
         _folders = folders;
         _log = log;
+        _files = files;
         _titles = new InstalledTitles(folders, files, log);
     }
 
     /// <inheritdoc />
     public async Task<SteamInstall?> FindAsync(uint appId, CancellationToken cancellationToken)
     {
-        var manifests = await _titles.LoadAllAsync(cancellationToken).ConfigureAwait(false);
-        if (manifests.FirstOrDefault(manifest => manifest.AppId == appId) is not { } found)
+        // Only the manifest of this app is read (appmanifest_<appid>.acf), never the others, and a
+        // bad one is logged once per run: a scan asks for the same title again and again.
+        bool firstReport;
+        lock (_lock)
         {
+            firstReport = !_reported.Contains(appId);
+        }
+
+        var found = await _titles.LoadAsync(appId, firstReport, cancellationToken).ConfigureAwait(false);
+        if (found is null)
+        {
+            if (firstReport && _files.FileExists(_folders.AppManifestOf(appId)))
+            {
+                lock (_lock)
+                {
+                    _reported.Add(appId);
+                }
+            }
+
             return null;
         }
 
@@ -47,9 +69,25 @@ public sealed class AppManifestInstalls : ISteamInstalls
         // let the scan and the session see more than the title's own files.
         if (!InstallPath.IsFolderName(found.InstallFolder))
         {
-            _log.Write(LogLevel.Warning, nameof(AppManifestInstalls), string.Create(
-                CultureInfo.InvariantCulture, $"The app manifest of app {appId} names no plain install folder."));
+            bool report;
+            lock (_lock)
+            {
+                report = _reported.Add(appId);
+            }
+
+            if (report)
+            {
+                _log.Write(LogLevel.Warning, nameof(AppManifestInstalls), string.Create(
+                    CultureInfo.InvariantCulture, $"The app manifest of app {appId} names no plain install folder."));
+            }
+
             return null;
+        }
+
+        lock (_lock)
+        {
+            // A good manifest again: a later bad one is news and is logged.
+            _reported.Remove(appId);
         }
 
         return new SteamInstall(appId, _folders.InstallFolderOf(found.InstallFolder), ContentOf(found))

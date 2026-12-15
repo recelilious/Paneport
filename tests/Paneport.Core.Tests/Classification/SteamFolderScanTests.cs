@@ -5,6 +5,7 @@ using System.Security.Cryptography;
 using Paneport.Core.Classification;
 using Paneport.Core.Compat;
 using Paneport.Core.Tests.Compat;
+using Paneport.Core.Tests.Downloads;
 using Paneport.Core.Tests.Launch;
 using Xunit;
 
@@ -212,6 +213,73 @@ public sealed class SteamFolderScanTests : IDisposable
         }
     }
 
+    [Fact]
+    public void ALinkToAFolderIsNotFollowedAndLeavesTheApiNotRuledOut()
+    {
+        using var outside = new TemporaryFolder();
+        var outsideFolder = outside.FileOf("elsewhere");
+        Directory.CreateDirectory(outsideFolder);
+        File.WriteAllBytes(Path.Combine(outsideFolder, "steam_api64.dll"), new SyntheticImage { IsDll = true }.Build());
+        SyntheticFolder.Write(_folder.Path, "clean");
+        if (!LinkSupport.TryCreateFolderLink(_folder.FileOf("linked-folder"), outsideFolder))
+        {
+            // This system does not let the test create links (Windows without developer mode).
+            Assert.Skip("This system does not let the test create links.");
+            return;
+        }
+
+        var before = SnapshotOf(outside.Path);
+
+        var result = Classify();
+
+        // The link is reported and not entered: the Steam API behind it is not among the findings.
+        Assert.DoesNotContain(result.Findings, finding => finding.Reason == ClassificationReason.SteamApiFile);
+        var link = Assert.Single(result.Findings);
+        Assert.Equal(
+            new ClassificationFinding(ClassificationMarker.SteamApi, ClassificationReason.LinkNotFollowed, "linked-folder", false),
+            link);
+        Assert.True(result.Drm.SteamApi);
+        Assert.Equal(before, SnapshotOf(outside.Path));
+    }
+
+    [Fact]
+    public void ALinkToAFileIsNotOpenedAndLeavesTheApiNotRuledOut()
+    {
+        using var outside = new TemporaryFolder();
+        var outsideFile = outside.FileOf("target.dll");
+        File.WriteAllBytes(outsideFile, new SyntheticImage { IsDll = true }.Build());
+        SyntheticFolder.Write(_folder.Path, "clean");
+        if (!LinkSupport.TryCreateFileLink(_folder.FileOf("linked-file.dll"), outsideFile))
+        {
+            // This system does not let the test create links (Windows without developer mode).
+            Assert.Skip("This system does not let the test create links.");
+            return;
+        }
+
+        var before = SnapshotOf(outside.Path);
+
+        var result = Classify();
+
+        var link = Assert.Single(result.Findings);
+        Assert.Equal(
+            new ClassificationFinding(ClassificationMarker.SteamApi, ClassificationReason.LinkNotFollowed, "linked-file.dll", false),
+            link);
+        Assert.True(result.Drm.SteamApi);
+        Assert.Equal(before, SnapshotOf(outside.Path));
+    }
+
+    [Fact]
+    public void AnArchiveCostsExactlyItsFirst64BytesOfReads()
+    {
+        Directory.CreateDirectory(_folder.Path);
+        File.WriteAllBytes(_folder.FileOf("level.pak"), new byte[4 * 1024 * 1024]);
+
+        var result = FolderClassifier.Classify(_folder.Path, null, TestContext.Current.CancellationToken);
+
+        Assert.Equal(1, result.FilesSeen);
+        Assert.Equal(64, result.BytesRead);
+    }
+
     private ClassificationResult ClassifyKind(string kind)
     {
         SyntheticFolder.Write(_folder.Path, kind);
@@ -222,19 +290,21 @@ public sealed class SteamFolderScanTests : IDisposable
         FolderClassifier.Classify(_folder.Path, Main, TestContext.Current.CancellationToken);
 
     // Every file with its relative path, size, hash and both timestamps, and every directory.
-    private FolderSnapshot Snapshot()
+    private FolderSnapshot Snapshot() => SnapshotOf(_folder.Path);
+
+    private static FolderSnapshot SnapshotOf(string folder)
     {
-        var files = Directory.EnumerateFiles(_folder.Path, "*", SearchOption.AllDirectories)
+        var files = Directory.EnumerateFiles(folder, "*", SearchOption.AllDirectories)
             .Order(StringComparer.Ordinal)
             .Select(file => new FileState(
-                System.IO.Path.GetRelativePath(_folder.Path, file),
+                System.IO.Path.GetRelativePath(folder, file),
                 new FileInfo(file).Length,
                 Convert.ToHexString(SHA256.HashData(File.ReadAllBytes(file))),
                 File.GetLastWriteTimeUtc(file),
                 File.GetCreationTimeUtc(file)))
             .ToList();
-        var directories = Directory.EnumerateDirectories(_folder.Path, "*", SearchOption.AllDirectories)
-            .Select(directory => System.IO.Path.GetRelativePath(_folder.Path, directory))
+        var directories = Directory.EnumerateDirectories(folder, "*", SearchOption.AllDirectories)
+            .Select(directory => System.IO.Path.GetRelativePath(folder, directory))
             .Order(StringComparer.Ordinal)
             .ToList();
         return new FolderSnapshot(files, directories);

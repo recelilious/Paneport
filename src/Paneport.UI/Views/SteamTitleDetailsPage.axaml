@@ -5,6 +5,7 @@ SPDX-License-Identifier: MIT
 <UserControl xmlns="https://github.com/avaloniaui"
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
              xmlns:vm="using:Paneport.Core.ViewModels"
+             xmlns:c="using:Paneport.UI.Controls"
              x:Class="Paneport.UI.Views.SteamTitleDetailsPage"
              x:DataType="vm:SteamTitleDetailsViewModel">
   <ScrollViewer>
@@ -66,14 +67,14 @@ SPDX-License-Identifier: MIT
           <Button x:Name="Remove" Classes="touch" Content="Remove" Command="{Binding AskRemovalCommand}" IsVisible="{Binding CanRemove}" />
         </WrapPanel>
 
-        <StackPanel x:Name="CancelConfirmation" Spacing="8" IsVisible="{Binding ConfirmsCancel}">
+        <StackPanel x:Name="CancelConfirmation" Spacing="8" IsVisible="{Binding ConfirmsCancel}" c:ShowInView.WhenShown="True">
           <TextBlock Text="{Binding CancelQuestion}" TextWrapping="Wrap" />
           <WrapPanel>
             <Button x:Name="ConfirmCancel" Classes="touch" Content="Cancel download" Command="{Binding CancelCommand}" />
             <Button x:Name="KeepDownload" Classes="touch" Content="Keep it" Command="{Binding KeepDownloadCommand}" />
           </WrapPanel>
         </StackPanel>
-        <StackPanel x:Name="RemovalConfirmation" Spacing="8" IsVisible="{Binding ConfirmsRemoval}">
+        <StackPanel x:Name="RemovalConfirmation" Spacing="8" IsVisible="{Binding ConfirmsRemoval}" c:ShowInView.WhenShown="True">
           <TextBlock Text="{Binding RemovalQuestion}" TextWrapping="Wrap" />
           <WrapPanel>
             <Button x:Name="ConfirmRemoval" Classes="touch" Content="Remove it" Command="{Binding RemoveCommand}" />

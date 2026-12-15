@@ -1,6 +1,7 @@
 // SPDX-FileCopyrightText: 2026 recelilious and the Paneport contributors
 // SPDX-License-Identifier: MIT
 
+using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Headless.XUnit;
 using Paneport.Core.Library;
@@ -150,6 +151,29 @@ public sealed class SteamTitlePageTests
         {
             await DoubleTapAsync(button, question, height, across, width, windowHeight);
         }
+    }
+
+    // fixes-8: a question below the buttons is scrolled into view when it opens, here on a phone in
+    // landscape, where the page is longer than the screen.
+    [AvaloniaTheory]
+    [InlineData("CancelDownload", "CancelConfirmation")]
+    [InlineData("Remove", "RemovalConfirmation")]
+    public async Task AQuestionThatOpensBelowTheScreenIsScrolledIntoView(string button, string question)
+    {
+        var (_, harness, page) = await OpenAsync(
+            SteamPageKit.PhoneHeight,
+            SteamPageKit.PhoneWidth,
+            SteamSamples.WithState(Title with { IsInstalled = true }, InstallState.Paused(0.4)) with { IsUpdatePending = true },
+            SteamSamples.Download(Id, Title.Name, InstallStatus.Paused, 0.4) with { IsUpdate = true });
+        using var _ = harness;
+
+        SteamPageKit.Tap(harness, SteamPageKit.Button(page, button));
+        harness.Settle();
+
+        var shown = SteamPageKit.Named<StackPanel>(page, question);
+        var bottom = shown.TranslatePoint(new Point(0, shown.Bounds.Height), harness.Window);
+        Assert.NotNull(bottom);
+        Assert.InRange(bottom.Value.Y, 0, harness.Window.Bounds.Height);
     }
 
     private static async Task DoubleTapAsync(string button, string question, double height, double across, double width, double windowHeight)

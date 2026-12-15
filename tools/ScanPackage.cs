@@ -35,10 +35,12 @@
 //   there also names the blob that it is in.
 //   In a managed assembly, the strings leave out the bodies of its methods, its metadata tables and
 //   its GUID heap, which hold instructions, tokens, flags, indexes and GUIDs, because printable runs
-//   among them match a pattern by chance and no build step can leave text there. The string heaps,
-//   the blob heap, the resources, the data and every other byte are read, and a hit in a heap or in
-//   the resources also names it. An assembly whose metadata or method bodies cannot be read is read
-//   whole.
+//   among them can match a pattern by chance and no build step can leave text there. The string
+//   heaps, the blob heap, the resources, the debug directory's data, the fields' data and every
+//   other byte are read, and a hit in a heap, in the resources or in the debug directory also names
+//   it. They are left out only when every method body lies inside its section and clear of those
+//   parts and of the metadata; of any other assembly, and of one that cannot be read, every byte is
+//   read.
 // - Signatures: every code directory carries the ad-hoc flag and not the linker's
 //   (signature-not-ad-hoc, signature-linker-signed). With --entitlements, a Mach-O file without a
 //   code signature fails (unsigned), and the app's executable must carry exactly the declared
@@ -937,30 +939,33 @@ internal sealed class SignatureMap
 }
 
 // The parts of a managed assembly whose strings the content rules read. Its text is in the string
-// heaps, the blob heap, the resources and the data of its fields. The bodies of its methods, its
-// metadata tables and its GUID heap hold instructions, tokens, flags, indexes and GUIDs: printable runs
-// among them match a pattern by chance, and no build step leaves text there, so their bytes are left
-// out, as the hash slots of a code signature are. Where they lie is the assembly's own claim, read
-// with System.Reflection.Metadata; a part that holds text is read even where a claim covers it, and
-// an assembly whose metadata or method bodies cannot be read is read whole.
+// heaps, the blob heap, the resources, the data of its fields and its debug directory. The bodies of
+// its methods, its metadata tables and its GUID heap hold instructions, tokens, flags, indexes and
+// GUIDs: printable runs among them match a pattern by chance, and no build step leaves text there, so
+// their bytes are left out, as the hash slots of a code signature are. Where they lie is the
+// assembly's own claim, read with System.Reflection.Metadata, and it is taken only when it holds
+// together: each method body lies inside its section, clear of the metadata, the heaps, the
+// resources, the debug directory's data and the start of every field's data. Of an assembly whose
+// claim does not hold, or that cannot be read, every byte is read.
 internal static class ManagedAssembly
 {
     public const string UserStrings = "in the user strings";
     public const string Names = "in the string heap";
     public const string Blobs = "in the blob heap";
     public const string Resources = "in the managed resources";
+    public const string Debug = "in the debug directory";
 
-    // The pieces of the file whose strings are read, in order, each with the name of the heap or of
-    // the resources that it is, or null elsewhere; null when the file is no managed assembly that
-    // this reader can read.
+    // The pieces of the file whose strings are read, in order, each with the name of the part that
+    // holds text that it is, or null elsewhere; null when every byte is to be read.
     public static List<(int Start, int End, bool Signed, string? Part)>? Pieces(byte[] bytes)
     {
         try
         {
             return Read(bytes);
         }
-        catch (Exception exception) when (exception is BadImageFormatException or InvalidOperationException
-            or ArgumentException or OverflowException)
+#pragma warning disable CA1031 // Whatever the reader throws, the safe answer is to read every byte.
+        catch (Exception)
+#pragma warning restore CA1031
         {
             return null;
         }
@@ -977,7 +982,6 @@ internal static class ManagedAssembly
         var headers = pe.PEHeaders;
         var reader = pe.GetMetadataReader();
         var metadata = headers.MetadataStartOffset;
-        var unread = new List<(long Start, long End)>();
         var texts = new List<(long Start, long End, string Name)>();
         void heap(HeapIndex index, string name)
         {
@@ -990,12 +994,53 @@ internal static class ManagedAssembly
         heap(HeapIndex.Blob, Blobs);
         if (headers.CorHeader is { ResourcesDirectory: { RelativeVirtualAddress: not 0, Size: > 0 } resources })
         {
-            var start = Offset(headers, resources.RelativeVirtualAddress);
+            var start = Offset(headers, resources.RelativeVirtualAddress).Start;
             texts.Add((start, start + resources.Size, Resources));
         }
 
-        var guids = metadata + (long)reader.GetHeapMetadataOffset(HeapIndex.Guid);
-        unread.Add((guids, guids + reader.GetHeapSize(HeapIndex.Guid)));
+        foreach (var entry in pe.ReadDebugDirectory())
+        {
+            if (entry.DataSize > 0)
+            {
+                texts.Add((entry.DataPointer, entry.DataPointer + (long)entry.DataSize, Debug));
+            }
+        }
+
+        var bodies = new List<(long Start, long End)>();
+        foreach (var handle in reader.MethodDefinitions)
+        {
+            var address = reader.GetMethodDefinition(handle).RelativeVirtualAddress;
+            if (address != 0)
+            {
+                var (start, sectionEnd) = Offset(headers, address);
+                var end = start + pe.GetMethodBody(address).Size;
+                if (end > sectionEnd)
+                {
+                    return null;
+                }
+
+                bodies.Add((start, end));
+            }
+        }
+
+        // A body that covers text, or where the data of a field starts, is no body: the claim does
+        // not hold. The data's length is its type's, which this reader does not work out.
+        var code = Merge(bodies);
+        var fields = reader.FieldDefinitions
+            .Select(handle => reader.GetFieldDefinition(handle).GetRelativeVirtualAddress())
+            .Where(address => address != 0)
+            .Select(address => Offset(headers, address).Start);
+        if (texts.Exists(part => Overlaps(code, part.Start, part.End))
+            || Overlaps(code, metadata, metadata + (long)headers.MetadataSize)
+            || fields.Any(start => Overlaps(code, start, start + 1)))
+        {
+            return null;
+        }
+
+        var unread = new List<(long Start, long End)>(code)
+        {
+            Range(metadata + (long)reader.GetHeapMetadataOffset(HeapIndex.Guid), reader.GetHeapSize(HeapIndex.Guid)),
+        };
         var (tablesStart, tablesEnd) = (long.MaxValue, 0L);
         foreach (var table in Enum.GetValues<TableIndex>())
         {
@@ -1013,36 +1058,68 @@ internal static class ManagedAssembly
             unread.Add((tablesStart, tablesEnd));
         }
 
-        foreach (var handle in reader.MethodDefinitions)
-        {
-            var address = reader.GetMethodDefinition(handle).RelativeVirtualAddress;
-            if (address != 0)
-            {
-                var start = Offset(headers, address);
-                unread.Add((start, start + pe.GetMethodBody(address).Size));
-            }
-        }
-
-        return Cut(bytes.Length, unread, texts);
+        return Cut(bytes.Length, Merge(unread), texts);
     }
 
-    // The file offset of a relative virtual address in a section's raw data.
-    private static long Offset(PEHeaders headers, int address)
+    private static (long Start, long End) Range(long start, long length) => (start, start + length);
+
+    // The file offset of a relative virtual address in a section's raw data, and the end of that data.
+    private static (long Start, long SectionEnd) Offset(PEHeaders headers, int address)
     {
         foreach (var section in headers.SectionHeaders)
         {
             if (address >= section.VirtualAddress && address - section.VirtualAddress < section.SizeOfRawData)
             {
-                return section.PointerToRawData + (long)(address - section.VirtualAddress);
+                return (section.PointerToRawData + (long)(address - section.VirtualAddress),
+                    section.PointerToRawData + (long)section.SizeOfRawData);
             }
         }
 
         throw new BadImageFormatException("an address lies in no section's data");
     }
 
-    // The pieces of a file of the given length without the unread ranges, a part that holds text
-    // before anything; neighbors that are alike are one piece, so that only a change of part cuts a
-    // string.
+    // The ranges in order, those that overlap or touch joined into one.
+    private static List<(long Start, long End)> Merge(List<(long Start, long End)> ranges)
+    {
+        var merged = new List<(long Start, long End)>();
+        foreach (var range in ranges.Where(range => range.End > range.Start).OrderBy(range => range.Start))
+        {
+            if (merged.Count > 0 && range.Start <= merged[^1].End)
+            {
+                merged[^1] = (merged[^1].Start, Math.Max(merged[^1].End, range.End));
+            }
+            else
+            {
+                merged.Add(range);
+            }
+        }
+
+        return merged;
+    }
+
+    // Whether any of the ordered, joined ranges shares a byte with the given one.
+    private static bool Overlaps(List<(long Start, long End)> merged, long start, long end)
+    {
+        var (low, high) = (0, merged.Count);
+        while (low < high)
+        {
+            var middle = (low + high) / 2;
+            if (merged[middle].End <= start)
+            {
+                low = middle + 1;
+            }
+            else
+            {
+                high = middle;
+            }
+        }
+
+        return low < merged.Count && merged[low].Start < end;
+    }
+
+    // The pieces of a file of the given length without the unread ranges, which are ordered and
+    // joined; a part that holds text comes before anything. Neighbors that are alike are one piece,
+    // so that only a change of part cuts a string.
     private static List<(int Start, int End, bool Signed, string? Part)> Cut(
         int length,
         List<(long Start, long End)> unread,
@@ -1059,12 +1136,19 @@ internal static class ManagedAssembly
                 .Distinct()
                 .Order(),
         ];
+
+        // Called with offsets that only grow, so the unread ranges are walked once.
+        var next = 0;
         (bool Read, string? Part) at(int offset)
         {
-            bool holds(long start, long end) => offset >= start && offset < end;
-            return texts.FirstOrDefault(part => holds(part.Start, part.End)) is { Name: { } name }
+            while (next < unread.Count && unread[next].End <= offset)
+            {
+                next++;
+            }
+
+            return texts.Find(part => offset >= part.Start && offset < part.End) is { Name: { } name }
                 ? (true, name)
-                : (!unread.Any(range => holds(range.Start, range.End)), null);
+                : (!(next < unread.Count && unread[next].Start <= offset), null);
         }
 
         var pieces = new List<(int Start, int End, bool Signed, string? Part)>();
@@ -1072,8 +1156,8 @@ internal static class ManagedAssembly
         var current = at(0);
         for (var index = 1; index + 1 < edges.Length; index++)
         {
-            var next = at(edges[index]);
-            if (next == current)
+            var part = at(edges[index]);
+            if (part == current)
             {
                 continue;
             }
@@ -1084,7 +1168,7 @@ internal static class ManagedAssembly
             }
 
             from = edges[index];
-            current = next;
+            current = part;
         }
 
         if (current.Read && length > from)
@@ -3029,10 +3113,10 @@ internal static class SelfTest
             Expect($"{rule} in UTF-16LE inside an assembly fails", Files(("Paneport.Core.dll", ManagedAssembly(line))),
                 [new Finding($"{App}Paneport.Core.dll", rule)]);
             Expect($"{rule} among the literals of a real assembly fails",
-                Files(("Paneport.Core.dll", RealAssembly(code: [], literal: line))),
+                Files(("Paneport.Core.dll", RealAssembly(line, Place.Literal))),
                 [new Finding($"{App}Paneport.Core.dll", rule)]);
             Expect($"{rule} in the code of a method of a real assembly is not read",
-                Files(("Paneport.Core.dll", RealAssembly(Encoding.UTF8.GetBytes(line), "Copyright (c) The Example Authors."))),
+                Files(("Paneport.Core.dll", RealAssembly(line, Place.Code))),
                 []);
             ExpectRun($"{rule} in a --text file fails", ["--text", "notes.md"], new() { ["notes.md"] = Notes(line) }, 1,
                 [$"notes.md: {rule}: sha256 "], []);
@@ -3075,15 +3159,27 @@ internal static class SelfTest
             "email",
             Email,
             $"byte {AssemblyHeader}");
-        var real = RealAssembly(code: [], literal: $"Contact: {Email}");
-        const string UserStrings = global::ManagedAssembly.UserStrings;
-        ExpectHit(
-            "a hit among the literals of a real assembly names its byte offset and the user strings",
-            Files(("Paneport.Core.dll", real)),
-            $"{App}Paneport.Core.dll",
-            "email",
-            Email,
-            $"byte {real.AsSpan().IndexOf(Encoding.Unicode.GetBytes("Contact: "))}, {UserStrings}");
+        foreach (var (place, part) in new (Place, string?)[]
+        {
+            (Place.Literal, global::ManagedAssembly.UserStrings),
+            (Place.Name, global::ManagedAssembly.Names),
+            (Place.Blob, global::ManagedAssembly.Blobs),
+            (Place.Resource, global::ManagedAssembly.Resources),
+            (Place.FieldData, null),
+            (Place.Debug, global::ManagedAssembly.Debug),
+        })
+        {
+            var real = RealAssembly($"Contact: {Email}", place);
+            var encoding = place == Place.Literal ? Encoding.Unicode : Encoding.UTF8;
+            var offset = real.AsSpan().IndexOf(encoding.GetBytes("Contact: "));
+            ExpectHit(
+                $"a hit in a real assembly, {place}, names its byte offset" + (part is null ? string.Empty : " and its part"),
+                Files(("Paneport.Core.dll", real)),
+                $"{App}Paneport.Core.dll",
+                "email",
+                Email,
+                part is null ? $"byte {offset}" : $"byte {offset}, {part}");
+        }
         ExpectHit(
             "a hit in a property list names the key above it",
             Files(("Settings.bundle/Root.plist", BinaryPlist(new Dictionary<string, object> { ["Contact"] = Email }))),
@@ -3999,11 +4095,41 @@ internal static class SelfTest
     private static byte[] ManagedAssembly(string text) =>
         [.. "MZ"u8, .. new byte[AssemblyHeader - 2], .. Encoding.Unicode.GetBytes(text), 0, 0];
 
-    // A managed assembly as a compiler writes one, with one method, whose body loads the literal and
-    // returns, followed by the given bytes, which lie in the method's code without being reached.
-    private static byte[] RealAssembly(byte[] code, string literal)
+    // A managed assembly as a compiler writes one, with one method, whose body loads a literal and
+    // returns, one field with data and the given text at the given place. In the code, the text
+    // follows the return, where it lies in the method's body without being reached.
+    private static byte[] RealAssembly(string text, Place place)
     {
+        var bytes = Encoding.UTF8.GetBytes(text);
+        var literal = place == Place.Literal ? text : "Copyright (c) The Example Authors.";
+        var code = place == Place.Code ? bytes : [];
         var metadata = new MetadataBuilder();
+        if (place == Place.Name)
+        {
+            metadata.GetOrAddString(text);
+        }
+
+        if (place == Place.Blob)
+        {
+            metadata.GetOrAddBlob(bytes);
+        }
+
+        var resources = new BlobBuilder();
+        if (place == Place.Resource)
+        {
+            resources.WriteInt32(bytes.Length);
+            resources.WriteBytes(bytes);
+            metadata.AddManifestResource(ManifestResourceAttributes.Public, metadata.GetOrAddString("Probe.txt"), default, 0);
+        }
+
+        var fieldData = new BlobBuilder();
+        fieldData.WriteBytes(place == Place.FieldData ? bytes : [1, 2, 3, 4, 5, 6, 7, 8]);
+        var debug = new DebugDirectoryBuilder();
+        if (place == Place.Debug)
+        {
+            debug.AddCodeViewEntry(text, new BlobContentId(new Guid(0x5A1E_0003, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11), 1), 0x0100);
+        }
+
         metadata.AddModule(0, metadata.GetOrAddString("Probe.dll"), metadata.GetOrAddGuid(new Guid(0x5A1E_0001, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11)), default, default);
         metadata.AddAssembly(metadata.GetOrAddString("Probe"), new Version(1, 0, 0, 0), default, default, 0, AssemblyHashAlgorithm.None);
         var signature = new BlobBuilder();
@@ -4023,6 +4149,13 @@ internal static class SelfTest
             default,
             MetadataTokens.FieldDefinitionHandle(1),
             MetadataTokens.MethodDefinitionHandle(1));
+        var fieldType = new BlobBuilder();
+        new BlobEncoder(fieldType).Field().Type().Int64();
+        var field = metadata.AddFieldDefinition(
+            FieldAttributes.Assembly | FieldAttributes.Static | FieldAttributes.HasFieldRVA,
+            metadata.GetOrAddString("Data"),
+            metadata.GetOrAddBlob(fieldType));
+        metadata.AddFieldRelativeVirtualAddress(field, 0);
         metadata.AddMethodDefinition(
             MethodAttributes.Public | MethodAttributes.Static,
             MethodImplAttributes.IL,
@@ -4035,8 +4168,23 @@ internal static class SelfTest
             PEHeaderBuilder.CreateLibraryHeader(),
             new MetadataRootBuilder(metadata),
             bodies.Builder,
+            mappedFieldData: fieldData,
+            managedResources: resources,
+            debugDirectoryBuilder: debug,
             deterministicIdProvider: content => new BlobContentId(new Guid(0x5A1E_0002, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11), 1)).Serialize(image);
         return image.ToArray();
+    }
+
+    // Where RealAssembly puts its text.
+    private enum Place
+    {
+        Literal,
+        Code,
+        Name,
+        Blob,
+        Resource,
+        FieldData,
+        Debug,
     }
 
     // A PE module, with or without the marker that winebuild --builtin writes after the DOS header.

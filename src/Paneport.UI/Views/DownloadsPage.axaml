@@ -5,6 +5,7 @@ SPDX-License-Identifier: MIT
 <UserControl xmlns="https://github.com/avaloniaui"
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
              xmlns:vm="using:Paneport.Core.ViewModels"
+             xmlns:c="using:Paneport.UI.Controls"
              x:Class="Paneport.UI.Views.DownloadsPage"
              x:DataType="vm:DownloadsViewModel">
   <ScrollViewer>
@@ -57,7 +58,7 @@ SPDX-License-Identifier: MIT
                   <Button Classes="touch" Content="Download next" Command="{Binding MoveToFrontCommand}" IsVisible="{Binding CanMoveToFront}" />
                   <Button Classes="touch" Content="Cancel" Command="{Binding AskCancelCommand}" IsVisible="{Binding CanCancel}" />
                 </WrapPanel>
-                <StackPanel Spacing="8" Margin="0,6,0,0" IsVisible="{Binding ConfirmsCancel}">
+                <StackPanel Spacing="8" Margin="0,6,0,0" IsVisible="{Binding ConfirmsCancel}" c:ShowInView.WhenShown="True">
                   <TextBlock Text="{Binding CancelQuestion}" TextWrapping="Wrap" />
                   <WrapPanel>
                     <Button Classes="touch" Content="Cancel download" Command="{Binding CancelCommand}" />

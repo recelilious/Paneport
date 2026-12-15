@@ -84,7 +84,6 @@ public sealed partial class DownloadRowViewModel : ObservableObject
     [ObservableProperty]
     public partial bool ConfirmsCancel { get; private set; }
 
-
     /// <summary>Gets what the cancel question says.</summary>
     [ObservableProperty]
     public partial string CancelQuestion { get; private set; } = string.Empty;
@@ -124,7 +123,7 @@ public sealed partial class DownloadRowViewModel : ObservableObject
         CanCancel = !download.IsFinishing;
         if (!CanCancel)
         {
-            SetConfirmsCancel(false);
+            ConfirmsCancel = false;
         }
         else if (ConfirmsCancel)
         {
@@ -149,7 +148,7 @@ public sealed partial class DownloadRowViewModel : ObservableObject
         if (_writtenBytes > 0)
         {
             CancelQuestion = SteamTitleTexts.CancelQuestion(_writtenBytes, _isUpdate);
-            SetConfirmsCancel(true);
+            ConfirmsCancel = true;
             return;
         }
 
@@ -162,18 +161,13 @@ public sealed partial class DownloadRowViewModel : ObservableObject
 
     private async Task CancelNowAsync()
     {
-        SetConfirmsCancel(false);
+        ConfirmsCancel = false;
         AnswerText = await _owner.RunAsync("Cancelling", library => library.CancelAsync(AppId));
     }
 
     [RelayCommand]
-    private void KeepDownload() => SetConfirmsCancel(false);
+    private void KeepDownload() => ConfirmsCancel = false;
 
     [RelayCommand]
     private Task OpenTitleAsync() => _owner.OpenTitleAsync(AppId, Name.Length > 0 ? Name : "Steam app");
-
-    private void SetConfirmsCancel(bool value)
-    {
-        ConfirmsCancel = value;
-    }
 }

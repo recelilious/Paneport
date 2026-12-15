@@ -1,0 +1,1395 @@
+# Pseudo-Processes
+
+| Author | Timestamp (UTC) |
+|---|---|
+| Claude (Anthropic), for the Paneport project | 2026-12-15T04:07Z |
+
+Back to the [design index](README.md).
+
+This document is the design of stage M8.1, written in its first small stage, S8.1.1 ([L8 brief](stages/L8-dock-alpha.md#m81-multiple-pseudo-processes)). M8.1 lets more than one Windows process live at once in the single iOS process, so that a launcher or the Dock host and the game that it starts run together (C-0004 section 1). Today a session runs one Windows process ([single-process-wine.md](single-process-wine.md), M4.3 and M4.4). The document holds the inventory of the process-wide state that several processes would share, how each piece becomes per process or stays shared, the POSIX state of a pseudo-process, the path that replaces `fork` and `exec`, what works between pseudo-processes, what the JIT code pool means for several of them, the helper policy, the plan of S8.1.2 to S8.1.7, the contract passages that the stage will need, and the questions for recelilious. Where this document and a contract differ, the [contracts](../contracts/README.md) win.
+
+The design comes from Wine's, FEX's and DXMT's own source, read through Paneport's forks, and from Apple's public documentation. Of the products that C-0001 section 6 names, no code was read; what [process_and_memory_model.md](../research/process_and_memory_model.md) reports of their public documents and evidence records was used only to learn what is feasible, as that section allows.
+
+## 1. Scope and state
+
+- **In M8.1:** the per-process state of Wine's Unix side and its re-indexing (S8.1.2); the POSIX state of each pseudo-process (S8.1.3); a `CreateProcess` path that starts a pseudo-process with its own wineserver connection and never forks or execs (S8.1.4); handles, waits, pipes, shared memory and exit codes between pseudo-processes (S8.1.5); the helper policy (S8.1.6); our own multi-process Win32 programs and their harness cases (S8.1.7). The harness's trap of `fork`, `exec` and `posix_spawn` stays on.
+- **Not in M8.1:** the Dock host (M8.2); tuning and launcher-service titles (M8.4); any crash isolation between pseudo-processes; a second iOS process or an app extension (C-0004 section 1); 32-bit processes, which M7.3 brings and section 5 only keeps room for.
+- **State.** This document is the whole of S8.1.1. Nothing of M8.1 is built. The code of S8.1.2 to S8.1.5 changes the memory layer of the Wine fork, `dlls/ntdll/unix/virtual.c`, which layout D2 of the JIT code pool changed last and which has not yet run on the iPhone, so that code is held until D2 has run on recelilious's phone (section 9 says which answers wait for that run). S8.1.7's programs and the inventory check of section 3.3 do not touch the fork's memory layer.
+- **What was read.** Main at `6723c254`, which pins Wine `2459c1198987b4b27cc18965dcc088f42cc3839e` (four commits of M6.1 on top of `b9a7cd79`, in `win32u`, `wineios.drv` and `xinput1_3` only), FEX `7f25c3dc24a83c0ff9acc14822b1af63198dade5` and DXMT `9020b40d1a96df3ada17d7025248958c4bd1d4db`. Every line number of this document is at those revisions.
+
+## 2. The model
+
+A session holds one wineserver, one address space, one JIT code pool and one copy of each Unix library, and from M8.1 on any number of pseudo-processes.
+
+| One per app or session | One per pseudo-process |
+|---|---|
+| The iOS process: its descriptor table, its environment, its current folder, its signal handlers, its Mach task, its locale and umask (section 6) | Its Windows identity: process id, PEB, TEBs, command line and startup information, given by the wineserver |
+| The wineserver thread and its state, which already keeps every object, handle table, window and message queue per client | Its own connection to the wineserver: a socket pair, as upstream gives a child (section 7) |
+| The address space: the session's window, the top-down area, the ARM64EC code map, the reservation at `0x140000000`, the shared user data (section 5) | Its views of that address space: its images, heaps, stacks, TEBs and PEB, each owned by it (section 5) |
+| The JIT code pool: its regions, its image part and its code part (section 9) | Its own copy of every PE module it loads, FEX's module among them, in the pool's image part, and FEX's code buffers in the pool's code part, within a budget (section 9) |
+| The code and the shared state of the Unix libraries: `ntdll.so`, `wineserver.so`, `win32u.so`, `ws2_32.so`, `wineios.so`, `winecoreaudio.so` and DXMT's `winemetal.so` | A Unix-side record of its own that holds what those libraries keep for one process today (sections 3 and 4) |
+| The screen, the layer, the input queue and the audio route (section 3) | Its windows, classes, GDI objects, audio streams and other objects, which win32u and the drivers keep per process (section 3) |
+| The host's session, its event thread and its crash record | A host handle, so that the host reports its start and end (section 7) |
+
+**Why the PE side needs nothing.** Wine's PE modules are mapped again by each process, so their globals are per process by construction, as on Windows. That holds for FEX too: its ARM64EC module, `libarm64ecfex.dll`, is a PE module that the loader maps into each process, so each pseudo-process runs its own FEX with its own thread states, code buffers, caches and configuration. The price is a copy of each module per process in the pool (section 9). Only the Unix libraries, which dyld loads once, and what the host process holds by itself, are shared; that is what this document is about.
+
+**No crash isolation.** All pseudo-processes are threads of one task. A fault that Wine turns into a Windows exception stays in its process, and an exception that the process does not handle ends that process only, as on Windows. Any other fault ends the whole app (section 10).
+
+## 3. The inventory
+
+### 3.1 How it was made
+
+**What counts.** State that a Unix library keeps in its own globals, at file scope or as a static inside a function, and every call that reads or changes the state of the iOS process as a whole: the environment, the current folder, the umask, the locale, limits, signal handlers and masks, `exit`, `kill`, `fork` and `exec`, the descriptors 0 to 2 and mappings at fixed addresses.
+
+**Which libraries.** The six Unix libraries that `eng/mac/build-wine-ios.sh` builds (line 140: `ntdll.so`, `wineserver.so`, `win32u.so`, `ws2_32.so`, `wineios.so` and `winecoreaudio.so`) and DXMT's `winemetal.so` (`eng/mac/build-dxmt.sh`); the iOS build ships no other. The wineserver's own state is one per session by design, so of the server only the client's side was read: `server/paneport.c`, the requests of sections 7 and 8, and the server's uses of a process's Unix pid. FEX's ARM64EC module is a PE module, per process by construction; it was read for state that it keeps outside its own image and for the host state that it touches. Its Unix library is not built (`eng/mac/build-fex.sh:112` builds only `arm64ecfex`).
+
+**How.**
+
+1. A mechanical pass over every C and Objective-C file of those libraries at the pinned revisions listed the declarations at file scope and the statics inside functions that are not constant: about 250 in ntdll's Unix part, 213 in win32u, 43 in `wineios.drv`, 23 in `winecoreaudio.drv`, 3 in `ws2_32`'s Unix part and 9 in `server/paneport.c`.
+2. Four readers (Sonnet 5.5), one for each group of libraries, read each file through `gh api` at the pin, in memory, and classified every candidate and every declaration that the pass missed, such as `static struct { ... } name;` over several lines and the ARM64EC map's pointer, with where each is written and read.
+3. A script fetched each file again and checked that every row's symbol stands within two lines of the line that the row gives. Every row of the inventory tables was found, except families of objects that one macro defines, rows of the tables of calls, which name a call rather than a symbol, and rows whose file the script could not tell from the heading; those were checked by hand.
+4. Every claim that this document relies on was checked in the source at its line, and so were the source claims of the Fable 5.2 analysis behind section 4.
+
+Nothing was saved, cloned or built.
+
+**Classes.** *Per process*: must become one for each pseudo-process. *Shared*: stays one for the app, with the reason. *Needs change*: stays one, but needs an owner, a reap at a process's end, a lock or a guard that makes it run once per session. *Not built*: not compiled for iOS. The re-index of each row is one of `record` (the record of section 4), `thread` (per thread already, or derived from the TEB), `table` (a table keyed by handle or id, for threads that are not the process's own), `shared`, `shared, lock`, `once` (set once per session), and `module copy` (a PE module's state, one copy per process by construction).
+
+### 3.2 What it found
+
+| Library | Rows | Per process | Needs change | Shared | Not built | The main finding |
+|---|---|---|---|---|---|---|
+| `ntdll.so` | 262 | 63 | 25 | 172 | 2 | The process's identity, wineserver connection, descriptor cache, PE entry points, thread count and TEB allocator are globals; a second start re-runs the session's setup (sections 4 and 5) |
+| `win32u.so` | 233 | 79 | 27 | 109 | 16 | Most of its per-process setup runs once per app behind `pthread_once`, and nothing ends a process (sections 4.6 and 7.5) |
+| `wineios.so` | 30 | 1 | 5 | 24 | 0 | The swapchain views, the windows and the threads' wake pipes carry no process, and a dead process's view can keep the layer (section 7.5) |
+| `winecoreaudio.so` | 9 | 2 | 1 | 5 | 1 | Streams are released only by the program (section 7.5) |
+| `ws2_32.so` | 2 | 0 | 0 | 2 | 0 | Nothing per process |
+| `wineserver.so`, client side | 8 | 0 | 1 | 7 | 0 | The server ends when the last user process is gone (question Q1) |
+| FEX's module | 41 | 38 | 1 | 2 | 0 | Per process by construction; the code limit that it reads must be the process's (section 9.2) |
+| `winemetal.so` | 19 | 5 | 2 | 12 | 0 | Its objects have no owner, so a dead process's stay (section 7.5) |
+
+Two rows of win32u are headers with no variable. A few externs appear twice, under the file that declares them and under the file that defines them. Appendix A holds every row, with its line, class, re-index and reason. Where sections 4 to 7 decide otherwise than a reader did, the row says what the section decides: `WINEDLLOVERRIDES` and the debug options stay the session's, the process's identity moves into the record, and FEX's sizing of its buffers needs no change.
+
+**The calls on the host's state** are in section 6, one row for each kind, with their lines. win32u, `ws2_32` and FEX make none; FEX reads its settings from the process's Windows environment with its own C library and installs no signal handler.
+
+**The long tail.** The brief's risk holds: some per-process state shows only under a real title. Each one found later gets a row in appendix A and a harness case (section 11).
+
+### 3.3 How CI checks the inventory later
+
+A script beside `eng/mac/check-pe-modules.sh`, `eng/mac/check-unix-state.sh`, runs in the `ios` job after the forks' iOS build, before the libraries are packaged, on the six Wine libraries and `winemetal.so`, which keep their symbols until then.
+
+- **Data symbols.** `nm -m` lists every symbol of the sections `__DATA,__data`, `__DATA,__bss` and `__DATA,__common`, external and not, which is every global and every static inside a function (whose name carries the function's). The script compares them with a list in the repository, one line for each symbol with its library and its class from appendix A. A symbol that the list lacks fails the job with the message that it must be classified in appendix A first; a symbol that the list has and the library lacks is printed, so that the list does not rot.
+- **Calls on the host's state.** `nm -u` lists what each library imports. The script compares it with a list of calls on the host's state, among them `chdir`, `fchdir`, `setenv`, `putenv`, `unsetenv`, `sigaction`, `signal`, `umask`, `setlocale`, `setrlimit`, `exit`, `_exit`, `kill`, `fork`, the `exec` family, `posix_spawn`, `system` and `popen`, each allowed in the libraries that section 6 names, and fails on any other.
+- **Limits.** It sees symbols, not heap memory behind a pointer, which it sees through the pointer's symbol; and it tells a call's library, not its caller. The harness's trap of `fork`, `exec` and `posix_spawn` stays the check at run time.
+
+It costs seconds of the `ios` job, which builds the forks already. C-0011 section 4 lists the job's steps, so the check is a contract passage (section 12).
+
+## 4. Finding the current pseudo-process (S8.1.2)
+
+Code of a Unix library that reads a global today must find its own process's copy instead, on the hot paths too. This section is the answer to the hardest question of the stage, from a Fable 5.2 analysis whose source claims were checked like the readers' (section 3.1). Its instruction counts come from the source text and the usual AArch64 code for it, not from a disassembly; S8.1.2 measures them (section 11).
+
+### 4.1 What the Unix side has today
+
+No record of a process. Per thread it keeps `struct thread_data`, at the bottom of the thread's signal stack, which holds the TEB pointer, the thread's server pipes and its thread-control record, and which `get_thread_data()` finds with `pthread_getspecific( thread_data_key )` (`unix_private.h:120-147`). On the Unix side `NtCurrentTeb()` is a call that returns `data->teb` (`thread.c:1705-1709`). The TEB's `GdiTebBatch` holds Wine's private `struct teb_data`: the system call table at TEB+0x370, the frame at TEB+0x378 and the trace flag at TEB+0x380 (`unix_private.h:149-162`). From the thread's first PE code on, TSD slot 6 holds the TEB (`set_tsd_teb`, `signal_arm64.c:1859-1870`; single-process-wine.md section 6).
+
+### 4.2 The record and its two pointers
+
+S8.1.2 adds `struct unix_process`, one for each pseudo-process. ntdll.so allocates it with the C library, outside Wine's views, so that no query of the guest sees it, and lists it in a fixed table of 64 slots, which readers take without a lock and writers change under `paneport_mutex`. Every guest thread points to its record twice. Neither pointer changes, because a thread belongs to one process for its life.
+
+- **`thread_data->process`**, the master copy, written when the thread data is made.
+- **`teb_data->process` at TEB+0x388**, the fast copy, written by `init_teb` beside `teb->Peb` and `teb->ClientId` (`virtual.c:5303-5307`), with a `C_ASSERT` beside the three that exist. `GdiTebBatch` runs to TEB+0x7d8 (`include/winternl.h:547-548`), and FEX keeps its CPU area elsewhere, at TEB+0x1788 (FEX `Source/Windows/ARM64EC/Module.cpp:106`). Only a pointer lies in guest memory, as `syscall_frame` and `syscall_table` do already.
+
+**One accessor for every Unix library**, in a header that they share: it reads TSD slot 6 inline and, when the slot holds a TEB, returns the fast copy (5 instructions, 2 loads, no call); otherwise it calls `get_thread_data()` and returns the master copy, or NULL on a thread without thread data. A function that holds `data` already reads `data->process` (1 load).
+
+| Rejected way | Cost | Why not |
+|---|---|---|
+| A pointer in a spare field of the PEB, `SparePointers[2]` | 5 instructions, 3 loads | One load more than the fast copy, and a spare field that is not zero is visible to the guest, where protection code could notice it |
+| The record at a fixed offset from the PEB | 5 instructions, 2 loads | The record would lie in a view of the guest, which the guest can query and write |
+| A table keyed by the PEB's address | 12 instructions or more | A search on every access |
+| A C11 `_Thread_local` in a Mach-O library | about 10 instructions and an indirect call | Its first use on a thread allocates, which thread control forbids while a thread may be stopped holding the allocator's lock (single-process-wine.md section 7) |
+| A second pthread key | about 10 instructions | No gain over `get_thread_data()` |
+
+### 4.3 Each kind of thread
+
+| Thread | How it finds its process |
+|---|---|
+| A guest thread in a system call or a Unix call | The accessor's fast path |
+| A guest thread before its first PE code: the loader's work on a first thread, `server_init_thread` on the others | The `data` that those functions take already (`loader.c:1927-1929`), or the accessor's fallback |
+| A process's first thread before it has thread data | Its start record, which its creator hands it as the thread's argument. The thread allocates its thread data and binds the record before anything else (section 7) |
+| FEX | FEX runs on guest threads only, and its state is in its own module, a copy per process (section 2) |
+| A host thread in the session API | None. It names a process by its host handle, which the table maps to the record. `__wine_paneport_process_query` stays free of locks |
+| A host thread in a display, audio or input callback of the bridge | None. The callback is the session's: each driver library keeps a list of its per-process states and serves or wakes each |
+| The wineserver's thread, interrupting a thread | By the thread's Mach name in the 4096 slots of thread control, as today (`paneport.c:595`, `663-671`). The slots need nothing of a process and find a thread of any process |
+| The wineserver's thread, reporting a process's end | By the Windows process id, through the table (`paneport.c:547-558` compares it with the one id today) |
+| A thread without thread data that faults on guest memory | By address: the views tree is one (section 5) |
+
+**The rule that keeps this small:** a host thread never runs code that needs a current process. It names a process, or it wakes a guest thread of each.
+
+### 4.4 The cost on the hot paths
+
+| Path | Today | Added |
+|---|---|---|
+| The system call dispatcher (`signal_arm64.c:1985`) | about 62 instructions to the call; frame, table and trace flag through the TEB | Nothing: all three are per thread, and the system call table is one for every process (`syscall.c:246`) |
+| The Unix call dispatcher (`signal_arm64.c:2160`) | about 24 instructions; the function from the library's table | Nothing: the tables are in the Mach-O libraries, the same for every process |
+| A server request (`server_call_unlocked`, `server.c:308`) | the thread's own request and reply pipes | Nothing: the pipes are per thread, and `server_block_set` is one constant set |
+| A hit in the descriptor cache (`get_cached_fd`, `server.c:1133`; `server_get_unix_fd`, `server.c:1179`) | about 25 to 30 instructions on a global table, no lock | About 5 instructions and 2 loads for the accessor. Still no lock |
+| A fault that the handler resolves, such as a guard page (`virtual.c:6030-6093`) | found by address and through `data` | Nothing |
+| A fault that becomes a guest exception | `pKiUserExceptionDispatcher` from a global (`signal_arm64.c:818`, `887`) | 1 load: the pointer comes from the record |
+| `KeUserModeCallback`, every window procedure that win32u calls (`signal_arm64.c:1046`) | `pKiUserCallbackDispatcher` from a global | 1 load |
+| A function that reads per-process state | the global's address and a load | The accessor once per function, then one load per member; a library other than ntdll adds one load for its slot in the record |
+
+No lock moves onto a hot path. The one cost that grows is contention on `virtual_mutex`, which every process's allocations and faults take (section 5.4).
+
+### 4.5 What moves into the record, and what stays one
+
+**Into the record**, for ntdll (rows of appendix A with the re-index `record`):
+
+- the process's identity: `pid`, `peb`, `wow_peb` (`env.c:67-69`), which every exception reads today;
+- its wineserver connection: `fd_socket` (`server.c:106`), and the launch's hand-off of it through the one `paneport_server_socket` (`paneport.c:81`), which two overlapping starts would race for;
+- its descriptor cache and that cache's mutex (`server.c:1079-1080`, `109`). The mutex must be per process, because `NtClose` holds it across a server call (`server.c:2017-2031`); one mutex would make every `CloseHandle` of the game wait for the launcher's;
+- the entry points of its own copy of PE ntdll, `pKiUserExceptionDispatcher` and the others (`loader.c:106-115`);
+- its thread count, its exit flag and the previous exiting thread's data (`thread.c:86`, `server.c:101`, `thread.c:1528`). With one static, a thread of one process would free the thread data of another's;
+- its TEB allocator and the list of its threads (`virtual.c:228-232`). One list lets `TlsFree` in one process clear a TLS slot in every thread of every process (`virtual.c:5718`, `5736`);
+- its main image and arguments: `main_module`, `main_image_info` (`loader.c:139-140`) and the others of `env.c`;
+- `keyed_event` (`sync.c:77`), the process cookie, execute flags and error mode (`process.c:76-79`), the folder-listing cache (`file.c:249-250`), which is indexed by handle, and the two settings whose setters walk every view, `force_exec_prot` and `enable_write_exceptions` (`virtual.c:259-260`, walks at `6439` and `6462`), which then walk the process's own views;
+- the registry handles of the load order (`loadorder.c:74-77`);
+- the launch's record of `paneport.c` (`paneport.c:87-98`): host handle, state, exit code, standard descriptors and program path;
+- its budget of generated code (section 9), and one slot for each other Unix library's per-process state.
+
+**Stays one:** the views tree, `virtual_mutex`, the page protections and the free areas (one address space, section 5); the pool (section 9); the ARM64EC code map and the shared user data (section 5.3); the session's reservations and window; `thread_data_key`; the system call and Unix call tables; `server_block_set`; thread control's slots, which are keyed by the Mach thread name, unique in the app; paths, locale tables, CPU information and the server's start time; the file system's caches and `dir_mutex`; the bridge and the session's flags; the parsed settings of `WINEDEBUG` and `WINEDLLOVERRIDES` (section 6).
+
+**The other libraries** keep their per-process state behind their slot in the record, and a reap hook that the process's end calls (section 7.5). What each has is in section 3.2 and appendix A; the largest part is win32u's.
+
+### 4.6 What runs once per session
+
+Today the start of the one process does the session's work too. S8.1.2 splits each of these into a part that runs once, at the session's first process, and a part per process:
+
+- `paneport_start_process` (`loader.c:2258`) raises the descriptor limit, runs `virtual_init`, which creates `thread_data_key` and the recursive `virtual_mutex`, reserves the areas and starts the views tree anew, so that a second run would wipe the tree (`virtual.c:4891-4987`), and runs `init_environment`, which sets the locale (`env.c:827`, `736-738`, `820`);
+- `start_main_thread` maps the shared user data at each start (section 5.3);
+- `server_init_process` rebuilds `server_block_set`, with a moment in which the set is empty, and ignores `SIGPIPE` again (`server.c:1696-1705`, `1731-1734`);
+- `signal_init_process` installs the `SIGUSR2` handler again, which saves Wine's own handler as the one to chain to, so that `SIGUSR2` on a host thread then loops (`signal_arm64.c:1746-1766`, `paneport_usr2_previous` at `1513`);
+- `dbg_init` moves the debug options into the PEB's page and frees the first copy, so that a second process frees a pointer into the first process's PEB (`debug.c:359-370`). The session keeps the parsed copy, and each process copies it into its own PEB's page;
+- ntdll calls a Unix library's `__wine_unix_lib_init` each time a process loads the PE module that owns the library, because it keeps one builtin record per module address (`load_builtin_unixlib`, `virtual.c:784-805`). For win32u.so that creates a new key for the thread records and adds the system call table again (`dlls/win32u/syscall.c:173-186`), which loses every existing thread's record. ntdll calls it once per library and session, keyed by the library's handle, and each library that has per-process state gets a per-process entry point;
+- win32u's `init_user` runs once per app behind `pthread_once` (`dlls/win32u/class.c:352`), though most of it is per process: the GDI handle table and its PEB field and the stock objects (`gdiobj.c:568-583`, `1032-1047`), registry handles (`font.c:6744-6745`, `sysparams.c:6015-6020`), the window station and desktop (`winstation.c:994-1053`), the desktop and builtin classes (`class.c:1096-1126`) and the startup flags (`window.c:73-79`). `NtUserInitializeClientPfnArrays` overwrites the client procedures for every process (`class.c:345-350`). S8.1.2 splits `init_user` into the session's part (system information, font cache, user mutex, gamma ramp, system DPI) and the process's part, and keeps the client procedures per process. The display driver's table, `user_driver`, stays one (`driver.c:1385`); the PE half of `wineios.drv` only initializes the Unix half (`dlls/wineios.drv/dllmain.c:28-35`), so a second process needs it only if the driver calls back into it, which S8.1.2 checks.
+
+## 5. The address space (S8.1.2)
+
+### 5.1 One views tree, with an owner on each view
+
+`struct file_view` gains an owner, the record's index, after `protect` (`virtual.c:136-142`). Owner 0 is the session: the ARM64EC code map, the shared user data and the session's placeholders. One tree per process, with a shared allocator of free ranges, was the alternative, and it is rejected: the free areas, the page protections and the pool are per address and shared in any case, so a global lock stays on every allocation and fault; the fault handler has an address and, on a thread without thread data, no process; and a fixed address must be checked against every process's views, which one tree does by construction.
+
+| Operation | Rule |
+|---|---|
+| `NtAllocateVirtualMemory` without an address | The search runs over the whole tree, as today. The new view gets the caller's owner |
+| `NtAllocateVirtualMemory` at an address, `NtMapViewOfSection` at an address | A range that overlaps any view, whoever owns it, conflicts (`STATUS_CONFLICTING_ADDRESSES`), as today. Two processes that map one section get two views at two addresses |
+| `NtFreeVirtualMemory`, `NtProtectVirtualMemory`, `NtUnmapViewOfSection`, lock, unlock, flush, write watches, a commit inside a view | They look the view up with the test "owner is mine or 0", and treat a view of another process as no view, so each returns the status that upstream returns for an address with nothing there |
+| `NtQueryVirtualMemory` | A view of another process is reported as reserved and inaccessible, with that view's bounds, as the code reports space outside the reservations of a 32-bit process (`fake_reserved`, `virtual.c:7092-7101`). Reporting it as free would be a lie that an allocation at that address then exposes |
+| The fault handler | No rule: it works by address and by the thread's own stack |
+| `NtReadVirtualMemory`, `NtWriteVirtualMemory` | Through the server, which reads and writes its own task (section 8) |
+
+### 5.2 Two images that want one base
+
+The session reserves the range at `0x140000000` that the host holds for a fixed-base program and hands it to the main image when it maps (`release_session_ranges`, `virtual.c:3481`, called from `virtual_map_main_module` at `5112`; single-process-wine.md section 8). With several processes, the first main image that maps keeps its base, as today. A second image that wants the same base while the first lives:
+
+- **loads where the allocator puts it, when it has relocations.** The PE loader relocates it, and the Unix side accepts `STATUS_IMAGE_NOT_AT_BASE` for a main image already (`loader.c`, `load_main_exe`). Windows itself loads an image marked `DYNAMIC_BASE` at a random address, so a program that works on Windows works relocated. The price is memory: every page that a relocation touches becomes a private copy, which counts against the app's memory limit;
+- **fails when it has none**, with `STATUS_CONFLICTING_ADDRESSES` (`dlls/ntdll/loader.c:2220-2228`), and the `CreateProcess` that started it fails with that status. This is the limit that the brief records: one live instance of a fixed-base x64 image at a time. When the holder ends, its views go and the base is free again.
+
+A DLL is treated alike: two processes that load one DLL get two copies, the second one relocated, and a DLL without relocations lives in one process at a time. The native PE modules in the pool ignore their preferred base already and are relocated into their slot (`virtual.c:4402-4419`). Which image keeps the base is first come, first served in M8.1. A launcher that pushes a large game off its base costs the game the pages of its relocations; M8.4 measures that with real titles, and a title that needs its game at its base would get an optional field of its entry that makes the launcher load elsewhere, a schema change of C-0008 that M8.1 does not make.
+
+### 5.3 The shared user data, the PEB and the ARM64EC code map
+
+- **The shared user data is one page for the session.** On Apple silicon the kernel keeps the low 4 GiB, so the page cannot lie at `0x7ffe0000` (`virtual.c:217-221`): `virtual_alloc_first_thread_data` lets the system choose its address (`virtual.c:5381-5391`), and `virtual_map_user_shared_data` maps the server's section over it (`virtual.c:5880-5903`). Today each start does both and moves the global pointer under running threads. S8.1.2 maps it once, at the session's first process. Each process's FEX redirects the guest's reads of `0x7ffe0000` to the page that ntdll names (`__wine_get_user_shared_data`, FEX `Source/Windows/ARM64EC/Module.cpp:688-696`), so every process reads the one page, as on Windows.
+- **The PEB is per process by construction.** `virtual_alloc_first_teb` maps each process's first block of TEBs with its PEB (`virtual.c:5406-5444`). The globals `peb` and `wow_peb`, which it sets, move into the record (section 4.5).
+- **The ARM64EC code map is one for the app.** It is one view of about 4 GiB of addresses, a bit for each page (`alloc_arm64ec_map`, `virtual.c:3553-3567`), and every PEB's `EcCodeBitMap` points at it (`virtual.c:5441`). A bit says what an address holds, and the address space is one, so one map serves every process; FEX reads it on each block lookup through its own PEB (FEX `Source/Windows/ARM64EC/Module.S:29-31`, `FEXCore/Source/Interface/Core/Dispatcher/Dispatcher.cpp:157-159`). A map per process would take 4 GiB of the session's 8 GiB window each. Owner 0 keeps it; `delete_view` clears a dead process's bits (`virtual.c:2204`). Two fixes: `alloc_arm64ec_map` writes the base into the global PEB, which may be another process's (`virtual.c:3566`), and must write the caller's; `is_emulated_code` reads the map before it checks that the map exists, and reads `main_image_info` through `is_arm64ec()` (`virtual.c:3541-3547`), which becomes a flag of the session, since every process of M8.1 is x86-64 (M7.3 decides again for 32-bit programs).
+- **The window is the session's.** The map takes about half of the default 8 GiB window, and every process's views share the rest. M8.1 does not change the window; the fork's `address space:` line gains the sum of the views of each owner, so that a launcher and its game that do not fit show it (section 11).
+
+### 5.4 Operations on another process, and the end of a process
+
+**Operations on another process keep upstream's path.** `VirtualAllocEx`, `VirtualProtectEx`, `VirtualFreeEx`, `VirtualQueryEx`, `NtMapViewOfSection` into another process and `CreateRemoteThread` queue a system APC when the handle is not the current process (`virtual.c:6655` and the others), and a thread of the target runs it as itself. The accessor of that thread gives the target, so the rules of section 5.1 hold with no new code. The server delivers the APC through thread control; an APC to a process whose threads all sit where thread control cannot stop them waits up to 20 rounds of 100 ms on the server's one thread (single-process-wine.md section 7).
+
+**The end of a process is explicit work.** Upstream leaves it to the kernel. Here a thread's pthread stack lies inside a Wine view, so a process's views cannot go while its last thread still runs its exit.
+
+1. The last thread closes the process's descriptors and leaves, as today (`thread.c:1509-1518`, `paneport_close_process_fds`, `server.c:1636`), with the record in place of the globals.
+2. The server reports the end (`server_process_ended`, `paneport.c:547`). The report marks the record dead and wakes the **reaper**, a thread of the session that the fork starts through the bridge's `start_thread` and that ends before the server's thread does. The server's thread does not do the work itself, because it takes `virtual_mutex` and makes many system calls.
+3. The reaper joins the process's last thread, so the first thread becomes joinable (it is detached today, `paneport.c:2152-2157`); Wine already joins every other exiting thread from the next one (`thread.c:1528-1541`).
+4. It deletes every view that the process owns, in batches of about 64 views for each hold of `virtual_mutex`, so that other processes' faults and allocations wait for one batch at most. `delete_view` already gives pool code back, leaves an image's range with its slot, clears the EC bits and unmaps the rest (`virtual.c:2193-2206`).
+5. It calls each library's reap hook (section 7.5), frees the descriptor cache, the folder cache and the record's memory, and leaves a tombstone with the exit code in the table until the host has read it.
+
+**The cost under `virtual_mutex`.** One recursive mutex, global already (`virtual.c:4901`), now orders the allocations and faults of every process. More views make the tree about half a level deeper for a launcher beside a game. The contention is not measured; S8.1.2 adds a counter of acquisitions that found the mutex held (section 11).
+
+## 6. The POSIX state of a pseudo-process (S8.1.3)
+
+The iOS process has one environment, one current folder, one descriptor table, one set of signal handlers, one task port, one locale and one umask, and a pseudo-process cannot have its own. The model is therefore Windows': what a Windows process owns, Wine keeps per process in the PEB, the TEBs and the server, which already holds it per process; what only the Unix process has stays the session's, is set once before the first process starts, and is never changed after. S8.1.3 makes the code follow that rule and checks it.
+
+| State | One per app | Per pseudo-process | What S8.1.3 does |
+|---|---|---|---|
+| **Environment** | The host's `environ`, which the session writes at its start, before the server and any process: the session's variables (`apply_environment`, `paneport.c:206`) and `WINEPREFIX` (`paneport.c:2018`). Wine's Unix side reads its own settings from it: `WINEDEBUG` (`debug.c:198`), `WINEDLLOVERRIDES` (`loadorder.c:286`), `WINEARCH` (`loader.c:447`, `server.c:1662-1663`), `LC_ALL` (`env.c:648`), `TZ` and `TZDIR` (`system.c:3037`, `3084`), and the audio driver's `PANEPORT_AUDIO_PERIOD_MS` (`dlls/winecoreaudio.drv/coreaudio.c:2101`) | The Windows environment, in the process's parameters in its PEB, as upstream. The launched program builds its own from the session's (`env.c:884`); a child receives its own from its parent through `new_process` and `get_startup_info` (`env.c:2037-2139`), the upstream path. FEX reads its settings from the process's Windows environment with its own C library, so `FEX_*` variables can differ between processes (FEX `Source/Windows/Common/CRT/Misc.cpp:19-74`) | No `setenv`, `putenv` or `unsetenv` after the session's start. Wine's settings are the same for every process, as upstream's children inherit their parent's Unix environment; the parsed `WINEDEBUG` and `WINEDLLOVERRIDES` are kept once (section 4.6) |
+| **Current folder** | The host's, never changed after the start. Single-process mode never asks for it: the launched program's folder is its own (`env.c:1406`), and the server takes its folders as descriptors (`server/paneport.c:266-267`) | The Windows current directory, in the process's parameters, as upstream | `NtQueryDirectoryFile` changes the host's folder with `fchdir` around every listing and falls back to `chdir("/")` if it cannot go back (`file.c:2648-2676`), so that any other thread of the app that uses a relative path meanwhile, of another process or of the host, gets the listed folder. S8.1.3 lists through the directory's descriptor instead (`fdopendir` of a duplicate, `fstatat`, and `getattrlistbulk` on Apple systems), so that no thread changes the folder; `dir_mutex` stays |
+| **Descriptors** | One table; numbers are the app's. The descriptor limit, which `set_max_limit` raises to the maximum at each start today (`loader.c:166-178`, `2264`), is raised once | The process's wineserver socket, its handle-to-descriptor cache (section 4.5), its threads' pipes (five for each thread, `unix_private.h:123-126`) and the window driver's two for each thread with a window (`dlls/wineios.drv/event.c:119-131`) | At the end, `paneport_close_process_fds` closes the process's cache and socket (`server.c:1636`) and the reap hooks close what the drivers kept. The server holds the other ends in the same table, so a pseudo-process takes about twice the descriptors of a Wine process of its own; the session logs the limit at its start, and the stress case counts open descriptors at its peak (section 11) |
+| **Standard streams** | The host's descriptors 0, 1 and 2 are never a process's. Wine's debug text of every process goes to the host's `stderr` (`debug.c:190`, `280`, `295`, `311`), which the host logs, and `stdout` and `stderr` are set unbuffered once (`debug.c:205-213`) | The launched program's streams are the descriptors that the launch names, duplicated (`paneport.c:1876-1877`) and closed after the console is set up (`env.c:2010`). A child's standard handles are inherited handles or its parent's console, through the startup information, as upstream | Nothing new |
+| **Exit** | `exit`, `_exit` and `abort` end the app. Single-process mode already ends a process without them: `exit_process` and `abort_process` close its descriptors and end the calling thread only (`thread.c:1509-1553`) | The process's end (section 7.5) | No new call of `exit` or `_exit`. Wine's fatal errors abort the app, by design (section 10.1) |
+| **Kill and termination** | No signal to another process ever exists. `TerminateProcess` is the server's `terminate_process`, which ends each thread through thread control; the server's kill timer is skipped in single-process mode (`server/process.c:584-592`). `raise(SIGUSR2)` signals the calling thread only (`signal_arm64.c:1551`, `1811`, `1816`) | Its own threads | Nothing new; the trap of the harness catches any `kill`, `killpg`, `raise` of another thread and `pthread_kill` (section 11) |
+| **Signal handlers** | Process-wide by nature. The `SIGUSR2` handler and the guest fault handler (`signal_arm64.c:1746-1766`) and `SIGPIPE` ignored (`server.c:1731-1734`) are installed today at each start | None | Installed once per session (section 4.6). DXMT swaps every signal action of the process around the creation of a MetalFX scaler, a workaround for macOS before version 16 (`src/winemetal/unix/winemetal_unix.c:1480-1494`), which would take the dispatcher's handlers away from every thread for a moment. Its test, `@available(macOS 16, *)`, is true on iOS, so it never runs there; the list of section 3.3 keeps it so |
+| **Signal masks** | `server_block_set` is one constant set, built once (section 4.6) | Masks are per thread, as on any Unix system | Nothing new |
+| **Mach ports** | The task port: every process's is the host's own task, in the fork (single-process-wine.md section 4) and in the server (`server/mach.c:156-160`); the exception ports are the host dispatcher's (C-0005 section 4) | A send right on each thread's own port, which thread control takes when the thread starts and gives back when it ends (`paneport.c:605-613`, `640`); the 4096 slots are shared by all processes | Nothing new |
+| **Unix process id** | Every process sends the host's `getpid()` to the server (`server.c:1740`). The server's uses: the kill timer, skipped in single-process mode; a field of the process's information; and a lookup of a thread by Unix pid (`server/thread.c:729-738`) for `ptrace` and the Mach task-port exchange, neither of which single-process mode reaches | The Windows process id, which the server gives | The lookup by Unix pid returns nothing in single-process mode, so that no future caller gets another process's thread |
+| **umask, locale, limits, time zone** | The umask is read once at the session's start (`paneport.c:2031-2032`); `init_locale` calls `setlocale` at each start today (`env.c:736-738`, `820`), once from now on; the time zone is the C library's, behind `timezone_mutex` | None | Once per session |
+| **The process's name** | `set_process_name` would rename the host (`env.c:493-504`) | The image name in the PEB | Skipped in single-process mode |
+| **Memory counters** | `fill_vm_counters` reads the host task (`process.c:1000`), so every process would report the app's memory as its own | The process's views (section 5.1) | The process's private bytes come from the sum of its own views; the working set stays the task's |
+
+**What the checks cover.** S8.1.3's harness cases set an environment variable, change the current directory, open descriptors and exit in a child, and check that the parent sees none of it (section 11). The list of calls on the host's state in section 3.3 keeps a later change from adding one unnoticed.
+
+## 7. Creating a process (S8.1.4)
+
+### 7.1 Today
+
+`NtCreateUserProcess` (`process.c:683`) resolves the image (`get_pe_file_info`, `:762`), builds the startup information (`create_startup_info`, `:780`), makes a socket pair (`:801`), sends the child's end to the server (`wine_server_send_fd`, `:817`) and names it in `new_process` (`:821`), makes the first thread in the server (`new_thread`, `:868`), and then starts a Unix process with `spawn_process` (`:887`), which forks twice and executes Wine's loader. The parent waits for the child's start (`:894`) and reads the result (`get_new_process_info`, `:895`). `process.c` has no branch for single-process mode, so in a session the fork happens, and the harness's trap catches it (single-process-wine.md section 11).
+
+The launch of the first program is another path. `__wine_paneport_process_launch` (`paneport.c:2102`) makes the socket pair, gives the server its end through the server library, leaves the other end in the one global `paneport_server_socket` (`paneport.c:2149`) and starts a thread that runs `paneport_start_process` (`loader.c:2258`). It refuses a second launch (`paneport.c:2113-2118`). That stays so: the host launches one program per session, and every other process is a child that Windows code creates.
+
+### 7.2 What replaces fork and exec
+
+In single-process mode `NtCreateUserProcess` keeps everything up to `new_thread` and replaces `spawn_process`.
+
+1. **The policy.** After `get_pe_file_info`, the helper policy decides (section 10.2). A request that single-process mode cannot serve fails before the server sees it: a debug object or `DEBUG_PROCESS` fails with `STATUS_NOT_SUPPORTED` (section 8).
+2. **What stays upstream's.** The startup information (command line, environment, current directory, standard handles, window settings), the socket pair, `new_process` with the child's end of the socket, and `new_thread`. The server makes the child a process from that socket, as for any child, and needs no change.
+3. **The record and the host's handle.** The parent takes a slot of the table for the child's record (section 4.2), puts its own end of the socket pair there, and asks the host for a handle for the child through a new bridge member (section 7.4). A full table or a refusal of the host fails the call, and the parent closes the socket, which ends the child in the server.
+4. **The first thread.** The parent starts the child's first thread as the launch starts its thread today (`paneport.c:2152-2157`, with the same stack size), but joinable (section 5.4), with the record as its argument. No `fork`, `exec` or `posix_spawn` runs.
+5. **The child's start.** The thread allocates its thread data and binds the record (section 4.3), then runs the per-process part of today's start (`start_main_thread`, `loader.c:1925`): `server_init_process` with the record's socket, whose `init_first_thread` gives the child its process id and its thread's id; `init_startup_info`, which this time finds startup information and reads the command line and the environment from the server (`env.c:2037-2139`); the main image (section 5.2); its first block of TEBs and its PEB (section 5.3); the debug options in its PEB's page; its load-order keys; its keyed event; its own copy of PE ntdll, whose entry points go into the record; and `server_init_process_done`, which sends `init_process_done`, reports the start to the host with the child's handle (`process_started`) and enters the image through PE ntdll, which loads the child's DLLs, each a copy of its own (section 9). The session's steps of section 4.6 do not run again, and neither does `paneport_boot` (`paneport.c:1832`), which runs only for a process without startup information, the launched program.
+6. **The parent's wait** is upstream's: `get_new_process_info` returns when the child has sent `init_process_done`, or with the failure when the child closed its socket before (section 8). A child created suspended waits before its entry, as every thread created suspended does.
+
+### 7.3 The second wineserver connection
+
+Each pseudo-process has its own: the socket pair of step 2. The server's end belongs to the child's process object, and the client's end is in the record, never in a global. Every thread of the child sends its request, reply and wait pipes over it when it starts, so the server attaches each thread to the right process, and the descriptors that the server hands out for the child's handles come back over it into the child's own cache (section 4.5). The launched program's connection stays as today, made through the server library, with its client end moved from `paneport_server_socket` into the record.
+
+### 7.4 What the host gets
+
+The host's session holds one process: `session.c` keeps one `session_process_t` (`src/native/host/session.c:137-149`), and `session.h` says that a later stage lets a session run more than one (`src/native/include/paneport/session.h:10-13`). The bridge reports a start and an end with the host's handle of the process, as the launch gave it (`process_started` and `process_exited`, `src/native/include/paneport/wine_bridge.h:464`, `474`), and a child has none. S8.1.4 therefore changes the host too:
+
+- **A table of processes.** The host keeps a record for each process of the session: its handle, its parent's handle, its state, its exit code and its output.
+- **A new bridge member** registers a child: given the parent's host handle, it returns a handle for the child, or fails when the host takes no more processes. The fork calls it in step 3, and then reports the child's start and end through `process_started` and `process_exited`, as for the launched program.
+- **The events.** `PP_EVENT_PROCESS_STARTED` and `PP_EVENT_PROCESS_EXITED` carry the parent's handle beside the process's, so that the app can tell the title's program from its helpers: a new field of the event, and so a new minor version of the host's interface.
+- **Terminate and query.** `__wine_paneport_process_terminate` and `__wine_paneport_process_query` take the handle of any process of the session (`paneport.c:2175-2199`); the query stays free of locks.
+- **The session's configuration** carries the helper policy (section 10.2) and the class of generated code of the launched program and of children (section 9.2). The host's `pp_session_config_t` has no such member today, and neither has the fork's `struct wine_paneport_session` (`include/wine/paneport.h`, entry version 4), so both gain one.
+- **The session's end.** Today the server ends as soon as the last user process is gone, because single-process mode sets `master_socket_timeout` to 0 (`server/paneport.c:265`, `server/process.c:556-557`), and the session ends with it. Question Q1 asks whether that stays.
+
+The coordinator assigns the numbers of these interfaces; section 11 lists which stage needs which.
+
+### 7.5 What ends with a pseudo-process, and what stays
+
+**Ends with it:**
+
+- its threads, each through thread control or its own exit;
+- its descriptors: the cache, the socket and the threads' pipes;
+- its views, the images, heaps, stacks, TEBs and PEB, which the reaper deletes (section 5.4), and with them its code buffers in the pool, its image slots, which stay free for the same files, and its bits in the ARM64EC code map. FEX's own end of a process returns nothing (`ProcessTerm` is empty, FEX `Source/Windows/ARM64EC/Module.cpp:733`), so the reaper is what returns FEX's buffers;
+- its record, after a tombstone that keeps the exit code until the host has read it;
+- what the Unix libraries keep for it, through each library's reap hook. None exists today:
+  - win32u has no end of a process, only a thread's detach (`dlls/win32u/sysparams.c:7565-7584`); the hook frees the process's classes, DCEs, GDI objects, its slots of `client_objects` (`dlls/win32u/window.c:43`) and its other objects;
+  - wineios: the process's swapchain views, which would otherwise keep the layer, because the newest visible view takes it (`dlls/wineios.drv/metal_ios.m:76`, `88-94`); its windows, which the server destroys without the driver's `DestroyWindow` (`dlls/wineios.drv/window.c:54`); its threads' wake pipes (`dlls/wineios.drv/event.c:57`); and the display mode that it set (`dlls/wineios.drv/display.c:45-46`), which goes back to the one before;
+  - winecoreaudio: its streams, outputs and RemoteIO units, which only `IAudioClient::Release` releases today (`unix_release_stream`, `dlls/winecoreaudio.drv/coreaudio.c:1023`), the open item of [audio.md](audio.md);
+  - winemetal: the Metal objects that a process did not release. DXMT keeps no table of them, so in M8.1 they stay until the session ends; M8.4 measures what a real launcher leaves.
+
+**Stays:**
+
+- the server's process object, until its last handle is closed, so that the parent reads the exit code;
+- the session, its server and every other process;
+- the pool's ranges: a slot keeps its range for its file (section 9);
+- the Unix libraries' shared state: the screen, the layer, the input queue and the audio route;
+- the host's record of the process and its events, until the session ends.
+
+## 8. Handles, waits, pipes, shared memory and exit codes (S8.1.5)
+
+Nearly everything that two Windows processes share lives in the wineserver, which keeps it per client already. The server knows each pseudo-process by its own socket (section 7), so none of the following needs a change of the server's design. What S8.1.5 adds is the per-process half on the Unix side, from section 4, and the tests.
+
+| Between processes | How it works in single-process mode |
+|---|---|
+| **Handles** | Server objects in per-process handle tables. `DuplicateHandle` across processes is the server's `dup_handle` with a source and a target process (`protocol.def:1424`); inheritance at `CreateProcess` is the handle list and flags of `new_process` (`protocol.def:1127`). Unchanged. |
+| **Descriptors behind handles** | A process asks the server for the descriptor of a handle (`get_handle_fd`, `protocol.def:1681`) and receives a copy over its own socket with `SCM_RIGHTS`, which inside one process is a `dup` (single-process-wine.md section 13). The copy goes into that process's handle-to-descriptor cache, which section 4 makes per process, so two processes that hold handles with the same number never see each other's descriptors. |
+| **Waits** | `NtWaitForMultipleObjects` sends `select` (`protocol.def:1480`) over the waiting thread's own request pipe and waits on its own wait pipe, both per thread. A wait on another process's object, a process handle among them, is a server wait. Unchanged. The in-process synchronization cache of `sync.c`, which maps handles to local objects, is per process (section 3). |
+| **Anonymous and named pipes** | Server objects of the named-pipe device, backed by socket pairs whose descriptors each process obtains through `get_handle_fd`. The ends live in one descriptor table, which is harmless: each process reaches only the ends that the server gave it. |
+| **Shared memory** | A section (`create_mapping`, `protocol.def:1848`) is a file that the server owns; an anonymous section is a temporary file in the server's folder `.paneport-server` (single-process-wine.md section 9). Each process maps its own view of it with `mmap(MAP_SHARED)` at an address of its own, so two views of one section share their pages within one address space. Neither view is executable, and an image with a shared writable section is refused in the pool (runtime-ios.md section 5.2). |
+| **Exit codes** | The server records a process's exit code and signals the process object when its last thread is gone; in single-process mode a process whose last thread ended is dead at once (single-process-wine.md section 4). `GetExitCodeProcess` and a wait on the child's handle therefore work as upstream. |
+| **The start of a child** | The parent waits for the child's start through `get_new_process_info` (`protocol.def:1151`). A child that fails before its first request closes its end of the socket, so that the server ends it and the parent's wait returns with the failure, as M4.3's launch already does (single-process-wine.md section 5, step 4). |
+| **Another process's memory** | `ReadProcessMemory` and `WriteProcessMemory` are the server's `read_process_memory` and `write_process_memory` (`protocol.def:2078`, `2087`), which on Apple systems read and write through the process's task port. In single-process mode every process's task port is the host's own task (single-process-wine.md section 4), so the server copies within one address space, which is right because every process's memory is in it. |
+| **Virtual memory and threads in another process** | `VirtualAllocEx`, `VirtualProtectEx`, `NtMapViewOfSection` into another process and `CreateRemoteThread` are APCs that the server queues to a thread of the target process (`queue_apc`, `protocol.def:1389`). That thread runs them as itself, so the views that they make are owned by the target, as section 5 needs. |
+| **Termination** | `TerminateProcess` of another process is the server's `terminate_process` (`protocol.def:1225`), which ends each of its threads through thread control (single-process-wine.md section 7), never by a signal to the host. The last thread runs the process's end of section 7. |
+
+**What does not work, by design.** The debugger APIs, `DebugActiveProcess` and a `new_process` with a debug object, need a second task or `ptrace`, and fail with `STATUS_NOT_SUPPORTED` (section 7).
+
+## 9. The JIT code pool with several processes
+
+### 9.1 What stays
+
+One pool for the app (C-0006 section 3): regions of 128 MiB that the debugger prepares, 512 MiB by default, of which K regions keep native PE images (K = 1 in the product) and the others FEX's generated code, in granules of 64 KiB under `virtual_mutex` (runtime-ios.md sections 4 and 5). Several processes change nothing of that. They change who takes the pool's room, and how much each may take.
+
+### 9.2 The code part: a budget for each process
+
+**Today.** FEX reads the limit of generated code once, at its start (FEX `Source/Windows/Common/Allocator.cpp:56-60`), and sizes its buffers from it: its largest buffer is the largest power of two up to 32 MiB for which three buffers and 4 MiB fit in the limit, and never less than 1 MiB, and its first buffer is 16 MiB or the largest, whichever is smaller (FEX `FEXCore/Source/Interface/Core/SharedCodeBufferManager.cpp:46-58`, `152`). ntdll reports the whole code part, 384 MiB at the default pool (`virtual.c:1602-1603`, `unixcall_jit_get_code_limit` at `5868`), and enforces nothing per process: `map_jit_pool_view` refuses only when no free run of granules is left (`virtual.c:2786-2797`). Every process's FEX would therefore size itself as if it owned the whole part. When a buffer is refused, FEX waits 2 seconds for its own older buffers and then stops with an error (`SharedCodeBufferManager.cpp:66-74`).
+
+**The design: ntdll gives each process a budget, and FEX does not change.**
+
+- **Report.** `unixcall_jit_get_code_limit` returns the caller's budget, from its record, in place of the part's total.
+- **Enforce.** `map_jit_pool_view` refuses a request that would take the process past its budget, under `virtual_mutex`, which it holds already. Without that test a process that holds a fourth buffer would take room from another.
+- **Admit.** When the parent takes the child's record (section 7.2, step 3), the sum of the budgets of the live processes must fit in the code part. A child that does not fit gets the next smaller class, and is refused with `STATUS_NO_MEMORY` when the smallest does not fit, so that `CreateProcess` fails cleanly.
+- **Classes.** A budget is one of four classes, whose numbers follow from FEX's rule:
+
+| Class | Budget that ntdll reports | FEX's largest buffer | First buffer | Three buffers and the dispatcher |
+|---|---|---|---|---|
+| large | 100 MiB | 32 MiB | 16 MiB | 96.06 MiB |
+| medium | 52 MiB | 16 MiB | 16 MiB | 48.06 MiB |
+| small | 16 MiB | 4 MiB | 4 MiB | 12.06 MiB |
+| tiny | 4 MiB | 1 MiB | 1 MiB | 3.06 MiB |
+
+- **Who assigns them** is question Q4. The fork assigns them from what the host names: a class for the launched program and a default for children, both in the session's configuration (section 7.4), and the helper policy can name the class of a child by its program. The code part holds three buffers of 32 MiB in each region, so two large processes at their worst, six such buffers, fit however the allocator places them.
+
+### 9.3 The image part: a copy for each process
+
+Each process maps its own copy of every native PE module that it loads: Wine's own ARM64EC modules, FEX's module and DXMT's. Native code reaches its data relative to the program counter, and the data is per process, so the code cannot be shared. The x86-64 modules of a program are not in the pool: FEX translates them, and they are ordinary memory.
+
+- **Two live processes that map one file already get two slots.** The search for a free slot of the same file skips a slot in use (`virtual.c:1950`) and cuts a new range (`virtual.c:1965-1998`), and a view finds its slot by its base (`virtual.c:1910-1917`).
+- **A process's end frees its slots for their files.** `delete_view` calls `jit_pool_release_image`, which makes the data pages inaccessible and marks the slot free (`virtual.c:2196`, `2023-2048`); the next mapping of the same file takes it and clears it. Under D2 a page of an image region is code for good or data for good (runtime-ios.md section 5.2), so a free slot serves its own file only, and the image part keeps, for each file, as many slots as the most instances of it that were alive at once, for the rest of the app's life.
+- **A full image part** refuses the image with `STATUS_NO_MEMORY` (`virtual.c:4497-4508`, runtime-ios.md section 5.7): the child's loader fails, and the child ends with that status.
+- **To add:** the owner's index in each slot, for the counters and for a check at a process's end that none of its slots is still in use; and the process id and the process's own code bytes in the line of the pool's counters that each process's end writes (`paneport.c:513-537`).
+
+### 9.4 The arithmetic, default pool of 512 MiB, K = 1
+
+The image part is 128 MiB and the code part 384 MiB. Measured with the stripped modules that the app carries: the Direct3D 11 triangle takes 46.31 MiB of slots (runtime-ios.md section 5.7), and a console program's six images about 12 MiB of spans (the `runtime` job's `session_bundle_layout` case, which runs `console.exe` with the stripped modules; the same images take 29 MiB with their debug sections, the number of runtime-ios.md section 5.6). FEX with its defaults holds 16.06 MiB at a process's start. No game, launcher or Dock host has been measured, so their rows assume the triangle's class.
+
+| Case | Image part (128 MiB) | Code part (384 MiB) | Verdict |
+|---|---|---|---|
+| A game and its launcher | 46.3 + 46.3 = 92.6 MiB | budgets 100 + 100 = 200 MiB | Fits. It stops fitting when the two pass 128 MiB together, for example a game above 81.7 MiB of slots beside such a launcher; then K = 2, which leaves 256 MiB of code, where 200 MiB of budgets still fit |
+| The Dock host and a game | 12 to 46.3 for the Dock host + 46.3 = 58 to 92.6 MiB | budgets 52 + 100 = 152 MiB | Fits, with the same reserve |
+| A parent and 25 children of the console's class | 26 x 12 = about 312 MiB | budgets 26 x 4 = 104 MiB at the smallest class | Does not fit: the image part holds about ten such processes. Three image regions would hold the images and leave one code region of 128 MiB, which the tiny class fits, but that is not the product's layout |
+
+**So the 25-child stress test runs in the harness's single mode**, which has no pool, and pool mode gets a case of its own: a parent and three children of the small class, and one more child that admission refuses, whose status the case checks (question Q3, section 11). The phone would show that refusal, so it needs a test. When the host decides K for a launcher or Dock title, it must know by then that the title needs two image regions; M8.4 measures real pairs.
+
+### 9.5 What depends on the first device run of D2
+
+D2 has not yet run on the phone (section 1). Its result decides only the image part; everything else of this document holds under each outcome.
+
+| Answer | D2 as designed | Data pages as ordinary memory (the first layout) | One small region per native module, planned at the app's start | Signed Mach-O carriers |
+|---|---|---|---|---|
+| The record, the accessor, the owners of views, the descriptor cache, the reaper | Unchanged | Unchanged | Unchanged | Unchanged |
+| A code budget for each process | As section 9.2 | The same | The same | The same, and the code part is the whole pool |
+| Two slots for one file in two processes | As section 9.3 | The same arithmetic. A free slot could serve another file, since no page keeps its kind for good | The plan must name, before any title runs, how many instances of each module it holds, so the number of processes is fixed at the app's start | A carrier gives one instance, because the system's loader maps a file once. A second process needs a second copy of each carrier in the bundle, so the number of processes is fixed when the app is built. M8.1 would then need its own decision |
+| 25 children on the phone | Not possible | Not possible | Not possible | Not possible |
+
+The design is right for every outcome because the image part is behind the pool's allocator, which section 9.3 changes only by an owner's index; what changes with the outcome is the arithmetic of section 9.4 and, for carriers, how many processes can exist at all.
+
+## 10. Faults and the helper policy (S8.1.6)
+
+### 10.1 A fault in any pseudo-process ends the app
+
+There is no crash isolation, and M8.1 does not try to build any. Every pseudo-process is a group of threads in the one task, with one signal dispatcher, one heap of the C library, one copy of each Unix library and its locks, and one JIT code pool.
+
+- **What stays inside a process.** A guest fault that Wine turns into a Windows exception, through the guest fault handler that the fork registered with the host's dispatcher (C-0005 section 4, single-process-wine.md section 6): an access violation, an illegal instruction, a breakpoint or a division by zero in the program's code. The process's own handlers see it. An exception that the process does not handle ends that process only, with the exception's code as its exit code, and the host reports the end as a guest process ended by an unhandled Windows exception (C-0005 section 2), for a child as for the launched program (section 7). `winedbg.exe`, which the `AeDebug` key would start, is refused (section 10.2).
+- **What ends the app.** Every other fault: one that the dispatcher does not route to the guest path, one that Wine's handler declines, a fatal error of Wine's Unix side (`paneport_fatal`, which aborts), an assertion of a Unix library, a corrupted heap, a stack overflow of a host thread. The dispatcher writes the crash record and the app ends (C-0005 section 2), whichever pseudo-process caused it. M8.1 adds the process's id and the base name of its image to the fatal text, so that the record says which process it was.
+- **What hangs the app.** A thread that the server terminates while it holds a lock of a Unix library leaves the lock held, as upstream would within one process. With several processes, a lock that stays shared hangs every process that takes it next. Section 4 makes the locks of per-process state per process, which keeps most of them inside one process; the locks that stay shared, such as `virtual_mutex`, are the same as upstream's, whose termination path never stops a thread inside them because they are taken with the signals of `server_block_set` blocked, and thread control honours that set (single-process-wine.md section 7).
+
+So the helper policy is the mitigation: it keeps out the helper programs that crash or misbehave most often and that a title can do without.
+
+### 10.2 The helper policy
+
+**Where.** In ntdll's `NtCreateUserProcess`, after the image is resolved and before the server's `new_process`, so that a refused program never becomes a process. The decision needs the image's path, its command line and the session's policy, which the host passes at the session's start (section 11 lists the member).
+
+**The rules, in order.** The first rule that matches decides.
+
+| Rule | Matches | Outcome |
+|---|---|---|
+| Steam's client | `steam.exe` and `steamwebhelper.exe`, by base name. C-0007 section 6 says that the Dock host never loads them; the policy keeps every program of a session from starting them (question Q5) | Refused |
+| The title's list | A path of the entry's `helperPolicy.blockedExecutables` (C-0008 section 2), relative to the install folder, which the session maps as `D:` (single-process-wine.md section 9), compared without case | Refused |
+| Crash reporters | A short list of exact file names of crash reporters that engines and stores document publicly, such as Unity's `UnityCrashHandler64.exe`, Unreal Engine's `CrashReportClient.exe` and Crashpad's `crashpad_handler.exe`. The list is Paneport's own, written from those projects' public documentation, never taken from another product's list (C-0001 section 6, C-0008 section 5) | Refused |
+| Updaters | Question Q2: the brief asks for updaters to be refused as a class; this document recommends refusing an updater only when the title's list names it, because a launcher may need its updater to start and an updater may perform a license check, which C-0008 section 5 forbids blocking | Refused, or only through the title's list |
+| Wine's helpers that single-process mode replaces | `wineboot.exe`, `winedbg.exe`, `explorer.exe` with `/desktop`, `conhost.exe`, `start.exe` with `/exec`, `winemenubuilder.exe`, `services.exe`, `winedevice.exe`, `plugplay.exe` and `rpcss.exe`, whose work the template, the boot step and the drivers do or which no stage needs yet (single-process-wine.md section 10). M6.1's Option A, a HID bus in `winedevice.exe`, would move `winedevice.exe` out of this row later ([input.md](input.md) section 5) | Refused |
+| Chromium's child processes | A command line with Chromium's `--type=` switch, which marks a renderer, GPU, utility or crash-handler child | Refused |
+| Chromium browser processes | A program whose folder holds `libcef.dll`, the library of the Chromium Embedded Framework | Started with `--single-process` appended to its command line, so that its children run as its threads |
+| Everything else | | Started |
+
+**A refusal** returns `STATUS_ACCESS_DENIED` to the caller, which programs treat as any failed `CreateProcess`, and hands one line to the host's log with the base name of the program and the rule, never its path (C-0012 section 4). A counter of refusals per rule goes into the process-end line of the pool's counters (runtime-ios.md section 4.4). The host gets no process event, because no process was made.
+
+**Limits.** The policy never refuses a program that performs a license or DRM check, and it changes no program file and no environment variable; the one argument that it adds, `--single-process`, skips no check (C-0008 section 5, C-0007 section 5). Whether Electron and Qt WebEngine honour `--single-process` is not known ([process_and_memory_model.md](../research/process_and_memory_model.md) Q1, gaps); M8.4 takes that up with real launchers, and a title whose launcher needs something else gets it through a field of its entry then (an optional schema field, C-0008 section 5).
+
+## 11. The small stages
+
+Sizes are the plan's: XS part of a session, S one session, M one or two, L two to four, XL four or more. The fork's stages change `virtual.c` and wait for D2's run on the phone (section 1); S8.1.7 and the check of section 3.3 do not.
+
+| Order | Stage | Size | What it does | Interfaces | Harness cases |
+|---|---|---|---|---|---|
+| 1 | S8.1.7 Multi-process test programs | M | Our own programs in `tests/win32` (a parent and children, pipes, named events, shared memory, the 25-child stress test, a child that sets environment, folder and descriptors, a fixed-base pair), built with llvm-mingw, and their cases, which run first in the harness's multi mode, where Wine runs as upstream, so that their expected outputs exist before the fork changes. With it, the check of section 3.3 and its list | None | The cases below, in multi mode |
+| 2 | S8.1.2 PEB and TEB re-indexing | L | The record and its accessor, the table, the owners of views, the reaper, the split of the session's work (section 4.6) in ntdll and win32u, the libraries' slots and reap hooks, and the counters: acquisitions of `virtual_mutex` that found it held, the views of each owner in the `address space:` line, a disassembly check of the accessor's cost | None of the host's | A unit case that starts a second process through a test entry of the fork, ahead of S8.1.4's path, and checks distinct PEB, TEB and process id; the existing single-mode cases unchanged |
+| 3 | S8.1.4 CreateProcess path | L | Section 7: the new path in `NtCreateUserProcess`, the second connection, the host's table of processes, the bridge member, the events with the parent's handle, terminate and query of any process, the session's configuration with the policy and the code classes, and the session's end (Q1) | A new host interface minor (events, configuration), a new bridge version (the member that registers a child) and a new fork entry header version (the policy and the classes); the coordinator assigns the numbers, which at `6723c254` would be minor 17, bridge 9 and header 5 | `child_start` (a parent starts a child with its own connection, no `fork`, `exec` or `posix_spawn`), `fixed_base_pair` (the second fixed-base image fails with `STATUS_CONFLICTING_ADDRESSES`, a relocatable one loads elsewhere), `child_suspended` |
+| 4 | S8.1.3 POSIX state emulation | M | Section 6: listing without `fchdir`, the descriptor limit and its log, the session's handlers once, the lookup by Unix pid, the memory counters | None | `posix_child` (environment, current directory, descriptors and exit in a child do not reach the parent), a listing case beside a thread that uses relative paths |
+| 5 | S8.1.5 Cross-process handles and waits | M | Section 8, with the per-process halves that S8.1.2 made, and the reap hooks of the drivers proved by cases | None | `cross_process` (a pipe, a named event, a shared mapping and a wait on the child's exit code), `remote_alloc` (`VirtualAllocEx` into a child that blocks in a pipe read, within a time limit), `child_window` (a dead child's window and swapchain view leave the layer) |
+| 6 | S8.1.6 Helper policy | S | Section 10.2 in the fork, its counters, and the policy's members of the session's configuration | The configuration's members of S8.1.4 | `policy_blocked`, `policy_reporter`, `policy_chromium` (the brief's unit check) |
+
+**The 25-child stress test** runs in single mode, which has no pool, and holds 25 live children as the brief asks. **Pool mode** gets `pool_children`: a parent and three children of the small class, and one more child that admission refuses, whose status the case checks (section 9.4). Every case runs with the trap on and under AddressSanitizer with UndefinedBehaviorSanitizer and under ThreadSanitizer, as the brief's verification asks.
+
+**Why this order.** The programs and their expected outputs come first, because they do not depend on the fork and give every later stage its check. S8.1.2 comes before S8.1.4, because a second process needs per-process state before it can start; its own check needs a second process, so it starts one through a test entry of the fork that S8.1.4 replaces by the real path. S8.1.3, S8.1.5 and S8.1.6 build on a working child. Altogether M8.1 stays XL, as the brief sizes it.
+
+## 12. Contract passages that M8.1 needs
+
+These are the passages that would change, not the changes. Each would be a `contract` commit of its own, made by the stage that needs it, after recelilious's approval.
+
+| Contract | Passage | Why, and which stage |
+|---|---|---|
+| C-0005 section 2 | What a session holds: today one Windows process, whose end ends the session | A session runs the launched program and its children; the events of a process's start and end carry the parent's handle; the session's end follows Q1. S8.1.4 |
+| C-0005 section 2 | The session's configuration | It carries the helper policy and the classes of generated code. S8.1.4 and S8.1.6 |
+| C-0005 section 3 | The members of the bridge | A member that registers a child and returns the host's handle for it; the fork's reaper is a thread that it starts through `start_thread`. S8.1.4 and S8.1.2 |
+| C-0006 section 3, the step on the limit of generated code | ntdll reports the pool's code part as the limit | The limit is each process's budget, from its class, and ntdll enforces it. S8.1.2 |
+| C-0007 section 6 | The Dock host never loads `steam.exe` or Steam's web helper | If Q5 is answered yes: no program of any session starts them. S8.1.6 |
+| C-0011 section 4 | The steps of the `ios` job | The job runs the check of the Unix libraries' state (section 3.3). S8.1.7 |
+| C-0004 section 1 | One iOS process, pseudo-processes | Optional: that a fault in any pseudo-process ends the app is a property of the design (section 10.1), which the contract could say. S8.1.6 |
+
+## 13. Questions for recelilious
+
+| # | Question | Options | Recommendation |
+|---|---|---|---|
+| Q1 | When does a session with several processes end? | (a) when its last process ends, as the server already does in single-process mode; (b) when the launched program ends, ending its children with it; (c) only when the user stops it from the app | (a). It is what the code does today, it lets a launcher end after it started the game, and the user can still stop the session from the app at any time |
+| Q2 | Are updaters refused as a class, as the brief says? | (a) refuse every program that looks like an updater, by a list of names; (b) refuse an updater only when the title's `blockedExecutables` names it, and refuse crash reporters by exact names as a class | (b). A launcher may need its updater to start, an updater may perform a license check, which C-0008 section 5 forbids blocking, and a list of updater names would be a guess; crash reporters have a few well-known names and are safe to refuse |
+| Q3 | How does the 25-child stress test run? | (a) in the harness's single mode without the pool, plus a small pool-mode case that checks a clean refusal; (b) in pool mode, with three image regions and every child in the smallest class, a layout that the product does not use | (a). The phone cannot hold 25 children in any layout (section 9.4), and (a) tests what it does hold and how it refuses the rest |
+| Q4 | Who sets each process's budget of generated code? | (a) the host names a class for the launched program and a default for children, and the policy can name a child's class by its program; (b) the fork splits the code part evenly among the live processes; (c) one budget for every process | (a), with large for the title's program, medium for the Dock host and for an unnamed child, and small for a program that the policy lists as a helper. (b) would shrink the game's buffers whenever a helper starts |
+| Q5 | Is `steam.exe` with `steamwebhelper.exe` refused in every session, not only in the Dock host? | (a) yes, by base name, in every session; (b) only in Dock sessions, as C-0007 section 6 says now | (a). No title can run Steam's own client in Paneport, and refusing it everywhere keeps a game's launcher from starting it; it needs the C-0007 passage of section 12 |
+| Q6 | What of M8.1 may start before D2 has run on the phone? | (a) S8.1.7's programs and cases, and the check of section 3.3, now, with the fork's stages after D2; (b) nothing until D2 has run | (a). Neither touches the fork's memory layer, and both make the fork's stages faster to check |
+
+## 14. Sources
+
+- Paneport's Wine fork at `2459c1198987b4b27cc18965dcc088f42cc3839e`: `dlls/ntdll/unix/`, `dlls/ntdll/loader.c`, `dlls/win32u/`, `dlls/wineios.drv/`, `dlls/winecoreaudio.drv/`, `dlls/ws2_32/unixlib.c`, `server/paneport.c`, `server/process.c`, `server/thread.c`, `server/mach.c`, `server/protocol.def`, `include/winternl.h` and `include/wine/paneport.h`.
+- Paneport's FEX fork at `7f25c3dc24a83c0ff9acc14822b1af63198dade5`: `Source/Windows/ARM64EC/`, `Source/Windows/Common/` and `FEXCore/Source/Interface/Core/`.
+- Paneport's DXMT fork at `9020b40d1a96df3ada17d7025248958c4bd1d4db`: `src/winemetal/unix/`.
+- This repository at `6723c254`: `src/native/host/session.c`, `src/native/include/paneport/session.h` and `wine_bridge.h`, `eng/mac/build-wine-ios.sh`, `eng/mac/build-fex.sh`, `eng/mac/check-pe-modules.sh`, `tests/runtime/`.
+- Design documents: [single-process-wine.md](single-process-wine.md), [runtime-ios.md](runtime-ios.md), [memory.md](memory.md), [audio.md](audio.md), [input.md](input.md), [runtime-macos-harness.md](runtime-macos-harness.md).
+- Contracts C-0001, C-0004, C-0005, C-0006, C-0007, C-0008, C-0011 and C-0012 ([index](../contracts/README.md)).
+- Research: [process_and_memory_model.md](../research/process_and_memory_model.md), for what is feasible only (C-0001 section 6).
+
+## Appendix A. The inventory
+
+Every row of the four readers' tables, checked as section 3.1 says. **Class** and **Re-index** use the words of section 3.1. **Hot** marks state that a hot path reads (section 4.4). **Line** is the line at the pinned revision; a row whose symbol names a file in brackets lies in that file. The text is the reader's, shortened, or what sections 4 to 7 decide where they differ.
+
+### A.1 `ntdll.so`, first part
+
+Files in `dlls/ntdll/unix/` of the Wine fork. The table of `unix_private.h` lists externs whose definitions lie in other files, some of them again under A.2.
+
+**loader.c**
+
+| Symbol | Line | Class | Re-index | Hot | What and why |
+|---|---|---|---|---|---|
+| pDbgUiRemoteBreakin | 106 | Per process | record |  | Points into the process's own PE ntdll mapping |
+| pKiRaiseUserExceptionDispatcher | 107 | Per process | record |  | Rare path (invalid handle under a debugger) |
+| pKiUserExceptionDispatcher | 108 | Per process | record | yes | Wrong value would run another process's code on the exception |
+| pKiUserApcDispatcher | 109 | Per process | record | yes | Written :1642. Read signal_arm64.c:856 (call_user_apc_dispatcher) |
+| pKiUserCallbackDispatcher | 110 | Per process | record | yes | Most frequent of the group |
+| pKiUserEmulationDispatcher | 111 | Per process | record | yes | ARM64EC only. Written :1654. Read signal_arm64.c:367, 1634 |
+| pLdrInitializeThunk | 112 | Per process | record | yes | Written :1644. Read signal_arm64.c:1934 (signal_start_thread frame) |
+| pRtlUserThreadStart | 113 | Per process | record | yes | Written :1646. Read signal_arm64.c:1891 (thread start context) |
+| p__wine_ctrl_routine | 114 | Per process | record |  | SIGINT handler is not installed in single-process mode (signal_arm64.c:1757-1766) |
+| pLdrSystemDllInitBlock | 115 | Per process | record | yes | The block is writable PE data; |
+| bin_dir | 121 | Shared | once |  | Install bin folder. Written init_paths:429, paneport_init_paths:2235 (NULL). Read exec_wineserver:548, paneport_server_library_path:2280 |
+| dll_dir | 122 | Shared | once |  | Module-load path, not per call |
+| ntdll_dir | 123 | Shared | once |  | Folder of ntdll's library, from dladdr |
+| alt_build_dir | 124 | Shared | once |  | Written init_paths:424, paneport_init_paths:2234 (NULL) |
+| dll_path_maxlen | 125 | Shared | once |  | Longest dll_paths entry. Written set_dll_path:345. Read 1207, 1393 |
+| unix_folder | 128 | Shared | once |  | Framework layout: folder of Unix libraries |
+| nls_folder | 129 | Shared | once |  | Written paneport_init_paths:2238 |
+| home_dir | 131 | Shared | once |  | Written set_home_dir:389 |
+| data_dir | 132 | Shared | once |  | Written init_paths:430, paneport_init_paths:2239 |
+| build_dir | 133 | Shared | once |  | Written init_paths:421, paneport_init_paths:2233 (NULL) |
+| config_dir | 134 | Shared | once |  | One prefix, one wineserver |
+| wineloader | 135 | Shared | once |  | Written init_paths:423/431, paneport_init_paths:2241 |
+| dll_paths | 136 | Shared | once |  | WINEDLLPATH list. Written set_dll_path:333-346. Read 1256-1271, 1427-1433, env.c:1046-1050 |
+| system_dll_paths | 137 | Shared | once |  | Written set_system_dll_path:357-367 |
+| user_name | 138 | Shared | once |  | Written set_home_dir:390 |
+| main_module | 139 | Per process | record |  | peb->ImageBaseAddress already holds it |
+| main_image_info | 140 | Per process | record | yes | Machine field decides WOW64 handling on every context call |
+| current_teb_ptr | 1031 | Per process | record |  | No reader found in loader, signal_arm64, thread, server, process, virtual.c, signal_x86_64.c, sync.c |
+| noexec | 492 | Shared | once |  | Never written; exec path only, unused in single-process mode |
+| started | 567 | Shared | once |  | Unused in single-process mode (server is a library) |
+| debug_flag | 569 | Shared | once |  | "-d" argument string for wineserver |
+| path | 1760 | Shared | once |  | Read only. Runs per process |
+| path | 1799 | Shared | once |  | Read only. Runs per process |
+
+**loadorder.c**
+
+| Symbol | Line | Class | Re-index | Hot | What and why |
+|---|---|---|---|---|---|
+| env_list | 49 | Shared | once |  | The entries of `WINEDLLOVERRIDES`, parsed once from the session's environment; the same for every process, as upstream's children inherit their parent's Unix environment (section 6) |
+| std_key | 74 | Per process | record |  | A server handle: valid only in the process's own handle table |
+| app_key | 75 | Per process | record |  | Same: a handle of one process |
+| init_done | 76 | Per process | record |  | Guards std_key and env_list |
+| main_exe_loaded | 77 | Per process | record |  | Must be FALSE again while the next main exe loads |
+
+**env.c**
+
+| Symbol | Line | Class | Re-index | Hot | What and why |
+|---|---|---|---|---|---|
+| pid | 67 | Per process | record |  | Read on every exception today; moves into the record (section 4.5), and a guest thread also finds it in `TEB->ClientId` |
+| peb | 68 | Per process | record | yes | Moves into the record (section 4.5); a guest thread also finds it through `TEB->Peb` |
+| wow_peb | 69 | Per process | record |  | Moves into the record with `peb` |
+| uctable | 70 | Needs change | once | yes | Re-read and re-assigned (old block leaked) on every process start while other threads read |
+| lctable | 70 | Needs change | once | yes | Lower-case table. Written init_environment:837 |
+| startup_info_size | 71 | Per process | record |  | 0 selects build_initial_params (first process of a session); |
+| is_prefix_bootstrap | 72 | Per process | record |  | Written env.c:1906, 1915, 2055 |
+| session_id | 73 | Per process | record |  | Server value; PEB already holds it |
+| main_argc | 77 | Per process | record |  | Written loader.c:2175, 2260; |
+| main_argv | 78 | Per process | record |  | debug.c:218 takes the app name for WINEDEBUG filters from it, once |
+| main_wargv | 79 | Per process | record |  | Written env.c:1969, 2137 |
+| user_lcid | 81 | Needs change | record |  | Default is app-wide; a process that calls NtSetDefaultLocale would change all of them |
+| system_lcid | 81 | Needs change | shared, lock |  | Machine-wide on Windows; the setter needs a lock or a rule |
+| user_ui_language | 82 | Needs change | record |  | Written init_locale:818, NtSetDefaultUILanguage:2318 |
+| nt_build_dir | 83 | Needs change | once |  | Same value each time; rewrite races with readers |
+| nt_data_dir | 84 | Needs change | once |  | Written add_dynamic_environment:1039 |
+| system_locale | 86 | Needs change | once |  | Rewritten by every init_locale |
+| user_locale | 87 | Needs change | once |  | Written init_locale:738, 786 |
+| unix_cp | 93 | Shared | once | yes | On Apple stays UTF-8, never written |
+| nfc_table | 206 | Needs change | once | yes | Re-read and re-assigned per process (old table leaked) while other threads read |
+| args | 1955 | Shared | once |  | Static const char *[] for start.exe fallback in build_initial_params |
+
+**process.c**
+
+| Symbol | Line | Class | Re-index | Hot | What and why |
+|---|---|---|---|---|---|
+| execute_flags | 76 | Per process | record |  | Bookkeeping only; not applied elsewhere in my files |
+| process_error_mode | 78 | Per process | record |  | Written :1691. Read :1348 |
+| process_cookie | 79 | Shared | shared |  | Windows gives a random value per process; |
+
+**server.c**
+
+| Symbol | Line | Class | Re-index | Hot | What and why |
+|---|---|---|---|---|---|
+| server_dir | 96 | Shared | once |  | Not reached in single-process mode |
+| supported_machines_count | 98 | Needs change | once |  | Rewritten from every init_first_thread reply |
+| supported_machines | 99 | Needs change | once | yes | Raw reply write while other threads read; |
+| native_machine | 100 | Needs change | once | yes | Written :1772. Read thread.c:1080-1111, 1897-1956; process.c:1438; loader.c:518, 1521 |
+| process_exiting | 101 | Per process | record |  | Never reset: a second process in the same host would exit on its first NtTerminateProcess |
+| server_start_time | 103 | Needs change | once |  | Written :1754. Declared extern unix_private.h:239 |
+| server_block_set | 105 | Needs change | once | yes | Rewritten per process: another thread can see the empty set between sigemptyset and the last sigaddset |
+| fd_socket | 106 | Per process | record | yes | Used by every thread of the process, never by the server thread |
+| initial_cwd | 107 | Per process | record |  | server_init_process_done closes it once per process |
+| server_pid | 108 | Shared | once |  | Always -1 in single-process mode |
+| fd_cache_mutex | 109 | Per process | record | yes | NtClose holds it across a close_handle server call (:2017-2031) |
+| fd_cache | 1079 | Per process | record | yes | Handle values are per server process, so the cache must be too |
+| fd_cache_initial_block | 1080 | Per process | record | yes | Static storage: needs one block per process |
+| have_pipe2 | 1307 | Shared | once | yes | server_pipe: "pipe2 works" probe flag |
+
+**thread.c**
+
+| Symbol | Line | Class | Re-index | Hot | What and why |
+|---|---|---|---|---|---|
+| nb_threads | 86 | Per process | record | yes | Reaching 0 ends the process (abort_process / exit_process) |
+| prev_data | 1528 | Per process | record | yes | Across processes it frees another process's thread data |
+| once | 2065 | Shared | once |  | Non-atomic `once++`, harmless |
+| once | 2095 | Shared | once |  | Same, Linux: cross-process thread naming |
+| once | 2117 | Shared | once |  | Same, Apple: cross-process thread naming |
+| once | 2124 | Shared | once |  | Same, Apple: other thread's name |
+| once | 2154 | Shared | once |  | Same, FreeBSD |
+| once | 2163 | Shared | once |  | Same, other platforms |
+
+**signal_arm64.c**
+
+| Symbol | Line | Class | Re-index | Hot | What and why |
+|---|---|---|---|---|---|
+| paneport_usr2_previous | 1513 | Needs change | once | yes | signal_init_process runs once per process (server_init_process_done:1821) |
+
+**paneport.c**
+
+| Symbol | Line | Class | Re-index | Hot | What and why |
+|---|---|---|---|---|---|
+| paneport_mode | 80 | Shared | once | yes | Single-process flag. Written session_start:2002. Read everywhere |
+| paneport_server_socket | 81 | Per process | record |  | A single mailbox between launcher and first thread: needs to travel with the thread's start argument |
+| paneport_umask | 82 | Shared | once |  | umask() is host state; read by setting it (2031-2032) |
+| bridge | 84 | Shared | once | yes | Host bridge pointer. Written session_start:2001. Read paneport_log, paneport_init_thread:630 (mark_thread), paneport_exit_thread:640, paneport_tier_map:397, paneport_available_memory:363 .. |
+| paneport_mutex | 85 | Shared | shared, lock |  | Guards session_started, process_launched |
+| session_started | 86 | Shared | once |  | Written session_start:2000 |
+| process_launched | 87 | Per process | table |  | A second launch is refused at :2114-2118 |
+| server_library | 88 | Shared | once |  | dlopen handle of the wineserver library |
+| server_lib_connect | 89 | Shared | once |  | Entry point. Written :2058. Used launch:2141 |
+| server_lib_stop | 90 | Shared | once |  | Written :2064. Used session_stop:2094 |
+| server_lib_terminate | 91 | Shared | once |  | Written :2059. Used terminate:2179 |
+| process_handle | 93 | Per process | table |  | Host API threads read it |
+| process_id | 94 | Per process | table |  | Windows id. Written paneport_process_started:1130. Read server_process_ended:549 (server thread), terminate:2179 (host thread) |
+| process_state | 95 | Per process | table |  | Lock-free via Interlocked |
+| process_exit_code | 96 | Per process | table |  | Written server_process_ended:555 |
+| std_fds | 97 | Per process | record |  | Carry in the launch record to the first thread |
+| program_path | 98 | Per process | record |  | Never freed. make_program_path also writes the `d:` link in config_dir/dosdevices (:1895-1896): prefix-wide |
+| paneport_physical_memory | 305 | Shared | once |  | Reported physical memory |
+| last_available_memory | 309 | Shared | shared |  | Last available-memory value |
+| tier_commits | 315 | Shared | shared | yes | Logged when "the process" ends (server_process_ended:551): app-wide totals under one process's end |
+| tier_bytes | 316 | Shared | shared | yes | Same |
+| tier_refused | 317 | Shared | shared | yes | Same |
+| tier_off | 318 | Shared | shared | yes | Same |
+| logged | 365 | Shared | once |  | Local static: once-only warning in paneport_available_memory |
+| paneport_boundary_timeouts | 504 | Shared | shared |  | Atomic counter. Written paneport_interrupt_thread:864. Read server_process_ended:552-554 |
+| paneport_threads | 595 | Shared | table | yes | Keyed by Unix tid; 4096 slots for all processes together. See section 4 |
+
+**debug.c**
+
+| Symbol | Line | Class | Re-index | Hot | What and why |
+|---|---|---|---|---|---|
+| initial_info | 59 | Shared | thread | yes | Several host threads share it: racy already today |
+| default_flags | 60 | Shared | once |  | Read when a channel is first used; |
+| nb_debug_options | 61 | Shared | once |  | The -1 test makes later processes skip WINEDEBUG parsing: they inherit the first process's filters |
+| options_size | 62 | Shared | once |  | Written add_option:113 |
+| debug_options | 63 | Needs change | once |  | Parsed once from the session's `WINEDEBUG` and kept; each process copies it into its own PEB's page, and `dbg_init` no longer frees the first copy (`debug.c:359-370`) |
+
+**syscall.c**
+
+| Symbol | Line | Class | Re-index | Hot | What and why |
+|---|---|---|---|---|---|
+| KeServiceDescriptorTable | 246 | Shared | once | yes | Same function pointers from one Mach-O each time |
+| syscall_args | 239 | Shared | once | yes | Argument sizes per call. Never written |
+| ntsyscall_names | 251 | Shared | once |  | Names, for trace only. Never written |
+| syscall_names | 258 | Shared | once |  | Written ntdll_add_syscall_debug_info:263 |
+| usercall_names | 259 | Shared | once |  | Written :264. Read trace_usercall:310 |
+
+**unix_private.h**
+
+| Symbol | Line | Class | Re-index | Hot | What and why |
+|---|---|---|---|---|---|
+| keyed_event | 237 | Per process | record | yes | A server handle of one process |
+| inproc_device_fd | 238 | Per process | record | yes | Defined sync.c:78. Written server.c:1758 per process |
+| thread_data_key | 142 | Shared | once | yes | pthread key, defined virtual.c:184 |
+| user_shared_data | 242 | Shared | once | yes | One map for all pseudo-processes is unlikely to be right |
+| cpu_count | 61 | Shared | once |  | system.c:313 |
+| user_space_wow_limit | 84 | Shared | once |  | virtual.c:215 |
+
+### A.2 `ntdll.so`, second part
+
+Files in `dlls/ntdll/unix/` of the Wine fork.
+
+**virtual.c**
+
+| Symbol | Line | Class | Re-index | Hot | What and why |
+|---|---|---|---|---|---|
+| builtin_modules | 134 | Needs change | shared, lock |  | Keyed by module address, no owner |
+| views_tree | 182 | Needs change | shared, lock | yes | struct file_view (136-142) has no owner field |
+| virtual_mutex | 183 | Shared | shared, lock | yes | One lock for one address space |
+| thread_data_key | 184 | Shared | thread | yes | Key is shared, value is per thread |
+| host_page_size | 191 | Shared | once | yes | Only under __aarch64__ (a const on other targets, 194) |
+| host_page_mask | 192 | Shared | once | yes | Same, mask form; written 4906 |
+| dos_space_start | 199 | Shared | once |  | Only a 32-bit process uses it; |
+| address_space_start | 200 | Per process | record | yes | Depends on the main image's machine |
+| address_space_limit | 202 (206) | Shared | once | yes | Top of the whole address space; |
+| user_space_limit | 203 (207) | Shared | once | yes | Written only for non-64-bit main images, and in a _WIN64 build it is rewritten to the same value |
+| working_set_limit | 204 (208) | Shared | once |  | Same value every time in a 64-bit build |
+| host_addr_space_limit | 211 | Shared | once | yes | Top of the host's address space (the session's limit with a session, 3506); |
+| arm64ec_view | 213 | Needs change | shared | yes | One map for the one address space is right |
+| user_space_wow_limit | 215 | Per process | record | yes | Extern in unix_private.h 84 |
+| user_shared_data | 222 (224) | Needs change | once | yes | The pointer is re-picked by every virtual_alloc_first_thread_data call |
+| teb_block | 228 | Per process | record |  | New process overwrites it |
+| next_free_teb | 229 | Per process | record |  | Slot size teb_block_size differs between WoW and non-WoW processes; |
+| teb_block_pos | 230 | Per process | record |  | Next unused slot in the block, set 5427 and 5481, decremented 5483 |
+| teb_block_size | 231 | Per process | record |  | Size of one TEB slot; written 5416-5418 (depends on is_wow64() of the main image) |
+| teb_list | 232 | Per process | record |  | Today one list holds every process's threads, so TlsFree in one process zeroes the slot in all processes |
+| pages_vprot_size | 246 | Shared | once | yes | Number of second-level tables; |
+| pages_vprot | 247 (249) | Shared | shared, lock | yes | Indexed by address, so it partitions itself across processes |
+| use_kernel_writewatch | 252 | Shared | once | yes | Linux userfaultfd only; 0 on iOS. Version at 532 is a stub |
+| uffd_fd | 254 | Shared | once |  | userfaultfd descriptor; opened 400 |
+| pagemap_fd | 254 | Shared | once |  | Linux only (USE_UFFD_WRITEWATCH) |
+| view_block_start | 257 | Shared | shared, lock | yes | Bump pointer in the current block of file_view structs; |
+| view_block_end | 257 | Shared | shared, lock | yes | End of the block; written 2094 and 4983 |
+| next_free_view | 257 | Shared | shared, lock | yes | Free list of view structs; |
+| force_exec_prot | 259 | Per process | record | yes | The setter loops over every view of every process (6439-6445) |
+| enable_write_exceptions | 260 | Per process | record | yes | The setter loops over every view (6462-6464) |
+| mem_areas | 262 | Shared | shared, lock | yes | Describes the one address space |
+| mem_areas_size | 264 | Shared | shared, lock | yes | Capacity of mem_areas |
+| mem_areas_count | 265 | Shared | shared, lock | yes | Entries of mem_areas |
+| states | 387 | Shared | once |  | Local table of state names in a debug dump |
+| buffer | 1096 | Shared | shared |  | Debug output only; not thread safe |
+| jit_pool | 1508 | Needs change | shared, lock | yes | State bytes carry no owner |
+| jit_pool_count | 1509 | Shared | once | yes | Number of regions, 0 without a pool; |
+| jit_pool_code_regions | 1510 | Shared | once | yes | Number of regions serving generated code; |
+| jit_pool_image_regions | 1512 | Shared | once |  | Number of regions kept for images; |
+| jit_image_slots | 1514 | Needs change | shared, lock |  | Never freed, no owner. See question 1 |
+| jit_image_slot_count | 1515 | Needs change | shared, lock |  | Number of slots; incremented 1987 |
+| jit_image_slot_capacity | 1516 | Shared | shared, lock |  | Allocated slots; grows by 64 (1958-1963) |
+| jit_pool_stats | 1517 | Needs change | shared, lock | yes | One set of counters and one code_limit for the app |
+| session_ranges | 3310 | Shared | once |  | Ranges the session reserved (up to 32); |
+| session_range_count | 3311 | Shared | once |  | Number of ranges |
+| session_address_limit | 3312 | Shared | once |  | Guard at 3361 refuses a second call |
+| session_address_stats | 3313 | Shared | once |  | Counters of the window; written 3382, 3429-3430, 3448-3450; read 3470 |
+| ldt_copy | 5581 | Not built | n/a |  | x86 only (`virtual.c:5572-5693`), not built for ARM64 |
+| ldt_bitmap | 5583 | Not built | n/a |  | x86 only, not built for ARM64 |
+| pagemap_fd | 7313 | Shared | once |  | Open fails on iOS; unlocked lazy init. A different variable from the one at 254 |
+| once | 8292 | Shared | once |  | FIXME flag in prefetch_memory |
+| once | 8394 | Shared | once |  | FIXME flag in NtFlushInstructionCache (other process) |
+| once | 8398 | Shared | once |  | FIXME flag in NtFlushInstructionCache (no clear-cache) |
+| p_thread_get_register_pointer_values | 8407 | Shared | once |  | dlsym result for NtFlushProcessWriteBuffers; |
+| tgrpvs_init_once | 8408 | Shared | once |  | pthread_once of that lookup |
+| membarrier_init_once | 8451 | Shared | once |  | pthread_once for membarrier registration |
+| once | 8481 | Shared | once |  | FIXME flag for the stub NtFlushProcessWriteBuffers |
+
+**file.c**
+
+| Symbol | Line | Class | Re-index | Hot | What and why |
+|---|---|---|---|---|---|
+| ignored_files | 203 | Shared | once | yes | init_files appends and asserts at 276; |
+| ignored_files_count | 204 | Shared | once | yes | Number of entries; incremented 281 |
+| dir_data_cache | 249 | Per process | record | yes | The entry numbers and the freed-entry list come from a per-process table on the server side; |
+| dir_data_cache_size | 250 | Per process | record | yes | Capacity; grown 2553-2561 |
+| show_dot_files | 252 | Shared | once | yes | Same for all processes of one prefix |
+| start_umask | 253 | Shared | once |  | Umask at start; from paneport_umask in paneport mode (2995), else umask() 2998-2999; read 1466 |
+| dir_mutex | 263 | Shared | shared, lock | yes | It guards a host-wide resource (the current folder) |
+| entry | 692 | Shared | shared, lock |  | Android only; guarded by mnt_mutex |
+| buf | 693 | Shared | shared, lock |  | Static line buffer of getmntent_replacement |
+| mnt_mutex | 733 | Shared | shared, lock |  | Lock for getmntent / getfsstat use; |
+| warned | 814 | Shared | once |  | FIXME flag in get_device_mount_point (platforms without support) |
+| fs_cache_mutex | 820 | Shared | shared, lock | yes | Lock of the filesystem case-sensitivity cache |
+| fs_cache | 834 | Shared | shared, lock | yes | Facts about volumes. Not static (extern linkage) |
+| once | 865 | Shared | once |  | Out-of-space warning flag in add_fs_cache |
+| once | 1366 | Shared | once |  | FIXME flag in get_file_attributes xattr |
+| cache_mutex | 2015 | Shared | shared, lock | yes | Lock of the drive identity cache in get_drives_info |
+| cache | 2016 | Shared | shared, lock | yes | Identities of drives a: to z:, refreshed once per second (2023-2050) from config_dir |
+| last_update | 2017 | Shared | shared, lock | yes | Time of last refresh |
+| nb_drives | 2018 | Shared | shared, lock | yes | Count of drives found |
+| windir | 2844 | Shared | once |  | 32-bit builds with old WoW64 only (2985) |
+| sysdir | 2844 | Shared | once |  | Identity of system32; written 2895-2896, read 2939 |
+| showdotfilesW | 3004 | Shared | once |  | Static non-const wide name of the registry value |
+| diskutil | 4270 | Shared | once |  | argv string, non-const only to fit the exec call (Apple) |
+| unmount | 4271 | Shared | once |  | argv string |
+| umount | 4274 | Shared | once |  | argv string (non-Apple) |
+| once | 4437 | Shared | once |  | Error message flag, too many open files |
+| fileio_freelist | 5266 | Shared | shared | yes | Records hold no process data once released |
+| warn | 6694 | Shared | once |  | FIXME flag in NtLockFile |
+| warned | 7096 | Shared | once |  | FIXME flag for device info |
+
+**sync.c**
+
+| Symbol | Line | Class | Re-index | Hot | What and why |
+|---|---|---|---|---|---|
+| keyed_event | 77 | Per process | record | yes | A handle value is only valid in its own process |
+| inproc_device_fd | 78 | Per process | record | yes | Linux ntsync only; always -1 on iOS, where all inproc calls return STATUS_NOT_IMPLEMENTED |
+| timebase | 93 | Shared | once | yes | Mach timebase, filled on first use (95) |
+| inproc_sync_cache | 548 | Per process | record | yes | Indexed by handle value (551-556), and handle values repeat across processes |
+| inproc_sync_cache_initial_block | 549 | Per process | record | yes | First block of that cache, static |
+| clock_id | 2489 | Shared | once | yes | Clock chosen on first NtQuerySystemTime (2491-2502) |
+| has_request | 2554 | Per process | record |  | Comment at 2566 says "this process" |
+| tid_alert_blocks | 3416 | Shared | shared | yes | Server thread ids are unique across processes, so the index does not collide |
+
+**system.c**
+
+| Symbol | Line | Class | Re-index | Hot | What and why |
+|---|---|---|---|---|---|
+| cpu_count | 313 | Shared | once |  | Extern. Same value every time |
+| cpu_name | 315 | Shared | once |  | CPU brand text; written 706-707 |
+| cpu_vendor | 316 | Shared | once |  | CPU vendor text; written 438-440 and 716-727 |
+| cpu_level | 317 | Shared | once |  | CPU family; written 444 and 711 |
+| cpu_revision | 317 | Shared | once |  | CPU revision; written 445 and 712 |
+| cpu_id | 318 | Shared | once |  | CPUID signature; written 443 and 713 |
+| cpu_features_bitmap | 319 | Shared | once |  | Feature bits; used by init_shared_data_cpuinfo 555 and 768 |
+| performance_cores | 320 | Shared | once |  | Built inside the pthread_once at 1659 |
+| performance_cores_capacity | 321 | Shared | once |  | Capacity of that array |
+| logical_proc_info | 322 | Shared | once |  | Logical processor records, built once by init_logical_proc_info 1661-1684 |
+| logical_proc_info_len | 323 | Shared | once |  | Length of those records |
+| logical_proc_info_alloc_len | 323 | Shared | once |  | Allocated length |
+| logical_proc_info_ex | 324 | Shared | once |  | Extended records |
+| logical_proc_info_ex_size | 325 | Shared | once |  | Size of the extended records |
+| logical_proc_info_ex_alloc_size | 325 | Shared | once |  | Allocated size |
+| numa_info | 326 | Shared | once |  | NUMA information; written 1694-1706 |
+| system_cpu_mask | 327 | Shared | once |  | Mask of usable CPUs; read 1644 and 1704 |
+| timezone_mutex | 329 | Shared | shared, lock |  | Does not cover other host threads that call localtime |
+| tsc_from_jiffies | 1632 | Shared | once |  | Per-CPU TSC factor from sysfs |
+| logical_proc_init_once | 1659 | Shared | once |  | pthread_once for the processor tables; |
+| vendor | 2491 | Shared | once |  | Local of create_smbios_data (Linux variant, 2489) |
+| product | 2492 | Shared | once |  | SMBIOS product text pointer |
+| version | 2493 | Shared | once |  | SMBIOS version text pointer |
+| serial | 2494 | Shared | once |  | SMBIOS serial text pointer |
+| smbios_data | 2534 | Shared | once |  | Cached SMBIOS table; set by compare-and-swap 2540-2544 |
+| clockrate_name | 2580 | Shared | once |  | sysctl name vector for the clock rate, read only |
+| idle | 2606 | Shared | shared |  | Used only where the host gives no idle time; |
+| once | 2771 | Shared | once |  | FIXME flag, idle cycle times |
+| cached_tzi | 3113 | Shared | shared, lock |  | Guarded by timezone_mutex |
+| current_year | 3114 | Shared | shared, lock |  | Year the cache is valid for; |
+| current_bias | 3114 | Shared | shared, lock |  | Bias the cache is valid for; |
+| fixme_written | 3408 | Shared | once |  | FIXME flag |
+| clockrate_name | 3527 | Shared | once |  | Second copy in the processor performance code |
+| i | 3556 | Shared | shared |  | Counter that makes fake processor times change |
+| fake_modules | 3585 | Shared | once |  | Non-const array of string constants |
+| fake_modules | 3941 | Shared | once |  | Second such table |
+| current | 4877 | Per process | record |  | A stub. The state is what the app asked for |
+
+**socket.c, registry.c, security.c, serial.c, tape.c, alpc.c**
+
+| Symbol | Line | Class | Re-index | Hot | What and why |
+|---|---|---|---|---|---|
+| once | 2162 | Shared | once |  | FIXME flag (socket.c) |
+| once | 2192 | Shared | once |  | FIXME flag (socket.c) |
+| once | 2379 | Shared | once |  | FIXME flag (socket.c) |
+| once | 2409 | Shared | once |  | FIXME flag (socket.c) |
+
+### A.3 `win32u.so`
+
+Files in `dlls/win32u/` of the Wine fork. Only `main.c` is the PE side; every other file is in `win32u.so`. A family of objects that one macro defines is one row.
+
+**class.c**
+
+| Symbol | Line | Class | Re-index | Hot | What and why |
+|---|---|---|---|---|---|
+| system_info | 38 | Shared | once |  | Basic system info; written once in init_user (324); read for AllocationGranularity (dc.c:103, dib.c:1545, winstation.c:115) |
+| builtin_classes | 65 | Per process | record |  | `if (descr->atom) return` (1084) makes a second process skip registering its classes |
+| winproc_array | 171 | Per process | record | yes | Holds PE addresses of this process's user32 and app code |
+| winproc_used | 172 | Per process | record | yes | Count of used winproc slots; |
+| winproc_lock | 173 | Per process | record |  | Mutex guarding winproc allocation (220-237) |
+| class_list | 175 | Per process | record |  | Window creation and class queries only |
+| user32_module | 177 | Per process | record |  | Overwritten by a second process today |
+| init_once (NtUserInitializeClientPfnArrays) | 342 | Needs change | once |  | Must split into once-per-app and once-per-process steps |
+| init_once (register_builtin_classes) | 1115 | Per process | record |  | Builtin classes must be registered by every process |
+
+**clipboard.c**
+
+| Symbol | Line | Class | Re-index | Hot | What and why |
+|---|---|---|---|---|---|
+| clipboard_mutex | 43 | Per process | record |  | Guards the two format lists (184, 240, 570, 597, 640) |
+| cached_formats | 53 | Per process | record |  | Holds this process's GDI handles |
+| formats_to_free | 54 | Per process | record |  | Formats queued to free after EmptyClipboard (250, 678) |
+
+**cursoricon.c**
+
+| Symbol | Line | Class | Re-index | Hot | What and why |
+|---|---|---|---|---|---|
+| icon_cache | 64 | Per process | record |  | Entries are client objects of this process, keyed by its module |
+| has_set_cursor | 66 | Per process | record | yes | Set to 1 by NtUserSetCursor (126); |
+
+**d3dkmt.c**
+
+| Symbol | Line | Class | Re-index | Hot | What and why |
+|---|---|---|---|---|---|
+| d3dkmt_lock | 184 | Needs change | shared, lock |  | Table becomes per process; |
+| d3dkmt_vidpn_sources | 185 | Needs change | shared, lock |  | Needs a process tag so owners are released when a process ends |
+| objects | 187 | Per process | record |  | Local handles are per process in Windows |
+| objects_end | 187 | Per process | record |  | End of the table; set 209, 227 |
+| objects_next | 187 | Per process | record |  | Next-free hint; set 210, 228, 249 |
+| d3dkmt_vulkan_instance | 598 | Shared | once |  | Built, dormant (Vulkan unavailable) |
+| once | 614 | Shared | once |  | pthread_once guard for the instance (615) |
+
+**dc.c**
+
+| Symbol | Line | Class | Re-index | Hot | What and why |
+|---|---|---|---|---|---|
+| dc_attr_lock | 45 | Per process | record |  | Guards the DC_ATTR pool (92, 137) |
+| dc_attr_buckets | 55 | Per process | record |  | DC create/delete only. Memory is in the shared address space; process teardown must free only its own buckets |
+
+**dce.c**
+
+| Symbol | Line | Class | Re-index | Hot | What and why |
+|---|---|---|---|---|---|
+| dce_list | 48 | Per process | record | yes | Entries own HDCs of this process's GDI table |
+| window_surfaces | 52 | Needs change | shared, lock | yes | Needs an owner tag; a flush from one process's thread touches the other's surfaces |
+| surfaces_lock | 53 | Shared | shared, lock | yes | Guards window_surfaces (745, 762) |
+| dummy_surface | 85 | Shared | shared | yes | Placeholder surface for windows that are never painted; |
+| header | 540 | Shared | once |  | Local static 1x1 BITMAPINFOHEADER for the dummy surface lock |
+| dummy_data | 542 | Shared | shared |  | Writes by several processes are harmless |
+| last_idle | 758 | Shared | shared, lock | yes | Tick of last idle flush; written 764 under lock |
+| locked_hwnd | 2016 | Shared | shared |  | System-wide in Windows (one per desktop) |
+
+**defwnd.c**
+
+| Symbol | Line | Class | Re-index | Hot | What and why |
+|---|---|---|---|---|---|
+| f10_key | 41 | Per process | thread | yes | Per thread in meaning; a shared copy mixes key sequences of two processes |
+| menu_sys_key | 42 | Per process | thread | yes | Same tracking, Alt flag (2619, 2759-2793) |
+| mesh | 1173 | Shared | once |  | Local static triangle index list for the caption gradient; |
+| virtual_rect | 3054 | Shared | shared |  | Runs on whichever thread owns the desktop window |
+
+**driver.c**
+
+| Symbol | Line | Class | Re-index | Hot | What and why |
+|---|---|---|---|---|---|
+| null_user_driver | 44 | Shared | once |  | Function table of the null driver; |
+| driver_load_error | 45 | Shared | shared |  | Error text for failed driver load; |
+| warned | 766 | Shared | shared |  | Warn-once counter in nodrv_CreateWindow (771) |
+| user_driver | 1385 | Shared | once | yes | Loaded by the first process through KeUserModeCallback(NtUserLoadDriver) (990, 1046); |
+
+**font.c**
+
+| Symbol | Line | Class | Re-index | Hot | What and why |
+|---|---|---|---|---|---|
+| wine_fonts_key | 49 | Per process | record |  | NT handle, valid only in the process that opened it |
+| wine_fonts_cache_key | 50 | Per process | record |  | Built, never set without freetype |
+| hkcu_key | 51 | Per process | record |  | Process 2 would use process 1's handle value |
+| font_funcs | 97 | Shared | once | yes | NULL when built without freetype; |
+| font_smoothing | 194 | Shared | once | yes | Smoothing mode from registry, written 4750-4752 in init_font_options; |
+| subpixel_orientation | 195 | Shared | once | yes | Subpixel order, written 4740-4743; |
+| antialias_fakes | 196 | Shared | once | yes | Antialias fake bold/italic flag, written 4729; |
+| font_gamma_ramp | 197 | Shared | once | yes | DC_ATTR clients hold a pointer into win32u.so; |
+| utf8_cp | 202 | Shared | once |  | UTF-8 code page table (3048); |
+| oem_cp | 203 | Per process | record |  | OEM code page from PEB OemCodePageData (3053-3056); |
+| ansi_cp | 204 | Per process | record | yes | Exported to other files (ntuser) |
+| ff_roman_default | 330 | Shared | once |  | Default family name, set 1051 |
+| ff_modern_default | 331 | Shared | once |  | Same, 1052 |
+| ff_swiss_default | 332 | Shared | once |  | Same, 1053 |
+| font_lock | 463 | Shared | shared, lock | yes | Mutex over font lists, trees, cache (1079, 2888, 3455, 3839...) |
+| font_subst_list | 680 | Shared | once |  | Built, empty at run time |
+| family_name_tree | 811 | Shared | shared, lock |  | Built, empty at run time |
+| family_second_name_tree | 812 | Shared | shared, lock |  | By second name (835, 861) |
+| face_full_name_tree | 813 | Shared | shared, lock |  | Faces by full name (1162, 1175, 868) |
+| font_links | 1452 | Shared | once |  | Font link chains (1458-1501) |
+| default_system_link | 1929 | Shared | once |  | Static table of default link names (2994-2996); |
+| font_handles | 2329 | Needs change | shared, lock | yes | One table for all processes; |
+| next_free | 2330 | Needs change | shared, lock |  | Free list head of font_handles (2359, 2381) |
+| next_unused | 2331 | Needs change | shared, lock |  | High-water mark of font_handles (2363) |
+| feature_tag | 2619 | Shared | once |  | Local static array of two GSUB tag strings; |
+| gdi_font_list | 2810 | Shared | shared, lock |  | Sharing fonts between processes is fine; |
+| unused_gdi_font_list | 2811 | Shared | shared, lock |  | Fonts with refcount 0 kept for reuse (2891) |
+| unused_font_count | 2812 | Shared | shared, lock |  | Count for the above (2874, 2892) |
+| cache_num | 2852 | Shared | shared, lock |  | Local static counter of cache entries (2854) |
+| tables | 3525 | Needs change | shared, lock |  | Views are mapped for the calling process; |
+| locale_table | 3548 | Needs change | once |  | View mapping must outlive the first process |
+| lcids_index | 3549 | Needs change | once |  | Pointer into the same view (3581) |
+| header | 3558 | Needs change | once |  | Local static pointer to the mapped NLS file, set with compare-exchange (3577); |
+| associated_charset | 4964 | Shared | once |  | Lazily read registry flag (4966-4974) |
+| quietfixme | 5813 | Shared | shared |  | Local static int to print a FIXME once |
+| wine_font_mutexW | 6737 | Shared | once |  | Never written; the mutex handle is local (6762) |
+
+**freetype.c (all NOT BUILT: SONAME_LIBFREETYPE undefined, guard 73-3911)**
+
+| Symbol | Line | Class | Re-index | Hot | What and why |
+|---|---|---|---|---|---|
+| library | 77 | Not built | once |  | FT_Library, created 1504 |
+| FT_Version | 84 | Not built | once |  | FreeType version triple |
+| FT_SimpleVersion | 85 | Not built | once |  | Packed version number (300) |
+| ft_handle | 88 | Not built | once |  | dlopen handle of libfreetype (1457) |
+| mappings_list | 225 | Not built | shared, lock |  | Cache of mmapped font files (1626, 1638) |
+| default_aa_flags | 227 | Not built | once |  | Default AA flags (1279-1286) |
+| system_lcid | 228 | Not built | once |  | System LCID for face names (3907) |
+| enabled (is_hinting_enabled) | 283 | Not built | once |  | Local static lazy flag |
+| enabled (is_subpixel_rendering_enabled) | 296 | Not built | once |  | Local static lazy flag |
+| fontconfig_enabled | 1144 | Not built | once |  | Fontconfig present flag (1291) |
+| pattern_serif | 1145 | Not built | once |  | Fontconfig pattern |
+| pattern_fixed | 1146 | Not built | once |  | Fontconfig pattern |
+| pattern_sans | 1147 | Not built | once |  | Fontconfig pattern |
+
+**gdiobj.c**
+
+| Symbol | Line | Class | Re-index | Hot | What and why |
+|---|---|---|---|---|---|
+| gdi_shared | 47 | Per process | record | yes | Second process would have no table and a NULL PEB field |
+| next_free | 48 | Per process | record |  | Free list head of the table (726, 771) |
+| next_unused | 49 | Per process | record |  | High-water mark (571, 699, 730) |
+| debug_count | 50 | Shared | shared |  | Trace counter (749, 768) |
+| gdi_lock | 90 | Per process | record | yes | Re-initialising a held lock is a bug if gdi_init ran again |
+
+**imm.c**
+
+| Symbol | Line | Class | Re-index | Hot | What and why |
+|---|---|---|---|---|---|
+| thread_data_list | 63 | Per process | record |  | Per-thread IME data of this process's threads (264); |
+| imm_mutex | 64 | Per process | record |  | Guards lists (263, 347, 383, 482, 565, 678) |
+| ime_updates | 65 | Needs change | shared, lock |  | Keys are global; entries need an owner tag so a dead process's updates are dropped |
+| disable_ime | 66 | Per process | record |  | Process-wide IME disable (345); |
+| ime_update_count | 444 | Shared | shared, lock |  | Local static counter for update ids (483) |
+
+**input.c**
+
+| Symbol | Line | Class | Re-index | Hot | What and why |
+|---|---|---|---|---|---|
+| clipping_cursor | 410 | Shared | shared |  | Only compared with the per-thread flag |
+| enable_mouse_in_pointer | 411 | Per process | record | yes | One-shot -1/0/1 state of EnableMouseInPointer (2749); |
+| last_frame | 412 | Shared | shared | yes | Pointer frame id counter (3007) |
+| grab_pointer | 422 | Needs change | once |  | Comes from the first process's AppDefaults key |
+| grab_fullscreen | 423 | Needs change | once |  | Option "GrabFullscreen" (sysparams.c:6083); |
+| caret | 2375 | Per process | record |  | Caret bitmap (HBITMAP) and blink time (2393) |
+
+**main.c (PE side)**
+
+| Symbol | Line | Class | Re-index | Hot | What and why |
+|---|---|---|---|---|---|
+| __wine_syscall_dispatcher | 33 | Per process | record | yes | PE image data, already one copy per Windows process; |
+| dummy | 2587 | Shared | once |  | Forced import pointer; never changes |
+
+**menu.c**
+
+| Symbol | Line | Class | Re-index | Hot | What and why |
+|---|---|---|---|---|---|
+| top_popup | 154 | Per process | thread |  | Windows allows one tracked menu per desktop |
+| top_popup_hmenu | 155 | Per process | thread |  | Its menu handle (3126, 3195, 4396) |
+| exit_menu | 158 | Per process | thread |  | Flag set by EndMenu (4685) and the loop (4140-4399) |
+| menucharsize | 160 | Per process | record |  | Depends on the process's DC and DPI |
+| od_item_height | 161 | Per process | record |  | Default owner-draw item height (2031) |
+| menu_font | 1913 | Per process | record |  | Cached HFONT, written with compare-exchange (1932) |
+| menu_font_bold | 1913 | Per process | record |  | Cached bold HFONT |
+| arrow_bitmap | 1946 | Per process | record |  | Cached HBITMAP (1949); read 2021, 2247, 2407 |
+| sys_menu_bmp | 2285 | Per process | record |  | Cached HBITMAP of the close button (2288) |
+
+**message.c**
+
+| Symbol | Line | Class | Re-index | Hot | What and why |
+|---|---|---|---|---|---|
+| user_shared_data | 55 / 57 | Shared | once | yes | Never written here. iOS most likely uses the extern (comment at 51-54) |
+| clk_msg | 2609 | Per process | thread | yes | Per input thread in meaning |
+
+**palette.c**
+
+| Symbol | Line | Class | Re-index | Hot | What and why |
+|---|---|---|---|---|---|
+| SystemPaletteUse | 58 | Shared | shared |  | Static/non-static system palette mode (310); |
+| hPrimaryPalette | 60 | Per process | record |  | Primary palette handle (537); |
+| hLastRealizedPalette | 61 | Per process | record |  | Last realised palette handle (484, 563) |
+
+**rawinput.c**
+
+| Symbol | Line | Class | Re-index | Hot | What and why |
+|---|---|---|---|---|---|
+| registered_devices | 64 | Per process | record |  | Server copy is already keyed by process (731) |
+| registered_device_count | 65 | Per process | record |  | Its count |
+| devices | 66 | Per process | record |  | NT handles are per process |
+| rawinput_mutex | 67 | Per process | record |  | Guards both (346, 400, 577, 698, 763) |
+| last_check | 287 | Per process | record |  | Local static tick of last device refresh (293) |
+
+**scroll.c**
+
+| Symbol | Line | Class | Re-index | Hot | What and why |
+|---|---|---|---|---|---|
+| g_tracking_info | 67 | Per process | thread | yes | Scrollbar tracking state (605-744); |
+| scroll_moving_thumb | 70 | Per process | thread | yes | Moving-thumb flag (326, 720-722) |
+| scroll_timer_running | 73 | Per process | thread |  | Scroll repeat timer flag (520-530) |
+| prev_pt | 545 | Per process | thread |  | Local static point of the tracking loop (577-678) |
+| track_thumb_pos | 547 | Per process | thread |  | Local static thumb start (609, 717) |
+| last_click_pos | 549 | Per process | thread |  | Local static click position (607, 734) |
+| last_mouse_pos | 551 | Per process | thread |  | Local static mouse position (608, 742) |
+
+**spy.c**
+
+| Symbol | Line | Class | Re-index | Hot | What and why |
+|---|---|---|---|---|---|
+| spy_exclude | 2012 | Shared | once |  | Read on every message only with the +message trace channel |
+
+**syscall.c**
+
+| Symbol | Line | Class | Re-index | Hot | What and why |
+|---|---|---|---|---|---|
+| zero_bits | 37 | Shared | once |  | Address-bits mask for allocations; |
+| syscalls | 143 | Shared | once |  | Never written after build |
+| arguments | 150 | Shared | once |  | Argument-size table for the same (184) |
+| syscall_names | 157 | Shared | once |  | Debug names (185) |
+| usercall_names | 164 | Shared | once |  | Debug names of user32 callbacks (185) |
+| user_thread_info_key | 171 | Needs change | once | yes | Created inside __wine_unix_lib_init (173); |
+
+**sysparams.c**
+
+| Symbol | Line | Class | Re-index | Hot | What and why |
+|---|---|---|---|---|---|
+| dpi_context | 45 | Per process | record | yes | First process to set it wins for everyone today; |
+| video_key | 47 | Per process | record |  | HKEY of DEVICEMAP\VIDEO (892, 2596) |
+| enum_key | 47 | Per process | record |  | HKEY of Enum (695, 890, 1757, 2594) |
+| control_key | 47 | Per process | record |  | HKEY of Control (891) |
+| config_key | 47 | Per process | record |  | HKEY of Hardware Profiles (6020); |
+| volatile_base_key | 47 | Per process | record |  | HKEY of Temporary System Parameters (6015); |
+| gpus | 163 | Shared | shared, lock |  | GPU list from the display device manager |
+| sources | 164 | Shared | shared, lock |  | Display sources list (2291) |
+| monitors | 165 | Shared | shared, lock | yes | Monitor list; walked 3071, 850 |
+| last_query_display_time | 166 | Shared | shared, lock |  | Registry time of last display refresh (2604, 2663) |
+| monitor_update_serial | 167 | Shared | shared, lock | yes | Serial of the display cache (2488, 2606, 2873, 2896) |
+| display_lock | 168 | Shared | shared, lock | yes | Mutex over display lists and gamma |
+| emulate_modeset | 170 | Needs change | once |  | First process's exe decides |
+| decorated_mode | 171 | Needs change | once | yes | Driver option "Decorated" (6084); |
+| thunk_lock_callback | 172 | Per process | record | yes | A PE address of one user32 |
+| virtual_monitor | 175 | Shared | shared, lock |  | Placeholder monitor used when none exists (850, 2903) |
+| parameter_key_names | 199 | Shared | once |  | Static table of registry key names; |
+| system_dpi | 298 | Shared | once | yes | Written by sysparams_init only |
+| work_area | 299 | Shared | shared |  | Cached SPI_GETWORKAREA (6447, 6470, 6477) |
+| process_layout | 300 | Per process | record |  | Process default layout (7521, 7530) |
+| display_dc | 302 | Per process | record | yes | GDI handle of the first caller |
+| display_dc_lock | 303 | Per process | record | yes | Guards display_dc and hbitmap (3017-3050) |
+| user_mutex | 305 | Needs change | shared, lock | yes | One lock for all processes; |
+| user_lock_thread | 306 | Needs change | shared, lock | yes | Owner thread id (339, 344, 350) |
+| user_lock_rec | 306 | Needs change | shared, lock | yes | Recursion count (339, 344) |
+| default_sizes | 2080 | Shared | once |  | Local static list of default screen sizes; |
+| gamma_ramp_i | 2942 | Shared | shared, lock |  | Integer gamma ramp (2976-3011) |
+| gamma_ramp | 2943 | Shared | shared, lock |  | Float gamma ramp (2986-3011) |
+| gamma_serial | 2944 | Shared | shared, lock |  | Ramp serial (2961, 2991) |
+| old_virtual_rect | 3035 | Per process | record |  | Local static rect of the display bitmap (3042-3047) |
+| hbitmap | 3036 | Per process | record |  | Display-size HBITMAP (3045) |
+| base_keys | 4961 | Per process | record |  | Local static HKEY cache per parameter key (4965-4971) |
+| volatile_keys | 4962 | Per process | record |  | Same for the volatile branch (4972-4978) |
+| cx | 5502 | Needs change | once |  | Measured with the first caller's DC; |
+| cy | 5502 | Needs change | once |  | Dialog base unit height |
+| desk_pattern_path | 5771 | Shared | shared |  | WCHAR buffer of the desktop pattern entry (5773) |
+| desk_wallpaper_path | 5772 | Shared | shared |  | WCHAR buffer of the wallpaper entry (5774, 6102) |
+| user_prefs | 5776 | Shared | shared |  | Backing of the 22 USERPREF entries |
+| spi_loaded | 5817 | Shared | shared |  | Loaded flag per SPI index (6448, 6460, 6475) |
+| system_colors | 5819 | Needs change | shared | yes | Colours are session data; |
+| entry_* UINT, INT, TWIPS (38 objects) | 5699-5751 | Shared | shared | yes | Registry-backed cache; loader uses per-process HKEYs (4959). Idempotent races |
+| entry_* BOOL, YESNO (14 objects) | 5727-5754 | Shared | shared | yes | Boolean parameters, same scheme |
+| entry_* DWORD (14 objects) | 5756-5769 | Shared | shared | yes | DWORD parameters (LOGPIXELS read at 6022) |
+| entry_* PATH (2 objects) | 5773-5774 | Shared | shared |  | String parameters pointing at the two path buffers |
+| entry_* FONT (6 objects) | 5779-5784 | Shared | shared |  | LOGFONT parameters (caption, menu, ...) |
+| entry_USERPREFERENCESMASK + USERPREF (1 + 22 objects) | 5777, 5786-5807 | Shared | shared |  | Bitmask entry plus 22 entries with no storage of their own |
+| brush_55aa | 7387 | Per process | record |  | Local static HBRUSH of the 55AA pattern, made a system object (7391-7399) |
+| exiting_thread_id | 7555 | Needs change | thread | yes | One slot for the whole host: two exiting threads overwrite each other |
+
+**vulkan.c (built, dormant: no SONAME_LIBVULKAN, init fails at 3136)**
+
+| Symbol | Line | Class | Re-index | Hot | What and why |
+|---|---|---|---|---|---|
+| p_vkGetDeviceProcAddr | 37 | Shared | once |  | Host Vulkan entry (3141) |
+| p_vkGetInstanceProcAddr | 38 | Shared | once |  | Host Vulkan entry (3150) |
+| p_vkCreateInstance | 39 | Shared | once |  | Host Vulkan entry (3157) |
+| p_vkEnumerateInstanceExtensionProperties | 40 | Shared | once |  | Host Vulkan entry (3166) |
+| vulkan_handle | 42 | Shared | once |  | dlopen handle (3133) |
+| vulkan_funcs | 43, 2980 | Shared | once |  | Table handed to the Vulkan consumers (3154-3191) |
+| driver_funcs | 47 | Shared | once |  | Driver table from pVulkanInit (3077-3084, 3153) |
+| once | 204 | Shared | shared |  | Local static to log once (208) |
+| frames | 2081 | Shared | shared |  | Local static frame counter, only with the fps trace channel |
+| frames_total | 2081 | Shared | shared |  | Same, total |
+| prev_time | 2082 | Shared | shared |  | Same, last report |
+| start_time | 2082 | Shared | shared |  | Same, start |
+| init_once (vulkan_driver_init) | 3089 | Shared | once |  | pthread_once guard (3090) |
+| init_once (__wine_get_vulkan_driver) | 3205 | Shared | once |  | pthread_once guard (3213) |
+
+**opengl.c (compiled; EGL items NOT BUILT; all used only after __wine_get_opengl_driver)**
+
+| Symbol | Line | Class | Re-index | Hot | What and why |
+|---|---|---|---|---|---|
+| driver_funcs | 79 | Shared | once |  | Active OpenGL driver table; |
+| devices_egl | 80 | Shared | once |  | Built, empty without EGL |
+| display_egl | 81 | Shared | once |  | Built, zeroed without EGL |
+| display_funcs | 82 | Shared | once |  | GL function table for opengl32 (3453-3560) |
+| root_context_lock | 84 | Shared | shared, lock |  | Guards root contexts (291-294) |
+| root_core | 85 | Shared | shared, lock |  | Internal root context (286-287) |
+| root_noerror | 85 | Shared | shared, lock |  | Internal root context |
+| root_compat | 85 | Shared | shared, lock |  | Internal root context (973) |
+| enabled_extensions | 87 | Shared | once |  | Extension mask (206-216) |
+| pixel_formats | 88 | Shared | once |  | Pixel format list (3469-3470) |
+| formats_count | 89 | Shared | once |  | Count of pixel formats (3468) |
+| onscreen_count | 89 | Shared | once |  | Count of on-screen formats |
+| vertex_shader_compat | 528 | Shared | once |  | Local static GLSL string pointer, never written |
+| vertex_shader | 542 | Shared | once |  | Same |
+| fragment_shader_compat | 556 | Shared | once |  | Same |
+| fragment_shader | 579 | Shared | once |  | Same |
+| libegl_extensions | 1208 | Not built | once |  | EGL extension mask (1655) |
+| extension_names | 1618 | Not built | once |  | Extension name list |
+| procs (egl_init) | 1629 | Not built | once |  | Local static EGL function table |
+| procs (display_funcs_init) | 3454 | Shared | once |  | Local static GL function table (3472-3476) |
+| init_once | 3575 | Shared | once |  | pthread_once guard (3584) |
+
+**window.c**
+
+| Symbol | Line | Class | Re-index | Hot | What and why |
+|---|---|---|---|---|---|
+| client_objects | 43 | Needs change | shared, lock | yes | Slots are checked against entry.pid (224, 245), so it works today; |
+| startup_info_flags | 58 | Per process | record |  | Copy of STARTUPINFO dwFlags of the first process (78); |
+| startup_show_window | 59 | Per process | record |  | Copy of wShowWindow (77); |
+| surfaces_lock | 295 | Per process | table |  | Guards both client surface lists (326-538) |
+| client_surfaces | 296 | Per process | table | yes | Keyed by hwnd today; cleanup from other threads needs a per-process lookup |
+| unused_surfaces | 297 | Per process | table |  | Owning cache of unused client surfaces (501, 514) |
+
+**winstation.c**
+
+| Symbol | Line | Class | Re-index | Hot | What and why |
+|---|---|---|---|---|---|
+| session_lock | 73 | Shared | shared, lock | yes | Guards session_blocks (154-172) |
+| session_blocks | 74 | Needs change | shared, lock | yes | Views mapped with NtMapViewOfSection(GetCurrentProcess()) (130); |
+| shared_session | 75 | Needs change | once | yes | Same view-ownership concern |
+
+**ntgdi_private.h, ntuser_private.h, win32u_private.h (no variables)**
+
+| Symbol | Line | Class | Re-index | Hot | What and why |
+|---|---|---|---|---|---|
+| ttc_sfnt_v1, tt_name_v0 | ntgdi_private.h 353-354 | n/a | n/a |  | False positives. The other header hits (null_driver, dib_driver, path_driver, font_driver at 228-231) are extern const tables |
+| extern declarations | ntuser_private.h 177; win32u_private.h 47, 95-96, 162-165, 271, 346, 370, 373, 375, 388 | n/a | n/a |  | Counted at their definitions above |
+
+### A.4 The drivers, winsock, the server's client side, FEX and DXMT
+
+Paths of the Wine fork (`dlls/`, `server/`), of the FEX fork (`Source/`, `FEXCore/`) and of the DXMT fork (`src/`). FEX's rows are state of its PE module, so `module copy` means one copy for each process by construction.
+
+**dlls/wineios.drv/cursor.c**
+
+| Symbol | Line | Class | Re-index | Hot | What and why |
+|---|---|---|---|---|---|
+| cursors | 54 | Shared | shared, lock |  | HCURSOR is server-wide, so no clash; |
+| position_serial | 58 | Shared | shared | yes | atomic ticket for cursor moves; |
+| applied_serial | 59 | Shared | shared, lock | yes | last ticket applied; written in move_cursor 308-316 under iosdrv_mutex |
+
+**dlls/wineios.drv/cursor_ios.m**
+
+| Symbol | Line | Class | Re-index | Hot | What and why |
+|---|---|---|---|---|---|
+| cursor_layer, parent | 47-48 | Shared | shared, lock |  | the pointer's CALayer and the host's layer it hangs on; |
+| image, hot_x, hot_y, image_width, image_height | 49-51 | Needs change | table |  | last SetCursor from any process wins, also a background one; |
+| pos_x, pos_y, mode_width, mode_height, revealed, shown, shown_size | 52-56 | Shared | shared, lock | yes | server holds one cursor per desktop (cursor.c:341 NtUserGetCursorPos) |
+
+**dlls/wineios.drv/display.c**
+
+| Symbol | Line | Class | Re-index | Hot | What and why |
+|---|---|---|---|---|---|
+| bridge | 40 | Shared | once |  | host bridge table; set once in iosdrv_init_display 137 |
+| display | 43 | Shared | shared, lock |  | host's display values (size, layer, attached, serial); |
+| display_changed | 44 | Shared | shared, lock |  | any thread of any process takes it (event.c:238); |
+| current_ratio, current_frequency | 45-46 | Needs change | shared, lock |  | one process's mode change outlives it; |
+| mode_pixels | 50 | Shared | shared | yes | read for absolute mouse (input.c:208) and cursor scaling |
+
+**dlls/wineios.drv/event.c**
+
+| Symbol | Line | Class | Re-index | Hot | What and why |
+|---|---|---|---|---|---|
+| threads | 57 | Needs change | table | yes | holds threads of all processes; |
+| threads_mutex, threads_set | 58-59 | Shared | shared, lock | yes | own lock, not iosdrv_mutex |
+| thread_data_key | 60 | Per process | thread | yes | TSD is per Unix thread, so per process by construction |
+| thread_data_once | 61 | Shared | once |  | once flag that makes the key |
+| repeat_set | 113 (local static) | Shared | once |  | the server keeps repeat per desktop (sysparams.c:7586-7592), so once is enough |
+
+**dlls/wineios.drv/input.c**
+
+| Symbol | Line | Class | Re-index | Hot | What and why |
+|---|---|---|---|---|---|
+| bridge | 44 | Shared | once |  | host bridge table; set in iosdrv_init_input 349-370 |
+| input_mutex | 45 | Shared | shared, lock | yes | one drainer at a time (trylock in iosdrv_process_input 321-339) |
+| drain_wanted | 46 | Shared | shared | yes | atomic note that a thread wants the queue looked at |
+| keys_down, buttons_down | 49-50 | Shared | shared, lock | yes | releases go to the foreground process; |
+
+**dlls/wineios.drv/iosdrv_main.c**
+
+| Symbol | Line | Class | Re-index | Hot | What and why |
+|---|---|---|---|---|---|
+| iosdrv_mutex | 31 | Shared | shared, lock | yes | held by present; every process's surface flush waits on it |
+| lock_set | 33 | Shared | shared, lock | yes | signal mask of the holder |
+
+**dlls/wineios.drv/layer_ios.m**
+
+| Symbol | Line | Class | Re-index | Hot | What and why |
+|---|---|---|---|---|---|
+| layer | 49 | Shared | shared, lock | yes | the host's CAMetalLayer; set in iosdrv_layer_set 61-81 on the host main thread |
+| queue, last_present, last_width, last_height | 50-52 | Shared | shared, lock | yes | the compositor's Metal queue and last command buffer; |
+| state | 53 | Shared | shared, lock | yes | two processes' views with other sizes make each next_drawable reset the layer |
+
+**dlls/wineios.drv/metal_ios.m**
+
+| Symbol | Line | Class | Re-index | Hot | What and why |
+|---|---|---|---|---|---|
+| views | 76 | Needs change | table | yes | no process id; owner is "newest visible", not foreground; a killed process never calls release_view, so its view stays and can keep the layer or block compose (iosdrv_view_has_layer 96-99) |
+| pending_presents, generation | 81 | Shared | shared, lock | yes | a thread killed between next_drawable and present_drawable stalls the next layer change by up to 2 s |
+| presents_done | 82 | Shared | shared, lock | yes | condition variable for the wait |
+
+**dlls/wineios.drv/window.c**
+
+| Symbol | Line | Class | Re-index | Hot | What and why |
+|---|---|---|---|---|---|
+| windows | 54 | Needs change | table | yes | no process id; when the server destroys a killed process's windows the driver's DestroyWindow does not run, so ghost windows stay in the list and keep being composed |
+| screen, screen_size | 55-56 | Shared | shared, lock | yes | the composed monitor image; |
+
+**dlls/winecoreaudio.drv (iOS build; coremidi.c and output_capture.c are compiled out on iOS: coremidi.c:34-1639, output_capture.c:42-226 are inside `#if !TARGET_OS_IPHONE`)**
+
+| Symbol | Line | Class | Re-index | Hot | What and why |
+|---|---|---|---|---|---|
+| zero_bits (coreaudio.c) | 126 | Shared | shared |  | constant 0 given to NtAllocateVirtualMemory |
+| struct coreaudio_stream objects (coreaudio.c) | 92-124 | Per process | table | yes | no owner id; a process that ends without releasing leaves stream, unit and buffer (audio.md:90) |
+| struct output objects (output.h) | 58-69 | Per process | table | yes | `id` "counts the outputs of the process" is really per host; |
+| outputs, output_count (output.c) | 48-49 | Needs change | table |  | add owner id; reap a dead process's outputs (stop_device + free) |
+| output_mutex (output.c) | 45 | Shared | shared, lock |  | list lock; also taken by audio_handler 119-130 on the host main thread |
+| bridge_once, bridge (output.c) | 46-47 | Shared | once |  | the host keeps one audio handler; |
+| next_check (output.c) | 191 (local static) | Shared | shared | yes | rate-limited by a CAS, cheap |
+| file_mutex, capture_file (output_capture.c) | 78-79 | Shared | shared, lock |  | macOS only, not built on iOS; |
+| midi_client ... notify_write (coremidi.c) | 128-141, 220, 852, 876 | Not built | shared, lock |  | CoreMIDI state |
+
+**dlls/ws2_32/unixlib.c**
+
+| Symbol | Line | Class | Re-index | Hot | What and why |
+|---|---|---|---|---|---|
+| host_mutex | 108 | Shared | shared, lock |  | one lock across processes is fine |
+| hash_init_once, byte_hash | 173-174 | Shared | once |  | same permutation for all processes, harmless |
+
+**server/paneport.c**
+
+| Symbol | Line | Class | Re-index | Hot | What and why |
+|---|---|---|---|---|---|
+| paneport_mode | 58 | Shared | once |  | mode flag; set in __wine_paneport_server_init 263 |
+| server_args | 110 | Shared | once |  | process_ended is called per process (process.c:970) |
+| server_stage | 111 | Shared | shared |  | init/run/done state machine |
+| server_control | 112 | Shared | shared |  | server side of the control pipe |
+| listening | 113 | Shared | shared |  | see master_socket_timeout |
+| registry_saved | 114 | Shared | once |  | registry flushed at end |
+| control_mutex, control_state, control_write_fd | 117-119 | Shared | shared, lock |  | terminate takes one process id (357-366): per process kill already exists |
+| master_socket_timeout (server/main.c:47, set paneport.c:265 to 0) | 265 | Needs change | shared |  | a launcher that ends before the next process connects ends the whole session; |
+
+**Source/Windows/ARM64EC/Module.cpp**
+
+| Symbol | Line | Class | Re-index | Hot | What and why |
+|---|---|---|---|---|---|
+| X64ReturnInstr | 81, made 709-712 | Per process | module copy | yes | VirtualAlloc, bookkeeping only in pool mode |
+| NtDllBase, NtDllRedirectionLUT, NtDllRedirectionLUTSize | 82, 85-86; filled 186-202 | Per process | module copy | yes | ntdll.dll is also mapped per process |
+| WineSyscallDispatcher, Wine*SyscallId | 89-93; set 321-351 | Per process | module copy |  | pointer to the Unix dispatcher and four syscall numbers, read from this process's ntdll.dll |
+| AppConfigName | 99; set 653 | Per process | module copy |  | exe base name for config layers |
+| CTX, SignalDelegator, SyscallHandler, StatAllocHandler, InvalidationTracker, CPUFeatures, OvercommitTracker, ImageTracker | 146-153; made 645-715 | Per process | module copy | yes | one JIT context per pseudo-process |
+| SharedUserDataAddress | 156; set 688-696 | Per process | module copy |  | the page is one for all (virtual.c:5880) and read only; |
+| ThreadCreationMutex, Threads | 158-160 | Per process | module copy |  | thread table of this process; |
+| Exception::HandlerConfig, KiUserExceptionDispatcher | 367-368; set 698, 714-715 | Per process | module copy |  | exception glue of this process |
+| ThreadCPUArea (CHPE_V2_CPU_AREA_INFO) | 105-139, 168-170 | Per process | thread | yes | made in ThreadInit 1034-1103, freed in ThreadTerm 1105-1160 |
+| HostTEB | CoreState.h:437; set Module.cpp:1067; read Dispatcher.cpp:157-159, 266, 276 | Per process | thread | yes | reaches PEB->EcCodeBitMap |
+| Emulator stack, CallRetStack | 1039-1043; CallRetStack.h:25-39 | Per process | thread | yes | memory of this pseudo-process |
+| ProcessInit / ProcessTerm | 645-731 / 733 | Per process | module copy |  | nothing returns code buffers or memory at process end (see Shared rows below) |
+
+**Source/Windows/ARM64EC/Module.S**
+
+| Symbol | Line | Class | Re-index | Hot | What and why |
+|---|---|---|---|---|---|
+| LOAD_TEB | 5-9 | Per process | thread | yes | TSD slot is per Unix thread |
+| EC bitmap check in DispatchJump/RetToEntryThunk | 27-35 | Shared | record | yes | one bitmap for the one address space (virtual.c:3553-3566); |
+| CPU area loads | 46-77 | Per process | thread | yes | TEB+0x1788 for context and stacks |
+
+**Source/Windows/Common (Allocator, CPUFeatures, EnvironmentVariablesHandling, FEXUnixLib, ImageTracker, InvalidationTracker, SharedUserData, Threads, Logging, OvercommitTracker, JITGuardPage, CallRetStack, SHMStats, CRT)**
+
+| Symbol | Line | Class | Re-index | Hot | What and why |
+|---|---|---|---|---|---|
+| WineJITWriteProtect, WineJITGetWriteAddress (Allocator.cpp) | 18, 26; set 49-61 | Per process | module copy | yes | with a pool `__wine_jit_write_protect` answers NOT_SUPPORTED, so no per-thread switch (runtime-ios.md:101) |
+| JITCodeLimit (FEXCore/Source/Utils/Allocator.cpp) | 337; set Allocator.cpp (Common):60 | Per process | module copy |  | The limit that ntdll reports, read once at the process's start; section 9.2 makes it the process's budget |
+| JITAllocations table | FEXCore Allocator.cpp:348-354, 368-426 | Per process | module copy | yes | dies with "More than 256 executable allocations" (389); |
+| EnvLoader / CRT env snapshot (CRT/Misc.cpp) | 14-15, 19-48, 58-74 | Per process | record |  | this is how FEX_* variables and LOCALAPPDATA reach FEX; |
+| SetupEnvironmentVariableValues (EnvironmentVariablesHandling.cpp) | 8-31 | Per process | module copy |  | the export is absent from the fork's ntdll.spec, so `Sym` is null and nothing runs; |
+| FEXUnixLib state (FEXUnixLib.cpp) | 23-35 | Per process | module copy |  | stays empty, UnixLib is not built |
+| CPUFeatures registry read (CPUFeatures.cpp) | 15-22, 45-76 | Shared | shared |  | read only; ERROR_AND_DIE if key 0 is missing (62) |
+| Logging (Logging.cpp) | 13-14, 42-55 | Per process | module copy |  | lines carry the thread id only (17), no process id; |
+| ImageTracker (ImageTracker.cpp) | 120-274 | Per process | module copy |  | image map, volatile metadata; |
+| InvalidationTracker (InvalidationTracker.cpp) | 33-372; Module.cpp:621-623 | Per process | module copy | yes | uses NtCurrentProcess() everywhere |
+| OvercommitTracker.h | 13-52 | Per process | module copy |  | reserved ranges committed on fault |
+| JITGuardPage.h | 6-25 | Per process | module copy | yes | guard page is set as bookkeeping only in pool mode (runtime-ios.md:99) |
+| Threads.cpp | 12-119 | Per process | module copy |  | FEXCore threads are made with NtCreateThreadEx(GetCurrentProcess()), so they are Windows threads of this process |
+| SHMStats.cpp | 15-43 | Per process | module copy |  | off (needs UnixLib and ProfileStats, Module.cpp:721) |
+| SharedUserData.cpp | 18+ | Per process | module copy |  | the page is the host's single page |
+
+**FEXCore**
+
+| Symbol | Line | Class | Re-index | Hot | What and why |
+|---|---|---|---|---|---|
+| LiveCodeBuffers, LiveCodeBufferBytes (SharedCodeBufferManager.cpp) | 27-28 | Per process | module copy |  | counts only this process, though the message talks about "the host's limit" (71-73) |
+| Sizing constants and MaxCodeSize() (SharedCodeBufferManager.cpp) | 20-24, 34, 39, 46-58 | Per process | module copy |  | Sizes FEX's buffers from the limit that ntdll reports; with the budget of section 9.2 that limit is the process's own, so FEX needs no change |
+| CodeBuffer::CodeBuffer (SharedCodeBufferManager.cpp) | 60-99 | Per process | module copy |  | Takes a buffer from the pool; a refusal past the process's budget (section 9.2) is retried for 2 seconds, as a full pool's is today |
+| CodeBuffer::AtomicAllocateBuffer, CodeBufferOffset (SharedCodeBufferManager.h) | 41-67, 100 | Per process | module copy | yes | lock-free bump allocator in the buffer |
+| SharedCodeBufferManager::Latest (SharedCodeBufferManager.h) | 132 | Per process | module copy | yes | the active buffer of this context; |
+| Dispatcher code (Dispatcher.cpp) | 38-54 | Per process | module copy |  | 64 KiB of the pool for each process, which the reaper returns with the process's views (section 5.4) |
+| GuestToHostMap per CodeBuffer; L1/L2 pages (LookupCache.h, LookupCache.cpp) | 95 (buffer); LookupCache.cpp:41 | Per process | module copy | yes | block lookup tables; data memory by VirtualAlloc, not pool |
+| ContextImpl, CodeInvalidationMutex (Core.cpp) | 355-480, 870-1175 | Per process | module copy | yes | no static state in Core.cpp; |
+| FEXCore::Config statics (Config.cpp) | 62, 131, 133 | Per process | module copy |  | Paths, ConfigLayers, Meta |
+| rpmalloc config (AllocatorHooks.cpp) | 54, 179-198 | Per process | module copy |  | rpmalloc runs inside the module (CRT.cpp:43), on VirtualAlloc memory |
+| Disk caches, only if enabled | DiskCache.cpp:405-462; CodeCache.cpp (header 303, 665); ImageTracker.cpp:158-164, 225, 238-259 | Needs change | shared, lock |  | all default off (Config.json.in:31-34 EnableCodeCachingWIP false, 171-173 DiskCache false) |
+
+**src/winemetal/unix/winemetal_unix.c**
+
+| Symbol | Line | Class | Re-index | Hot | What and why |
+|---|---|---|---|---|---|
+| execute_on_main | 46-53 | Shared | shared |  | stateless; not used on the iOS path with wineios.drv |
+| iosdrv_metal() `cached`, `looked_up` | iosdrv_metal.h:44-45 (function 42-54) | Shared | once | yes | read-mostly; two copies (winemetal_unix.c, winemetal_ios.c) |
+| Metal objects behind handles (devices from _MTLCopyAllDevices 82-86, queues 119-123, shared events 161-165, textures, pipelines, libraries, scalers) | 82-3000 | Per process | table | yes | the system device is one per app; |
+| MTLCommandBuffer presentDrawable | 1332-1353 | Shared | shared | yes | goes through iosdrv_mutex-guarded completion handler |
+| _MetalLayer_nextDrawable | 1644-1652 | Shared | shared | yes | owner policy is in wineios (Part 1) |
+| _MetalLayer_setProps, colorspace | 1669-1693, 2362-2376 | Shared | shared |  | view properties go to the driver; |
+| temp_handler, SIGNALS, signal swap in _MTLDevice_newTemporalScaler | 1417-1455, 1480-1494 | Shared | shared |  | Swaps every signal action around a MetalFX scaler's creation, but only on macOS before 16: its test, `@available(macOS 16, *)`, is true on iOS, so it never runs there (section 6) |
+| g_display_settings[2] | 2512 | Shared | shared |  | HDR display settings; only macOS functions use it (2566-2636); iOS stubs in winemetal_ios.c:108-128 |
+| _SharedEventListener objects (shared_event_listener_t) | 2654-2724 (inside `#ifndef DXMT_NATIVE`) | Per process | table |  | the run loop thread is a thread of the creating process; |
+| __wine_unix_call_funcs, __wine_unix_call_wow64_funcs | 3312, 3463 | Shared | shared |  | const tables |
+
+**src/winemetal/unix/winemetal_ios.c and winemetal_ios.h**
+
+| Symbol | Line | Class | Re-index | Hot | What and why |
+|---|---|---|---|---|---|
+| _CreateMetalViewFromHWND, _ReleaseMetalView | 49-67 | Per process | table |  | the view handle is the driver's `struct view*`; |
+| PRIMARY_DISPLAY and the display functions | 21, 70-128 | Shared | shared |  | the file header says "nothing is shared with other processes" (6-8): true for Metal sharing, stale for M8.1 |
+| _MTLDevice_newSharedTexture, _WMTBootstrapRegister/LookUp, _MTLSharedEvent_createMachPort, _MTLDevice_newSharedEventWithMachPort | 132-163 | Needs change | shared |  | two pseudo-processes cannot share a D3D11 shared resource; |
+| winemetal_ios.h | 13-30 | Shared | shared |  | declarations only |
+
+**src/winemetal/unix/cache.c**
+
+| Symbol | Line | Class | Re-index | Hot | What and why |
+|---|---|---|---|---|---|
+| CacheReader objects | 6-92, 185-202 | Per process | table |  | the PE side creates them; |
+| CacheWriter objects | 94-182, 204-222 | Per process | table |  | leaked connection and WAL at kill |
+| shader cache database file | path from the PE side (env `DXMT_SHADER_CACHE_PATH`, set by the host, graphics-dxmt.md:71): `shaders_<Metal version>.db` | Shared | shared, lock |  | flock plus WAL make two writers safe; |
+| resolve_cache_dir | 22-40 | Shared | shared |  | relative path to the app's user cache dir by confstr; |
+| _WMTSetMetalShaderCachePath | 226-236 (macro `DXMT_NO_PRIVATE_API` not set by the iOS meson) | Needs change | shared |  | graphics-dxmt.md:71 says DXMT does not place Metal's cache, so probably never called; |

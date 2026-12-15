@@ -11,8 +11,8 @@ Back to the [development plan](../development-plan.md).
 | Stage | Title | Level | Status | Branch or PR | Last session |
 |---|---|---|---|---|---|
 | L8 | Dock alpha | Large | Planned | | |
-| M8.1 | Multiple pseudo-processes | Medium | Planned | | |
-| S8.1.1 | State inventory and design | Small | Planned | | |
+| M8.1 | Multiple pseudo-processes | Medium | In progress | `docs/m8-1-pseudo-processes` | 2026-12-15 |
+| S8.1.1 | State inventory and design | Small | Done | `docs/m8-1-pseudo-processes` | 2026-12-15 |
 | S8.1.2 | PEB and TEB re-indexing | Small | Planned | | |
 | S8.1.3 | POSIX state emulation | Small | Planned | | |
 | S8.1.4 | CreateProcess path | Small | Planned | | |
@@ -150,7 +150,11 @@ _No sessions yet._
 
 **Session log.**
 
-_No sessions yet._
+- **2026-12-15 (UTC), branch `docs/m8-1-pseudo-processes`, based on `main`: S8.1.1, the design.**
+  - **Decisions.** None of recelilious's yet: the document asks six questions (`docs/design/pseudo-processes.md` section 13). Its own choices: one record for each pseudo-process, which a guest thread finds through its thread data and a copy in its TEB, with no cost on the system call path; one views tree with an owner on each view and a reaper at a process's end; a budget of generated code for each process, in four classes, with no change to FEX; first come, first served for the fixed base of `0x140000000`.
+  - **Done.** `docs/design/pseudo-processes.md`, with an inventory of 604 rows of the seven Unix libraries and FEX's module (appendix A); its row in the design index; the status rows of M8.1 and S8.1.1.
+  - **Verification.** Four readers (Sonnet 5.5) made the inventory through `gh api` at the pinned revisions, in memory; a script checked every row's symbol at its line, and every line that the document cites was checked in the source. A Fable 5.2 analysis answered how per-process state is found on the hot paths; its source claims were checked the same way. The personal-data scan, the check for non-ASCII text and the check of relative links passed locally.
+  - **Left.** The code of S8.1.2 to S8.1.6 waits for layout D2's run on the phone. S8.1.7's programs and the check of the Unix libraries' state could start before (question Q6).
 
 ## M8.2 Dock host
 

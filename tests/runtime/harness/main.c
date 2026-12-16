@@ -752,8 +752,11 @@ static int run_single(const options_t *options, const char *name, const pp_case_
     }
     // A case with an image runs with Metal's API validation, which ends the child at an error. It
     // reads its variable when Metal loads, so the child gets it at its start. The harness has one
-    // thread and runs one case.
-    if (test->has_image &&
+    // thread and runs one case. Temporary, S6.0.1 experiment only: the variable
+    // PANEPORT_EXPERIMENT_NO_METAL_VALIDATION skips it.
+    // NOLINTNEXTLINE(concurrency-mt-unsafe)
+    const char *no_validation = getenv("PANEPORT_EXPERIMENT_NO_METAL_VALIDATION");
+    if (test->has_image && no_validation == NULL &&
         setenv("MTL_DEBUG_LAYER", "1", 1) != 0) { // NOLINT(concurrency-mt-unsafe)
         (void)printf("ERROR %s: cannot turn Metal's API validation on\n", name);
         remove_shader_cache(&single);

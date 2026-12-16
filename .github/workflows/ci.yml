@@ -579,6 +579,22 @@ jobs:
             cp -R build/runtime/logs build/runtime-logs/cases
           fi
 
+      # Temporary, S6.0.1 validation experiment, never merged: the case that shows the vertex shift,
+      # run a second time with Metal validation off. The first run is the one of the step above,
+      # with MTL_DEBUG_LAYER=1. Correct: corner 204 102 51, centre 102 51 153. The shift: corner
+      # 102 51 51, centre 204 102 153.
+      - name: Run smoke_ps_fetch_two_draws_alpha without Metal validation (temporary)
+        id: no-validation
+        if: ${{ !cancelled() && steps.cases.outcome != 'skipped' }}
+        run: |
+          echo "experiment run: smoke_ps_fetch_two_draws_alpha, Metal validation OFF (PANEPORT_EXPERIMENT_NO_METAL_VALIDATION set)"
+          export PANEPORT_EXPERIMENT_NO_METAL_VALIDATION=1
+          status=0
+          eng/mac/run-harness.sh --mode single --no-build --template build/prefix-template smoke_ps_fetch_two_draws_alpha || status=$?
+          mkdir -p build/runtime-logs
+          cp -R build/runtime/logs build/runtime-logs/no-validation || true
+          echo "experiment run: Metal validation OFF ended with status $status"
+
       # S4.4.3: every case passes in pool mode too, in which the harness's child requests the JIT
       # code pool from the host's simulated broker and the Wine fork serves the translator's code
       # from it. The pool's execute view is not writable and nothing else is executable, so a
@@ -850,7 +866,8 @@ jobs:
   # cancels its own earlier run. Every push to main is built: each gets a group of its own
   # commit, because a group keeps one pending run and a newer run would cancel it.
   ios:
-    if: github.event_name == 'pull_request' || (github.event_name == 'push' && github.ref == 'refs/heads/main')
+    # Skipped on the temporary branch of the S6.0.1 validation experiment, which is never merged.
+    if: false
     # The app embeds the PE modules and FEX's module that the runtime job built and tested, from
     # the caches that it saved (S4.4.1), so this job waits for it. A run in which the runtime job
     # does not run, or fails, skips this one too.
@@ -1634,3 +1651,34 @@ jobs:
         if: ${{ !cancelled() && steps.simulator-app.outcome == 'success' }}
         timeout-minutes: 30
         run: eng/mac/walk-pages.sh tests/device/bin/Release/net10.0-ios/iossimulator-arm64/Paneport.DeviceTest.app
+
+  # Temporary, never merged: a native Metal probe of whether this runner's device loses fragments
+  # of a draw whose pixel shader reads a buffer through an address table (S6.0.1 experiment). It
+  # probes Metal 3.1 shaders and bad GPU addresses as well.
+  fragment-probe:
+    if: github.event_name == 'pull_request'
+    runs-on: xcode-27
+    timeout-minutes: 15
+    steps:
+      - name: Check out
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Build and run the fragment probe (temporary)
+        run: |
+          xcrun clang -fobjc-arc -Wall -framework Foundation -framework Metal -o "$RUNNER_TEMP/fragment_probe" tests/runtime/experiment/fragment_probe.m
+          echo "probe run: safe variants, without API validation"
+          "$RUNNER_TEMP/fragment_probe" || echo "probe exited with $?"
+          echo "probe run: safe variants, with MTL_DEBUG_LAYER=1"
+          MTL_DEBUG_LAYER=1 "$RUNNER_TEMP/fragment_probe" || echo "probe exited with $?"
+          for variant in fragment-null-address fragment-low-address vertex-null-address \
+            layout-nocopy-offset64-0 late-nocopy-offset64-0 small-nocopy-offset64-0 \
+            two-draws-nocopy-offset64-0 layout-nocopy-offset64-4096 late-nocopy-offset64-4096 \
+            small-nocopy-offset64-4096 two-draws-nocopy-offset64-4096 \
+            ring-exact-off64 ring-exact-off128 ring-pipeline-first-off64 \
+            ring-pipeline-first-off128 ring-two-draws-off64 ring-two-draws-off128; do
+            echo "probe run: $variant, Metal validation OFF, in its own process"
+            perl -e 'alarm shift; exec @ARGV' 30 "$RUNNER_TEMP/fragment_probe" "$variant" || echo "probe exited with $?"
+            echo "probe run: $variant, Metal validation ON (MTL_DEBUG_LAYER=1), in its own process"
+            MTL_DEBUG_LAYER=1 perl -e 'alarm shift; exec @ARGV' 30 "$RUNNER_TEMP/fragment_probe" "$variant" || echo "probe exited with $?"
+          done

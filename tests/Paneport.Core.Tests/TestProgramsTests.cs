@@ -52,11 +52,12 @@ public sealed class TestProgramsTests : IDisposable
                 "tone.exe --seconds 30",
                 "smoke.exe",
                 "smoke.exe --seconds 600",
+                "smoke.exe --pixel-constants --seconds 20",
                 "extra.exe",
             ],
             programs.Programs.Select(program => program.Name));
         Assert.Equal(
-            ["window.exe", "d3d11_triangle.exe", "d3d11_triangle.exe --seconds 60", "d3d11_triangle.exe --seconds 720", "smoke.exe", "smoke.exe --seconds 600"],
+            ["window.exe", "d3d11_triangle.exe", "d3d11_triangle.exe --seconds 60", "d3d11_triangle.exe --seconds 720", "smoke.exe", "smoke.exe --seconds 600", "smoke.exe --pixel-constants --seconds 20"],
             programs.Programs.Where(program => program.UsesDisplay).Select(program => program.Name));
         var twelve = Assert.Single(programs.Programs, program => program.Name.EndsWith("720", StringComparison.Ordinal));
         Assert.Equal(["--seconds", "720"], twelve.Arguments);

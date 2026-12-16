@@ -15,11 +15,32 @@
 //                      C:\paneport-tests\read, which says that it read the layer, and for a minute
 //                      at most; before that it draws one last frame, reads it back and checks
 //                      it, and it holds nothing when the window got WM_CLOSE or a frame failed
-//   --pixel-constants  has the pixel shader read the color from the constant buffer, as the vertex
-//                      shader does, a draw that the macOS harness loses; at the end of the frames
-//                      it draws one last frame, reads it back and checks it as --hold does,
-//                      without holding it, and prints a scan of the whole frame on the standard
-//                      error
+//
+// Two more options are temporary options of the S6.0.1 image experiment, which leave with it:
+//
+//   --ps-constants M   M is one of the modes below. The program then uses a legacy shader pair,
+//                      whose vertex shader returns only the position. In "shared", "separate",
+//                      "null", "initial", "dynamic" and "slot1" the pixel shader reads its color
+//                      from a constant buffer. "shared" binds the vertex stage's buffer to pixel
+//                      slot 0; "separate" binds a second buffer, which gets the same constants
+//                      by UpdateSubresource, to the pixel stage alone; "null" binds nothing to
+//                      the pixel stage; "initial" binds an immutable buffer that holds the color
+//                      of the held frame; "dynamic" binds a dynamic buffer that Map fills every
+//                      frame; "slot1" reads the buffer at b1 and binds the vertex stage's buffer
+//                      to pixel slot 1. "texture" returns a texel of a 1x1 texture and reads no
+//                      constant buffer, and "fixed-vs" has a vertex shader that reads none.
+//                      "decode" and "decode-control" bind immutable sentinel buffers to both
+//                      stages and print the center's color as a readout of what each stage read;
+//                      "decode-control" binds none to the pixel stage. "vertex-id" and
+//                      "vertex-id-control" are that pair again, with a vertex shader that takes
+//                      SV_VertexID and has no input layout and no vertex buffer. "vertex-fetch" and
+//                      "vertex-fetch-control" take the position from SV_VertexID and the color
+//                      from a vertex buffer. "fetch-signed", "fetch-two-slots",
+//                      "fetch-three-slots" and "fetch-after-draw" are variants of that fetch that
+//                      change the size and the place of the draw's argument tables. Every mode
+//                      also prints a "smoke: scan:" line, a scan of the whole last frame.
+//   --no-readback      with --hold, draws and presents the last frame without the read-back, so
+//                      that no CPU-GPU sync comes before its Present
 //
 // An unknown or malformed argument prints one line on the standard error and exits with 2.
 //
@@ -125,6 +146,260 @@ static const unsigned palette[PALETTE_SIZE][3] = {
 #define POLL_MILLISECONDS 5U
 #define JOIN_MILLISECONDS 5000U
 
+// Temporary (S6.0.1 image experiment): the shaders used with --ps-constants. The vertex shader
+// returns only the position. In this one the pixel shader reads the color of cb0.
+static const char legacy_shader_source[] =
+    "cbuffer Frame : register(b0) { float4 transform; float4 color; };\n"
+    "float4 vs_main(float2 local : POSITION) : SV_POSITION {\n"
+    "    float2 turned = float2(transform.z * local.x - transform.w * local.y,\n"
+    "                           transform.w * local.x + transform.z * local.y);\n"
+    "    return float4(turned * transform.xy, 0.0, 1.0);\n"
+    "}\n"
+    "float4 ps_main(float4 position : SV_POSITION) : SV_TARGET {\n"
+    "    return color;\n"
+    "}\n";
+
+// Temporary: as above, but the pixel shader reads the color from a second constant buffer, at b1.
+static const char slot1_shader_source[] =
+    "cbuffer Frame : register(b0) { float4 transform; float4 color; };\n"
+    "cbuffer Pixel : register(b1) { float4 pixel_transform; float4 pixel_color; };\n"
+    "float4 vs_main(float2 local : POSITION) : SV_POSITION {\n"
+    "    float2 turned = float2(transform.z * local.x - transform.w * local.y,\n"
+    "                           transform.w * local.x + transform.z * local.y);\n"
+    "    return float4(turned * transform.xy, 0.0, 1.0);\n"
+    "}\n"
+    "float4 ps_main(float4 position : SV_POSITION) : SV_TARGET {\n"
+    "    return pixel_color;\n"
+    "}\n";
+
+// Temporary: as above, but the pixel shader reads a texel of a texture and no constant buffer.
+static const char texture_shader_source[] =
+    "cbuffer Frame : register(b0) { float4 transform; float4 color; };\n"
+    "Texture2D<float4> pixel_texture : register(t0);\n"
+    "float4 vs_main(float2 local : POSITION) : SV_POSITION {\n"
+    "    float2 turned = float2(transform.z * local.x - transform.w * local.y,\n"
+    "                           transform.w * local.x + transform.z * local.y);\n"
+    "    return float4(turned * transform.xy, 0.0, 1.0);\n"
+    "}\n"
+    "float4 ps_main(float4 position : SV_POSITION) : SV_TARGET {\n"
+    "    return pixel_texture.Load(int3(0, 0, 0));\n"
+    "}\n";
+
+// Temporary: as the legacy pair, but the vertex shader reads no constant buffer and does not turn
+// the triangle. It still has the POSITION input, because the input layout is made from its code.
+static const char fixed_vs_shader_source[] =
+    "cbuffer Frame : register(b0) { float4 transform; float4 color; };\n"
+    "float4 vs_main(float2 local : POSITION) : SV_POSITION {\n"
+    "    return float4(local * 0.5, 0.0, 1.0);\n"
+    "}\n"
+    "float4 ps_main(float4 position : SV_POSITION) : SV_TARGET {\n"
+    "    return color;\n"
+    "}\n";
+
+// Temporary: the decode pair of --ps-constants decode and decode-control. The vertex shader ignores
+// the transform and passes the color of its cb0 on, and the pixel shader returns the red and green
+// of that color, so that the center pixel tells what the vertex stage read. The blue comes from
+// the pixel stage's own read of cb0 ("decode") or is the constant 0.6 ("decode-control").
+// The readout key. If everything reads correctly, the center is 204 102 153.
+//   R and G are what the vertex shader read as color.rg: 204 102 is its own buffer, 0 128 is the
+//   vertex buffer, 77 77 is the pixel stage's buffer, and 0 0 is zeros.
+//   B is what the pixel shader read as color.b: 153 is its own buffer, 51 is the vertex stage's
+//   buffer, 64 is the vertex buffer, and 0 is zeros. In decode-control, B is the constant 153.
+static const char decode_shader_source[] =
+    "cbuffer Frame : register(b0) { float4 transform; float4 color; };\n"
+    "struct vs_output { float4 position : SV_POSITION; float4 color : COLOR; };\n"
+    "vs_output vs_main(float2 local : POSITION) {\n"
+    "    vs_output output;\n"
+    "    output.position = float4(local * 0.5, 0.0, 1.0);\n"
+    "    output.color = color;\n"
+    "    return output;\n"
+    "}\n"
+    "float4 ps_main(vs_output input) : SV_TARGET {\n"
+    "    return float4(input.color.r, input.color.g, color.b, 1.0);\n"
+    "}\n";
+
+// Temporary: as the decode pair, but the pixel shader reads no constant buffer.
+static const char decode_control_shader_source[] =
+    "cbuffer Frame : register(b0) { float4 transform; float4 color; };\n"
+    "struct vs_output { float4 position : SV_POSITION; float4 color : COLOR; };\n"
+    "vs_output vs_main(float2 local : POSITION) {\n"
+    "    vs_output output;\n"
+    "    output.position = float4(local * 0.5, 0.0, 1.0);\n"
+    "    output.color = color;\n"
+    "    return output;\n"
+    "}\n"
+    "float4 ps_main(vs_output input) : SV_TARGET {\n"
+    "    return float4(input.color.r, input.color.g, 0.6, 1.0);\n"
+    "}\n";
+
+// Temporary: the vertex-id pair of --ps-constants vertex-id and vertex-id-control. As the decode
+// pair, but the vertex shader takes its position from SV_VertexID, so that the draw has no input
+// layout and no vertex buffer. If everything reads correctly, the center is 204 102 153 here too,
+// and there is no vertex buffer for the vertex shader to misread. The triangle is the same.
+static const char vertex_id_shader_source[] =
+    "cbuffer Frame : register(b0) { float4 transform; float4 color; };\n"
+    "struct vs_output { float4 position : SV_POSITION; float4 color : COLOR; };\n"
+    "vs_output vs_main(uint id : SV_VertexID) {\n"
+    "    vs_output output;\n"
+    "    float2 local = float2(-0.5, -0.5);\n"
+    "    if (id == 1) { local = float2(0.5, -0.5); }\n"
+    "    if (id == 2) { local = float2(0.0, 0.5); }\n"
+    "    output.position = float4(local * 0.5, 0.0, 1.0);\n"
+    "    output.color = color;\n"
+    "    return output;\n"
+    "}\n"
+    "float4 ps_main(vs_output input) : SV_TARGET {\n"
+    "    return float4(input.color.r, input.color.g, color.b, 1.0);\n"
+    "}\n";
+
+// Temporary: as the vertex-id pair, but the pixel shader reads no constant buffer.
+static const char vertex_id_control_shader_source[] =
+    "cbuffer Frame : register(b0) { float4 transform; float4 color; };\n"
+    "struct vs_output { float4 position : SV_POSITION; float4 color : COLOR; };\n"
+    "vs_output vs_main(uint id : SV_VertexID) {\n"
+    "    vs_output output;\n"
+    "    float2 local = float2(-0.5, -0.5);\n"
+    "    if (id == 1) { local = float2(0.5, -0.5); }\n"
+    "    if (id == 2) { local = float2(0.0, 0.5); }\n"
+    "    output.position = float4(local * 0.5, 0.0, 1.0);\n"
+    "    output.color = color;\n"
+    "    return output;\n"
+    "}\n"
+    "float4 ps_main(vs_output input) : SV_TARGET {\n"
+    "    return float4(input.color.r, input.color.g, 0.6, 1.0);\n"
+    "}\n";
+
+// Temporary: the vertex-fetch pair of --ps-constants vertex-fetch and vertex-fetch-control. The
+// position comes from SV_VertexID, so that the triangle always shows, and the color comes from the
+// vertex buffer, whose every vertex is (0.8, 0.4). The vertex shader still reads cb0, for its
+// alpha. The readout key. The center is:
+//   204 102 153 when the fetch reads the vertex buffer,
+//   0 0 153 when the fetch reads zeros,
+//   26 26 when the fetch reads a sentinel constant buffer, whose first floats are 0.1.
+// B is 153 when the pixel shader reads its own buffer. In vertex-fetch-control it is the constant
+// 153. The triangle is the vertex-id one: 16384 pixels in the box (384, 192)-(638, 319).
+static const char vertex_fetch_shader_source[] =
+    "cbuffer Frame : register(b0) { float4 transform; float4 color; };\n"
+    "struct vs_output { float4 position : SV_POSITION; float4 color : COLOR; };\n"
+    "vs_output vs_main(float2 value : POSITION, uint id : SV_VertexID) {\n"
+    "    vs_output output;\n"
+    "    float2 local = float2(-0.5, -0.5);\n"
+    "    if (id == 1) { local = float2(0.5, -0.5); }\n"
+    "    if (id == 2) { local = float2(0.0, 0.5); }\n"
+    "    output.position = float4(local * 0.5, 0.0, 1.0);\n"
+    "    output.color = float4(value.x * color.a, value.y * color.a, 0.0, 1.0);\n"
+    "    return output;\n"
+    "}\n"
+    "float4 ps_main(vs_output input) : SV_TARGET {\n"
+    "    return float4(input.color.r, input.color.g, color.b, 1.0);\n"
+    "}\n";
+
+// Temporary: as the vertex-fetch pair, but the pixel shader reads no constant buffer.
+static const char vertex_fetch_control_shader_source[] =
+    "cbuffer Frame : register(b0) { float4 transform; float4 color; };\n"
+    "struct vs_output { float4 position : SV_POSITION; float4 color : COLOR; };\n"
+    "vs_output vs_main(float2 value : POSITION, uint id : SV_VertexID) {\n"
+    "    vs_output output;\n"
+    "    float2 local = float2(-0.5, -0.5);\n"
+    "    if (id == 1) { local = float2(0.5, -0.5); }\n"
+    "    if (id == 2) { local = float2(0.0, 0.5); }\n"
+    "    output.position = float4(local * 0.5, 0.0, 1.0);\n"
+    "    output.color = float4(value.x * color.a, value.y * color.a, 0.0, 1.0);\n"
+    "    return output;\n"
+    "}\n"
+    "float4 ps_main(vs_output input) : SV_TARGET {\n"
+    "    return float4(input.color.r, input.color.g, 0.6, 1.0);\n"
+    "}\n";
+
+// Temporary: the shaders of the four fetch variants of --ps-constants. Each draw's argument tables
+// have 32-byte alignment, in the order vertex buffers (16 bytes per slot), vertex-stage constant
+// buffers and pixel-stage constant buffers (8 bytes per buffer). All four bind the vertex sentinel
+// to vertex slot 0, and every vertex buffer slot holds fetch_vertices. The readouts:
+//   fetch-signed: the tables are 0-16, 32-40 and 64-72, as in vertex-fetch. The center is
+//     230 179 153 when the fetch works, 128 128 153 when it reads zeros, below 128 in a channel
+//     when it reads a negative value, and 0 in a channel when it reads NaN.
+//   fetch-two-slots: no pixel-stage resource; the tables are 0-32 and 32-40. If everything reads
+//     correctly, the center is 204 102 153.
+//   fetch-three-slots: the tables are 0-48 and 64-72. The center is 204 102 153 when everything
+//     reads correctly. A channel at 0 names the slot that read zeros: red is slot 0, green is slot
+//     1 and blue is slot 2.
+//   fetch-after-draw: a pre-draw of 3 vertices with its own shaders runs before the usual
+//     vertex-fetch draw and fills the triangle in the top-left corner with 204 102 51. The
+//     tables of the pre-draw are 0-16 and 32-40, and those of the main draw are 64-80, 96-104
+//     and 128-136. The center is 204 102 153 when the main fetch works with its tables moved,
+//     and 0 0 153 when it reads zeros. The first pixel of the scan lies in the corner triangle.
+static const char fetch_signed_shader_source[] =
+    "cbuffer Frame : register(b0) { float4 transform; float4 color; };\n"
+    "struct vs_output { float4 position : SV_POSITION; float4 color : COLOR; };\n"
+    "vs_output vs_main(float2 value : POSITION, uint id : SV_VertexID) {\n"
+    "    vs_output output;\n"
+    "    float2 local = float2(-0.5, -0.5);\n"
+    "    if (id == 1) { local = float2(0.5, -0.5); }\n"
+    "    if (id == 2) { local = float2(0.0, 0.5); }\n"
+    "    output.position = float4(local * 0.5, 0.0, 1.0);\n"
+    "    output.color = float4(value.x * color.a * 0.5 + 0.5, value.y * color.a * 0.5 + 0.5,\n"
+    "                          0.0, 1.0);\n"
+    "    return output;\n"
+    "}\n"
+    "float4 ps_main(vs_output input) : SV_TARGET {\n"
+    "    return float4(input.color.r, input.color.g, color.b, 1.0);\n"
+    "}\n";
+
+// Temporary: the vertex shader reads POSITION0 from slot 0 and POSITION1 from slot 1. The pixel
+// shader reads nothing.
+static const char fetch_two_slots_shader_source[] =
+    "cbuffer Frame : register(b0) { float4 transform; float4 color; };\n"
+    "struct vs_output { float4 position : SV_POSITION; float4 color : COLOR; };\n"
+    "vs_output vs_main(float2 a : POSITION0, float2 b : POSITION1, uint id : SV_VertexID) {\n"
+    "    vs_output output;\n"
+    "    float2 local = float2(-0.5, -0.5);\n"
+    "    if (id == 1) { local = float2(0.5, -0.5); }\n"
+    "    if (id == 2) { local = float2(0.0, 0.5); }\n"
+    "    output.position = float4(local * 0.5, 0.0, 1.0);\n"
+    "    output.color = float4(a.x * color.a, b.y * color.a, 0.6, 1.0);\n"
+    "    return output;\n"
+    "}\n"
+    "float4 ps_main(vs_output input) : SV_TARGET {\n"
+    "    return input.color;\n"
+    "}\n";
+
+// Temporary: as the two-slot shader, with POSITION2 from slot 2 for the blue channel.
+static const char fetch_three_slots_shader_source[] =
+    "cbuffer Frame : register(b0) { float4 transform; float4 color; };\n"
+    "struct vs_output { float4 position : SV_POSITION; float4 color : COLOR; };\n"
+    "vs_output vs_main(float2 a : POSITION0, float2 b : POSITION1, float2 c : POSITION2,\n"
+    "                  uint id : SV_VertexID) {\n"
+    "    vs_output output;\n"
+    "    float2 local = float2(-0.5, -0.5);\n"
+    "    if (id == 1) { local = float2(0.5, -0.5); }\n"
+    "    if (id == 2) { local = float2(0.0, 0.5); }\n"
+    "    output.position = float4(local * 0.5, 0.0, 1.0);\n"
+    "    output.color = float4(a.x * color.a, b.y * color.a, c.x * 0.75 * color.a, 1.0);\n"
+    "    return output;\n"
+    "}\n"
+    "float4 ps_main(vs_output input) : SV_TARGET {\n"
+    "    return input.color;\n"
+    "}\n";
+
+// Temporary: the pre-draw of "fetch-after-draw". It reads the same POSITION and cb0 as the main
+// vertex shader, draws the triangle small in the top-left corner, and its pixel shader reads
+// nothing. Its color is 204 102 51.
+static const char predraw_shader_source[] =
+    "cbuffer Frame : register(b0) { float4 transform; float4 color; };\n"
+    "struct vs_output { float4 position : SV_POSITION; float4 color : COLOR; };\n"
+    "vs_output vs_main(float2 value : POSITION, uint id : SV_VertexID) {\n"
+    "    vs_output output;\n"
+    "    float2 local = float2(-0.5, -0.5);\n"
+    "    if (id == 1) { local = float2(0.5, -0.5); }\n"
+    "    if (id == 2) { local = float2(0.0, 0.5); }\n"
+    "    output.position = float4(local * 0.2 + float2(-0.7, 0.7), 0.0, 1.0);\n"
+    "    output.color = float4(value.x * color.a, value.y * color.a, 0.2, 1.0);\n"
+    "    return output;\n"
+    "}\n"
+    "float4 ps_main(vs_output input) : SV_TARGET {\n"
+    "    return input.color;\n"
+    "}\n";
+
 // The vertex shader turns the corner by the angle (z and w of the transform hold its cosine and
 // sine), scales the two axes to NDC and passes the color of the constant buffer on. The pixel
 // shader binds no resource and returns that color, as the one of d3d11_triangle.c binds none.
@@ -143,28 +418,30 @@ static const char shader_source[] =
     "    return input.color;\n"
     "}\n";
 
-// The source of --pixel-constants: the same, except that the pixel shader returns the color of the
-// constant buffer, so that it reads a resource as the vertex shader does.
-static const char shader_source_pixel_constants[] =
-    "cbuffer Frame : register(b0) { float4 transform; float4 color; };\n"
-    "struct vs_output { float4 position : SV_POSITION; float4 color : COLOR; };\n"
-    "vs_output vs_main(float2 local : POSITION) {\n"
-    "    float2 turned = float2(transform.z * local.x - transform.w * local.y,\n"
-    "                           transform.w * local.x + transform.z * local.y);\n"
-    "    vs_output output;\n"
-    "    output.position = float4(turned * transform.xy, 0.0, 1.0);\n"
-    "    output.color = color;\n"
-    "    return output;\n"
-    "}\n"
-    "float4 ps_main(vs_output input) : SV_TARGET {\n"
-    "    return color;\n"
-    "}\n";
-
 // The unit triangle that the vertex shader turns and scales, clockwise as the front face is.
 static const float triangle_vertices[3][2] = {
     {0.0F, 1.0F},
     {0.8660254F, -0.5F},
     {-0.8660254F, -0.5F},
+};
+
+// Temporary: the vertex data of the decode modes. The draw takes the first three vertices. The
+// fourth never draws; it makes bytes 16 to 31 read as (0.0, 0.5, 0.25, 1.0) when a shader reads the
+// vertex buffer as its constant buffer.
+static const float decode_vertices[4][2] = {
+    {-0.5F, -0.5F},
+    {0.5F, -0.5F},
+    {0.0F, 0.5F},
+    {0.25F, 1.0F},
+};
+
+// Temporary: the vertex data of the vertex-fetch modes. Every vertex is (0.8, 0.4), the color that
+// the vertex sentinel holds in its red and green. The stride is 8 bytes and the draw takes three.
+static const float fetch_vertices[4][2] = {
+    {0.8F, 0.4F},
+    {0.8F, 0.4F},
+    {0.8F, 0.4F},
+    {0.8F, 0.4F},
 };
 
 // What the shaders read from the constant buffer: the transform and the color.
@@ -211,11 +488,40 @@ static const GUID k_float_subtype = {
     {0x80, 0x00, 0x00, 0xaa, 0x00, 0x38, 0x9b, 0x71},
 };
 
+// Temporary (S6.0.1 image experiment): what --ps-constants gives the pixel stage.
+enum ps_constants {
+    PS_CONSTANTS_OFF,
+    PS_CONSTANTS_SHARED,
+    PS_CONSTANTS_SEPARATE,
+    PS_CONSTANTS_NULL,
+    PS_CONSTANTS_INITIAL,
+    PS_CONSTANTS_DYNAMIC,
+    PS_CONSTANTS_SLOT1,
+    PS_CONSTANTS_TEXTURE,
+    PS_CONSTANTS_FIXED_VS,
+    PS_CONSTANTS_DECODE,
+    PS_CONSTANTS_DECODE_CONTROL,
+    PS_CONSTANTS_VERTEX_ID,
+    PS_CONSTANTS_VERTEX_ID_CONTROL,
+    PS_CONSTANTS_VERTEX_FETCH,
+    PS_CONSTANTS_VERTEX_FETCH_CONTROL,
+    PS_CONSTANTS_FETCH_SIGNED,
+    PS_CONSTANTS_FETCH_TWO_SLOTS,
+    PS_CONSTANTS_FETCH_THREE_SLOTS,
+    PS_CONSTANTS_FETCH_AFTER_DRAW,
+};
+
+// The color of the held frame, which is the palette entry that the A press of the input script
+// chooses.
+#define HELD_COLOR_INDEX 1U
+
 struct options {
     unsigned seconds;
     unsigned tone_seconds;
     bool hold;
-    bool pixel_constants;
+    // Temporary (S6.0.1 image experiment).
+    bool no_readback;
+    enum ps_constants ps_constants;
 };
 
 // Everything the program holds apart from the tone, so that one function releases it all. The
@@ -234,10 +540,21 @@ struct app {
     ID3D11RenderTargetView *target;
     ID3D11VertexShader *vertex_shader;
     ID3D11PixelShader *pixel_shader;
+    // Temporary: the pre-draw's shaders of --ps-constants fetch-after-draw.
+    ID3D11VertexShader *predraw_vertex_shader;
+    ID3D11PixelShader *predraw_pixel_shader;
     ID3D11InputLayout *input_layout;
     ID3D11Buffer *vertex_buffer;
     ID3D11Buffer *constants;
-    // The CPU-readable copy of the back buffer; made only with --hold or --pixel-constants.
+    // Temporary (S6.0.1 image experiment): the pixel stage's own buffer of --ps-constants
+    // separate, initial and dynamic, and the texture and its view of --ps-constants texture.
+    ID3D11Buffer *pixel_constants;
+    ID3D11Texture2D *pixel_texture;
+    ID3D11ShaderResourceView *pixel_view;
+    // Temporary: the immutable sentinel buffers of --ps-constants decode and decode-control.
+    ID3D11Buffer *vertex_sentinel;
+    ID3D11Buffer *pixel_sentinel;
+    // The CPU-readable copy of the back buffer; made only with --hold and without --no-readback.
     ID3D11Texture2D *staging;
     ID3D11RasterizerState *rasterizer;
     xinput_get_state_function get_state;
@@ -308,6 +625,51 @@ static bool read_seconds_option(int argc, char *const *argv, int *index, struct 
     return true;
 }
 
+// Temporary (S6.0.1 image experiment): the modes that --ps-constants takes.
+struct ps_mode_name {
+    const char *name;
+    enum ps_constants mode;
+};
+
+static const struct ps_mode_name ps_mode_names[] = {
+    {"shared", PS_CONSTANTS_SHARED},
+    {"separate", PS_CONSTANTS_SEPARATE},
+    {"null", PS_CONSTANTS_NULL},
+    {"initial", PS_CONSTANTS_INITIAL},
+    {"dynamic", PS_CONSTANTS_DYNAMIC},
+    {"slot1", PS_CONSTANTS_SLOT1},
+    {"texture", PS_CONSTANTS_TEXTURE},
+    {"fixed-vs", PS_CONSTANTS_FIXED_VS},
+    {"decode", PS_CONSTANTS_DECODE},
+    {"decode-control", PS_CONSTANTS_DECODE_CONTROL},
+    {"vertex-id", PS_CONSTANTS_VERTEX_ID},
+    {"vertex-id-control", PS_CONSTANTS_VERTEX_ID_CONTROL},
+    {"vertex-fetch", PS_CONSTANTS_VERTEX_FETCH},
+    {"vertex-fetch-control", PS_CONSTANTS_VERTEX_FETCH_CONTROL},
+    {"fetch-signed", PS_CONSTANTS_FETCH_SIGNED},
+    {"fetch-two-slots", PS_CONSTANTS_FETCH_TWO_SLOTS},
+    {"fetch-three-slots", PS_CONSTANTS_FETCH_THREE_SLOTS},
+    {"fetch-after-draw", PS_CONSTANTS_FETCH_AFTER_DRAW},
+};
+
+// Temporary (S6.0.1 image experiment): reads the mode after --ps-constants, at argv[*index], and
+// moves the index past it.
+static bool read_ps_constants_option(int argc, char *const *argv, int *index,
+                                     struct options *options) {
+    if (*index + 1 >= argc) {
+        return bad_argument("missing mode after", argv[*index]);
+    }
+    const char *mode = argv[*index + 1];
+    for (size_t entry = 0U; entry < sizeof ps_mode_names / sizeof ps_mode_names[0]; entry++) {
+        if (strcmp(mode, ps_mode_names[entry].name) == 0) {
+            options->ps_constants = ps_mode_names[entry].mode;
+            (*index)++;
+            return true;
+        }
+    }
+    return bad_argument("not a mode of --ps-constants", mode);
+}
+
 // Fills the options from the arguments. An unknown or malformed argument prints one line on the
 // standard error and gives false; main then exits with 2.
 static bool parse_options(int argc, char *const *argv, struct options *options) {
@@ -319,8 +681,12 @@ static bool parse_options(int argc, char *const *argv, struct options *options) 
             }
         } else if (strcmp(argument, "--hold") == 0) {
             options->hold = true;
-        } else if (strcmp(argument, "--pixel-constants") == 0) {
-            options->pixel_constants = true;
+        } else if (strcmp(argument, "--no-readback") == 0) {
+            options->no_readback = true;
+        } else if (strcmp(argument, "--ps-constants") == 0) {
+            if (!read_ps_constants_option(argc, argv, &index, options)) {
+                return false;
+            }
         } else {
             return bad_argument("unknown argument", argument);
         }
@@ -374,9 +740,16 @@ static void release_all(struct app *app) {
     }
     RELEASE(app->rasterizer);
     RELEASE(app->staging);
+    RELEASE(app->pixel_sentinel);
+    RELEASE(app->vertex_sentinel);
+    RELEASE(app->pixel_view);
+    RELEASE(app->pixel_texture);
+    RELEASE(app->pixel_constants);
     RELEASE(app->constants);
     RELEASE(app->vertex_buffer);
     RELEASE(app->input_layout);
+    RELEASE(app->predraw_pixel_shader);
+    RELEASE(app->predraw_vertex_shader);
     RELEASE(app->pixel_shader);
     RELEASE(app->vertex_shader);
     RELEASE(app->target);
@@ -496,17 +869,47 @@ static bool create_target(struct app *app) {
     return created;
 }
 
-// Compiles one entry point of the shader source. A compiler message goes to the standard error.
-static bool compile_shader(struct app *app, const char *entry, const char *target,
-                           ID3D10Blob **code) {
-    ID3D10Blob *messages = NULL;
-    const char *source = shader_source;
-    size_t length = sizeof shader_source - 1U;
-    if (app->options->pixel_constants) {
-        source = shader_source_pixel_constants;
-        length = sizeof shader_source_pixel_constants - 1U;
+// The shader source of the run: the legacy pair, or a variant of it, with --ps-constants
+// (temporary, S6.0.1 image experiment), and the program's own otherwise.
+static const char *shader_text(const struct app *app) {
+    switch (app->options->ps_constants) {
+    case PS_CONSTANTS_OFF:
+        return shader_source;
+    case PS_CONSTANTS_SLOT1:
+        return slot1_shader_source;
+    case PS_CONSTANTS_TEXTURE:
+        return texture_shader_source;
+    case PS_CONSTANTS_FIXED_VS:
+        return fixed_vs_shader_source;
+    case PS_CONSTANTS_DECODE:
+        return decode_shader_source;
+    case PS_CONSTANTS_DECODE_CONTROL:
+        return decode_control_shader_source;
+    case PS_CONSTANTS_VERTEX_ID:
+        return vertex_id_shader_source;
+    case PS_CONSTANTS_VERTEX_ID_CONTROL:
+        return vertex_id_control_shader_source;
+    case PS_CONSTANTS_VERTEX_FETCH:
+    case PS_CONSTANTS_FETCH_AFTER_DRAW:
+        return vertex_fetch_shader_source;
+    case PS_CONSTANTS_VERTEX_FETCH_CONTROL:
+        return vertex_fetch_control_shader_source;
+    case PS_CONSTANTS_FETCH_SIGNED:
+        return fetch_signed_shader_source;
+    case PS_CONSTANTS_FETCH_TWO_SLOTS:
+        return fetch_two_slots_shader_source;
+    case PS_CONSTANTS_FETCH_THREE_SLOTS:
+        return fetch_three_slots_shader_source;
+    default:
+        return legacy_shader_source;
     }
-    const HRESULT result = D3DCompile(source, length, NULL, NULL, NULL, entry, target,
+}
+
+// Compiles one entry point of the shader source. A compiler message goes to the standard error.
+static bool compile_shader(struct app *app, const char *source, const char *entry,
+                           const char *target, ID3D10Blob **code) {
+    ID3D10Blob *messages = NULL;
+    const HRESULT result = D3DCompile(source, strlen(source), NULL, NULL, NULL, entry, target,
                                       D3DCOMPILE_ENABLE_STRICTNESS, 0U, code, &messages);
     if (messages != NULL) {
         (void)fprintf(stderr, "%.*s\n", (int)ID3D10Blob_GetBufferSize(messages),
@@ -516,13 +919,84 @@ static bool compile_shader(struct app *app, const char *entry, const char *targe
     return succeeded(app, "D3DCompile", result);
 }
 
+// Temporary: true for the two vertex-id modes, which draw with no input layout and no vertex
+// buffer.
+static bool is_vertex_id_mode(enum ps_constants mode) {
+    if (mode == PS_CONSTANTS_VERTEX_ID) {
+        return true;
+    }
+    return mode == PS_CONSTANTS_VERTEX_ID_CONTROL;
+}
+
+// Temporary: how many vertex buffer slots the mode's vertex shader reads, one POSITION each.
+static UINT input_slot_count(enum ps_constants mode) {
+    if (mode == PS_CONSTANTS_FETCH_TWO_SLOTS) {
+        return 2U;
+    }
+    if (mode == PS_CONSTANTS_FETCH_THREE_SLOTS) {
+        return 3U;
+    }
+    return 1U;
+}
+
+// The input layout of the vertex shader's POSITION input. The vertex-id modes have none, because
+// their vertex shader has no such input. The multi-slot modes have POSITION0, POSITION1 and
+// POSITION2, from slots 0, 1 and 2.
+static bool create_input_layout(struct app *app, ID3D10Blob *vertex_code) {
+    if (is_vertex_id_mode(app->options->ps_constants)) {
+        return true;
+    }
+    const D3D11_INPUT_ELEMENT_DESC elements[] = {
+        {"POSITION", 0U, DXGI_FORMAT_R32G32_FLOAT, 0U, 0U, D3D11_INPUT_PER_VERTEX_DATA, 0U},
+        {"POSITION", 1U, DXGI_FORMAT_R32G32_FLOAT, 1U, 0U, D3D11_INPUT_PER_VERTEX_DATA, 0U},
+        {"POSITION", 2U, DXGI_FORMAT_R32G32_FLOAT, 2U, 0U, D3D11_INPUT_PER_VERTEX_DATA, 0U},
+    };
+    return succeeded(app, "ID3D11Device::CreateInputLayout",
+                     ID3D11Device_CreateInputLayout(
+                         app->device, elements, input_slot_count(app->options->ps_constants),
+                         ID3D10Blob_GetBufferPointer(vertex_code),
+                         ID3D10Blob_GetBufferSize(vertex_code), &app->input_layout));
+}
+
+// Temporary: makes the pre-draw's two shaders for --ps-constants fetch-after-draw. The other modes
+// have none.
+static bool create_predraw_shaders(struct app *app) {
+    if (app->options->ps_constants != PS_CONSTANTS_FETCH_AFTER_DRAW) {
+        return true;
+    }
+    ID3D10Blob *vertex_code = NULL;
+    ID3D10Blob *pixel_code = NULL;
+    bool created = compile_shader(app, predraw_shader_source, "vs_main", "vs_4_0", &vertex_code);
+    if (created) {
+        created = compile_shader(app, predraw_shader_source, "ps_main", "ps_4_0", &pixel_code);
+    }
+    if (created) {
+        created = succeeded(
+            app, "ID3D11Device::CreateVertexShader (pre-draw)",
+            ID3D11Device_CreateVertexShader(app->device, ID3D10Blob_GetBufferPointer(vertex_code),
+                                            ID3D10Blob_GetBufferSize(vertex_code), NULL,
+                                            &app->predraw_vertex_shader));
+    }
+    if (created) {
+        created = succeeded(app, "ID3D11Device::CreatePixelShader (pre-draw)",
+                            ID3D11Device_CreatePixelShader(app->device,
+                                                           ID3D10Blob_GetBufferPointer(pixel_code),
+                                                           ID3D10Blob_GetBufferSize(pixel_code),
+                                                           NULL, &app->predraw_pixel_shader));
+    }
+    RELEASE(pixel_code);
+    RELEASE(vertex_code);
+    return created;
+}
+
 // Creates both shaders and the input layout, which needs the bytecode of the vertex shader.
 static bool create_shaders(struct app *app) {
     ID3D10Blob *vertex_code = NULL;
     ID3D10Blob *pixel_code = NULL;
-    bool created = compile_shader(app, "vs_main", "vs_4_0", &vertex_code);
+    const char *source = shader_text(app);
+    bool created = compile_shader(app, source, "vs_main", "vs_4_0", &vertex_code);
     if (created) {
-        created = compile_shader(app, "ps_main", "ps_4_0", &pixel_code);
+        created = compile_shader(app, source, "ps_main", "ps_4_0", &pixel_code);
     }
     if (created) {
         created = succeeded(app, "ID3D11Device::CreateVertexShader",
@@ -537,40 +1011,237 @@ static bool create_shaders(struct app *app) {
                                 ID3D10Blob_GetBufferSize(pixel_code), NULL, &app->pixel_shader));
     }
     if (created) {
-        const D3D11_INPUT_ELEMENT_DESC elements[] = {
-            {"POSITION", 0U, DXGI_FORMAT_R32G32_FLOAT, 0U, 0U, D3D11_INPUT_PER_VERTEX_DATA, 0U},
-        };
-        created = succeeded(app, "ID3D11Device::CreateInputLayout",
-                            ID3D11Device_CreateInputLayout(
-                                app->device, elements, 1U, ID3D10Blob_GetBufferPointer(vertex_code),
-                                ID3D10Blob_GetBufferSize(vertex_code), &app->input_layout));
+        created = create_input_layout(app, vertex_code);
+    }
+    if (created) {
+        created = create_predraw_shaders(app);
     }
     RELEASE(pixel_code);
     RELEASE(vertex_code);
     return created;
 }
 
+// Makes one constant buffer of the frame's constants.
+static bool create_constant_buffer(struct app *app, const char *call, ID3D11Buffer **buffer) {
+    const D3D11_BUFFER_DESC description = {
+        .ByteWidth = sizeof(struct frame_constants),
+        .Usage = D3D11_USAGE_DEFAULT,
+        .BindFlags = D3D11_BIND_CONSTANT_BUFFER,
+    };
+    return succeeded(app, call, ID3D11Device_CreateBuffer(app->device, &description, NULL, buffer));
+}
+
+// Temporary (S6.0.1 image experiment): an immutable constant buffer that holds the color of the
+// held frame, for --ps-constants initial.
+static bool create_initial_constants(struct app *app) {
+    const unsigned *color = palette[HELD_COLOR_INDEX];
+    const struct frame_constants initial = {
+        .red = (float)color[0] / 255.0F,
+        .green = (float)color[1] / 255.0F,
+        .blue = (float)color[2] / 255.0F,
+        .alpha = 1.0F,
+    };
+    const D3D11_BUFFER_DESC description = {
+        .ByteWidth = sizeof(struct frame_constants),
+        .Usage = D3D11_USAGE_IMMUTABLE,
+        .BindFlags = D3D11_BIND_CONSTANT_BUFFER,
+    };
+    const D3D11_SUBRESOURCE_DATA data = {.pSysMem = &initial};
+    return succeeded(
+        app, "ID3D11Device::CreateBuffer (initial pixel constants)",
+        ID3D11Device_CreateBuffer(app->device, &description, &data, &app->pixel_constants));
+}
+
+// Temporary (S6.0.1 image experiment): a dynamic constant buffer, for --ps-constants dynamic.
+static bool create_dynamic_constants(struct app *app) {
+    const D3D11_BUFFER_DESC description = {
+        .ByteWidth = sizeof(struct frame_constants),
+        .Usage = D3D11_USAGE_DYNAMIC,
+        .BindFlags = D3D11_BIND_CONSTANT_BUFFER,
+        .CPUAccessFlags = D3D11_CPU_ACCESS_WRITE,
+    };
+    return succeeded(
+        app, "ID3D11Device::CreateBuffer (dynamic pixel constants)",
+        ID3D11Device_CreateBuffer(app->device, &description, NULL, &app->pixel_constants));
+}
+
+// Temporary (S6.0.1 image experiment): the 1x1 texture of --ps-constants texture, whose one texel
+// is the color of the held frame, and its view.
+static bool create_pixel_texture(struct app *app) {
+    static const uint8_t texel[4] = {40U, 200U, 90U, 255U};
+    const D3D11_TEXTURE2D_DESC description = {
+        .Width = 1U,
+        .Height = 1U,
+        .MipLevels = 1U,
+        .ArraySize = 1U,
+        .Format = DXGI_FORMAT_R8G8B8A8_UNORM,
+        .SampleDesc = {.Count = 1U, .Quality = 0U},
+        .Usage = D3D11_USAGE_IMMUTABLE,
+        .BindFlags = D3D11_BIND_SHADER_RESOURCE,
+    };
+    const D3D11_SUBRESOURCE_DATA data = {.pSysMem = texel, .SysMemPitch = sizeof texel};
+    if (!succeeded(
+            app, "ID3D11Device::CreateTexture2D (pixel texture)",
+            ID3D11Device_CreateTexture2D(app->device, &description, &data, &app->pixel_texture))) {
+        return false;
+    }
+    return succeeded(app, "ID3D11Device::CreateShaderResourceView (pixel texture)",
+                     ID3D11Device_CreateShaderResourceView(app->device,
+                                                           (ID3D11Resource *)app->pixel_texture,
+                                                           NULL, &app->pixel_view));
+}
+
+// Temporary: one immutable constant buffer that holds the given constants.
+static bool create_sentinel_buffer(struct app *app, const char *call,
+                                   const struct frame_constants *values, ID3D11Buffer **buffer) {
+    const D3D11_BUFFER_DESC description = {
+        .ByteWidth = sizeof(struct frame_constants),
+        .Usage = D3D11_USAGE_IMMUTABLE,
+        .BindFlags = D3D11_BIND_CONSTANT_BUFFER,
+    };
+    const D3D11_SUBRESOURCE_DATA data = {.pSysMem = values};
+    return succeeded(app, call,
+                     ID3D11Device_CreateBuffer(app->device, &description, &data, buffer));
+}
+
+// Temporary: true for the modes that bind the pixel sentinel: "decode", "vertex-id",
+// "vertex-fetch", "fetch-signed" and "fetch-after-draw".
+static bool has_pixel_sentinel(enum ps_constants mode) {
+    if (mode == PS_CONSTANTS_DECODE) {
+        return true;
+    }
+    if (mode == PS_CONSTANTS_VERTEX_FETCH) {
+        return true;
+    }
+    if (mode == PS_CONSTANTS_FETCH_SIGNED) {
+        return true;
+    }
+    if (mode == PS_CONSTANTS_FETCH_AFTER_DRAW) {
+        return true;
+    }
+    return mode == PS_CONSTANTS_VERTEX_ID;
+}
+
+// Temporary: the sentinel buffers of the decode, vertex-id and vertex-fetch modes. The vertex
+// sentinel is made in every mode, and the pixel sentinel in "decode", "vertex-id" and
+// "vertex-fetch" only.
+static bool create_decode_resources(struct app *app) {
+    static const struct frame_constants vertex_values = {
+        .scale_x = 0.1F,
+        .scale_y = 0.1F,
+        .cosine = 0.1F,
+        .sine = 0.1F,
+        .red = 0.8F,
+        .green = 0.4F,
+        .blue = 0.2F,
+        .alpha = 1.0F,
+    };
+    static const struct frame_constants pixel_values = {
+        .scale_x = 0.1F,
+        .scale_y = 0.1F,
+        .cosine = 0.1F,
+        .sine = 0.1F,
+        .red = 0.3F,
+        .green = 0.3F,
+        .blue = 0.6F,
+        .alpha = 1.0F,
+    };
+    if (!create_sentinel_buffer(app, "ID3D11Device::CreateBuffer (vertex sentinel)", &vertex_values,
+                                &app->vertex_sentinel)) {
+        return false;
+    }
+    if (has_pixel_sentinel(app->options->ps_constants)) {
+        return create_sentinel_buffer(app, "ID3D11Device::CreateBuffer (pixel sentinel)",
+                                      &pixel_values, &app->pixel_sentinel);
+    }
+    return true;
+}
+
+// Temporary: true for the two decode modes.
+static bool is_decode_mode(enum ps_constants mode) {
+    if (mode == PS_CONSTANTS_DECODE) {
+        return true;
+    }
+    return mode == PS_CONSTANTS_DECODE_CONTROL;
+}
+
+// Temporary: true for the two vertex-fetch modes and the four fetch variants. They keep the input
+// layout and the vertex buffer, and take the vertex data from fetch_vertices.
+static bool is_vertex_fetch_mode(enum ps_constants mode) {
+    if (mode == PS_CONSTANTS_VERTEX_FETCH) {
+        return true;
+    }
+    if (mode == PS_CONSTANTS_FETCH_SIGNED) {
+        return true;
+    }
+    if (mode == PS_CONSTANTS_FETCH_TWO_SLOTS) {
+        return true;
+    }
+    if (mode == PS_CONSTANTS_FETCH_THREE_SLOTS) {
+        return true;
+    }
+    if (mode == PS_CONSTANTS_FETCH_AFTER_DRAW) {
+        return true;
+    }
+    return mode == PS_CONSTANTS_VERTEX_FETCH_CONTROL;
+}
+
+// Temporary (S6.0.1 image experiment): makes the object that the mode of --ps-constants binds to
+// the pixel stage, besides the vertex stage's buffer.
+static bool create_pixel_resources(struct app *app) {
+    switch (app->options->ps_constants) {
+    case PS_CONSTANTS_DECODE:
+    case PS_CONSTANTS_DECODE_CONTROL:
+    case PS_CONSTANTS_VERTEX_ID:
+    case PS_CONSTANTS_VERTEX_ID_CONTROL:
+    case PS_CONSTANTS_VERTEX_FETCH:
+    case PS_CONSTANTS_VERTEX_FETCH_CONTROL:
+    case PS_CONSTANTS_FETCH_SIGNED:
+    case PS_CONSTANTS_FETCH_TWO_SLOTS:
+    case PS_CONSTANTS_FETCH_THREE_SLOTS:
+    case PS_CONSTANTS_FETCH_AFTER_DRAW:
+        return create_decode_resources(app);
+    case PS_CONSTANTS_SEPARATE:
+        return create_constant_buffer(app, "ID3D11Device::CreateBuffer (pixel constants)",
+                                      &app->pixel_constants);
+    case PS_CONSTANTS_INITIAL:
+        return create_initial_constants(app);
+    case PS_CONSTANTS_DYNAMIC:
+        return create_dynamic_constants(app);
+    case PS_CONSTANTS_TEXTURE:
+        return create_pixel_texture(app);
+    default:
+        return true;
+    }
+}
+
 // The vertex buffer, the constant buffer and a rasterizer state that culls nothing.
 static bool create_geometry(struct app *app) {
+    const void *vertices = triangle_vertices;
+    UINT vertices_size = (UINT)sizeof triangle_vertices;
+    if (is_decode_mode(app->options->ps_constants)) {
+        vertices = decode_vertices;
+        vertices_size = (UINT)sizeof decode_vertices;
+    }
+    if (is_vertex_fetch_mode(app->options->ps_constants)) {
+        vertices = fetch_vertices;
+        vertices_size = (UINT)sizeof fetch_vertices;
+    }
     const D3D11_BUFFER_DESC vertex_description = {
-        .ByteWidth = sizeof triangle_vertices,
+        .ByteWidth = vertices_size,
         .Usage = D3D11_USAGE_IMMUTABLE,
         .BindFlags = D3D11_BIND_VERTEX_BUFFER,
     };
-    const D3D11_SUBRESOURCE_DATA vertex_data = {.pSysMem = triangle_vertices};
+    const D3D11_SUBRESOURCE_DATA vertex_data = {.pSysMem = vertices};
     if (!succeeded(app, "ID3D11Device::CreateBuffer (vertices)",
                    ID3D11Device_CreateBuffer(app->device, &vertex_description, &vertex_data,
                                              &app->vertex_buffer))) {
         return false;
     }
-    const D3D11_BUFFER_DESC constants_description = {
-        .ByteWidth = sizeof(struct frame_constants),
-        .Usage = D3D11_USAGE_DEFAULT,
-        .BindFlags = D3D11_BIND_CONSTANT_BUFFER,
-    };
-    if (!succeeded(app, "ID3D11Device::CreateBuffer (constants)",
-                   ID3D11Device_CreateBuffer(app->device, &constants_description, NULL,
-                                             &app->constants))) {
+    if (!create_constant_buffer(app, "ID3D11Device::CreateBuffer (constants)", &app->constants)) {
+        return false;
+    }
+    if (!create_pixel_resources(app)) {
         return false;
     }
     const D3D11_RASTERIZER_DESC rasterizer_description = {
@@ -603,30 +1274,132 @@ static struct frame_constants make_constants(const struct app *app) {
     };
 }
 
-static void draw_triangle(struct app *app) {
+// Temporary (S6.0.1 image experiment): fills the dynamic buffer of --ps-constants dynamic with
+// the frame's constants.
+static bool update_dynamic_constants(struct app *app, const struct frame_constants *constants) {
+    D3D11_MAPPED_SUBRESOURCE mapped = {0};
+    if (!succeeded(app, "ID3D11DeviceContext::Map (pixel constants)",
+                   ID3D11DeviceContext_Map(app->context, (ID3D11Resource *)app->pixel_constants, 0U,
+                                           D3D11_MAP_WRITE_DISCARD, 0U, &mapped))) {
+        return false;
+    }
+    (void)memcpy(mapped.pData, constants, sizeof *constants);
+    ID3D11DeviceContext_Unmap(app->context, (ID3D11Resource *)app->pixel_constants, 0U);
+    return true;
+}
+
+// Temporary (S6.0.1 image experiment): gives the pixel stage what --ps-constants chose: a buffer
+// in slot 0, or in slot 1 for "slot1", or the texture's view for "texture". Without the option,
+// and for "null", nothing is bound. False when a call failed.
+static bool bind_pixel_constants(struct app *app, const struct frame_constants *constants) {
+    ID3D11Buffer *buffer = NULL;
+    UINT slot = 0U;
+    switch (app->options->ps_constants) {
+    case PS_CONSTANTS_SHARED:
+    case PS_CONSTANTS_FIXED_VS:
+        buffer = app->constants;
+        break;
+    case PS_CONSTANTS_SLOT1:
+        buffer = app->constants;
+        slot = 1U;
+        break;
+    case PS_CONSTANTS_SEPARATE:
+        ID3D11DeviceContext_UpdateSubresource(app->context, (ID3D11Resource *)app->pixel_constants,
+                                              0U, NULL, constants, 0U, 0U);
+        buffer = app->pixel_constants;
+        break;
+    case PS_CONSTANTS_INITIAL:
+        buffer = app->pixel_constants;
+        break;
+    case PS_CONSTANTS_DYNAMIC:
+        if (!update_dynamic_constants(app, constants)) {
+            return false;
+        }
+        buffer = app->pixel_constants;
+        break;
+    case PS_CONSTANTS_TEXTURE:
+        ID3D11DeviceContext_PSSetShaderResources(app->context, 0U, 1U, &app->pixel_view);
+        return true;
+    case PS_CONSTANTS_DECODE:
+    case PS_CONSTANTS_VERTEX_ID:
+    case PS_CONSTANTS_VERTEX_FETCH:
+    case PS_CONSTANTS_FETCH_SIGNED:
+    case PS_CONSTANTS_FETCH_AFTER_DRAW:
+        ID3D11DeviceContext_VSSetConstantBuffers(app->context, 0U, 1U, &app->vertex_sentinel);
+        buffer = app->pixel_sentinel;
+        break;
+    case PS_CONSTANTS_DECODE_CONTROL:
+    case PS_CONSTANTS_VERTEX_ID_CONTROL:
+    case PS_CONSTANTS_VERTEX_FETCH_CONTROL:
+    case PS_CONSTANTS_FETCH_TWO_SLOTS:
+    case PS_CONSTANTS_FETCH_THREE_SLOTS:
+        ID3D11DeviceContext_VSSetConstantBuffers(app->context, 0U, 1U, &app->vertex_sentinel);
+        return true;
+    default:
+        return true;
+    }
+    ID3D11DeviceContext_PSSetConstantBuffers(app->context, slot, 1U, &buffer);
+    return true;
+}
+
+// Binds the input layout, the topology and the vertex buffer. The vertex-id modes bind a NULL input
+// layout and no vertex buffer. The multi-slot modes bind the one buffer to each of their slots.
+static void bind_input_assembler(struct app *app) {
+    const UINT stride = sizeof triangle_vertices[0];
+    const UINT offset = 0U;
+    ID3D11Buffer *buffers[3] = {app->vertex_buffer, app->vertex_buffer, app->vertex_buffer};
+    const UINT strides[3] = {stride, stride, stride};
+    const UINT offsets[3] = {offset, offset, offset};
+    ID3D11DeviceContext *context = app->context;
+    ID3D11DeviceContext_IASetPrimitiveTopology(context, D3D11_PRIMITIVE_TOPOLOGY_TRIANGLELIST);
+    if (is_vertex_id_mode(app->options->ps_constants)) {
+        ID3D11DeviceContext_IASetInputLayout(context, NULL);
+        return;
+    }
+    ID3D11DeviceContext_IASetInputLayout(context, app->input_layout);
+    ID3D11DeviceContext_IASetVertexBuffers(
+        context, 0U, input_slot_count(app->options->ps_constants), buffers, strides, offsets);
+}
+
+// Temporary: the pre-draw of --ps-constants fetch-after-draw, with its own shaders and the bindings
+// of the mode. The main draw follows it and restores the main shaders.
+static bool draw_predraw(struct app *app, const struct frame_constants *constants) {
+    ID3D11DeviceContext *context = app->context;
+    ID3D11DeviceContext_VSSetShader(context, app->predraw_vertex_shader, NULL, 0U);
+    ID3D11DeviceContext_PSSetShader(context, app->predraw_pixel_shader, NULL, 0U);
+    if (!bind_pixel_constants(app, constants)) {
+        return false;
+    }
+    ID3D11DeviceContext_Draw(context, 3U, 0U);
+    return true;
+}
+
+static bool draw_triangle(struct app *app) {
     const struct frame_constants constants = make_constants(app);
     const D3D11_VIEWPORT viewport = {
         .Width = (float)app->width,
         .Height = (float)app->height,
         .MaxDepth = 1.0F,
     };
-    const UINT stride = sizeof triangle_vertices[0];
-    const UINT offset = 0U;
     ID3D11DeviceContext *context = app->context;
     ID3D11DeviceContext_UpdateSubresource(context, (ID3D11Resource *)app->constants, 0U, NULL,
                                           &constants, 0U, 0U);
-    ID3D11DeviceContext_IASetInputLayout(context, app->input_layout);
-    ID3D11DeviceContext_IASetPrimitiveTopology(context, D3D11_PRIMITIVE_TOPOLOGY_TRIANGLELIST);
-    ID3D11DeviceContext_IASetVertexBuffers(context, 0U, 1U, &app->vertex_buffer, &stride, &offset);
+    bind_input_assembler(app);
+    ID3D11DeviceContext_RSSetState(context, app->rasterizer);
+    ID3D11DeviceContext_RSSetViewports(context, 1U, &viewport);
+    if (app->predraw_vertex_shader != NULL) {
+        if (!draw_predraw(app, &constants)) {
+            return false;
+        }
+    }
     ID3D11DeviceContext_VSSetShader(context, app->vertex_shader, NULL, 0U);
     ID3D11DeviceContext_VSSetConstantBuffers(context, 0U, 1U, &app->constants);
     ID3D11DeviceContext_PSSetShader(context, app->pixel_shader, NULL, 0U);
-    if (app->options->pixel_constants) {
-        ID3D11DeviceContext_PSSetConstantBuffers(context, 0U, 1U, &app->constants);
+    if (!bind_pixel_constants(app, &constants)) {
+        return false;
     }
-    ID3D11DeviceContext_RSSetState(context, app->rasterizer);
-    ID3D11DeviceContext_RSSetViewports(context, 1U, &viewport);
     ID3D11DeviceContext_Draw(context, 3U, 0U);
+    return true;
 }
 
 // A texture that the CPU reads, of the size and format of the back buffer.
@@ -677,7 +1450,7 @@ static bool check_pixels(const struct app *app, const D3D11_MAPPED_SUBRESOURCE *
     return passed;
 }
 
-// What the full-frame scan of --pixel-constants found.
+// Temporary: what the full-frame scan of the experiment modes found.
 struct frame_scan {
     unsigned count;
     unsigned x0;
@@ -690,12 +1463,12 @@ struct frame_scan {
     unsigned center[3];
 };
 
-// The pixel of the mapped copy at (x, y), as B, G, R, A bytes.
+// Temporary: the pixel of the mapped copy at (x, y), as B, G, R, A bytes.
 static const uint8_t *pixel_at(const D3D11_MAPPED_SUBRESOURCE *mapped, unsigned x, unsigned y) {
     return (const uint8_t *)mapped->pData + ((size_t)y * mapped->RowPitch) + ((size_t)x * 4U);
 }
 
-// True when the pixel is not the clear color.
+// Temporary: true when the pixel is not the clear color.
 static bool differs_from_clear(const uint8_t *pixel) {
     if (pixel[2] != CLEAR_RED) {
         return true;
@@ -706,7 +1479,7 @@ static bool differs_from_clear(const uint8_t *pixel) {
     return pixel[0] != CLEAR_BLUE;
 }
 
-// Counts a differing pixel and widens the box. The scan goes row after row, so the first
+// Temporary: counts a differing pixel and widens the box. The scan goes row after row, so the first
 // differing pixel is the first one counted, and the rows only grow.
 static void note_difference(struct frame_scan *scan, const uint8_t *pixel, unsigned x, unsigned y) {
     if (scan->count == 0U) {
@@ -730,7 +1503,7 @@ static void note_difference(struct frame_scan *scan, const uint8_t *pixel, unsig
     scan->count++;
 }
 
-// Scans every pixel of the mapped copy against the clear color.
+// Temporary: scans every pixel of the mapped copy against the clear color.
 static struct frame_scan scan_frame(const struct app *app, const D3D11_MAPPED_SUBRESOURCE *mapped) {
     struct frame_scan scan = {0};
     for (unsigned y = 0U; y < app->height; y++) {
@@ -748,7 +1521,7 @@ static struct frame_scan scan_frame(const struct app *app, const D3D11_MAPPED_SU
     return scan;
 }
 
-// Scans the whole frame and prints one line with what it found. It changes no verdict.
+// Temporary: scans the whole frame and prints one line with what it found. It changes no verdict.
 static void report_frame_scan(const struct app *app, const D3D11_MAPPED_SUBRESOURCE *mapped) {
     const struct frame_scan scan = scan_frame(app, mapped);
     if (scan.count == 0U) {
@@ -786,7 +1559,7 @@ static bool read_back_last_frame(struct app *app) {
         return false;
     }
     const bool passed = check_pixels(app, &mapped);
-    if (app->options->pixel_constants) {
+    if (app->options->ps_constants != PS_CONSTANTS_OFF) {
         report_frame_scan(app, &mapped);
     }
     ID3D11DeviceContext_Unmap(app->context, (ID3D11Resource *)app->staging, 0U);
@@ -794,10 +1567,9 @@ static bool read_back_last_frame(struct app *app) {
     return true;
 }
 
-// Clears, draws and presents one frame with a sync interval of 1. The last frame of --hold or
-// --pixel-constants is read back before its Present, as the --self-check of d3d11_triangle.c does,
-// so that the frame that the harness reads is complete; after the Present a flip-model back buffer
-// holds nothing defined.
+// Clears, draws and presents one frame with a sync interval of 1. The last frame of --hold is read
+// back before its Present, as the --self-check of d3d11_triangle.c does, so that the frame that
+// the harness reads is complete; after the Present a flip-model back buffer holds nothing defined.
 static bool render_frame(struct app *app, bool last) {
     static const float clear_color[4] = {
         (float)CLEAR_RED / 255.0F,
@@ -807,8 +1579,10 @@ static bool render_frame(struct app *app, bool last) {
     };
     ID3D11DeviceContext_OMSetRenderTargets(app->context, 1U, &app->target, NULL);
     ID3D11DeviceContext_ClearRenderTargetView(app->context, app->target, clear_color);
-    draw_triangle(app);
-    if (last && !read_back_last_frame(app)) {
+    if (!draw_triangle(app)) {
+        return false;
+    }
+    if (last && !app->options->no_readback && !read_back_last_frame(app)) {
         return false;
     }
     return succeeded(app, "IDXGISwapChain::Present",
@@ -1259,15 +2033,6 @@ static bool finish_tone(struct app *app, struct tone *tone) {
     return true;
 }
 
-// True when the program draws one last frame and checks it: with --hold, which then holds it, and
-// with --pixel-constants, which holds nothing.
-static bool checks_last_frame(const struct options *options) {
-    if (options->hold) {
-        return true;
-    }
-    return options->pixel_constants;
-}
-
 // ---- The run --------------------------------------------------------------------------------
 
 // Runs the parts that need the window and the device: the first frame, the tone, the frames and
@@ -1279,7 +2044,7 @@ static void run_session(struct app *app, struct tone *tone) {
     if (render_frame(app, false)) {
         start_tone(app, tone);
         pp_test_line(app->run, "input: ready");
-        if (run_frames(app) && checks_last_frame(app->options) && render_frame(app, true)) {
+        if (run_frames(app) && app->options->hold && render_frame(app, true)) {
             hold_last_frame(app);
         }
     }
@@ -1296,7 +2061,7 @@ static void run_program(struct app *app, struct tone *tone) {
     if (ready) {
         ready = create_target(app);
     }
-    if (ready && checks_last_frame(app->options)) {
+    if (ready && app->options->hold && !app->options->no_readback) {
         ready = create_staging(app);
     }
     if (ready) {
@@ -1317,7 +2082,7 @@ static void run_program(struct app *app, struct tone *tone) {
 }
 
 int main(int argc, char **argv) {
-    struct options options = {DEFAULT_SECONDS, 0U, false, false};
+    struct options options = {DEFAULT_SECONDS, 0U, false, false, PS_CONSTANTS_OFF};
     if (!parse_options(argc, argv, &options)) {
         return 2;
     }

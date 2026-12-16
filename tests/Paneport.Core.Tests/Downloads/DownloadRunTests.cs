@@ -87,7 +87,17 @@ public sealed class DownloadRunTests
     // Moves the clock while the run waits on it, until the run has ended.
     private static async Task<DownloadOutcome> DriveAsync(RunHarness harness, Task<DownloadOutcome> run)
     {
-        await harness.Clock.DriveAsync(() => run.IsCompleted, "The run never ended.", Token);
+        try
+        {
+            await harness.Clock.DriveAsync(() => run.IsCompleted, "The run never ended.", Token);
+        }
+        catch
+        {
+            // The run goes on after the test has failed; its fault, if any, is observed here.
+            _ = run.ContinueWith(static task => task.Exception, CancellationToken.None, TaskContinuationOptions.OnlyOnFaulted, TaskScheduler.Default);
+            throw;
+        }
+
         return await run;
     }
 

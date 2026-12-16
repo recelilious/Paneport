@@ -3,8 +3,8 @@
 | Field | Value |
 |---|---|
 | Status | Accepted |
-| Version | 1.5 |
-| Date | 2026-11-30 |
+| Version | 1.6 |
+| Date | 2026-12-15 |
 | Owner | recelilious |
 
 This contract defines the environments, the pinned toolchain, the build stages, the app bundle, signing and installation, and what a release contains.
@@ -86,7 +86,7 @@ Development builds may come from a local Mac. Release builds always come from th
 | `GCSupportsGameMode` | `true` | The Game Mode opt-in on iOS 18.0 to 18.5. |
 | `CADisableMinimumFrameDurationOnPhone` | `true` | Allows 120 Hz presentation on ProMotion iPhones. |
 | `UIFileSharingEnabled`, `LSSupportsOpeningDocumentsInPlace` | `true` | Lets the user import files through the Files app. |
-| `BGTaskSchedulerPermittedIdentifiers` | The download task identifier | Required for the background download task (C-0007 section 4). |
+| `BGTaskSchedulerPermittedIdentifiers` | The bundle identifier followed by `.*` | Required for the background download task (C-0007 section 4). A sideloading tool may add to the bundle identifier when it installs the app, so the app builds the task's identifier at run time from the installed bundle identifier, and Apple asks for an entry that ends with `.*` to cover the identifier of a continued processing task. |
 
 The bundle identifier is chosen by recelilious.
 
@@ -124,3 +124,4 @@ The bundle identifier is chosen by recelilious.
 | 1.3 | 2026-11-23 | Accepted by recelilious, together with C-0003 1.9, C-0004 1.2, C-0006 1.1 and C-0010 1.2. Comes from stage M3.1 and from recelilious's decision of 2026-11-23 that Paneport names StikDebug's built-in `universal.js` in its JIT request and writes no broker script of its own (C-0006 1.1). Section 4 drops `jit-broker/` from the app bundle. |
 | 1.4 | 2026-11-27 | Accepted by recelilious. Comes from stage M4.4. Section 4 adds the bundle locations of the template prefix, `wine/prefix-template/`, and of the device test flavor's test programs, `test-programs/`, and the bundle check. |
 | 1.5 | 2026-11-30 | Accepted by recelilious. Comes from stage M4.4. Section 4 drops `wine/arm64ec-windows/`, because the 64-bit PE modules are ARM64X files in `wine/aarch64-windows/`, adds `wine/nls/` for Wine's NLS files, and names the Wine frameworks `wine_<module>.framework`. |
+| 1.6 | 2026-12-15 | Accepted by recelilious. Comes from stage M7.1. Section 4 sets the value of `BGTaskSchedulerPermittedIdentifiers` to the bundle identifier followed by `.*` instead of one fixed identifier, because a sideloading tool may add to the bundle identifier when it installs the app, the app builds the background download task's identifier from the installed bundle identifier, and Apple asks for an entry that ends with `.*` to cover the identifier of a continued processing task. |

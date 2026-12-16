@@ -47,6 +47,10 @@ jobs:
     # The draft release is the only thing this job writes.
     permissions:
       contents: write
+    # bash -eo pipefail: a command that fails inside a pipeline fails its step.
+    defaults:
+      run:
+        shell: bash
     concurrency:
       group: release-${{ inputs.tag || github.ref_name }}
       cancel-in-progress: false
@@ -87,17 +91,25 @@ jobs:
           dotnet run tools/ReleaseVersion.cs -- "${options[@]}"
 
       # A refused tag ends the run here: the later steps, which go on after a failure of each other,
-      # need this one.
-      - name: Check that the checkout is the tagged commit
+      # need this one. Before anything is fetched or built, each fork that the tag records must come
+      # from its own repository beside this one and be on that fork's paneport/integration branch:
+      # GitHub serves a commit of any fork of a fork under the fork's URL, so a pointer that can be
+      # fetched may still name a commit that no branch of the fork holds. A dry run only warns of a
+      # revision that is not on the branch yet.
+      - name: Check that the checkout is the tagged commit and that the forks are on their branches
         id: tag
         env:
           COMMIT: ${{ steps.version.outputs.commit }}
+          MODE: ${{ steps.version.outputs.mode }}
         run: |
           head=$(git rev-parse HEAD)
           if [ "$head" != "$COMMIT" ]; then
             echo "::error title=Release::The checkout is at $head, but $TAG names $COMMIT."
             exit 1
           fi
+          # The source archiver checks itself here, before it gates the run.
+          dotnet run tools/ArchiveSources.cs -- --self-test
+          dotnet run tools/ArchiveSources.cs -- --check-forks --mode "$MODE" --tag "$TAG"
           echo "commit=${COMMIT:0:12}" >> "$GITHUB_ENV"
 
       - name: Select the Xcode that eng/toolchain.json pins (eng/mac/select-xcode.sh)
@@ -114,13 +126,13 @@ jobs:
         id: toolchain
         run: eng/mac/bootstrap.sh --ios --forks
 
-      # The tools check themselves on this runner before the job uses them (M9.1 verification).
-      - name: Self-test the notices generator, the source archivers, the bundle check and the package scan
+      # The tools check themselves on this runner before the job uses them (M9.1 verification);
+      # tools/ArchiveSources.cs did so in the check of the tagged commit.
+      - name: Self-test the notices generator, the source archive script, the bundle check and the package scan
         if: ${{ !cancelled() && steps.tag.outcome == 'success' }}
         run: |
           status=0
           dotnet run tools/GenerateNotices.cs -- --self-test || status=1
-          dotnet run tools/ArchiveSources.cs -- --self-test || status=1
           eng/mac/make-source-archives.sh --self-test || status=1
           dotnet run tools/CheckBundle.cs -- --self-test || status=1
           dotnet run tools/ScanPackage.cs -- --self-test || status=1
@@ -329,7 +341,7 @@ jobs:
         id: app
         if: ${{ !cancelled() && steps.tag.outcome == 'success' }}
         run: |
-          app=$(find src/Paneport.iOS/bin/Release -maxdepth 4 -type d -name 'Paneport.iOS.app' | head -n 1)
+          app=$(find src/Paneport.iOS/bin/Release -maxdepth 4 -type d -name 'Paneport.iOS.app' -print -quit)
           if [ -z "$app" ]; then
             echo "::error title=App bundle::The build made no .app bundle."
             exit 1
@@ -519,7 +531,7 @@ jobs:
         run: |
           eng/mac/stage-llvm-source.sh --check build/release/assets
           (cd build/release/assets && find . -maxdepth 1 -type f ! -name SHA256SUMS -print | sed 's|^\./||' | LC_ALL=C sort \
-            | while IFS= read -r file; do shasum -a 256 "$file"; done) > build/release/SHA256SUMS
+            | while IFS= read -r file; do shasum -a 256 "$file" || exit 1; done) > build/release/SHA256SUMS
           cp build/release/SHA256SUMS build/release/assets/SHA256SUMS
           cat build/release/SHA256SUMS
 

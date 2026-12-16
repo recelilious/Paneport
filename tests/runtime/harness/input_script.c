@@ -1,0 +1,1000 @@
+// SPDX-FileCopyrightText: 2026 recelilious and the Paneport contributors
+// SPDX-License-Identifier: MIT
+
+#include "input_script.h"
+
+#include <errno.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <time.h>
+
+// --- The script ----------------------------------------------------------------------------
+//
+// Where a line is not plain, the comment says what in the sources makes it so. The sources are the
+// Wine fork's dlls/wineios.drv/input.c (the table of keys, the batches, the flush of motion),
+// dlls/win32u/input.c and message.c (the tables of the US layout, the mapping of scan codes, what
+// is kept of motion, the translation of keys into characters), server/queue.c (the messages that
+// the server makes of an input, the order of the raw input and the messages, the clamping of the
+// cursor, the merging of queued messages) and tests/win32/programs/input.c (the format of the
+// lines, and what it leaves out). Order within a step, as the program reads it: a raw input
+// message comes before the message of the same input, because the server queues it first; the
+// character of a key comes right after its key-down message, because TranslateMessage posts it
+// and posted messages come before hardware messages.
+
+#define EVENT_SIZE ((uint32_t)sizeof(pp_input_event_t))
+
+#define PAD(slot, connected, buttons, left, right, lx, ly, rx, ry)                                 \
+    {.struct_size = EVENT_SIZE,                                                                    \
+     .kind = PP_INPUT_GAMEPAD,                                                                     \
+     .id = (slot),                                                                                 \
+     .code = (buttons),                                                                            \
+     .state = (connected),                                                                         \
+     .x = (lx),                                                                                    \
+     .y = (ly),                                                                                    \
+     .right_x = (rx),                                                                              \
+     .right_y = (ry),                                                                              \
+     .left_trigger = (left),                                                                       \
+     .right_trigger = (right)}
+
+#define KEY_DOWN(usage)                                                                            \
+    {.struct_size = EVENT_SIZE, .kind = PP_INPUT_KEY, .code = (usage), .state = 1U}
+#define KEY_UP(usage)                                                                              \
+    {.struct_size = EVENT_SIZE, .kind = PP_INPUT_KEY, .code = (usage), .state = 0U}
+#define KEY_TAP(usage) KEY_DOWN(usage), KEY_UP(usage)
+#define MOVE(dx, dy) {.struct_size = EVENT_SIZE, .kind = PP_INPUT_MOUSE_MOVE, .x = (dx), .y = (dy)}
+#define POSITION(x_position, y_position)                                                           \
+    {.struct_size = EVENT_SIZE,                                                                    \
+     .kind = PP_INPUT_MOUSE_POSITION,                                                              \
+     .x = (x_position),                                                                            \
+     .y = (y_position)}
+// The position of a pixel of the monitor of 1024 x 512: the driver takes (x * 1024) >> 16 and
+// (y * 512) >> 16 of the monitor, which these multiples give back exactly.
+#define AT(pixel_x, pixel_y) POSITION((pixel_x) * 64, (pixel_y) * 128)
+#define BUTTON_DOWN(button)                                                                        \
+    {.struct_size = EVENT_SIZE, .kind = PP_INPUT_MOUSE_BUTTON, .code = (button), .state = 1U}
+#define BUTTON_UP(button)                                                                          \
+    {.struct_size = EVENT_SIZE, .kind = PP_INPUT_MOUSE_BUTTON, .code = (button), .state = 0U}
+#define WHEEL(horizontal, vertical)                                                                \
+    {.struct_size = EVENT_SIZE, .kind = PP_INPUT_MOUSE_WHEEL, .x = (horizontal), .y = (vertical)}
+
+// The usages of the keys on HID page 7.
+enum {
+    USAGE_A = 0x04,
+    USAGE_B = 0x05,
+    USAGE_C = 0x06,
+    USAGE_M = 0x10,
+    USAGE_Q = 0x14,
+    USAGE_Z = 0x1d,
+    USAGE_1 = 0x1e,
+    USAGE_5 = 0x22,
+    USAGE_0 = 0x27,
+    USAGE_RETURN = 0x28,
+    USAGE_ESCAPE = 0x29,
+    USAGE_BACKSPACE = 0x2a,
+    USAGE_TAB = 0x2b,
+    USAGE_SPACE = 0x2c,
+    USAGE_F2 = 0x3b,
+    USAGE_F5 = 0x3e,
+    USAGE_F11 = 0x44,
+    USAGE_F12 = 0x45,
+    USAGE_HOME = 0x4a,
+    USAGE_DELETE = 0x4c,
+    USAGE_END = 0x4d,
+    USAGE_RIGHT = 0x4f,
+    USAGE_LEFT = 0x50,
+    USAGE_DOWN = 0x51,
+    USAGE_UP = 0x52,
+    USAGE_KEYPAD_DIVIDE = 0x54,
+    USAGE_KEYPAD_MULTIPLY = 0x55,
+    USAGE_KEYPAD_MINUS = 0x56,
+    USAGE_KEYPAD_PLUS = 0x57,
+    USAGE_KEYPAD_ENTER = 0x58,
+    USAGE_KEYPAD_1 = 0x59,
+    USAGE_KEYPAD_7 = 0x5f,
+    USAGE_KEYPAD_0 = 0x62,
+    USAGE_KEYPAD_PERIOD = 0x63,
+    USAGE_LEFT_CONTROL = 0xe0,
+    USAGE_LEFT_SHIFT = 0xe1,
+    USAGE_RIGHT_CONTROL = 0xe4,
+    USAGE_RIGHT_SHIFT = 0xe5,
+};
+
+// The lines of a key. The virtual key and the scan code are the program's own format: vk in two
+// hex digits, scan in three with the extended bit as 0x100. A modifier's message carries
+// VK_SHIFT, VK_CONTROL (win32u turns the left and right virtual keys into these before the
+// program sees them), and the scan code of its key; the right shift key is not extended in a
+// message or in a raw input, the right control key is.
+#define RAW_DOWN(vk, scan) "input: raw key vk=" vk " scan=" scan " down"
+#define RAW_UP(vk, scan) "input: raw key vk=" vk " scan=" scan " up"
+#define KEY_DOWN_LINE(vk, scan) "input: key down vk=" vk " scan=" scan
+#define KEY_UP_LINE(vk, scan) "input: key up vk=" vk " scan=" scan
+#define PRESS(vk, scan) RAW_DOWN(vk, scan), KEY_DOWN_LINE(vk, scan)
+#define RELEASE(vk, scan) RAW_UP(vk, scan), KEY_UP_LINE(vk, scan)
+#define TAP(vk, scan) PRESS(vk, scan), RELEASE(vk, scan)
+#define TAP_CHAR(vk, scan, character) PRESS(vk, scan), "input: char " character, RELEASE(vk, scan)
+
+// What a button or a wheel makes: its raw input, then its message.
+#define RAW_BUTTONS(flags, data) "input: raw buttons=" flags " data=" data
+#define RAW_MOVE(dx, dy) "input: raw move dx=" dx " dy=" dy
+#define MOVED(x, y) "input: move x=" x " y=" y
+#define BUTTON_LINE(name, state, x, y) "input: button " name " " state " x=" x " y=" y
+
+// The braces of a list of lines. clang-format 22 and 23 lay them out differently inside a macro.
+// clang-format off
+#define LINES(...) {__VA_ARGS__}
+// clang-format on
+
+// A gamepad step: one state in the slot, and the lines that the program's poll makes of it. The
+// program prints "connected" for a slot that was not connected, and then the state when it is not
+// neutral, and prints the state whenever it differs from the last one; a slot that goes prints
+// "gone".
+#define PAD_STEP(step_name, slot, buttons, left, right, lx, ly, rx, ry, ...)                       \
+    {.name = (step_name),                                                                          \
+     .kind = PP_INPUT_STEP_PAD,                                                                    \
+     .events = {PAD(slot, 1U, buttons, left, right, lx, ly, rx, ry)},                              \
+     .lines = LINES(__VA_ARGS__)}
+#define PAD_GONE_STEP(step_name, slot, text)                                                       \
+    {.name = (step_name),                                                                          \
+     .kind = PP_INPUT_STEP_PAD,                                                                    \
+     .events = {PAD(slot, 0U, 0U, 0U, 0U, 0, 0, 0, 0)},                                            \
+     .lines = LINES(text)}
+
+static const pp_input_step_t k_script[] = {
+    // --- Gamepads. Slot 0 first: every button alone, some together, the triggers, the sticks.
+    // The values are XInput's own, so every line is exact; no step repeats the last state of its
+    // slot, or the program would print nothing and the wait would end in a timeout.
+    PAD_STEP("pad 0 connects", 0, 0x0000, 0, 0, 0, 0, 0, 0, "input: pad 0 connected"),
+    PAD_STEP("pad 0 button up", 0, 0x0001, 0, 0, 0, 0, 0, 0,
+             "input: pad 0 buttons=0001 lt=0 rt=0 lx=0 ly=0 rx=0 ry=0"),
+    PAD_STEP("pad 0 button down", 0, 0x0002, 0, 0, 0, 0, 0, 0,
+             "input: pad 0 buttons=0002 lt=0 rt=0 lx=0 ly=0 rx=0 ry=0"),
+    PAD_STEP("pad 0 button left", 0, 0x0004, 0, 0, 0, 0, 0, 0,
+             "input: pad 0 buttons=0004 lt=0 rt=0 lx=0 ly=0 rx=0 ry=0"),
+    PAD_STEP("pad 0 button right", 0, 0x0008, 0, 0, 0, 0, 0, 0,
+             "input: pad 0 buttons=0008 lt=0 rt=0 lx=0 ly=0 rx=0 ry=0"),
+    PAD_STEP("pad 0 button start", 0, 0x0010, 0, 0, 0, 0, 0, 0,
+             "input: pad 0 buttons=0010 lt=0 rt=0 lx=0 ly=0 rx=0 ry=0"),
+    PAD_STEP("pad 0 button back", 0, 0x0020, 0, 0, 0, 0, 0, 0,
+             "input: pad 0 buttons=0020 lt=0 rt=0 lx=0 ly=0 rx=0 ry=0"),
+    PAD_STEP("pad 0 button left-thumb", 0, 0x0040, 0, 0, 0, 0, 0, 0,
+             "input: pad 0 buttons=0040 lt=0 rt=0 lx=0 ly=0 rx=0 ry=0"),
+    PAD_STEP("pad 0 button right-thumb", 0, 0x0080, 0, 0, 0, 0, 0, 0,
+             "input: pad 0 buttons=0080 lt=0 rt=0 lx=0 ly=0 rx=0 ry=0"),
+    PAD_STEP("pad 0 button left-shoulder", 0, 0x0100, 0, 0, 0, 0, 0, 0,
+             "input: pad 0 buttons=0100 lt=0 rt=0 lx=0 ly=0 rx=0 ry=0"),
+    PAD_STEP("pad 0 button right-shoulder", 0, 0x0200, 0, 0, 0, 0, 0, 0,
+             "input: pad 0 buttons=0200 lt=0 rt=0 lx=0 ly=0 rx=0 ry=0"),
+    PAD_STEP("pad 0 button a", 0, 0x1000, 0, 0, 0, 0, 0, 0,
+             "input: pad 0 buttons=1000 lt=0 rt=0 lx=0 ly=0 rx=0 ry=0"),
+    PAD_STEP("pad 0 button b", 0, 0x2000, 0, 0, 0, 0, 0, 0,
+             "input: pad 0 buttons=2000 lt=0 rt=0 lx=0 ly=0 rx=0 ry=0"),
+    PAD_STEP("pad 0 button x", 0, 0x4000, 0, 0, 0, 0, 0, 0,
+             "input: pad 0 buttons=4000 lt=0 rt=0 lx=0 ly=0 rx=0 ry=0"),
+    PAD_STEP("pad 0 button y", 0, 0x8000, 0, 0, 0, 0, 0, 0,
+             "input: pad 0 buttons=8000 lt=0 rt=0 lx=0 ly=0 rx=0 ry=0"),
+    PAD_STEP("pad 0 buttons a and b", 0, 0x3000, 0, 0, 0, 0, 0, 0,
+             "input: pad 0 buttons=3000 lt=0 rt=0 lx=0 ly=0 rx=0 ry=0"),
+    PAD_STEP("pad 0 buttons up and right", 0, 0x0009, 0, 0, 0, 0, 0, 0,
+             "input: pad 0 buttons=0009 lt=0 rt=0 lx=0 ly=0 rx=0 ry=0"),
+    PAD_STEP("pad 0 both shoulders", 0, 0x0300, 0, 0, 0, 0, 0, 0,
+             "input: pad 0 buttons=0300 lt=0 rt=0 lx=0 ly=0 rx=0 ry=0"),
+    PAD_STEP("pad 0 whole d-pad", 0, 0x000f, 0, 0, 0, 0, 0, 0,
+             "input: pad 0 buttons=000f lt=0 rt=0 lx=0 ly=0 rx=0 ry=0"),
+    PAD_STEP("pad 0 every button", 0, 0xf3ff, 0, 0, 0, 0, 0, 0,
+             "input: pad 0 buttons=f3ff lt=0 rt=0 lx=0 ly=0 rx=0 ry=0"),
+    PAD_STEP("pad 0 neutral after buttons", 0, 0x0000, 0, 0, 0, 0, 0, 0,
+             "input: pad 0 buttons=0000 lt=0 rt=0 lx=0 ly=0 rx=0 ry=0"),
+    PAD_STEP("pad 0 left trigger 1", 0, 0x0000, 1, 0, 0, 0, 0, 0,
+             "input: pad 0 buttons=0000 lt=1 rt=0 lx=0 ly=0 rx=0 ry=0"),
+    PAD_STEP("pad 0 left trigger 127", 0, 0x0000, 127, 0, 0, 0, 0, 0,
+             "input: pad 0 buttons=0000 lt=127 rt=0 lx=0 ly=0 rx=0 ry=0"),
+    PAD_STEP("pad 0 left trigger 128", 0, 0x0000, 128, 0, 0, 0, 0, 0,
+             "input: pad 0 buttons=0000 lt=128 rt=0 lx=0 ly=0 rx=0 ry=0"),
+    PAD_STEP("pad 0 left trigger 255", 0, 0x0000, 255, 0, 0, 0, 0, 0,
+             "input: pad 0 buttons=0000 lt=255 rt=0 lx=0 ly=0 rx=0 ry=0"),
+    PAD_STEP("pad 0 left trigger 0", 0, 0x0000, 0, 0, 0, 0, 0, 0,
+             "input: pad 0 buttons=0000 lt=0 rt=0 lx=0 ly=0 rx=0 ry=0"),
+    PAD_STEP("pad 0 right trigger 1", 0, 0x0000, 0, 1, 0, 0, 0, 0,
+             "input: pad 0 buttons=0000 lt=0 rt=1 lx=0 ly=0 rx=0 ry=0"),
+    PAD_STEP("pad 0 right trigger 127", 0, 0x0000, 0, 127, 0, 0, 0, 0,
+             "input: pad 0 buttons=0000 lt=0 rt=127 lx=0 ly=0 rx=0 ry=0"),
+    PAD_STEP("pad 0 right trigger 128", 0, 0x0000, 0, 128, 0, 0, 0, 0,
+             "input: pad 0 buttons=0000 lt=0 rt=128 lx=0 ly=0 rx=0 ry=0"),
+    PAD_STEP("pad 0 right trigger 255", 0, 0x0000, 0, 255, 0, 0, 0, 0,
+             "input: pad 0 buttons=0000 lt=0 rt=255 lx=0 ly=0 rx=0 ry=0"),
+    PAD_STEP("pad 0 right trigger 0", 0, 0x0000, 0, 0, 0, 0, 0, 0,
+             "input: pad 0 buttons=0000 lt=0 rt=0 lx=0 ly=0 rx=0 ry=0"),
+    PAD_STEP("pad 0 both triggers 255", 0, 0x0000, 255, 255, 0, 0, 0, 0,
+             "input: pad 0 buttons=0000 lt=255 rt=255 lx=0 ly=0 rx=0 ry=0"),
+    PAD_STEP("pad 0 triggers 128 and 127", 0, 0x0000, 128, 127, 0, 0, 0, 0,
+             "input: pad 0 buttons=0000 lt=128 rt=127 lx=0 ly=0 rx=0 ry=0"),
+    PAD_STEP("pad 0 neutral after triggers", 0, 0x0000, 0, 0, 0, 0, 0, 0,
+             "input: pad 0 buttons=0000 lt=0 rt=0 lx=0 ly=0 rx=0 ry=0"),
+    PAD_STEP("pad 0 left stick x 1", 0, 0x0000, 0, 0, 1, 0, 0, 0,
+             "input: pad 0 buttons=0000 lt=0 rt=0 lx=1 ly=0 rx=0 ry=0"),
+    PAD_STEP("pad 0 left stick x -1", 0, 0x0000, 0, 0, -1, 0, 0, 0,
+             "input: pad 0 buttons=0000 lt=0 rt=0 lx=-1 ly=0 rx=0 ry=0"),
+    PAD_STEP("pad 0 left stick x 32767", 0, 0x0000, 0, 0, 32767, 0, 0, 0,
+             "input: pad 0 buttons=0000 lt=0 rt=0 lx=32767 ly=0 rx=0 ry=0"),
+    PAD_STEP("pad 0 left stick x -32768", 0, 0x0000, 0, 0, -32768, 0, 0, 0,
+             "input: pad 0 buttons=0000 lt=0 rt=0 lx=-32768 ly=0 rx=0 ry=0"),
+    PAD_STEP("pad 0 left stick x 0", 0, 0x0000, 0, 0, 0, 0, 0, 0,
+             "input: pad 0 buttons=0000 lt=0 rt=0 lx=0 ly=0 rx=0 ry=0"),
+    PAD_STEP("pad 0 left stick y 1", 0, 0x0000, 0, 0, 0, 1, 0, 0,
+             "input: pad 0 buttons=0000 lt=0 rt=0 lx=0 ly=1 rx=0 ry=0"),
+    PAD_STEP("pad 0 left stick y -1", 0, 0x0000, 0, 0, 0, -1, 0, 0,
+             "input: pad 0 buttons=0000 lt=0 rt=0 lx=0 ly=-1 rx=0 ry=0"),
+    PAD_STEP("pad 0 left stick y 32767", 0, 0x0000, 0, 0, 0, 32767, 0, 0,
+             "input: pad 0 buttons=0000 lt=0 rt=0 lx=0 ly=32767 rx=0 ry=0"),
+    PAD_STEP("pad 0 left stick y -32768", 0, 0x0000, 0, 0, 0, -32768, 0, 0,
+             "input: pad 0 buttons=0000 lt=0 rt=0 lx=0 ly=-32768 rx=0 ry=0"),
+    PAD_STEP("pad 0 left stick y 0", 0, 0x0000, 0, 0, 0, 0, 0, 0,
+             "input: pad 0 buttons=0000 lt=0 rt=0 lx=0 ly=0 rx=0 ry=0"),
+    PAD_STEP("pad 0 right stick x 1", 0, 0x0000, 0, 0, 0, 0, 1, 0,
+             "input: pad 0 buttons=0000 lt=0 rt=0 lx=0 ly=0 rx=1 ry=0"),
+    PAD_STEP("pad 0 right stick x -1", 0, 0x0000, 0, 0, 0, 0, -1, 0,
+             "input: pad 0 buttons=0000 lt=0 rt=0 lx=0 ly=0 rx=-1 ry=0"),
+    PAD_STEP("pad 0 right stick x 32767", 0, 0x0000, 0, 0, 0, 0, 32767, 0,
+             "input: pad 0 buttons=0000 lt=0 rt=0 lx=0 ly=0 rx=32767 ry=0"),
+    PAD_STEP("pad 0 right stick x -32768", 0, 0x0000, 0, 0, 0, 0, -32768, 0,
+             "input: pad 0 buttons=0000 lt=0 rt=0 lx=0 ly=0 rx=-32768 ry=0"),
+    PAD_STEP("pad 0 right stick x 0", 0, 0x0000, 0, 0, 0, 0, 0, 0,
+             "input: pad 0 buttons=0000 lt=0 rt=0 lx=0 ly=0 rx=0 ry=0"),
+    PAD_STEP("pad 0 right stick y 1", 0, 0x0000, 0, 0, 0, 0, 0, 1,
+             "input: pad 0 buttons=0000 lt=0 rt=0 lx=0 ly=0 rx=0 ry=1"),
+    PAD_STEP("pad 0 right stick y -1", 0, 0x0000, 0, 0, 0, 0, 0, -1,
+             "input: pad 0 buttons=0000 lt=0 rt=0 lx=0 ly=0 rx=0 ry=-1"),
+    PAD_STEP("pad 0 right stick y 32767", 0, 0x0000, 0, 0, 0, 0, 0, 32767,
+             "input: pad 0 buttons=0000 lt=0 rt=0 lx=0 ly=0 rx=0 ry=32767"),
+    PAD_STEP("pad 0 right stick y -32768", 0, 0x0000, 0, 0, 0, 0, 0, -32768,
+             "input: pad 0 buttons=0000 lt=0 rt=0 lx=0 ly=0 rx=0 ry=-32768"),
+    PAD_STEP("pad 0 right stick y 0", 0, 0x0000, 0, 0, 0, 0, 0, 0,
+             "input: pad 0 buttons=0000 lt=0 rt=0 lx=0 ly=0 rx=0 ry=0"),
+    PAD_STEP("pad 0 sticks mixed", 0, 0x0000, 0, 0, 12345, -23456, -1, 32767,
+             "input: pad 0 buttons=0000 lt=0 rt=0 lx=12345 ly=-23456 rx=-1 ry=32767"),
+    PAD_STEP("pad 0 sticks at their ends", 0, 0x0000, 0, 0, -32768, 32767, 32767, -32768,
+             "input: pad 0 buttons=0000 lt=0 rt=0 lx=-32768 ly=32767 rx=32767 ry=-32768"),
+    PAD_STEP("pad 0 neutral after sticks", 0, 0x0000, 0, 0, 0, 0, 0, 0,
+             "input: pad 0 buttons=0000 lt=0 rt=0 lx=0 ly=0 rx=0 ry=0"),
+    PAD_STEP("pad 0 everything at once", 0, 0x1100, 200, 50, 1000, -1000, 2000, -2000,
+             "input: pad 0 buttons=1100 lt=200 rt=50 lx=1000 ly=-1000 rx=2000 ry=-2000"),
+    PAD_STEP("pad 0 neutral after everything", 0, 0x0000, 0, 0, 0, 0, 0, 0,
+             "input: pad 0 buttons=0000 lt=0 rt=0 lx=0 ly=0 rx=0 ry=0"),
+    PAD_STEP("pad 1 connects", 1, 0x0000, 0, 0, 0, 0, 0, 0, "input: pad 1 connected"),
+    PAD_STEP("pad 1 b and left trigger", 1, 0x2000, 255, 0, 0, 0, 0, 0,
+             "input: pad 1 buttons=2000 lt=255 rt=0 lx=0 ly=0 rx=0 ry=0"),
+    PAD_STEP("pad 1 sticks while b is held", 1, 0x2000, 255, 0, -32768, 32767, 5, -5,
+             "input: pad 1 buttons=2000 lt=255 rt=0 lx=-32768 ly=32767 rx=5 ry=-5"),
+    PAD_STEP("pad 0 a while pad 1 is held", 0, 0x1000, 0, 0, 0, 0, 0, 0,
+             "input: pad 0 buttons=1000 lt=0 rt=0 lx=0 ly=0 rx=0 ry=0"),
+    PAD_STEP("pad 0 neutral again", 0, 0x0000, 0, 0, 0, 0, 0, 0,
+             "input: pad 0 buttons=0000 lt=0 rt=0 lx=0 ly=0 rx=0 ry=0"),
+    PAD_STEP("pad 3 connects", 3, 0x0000, 0, 0, 0, 0, 0, 0, "input: pad 3 connected"),
+    PAD_STEP("pad 3 start and right trigger", 3, 0x0010, 0, 77, 0, 0, 0, 0,
+             "input: pad 3 buttons=0010 lt=0 rt=77 lx=0 ly=0 rx=0 ry=0"),
+    PAD_GONE_STEP("pad 3 goes", 3, "input: pad 3 gone"),
+    PAD_GONE_STEP("pad 1 goes", 1, "input: pad 1 gone"),
+    PAD_GONE_STEP("pad 0 goes", 0, "input: pad 0 gone"),
+    PAD_STEP("pad 0 comes back holding x", 0, 0x4000, 9, 0, 0, 0, 0, 0, "input: pad 0 connected",
+             "input: pad 0 buttons=4000 lt=9 rt=0 lx=0 ly=0 rx=0 ry=0"),
+    PAD_GONE_STEP("pad 0 goes again", 0, "input: pad 0 gone"),
+
+    // --- Keys. Each key goes down and up in one batch, because the server repeats a key that is
+    // held for 250 to 500 ms, and the program would print "key repeat". A letter or digit makes
+    // its character with the shift state that the program has read so far, the US table of
+    // win32u. Alt is left out: its release would reach DefWindowProc and the menu mode.
+    {
+        .name = "key a",
+        .kind = PP_INPUT_STEP_DEVICE,
+        .events = {KEY_TAP(USAGE_A)},
+        .lines = {TAP_CHAR("41", "01e", "0061")},
+    },
+    {
+        .name = "key z",
+        .kind = PP_INPUT_STEP_DEVICE,
+        .events = {KEY_TAP(USAGE_Z)},
+        .lines = {TAP_CHAR("5a", "02c", "007a")},
+    },
+    {
+        .name = "key m",
+        .kind = PP_INPUT_STEP_DEVICE,
+        .events = {KEY_TAP(USAGE_M)},
+        .lines = {TAP_CHAR("4d", "032", "006d")},
+    },
+    {
+        .name = "digit 1",
+        .kind = PP_INPUT_STEP_DEVICE,
+        .events = {KEY_TAP(USAGE_1)},
+        .lines = {TAP_CHAR("31", "002", "0031")},
+    },
+    {
+        .name = "digit 5",
+        .kind = PP_INPUT_STEP_DEVICE,
+        .events = {KEY_TAP(USAGE_5)},
+        .lines = {TAP_CHAR("35", "006", "0035")},
+    },
+    {
+        .name = "digit 0",
+        .kind = PP_INPUT_STEP_DEVICE,
+        .events = {KEY_TAP(USAGE_0)},
+        .lines = {TAP_CHAR("30", "00b", "0030")},
+    },
+    // Shift and a letter makes the capital, and shift and 1 makes "!" (0x21).
+    {
+        .name = "left shift and b",
+        .kind = PP_INPUT_STEP_DEVICE,
+        .events = {KEY_DOWN(USAGE_LEFT_SHIFT), KEY_TAP(USAGE_B), KEY_UP(USAGE_LEFT_SHIFT)},
+        .lines = {PRESS("10", "02a"), TAP_CHAR("42", "030", "0042"), RELEASE("10", "02a")},
+    },
+    {
+        .name = "left shift and 1",
+        .kind = PP_INPUT_STEP_DEVICE,
+        .events = {KEY_DOWN(USAGE_LEFT_SHIFT), KEY_TAP(USAGE_1), KEY_UP(USAGE_LEFT_SHIFT)},
+        .lines = {PRESS("10", "02a"), TAP_CHAR("31", "002", "0021"), RELEASE("10", "02a")},
+    },
+    // The right shift key has scan code 0x36 and no extended bit.
+    {
+        .name = "right shift and q",
+        .kind = PP_INPUT_STEP_DEVICE,
+        .events = {KEY_DOWN(USAGE_RIGHT_SHIFT), KEY_TAP(USAGE_Q), KEY_UP(USAGE_RIGHT_SHIFT)},
+        .lines = {PRESS("10", "036"), TAP_CHAR("51", "010", "0051"), RELEASE("10", "036")},
+    },
+    // Control and C makes the control character 3, the table's rule for control and a letter.
+    {
+        .name = "left control and c",
+        .kind = PP_INPUT_STEP_DEVICE,
+        .events = {KEY_DOWN(USAGE_LEFT_CONTROL), KEY_TAP(USAGE_C), KEY_UP(USAGE_LEFT_CONTROL)},
+        .lines = {PRESS("11", "01d"), TAP_CHAR("43", "02e", "0003"), RELEASE("11", "01d")},
+    },
+    // The right control key is the left one's scan code with the extended bit.
+    {
+        .name = "right control",
+        .kind = PP_INPUT_STEP_DEVICE,
+        .events = {KEY_TAP(USAGE_RIGHT_CONTROL)},
+        .lines = {TAP("11", "11d")},
+    },
+    {
+        .name = "return",
+        .kind = PP_INPUT_STEP_DEVICE,
+        .events = {KEY_TAP(USAGE_RETURN)},
+        .lines = {TAP_CHAR("0d", "01c", "000d")},
+    },
+    {
+        .name = "escape",
+        .kind = PP_INPUT_STEP_DEVICE,
+        .events = {KEY_TAP(USAGE_ESCAPE)},
+        .lines = {TAP_CHAR("1b", "001", "001b")},
+    },
+    {
+        .name = "tab",
+        .kind = PP_INPUT_STEP_DEVICE,
+        .events = {KEY_TAP(USAGE_TAB)},
+        .lines = {TAP_CHAR("09", "00f", "0009")},
+    },
+    {
+        .name = "backspace",
+        .kind = PP_INPUT_STEP_DEVICE,
+        .events = {KEY_TAP(USAGE_BACKSPACE)},
+        .lines = {TAP_CHAR("08", "00e", "0008")},
+    },
+    {
+        .name = "space",
+        .kind = PP_INPUT_STEP_DEVICE,
+        .events = {KEY_TAP(USAGE_SPACE)},
+        .lines = {TAP_CHAR("20", "039", "0020")},
+    },
+    // The arrows and the keys of the block above them are extended keys: scan code 0xe0 and the
+    // code of the key, which the program prints as 0x1xx. They make no character.
+    {
+        .name = "arrows left and right",
+        .kind = PP_INPUT_STEP_DEVICE,
+        .events = {KEY_TAP(USAGE_LEFT), KEY_TAP(USAGE_RIGHT)},
+        .lines = {TAP("25", "14b"), TAP("27", "14d")},
+    },
+    {
+        .name = "arrows up and down",
+        .kind = PP_INPUT_STEP_DEVICE,
+        .events = {KEY_TAP(USAGE_UP), KEY_TAP(USAGE_DOWN)},
+        .lines = {TAP("26", "148"), TAP("28", "150")},
+    },
+    {
+        .name = "home end delete",
+        .kind = PP_INPUT_STEP_DEVICE,
+        .events = {KEY_TAP(USAGE_HOME), KEY_TAP(USAGE_END), KEY_TAP(USAGE_DELETE)},
+        .lines = {TAP("24", "147"), TAP("23", "14f"), TAP("2e", "153")},
+    },
+    {
+        .name = "f2 and f5",
+        .kind = PP_INPUT_STEP_DEVICE,
+        .events = {KEY_TAP(USAGE_F2), KEY_TAP(USAGE_F5)},
+        .lines = {TAP("71", "03c"), TAP("74", "03f")},
+    },
+    {
+        .name = "f11 and f12",
+        .kind = PP_INPUT_STEP_DEVICE,
+        .events = {KEY_TAP(USAGE_F11), KEY_TAP(USAGE_F12)},
+        .lines = {TAP("7a", "057"), TAP("7b", "058")},
+    },
+    // The keypad's operators have their own virtual keys and characters; only the divide key is
+    // extended, with scan code 0x135.
+    {
+        .name = "keypad operators",
+        .kind = PP_INPUT_STEP_DEVICE,
+        .events =
+            {
+                KEY_TAP(USAGE_KEYPAD_DIVIDE),
+                KEY_TAP(USAGE_KEYPAD_MULTIPLY),
+                KEY_TAP(USAGE_KEYPAD_MINUS),
+                KEY_TAP(USAGE_KEYPAD_PLUS),
+            },
+        .lines =
+            {
+                TAP_CHAR("6f", "135", "002f"),
+                TAP_CHAR("6a", "037", "002a"),
+                TAP_CHAR("6d", "04a", "002d"),
+                TAP_CHAR("6b", "04e", "002b"),
+            },
+    },
+    // The keypad's Enter is the main Enter with the extended bit.
+    {
+        .name = "keypad enter",
+        .kind = PP_INPUT_STEP_DEVICE,
+        .events = {KEY_TAP(USAGE_KEYPAD_ENTER)},
+        .lines = {TAP_CHAR("0d", "11c", "000d")},
+    },
+    // NumLock is off, so the keypad's digits are the navigation keys that share their scan codes
+    // (End, Home, Insert and Delete), not extended, and make no character.
+    {
+        .name = "keypad digits with num lock off",
+        .kind = PP_INPUT_STEP_DEVICE,
+        .events =
+            {
+                KEY_TAP(USAGE_KEYPAD_1),
+                KEY_TAP(USAGE_KEYPAD_7),
+                KEY_TAP(USAGE_KEYPAD_0),
+                KEY_TAP(USAGE_KEYPAD_PERIOD),
+            },
+        .lines = {TAP("23", "04f"), TAP("24", "047"), TAP("2d", "052"), TAP("2e", "053")},
+    },
+
+    // --- The mouse. Absolute positions go to the pixel of the monitor; no raw input is made of
+    // them, since the server makes none of a move that has no counts. A relative motion makes a
+    // raw input with its counts, and moves the cursor by them, up to the monitor's edge.
+    {
+        .name = "position 100 60",
+        .kind = PP_INPUT_STEP_DEVICE,
+        .events = {AT(100, 60)},
+        .lines = {MOVED("100", "60")},
+    },
+    {
+        .name = "relative 5 -3",
+        .kind = PP_INPUT_STEP_DEVICE,
+        .events = {MOVE(5, -3)},
+        .lines = {RAW_MOVE("5", "-3"), MOVED("105", "57")},
+    },
+    // The raw input has the counts as sent, and the message the cursor where the server clamped it.
+    {
+        .name = "relative into the left edge",
+        .kind = PP_INPUT_STEP_DEVICE,
+        .events = {MOVE(-200, 0)},
+        .lines = {RAW_MOVE("-200", "0"), MOVED("0", "57")},
+    },
+    // 65535 is the right and bottom edge, which is the last pixel of the monitor.
+    {
+        .name = "position far corner",
+        .kind = PP_INPUT_STEP_DEVICE,
+        .events = {POSITION(PP_INPUT_POSITION_MAX, PP_INPUT_POSITION_MAX)},
+        .lines = {MOVED("1023", "511")},
+    },
+    {
+        .name = "position origin",
+        .kind = PP_INPUT_STEP_DEVICE,
+        .events = {AT(0, 0)},
+        .lines = {MOVED("0", "0")},
+    },
+    {
+        .name = "position center",
+        .kind = PP_INPUT_STEP_DEVICE,
+        .events = {POSITION(32768, 32768)},
+        .lines = {MOVED("512", "256")},
+    },
+    {
+        .name = "relative 1 1",
+        .kind = PP_INPUT_STEP_DEVICE,
+        .events = {MOVE(1, 1)},
+        .lines = {RAW_MOVE("1", "1"), MOVED("513", "257")},
+    },
+    {
+        .name = "relative -1 -1",
+        .kind = PP_INPUT_STEP_DEVICE,
+        .events = {MOVE(-1, -1)},
+        .lines = {RAW_MOVE("-1", "-1"), MOVED("512", "256")},
+    },
+    {
+        .name = "relative 30 -40",
+        .kind = PP_INPUT_STEP_DEVICE,
+        .events = {MOVE(30, -40)},
+        .lines = {RAW_MOVE("30", "-40"), MOVED("542", "216")},
+    },
+    {
+        .name = "relative 0 100",
+        .kind = PP_INPUT_STEP_DEVICE,
+        .events = {MOVE(0, 100)},
+        .lines = {RAW_MOVE("0", "100"), MOVED("542", "316")},
+    },
+    // A button has no counts, so its raw input holds the button's flag only, and its message the
+    // cursor's place. The raw flags are those of RAWMOUSE: left down 1, up 2; right 4, 8; middle
+    // 0x10, 0x20; the first extra button 0x40, 0x80; the second 0x100, 0x200.
+    {
+        .name = "left button",
+        .kind = PP_INPUT_STEP_DEVICE,
+        .events = {BUTTON_DOWN(PP_MOUSE_LEFT), BUTTON_UP(PP_MOUSE_LEFT)},
+        .lines =
+            {
+                RAW_BUTTONS("0001", "0"),
+                BUTTON_LINE("left", "down", "542", "316"),
+                RAW_BUTTONS("0002", "0"),
+                BUTTON_LINE("left", "up", "542", "316"),
+            },
+    },
+    {
+        .name = "right button",
+        .kind = PP_INPUT_STEP_DEVICE,
+        .events = {BUTTON_DOWN(PP_MOUSE_RIGHT), BUTTON_UP(PP_MOUSE_RIGHT)},
+        .lines =
+            {
+                RAW_BUTTONS("0004", "0"),
+                BUTTON_LINE("right", "down", "542", "316"),
+                RAW_BUTTONS("0008", "0"),
+                BUTTON_LINE("right", "up", "542", "316"),
+            },
+    },
+    {
+        .name = "middle button",
+        .kind = PP_INPUT_STEP_DEVICE,
+        .events = {BUTTON_DOWN(PP_MOUSE_MIDDLE), BUTTON_UP(PP_MOUSE_MIDDLE)},
+        .lines =
+            {
+                RAW_BUTTONS("0010", "0"),
+                BUTTON_LINE("middle", "down", "542", "316"),
+                RAW_BUTTONS("0020", "0"),
+                BUTTON_LINE("middle", "up", "542", "316"),
+            },
+    },
+    {
+        .name = "first extra button",
+        .kind = PP_INPUT_STEP_DEVICE,
+        .events = {BUTTON_DOWN(PP_MOUSE_EXTRA_1), BUTTON_UP(PP_MOUSE_EXTRA_1)},
+        .lines =
+            {
+                RAW_BUTTONS("0040", "0"),
+                BUTTON_LINE("x1", "down", "542", "316"),
+                RAW_BUTTONS("0080", "0"),
+                BUTTON_LINE("x1", "up", "542", "316"),
+            },
+    },
+    {
+        .name = "second extra button",
+        .kind = PP_INPUT_STEP_DEVICE,
+        .events = {BUTTON_DOWN(PP_MOUSE_EXTRA_2), BUTTON_UP(PP_MOUSE_EXTRA_2)},
+        .lines =
+            {
+                RAW_BUTTONS("0100", "0"),
+                BUTTON_LINE("x2", "down", "542", "316"),
+                RAW_BUTTONS("0200", "0"),
+                BUTTON_LINE("x2", "up", "542", "316"),
+            },
+    },
+    // The wheel's raw input is flagged 0x400 and the horizontal wheel's 0x800, each with the
+    // delta as a signed 16-bit number; one notch is 120, positive away from the user and to the
+    // right. Each step is read before the next is sent, so the server has nothing to merge.
+    {
+        .name = "wheel up",
+        .kind = PP_INPUT_STEP_DEVICE,
+        .events = {WHEEL(0, 120)},
+        .lines = {RAW_BUTTONS("0400", "120"), "input: wheel 120"},
+    },
+    {
+        .name = "wheel down",
+        .kind = PP_INPUT_STEP_DEVICE,
+        .events = {WHEEL(0, -120)},
+        .lines = {RAW_BUTTONS("0400", "-120"), "input: wheel -120"},
+    },
+    {
+        .name = "wheel two notches",
+        .kind = PP_INPUT_STEP_DEVICE,
+        .events = {WHEEL(0, 240)},
+        .lines = {RAW_BUTTONS("0400", "240"), "input: wheel 240"},
+    },
+    {
+        .name = "wheel right",
+        .kind = PP_INPUT_STEP_DEVICE,
+        .events = {WHEEL(120, 0)},
+        .lines = {RAW_BUTTONS("0800", "120"), "input: hwheel 120"},
+    },
+    {
+        .name = "wheel left",
+        .kind = PP_INPUT_STEP_DEVICE,
+        .events = {WHEEL(-120, 0)},
+        .lines = {RAW_BUTTONS("0800", "-120"), "input: hwheel -120"},
+    },
+    {
+        .name = "position center again",
+        .kind = PP_INPUT_STEP_DEVICE,
+        .events = {POSITION(32768, 32768)},
+        .lines = {MOVED("512", "256")},
+    },
+
+    // --- Bursts: one batch each, whose lines show that nothing is reordered, doubled or lost.
+    // win32u keeps a relative or absolute motion until a key, a button or a wheel follows (the
+    // driver ends a drain with the same flush), and then sends it first, so the motion keeps its
+    // place before the event that follows it. Two motions are never next to each other here: they
+    // would make one message, or two, by where the host's queue was cut into drains. Nor are two
+    // wheel turns, which the server would add up if the program had not read the first.
+    //
+    // Burst 1, from the cursor at (512, 256): relative motions, with keys, a button that is held
+    // while a key goes, and the wheel.
+    {
+        .name = "burst of relative motions, keys, a button and the wheel",
+        .kind = PP_INPUT_STEP_BURST,
+        .events =
+            {
+                MOVE(10, 0),
+                KEY_TAP(USAGE_A),
+                MOVE(0, 10),
+                BUTTON_DOWN(PP_MOUSE_LEFT),
+                MOVE(-10, 0),
+                KEY_TAP(USAGE_B),
+                MOVE(0, -10),
+                WHEEL(0, 120),
+                BUTTON_UP(PP_MOUSE_LEFT),
+                MOVE(5, 5),
+            },
+        .lines =
+            {
+                RAW_MOVE("10", "0"),
+                MOVED("522", "256"),
+                TAP_CHAR("41", "01e", "0061"),
+                RAW_MOVE("0", "10"),
+                MOVED("522", "266"),
+                RAW_BUTTONS("0001", "0"),
+                BUTTON_LINE("left", "down", "522", "266"),
+                RAW_MOVE("-10", "0"),
+                MOVED("512", "266"),
+                TAP_CHAR("42", "030", "0062"),
+                RAW_MOVE("0", "-10"),
+                MOVED("512", "256"),
+                RAW_BUTTONS("0400", "120"),
+                "input: wheel 120",
+                RAW_BUTTONS("0002", "0"),
+                BUTTON_LINE("left", "up", "512", "256"),
+                RAW_MOVE("5", "5"),
+                MOVED("517", "261"),
+            },
+    },
+    // Burst 2: absolute positions, with keys, the right and the middle button and the horizontal
+    // wheel. A position ends at the pixel of its event; the last one is kept until the middle
+    // button follows it.
+    {
+        .name = "burst of positions, keys, buttons and the horizontal wheel",
+        .kind = PP_INPUT_STEP_BURST,
+        .events =
+            {
+                AT(100, 60),
+                KEY_TAP(USAGE_F5),
+                AT(200, 100),
+                BUTTON_DOWN(PP_MOUSE_RIGHT),
+                BUTTON_UP(PP_MOUSE_RIGHT),
+                AT(300, 50),
+                KEY_TAP(USAGE_RETURN),
+                AT(400, 100),
+                WHEEL(120, 0),
+                AT(0, 0),
+                BUTTON_DOWN(PP_MOUSE_MIDDLE),
+                BUTTON_UP(PP_MOUSE_MIDDLE),
+            },
+        .lines =
+            {
+                MOVED("100", "60"),
+                TAP("74", "03f"),
+                MOVED("200", "100"),
+                RAW_BUTTONS("0004", "0"),
+                BUTTON_LINE("right", "down", "200", "100"),
+                RAW_BUTTONS("0008", "0"),
+                BUTTON_LINE("right", "up", "200", "100"),
+                MOVED("300", "50"),
+                TAP_CHAR("0d", "01c", "000d"),
+                MOVED("400", "100"),
+                RAW_BUTTONS("0800", "120"),
+                "input: hwheel 120",
+                MOVED("0", "0"),
+                RAW_BUTTONS("0010", "0"),
+                BUTTON_LINE("middle", "down", "0", "0"),
+                RAW_BUTTONS("0020", "0"),
+                BUTTON_LINE("middle", "up", "0", "0"),
+            },
+    },
+};
+
+// --- The smoke script ----------------------------------------------------------------------
+//
+// The steps of the case "smoke", which tests/win32/programs/smoke.c answers. Only the slot 0 of
+// XInput is played. The program prints the state line, in the format of input.c, when the state
+// differs from the last one, then the new spin when the level of the left stick changed, then the
+// new color when A went down. The spin is 90 + 90 x level degrees per second, with the level 2 from
+// lx 24576 on, 1 from 8192, 0 above -8192, -1 above -24576 and -2 below. The palette's color 1 is
+// 40 200 90. A step that leaves the level as it was prints no spin line.
+
+static const pp_input_step_t k_smoke[] = {
+    PAD_STEP("pad 0 connects", 0, 0x0000, 0, 0, 0, 0, 0, 0, "input: pad 0 connected"),
+    PAD_STEP("left stick right", 0, 0x0000, 0, 0, 32767, 0, 0, 0,
+             "input: pad 0 buttons=0000 lt=0 rt=0 lx=32767 ly=0 rx=0 ry=0",
+             "input: spin 270 degrees per second"),
+    PAD_STEP("left stick half right", 0, 0x0000, 0, 0, 16384, 0, 0, 0,
+             "input: pad 0 buttons=0000 lt=0 rt=0 lx=16384 ly=0 rx=0 ry=0",
+             "input: spin 180 degrees per second"),
+    PAD_STEP("left stick below the slow threshold", 0, 0x0000, 0, 0, 4096, 0, 0, 0,
+             "input: pad 0 buttons=0000 lt=0 rt=0 lx=4096 ly=0 rx=0 ry=0",
+             "input: spin 90 degrees per second"),
+    PAD_STEP("left stick left", 0, 0x0000, 0, 0, -32768, 0, 0, 0,
+             "input: pad 0 buttons=0000 lt=0 rt=0 lx=-32768 ly=0 rx=0 ry=0",
+             "input: spin -90 degrees per second"),
+    PAD_STEP("left stick half left", 0, 0x0000, 0, 0, -16384, 0, 0, 0,
+             "input: pad 0 buttons=0000 lt=0 rt=0 lx=-16384 ly=0 rx=0 ry=0",
+             "input: spin 0 degrees per second"),
+    PAD_STEP("left stick centered", 0, 0x0000, 0, 0, 0, 0, 0, 0,
+             "input: pad 0 buttons=0000 lt=0 rt=0 lx=0 ly=0 rx=0 ry=0",
+             "input: spin 90 degrees per second"),
+    PAD_STEP("left stick up", 0, 0x0000, 0, 0, 0, 32767, 0, 0,
+             "input: pad 0 buttons=0000 lt=0 rt=0 lx=0 ly=32767 rx=0 ry=0"),
+    PAD_STEP("left stick back", 0, 0x0000, 0, 0, 0, 0, 0, 0,
+             "input: pad 0 buttons=0000 lt=0 rt=0 lx=0 ly=0 rx=0 ry=0"),
+    PAD_STEP("button a down", 0, 0x1000, 0, 0, 0, 0, 0, 0,
+             "input: pad 0 buttons=1000 lt=0 rt=0 lx=0 ly=0 rx=0 ry=0",
+             "input: color 1 = 40 200 90"),
+    PAD_STEP("button a up", 0, 0x0000, 0, 0, 0, 0, 0, 0,
+             "input: pad 0 buttons=0000 lt=0 rt=0 lx=0 ly=0 rx=0 ry=0"),
+    PAD_STEP("button b down", 0, 0x2000, 0, 0, 0, 0, 0, 0,
+             "input: pad 0 buttons=2000 lt=0 rt=0 lx=0 ly=0 rx=0 ry=0"),
+    PAD_STEP("button b up", 0, 0x0000, 0, 0, 0, 0, 0, 0,
+             "input: pad 0 buttons=0000 lt=0 rt=0 lx=0 ly=0 rx=0 ry=0"),
+};
+
+size_t pp_input_smoke_count(void) { return sizeof k_smoke / sizeof k_smoke[0]; }
+
+const pp_input_step_t *pp_input_smoke_step(size_t index) {
+    if (index >= pp_input_smoke_count()) {
+        return NULL;
+    }
+    return &k_smoke[index];
+}
+
+size_t pp_input_script_count(void) { return sizeof k_script / sizeof k_script[0]; }
+
+const pp_input_step_t *pp_input_script_step(size_t index) {
+    if (index >= pp_input_script_count()) {
+        return NULL;
+    }
+    return &k_script[index];
+}
+
+size_t pp_input_step_event_count(const pp_input_step_t *step) {
+    size_t count = 0U;
+    while (count < PP_INPUT_STEP_MAX_EVENTS && step->events[count].kind != 0U) {
+        count++;
+    }
+    return count;
+}
+
+size_t pp_input_step_line_count(const pp_input_step_t *step) {
+    size_t count = 0U;
+    while (count < PP_INPUT_STEP_MAX_LINES && step->lines[count] != NULL) {
+        count++;
+    }
+    return count;
+}
+
+// --- The program's lines -------------------------------------------------------------------
+
+#define NANOSECONDS_PER_SECOND UINT64_C(1000000000)
+#define NANOSECONDS_PER_MILLISECOND UINT64_C(1000000)
+
+// How often a wait asks whether the program is gone, in milliseconds.
+#define CANCEL_STEP_MILLISECONDS 50U
+
+uint64_t pp_input_now_nanoseconds(void) {
+    struct timespec now;
+    (void)clock_gettime(CLOCK_MONOTONIC, &now);
+    return ((uint64_t)now.tv_sec * NANOSECONDS_PER_SECOND) + (uint64_t)now.tv_nsec;
+}
+
+bool pp_input_log_init(pp_input_log_t *log) {
+    memset(log, 0, sizeof *log);
+    if (pthread_mutex_init(&log->mutex, NULL) != 0) {
+        return false;
+    }
+    if (pthread_cond_init(&log->changed, NULL) != 0) {
+        (void)pthread_mutex_destroy(&log->mutex);
+        return false;
+    }
+    return true;
+}
+
+void pp_input_log_destroy(pp_input_log_t *log) {
+    (void)pthread_cond_destroy(&log->changed);
+    (void)pthread_mutex_destroy(&log->mutex);
+}
+
+void pp_input_log_add(pp_input_log_t *log, const char *line) {
+    const uint64_t now = pp_input_now_nanoseconds();
+    (void)pthread_mutex_lock(&log->mutex);
+    if (log->count < PP_INPUT_LOG_LINES) {
+        (void)snprintf(log->lines[log->count], PP_INPUT_LOG_LINE_SIZE, "%s", line);
+        log->arrived[log->count] = now;
+        log->count++;
+    } else {
+        log->overflow++;
+    }
+    (void)pthread_cond_broadcast(&log->changed);
+    (void)pthread_mutex_unlock(&log->mutex);
+}
+
+size_t pp_input_log_count(pp_input_log_t *log) {
+    (void)pthread_mutex_lock(&log->mutex);
+    const size_t count = log->count;
+    (void)pthread_mutex_unlock(&log->mutex);
+    return count;
+}
+
+void pp_input_log_read(pp_input_log_t *log, size_t index, char *line, size_t size) {
+    (void)pthread_mutex_lock(&log->mutex);
+    (void)snprintf(line, size, "%s", index < log->count ? log->lines[index] : "");
+    (void)pthread_mutex_unlock(&log->mutex);
+}
+
+size_t pp_input_log_overflow(pp_input_log_t *log) {
+    (void)pthread_mutex_lock(&log->mutex);
+    const size_t overflow = log->overflow;
+    (void)pthread_mutex_unlock(&log->mutex);
+    return overflow;
+}
+
+// Compares the lines of the log that have arrived from index next on with the expected ones, and
+// returns the index of the first that differs, or the number of expected lines when all that
+// have arrived are equal. The caller holds the mutex.
+static size_t first_difference(const pp_input_log_t *log, size_t first, const char *const *lines,
+                               size_t count, size_t next) {
+    size_t index = next;
+    while (index < count && first + index < log->count) {
+        if (strcmp(log->lines[first + index], lines[index]) != 0) {
+            return index;
+        }
+        index++;
+    }
+    return index;
+}
+
+static void deadline_after(unsigned milliseconds, struct timespec *deadline) {
+    (void)clock_gettime(CLOCK_REALTIME, deadline);
+    deadline->tv_sec += (time_t)(milliseconds / 1000U);
+    deadline->tv_nsec += (long)(milliseconds % 1000U) * (long)NANOSECONDS_PER_MILLISECOND;
+    if (deadline->tv_nsec >= (long)NANOSECONDS_PER_SECOND) {
+        deadline->tv_sec++;
+        deadline->tv_nsec -= (long)NANOSECONDS_PER_SECOND;
+    }
+}
+
+pp_input_wait_t pp_input_log_wait(pp_input_log_t *log, size_t first, const char *const *lines,
+                                  size_t count, unsigned timeout_milliseconds,
+                                  bool (*cancelled)(void *), void *context, uint64_t *first_arrival,
+                                  char *message, size_t message_size) {
+    const uint64_t end =
+        pp_input_now_nanoseconds() + ((uint64_t)timeout_milliseconds * NANOSECONDS_PER_MILLISECOND);
+    size_t checked = 0U;
+    pp_input_wait_t outcome = PP_INPUT_WAIT_OK;
+    (void)pthread_mutex_lock(&log->mutex);
+    for (;;) {
+        const size_t index = first_difference(log, first, lines, count, checked);
+        if (index < count && first + index < log->count) {
+            outcome = PP_INPUT_WAIT_MISMATCH;
+            (void)snprintf(message, message_size, "line %zu of the program is \"%s\", not \"%s\"",
+                           first + index + 1U, log->lines[first + index], lines[index]);
+            break;
+        }
+        checked = index;
+        if (checked >= count) {
+            break;
+        }
+        if (pp_input_now_nanoseconds() >= end) {
+            outcome = PP_INPUT_WAIT_TIMEOUT;
+            (void)snprintf(message, message_size,
+                           "after %u ms the program had printed %zu of %zu lines; line %zu, "
+                           "\"%s\", is missing",
+                           timeout_milliseconds, checked, count, first + checked + 1U,
+                           lines[checked]);
+            break;
+        }
+        // The context's callback may take its own lock, so the log's is released for it.
+        if (cancelled != NULL) {
+            (void)pthread_mutex_unlock(&log->mutex);
+            const bool gone = cancelled(context);
+            (void)pthread_mutex_lock(&log->mutex);
+            if (gone) {
+                outcome = PP_INPUT_WAIT_CANCELLED;
+                (void)snprintf(message, message_size,
+                               "the program ended after %zu of %zu lines; line %zu, \"%s\", is "
+                               "missing",
+                               checked, count, first + checked + 1U, lines[checked]);
+                break;
+            }
+        }
+        struct timespec until;
+        deadline_after(CANCEL_STEP_MILLISECONDS, &until);
+        (void)pthread_cond_timedwait(&log->changed, &log->mutex, &until);
+    }
+    if (outcome == PP_INPUT_WAIT_OK && first_arrival != NULL && count > 0U) {
+        *first_arrival = log->arrived[first];
+    }
+    (void)pthread_mutex_unlock(&log->mutex);
+    return outcome;
+}
+
+// --- The delay from a submit to the program's line -----------------------------------------------
+
+void pp_input_latency_add(pp_input_latency_t *latency, uint64_t nanoseconds) {
+    if (latency->count < PP_INPUT_LATENCY_SAMPLES) {
+        latency->samples[latency->count] = nanoseconds;
+        latency->count++;
+    }
+}
+
+static int compare_samples(const void *left, const void *right) {
+    const uint64_t first = *(const uint64_t *)left;
+    const uint64_t second = *(const uint64_t *)right;
+    if (first < second) {
+        return -1;
+    }
+    return first > second ? 1 : 0;
+}
+
+uint64_t pp_input_latency_percentile(const pp_input_latency_t *latency, unsigned percent) {
+    if (latency->count == 0U) {
+        return 0U;
+    }
+    uint64_t sorted[PP_INPUT_LATENCY_SAMPLES];
+    memcpy(sorted, latency->samples, latency->count * sizeof sorted[0]);
+    qsort(sorted, latency->count, sizeof sorted[0], compare_samples);
+    // The nearest rank: the smallest sample with at least percent of the samples at or below it.
+    size_t rank = (((size_t)percent * latency->count) + 99U) / 100U;
+    if (rank < 1U) {
+        rank = 1U;
+    }
+    if (rank > latency->count) {
+        rank = latency->count;
+    }
+    return sorted[rank - 1U];
+}
+
+// Prints a delay in milliseconds with one decimal.
+static void write_milliseconds(char *text, size_t size, uint64_t nanoseconds) {
+    const uint64_t tenths = (nanoseconds + 50000U) / 100000U;
+    (void)snprintf(text, size, "%llu.%llu ms", (unsigned long long)(tenths / 10U),
+                   (unsigned long long)(tenths % 10U));
+}
+
+void pp_input_latency_summary(const pp_input_latency_t *latency, const char *label, char *text,
+                              size_t size) {
+    if (latency->count == 0U) {
+        (void)snprintf(text, size, "%s: no steps", label);
+        return;
+    }
+    char median[32];
+    char high[32];
+    char maximum[32];
+    write_milliseconds(median, sizeof median, pp_input_latency_percentile(latency, 50U));
+    write_milliseconds(high, sizeof high, pp_input_latency_percentile(latency, 95U));
+    write_milliseconds(maximum, sizeof maximum, pp_input_latency_percentile(latency, 100U));
+    (void)snprintf(text, size, "%s: %zu steps, median %s, 95th percentile %s, maximum %s", label,
+                   latency->count, median, high, maximum);
+}

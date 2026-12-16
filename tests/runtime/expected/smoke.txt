@@ -1,0 +1,34 @@
+= smoke: an x86-64 build
+= memory: GlobalMemoryStatusEx: physical 5905580032 bytes, available 4706009088, load 20%
+= memory: GlobalMemoryStatusEx: page file 5905584128 bytes, available 4706009088
+= memory: GlobalMemoryStatus: physical 5905580032 bytes, available 4706009088
+= memory: GetPhysicallyInstalledSystemMemory: 5767168 KiB
+= memory: SystemBasicInformation: 1441792 physical pages of 4096 bytes
+= memory: SystemPerformanceInformation: 1148928 available pages, commit limit 1441793
+= memory: GetPerformanceInfo: 1441792 physical pages, 1148928 available, of 4096 bytes
+= memory: the calls agree on the physical memory: pass
+= smoke: window 1024x512, Direct3D feature level 11_0
+= audio: mix format = 48000 Hz, 2 channels, 32-bit float
+= input: ready
+= input: pad 0 connected
+= input: pad 0 buttons=0000 lt=0 rt=0 lx=32767 ly=0 rx=0 ry=0
+= input: spin 270 degrees per second
+= input: pad 0 buttons=0000 lt=0 rt=0 lx=16384 ly=0 rx=0 ry=0
+= input: spin 180 degrees per second
+= input: pad 0 buttons=0000 lt=0 rt=0 lx=4096 ly=0 rx=0 ry=0
+= input: spin 90 degrees per second
+= input: pad 0 buttons=0000 lt=0 rt=0 lx=-32768 ly=0 rx=0 ry=0
+= input: spin -90 degrees per second
+= input: pad 0 buttons=0000 lt=0 rt=0 lx=-16384 ly=0 rx=0 ry=0
+= input: spin 0 degrees per second
+= input: pad 0 buttons=0000 lt=0 rt=0 lx=0 ly=0 rx=0 ry=0
+= input: spin 90 degrees per second
+= input: pad 0 buttons=0000 lt=0 rt=0 lx=0 ly=32767 rx=0 ry=0
+= input: pad 0 buttons=0000 lt=0 rt=0 lx=0 ly=0 rx=0 ry=0
+= input: pad 0 buttons=1000 lt=0 rt=0 lx=0 ly=0 rx=0 ry=0
+= input: color 1 = 40 200 90
+= input: pad 0 buttons=0000 lt=0 rt=0 lx=0 ly=0 rx=0 ry=0
+= input: pad 0 buttons=2000 lt=0 rt=0 lx=0 ly=0 rx=0 ry=0
+= input: pad 0 buttons=0000 lt=0 rt=0 lx=0 ly=0 rx=0 ry=0
+= audio: wrote 96000 frames of the tone
+= result: pass

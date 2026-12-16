@@ -4,8 +4,9 @@
 // The ring of present times (docs/design/session-flow.md section 6). Writers take a sequence
 // number each and publish their time into the slot of that number; readers copy a slot and
 // check that it holds their number. A writer takes no lock and a reader takes none, so neither
-// waits for a thread that was held up: a writer repeats a step only after another writer made
-// progress, and a reader never repeats one.
+// waits for a thread that was held up: a writer repeats a step when another writer made progress
+// or when its weak compare-and-swap failed spuriously, which waits for no other thread either,
+// and a reader never repeats one.
 //
 // Why a slot is built as it is. A writer can be held between taking its number and publishing,
 // long enough for other writers to lap the ring. It must then neither overwrite the newer

@@ -75,14 +75,16 @@ internal sealed class ManualClock : TimeProvider
 
     // Moves the clock a second at a time until the condition holds, but only while a timer is set:
     // while none is, the code under test is busy rather than waiting, so the test waits a moment of
-    // real time instead. The bound is real time too, so a slow machine that needs many looks at a
-    // busy run does not fail; a timer that is not set yet is met by a later step.
+    // real time instead; a timer that is not set yet is met by a later step. It fails once the clock
+    // has moved a day, which a run that retries without end reaches in some seconds, or after a
+    // minute of real time, so that a slow machine with a busy run does not fail.
     public async Task DriveAsync(Func<bool> done, string failure, CancellationToken cancellationToken)
     {
         var started = global::System.Diagnostics.Stopwatch.StartNew();
+        var moved = TimeSpan.Zero;
         while (!done())
         {
-            Xunit.Assert.True(started.Elapsed < TimeSpan.FromSeconds(60), failure);
+            Xunit.Assert.True(moved < TimeSpan.FromDays(1) && started.Elapsed < TimeSpan.FromSeconds(60), failure);
             if (TimerCount == 0)
             {
                 await Task.Delay(1, cancellationToken);
@@ -90,6 +92,7 @@ internal sealed class ManualClock : TimeProvider
             }
 
             Advance(TimeSpan.FromSeconds(1));
+            moved += TimeSpan.FromSeconds(1);
             await Task.Yield();
         }
     }

@@ -43,6 +43,12 @@ SPDX-License-Identifier: MIT
     <DataTemplate DataType="vm:SignInViewModel">
       <views:SignInPage />
     </DataTemplate>
+    <DataTemplate DataType="vm:LicensesViewModel">
+      <views:LicensesPage />
+    </DataTemplate>
+    <DataTemplate DataType="vm:LicenseTextViewModel">
+      <views:LicenseTextPage />
+    </DataTemplate>
   </Application.DataTemplates>
 
   <!--

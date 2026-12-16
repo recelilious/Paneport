@@ -5,6 +5,7 @@ using Avalonia.Controls;
 using Avalonia.Logging;
 using Avalonia.Threading;
 using Paneport.Core;
+using Paneport.Core.About;
 using Paneport.Core.Compat;
 using Paneport.Core.Diagnostics;
 using Paneport.Core.Jit;
@@ -82,6 +83,9 @@ internal static class CompositionRoot
             diagnostics: diagnostics,
             jit: jit)
         {
+            // The desktop build is never shipped and carries no notices, so its licenses screen shows
+            // a placeholder, and its About section links to the repository without a button.
+            About = new AboutSources(new AppVersion("Desktop build", string.Empty), null, null),
             SteamLibrary = library is null
                 ? null
                 : new SteamLibraryServices(library.Library, new AvaloniaUiDispatcher(), library.Compat, TimeProvider.System),

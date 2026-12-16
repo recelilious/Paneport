@@ -1,0 +1,46 @@
+<!--
+SPDX-FileCopyrightText: 2026 recelilious and the Paneport contributors
+SPDX-License-Identifier: MIT
+-->
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:vm="using:Paneport.Core.ViewModels"
+             xmlns:about="using:Paneport.Core.About"
+             x:Class="Paneport.UI.Views.LicensesPage"
+             x:DataType="vm:LicensesViewModel">
+  <ScrollViewer>
+    <StackPanel Margin="16" MaxWidth="560" HorizontalAlignment="Left" Spacing="12">
+      <TextBlock x:Name="Placeholder" Classes="secondary" Text="{x:Static vm:LicensesViewModel.PlaceholderText}" TextWrapping="Wrap"
+                 IsVisible="{Binding IsPlaceholder}" />
+      <TextBlock x:Name="Message" Classes="error" Margin="0" Text="{Binding Message}" TextWrapping="Wrap"
+                 IsVisible="{Binding Message, Converter={x:Static StringConverters.IsNotNullOrEmpty}}" />
+      <TextBlock x:Name="Introduction" Classes="secondary" Text="{Binding Introduction}" TextWrapping="Wrap"
+                 IsVisible="{Binding HasComponents}" />
+      <ItemsControl x:Name="ComponentList" ItemsSource="{Binding Components}">
+        <ItemsControl.ItemsPanel>
+          <ItemsPanelTemplate>
+            <StackPanel Spacing="8" />
+          </ItemsPanelTemplate>
+        </ItemsControl.ItemsPanel>
+        <ItemsControl.ItemTemplate>
+          <DataTemplate x:DataType="about:NoticeComponent">
+            <!-- The button holds the whole card, so that a tap anywhere on it opens the text. -->
+            <Button Classes="plain"
+                    HorizontalAlignment="Stretch"
+                    HorizontalContentAlignment="Stretch"
+                    Command="{Binding $parent[ItemsControl].((vm:LicensesViewModel)DataContext).OpenCommand}"
+                    CommandParameter="{Binding}"
+                    AutomationProperties.Name="{Binding Name}">
+              <Border Classes="card">
+                <StackPanel Spacing="4">
+                  <TextBlock Classes="name" Text="{Binding Name}" TextWrapping="Wrap" />
+                  <TextBlock Classes="secondary" Text="{Binding License}" TextWrapping="Wrap" />
+                </StackPanel>
+              </Border>
+            </Button>
+          </DataTemplate>
+        </ItemsControl.ItemTemplate>
+      </ItemsControl>
+    </StackPanel>
+  </ScrollViewer>
+</UserControl>

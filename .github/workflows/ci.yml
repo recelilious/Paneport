@@ -1254,11 +1254,14 @@ jobs:
         env:
           HEAD_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
           RUN_NUMBER: ${{ github.run_number }}
+          # The page of this run, whose artifacts hold the archives of SteamKit2 and LLVM; the About
+          # section links to it.
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
         run: |
           status=0
           for project in src/Paneport.iOS/Paneport.iOS.csproj tests/device/Paneport.DeviceTest.csproj; do
             dotnet build "$project" -c Release --no-restore \
-              -p:PaneportCommit="$HEAD_SHA" -p:PaneportBuildNumber="$RUN_NUMBER" \
+              -p:PaneportCommit="$HEAD_SHA" -p:PaneportBuildNumber="$RUN_NUMBER" -p:PaneportRunUrl="$RUN_URL" \
               -p:PaneportExtendedVirtualAddressing="$PANEPORT_EXTENDED_VIRTUAL_ADDRESSING" || status=1
           done
           exit "$status"
@@ -1624,9 +1627,11 @@ jobs:
         env:
           HEAD_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
           RUN_NUMBER: ${{ github.run_number }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
         run: |
           dotnet build tests/device/Paneport.DeviceTest.csproj -c Release --no-restore \
-            -p:PaneportSimulator=true -p:PaneportCommit="$HEAD_SHA" -p:PaneportBuildNumber="$RUN_NUMBER"
+            -p:PaneportSimulator=true -p:PaneportCommit="$HEAD_SHA" -p:PaneportBuildNumber="$RUN_NUMBER" \
+            -p:PaneportRunUrl="$RUN_URL"
 
       # The script plants six broken pages first, each of which must fail the walk and be named, and
       # then walks the real ones. Its verdict is the app's final line within a time limit.

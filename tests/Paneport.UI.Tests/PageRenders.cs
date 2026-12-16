@@ -7,6 +7,7 @@ using Avalonia.Headless;
 using Avalonia.Headless.XUnit;
 using Avalonia.Media.Imaging;
 using Avalonia.Styling;
+using Paneport.Core.About;
 using Paneport.Core.Classification;
 using Paneport.Core.Compat;
 using Paneport.Core.Hosting;
@@ -317,6 +318,68 @@ public sealed class PageRenders
         Assert.NotEmpty(Directory.EnumerateFiles(folder, "*.png"));
     }
 
+    // The About section and the open-source licenses screen of S9.0.1 and S9.0.2, over the sample
+    // notices of made-up components. Run it on its own to keep its pictures apart from M7.1's.
+    [AvaloniaFact]
+    public async Task RendersTheAboutAndLicensesPagesToPngFilesWhenAFolderIsNamed()
+    {
+        if (Folder is not { } folder)
+        {
+            return;
+        }
+
+        Directory.CreateDirectory(folder);
+        await Render(folder, "40-settings-about", landscape: false, static (fakes, harness) =>
+        {
+            harness.OpenSection(ShellSection.Settings);
+            var about = SteamPageKit.Named<StackPanel>(harness.Page<SettingsPage>(), "About");
+            about.BringIntoView();
+            harness.Settle();
+        });
+        foreach (var (name, version) in new (string, AppVersion)[]
+        {
+            ("40-settings-about-ci-build", new AppVersion("0.1.0", "439", "0123456789abcdef0123456789abcdef01234567", RunUrl: "https://github.com/recelilious/Paneport/actions/runs/49514158747")),
+            ("40-settings-about-local-build", new AppVersion("0.1.0", "1", "Not recorded: a local build")),
+        })
+        {
+            await Render(folder, name, landscape: false, static (fakes, harness) =>
+            {
+                harness.OpenSection(ShellSection.Settings);
+                harness.Page<SettingsPage>().GetVisualDescendantsOf<ScrollViewer>().First().ScrollToEnd();
+                harness.Settle();
+                return Task.CompletedTask;
+            }, version: version);
+        }
+
+        await Render(folder, "41-licenses", landscape: false, static (fakes, harness) =>
+            FromSettings(harness, new LicensesViewModel(FakeNoticeSource.Sample(), harness.Shell, fakes.Log)));
+        await Render(folder, "41-licenses", landscape: true, static (fakes, harness) =>
+            FromSettings(harness, new LicensesViewModel(FakeNoticeSource.Sample(), harness.Shell, fakes.Log)));
+        await Render(folder, "42-license-text", landscape: false, static async (fakes, harness) =>
+        {
+            var notices = FakeNoticeSource.Sample();
+            var index = NoticeIndex.Parse(FakeNoticeSource.SampleIndex)!;
+            await FromSettings(harness, new LicenseTextViewModel(index.Components[2], notices, fakes.Log));
+        });
+        await Render(folder, "43-licenses-missing", landscape: false, static (fakes, harness) =>
+        {
+            var notices = FakeNoticeSource.Sample();
+            notices.Remove(NoticeIndex.Path);
+            return FromSettings(harness, new LicensesViewModel(notices, harness.Shell, fakes.Log));
+        });
+        await Render(folder, "44-licenses-placeholder", landscape: false, static (fakes, harness) =>
+            FromSettings(harness, new LicensesViewModel(null, harness.Shell, fakes.Log)));
+
+        Assert.NotEmpty(Directory.EnumerateFiles(folder, "4*.png"));
+    }
+
+    // Opens a page of the About section from Settings, as its button does.
+    private static Task FromSettings(ShellHarness harness, PageViewModel page)
+    {
+        harness.OpenSection(ShellSection.Settings);
+        return SteamPageKit.PushAsync(harness, page);
+    }
+
     // A download of a title, with the title's own size.
     private static SteamDownload Dl(SteamTitle title, InstallStatus status, double progress) =>
         new(title.AppId, title.Name, status)
@@ -398,15 +461,20 @@ public sealed class PageRenders
             signedIn);
 
     // Shows the shell with a state that the arrangement makes, and saves it in both themes.
-    private static Task Render(string folder, string name, bool landscape, Func<FakeServices, ShellHarness, Task> arrange, bool signedIn = false) =>
-        RenderGames(folder, name, landscape, (_, fakes, harness) => arrange(fakes, harness), signedIn);
+    private static Task Render(string folder, string name, bool landscape, Func<FakeServices, ShellHarness, Task> arrange, bool signedIn = false, AppVersion? version = null) =>
+        RenderGames(folder, name, landscape, (_, fakes, harness) => arrange(fakes, harness), signedIn, version);
 
     // The same with the game services at hand, whose launch flow has a Steam side.
-    private static async Task RenderGames(string folder, string name, bool landscape, Func<GameFixture, FakeServices, ShellHarness, Task> arrange, bool signedIn = false)
+    private static async Task RenderGames(string folder, string name, bool landscape, Func<GameFixture, FakeServices, ShellHarness, Task> arrange, bool signedIn = false, AppVersion? version = null)
     {
         // The game services of a head, so that the Library offers "Add a game".
         using var games = new GameFixture(steamSource: true);
         var fakes = games.Fakes;
+        if (version is not null)
+        {
+            fakes.About = fakes.About with { Version = version };
+        }
+
         fakes.UseSteamLibrary = true;
         if (signedIn)
         {

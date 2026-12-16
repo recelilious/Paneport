@@ -13,6 +13,11 @@ SPDX-License-Identifier: MIT
     <PackageReference Include="CommunityToolkit.Mvvm" />
   </ItemGroup>
 
+  <!-- Paneport's own license, which the About section shows (release-engineering.md section 12). -->
+  <ItemGroup>
+    <EmbeddedResource Include="..\..\LICENSES\MIT.txt" LogicalName="Paneport.LICENSE.txt" Link="About\MIT.txt" />
+  </ItemGroup>
+
   <!--
   The tests see the internals, and use them only where no public path reaches what they check.
   -->

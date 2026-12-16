@@ -6,6 +6,7 @@ using Avalonia.Logging;
 using Avalonia.Threading;
 using Foundation;
 using Paneport.Core;
+using Paneport.Core.About;
 using Paneport.Core.Compat;
 using Paneport.Core.Diagnostics;
 using Paneport.Core.Downloads;
@@ -178,6 +179,13 @@ internal static partial class CompositionRoot
             jit: jit)
         {
             Games = games,
+
+            // The notices that the ios job and the release workflow put into the bundle's licenses
+            // folder (release-engineering.md section 1); a build without them shows a message.
+            About = new AboutSources(
+                BuildInfo.ReadVersion(),
+                new FolderNoticeSource(Path.Combine(NSBundle.MainBundle.BundlePath, "licenses")),
+                new UrlOpener()),
             SteamLibrary = steam.Library is { } steamLibrary
                 ? new SteamLibraryServices(steamLibrary, new AvaloniaUiDispatcher(), compat, TimeProvider.System)
                 : null,

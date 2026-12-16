@@ -77,7 +77,12 @@ paneport_native_test(test_input CASES
     set_wake_replaces_and_refuses_inside gamepad_packet_changes_only_on_change
     gamepad_reads_are_never_torn shutdown_leaves_a_clean_state
     motion_is_summed_in_a_filling_queue summed_motion_adds_up_under_contention
-    test_exports_stand_in_for_the_driver)
+    test_exports_stand_in_for_the_driver
+    bridge_events_arrive_through_the_same_members bridge_wake_goes_out_once_until_a_drain
+    bridge_refuses_bad_arguments bridge_refuses_the_handler_inside_itself
+    bridge_reads_gamepad_slots)
+target_compile_definitions(test_input PRIVATE "FAKE_FORK_PATH=\"$<TARGET_FILE:fake_wine_fork>\"")
+add_dependencies(test_input fake_wine_fork)
 paneport_native_test(test_crash_record CASES
     encode_layout message_cut written_in_signal_handler test_record_flag)
 # The redaction of paths in the text that an abort's crash record keeps (src/native/host/redact.h).

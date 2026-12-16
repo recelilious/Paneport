@@ -1,0 +1,74 @@
+= input: ready
+= input: pad 0 connected
+= input: pad 0 buttons=0001 lt=0 rt=0 lx=0 ly=0 rx=0 ry=0
+= input: pad 0 buttons=0002 lt=0 rt=0 lx=0 ly=0 rx=0 ry=0
+= input: pad 0 buttons=0004 lt=0 rt=0 lx=0 ly=0 rx=0 ry=0
+= input: pad 0 buttons=0008 lt=0 rt=0 lx=0 ly=0 rx=0 ry=0
+= input: pad 0 buttons=0010 lt=0 rt=0 lx=0 ly=0 rx=0 ry=0
+= input: pad 0 buttons=0020 lt=0 rt=0 lx=0 ly=0 rx=0 ry=0
+= input: pad 0 buttons=0040 lt=0 rt=0 lx=0 ly=0 rx=0 ry=0
+= input: pad 0 buttons=0080 lt=0 rt=0 lx=0 ly=0 rx=0 ry=0
+= input: pad 0 buttons=0100 lt=0 rt=0 lx=0 ly=0 rx=0 ry=0
+= input: pad 0 buttons=0200 lt=0 rt=0 lx=0 ly=0 rx=0 ry=0
+= input: pad 0 buttons=1000 lt=0 rt=0 lx=0 ly=0 rx=0 ry=0
+= input: pad 0 buttons=2000 lt=0 rt=0 lx=0 ly=0 rx=0 ry=0
+= input: pad 0 buttons=4000 lt=0 rt=0 lx=0 ly=0 rx=0 ry=0
+= input: pad 0 buttons=8000 lt=0 rt=0 lx=0 ly=0 rx=0 ry=0
+= input: pad 0 buttons=3000 lt=0 rt=0 lx=0 ly=0 rx=0 ry=0
+= input: pad 0 buttons=0009 lt=0 rt=0 lx=0 ly=0 rx=0 ry=0
+= input: pad 0 buttons=0300 lt=0 rt=0 lx=0 ly=0 rx=0 ry=0
+= input: pad 0 buttons=000f lt=0 rt=0 lx=0 ly=0 rx=0 ry=0
+= input: pad 0 buttons=f3ff lt=0 rt=0 lx=0 ly=0 rx=0 ry=0
+= input: pad 0 buttons=0000 lt=0 rt=0 lx=0 ly=0 rx=0 ry=0
+= input: pad 0 buttons=0000 lt=1 rt=0 lx=0 ly=0 rx=0 ry=0
+= input: pad 0 buttons=0000 lt=127 rt=0 lx=0 ly=0 rx=0 ry=0
+= input: pad 0 buttons=0000 lt=128 rt=0 lx=0 ly=0 rx=0 ry=0
+= input: pad 0 buttons=0000 lt=255 rt=0 lx=0 ly=0 rx=0 ry=0
+= input: pad 0 buttons=0000 lt=0 rt=0 lx=0 ly=0 rx=0 ry=0
+= input: pad 0 buttons=0000 lt=0 rt=1 lx=0 ly=0 rx=0 ry=0
+= input: pad 0 buttons=0000 lt=0 rt=127 lx=0 ly=0 rx=0 ry=0
+= input: pad 0 buttons=0000 lt=0 rt=128 lx=0 ly=0 rx=0 ry=0
+= input: pad 0 buttons=0000 lt=0 rt=255 lx=0 ly=0 rx=0 ry=0
+= input: pad 0 buttons=0000 lt=0 rt=0 lx=0 ly=0 rx=0 ry=0
+= input: pad 0 buttons=0000 lt=255 rt=255 lx=0 ly=0 rx=0 ry=0
+= input: pad 0 buttons=0000 lt=128 rt=127 lx=0 ly=0 rx=0 ry=0
+= input: pad 0 buttons=0000 lt=0 rt=0 lx=0 ly=0 rx=0 ry=0
+= input: pad 0 buttons=0000 lt=0 rt=0 lx=1 ly=0 rx=0 ry=0
+= input: pad 0 buttons=0000 lt=0 rt=0 lx=-1 ly=0 rx=0 ry=0
+= input: pad 0 buttons=0000 lt=0 rt=0 lx=32767 ly=0 rx=0 ry=0
+= input: pad 0 buttons=0000 lt=0 rt=0 lx=-32768 ly=0 rx=0 ry=0
+= input: pad 0 buttons=0000 lt=0 rt=0 lx=0 ly=0 rx=0 ry=0
+= input: pad 0 buttons=0000 lt=0 rt=0 lx=0 ly=1 rx=0 ry=0
+= input: pad 0 buttons=0000 lt=0 rt=0 lx=0 ly=-1 rx=0 ry=0
+= input: pad 0 buttons=0000 lt=0 rt=0 lx=0 ly=32767 rx=0 ry=0
+= input: pad 0 buttons=0000 lt=0 rt=0 lx=0 ly=-32768 rx=0 ry=0
+= input: pad 0 buttons=0000 lt=0 rt=0 lx=0 ly=0 rx=0 ry=0
+= input: pad 0 buttons=0000 lt=0 rt=0 lx=0 ly=0 rx=1 ry=0
+= input: pad 0 buttons=0000 lt=0 rt=0 lx=0 ly=0 rx=-1 ry=0
+= input: pad 0 buttons=0000 lt=0 rt=0 lx=0 ly=0 rx=32767 ry=0
+= input: pad 0 buttons=0000 lt=0 rt=0 lx=0 ly=0 rx=-32768 ry=0
+= input: pad 0 buttons=0000 lt=0 rt=0 lx=0 ly=0 rx=0 ry=0
+= input: pad 0 buttons=0000 lt=0 rt=0 lx=0 ly=0 rx=0 ry=1
+= input: pad 0 buttons=0000 lt=0 rt=0 lx=0 ly=0 rx=0 ry=-1
+= input: pad 0 buttons=0000 lt=0 rt=0 lx=0 ly=0 rx=0 ry=32767
+= input: pad 0 buttons=0000 lt=0 rt=0 lx=0 ly=0 rx=0 ry=-32768
+= input: pad 0 buttons=0000 lt=0 rt=0 lx=0 ly=0 rx=0 ry=0
+= input: pad 0 buttons=0000 lt=0 rt=0 lx=12345 ly=-23456 rx=-1 ry=32767
+= input: pad 0 buttons=0000 lt=0 rt=0 lx=-32768 ly=32767 rx=32767 ry=-32768
+= input: pad 0 buttons=0000 lt=0 rt=0 lx=0 ly=0 rx=0 ry=0
+= input: pad 0 buttons=1100 lt=200 rt=50 lx=1000 ly=-1000 rx=2000 ry=-2000
+= input: pad 0 buttons=0000 lt=0 rt=0 lx=0 ly=0 rx=0 ry=0
+= input: pad 1 connected
+= input: pad 1 buttons=2000 lt=255 rt=0 lx=0 ly=0 rx=0 ry=0
+= input: pad 1 buttons=2000 lt=255 rt=0 lx=-32768 ly=32767 rx=5 ry=-5
+= input: pad 0 buttons=1000 lt=0 rt=0 lx=0 ly=0 rx=0 ry=0
+= input: pad 0 buttons=0000 lt=0 rt=0 lx=0 ly=0 rx=0 ry=0
+= input: pad 3 connected
+= input: pad 3 buttons=0010 lt=0 rt=77 lx=0 ly=0 rx=0 ry=0
+= input: pad 3 gone
+= input: pad 1 gone
+= input: pad 0 gone
+= input: pad 0 connected
+= input: pad 0 buttons=4000 lt=9 rt=0 lx=0 ly=0 rx=0 ry=0
+= input: pad 0 gone
+= result: pass

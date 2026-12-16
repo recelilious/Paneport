@@ -6,19 +6,30 @@
 // overflow and wake-ups, and the gamepad slots under concurrent writers, which the tsan preset
 // checks.
 
+#include <dlfcn.h>
+#include <limits.h>
 #include <pthread.h>
 #include <stdatomic.h>
 #include <stdbool.h>
 #include <stddef.h>
 #include <stdint.h>
 #include <string.h>
+#include <sys/stat.h>
+#include <unistd.h>
 
 #include "input_state.h"
 #include "paneport/host.h"
 #include "paneport/input.h"
+#include "paneport/session.h"
 #include "paneport/testing.h"
+#include "paneport/wine_bridge.h"
 #include "pp_check.h"
 #include "test_support.h"
+#include "wine_session.h"
+
+#ifndef FAKE_FORK_PATH
+#error "CMake passes the path of the fake fork's module as FAKE_FORK_PATH."
+#endif
 
 enum {
     DRAIN_CAPACITY = 256,
@@ -1042,6 +1053,352 @@ static void test_exports_stand_in_for_the_driver(void) {
     PP_CHECK_EQUAL(pp_test_input_consume(1U), PP_E_NOT_INITIALIZED);
 }
 
+// --- The bridge's input members, through the fake of the Wine fork -----------------------------
+//
+// The session gives the fake the bridge, as it gives the fork, and the fake's exports call the
+// three input members with the arguments of the test, as the fork's driver does (C-0005).
+
+typedef struct fixture_t {
+    char runtime[PATH_MAX];
+    char prefix[PATH_MAX];
+    char library[PATH_MAX];
+} fixture_t;
+
+// A runtime folder whose ntdll.so is the fake, and a prefix, as test_audio.c makes them.
+static void make_fixture(fixture_t *fixture) {
+    pp_make_folder(fixture->runtime, sizeof fixture->runtime);
+    pp_make_folder(fixture->prefix, sizeof fixture->prefix);
+    static const char *const k_folders[] = {"lib", "lib/wine", "lib/wine/aarch64-unix"};
+    for (size_t index = 0U; index < sizeof k_folders / sizeof k_folders[0]; index++) {
+        char path[PATH_MAX];
+        PP_CHECK(snprintf(path, sizeof path, "%s/%s", fixture->runtime, k_folders[index]) > 0);
+        PP_CHECK_EQUAL(mkdir(path, 0755), 0);
+    }
+    PP_CHECK(snprintf(fixture->library, sizeof fixture->library, "%s/%s", fixture->runtime,
+                      PP_WINE_INSTALL_LIBRARY_PATH) > 0);
+    PP_CHECK_EQUAL(symlink(FAKE_FORK_PATH, fixture->library), 0);
+}
+
+static void start_session(const fixture_t *fixture) {
+    PP_CHECK_EQUAL(pp_test_jit_set_ready(1U), PP_OK);
+    const pp_session_config_t config = {
+        .struct_size = (uint32_t)sizeof(pp_session_config_t),
+        .architecture = PP_ARCHITECTURE_X86_64,
+        .prefix_folder = fixture->prefix,
+        .runtime_folder = fixture->runtime,
+        .environment = NULL,
+    };
+    PP_CHECK_EQUAL(pp_session_start(&config), PP_OK);
+}
+
+// The fake's exports, found in the module that the session loaded.
+typedef struct fake_t {
+    void *module;
+    int (*register_handler)(void);
+    int (*unregister_handler)(void);
+    unsigned (*wakes)(void);
+    int (*inside_status)(void);
+    int (*drain)(pp_wine_input_event_t *events, uint32_t capacity, uint32_t *count, uint32_t *lost);
+    int (*gamepad)(uint32_t slot, pp_wine_gamepad_t *gamepad);
+} fake_t;
+
+static void *find_symbol(const fake_t *fake, const char *name) {
+    void *symbol = dlsym(fake->module, name);
+    PP_CHECK(symbol != NULL);
+    return symbol;
+}
+
+static void open_fake(const fixture_t *fixture, fake_t *fake) {
+    memset(fake, 0, sizeof *fake);
+    fake->module = dlopen(fixture->library, RTLD_NOW | RTLD_NOLOAD);
+    PP_CHECK(fake->module != NULL);
+    void *symbol = find_symbol(fake, "fake_fork_input_register");
+    memcpy((void *)&fake->register_handler, (const void *)&symbol, sizeof symbol);
+    symbol = find_symbol(fake, "fake_fork_input_unregister");
+    memcpy((void *)&fake->unregister_handler, (const void *)&symbol, sizeof symbol);
+    symbol = find_symbol(fake, "fake_fork_input_wakes");
+    memcpy((void *)&fake->wakes, (const void *)&symbol, sizeof symbol);
+    symbol = find_symbol(fake, "fake_fork_input_inside_status");
+    memcpy((void *)&fake->inside_status, (const void *)&symbol, sizeof symbol);
+    symbol = find_symbol(fake, "fake_fork_input_drain");
+    memcpy((void *)&fake->drain, (const void *)&symbol, sizeof symbol);
+    symbol = find_symbol(fake, "fake_fork_input_gamepad");
+    memcpy((void *)&fake->gamepad, (const void *)&symbol, sizeof symbol);
+}
+
+static void close_fake(fake_t *fake) { PP_CHECK_EQUAL(dlclose(fake->module), 0); }
+
+// Events that the app submits come out of drain_input unchanged and in order, with the kinds of
+// the bridge, which have the values of the host's, and in the layout of pp_wine_input_event_t.
+static void bridge_events_arrive_through_the_same_members(void) {
+    fixture_t fixture;
+    make_fixture(&fixture);
+    pp_start_host(NULL);
+    start_session(&fixture);
+    fake_t fake;
+    open_fake(&fixture, &fake);
+    PP_CHECK_EQUAL(fake.register_handler(), PP_WINE_OK);
+
+    PP_CHECK_EQUAL(sizeof(pp_wine_input_event_t), sizeof(pp_input_event_t));
+    pp_input_event_t batch[5] = {
+        key_event(4U, 1U),
+        move_event(-7, 9),
+        key_event(4U, 0U),
+        make_event(PP_INPUT_MOUSE_BUTTON),
+        make_event(PP_INPUT_MOUSE_WHEEL),
+    };
+    batch[0].time_ns = UINT64_C(0x123456789ABCDEF0);
+    batch[3].code = PP_MOUSE_RIGHT;
+    batch[3].state = 1U;
+    batch[4].y = -120;
+    batch[4].x = 120;
+    PP_CHECK_EQUAL(pp_input_submit(batch, 5U, NULL), PP_OK);
+
+    pp_wine_input_event_t out[8];
+    memset(out, 0xaa, sizeof out);
+    uint32_t count = 99U;
+    uint32_t lost = 99U;
+    PP_CHECK_EQUAL(fake.drain(out, 8U, &count, &lost), PP_WINE_OK);
+    PP_CHECK_EQUAL(count, 5U);
+    PP_CHECK_EQUAL(lost, 0U);
+    PP_CHECK_EQUAL(out[0].struct_size, sizeof(pp_wine_input_event_t));
+    PP_CHECK_EQUAL(out[0].kind, PP_WINE_INPUT_KEY);
+    PP_CHECK_EQUAL(out[0].code, 4U);
+    PP_CHECK_EQUAL(out[0].state, 1U);
+    PP_CHECK_EQUAL(out[1].kind, PP_WINE_INPUT_MOUSE_MOVE);
+    PP_CHECK_EQUAL(out[1].x, -7);
+    PP_CHECK_EQUAL(out[1].y, 9);
+    PP_CHECK_EQUAL(out[2].kind, PP_WINE_INPUT_KEY);
+    PP_CHECK_EQUAL(out[2].state, 0U);
+    PP_CHECK_EQUAL(out[3].kind, PP_WINE_INPUT_MOUSE_BUTTON);
+    PP_CHECK_EQUAL(out[3].code, PP_MOUSE_RIGHT);
+    PP_CHECK_EQUAL(out[4].kind, PP_WINE_INPUT_MOUSE_WHEEL);
+    PP_CHECK_EQUAL(out[4].x, 120);
+    PP_CHECK_EQUAL(out[4].y, -120);
+    // The events are the submitted ones, byte for byte, and nothing is written behind them.
+    PP_CHECK_EQUAL(memcmp(out, batch, sizeof batch), 0);
+    PP_CHECK_EQUAL(out[5].kind, 0xaaaaaaaaU);
+    // Nothing is left.
+    PP_CHECK_EQUAL(fake.drain(out, 8U, &count, &lost), PP_WINE_OK);
+    PP_CHECK_EQUAL(count, 0U);
+    // A drain with no room takes nothing and loses nothing: the event comes with the next one.
+    PP_CHECK_EQUAL(pp_input_submit(batch, 1U, NULL), PP_OK);
+    count = 99U;
+    lost = 99U;
+    PP_CHECK_EQUAL(fake.drain(NULL, 0U, &count, &lost), PP_WINE_OK);
+    PP_CHECK_EQUAL(count, 0U);
+    PP_CHECK_EQUAL(lost, 0U);
+    PP_CHECK_EQUAL(fake.drain(out, 8U, &count, &lost), PP_WINE_OK);
+    PP_CHECK_EQUAL(count, 1U);
+    PP_CHECK_EQUAL(lost, 0U);
+    PP_CHECK_EQUAL(memcmp(out, batch, sizeof batch[0]), 0);
+
+    // More events than one call takes, 64 at most from a batch, come in the next calls, in order.
+    pp_input_event_t many[100];
+    for (uint32_t index = 0U; index < 100U; index++) {
+        many[index] = key_event(1U + index, 1U);
+    }
+    PP_CHECK_EQUAL(pp_input_submit(many, 100U, NULL), PP_OK);
+    pp_wine_input_event_t big[128];
+    uint32_t total = 0U;
+    for (unsigned calls = 0U; calls < 4U && total < 100U; calls++) {
+        PP_CHECK_EQUAL(fake.drain(big + total, 128U - total, &count, &lost), PP_WINE_OK);
+        PP_CHECK(count <= 64U);
+        total += count;
+    }
+    PP_CHECK_EQUAL(total, 100U);
+    for (uint32_t index = 0U; index < 100U; index++) {
+        PP_CHECK_EQUAL(big[index].code, 1U + index);
+    }
+    close_fake(&fake);
+    PP_CHECK_EQUAL(pp_session_stop(), PP_OK);
+    PP_CHECK_EQUAL(pp_shutdown(), PP_OK);
+}
+
+// The handler is called once for the events that arrive until the next drain, and again for those
+// after it. A drain with no room leaves the events and the next call of the handler as they are.
+static void bridge_wake_goes_out_once_until_a_drain(void) {
+    fixture_t fixture;
+    make_fixture(&fixture);
+    pp_start_host(NULL);
+    start_session(&fixture);
+    fake_t fake;
+    open_fake(&fixture, &fake);
+    PP_CHECK_EQUAL(fake.register_handler(), PP_WINE_OK);
+    PP_CHECK_EQUAL(fake.wakes(), 0U);
+
+    const pp_input_event_t key = key_event(4U, 1U);
+    PP_CHECK_EQUAL(submit_one(&key, NULL), PP_OK);
+    PP_CHECK_EQUAL(submit_one(&key, NULL), PP_OK);
+    PP_CHECK_EQUAL(submit_one(&key, NULL), PP_OK);
+    PP_CHECK_EQUAL(fake.wakes(), 1U);
+
+    pp_wine_input_event_t out[8];
+    uint32_t count = 99U;
+    uint32_t lost = 99U;
+    PP_CHECK_EQUAL(fake.drain(NULL, 0U, &count, &lost), PP_WINE_OK);
+    PP_CHECK_EQUAL(count, 0U);
+    PP_CHECK_EQUAL(lost, 0U);
+    PP_CHECK_EQUAL(submit_one(&key, NULL), PP_OK);
+    PP_CHECK_EQUAL(fake.wakes(), 1U);
+    PP_CHECK_EQUAL(fake.drain(out, 8U, &count, &lost), PP_WINE_OK);
+    PP_CHECK_EQUAL(count, 4U);
+    PP_CHECK_EQUAL(submit_one(&key, NULL), PP_OK);
+    PP_CHECK_EQUAL(submit_one(&key, NULL), PP_OK);
+    PP_CHECK_EQUAL(fake.wakes(), 2U);
+    PP_CHECK_EQUAL(fake.drain(out, 8U, &count, &lost), PP_WINE_OK);
+    PP_CHECK_EQUAL(count, 2U);
+
+    // Removing the handler stops the wakes, and the events are discarded again.
+    PP_CHECK_EQUAL(fake.unregister_handler(), PP_WINE_OK);
+    PP_CHECK_EQUAL(submit_one(&key, NULL), PP_OK);
+    PP_CHECK_EQUAL(fake.wakes(), 2U);
+    PP_CHECK_EQUAL(fake.drain(out, 8U, &count, &lost), PP_WINE_OK);
+    PP_CHECK_EQUAL(count, 0U);
+    close_fake(&fake);
+    PP_CHECK_EQUAL(pp_session_stop(), PP_OK);
+    PP_CHECK_EQUAL(pp_shutdown(), PP_OK);
+}
+
+static void bridge_refuses_bad_arguments(void) {
+    fixture_t fixture;
+    make_fixture(&fixture);
+    pp_start_host(NULL);
+    start_session(&fixture);
+    fake_t fake;
+    open_fake(&fixture, &fake);
+    PP_CHECK_EQUAL(fake.register_handler(), PP_WINE_OK);
+    const pp_input_event_t key = key_event(4U, 1U);
+    PP_CHECK_EQUAL(submit_one(&key, NULL), PP_OK);
+
+    pp_wine_input_event_t out[2];
+    uint32_t count = 7U;
+    uint32_t lost = 7U;
+    PP_CHECK_EQUAL(fake.drain(out, 2U, NULL, &lost), PP_WINE_E_INVALID_ARGUMENT);
+    PP_CHECK_EQUAL(fake.drain(out, 2U, &count, NULL), PP_WINE_E_INVALID_ARGUMENT);
+    PP_CHECK_EQUAL(fake.drain(NULL, 2U, &count, &lost), PP_WINE_E_INVALID_ARGUMENT);
+    // The refused calls took nothing from the queue.
+    PP_CHECK_EQUAL(fake.drain(out, 2U, &count, &lost), PP_WINE_OK);
+    PP_CHECK_EQUAL(count, 1U);
+    // A drain that has room for one of two takes one, and leaves the other.
+    const pp_input_event_t two[2] = {key_event(5U, 1U), key_event(6U, 1U)};
+    PP_CHECK_EQUAL(pp_input_submit(two, 2U, NULL), PP_OK);
+    PP_CHECK_EQUAL(fake.drain(out, 1U, &count, &lost), PP_WINE_OK);
+    PP_CHECK_EQUAL(count, 1U);
+    PP_CHECK_EQUAL(out[0].code, 5U);
+    PP_CHECK_EQUAL(fake.drain(out, 1U, &count, &lost), PP_WINE_OK);
+    PP_CHECK_EQUAL(out[0].code, 6U);
+    close_fake(&fake);
+    PP_CHECK_EQUAL(pp_session_stop(), PP_OK);
+    PP_CHECK_EQUAL(pp_shutdown(), PP_OK);
+}
+
+// From inside the handler set_input_handler answers BUSY, and the handler stays.
+static void bridge_refuses_the_handler_inside_itself(void) {
+    fixture_t fixture;
+    make_fixture(&fixture);
+    pp_start_host(NULL);
+    start_session(&fixture);
+    fake_t fake;
+    open_fake(&fixture, &fake);
+    PP_CHECK_EQUAL(fake.register_handler(), PP_WINE_OK);
+    const pp_input_event_t key = key_event(4U, 1U);
+    PP_CHECK_EQUAL(submit_one(&key, NULL), PP_OK);
+    PP_CHECK_EQUAL(fake.wakes(), 1U);
+    PP_CHECK_EQUAL(fake.inside_status(), PP_WINE_E_BUSY);
+    pp_wine_input_event_t out[2];
+    uint32_t count = 0U;
+    uint32_t lost = 0U;
+    PP_CHECK_EQUAL(fake.drain(out, 2U, &count, &lost), PP_WINE_OK);
+    PP_CHECK_EQUAL(submit_one(&key, NULL), PP_OK);
+    PP_CHECK_EQUAL(fake.wakes(), 2U);
+    close_fake(&fake);
+    PP_CHECK_EQUAL(pp_session_stop(), PP_OK);
+    PP_CHECK_EQUAL(pp_shutdown(), PP_OK);
+}
+
+static void bridge_reads_gamepad_slots(void) {
+    fixture_t fixture;
+    make_fixture(&fixture);
+    pp_start_host(NULL);
+    start_session(&fixture);
+    fake_t fake;
+    open_fake(&fixture, &fake);
+
+    pp_wine_gamepad_t pad;
+    memset(&pad, 0xaa, sizeof pad);
+    pad.struct_size = (uint32_t)sizeof pad;
+    PP_CHECK_EQUAL(fake.gamepad(0U, &pad), PP_WINE_OK);
+    PP_CHECK_EQUAL(pad.struct_size, sizeof pad);
+    PP_CHECK_EQUAL(pad.connected, 0U);
+    PP_CHECK_EQUAL(pad.buttons, 0U);
+
+    pp_input_event_t event = pad_event(2U, (uint32_t)PP_PAD_A | (uint32_t)PP_PAD_DPAD_UP);
+    event.x = -32768;
+    event.y = 32767;
+    event.right_x = 5;
+    event.right_y = -5;
+    event.left_trigger = 255U;
+    event.right_trigger = 1U;
+    PP_CHECK_EQUAL(submit_one(&event, NULL), PP_OK);
+    PP_CHECK_EQUAL(fake.gamepad(2U, &pad), PP_WINE_OK);
+    PP_CHECK_EQUAL(pad.connected, 1U);
+    PP_CHECK_EQUAL(pad.buttons, (uint32_t)PP_PAD_A | (uint32_t)PP_PAD_DPAD_UP);
+    PP_CHECK_EQUAL(pad.left_x, -32768);
+    PP_CHECK_EQUAL(pad.left_y, 32767);
+    PP_CHECK_EQUAL(pad.right_x, 5);
+    PP_CHECK_EQUAL(pad.right_y, -5);
+    PP_CHECK_EQUAL(pad.left_trigger, 255U);
+    PP_CHECK_EQUAL(pad.right_trigger, 1U);
+    const uint32_t packet = pad.packet;
+    PP_CHECK(packet >= 1U);
+    // The other slots are untouched, and no gamepad goes through the queue.
+    PP_CHECK_EQUAL(fake.gamepad(1U, &pad), PP_WINE_OK);
+    PP_CHECK_EQUAL(pad.connected, 0U);
+    PP_CHECK_EQUAL(fake.gamepad(3U, &pad), PP_WINE_OK);
+    PP_CHECK_EQUAL(pad.connected, 0U);
+    PP_CHECK_EQUAL(fake.register_handler(), PP_WINE_OK);
+    pp_wine_input_event_t out[2];
+    uint32_t count = 9U;
+    uint32_t lost = 0U;
+    PP_CHECK_EQUAL(fake.drain(out, 2U, &count, &lost), PP_WINE_OK);
+    PP_CHECK_EQUAL(count, 0U);
+
+    // A repeated state keeps the packet; a change raises it; a gone pad reads zeros.
+    PP_CHECK_EQUAL(submit_one(&event, NULL), PP_OK);
+    PP_CHECK_EQUAL(fake.gamepad(2U, &pad), PP_WINE_OK);
+    PP_CHECK_EQUAL(pad.packet, packet);
+    event.state = 0U;
+    event.code = 0U;
+    event.x = 0;
+    event.y = 0;
+    event.right_x = 0;
+    event.right_y = 0;
+    event.left_trigger = 0U;
+    event.right_trigger = 0U;
+    PP_CHECK_EQUAL(submit_one(&event, NULL), PP_OK);
+    PP_CHECK_EQUAL(fake.gamepad(2U, &pad), PP_WINE_OK);
+    PP_CHECK(pad.packet > packet);
+    PP_CHECK_EQUAL(pad.connected, 0U);
+    PP_CHECK_EQUAL(pad.buttons, 0U);
+    PP_CHECK_EQUAL(pad.left_x, 0);
+
+    // Arguments: NULL, a struct that is too small, and a slot that does not exist; a larger
+    // struct is accepted and its struct_size is left as the caller set it.
+    PP_CHECK_EQUAL(fake.gamepad(0U, NULL), PP_WINE_E_INVALID_ARGUMENT);
+    pad.struct_size = (uint32_t)sizeof pad - 1U;
+    PP_CHECK_EQUAL(fake.gamepad(0U, &pad), PP_WINE_E_INVALID_ARGUMENT);
+    pad.struct_size = (uint32_t)sizeof pad;
+    PP_CHECK_EQUAL(fake.gamepad(PP_WINE_GAMEPAD_SLOTS, &pad), PP_WINE_E_INVALID_ARGUMENT);
+    PP_CHECK_EQUAL(fake.gamepad(UINT32_MAX, &pad), PP_WINE_E_INVALID_ARGUMENT);
+    pad.struct_size = (uint32_t)sizeof pad + 16U;
+    PP_CHECK_EQUAL(fake.gamepad(0U, &pad), PP_WINE_OK);
+    PP_CHECK_EQUAL(pad.struct_size, sizeof pad + 16U);
+    close_fake(&fake);
+    PP_CHECK_EQUAL(pp_session_stop(), PP_OK);
+    PP_CHECK_EQUAL(pp_shutdown(), PP_OK);
+}
+
 int main(int argc, char **argv) {
     static const pp_test_case_t cases[] = {
         {"invalid_arguments", invalid_arguments},
@@ -1059,6 +1416,14 @@ int main(int argc, char **argv) {
         {"gamepad_reads_are_never_torn", gamepad_reads_are_never_torn},
         {"shutdown_leaves_a_clean_state", shutdown_leaves_a_clean_state},
         {"test_exports_stand_in_for_the_driver", test_exports_stand_in_for_the_driver},
+        {
+            "bridge_events_arrive_through_the_same_members",
+            bridge_events_arrive_through_the_same_members,
+        },
+        {"bridge_wake_goes_out_once_until_a_drain", bridge_wake_goes_out_once_until_a_drain},
+        {"bridge_refuses_bad_arguments", bridge_refuses_bad_arguments},
+        {"bridge_refuses_the_handler_inside_itself", bridge_refuses_the_handler_inside_itself},
+        {"bridge_reads_gamepad_slots", bridge_reads_gamepad_slots},
     };
     return pp_run_case(argc, argv, cases, PP_CASE_COUNT(cases));
 }

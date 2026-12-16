@@ -26,9 +26,10 @@
 #define PP_SESSION_TEXT_SIZE 256U
 
 // The variables that a session configuration sets and the program prints. A name belongs here
-// when the app may set it: the locale of the app's settings (docs/design/session-flow.md
-// section 4). The environment allow list of compat/schema/title.schema.json is empty.
-static const char *const k_session_variables[] = {"LANG", "LC_ALL"};
+// when the app may set it: the locale of the app's settings and the load order of XInput
+// (docs/design/session-flow.md section 4). The environment allow list of
+// compat/schema/title.schema.json is empty.
+static const char *const k_session_variables[] = {"LANG", "LC_ALL", "WINEDLLOVERRIDES"};
 
 static void print_session(struct pp_test_run *run, int argc, char *const *argv) {
     for (int index = 1; index < argc; index++) {

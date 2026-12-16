@@ -11,8 +11,8 @@ Back to the [development plan](../development-plan.md).
 | Stage | Title | Level | Status | Branch or PR | Last session |
 |---|---|---|---|---|---|
 | L8 | Dock alpha | Large | Planned | | |
-| M8.1 | Multiple pseudo-processes | Medium | Planned | | |
-| S8.1.1 | State inventory and design | Small | Planned | | |
+| M8.1 | Multiple pseudo-processes | Medium | In progress | [#98](https://github.com/recelilious/Paneport/pull/98) | 2026-12-15 |
+| S8.1.1 | State inventory and design | Small | Done | [#98](https://github.com/recelilious/Paneport/pull/98) | 2026-12-15 |
 | S8.1.2 | PEB and TEB re-indexing | Small | Planned | | |
 | S8.1.3 | POSIX state emulation | Small | Planned | | |
 | S8.1.4 | CreateProcess path | Small | Planned | | |
@@ -97,7 +97,7 @@ _No sessions yet._
 | Depends on | M4.3 |
 | Size | XL |
 | Branch | `feat/m8-1-multiple-pseudo-processes` |
-| Decisions needed | None |
+| Decisions needed | Eight questions for recelilious, in `docs/design/pseudo-processes.md` section 13 |
 | Design documents | `docs/design/pseudo-processes.md` (written in this stage) |
 
 **Goal.** Let more than one Windows process live at once in the single iOS process, so that a title and the helper programs it starts run together as pseudo-processes (C-0004 section 1). M4.3 brought up one Windows process in single-process Wine; this stage makes `CreateProcess` build a second pseudo-process with its own wineserver connection, and makes cross-process handles, waits, pipes, shared memory and exit codes work between them. There is no crash isolation, and the stage documents that.
@@ -118,8 +118,9 @@ _No sessions yet._
 
 **Deliverables.**
 
-- `docs/design/pseudo-processes.md`: the inventory of per-process Unix-side state, the re-indexing plan, the POSIX state model, the `CreateProcess` design, and a statement that a fault in any pseudo-process ends the whole app, with the helper policy as the mitigation.
+- `docs/design/pseudo-processes.md`: the inventory of per-process Unix-side state, the re-indexing plan, the POSIX state model, the `CreateProcess` design, and a statement that a fault outside the guest exception path ends the whole app, with the helper policy as the mitigation.
 - `external/Paneport-wine` (fork changes on `paneport/M8.1`, with the submodule pointer moved on the stage branch, plan section 3.3): per-process re-indexing of Unix-side globals, POSIX state emulation, the `CreateProcess` path with a per-process wineserver connection, cross-process handles, waits, pipes, shared memory and exit codes, and the helper policy layer.
+- `external/Paneport-dxmt` (fork changes on `paneport/M8.1`, with the submodule pointer moved on the stage branch): winemetal's event listeners get a slot in the process's record, a stop flag and a reap hook, so that a process with a D3D device can end (S8.1.4, [pseudo-processes.md](../pseudo-processes.md) section 7.5).
 - `tests/win32/`: multi-process test programs that we write and build with llvm-mingw for x86-64 (a parent and children, pipes, named events, shared memory, and a 25-child stress test), plan section 7.2.
 - `tests/runtime/`: harness cases that run the multi-process programs and assert that no `fork`, `exec` or `posix_spawn` was called (plan section 7.1).
 
@@ -130,7 +131,7 @@ _No sessions yet._
 | S8.1.1 | State inventory and design | `docs/design/pseudo-processes.md` | Review checklist: every per-process Unix-side global is listed with its re-indexing plan and its owning library |
 | S8.1.2 | PEB and TEB re-indexing | `external/Paneport-wine` | Harness unit: two pseudo-processes report distinct PEB and TEB identity and distinct process ids |
 | S8.1.3 | POSIX state emulation | `external/Paneport-wine` | Harness: environment, working directory, file descriptor table, `exit` and `kill` behave per pseudo-process, not process-wide |
-| S8.1.4 | CreateProcess path | `external/Paneport-wine` | Harness: a parent starts a child pseudo-process with its own wineserver connection, with no `fork` or `exec` |
+| S8.1.4 | CreateProcess path | `external/Paneport-wine`, `external/Paneport-dxmt` | Harness: a parent starts a child pseudo-process with its own wineserver connection, with no `fork` or `exec` |
 | S8.1.5 | Cross-process handles and waits | `external/Paneport-wine` | A `tests/win32` program shows a pipe, a named event, a shared-memory mapping and a wait on the child's exit code working across pseudo-processes |
 | S8.1.6 | Helper policy | `external/Paneport-wine` | Unit: a program named in `blockedExecutables` is refused, a crash reporter and an updater are refused, and a Chromium-based helper is forced into single-process mode |
 | S8.1.7 | Multi-process test programs | `tests/win32` | The programs build with llvm-mingw and run under the harness; the 25-child stress test completes |
@@ -150,7 +151,12 @@ _No sessions yet._
 
 **Session log.**
 
-_No sessions yet._
+- **2026-12-15 (UTC), branch `docs/m8-1-pseudo-processes`, based on `main`: S8.1.1, the design ([#98](https://github.com/recelilious/Paneport/pull/98)).**
+  - **Decisions.** None of recelilious's yet: the document asks eight questions (`docs/design/pseudo-processes.md` section 13). Its own choices: one record for each pseudo-process, which a guest thread finds through its thread data and a copy in its TEB, with no cost on the system call path beyond the test at its return that the end of a process needs (section 10.1); one views tree with an owner on each view and a reaper at a process's end; a budget of generated code for each process, in four classes, kept free but not a cap, with no change to FEX; first come, first served for the fixed base of `0x140000000`.
+  - **Done.** `docs/design/pseudo-processes.md`, with an inventory of 604 rows of the seven Unix libraries and FEX's module (appendix A); its row in the design index; the status rows of M8.1 and S8.1.1.
+  - **Verification.** Four readers (Sonnet 5.5) made the inventory through `gh api` at the pinned revisions, in memory; a script checked every row's symbol at its line, and every line that the document cites was checked in the source. A Fable 5.2 analysis answered how per-process state is found on the hot paths; its source claims were checked the same way. The personal-data scan, the check for non-ASCII text and the check of relative links passed locally.
+  - **The review.** One high finding and eleven medium ones. A thread terminated inside a lock that stays shared would hang the other processes, so a thread of an ending process now leaves only at a safe point, with a lock depth, a sticky mark that every way back to guest code tests, and a reaper that never ends a thread; the Windows-visible end comes at once and the Unix side's end after the last thread (sections 5.4 and 10.1). It is a judge's synthesis of three designs from a design panel. Two checks of that version confirmed its core and found gaps, among them DXMT's event listener, which never leaves, the order of the reaper's steps and the exits that a thread makes itself under a lock; the document closes them and widens the gate of S8.1.4. `init_files` aborts a second start, and the load order's guard parses `env_list` again (section 4.6). The C++ and LLVM code linked into `winemetal.so` is named and left out of the rows. Budgets are kept free instead of capped. A stripped fixed-base image's process starts and then exits. The Dock host must not take `0x140000000`. The verification uses the sanitizer and harness steps that CI has. Mach send rights leak today. The pool's verdicts wait for a real game's size, and Q7 asks who decides K.
+  - **Left.** The code of S8.1.2 to S8.1.6 waits for layout D2's run on the phone. S8.1.7's programs and the check of the Unix libraries' state could start before (question Q6).
 
 ## M8.2 Dock host
 

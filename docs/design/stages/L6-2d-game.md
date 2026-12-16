@@ -11,15 +11,15 @@ Back to the [development plan](../development-plan.md).
 | Stage | Title | Level | Status | Branch or PR | Last session |
 |---|---|---|---|---|---|
 | L6 | A 2D game | Large | Planned | | |
-| S6.0.1 | L6 smoke program | Small | Planned | | |
-| M6.1 | Input stack | Medium | In progress | `feat/m6-1-input-stack` | 2026-12-13 |
-| S6.1.1 | Input queue and API | Small | In progress | `feat/m6-1-input-stack` | 2026-12-13 |
-| S6.1.2 | GameController capture | Small | In progress | `feat/m6-1-input-stack` | 2026-12-13 |
-| S6.1.3 | Gamepad path into Wine | Small | In progress | `feat/m6-1-wine-input` | 2026-12-13 |
-| S6.1.4 | Keyboard and mouse in the driver | Small | In progress | `feat/m6-1-wine-input` | 2026-12-13 |
-| S6.1.5 | Virtual gamepad overlay | Small | In progress | `feat/m6-1-input-stack` | 2026-12-13 |
-| S6.1.6 | Touch-to-mouse mode | Small | In progress | `feat/m6-1-input-stack` | 2026-12-13 |
-| S6.1.7 | XInput reader test program | Small | In progress | `feat/m6-1-input-stack` | 2026-12-13 |
+| S6.0.1 | L6 smoke program | Small | Done | [#100](https://github.com/recelilious/Paneport/pull/100) | 2026-12-15 |
+| M6.1 | Input stack | Medium | Done | [#93](https://github.com/recelilious/Paneport/pull/93), [#92](https://github.com/recelilious/Paneport/pull/92) | 2026-12-13 |
+| S6.1.1 | Input queue and API | Small | Done | [#93](https://github.com/recelilious/Paneport/pull/93), [#92](https://github.com/recelilious/Paneport/pull/92) | 2026-12-13 |
+| S6.1.2 | GameController capture | Small | Done | [#93](https://github.com/recelilious/Paneport/pull/93) | 2026-12-13 |
+| S6.1.3 | Gamepad path into Wine | Small | Done | [#92](https://github.com/recelilious/Paneport/pull/92) | 2026-12-13 |
+| S6.1.4 | Keyboard and mouse in the driver | Small | Done | [#92](https://github.com/recelilious/Paneport/pull/92) | 2026-12-13 |
+| S6.1.5 | Virtual gamepad overlay | Small | Done | [#93](https://github.com/recelilious/Paneport/pull/93) | 2026-12-13 |
+| S6.1.6 | Touch-to-mouse mode | Small | Done | [#93](https://github.com/recelilious/Paneport/pull/93) | 2026-12-13 |
+| S6.1.7 | XInput reader test program | Small | Done | [#93](https://github.com/recelilious/Paneport/pull/93), [#92](https://github.com/recelilious/Paneport/pull/92) | 2026-12-13 |
 | M6.2 | Audio stack | Medium | Done | [#82](https://github.com/recelilious/Paneport/pull/82) | 2026-12-05 |
 | S6.2.1 | RemoteIO output | Small | Done | [#82](https://github.com/recelilious/Paneport/pull/82) | 2026-12-05 |
 | S6.2.2 | Audio session and interruptions | Small | Done | [#82](https://github.com/recelilious/Paneport/pull/82) | 2026-12-05 |
@@ -111,7 +111,7 @@ Steps:
 5. In Paneport, choose Import and pick the game folder. Expected: a progress bar, then the title in the library with its name and install size.
 6. Open the title's details. Expected: Steam API "no", SteamStub "no", `steam_appid.txt` "no", CEG "no", launch path "Direct", rating "untested".
 7. Import the synthetic folder and try to start it. Expected: Steam API "yes", and the app refuses to start it and names the marker it found (C-0008 section 5). Remove the synthetic title. Expected: it leaves the library.
-8. Open the in-app console and run the L6 smoke program (S6.0.1). Expected: the JIT setup with StikDebug runs as in L3 and JIT reaches `ready` (C-0006 section 5). A rotating triangle then fills the screen and a steady tone plays. With the controller connected, the left stick changes the rotation and the bottom face button changes the color.
+8. Open the in-app console and run the L6 smoke program (S6.0.1) from its 10-minute entry, `smoke.exe --seconds 600`. Expected: the JIT setup with StikDebug runs as in L3 and JIT reaches `ready` (C-0006 section 5). A rotating triangle then fills the screen and a steady tone plays. With the controller connected, the left stick changes the rotation and the bottom face button changes the color.
 9. While the tone plays, start Siri and dismiss it. Expected: the tone stops while Siri is active and comes back afterwards.
 10. Quit the smoke program from the in-game menu. Expected: the relaunch prompt chosen in D9 appears, and nothing else can be started in this launch (C-0004 section 1). The in-app console still shows the program's output: the controller states it read and the memory status it printed.
 11. Relaunch Paneport as the prompt asks. Stay on the library screen for about 10 seconds, then open the memory developer screen (M6.3). Expected: it shows the memory limit and whether Game Mode is active. Another project saw the limit rise to about 8,192 MB a few seconds after the app came to the front, on a different model (process_and_memory_model.md Q6). Record what you see. A lower limit is not a failure in itself.
@@ -162,7 +162,7 @@ The gate passes when the steps in the table meet their expected results. The oth
 
 1. Check that M6.1 to M6.6 are Done and that D6 is recorded. Update `main` and create `feat/l6-2d-game`.
 2. Complete and check the wiring of the Medium stages in the app (plan section 3.1): the input sink and the in-game menu, the audio session, the memory launch check and the HUD data, and the title's reviewed entry with M6.6's settings in the bundled snapshot.
-3. Build S6.0.1 and ship it in the device test app next to the test programs that the in-app console of L4 runs. Run it on the harness together with every harness case of M6.1 to M6.6.
+3. Run S6.0.1's case `smoke` on the harness together with every harness case of M6.1 to M6.6. S6.0.1 was built ahead of this session, because the program needs neither M6.6 nor D6. The coordinating session proposed this plan edit on 2026-12-15, and recelilious sees it in [#100](https://github.com/recelilious/Paneport/pull/100) (session log below). It ships in the device test app next to the test programs that the in-app console of L4 runs, and its case plays a script of its own, `"input": "smoke"`, beside `sequence` and `pads` (`tests/runtime/README.md`).
 4. Run the `dotnet`, `native`, `ios`, `runtime` and `checks` jobs on the branch. The `runtime` job is the one M4.2 adds (plan section 8).
 5. Write the evidence record template with every field above. Update the acceptance steps in this brief with the final names of screens and menu items.
 6. Open the pull request with the device test app build for recelilious, from the `ios` job or from a Mac (D1), and mark device behavior "not yet verified on device" (C-0012 section 1 item 9). recelilious installs it through the L1 install route.
@@ -178,7 +178,21 @@ The gate passes when the steps in the table meet their expected results. The oth
 
 **Session log.**
 
-_No sessions yet._
+- **2026-12-15 (UTC), branch `feat/s6-0-1-smoke-program`, based on `main`: S6.0.1, the L6 smoke program ([#100](https://github.com/recelilious/Paneport/pull/100)).**
+  - **Plan edit.** This brief built S6.0.1 in the integration session, after M6.6 and D6. The program needs neither, so it was built ahead, on its own, and step 3 of the integration session now runs its case. The coordinating session proposed the edit on 2026-12-15, and recelilious sees it in [#100](https://github.com/recelilious/Paneport/pull/100).
+  - **Done.** `smoke.exe` (`tests/win32/programs/smoke.c`) prints the physical memory that Windows reports. It then turns a Direct3D 11 triangle in a borderless window over the monitor, plays a 440 Hz tone through WASAPI and reads XInput's slot 0: the left stick sets the speed and direction of the turn in five steps, and the A button changes the triangle's color among four. Each state of the pad and each change of the turn or the color is a line. The harness's case `smoke` plays a script of its own, `"input": "smoke"`: 13 states, each submitted once the lines of the one before have arrived. In the same session it reads the held image, checks the captured tone and compares the printed memory lines with the expected file, which holds those of `memory_report` because the case plants the same stub. Like the two Direct3D cases, it runs from the app's shape of the runtime. With `--hold` the program reads its last frame back before the Present and checks it. The device test app lists the program twice for its in-app console, for 60 seconds and for the 10 minutes of acceptance steps 8 to 10, and the bundle layout requires it.
+  - **Finding.** In the first CI run the held frame showed only the clear color, with no triangle at the center, while the case's transcript, tone, memory lines and exit code passed in single and pool mode. That version's pixel shader read the color from the constant buffer, which no harness case had done before. The pixel shader of `d3d11_triangle.exe` binds nothing, and its `--self-check` reads the last frame back before the Present. `smoke.exe` now does both: the vertex shader passes the color on. Five temporary experiments ([#101](https://github.com/recelilious/Paneport/pull/101), [#104](https://github.com/recelilious/Paneport/pull/104), [#105](https://github.com/recelilious/Paneport/pull/105), [#108](https://github.com/recelilious/Paneport/pull/108) and [#110](https://github.com/recelilious/Paneport/pull/110), closed unmerged) narrowed the trigger on 2026-12-15 and 2026-12-16. On the harness's Metal device a draw is missing from the whole frame when it reads a vertex buffer and both its vertex and its pixel shader read a resource: its vertex fetch then returns zeros, or values that a color target also shows as zero. A frame presented without a sync is fine. Native Metal draws DXMT's binding sequence correctly on the same device, and the cause is not located. On this runner DXMT takes its path for non-Apple GPUs with Metal 3.1 shaders, so the result may not carry over to an iPhone with an A14 chip or later. [graphics-dxmt.md](../graphics-dxmt.md) section 7 holds this as an open point.
+  - **Verification.** Locally:
+    - the harness's unit tests of the case reader and of the two scripts, 36 cases, built in WSL with clang 22 under AddressSanitizer and UndefinedBehaviorSanitizer, and clang-tidy 22 on those files;
+    - the tests of the device test app's list of programs, and the bundle check's self-test;
+    - clang-format, the personal-data scan and the check for non-ASCII text.
+
+    `smoke.exe` builds only with the pinned llvm-mingw, and the harness's child only on macOS. CI's first run built the program. It failed on clang-tidy 23 (three logical results stored as bool in the program, and three findings in the harness), on the bundle check's self-test, and on the case's image (the finding above). The second round fixes all of them, and the merge follows a green run.
+  - **Left.**
+    - The run on the phone, in acceptance steps 8 to 10.
+    - The cause of the finding above, inside the graphics stack, and whether the phone shares it.
+    - Unit tests that tie the case's `--tone-seconds` and `--hold` to its checks, and the memory lines of `smoke.txt` to those of `memory_report.txt`.
+    - What a pass does not show: the center is the same at every angle, so only the printed spin lines show the turn; and the tone of 2 seconds overlaps only part of the drawing.
 
 ## M6.1 Input stack
 
@@ -299,6 +313,13 @@ Out:
   - **The review.** A loss is reported only after what was queued before it, and motion is summed instead of dropped; a keyboard or mouse that goes away releases only its own kind; every handler of the capture is guarded. The interface version is 1.16, because L5 took 1.15.
   - **Notes left** in the briefs of M6.6 and M8.1.
   - **Left.** S6.1.3 and S6.1.4 with the runtime case, on `feat/m6-1-wine-input` ([#92](https://github.com/recelilious/Paneport/pull/92)).
+
+- **2026-12-13 (UTC), branch `feat/m6-1-wine-input`, on top of [#93](https://github.com/recelilious/Paneport/pull/93): the Wine fork's side ([#92](https://github.com/recelilious/Paneport/pull/92); fork branch `paneport/M6.1`).**
+  - **Done.** Bridge version 8 with `set_input_handler`, `drain_input` and `get_gamepad`; XInput on the host's slots (S6.1.3); keys, mouse and the cursor's layer in `wineios.drv` (S6.1.4); the harness's scripted input with the cases `input` and `input_xinput1_3` and the planted case `input_wrong_line`; Wine's own XInput for every game's session, also where the game brings another (`docs/design/input.md` section 5).
+  - **Verification.** CI run 49067267881 passed all six jobs at `f4839576`, before the review's fixes. Run 49088071427 at `67bc3c91`, after them, passed `native`, `checks` and both `dotnet` jobs and every runtime case but one; the delays of section 5 are from it. The one was the new case `input_xinput1_3`: its program printed every state, and the harness then wanted a display driver that a program without a window does not load, so the case now has no display. The harness's unit tests pass in WSL, and the Core tests on Windows. Part 1 at its reviewed head `b6493340` passed all six jobs, `ios` with the capture included (run 49085850525). The pull request names the run at this branch's last commit. Not yet verified on device.
+  - **The review.** The thread that drains looks for further input before thread control's signals are allowed again; the cursor's layer follows outside the drain's lock and costs nothing while it stays hidden; after a change of the mode it goes where the server has the cursor.
+  - **Open.** The look and the layout of the on-screen gamepad and the default touch mode wait for recelilious. What no check covers, and the known limits of the driver, are in `docs/design/input.md` section 12.
+  - **Notes left** in L6's integration session and the brief of M6.6.
 
 ## M6.2 Audio stack
 
@@ -891,7 +912,7 @@ Out:
 - M8.3 ([L8 brief](L8-dock-alpha.md#m83-compatibility-checks-and-reports), session log of 2026-11-23): the `checks` job runs `tools/CheckCompat.cs` on `compat/titles/`. The test title's entry is named after its id, and each report names an evidence record that the same change adds or that is merged already. While every report names a commit hash, the computed `rating` is `untested`, so the entry states `untested` or no `rating` (`compat-db.md` sections 2.2 and 8.1).
 - M6.3 ([M6.3 brief](#m63-memory-governor-and-file-backed-tier), session log of 2026-12-04): measure the session's start-up cost on the device and replace `LaunchMemoryCheck.SessionStartBytes` (512 MiB, not yet measured); tune the margin, the pressure thresholds and the formula of the physical memory size. An export of a measurement reads the governor's timeline with `NativeHost.GetMemoryTimeline`, which Paneport.Core does not offer yet (`docs/design/memory.md` sections 3, 6 and 7).
 - M6.5 ([M6.5 brief](#m65-game-import-and-session-flow), session log of 2026-12-04): the runtime reports the presents of a swapchain since bridge version 5 (session log of 2026-12-05), so a game that draws with GDI alone still shows no frame rate in the HUD and the measurements. The 10-minute measurement, the export and `tools/SessionMetrics.cs` are in `docs/design/session-flow.md` sections 6 to 9; the memory samples of the record come from `MemoryWatch`, not from the governor's timeline.
-- M6.1 ([M6.1 brief](#m61-input-stack), session log of 2026-12-13): the layout field is `touchLayout`, a string with `standard` as the only value and the default (`docs/design/input.md` section 10). `PadLayout.Find` already falls back to it for an unknown name, and `OnScreenGamepad.Layout` takes the layout. Gamepads reach programs through XInput only, so a test title that reads controllers through DirectInput or RawInput sees none; section 5 of that document names the two follow-ups, and this stage decides whether the title needs the one in `dinput`.
+- M6.1 ([M6.1 brief](#m61-input-stack), session log of 2026-12-13): the layout field is `touchLayout`, a string with `standard` as the only value and the default (`docs/design/input.md` section 10). `PadLayout.Find` already falls back to it for an unknown name, and `OnScreenGamepad.Layout` takes the layout. Gamepads reach programs through XInput only, so a test title that reads controllers through DirectInput or RawInput sees none; section 5 of that document names the two follow-ups, and this stage decides whether the title needs the one in `dinput`. A game's session loads Wine's XInput even where the game brings Microsoft's (section 5), which is read from the source and not yet seen with such a game. Touches in the direct mode make no raw input, so a title that reads raw input needs the trackpad mode (section 6).
 - M7.1 ([L7 brief](L7-steam-library.md#m71-sign-in-library-and-downloads), design of 2026-12-13): the launch check `LaunchMemoryCheck` looks at memory only. A download leaves at least 2 GiB free, but nothing tells the player later that the volume has become too full for the file-backed tier, which refuses a commit that would leave less than 1 GiB (`docs/design/memory.md` section 9). Whether a launch checks this, and what it says, is for this stage to decide, together with M8.4.
 
 **Session log.**

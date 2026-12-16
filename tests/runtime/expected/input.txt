@@ -1,0 +1,351 @@
+= input: ready
+= input: pad 0 connected
+= input: pad 0 buttons=0001 lt=0 rt=0 lx=0 ly=0 rx=0 ry=0
+= input: pad 0 buttons=0002 lt=0 rt=0 lx=0 ly=0 rx=0 ry=0
+= input: pad 0 buttons=0004 lt=0 rt=0 lx=0 ly=0 rx=0 ry=0
+= input: pad 0 buttons=0008 lt=0 rt=0 lx=0 ly=0 rx=0 ry=0
+= input: pad 0 buttons=0010 lt=0 rt=0 lx=0 ly=0 rx=0 ry=0
+= input: pad 0 buttons=0020 lt=0 rt=0 lx=0 ly=0 rx=0 ry=0
+= input: pad 0 buttons=0040 lt=0 rt=0 lx=0 ly=0 rx=0 ry=0
+= input: pad 0 buttons=0080 lt=0 rt=0 lx=0 ly=0 rx=0 ry=0
+= input: pad 0 buttons=0100 lt=0 rt=0 lx=0 ly=0 rx=0 ry=0
+= input: pad 0 buttons=0200 lt=0 rt=0 lx=0 ly=0 rx=0 ry=0
+= input: pad 0 buttons=1000 lt=0 rt=0 lx=0 ly=0 rx=0 ry=0
+= input: pad 0 buttons=2000 lt=0 rt=0 lx=0 ly=0 rx=0 ry=0
+= input: pad 0 buttons=4000 lt=0 rt=0 lx=0 ly=0 rx=0 ry=0
+= input: pad 0 buttons=8000 lt=0 rt=0 lx=0 ly=0 rx=0 ry=0
+= input: pad 0 buttons=3000 lt=0 rt=0 lx=0 ly=0 rx=0 ry=0
+= input: pad 0 buttons=0009 lt=0 rt=0 lx=0 ly=0 rx=0 ry=0
+= input: pad 0 buttons=0300 lt=0 rt=0 lx=0 ly=0 rx=0 ry=0
+= input: pad 0 buttons=000f lt=0 rt=0 lx=0 ly=0 rx=0 ry=0
+= input: pad 0 buttons=f3ff lt=0 rt=0 lx=0 ly=0 rx=0 ry=0
+= input: pad 0 buttons=0000 lt=0 rt=0 lx=0 ly=0 rx=0 ry=0
+= input: pad 0 buttons=0000 lt=1 rt=0 lx=0 ly=0 rx=0 ry=0
+= input: pad 0 buttons=0000 lt=127 rt=0 lx=0 ly=0 rx=0 ry=0
+= input: pad 0 buttons=0000 lt=128 rt=0 lx=0 ly=0 rx=0 ry=0
+= input: pad 0 buttons=0000 lt=255 rt=0 lx=0 ly=0 rx=0 ry=0
+= input: pad 0 buttons=0000 lt=0 rt=0 lx=0 ly=0 rx=0 ry=0
+= input: pad 0 buttons=0000 lt=0 rt=1 lx=0 ly=0 rx=0 ry=0
+= input: pad 0 buttons=0000 lt=0 rt=127 lx=0 ly=0 rx=0 ry=0
+= input: pad 0 buttons=0000 lt=0 rt=128 lx=0 ly=0 rx=0 ry=0
+= input: pad 0 buttons=0000 lt=0 rt=255 lx=0 ly=0 rx=0 ry=0
+= input: pad 0 buttons=0000 lt=0 rt=0 lx=0 ly=0 rx=0 ry=0
+= input: pad 0 buttons=0000 lt=255 rt=255 lx=0 ly=0 rx=0 ry=0
+= input: pad 0 buttons=0000 lt=128 rt=127 lx=0 ly=0 rx=0 ry=0
+= input: pad 0 buttons=0000 lt=0 rt=0 lx=0 ly=0 rx=0 ry=0
+= input: pad 0 buttons=0000 lt=0 rt=0 lx=1 ly=0 rx=0 ry=0
+= input: pad 0 buttons=0000 lt=0 rt=0 lx=-1 ly=0 rx=0 ry=0
+= input: pad 0 buttons=0000 lt=0 rt=0 lx=32767 ly=0 rx=0 ry=0
+= input: pad 0 buttons=0000 lt=0 rt=0 lx=-32768 ly=0 rx=0 ry=0
+= input: pad 0 buttons=0000 lt=0 rt=0 lx=0 ly=0 rx=0 ry=0
+= input: pad 0 buttons=0000 lt=0 rt=0 lx=0 ly=1 rx=0 ry=0
+= input: pad 0 buttons=0000 lt=0 rt=0 lx=0 ly=-1 rx=0 ry=0
+= input: pad 0 buttons=0000 lt=0 rt=0 lx=0 ly=32767 rx=0 ry=0
+= input: pad 0 buttons=0000 lt=0 rt=0 lx=0 ly=-32768 rx=0 ry=0
+= input: pad 0 buttons=0000 lt=0 rt=0 lx=0 ly=0 rx=0 ry=0
+= input: pad 0 buttons=0000 lt=0 rt=0 lx=0 ly=0 rx=1 ry=0
+= input: pad 0 buttons=0000 lt=0 rt=0 lx=0 ly=0 rx=-1 ry=0
+= input: pad 0 buttons=0000 lt=0 rt=0 lx=0 ly=0 rx=32767 ry=0
+= input: pad 0 buttons=0000 lt=0 rt=0 lx=0 ly=0 rx=-32768 ry=0
+= input: pad 0 buttons=0000 lt=0 rt=0 lx=0 ly=0 rx=0 ry=0
+= input: pad 0 buttons=0000 lt=0 rt=0 lx=0 ly=0 rx=0 ry=1
+= input: pad 0 buttons=0000 lt=0 rt=0 lx=0 ly=0 rx=0 ry=-1
+= input: pad 0 buttons=0000 lt=0 rt=0 lx=0 ly=0 rx=0 ry=32767
+= input: pad 0 buttons=0000 lt=0 rt=0 lx=0 ly=0 rx=0 ry=-32768
+= input: pad 0 buttons=0000 lt=0 rt=0 lx=0 ly=0 rx=0 ry=0
+= input: pad 0 buttons=0000 lt=0 rt=0 lx=12345 ly=-23456 rx=-1 ry=32767
+= input: pad 0 buttons=0000 lt=0 rt=0 lx=-32768 ly=32767 rx=32767 ry=-32768
+= input: pad 0 buttons=0000 lt=0 rt=0 lx=0 ly=0 rx=0 ry=0
+= input: pad 0 buttons=1100 lt=200 rt=50 lx=1000 ly=-1000 rx=2000 ry=-2000
+= input: pad 0 buttons=0000 lt=0 rt=0 lx=0 ly=0 rx=0 ry=0
+= input: pad 1 connected
+= input: pad 1 buttons=2000 lt=255 rt=0 lx=0 ly=0 rx=0 ry=0
+= input: pad 1 buttons=2000 lt=255 rt=0 lx=-32768 ly=32767 rx=5 ry=-5
+= input: pad 0 buttons=1000 lt=0 rt=0 lx=0 ly=0 rx=0 ry=0
+= input: pad 0 buttons=0000 lt=0 rt=0 lx=0 ly=0 rx=0 ry=0
+= input: pad 3 connected
+= input: pad 3 buttons=0010 lt=0 rt=77 lx=0 ly=0 rx=0 ry=0
+= input: pad 3 gone
+= input: pad 1 gone
+= input: pad 0 gone
+= input: pad 0 connected
+= input: pad 0 buttons=4000 lt=9 rt=0 lx=0 ly=0 rx=0 ry=0
+= input: pad 0 gone
+= input: raw key vk=41 scan=01e down
+= input: key down vk=41 scan=01e
+= input: char 0061
+= input: raw key vk=41 scan=01e up
+= input: key up vk=41 scan=01e
+= input: raw key vk=5a scan=02c down
+= input: key down vk=5a scan=02c
+= input: char 007a
+= input: raw key vk=5a scan=02c up
+= input: key up vk=5a scan=02c
+= input: raw key vk=4d scan=032 down
+= input: key down vk=4d scan=032
+= input: char 006d
+= input: raw key vk=4d scan=032 up
+= input: key up vk=4d scan=032
+= input: raw key vk=31 scan=002 down
+= input: key down vk=31 scan=002
+= input: char 0031
+= input: raw key vk=31 scan=002 up
+= input: key up vk=31 scan=002
+= input: raw key vk=35 scan=006 down
+= input: key down vk=35 scan=006
+= input: char 0035
+= input: raw key vk=35 scan=006 up
+= input: key up vk=35 scan=006
+= input: raw key vk=30 scan=00b down
+= input: key down vk=30 scan=00b
+= input: char 0030
+= input: raw key vk=30 scan=00b up
+= input: key up vk=30 scan=00b
+= input: raw key vk=10 scan=02a down
+= input: key down vk=10 scan=02a
+= input: raw key vk=42 scan=030 down
+= input: key down vk=42 scan=030
+= input: char 0042
+= input: raw key vk=42 scan=030 up
+= input: key up vk=42 scan=030
+= input: raw key vk=10 scan=02a up
+= input: key up vk=10 scan=02a
+= input: raw key vk=10 scan=02a down
+= input: key down vk=10 scan=02a
+= input: raw key vk=31 scan=002 down
+= input: key down vk=31 scan=002
+= input: char 0021
+= input: raw key vk=31 scan=002 up
+= input: key up vk=31 scan=002
+= input: raw key vk=10 scan=02a up
+= input: key up vk=10 scan=02a
+= input: raw key vk=10 scan=036 down
+= input: key down vk=10 scan=036
+= input: raw key vk=51 scan=010 down
+= input: key down vk=51 scan=010
+= input: char 0051
+= input: raw key vk=51 scan=010 up
+= input: key up vk=51 scan=010
+= input: raw key vk=10 scan=036 up
+= input: key up vk=10 scan=036
+= input: raw key vk=11 scan=01d down
+= input: key down vk=11 scan=01d
+= input: raw key vk=43 scan=02e down
+= input: key down vk=43 scan=02e
+= input: char 0003
+= input: raw key vk=43 scan=02e up
+= input: key up vk=43 scan=02e
+= input: raw key vk=11 scan=01d up
+= input: key up vk=11 scan=01d
+= input: raw key vk=11 scan=11d down
+= input: key down vk=11 scan=11d
+= input: raw key vk=11 scan=11d up
+= input: key up vk=11 scan=11d
+= input: raw key vk=0d scan=01c down
+= input: key down vk=0d scan=01c
+= input: char 000d
+= input: raw key vk=0d scan=01c up
+= input: key up vk=0d scan=01c
+= input: raw key vk=1b scan=001 down
+= input: key down vk=1b scan=001
+= input: char 001b
+= input: raw key vk=1b scan=001 up
+= input: key up vk=1b scan=001
+= input: raw key vk=09 scan=00f down
+= input: key down vk=09 scan=00f
+= input: char 0009
+= input: raw key vk=09 scan=00f up
+= input: key up vk=09 scan=00f
+= input: raw key vk=08 scan=00e down
+= input: key down vk=08 scan=00e
+= input: char 0008
+= input: raw key vk=08 scan=00e up
+= input: key up vk=08 scan=00e
+= input: raw key vk=20 scan=039 down
+= input: key down vk=20 scan=039
+= input: char 0020
+= input: raw key vk=20 scan=039 up
+= input: key up vk=20 scan=039
+= input: raw key vk=25 scan=14b down
+= input: key down vk=25 scan=14b
+= input: raw key vk=25 scan=14b up
+= input: key up vk=25 scan=14b
+= input: raw key vk=27 scan=14d down
+= input: key down vk=27 scan=14d
+= input: raw key vk=27 scan=14d up
+= input: key up vk=27 scan=14d
+= input: raw key vk=26 scan=148 down
+= input: key down vk=26 scan=148
+= input: raw key vk=26 scan=148 up
+= input: key up vk=26 scan=148
+= input: raw key vk=28 scan=150 down
+= input: key down vk=28 scan=150
+= input: raw key vk=28 scan=150 up
+= input: key up vk=28 scan=150
+= input: raw key vk=24 scan=147 down
+= input: key down vk=24 scan=147
+= input: raw key vk=24 scan=147 up
+= input: key up vk=24 scan=147
+= input: raw key vk=23 scan=14f down
+= input: key down vk=23 scan=14f
+= input: raw key vk=23 scan=14f up
+= input: key up vk=23 scan=14f
+= input: raw key vk=2e scan=153 down
+= input: key down vk=2e scan=153
+= input: raw key vk=2e scan=153 up
+= input: key up vk=2e scan=153
+= input: raw key vk=71 scan=03c down
+= input: key down vk=71 scan=03c
+= input: raw key vk=71 scan=03c up
+= input: key up vk=71 scan=03c
+= input: raw key vk=74 scan=03f down
+= input: key down vk=74 scan=03f
+= input: raw key vk=74 scan=03f up
+= input: key up vk=74 scan=03f
+= input: raw key vk=7a scan=057 down
+= input: key down vk=7a scan=057
+= input: raw key vk=7a scan=057 up
+= input: key up vk=7a scan=057
+= input: raw key vk=7b scan=058 down
+= input: key down vk=7b scan=058
+= input: raw key vk=7b scan=058 up
+= input: key up vk=7b scan=058
+= input: raw key vk=6f scan=135 down
+= input: key down vk=6f scan=135
+= input: char 002f
+= input: raw key vk=6f scan=135 up
+= input: key up vk=6f scan=135
+= input: raw key vk=6a scan=037 down
+= input: key down vk=6a scan=037
+= input: char 002a
+= input: raw key vk=6a scan=037 up
+= input: key up vk=6a scan=037
+= input: raw key vk=6d scan=04a down
+= input: key down vk=6d scan=04a
+= input: char 002d
+= input: raw key vk=6d scan=04a up
+= input: key up vk=6d scan=04a
+= input: raw key vk=6b scan=04e down
+= input: key down vk=6b scan=04e
+= input: char 002b
+= input: raw key vk=6b scan=04e up
+= input: key up vk=6b scan=04e
+= input: raw key vk=0d scan=11c down
+= input: key down vk=0d scan=11c
+= input: char 000d
+= input: raw key vk=0d scan=11c up
+= input: key up vk=0d scan=11c
+= input: raw key vk=23 scan=04f down
+= input: key down vk=23 scan=04f
+= input: raw key vk=23 scan=04f up
+= input: key up vk=23 scan=04f
+= input: raw key vk=24 scan=047 down
+= input: key down vk=24 scan=047
+= input: raw key vk=24 scan=047 up
+= input: key up vk=24 scan=047
+= input: raw key vk=2d scan=052 down
+= input: key down vk=2d scan=052
+= input: raw key vk=2d scan=052 up
+= input: key up vk=2d scan=052
+= input: raw key vk=2e scan=053 down
+= input: key down vk=2e scan=053
+= input: raw key vk=2e scan=053 up
+= input: key up vk=2e scan=053
+= input: move x=100 y=60
+= input: raw move dx=5 dy=-3
+= input: move x=105 y=57
+= input: raw move dx=-200 dy=0
+= input: move x=0 y=57
+= input: move x=1023 y=511
+= input: move x=0 y=0
+= input: move x=512 y=256
+= input: raw move dx=1 dy=1
+= input: move x=513 y=257
+= input: raw move dx=-1 dy=-1
+= input: move x=512 y=256
+= input: raw move dx=30 dy=-40
+= input: move x=542 y=216
+= input: raw move dx=0 dy=100
+= input: move x=542 y=316
+= input: raw buttons=0001 data=0
+= input: button left down x=542 y=316
+= input: raw buttons=0002 data=0
+= input: button left up x=542 y=316
+= input: raw buttons=0004 data=0
+= input: button right down x=542 y=316
+= input: raw buttons=0008 data=0
+= input: button right up x=542 y=316
+= input: raw buttons=0010 data=0
+= input: button middle down x=542 y=316
+= input: raw buttons=0020 data=0
+= input: button middle up x=542 y=316
+= input: raw buttons=0040 data=0
+= input: button x1 down x=542 y=316
+= input: raw buttons=0080 data=0
+= input: button x1 up x=542 y=316
+= input: raw buttons=0100 data=0
+= input: button x2 down x=542 y=316
+= input: raw buttons=0200 data=0
+= input: button x2 up x=542 y=316
+= input: raw buttons=0400 data=120
+= input: wheel 120
+= input: raw buttons=0400 data=-120
+= input: wheel -120
+= input: raw buttons=0400 data=240
+= input: wheel 240
+= input: raw buttons=0800 data=120
+= input: hwheel 120
+= input: raw buttons=0800 data=-120
+= input: hwheel -120
+= input: move x=512 y=256
+= input: raw move dx=10 dy=0
+= input: move x=522 y=256
+= input: raw key vk=41 scan=01e down
+= input: key down vk=41 scan=01e
+= input: char 0061
+= input: raw key vk=41 scan=01e up
+= input: key up vk=41 scan=01e
+= input: raw move dx=0 dy=10
+= input: move x=522 y=266
+= input: raw buttons=0001 data=0
+= input: button left down x=522 y=266
+= input: raw move dx=-10 dy=0
+= input: move x=512 y=266
+= input: raw key vk=42 scan=030 down
+= input: key down vk=42 scan=030
+= input: char 0062
+= input: raw key vk=42 scan=030 up
+= input: key up vk=42 scan=030
+= input: raw move dx=0 dy=-10
+= input: move x=512 y=256
+= input: raw buttons=0400 data=120
+= input: wheel 120
+= input: raw buttons=0002 data=0
+= input: button left up x=512 y=256
+= input: raw move dx=5 dy=5
+= input: move x=517 y=261
+= input: move x=100 y=60
+= input: raw key vk=74 scan=03f down
+= input: key down vk=74 scan=03f
+= input: raw key vk=74 scan=03f up
+= input: key up vk=74 scan=03f
+= input: move x=200 y=100
+= input: raw buttons=0004 data=0
+= input: button right down x=200 y=100
+= input: raw buttons=0008 data=0
+= input: button right up x=200 y=100
+= input: move x=300 y=50
+= input: raw key vk=0d scan=01c down
+= input: key down vk=0d scan=01c
+= input: char 000d
+= input: raw key vk=0d scan=01c up
+= input: key up vk=0d scan=01c
+= input: move x=400 y=100
+= input: raw buttons=0800 data=120
+= input: hwheel 120
+= input: move x=0 y=0
+= input: raw buttons=0010 data=0
+= input: button middle down x=0 y=0
+= input: raw buttons=0020 data=0
+= input: button middle up x=0 y=0
+= result: pass

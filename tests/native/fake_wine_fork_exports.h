@@ -92,4 +92,18 @@ int fake_fork_audio_register(void);
 // get_audio_active returned inside the handler>;".
 const char *fake_fork_audio_report(void);
 
+// Registers the fake's input handler through the bridge's set_input_handler, or removes it, and
+// returns the call's status. The handler counts its calls.
+int fake_fork_input_register(void);
+int fake_fork_input_unregister(void);
+
+// How often the input handler ran, and what set_input_handler returned inside it.
+unsigned fake_fork_input_wakes(void);
+int fake_fork_input_inside_status(void);
+
+// Calls the bridge's drain_input and get_gamepad, and returns their status.
+int fake_fork_input_drain(pp_wine_input_event_t *events, uint32_t capacity, uint32_t *count,
+                          uint32_t *lost);
+int fake_fork_input_gamepad(uint32_t slot, pp_wine_gamepad_t *gamepad);
+
 #endif // PANEPORT_TESTS_FAKE_WINE_FORK_EXPORTS_H

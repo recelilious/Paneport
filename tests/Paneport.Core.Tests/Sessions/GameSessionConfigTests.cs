@@ -20,7 +20,11 @@ public sealed class GameSessionConfigTests
 
         Assert.Null(problem);
         Assert.Equal(
-            [new("LANG", "de_DE.UTF-8"), new("LC_ALL", "de_DE.UTF-8")],
+            [
+                new("LANG", "de_DE.UTF-8"),
+                new("LC_ALL", "de_DE.UTF-8"),
+                new("WINEDLLOVERRIDES", "xinput1_1,xinput1_2,xinput1_3,xinput1_4,xinput9_1_0=b"),
+            ],
             config!.Environment);
         Assert.Equal("shared", config.PrefixName);
         Assert.Equal("bin/game.exe", config.Program);
@@ -29,6 +33,34 @@ public sealed class GameSessionConfigTests
         Assert.Equal(640u, config.JitPoolMiB);
         Assert.Equal(900, config.MemoryEstimateMiB);
         Assert.Equal(60, config.Graphics.FrameRateCap);
+    }
+
+    // The allow list of an entry is empty today; whatever it lets through later, these three are the app's.
+    [Fact]
+    public void AnEntryCannotReplaceTheVariablesOfTheApp()
+    {
+        var settings = Settings() with
+        {
+            Environment = new Dictionary<string, string>
+            {
+                ["LANG"] = "C",
+                ["LC_ALL"] = "C",
+                ["OTHER"] = "kept",
+                ["WINEDLLOVERRIDES"] = "xinput1_3=n",
+            },
+        };
+
+        var (config, problem) = Create(settings, "de-DE");
+
+        Assert.Null(problem);
+        Assert.Equal(
+            [
+                new("LANG", "de_DE.UTF-8"),
+                new("LC_ALL", "de_DE.UTF-8"),
+                new("OTHER", "kept"),
+                new("WINEDLLOVERRIDES", "xinput1_1,xinput1_2,xinput1_3,xinput1_4,xinput9_1_0=b"),
+            ],
+            config!.Environment);
     }
 
     [Fact]

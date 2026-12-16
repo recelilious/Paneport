@@ -850,7 +850,8 @@ jobs:
   # cancels its own earlier run. Every push to main is built: each gets a group of its own
   # commit, because a group keeps one pending run and a newer run would cancel it.
   ios:
-    if: github.event_name == 'pull_request' || (github.event_name == 'push' && github.ref == 'refs/heads/main')
+    # Skipped on the temporary branch of the S6.0.1 vertex-id experiment, which is never merged.
+    if: false
     # The app embeds the PE modules and FEX's module that the runtime job built and tested, from
     # the caches that it saved (S4.4.1), so this job waits for it. A run in which the runtime job
     # does not run, or fails, skips this one too.
@@ -1634,3 +1635,27 @@ jobs:
         if: ${{ !cancelled() && steps.simulator-app.outcome == 'success' }}
         timeout-minutes: 30
         run: eng/mac/walk-pages.sh tests/device/bin/Release/net10.0-ios/iossimulator-arm64/Paneport.DeviceTest.app
+
+  # Temporary, never merged: a native Metal probe of whether this runner's device loses fragments
+  # of a draw whose pixel shader reads a buffer through an address table (S6.0.1 experiment). It
+  # probes Metal 3.1 shaders and bad GPU addresses as well.
+  fragment-probe:
+    if: github.event_name == 'pull_request'
+    runs-on: xcode-27
+    timeout-minutes: 15
+    steps:
+      - name: Check out
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Build and run the fragment probe (temporary)
+        run: |
+          xcrun clang -fobjc-arc -Wall -framework Foundation -framework Metal -o "$RUNNER_TEMP/fragment_probe" tests/runtime/experiment/fragment_probe.m
+          echo "probe run: safe variants, without API validation"
+          "$RUNNER_TEMP/fragment_probe" || echo "probe exited with $?"
+          echo "probe run: safe variants, with MTL_DEBUG_LAYER=1"
+          MTL_DEBUG_LAYER=1 "$RUNNER_TEMP/fragment_probe" || echo "probe exited with $?"
+          for variant in fragment-null-address fragment-low-address vertex-null-address; do
+            echo "probe run: $variant, in its own process"
+            perl -e 'alarm shift; exec @ARGV' 30 "$RUNNER_TEMP/fragment_probe" "$variant" || echo "probe exited with $?"
+          done

@@ -15,6 +15,11 @@
 //                      C:\paneport-tests\read, which says that it read the layer, and for a minute
 //                      at most; before that it draws one last frame, reads it back and checks
 //                      it, and it holds nothing when the window got WM_CLOSE or a frame failed
+//   --pixel-constants  has the pixel shader read the color from the constant buffer, as the vertex
+//                      shader does, a draw that the macOS harness loses; at the end of the frames
+//                      it draws one last frame, reads it back and checks it as --hold does,
+//                      without holding it, and prints a scan of the whole frame on the standard
+//                      error
 //
 // An unknown or malformed argument prints one line on the standard error and exits with 2.
 //
@@ -138,6 +143,23 @@ static const char shader_source[] =
     "    return input.color;\n"
     "}\n";
 
+// The source of --pixel-constants: the same, except that the pixel shader returns the color of the
+// constant buffer, so that it reads a resource as the vertex shader does.
+static const char shader_source_pixel_constants[] =
+    "cbuffer Frame : register(b0) { float4 transform; float4 color; };\n"
+    "struct vs_output { float4 position : SV_POSITION; float4 color : COLOR; };\n"
+    "vs_output vs_main(float2 local : POSITION) {\n"
+    "    float2 turned = float2(transform.z * local.x - transform.w * local.y,\n"
+    "                           transform.w * local.x + transform.z * local.y);\n"
+    "    vs_output output;\n"
+    "    output.position = float4(turned * transform.xy, 0.0, 1.0);\n"
+    "    output.color = color;\n"
+    "    return output;\n"
+    "}\n"
+    "float4 ps_main(vs_output input) : SV_TARGET {\n"
+    "    return color;\n"
+    "}\n";
+
 // The unit triangle that the vertex shader turns and scales, clockwise as the front face is.
 static const float triangle_vertices[3][2] = {
     {0.0F, 1.0F},
@@ -193,6 +215,7 @@ struct options {
     unsigned seconds;
     unsigned tone_seconds;
     bool hold;
+    bool pixel_constants;
 };
 
 // Everything the program holds apart from the tone, so that one function releases it all. The
@@ -214,7 +237,7 @@ struct app {
     ID3D11InputLayout *input_layout;
     ID3D11Buffer *vertex_buffer;
     ID3D11Buffer *constants;
-    // The CPU-readable copy of the back buffer; made only with --hold.
+    // The CPU-readable copy of the back buffer; made only with --hold or --pixel-constants.
     ID3D11Texture2D *staging;
     ID3D11RasterizerState *rasterizer;
     xinput_get_state_function get_state;
@@ -296,6 +319,8 @@ static bool parse_options(int argc, char *const *argv, struct options *options) 
             }
         } else if (strcmp(argument, "--hold") == 0) {
             options->hold = true;
+        } else if (strcmp(argument, "--pixel-constants") == 0) {
+            options->pixel_constants = true;
         } else {
             return bad_argument("unknown argument", argument);
         }
@@ -475,9 +500,14 @@ static bool create_target(struct app *app) {
 static bool compile_shader(struct app *app, const char *entry, const char *target,
                            ID3D10Blob **code) {
     ID3D10Blob *messages = NULL;
-    const HRESULT result =
-        D3DCompile(shader_source, sizeof shader_source - 1U, NULL, NULL, NULL, entry, target,
-                   D3DCOMPILE_ENABLE_STRICTNESS, 0U, code, &messages);
+    const char *source = shader_source;
+    size_t length = sizeof shader_source - 1U;
+    if (app->options->pixel_constants) {
+        source = shader_source_pixel_constants;
+        length = sizeof shader_source_pixel_constants - 1U;
+    }
+    const HRESULT result = D3DCompile(source, length, NULL, NULL, NULL, entry, target,
+                                      D3DCOMPILE_ENABLE_STRICTNESS, 0U, code, &messages);
     if (messages != NULL) {
         (void)fprintf(stderr, "%.*s\n", (int)ID3D10Blob_GetBufferSize(messages),
                       (const char *)ID3D10Blob_GetBufferPointer(messages));
@@ -591,6 +621,9 @@ static void draw_triangle(struct app *app) {
     ID3D11DeviceContext_VSSetShader(context, app->vertex_shader, NULL, 0U);
     ID3D11DeviceContext_VSSetConstantBuffers(context, 0U, 1U, &app->constants);
     ID3D11DeviceContext_PSSetShader(context, app->pixel_shader, NULL, 0U);
+    if (app->options->pixel_constants) {
+        ID3D11DeviceContext_PSSetConstantBuffers(context, 0U, 1U, &app->constants);
+    }
     ID3D11DeviceContext_RSSetState(context, app->rasterizer);
     ID3D11DeviceContext_RSSetViewports(context, 1U, &viewport);
     ID3D11DeviceContext_Draw(context, 3U, 0U);
@@ -644,6 +677,94 @@ static bool check_pixels(const struct app *app, const D3D11_MAPPED_SUBRESOURCE *
     return passed;
 }
 
+// What the full-frame scan of --pixel-constants found.
+struct frame_scan {
+    unsigned count;
+    unsigned x0;
+    unsigned y0;
+    unsigned x1;
+    unsigned y1;
+    unsigned first_x;
+    unsigned first_y;
+    unsigned first[3];
+    unsigned center[3];
+};
+
+// The pixel of the mapped copy at (x, y), as B, G, R, A bytes.
+static const uint8_t *pixel_at(const D3D11_MAPPED_SUBRESOURCE *mapped, unsigned x, unsigned y) {
+    return (const uint8_t *)mapped->pData + ((size_t)y * mapped->RowPitch) + ((size_t)x * 4U);
+}
+
+// True when the pixel is not the clear color.
+static bool differs_from_clear(const uint8_t *pixel) {
+    if (pixel[2] != CLEAR_RED) {
+        return true;
+    }
+    if (pixel[1] != CLEAR_GREEN) {
+        return true;
+    }
+    return pixel[0] != CLEAR_BLUE;
+}
+
+// Counts a differing pixel and widens the box. The scan goes row after row, so the first
+// differing pixel is the first one counted, and the rows only grow.
+static void note_difference(struct frame_scan *scan, const uint8_t *pixel, unsigned x, unsigned y) {
+    if (scan->count == 0U) {
+        scan->x0 = x;
+        scan->y0 = y;
+        scan->x1 = x;
+        scan->first_x = x;
+        scan->first_y = y;
+        scan->first[0] = pixel[2];
+        scan->first[1] = pixel[1];
+        scan->first[2] = pixel[0];
+    } else {
+        if (x < scan->x0) {
+            scan->x0 = x;
+        }
+        if (x > scan->x1) {
+            scan->x1 = x;
+        }
+    }
+    scan->y1 = y;
+    scan->count++;
+}
+
+// Scans every pixel of the mapped copy against the clear color.
+static struct frame_scan scan_frame(const struct app *app, const D3D11_MAPPED_SUBRESOURCE *mapped) {
+    struct frame_scan scan = {0};
+    for (unsigned y = 0U; y < app->height; y++) {
+        for (unsigned x = 0U; x < app->width; x++) {
+            const uint8_t *pixel = pixel_at(mapped, x, y);
+            if (differs_from_clear(pixel)) {
+                note_difference(&scan, pixel, x, y);
+            }
+        }
+    }
+    const uint8_t *center = pixel_at(mapped, app->width / 2U, app->height / 2U);
+    scan.center[0] = center[2];
+    scan.center[1] = center[1];
+    scan.center[2] = center[0];
+    return scan;
+}
+
+// Scans the whole frame and prints one line with what it found. It changes no verdict.
+static void report_frame_scan(const struct app *app, const D3D11_MAPPED_SUBRESOURCE *mapped) {
+    const struct frame_scan scan = scan_frame(app, mapped);
+    if (scan.count == 0U) {
+        (void)fprintf(stderr,
+                      "smoke: scan: no pixel differs from the clear color, center %u %u %u\n",
+                      scan.center[0], scan.center[1], scan.center[2]);
+        return;
+    }
+    (void)fprintf(stderr,
+                  "smoke: scan: %u pixels differ from the clear color, box (%u, %u)-(%u, %u), "
+                  "center %u %u %u, first %u %u %u at (%u, %u)\n",
+                  scan.count, scan.x0, scan.y0, scan.x1, scan.y1, scan.center[0], scan.center[1],
+                  scan.center[2], scan.first[0], scan.first[1], scan.first[2], scan.first_x,
+                  scan.first_y);
+}
+
 // Copies the back buffer, as drawn and not yet presented, to the staging texture, and checks it.
 // The frame is read before its Present, like the --self-check of d3d11_triangle.c, so that the
 // frame that the harness reads is complete. False only when an API call failed; a mismatch fails a
@@ -665,14 +786,18 @@ static bool read_back_last_frame(struct app *app) {
         return false;
     }
     const bool passed = check_pixels(app, &mapped);
+    if (app->options->pixel_constants) {
+        report_frame_scan(app, &mapped);
+    }
     ID3D11DeviceContext_Unmap(app->context, (ID3D11Resource *)app->staging, 0U);
     (void)pp_test_check(app->run, passed, "the last frame shows the triangle in its color");
     return true;
 }
 
-// Clears, draws and presents one frame with a sync interval of 1. The last frame of --hold is read
-// back before its Present, as the --self-check of d3d11_triangle.c does, so that the frame that
-// the harness reads is complete; after the Present a flip-model back buffer holds nothing defined.
+// Clears, draws and presents one frame with a sync interval of 1. The last frame of --hold or
+// --pixel-constants is read back before its Present, as the --self-check of d3d11_triangle.c does,
+// so that the frame that the harness reads is complete; after the Present a flip-model back buffer
+// holds nothing defined.
 static bool render_frame(struct app *app, bool last) {
     static const float clear_color[4] = {
         (float)CLEAR_RED / 255.0F,
@@ -1134,6 +1259,15 @@ static bool finish_tone(struct app *app, struct tone *tone) {
     return true;
 }
 
+// True when the program draws one last frame and checks it: with --hold, which then holds it, and
+// with --pixel-constants, which holds nothing.
+static bool checks_last_frame(const struct options *options) {
+    if (options->hold) {
+        return true;
+    }
+    return options->pixel_constants;
+}
+
 // ---- The run --------------------------------------------------------------------------------
 
 // Runs the parts that need the window and the device: the first frame, the tone, the frames and
@@ -1145,7 +1279,7 @@ static void run_session(struct app *app, struct tone *tone) {
     if (render_frame(app, false)) {
         start_tone(app, tone);
         pp_test_line(app->run, "input: ready");
-        if (run_frames(app) && app->options->hold && render_frame(app, true)) {
+        if (run_frames(app) && checks_last_frame(app->options) && render_frame(app, true)) {
             hold_last_frame(app);
         }
     }
@@ -1162,7 +1296,7 @@ static void run_program(struct app *app, struct tone *tone) {
     if (ready) {
         ready = create_target(app);
     }
-    if (ready && app->options->hold) {
+    if (ready && checks_last_frame(app->options)) {
         ready = create_staging(app);
     }
     if (ready) {
@@ -1183,7 +1317,7 @@ static void run_program(struct app *app, struct tone *tone) {
 }
 
 int main(int argc, char **argv) {
-    struct options options = {DEFAULT_SECONDS, 0U, false};
+    struct options options = {DEFAULT_SECONDS, 0U, false, false};
     if (!parse_options(argc, argv, &options)) {
         return 2;
     }

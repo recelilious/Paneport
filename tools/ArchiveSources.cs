@@ -28,8 +28,9 @@
 // nothing about whose commit it is. First, the URL of each top-level submodule, update = none ones
 // included, must be the sibling of this repository's origin that has the submodule's folder name: the
 // parent of the origin's URL plus "/" plus that name. Second, the recorded commit of each top-level
-// submodule that is fetched must be listed by git rev-list of the fork's branch paneport/integration,
-// within its last 10000 generations. That check fetches only the branch, as commits without trees, and
+// submodule that is fetched, or in review mode any, must be listed by git rev-list of the fork's branch
+// paneport/integration, within its last 10000 generations. That check fetches only the branch, as commits
+// without trees, and
 // never asks for the commit itself; the revision is fetched only after it, and in release mode not after a
 // failed check. A fork's own submodules are third-party upstreams on other hosts, and are not checked in
 // this way. In this repository's .gitmodules, and in a fork's or a nested one whose tree records a
@@ -480,7 +481,8 @@ internal static class Cli
 
     // Checks each top-level submodule of the tag, and nothing of its archive: this repository's .gitmodules, read
     // as strictly as a release reads it, then each submodule's folder name, URL and, unless it is marked
-    // update = none, branch. No revision is fetched and nothing is written.
+    // update = none, branch (in review mode that of an update = none one too). No revision is fetched and nothing
+    // is written.
     private static int CheckForks(
         CheckOptions options,
         string directory,
@@ -641,6 +643,10 @@ internal sealed class Planner(Workspace workspace, Findings findings, Mode mode)
 
     public const int Generations = 10000;
 
+    // The generations that a run reads: Generations, which only the self-test changes, to make a commit lie
+    // beyond the limit without making thousands of them.
+    public static int GenerationLimit { get; set; } = Generations;
+
     private Git Git => workspace.Git;
 
     // What the archives of the tag hold, or null after a failure that leaves nothing to check.
@@ -713,7 +719,8 @@ internal sealed class Planner(Workspace workspace, Findings findings, Mode mode)
     }
 
     // The checks of --check-forks: for each top-level submodule of the tag or, in review mode, of HEAD, its URL
-    // and then, unless it is marked update = none, its branch. A line of lines tells of each fork that passed its
+    // and then its branch, unless it is marked update = none, which review mode checks too, so that an edit of
+    // .gitmodules cannot switch the check off. A line of lines tells of each fork that passed its
     // checks or only warned. It returns how many top-level submodules it visited.
     public int CheckForks(Repository root, string? tag, List<string> lines)
     {
@@ -731,7 +738,7 @@ internal sealed class Planner(Workspace workspace, Findings findings, Mode mode)
                 continue;
             }
 
-            if (module.UpdateNone)
+            if (module.UpdateNone && mode != Mode.Review)
             {
                 lines.Add($"  {module.Path}: {Urls.Normalize(resolved)}, update = none, so its branch is not read");
             }
@@ -830,7 +837,7 @@ internal sealed class Planner(Workspace workspace, Findings findings, Mode mode)
                 "fetch",
                 "--no-tags",
                 "--depth",
-                Generations.ToString(CultureInfo.InvariantCulture),
+                GenerationLimit.ToString(CultureInfo.InvariantCulture),
                 "--filter=tree:0",
                 Remote,
                 .. refspecs,
@@ -871,7 +878,7 @@ internal sealed class Planner(Workspace workspace, Findings findings, Mode mode)
         }
 
         findings.Problem(
-            $"{path}: the revision {commit} is not on {Searched} of {url} within its last {Generations} "
+            $"{path}: the revision {commit} is not on {Searched} of {url} within its last {GenerationLimit} "
                 + $"generations ({why}): a commit that is only in the fork network of that repository is not one of "
                 + "its own");
         return false;
@@ -1636,6 +1643,11 @@ internal sealed class Git(string home, bool allowFile)
             $"http.{url}.extraHeader=",
             "protocol.allow=never",
             "protocol.https.allow=always",
+
+            // A transfer that stays under 1000 bytes a second for 60 seconds is dropped, so that a server that
+            // stalls ends the command and the job, which has no other timeout, fails instead of hanging.
+            "http.lowSpeedLimit=1000",
+            "http.lowSpeedTime=60",
         ];
         if (allowFile)
         {
@@ -2149,6 +2161,8 @@ internal sealed record World(
         fixture.Write("skipped-one", "secret.txt", "never fetched\n");
         fixture.Git("skipped-one", "add", "--all");
         var x1 = fixture.Commit("skipped-one", "excluded one");
+        fixture.Git("skipped-one", "branch", Planner.Branch);
+        fixture.Git("skipped-one", "config", "uploadpack.allowFilter", "true");
 
         fixture.Git(".", "init", "--quiet", "Paneport-fork");
         fixture.Write("Paneport-fork", "f1.txt", "fork one\n");
@@ -2351,6 +2365,24 @@ internal sealed record World(
         fixture.Git("super", "update-index", "--cacheinfo", record(SelfTest.ForkPath, other));
         world(good, "v1.1.2", "super eleven");
         fixture.Git("super", "update-index", "--cacheinfo", record(SelfTest.ForkPath, f3));
+
+        // v1.2.0: a fork whose repository does not exist, so that nothing can be fetched from it. v1.2.1: the
+        // submodule marked update = none at a commit that is on no paneport/* ref of its repository.
+        fixture.Write("skipped-one", "later.txt", "a commit on main only\n");
+        fixture.Git("skipped-one", "add", "later.txt");
+        var x2 = fixture.Commit("skipped-one", "excluded two");
+        world(
+            modules(
+                forkSection,
+                skippedSection,
+                section("external/Paneport-ghost", "external/Paneport-ghost", fixture.Url("Paneport-ghost"))),
+            "v1.2.0",
+            "a fork that does not exist",
+            record("external/Paneport-ghost", f1));
+        fixture.Git("super", "rm", "--cached", "--quiet", "external/Paneport-ghost");
+        fixture.Git("super", "update-index", "--cacheinfo", record(SelfTest.SkippedPath, x2));
+        world(good, "v1.2.1", "the skipped one moves on");
+        fixture.Git("super", "update-index", "--cacheinfo", record(SelfTest.SkippedPath, x1));
 
         // v0.7.0: a fork without the branch paneport/integration.
         fixture.Git(".", "init", "--quiet", "Paneport-nobranch");
@@ -3037,6 +3069,50 @@ internal static class SelfTest
                 && failure.Contains("the fork has no branch or tag under paneport/", StringComparison.Ordinal),
             "fails on a fork that has no branch or tag under paneport/, with a reason that says so",
             failure);
+        fixture.Git("super", "checkout", "--quiet", "--force", "--detach", "v1.2.0");
+        (failed, failure) = CheckHead(world);
+        tally.Expect(
+            failed == 1
+                && failure.Contains($"error: external/Paneport-ghost: the revision ", StringComparison.Ordinal)
+                && failure.Contains("cannot be fetched", StringComparison.Ordinal),
+            "fails on a fork whose repository does not exist, because nothing can be fetched from it",
+            failure);
+
+        fixture.Git("super", "checkout", "--quiet", "--force", "--detach", "v1.2.1");
+        (failed, failure) = CheckHead(world);
+        tally.Expect(
+            failed == 1
+                && failure.Contains($"error: {SkippedPath}: the revision ", StringComparison.Ordinal)
+                && failure.Contains("refs/heads/paneport/*", StringComparison.Ordinal),
+            "checks the branch of a submodule marked update = none too, and fails when its commit is on no "
+                + "paneport/* ref",
+            failure);
+        var (kept, keptText) = Check("v1.2.1", "release", world);
+        tally.Expect(
+            kept == 0 && keptText.Contains($"  {SkippedPath}: ", StringComparison.Ordinal),
+            "keeps the exemption of a submodule marked update = none in release mode, where only its URL is checked",
+            keptText);
+
+        fixture.Git("super", "checkout", "--quiet", "--force", "--detach", "v0.1.0");
+        Planner.GenerationLimit = 1;
+        try
+        {
+            (failed, failure) = CheckHead(world);
+            (kept, keptText) = Check("v0.1.0", "release", world);
+        }
+        finally
+        {
+            Planner.GenerationLimit = Planner.Generations;
+        }
+
+        tally.Expect(
+            failed == 1
+                && failure.Contains("within its last 1 generations", StringComparison.Ordinal)
+                && kept == 1
+                && keptText.Contains("within its last 1 generations", StringComparison.Ordinal),
+            "fails on a commit that lies beyond the generation limit, on a paneport/* ref in review mode and on "
+                + "paneport/integration in release mode",
+            failure + keptText);
         var (release, releaseText) = Check("v1.1.0", "release", world);
         tally.Expect(
             release == 1 && releaseText.Contains("error: ", StringComparison.Ordinal),

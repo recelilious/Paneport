@@ -260,10 +260,24 @@ jobs:
       # section 4.1). GitHub serves a commit of any fork of a fork under the fork's URL, so a pointer
       # that CI can fetch may still name a commit that no branch of the fork holds. A review aid: the
       # runtime and ios jobs still build what the pointer names, and the release checks the stricter
-      # rule of paneport/integration.
+      # rule of paneport/integration. The forks are read over the network, so a run that fails
+      # with exit code 1, which a broken rule gives as well as a fault of the network, is tried again
+      # after 30 and after another 60 seconds; a broken rule fails all three tries. An unreachable
+      # fork stays a failure. The check runs only in this repository: in a push run of someone's
+      # copy of it, the forks' expected URLs would be that copy's siblings.
       - name: Check the fork pointers (tools/ArchiveSources.cs --check-forks --mode review)
-        if: ${{ !cancelled() }}
-        run: dotnet run tools/ArchiveSources.cs -- --check-forks --mode review
+        if: ${{ !cancelled() && github.repository == 'recelilious/Paneport' }}
+        timeout-minutes: 10
+        run: |
+          for wait in 30 60 0; do
+            status=0
+            dotnet run tools/ArchiveSources.cs -- --check-forks --mode review || status=$?
+            if [ "$status" -ne 1 ] || [ "$wait" -eq 0 ]; then
+              exit "$status"
+            fi
+            echo "The check failed; trying again in $wait seconds."
+            sleep "$wait"
+          done
 
   # The runtime tests (C-0011 sections 1 and 4): our own Win32 test programs of tests/win32,
   # run under the Wine and FEX forks on the macOS harness (docs/design/runtime-macos-harness.md).

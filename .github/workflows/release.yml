@@ -1,17 +1,17 @@
 # SPDX-FileCopyrightText: 2026 recelilious and the Paneport contributors
 # SPDX-License-Identifier: MIT
 
-# The release job of C-0011 section 4 (M9.1). A v* tag builds the release from the tag and ends in
-# a draft release, which only recelilious publishes (C-0009 section 6); this workflow never
-# publishes or deletes a release. The release job builds and checks everything with read access
-# only and hands the assets and the notes on as an artifact of the run; the publish job, the only
-# one that may write, creates the draft from that artifact (C-0011 section 4). tools/ReleaseVersion.cs picks the mode from the tag: a tag
-# v<MAJOR>.<MINOR>.<PATCH> runs in release mode, and its commit must be on main and hold
-# docs/releases/<tag>.md; a tag with a pre-release part, such as v0.0.0-dryrun.1, runs in dry-run
-# mode with docs/releases/release-notes-template.md as its notes, and ends in a draft titled as a dry
-# run, which is deleted after checking. A manual run re-runs a dry run on an existing test tag.
-# docs/design/release-engineering.md describes every step, and docs/releases/README.md the release
-# process, the dry run and the clean-up.
+# The release and publish jobs of C-0011 section 4 (M9.1). A v* tag builds the release from the tag
+# and ends in a draft release, which only recelilious publishes (C-0009 section 6); this workflow
+# never publishes or deletes a release. The release job builds and checks everything with read
+# access only and hands the assets and the notes on as an artifact of the run; the publish job, the
+# only one that may write, creates the draft from that artifact. tools/ReleaseVersion.cs picks the
+# mode from the tag: a tag v<MAJOR>.<MINOR>.<PATCH> runs in release mode, and its commit must be on
+# main and hold docs/releases/<tag>.md; a tag with a pre-release part, such as v0.0.0-dryrun.1, runs
+# in dry-run mode with docs/releases/release-notes-template.md as its notes, and ends in a draft
+# titled as a dry run, which is deleted after checking. A manual run re-runs a dry run on an
+# existing test tag. docs/design/release-engineering.md describes every step, and
+# docs/releases/README.md the release process, the dry run and the clean-up.
 name: Release
 
 on:
@@ -27,6 +27,13 @@ on:
 
 permissions:
   contents: read
+
+# One group for the whole run, which both jobs share: a later run of the same tag waits until this
+# one has ended, publish included, so it can neither start between the two jobs nor displace a
+# pending publish. A run never cancels another.
+concurrency:
+  group: release-${{ inputs.tag || github.ref_name }}
+  cancel-in-progress: false
 
 env:
   # No build or test run sends telemetry, as in ci.yml.
@@ -50,18 +57,17 @@ jobs:
     # it may only read; the publish job creates the draft.
     permissions:
       contents: read
-    # The mode and the version that tools/ReleaseVersion.cs derived, before anything was built,
-    # which the publish job compares with its own reading of the tag and never uses otherwise.
+    # The mode, the version and the commit that tools/ReleaseVersion.cs derived, before anything
+    # was built, which the publish job compares with its own reading of the tag and with the tag's
+    # current commit, and never uses otherwise.
     outputs:
       mode: ${{ steps.version.outputs.mode }}
       version: ${{ steps.version.outputs.version }}
+      commit: ${{ steps.version.outputs.commit }}
     # bash -eo pipefail: a command that fails inside a pipeline fails its step.
     defaults:
       run:
         shell: bash
-    concurrency:
-      group: release-${{ inputs.tag || github.ref_name }}
-      cancel-in-progress: false
     env:
       TAG: ${{ inputs.tag || github.ref_name }}
       # C-0009 section 4: the release does not ask for extended-virtual-addressing, which may need
@@ -632,6 +638,9 @@ jobs:
             build/release/body.md
           if-no-files-found: error
           retention-days: 7
+          # Only this job uploads release, so this replaces nothing but an earlier attempt's copy
+          # when the run is re-run.
+          overwrite: true
 
   # The only job of the release that may write the repository's contents (C-0011 section 4). It
   # checks out nothing and runs no code of the repository: it takes the tag from the event and
@@ -647,12 +656,8 @@ jobs:
     defaults:
       run:
         shell: bash
-    concurrency:
-      group: release-${{ inputs.tag || github.ref_name }}
-      cancel-in-progress: false
     env:
       TAG: ${{ inputs.tag || github.ref_name }}
-      GH_TOKEN: ${{ github.token }}
       GH_REPO: ${{ github.repository }}
     steps:
       # The rule of tools/ReleaseVersion.cs (docs/design/release-engineering.md section 9.2): a tag
@@ -700,6 +705,8 @@ jobs:
       # replaces or deletes a release, and a dry-run draft is deleted by hand after checking
       # (docs/releases/README.md).
       - name: Refuse a tag that has a release already
+        env:
+          GH_TOKEN: ${{ github.token }}
         run: |
           existing=$(gh api "repos/$GH_REPO/releases" --paginate \
             | jq -r --arg tag "$TAG" '.[] | select(.tag_name == $tag) | .id')
@@ -716,8 +723,9 @@ jobs:
 
       # The artifact holds the assets that SHA256SUMS names, SHA256SUMS and body.md, and nothing
       # else: no other file, no folder but assets/ and no link. Each line of SHA256SUMS names one
-      # plain file name once, and each named asset matches its line; SHA256SUMS is not checked
-      # against itself.
+      # plain file name once, and each named asset matches its line. Neither SHA256SUMS nor body.md
+      # is covered by a checksum: both are taken as the release job made them, and recelilious's
+      # review of the draft is their check.
       - name: Check the artifact against its checksum file
         working-directory: ${{ runner.temp }}/release
         run: |
@@ -750,9 +758,27 @@ jobs:
           (cd assets && sha256sum --strict -c ../assets/SHA256SUMS) || status=1
           exit "$status"
 
+      # The tag may have moved since the build, up to 7 days ago in a re-run of this job alone: the
+      # draft is made only while the tag, peeled to its commit, names the commit that was built.
+      - name: Check that the tag still names the built commit
+        env:
+          GH_TOKEN: ${{ github.token }}
+          BUILT_COMMIT: ${{ needs.release.outputs.commit }}
+        run: |
+          read -r kind sha < <(gh api "repos/$GH_REPO/git/ref/tags/$TAG" --jq '"\(.object.type) \(.object.sha)"')
+          for _ in 1 2 3 4 5; do
+            [ "$kind" = tag ] || break
+            read -r kind sha < <(gh api "repos/$GH_REPO/git/tags/$sha" --jq '"\(.object.type) \(.object.sha)"')
+          done
+          if [ "$kind" != commit ] || [ "$sha" != "$BUILT_COMMIT" ]; then
+            echo "::error title=Release::$TAG names $kind $sha now, but the release job built $BUILT_COMMIT."
+            exit 1
+          fi
+
       - name: Create the draft release
         working-directory: ${{ runner.temp }}/release
         env:
+          GH_TOKEN: ${{ github.token }}
           MODE: ${{ steps.mode.outputs.mode }}
           TITLE: ${{ steps.mode.outputs.title }}
         run: |
@@ -765,6 +791,8 @@ jobs:
       # Every uploaded asset, read back from the draft, against the checksum file.
       - name: Check the uploaded assets against the checksums
         working-directory: ${{ runner.temp }}/release
+        env:
+          GH_TOKEN: ${{ github.token }}
         run: |
           id=$(gh api "repos/$GH_REPO/releases" --paginate \
             | jq -r --arg tag "$TAG" '.[] | select(.draft and .tag_name == $tag) | .id')

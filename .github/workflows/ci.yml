@@ -255,6 +255,16 @@ jobs:
         if: ${{ !cancelled() }}
         run: dotnet run tools/CheckLicenses.cs
 
+      # C-0011 section 2: each fork that this commit records comes from its repository beside this
+      # one, and its commit is on a paneport/* branch or tag of that fork (docs/design/forks.md
+      # section 4.1). GitHub serves a commit of any fork of a fork under the fork's URL, so a pointer
+      # that CI can fetch may still name a commit that no branch of the fork holds. A review aid: the
+      # runtime and ios jobs still build what the pointer names, and the release checks the stricter
+      # rule of paneport/integration.
+      - name: Check the fork pointers (tools/ArchiveSources.cs --check-forks --mode review)
+        if: ${{ !cancelled() }}
+        run: dotnet run tools/ArchiveSources.cs -- --check-forks --mode review
+
   # The runtime tests (C-0011 sections 1 and 4): our own Win32 test programs of tests/win32,
   # run under the Wine and FEX forks on the macOS harness (docs/design/runtime-macos-harness.md).
   # Plan decision D14: it runs for every pull request and every push to main, and a merge

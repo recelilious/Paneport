@@ -3,7 +3,9 @@
 
 # The release job of C-0011 section 4 (M9.1). A v* tag builds the release from the tag and ends in
 # a draft release, which only recelilious publishes (C-0009 section 6); this workflow never
-# publishes or deletes a release. tools/ReleaseVersion.cs picks the mode from the tag: a tag
+# publishes or deletes a release. The release job builds and checks everything with read access
+# only and hands the assets and the notes on as an artifact of the run; the publish job, the only
+# one that may write, creates the draft from that artifact (C-0011 section 4). tools/ReleaseVersion.cs picks the mode from the tag: a tag
 # v<MAJOR>.<MINOR>.<PATCH> runs in release mode, and its commit must be on main and hold
 # docs/releases/<tag>.md; a tag with a pre-release part, such as v0.0.0-dryrun.1, runs in dry-run
 # mode with docs/releases/release-notes-template.md as its notes, and ends in a draft titled as a dry
@@ -44,9 +46,15 @@ jobs:
     # A run that finds no build of the forks in the cache makes them all, Wine twice, and LLVM 15
     # for DXMT.
     timeout-minutes: 180
-    # The draft release is the only thing this job writes.
+    # It runs the build scripts of the forks, LLVM, Meson and the NuGet packages' build tasks, so
+    # it may only read; the publish job creates the draft.
     permissions:
-      contents: write
+      contents: read
+    # The mode and the version that tools/ReleaseVersion.cs derived, before anything was built,
+    # which the publish job compares with its own reading of the tag and never uses otherwise.
+    outputs:
+      mode: ${{ steps.version.outputs.mode }}
+      version: ${{ steps.version.outputs.version }}
     # bash -eo pipefail: a command that fails inside a pipeline fails its step.
     defaults:
       run:
@@ -611,37 +619,154 @@ jobs:
             section "Signatures" build/release/signatures.txt
           } >> "$GITHUB_STEP_SUMMARY"
 
-      # Only after every step passed. An earlier release of the same tag, draft or not, stops the
-      # run: the workflow never replaces or deletes a release, and a dry-run draft is deleted by
-      # hand after checking (docs/releases/README.md).
-      - name: Create the draft release
+      # Only after every step passed: the assets with SHA256SUMS under assets/, and the notes as
+      # body.md, for the publish job. Nothing else goes into the artifact, and the publish job
+      # refuses one that holds anything else.
+      - name: Hand the assets and the notes to the publish job
         if: ${{ success() }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: release
+          path: |
+            build/release/assets
+            build/release/body.md
+          if-no-files-found: error
+          retention-days: 7
+
+  # The only job of the release that may write the repository's contents (C-0011 section 4). It
+  # checks out nothing and runs no code of the repository: it takes the tag from the event and
+  # reads the mode and the title from the tag's form itself, refuses a tag that has a release
+  # already, checks the artifact of the release job against its checksum file, creates the draft
+  # and checks the uploaded assets against the same checksums.
+  publish:
+    needs: release
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    permissions:
+      contents: write
+    defaults:
+      run:
+        shell: bash
+    concurrency:
+      group: release-${{ inputs.tag || github.ref_name }}
+      cancel-in-progress: false
+    env:
+      TAG: ${{ inputs.tag || github.ref_name }}
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+    steps:
+      # The rule of tools/ReleaseVersion.cs (docs/design/release-engineering.md section 9.2): a tag
+      # v<MAJOR>.<MINOR>.<PATCH> is a release titled "Paneport <MAJOR>.<MINOR>.<PATCH>", and the
+      # same with a pre-release part is a dry run, marked as a pre-release and titled "Dry run <tag>,
+      # never published". The release job's own reading of the tag must agree, so that the two
+      # copies of the rule cannot drift apart unnoticed; it is compared and never used.
+      - name: Read the mode and the title from the tag
+        id: mode
         env:
-          GH_TOKEN: ${{ github.token }}
-          MODE: ${{ steps.version.outputs.mode }}
-          VERSION: ${{ steps.version.outputs.version }}
+          EVENT: ${{ github.event_name }}
+          BUILT_MODE: ${{ needs.release.outputs.mode }}
+          BUILT_VERSION: ${{ needs.release.outputs.version }}
         run: |
-          existing=$(gh api "repos/$GITHUB_REPOSITORY/releases" --paginate \
+          number='(0|[1-9][0-9]*)'
+          core="v${number}\.${number}\.${number}"
+          part='(0|[1-9][0-9]*|[0-9]*[A-Za-z-][0-9A-Za-z-]*)'
+          if [[ "$TAG" =~ ^${core}$ ]]; then
+            mode=release
+            version="${TAG#v}"
+            title="Paneport $version"
+          elif [[ "$TAG" =~ ^${core}-${part}(\.${part})*$ ]]; then
+            mode=dry-run
+            version="${TAG#v}"
+            version="${version%%-*}"
+            title="Dry run $TAG, never published"
+          else
+            echo "::error title=Release::$TAG is neither a release tag nor a dry-run tag."
+            exit 1
+          fi
+          if [ "$EVENT" = workflow_dispatch ] && [ "$mode" != dry-run ]; then
+            echo "::error title=Release::A manual run takes only a dry-run tag, not $TAG."
+            exit 1
+          fi
+          if [ "$mode" != "$BUILT_MODE" ] || [ "$version" != "$BUILT_VERSION" ]; then
+            echo "::error title=Release::The tag reads as $mode $version here, but the release job read $BUILT_MODE $BUILT_VERSION."
+            exit 1
+          fi
+          {
+            echo "mode=$mode"
+            echo "title=$title"
+          } >> "$GITHUB_OUTPUT"
+
+      # An earlier release of the same tag, draft or not, stops the run: the workflow never
+      # replaces or deletes a release, and a dry-run draft is deleted by hand after checking
+      # (docs/releases/README.md).
+      - name: Refuse a tag that has a release already
+        run: |
+          existing=$(gh api "repos/$GH_REPO/releases" --paginate \
             | jq -r --arg tag "$TAG" '.[] | select(.tag_name == $tag) | .id')
           if [ -n "$existing" ]; then
             echo "::error title=Release::A release of $TAG exists already. Delete the earlier draft first (docs/releases/README.md)."
             exit 1
           fi
-          options=(--draft --verify-tag --notes-file build/release/body.md)
-          if [ "$MODE" = dry-run ]; then
-            options+=(--prerelease --title "Dry run $TAG, never published")
-          else
-            options+=(--title "Paneport $VERSION")
+
+      - name: Take the artifact of the release job
+        uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7.0.0
+        with:
+          name: release
+          path: ${{ runner.temp }}/release
+
+      # The artifact holds the assets that SHA256SUMS names, SHA256SUMS and body.md, and nothing
+      # else: no other file, no folder but assets/ and no link. Each line of SHA256SUMS names one
+      # plain file name once, and each named asset matches its line; SHA256SUMS is not checked
+      # against itself.
+      - name: Check the artifact against its checksum file
+        working-directory: ${{ runner.temp }}/release
+        run: |
+          status=0
+          sums=assets/SHA256SUMS
+          if [ ! -f "$sums" ] || [ -L "$sums" ] || [ ! -f body.md ] || [ -L body.md ]; then
+            echo "::error title=Release::The artifact has no assets/SHA256SUMS or no body.md."
+            exit 1
           fi
-          gh release create "$TAG" "${options[@]}" build/release/assets/*
+          if [ ! -s "$sums" ] || LC_ALL=C grep -Eqvx '[0-9a-f]{64}  [A-Za-z0-9][A-Za-z0-9._+-]*' "$sums"; then
+            echo "::error title=Release::SHA256SUMS is empty or holds a line that is not a checksum and a plain file name."
+            exit 1
+          fi
+          expected=$( { echo body.md; echo assets/SHA256SUMS; cut -c67- "$sums" | sed 's|^|assets/|'; } | LC_ALL=C sort)
+          if [ -n "$(uniq -d <<< "$expected")" ]; then
+            echo "::error title=Release::SHA256SUMS names a file twice, or names itself."
+            status=1
+          fi
+          found=$(find . -mindepth 1 ! -type d -print | sed 's|^\./||' | LC_ALL=C sort)
+          folders=$(find . -mindepth 1 -type d -print | sed 's|^\./||')
+          if [ "$found" != "$expected" ] || [ "$folders" != assets ]; then
+            echo "::error title=Release::The artifact does not hold exactly the assets that SHA256SUMS names, SHA256SUMS and body.md."
+            diff <(echo "$expected") <(echo "$found") || true
+            status=1
+          fi
+          if [ -n "$(find . -type l -print)" ]; then
+            echo "::error title=Release::The artifact holds a link."
+            status=1
+          fi
+          (cd assets && sha256sum --strict -c ../assets/SHA256SUMS) || status=1
+          exit "$status"
+
+      - name: Create the draft release
+        working-directory: ${{ runner.temp }}/release
+        env:
+          MODE: ${{ steps.mode.outputs.mode }}
+          TITLE: ${{ steps.mode.outputs.title }}
+        run: |
+          options=(--draft --verify-tag --title "$TITLE" --notes-file body.md)
+          if [ "$MODE" = dry-run ]; then
+            options+=(--prerelease)
+          fi
+          gh release create "$TAG" "${options[@]}" assets/*
 
       # Every uploaded asset, read back from the draft, against the checksum file.
       - name: Check the uploaded assets against the checksums
-        if: ${{ success() }}
-        env:
-          GH_TOKEN: ${{ github.token }}
+        working-directory: ${{ runner.temp }}/release
         run: |
-          id=$(gh api "repos/$GITHUB_REPOSITORY/releases" --paginate \
+          id=$(gh api "repos/$GH_REPO/releases" --paginate \
             | jq -r --arg tag "$TAG" '.[] | select(.draft and .tag_name == $tag) | .id')
           if [ -z "$id" ] || [ "$(wc -l <<< "$id" | tr -d ' ')" != 1 ]; then
             echo "::error title=Release::The draft release of $TAG was not found once."
@@ -650,20 +775,20 @@ jobs:
           check="$RUNNER_TEMP/uploaded"
           rm -rf "$check"
           mkdir -p "$check"
-          gh api "repos/$GITHUB_REPOSITORY/releases/$id/assets" --paginate | jq -r '.[] | "\(.id) \(.name)"' \
+          gh api "repos/$GH_REPO/releases/$id/assets" --paginate | jq -r '.[] | "\(.id) \(.name)"' \
             | while read -r asset name; do
-              gh api -H "Accept: application/octet-stream" "repos/$GITHUB_REPOSITORY/releases/assets/$asset" > "$check/$name"
+              gh api -H "Accept: application/octet-stream" "repos/$GH_REPO/releases/assets/$asset" > "$check/$name"
             done
           status=0
-          expected=$(find build/release/assets -maxdepth 1 -type f | wc -l | tr -d ' ')
+          expected=$(find assets -maxdepth 1 -type f | wc -l | tr -d ' ')
           found=$(find "$check" -maxdepth 1 -type f | wc -l | tr -d ' ')
           if [ "$expected" != "$found" ]; then
             echo "::error title=Release::The draft holds $found assets, not $expected."
             status=1
           fi
-          (cd "$check" && grep -v ' SHA256SUMS$' "$GITHUB_WORKSPACE/build/release/SHA256SUMS" | shasum -a 256 -c -) || status=1
-          if ! cmp -s "$check/SHA256SUMS" build/release/SHA256SUMS; then
-            echo "::error title=Release::The uploaded checksum file differs from the one the job wrote."
+          (cd "$check" && sha256sum --strict -c "$RUNNER_TEMP/release/assets/SHA256SUMS") || status=1
+          if ! cmp -s "$check/SHA256SUMS" assets/SHA256SUMS; then
+            echo "::error title=Release::The uploaded checksum file differs from the one in the artifact."
             status=1
           fi
           exit "$status"

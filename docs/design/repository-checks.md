@@ -23,6 +23,7 @@ This document records how the repository rules of C-0011 section 2 are checked: 
 | Bundle layout and size (C-0009 section 4) | `tools/CheckBundle.cs` | `checks`: Self-test the bundle layout check; `ios`: Check the layout and size of both apps | `eng/bundle-layout.json` |
 | Overlay blend (S2.1.7) | `tools/CheckOverlayBlend.cs` | `checks`: Self-test the overlay blend check | `tools/Shared/OverlayBoard.cs` |
 | Dependency licenses | `tools/CheckLicenses.cs` | `checks`: dependency licenses | `eng/license-map.json` |
+| Fork pointers | `tools/ArchiveSources.cs --check-forks --mode review` | `checks`: Check the fork pointers | `.gitmodules`; the rule of [forks.md](forks.md) section 4.1 |
 | Toolchain pins (C-0009 section 2) | `tools/CheckToolchain.cs` | `dotnet`: the SDK and the runner image; `checks`: also the CI tools; `ios`: also Xcode, the iOS workload set, CMake and the build tools of the forks, through `eng/mac/bootstrap.sh --ios --forks`; `native`: also Xcode, CMake, clang-format and clang-tidy, through `eng/mac/bootstrap.sh --native`; `runtime`: also Xcode, CMake and the build tools of the forks, through `eng/mac/bootstrap.sh --forks`, and llvm-mingw's clang-format and clang-tidy against the llvm pin, with `--llvm` in Analyze the Win32 test programs | `global.json`, `eng/toolchain.json`, `.github/workflows/` |
 | C# formatting of Paneport.iOS | `dotnet format` | `ios`: Check the formatting of Paneport.iOS | `.editorconfig` |
 | Native formatting | clang-format, through `eng/mac/check-native-style.sh format` | `native`: Check the format of the native code; a planted error fails it | `.clang-format` |
@@ -212,6 +213,7 @@ gitleaks 8.30.1, released on 2026-03-21, and lychee 0.24.2, released on 2026-05-
 9. lychee, offline, on the relative links of `docs/research/`: `lychee --offline --no-progress --extensions md docs/research`.
 10. The compatibility data: `dotnet run tools/CheckCompat.cs`.
 11. The dependency license check.
+12. The fork pointers: `dotnet run tools/ArchiveSources.cs -- --check-forks --mode review` checks each top-level submodule of the checked-out commit by the rules of [release-engineering.md](release-engineering.md) section 9.3, except that its commit may be on any `paneport/*` branch or tag of the fork ([forks.md](forks.md) section 4.1), not only on `paneport/integration`, because the fork's stage branch of an open pull request is not merged yet. It is a review aid, not a barrier: the `runtime` and `ios` jobs of the same run still build whatever the pointer names, and a pull request can change the check itself.
 
 **`ios`**, on the macOS image that `eng/toolchain.json` pins, for every pull request and every push to `main`, but not for a push to another branch (D7; [dev-environment.md](dev-environment.md) section 5). A newer push to a pull request cancels its earlier run; each push to `main` gets a run of its own:
 
@@ -241,7 +243,7 @@ gitleaks 8.30.1, released on 2026-03-21, and lychee 0.24.2, released on 2026-05-
 
 Steps 11 and 16 to 21 each go on with the other flavor when one fails, and a flavor whose bundle exists is checked even when its signing failed.
 
-**`release`**, in `.github/workflows/release.yml`, on the macOS image that `eng/toolchain.json` pins, only for the push of a `v*` tag and for a manual re-run of a dry run (M9.1). It builds the main app from the tag with the steps of the `ios` job, with the version and the build number of the tag, places the notices with `--mode release`, makes the source archives and the checksums, composes the release notes, runs the full scan on the `.ipa` and the notes and the planted failures of `eng/release/plant-scan-failures.sh`, and ends in a draft release that only recelilious publishes. [release-engineering.md](release-engineering.md) section 9.1 lists its steps.
+**`release`**, in `.github/workflows/release.yml`, on the macOS image that `eng/toolchain.json` pins, only for the push of a `v*` tag and for a manual re-run of a dry run (M9.1). It builds the main app from the tag with the steps of the `ios` job, with the version and the build number of the tag, places the notices with `--mode release`, makes the source archives and the checksums, composes the release notes, runs the full scan on the `.ipa` and the notes and the planted failures of `eng/release/plant-scan-failures.sh`, and hands the assets, the checksums and the notes to the `publish` job as an artifact of the run. That job, on `ubuntu-24.04`, is the only one of the release with write access; it checks out nothing, checks the artifact against its checksums and creates the draft release that only recelilious publishes. [release-engineering.md](release-engineering.md) section 9.1 lists the steps of both.
 
 **`runtime`**, on the macOS image that `eng/toolchain.json` pins, for every pull request and every push to `main`, but not for a push to another branch (D14; [runtime-macos-harness.md](runtime-macos-harness.md) section 7). It stops after 120 minutes (90 until 2026-12-04, when C-0011 1.7 added the builds of LLVM 15 and DXMT), and a newer push to the same pull request waits for a running job instead of cancelling it, while each push to `main` gets a concurrency group of its own, named after its commit, so that a waiting run is never cancelled for a newer one.
 
@@ -297,6 +299,7 @@ From the repository root, with the SDK that `global.json` pins. Setting `DOTNET_
 | Personal data and forbidden files | `dotnet run tools/ScanPersonalData.cs` |
 | Compatibility data | `dotnet run tools/CheckCompat.cs` |
 | Dependency licenses | `dotnet run tools/CheckLicenses.cs` |
+| Fork pointers | `dotnet run tools/ArchiveSources.cs -- --check-forks --mode review`, which reads the branches and tags of each fork over the network |
 | SDK pin | `dotnet run tools/CheckToolchain.cs` |
 | Xcode, iOS workload set, CMake, LLVM and the build tools of the forks | `eng/mac/bootstrap.sh` on a Mac, which runs `dotnet run tools/CheckToolchain.cs -- --xcode --ios-workload --cmake --llvm --fork-tools` after installing what is missing; `bash -n eng/mac/bootstrap.sh` checks its syntax anywhere |
 | Native format and analysis | On a Mac, with the bootstrap's tools on the PATH: `eng/mac/check-native-style.sh format`, and `eng/mac/check-native-style.sh tidy build/native/asan-ubsan build/native/ios-device-test` once both presets are configured |

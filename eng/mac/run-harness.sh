@@ -413,6 +413,8 @@ runs_from_app() {
     [ "$in_process" = true ] && [ "$planted" = false ] || return 1
     case $1 in
         session_bundle_layout | d3d11_clear | d3d11_triangle | smoke) return 0 ;;
+        # The temporary cases of the S6.0.1 image experiment.
+        smoke_ps_decode | smoke_ps_vertex_fetch | smoke_ps_vertex_fetch_control) return 0 ;;
         *) return 1 ;;
     esac
 }

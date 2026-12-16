@@ -562,7 +562,8 @@ static void no_event_dropped_during_a_flood(void) {
 // What the cases of a held producer watch. The push hook holds the first push after armed is
 // set between its claim and its publication, for hold_milliseconds, or until release when that
 // is 0. The callbacks number the held line, the later line and the first event of kind 31 in
-// the order they arrive.
+// the order they arrive, and count each only after its number is stored, so that a case that
+// waits for arrivals or events reads the numbers that come with them.
 typedef struct held_push_t {
     _Atomic(bool) armed;
     _Atomic(bool) in_hook;
@@ -589,21 +590,31 @@ static void hold_armed_push(void *argument) {
     }
 }
 
+// Gives number the next place in the order of arrival, and only then counts the arrival. The
+// callbacks run on the event thread alone, so no other write comes between the load and the
+// stores.
+static void number_arrival(held_push_t *held, _Atomic(uint64_t) *number) {
+    const uint64_t place = atomic_load(&held->arrivals) + 1U;
+    atomic_store(number, place);
+    atomic_store(&held->arrivals, place);
+}
+
 static void number_held_line(const pp_log_line_t *line, void *user_data) {
     held_push_t *held = user_data;
     if (strcmp(line->text, "held line") == 0) {
-        atomic_store(&held->held_line, atomic_fetch_add(&held->arrivals, 1U) + 1U);
+        number_arrival(held, &held->held_line);
     } else if (strcmp(line->text, "later line") == 0) {
-        atomic_store(&held->later_line, atomic_fetch_add(&held->arrivals, 1U) + 1U);
+        number_arrival(held, &held->later_line);
     }
 }
 
 static void number_held_event(const pp_event_t *event, void *user_data) {
     held_push_t *held = user_data;
     if (event->kind == 31U) {
-        if (atomic_fetch_add(&held->events, 1U) == 0U) {
-            atomic_store(&held->first_event, atomic_fetch_add(&held->arrivals, 1U) + 1U);
+        if (atomic_load(&held->events) == 0U) {
+            number_arrival(held, &held->first_event);
         }
+        (void)atomic_fetch_add(&held->events, 1U);
     }
 }
 

@@ -1,0 +1,1 @@
+{"program": "smoke.exe", "arguments": ["--malloc-alignment"], "timeout_seconds": 300, "exit_code": 0}

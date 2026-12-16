@@ -74,6 +74,15 @@ typedef struct pp_input_step_t {
 size_t pp_input_script_count(void);
 const pp_input_step_t *pp_input_script_step(size_t index);
 
+// The steps of the case "smoke", in order: slot 0 only, for tests/win32/programs/smoke.c. The
+// lines of the whole smoke script follow the ready line in tests/runtime/expected/smoke.txt.
+size_t pp_input_smoke_count(void);
+const pp_input_step_t *pp_input_smoke_step(size_t index);
+
+// The start of every line that the case "smoke" collects in the log. The program prints other lines
+// before the ready line and after the last step, which the log leaves out.
+#define PP_INPUT_TRANSCRIPT_PREFIX "input: "
+
 // How many events and lines a step has.
 size_t pp_input_step_event_count(const pp_input_step_t *step);
 size_t pp_input_step_line_count(const pp_input_step_t *step);

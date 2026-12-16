@@ -181,8 +181,11 @@ typedef struct child_t {
     // Whether the runtime said that an audio output did not start.
     bool output_failed_seen;
     // The program's lines for a case with input, kept from the start of the session, and
-    // whether the case wants them (set before the callbacks, never changed).
+    // whether the case wants them (set before the callbacks, never changed). The case "smoke" wants
+    // only the lines that start with PP_INPUT_TRANSCRIPT_PREFIX, since its program prints other
+    // lines before the ready line and after the last step.
     bool input_wanted;
+    bool input_transcript_only;
     pp_input_log_t input_log;
 } child_t;
 
@@ -490,7 +493,9 @@ static void on_log(const pp_log_line_t *line, void *user_data) {
         note_holding(child, text);
         note_tier(child, text);
         note_frames(child, text);
-        if (child->input_wanted) {
+        if (child->input_wanted && (!child->input_transcript_only ||
+                                    strncmp(text, PP_INPUT_TRANSCRIPT_PREFIX,
+                                            sizeof PP_INPUT_TRANSCRIPT_PREFIX - 1U) == 0)) {
             pp_input_log_add(&child->input_log, text);
         }
     } else if (source == PP_LOG_SOURCE_HOST) {
@@ -1358,14 +1363,30 @@ static size_t show_input_lines(run_t *run, size_t first) {
     return count;
 }
 
-// Plays the script of input_script.h, all of it or its gamepad states alone: waits for the
-// program's "ready", then submits each step and waits for its lines before the next (S6.1.3,
-// S6.1.4), within PP_INPUT_SEQUENCE_SECONDS. A step whose lines are wrong fails the case and the
-// script goes on from what the program has printed, so that one run names every wrong step. The
-// delay from each lockstep submit to the program's first line is summarized on the error output and
-// judges nothing.
+// The number of steps of the script that the case plays, and one of its steps.
+static size_t script_count(const run_t *run) {
+    if (run->test->input == PP_CASE_INPUT_SMOKE) {
+        return pp_input_smoke_count();
+    }
+    return pp_input_script_count();
+}
+
+static const pp_input_step_t *script_step(const run_t *run, size_t index) {
+    if (run->test->input == PP_CASE_INPUT_SMOKE) {
+        return pp_input_smoke_step(index);
+    }
+    return pp_input_script_step(index);
+}
+
+// Plays the script of input_script.h, all of it, its gamepad states alone or the smoke script:
+// waits for the program's "ready", then submits each step and waits for its lines before the next
+// (S6.1.3, S6.1.4), within PP_INPUT_SEQUENCE_SECONDS. A step whose lines are wrong fails the case
+// and the script goes on from what the program has printed, so that one run names every wrong
+// step. The delay from each lockstep submit to the program's first line is summarized on the error
+// output and judges nothing.
 static void play_script(run_t *run) {
     const bool pads_only = run->test->input == PP_CASE_INPUT_PADS;
+    const size_t step_count = script_count(run);
     pp_input_log_t *log = &run->child->input_log;
     char message[PP_RESULT_TEXT_SIZE];
     const char *const ready[] = {PP_INPUT_READY_LINE};
@@ -1379,8 +1400,8 @@ static void play_script(run_t *run) {
     size_t next = 1U;
     pp_input_latency_t pads = {.count = 0U};
     pp_input_latency_t devices = {.count = 0U};
-    for (size_t index = 0U; index < pp_input_script_count(); index++) {
-        const pp_input_step_t *step = pp_input_script_step(index);
+    for (size_t index = 0U; index < step_count; index++) {
+        const pp_input_step_t *step = script_step(run, index);
         if (pads_only && step->kind != PP_INPUT_STEP_PAD) {
             continue;
         }
@@ -1398,8 +1419,7 @@ static void play_script(run_t *run) {
         const unsigned limit = PP_INPUT_STEP_SECONDS * 1000U;
         if (pp_input_log_wait(log, next, step->lines, lines, limit, input_cancelled, run, &first,
                               message, sizeof message) != PP_INPUT_WAIT_OK) {
-            fail(run, "step \"%s\" (%zu of %zu): %s", step->name, index + 1U,
-                 pp_input_script_count(), message);
+            fail(run, "step \"%s\" (%zu of %zu): %s", step->name, index + 1U, step_count, message);
             if (input_cancelled(run)) {
                 return;
             }
@@ -1438,10 +1458,14 @@ static void play_input(run_t *run) {
 
 // What the harness does while the program runs, by the members of its case: it plays the input, or
 // it works with the layer, which is NULL for a case without a display. A case has an image or a
-// resize, not both.
+// resize, not both. The case "smoke" does both, in this order: the input makes the done file that
+// ends the program's loop, and the program then keeps its last frame for the image.
 static void accompany_program(run_t *run, pp_layer_host_t *layer, uint64_t process) {
     if (run->test->input != PP_CASE_INPUT_NONE) {
         play_input(run);
+        if (run->test->input == PP_CASE_INPUT_SMOKE && run->test->has_image) {
+            check_held_image(run, layer);
+        }
         return;
     }
     if (layer == NULL) {
@@ -1687,7 +1711,10 @@ static bool is_attached_at_the_end(const pp_case_t *test) {
     if (test->has_image) {
         return true;
     }
-    return test->input == PP_CASE_INPUT_SEQUENCE;
+    if (test->input == PP_CASE_INPUT_SEQUENCE) {
+        return true;
+    }
+    return test->input == PP_CASE_INPUT_SMOKE;
 }
 
 // A program case: the session starts, the program runs in it with its output captured, and the
@@ -2010,6 +2037,7 @@ int pp_single_child_run(const pp_single_child_t *paths) {
             fail(&run, "cannot make the lock of the run's events");
         } else {
             child.input_wanted = test.input != PP_CASE_INPUT_NONE;
+            child.input_transcript_only = test.input == PP_CASE_INPUT_SMOKE;
             if (pp_input_log_init(&child.input_log)) {
                 run_case(&run);
                 pp_input_log_destroy(&child.input_log);

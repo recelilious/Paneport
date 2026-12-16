@@ -114,6 +114,24 @@ public sealed class SteamLibraryUpdateTests
     }
 
     [Fact]
+    public async Task AFileOfThePlayerWhereTheUpdateAddsOneIsKeptAside()
+    {
+        await using var workspace = new LibraryWorkspace();
+        var (library, watcher) = await InstalledAsync(workspace);
+        using var _ = watcher;
+        Directory.CreateDirectory(Path.Combine(workspace.InstallFolder(), "new"));
+        await File.WriteAllBytesAsync(Path.Combine(workspace.InstallFolder(), "new", "added.bin"), s_save, Token);
+        workspace.Offer(V2(), build: 200);
+        await library.SyncAsync(Token);
+
+        await library.InstallAsync(AppId, CancellationToken.None);
+        await watcher.WhenAsync(state => state.IsFinished(AppId) && !state.TitleOf(AppId)!.IsUpdatePending);
+
+        AssertUpdated(workspace, goneIsDeleted: true);
+        Assert.Equal(s_save, await File.ReadAllBytesAsync(Path.Combine(workspace.Folders.KeptOf(AppId), "1", "added.bin"), Token));
+    }
+
+    [Fact]
     public async Task TheUpdateMarkSurvivesARestartThatHasNoConnection()
     {
         await using var workspace = new LibraryWorkspace();

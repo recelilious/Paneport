@@ -18,4 +18,14 @@ public interface INavigator
     /// an exception, as a newer navigation does.
     /// </returns>
     Task PushAsync(PageViewModel page, CancellationToken cancellationToken);
+
+    /// <summary>
+    /// Returns to the page below <paramref name="page"/>, when <paramref name="page"/> is the page
+    /// shown. A page that finished its work, such as the sign-in, calls it. The default does nothing,
+    /// so a navigator that has no back stack keeps working.
+    /// </summary>
+    /// <param name="page">The page that asks to be left.</param>
+    void GoBackFrom(PageViewModel page)
+    {
+    }
 }

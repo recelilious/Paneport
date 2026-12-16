@@ -3,6 +3,7 @@
 
 using Paneport.Core;
 using Paneport.Core.Prefixes;
+using Paneport.Steam;
 
 namespace Paneport.IOS;
 
@@ -11,6 +12,8 @@ namespace Paneport.IOS;
 // downloads go, the folder Library/Caches/Paneport, where the Signal gate page keeps its record and
 // DXMT its shader cache, and the shared prefix with the launch's run of its installer, which the
 // console awaits before it starts a session, and the game input stack, which the Input page turns on.
+// Steam is the app's one Steam service, or null when its creation failed; the Steam gate page uses it,
+// so that no second client logs in with the same account.
 internal sealed record DeveloperContext(
     AppServices Services,
     AppLifecycle Lifecycle,
@@ -19,4 +22,5 @@ internal sealed record DeveloperContext(
     string PrefixFolder,
     Task<PrefixInstallResult> PrefixInstall,
     GameAudioSession Audio,
-    DeviceGameInput Input);
+    DeviceGameInput Input,
+    SteamServices? Steam = null);

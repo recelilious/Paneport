@@ -29,6 +29,7 @@ internal sealed class InstallPlan
     private const int MaxInstalledPlaces = 4;
 
     private readonly InstalledPlace[]?[]? _installedPlaces;
+    private readonly PathTable? _installedTable;
     private readonly byte[] _fingerprint;
 
     private InstallPlan(
@@ -41,7 +42,8 @@ internal sealed class InstallPlan
         long totalBytes,
         long installedBytes,
         byte[] fingerprint,
-        InstalledPlace[]?[]? installedPlaces)
+        InstalledPlace[]?[]? installedPlaces,
+        PathTable? installedTable)
     {
         Files = files;
         Folders = folders;
@@ -53,6 +55,7 @@ internal sealed class InstallPlan
         InstalledBytes = installedBytes;
         _fingerprint = fingerprint;
         _installedPlaces = installedPlaces;
+        _installedTable = installedTable;
     }
 
     // The files to write, in a fixed order.
@@ -189,8 +192,12 @@ internal sealed class InstallPlan
         }
 
         var fingerprint = Fingerprint256(table.Folders, plannedFiles, chunks);
-        return new InstallPlan(plannedFiles, table.Folders, chunks, deletions, links, skippedUserFiles, total, installedBytes, fingerprint, installedPlaces);
+        return new InstallPlan(plannedFiles, table.Folders, chunks, deletions, links, skippedUserFiles, total, installedBytes, fingerprint, installedPlaces, oldTable);
     }
+
+    // True when a manifest of the installed version names a file at this path: what stands there is
+    // Paneport's, whatever its bytes are now.
+    internal bool IsInstalledFile(string path) => _installedTable?.Find(path) is { IsFile: true };
 
     // Where the old manifests put the same chunk in installed files that still have their size.
     internal IReadOnlyList<InstalledPlace> InstalledPlacesOf(PlannedChunk chunk)

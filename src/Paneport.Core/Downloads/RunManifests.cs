@@ -9,10 +9,13 @@ namespace Paneport.Core.Downloads;
 // the commit, every manifest is checked once more.
 internal sealed class RunManifests(RunEnvironment env, DownloadRecord record, DownloadFolder folder, ContentRetry retry, IRunSink sink)
 {
+    // Rounds in a row in which every server refused a manifest, with the session logged on.
+    private int _refusedRounds;
+
     internal async Task<IReadOnlyList<DepotManifestData>> LoadAsync(CancellationToken cancellationToken)
     {
         var refreshed = false;
-        var refusedRounds = 0;
+        _refusedRounds = 0;
         while (true)
         {
             var result = new DepotManifestData?[record.Depots.Count];
@@ -33,32 +36,16 @@ internal sealed class RunManifests(RunEnvironment env, DownloadRecord record, Do
                 // are looked up by depot and manifest ID.
                 if (!refreshed)
                 {
-                    refreshed = true;
-                    if (await TryTakeCurrentAsync(cancellationToken).ConfigureAwait(false))
+                    // A refresh that got no answer does not count: the next round asks again.
+                    var fresh = await env.RefreshDepots(record, cancellationToken).ConfigureAwait(false);
+                    refreshed = fresh is not null;
+                    if (fresh is not null && await TryTakeAsync(fresh, cancellationToken).ConfigureAwait(false))
                     {
                         continue;
                     }
                 }
 
-                switch (gaveUp.Failure)
-                {
-                    case DepotContentFailure.NotGranted:
-                        throw new RunFailure(DownloadStopReason.NoAccess, DownloadTexts.NoAccess);
-                    case DepotContentFailure.Refused:
-                        // As for a chunk: a few rounds with the session logged on, then the end.
-                        refusedRounds = retry.IsLoggedOn ? refusedRounds + 1 : 0;
-                        if (refusedRounds >= ContentRetry.RefusedRounds)
-                        {
-                            throw new RunFailure(DownloadStopReason.ContentGone, DownloadTexts.ContentGone);
-                        }
-
-                        break;
-                    default:
-                        refusedRounds = 0;
-                        break;
-                }
-
-                await retry.WaitForSteamAsync(cancellationToken).ConfigureAwait(false);
+                await EndOrWaitAsync(gaveUp, cancellationToken).ConfigureAwait(false);
             }
         }
     }
@@ -70,6 +57,7 @@ internal sealed class RunManifests(RunEnvironment env, DownloadRecord record, Do
     {
         foreach (var depot in record.Depots)
         {
+            _refusedRounds = 0;
             var version = depot.Version;
             if (await folder.LoadManifestAsync(version, cancellationToken).ConfigureAwait(false) is not null)
             {
@@ -85,15 +73,34 @@ internal sealed class RunManifests(RunEnvironment env, DownloadRecord record, Do
                 }
                 catch (ContentGaveUp gaveUp)
                 {
-                    if (gaveUp.Failure == DepotContentFailure.NotGranted)
-                    {
-                        throw new RunFailure(DownloadStopReason.NoAccess, DownloadTexts.NoAccess);
-                    }
-
-                    await retry.WaitForSteamAsync(cancellationToken).ConfigureAwait(false);
+                    await EndOrWaitAsync(gaveUp, cancellationToken).ConfigureAwait(false);
                 }
             }
         }
+    }
+
+    // Ends the run when Steam does not grant the manifest, or when every server refused it a few
+    // rounds in a row, as for a chunk. Any other failure waits for Steam, and the caller asks again.
+    private async Task EndOrWaitAsync(ContentGaveUp gaveUp, CancellationToken cancellationToken)
+    {
+        switch (gaveUp.Failure)
+        {
+            case DepotContentFailure.NotGranted:
+                throw new RunFailure(DownloadStopReason.NoAccess, DownloadTexts.NoAccess);
+            case DepotContentFailure.Refused:
+                _refusedRounds = retry.IsLoggedOn ? _refusedRounds + 1 : 0;
+                if (_refusedRounds >= ContentRetry.RefusedRounds)
+                {
+                    throw new RunFailure(DownloadStopReason.ContentGone, DownloadTexts.ContentGone);
+                }
+
+                break;
+            default:
+                _refusedRounds = 0;
+                break;
+        }
+
+        await retry.WaitForSteamAsync(cancellationToken).ConfigureAwait(false);
     }
 
     // Asks Steam for a manifest and saves it. Gives up with ContentGaveUp.
@@ -108,10 +115,10 @@ internal sealed class RunManifests(RunEnvironment env, DownloadRecord record, Do
         return manifest;
     }
 
-    private async Task<bool> TryTakeCurrentAsync(CancellationToken cancellationToken)
+    // Takes the manifests that the app has now. False when they are the ones that it had.
+    private async Task<bool> TryTakeAsync(RefreshedDepots fresh, CancellationToken cancellationToken)
     {
-        var fresh = await env.RefreshDepots(record, cancellationToken).ConfigureAwait(false);
-        if (fresh is null || fresh.Depots.Count == 0 || SameVersions(record.Depots, fresh.Depots))
+        if (fresh.Depots.Count == 0 || SameVersions(record.Depots, fresh.Depots))
         {
             return false;
         }

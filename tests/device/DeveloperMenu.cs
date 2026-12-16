@@ -20,9 +20,6 @@ namespace Paneport.IOS;
 // root without this file, so it has no Developer section.
 internal static partial class CompositionRoot
 {
-    // The name under which Steam lists the gate's sign-ins: fixed text, never the device's name.
-    private const string SteamDeviceName = "Paneport (iPhone)";
-
     // Where the gate page says the saved sign-in is kept: M1.3's keychain token store.
     private const string SteamTokenKept = "in the keychain";
 
@@ -50,19 +47,18 @@ internal static partial class CompositionRoot
         // that cannot reach it (signals.md section 9).
         var signalGate = new SignalGateViewModel(services.Diagnostics, signalGateRecords, redactor, log);
 
-        // The Steam service starts with the Steam gate page's first opening, never at launch, and
-        // follows the app's returns to the foreground from then on (steam-service.md). One page for
-        // the life of the app keeps its results and its summary when the tester looks elsewhere.
+        // The gate page uses the app's one Steam service, so that there is never a second client with the
+        // same login. Only when its creation failed at launch does the page make its own, on its first
+        // opening, and then follows the app's returns to the foreground itself. One page for the life of
+        // the app keeps its results and its summary when the tester looks elsewhere.
         var steam = new Lazy<SteamServices>(() =>
         {
-            var created = SteamServices.Create(new SteamServiceOptions
+            if (context.Steam is { } shared)
             {
-                Log = log,
-                Tokens = services.Tokens,
-                DeviceName = SteamDeviceName,
-                DownloadsFolder = context.DownloadsFolder,
-                MachineIdentity = MachineIdentity.LoadOrCreateAsync(keychain, CancellationToken.None).GetAwaiter().GetResult(),
-            });
+                return shared;
+            }
+
+            var created = CreateSteamServices(log, services.Tokens, context.DownloadsFolder);
             context.Lifecycle.EnteredForeground += (_, _) => created.Service.NotifyForegroundReturned();
             return created;
         });

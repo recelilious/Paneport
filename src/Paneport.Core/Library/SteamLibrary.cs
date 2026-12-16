@@ -75,6 +75,7 @@ public sealed partial class SteamLibrary : ISteamLibrary, IAsyncDisposable
             FolderIsLeftover = MarkNames,
             FolderUsedByOther = _installed.FolderUsedByOther,
             RefreshDepots = RefreshDepotsAsync,
+            DiscardInstall = DiscardInstallAsync,
             CommitHook = options.CommitHook,
             AbandonToken = _abandon.Token,
         });
@@ -157,6 +158,9 @@ public sealed partial class SteamLibrary : ISteamLibrary, IAsyncDisposable
         _background.SetForeground(isForeground);
         _queue.SetForeground(isForeground);
     }
+
+    /// <inheritdoc />
+    public bool KeptRunning => _background.KeptRunning;
 
     /// <inheritdoc />
     public async Task<IAsyncDisposable> HoldAsync(string reason, CancellationToken cancellationToken)
@@ -284,9 +288,11 @@ public sealed partial class SteamLibrary : ISteamLibrary, IAsyncDisposable
             {
                 return;
             }
+
+            // Inside the lock: a sign-out that begins now closes the gate after this.
+            _sync.Open();
         }
 
-        _sync.Open();
         _ = _sync.Request();
     }
 

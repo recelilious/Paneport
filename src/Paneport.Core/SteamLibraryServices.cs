@@ -1,0 +1,44 @@
+// SPDX-FileCopyrightText: 2026 recelilious and the Paneport contributors
+// SPDX-License-Identifier: MIT
+
+using Paneport.Core.Compat;
+using Paneport.Core.Hosting;
+using Paneport.Core.Library;
+
+namespace Paneport.Core;
+
+/// <summary>
+/// What the Library, Title details, Downloads and Settings pages need to show the Steam library of
+/// stage M7.1 (<c>docs/design/library-and-downloads.md</c>). A head that has no Steam library
+/// leaves <see cref="AppServices.SteamLibrary"/> null, and the pages look and behave as before.
+/// </summary>
+public sealed class SteamLibraryServices
+{
+    /// <summary>Collects the services.</summary>
+    /// <param name="library">The Steam library, whose changes arrive on any thread.</param>
+    /// <param name="dispatcher">Brings those changes to the UI thread.</param>
+    /// <param name="compat">The compatibility database, or null where a title shows no rating.</param>
+    /// <param name="time">The clock, which words such as "5 minutes ago" are measured on.</param>
+    public SteamLibraryServices(ISteamLibrary library, IUiDispatcher dispatcher, CompatDatabase? compat, TimeProvider time)
+    {
+        ArgumentNullException.ThrowIfNull(library);
+        ArgumentNullException.ThrowIfNull(dispatcher);
+        ArgumentNullException.ThrowIfNull(time);
+        Library = library;
+        Dispatcher = dispatcher;
+        Compat = compat;
+        Time = time;
+    }
+
+    /// <summary>Gets the Steam library.</summary>
+    public ISteamLibrary Library { get; }
+
+    /// <summary>Gets the dispatcher of the UI thread.</summary>
+    public IUiDispatcher Dispatcher { get; }
+
+    /// <summary>Gets the compatibility database, or null where a title shows no rating.</summary>
+    public CompatDatabase? Compat { get; }
+
+    /// <summary>Gets the clock.</summary>
+    public TimeProvider Time { get; }
+}

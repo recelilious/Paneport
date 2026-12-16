@@ -11,12 +11,58 @@ SPDX-License-Identifier: MIT
     <StackPanel Margin="16" Spacing="8">
       <TextBlock x:Name="CrashNotice" Classes="warning" Text="{Binding CrashNotice}" TextWrapping="Wrap"
                  IsVisible="{Binding CrashNotice, Converter={x:Static StringConverters.IsNotNullOrEmpty}}" />
-      <Button x:Name="AddGame" Content="Add a game" Command="{Binding AddGameCommand}" IsVisible="{Binding CanAddGames}" />
-      <Button x:Name="ExportSession" Content="Export the last session" Command="{Binding ExportSessionCommand}"
-              IsVisible="{Binding CanExport}" />
+
+      <!-- The Steam library: its sign-in and sync, the downloads, the search and the choice of titles. -->
+      <StackPanel x:Name="Steam" Spacing="8" IsVisible="{Binding HasSteam}">
+        <!-- The line and its button share a row: the text wraps on the left, the button stays on the right. -->
+        <Grid ColumnDefinitions="*,Auto">
+          <TextBlock x:Name="SteamLine" Text="{Binding SteamLine}" TextWrapping="Wrap" VerticalAlignment="Center" />
+          <Button x:Name="SignIn" Grid.Column="1" Classes="touch" Margin="12,0,0,0" VerticalAlignment="Center"
+                  Content="Sign in to Steam" Command="{Binding SignInCommand}" IsVisible="{Binding CanSignIn}" />
+          <Button x:Name="Refresh" Grid.Column="1" Classes="touch" Margin="12,0,0,0" VerticalAlignment="Center"
+                  Content="Refresh" Command="{Binding RefreshCommand}" IsVisible="{Binding CanRefresh}" />
+          <Button x:Name="Retry" Grid.Column="1" Classes="touch" Margin="12,0,0,0" VerticalAlignment="Center"
+                  Content="Try again" Command="{Binding RetryCommand}" IsVisible="{Binding CanRetry}" />
+        </Grid>
+        <Button x:Name="OpenDownloads" Classes="touch wide"
+                Content="{Binding DownloadsLine}" Command="{Binding OpenDownloadsCommand}"
+                IsVisible="{Binding HasDownloads}" />
+        <TextBox x:Name="Search"
+                 MinHeight="44"
+                 PlaceholderText="Search your library"
+                 TextInputOptions.ShowSuggestions="False"
+                 Text="{Binding SearchText}" />
+        <ItemsControl x:Name="Filters" ItemsSource="{Binding Filters}">
+          <ItemsControl.ItemsPanel>
+            <ItemsPanelTemplate>
+              <UniformGrid Rows="1" />
+            </ItemsPanelTemplate>
+          </ItemsControl.ItemsPanel>
+          <ItemsControl.ItemTemplate>
+            <DataTemplate x:DataType="vm:LibraryFilterOption">
+              <Button Classes="section"
+                      Classes.selected="{Binding IsSelected}"
+                      MinHeight="44"
+                      VerticalContentAlignment="Center"
+                      Content="{Binding Name}"
+                      Command="{Binding $parent[ItemsControl].((vm:LibraryViewModel)DataContext).ChooseFilterCommand}"
+                      CommandParameter="{Binding}" />
+            </DataTemplate>
+          </ItemsControl.ItemTemplate>
+        </ItemsControl>
+      </StackPanel>
+
+      <WrapPanel>
+        <Button x:Name="AddGame" Classes="touch" Content="Add a game" Command="{Binding AddGameCommand}" IsVisible="{Binding CanAddGames}" />
+        <Button x:Name="ExportSession" Classes="touch" Content="Export the last session" Command="{Binding ExportSessionCommand}"
+                IsVisible="{Binding CanExport}" />
+      </WrapPanel>
       <TextBlock x:Name="ExportStatus" Text="{Binding ExportStatus}" TextWrapping="Wrap"
                  IsVisible="{Binding ExportStatus, Converter={x:Static StringConverters.IsNotNullOrEmpty}}" />
-      <ItemsControl ItemsSource="{Binding Titles}">
+      <TextBlock x:Name="EmptyText" Classes="secondary" Text="{Binding EmptyText}" TextWrapping="Wrap"
+                 IsVisible="{Binding EmptyText, Converter={x:Static StringConverters.IsNotNullOrEmpty}}" />
+      <!-- The code behind swaps the panel for a virtualizing one when the Steam library is shown. -->
+      <ItemsControl x:Name="TitleList" ItemsSource="{Binding Titles}">
         <ItemsControl.ItemsPanel>
           <ItemsPanelTemplate>
             <StackPanel Spacing="8" />
@@ -31,13 +77,15 @@ SPDX-License-Identifier: MIT
                     AutomationProperties.Name="{Binding Name}">
               <StackPanel Spacing="4">
                 <TextBlock Classes="name" Text="{Binding Name}" TextWrapping="Wrap" />
-                <TextBlock Classes="secondary" Text="{Binding Identity}" />
                 <WrapPanel>
                   <Border Classes="chip" Margin="0,4,8,0">
                     <TextBlock Text="{Binding InstallStateText}" />
                   </Border>
-                  <Border Classes="chip" Margin="0,4,8,0">
+                  <Border Classes="chip" Margin="0,4,8,0" IsVisible="{Binding ShowsLaunchPath}">
                     <TextBlock Text="{Binding LaunchPathText}" />
+                  </Border>
+                  <Border Classes="chip" Margin="0,4,8,0" IsVisible="{Binding HasSize}">
+                    <TextBlock Text="{Binding SizeText}" />
                   </Border>
                 </WrapPanel>
               </StackPanel>

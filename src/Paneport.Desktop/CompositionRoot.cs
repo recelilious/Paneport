@@ -5,10 +5,14 @@ using Avalonia.Controls;
 using Avalonia.Logging;
 using Avalonia.Threading;
 using Paneport.Core;
+using Paneport.Core.Compat;
 using Paneport.Core.Diagnostics;
 using Paneport.Core.Jit;
+using Paneport.Core.Library;
+using Paneport.Core.Logging;
 using Paneport.Core.Memory;
 using Paneport.Core.Sessions;
+using Paneport.Core.Storage;
 using Paneport.Core.ViewModels;
 using Paneport.Desktop.Fakes;
 using Paneport.Steam;
@@ -27,8 +31,14 @@ internal static class CompositionRoot
     // Where the gate page says the saved sign-in is kept (C-0007 section 3).
     private const string SteamTokenKept = "in memory only, for this run";
 
-    public static Window CreateMainWindow()
+    // How long closing the window waits for the Steam library to stop its downloads.
+    private static readonly TimeSpan s_shutdownWait = TimeSpan.FromSeconds(5);
+
+    // Without a chosen folder the head shows the sample titles and has no Steam library. With one, the real
+    // Steam library works below that folder (app-shell.md); the sign-in stays in memory either way.
+    public static Window CreateMainWindow(DesktopFolderChoice folders)
     {
+        ArgumentNullException.ThrowIfNull(folders);
         var log = new ConsoleLog();
 
         // Set before any view exists, so that a binding error in a page reaches the terminal.
@@ -54,8 +64,10 @@ internal static class CompositionRoot
             Log = log,
             Tokens = tokens,
             DeviceName = SteamDeviceName,
-            DownloadsFolder = LocalFolders.Downloads,
+            DownloadsFolder = folders.DownloadsFolder ?? LocalFolders.Downloads,
         });
+        var settings = new InMemorySettingsStore();
+        var library = folders.IsRequested ? CreateLibrary(folders, steam, settings, log) : null;
 
         // No bundle identifier, no verified builds and no StikDebug: the flow reads no JIT state here,
         // and the JIT setup screen says so.
@@ -64,11 +76,17 @@ internal static class CompositionRoot
             host: host,
             library: new SampleLibrary(),
             steam: steam.Service,
-            settings: new InMemorySettingsStore(),
+            settings: settings,
             tokens: tokens,
             log: log,
             diagnostics: diagnostics,
-            jit: jit);
+            jit: jit)
+        {
+            SteamLibrary = library is null
+                ? null
+                : new SteamLibraryServices(library.Library, new AvaloniaUiDispatcher(), library.Compat, TimeProvider.System),
+        };
+        var lifecycle = library is null ? null : new SteamAppLifecycle(library.Library, steam.Service, steam.Service.NotifyForegroundReturned, log);
 
         // The Developer section opens the Steam gate page; one page for the run keeps its results.
         // Its summary goes through the redactor with the computer's name and the user's name.
@@ -93,10 +111,70 @@ internal static class CompositionRoot
         // models live. The memory timeline samples the fake host once a second, as the iOS head
         // samples the device, and the run starts as the iOS head's does.
         var run = new AppStart(shell, memory, (tick, interval) => DispatcherTimer.Run(tick, interval));
-        window.Opened += (_, _) => run.TryStart();
-        window.Closed += (_, _) => steam.Dispose();
+        window.Opened += (_, _) =>
+        {
+            run.TryStart();
+
+            // The foreground is always true here. The library starts on a worker, as on the device.
+            _ = lifecycle?.StartAsync();
+        };
+        window.Closed += (_, _) => Shutdown(library?.Library, steam, log);
         return window;
     }
+
+    // The real Steam library over the chosen folder (library-and-downloads.md section 3). The desktop has
+    // no background task and no backup marks, and its free space comes from the drive.
+    private static DesktopLibrary CreateLibrary(DesktopFolderChoice folders, SteamServices steam, InMemorySettingsStore settings, ConsoleLog log)
+    {
+        foreach (var path in new[] { folders.LibraryFolder, folders.DownloadsFolder, folders.CacheFolder })
+        {
+            _ = Directory.CreateDirectory(path!);
+        }
+
+        var compat = new CompatDatabase(
+            new BundledSnapshot(LocalFolders.BundledCompatTitles),
+            new DeviceLayerStore(LocalFolders.DeviceCompat));
+        var library = new SteamLibrary(new SteamLibraryOptions
+        {
+            Folders = new LibraryFolders(folders.LibraryFolder!, folders.DownloadsFolder!),
+            Files = new PhysicalFileSystem(),
+            CacheFolder = folders.CacheFolder!,
+            Source = steam.LibrarySource,
+            Content = steam.ContentSource,
+            Steam = steam.Service,
+            Settings = settings,
+            FreeBytes = FreeSpace.Of,
+            MarkBackups = static () => { },
+            Time = TimeProvider.System,
+            Log = log,
+        });
+        return new DesktopLibrary(library, compat);
+    }
+
+    // The library goes first, so that a download stops with its state kept and resumes at the next run;
+    // the wait is bounded, because a closing window must not hang. Then the connection ends.
+    private static void Shutdown(SteamLibrary? library, SteamServices steam, ConsoleLog log)
+    {
+        if (library is not null)
+        {
+            try
+            {
+                if (!Task.Run(async () => await library.DisposeAsync().ConfigureAwait(false)).Wait(s_shutdownWait))
+                {
+                    log.Write(LogLevel.Warning, nameof(CompositionRoot), "The Steam library did not stop in time.");
+                }
+            }
+            catch (Exception exception)
+            {
+                log.Write(LogLevel.Warning, nameof(CompositionRoot), $"Stopping the Steam library failed with {exception.GetType().Name}.");
+            }
+        }
+
+        steam.Dispose();
+    }
+
+    // The Steam library and the compatibility database over it, which the pages read.
+    private sealed record DesktopLibrary(SteamLibrary Library, CompatDatabase Compat);
 
     private static BuildStamp DesktopBuild { get; } = new(
         Commit: "None: a local desktop build",

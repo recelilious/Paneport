@@ -96,7 +96,7 @@ internal sealed class DownloadRun
         }
 
         // The space is checked before the first file is created, from the journal alone (a refused
-        // download creates no file, section 7). The journal can claim chunks whose files are gone,
+        // download creates no game file, section 7). The journal can claim chunks whose files are gone,
         // so the check is made again when the read-back drops chunks.
         var journalled = _folder.JournalledBytes(plan);
         Interlocked.Exchange(ref _stillToWrite, plan.TotalBytes - journalled);
@@ -139,7 +139,7 @@ internal sealed class DownloadRun
 
             // Once, before the phase is saved: the files and the journal are on storage, not only
             // in the cache that the read-back went through (section 8).
-            staged.FlushToDisk();
+            staged.FlushToDisk(cancellationToken);
         }
 
         // The manifests are whole once more before they are needed after a stop.

@@ -12,8 +12,14 @@ namespace Paneport.Core.Library;
 // Removal and sign-out, in the order of section 15.
 public sealed partial class SteamLibrary
 {
-    // A mark holds one folder name, so it never needs more than this.
+    // A mark holds one folder name and at most one word, so it never needs more than this.
     private const int MaxMarkBytes = 1024;
+
+    // The second line of the mark of a cancelled install, whose kept files stay.
+    private const string KeepWord = "keep";
+
+    // What a removal mark says: the folder to delete, and whether the files in kept/ stay.
+    private readonly record struct RemovalMark(string Folder, bool KeepsFiles);
 
     /// <inheritdoc />
     public async Task RemoveAsync(uint appId, CancellationToken cancellationToken)
@@ -30,7 +36,7 @@ public sealed partial class SteamLibrary
             {
                 // The mark says which folder the removal began on, so that a removal that is cut
                 // short can be finished, and no other folder is taken for its rest.
-                if (!await TryAsync(() => WriteMarkAsync(appId, manifest.InstallFolder)).ConfigureAwait(false))
+                if (!await TryAsync(() => WriteMarkAsync(appId, new RemovalMark(manifest.InstallFolder, KeepsFiles: false))).ConfigureAwait(false))
                 {
                     throw new IOException(LibraryTexts.NotAllDeleted);
                 }
@@ -44,9 +50,9 @@ public sealed partial class SteamLibrary
                     throw new IOException(LibraryTexts.NotAllDeleted);
                 }
 
-                failed = !await CompleteRemovalAsync(appId, manifest.InstallFolder).ConfigureAwait(false);
+                failed = !await CompleteRemovalAsync(appId, new RemovalMark(manifest.InstallFolder, KeepsFiles: false)).ConfigureAwait(false);
             }
-            else if (ReadMark(appId, out var exists) is { } marked && !IsStale(appId, marked))
+            else if (ReadMark(appId, out var exists) is { } marked && !IsStale(appId, marked.Folder))
             {
                 // A removal that failed before: the title is not installed, but its mark is here.
                 failed = !await CompleteRemovalAsync(appId, marked).ConfigureAwait(false);
@@ -196,23 +202,52 @@ public sealed partial class SteamLibrary
         {
             _signOuts--;
             reopen = _signOuts == 0 && !_stopped && _options.Steam.Status.State == SteamSessionState.LoggedOn;
+            if (reopen)
+            {
+                _sync.Open();
+            }
         }
 
         if (reopen)
         {
-            _sync.Open();
             _ = _sync.Request();
         }
     }
 
-    // Deletes the folder, the installed manifests and the kept files of a title, and then the mark.
-    // Returns whether everything went. A step that fails does not stop the next, and the mark stays.
-    private async Task<bool> CompleteRemovalAsync(uint appId, string folder)
+    // Deletes what a commit moved to the library before it failed, when the user cancels that
+    // install. Its staged files are gone then, and the title's folder is Paneport's own. It is marked
+    // first, so that the next install or the next start finishes the rest of a deletion that fails.
+    // What was moved to kept/ is the user's, who asked for no removal, so it stays; only the mark of a
+    // removal that was not finished before still counts for it.
+    private async Task DiscardInstallAsync(DownloadRecord record)
+    {
+        var (appId, folder) = (record.AppId, record.InstallFolder);
+        var staged = new DownloadFolder(_options.Files, _options.Folders.DownloadOf(appId)).FilesPath;
+        if (Directory.Exists(staged) || !Directory.Exists(_options.Folders.InstallFolderOf(folder)) || IsStale(appId, folder))
+        {
+            return;
+        }
+
+        var mark = new RemovalMark(folder, KeepsFiles: ReadMark(appId, out _) is not { KeepsFiles: false } before || before.Folder != folder);
+        if (await TryAsync(() => WriteMarkAsync(appId, mark)).ConfigureAwait(false))
+        {
+            await CompleteRemovalAsync(appId, mark).ConfigureAwait(false);
+        }
+    }
+
+    // Deletes the folder, the installed manifests and, unless the mark keeps them, the kept files of
+    // a title, and then the mark. Returns whether everything went. A step that fails does not stop
+    // the next, and the mark stays.
+    private async Task<bool> CompleteRemovalAsync(uint appId, RemovalMark mark)
     {
         var failed = false;
-        failed |= !await TryAsync(() => DeleteTreeAsync(_options.Folders.InstallFolderOf(folder))).ConfigureAwait(false);
+        failed |= !await TryAsync(() => DeleteTreeAsync(_options.Folders.InstallFolderOf(mark.Folder))).ConfigureAwait(false);
         failed |= !await TryAsync(() => DeleteTreeAsync(_options.Folders.InstalledManifestsOf(appId))).ConfigureAwait(false);
-        failed |= !await TryAsync(() => DeleteTreeAsync(_options.Folders.KeptOf(appId))).ConfigureAwait(false);
+        if (!mark.KeepsFiles)
+        {
+            failed |= !await TryAsync(() => DeleteTreeAsync(_options.Folders.KeptOf(appId))).ConfigureAwait(false);
+        }
+
         if (!failed)
         {
             failed |= !await TryAsync(() =>
@@ -243,14 +278,13 @@ public sealed partial class SteamLibrary
                         continue;
                     }
 
-                    var name = ReadMark(appId, out _);
-                    if (name is null || IsStale(appId, name))
+                    if (ReadMark(appId, out _) is not { } mark || IsStale(appId, mark.Folder))
                     {
                         // A mark that is no folder name, a title that is installed again, or a folder
                         // that another title uses: the mark goes and no folder is touched.
                         DeleteMarkQuietly(appId);
                     }
-                    else if (!await CompleteRemovalAsync(appId, name).ConfigureAwait(false))
+                    else if (!await CompleteRemovalAsync(appId, mark).ConfigureAwait(false))
                     {
                         _log.Write(LogLevel.Warning, nameof(SteamLibrary), string.Create(CultureInfo.InvariantCulture, $"The removal of app {appId} is not finished; its mark stays."));
                     }
@@ -305,9 +339,10 @@ public sealed partial class SteamLibrary
         return found;
     }
 
-    // The mark's folder name, or null when it is missing, cannot be read or is not one plain name.
-    // The mark is a file that anyone could have changed, so its text is checked like a manifest's.
-    private string? ReadMark(uint appId, out bool exists)
+    // The mark, or null when it is missing, cannot be read or names no plain folder. It is a file that
+    // anyone could have changed, so its size is checked before it is read, and its text like a
+    // manifest's.
+    private RemovalMark? ReadMark(uint appId, out bool exists)
     {
         var path = _options.Folders.RemovalMarkOf(appId);
         exists = File.Exists(path);
@@ -318,14 +353,18 @@ public sealed partial class SteamLibrary
 
         try
         {
-            var bytes = File.ReadAllBytes(path);
-            if (bytes.Length is 0 or > MaxMarkBytes)
+            using var stream = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.Read);
+            if (stream.Length is 0 or > MaxMarkBytes)
             {
                 return null;
             }
 
-            var name = new UTF8Encoding(encoderShouldEmitUTF8Identifier: false, throwOnInvalidBytes: true).GetString(bytes);
-            return InstallPath.IsFolderName(name) ? name : null;
+            var bytes = new byte[(int)stream.Length];
+            stream.ReadExactly(bytes);
+            var lines = new UTF8Encoding(encoderShouldEmitUTF8Identifier: false, throwOnInvalidBytes: true).GetString(bytes).Split('\n');
+            return InstallPath.IsFolderName(lines[0]) && lines is [_] or [_, KeepWord]
+                ? new RemovalMark(lines[0], KeepsFiles: lines.Length == 2)
+                : null;
         }
         catch (Exception exception) when (exception is IOException or UnauthorizedAccessException or DecoderFallbackException)
         {
@@ -336,16 +375,16 @@ public sealed partial class SteamLibrary
     // True when the mark of this title names this folder: the folder is the rest of a removal that
     // was cut short, and may be replaced. Any other folder may hold files that are not Paneport's.
     private bool MarkNames(uint appId, string folder) =>
-        ReadMark(appId, out _) is { } name
-        && string.Equals(name, folder, StringComparison.Ordinal)
+        ReadMark(appId, out _) is { } mark
+        && string.Equals(mark.Folder, folder, StringComparison.Ordinal)
         && !_installed.FolderUsedByOther(appId, folder);
 
-    private async Task WriteMarkAsync(uint appId, string folder)
+    private async Task WriteMarkAsync(uint appId, RemovalMark mark)
     {
         var path = _options.Folders.RemovalMarkOf(appId);
         var temporary = path + ".tmp";
         _options.Files.CreateDirectory(Path.GetDirectoryName(path)!);
-        await _options.Files.WriteAllBytesAsync(temporary, Encoding.UTF8.GetBytes(folder), CancellationToken.None).ConfigureAwait(false);
+        await _options.Files.WriteAllBytesAsync(temporary, Encoding.UTF8.GetBytes(mark.KeepsFiles ? mark.Folder + "\n" + KeepWord : mark.Folder), CancellationToken.None).ConfigureAwait(false);
         _options.Files.ReplaceFile(temporary, path);
     }
 

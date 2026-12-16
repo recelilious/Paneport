@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: MIT
 
 using Paneport.Core;
+using Paneport.Core.Compat;
 using Paneport.Core.Diagnostics;
 using Paneport.Core.Jit;
 using Paneport.Core.Library;
@@ -27,6 +28,17 @@ internal sealed class FakeServices
     public FakeLibraryService Library { get; } = new(TestTitles.All);
 
     public FakeSteamService Steam { get; } = new();
+
+    // The Steam library that the pages follow when a test turns UseSteamLibrary on.
+    public FakeSteamLibrary SteamLibrary { get; } = new();
+
+    // The dispatcher of the Steam pages; a test runs what it queued with Settle in the UI tests.
+    public FakeUiDispatcher Dispatcher { get; } = new();
+
+    public bool UseSteamLibrary { get; set; }
+
+    // The compatibility database that the Steam title page reads, or null for none.
+    public CompatDatabase? Compat { get; set; }
 
     public FakeSettingsStore Settings { get; } = new();
 
@@ -75,8 +87,11 @@ internal sealed class FakeServices
 
     // The Settings page over these fakes, with the navigator that opens the JIT setup page.
     public SettingsViewModel ToSettingsViewModel(INavigator navigator) =>
-        new(Settings, Steam, Jit, ToDiagnosticsSources(), navigator, Log);
+        new(Settings, Steam, Jit, ToDiagnosticsSources(), navigator, Log, ToSteamLibraryServices());
+
+    public SteamLibraryServices? ToSteamLibraryServices() =>
+        UseSteamLibrary ? new SteamLibraryServices(SteamLibrary, Dispatcher, Compat, Time) : null;
 
     public AppServices ToAppServices() =>
-        new(Host, ImportedTitles ?? Library, Steam, Settings, Tokens, Log, ToDiagnosticsSources(), Jit) { Games = Games };
+        new(Host, ImportedTitles ?? Library, Steam, Settings, Tokens, Log, ToDiagnosticsSources(), Jit) { Games = Games, SteamLibrary = ToSteamLibraryServices() };
 }

@@ -29,9 +29,28 @@ public sealed class StagedFilesFlushTests
         WriteAll(staged, plan, Game());
         var flushed = 0;
 
-        staged.FlushToDisk(_ => flushed++);
+        staged.FlushToDisk(CancellationToken.None, _ => flushed++);
 
         Assert.Equal(plan.Files.Count + 1, flushed);
+    }
+
+    [Fact]
+    public void ACancelEndsTheFlushBetweenTwoFiles()
+    {
+        using var folder = new TemporaryFolder();
+        var plan = PlanOf(Game());
+        using var staged = new DownloadFolder(new PhysicalFileSystem(), folder.FileOf("dl")).OpenStaging(plan);
+        WriteAll(staged, plan, Game());
+        using var cancel = new CancellationTokenSource();
+        var flushed = 0;
+
+        Assert.Throws<OperationCanceledException>(() => staged.FlushToDisk(cancel.Token, _ =>
+        {
+            flushed++;
+            cancel.Cancel();
+        }));
+
+        Assert.Equal(1, flushed);
     }
 
     [Fact]
@@ -42,7 +61,7 @@ public sealed class StagedFilesFlushTests
         using var staged = new DownloadFolder(new PhysicalFileSystem(), folder.FileOf("dl")).OpenStaging(plan);
         WriteAll(staged, plan, Game());
 
-        staged.FlushToDisk();
+        staged.FlushToDisk(CancellationToken.None);
 
         Assert.True(File.Exists(folder.FileOf("dl/chunks.journal")));
     }

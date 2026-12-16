@@ -25,11 +25,11 @@ Back to the [development plan](../development-plan.md).
 | S7.1.7 | Sign-in UI | Small | In progress | | |
 | S7.1.8 | Library and downloads UI | Small | In progress | | |
 | S7.1.9 | Token store and sign-out | Small | In progress | | |
-| M7.2 | Classification and direct launch of Steam titles | Medium | Planned | | |
-| S7.2.1 | Classifier on Steam install folders | Small | Planned | | |
-| S7.2.2 | SteamStub detector reuse | Small | Planned | | |
-| S7.2.3 | Launch decision | Small | Planned | | |
-| S7.2.4 | Direct launch wiring | Small | Planned | | |
+| M7.2 | Classification and direct launch of Steam titles | Medium | In progress | `feat/m7-2-steam-classification` | 2026-12-15 |
+| S7.2.1 | Classifier on Steam install folders | Small | In progress | | |
+| S7.2.2 | SteamStub detector reuse | Small | In progress | | |
+| S7.2.3 | Launch decision | Small | In progress | | |
+| S7.2.4 | Direct launch wiring | Small | In progress | | |
 | M7.3 | 32-bit and fixed-base programs | Medium | Planned | | |
 | S7.3.1 | i686 and fixed-base test programs | Small | Planned | | |
 | S7.3.2 | WoW64 module build | Small | Planned | | |
@@ -83,7 +83,7 @@ Steps:
 6. Open title A and start the install. Expected: the app shows the space the title needs next to the free space, then the download starts and its progress shows on the downloads page.
 7. During the download, go to the Home Screen for at least two minutes. Expected: a Live Activity shows the progress. Back in Paneport, the progress has moved on.
 8. During the download, swipe Paneport away in the app switcher, then open it again. Expected: the download continues from about where it stopped, not from zero, after a tap on Resume if the app asks for one (C-0007 section 4).
-9. Wait for the download to finish. Expected: title A shows as installed and classified for the Direct path, with no Steam API, no SteamStub and `ceg` `no`. The details also say whether the game ships a `steam_appid.txt`. Note the classification for the record (C-0007 section 5).
+9. Wait for the download to finish. Expected: title A shows as installed and classified for the Direct path, with no Steam API, no SteamStub and `ceg` `no`. The details also say whether the game ships a `steam_appid.txt`. Note the classification for the record (C-0007 section 5). The scan logs its cost without a path, as a line that starts "Classified a Steam title in" with the time, the number of files and the bytes read (steam-classification.md section 6). Read it in the diagnostics export of step 19 for the largest Steam title of the run, and note it in the evidence record.
 10. Start title A and enable JIT on the JIT setup screen as the app guides you. Expected: the JIT state reaches `ready` (C-0006 section 5), and the game starts full screen and reaches gameplay.
 11. Start the 10-minute measurement from the in-game menu (M6.5) and play until it ends. Expected: no crash and no memory kill. Note the median and 1% low frame rates, the peak footprint, the thermal state over time, the memory limit and whether Game Mode was active (C-0011 section 1). C-0012 sets no frame-rate threshold for this gate.
 12. Quit the game and relaunch Paneport as it asks (D9). Expected: title A still shows as installed.
@@ -318,7 +318,7 @@ Scripts this stage creates: the fakes and the synthetic data builders in the tes
 In:
 
 - The install-folder scan (S7.2.1): whether `steam_api.dll` or `steam_api64.dll` is present anywhere in the folder, in any letter case, or is imported by any program file in it (C-0007 section 5). The design document defines which files count as program files and which import tables count, at least the normal and the delay-load imports. A program file that cannot be parsed leaves the Steam API marker uncertain, so the title takes the Dock path and the reason shows.
-- SteamStub (S7.2.2): M6.5's detector, run on the main program that the effective entry names. When no entry names one, the marker stays unknown and the title takes the Dock path.
+- SteamStub (S7.2.2): M6.5's detector, run on the main program that the effective entry names. When no entry names one, the marker stays unknown (recorded as true with a not-ruled-out finding, because C-0008's `steamStub` has no unknown value; steam-classification.md section 4) and the title takes the Dock path.
 - `steam_appid.txt`: recorded when the game ships one, never created (C-0007 section 5).
 - CEG: it cannot be read from files and is set by hand in the reviewed entry (C-0007 section 5). The computed classification leaves it `unknown`.
 - When the scan runs: after an install finishes, after every update, and before a launch when no current result exists.
@@ -354,7 +354,7 @@ Out:
 | ID | Module | Location | Independent check |
 |---|---|---|---|
 | S7.2.1 | Install-folder scanner | `src/Paneport.Core/` | Unit tests on synthetic folders: a `steam_api64.dll` in a nested folder, a program that imports `STEAM_API.DLL` through its normal or its delay-load imports, a shipped `steam_appid.txt`, an unparseable program file, and a clean folder each give the expected markers. A snapshot of names, sizes, hashes and timestamps is the same before and after the scan. |
-| S7.2.2 | SteamStub detector reuse | `src/Paneport.Core/` | Unit tests with M6.5's synthetic wrapped and unwrapped programs: the marker follows the main program the entry names, and stays unknown without one. |
+| S7.2.2 | SteamStub detector reuse | `src/Paneport.Core/` | Unit tests with M6.5's synthetic wrapped and unwrapped programs: the marker follows the main program the entry names, and stays unknown without one (recorded as true with a not-ruled-out finding, because C-0008's `steamStub` has no unknown value; steam-classification.md section 4). |
 | S7.2.3 | Launch decision | `src/Paneport.Core/` | Table-driven unit tests over every combination of computed markers, the reviewed `ceg` value, entry presence, device-layer overrides and a pending update, checked against C-0008 sections 1 and 5. |
 | S7.2.4 | Direct launch wiring | `src/Paneport.Core/`, `src/Paneport.UI/` | Unit tests with a fake host: the launch request carries the entry's program, working directory and arguments, its environment holds no Steam variable, and no file appears in the install folder. A headless UI test shows a Dock-path title without a Launch button. |
 
@@ -382,7 +382,7 @@ All of it runs without the iPhone. Real titles are classified only on the device
 - Direct launch needs a reviewed entry with `ceg` set to `no`, because CEG cannot be read from files (C-0007 section 5). Until M8.2, a Steam title without such an entry cannot start at all. Widening this needs changes to C-0007 section 5 and C-0008 section 5, so this stage does not try.
 - M6.5's SteamStub detector is tested only with synthetic files, and the research says the publicly reported signature is unverified. Any misreading errs toward the Dock path or shows up in L7's device run, and a reviewed `drm` value then wins over the computed one while the device runs the reviewed program (C-0008 section 1). Such a value also wins after an update that really adds SteamStub to the program at that path, so the entry sets it only with the device run as its reason, and only for the member that was misread (`compat-db.md` section 4).
 - Large install folders: the scan reads only headers and import tables. L7 notes its time on the device.
-- A game may need a working directory other than its program's folder. The entry's `workingDirectory` covers it.
+- A game may need a working directory other than its program's folder. The host starts a program only in its own folder, so an entry may name only that folder; another folder needs a change of the host interface (C-0005 section 2).
 
 **Hands over to.**
 

@@ -224,7 +224,7 @@ public sealed partial class LibraryViewModel : PageViewModel
         ArgumentNullException.ThrowIfNull(title);
         if (_steam is not null && title.Title.Id.SteamAppId is { } appId)
         {
-            return _navigator.PushAsync(new SteamTitleDetailsViewModel(appId, title.Name, _steam, Log), cancellationToken);
+            return _navigator.PushAsync(new SteamTitleDetailsViewModel(appId, title.Name, _steam, Log, _navigator, _jitSetup), cancellationToken);
         }
 
         return _navigator.PushAsync(
@@ -256,7 +256,7 @@ public sealed partial class LibraryViewModel : PageViewModel
     private Task OpenDownloadsAsync(CancellationToken cancellationToken) =>
         _steam is null
             ? Task.CompletedTask
-            : _navigator.PushAsync(new DownloadsViewModel(_steam, _navigator, Log), cancellationToken);
+            : _navigator.PushAsync(new DownloadsViewModel(_steam, _navigator, Log, _jitSetup), cancellationToken);
 
     [RelayCommand]
     private async Task RefreshAsync()

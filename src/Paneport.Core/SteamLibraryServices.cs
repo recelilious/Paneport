@@ -3,7 +3,9 @@
 
 using Paneport.Core.Compat;
 using Paneport.Core.Hosting;
+using Paneport.Core.Launch;
 using Paneport.Core.Library;
+using Paneport.Core.Sessions;
 
 namespace Paneport.Core;
 
@@ -41,4 +43,22 @@ public sealed class SteamLibraryServices
 
     /// <summary>Gets the clock.</summary>
     public TimeProvider Time { get; }
+
+    /// <summary>
+    /// Gets the classifier of Steam titles (stage M7.2), or null in a head that does not classify
+    /// them, such as the desktop's. A title's page then says so and offers no launch.
+    /// </summary>
+    public ISteamClassification? Classification { get; init; }
+
+    /// <summary>
+    /// Gets whether the head meant to classify Steam titles but could not make its classifier, so
+    /// that a title's page says so instead of saying that this version does not classify them.
+    /// </summary>
+    public bool ClassificationFailed { get; init; }
+
+    /// <summary>
+    /// Gets the launch flow and what goes with it, or null in a head that starts no games. A Steam
+    /// title starts only where both this and <see cref="Classification"/> are set.
+    /// </summary>
+    public GameServices? Games { get; init; }
 }

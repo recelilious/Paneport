@@ -8,9 +8,10 @@
 //
 //   dotnet run tools/SyntheticPe.cs -- <kind> <output-folder>
 //
-// The kinds are clean, steam-api-file, steam-api-import, steam-api-delay, wrapper, app-id and
-// malformed. The output folder must be empty or missing. It prints the main program's name and
-// never the folder. Exit codes: 0 written, 1 the folder could not be written, 2 usage.
+// The kinds are clean, steam-api-file, steam-api-import, steam-api-delay, wrapper, app-id,
+// malformed, steam-api-nested, steam-api-delay-upper, odd-program-name and
+// unparseable-program. The output folder must be empty or missing. It prints the main program's
+// name and never the folder. Exit codes: 0 written, 1 the folder could not be written, 2 usage.
 
 #:include Shared/SyntheticImage.cs
 #:property PublishAot=false

@@ -87,7 +87,6 @@ public sealed class GameSessionConfigTests
             plain with { Executable = null },
             plain with { Architecture = null },
             plain with { Architecture = TitleArchitecture.X86 },
-            plain with { Executable = plain.Executable! with { WorkingDirectory = "bin" } },
         })
         {
             var (config, problem) = Create(settings, "en-US");
@@ -95,8 +94,43 @@ public sealed class GameSessionConfigTests
             Assert.Null(config);
             Assert.NotNull(problem);
         }
+    }
 
-        Assert.NotNull(Create(plain with { Executable = plain.Executable! with { WorkingDirectory = "." } }, "en-US").Config);
+    // Program bin/game.exe: only its own folder, or none, is a working directory (steam-classification.md section 10).
+    [Theory]
+    [InlineData(null, true)]
+    [InlineData("bin", true)]
+    [InlineData("bin/", true)]
+    [InlineData(".", false)]
+    [InlineData("", false)]
+    [InlineData("other", false)]
+    [InlineData("bin/sub", false)]
+    [InlineData("..", false)]
+    public void AProgramInASubfolderStartsInItsOwnFolder(string? workingDirectory, bool accepted)
+    {
+        var plain = Settings();
+        var (config, problem) = Create(
+            plain with { Executable = plain.Executable! with { WorkingDirectory = workingDirectory } }, "en-US");
+
+        Assert.Equal(accepted, config is not null);
+        Assert.Equal(accepted, problem is null);
+    }
+
+    // Program game.exe in the install folder.
+    [Theory]
+    [InlineData(null, true)]
+    [InlineData(".", true)]
+    [InlineData("", true)]
+    [InlineData("./", true)]
+    [InlineData("bin", false)]
+    [InlineData("other", false)]
+    public void AProgramInTheInstallFolderStartsThere(string? workingDirectory, bool accepted)
+    {
+        var plain = Settings();
+        var (config, _) = Create(
+            plain with { Executable = new ExecutableSpec { Path = "game.exe", WorkingDirectory = workingDirectory } }, "en-US");
+
+        Assert.Equal(accepted, config is not null);
     }
 
     private static (GameSessionConfig? Config, string? Problem) Create(EffectiveTitleSettings settings, string locale) =>

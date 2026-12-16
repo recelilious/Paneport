@@ -25,7 +25,10 @@ public enum ClassificationReason
     /// <summary>A program file imports the Steam API.</summary>
     SteamApiImport,
 
-    /// <summary>A program file could not be read as a PE image, so the Steam API cannot be ruled out.</summary>
+    /// <summary>
+    /// A program file could not be read as a PE image, or a file could not be opened at all, so the
+    /// Steam API cannot be ruled out.
+    /// </summary>
     UnreadableProgram,
 
     /// <summary>A program file's import tables could not be read to their end.</summary>
@@ -48,12 +51,28 @@ public enum ClassificationReason
 
     /// <summary>The main program's entry point lies in its last section.</summary>
     EntryInLastSection,
+
+    /// <summary>
+    /// No compatibility entry names a main program, so a SteamStub wrapper cannot be ruled out
+    /// (docs/design/steam-classification.md section 4).
+    /// </summary>
+    NoMainProgram,
+
+    /// <summary>
+    /// A file or folder in the install folder is a link (a symbolic link or another reparse point).
+    /// The classifier neither opens nor follows it, so what it points at is not ruled out as the
+    /// Steam API.
+    /// </summary>
+    LinkNotFollowed,
 }
 
 /// <summary>One thing that the classifier found, or could not rule out.</summary>
 /// <param name="Marker">The marker that it sets.</param>
 /// <param name="Reason">Why it sets it.</param>
-/// <param name="Path">The file, relative to the install folder, with forward slashes.</param>
+/// <param name="Path">
+/// The file, relative to the install folder, with forward slashes; empty for a finding about no file,
+/// such as <see cref="ClassificationReason.NoMainProgram"/>.
+/// </param>
 /// <param name="Certain">True when the marker was found, false when it only could not be ruled out.</param>
 public sealed record ClassificationFinding(
     ClassificationMarker Marker, ClassificationReason Reason, string Path, bool Certain);
@@ -66,7 +85,14 @@ public sealed record ClassificationFinding(
 /// <param name="Findings">What set each marker, empty for a clean folder.</param>
 /// <param name="Machine">The machine of the main program, or null when it could not be read.</param>
 public sealed record ClassificationResult(
-    DrmClassification Drm, IReadOnlyList<ClassificationFinding> Findings, PeMachine? Machine);
+    DrmClassification Drm, IReadOnlyList<ClassificationFinding> Findings, PeMachine? Machine)
+{
+    /// <summary>Gets how many files the walk met, of every kind.</summary>
+    public int FilesSeen { get; init; }
+
+    /// <summary>Gets how many bytes the classifier read from them.</summary>
+    public long BytesRead { get; init; }
+}
 
 /// <summary>
 /// The classifier of C-0007 section 5 for an install folder: it reads files and never changes them.
@@ -87,34 +113,49 @@ public static class FolderClassifier
 
     /// <summary>Classifies an install folder.</summary>
     /// <param name="installFolder">The folder's full path.</param>
-    /// <param name="mainProgram">The main program, relative to the folder, with forward slashes.</param>
+    /// <param name="mainProgram">
+    /// The main program, relative to the folder, with forward slashes; null when no entry names one,
+    /// which leaves <c>steamStub</c> not ruled out.
+    /// </param>
     /// <param name="cancellationToken">Cancels the classification between files.</param>
     /// <returns>The classification and what led to it.</returns>
     /// <exception cref="IOException">The folder or a file could not be read.</exception>
     /// <exception cref="UnauthorizedAccessException">The folder or a file could not be read.</exception>
     public static ClassificationResult Classify(
-        string installFolder, string mainProgram, CancellationToken cancellationToken = default)
+        string installFolder, string? mainProgram, CancellationToken cancellationToken = default)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(installFolder);
-        ArgumentException.ThrowIfNullOrWhiteSpace(mainProgram);
+        if (mainProgram is not null)
+        {
+            ArgumentException.ThrowIfNullOrWhiteSpace(mainProgram);
+        }
 
         var findings = new List<ClassificationFinding>();
         var appIdFile = false;
-        var options = new EnumerationOptions
-        {
-            RecurseSubdirectories = true,
-
-            // Links are not followed: what they point at is not part of the install folder.
-            AttributesToSkip = FileAttributes.ReparsePoint,
-            IgnoreInaccessible = false,
-        };
-
         PeImage? main = null;
         var mainSeen = false;
-        foreach (var file in Directory.EnumerateFiles(installFolder, "*", options))
+        var filesSeen = 0;
+        long bytesRead = 0;
+        foreach (var entry in Walk(installFolder, cancellationToken))
         {
             cancellationToken.ThrowIfCancellationRequested();
+            filesSeen++;
+            var file = entry.Path;
             var relative = Path.GetRelativePath(installFolder, file).Replace(Path.DirectorySeparatorChar, '/');
+            if (relative == ".")
+            {
+                // The install folder itself, when it is a link.
+                relative = string.Empty;
+            }
+
+            if (entry.IsLink)
+            {
+                // A link is neither opened nor followed: what it points at is not part of the install
+                // folder, and it might point at the Steam API, so the API is not ruled out.
+                findings.Add(new(ClassificationMarker.SteamApi, ClassificationReason.LinkNotFollowed, relative, false));
+                continue;
+            }
+
             var name = Path.GetFileName(file);
             if (string.Equals(name, AppIdFileName, StringComparison.OrdinalIgnoreCase))
             {
@@ -126,10 +167,25 @@ public static class FolderClassifier
                 findings.Add(new(ClassificationMarker.SteamApi, ClassificationReason.SteamApiFile, relative, true));
             }
 
-            var isMain = string.Equals(relative, mainProgram, StringComparison.Ordinal);
+            var isMain = mainProgram is not null && string.Equals(relative, mainProgram, StringComparison.Ordinal);
             mainSeen |= isMain;
             var named = s_programExtensions.Any(extension => name.EndsWith(extension, StringComparison.OrdinalIgnoreCase));
-            var image = ReadProgram(file, named || isMain, out var looksLikeProgram);
+            PeImage? image;
+            bool looksLikeProgram;
+            var opened = true;
+            try
+            {
+                image = ReadProgram(file, named || isMain, out looksLikeProgram, ref bytesRead);
+            }
+            catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
+            {
+                // A file that cannot be opened or read might hold the import: it leaves the Steam API
+                // not ruled out, and the rest of the folder is still read (pe-classifier.md section 3).
+                image = null;
+                looksLikeProgram = false;
+                opened = false;
+            }
+
             if (isMain)
             {
                 main = image;
@@ -137,7 +193,7 @@ public static class FolderClassifier
 
             if (image is null)
             {
-                if (named || looksLikeProgram)
+                if (named || looksLikeProgram || !opened)
                 {
                     findings.Add(new(ClassificationMarker.SteamApi, ClassificationReason.UnreadableProgram, relative, false));
                 }
@@ -155,7 +211,11 @@ public static class FolderClassifier
             }
         }
 
-        if (!mainSeen || main is null)
+        if (mainProgram is null)
+        {
+            findings.Add(new(ClassificationMarker.SteamStub, ClassificationReason.NoMainProgram, string.Empty, false));
+        }
+        else if (!mainSeen || main is null)
         {
             findings.Add(new(ClassificationMarker.SteamStub, ClassificationReason.UnreadableMainProgram, mainProgram, false));
         }
@@ -171,8 +231,57 @@ public static class FolderClassifier
             SteamAppIdFile = appIdFile,
             Ceg = CegStatus.Unknown,
         };
-        return new ClassificationResult(drm, findings, main?.Machine);
+        return new ClassificationResult(drm, findings, main?.Machine) { FilesSeen = filesSeen, BytesRead = bytesRead };
     }
+
+    // Walks the folder by hand, so that a link, whether to a file or to a folder, is reported and never
+    // entered. Hidden and system files are included. A folder that cannot be listed throws.
+    private static IEnumerable<WalkEntry> Walk(string root, CancellationToken cancellationToken)
+    {
+        var options = new EnumerationOptions
+        {
+            RecurseSubdirectories = false,
+            AttributesToSkip = 0,
+            IgnoreInaccessible = false,
+        };
+
+        // The install folder itself may be a link (symlink, junction or other reparse point): it is
+        // reported and not entered, like a link inside it.
+        var rootInfo = new DirectoryInfo(root);
+        // A folder that is missing reads as all attributes set (-1): that is not a link.
+        var rootAttributes = rootInfo.Attributes;
+        if ((int)rootAttributes != -1 && (rootAttributes.HasFlag(FileAttributes.ReparsePoint) || rootInfo.LinkTarget is not null))
+        {
+            yield return new WalkEntry(root, true);
+            yield break;
+        }
+
+        var folders = new Stack<string>();
+        folders.Push(root);
+        while (folders.Count > 0)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            var folder = folders.Pop();
+            foreach (var info in new DirectoryInfo(folder).EnumerateFileSystemInfos("*", options))
+            {
+                // .NET sets ReparsePoint on symlinks on Unix too, so the attribute is the whole test.
+                if (info.Attributes.HasFlag(FileAttributes.ReparsePoint))
+                {
+                    yield return new WalkEntry(info.FullName, true);
+                }
+                else if (info is DirectoryInfo)
+                {
+                    folders.Push(info.FullName);
+                }
+                else
+                {
+                    yield return new WalkEntry(info.FullName, false);
+                }
+            }
+        }
+    }
+
+    private readonly record struct WalkEntry(string Path, bool IsLink);
 
     // The signals of the main program. A named wrapper section is a finding; anything unusual about
     // the image is a marker that cannot be ruled out, never a clean program.
@@ -213,17 +322,27 @@ public static class FolderClassifier
     // Reads a file that is named like a program, or that starts like one. looksLikeProgram says
     // that the file starts with the signatures of a PE image, so a file that fails to read counts
     // as a program file whatever its name.
-    private static PeImage? ReadProgram(string file, bool named, out bool looksLikeProgram)
+    private static PeImage? ReadProgram(string file, bool named, out bool looksLikeProgram, ref long bytesRead)
     {
-        using var stream = new FileStream(file, FileMode.Open, FileAccess.Read, FileShare.Read);
-        looksLikeProgram = StartsLikeImage(stream);
-        if (!named && !looksLikeProgram)
+        // No buffer: the stream's own 4096 bytes would make every read cost a block, and the count
+        // would not be what was asked of the disk. The reads are small and few (pe-classifier.md).
+        using var stream = new ReadCountingStream(
+            new FileStream(file, FileMode.Open, FileAccess.Read, FileShare.Read, bufferSize: 0));
+        try
         {
-            return null;
-        }
+            looksLikeProgram = StartsLikeImage(stream);
+            if (!named && !looksLikeProgram)
+            {
+                return null;
+            }
 
-        stream.Position = 0;
-        return PeImage.Read(stream);
+            stream.Position = 0;
+            return PeImage.Read(stream);
+        }
+        finally
+        {
+            bytesRead += stream.BytesRead;
+        }
     }
 
     private static bool StartsLikeImage(Stream stream)

@@ -60,9 +60,11 @@ SPDX-License-Identifier: MIT
       <ResourceDictionary.ThemeDictionaries>
         <ResourceDictionary x:Key="Light">
           <SolidColorBrush x:Key="PaneportErrorBrush" Color="#C42B1C" />
+          <SolidColorBrush x:Key="PaneportDisabledTouchBrush" Color="#5C5C5C" />
         </ResourceDictionary>
         <ResourceDictionary x:Key="Dark">
           <SolidColorBrush x:Key="PaneportErrorBrush" Color="#FF8A80" />
+          <SolidColorBrush x:Key="PaneportDisabledTouchBrush" Color="#A6A6A6" />
         </ResourceDictionary>
       </ResourceDictionary.ThemeDictionaries>
     </ResourceDictionary>
@@ -148,6 +150,10 @@ SPDX-License-Identifier: MIT
       <Setter Property="MinHeight" Value="44" />
       <Setter Property="Margin" Value="0,0,12,8" />
       <Setter Property="Padding" Value="16,0" />
+    </Style>
+    <!-- A disabled touch button, such as Play while a scan runs, keeps a label that reads clearly. -->
+    <Style Selector="Button.touch:disabled /template/ ContentPresenter#PART_ContentPresenter">
+      <Setter Property="Foreground" Value="{DynamicResource PaneportDisabledTouchBrush}" />
     </Style>
     <Style Selector="Button.touch, Button.section">
       <Setter Property="VerticalContentAlignment" Value="Center" />

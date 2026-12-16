@@ -42,6 +42,12 @@ internal sealed class FakeServices
     // The compatibility database that the Steam title page reads, or null for none.
     public CompatDatabase? Compat { get; set; }
 
+    // The classification of Steam titles that the title page follows; the pages see it, and Games, only
+    // when a test turns UseSteamClassification on, as a head that classifies and starts Steam games.
+    public FakeSteamClassification SteamClassification { get; } = new();
+
+    public bool UseSteamClassification { get; set; }
+
     public FakeSettingsStore Settings { get; } = new();
 
     public FakeTokenStore Tokens { get; } = new();
@@ -100,7 +106,13 @@ internal sealed class FakeServices
         new(Settings, Steam, Jit, ToDiagnosticsSources(), navigator, Log, ToSteamLibraryServices(), About);
 
     public SteamLibraryServices? ToSteamLibraryServices() =>
-        UseSteamLibrary ? new SteamLibraryServices(SteamLibrary, Dispatcher, Compat, Time) : null;
+        UseSteamLibrary
+            ? new SteamLibraryServices(SteamLibrary, Dispatcher, Compat, Time)
+            {
+                Classification = UseSteamClassification ? SteamClassification : null,
+                Games = UseSteamClassification ? Games : null,
+            }
+            : null;
 
     public AppServices ToAppServices() =>
         new(Host, ImportedTitles ?? Library, Steam, Settings, Tokens, Log, ToDiagnosticsSources(), Jit) { Games = Games, SteamLibrary = ToSteamLibraryServices(), About = About };

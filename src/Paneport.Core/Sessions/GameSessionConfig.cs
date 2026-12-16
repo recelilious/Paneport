@@ -48,7 +48,7 @@ public sealed record GameSessionConfig(
 
     /// <summary>
     /// Gets the build of the title's files, which a session record names: the SHA-256 of a local
-    /// title's program, or null.
+    /// title's program, the Steam build ID of a Steam title, or null.
     /// </summary>
     public string? GameBuild { get; init; }
 
@@ -84,11 +84,14 @@ public sealed record GameSessionConfig(
             return (null, "This is a 32-bit program, which Paneport does not run yet.");
         }
 
-        // The runtime starts a program in the folder that holds it on D:, which is the install
-        // folder; it takes no other working directory yet.
-        if (executable.WorkingDirectory is not (null or "."))
+        // The fork starts a process in the program's folder (single-process-wine.md section 5), and
+        // the host takes no other working directory yet. A missing one means that folder, and so does
+        // one that names it: "." for a program in the install folder, "bin" for bin/game.exe
+        // (steam-classification.md section 10).
+        if (!IsProgramFolder(executable.WorkingDirectory, program))
         {
-            return (null, "This game asks for a working folder other than its own, which Paneport does not support yet.");
+            return (null, "This game's settings ask to start it in another folder than the one that holds its program. "
+                + "Paneport can start a program only in its own folder, so the setting must be left out or name that folder.");
         }
 
         var environment = new SortedDictionary<string, string>(StringComparer.Ordinal);
@@ -120,6 +123,27 @@ public sealed record GameSessionConfig(
             settings.MemoryEstimateMiB,
             settings.BlockedExecutables,
             new GameGraphics(settings.RenderScale, settings.MetalFx, settings.FrameRateCap)), null);
+    }
+
+    // Whether a working directory of an entry is the folder of the program, both relative to the
+    // install folder. Missing means the program's folder; "" means ".", the install folder itself; a
+    // trailing "/" does not count.
+    private static bool IsProgramFolder(string? workingDirectory, string program)
+    {
+        if (workingDirectory is null)
+        {
+            return true;
+        }
+
+        var wanted = workingDirectory.TrimEnd('/');
+        if (wanted.Length == 0)
+        {
+            wanted = ".";
+        }
+
+        var slash = program.LastIndexOf('/');
+        var folder = slash < 0 ? "." : program[..slash];
+        return string.Equals(wanted, folder, StringComparison.Ordinal);
     }
 
     /// <summary>Writes a locale tag of the settings as a Unix locale name.</summary>

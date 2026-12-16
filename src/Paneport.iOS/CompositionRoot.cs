@@ -13,6 +13,7 @@ using Paneport.Core.Downloads;
 using Paneport.Core.Hosting;
 using Paneport.Core.Input;
 using Paneport.Core.Jit;
+using Paneport.Core.Launch;
 using Paneport.Core.Library;
 using Paneport.Core.Logging;
 using Paneport.Core.Memory;
@@ -159,15 +160,40 @@ internal static partial class CompositionRoot
         var audio = new GameAudioSession(log);
         // The scene delegate reports to it, and the input of a game follows the scene (input.md section 7).
         var lifecycle = new AppLifecycle();
-        var games = ComposeGames(
-            new GameParts(host, jit, prefixes, compat, importer, settings, memoryWatch, device, diagnostics.Build, entitlements, audio, lifecycle),
-            storage.PathOf(StorageLayout.Caches),
-            log,
-            out var gameInput);
         // The Steam service and the Steam library of M7.1, made once for the app. A failure leaves the app
         // as it was before the library: signed out, with no Steam library.
         var tokens = new SecureTokenStore(new KeychainItemStore(), log);
         var steam = TryCreateSteam(storage, files, tokens, settings, compat, log);
+        // The classifier of installed Steam titles and what a launch of one asks (steam-classification.md
+        // sections 6 and 9). It reads the app manifests and the install folders and writes only the
+        // device layer of the compatibility database.
+        // A failure leaves Steam titles unclassified and unstartable, and the app runs on.
+        SteamTitleClassifier? classifier = null;
+        SteamLaunchSource? steamLaunch = null;
+        if (steam.Library is { } steamTitles)
+        {
+            try
+            {
+                var installs = new AppManifestInstalls(
+                    new LibraryFolders(storage.PathOf(StorageLayout.Library), storage.PathOf(StorageLayout.Downloads)), files, log);
+                classifier = new SteamTitleClassifier(compat, installs, log);
+                steamLaunch = new SteamLaunchSource(steamTitles, classifier, compat, installs);
+                classifier.Follow(steamTitles);
+            }
+            catch (Exception exception)
+            {
+                log.Write(LogLevel.Error, LogSource, $"Creating the classifier of Steam titles failed with {exception.GetType().Name}.");
+                classifier?.Dispose();
+                classifier = null;
+                steamLaunch = null;
+            }
+        }
+
+        var games = ComposeGames(
+            new GameParts(host, jit, prefixes, compat, importer, settings, memoryWatch, device, diagnostics.Build, entitlements, audio, lifecycle, steamLaunch),
+            storage.PathOf(StorageLayout.Caches),
+            log,
+            out var gameInput);
         var services = new AppServices(
             host: host,
             library: new ImportedLibrary(compat, importer, log),
@@ -188,6 +214,11 @@ internal static partial class CompositionRoot
                 new UrlOpener()),
             SteamLibrary = steam.Library is { } steamLibrary
                 ? new SteamLibraryServices(steamLibrary, new AvaloniaUiDispatcher(), compat, TimeProvider.System)
+                {
+                    Classification = classifier,
+                    ClassificationFailed = classifier is null,
+                    Games = games,
+                }
                 : null,
         };
 
@@ -247,7 +278,8 @@ internal static partial class CompositionRoot
         BuildStamp Build,
         IReadOnlyList<EntitlementReading> Entitlements,
         GameAudioSession Audio,
-        AppLifecycle Lifecycle);
+        AppLifecycle Lifecycle,
+        ISteamLaunchSource? Steam);
 
     // The launch flow of this run and what goes with it (docs/design/session-flow.md). The screens
     // are reached lazily, since the root view controller does not exist yet.
@@ -274,7 +306,8 @@ internal static partial class CompositionRoot
             Path.Combine(caches, "shaders"),
             dispatcher,
             TimeProvider.System,
-            log);
+            log,
+            parts.Steam);
         var records = new SessionRecordStore(Path.Combine(caches, "sessions"), log);
         monitor = new SessionMonitor(
             controller,

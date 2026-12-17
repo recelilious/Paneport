@@ -3,8 +3,8 @@
 | Field | Value |
 |---|---|
 | Status | Accepted |
-| Version | 1.4 |
-| Date | 2026-12-04 |
+| Version | 1.5 |
+| Date | 2026-12-17 |
 | Owner | recelilious |
 
 This contract fixes how Paneport is split into components, who owns what at run time, and where every kind of file lives, both in the repository and on the device. Later contracts refine the individual interfaces. The reasoning behind these choices is in [the roadmap](../research/roadmap-2026-10.md).
@@ -62,11 +62,12 @@ Windows-side binaries built with llvm-mingw also contain the mingw-w64 runtime a
 - The Wine fork reaches the host only through the bridge header defined in C-0005, and the host reaches the Wine fork only through the fork's own entry header.
 - The Dock host reaches the native host only through a call that the Wine fork forwards over the bridge (C-0005 section 3).
 
+**32-bit guests.** 32-bit (i686) guests run through FEX-Emu's WoW64 module, which the FEX fork already carries (see its row in the table above). Box64 stays the fallback translator that C-0001 section 4 names, and it is not a component. recelilious decided this on 2026-12-17 (plan decision D11), before the verdict of the phase 1 gate, which this section had waited for.
+
 **Open items for recelilious.**
 
 - **Direct3D 12.** Accepted C-0001 section 4 says Direct3D 12 is evaluated separately. The only approach proven on iOS is a Metal-native layer that depends on Apple's Metal Shader Converter, which is under review (C-0003 section 5). Whether Paneport writes such a layer is decided through a change to this contract.
 - **Direct3D 9.** The research did not establish whether DXMT covers Direct3D 9. The path is decided after the phase 1 gate (C-0012).
-- **32-bit guests and Box64.** Box64 is the fallback translator in C-0001 section 4 but is not a component yet. Whether 32-bit guests use FEX's WoW64 module or Box64 is decided after the phase 1 gate.
 - **Extension processes.** Isolating risky helper programs in app-extension processes stays a research item.
 
 ## 3. Repository layout
@@ -152,12 +153,17 @@ All paths are inside the app container.
 | `Library/Application Support/Paneport/settings/` | App settings. | Yes |
 | `Library/Caches/Paneport/` | Shader caches, logs and crash records that iOS may purge. Also the backing file of the file-backed memory tier, which the host unlinks as soon as it creates it, so that no file remains after the process ends. | No |
 | `Documents/Import/` | Files the user brings in through the Files app, such as their own game copies or runtime installers. | User's choice |
+| `Documents/Saves/` | Exports of the Wine prefixes' user folders, one folder for each export, which the user makes from the app (below) and manages in the Files app. | User's choice |
 | Keychain | Steam refresh tokens and any other secret, stored with `kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly` and not synchronizable. | Never leaves the device |
 
 - Paneport marks the folders that say "No" as excluded from backup and marks them again after replacing files in them. iOS treats the mark as guidance, and `Library/Caches` is excluded by iOS itself.
 - Logs never contain passwords, tokens or other credentials. Before the user exports logs, the app removes the personal data listed in C-0012 section 4.
 
-**Open item for recelilious.** Save files inside the prefixes are not backed up. Until cloud saves work (C-0007 section 7), the app tells the user so and offers to export a prefix's user folder to `Documents/`. Whether that is enough is recelilious's decision.
+**Saves.** Save files inside the prefixes are not backed up. Until cloud saves work (C-0007 section 7), the app tells the user so and offers to export a prefix's user folder to `Documents/Saves/`. recelilious decided on 2026-12-17 (plan decision D10) that this is enough until then.
+
+- The export copies the user folder of a prefix (`C:\users\<name>` inside it) into a new folder of `Documents/Saves/`, named for the prefix and the time of the export. The Files app shows the folder, so the user can copy it elsewhere. Paneport sets no exclusion mark on `Documents/Saves/`, so the user's backup settings decide whether it is backed up.
+- The export only reads the prefix. It never changes or deletes a file inside a prefix, and it never follows a symbolic link out of the user folder.
+- The export replaces nothing in `Documents/Saves/` and never deletes anything there: the user manages that folder in the Files app. An export that fails or is cancelled leaves no partial folder there.
 
 ## Change log
 
@@ -169,3 +175,4 @@ All paths are inside the app container.
 | 1.2 | 2026-11-23 | Accepted by recelilious, together with C-0003 1.9, C-0006 1.1, C-0009 1.3 and C-0010 1.2. Comes from stage M3.1 and from recelilious's decision of 2026-11-23 that Paneport names StikDebug's built-in `universal.js` in its JIT request and writes no broker script of its own (C-0006 1.1). Section 2 drops the JIT broker script component, and section 3 drops `src/jit-broker/` from the tree. |
 | 1.3 | 2026-11-26 | Accepted by recelilious, together with C-0003 1.10 and C-0011 1.5. Comes from stage M8.3, which adds the title files on which the compatibility check tests itself in `tests/compat/`. Section 3 lists the folder in the tree, which shows every folder of `tests/`, and the row of `tests/` says what it holds. Section 2 does not change: the files are test data, not a component. |
 | 1.4 | 2026-12-04 | Accepted by recelilious. Comes from stage M6.3. Section 4: `Library/Caches/Paneport/` also holds the unlinked backing file of the file-backed memory tier. |
+| 1.5 | 2026-12-17 | Accepted by recelilious. Comes from stages S7.0.2 and S7.3.5, and from recelilious's decisions of 2026-12-17 on plan decisions D10 and D11. D10: asked whether the notice and the export of a prefix's user folder are enough while saves are not backed up, recelilious answered that it is enough. Section 4: the table gains `Documents/Saves/`, where the exports go, and the open item becomes a rule. The app tells the user that saves inside the prefixes are not backed up and offers the export. The export only reads the prefix, replaces and deletes nothing in `Documents/Saves/`, and leaves no partial folder. D11, for 32-bit guests: recelilious decided that they run through FEX's WoW64 module, before the verdict of the phase 1 gate. Section 2: the open item on 32-bit guests and Box64 becomes that decision, and Box64 stays the fallback and is not a component. The open items on Direct3D 9, Direct3D 12 and extension processes stay. |

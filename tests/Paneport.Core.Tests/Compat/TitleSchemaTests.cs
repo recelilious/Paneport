@@ -102,6 +102,40 @@ public sealed partial class TitleSchemaTests
     }
 
     [Fact]
+    public void TranslatorOptionsMatchTheTable()
+    {
+        // S6.6.2: each option of the table is a property of the schema, and it takes the table's values
+        // as an enum, so the schema refuses the values that the code refuses and no others.
+        var translator = Properties["translator"]!["properties"]!;
+
+        Assert.All(TranslatorOptions.All, option =>
+        {
+            Assert.NotNull(translator[option.Key]);
+            Assert.Equal(option.Values, Strings(translator[option.Key]!["enum"]));
+            Assert.False(string.IsNullOrWhiteSpace((string?)translator[option.Key]!["description"]));
+        });
+    }
+
+    [Fact]
+    public void TheSessionOwnsTheVariablesThatItSetsItself()
+    {
+        // The session sets the locale, the DLL overrides and DXMT's cache and configuration, and it makes
+        // FEX's variables from the translator table. An entry's environment holds none of them, so no
+        // entry can name a variable that the session then overwrites or that overwrites the session's.
+        string[] owned =
+        [
+            "LANG", "LC_ALL", "WINEDLLOVERRIDES", "DXMT_CONFIG", "DXMT_SHADER_CACHE", "DXMT_SHADER_CACHE_PATH",
+        ];
+
+        Assert.All(owned, name => Assert.DoesNotContain(name, CompatLists.EnvironmentKeys));
+        Assert.DoesNotContain(
+            CompatLists.EnvironmentKeys, name => name.StartsWith("FEX_", StringComparison.OrdinalIgnoreCase));
+        Assert.All(
+            TranslatorOptions.All,
+            option => Assert.DoesNotContain(option.Variable, CompatLists.EnvironmentKeys));
+    }
+
+    [Fact]
     public void RangesMatchTheCode()
     {
         // The model keeps these integers in an int, or a uint for the app ID, and the code checks the

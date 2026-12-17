@@ -187,9 +187,11 @@ public sealed partial class GameOverlayViewModel : ObservableObject, IDisposable
 
     private void OnMonitorUpdated(object? sender, EventArgs e) => ShowReadings();
 
-    // The controller holds the session's config from before the launch starts, and the entry's
-    // touchLayout is in it, so the name is there from the first phase that the overlay sees. A name
-    // that this build does not ship gives the standard layout.
+    // The controller sets its Config in StartAsync, just before the Starting phase, and until then it
+    // holds the previous launch's value, or none. The game screen, and with it this view model, is made
+    // after that, so the name that the first phase shows is the entry's touchLayout. A phase before
+    // Starting, which nothing shows, may read an older one. A name that this build does not ship gives
+    // the standard layout.
     private void ShowLayout() => Layout = PadLayout.Find(_controller.Config?.TouchLayout);
 
     private void ShowPhase()

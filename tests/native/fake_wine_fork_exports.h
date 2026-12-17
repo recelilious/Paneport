@@ -27,6 +27,15 @@ int fake_fork_bridge_ok(void);
 // The stack size of the thread that the host created for the fake's server, in KiB.
 int fake_fork_server_stack_kib(void);
 
+// Waits up to a minute until the fake's server thread, which the host made for the bridge's
+// start_thread, has read its class of service, and returns it as a qos_class_t value, or 0 when it
+// did not.
+int fake_fork_server_qos(void);
+
+// The same for the first thread of the process that the fake launched, which marks itself as a
+// guest thread through the bridge's mark_thread, as every thread of the fork does.
+int fake_fork_guest_qos(void);
+
 // How often the host called the fake's launch.
 int fake_fork_launches(void);
 

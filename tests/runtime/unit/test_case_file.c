@@ -445,6 +445,37 @@ static void present_count(void) {
             "runs no program");
 }
 
+// S6.6.3: the case names the cap whose effect on the presents' times the harness checks, which
+// needs a display, like the count of presents.
+static void frame_rate_cap(void) {
+    pp_case_t result;
+    char error[256] = "";
+    PP_CHECK(parse("{\"program\": \"a.exe\", \"frame_rate_cap\": 30, " PP_TAIL_DISPLAY, &result,
+                   error, sizeof error));
+    PP_CHECK_EQUAL(result.frame_rate_cap, 30U);
+    PP_CHECK(pp_case_needs_session(&result));
+    pp_case_free(&result);
+    PP_CHECK(parse("{\"program\": \"a.exe\", \"frame_rate_cap\": 240, " PP_TAIL_DISPLAY, &result,
+                   error, sizeof error));
+    PP_CHECK_EQUAL(result.frame_rate_cap, 240U);
+    pp_case_free(&result);
+    PP_CHECK(parse("{\"program\": \"a.exe\", " PP_TAIL_DISPLAY, &result, error, sizeof error));
+    PP_CHECK_EQUAL(result.frame_rate_cap, 0U);
+    pp_case_free(&result);
+    refused("{\"program\": \"a.exe\", \"frame_rate_cap\": 30, \"timeout_seconds\": 60, "
+            "\"exit_code\": 0, \"expected\": \"a.txt\"}",
+            "needs \"display\"");
+    refused("{\"program\": \"a.exe\", \"frame_rate_cap\": 0, " PP_TAIL_DISPLAY, "from 1 to 240");
+    refused("{\"program\": \"a.exe\", \"frame_rate_cap\": 241, " PP_TAIL_DISPLAY, "from 1 to 240");
+    refused("{\"program\": \"a.exe\", \"frame_rate_cap\": \"30\", " PP_TAIL_DISPLAY,
+            "expected an integer");
+    refused(
+        "{\"program\": \"a.exe\", \"frame_rate_cap\": 30, \"frame_rate_cap\": 30, " PP_TAIL_DISPLAY,
+        "twice");
+    refused("{\"session\": \"start_stop\", \"timeout_seconds\": 5, \"frame_rate_cap\": 30}",
+            "runs no program");
+}
+
 // The member of the session configuration case: the program starts as a game does.
 static void program_folder(void) {
     pp_case_t result;
@@ -751,6 +782,7 @@ int main(int argc, char **argv) {
         {"memory_members_refused", memory_members_refused},
         {"program_folder", program_folder},
         {"present_count", present_count},
+        {"frame_rate_cap", frame_rate_cap},
         {"audio_member", audio_member},
         {"input_member", input_member},
         {"image_regions_member", image_regions_member},

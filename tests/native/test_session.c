@@ -12,6 +12,7 @@
 #include <errno.h>
 #include <limits.h>
 #include <pthread.h>
+#include <pthread/qos.h>
 #include <signal.h>
 #include <stdbool.h>
 #include <stdint.h>
@@ -41,7 +42,13 @@
 #error "CMake passes the path of the fake fork's module as FAKE_FORK_PATH."
 #endif
 
-enum { MAX_EVENTS = 16, MAX_LINES = 64, LINE_SIZE = 512 };
+enum { MAX_EVENTS = 16, MAX_LINES = 64, LINE_SIZE = 512, MAX_CLASS_LINES = 8 };
+
+// How the host's lines about the classes of service of its threads start (thread_qos.c), and the
+// two lines that a session with a process makes.
+#define CLASS_LINE_PREFIX "The thread class of "
+#define WINESERVER_CLASS_LINE "The thread class of the wineserver is user-interactive."
+#define GUEST_CLASS_LINE "The thread class of the guest threads is user-initiated."
 
 // The kind of the marker event with which settle() waits for the events posted before it.
 #define MARKER_EVENT 99U
@@ -68,6 +75,10 @@ static struct {
     uint32_t flood_runtime;
     uint32_t flood_output_at_exit;
     uint32_t sigsegv_errors;
+    // The host's lines about the classes of service of its threads (S6.6.4), whole, in the order
+    // they arrived.
+    char class_lines[MAX_CLASS_LINES][LINE_SIZE];
+    uint32_t class_line_count;
 } s_seen = {
     .mutex = PTHREAD_MUTEX_INITIALIZER,
     .changed = PTHREAD_COND_INITIALIZER,
@@ -103,6 +114,12 @@ static void record_line(const pp_log_line_t *line, void *user_data) {
     if (line->source == PP_LOG_SOURCE_HOST && line->level == PP_LOG_ERROR &&
         strstr(line->text, "SIGSEGV") != NULL) {
         s_seen.sigsegv_errors++;
+    }
+    if (line->source == PP_LOG_SOURCE_HOST &&
+        strncmp(line->text, CLASS_LINE_PREFIX, sizeof CLASS_LINE_PREFIX - 1U) == 0 &&
+        s_seen.class_line_count < (uint32_t)MAX_CLASS_LINES) {
+        (void)snprintf(s_seen.class_lines[s_seen.class_line_count], LINE_SIZE, "%s", line->text);
+        s_seen.class_line_count++;
     }
     if (strcmp(line->text, FAKE_FORK_FLOOD_TEXT) == 0) {
         if (line->source == PP_LOG_SOURCE_GUEST_OUTPUT) {
@@ -1531,6 +1548,51 @@ static void *start_elsewhere(void *argument) {
     return NULL;
 }
 
+// Whether the host logged a line about a thread class with exactly this text. The caller holds the
+// mutex.
+static bool class_line_seen(const char *text) {
+    for (uint32_t index = 0U; index < s_seen.class_line_count; index++) {
+        if (strcmp(s_seen.class_lines[index], text) == 0) {
+            return true;
+        }
+    }
+    return false;
+}
+
+// The server's thread and the process's first thread get the class of their roles, as the system
+// reports them to the threads themselves, and the host says so in one line for each role (S6.6.4).
+// The fake process marks itself as a guest thread, as every thread of the fork does. A thread that
+// is made takes the class of the thread that makes it, so the test lowers its own class to the
+// lowest before it starts the session: the classes that the two threads then read can only be the
+// ones that the host gave them. The test's own class comes back once they are read.
+static void threads_get_their_classes(void) {
+    fixture_t fixture;
+    make_fixture(&fixture);
+    start_host();
+    qos_class_t own_class = QOS_CLASS_UNSPECIFIED;
+    int own_priority = 0;
+    PP_CHECK_EQUAL(pthread_get_qos_class_np(pthread_self(), &own_class, &own_priority), 0);
+    PP_CHECK_EQUAL(pthread_set_qos_class_self_np(QOS_CLASS_BACKGROUND, 0), 0);
+    start_session(&fixture, "FAKE_FORK_MODE=wait\0");
+    const uint64_t process = launch(0U, PP_OK);
+    PP_CHECK_EQUAL(call_fake(&fixture, "fake_fork_server_qos"), QOS_CLASS_USER_INTERACTIVE);
+    PP_CHECK_EQUAL(call_fake(&fixture, "fake_fork_guest_qos"), QOS_CLASS_USER_INITIATED);
+    // A thread that had no class goes back to the default one, the nearest that can be set.
+    const qos_class_t restored = own_class == QOS_CLASS_UNSPECIFIED ? QOS_CLASS_DEFAULT : own_class;
+    PP_CHECK_EQUAL(pthread_set_qos_class_self_np(restored, own_priority), 0);
+    PP_CHECK_EQUAL(pp_process_terminate(process, 0U), PP_OK);
+    (void)wait_for_event(PP_EVENT_PROCESS_EXITED);
+    settle();
+    (void)pthread_mutex_lock(&s_seen.mutex);
+    PP_CHECK_EQUAL(s_seen.class_line_count, 2U);
+    const bool server_line = class_line_seen(WINESERVER_CLASS_LINE);
+    const bool guest_line = class_line_seen(GUEST_CLASS_LINE);
+    (void)pthread_mutex_unlock(&s_seen.mutex);
+    PP_CHECK(server_line);
+    PP_CHECK(guest_line);
+    stop_host();
+}
+
 // Starting and stopping run on the main thread only.
 static void wrong_thread(void) {
     fixture_t fixture;
@@ -1597,6 +1659,7 @@ int main(int argc, char **argv) {
         {"install_layout_names_no_folder", install_layout_names_no_folder},
         {"framework_layout_names_the_folders", framework_layout_names_the_folders},
         {"runtime_folder_may_end_in_slashes", runtime_folder_may_end_in_slashes},
+        {"threads_get_their_classes", threads_get_their_classes},
         {"wrong_thread", wrong_thread},
     };
     return pp_run_case(argc, argv, k_cases, PP_CASE_COUNT(k_cases));

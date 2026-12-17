@@ -50,7 +50,9 @@
 //                  it waits until it is terminated or the session stops
 //
 // fake_fork_bridge_ok reports whether the bridge it received is complete,
-// fake_fork_server_stack_kib the stack of the server's thread, fake_fork_launches how often the
+// fake_fork_server_stack_kib the stack of the server's thread, fake_fork_server_qos and
+// fake_fork_guest_qos the classes of service that the system reports for the server's thread and
+// for the process's first thread, which marked itself (S6.6.4), fake_fork_launches how often the
 // host called its launch, and fake_fork_late_thread_status what the bridge's start_thread
 // returned during the stop of the mode late_thread, 1 until then. fake_fork_reached_gate waits up
 // to a minute until the fake waits at its gate, and fake_fork_open_gate opens the gate. Its
@@ -67,6 +69,7 @@
 
 #include <limits.h>
 #include <pthread.h>
+#include <pthread/qos.h>
 #include <signal.h>
 #include <stdatomic.h>
 #include <stdbool.h>
@@ -117,6 +120,11 @@ static struct {
     int launches;
     // The stack size of the server's thread, as the thread itself reads it.
     size_t server_stack;
+    // The class of service that the server's thread and the process's first thread read from the
+    // system for themselves, as qos_class_t values; 0, QOS_CLASS_UNSPECIFIED, until a thread has
+    // read it. The process's thread reads it after it marked itself, as the fork's threads do.
+    unsigned server_qos;
+    unsigned guest_qos;
     // What start_thread returned during the stop in the mode late_thread, 1 until then.
     int32_t late_thread_status;
     // The gate of the modes launch_hold_reported and late_sigsegv: whether the fake waits at it,
@@ -234,12 +242,26 @@ static void wait_at_gate(void) {
     (void)pthread_mutex_unlock(&s_fake.mutex);
 }
 
-// The "wineserver": it records the stack that the host gave its thread and waits for the stop.
+// Reads the calling thread's class of service from the system, as a qos_class_t value; always at
+// least 1, so that a reading is told from none.
+static unsigned read_own_qos(void) {
+    qos_class_t system_class = QOS_CLASS_UNSPECIFIED;
+    int relative_priority = 0;
+    if (pthread_get_qos_class_np(pthread_self(), &system_class, &relative_priority) != 0) {
+        return 1U;
+    }
+    return system_class == QOS_CLASS_UNSPECIFIED ? 1U : (unsigned)system_class;
+}
+
+// The "wineserver": it records the stack and the class of service that the host gave its thread
+// and waits for the stop.
 static void run_server(void *argument) {
     (void)argument;
     const size_t stack = pthread_get_stacksize_np(pthread_self());
+    const unsigned qos = read_own_qos();
     (void)pthread_mutex_lock(&s_fake.mutex);
     s_fake.server_stack = stack;
+    s_fake.server_qos = qos;
     (void)pthread_cond_broadcast(&s_fake.changed);
     (void)pthread_mutex_unlock(&s_fake.mutex);
     wait_for_stop();
@@ -323,6 +345,11 @@ static void *run_process(void *argument) {
     (void)argument;
     const pp_wine_bridge_t *bridge = s_fake.bridge;
     (void)bridge->mark_thread(PP_THREAD_MARK_GUEST);
+    const unsigned qos = read_own_qos();
+    (void)pthread_mutex_lock(&s_fake.mutex);
+    s_fake.guest_qos = qos;
+    (void)pthread_cond_broadcast(&s_fake.changed);
+    (void)pthread_mutex_unlock(&s_fake.mutex);
     uint32_t exit_code = FAKE_FORK_EXIT_CODE;
     if (mode_is("fail_start")) {
         exit_code = FAKE_FORK_START_FAILURE;
@@ -540,6 +567,38 @@ FAKE_EXPORT int fake_fork_server_stack_kib(void) {
     const size_t stack = s_fake.server_stack;
     (void)pthread_mutex_unlock(&s_fake.mutex);
     return (int)(stack / 1024U);
+}
+
+// Waits up to a minute until the server's thread, or the process's first thread, has read its
+// class of service, and returns it as a qos_class_t value, 0 when none read it.
+FAKE_EXPORT int fake_fork_server_qos(void) {
+    struct timespec until;
+    (void)clock_gettime(CLOCK_REALTIME, &until);
+    until.tv_sec += 60;
+    (void)pthread_mutex_lock(&s_fake.mutex);
+    while (s_fake.server_qos == 0U) {
+        if (pthread_cond_timedwait(&s_fake.changed, &s_fake.mutex, &until) != 0) {
+            break;
+        }
+    }
+    const unsigned qos = s_fake.server_qos;
+    (void)pthread_mutex_unlock(&s_fake.mutex);
+    return (int)qos;
+}
+
+FAKE_EXPORT int fake_fork_guest_qos(void) {
+    struct timespec until;
+    (void)clock_gettime(CLOCK_REALTIME, &until);
+    until.tv_sec += 60;
+    (void)pthread_mutex_lock(&s_fake.mutex);
+    while (s_fake.guest_qos == 0U) {
+        if (pthread_cond_timedwait(&s_fake.changed, &s_fake.mutex, &until) != 0) {
+            break;
+        }
+    }
+    const unsigned qos = s_fake.guest_qos;
+    (void)pthread_mutex_unlock(&s_fake.mutex);
+    return (int)qos;
 }
 
 FAKE_EXPORT int fake_fork_launches(void) {

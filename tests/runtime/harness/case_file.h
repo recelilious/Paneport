@@ -57,6 +57,14 @@
 //                      that the host counted while the program ran (pp_frames_read) with the
 //                      number of frames that the program says it drew, its line
 //                      "d3d11_triangle: frames = <number>". They must differ by at most 1
+//   "frame_rate_cap"   optional, with "display": the cap in frames per second, an integer from 1
+//                      to 240, that the case's environment passes to DXMT (DXMT_CONFIG). The
+//                      harness then reads the times of the presents that the host counted while
+//                      the program ran (pp_frames_read) and says in the run's error output the
+//                      mean interval of the presents, after the first few, next to the cap's
+//                      interval (S6.6.3). It does not fail the case on them, because the
+//                      runner's layer does not honor DXMT's least time between presents: the
+//                      cap's effect is a device check
 //   "program_folder"   optional, for a program: true makes the harness start the program the way
 //                      the app starts a game, with its folder as program_folder of
 //                      pp_process_config_t, which maps it as D: and makes it the working
@@ -106,6 +114,7 @@
 #define PP_CASE_MAX_ARGUMENTS 16U
 #define PP_CASE_MAX_VARIABLES 16U
 #define PP_CASE_MAX_RUNS 100
+#define PP_CASE_MAX_FRAME_RATE_CAP 240
 #define PP_CASE_MAX_SIZE ((size_t)64U * 1024U)
 #define PP_CASE_MAX_ENVIRONMENT 4096U
 // The sizes of a JIT code pool, PP_JIT_POOL_MIN_MIB and PP_JIT_POOL_MAX_MIB of paneport/jit.h.
@@ -243,6 +252,9 @@ typedef struct pp_case_t {
     bool program_folder;
     // Whether the host's count of presents is compared with the program's count of frames.
     bool present_count;
+    // The frame rate cap, in frames per second, whose interval the harness reports next to the
+    // presents' times; 0 for a case without one.
+    unsigned frame_rate_cap;
     // What the case checks of the program's sound.
     pp_case_audio_t audio;
     // What the case does with input.

@@ -95,6 +95,24 @@
 // The line of the runtime's log that says the session shows its windows with the driver.
 #define PP_CHILD_DRIVER_LINE "display driver: wineios.drv"
 
+// The lines of the host's own log that say the class of service of the wineserver's thread and of
+// the guest threads (src/native/host/thread_qos.c, S6.6.4). The host writes one for each role, and
+// a program's run starts both roles. The texts are the table's, written out here so that a change
+// of a class has to change them too.
+#define PP_CHILD_WINESERVER_CLASS_LINE "The thread class of the wineserver is user-interactive."
+#define PP_CHILD_GUEST_CLASS_LINE "The thread class of the guest threads is user-initiated."
+
+// The report of a case with frame_rate_cap (S6.6.3). It leaves out the first presents, for the
+// shader compiles and the first frames, and needs at least this many presents in all; the
+// program of the case draws more, as its arguments say. DXMT passes the cap to Metal as the least
+// time between two presents, so a layer that honors it shows a mean interval of at least the
+// cap's interval. The runner's layer does not: in the first run, with DXMT reading the cap from
+// DXMT_CONFIG, the presents came every 13.64 ms in single mode and every 12.32 ms in pool mode,
+// against the cap's 33.33 ms. The report says the mean interval next to the cap's, and the case
+// does not fail on them; the cap's effect on the pace of a game is a device check.
+#define PP_CHILD_CAP_SKIP 10U
+#define PP_CHILD_CAP_MIN_PRESENTS 40U
+
 // How long a display case waits for an image to arrive, in seconds, and how long it sleeps between
 // two readings, in nanoseconds: 20 ms.
 #define PP_CHILD_IMAGE_SECONDS 10
@@ -156,6 +174,10 @@ typedef struct child_t {
     // Whether the program said that it keeps its last frame.
     bool holding;
     bool driver_seen;
+    // Whether the host said the class of service of the wineserver's thread and of the guest
+    // threads.
+    bool wineserver_class_seen;
+    bool guest_class_seen;
     // The case's log folder, for the list of images, and whether the list was written again
     // once the program printed its first line. Only the host's event thread reads the flag.
     const char *logs;
@@ -413,6 +435,23 @@ static void note_holding(child_t *child, const char *text) {
     (void)pthread_mutex_unlock(&child->mutex);
 }
 
+// Notes the host's line that says the class of service of the wineserver's thread or of the guest
+// threads.
+static void note_thread_class(child_t *child, const char *text) {
+    const bool wineserver = strcmp(text, PP_CHILD_WINESERVER_CLASS_LINE) == 0;
+    const bool guest = strcmp(text, PP_CHILD_GUEST_CLASS_LINE) == 0;
+    if (!wineserver && !guest) {
+        return;
+    }
+    (void)pthread_mutex_lock(&child->mutex);
+    if (wineserver) {
+        child->wineserver_class_seen = true;
+    } else {
+        child->guest_class_seen = true;
+    }
+    (void)pthread_mutex_unlock(&child->mutex);
+}
+
 // Takes the number of frames from the program's line that says how many it drew.
 static void note_frames(child_t *child, const char *text) {
     const size_t prefix = sizeof PP_CHILD_FRAMES_PREFIX - 1U;
@@ -500,6 +539,7 @@ static void on_log(const pp_log_line_t *line, void *user_data) {
         }
     } else if (source == PP_LOG_SOURCE_HOST) {
         write_line(STDERR_FILENO, "paneport host: ", text);
+        note_thread_class(child, text);
     } else {
         write_line(STDERR_FILENO, "", text);
         const size_t prefix = sizeof PP_CHILD_POOL_PREFIX - 1U;
@@ -1517,6 +1557,61 @@ static void check_present_count(run_t *run, uint64_t before) {
     }
 }
 
+// Reads the time of one present from the host's ring, in nanoseconds of the host's monotonic
+// clock. Returns false when the call fails or the ring no longer holds that present.
+static bool present_time(run_t *run, uint64_t sequence, uint64_t *time_ns) {
+    uint64_t time = 0U;
+    uint32_t count = 0U;
+    uint64_t first = 0U;
+    uint64_t total = 0U;
+    if (!expect(run, "pp_frames_read", pp_frames_read(sequence, &time, 1U, &count, &first, &total),
+                PP_OK)) {
+        return false;
+    }
+    if (count != 1U || first != sequence) {
+        return false;
+    }
+    *time_ns = time;
+    return true;
+}
+
+// A case with frame_rate_cap: says, in the run's error output, how fast the presents counted since
+// before the launch came, next to the interval that the cap asks for. It takes the mean after the
+// first few presents, and not each interval, because the queue of drawables lets a few presents
+// through together. The case fails only when the host does not hold the presents or their times,
+// which is a fault of the harness, and not when the presents come faster than the cap.
+static void report_frame_rate_cap(run_t *run, uint64_t before) {
+    const unsigned cap = run->test->frame_rate_cap;
+    if (cap == 0U) {
+        return;
+    }
+    const uint64_t total = presents_counted(run);
+    const uint64_t counted = total - before;
+    if (counted < PP_CHILD_CAP_MIN_PRESENTS) {
+        fail(run, "the host counted %llu presents, and the report of the cap needs %u",
+             (unsigned long long)counted, PP_CHILD_CAP_MIN_PRESENTS);
+        return;
+    }
+    const uint64_t first_sequence = before + PP_CHILD_CAP_SKIP;
+    const uint64_t last_sequence = total - 1U;
+    uint64_t start_ns = 0U;
+    uint64_t end_ns = 0U;
+    if (!present_time(run, first_sequence, &start_ns) ||
+        !present_time(run, last_sequence, &end_ns) || end_ns <= start_ns) {
+        fail(run, "the host does not hold the times of the presents of the run");
+        return;
+    }
+    const double intervals = (double)(last_sequence - first_sequence);
+    const double mean_ms = (double)(end_ns - start_ns) / intervals / 1.0e6;
+    const double cap_ms = 1000.0 / (double)cap;
+    char summary[PP_RESULT_TEXT_SIZE];
+    (void)snprintf(summary, sizeof summary,
+                   "cap of %u frames per second: %llu presents, the mean interval of the last %.0f "
+                   "is %.2f ms, the cap's is %.2f ms",
+                   cap, (unsigned long long)counted, intervals, mean_ms, cap_ms);
+    write_line(STDERR_FILENO, "paneport harness: ", summary);
+}
+
 // The capture file that the audio driver's capture back end writes for a case with audio, which
 // the harness named to this process in its environment (main.c). A file of an earlier run goes
 // first, since the driver appends.
@@ -1793,6 +1888,7 @@ static void run_program(run_t *run) {
             run->result->exit_code = (uint32_t)exited.code;
             check_tier(run);
             check_present_count(run, presents_before);
+            report_frame_rate_cap(run, presents_before);
         }
         if (is_attached_at_the_end(test)) {
             (void)expect(run, "pp_display_detach", pp_display_detach(), PP_OK);
@@ -1987,11 +2083,23 @@ static void run_case(run_t *run) {
     check_pool(run);
     (void)pthread_mutex_lock(&run->child->mutex);
     const bool driver_seen = run->child->driver_seen;
+    const bool wineserver_class_seen = run->child->wineserver_class_seen;
+    const bool guest_class_seen = run->child->guest_class_seen;
     (void)pthread_mutex_unlock(&run->child->mutex);
     // Every line has arrived by now. A case without a display must run without the driver.
     if (run->test->has_display != driver_seen) {
         fail(run, driver_seen ? "the runtime loaded the display driver without a display"
                               : "the runtime did not load the display driver");
+    }
+    // A program's run starts the wineserver's thread and at least one guest thread, and the host
+    // says which class of service each of the two roles got (S6.6.4).
+    if (run->test->kind == PP_CASE_PROGRAM) {
+        if (!wineserver_class_seen) {
+            fail(run, "the host did not say that the wineserver's thread got its class of service");
+        }
+        if (!guest_class_seen) {
+            fail(run, "the host did not say that a guest thread got its class of service");
+        }
     }
     if (run->child->events_lost) {
         fail(run, "more than %u events arrived", PP_CHILD_EVENTS);

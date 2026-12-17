@@ -30,7 +30,9 @@ internal sealed class ConsoleScreen : IGameScreen
     // Raised with a few words when the picture could not come back after the scene was inactive.
     public event EventHandler<string>? Failed;
 
-    public Task ShowAsync()
+    public double RefreshRate => GameDisplay.RefreshRateOf(_root());
+
+    public Task ShowAsync(GameGraphics graphics)
     {
         _viewModel = _status();
         _view = new RunStatusView(_viewModel);
@@ -43,7 +45,7 @@ internal sealed class ConsoleScreen : IGameScreen
 
         try
         {
-            _display.Show(_view);
+            _display.Show(_view, graphics);
         }
         catch
         {

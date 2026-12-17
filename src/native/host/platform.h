@@ -41,4 +41,26 @@ bool pp_platform_punch_hole(int file, uint64_t offset, uint64_t length);
 // never reads the stub of the macOS test builds.
 bool pp_platform_footprint(uint64_t *bytes);
 
+// The classes of service that the system gives a thread: the host's names for the QOS_CLASS_
+// values of Apple's pthread/qos.h. The scheduler runs the work of a higher class sooner, and a
+// phone lets the two highest use its performance cores. The values rise with the class.
+// PP_QOS_UNSPECIFIED is what a read reports for a thread that has no class, never one to ask for.
+typedef enum pp_qos_class_t {
+    PP_QOS_UNSPECIFIED = 0,
+    PP_QOS_BACKGROUND,
+    PP_QOS_UTILITY,
+    PP_QOS_DEFAULT,
+    PP_QOS_USER_INITIATED,
+    PP_QOS_USER_INTERACTIVE,
+} pp_qos_class_t;
+
+// Gives the calling thread the class, with relative priority 0, which is the highest within the
+// class, and the threads that it creates after that inherit it. Returns false when the class is
+// PP_QOS_UNSPECIFIED or the system refuses.
+bool pp_platform_set_thread_qos(pp_qos_class_t qos);
+
+// Reads the class that the calling thread asked for, or PP_QOS_UNSPECIFIED when it has none that
+// this list holds.
+pp_qos_class_t pp_platform_thread_qos(void);
+
 #endif // PANEPORT_HOST_PLATFORM_H

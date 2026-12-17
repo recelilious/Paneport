@@ -43,6 +43,7 @@
 #include "paneport/wine_bridge.h"
 #include "platform.h"
 #include "signals/signals.h"
+#include "thread_qos.h"
 #include "tier/tier.h"
 #include "wine/paneport.h"
 
@@ -322,6 +323,9 @@ static void bridge_log(int32_t level, const char *text) {
 static void *run_session_thread(void *argument) {
     session_thread_t *slot = argument;
     pp_platform_name_thread(slot->name);
+    // The fork starts the wineserver here, and it answers every Win32 call of the guest's threads,
+    // so it gets its class before its body runs (thread_qos.h).
+    (void)pp_thread_qos_apply(PP_QOS_ROLE_WINESERVER);
     slot->body(slot->argument);
 
     (void)pthread_mutex_lock(&s_session.mutex);
@@ -377,7 +381,16 @@ static int32_t bridge_start_thread(const char *name, pp_wine_thread_body_t body,
     return status;
 }
 
-static int32_t bridge_mark_thread(uint32_t mark) { return pp_signals_mark_thread(mark); }
+// Each thread of the fork marks itself as it starts, so the mark is also where the host gives a
+// thread the class of the guest's threads (thread_qos.h). A mark that the dispatcher refuses
+// changes nothing, and a class that the system refuses fails nothing: it is a hint.
+static int32_t bridge_mark_thread(uint32_t mark) {
+    const int32_t status = pp_signals_mark_thread(mark);
+    if (status == PP_OK) {
+        (void)pp_thread_qos_apply(PP_QOS_ROLE_GUEST);
+    }
+    return status;
+}
 
 static int32_t bridge_unmark_thread(void) { return pp_signals_unmark_thread(); }
 

@@ -42,10 +42,20 @@ public interface IGameSession
 public interface IGameScreen
 {
     /// <summary>
+    /// Gets the highest refresh rate of the screen that the game shows on, in Hz. A frame rate cap
+    /// must divide it (<see cref="GameGraphics.CapDivides"/>).
+    /// </summary>
+    double RefreshRate { get; }
+
+    /// <summary>
     /// Shows the game screen and attaches its layer to the host, before the session starts.
     /// </summary>
+    /// <param name="graphics">
+    /// The title's graphics settings, whose render scale sets the size of the monitor that the game sees
+    /// (<see cref="GameGraphics.HostScale"/>).
+    /// </param>
     /// <returns>A task that completes once the layer is attached.</returns>
-    Task ShowAsync();
+    Task ShowAsync(GameGraphics graphics);
 
     /// <summary>Detaches the layer and takes the game screen away.</summary>
     void Hide();

@@ -1,6 +1,7 @@
 // SPDX-FileCopyrightText: 2026 recelilious and the Paneport contributors
 // SPDX-License-Identifier: MIT
 
+using System.Globalization;
 using Paneport.Core.Compat;
 using Paneport.Core.Library;
 using Paneport.Core.Prefixes;
@@ -15,7 +16,11 @@ namespace Paneport.Core.Sessions;
 /// <param name="Id">The title.</param>
 /// <param name="Architecture">The architecture of its program.</param>
 /// <param name="PrefixName">The prefix's folder name below the prefixes folder.</param>
-/// <param name="Environment">The session's environment, in the order of the names.</param>
+/// <param name="Environment">
+/// The session's environment, in the order of the names: the entry's variables, the translator's
+/// options as the variables that FEX reads (<see cref="TranslatorOptions"/>), the frame rate cap as
+/// DXMT's configuration, and the variables that the session sets itself.
+/// </param>
 /// <param name="ShaderCacheFolder">The title's shader cache folder.</param>
 /// <param name="ProgramFolder">The install folder, which the process sees as <c>D:</c>.</param>
 /// <param name="Program">The program, relative to the install folder.</param>
@@ -26,8 +31,10 @@ namespace Paneport.Core.Sessions;
 /// The programs that the session should refuse to start. The host takes none yet (M8.1).
 /// </param>
 /// <param name="Graphics">
-/// The graphics settings of the entry. Only the frame rate cap and scaling that a later stage passes
-/// on (M6.6).
+/// The graphics settings that the session applies: the entry's, except a frame rate cap that does not
+/// divide the screen's refresh rate, or that could not be checked against it, which is dropped. The
+/// frame rate cap is in <paramref name="Environment"/> as <c>DXMT_CONFIG</c>; the game screen takes the
+/// render scale (<see cref="GameGraphics.HostScale"/>). MetalFX is for M8.4.
 /// </param>
 /// <param name="TouchLayout">
 /// The name of the on-screen gamepad's layout, <c>standard</c> unless the entry names another. The
@@ -51,6 +58,9 @@ public sealed record GameSessionConfig(
     /// <summary>Wine's load order for every name of XInput: Wine's own, wherever the DLL lies.</summary>
     private const string BuiltinXInput = "xinput1_1,xinput1_2,xinput1_3,xinput1_4,xinput9_1_0=b";
 
+    /// <summary>The variable that DXMT reads its options from, as lines of its configuration file apart by semicolons.</summary>
+    private const string DxmtConfig = "DXMT_CONFIG";
+
     /// <summary>
     /// Gets the build of the title's files, which a session record names: the SHA-256 of a local
     /// title's program, the Steam build ID of a Steam title, or null.
@@ -65,9 +75,18 @@ public sealed record GameSessionConfig(
     /// <param name="installFolder">The full path of the title's files.</param>
     /// <param name="locale">The locale of the app's settings.</param>
     /// <param name="shaderCacheRoot">The folder that holds every title's shader cache.</param>
+    /// <param name="refreshRate">
+    /// The highest refresh rate of the screen that the game shows on, in Hz, or 0 when it is not known. It has
+    /// no default, so that a caller cannot leave it out and drop every cap without saying so. A frame rate
+    /// cap that does not divide it is not applied, and none can be checked without it.
+    /// </param>
     /// <returns>The configuration, or the reason, for the user, why there is none.</returns>
     public static (GameSessionConfig? Config, string? Problem) Create(
-        EffectiveTitleSettings settings, string installFolder, string locale, string shaderCacheRoot)
+        EffectiveTitleSettings settings,
+        string installFolder,
+        string locale,
+        string shaderCacheRoot,
+        double refreshRate)
     {
         ArgumentNullException.ThrowIfNull(settings);
         ArgumentException.ThrowIfNullOrWhiteSpace(installFolder);
@@ -105,6 +124,35 @@ public sealed record GameSessionConfig(
             environment[name] = value;
         }
 
+        // A translator option reaches FEX as a variable of the session's environment, which FEX reads
+        // before its configuration files (docs/design/session-flow.md section 4). The loader allows the
+        // table's options and values only, so any other here came from settings that no reader made.
+        foreach (var (key, value) in settings.Translator)
+        {
+            if (TranslatorOptions.Find(key) is not { } option || !option.Accepts(value))
+            {
+                return (null, "This game's settings hold a translator option that this version of Paneport does not know.");
+            }
+
+            environment[option.Variable] = value;
+        }
+
+        // The cap is DXMT's own option, which DXMT reads from this variable (docs/design/graphics-dxmt.md
+        // section 5). A cap that does not divide the refresh rate would make the frames uneven, so the
+        // session leaves it out, as it does one that it cannot check.
+        var graphics = new GameGraphics(settings.RenderScale, settings.MetalFx, settings.FrameRateCap);
+        if (graphics.FrameRateCap is { } cap)
+        {
+            if (GameGraphics.CapDivides(cap, refreshRate))
+            {
+                environment[DxmtConfig] = "d3d11.preferredMaxFrameRate=" + cap.ToString(CultureInfo.InvariantCulture);
+            }
+            else
+            {
+                graphics = graphics with { FrameRateCap = null };
+            }
+        }
+
         // Wine reads the locale of the Unix environment; the tag de-DE is written de_DE.UTF-8 there.
         var unixLocale = UnixLocaleOf(locale);
         environment["LANG"] = unixLocale;
@@ -127,7 +175,7 @@ public sealed record GameSessionConfig(
             settings.JitPoolMiB is { } pool ? (uint)pool : null,
             settings.MemoryEstimateMiB,
             settings.BlockedExecutables,
-            new GameGraphics(settings.RenderScale, settings.MetalFx, settings.FrameRateCap),
+            graphics,
             settings.TouchLayout), null);
     }
 
@@ -166,4 +214,37 @@ public sealed record GameSessionConfig(
 /// <param name="RenderScale">The render scale, greater than 0 and at most 1.</param>
 /// <param name="MetalFx">The MetalFX mode.</param>
 /// <param name="FrameRateCap">The frame rate cap, or null for none.</param>
-public sealed record GameGraphics(double RenderScale, MetalFxMode MetalFx, int? FrameRateCap);
+public sealed record GameGraphics(double RenderScale, MetalFxMode MetalFx, int? FrameRateCap)
+{
+    /// <summary>
+    /// Gets the smallest scale that the host takes for the size of a display, as the host's display.c checks
+    /// it (docs/design/display-driver.md section 3).
+    /// </summary>
+    public const double MinHostScale = 0.5;
+
+    /// <summary>Gets the largest scale that the host takes for the size of a display.</summary>
+    public const double MaxHostScale = 8;
+
+    /// <summary>Gets the settings of a game whose entry sets none: full scale, no MetalFX and no cap.</summary>
+    public static GameGraphics Default { get; } = new(1, MetalFxMode.Off, null);
+
+    /// <summary>
+    /// Gets whether a frame rate cap divides a refresh rate, so that a capped game shows each frame for
+    /// the same number of refreshes. The refresh rate counts in whole hertz.
+    /// </summary>
+    /// <param name="cap">The cap, in frames per second.</param>
+    /// <param name="refreshRate">The refresh rate of the screen in Hz, or 0 when it is not known.</param>
+    /// <returns>True when the cap is at least 1 and divides the refresh rate.</returns>
+    public static bool CapDivides(int cap, double refreshRate) =>
+        cap >= 1 && double.IsFinite(refreshRate) && refreshRate >= cap && (long)Math.Round(refreshRate) % cap == 0;
+
+    /// <summary>
+    /// Makes the scale of the display's size, in pixels per point: the screen's scale times the render
+    /// scale, within the range that the host takes. The host turns the points of the game view into the
+    /// pixels of the monitor that the game sees, and the layer then stretches that picture over the
+    /// screen (docs/design/display-driver.md section 3).
+    /// </summary>
+    /// <param name="screenScale">The screen's scale, the pixels per point of its own pixels.</param>
+    /// <returns>The scale to hand to the host.</returns>
+    public double HostScale(double screenScale) => Math.Clamp(screenScale * RenderScale, MinHostScale, MaxHostScale);
+}

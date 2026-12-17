@@ -21,6 +21,8 @@ This document describes how a game gets into the app, how it starts, what the ap
 | The runtime's report of each present | S6.5.7 | Built, in the display driver of the Wine fork (section 6); the harness's present-count check runs in CI's `runtime` job |
 | Session record, export and summary tool | S6.5.8 | Built |
 | Connections to M6.1, M6.2 and M6.3 | M6.5 | M6.3's launch check and memory readout are used; M6.1's input and M6.2's audio session are connected on the device (section 11) |
+| Translator options, the frame rate cap and the render scale from the entry | S6.6.2, S6.6.3 | Built (section 4); the harness cases run in CI's `runtime` job, where the layer ignored the cap in the first run, so the case reports the times of the presents and does not check them; the stretch of the smaller picture and the cap on the phone are device checks |
+| Thread classes of service | S6.6.4 | Built in the host ([native-host.md](native-host.md) section 13); the harness checks that the host logs them; not measured on a device |
 
 **Nothing here is verified on a device yet.** The iOS code of section 11 is compiled only by CI. The device check is steps 5 to 18 of L6's acceptance.
 
@@ -98,13 +100,15 @@ Once the session has ended, whether the game quit, exited or crashed, a prompt c
 | Architecture | `architecture`; only x86-64 starts for now |
 | Program and arguments | `executable.path` and `executable.arguments` |
 | Working directory | The folder that holds the program: the process starts in `D:\` for `game.exe` and in `D:\bin` for `bin/game.exe`. The `program_folder` of `pp_process_launch` and `D:` are the install folder ([single-process-wine.md](single-process-wine.md) sections 5 and 9). A missing `executable.workingDirectory` means that folder, and `""` means `.`. Any other folder is refused: the host takes no other yet. The table is in [steam-classification.md](steam-classification.md) section 10 |
-| Environment | `environment` of the entry, whose allow list is empty today, then `LANG` and `LC_ALL` as `de_DE.UTF-8` for the settings' `de-DE`, `en_US.UTF-8` for a tag the app does not know. This answers the question that [app-shell.md](app-shell.md) section 10 left to this stage; whether Wine takes the locale from these variables is confirmed by the harness case only as far as the program reading them back. Last comes `WINEDLLOVERRIDES`, which has Wine load its own XInput even where the game's folder holds another ([input.md](input.md) section 5). An entry can set none of the three |
+| Environment | `environment` of the entry, whose allow list is empty today. Then one variable for each option of `translator`, which is `FEX_` and the option's name in capitals, such as `FEX_TSOENABLED` for `TSOEnabled`; FEX reads them from the session's environment, and the option's value replaces a variable of the same name (S6.6.2). Then `DXMT_CONFIG` as `d3d11.preferredMaxFrameRate=<N>`, when the entry's `frameRateCap` divides the screen's refresh rate (S6.6.3, the row of the graphics settings). Then `LANG` and `LC_ALL` as `de_DE.UTF-8` for the settings' `de-DE`, `en_US.UTF-8` for a tag the app does not know. This answers the question that [app-shell.md](app-shell.md) section 10 left to this stage; whether Wine takes the locale from these variables is confirmed by the harness case only as far as the program reading them back. Last comes `WINEDLLOVERRIDES`, which has Wine load its own XInput even where the game's folder holds another ([input.md](input.md) section 5). An entry can set none of the session's own variables: these three, `DXMT_CONFIG` and the `FEX_` variables. The host drops `DXMT_SHADER_CACHE` and `DXMT_SHADER_CACHE_PATH` from the block, because it sets the shader cache itself |
+| Translator options | The allow list holds `TSOEnabled`, `VectorTSOEnabled` and `MemcpySetTSOEnabled`, each `"0"` or `"1"` ([compat-db.md](compat-db.md) section 2). `GameSessionConfig.Create` makes the variables above from the effective settings, and refuses the launch (`This game's settings hold a translator option that this version of Paneport does not know.`) for a key or a value that the table `TranslatorOptions` does not hold, which the loader refuses earlier, so that is a second guard |
+| Graphics settings | `renderScale`, `metalFx` and `frameRateCap` form `GameSessionConfig.Graphics`, which `ShowAsync` hands to the game screen before the host's session starts. `GameDisplay` gives the host the screen's scale times `renderScale` as the display's scale, limited to the host's 0.5 to 8 (`GameGraphics.HostScale`), so a render scale of 0.5 on a screen of scale 3 makes a monitor of 1.5 times the points, and the layer stretches the smaller picture ([display-driver.md](display-driver.md) section 3). The cap: the screen's refresh rate (`IGameScreen.RefreshRate`, the screen's `MaximumFramesPerSecond`) goes to `GameSessionConfig.Create`, which passes a cap that divides it as `DXMT_CONFIG` and clears one that does not, or one that cannot be checked, from `Graphics` with one warning in the log. It covers Direct3D 10 and 11 titles, which run on DXMT; a title of another API needs its own pacing. `metalFx` is carried and nothing reads it |
 | Prefix | `shared`, or the title id for `prefix: isolated` (plan section 7.4) |
 | Shader cache folder | One per title below `Library/Caches/Paneport/shaders/` |
 | JIT pool, memory estimate | `jitPoolMiB`, `memoryEstimateMiB` |
 | On-screen gamepad layout | `touchLayout`, or `standard`. It goes to the overlay and not to the host: the view model of the overlay finds the layout by the name, and a name that this build does not ship shows the standard layout and writes one warning ([input.md](input.md) section 10) |
 
-The entry's `translator` options have an empty allow list too, so none are passed. `blockedExecutables` and the graphics settings travel with the configuration, but the host takes neither yet: M8.1 blocks helpers, and M6.6 passes the frame rate cap and the scaling.
+`blockedExecutables` travels with the configuration, but the host does not take it yet: M8.1 blocks helpers.
 
 The drive of the install folder is the answer to the brief's question on drive letters: no mapping of the library folder is needed beyond `program_folder`.
 
@@ -190,6 +194,8 @@ A device line is a line of the guest's standard output or standard error that st
 | The frame ring with concurrent writes and reads, and with a writer held up while the ring is lapped, under `asan-ubsan` and `tsan` | `tests/native/test_frames.c` |
 | Interop of `pp_frames_read` | `tests/Paneport.Interop.Tests/` |
 | A session configuration started as a game | `tests/runtime/cases/session_config.json` |
+| The translator options, the cap and the render scale in the configuration, and the screen's graphics | `tests/Paneport.Core.Tests/Sessions/`: `GameSessionConfigTests`, `GameSessionControllerTests` |
+| The harness's cases of translator options and of the half-size triangle, held to what the app passes | `tests/Paneport.Core.Tests/Sessions/PerformanceCaseTests.cs`; the cases `checksum_*` and `d3d11_triangle_half` of `tests/runtime/cases/` |
 
 ## 11. The iOS side
 
@@ -200,6 +206,8 @@ A device line is a line of the guest's standard output or standard error that st
 - The input of M6.1 behind `IGameInput` and `MenuChord`, and the audio of M6.2, are connected in the app's composition root and in `GameAdapters.cs` (section 11). Neither has run with a game on a device.
 - A working directory other than the program's own folder, which needs a member of `pp_process_config_t`.
 - The text of DXMT's device lines (section 9).
+- The frame rate cap on a device: that `DXMT_CONFIG` paces the presents of a game as it should, and whether the screen's `MaximumFramesPerSecond`, which the check divides, still names the rate that the display runs at in every power state, such as Low Power Mode. The check reads it once, when the game starts.
+- The render scale on a device: how the stretched picture looks, and what the scale saves in frame time and heat.
 - Everything on the device.
 
 ## 13. Sources

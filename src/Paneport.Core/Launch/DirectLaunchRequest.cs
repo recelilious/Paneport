@@ -23,12 +23,21 @@ public static class DirectLaunchRequest
     /// <param name="install">The title's installation.</param>
     /// <param name="locale">The locale of the app's settings.</param>
     /// <param name="shaderCacheRoot">The folder that holds every title's shader cache.</param>
+    /// <param name="refreshRate">
+    /// The highest refresh rate of the screen, in Hz, or 0 when it is not known
+    /// (<see cref="GameSessionConfig.Create"/>).
+    /// </param>
     /// <returns>The configuration, or the reason, for the user, why there is none.</returns>
     /// <exception cref="ArgumentException">
     /// The title is not a Steam title, or the installation belongs to another app ID.
     /// </exception>
     public static (GameSessionConfig? Config, string? Problem) Create(
-        SteamLaunchDecision decision, CompatTitle title, SteamInstall install, string locale, string shaderCacheRoot)
+        SteamLaunchDecision decision,
+        CompatTitle title,
+        SteamInstall install,
+        string locale,
+        string shaderCacheRoot,
+        double refreshRate)
     {
         ArgumentNullException.ThrowIfNull(decision);
         ArgumentNullException.ThrowIfNull(title);
@@ -72,7 +81,7 @@ public static class DirectLaunchRequest
         }
 
         var (config, problem) = GameSessionConfig.Create(
-            title.Effective, install.InstallFolder, locale, shaderCacheRoot);
+            title.Effective, install.InstallFolder, locale, shaderCacheRoot, refreshRate);
         if (config is null)
         {
             return (null, problem);

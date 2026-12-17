@@ -392,7 +392,7 @@ public sealed partial class ConsoleViewModel : PageViewModel
                 return;
             }
 
-            await _screen.ShowAsync();
+            await _screen.ShowAsync(GameGraphics.Default);
             _screenShown = true;
         }
 

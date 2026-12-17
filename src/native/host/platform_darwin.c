@@ -6,6 +6,7 @@
 #include <fcntl.h>
 #include <mach/mach.h>
 #include <pthread.h>
+#include <pthread/qos.h>
 #include <stddef.h>
 #include <sys/sysctl.h>
 #include <time.h>
@@ -52,6 +53,39 @@ bool pp_platform_device_model(char *buffer, size_t size, size_t *needed) {
     buffer[(written < size ? written : size) - 1U] = '\0';
     *needed = written;
     return true;
+}
+
+// The system's class for each of the host's, in the order of pp_qos_class_t.
+static const qos_class_t k_system_classes[] = {
+    [PP_QOS_UNSPECIFIED] = QOS_CLASS_UNSPECIFIED,
+    [PP_QOS_BACKGROUND] = QOS_CLASS_BACKGROUND,
+    [PP_QOS_UTILITY] = QOS_CLASS_UTILITY,
+    [PP_QOS_DEFAULT] = QOS_CLASS_DEFAULT,
+    [PP_QOS_USER_INITIATED] = QOS_CLASS_USER_INITIATED,
+    [PP_QOS_USER_INTERACTIVE] = QOS_CLASS_USER_INTERACTIVE,
+};
+
+#define PP_SYSTEM_CLASS_COUNT (sizeof k_system_classes / sizeof k_system_classes[0])
+
+bool pp_platform_set_thread_qos(pp_qos_class_t qos) {
+    if (qos == PP_QOS_UNSPECIFIED || (size_t)qos >= PP_SYSTEM_CLASS_COUNT) {
+        return false;
+    }
+    return pthread_set_qos_class_self_np(k_system_classes[qos], 0) == 0;
+}
+
+pp_qos_class_t pp_platform_thread_qos(void) {
+    qos_class_t system_class = QOS_CLASS_UNSPECIFIED;
+    int relative_priority = 0;
+    if (pthread_get_qos_class_np(pthread_self(), &system_class, &relative_priority) != 0) {
+        return PP_QOS_UNSPECIFIED;
+    }
+    for (size_t index = 1U; index < PP_SYSTEM_CLASS_COUNT; index++) {
+        if (k_system_classes[index] == system_class) {
+            return (pp_qos_class_t)index;
+        }
+    }
+    return PP_QOS_UNSPECIFIED;
 }
 
 bool pp_platform_footprint(uint64_t *bytes) {

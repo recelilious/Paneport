@@ -47,13 +47,13 @@ Back to the [development plan](../development-plan.md).
 | S6.5.6 | In-game menu | Small | Done | [#77](https://github.com/recelilious/Paneport/pull/77) | 2026-12-05 |
 | S6.5.7 | HUD and frame-time counters | Small | Done | [#77](https://github.com/recelilious/Paneport/pull/77), [#81](https://github.com/recelilious/Paneport/pull/81) | 2026-12-05 |
 | S6.5.8 | Metrics export and summary tool | Small | Done | [#77](https://github.com/recelilious/Paneport/pull/77) | 2026-12-05 |
-| M6.6 | Performance pass for the test game | Medium | In progress | PR_NUMBER_LINK | 2026-12-17 |
+| M6.6 | Performance pass for the test game | Medium | In progress | [#134](https://github.com/recelilious/Paneport/pull/134) | 2026-12-17 |
 | S6.6.1 | Case-insensitive file lookup cache | Small | Planned | | |
 | S6.6.2 | Per-title translator options | Small | Planned | | |
 | S6.6.3 | Graphics settings from the entry | Small | Planned | | |
 | S6.6.4 | Thread quality of service | Small | Planned | | |
 | S6.6.5 | Test title's compatibility entry | Small | Planned | | |
-| S6.6.6 | On-screen layout field | Small | Done | PR_NUMBER_LINK | 2026-12-17 |
+| S6.6.6 | On-screen layout field | Small | Done | [#134](https://github.com/recelilious/Paneport/pull/134) | 2026-12-17 |
 
 ## L6 A 2D game
 
@@ -917,7 +917,7 @@ Out:
 
 **Session log.**
 
-- **2026-12-17 (UTC), branch `perf/m6-6-part-1`, based on `main` at `e2e65ea`: M6.6 part 1, the pieces that need neither the test game nor a fork (PR_NUMBER_LINK).**
+- **2026-12-17 (UTC), branch `perf/m6-6-part-1`, based on `main` at `af0df905`: M6.6 part 1, the pieces that need neither the test game nor a fork ([#134](https://github.com/recelilious/Paneport/pull/134)).**
   - **Plan edit.** [development-plan.md](../development-plan.md) lists D6 among the dependencies of M6.6, in the stage's row and in the decision's, and D6 is open. recelilious agreed on 2026-12-17 at about 11:43 UTC to build the parts that do not need the game first. Only S6.6.5 and the device measurements need the title. S6.6.1 to S6.6.4 change the Wine, FEX or DXMT fork, and each fork clone needs recelilious's approval ([forks.md](../forks.md) section 4.2), so they wait for that and not for the title. The two rows of the plan are unchanged, and D6 still gates the stage's Done.
   - **Done.**
     - S6.6.6, the layout field. `touchLayout` is an optional string in `title.schema.json`, in `TitleEntry` and in the loader. The schema and the loader check its form, which is a slug's (lowercase ASCII letters and digits joined by single hyphens, at most 64 characters), so a name of another form is rejected as `InvalidValue` at `$.touchLayout` and a value that is no string as `Type`. `standard` is the only layout and the default. The merge takes the device entry's name, then the bundled entry's, then `standard`; `GameSessionConfig.TouchLayout` carries it to `GameOverlayViewModel.Layout`, and `GameOverlayView` gives that to `OnScreenGamepad.Layout`. The form is all that the loader checks because [input.md](../input.md) section 10 says that an older app reads a newer entry: a name of the right form that this build does not ship shows `standard` and writes one warning, which does not hold the name. A strict `enum` in the schema is the alternative, and it would contradict that sentence. `EveryFileInCompatTitlesLoads` holds each reviewed entry of `compat/titles/` to the list of layouts that the app ships, so the fallback cannot hide a typo there. No layout name or look beyond `standard` is added, and the app offers no choice; those are recelilious's. `input.md` section 10 and `compat-db.md` sections 2, 4, 6 and 8 describe it, and `session-flow.md` section 4 has the row.
@@ -929,7 +929,7 @@ Out:
     - S6.6.3: no change in DXMT. The cap is `DXMT_CONFIG=d3d11.preferredMaxFrameRate=<N>` in the session's environment. The render scale is probably `ContentScaleFactor` times `renderScale` as the scale that `GameDisplay` already passes, 40 to 80 lines here. The fallback is a size ratio in `dlls/wineios.drv/display.c` of the Wine fork (branch `paneport/S6.6.3`, 30 to 80 lines, with the clone).
     - S6.6.4: the host can set the class itself, because `mark_thread` runs on each guest thread and the host starts its other threads. That is 100 to 200 lines in `src/native/host/` and a CTest, which only CI builds, since the host is for Apple systems only. A call in the Wine fork is optional (branch `paneport/S6.6.4`, 0 to 30 lines).
     - So S6.6.2, the app side of S6.6.3 and the host side of S6.6.4 could follow as a second part with no clone and no title, if recelilious agrees.
-  - **Verification.** On Windows: the Core and UI test projects build with no warning, and all of their tests pass, 2,960 and 351, apart from the two that skip where the test cannot create links. `tools/CheckCompat.cs` passes its self-test, whose new case has the schema refuse a layout name of another form, and passes on `compat/titles/`. `dotnet format` of the four projects and of `tools`, and the personal-data scan, pass. The rest of `eng/ci.slnf` (the Desktop, Interop and Steam projects and the trim test) is not restored on this workstation, so the `dotnet` job runs it; the `ios` job, the REUSE check and the link check run only in CI. Not yet verified on device.
+  - **Verification.** On Windows: the Core and UI test projects build with no warning, and all of their tests pass, 2,996 and 355, apart from the two that skip where the test cannot create links. `tools/CheckCompat.cs` passes its self-test, whose new case has the schema refuse a layout name of another form, and passes on `compat/titles/`. `dotnet format` of the four projects and of `tools`, and the personal-data scan, pass. The rest of `eng/ci.slnf` (the Desktop, Interop and Steam projects and the trim test) is not restored on this workstation, so the `dotnet` job runs it; the `ios` job, the REUSE check and the link check run only in CI. Not yet verified on device.
   - **The tests cannot yet tell the hand-off from the default.** With `standard` the only layout, every name finds the same layout, so no test can show that the entry's layout reached the gamepad rather than the default. The headless tests expect `PadLayout.Find(name)`, so they hold as they are once a second layout exists, which is recelilious's call.
   - **Statuses.** S6.6.6 is Done with this merge, and M6.6 is In progress. S6.6.1 to S6.6.5 stay Planned.
   - **Left.**

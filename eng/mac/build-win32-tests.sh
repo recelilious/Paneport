@@ -8,7 +8,8 @@
 #
 #   eng/mac/build-win32-tests.sh <target>
 #
-#   <target>  x86_64 or i686. The i686 build leaves out pool.exe and shared_data.exe (S7.3.1).
+#   <target>  x86_64 or i686. The i686 build leaves out pool.exe, shared_data.exe, seh.exe and
+#             console.exe, and the structured exception handling check (S7.3.1).
 #
 # The programs go to $PANEPORT_BUILD_DIR/win32/<target>/, by default build/win32/<target>/ in
 # the repository, with a linker map beside each one and a compile_commands.json that
@@ -30,28 +31,51 @@ fail() {
 [ $# -eq 1 ] || fail "usage: eng/mac/build-win32-tests.sh <target>, where <target> is x86_64 or \
 i686."
 target=$1
-# What the headers of a program must say of its target, the image base of the two loader programs
-# (S7.3.1), and the programs that have no build for it. loader_base is the linker's default for the
-# target, 0x140000000 for 64-bit programs and 0x400000 for 32-bit ones; loader_report_fixed.exe
-# names it on the link, so that a change of the default cannot move the fixed-base image.
+# What the headers of a program must say of its target, and the image base of the two loader
+# programs (S7.3.1). loader_base is the linker's default for the target, 0x140000000 for 64-bit
+# programs and 0x400000 for 32-bit ones; loader_report_fixed.exe names it on the link, so that a
+# change of the default cannot move the fixed-base image.
 case "$target" in
     x86_64)
         expected_machine=IMAGE_FILE_MACHINE_AMD64
         loader_base=0x140000000
-        skipped_programs=""
         ;;
     i686)
         expected_machine=IMAGE_FILE_MACHINE_I386
         loader_base=0x400000
-        # Their checks are for 64-bit programs. pool.exe generates x86-64 code and asks for memory
-        # for ARM64EC code, which FEX's WoW64 module, the translator of i686 programs, does not
-        # use. shared_data.exe's thunks are those of the x64 ntdll, and the thunks of the i386
-        # ntdll have another form. The checks of both are still compiled into every program, with
-        # an i686 branch that fails and names M7.3, so that all programs link the same objects.
-        skipped_programs="pool shared_data"
         ;;
     *) fail "unknown target $target; the targets are x86_64 and i686." ;;
 esac
+
+# Why a program or a check, named without its extension, has no build for the target, or nothing
+# when it has one (S7.3.1).
+#
+# i686, pool.exe and shared_data.exe: their checks are for 64-bit programs. pool.exe generates
+# x86-64 code and asks for memory for ARM64EC code, which FEX's WoW64 module, the translator of
+# i686 programs, does not use. shared_data.exe's thunks are those of the x64 ntdll, and the
+# thunks of the i386 ntdll have another form. The checks of both are still compiled into every
+# program, with an i686 branch that fails and names M7.3, so that all programs link the same
+# objects.
+#
+# i686, seh_check.c, seh.exe and console.exe: seh_check.c uses __try, __except and __finally, and
+# clang's backend stops on them for i686-w64-mingw32 with "assembler label
+# 'L__ehtable$<function>' can not be undefined", as LLVM bug 25379 reports for i686-pc-windows-gnu;
+# the first CI run of this build showed it with llvm-mingw's clang 23.1.5. The check is left out,
+# and with it the two programs that call it. How 32-bit programs are tested for exception handling
+# is for M7.3 to decide (S7.3.3 or S7.3.4); this stage does not work around the error.
+skip_reason() {
+    case "$target:$1" in
+        i686:pool | i686:shared_data)
+            echo "its checks are for 64-bit programs."
+            ;;
+        i686:seh_check)
+            echo "clang cannot compile __try, __except and __finally for i686-w64-mingw32."
+            ;;
+        i686:seh | i686:console)
+            echo "it runs the structured exception handling check, which has no i686 build."
+            ;;
+    esac
+}
 
 [ -n "${LLVM_MINGW:-}" ] || fail "LLVM_MINGW is not set. Run eng/mac/bootstrap.sh --forks and the \
 export line it prints."
@@ -110,17 +134,22 @@ echo "build-win32-tests: $("$compiler" --version | head -n 1), target $target-w6
 
 checks=()
 for source in "$repo"/tests/win32/checks/*.c; do
+    name=$(basename "$source" .c)
+    reason=$(skip_reason "$name")
+    if [ -n "$reason" ]; then
+        echo "build-win32-tests: checks/$name.c is not built for $target: $reason"
+        continue
+    fi
     checks+=("$source")
 done
 programs=()
 for source in "$repo"/tests/win32/programs/*.c; do
     name=$(basename "$source" .c)
-    case " $skipped_programs " in
-        *" $name "*)
-            echo "build-win32-tests: $name.exe is not built for $target: its checks are for 64-bit programs."
-            continue
-            ;;
-    esac
+    reason=$(skip_reason "$name")
+    if [ -n "$reason" ]; then
+        echo "build-win32-tests: $name.exe is not built for $target: $reason"
+        continue
+    fi
     programs+=("$source")
 done
 

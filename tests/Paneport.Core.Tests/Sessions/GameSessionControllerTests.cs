@@ -420,6 +420,26 @@ public sealed class GameSessionControllerTests : IDisposable
         Assert.True(_controller.SessionUsed);
     }
 
+    // The Steam branch hands the screen's refresh rate to its configuration as well, so a cap of the
+    // reviewed entry that divides it reaches DXMT there too.
+    [Fact]
+    public async Task ASteamTitleGetsTheFrameRateCapOfItsEntryWhenItDividesTheRefreshRate()
+    {
+        _session.RefreshRate = 120;
+        _steam.Preparation = new SteamLaunchPreparation(
+            new SteamLaunchDecision(SteamLaunchVerdict.Direct, []),
+            SteamTitle(graphics: new GraphicsSettings { FrameRateCap = 60 }),
+            SteamInstallOf());
+
+        await _controller.LaunchAsync(TestEntries.SteamId, Token);
+
+        Assert.Equal(GameLaunchPhase.Running, _controller.Phase);
+        Assert.Contains(
+            new KeyValuePair<string, string>("DXMT_CONFIG", "d3d11.preferredMaxFrameRate=60"), _session.Config!.Environment);
+        Assert.Equal(60, _session.Config.Graphics.FrameRateCap);
+        Assert.Empty(CapWarnings());
+    }
+
     [Fact]
     public async Task ASteamTitleKeepsTheTouchLayoutOfItsEntryToo()
     {
@@ -483,7 +503,8 @@ public sealed class GameSessionControllerTests : IDisposable
         return new SteamInstall(TestEntries.SteamAppId, folder, "content");
     }
 
-    private static CompatTitle SteamTitle(string[]? arguments = null, string? touchLayout = null)
+    private static CompatTitle SteamTitle(
+        string[]? arguments = null, string? touchLayout = null, GraphicsSettings? graphics = null)
     {
         var bundled = TestEntries.Steam() with
         {
@@ -491,6 +512,7 @@ public sealed class GameSessionControllerTests : IDisposable
             Architecture = TitleArchitecture.X64,
             Drm = new DrmClassification { Ceg = CegStatus.No },
             TouchLayout = touchLayout,
+            Graphics = graphics,
         };
         var device = TestEntries.Steam() with
         {

@@ -37,7 +37,7 @@ public static class DirectLaunchRequest
         SteamInstall install,
         string locale,
         string shaderCacheRoot,
-        double refreshRate = 0)
+        double refreshRate)
     {
         ArgumentNullException.ThrowIfNull(decision);
         ArgumentNullException.ThrowIfNull(title);

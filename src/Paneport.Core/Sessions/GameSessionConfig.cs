@@ -76,8 +76,9 @@ public sealed record GameSessionConfig(
     /// <param name="locale">The locale of the app's settings.</param>
     /// <param name="shaderCacheRoot">The folder that holds every title's shader cache.</param>
     /// <param name="refreshRate">
-    /// The highest refresh rate of the screen that the game shows on, in Hz, or 0 when it is not known.
-    /// A frame rate cap that does not divide it is not applied, and none can be checked without it.
+    /// The highest refresh rate of the screen that the game shows on, in Hz, or 0 when it is not known. It has
+    /// no default, so that a caller cannot leave it out and drop every cap without saying so. A frame rate
+    /// cap that does not divide it is not applied, and none can be checked without it.
     /// </param>
     /// <returns>The configuration, or the reason, for the user, why there is none.</returns>
     public static (GameSessionConfig? Config, string? Problem) Create(
@@ -85,7 +86,7 @@ public sealed record GameSessionConfig(
         string installFolder,
         string locale,
         string shaderCacheRoot,
-        double refreshRate = 0)
+        double refreshRate)
     {
         ArgumentNullException.ThrowIfNull(settings);
         ArgumentException.ThrowIfNullOrWhiteSpace(installFolder);
@@ -215,7 +216,10 @@ public sealed record GameSessionConfig(
 /// <param name="FrameRateCap">The frame rate cap, or null for none.</param>
 public sealed record GameGraphics(double RenderScale, MetalFxMode MetalFx, int? FrameRateCap)
 {
-    /// <summary>Gets the smallest scale that the host takes for the size of a display (C-0005 section 2).</summary>
+    /// <summary>
+    /// Gets the smallest scale that the host takes for the size of a display, as the host's display.c checks
+    /// it (docs/design/display-driver.md section 3).
+    /// </summary>
     public const double MinHostScale = 0.5;
 
     /// <summary>Gets the largest scale that the host takes for the size of a display.</summary>

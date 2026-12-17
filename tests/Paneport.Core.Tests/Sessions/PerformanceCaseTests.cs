@@ -35,7 +35,7 @@ public sealed class PerformanceCaseTests
             Architecture = TitleArchitecture.X64,
             Translator = translator,
         });
-        var (config, problem) = GameSessionConfig.Create(settings, "/library/local-orchard", "en-US", "/caches");
+        var (config, problem) = GameSessionConfig.Create(settings, "/library/local-orchard", "en-US", "/caches", 120);
         using var document = JsonDocument.Parse(File.ReadAllBytes(Runtime("cases", file)));
         var harness = document.RootElement;
 

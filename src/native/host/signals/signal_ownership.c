@@ -50,9 +50,8 @@ static bool is_compared(size_t index) {
 // signal trampoline, so an action that was read, set again and read once more must compare equal
 // to the first reading, which the other bits would not always allow.
 #define PP_PUBLIC_ACTION_FLAGS                                                                     \
-    ((int)((unsigned)SA_NOCLDSTOP | (unsigned)SA_NOCLDWAIT | (unsigned)SA_SIGINFO |                \
-           (unsigned)SA_ONSTACK | (unsigned)SA_RESTART | (unsigned)SA_RESETHAND |                  \
-           (unsigned)SA_NODEFER))
+    ((unsigned)SA_NOCLDSTOP | (unsigned)SA_NOCLDWAIT | (unsigned)SA_SIGINFO |                      \
+     (unsigned)SA_ONSTACK | (unsigned)SA_RESTART | (unsigned)SA_RESETHAND | (unsigned)SA_NODEFER)
 
 // Whether two actions are the same by handler and flags. sa_handler and sa_sigaction share their
 // storage, so the handler compares as one whatever the flags say.
@@ -60,8 +59,8 @@ static bool same_action(const struct sigaction *first, const struct sigaction *s
     if (first->sa_handler != second->sa_handler) {
         return false;
     }
-    return (first->sa_flags & PP_PUBLIC_ACTION_FLAGS) ==
-           (second->sa_flags & PP_PUBLIC_ACTION_FLAGS);
+    return ((unsigned)first->sa_flags & PP_PUBLIC_ACTION_FLAGS) ==
+           ((unsigned)second->sa_flags & PP_PUBLIC_ACTION_FLAGS);
 }
 
 // The runtime that the host decided on when the dispatcher was installed.
@@ -98,8 +97,22 @@ static pp_status_t fail(int32_t *reported, int32_t comparison, const char *what)
     return pp_error_set(PP_E_SYSTEM, "%s %s", pp_signals_comparison_name(comparison), what);
 }
 
-// Compares the actions of the runtime's signals with what pp_init found; on CoreCLR SIGPIPE
-// must also be ignored.
+// Whether SIGPIPE's current action is acceptable. Wine's server_init_process calls
+// sigaction(SIGPIPE, SIG_IGN, no flags) in the first guest process, after pp_init, and CoreCLR
+// ignores SIGPIPE too, so an ignored SIGPIPE passes whatever its flags. On CoreCLR it must be
+// ignored; on Mono it passes also with the action that pp_init found. A handler on it fails, and so
+// does SIG_DFL after pp_init found SIG_IGN.
+static bool sigpipe_acceptable(const struct sigaction *current, const struct sigaction *found) {
+    if (pp_signal_is_ignored(current)) {
+        return true;
+    }
+    if (on_coreclr()) {
+        return false;
+    }
+    return same_action(current, found);
+}
+
+// Compares the actions of the runtime's signals with what pp_init found, SIGPIPE by its own rule.
 static pp_status_t check_actions(int32_t *comparison) {
     for (size_t index = 0U; index < PP_OWNED_COUNT; index++) {
         if (!is_compared(index)) {
@@ -110,12 +123,17 @@ static pp_status_t check_actions(int32_t *comparison) {
         if (sigaction(signal_number, NULL, &current) != 0) {
             return fail(comparison, signal_number, "could not be read.");
         }
-        if (!same_action(&current, &s_owned.actions[index])) {
+        if (signal_number == SIGPIPE) {
+            if (!sigpipe_acceptable(&current, &s_owned.actions[index])) {
+                if (on_coreclr()) {
+                    return fail(comparison, signal_number, "is not ignored, as CoreCLR sets it.");
+                }
+                return fail(comparison, signal_number,
+                            "is neither ignored nor the action that pp_init found.");
+            }
+        } else if (!same_action(&current, &s_owned.actions[index])) {
             return fail(comparison, signal_number,
                         "no longer has the action that pp_init found, by handler and flags.");
-        }
-        if (signal_number == SIGPIPE && on_coreclr() && !pp_signal_is_ignored(&current)) {
-            return fail(comparison, signal_number, "is not ignored, as CoreCLR sets it.");
         }
     }
     return PP_OK;

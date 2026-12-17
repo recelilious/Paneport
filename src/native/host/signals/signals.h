@@ -92,14 +92,15 @@ const char *pp_signals_comparison_name(int32_t comparison);
 // The ownership check of C-0005 section 4, which test builds run after pp_session_start and
 // when the first guest process reports its start, and which pp_test_signals_check_ownership
 // exports. It fails at the first comparison that fails: each of the six fault signals still has
-// the dispatcher's handler; SIGUSR1, SIGTERM and SIGPIPE, and on iOS SIGINT and SIGQUIT, each
-// still have the action that pp_init found, compared by handler and flags, and SIGPIPE is
-// ignored when the runtime is CoreCLR; the exception port for EXC_MASK_BAD_ACCESS of the thread
-// that called pp_init is still the one it found; and the task's exception ports for the kinds
-// that CoreCLR takes are still what it found. Sets *comparison, unless it is NULL, to 0 or to
-// the failed comparison: a signal number, PP_TEST_OWNERSHIP_THREAD_PORT or
-// PP_TEST_OWNERSHIP_TASK_PORTS. Returns PP_OK; PP_E_NOT_INITIALIZED before pp_signals_install;
-// PP_E_SYSTEM, with a message that names the comparison, when one failed. Any thread.
+// the dispatcher's handler; SIGUSR1 and SIGTERM, and on iOS SIGINT and SIGQUIT, each still have the
+// action that pp_init found, compared by handler and flags; SIGPIPE is ignored, with any flags
+// (Wine ignores it after pp_init), or on Mono still has the action that pp_init found; the
+// exception port for EXC_MASK_BAD_ACCESS of the thread that called pp_init is still the one it
+// found; and the task's exception ports for the kinds that CoreCLR takes are still what it found.
+// Sets *comparison, unless it is NULL, to 0 or to the failed comparison: a signal number,
+// PP_TEST_OWNERSHIP_THREAD_PORT or PP_TEST_OWNERSHIP_TASK_PORTS. Returns PP_OK;
+// PP_E_NOT_INITIALIZED before pp_signals_install; PP_E_SYSTEM, with a message that names the
+// comparison, when one failed. Any thread.
 pp_status_t pp_signals_check_ownership(int32_t *comparison);
 
 // The facts that the device test's start-up check shows (C-0005 section 4, "What each runtime

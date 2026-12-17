@@ -140,6 +140,43 @@ static void fails_when_sigpipe_changes(void) {
     check_passes();
 }
 
+// Wine's server_init_process ignores SIGPIPE, with no flags, in the first guest process, after
+// pp_init found it at the default: an ignored SIGPIPE passes whatever its flags, and the check
+// passes again with the action that pp_init found.
+static void sigpipe_ignored_after_init_passes(void) {
+    (void)set_action(SIGPIPE, SIG_DFL, 0);
+    pp_start_host(NULL);
+    check_passes();
+    const struct sigaction previous = set_action(SIGPIPE, SIG_IGN, 0);
+    check_passes();
+    restore_action(SIGPIPE, &previous);
+    check_passes();
+    (void)set_action(SIGPIPE, SIG_IGN, SA_RESTART);
+    check_passes();
+    restore_action(SIGPIPE, &previous);
+    check_passes();
+}
+
+// The default action after pp_init found SIGPIPE ignored fails the check: it is no longer ignored.
+static void fails_when_sigpipe_loses_its_ignore(void) {
+    (void)set_action(SIGPIPE, SIG_IGN, 0);
+    pp_start_host(NULL);
+    const struct sigaction previous = set_action(SIGPIPE, SIG_DFL, 0);
+    check_fails_at(SIGPIPE, "SIGPIPE");
+    restore_action(SIGPIPE, &previous);
+    check_passes();
+}
+
+// A handler on SIGPIPE fails the check although pp_init found the default.
+static void fails_when_sigpipe_gains_a_handler(void) {
+    (void)set_action(SIGPIPE, SIG_DFL, 0);
+    pp_start_host(NULL);
+    const struct sigaction previous = set_action(SIGPIPE, stand_in_handler, 0);
+    check_fails_at(SIGPIPE, "SIGPIPE");
+    restore_action(SIGPIPE, &previous);
+    check_passes();
+}
+
 // SIGPIPE keeps whatever pp_init found on Mono: only CoreCLR needs it ignored
 // (test_signal_runtime.c).
 static void sigpipe_may_stay_default_on_mono(void) {
@@ -301,8 +338,12 @@ static void fails_when_the_thread_port_changes(void) {
 // The same for the task's ports, for each kind that CoreCLR takes and that cannot fault in the
 // window: a kind dropped from the check's list passes it and fails here.
 static void fails_when_a_task_port_changes(void) {
-    static const exception_mask_t k_kinds[] = {EXC_MASK_EMULATION, EXC_MASK_ARITHMETIC,
-                                               EXC_MASK_BREAKPOINT, EXC_MASK_SOFTWARE};
+    static const exception_mask_t k_kinds[] = {
+        EXC_MASK_EMULATION,
+        EXC_MASK_ARITHMETIC,
+        EXC_MASK_BREAKPOINT,
+        EXC_MASK_SOFTWARE,
+    };
     pp_start_host(NULL);
     check_passes();
     for (size_t index = 0U; index < sizeof k_kinds / sizeof k_kinds[0]; index++) {
@@ -435,18 +476,29 @@ int main(int argc, char **argv) {
         {"fails_when_sigterm_changes", fails_when_sigterm_changes},
         {"fails_when_sigpipe_changes", fails_when_sigpipe_changes},
         {"sigpipe_may_stay_default_on_mono", sigpipe_may_stay_default_on_mono},
-        {"sigint_and_sigquit_are_compared_on_ios_only",
-         sigint_and_sigquit_are_compared_on_ios_only},
+        {"sigpipe_ignored_after_init_passes", sigpipe_ignored_after_init_passes},
+        {"fails_when_sigpipe_loses_its_ignore", fails_when_sigpipe_loses_its_ignore},
+        {"fails_when_sigpipe_gains_a_handler", fails_when_sigpipe_gains_a_handler},
+        {
+            "sigint_and_sigquit_are_compared_on_ios_only",
+            sigint_and_sigquit_are_compared_on_ios_only,
+        },
         {"facts_show_the_start", facts_show_the_start},
         {"fails_when_the_thread_port_changes", fails_when_the_thread_port_changes},
         {"fails_when_a_task_port_changes", fails_when_a_task_port_changes},
         {"thread_port_found_by_init_is_kept", thread_port_found_by_init_is_kept},
-        {"ended_init_thread_leaves_nothing_to_compare",
-         ended_init_thread_leaves_nothing_to_compare},
-        {"event_callback_off_the_event_thread_ends_the_app",
-         event_callback_off_the_event_thread_ends_the_app},
-        {"log_callback_off_the_event_thread_ends_the_app",
-         log_callback_off_the_event_thread_ends_the_app},
+        {
+            "ended_init_thread_leaves_nothing_to_compare",
+            ended_init_thread_leaves_nothing_to_compare,
+        },
+        {
+            "event_callback_off_the_event_thread_ends_the_app",
+            event_callback_off_the_event_thread_ends_the_app,
+        },
+        {
+            "log_callback_off_the_event_thread_ends_the_app",
+            log_callback_off_the_event_thread_ends_the_app,
+        },
     };
     static const pp_child_case_t children[] = {
         {"event_callback_off_thread", child_event_callback_off_thread},

@@ -38,16 +38,46 @@ static struct {
     port_set_t task_ports;
 } s_recorded;
 
+// Drops the entries whose port is null. A mask set with no port is no handler, and a thread that
+// never had a port reports none, while one that had its port set to null and back reports an entry
+// with a null port (XNU allocates the thread's exception actions on the first set), so both read
+// the same once the entries without a port are gone.
+static void drop_null_ports(port_set_t *set) {
+    mach_msg_type_number_t kept = 0U;
+    for (mach_msg_type_number_t index = 0U; index < set->count && index < EXC_TYPES_COUNT;
+         index++) {
+        if (set->ports[index] == MACH_PORT_NULL) {
+            continue;
+        }
+        set->masks[kept] = set->masks[index];
+        set->ports[kept] = set->ports[index];
+        set->behaviors[kept] = set->behaviors[index];
+        set->flavors[kept] = set->flavors[index];
+        kept++;
+    }
+    set->count = kept;
+}
+
 static kern_return_t read_thread_ports(mach_port_t thread, port_set_t *set) {
     set->count = EXC_TYPES_COUNT;
-    return thread_get_exception_ports(thread, EXC_MASK_BAD_ACCESS, set->masks, &set->count,
-                                      set->ports, set->behaviors, set->flavors);
+    const kern_return_t result =
+        thread_get_exception_ports(thread, EXC_MASK_BAD_ACCESS, set->masks, &set->count, set->ports,
+                                   set->behaviors, set->flavors);
+    if (result == KERN_SUCCESS) {
+        drop_null_ports(set);
+    }
+    return result;
 }
 
 static kern_return_t read_task_ports(port_set_t *set) {
     set->count = EXC_TYPES_COUNT;
-    return task_get_exception_ports(mach_task_self(), PP_PORT_KINDS, set->masks, &set->count,
-                                    set->ports, set->behaviors, set->flavors);
+    const kern_return_t result =
+        task_get_exception_ports(mach_task_self(), PP_PORT_KINDS, set->masks, &set->count,
+                                 set->ports, set->behaviors, set->flavors);
+    if (result == KERN_SUCCESS) {
+        drop_null_ports(set);
+    }
+    return result;
 }
 
 // Gives back the rights that a read brought.

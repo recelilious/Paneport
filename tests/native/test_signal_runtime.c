@@ -159,6 +159,8 @@ static void the_flag_decides_not_the_address(void) {
     pp_remove_record_folder(folder);
 }
 
+static void sigpipe_handler(int signal_number) { (void)signal_number; }
+
 static struct sigaction set_sigpipe(void (*handler)(int)) {
     struct sigaction action;
     memset(&action, 0, sizeof action);
@@ -187,16 +189,54 @@ static void sigpipe_ignored_passes(void) {
     PP_CHECK_EQUAL(pp_test_signals_check_ownership(NULL), PP_OK);
 }
 
+// Wine's server_init_process ignores SIGPIPE with no flags after pp_init: on CoreCLR, where pp_init
+// found it ignored already, any flags pass while it stays ignored.
+static void sigpipe_ignored_with_other_flags_passes(void) {
+    (void)set_sigpipe(SIG_IGN);
+    pp_start_host(NULL);
+    struct sigaction action;
+    memset(&action, 0, sizeof action);
+    action.sa_handler = SIG_IGN;
+    action.sa_flags = SA_RESTART;
+    PP_CHECK_EQUAL(sigemptyset(&action.sa_mask), 0);
+    PP_CHECK_EQUAL(sigaction(SIGPIPE, &action, NULL), 0);
+    PP_CHECK_EQUAL(pp_test_signals_check_ownership(NULL), PP_OK);
+}
+
+// A handler on SIGPIPE fails the check on CoreCLR, and so does the default action after pp_init
+// found it ignored.
+static void sigpipe_handler_or_default_fails(void) {
+    (void)set_sigpipe(SIG_IGN);
+    pp_start_host(NULL);
+    int32_t comparison = 0;
+    (void)set_sigpipe(sigpipe_handler);
+    PP_CHECK_EQUAL(pp_test_signals_check_ownership(&comparison), PP_E_SYSTEM);
+    PP_CHECK_EQUAL(comparison, SIGPIPE);
+    (void)set_sigpipe(SIG_DFL);
+    comparison = 0;
+    PP_CHECK_EQUAL(pp_test_signals_check_ownership(&comparison), PP_E_SYSTEM);
+    PP_CHECK_EQUAL(comparison, SIGPIPE);
+    PP_CHECK(strstr(pp_last_error(), "not ignored") != NULL);
+    (void)set_sigpipe(SIG_IGN);
+    PP_CHECK_EQUAL(pp_test_signals_check_ownership(NULL), PP_OK);
+}
+
 int main(int argc, char **argv) {
     static const pp_test_case_t cases[] = {
         {"detected_as_coreclr", detected_as_coreclr},
-        {"record_first_without_the_constructor_handler",
-         record_first_without_the_constructor_handler},
-        {"no_record_first_with_the_constructor_handler",
-         no_record_first_with_the_constructor_handler},
+        {
+            "record_first_without_the_constructor_handler",
+            record_first_without_the_constructor_handler,
+        },
+        {
+            "no_record_first_with_the_constructor_handler",
+            no_record_first_with_the_constructor_handler,
+        },
         {"the_flag_decides_not_the_address", the_flag_decides_not_the_address},
         {"sigpipe_must_be_ignored", sigpipe_must_be_ignored},
         {"sigpipe_ignored_passes", sigpipe_ignored_passes},
+        {"sigpipe_ignored_with_other_flags_passes", sigpipe_ignored_with_other_flags_passes},
+        {"sigpipe_handler_or_default_fails", sigpipe_handler_or_default_fails},
     };
     return pp_signal_test_main(argc, argv, cases, PP_CASE_COUNT(cases), NULL, 0U);
 }

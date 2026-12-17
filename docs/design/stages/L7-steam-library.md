@@ -25,11 +25,11 @@ Back to the [development plan](../development-plan.md).
 | S7.1.7 | Sign-in UI | Small | In progress | | |
 | S7.1.8 | Library and downloads UI | Small | In progress | | |
 | S7.1.9 | Token store and sign-out | Small | In progress | | |
-| M7.2 | Classification and direct launch of Steam titles | Medium | In progress | `feat/m7-2-steam-classification` | 2026-12-15 |
-| S7.2.1 | Classifier on Steam install folders | Small | In progress | | |
-| S7.2.2 | SteamStub detector reuse | Small | In progress | | |
-| S7.2.3 | Launch decision | Small | In progress | | |
-| S7.2.4 | Direct launch wiring | Small | In progress | | |
+| M7.2 | Classification and direct launch of Steam titles | Medium | Done | [#97](https://github.com/recelilious/Paneport/pull/97) | 2026-12-16 |
+| S7.2.1 | Classifier on Steam install folders | Small | Done | [#97](https://github.com/recelilious/Paneport/pull/97) | 2026-12-16 |
+| S7.2.2 | SteamStub detector reuse | Small | Done | [#97](https://github.com/recelilious/Paneport/pull/97) | 2026-12-16 |
+| S7.2.3 | Launch decision | Small | Done | [#97](https://github.com/recelilious/Paneport/pull/97) | 2026-12-16 |
+| S7.2.4 | Direct launch wiring | Small | Done | [#97](https://github.com/recelilious/Paneport/pull/97) | 2026-12-16 |
 | M7.3 | 32-bit and fixed-base programs | Medium | Planned | | |
 | S7.3.1 | i686 and fixed-base test programs | Small | Planned | | |
 | S7.3.2 | WoW64 module build | Small | Planned | | |
@@ -151,6 +151,7 @@ The L7 session starts when M7.1, M7.2 and M7.3 are Done and D6 and D10 are recor
 - M7.1 (session log of 2026-12-13): acceptance step 18, after a sign-out: installed titles stay in the list and can be removed; their updates wait for the next sign-in; titles that are not installed leave the list; unfinished downloads stay as paused on the Downloads page and can be cancelled, and after a sign-in they go on after a tap on Resume (`library-and-downloads.md` section 15).
 - M7.1 (session log of 2026-12-13): step 1 runs `dotnet run --project src/Paneport.Desktop -c Release -- --folder <path>`, with a folder outside any git working tree. Step 8: a download that was running when the app was swiped away goes on by itself once Steam is connected; one that iOS ended in the background waits for a tap on Resume. Step 6: the page shows the space needed and the free space only when there is not enough (sections 7, 12 and 13).
 - M7.1 (session log of 2026-12-13): nothing of the background task is verified on a device. The task's identifier is the installed app's bundle identifier and `.download`, and Info.plist permits it with `io.github.recelilious.paneport.*`. Step 7 settles whether iOS accepts that after a sideloading tool changed the bundle identifier: start a download, open the Downloads page and look for the sentence that downloads stop when the user leaves Paneport. It must not be there, and the Live Activity must appear after Home. If the sentence is there, the exported log says whether Info.plist did not permit the identifier, or iOS refused the registration or the request (section 13). The step also covers two returns to the app, one while the download still runs, where it must go on without a pause, and, with L7's game, that no Live Activity stays while the game runs.
+- M7.2 (session log of 2026-12-16): each scan logs one line with its time, the files it met and the bytes it read, with no path, for example "Classified a Steam title in 840 ms, 2113 files, 1572864 bytes read: no marker." The exported log therefore gives the scan time that M7.2's risks ask L7 to note on the device. A scan runs after an install or an update, at start for a title that is not classified yet, and before a launch unless this run already scanned the same content; the title page shows "Checking the game's files." while it waits or runs (`steam-classification.md` sections 6 and 11).
 
 **Session log.**
 
@@ -404,7 +405,11 @@ All of it runs without the iPhone. Real titles are classified only on the device
 
 **Session log.**
 
-_No sessions yet._
+- **2026-12-15 to 2026-12-16 (UTC), branch `feat/m7-2-steam-classification`, based on `main`, with M7.1's pages ([#96](https://github.com/recelilious/Paneport/pull/96)) merged in: all of M7.2 ([#97](https://github.com/recelilious/Paneport/pull/97)).**
+  - **Done.** `docs/design/steam-classification.md`. The install-folder scan on M6.5's `FolderClassifier`, which counts files and bytes read and neither enters nor opens a link (`LinkNotFollowed`) (S7.2.1). SteamStub on the main program that the entry names, and `NoMainProgram` without one (S7.2.2). `SteamTitleClassifier` with the device-layer file `steam-<appid>.json`, and `SteamLaunchDecision` with its reasons (S7.2.3). `DirectLaunchRequest`, the Steam side of `GameSessionController` and `SteamLaunchSource`; the title page's launch states with Play, the reasons, Check again and Checking; and the iOS head's wiring (S7.2.4). The working directory of a session is now the program's own folder, for imported titles too.
+  - **Verification.** Every group that the verification above lists is in `tests/Paneport.Core.Tests` (Classification, Launch, Sessions and the title page's view model) and `tests/Paneport.UI.Tests`, with the headless test that a Dock title has no Play button. At the merged head, locally on Windows, the Core tests passed with two skipped: the tests of file links, which need developer mode there. CI run 49746256699 passed all six jobs at `7a1400fb`, which recelilious merged on 2026-12-16. Nothing is verified on a device.
+  - **Left.** The review's lows that [#97](https://github.com/recelilious/Paneport/pull/97) lists: a folder or file that is swapped for a link after its entry was checked can still be followed; a launch hands on the install that it read before the scan; no scan is planned after the third failed one in a row, so Check again or a launch scans then; a removed title's device entry stays; no tests yet for the IOException branch of `UpdateAsync`, a Classified event while another scan waits, overlapping reads of the compatibility entries, or the page with the real `SteamLaunchSource`; and the disabled Play in the light theme differs from an enabled button only by its label's colour.
+  - **Notes left** in the L7 section of this brief and in M8.2's section of the [L8 brief](L8-dock-alpha.md#m82-dock-host).
 
 ## M7.3 32-bit and fixed-base programs
 

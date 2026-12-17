@@ -12,11 +12,11 @@ This document describes how the app classifies an installed Steam title by readi
 
 | Part | Stage | State |
 |---|---|---|
-| Install-folder scan of a Steam title | S7.2.1 | In progress |
-| SteamStub detector on the entry's main program | S7.2.2 | In progress |
-| Device-layer result and launch decision | S7.2.3 | In progress |
-| Direct launch request and its place in the launch flow | S7.2.4 | In progress |
-| Classification and launch states of the title page | S7.2.4 | In progress |
+| Install-folder scan of a Steam title | S7.2.1 | Built |
+| SteamStub detector on the entry's main program | S7.2.2 | Built |
+| Device-layer result and launch decision | S7.2.3 | Built |
+| Direct launch request and its place in the launch flow | S7.2.4 | Built |
+| Classification and launch states of the title page | S7.2.4 | Built |
 
 Out of scope: the Dock path itself (M8.2), imported titles (M6.5), new SteamStub logic, and the compatibility check in CI (M8.3).
 

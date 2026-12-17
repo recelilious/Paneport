@@ -405,7 +405,8 @@ fi
 #
 # S6.0.1: the cases smoke and smoke_pixel_constants run from that tree as well. Their program,
 # smoke.exe, makes a Direct3D 11 device, so their images need the same region as the two Direct3D
-# cases.
+# cases. So do d3d11_triangle_half and d3d11_triangle_cap (S6.6.3), which are d3d11_triangle on the
+# monitor that a render scale of 0.5 makes and with a frame rate cap.
 app="$runtime/app"
 app_template="$runtime/prefix-materialized-app"
 
@@ -413,8 +414,8 @@ app_template="$runtime/prefix-materialized-app"
 runs_from_app() {
     [ "$in_process" = true ] && [ "$planted" = false ] || return 1
     case $1 in
-        session_bundle_layout | d3d11_clear | d3d11_triangle | smoke | \
-            smoke_pixel_constants) return 0 ;;
+        session_bundle_layout | d3d11_clear | d3d11_triangle | d3d11_triangle_half | \
+            d3d11_triangle_cap | smoke | smoke_pixel_constants) return 0 ;;
         *) return 1 ;;
     esac
 }

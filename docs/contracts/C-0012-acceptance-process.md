@@ -89,6 +89,18 @@ A release is accepted when recelilious approves it and:
 
 A contract becomes Accepted, and an Accepted contract changes, only on recelilious's explicit approval, as rule 3 of the [contracts index](README.md) says.
 
+## Proposed changes for 1.2
+
+**Not yet accepted.** Version 1.1 above stays binding until recelilious approves these changes, together with C-0005 1.5, C-0010 1.4 and C-0009 1.7. They come from stage M10.1: from the survey of stage S10.1.1, [coreclr-signals.md](../design/coreclr-signals.md) sections 13 and 14 (pull request #136), and from stage S10.1.2, which words them. Section 3 changes a gate only through a change to this contract.
+
+The Runtime migration gate has the signal dispatcher gate pass again on CoreCLR. That gate's row asks its record to confirm the call that turns off Mono's crash chaining, and CoreCLR has no such call (C-0005 section 4 as proposed for 1.5). The other criteria of the row apply on CoreCLR as they are. The phase 0 verdict, which was reached on Mono, is not touched: on Mono the row asks what it asked before.
+
+1. **Section 3, the phase 0 gate "Signal dispatcher".** Replace "The record confirms the call that turns off Mono's crash chaining (C-0005 section 4)." with "The record confirms what C-0005 section 4 asks of the build's runtime at start: on Mono, the call that turns off crash chaining; on CoreCLR, the four facts of the start-up check."
+2. **Section 3, the gate "Runtime migration".** After the last sentence, add: "The native host framework resolves as C-0009 section 4 describes." The phase 1 gate checked that on Mono, and C-0009 section 4 as proposed for 1.7 has this gate check it again under CoreCLR.
+3. **Change log.** On acceptance, set the version to 1.2 and the date to the day of acceptance, change the index row in the same way, and add a row for 1.2 with the notes "Accepted by recelilious, together with C-0005 1.5, C-0010 1.4 and C-0009 1.7. Comes from stage M10.1: the survey of stage S10.1.1, `docs/design/coreclr-signals.md` sections 13 and 14 (pull request #136), and the proposal of stage S10.1.2. Section 3: the record of the signal dispatcher gate confirms what C-0005 section 4 asks of the build's runtime at start, which on CoreCLR is the start-up check in place of Mono's crash-chaining call, and the Runtime migration gate also checks that the native host framework resolves."
+
+The row of the phase 0 gate "SteamKit2 on the device" stays as it is. It names a Release device build on Mono with full ahead-of-time compilation, and it states what that gate checked when it ran. The Runtime migration gate does not ask for it again; SteamKit2 under CoreCLR is checked by stage M10.2 and by the regression checks of stage L10.
+
 ## Change log
 
 | Version | Date | Notes |

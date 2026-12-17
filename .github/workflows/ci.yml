@@ -1693,7 +1693,8 @@ jobs:
       # (--budget), after which it fails and cleans up. That budget must stay below this step's
       # timeout-minutes, with room for its reserve: a step that the runner has to kill leaves the
       # runner stuck in its post steps and the job's log is lost (2026-12-17).
+      # The budget below must stay about 4 minutes below the step's timeout-minutes.
       - name: Walk the pages in the iOS simulator (eng/mac/walk-pages.sh)
         if: ${{ !cancelled() && steps.simulator-app.outcome == 'success' }}
         timeout-minutes: 30
-        run: eng/mac/walk-pages.sh tests/device/bin/Release/net10.0-ios/iossimulator-arm64/Paneport.DeviceTest.app
+        run: eng/mac/walk-pages.sh --budget 1560 tests/device/bin/Release/net10.0-ios/iossimulator-arm64/Paneport.DeviceTest.app

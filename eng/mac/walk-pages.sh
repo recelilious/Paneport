@@ -24,17 +24,25 @@
 # Before the walk it launches the app with planted pages, each of which must fail in its own way
 # and be named, so that a walk that can no longer fail is found. Bash 3.2 (C-0010 section 1).
 #
-# Nothing in the script may block without a bound. Every call of simctl runs through bounded(), which
-# ends it with TERM and then KILL when its bound passes, and a launch that never started the app is
-# tried once more. The whole run has a budget, and a call gets no more than the budget has left, less
-# a reserve for clean_up and the report. When the budget runs out the script fails on its own, names
-# what it was doing, prints what it has and the simctl processes that still run, and exits, so that
-# clean_up runs.
+# Nothing in the script may block without a bound. Every call of simctl, and the calls of xcrun
+# (the SDK version), plutil and codesign, runs through bounded(), which ends it with TERM and then
+# KILL when its bound passes (60 s for the three that are not simctl, each codesign call too). A
+# launch that never started the app is tried once more, if the budget allows. The whole run has a
+# budget, and a call that runs through run_bounded gets the smaller of its bound and what the budget
+# has left, less a reserve for clean_up and the report. Four kinds of call do not: simctl terminate
+# and the end of the launch's simctl (stop_process), which come after a launch whose outcome is
+# already known, the calls of clean_up, and find_lines, which has the smaller of 60 s, the limit
+# that is left of its launch and what the budget has left, but not less than 5 s, because it never
+# fails the run and the diagnostics of a failed run use it after the budget ran out. Their bounds are
+# fixed and short (terminate 45 s at most, ending simctl 20 s, clean_up 170 s, find_lines 5 to 65 s),
+# and the reserve and the gap between the budget and the step's limit, about 4 minutes, pay for
+# them. When the budget runs out the script fails on its own, names what it was doing, prints what
+# it has and the simctl processes that still run, and exits, so that clean_up runs.
 #
-# THE DEFAULT BUDGET MUST STAY BELOW THE timeout-minutes OF THE STEP THAT RUNS THIS SCRIPT
-# (.github/workflows/ci.yml, now 30 minutes), with room for the reserve. A step that the runner has
-# to kill leaves the runner stuck in its post steps and the job's log is lost (2026-12-17), whereas a
-# script that fails on its own leaves the log.
+# THE DEFAULT BUDGET MUST STAY ABOUT 4 MINUTES BELOW THE timeout-minutes OF THE STEP THAT RUNS THIS
+# SCRIPT (.github/workflows/ci.yml, now 30 minutes, with --budget 1560 given there), with room for
+# the reserve. A step that the runner has to kill leaves the runner stuck in its post steps and the
+# job's log is lost (2026-12-17), whereas a script that fails on its own leaves the log.
 
 set -euo pipefail
 
@@ -84,11 +92,12 @@ esac
 case "$budget" in
     '' | *[!0-9]*) fail "--budget must be a number of seconds, not $budget." ;;
 esac
+# Base 10, so that a value such as 0900 is not read as octal.
+limit=$((10#$limit))
+budget=$((10#$budget))
 [ "$budget" -gt "$reserve" ] || fail "--budget must be more than the reserve of $reserve s."
 budget_start=$SECONDS
 [ -f "$app/Info.plist" ] || fail "$app is not an app bundle."
-bundle=$(plutil -extract CFBundleIdentifier raw -o - "$app/Info.plist")
-executable=$(plutil -extract CFBundleExecutable raw -o - "$app/Info.plist")
 
 # --- The bounds ---------------------------------------------------------------------------------
 
@@ -99,6 +108,11 @@ now() {
 # Ends a process that was started in the background: TERM to it and to its children, then KILL after
 # a grace of <seconds>, then reaps it. Waits at most 5 s more after the KILL, so that a process that
 # the kernel will not end cannot block the script. Returns 1 when it is still there.
+#
+# It signals the process and its direct children only (pkill -P), which is enough: xcrun execs simctl
+# and a backgrounded subshell is the command itself, so the process that was started is the one that
+# waits, and a helper that it started in turn is not signalled. Such a grandchild can outlive the
+# call and only the listing of over_budget would show it; the runner is discarded after the job.
 stop_process() {
     local pid=$1
     local grace=$2
@@ -232,6 +246,18 @@ self_check() {
 }
 self_check
 
+# The app's identity, read with plutil, which has 60 s like the other calls that are not simctl.
+status=0
+run_bounded "plutil CFBundleIdentifier" 60 "$work/bundle.txt" - plutil -extract CFBundleIdentifier raw -o - "$app/Info.plist" ||
+    status=$?
+[ "$status" -eq 0 ] || fail "The bundle identifier of $app could not be read (status $status)."
+bundle=$(cat "$work/bundle.txt")
+status=0
+run_bounded "plutil CFBundleExecutable" 60 "$work/executable.txt" - plutil -extract CFBundleExecutable raw -o - "$app/Info.plist" ||
+    status=$?
+[ "$status" -eq 0 ] || fail "The executable of $app could not be read (status $status)."
+executable=$(cat "$work/executable.txt")
+
 # Takes what names the machine or a device out of a text: the home folder, the user and host names,
 # and identifiers in the shape of a UUID.
 scrub() {
@@ -249,17 +275,28 @@ scrub() {
 # their linker signed them, and the kernel ends a process that maps a page whose signature does not
 # match. The signature holds no entitlements, because a Mac ends an ad-hoc-signed process with a
 # restricted one; the simulator reads them from a section of the executable.
-find "$app" -mindepth 1 \( -name '*.dylib' -o -name '*.framework' \) -prune -print |
-    while IFS= read -r item; do
-        codesign --force --sign - --timestamp=none "$item" 2> /dev/null || fail "$(basename "$item") could not be signed ad hoc."
-    done
-codesign --force --sign - --timestamp=none "$app" 2> /dev/null || fail "The app could not be signed ad hoc."
+# Each call has 60 s, and the loop reads its list from a file, not from a pipe, so that fail ends the
+# script and not a subshell.
+find "$app" -mindepth 1 \( -name '*.dylib' -o -name '*.framework' \) -prune -print > "$work/signed.txt"
+while IFS= read -r item; do
+    status=0
+    run_bounded "codesign $(basename "$item")" 60 /dev/null /dev/null \
+        codesign --force --sign - --timestamp=none "$item" || status=$?
+    [ "$status" -eq 0 ] || fail "$(basename "$item") could not be signed ad hoc (status $status)."
+done < "$work/signed.txt"
+status=0
+run_bounded "codesign the app" 60 /dev/null /dev/null codesign --force --sign - --timestamp=none "$app" ||
+    status=$?
+[ "$status" -eq 0 ] || fail "The app could not be signed ad hoc (status $status)."
 
 # --- The device -------------------------------------------------------------------------------
 
 # The newest runtime that is not newer than the SDK of the selected Xcode, or else the oldest one
 # that is newer, among those with one of the iPhones that Paneport supports (C-0001 section 2).
-sdk=$(xcrun --sdk iphonesimulator --show-sdk-version)
+status=0
+run_bounded "xcrun show-sdk-version" 60 "$work/sdk.txt" - xcrun --sdk iphonesimulator --show-sdk-version || status=$?
+[ "$status" -eq 0 ] || fail "The SDK version of the selected Xcode could not be read (status $status)."
+sdk=$(cat "$work/sdk.txt")
 status=0
 run_bounded "simctl list runtimes" 60 "$work/runtimes.json" - xcrun simctl list -j runtimes || status=$?
 [ "$status" -eq 0 ] || fail "The installed simulator runtimes could not be listed (status $status)."
@@ -302,17 +339,22 @@ say "the app was installed in $((SECONDS - started)) s."
 # The file of the walk's lines in the app's data container (tests/device/PageWalk.cs). The container
 # stays the same for each launch of this install, but the simulator may make it only at the first
 # launch, so each launch looks it up until it is found. Sets container and lines, or returns 1.
-# The call has 60 s, or what the budget has left, though not less than 5 s: it never fails the run,
-# which the launch does.
+# The call has 60 s, or the first argument (the seconds that its launch has left) or what the budget
+# has left, if smaller, though not less than 5 s: it never fails the run, which the launch does. The
+# poll loop of a launch passes its own limit, so that a wedged CoreSimulator, where each call takes
+# its whole bound, cannot make the loop check that limit late.
 container=
 lines=
 find_lines() {
-    local seconds
+    local cap=${1:-}
+    local seconds=60
+    local left
     local status=0
     if [ -z "$container" ]; then
-        seconds=$(budget_left)
+        [ -z "$cap" ] || [ "$cap" -ge "$seconds" ] || seconds=$cap
+        left=$(budget_left)
+        [ "$left" -ge "$seconds" ] || seconds=$left
         [ "$seconds" -ge 5 ] || seconds=5
-        [ "$seconds" -le 60 ] || seconds=60
         bounded "simctl get_app_container" "$seconds" "$work/container.txt" /dev/null \
             xcrun simctl get_app_container "$device" "$bundle" data || status=$?
         container=
@@ -344,6 +386,7 @@ launch_once() {
     local after_opening=${3:-}
     local begun=$SECONDS
     local opened=
+    local room
     local simctl
     local last
     output="$work/output.txt"
@@ -360,7 +403,13 @@ launch_once() {
     launch_pid=$simctl
     outcome=
     while [ -z "$outcome" ]; do
-        find_lines || true
+        # The seconds that the launch has left, which cap the look for the container.
+        room=$((seconds - (SECONDS - begun)))
+        if [ -n "$opened" ] && [ $((after_opening - (SECONDS - opened))) -lt "$room" ]; then
+            room=$((after_opening - (SECONDS - opened)))
+        fi
+        [ "$room" -ge 0 ] || room=0
+        find_lines "$room" || true
         if [ -n "$after_opening" ] && [ -z "$opened" ] && grep -q '^page-walk: opening ' "$lines" 2> /dev/null; then
             opened=$SECONDS
         fi
@@ -424,11 +473,28 @@ launch_once() {
 # Launches, and once more when the launch never started the app (the walk did not start, or the app
 # ended before it started), which a slow or stuck simulator does and a page never does, so that no
 # planted page expects such an outcome. The second launch comes after the first one's terminate.
+#
+# The retry has two conditions. The budget must have at least the launch's own limit left, or else
+# the launch fails with its first outcome, and its caller prints that launch's diagnostics. And the
+# first launch's evidence is logged before the retry stamps a new launch and overwrites the output:
+# the app's output, its log and the crash reports newer than the first launch's stamp, so that a
+# retry that passes leaves the first failure readable. The retry stays for both outcomes, though
+# "the app ended before the walk started" may be a simctl launch that failed at once on a wedged
+# CoreSimulator, with no line: a real startup crash shows in that evidence even when the retry passes.
 launch() {
+    local saved_wait
     launch_once "$@"
     case "$outcome" in
         *"the walk did not start" | "the app ended before the walk started")
-            say "$(now) UTC: the launch of $1 never started the app ($outcome); launching once more."
+            if [ "$(budget_left)" -lt "$2" ]; then
+                say "$(now) UTC: the launch of $1 never started the app ($outcome); the budget has less than its limit of $2 s left, so it is not tried again."
+                return
+            fi
+            say "$(now) UTC: the launch of $1 never started the app ($outcome); its evidence follows, and it is launched once more."
+            saved_wait=$crash_wait
+            crash_wait=5
+            explain
+            crash_wait=$saved_wait
             launch_once "$@"
             ;;
     esac

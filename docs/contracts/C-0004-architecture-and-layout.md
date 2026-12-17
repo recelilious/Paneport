@@ -3,7 +3,7 @@
 | Field | Value |
 |---|---|
 | Status | Accepted |
-| Version | 1.5 |
+| Version | 1.6 |
 | Date | 2026-12-17 |
 | Owner | recelilious |
 
@@ -151,7 +151,7 @@ All paths are inside the app container.
 | `Library/Application Support/Paneport/runtime/` | Components downloaded on the device, such as Valve client packages and Wine Mono (C-0003 section 8). | No |
 | `Library/Application Support/Paneport/compat/` | The device's own compatibility layer: computed classifications and the user's overrides (C-0008 section 1). | Yes |
 | `Library/Application Support/Paneport/settings/` | App settings. | Yes |
-| `Library/Caches/Paneport/` | Shader caches, logs and crash records that iOS may purge. Also the backing file of the file-backed memory tier, which the host unlinks as soon as it creates it, so that no file remains after the process ends. | No |
+| `Library/Caches/Paneport/` | Shader caches, logs and crash records that iOS may purge. Also the backing file of the file-backed memory tier, which the host unlinks as soon as it creates it, so that no file remains after the process ends. Also the unfinished copy of a save export (below), which exists only while the export runs, or until the next export if the system ended it. | No |
 | `Documents/Import/` | Files the user brings in through the Files app, such as their own game copies or runtime installers. | User's choice |
 | `Documents/Saves/` | Exports of the Wine prefixes' user folders, one folder for each export, which the user makes from the app (below) and manages in the Files app. | User's choice |
 | Keychain | Steam refresh tokens and any other secret, stored with `kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly` and not synchronizable. | Never leaves the device |
@@ -161,9 +161,9 @@ All paths are inside the app container.
 
 **Saves.** Save files inside the prefixes are not backed up. Until cloud saves work (C-0007 section 7), the app tells the user so and offers to export a prefix's user folder to `Documents/Saves/`. recelilious decided on 2026-12-17 (plan decision D10) that this is enough until then.
 
-- The export copies the user folder of a prefix (`C:\users\<name>` inside it) into a new folder of `Documents/Saves/`, named for the prefix and the time of the export. The Files app shows the folder, so the user can copy it elsewhere. Paneport sets no exclusion mark on `Documents/Saves/`, so the user's backup settings decide whether it is backed up.
+- The export copies the user folder of a prefix (`C:\users\<name>` inside it) into a new folder of `Documents/Saves/`, named for the prefix and the time of the export. It copies into a staging folder of `Library/Caches/Paneport/` first, and renames that folder into `Documents/Saves/` in one step, only when the copy is whole. The Files app shows the folder, so the user can copy it elsewhere. Paneport sets no exclusion mark on `Documents/Saves/`, so the user's backup settings decide whether it is backed up.
 - The export only reads the prefix. It never changes or deletes a file inside a prefix, and it never follows a symbolic link out of the user folder.
-- The export replaces nothing in `Documents/Saves/` and never deletes anything there: the user manages that folder in the Files app. An export that fails or is cancelled leaves no partial folder there.
+- The export replaces nothing in `Documents/Saves/` and never deletes anything there: the user manages that folder in the Files app. An export that fails or is cancelled leaves no partial folder there. The only things that an export deletes are staging folders in `Library/Caches/Paneport/`.
 
 ## Change log
 
@@ -176,3 +176,4 @@ All paths are inside the app container.
 | 1.3 | 2026-11-26 | Accepted by recelilious, together with C-0003 1.10 and C-0011 1.5. Comes from stage M8.3, which adds the title files on which the compatibility check tests itself in `tests/compat/`. Section 3 lists the folder in the tree, which shows every folder of `tests/`, and the row of `tests/` says what it holds. Section 2 does not change: the files are test data, not a component. |
 | 1.4 | 2026-12-04 | Accepted by recelilious. Comes from stage M6.3. Section 4: `Library/Caches/Paneport/` also holds the unlinked backing file of the file-backed memory tier. |
 | 1.5 | 2026-12-17 | Accepted by recelilious. Comes from stages S7.0.2 and S7.3.5, and from recelilious's decisions of 2026-12-17 on plan decisions D10 and D11. D10: asked whether the notice and the export of a prefix's user folder are enough while saves are not backed up, recelilious answered that it is enough. Section 4: the table gains `Documents/Saves/`, where the exports go, and the open item becomes a rule. The app tells the user that saves inside the prefixes are not backed up and offers the export. The export only reads the prefix, replaces and deletes nothing in `Documents/Saves/`, and leaves no partial folder. D11, for 32-bit guests: recelilious decided that they run through FEX's WoW64 module, before the verdict of the phase 1 gate. Section 2: the open item on 32-bit guests and Box64 becomes that decision, and Box64 stays the fallback and is not a component. The open items on Direct3D 9, Direct3D 12 and extension processes stay. |
+| 1.6 | 2026-12-17 | Accepted by recelilious. Comes from the review of stage S7.0.2's pull request: the export staged its copy in hidden folders of `Documents/Saves/` and deleted the ones that a stopped export left behind, which cannot hold together with the rule that it deletes nothing there. Section 4: the export copies into a staging folder of `Library/Caches/Paneport/` and renames it into `Documents/Saves/` in one step, only when the copy is whole, so its only act in `Documents/Saves/` is that rename. The only things that it deletes are staging folders in `Library/Caches/Paneport/`, and the row of that folder names the unfinished copy of an export. |

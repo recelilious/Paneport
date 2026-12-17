@@ -47,13 +47,13 @@ Back to the [development plan](../development-plan.md).
 | S6.5.6 | In-game menu | Small | Done | [#77](https://github.com/recelilious/Paneport/pull/77) | 2026-12-05 |
 | S6.5.7 | HUD and frame-time counters | Small | Done | [#77](https://github.com/recelilious/Paneport/pull/77), [#81](https://github.com/recelilious/Paneport/pull/81) | 2026-12-05 |
 | S6.5.8 | Metrics export and summary tool | Small | Done | [#77](https://github.com/recelilious/Paneport/pull/77) | 2026-12-05 |
-| M6.6 | Performance pass for the test game | Medium | Planned | | |
+| M6.6 | Performance pass for the test game | Medium | In progress | PR_NUMBER_LINK | 2026-12-17 |
 | S6.6.1 | Case-insensitive file lookup cache | Small | Planned | | |
 | S6.6.2 | Per-title translator options | Small | Planned | | |
 | S6.6.3 | Graphics settings from the entry | Small | Planned | | |
 | S6.6.4 | Thread quality of service | Small | Planned | | |
 | S6.6.5 | Test title's compatibility entry | Small | Planned | | |
-| S6.6.6 | On-screen layout field | Small | Planned | | |
+| S6.6.6 | On-screen layout field | Small | Done | PR_NUMBER_LINK | 2026-12-17 |
 
 ## L6 A 2D game
 
@@ -819,7 +819,7 @@ Out:
 | Level | Medium |
 | Parent | L6 |
 | Depends on | M6.1, M6.2, M6.3, M6.5, M4.5 |
-| Decisions needed | D6: the L6 test title. The L6 brief above lists what the title must fit. |
+| Decisions needed | D6: the L6 test title. The L6 brief above lists what the title must fit. Only S6.6.5 and the device measurements need it; S6.6.6 and the glue check were built without it, and the fork stages wait for the approval of their fork clones, not for the title (plan edit of 2026-12-17, session log below). |
 | Size | L |
 | Branch | `perf/m6-6-test-game-performance` |
 | Design documents | Writes `docs/design/performance-l6.md` (the findings note) and `docs/design/file-lookup-cache.md`. Updates `docs/design/input.md` and `docs/design/compat-db.md` for the layout field. |
@@ -917,4 +917,24 @@ Out:
 
 **Session log.**
 
-_No sessions yet._
+- **2026-12-17 (UTC), branch `perf/m6-6-part-1`, based on `main` at `e2e65ea`: M6.6 part 1, the pieces that need neither the test game nor a fork (PR_NUMBER_LINK).**
+  - **Plan edit.** [development-plan.md](../development-plan.md) lists D6 among the dependencies of M6.6, in the stage's row and in the decision's, and D6 is open. recelilious agreed on 2026-12-17 at about 11:43 UTC to build the parts that do not need the game first. Only S6.6.5 and the device measurements need the title. S6.6.1 to S6.6.4 change the Wine, FEX or DXMT fork, and each fork clone needs recelilious's approval ([forks.md](../forks.md) section 4.2), so they wait for that and not for the title. The two rows of the plan are unchanged, and D6 still gates the stage's Done.
+  - **Done.**
+    - S6.6.6, the layout field. `touchLayout` is an optional string in `title.schema.json`, in `TitleEntry` and in the loader. The schema and the loader check its form, which is a slug's (lowercase ASCII letters and digits joined by single hyphens, at most 64 characters), so a name of another form is rejected as `InvalidValue` at `$.touchLayout` and a value that is no string as `Type`. `standard` is the only layout and the default. The merge takes the device entry's name, then the bundled entry's, then `standard`; `GameSessionConfig.TouchLayout` carries it to `GameOverlayViewModel.Layout`, and `GameOverlayView` gives that to `OnScreenGamepad.Layout`. The form is all that the loader checks because [input.md](../input.md) section 10 says that an older app reads a newer entry: a name of the right form that this build does not ship shows `standard` and writes one warning, which does not hold the name. A strict `enum` in the schema is the alternative, and it would contradict that sentence. `EveryFileInCompatTitlesLoads` holds each reviewed entry of `compat/titles/` to the list of layouts that the app ships, so the fallback cannot hide a typo there. No layout name or look beyond `standard` is added, and the app offers no choice; those are recelilious's. `input.md` section 10 and `compat-db.md` sections 2, 4, 6 and 8 describe it, and `session-flow.md` section 4 has the row.
+    - The check of the glue. M6.1's `GameInputRouter` with the capture, M6.2's audio session (started before the host's session and stopped after it), M6.3's launch memory check, `MemoryWatch` and the readings of the HUD through `SessionMonitor` are connected in `CompositionRoot.ComposeGames` and `GameAdapters.cs`, and the shader cache folder reaches the host. No gap there was small enough to fix, so no file of the iOS head changed. Two rows and one open item of `session-flow.md` that still said M6.1 and M6.2 were not connected are corrected. Four gaps are larger and are listed here for the stages that own them: `GameSessionConfig.Graphics` is built but nothing reads it and the host takes no graphics member (S6.6.3; a new member of `pp_session_config_t` would be a C-0005 change); the translator options have no carrier in the configuration (S6.6.2); `BlockedExecutables` is carried and not used (M8.1); and no code sets a thread's quality of service (S6.6.4).
+  - **Not built.** `NativeHost.GetMemoryTimeline`. The scope of this stage does not list it. The note under M6.3 says that an export of a measurement reads the governor's timeline, but the session record's memory samples come from `MemoryWatch` (the note under M6.5), `memory.md` says that the stage which exports a measurement adds it, and nothing reads the timeline today. It would touch `IRuntimeHost`, `INativeHost`, `NativeRuntimeHost`, three fakes and the iOS `InteropNativeHost`, which only CI compiles, for no reader. It stays for the stage that exports the timeline.
+  - **Fork asks.** What each of S6.6.1 to S6.6.4 would need from the forks, read from the forks' `paneport/integration` sources with `gh api`, in memory. Nothing was cloned, built or run, so each item is a reading and not a result. Only S6.6.1 must change a fork; the others may need none.
+    - S6.6.1: the Wine fork, branch `paneport/S6.6.1`, `dlls/ntdll/unix/file.c` (`find_file_in_dir` and `lookup_unix_name`) and perhaps one new source file, 250 to 500 lines by estimate. It needs a depth-1 clone of the Wine fork, a download that recelilious approves first. Invalidation is the hard part, because the server makes the creates, renames and deletes that change a directory. How the harness makes a case-sensitive volume is open. The Win32 check, the benchmark, the case and `file-lookup-cache.md` need no clone.
+    - S6.6.2: no fork part. FEX reads `FEX_<OPTION>` variables from the process environment, and the session's environment block carries them to it: the cases `seh_multiblock_off` and `pool_evict` already set `FEX_MULTIBLOCK` and `FEX_MAXCODEBUFFERSIZE` that way. The stage is the schema's `translator` allow-list, `CompatLists.TranslatorKeys`, `GameSessionConfig.Create` and one `checksum` case per option set, 100 to 200 lines. Wine's `get_core_id_regs_arm64` is a stub on Apple hosts, so FEX on the phone probably sees no LRCPC or LSE, which the research's TSO advice assumes. That is for a device run to settle.
+    - S6.6.3: no change in DXMT. The cap is `DXMT_CONFIG=d3d11.preferredMaxFrameRate=<N>` in the session's environment. The render scale is probably `ContentScaleFactor` times `renderScale` as the scale that `GameDisplay` already passes, 40 to 80 lines here. The fallback is a size ratio in `dlls/wineios.drv/display.c` of the Wine fork (branch `paneport/S6.6.3`, 30 to 80 lines, with the clone).
+    - S6.6.4: the host can set the class itself, because `mark_thread` runs on each guest thread and the host starts its other threads. That is 100 to 200 lines in `src/native/host/` and a CTest, which only CI builds, since the host is for Apple systems only. A call in the Wine fork is optional (branch `paneport/S6.6.4`, 0 to 30 lines).
+    - So S6.6.2, the app side of S6.6.3 and the host side of S6.6.4 could follow as a second part with no clone and no title, if recelilious agrees.
+  - **Verification.** On Windows: the Core and UI test projects build with no warning, and all of their tests pass, 2,960 and 351, apart from the two that skip where the test cannot create links. `tools/CheckCompat.cs` passes its self-test, whose new case has the schema refuse a layout name of another form, and passes on `compat/titles/`. `dotnet format` of the four projects and of `tools`, and the personal-data scan, pass. The rest of `eng/ci.slnf` (the Desktop, Interop and Steam projects and the trim test) is not restored on this workstation, so the `dotnet` job runs it; the `ios` job, the REUSE check and the link check run only in CI. Not yet verified on device.
+  - **The tests cannot yet tell the hand-off from the default.** With `standard` the only layout, every name finds the same layout, so no test can show that the entry's layout reached the gamepad rather than the default. The headless tests expect `PadLayout.Find(name)`, so they hold as they are once a second layout exists, which is recelilious's call.
+  - **Statuses.** S6.6.6 is Done with this merge, and M6.6 is In progress. S6.6.1 to S6.6.5 stay Planned.
+  - **Left.**
+    - S6.6.1, with its fork clone, once recelilious approves the clone.
+    - S6.6.2, S6.6.3 and S6.6.4 without a fork first, and a fork part only where the readings above turn out wrong.
+    - S6.6.5 and every measurement on the device, which need D6.
+    - The larger gaps of the glue check, and `GetMemoryTimeline` (above).
+    - C-0008 section 2 still ends on the sentence that a controller or touch layout field is added together with the design document for on-screen controls. This part did that, and recelilious may tidy the sentence in a contract change; it is left as it is here.

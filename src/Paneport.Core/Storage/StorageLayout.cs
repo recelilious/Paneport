@@ -66,9 +66,16 @@ public static class StorageLayout
         BackupPolicy.UserChoice,
         ExcludedBySystem: false);
 
+    /// <summary>Gets the folder of the exports of the prefixes' user folders (C-0004 section 4).</summary>
+    public static StorageFolder Saves { get; } = new(
+        "Documents/Saves",
+        "Exports of the Wine prefixes' user folders",
+        BackupPolicy.UserChoice,
+        ExcludedBySystem: false);
+
     /// <summary>Gets every folder, in the order of C-0004 section 4.</summary>
     public static IReadOnlyList<StorageFolder> Folders { get; } =
-        [Prefixes, Library, Downloads, Runtime, Compat, Settings, Caches, Import];
+        [Prefixes, Library, Downloads, Runtime, Compat, Settings, Caches, Import, Saves];
 
     /// <summary>Gets the full path of a folder inside a container.</summary>
     /// <param name="containerRoot">The app container's root folder.</param>

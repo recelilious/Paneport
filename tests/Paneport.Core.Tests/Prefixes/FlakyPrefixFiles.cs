@@ -19,6 +19,8 @@ internal sealed class FlakyPrefixFiles(int? failAfterCopies = null, int? failAft
 
     public IReadOnlyList<PrefixEntry> List(string root) => _inner.List(root);
 
+    public IReadOnlyList<string> ListFolders(string path) => _inner.ListFolders(path);
+
     public void CreateDirectory(string path) => _inner.CreateDirectory(path);
 
     public void CopyFile(string sourcePath, string destinationPath)

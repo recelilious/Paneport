@@ -12,7 +12,7 @@ Back to the [development plan](../development-plan.md).
 |---|---|---|---|---|---|
 | L7 | Steam library and downloads | Large | Planned | | |
 | S7.0.1 | Desktop download check | Small | Planned | | |
-| S7.0.2 | Save backup notice and export | Small | Planned | | |
+| S7.0.2 | Save backup notice and export | Small | Done | `feat/s7-0-2-save-export` | 2026-12-17 |
 | S7.0.3 | Compatibility entries for the test titles | Small | Planned | | |
 | S7.0.4 | 32-bit Direct3D 11 path | Small | Planned | | |
 | M7.1 | Sign-in, library and downloads | Medium | In progress | `feat/m7-1-library-and-downloads`, `feat/m7-1-pages` | 2026-12-13 |
@@ -35,7 +35,7 @@ Back to the [development plan](../development-plan.md).
 | S7.3.2 | WoW64 module build | Small | Planned | | |
 | S7.3.3 | 32-bit address window | Small | Planned | | |
 | S7.3.4 | Fixed-base mapping | Small | Planned | | |
-| S7.3.5 | C-0004 change proposal for D11 | Small | Planned | | |
+| S7.3.5 | C-0004 change proposal for D11 | Small | Done | [#128](https://github.com/recelilious/Paneport/pull/128) | 2026-12-17 |
 | S7.3.6 | 32-bit pieces in the template prefix and the app bundle | Small | Planned | | |
 
 ## L7 Steam library and downloads
@@ -59,7 +59,7 @@ Back to the [development plan](../development-plan.md).
 - A downloads page with progress, pause, resume and cancel. While Paneport is in the background, iOS shows the download's progress in a Live Activity.
 - The DRM-free game, installed through Paneport, running full screen.
 - The fixed-base or 32-bit game reaching its main menu.
-- A notice that saves inside the prefix are not backed up, with the export that D10 settles (C-0004 section 4).
+- A notice that saves inside the prefix are not backed up, with the export that D10 settles (C-0004 section 4). Settings has a Game saves section with both ([save-export.md](../save-export.md)).
 
 **Acceptance steps.**
 
@@ -88,7 +88,7 @@ Steps:
 11. Start the 10-minute measurement from the in-game menu (M6.5) and play until it ends. Expected: no crash and no memory kill. Note the median and 1% low frame rates, the peak footprint, the thermal state over time, the memory limit and whether Game Mode was active (C-0011 section 1). C-0012 sets no frame-rate threshold for this gate.
 12. Quit the game and relaunch Paneport as it asks (D9). Expected: title A still shows as installed.
 13. Install or import title B, check its details, and start it, enabling JIT as in step 10. Expected: its details show the Direct path. It reaches its main menu or first interactive screen and stays responsive for at least two minutes. The session log, in the in-app console or the diagnostics export, shows the main image at its preferred base for a fixed-base title, or a 32-bit guest window set up for a 32-bit title. Note which case you tested. Then quit the game and relaunch Paneport as it asks.
-14. Open the notice about saves and run the export that D10 settled. Expected: the notice says saves in the prefix are not backed up, and the exported folder appears in the Files app under Paneport's folder on the iPhone.
+14. Open Settings and read the Game saves section, then tap Export saves. Expected: the notice says that the saves are not backed up, and a progress bar runs and ends in a line with the number of folders and files and where to look. The Files app shows, in Paneport's Saves folder on the iPhone, a folder for each prefix that has a user folder, named for the prefix and the UTC time, such as `shared-20261217T083000Z`. It holds the prefix's user folders (`Desktop`, `Documents`, `AppData` and the like), among them a save file of title A where the game wrote one. Tap Export saves again. Expected: a second folder, with a later time or a `-2` in its name, and the first is unchanged. Details: [save-export.md](../save-export.md).
 15. Optional, if you own a small title that uses the Steam API: install it and open its details. Expected: it says it needs the Dock path, which is not available yet, and it offers no Launch button.
 16. Optional: sign out, then sign in again once with a Steam Guard code and once with the QR code scanned by the Steam app on another device. Expected: both work.
 17. Optional, if one of the titles gets an update during the stage: open it. Expected: the update shows as pending, and the title starts only after the update finishes (C-0007 section 4).
@@ -125,7 +125,7 @@ The gate passes when the steps in the table meet their expected results. The oth
 The L7 session starts when M7.1, M7.2 and M7.3 are Done and D6 and D10 are recorded. Besides the files the kickoff prompt names, it reads C-0004 section 4, C-0007 sections 3 to 5, C-0008 sections 1, 4 and 5, and C-0012 sections 3 and 4. Then it:
 
 1. Wires the stages together in both app heads. Sign-in and the library (M7.1) feed classification and the launch decision (M7.2), and Direct titles start through the session flow of M6.5 with the 32-bit and fixed-base support of M7.3. It checks the flow on Paneport.Desktop with fake services up to the launch request, which the fake host receives but cannot run.
-2. Does S7.0.3 with recelilious, S7.0.2 as D10 decides, and S7.0.4 if D6 picks a 32-bit Direct3D title.
+2. Does S7.0.3 with recelilious, and S7.0.4 if D6 picks a 32-bit Direct3D title. S7.0.2 is built already (session log of 2026-12-17); this session checks that its Settings section is in the app that step 3 inspects.
 3. Confirms that the app from the `ios` job carries the 32-bit pieces of M7.3, the entries of S7.0.3 in its `compat/` snapshot, and the entry `io.github.recelilious.paneport.*` for the download task in its Info.plist.
 4. Runs the `dotnet`, `native`, `ios` and `checks` jobs (C-0011 section 3), writes the evidence record template and the acceptance checklist, and opens the pull request with device behavior marked "not yet verified on device" (C-0012 section 1 item 9).
 5. Hands S7.0.1 and the acceptance steps to recelilious. Small fixes found on the device go on this branch. Larger problems become new stages (plan section 2.3) once recelilious agrees.
@@ -136,7 +136,7 @@ The L7 session starts when M7.1, M7.2 and M7.3 are Done and D6 and D10 are recor
 | ID | Module | Location | Independent check |
 |---|---|---|---|
 | S7.0.1 | Desktop download check | `src/Paneport.Desktop` on recelilious's Windows workstation; downloads go to a folder outside the repository, so no game file can be committed (C-0002 section 6) | recelilious signs in (Claude never handles the account name, the password or the codes), downloads a small owned title, closes the app halfway and finishes the download after reopening it. Pass: the app reports the install as complete and verified, the resumed download does not start from zero, the app manifest appears only at the end, and after a restart the app asks for sign-in again because no token was written to disk (C-0007 section 3). The desktop head does not classify the real files, because C-0007 section 5 checks real game files only on the device. The result goes into the evidence record without account data or paths. |
-| S7.0.2 | Save backup notice and export | `src/Paneport.Core`, `src/Paneport.UI`, `src/Paneport.iOS` | Applies D10 to the open item of C-0004 section 4. A Core test exports a synthetic prefix user folder into a temporary folder that stands in for `Documents/` and compares the copy file by file. A headless UI test shows the notice. If an earlier stage already built the notice and the export, this stage only checks them against D10. Work beyond the notice and the export becomes a new stage. |
+| S7.0.2 | Save backup notice and export | `src/Paneport.Core`, `src/Paneport.UI`, `src/Paneport.iOS` | Applies D10 to the open item of C-0004 section 4. A Core test exports a synthetic prefix user folder into a temporary folder that stands in for `Documents/` and compares the copy file by file. A headless UI test shows the notice. If an earlier stage already built the notice and the export, this stage only checks them against D10. Work beyond the notice and the export becomes a new stage. Built on 2026-12-17, after D10 and before the L7 session ([save-export.md](../save-export.md), session log below). |
 | S7.0.3 | Compatibility entries for the test titles | `compat/titles/` | Entries for both D6 titles (`steam-<appid>.json`, or `local-<slug>.json` for an imported copy) validate against `compat/schema/title.schema.json` with M6.4's loader, and each file name matches its `id`. `executable`, `architecture` and `ceg` come from recelilious's own checks and nothing else (C-0008 section 5). Whether the schema lets an entry set `ceg` while the other `drm` values come from the device classification is to be confirmed against M6.4's schema; if it does not, the other values come from the classification the device showed (C-0007 section 5). The `checks` job passes. |
 | S7.0.4 | 32-bit Direct3D 11 path | `external/Paneport-dxmt` on `paneport/L7`, `tests/win32/`, `tests/runtime/` | Runs only if D6 picks a 32-bit Direct3D title. The i686 build of the Direct3D 11 triangle passes the same pixel check on the macOS harness as the x86-64 build (M5.2), with DXMT's 32-bit PE modules in `wine/i386-windows/` (C-0009 section 4). Whether DXMT builds for i386 is to be confirmed in this stage. If the work outgrows part of a session, it becomes a new stage and D6 picks a fixed-base title instead. If D6 picks a fixed-base title, this stage is Dropped with that reason. |
 
@@ -155,7 +155,21 @@ The L7 session starts when M7.1, M7.2 and M7.3 are Done and D6 and D10 are recor
 
 **Session log.**
 
-_No sessions yet._
+- **2026-12-17 (UTC), branch `feat/s7-0-2-save-export`, based on `main`: S7.0.2, the save backup notice and export.**
+  - **Plan edit.** This brief did S7.0.2 in the integration session, after D10. recelilious answered D10 on 2026-12-17: until cloud saves work, the notice and an export to `Documents/` are enough. The stage needs nothing of M7.1 to M7.3, so it was built ahead, on its own, as S6.0.1 was for L6, and step 2 of the integration session now only checks it. The coordinating session proposed the edit on the same day. The rule went in first, in its own pull request ([#128](https://github.com/recelilious/Paneport/pull/128)): C-0004 1.5, which also records D11 for 32-bit guests (S7.3.5, see the session log of M7.3), and the folder `Documents/Saves/` in `StorageLayout`. The review of this stage's pull request then moved the staging out of `Documents/Saves/`, which C-0004 1.6 records, in a `contract` commit of its own ([#131](https://github.com/recelilious/Paneport/pull/131)).
+  - **Done.** Settings has a Game saves section. It says that the saves in the prefixes are not backed up, and, where the head has an exporter, it offers Export saves, with a progress bar, Cancel and a line that says what was made and where to look. `SaveExporter` (`src/Paneport.Core/Saves/`) copies the user folder of each prefix (`drive_c/users/paneport`) into a new folder of `Documents/Saves/`, named for the prefix and the UTC time. It copies into a staging folder of `Library/Caches/Paneport/save-export/`, new for each run, and renames each copy into the Saves folder when every copy is whole, so that a failed or cancelled export adds nothing there. It leaves symbolic links out without following them, refuses before it writes when the free space is short, never changes a prefix, and deletes nothing in `Documents/Saves/`: the only things that it deletes are staging folders of the caches folder. Its messages and its log hold counts and exception types, no path. For it, `PrefixEntry` holds a file's size and `IPrefixFiles` lists the folders of a folder. The iOS head makes the exporter in its composition root. Info.plist needed no change: `UIFileSharingEnabled` and `LSSupportsOpeningDocumentsInPlace` are there already, and the storage bootstrap makes `Documents/Saves/` at launch, so the Files app shows it from the start. [save-export.md](../save-export.md) has the rules and the tests that check them.
+  - **Open choices.** Where the notice shows (Settings, between JIT and About), its words and the button's are built as the stage recommends, and recelilious has not chosen yet. A different choice changes `SavesSection` and `SettingsPage.axaml` only.
+  - **Verification.** Locally:
+    - 36 new Core tests and 4 new headless UI tests: the export over a temporary folder for `Documents/` and the staging folder, compared with the user folder file by file; nothing changing inside a prefix; a cancel, a failed copy and a failed rename leaving nothing behind; the space check to the byte; the staging (a new folder for each run, the leftovers swept before the space is checked, nothing in the Saves folder deleted, whatever its name); links; and the section's words, states and cancel, also for a failure of any type. Deliberate faults made tests fail, one at a time, and were taken out again: two in the first round (the cleanup of the staging folders and the handling of links, which made four tests fail) and nine in the review round (the old deletion of `.staging-` names in the Saves folder, the sweep after the space check, a staging folder that is reused, a clean-up that catches only the file system's exceptions, a wrap of only the file system's exceptions, a failed run and a finished run that keep their staging folder, a section without its last catch, and one staging name for every run), each of which made at least one test fail;
+    - the whole test run of `eng/ci.slnf` in Release, 3,621 tests, none failed and 2 skipped, as on `main`. One earlier run of the UI project failed `SteamTitleLaunchPageTests.ATitleThatIsNotClassifiedShowsCheckAgainAndTappingItAsksTheClassifier` four times in a row, right after a build. The test of M7.2 passes on the base commit and on a copy of this branch in another folder, and on every later run here. It asserts right after `Flush()`, while the page still reads the compatibility entries from files, so it depended on timing. [#127](https://github.com/recelilious/Paneport/pull/127) made it wait for the page's reload, and this branch has that fix with the merge of `main`;
+    - the format check of `eng/ci.slnf`, the personal-data scan and the check for non-ASCII text.
+
+    `Paneport.iOS` cannot be built on Windows, so the `ios` job of CI is the first to compile `CompositionRoot.cs`. gitleaks was not run locally.
+  - **Review round.** The review of the pull request found that each export deleted every folder of `Documents/Saves/` whose name started with `.staging-`, whoever had made it, which C-0004's rule that an export deletes nothing there does not allow. The fix is in new commits of the stage branch and in a `contract` commit of its own ([#131](https://github.com/recelilious/Paneport/pull/131)): C-0004 1.6 puts the staging in `Library/Caches/Paneport/`. The export copies there, into a new folder for each run, and renames each finished copy into `Documents/Saves/`; it sweeps the leftovers of earlier runs from the staging folder, and from nowhere else, before it checks the space; and it deletes nothing in `Documents/Saves/`. The round also made `ExportAsync` wrap a failure of any type in `SaveExportException` and `SavesSection` catch whatever its exporter throws, and brought `app-shell.md` (the Game saves section), `ios-app-head.md` (the Files app shows `Import` and `Saves`) and `save-export.md` (the staging, the times that a copy does not keep, and a prefix that is in use) into line.
+  - **Left.**
+    - Acceptance step 14 on the phone: the Files app shows the export, and how long it takes with real saves.
+    - recelilious's choices of place, words and button, and whether one button for all prefixes will do.
+    - What is not built: restoring an export, an export of one game, `Public` and `ProgramData`, a button that opens the Files app, and cloud saves (save-export.md section 8).
 
 ## M7.1 Sign-in, library and downloads
 
@@ -419,8 +433,8 @@ All of it runs without the iPhone. Real titles are classified only on the device
 | Parent | L7 |
 | Depends on | M4.4; D11 |
 | Size | L |
-| Branch | `feat/m7-3-wow64-and-fixed-base`; fork changes on `paneport/M7.3` in `Paneport-FEX` and `Paneport-wine`; S7.3.5 on `contract/c-0004-32-bit-guests` |
-| Decisions needed | D11 for 32-bit guests: FEX's WoW64 module or Box64, recorded through a change to C-0004 (plan section 8). |
+| Branch | `feat/m7-3-wow64-and-fixed-base`; fork changes on `paneport/M7.3` in `Paneport-FEX` and `Paneport-wine`; S7.3.5, built ahead with S7.0.2, in [#128](https://github.com/recelilious/Paneport/pull/128) |
+| Decisions needed | D11 for 32-bit guests: decided on 2026-12-17, FEX's WoW64 module, and recorded in C-0004 1.5 (S7.3.5). The Direct3D 9 and Direct3D 12 parts of D11 wait until after L6 (plan section 8). |
 | Design documents | `docs/design/wow64.md` (new); M4.3's design document where it plans the address space |
 
 **Goal.** 32-bit x86 programs and fixed-base x86-64 programs load and run in the single-process runtime, first on the macOS harness and then on iOS. Each 32-bit process gets its own 4 GB-aligned host window, and a fixed-base program is mapped at its preferred base when that range is free.
@@ -429,7 +443,7 @@ All of it runs without the iPhone. Real titles are classified only on the device
 
 In:
 
-- S7.3.5 first: the C-0004 change that records D11. The research favors FEX's WoW64 module. Box64 has no Darwin port (`x86_to_arm_translation.md` KQ2 and KQ5), the FEX fork already owns the WoW64 module (C-0004 section 2), and the iOS precedents run 32-bit guests in FEX with a guest window (`process_and_memory_model.md` Q4). Box64 stays the fallback that C-0001 section 4 names. C-0004 section 2 says this choice is made after the phase 1 gate. If L5 has no verdict yet when this stage starts, the session asks recelilious whether to wait or to record the choice now through the same change. S7.3.1 and S7.3.4 do not depend on the choice and can start meanwhile.
+- S7.3.5, built ahead on 2026-12-17 (session log below): the C-0004 change that records D11 for 32-bit guests. recelilious decided that they run through FEX's WoW64 module, before the phase 1 gate's verdict that C-0004 section 2 had waited for, and C-0004 1.5 records it together with D10. The research favored the module. Box64 has no Darwin port (`x86_to_arm_translation.md` KQ2 and KQ5), the FEX fork already owns the WoW64 module (C-0004 section 2), and the iOS precedents run 32-bit guests in FEX with a guest window (`process_and_memory_model.md` Q4). Box64 stays the fallback that C-0001 section 4 names. S7.3.1 and S7.3.4 do not depend on the choice.
 - The WoW64 module (S7.3.2): FEX built for the `aarch64-w64-mingw32` target, which emulates x86 (`wine_on_ios.md` KQ2), for the macOS harness and for iOS, with the same host hooks as the ARM64EC module. It allocates executable memory only from the JIT pool (C-0006 section 3 item 7) and registers its fault handler through the bridge, never with `sigaction` or `signal` (C-0005 sections 3 and 4).
 - Wine's i386 PE side, built as C-0009 section 3 stage 2 lists and shipped in `wine/i386-windows/` (C-0009 section 4).
 - The 32-bit address window (S7.3.3): one 4 GB-aligned host range per 32-bit pseudo-process, with guest address `a` at host address `B + a`. The research describes FEX's 32-bit mode pinning one register to `B`, and Wine's WoW64 thunks adding or removing `B` (`process_and_memory_model.md` Q4). The window is registered as a guest reservation through the bridge, so faults inside it take the guest path (C-0005 sections 3 and 4). Nothing inside it is mapped executable. When the address map has no room for a window, the session stops with a clear message.
@@ -446,7 +460,7 @@ Out:
 - Graphics for 32-bit games (S7.0.4 in L7).
 - Relocating images that cannot get their preferred base. The research rates rebuilt relocations as high-risk.
 - 16-bit programs, and Wine Mono for 32-bit .NET games (plan section 10).
-- Box64, unless D11 picks it. If it does, the session stops after S7.3.5 and proposes a revised brief, because S7.3.2, S7.3.3 and S7.3.6 change completely.
+- Box64. D11 picked FEX's WoW64 module on 2026-12-17, and Box64 stays the fallback (see the risks below).
 
 **Read first.**
 
@@ -464,7 +478,7 @@ Out:
 - `tests/runtime/`: harness cases for them.
 - The template prefix build (plan section 7.4) and M4.4's bundle check, both extended by S7.3.6.
 - `docs/design/wow64.md`.
-- Outside the stage branch: the C-0004 change on `contract/c-0004-32-bit-guests` (plan section 3.3).
+- Outside the stage branch: the C-0004 change (S7.3.5), built ahead with D10's in [#128](https://github.com/recelilious/Paneport/pull/128) (plan section 3.3).
 
 **Small stages.**
 
@@ -474,7 +488,7 @@ Out:
 | S7.3.2 | WoW64 module build | `external/Paneport-FEX`, `eng/` | The module builds for the macOS harness and for iOS. Its exports match what Wine's WoW64 layer loads, to be confirmed in this stage from Wine's source. A harness case shows that executable memory outside the JIT pool is refused. |
 | S7.3.3 | 32-bit address window | `external/Paneport-wine`, `external/Paneport-FEX`, `src/native/host/` | Harness cases: an i686 program writes and reads memory across its address range; the i686 structured exception handling program catches an access violation it causes in its own memory, which shows the fault reached the guest path; with no room for a window, the session stops with a clear message. How the harness limits the address map is to be confirmed in this stage. |
 | S7.3.4 | Fixed-base mapping | `external/Paneport-wine`, `src/native/host/` | Harness cases: the fixed-base program reports that it loaded at its preferred base, and with that range taken on purpose the load fails with a clear message and no crash. |
-| S7.3.5 | C-0004 change proposal for D11 | `docs/contracts/C-0004-architecture-and-layout.md` on `contract/c-0004-32-bit-guests` | Review checklist: the 32-bit open item of section 2 is replaced by the decision, the change log has a new row, the change is one commit of type `contract`, and it is pushed only after recelilious has reviewed it (C-0012 section 2). |
+| S7.3.5 | C-0004 change proposal for D11 | `docs/contracts/C-0004-architecture-and-layout.md` in [#128](https://github.com/recelilious/Paneport/pull/128) | Review checklist: the 32-bit open item of section 2 is replaced by the decision, the change log has a new row, the change is one commit of type `contract`, and it is pushed only after recelilious has reviewed it (C-0012 section 2). Built on 2026-12-17, ahead of this module and with S7.0.2: one `contract` commit carries D10 and D11, and row 1.5 of the change log covers both. |
 | S7.3.6 | 32-bit pieces in the template prefix and the app bundle | the template prefix build (plan section 7.4), `eng/`, M4.4's bundle check | The template prefix names the WoW64 module as the x86 emulator, which Wine reads from `HKLM\Software\Microsoft\Wow64\x86` (`wine_on_ios.md` KQ2), and holds the 32-bit files programs need (to be confirmed in this stage). The app from the `ios` job has `wine/i386-windows/` with Wine's i386 modules and the WoW64 module (C-0009 section 4). |
 
 **Verification.**
@@ -519,4 +533,10 @@ Scripts this stage creates: the i686 build steps and the new programs in `tests/
 
 **Session log.**
 
-_No sessions yet._
+- **2026-12-17 (UTC), branch `contract/c-0004-d10-d11`, based on `main`: S7.3.5, the C-0004 change that records D11 for 32-bit guests ([#128](https://github.com/recelilious/Paneport/pull/128)).**
+  - **Plan edit.** This brief builds S7.3.5 first, in the M7.3 session, and has that session ask recelilious whether to record the choice before L5's verdict. recelilious answered D11's 32-bit part first, on 2026-12-17: "adopt FEX WoW64". The change was built ahead, in the one `contract` commit of S7.0.2's change, so that recelilious reviews a single contract change. The coordinating session proposed the edit on the same day. M7.3 stays Planned: only this change was built.
+  - **Done.** C-0004 1.5, section 2: the open item on 32-bit guests and Box64 became a paragraph. 32-bit (i686) guests run through FEX-Emu's WoW64 module, which the FEX fork already carries. Box64 stays the fallback translator that C-0001 section 4 names, and it is not a component. recelilious decided this on 2026-12-17 (D11), before the phase 1 gate's verdict. The open items on Direct3D 9, Direct3D 12 and extension processes stay. Row 1.5 of the change log covers D10 and D11, and the README's index row has the same version and date. A code commit, `StorageLayout.Saves`, sits on top of the contract commit on the branch, because the parity test of section 4 (`StorageBootstrapTests`) fails without it.
+  - **Left.**
+    - recelilious's review of the contract change. Nothing of it is pushed before that (C-0012 section 2).
+    - The Direct3D 9 and Direct3D 12 parts of D11, after L6 (plan section 8).
+    - The rest of M7.3: S7.3.1 to S7.3.4 and S7.3.6.

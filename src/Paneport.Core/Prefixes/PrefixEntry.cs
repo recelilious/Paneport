@@ -20,4 +20,5 @@ public enum PrefixEntryKind
 /// <param name="Path">The path relative to the tree's root, with forward slashes.</param>
 /// <param name="Kind">What the entry is.</param>
 /// <param name="LinkTarget">For a symbolic link, where it points; otherwise null.</param>
-public sealed record PrefixEntry(string Path, PrefixEntryKind Kind, string? LinkTarget = null);
+/// <param name="Length">For a file, its size in bytes; otherwise 0.</param>
+public sealed record PrefixEntry(string Path, PrefixEntryKind Kind, string? LinkTarget = null, long Length = 0);

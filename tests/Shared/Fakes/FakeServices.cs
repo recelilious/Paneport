@@ -7,6 +7,7 @@ using Paneport.Core.Compat;
 using Paneport.Core.Diagnostics;
 using Paneport.Core.Jit;
 using Paneport.Core.Library;
+using Paneport.Core.Saves;
 using Paneport.Core.Sessions;
 using Paneport.Core.Storage;
 using Paneport.Core.ViewModels;
@@ -92,6 +93,9 @@ internal sealed class FakeServices
 
     public IReadOnlyList<FolderState> Folders { get; set; } = [];
 
+    // The exporter of the Game saves section; none by default, as in a head without prefixes.
+    public ISaveExporter? SaveExporter { get; set; }
+
     // What imports and runs games, for the tests of those pages; none by default.
     public GameServices? Games { get; set; }
 
@@ -103,7 +107,7 @@ internal sealed class FakeServices
 
     // The Settings page over these fakes, with the navigator that opens the JIT setup page.
     public SettingsViewModel ToSettingsViewModel(INavigator navigator) =>
-        new(Settings, Steam, Jit, ToDiagnosticsSources(), navigator, Log, ToSteamLibraryServices(), About);
+        new(Settings, Steam, Jit, ToDiagnosticsSources(), navigator, Log, ToSteamLibraryServices(), About, SaveExporter);
 
     public SteamLibraryServices? ToSteamLibraryServices() =>
         UseSteamLibrary
@@ -115,5 +119,5 @@ internal sealed class FakeServices
             : null;
 
     public AppServices ToAppServices() =>
-        new(Host, ImportedTitles ?? Library, Steam, Settings, Tokens, Log, ToDiagnosticsSources(), Jit) { Games = Games, SteamLibrary = ToSteamLibraryServices(), About = About };
+        new(Host, ImportedTitles ?? Library, Steam, Settings, Tokens, Log, ToDiagnosticsSources(), Jit) { Games = Games, SteamLibrary = ToSteamLibraryServices(), About = About, SaveExporter = SaveExporter };
 }

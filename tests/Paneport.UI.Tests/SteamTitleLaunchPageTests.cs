@@ -3,6 +3,7 @@
 
 using Avalonia.Controls;
 using Avalonia.Headless.XUnit;
+using CommunityToolkit.Mvvm.Input;
 using Paneport.Core.Launch;
 using Paneport.Core.Library;
 using Paneport.Core.Sessions;
@@ -42,9 +43,25 @@ public sealed class SteamTitleLaunchPageTests : IDisposable
         SteamPageKit.SignIn(fakes);
         fakes.SteamLibrary.Publish(SteamSamples.State([title]));
         var harness = SteamPageKit.Show(fakes);
-        await SteamPageKit.PushAsync(harness, new SteamTitleDetailsViewModel(Id, title.Name, fakes.ToSteamLibraryServices()!, fakes.Log));
+        var viewModel = new SteamTitleDetailsViewModel(Id, title.Name, fakes.ToSteamLibraryServices()!, fakes.Log);
+
+        // The shell's PushAsync ends when the page's own load has ended, and that load reads the
+        // title's entries through real file IO, so the page shows its decision once this returns. The
+        // check below turns a shell that stopped waiting into a failure here, not into a flaky one later.
+        await SteamPageKit.PushAsync(harness, viewModel);
+        Assert.False(viewModel.IsLoading, "The page should have loaded before a test looks at it.");
         return (harness, harness.Page<SteamTitleDetailsPage>());
     }
+
+    private static SteamTitleDetailsViewModel ViewModelOf(SteamTitleDetailsPage page) =>
+        (SteamTitleDetailsViewModel)page.DataContext!;
+
+    // The task of the command that a tap started. It ends when the command's work has ended and the
+    // page has shown the outcome, which one Flush does not wait for where the work goes through real
+    // file IO. A tap that started no command fails here, instead of an assertion on a page that
+    // never changed.
+    private static Task EndOfAsync(IAsyncRelayCommand command) =>
+        command.ExecutionTask ?? throw new InvalidOperationException("The tap did not start the command.");
 
     private static string[] LaunchButtons(SteamTitleDetailsPage page) =>
         [.. SteamPageKit.Named<WrapPanel>(page, "LaunchActions").GetVisualDescendantsOf<Button>()
@@ -91,6 +108,10 @@ public sealed class SteamTitleLaunchPageTests : IDisposable
         Assert.True(SteamPageKit.Button(page, "Play").Bounds.Height >= 44);
 
         SteamPageKit.Tap(harness, SteamPageKit.Button(page, "Play"));
+
+        // The tap started the launch flow, which reads the title's entries again through real file IO
+        // before it refuses, so the test waits for the command that the tap ran.
+        await EndOfAsync(ViewModelOf(page).LaunchCommand);
         harness.Flush();
 
         // The launch flow of this fixture has no Steam launch source, so it refuses, and the page says so.
@@ -120,7 +141,7 @@ public sealed class SteamTitleLaunchPageTests : IDisposable
 
         // Entered only says that the classifier was asked. The check then reads the entries again
         // through real file IO, which one Flush does not wait for, so the test waits for the check.
-        await ((SteamTitleDetailsViewModel)page.DataContext!).CheckAgainCommand.ExecutionTask!;
+        await EndOfAsync(ViewModelOf(page).CheckAgainCommand);
         harness.Flush();
 
         Assert.Equal([Id], classification.Calls);

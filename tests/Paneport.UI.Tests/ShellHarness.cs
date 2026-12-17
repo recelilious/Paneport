@@ -50,6 +50,23 @@ internal sealed class ShellHarness : IDisposable
         where T : Control =>
         View.GetVisualDescendants().OfType<T>().Single();
 
+    // Waits for the load of the page that the shell opened on, which the opening of the window
+    // started, and lays the window out again. Show returns before that load ends where the page reads
+    // through real file IO, and a test that looks at what the load gives waits here first.
+    public async Task StartedAsync()
+    {
+        await (Shell.StartCommand.ExecutionTask ?? throw new InvalidOperationException("The shell has not started."));
+        Settle();
+    }
+
+    // Waits for the load of the page that the latest choice of a section opened, and lays the window
+    // out again, as StartedAsync does for the first page.
+    public async Task SectionOpenedAsync()
+    {
+        await (Shell.OpenSectionCommand.ExecutionTask ?? throw new InvalidOperationException("No section was opened."));
+        Settle();
+    }
+
     // The text of every visible text block below a control, in visual order.
     public static IReadOnlyList<string> TextsIn(Visual root) =>
         root.GetVisualDescendants()

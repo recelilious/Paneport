@@ -116,6 +116,7 @@ internal sealed class DeviceGameScreen : IGameScreen
     private readonly GameDisplay _display;
     private readonly Func<GameOverlayViewModel> _overlay;
     private readonly DeviceGameInput _input;
+    private GameGraphics _graphics = GameGraphics.Default;
     private RootViewController? _shownOn;
     private GameOverlayViewModel? _viewModel;
     private GameOverlayView? _overlayView;
@@ -128,10 +129,13 @@ internal sealed class DeviceGameScreen : IGameScreen
         _input = input;
     }
 
+    public double RefreshRate => GameDisplay.RefreshRateOf(_root());
+
     // The touch mode comes from the settings file, which is read before anything on screen changes. A
     // failure after that undoes what was done, so that Hide has nothing left to reverse.
-    public async Task ShowAsync()
+    public async Task ShowAsync(GameGraphics graphics)
     {
+        _graphics = graphics;
         var mode = await _input.LoadModeAsync();
         try
         {
@@ -149,7 +153,7 @@ internal sealed class DeviceGameScreen : IGameScreen
         var root = _root() ?? throw new InvalidOperationException("There is no screen to show the game on.");
         _viewModel = _overlay();
         var overlayView = new GameOverlayView { DataContext = _viewModel, SafeArea = root.SafeAreaInsets };
-        _display.Show(overlayView);
+        _display.Show(overlayView, _graphics);
         _overlayView = overlayView;
         _shownOn = root;
         root.SafeAreaChanged += OnSafeAreaChanged;

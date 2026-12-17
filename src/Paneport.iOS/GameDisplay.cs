@@ -31,6 +31,7 @@ internal sealed class GameDisplay
     private readonly ILog _log;
     private readonly List<NSObject> _observers = [];
     private readonly LayerAttachment _layer;
+    private GameGraphics _graphics = GameGraphics.Default;
     private RootViewController? _shownOn;
     private NSTimer? _driverCheck;
     private bool _tookLayer;
@@ -46,9 +47,18 @@ internal sealed class GameDisplay
     // says why its picture stopped.
     public event EventHandler<string>? Failed;
 
-    // Shows the overlay over the game view and attaches the layer. It throws when that fails, and the
-    // caller then calls Hide, as after a run.
-    public void Show(Control overlay)
+    // The highest refresh rate of the screen that the game view is on, in Hz; 60 before the view has a
+    // window. A frame rate cap of an entry has to divide it.
+    public static double RefreshRateOf(RootViewController? root)
+    {
+        var refreshRate = root?.GameView.Window?.WindowScene?.Screen.MaximumFramesPerSecond ?? 60;
+        return (double)refreshRate;
+    }
+
+    // Shows the overlay over the game view and attaches the layer. The render scale of the graphics
+    // settings makes the monitor that the game sees smaller than the screen (Size). It throws when that
+    // fails, and the caller then calls Hide, as after a run.
+    public void Show(Control overlay, GameGraphics graphics)
     {
         var root = _root();
         if (root is null || _shownOn is not null || !root.ShowOverlay(overlay))
@@ -56,6 +66,7 @@ internal sealed class GameDisplay
             throw new InvalidOperationException("There is no screen to show the game on.");
         }
 
+        _graphics = graphics;
         _shownOn = root;
         root.SetGameShown(true);
 
@@ -143,12 +154,19 @@ internal sealed class GameDisplay
         }
     }
 
-    private static HostDisplaySize Size(RootViewController root)
+    // The size that the host turns into the monitor of the game: the view's points, at the scale of the
+    // screen's pixels times the title's render scale. The layer stretches the smaller picture over the
+    // view, and a touch maps by its place in the view, so the scale touches neither (display-driver.md
+    // section 3).
+    private HostDisplaySize Size(RootViewController root)
     {
         var view = root.GameView;
         var bounds = view.Bounds;
-        var refreshRate = view.Window?.WindowScene?.Screen.MaximumFramesPerSecond ?? 60;
-        return new HostDisplaySize((double)bounds.Width, (double)bounds.Height, (double)view.ContentScaleFactor, (double)refreshRate);
+        return new HostDisplaySize(
+            (double)bounds.Width,
+            (double)bounds.Height,
+            _graphics.HostScale((double)view.ContentScaleFactor),
+            RefreshRateOf(root));
     }
 
     // A change while the layer is detached needs nothing: the next attach reads the size.

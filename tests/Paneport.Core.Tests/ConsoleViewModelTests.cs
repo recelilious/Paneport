@@ -1088,7 +1088,9 @@ public sealed class ConsoleViewModelTests
 
         public Exception? ShowFailure { get; init; }
 
-        public Task ShowAsync()
+        public double RefreshRate => 60;
+
+        public Task ShowAsync(GameGraphics graphics)
         {
             Calls.Add("Show");
             return ShowFailure is { } failure ? Task.FromException(failure) : Task.CompletedTask;

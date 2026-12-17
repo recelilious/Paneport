@@ -28,7 +28,11 @@
   ],
   "memoryEstimateMiB": 3100,
   "jitPoolMiB": 768,
-  "translator": {},
+  "translator": {
+    "MemcpySetTSOEnabled": "0",
+    "TSOEnabled": "1",
+    "VectorTSOEnabled": "1"
+  },
   "graphics": {
     "renderScale": 0.75,
     "metalFx": "spatial",

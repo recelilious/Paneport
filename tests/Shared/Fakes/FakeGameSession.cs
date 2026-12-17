@@ -30,6 +30,12 @@ internal sealed class FakeGameSession : IGameSession, IGameScreen, IAppExit
 
     public string? PrefixFolder { get; private set; }
 
+    // The refresh rate that the screen reports, which a frame rate cap must divide.
+    public double RefreshRate { get; set; } = 60;
+
+    // The graphics settings that the game screen was shown with, or null before it was shown.
+    public GameGraphics? ShownWith { get; private set; }
+
     public void Start(GameSessionConfig config, string prefixFolder)
     {
         _calls.Add("Start");
@@ -50,9 +56,10 @@ internal sealed class FakeGameSession : IGameSession, IGameScreen, IAppExit
 
     public void Stop() => _calls.Add("Stop");
 
-    public Task ShowAsync()
+    public Task ShowAsync(GameGraphics graphics)
     {
         _calls.Add("Show");
+        ShownWith = graphics;
         return Task.CompletedTask;
     }
 

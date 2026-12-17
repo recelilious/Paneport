@@ -1404,6 +1404,8 @@ internal static class Titles
         ("/allOf/2/then/properties/", "launch", "as the schema states the launch rule of C-0008 section 5"),
         ("/properties/translator/additionalProperties", "allow-list", "as the name is not on the schema's allow-list "
             + "(C-0008 section 2)"),
+        ("/properties/translator/properties/", "allow-list", "as the value is not one that the option takes "
+            + "(C-0008 section 2)"),
         ("/properties/environment/additionalProperties", "allow-list", "as the name is not on the schema's allow-list "
             + "(C-0008 sections 2 and 5)"),
     ];
@@ -2123,6 +2125,7 @@ internal static class SelfTest
         ("allow-list-environment-steam-app-id", "allow-list"),
         ("allow-list-environment-name-not-listed", "allow-list"),
         ("allow-list-translator-option-not-listed", "allow-list"),
+        ("allow-list-translator-value-not-listed", "allow-list"),
         ("rating-higher-of-a-tie", "rating"),
         ("rating-earlier-report-of-a-device", "rating"),
         ("rating-earlier-report-of-one-day", "rating"),

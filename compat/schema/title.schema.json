@@ -63,9 +63,22 @@
       "maximum": 896
     },
     "translator": {
-      "description": "Translator options. Only the keys listed under properties are allowed (C-0008 section 2); the list starts empty.",
+      "description": "Translator options. Only the keys listed under properties are allowed (C-0008 section 2), each with the values it takes. A key is the name of an option of FEX, and the session gives FEX the option as the variable FEX_ and the name in capitals (docs/design/compat-db.md section 2). FEX reads a flag with strtoull, so a flag takes 0 or 1, and true would read as 0.",
       "type": "object",
-      "properties": {},
+      "properties": {
+        "TSOEnabled": {
+          "description": "Whether FEX keeps x86's memory ordering (total store order) for the program's loads and stores. FEX's default is 1, and FEX warns that 0 is highly likely to break a multithreaded program.",
+          "enum": ["0", "1"]
+        },
+        "VectorTSOEnabled": {
+          "description": "With TSOEnabled 1, whether vector loads and stores keep the ordering too. FEX's default is 0.",
+          "enum": ["0", "1"]
+        },
+        "MemcpySetTSOEnabled": {
+          "description": "With TSOEnabled 1, whether REP MOVS and REP STOS keep the ordering too. FEX's default is 0.",
+          "enum": ["0", "1"]
+        }
+      },
       "additionalProperties": false,
       "default": {}
     },

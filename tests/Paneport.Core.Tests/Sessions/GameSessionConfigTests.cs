@@ -17,11 +17,12 @@ public sealed class GameSessionConfigTests
     [Fact]
     public void TheConfigurationFollowsTheEntryAndTheLocale()
     {
-        var (config, problem) = Create(Settings(), "de-DE");
+        var (config, problem) = Create(Settings(), "de-DE", refreshRate: 120);
 
         Assert.Null(problem);
         Assert.Equal(
             [
+                new("DXMT_CONFIG", "d3d11.preferredMaxFrameRate=60"),
                 new("LANG", "de_DE.UTF-8"),
                 new("LC_ALL", "de_DE.UTF-8"),
                 new("WINEDLLOVERRIDES", "xinput1_1,xinput1_2,xinput1_3,xinput1_4,xinput9_1_0=b"),
@@ -147,8 +148,176 @@ public sealed class GameSessionConfigTests
         Assert.Equal(accepted, config is not null);
     }
 
-    private static (GameSessionConfig? Config, string? Problem) Create(EffectiveTitleSettings settings, string locale) =>
-        GameSessionConfig.Create(settings, "/library/local-orchard", locale, "/caches");
+    // S6.6.2: the entry's translator options reach FEX as the variables that FEX reads.
+    [Fact]
+    public void TranslatorOptionsBecomeTheVariablesThatFexReads()
+    {
+        var settings = Settings() with
+        {
+            Translator = new Dictionary<string, string>
+            {
+                ["TSOEnabled"] = "1",
+                ["VectorTSOEnabled"] = "1",
+                ["MemcpySetTSOEnabled"] = "0",
+            },
+        };
+
+        var (config, problem) = Create(settings, "en-US");
+
+        Assert.Null(problem);
+        Assert.Equal(
+            [
+                new("FEX_MEMCPYSETTSOENABLED", "0"),
+                new("FEX_TSOENABLED", "1"),
+                new("FEX_VECTORTSOENABLED", "1"),
+                new("LANG", "en_US.UTF-8"),
+                new("LC_ALL", "en_US.UTF-8"),
+                new("WINEDLLOVERRIDES", "xinput1_1,xinput1_2,xinput1_3,xinput1_4,xinput9_1_0=b"),
+            ],
+            config!.Environment);
+    }
+
+    [Fact]
+    public void EveryOptionOfTheTableMakesItsOwnVariable()
+    {
+        // The variable is FEX_ and the key in capitals, which is how FEX names its options.
+        Assert.All(TranslatorOptions.All, option =>
+        {
+            Assert.Equal("FEX_" + option.Key.ToUpperInvariant(), option.Variable);
+            var settings = Settings() with
+            {
+                Translator = new Dictionary<string, string> { [option.Key] = option.Values[0] },
+            };
+
+            var (config, problem) = Create(settings, "en-US");
+
+            Assert.Null(problem);
+            Assert.Contains(new KeyValuePair<string, string>(option.Variable, option.Values[0]), config!.Environment);
+        });
+    }
+
+    // The loader allows the table's options and values only, and the allow list of the environment
+    // holds no FEX variable; if settings still bring one, the option's own value wins.
+    [Fact]
+    public void ATranslatorOptionWinsOverAnEnvironmentVariableOfTheSameName()
+    {
+        var settings = Settings() with
+        {
+            Environment = new Dictionary<string, string> { ["FEX_TSOENABLED"] = "0" },
+            Translator = new Dictionary<string, string> { ["TSOEnabled"] = "1" },
+        };
+
+        var (config, problem) = Create(settings, "en-US");
+
+        Assert.Null(problem);
+        Assert.Contains(new KeyValuePair<string, string>("FEX_TSOENABLED", "1"), config!.Environment);
+        Assert.Single(config.Environment, pair => pair.Key == "FEX_TSOENABLED");
+    }
+
+    [Theory]
+    [InlineData("Multiblock", "0")]
+    [InlineData("tsoenabled", "1")]
+    [InlineData("TSOEnabled", "true")]
+    [InlineData("TSOEnabled", "2")]
+    [InlineData("TSOEnabled", "")]
+    public void ATranslatorOptionOrValueThatTheTableDoesNotHoldIsRefused(string key, string value)
+    {
+        var settings = Settings() with { Translator = new Dictionary<string, string> { [key] = value } };
+
+        var (config, problem) = Create(settings, "en-US");
+
+        Assert.Null(config);
+        Assert.Contains("translator option", problem, StringComparison.Ordinal);
+    }
+
+    // S6.6.3: the frame rate cap is DXMT's own option, passed in DXMT's configuration variable, when it
+    // divides the refresh rate of the screen.
+    [Theory]
+    [InlineData(120.0, 60)]
+    [InlineData(120.0, 30)]
+    [InlineData(120.0, 40)]
+    [InlineData(120.0, 120)]
+    [InlineData(60.0, 60)]
+    [InlineData(60.0, 20)]
+    public void ACapThatDividesTheRefreshRateIsPassedToDxmt(double refreshRate, int cap)
+    {
+        var (config, problem) = Create(Settings() with { FrameRateCap = cap }, "en-US", refreshRate);
+
+        Assert.Null(problem);
+        Assert.Contains(
+            new KeyValuePair<string, string>("DXMT_CONFIG", $"d3d11.preferredMaxFrameRate={cap}"), config!.Environment);
+        Assert.Equal(cap, config.Graphics.FrameRateCap);
+    }
+
+    // A cap that does not divide the rate would make the frames uneven; one that cannot be checked
+    // is left out too, and the game then runs uncapped.
+    [Theory]
+    [InlineData(120.0, 50)]
+    [InlineData(120.0, 7)]
+    [InlineData(60.0, 45)]
+    [InlineData(60.0, 120)]
+    [InlineData(0.0, 60)]
+    [InlineData(-60.0, 30)]
+    [InlineData(double.NaN, 60)]
+    [InlineData(double.PositiveInfinity, 60)]
+    public void ACapThatDoesNotDivideTheRefreshRateIsLeftOut(double refreshRate, int cap)
+    {
+        var (config, problem) = Create(Settings() with { FrameRateCap = cap }, "en-US", refreshRate);
+
+        Assert.Null(problem);
+        Assert.DoesNotContain(config!.Environment, pair => pair.Key == "DXMT_CONFIG");
+        Assert.Null(config.Graphics.FrameRateCap);
+    }
+
+    [Fact]
+    public void NoCapSetsNoDxmtConfiguration()
+    {
+        var (config, problem) = Create(Settings() with { FrameRateCap = null }, "en-US", refreshRate: 120);
+
+        Assert.Null(problem);
+        Assert.DoesNotContain(config!.Environment, pair => pair.Key == "DXMT_CONFIG");
+        Assert.Null(config.Graphics.FrameRateCap);
+    }
+
+    [Fact]
+    public void TheRenderScaleAndMetalFxOfTheEntryReachTheGraphics()
+    {
+        var settings = Settings() with { RenderScale = 0.75, MetalFx = MetalFxMode.Spatial };
+
+        var (config, _) = Create(settings, "en-US", refreshRate: 120);
+
+        Assert.Equal(0.75, config!.Graphics.RenderScale);
+        Assert.Equal(MetalFxMode.Spatial, config.Graphics.MetalFx);
+    }
+
+    // The host takes a scale from 0.5 to 8 (display.c), and the picture is the screen's pixels times
+    // the render scale.
+    [Theory]
+    [InlineData(3.0, 1.0, 3.0)]
+    [InlineData(3.0, 0.5, 1.5)]
+    [InlineData(2.0, 0.75, 1.5)]
+    [InlineData(2.0, 0.1, 0.5)]
+    [InlineData(1.0, 0.25, 0.5)]
+    [InlineData(10.0, 1.0, 8.0)]
+    public void TheHostScaleIsTheScreensScaleTimesTheRenderScaleWithinTheHostsLimits(
+        double screenScale, double renderScale, double expected) =>
+        Assert.Equal(expected, new GameGraphics(renderScale, MetalFxMode.Off, null).HostScale(screenScale));
+
+    [Theory]
+    [InlineData(120.0, 60, true)]
+    [InlineData(120.0, 1, true)]
+    [InlineData(119.6, 60, true)]
+    [InlineData(120.0, 0, false)]
+    [InlineData(120.0, -60, false)]
+    [InlineData(120.0, 121, false)]
+    [InlineData(0.0, 1, false)]
+    [InlineData(double.NaN, 1, false)]
+    public void ACapDividesARefreshRateOnlyWhenTheRateIsAWholeMultiple(double refreshRate, int cap, bool divides) =>
+        Assert.Equal(divides, GameGraphics.CapDivides(cap, refreshRate));
+
+    private static (GameSessionConfig? Config, string? Problem) Create(
+        EffectiveTitleSettings settings, string locale, double refreshRate = 0) =>
+        GameSessionConfig.Create(settings, "/library/local-orchard", locale, "/caches", refreshRate);
 
     private static EffectiveTitleSettings Settings() => CompatPrecedence.Merge(s_id, null, new TitleEntry
     {

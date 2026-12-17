@@ -137,6 +137,87 @@ public sealed class GameSessionControllerTests : IDisposable
         Assert.Contains("standard layout", warning.Message, StringComparison.Ordinal);
     }
 
+    // S6.6.2: a translator option of the entry is a variable of the session's environment.
+    [Fact]
+    public async Task ATranslatorOptionOfTheEntryReachesTheSessionsEnvironment()
+    {
+        var id = await PlayableAsync();
+        await _workspace.Device.UpdateAsync(
+            id,
+            entry => entry! with { Translator = new Dictionary<string, string> { ["TSOEnabled"] = "0" } },
+            Token);
+
+        await _controller.LaunchAsync(id, Token);
+
+        Assert.Equal(GameLaunchPhase.Running, _controller.Phase);
+        Assert.Contains(new KeyValuePair<string, string>("FEX_TSOENABLED", "0"), _session.Config!.Environment);
+    }
+
+    // S6.6.3: the frame rate cap reaches DXMT when it divides the screen's refresh rate, and the game
+    // screen is shown with the same graphics settings that the configuration holds.
+    [Fact]
+    public async Task AFrameRateCapThatDividesTheRefreshRateReachesTheSessionAndTheScreen()
+    {
+        var id = await PlayableAsync();
+        _session.RefreshRate = 120;
+        await _workspace.Device.UpdateAsync(
+            id, entry => entry! with { Graphics = new GraphicsSettings { FrameRateCap = 40 } }, Token);
+
+        await _controller.LaunchAsync(id, Token);
+
+        Assert.Equal(GameLaunchPhase.Running, _controller.Phase);
+        Assert.Contains(
+            new KeyValuePair<string, string>("DXMT_CONFIG", "d3d11.preferredMaxFrameRate=40"), _session.Config!.Environment);
+        Assert.Equal(40, _session.Config.Graphics.FrameRateCap);
+        Assert.Equal(_session.Config.Graphics, _session.ShownWith);
+        Assert.Empty(CapWarnings());
+    }
+
+    [Fact]
+    public async Task AFrameRateCapThatDoesNotDivideTheRefreshRateIsLeftOutWithOneWarning()
+    {
+        var id = await PlayableAsync();
+        _session.RefreshRate = 120;
+        await _workspace.Device.UpdateAsync(
+            id, entry => entry! with { Graphics = new GraphicsSettings { FrameRateCap = 50 } }, Token);
+
+        await _controller.LaunchAsync(id, Token);
+
+        // The launch goes on without the cap, and the log says so once.
+        Assert.Equal(GameLaunchPhase.Running, _controller.Phase);
+        Assert.DoesNotContain(_session.Config!.Environment, pair => pair.Key == "DXMT_CONFIG");
+        Assert.Null(_session.Config.Graphics.FrameRateCap);
+        Assert.Null(_session.ShownWith!.FrameRateCap);
+        var warning = Assert.Single(CapWarnings());
+        Assert.Contains("does not divide", warning.Message, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task ATitleWithNoCapGetsNoCapWarning()
+    {
+        var id = await PlayableAsync();
+
+        await _controller.LaunchAsync(id, Token);
+
+        Assert.Equal(GameLaunchPhase.Running, _controller.Phase);
+        Assert.Empty(CapWarnings());
+        Assert.NotNull(_session.ShownWith);
+    }
+
+    [Fact]
+    public async Task TheRenderScaleOfTheEntryReachesTheGameScreen()
+    {
+        var id = await PlayableAsync();
+        await _workspace.Device.UpdateAsync(
+            id, entry => entry! with { Graphics = new GraphicsSettings { RenderScale = 0.5 } }, Token);
+
+        await _controller.LaunchAsync(id, Token);
+
+        Assert.Equal(GameLaunchPhase.Running, _controller.Phase);
+        Assert.Equal(0.5, _session.ShownWith!.RenderScale);
+        Assert.Equal(1.5, _session.ShownWith.HostScale(3));
+    }
+
     [Fact]
     public async Task QuitTerminatesTheProcessBeforeItStopsTheSession()
     {
@@ -386,6 +467,12 @@ public sealed class GameSessionControllerTests : IDisposable
         line.Level == LogLevel.Warning
         && line.Source == nameof(GameSessionController)
         && line.Message.Contains("layout", StringComparison.OrdinalIgnoreCase))];
+
+    // The warnings that the launch flow wrote about the frame rate cap.
+    private IReadOnlyList<LogLine> CapWarnings() => [.. _workspace.Log.Lines.Where(line =>
+        line.Level == LogLevel.Warning
+        && line.Source == nameof(GameSessionController)
+        && line.Message.Contains("frame rate cap", StringComparison.OrdinalIgnoreCase))];
 
     // An install folder with the program in it, below the test's temporary folder.
     private SteamInstall SteamInstallOf()

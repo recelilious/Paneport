@@ -1,0 +1,11 @@
+{
+  "schemaVersion": 1,
+  "id": {
+    "steamAppId": 4100000644,
+    "slug": "fixture-translator-value"
+  },
+  "name": "Fixture Translator Value",
+  "translator": {
+    "TSOEnabled": "true"
+  }
+}

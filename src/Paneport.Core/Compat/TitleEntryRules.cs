@@ -66,7 +66,8 @@ internal static partial class TitleEntryRules
         });
         CheckRange(entry.MemoryEstimateMiB, IntRange.MemoryEstimateMiB, "$.memoryEstimateMiB", problems);
         CheckRange(entry.JitPoolMiB, IntRange.JitPoolMiB, "$.jitPoolMiB", problems);
-        CheckMap(entry.Translator, "$.translator", CompatLists.TranslatorKeys, "translator option", problems);
+        CheckMap(
+            entry.Translator, "$.translator", CompatLists.TranslatorKeys, "translator option", problems, TranslatorValueProblem);
 
         if (entry.Graphics is { } graphics)
         {
@@ -430,12 +431,15 @@ internal static partial class TitleEntryRules
         }
     }
 
+    // Checks that each key is on the allow-list and each value is text. A list that gives its keys values
+    // to choose from has checkValue say why a value is not one of them.
     private static void CheckMap(
         IReadOnlyDictionary<string, string>? map,
         string path,
         IReadOnlySet<string> allowed,
         string kind,
-        List<CompatProblem> problems)
+        List<CompatProblem> problems,
+        Func<string, string, string?>? checkValue = null)
     {
         if (map is null)
         {
@@ -454,12 +458,18 @@ internal static partial class TitleEntryRules
             {
                 problems.Add(Invalid(keyPath, "The value is a string without a NUL character."));
             }
-            else
+            else if (CheckText(value, keyPath, problems) && checkValue?.Invoke(key, value) is { } message)
             {
-                CheckText(value, keyPath, problems);
+                problems.Add(Invalid(keyPath, message));
             }
         }
     }
+
+    // Why a value is not one that its translator option takes, or null.
+    private static string? TranslatorValueProblem(string key, string value) =>
+        TranslatorOptions.Find(key) is { } option && !option.Accepts(value)
+            ? $"The option takes {string.Join(" or ", option.Values)}."
+            : null;
 
     // Only white space, as the schema's name pattern reads in each dialect of regular expression.
     // char.IsWhiteSpace counts the units of .NET's \s, U+0085 among them, and the code adds U+FEFF,

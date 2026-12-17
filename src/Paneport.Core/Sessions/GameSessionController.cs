@@ -275,7 +275,7 @@ public sealed partial class GameSessionController : ObservableObject
             }
 
             (config, problem) = DirectLaunchRequest.Create(
-                prepared.Decision, title, prepared.Install, locale, _shaderCacheRoot);
+                prepared.Decision, title, prepared.Install, locale, _shaderCacheRoot, _screen.RefreshRate);
         }
         else
         {
@@ -299,13 +299,23 @@ public sealed partial class GameSessionController : ObservableObject
             }
 
             (config, problem) = GameSessionConfig.Create(
-                title.Effective, _importer.InstallFolderOf(id), locale, _shaderCacheRoot);
+                title.Effective, _importer.InstallFolderOf(id), locale, _shaderCacheRoot, _screen.RefreshRate);
         }
 
         if (config is null)
         {
             Set(GameLaunchPhase.Refused, problem!);
             return null;
+        }
+
+        // The session leaves out a cap that does not divide the screen's refresh rate (compat-db.md
+        // section 8), and the launch goes on without it.
+        if (title.Effective.FrameRateCap is not null && config.Graphics.FrameRateCap is null)
+        {
+            _log.Write(
+                LogLevel.Warning,
+                LogSource,
+                "The title's frame rate cap does not divide the screen's refresh rate, so it is not applied.");
         }
 
         // A name that this build does not ship shows the standard layout (docs/design/input.md section
@@ -361,7 +371,7 @@ public sealed partial class GameSessionController : ObservableObject
         ExitCode = null;
         Set(GameLaunchPhase.Starting, "Starting the Windows session.");
         _screenShown = true;
-        await _screen.ShowAsync();
+        await _screen.ShowAsync(config.Graphics);
         try
         {
             _session.Start(config, prefixFolder);

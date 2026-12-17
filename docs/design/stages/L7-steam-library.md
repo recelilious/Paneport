@@ -317,7 +317,7 @@ Scripts this stage creates: the fakes and the synthetic data builders in the tes
   - **Run.** recelilious ran the nine steps of the desktop procedure in a side chat that relayed the results, and finished at about 12:10. The desktop head ran in Release with `--folder` set to a folder outside the repository. The build downloaded nothing, because every package was already in the local package cache.
   - **Results.**
     1. The window opened, and Library said "Sign in to Steam to install your games."
-    2. During the sign-in, the Steam mobile app showed the device name "Paneport (desktop head)". Library then showed "Reading your library from Steam", then "Updated just now" with the list.
+    2. recelilious signed in, and the phone showed the device name "Paneport (desktop head)". Library then showed "Reading your library from Steam", then "Updated just now" with the list.
     3. An install of a 685.4 MB title showed "Downloading, N%" with the size and the speed.
     4. The window was closed at 56%. No app manifest (`appmanifest_*.acf`) was in the library's `steamapps` folder.
     5. After reopening, not signed in, Library asked for the sign-in again. Downloads showed "Waiting in the queue", "387.9 MB of 685.4 MB", the note "Waiting for Steam", and Pause and Cancel.
@@ -329,7 +329,7 @@ Scripts this stage creates: the fakes and the synthetic data builders in the tes
     - the app reported the install as complete ("Installed"), and only chunks that pass their length and SHA-1 check are written ([library-and-downloads.md](../library-and-downloads.md), Verification);
     - the resumed download did not start from zero;
     - the app manifest appeared only at the end;
-    - after a restart the app asked for the sign-in again, because no token was written to disk (C-0007 section 3).
+    - after a restart the app asked for the sign-in again, as the pass rule expects when no token is written to disk (C-0007 section 3).
   - **Not covered.**
     - Only one sign-in path ran, and which one was not recorded. The Steam Guard code path did not run.
     - The run used `f67a56d4`. The desktop head of the current `main` did not run: M7.2's title page, S9.0 and S7.0.2 came later.

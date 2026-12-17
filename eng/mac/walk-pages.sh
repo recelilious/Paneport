@@ -1,10 +1,3 @@
-    if find_lines; then
-        for file in "$container"/Library/Caches/Paneport/logs/*; do
-            [ -f "$file" ] || continue
-            say "the end of the app's log $(basename "$file"):"
-            tail -n 80 "$file" | scrub
-        done
-    fi
 #!/bin/bash
 # SPDX-FileCopyrightText: 2026 recelilious and the Paneport contributors
 # SPDX-License-Identifier: MIT

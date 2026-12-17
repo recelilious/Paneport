@@ -244,7 +244,7 @@ paneport_native_test(test_guest_output CASES
 # wiring against the fake fork.
 paneport_native_test(test_thread_qos CASES
     table_gives_each_role_its_class apply_gives_the_calling_thread_its_class
-    apply_logs_each_role_once apply_says_again_a_line_that_the_log_refused)
+    apply_logs_each_role_once apply_says_a_refused_line_again)
 
 # The main-thread rule of the shipped builds, on the host that src/native/CMakeLists.txt builds
 # without the test exports and without PANEPORT_TEST_BUILD.

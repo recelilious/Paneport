@@ -160,7 +160,7 @@ static void apply_logs_each_role_once(void) {
 // that was dropped does not leave the role without one. Here the log refuses the line of the
 // first thread because the host has not started; the second thread says it, and the third finds
 // it said.
-static void apply_says_again_a_line_that_the_log_refused(void) {
+static void apply_says_a_refused_line_again(void) {
     apply_probe_t unlogged = {.role = PP_QOS_ROLE_GUEST};
     pp_join_thread(pp_start_thread(apply_in_a_thread, &unlogged));
     PP_CHECK(unlogged.applied);
@@ -190,8 +190,7 @@ int main(int argc, char **argv) {
         {"table_gives_each_role_its_class", table_gives_each_role_its_class},
         {"apply_gives_the_calling_thread_its_class", apply_gives_the_calling_thread_its_class},
         {"apply_logs_each_role_once", apply_logs_each_role_once},
-        {"apply_says_again_a_line_that_the_log_refused",
-         apply_says_again_a_line_that_the_log_refused},
+        {"apply_says_a_refused_line_again", apply_says_a_refused_line_again},
     };
     return pp_run_case(argc, argv, cases, PP_CASE_COUNT(cases));
 }

@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: MIT
 
 using Paneport.Core.Compat;
+using Paneport.Core.Input;
 using Paneport.Core.Library;
 using Xunit;
 
@@ -32,6 +33,14 @@ public sealed class CompatDatabaseTests
         Assert.Equal(PrefixMode.Shared, settings.Prefix);
         Assert.Equal(CompatRating.Playable, settings.Rating);
         Assert.Equal(2, settings.Reports.Count);
+
+        // The reviewed entry names the standard layout and the device entry one that this build does not
+        // ship, as a newer app's entry would. The device layer wins, and the overlay then shows the
+        // standard layout (docs/design/input.md section 10).
+        Assert.Equal(PadLayout.StandardName, title.Bundled.Entry!.TouchLayout);
+        Assert.Equal("not-shipped-yet", settings.TouchLayout);
+        Assert.False(PadLayout.Knows(settings.TouchLayout));
+        Assert.Same(PadLayout.Standard, PadLayout.Find(settings.TouchLayout));
 
         // The reviewed steamApi true wins over the computed false, so the title takes the Dock path.
         Assert.True(settings.Drm!.SteamApi);
@@ -100,5 +109,14 @@ public sealed class CompatDatabaseTests
         Assert.All(files, file => Assert.True(
             file.Result.Status == TitleEntryStatus.Loaded,
             $"{file.FileName}: {string.Join("; ", file.Result.Problems)}"));
+
+        // The loader checks the form of touchLayout, not the list, so that an older app reads a newer
+        // entry. In the repository's own entries a name that the app does not ship is a typo, and this
+        // check, in the dotnet job, is what finds it (docs/design/input.md section 10).
+        Assert.All(
+            files.Where(file => file.Result.Entry?.TouchLayout is not null),
+            file => Assert.True(
+                PadLayout.Knows(file.Result.Entry!.TouchLayout),
+                $"{file.FileName}: touchLayout names a layout that the app does not ship."));
     }
 }

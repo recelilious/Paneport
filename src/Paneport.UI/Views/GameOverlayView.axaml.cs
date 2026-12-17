@@ -1,8 +1,10 @@
 // SPDX-FileCopyrightText: 2026 recelilious and the Paneport contributors
 // SPDX-License-Identifier: MIT
 
+using System.ComponentModel;
 using Avalonia;
 using Avalonia.Controls;
+using Paneport.Core.Input;
 using Paneport.Core.ViewModels;
 
 namespace Paneport.UI.Views;
@@ -27,6 +29,8 @@ public sealed partial class GameOverlayView : UserControl
     // The HUD stays between the bumpers: in the standard layout that gap is at least 0.47 of the
     // safe width, whatever the aspect ratio. A longer line wraps.
     private const double HudShareOfWidth = 0.47;
+
+    private GameOverlayViewModel? _model;
 
     /// <summary>Creates the overlay.</summary>
     public GameOverlayView()
@@ -74,6 +78,36 @@ public sealed partial class GameOverlayView : UserControl
             Math.Max(s_buttonMinimum.Right, safe.Right + BeyondSafeArea),
             s_buttonMinimum.Bottom);
     }
+
+    /// <inheritdoc/>
+    protected override void OnDataContextChanged(EventArgs e)
+    {
+        base.OnDataContextChanged(e);
+        if (_model is not null)
+        {
+            _model.PropertyChanged -= OnModelChanged;
+        }
+
+        _model = DataContext as GameOverlayViewModel;
+        if (_model is not null)
+        {
+            _model.PropertyChanged += OnModelChanged;
+        }
+
+        ShowLayout();
+    }
+
+    // The on-screen gamepad draws the layout that the title's entry names (docs/design/input.md
+    // section 10). Setting the layout lets go of every touch, so it is set only when it changes.
+    private void OnModelChanged(object? sender, PropertyChangedEventArgs change)
+    {
+        if (change.PropertyName == nameof(GameOverlayViewModel.Layout))
+        {
+            ShowLayout();
+        }
+    }
+
+    private void ShowLayout() => Gamepad.Layout = _model?.Layout ?? PadLayout.Standard;
 
     private void OnGamepadChanged(object? sender, EventArgs e) =>
         (DataContext as GameOverlayViewModel)?.UpdateGamepad(Gamepad.State);

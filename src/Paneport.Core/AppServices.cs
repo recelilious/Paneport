@@ -7,6 +7,7 @@ using Paneport.Core.Hosting;
 using Paneport.Core.Jit;
 using Paneport.Core.Library;
 using Paneport.Core.Logging;
+using Paneport.Core.Saves;
 using Paneport.Core.Security;
 using Paneport.Core.Sessions;
 using Paneport.Core.Settings;
@@ -98,4 +99,10 @@ public sealed class AppServices
     /// that is not known and no notices.
     /// </summary>
     public AboutSources About { get; init; } = AboutSources.None;
+
+    /// <summary>
+    /// Gets what exports the games' save files to the Saves folder, which the Game saves section of
+    /// Settings uses, or null in a head or a test that has no prefixes.
+    /// </summary>
+    public ISaveExporter? SaveExporter { get; init; }
 }

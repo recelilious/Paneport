@@ -4,8 +4,9 @@
 namespace Paneport.Core.Prefixes;
 
 /// <summary>
-/// The file operations that the prefix installer needs. <see cref="PhysicalPrefixFiles"/> does them
-/// with System.IO on every platform; tests wrap it to make a copy fail part way.
+/// The file operations that the prefix installer and the save exporter need.
+/// <see cref="PhysicalPrefixFiles"/> does them with System.IO on every platform; tests wrap it to
+/// make a copy fail part way.
 /// </summary>
 /// <remarks>
 /// Every call is synchronous, because the installer runs them on a worker thread. The exceptions
@@ -25,8 +26,13 @@ public interface IPrefixFiles
 
     /// <summary>Lists every entry below a folder, at any depth, without following symbolic links.</summary>
     /// <param name="root">The folder's full path.</param>
-    /// <returns>The entries, ordered by path, so that a folder comes before what it holds.</returns>
+    /// <returns>The entries, ordered by path, so that a folder comes before what it holds. A file's entry holds its size.</returns>
     IReadOnlyList<PrefixEntry> List(string root);
+
+    /// <summary>Lists the folders that lie directly in a folder, without the symbolic links.</summary>
+    /// <param name="path">The folder's full path.</param>
+    /// <returns>The folders' names, ordered ordinally; none when the folder does not exist.</returns>
+    IReadOnlyList<string> ListFolders(string path);
 
     /// <summary>Creates a folder and the folders above it, if they do not exist yet.</summary>
     /// <param name="path">The folder's full path.</param>

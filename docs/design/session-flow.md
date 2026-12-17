@@ -16,11 +16,11 @@ This document describes how a game gets into the app, how it starts, what the ap
 | Local title entries and the refusal rule | S6.5.3 | Built |
 | Launch flow and session configuration | S6.5.4 | Built; the harness case runs in CI's `runtime` job |
 | Relaunch prompt and crash notice | S6.5.5 | Built |
-| In-game menu | S6.5.6 | Built, over a stand-in for the input of M6.1 |
+| In-game menu | S6.5.6 | Built, over the input of M6.1 (section 5) |
 | Frame ring, `pp_frames_read`, statistics and HUD | S6.5.7 | Built |
 | The runtime's report of each present | S6.5.7 | Built, in the display driver of the Wine fork (section 6); the harness's present-count check runs in CI's `runtime` job |
 | Session record, export and summary tool | S6.5.8 | Built |
-| Connections to M6.1, M6.2 and M6.3 | M6.5 | M6.3's launch check and memory readout are used; M6.1 and M6.2 are not done |
+| Connections to M6.1, M6.2 and M6.3 | M6.5 | M6.3's launch check and memory readout are used; M6.1's input and M6.2's audio session are connected on the device (section 11) |
 
 **Nothing here is verified on a device yet.** The iOS code of section 11 is compiled only by CI. The device check is steps 5 to 18 of L6's acceptance.
 
@@ -102,6 +102,7 @@ Once the session has ended, whether the game quit, exited or crashed, a prompt c
 | Prefix | `shared`, or the title id for `prefix: isolated` (plan section 7.4) |
 | Shader cache folder | One per title below `Library/Caches/Paneport/shaders/` |
 | JIT pool, memory estimate | `jitPoolMiB`, `memoryEstimateMiB` |
+| On-screen gamepad layout | `touchLayout`, or `standard`. It goes to the overlay and not to the host: the view model of the overlay finds the layout by the name, and a name that this build does not ship shows the standard layout and writes one warning ([input.md](input.md) section 10) |
 
 The entry's `translator` options have an empty allow list too, so none are passed. `blockedExecutables` and the graphics settings travel with the configuration, but the host takes neither yet: M8.1 blocks helpers, and M6.6 passes the frame rate cap and the scaling.
 
@@ -115,7 +116,7 @@ The overlay is a transparent Avalonia view over the game view ([game-view-and-ov
 
 - **Opening.** The button, or a controller: **View and Menu held together for half a second** (`MenuChord`). Both must be released before the combination fires again. These two buttons are rarely held together in a game. The input layer of M6.1 feeds `MenuChord` and raises `IGameInput.MenuRequested`.
 - **Entries.** Resume, Quit game, the performance HUD on or off, the on-screen gamepad on or off (only where there is one), and the 10-minute measurement, whose start closes the menu.
-- **Input.** While the menu is open, `IGameInput.IsBlocked` is true, so nothing reaches the game. Until M6.1 is done, the app has no input to hold back (`NoGameInput`).
+- **Input.** While the menu is open, `IGameInput.IsBlocked` is true, so nothing reaches the game. On the device `GameInputRouter` is that input (M6.1); `NoGameInput` remains for a head or a test that sends none to a game.
 - **The game keeps running.** The menu does not freeze the game's threads. A freeze would need a new host function (C-0005 section 1), could stop a thread while it holds a lock that the audio or the presentation needs, and would hide the load that the HUD and a measurement report. Games that need a pause have their own.
 - **System gestures.** While the game shows, the home indicator hides, a first swipe from any edge goes to the game instead of the system, and the screen does not turn itself off.
 - Touches outside the button, the HUD and the open menu pass through to the game view ([game-view-and-overlay.md](game-view-and-overlay.md) section 5).
@@ -196,7 +197,7 @@ A device line is a line of the guest's standard output or standard error that st
 
 ## 12. Open items
 
-- The input of M6.1 behind `IGameInput` and `MenuChord`, and the audio of M6.2 (M6.6 or L6's integration).
+- The input of M6.1 behind `IGameInput` and `MenuChord`, and the audio of M6.2, are connected in the app's composition root and in `GameAdapters.cs` (section 11). Neither has run with a game on a device.
 - A working directory other than the program's own folder, which needs a member of `pp_process_config_t`.
 - The text of DXMT's device lines (section 9).
 - Everything on the device.

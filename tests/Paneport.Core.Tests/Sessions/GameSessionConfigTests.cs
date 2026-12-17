@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: MIT
 
 using Paneport.Core.Compat;
+using Paneport.Core.Input;
 using Paneport.Core.Library;
 using Paneport.Core.Sessions;
 using Xunit;
@@ -61,6 +62,19 @@ public sealed class GameSessionConfigTests
                 new("WINEDLLOVERRIDES", "xinput1_1,xinput1_2,xinput1_3,xinput1_4,xinput9_1_0=b"),
             ],
             config!.Environment);
+    }
+
+    [Fact]
+    public void TheTouchLayoutOfTheEntryReachesTheConfiguration()
+    {
+        // An entry that names none gives the standard layout; one that names a layout keeps its name,
+        // whether or not this build ships it, and the overlay decides what it shows (input.md section 10).
+        var (silent, _) = Create(Settings(), "en-US");
+        var (named, problem) = Create(Settings() with { TouchLayout = "wide-left" }, "en-US");
+
+        Assert.Equal(PadLayout.StandardName, silent!.TouchLayout);
+        Assert.Null(problem);
+        Assert.Equal("wide-left", named!.TouchLayout);
     }
 
     [Fact]

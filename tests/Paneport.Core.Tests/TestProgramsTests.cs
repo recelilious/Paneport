@@ -69,6 +69,26 @@ public sealed class TestProgramsTests : IDisposable
         Assert.DoesNotContain("attaches no display", programs.Programs.Single(program => program.Name == "window.exe").Description, StringComparison.Ordinal);
     }
 
+    // S7.3.1: the two loader programs come after the others, each with a description, and neither
+    // draws to the display.
+    [Fact]
+    public void TheLoaderProgramsHaveDescriptionsAndDoNotUseTheDisplay()
+    {
+        Put("loader_report_fixed.exe", "smoke.exe", "loader_report.exe", "extra.exe");
+
+        var programs = TestPrograms.Read(_folder);
+
+        Assert.Null(programs.Problem);
+        Assert.Equal(
+            ["smoke.exe", "smoke.exe --seconds 600", "smoke.exe --pixel-constants --seconds 20", "loader_report.exe", "loader_report_fixed.exe", "extra.exe"],
+            programs.Programs.Select(program => program.Name));
+        foreach (var program in programs.Programs.Where(program => program.File.StartsWith("loader_report", StringComparison.Ordinal)))
+        {
+            Assert.NotEmpty(program.Description);
+            Assert.False(program.UsesDisplay);
+        }
+    }
+
     [Fact]
     public void AProgramTheTableDoesNotKnowDoesNotUseTheDisplay()
     {

@@ -22,6 +22,22 @@ public sealed class PhysicalPrefixFiles : IPrefixFiles
     }
 
     /// <inheritdoc />
+    public IReadOnlyList<string> ListFolders(string path)
+    {
+        if (!Directory.Exists(path))
+        {
+            return [];
+        }
+
+        var names = new DirectoryInfo(path).EnumerateDirectories()
+            .Where(folder => folder.LinkTarget is null)
+            .Select(folder => folder.Name)
+            .ToList();
+        names.Sort(StringComparer.Ordinal);
+        return names;
+    }
+
+    /// <inheritdoc />
     public void CreateDirectory(string path) => Directory.CreateDirectory(path);
 
     /// <inheritdoc />
@@ -119,7 +135,7 @@ public sealed class PhysicalPrefixFiles : IPrefixFiles
             }
             else
             {
-                entries.Add(new PrefixEntry(path, PrefixEntryKind.File));
+                entries.Add(new PrefixEntry(path, PrefixEntryKind.File, Length: info is FileInfo file ? file.Length : 0));
             }
         }
     }

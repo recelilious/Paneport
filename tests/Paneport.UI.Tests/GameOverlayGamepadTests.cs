@@ -76,6 +76,91 @@ public sealed class GameOverlayGamepadTests
         Assert.True(overlay.Gamepad.IsVisible);
     }
 
+    // S6.6.6: the layout that the title's entry names in touchLayout (docs/design/input.md section 10).
+    // The standard layout is the only one that the app ships, so a name that the app does not ship
+    // is the one case that differs from it in the entry; the overlay shows the standard layout then too.
+    [AvaloniaFact]
+    public async Task TheOverlayShowsTheLayoutThatTheEntryNames()
+    {
+        using var warnings = AvaloniaWarnings.Record();
+        using var game = new GameFixture();
+        using var overlay = await OverlayFixture.StartAsync(game, showsGamepad: true, touchLayout: PadLayout.StandardName);
+
+        Assert.Equal(PadLayout.StandardName, game.Controller.Config!.TouchLayout);
+        Assert.Same(PadLayout.Standard, overlay.ViewModel.Layout);
+        Assert.Same(PadLayout.Standard, overlay.Gamepad.Layout);
+        Assert.True(overlay.Gamepad.IsVisible);
+        Assert.Equal(
+            PadLayout.Standard.Elements.Select(element => element.Id).Order(StringComparer.Ordinal),
+            overlay.Gamepad.Frame.Elements.Select(place => place.Element.Id).Order(StringComparer.Ordinal));
+        Assert.Empty(warnings.Entries);
+    }
+
+    [AvaloniaFact]
+    public async Task AnEntryWithoutTheFieldGetsTheDefaultLayout()
+    {
+        using var game = new GameFixture();
+        using var overlay = await OverlayFixture.StartAsync(game, showsGamepad: true);
+
+        Assert.Equal(PadLayout.StandardName, game.Controller.Config!.TouchLayout);
+        Assert.Same(PadLayout.Standard, overlay.ViewModel.Layout);
+        Assert.Same(PadLayout.Standard, overlay.Gamepad.Layout);
+    }
+
+    [AvaloniaFact]
+    public async Task ALayoutThatTheAppDoesNotShipShowsTheStandardLayoutAndTheGamepadStillWorks()
+    {
+        using var warnings = AvaloniaWarnings.Record();
+        using var game = new GameFixture();
+        using var overlay = await OverlayFixture.StartAsync(game, showsGamepad: true, touchLayout: "not-shipped-yet");
+
+        // The entry's name is kept; what is shown is the standard layout, and the gamepad answers touches.
+        Assert.Equal("not-shipped-yet", game.Controller.Config!.TouchLayout);
+        Assert.Same(PadLayout.Standard, overlay.ViewModel.Layout);
+        Assert.Same(PadLayout.Standard, overlay.Gamepad.Layout);
+        var finger = overlay.Down(overlay.Center("a"));
+        Assert.Equal(new PadState(PadButtons.A), game.Input.OnScreenStates[^1]);
+        overlay.Window.TouchEnd(finger, overlay.Center("a"));
+        Assert.Empty(warnings.Entries);
+    }
+
+    [AvaloniaFact]
+    public async Task AnOverlayThatExistsBeforeTheLaunchTakesTheLayoutWhenTheLaunchStarts()
+    {
+        // The head builds the overlay once, before any title starts, as the iOS composition root does.
+        using var game = new GameFixture();
+        game.Input.ShowsOnScreenGamepad = true;
+        using var overlay = new OverlayFixture(game);
+        Assert.Same(PadLayout.Standard, overlay.Gamepad.Layout);
+
+        var id = await game.PlayableAsync();
+        await game.Workspace.Device.UpdateAsync(
+            id, entry => entry! with { TouchLayout = PadLayout.StandardName }, CancellationToken.None);
+        await game.Controller.LaunchAsync(id, CancellationToken.None);
+        overlay.Settle();
+
+        Assert.Equal(PadLayout.StandardName, game.Controller.Config!.TouchLayout);
+        Assert.Same(PadLayout.Find(game.Controller.Config.TouchLayout), overlay.ViewModel.Layout);
+        Assert.Same(overlay.ViewModel.Layout, overlay.Gamepad.Layout);
+        Assert.True(overlay.Gamepad.IsVisible);
+    }
+
+    [AvaloniaFact]
+    public async Task TheOverlayLetsGoOfItsViewModelAndDrawsTheStandardLayoutWithoutOne()
+    {
+        using var game = new GameFixture();
+        using var overlay = await OverlayFixture.StartAsync(game, showsGamepad: true);
+
+        overlay.View.DataContext = null;
+        overlay.Settle();
+        Assert.Same(PadLayout.Standard, overlay.Gamepad.Layout);
+
+        // The overlay lets go of the view model that it had, and takes the one that it gets.
+        overlay.View.DataContext = overlay.ViewModel;
+        overlay.Settle();
+        Assert.Same(PadLayout.Standard, overlay.Gamepad.Layout);
+    }
+
     [AvaloniaFact]
     public async Task EachChangeOfTheTouchesIsOneReportToTheInput()
     {
@@ -282,10 +367,17 @@ public sealed class GameOverlayGamepadTests
             bool showsGamepad = false,
             double width = 874,
             double height = 402,
-            Thickness? safeArea = null)
+            Thickness? safeArea = null,
+            string? touchLayout = null)
         {
             game.Input.ShowsOnScreenGamepad = showsGamepad;
             var id = await game.PlayableAsync();
+            if (touchLayout is not null)
+            {
+                await game.Workspace.Device.UpdateAsync(
+                    id, entry => entry! with { TouchLayout = touchLayout }, CancellationToken.None);
+            }
+
             await game.Controller.LaunchAsync(id, CancellationToken.None);
             var overlay = new OverlayFixture(game, width, height, safeArea);
             overlay.Settle();

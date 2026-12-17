@@ -85,6 +85,14 @@ public sealed record EffectiveTitleSettings
     /// <summary>Gets which Wine prefix the title runs in.</summary>
     public required PrefixMode Prefix { get; init; }
 
+    /// <summary>
+    /// Gets the name of the on-screen gamepad's layout: <c>standard</c> unless a layer names another
+    /// (docs/design/input.md section 10). The name is well-formed but not necessarily one that this
+    /// build ships; <see cref="Input.PadLayout.Find"/> turns it into a layout and falls back to the
+    /// standard one.
+    /// </summary>
+    public required string TouchLayout { get; init; }
+
     /// <summary>Gets the stored rating, or <see cref="CompatRating.Untested"/> without one.</summary>
     public required CompatRating Rating { get; init; }
 

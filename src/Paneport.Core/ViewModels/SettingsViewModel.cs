@@ -8,6 +8,7 @@ using Paneport.Core.Diagnostics;
 using Paneport.Core.Jit;
 using Paneport.Core.Library;
 using Paneport.Core.Logging;
+using Paneport.Core.Saves;
 using Paneport.Core.Settings;
 using Paneport.Core.Steam;
 
@@ -36,6 +37,7 @@ public sealed partial class SettingsViewModel : PageViewModel
     /// <param name="log">The log.</param>
     /// <param name="steamLibrary">The Steam library, which the sign-in and sign-out buttons use, or null where there is none.</param>
     /// <param name="about">What the About section reads; by default a version that is not known and no notices.</param>
+    /// <param name="saveExporter">Makes the exports of the Game saves section, or null where the head has none.</param>
     public SettingsViewModel(
         ISettingsStore store,
         ISteamService steam,
@@ -44,7 +46,8 @@ public sealed partial class SettingsViewModel : PageViewModel
         INavigator navigator,
         ILog log,
         SteamLibraryServices? steamLibrary = null,
-        AboutSources? about = null)
+        AboutSources? about = null,
+        ISaveExporter? saveExporter = null)
         : base(log)
     {
         ArgumentNullException.ThrowIfNull(store);
@@ -65,10 +68,14 @@ public sealed partial class SettingsViewModel : PageViewModel
 
         JitStateText = JitTexts.State(jit.Status);
         About = new AboutSection(about ?? AboutSources.None, navigator, log);
+        Saves = new SavesSection(saveExporter, log);
     }
 
     /// <summary>Gets the About section.</summary>
     public AboutSection About { get; }
+
+    /// <summary>Gets the Game saves section: the notice that saves are not backed up, and the export.</summary>
+    public SavesSection Saves { get; }
 
     /// <summary>Gets the page's heading.</summary>
     public override string Header => "Settings";

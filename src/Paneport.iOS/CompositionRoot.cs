@@ -18,6 +18,7 @@ using Paneport.Core.Library;
 using Paneport.Core.Logging;
 using Paneport.Core.Memory;
 using Paneport.Core.Prefixes;
+using Paneport.Core.Saves;
 using Paneport.Core.Security;
 using Paneport.Core.Sessions;
 using Paneport.Core.Settings;
@@ -155,6 +156,9 @@ internal static partial class CompositionRoot
             new BundledSnapshot(Path.Combine(NSBundle.MainBundle.BundlePath, "compat", "titles")),
             new DeviceLayerStore(storage.PathOf(StorageLayout.Compat)));
         var importer = new GameImporter(root, storage, compat, DeviceFreeSpace.Of, log);
+        // The export of the games' save files to Documents/Saves, which the Files app shows (C-0004
+        // section 4). It only reads the prefixes, so it needs no wait for their install.
+        var saveExporter = new SaveExporter(root, new PhysicalPrefixFiles(), DeviceFreeSpace.Of, TimeProvider.System, log);
         var settings = new FileSettingsStore(storage.PathOf(StorageLayout.Settings), files, log);
         // One audio session for the app, whether a game or the console starts the Windows session.
         var audio = new GameAudioSession(log);
@@ -205,6 +209,7 @@ internal static partial class CompositionRoot
             jit: jit)
         {
             Games = games,
+            SaveExporter = saveExporter,
 
             // The notices that the ios job and the release workflow put into the bundle's licenses
             // folder (release-engineering.md section 1); a build without them shows a message.

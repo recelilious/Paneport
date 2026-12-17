@@ -1,0 +1,9 @@
+{
+  "schemaVersion": 1,
+  "id": {
+    "steamAppId": 4100000614,
+    "slug": "fixture-touch-layout"
+  },
+  "name": "Fixture Touch Layout",
+  "touchLayout": "Left Handed"
+}

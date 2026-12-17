@@ -254,22 +254,22 @@ static void restore_thread_ports(saved_ports_t *saved) {
     PP_CHECK_EQUAL(mach_port_deallocate(mach_task_self(), thread), KERN_SUCCESS);
 }
 
-// The kind that the task's port case changes: emulation faults do not occur on arm64, so no
-// fault can go to the port that nobody receives from.
-static void swap_task_port(mach_port_t port, saved_ports_t *saved) {
+// The kinds that the task's port cases change are the ones that nothing in the window raises on
+// arm64: no emulation, arithmetic, breakpoint or software exception occurs there, so no fault can
+// go to the port that nobody receives from. BAD_ACCESS is not one of them: a fault in the window
+// would hang, so the task's bad-access port stays out of the cases.
+static void swap_task_port(exception_mask_t kind, mach_port_t port, saved_ports_t *saved) {
     saved->count = EXC_TYPES_COUNT;
-    PP_CHECK_EQUAL(task_swap_exception_ports(mach_task_self(), EXC_MASK_EMULATION, port,
-                                             EXCEPTION_DEFAULT, THREAD_STATE_NONE, saved->masks,
-                                             &saved->count, saved->ports, saved->behaviors,
-                                             saved->flavors),
+    PP_CHECK_EQUAL(task_swap_exception_ports(mach_task_self(), kind, port, EXCEPTION_DEFAULT,
+                                             THREAD_STATE_NONE, saved->masks, &saved->count,
+                                             saved->ports, saved->behaviors, saved->flavors),
                    KERN_SUCCESS);
 }
 
-static void restore_task_ports(saved_ports_t *saved) {
+static void restore_task_ports(exception_mask_t kind, saved_ports_t *saved) {
     if (saved->count == 0U) {
-        PP_CHECK_EQUAL(task_set_exception_ports(mach_task_self(), EXC_MASK_EMULATION,
-                                                MACH_PORT_NULL, EXCEPTION_DEFAULT,
-                                                THREAD_STATE_NONE),
+        PP_CHECK_EQUAL(task_set_exception_ports(mach_task_self(), kind, MACH_PORT_NULL,
+                                                EXCEPTION_DEFAULT, THREAD_STATE_NONE),
                        KERN_SUCCESS);
     }
     for (mach_msg_type_number_t index = 0U; index < saved->count; index++) {
@@ -298,17 +298,22 @@ static void fails_when_the_thread_port_changes(void) {
     free_port(port);
 }
 
-// The same for the task's ports, for a kind that CoreCLR takes.
+// The same for the task's ports, for each kind that CoreCLR takes and that cannot fault in the
+// window: a kind dropped from the check's list passes it and fails here.
 static void fails_when_a_task_port_changes(void) {
+    static const exception_mask_t k_kinds[] = {EXC_MASK_EMULATION, EXC_MASK_ARITHMETIC,
+                                               EXC_MASK_BREAKPOINT, EXC_MASK_SOFTWARE};
     pp_start_host(NULL);
     check_passes();
-    const mach_port_t port = make_port();
-    saved_ports_t saved;
-    swap_task_port(port, &saved);
-    check_fails_at(PP_TEST_OWNERSHIP_TASK_PORTS, "task's exception ports");
-    restore_task_ports(&saved);
-    check_passes();
-    free_port(port);
+    for (size_t index = 0U; index < sizeof k_kinds / sizeof k_kinds[0]; index++) {
+        const mach_port_t port = make_port();
+        saved_ports_t saved;
+        swap_task_port(k_kinds[index], port, &saved);
+        check_fails_at(PP_TEST_OWNERSHIP_TASK_PORTS, "task's exception ports");
+        restore_task_ports(k_kinds[index], &saved);
+        check_passes();
+        free_port(port);
+    }
 }
 
 // A port that exists when pp_init runs, as CoreCLR's does for the main thread, is the one that

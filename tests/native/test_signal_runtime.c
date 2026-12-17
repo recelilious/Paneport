@@ -62,6 +62,12 @@ static void *send_fpe(void *argument) {
     return NULL;
 }
 
+static void *send_abrt(void *argument) {
+    (void)argument;
+    PP_CHECK_EQUAL(pthread_kill(pthread_self(), SIGABRT), 0);
+    return NULL;
+}
+
 // Starts the host with the stand-in as the runtime's handler, which resolves every fault of an
 // instruction in the first pages. The folder receives the crash record.
 static void start_with_stand_in(char *folder, size_t size) {
@@ -112,16 +118,24 @@ static void record_first_without_the_constructor_handler(void) {
 }
 
 // For a signal that the constructor took, the runtime's handler reaches the last-resort handler,
-// which writes the record, so the dispatcher writes none: not for a SIGFPE, and not for a
-// SIGSEGV above 4 KiB, which Mono's rule would write first.
+// which writes the record, so the dispatcher writes none: not for a SIGSEGV above 4 KiB or a
+// SIGABRT, which Mono's rule would write first. A SIGILL has no case: the stand-in ends it in its
+// crash path before any handler of the host could write a record. (Mono's rule writes no SIGFPE
+// record first, so the SIGFPE here holds the rule for the signal and not the difference from
+// Mono.)
 static void no_record_first_with_the_constructor_handler(void) {
     char folder[64];
     start_with_stand_in(folder, sizeof folder);
     set_constructor_flag(SIGFPE, true);
     set_constructor_flag(SIGSEGV, true);
+    set_constructor_flag(SIGABRT, true);
 
     pp_run_on_thread(send_fpe, NULL);
     PP_CHECK_EQUAL(pp_stand_in_count(&s_stand_in, SIGFPE), 1U);
+    PP_CHECK(!pp_has_crash_record(folder));
+
+    pp_run_on_thread(send_abrt, NULL);
+    PP_CHECK_EQUAL(pp_stand_in_count(&s_stand_in, SIGABRT), 1U);
     PP_CHECK(!pp_has_crash_record(folder));
 
     pp_run_on_thread(fault_high, NULL);

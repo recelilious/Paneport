@@ -13,6 +13,9 @@
 //   wait           the process starts and waits until it is terminated or the session stops
 //   refuse         the session start fails
 //   sigsegv        the session start installs a SIGSEGV handler of its own
+//   sigusr1        the session start installs a SIGUSR1 handler of its own, which only the
+//                  ownership check of section 4 of C-0005 sees
+//   launch_sigusr1 as launch_sigsegv, but the process's start installs a SIGUSR1 handler
 //   launch_refuse  the launch fails
 //   fail_start     the process ends before it finishes its start
 //   query_exited   as wait, but the query reports the process as ended, with exit code
@@ -186,7 +189,7 @@ static bool mode_is(const char *mode) { return strcmp(s_fake.mode, mode) == 0; }
 // Whether the process waits until it is terminated or the session stops.
 static bool process_waits(void) {
     if (mode_is("wait") || mode_is("silent_exit") || mode_is("launch_sigsegv") ||
-        mode_is("late_sigsegv")) {
+        mode_is("launch_sigusr1") || mode_is("late_sigsegv")) {
         return true;
     }
     return mode_is("query_exited");
@@ -200,14 +203,14 @@ static void record_state(uint32_t state, uint32_t exit_code) {
     (void)pthread_mutex_unlock(&s_fake.mutex);
 }
 
-static void on_segv(int signal) { (void)signal; }
+static void on_signal(int signal) { (void)signal; }
 
-static void install_segv_handler(void) {
+static void install_handler(int signal_number) {
     struct sigaction action;
     memset(&action, 0, sizeof action);
-    action.sa_handler = on_segv;
+    action.sa_handler = on_signal;
     (void)sigemptyset(&action.sa_mask);
-    (void)sigaction(SIGSEGV, &action, NULL);
+    (void)sigaction(signal_number, &action, NULL);
 }
 
 static void wait_for_stop(void) {
@@ -336,7 +339,10 @@ static void *run_process(void *argument) {
         }
         bridge->log(PP_WINE_LOG_INFO, "fake runtime: process started\nsecond runtime line");
         if (mode_is("launch_sigsegv") || mode_is("quick_sigsegv") || mode_is("late_sigsegv")) {
-            install_segv_handler();
+            install_handler(SIGSEGV);
+        }
+        if (mode_is("launch_sigusr1")) {
+            install_handler(SIGUSR1);
         }
         record_state(WINE_PANEPORT_PROCESS_RUNNING, 0U);
         bridge->process_started(s_fake.process);
@@ -398,7 +404,9 @@ FAKE_EXPORT int32_t __wine_paneport_session_start(const pp_wine_bridge_t *bridge
         return PP_WINE_E_SYSTEM;
     }
     if (mode_is("sigsegv")) {
-        install_segv_handler();
+        install_handler(SIGSEGV);
+    } else if (mode_is("sigusr1")) {
+        install_handler(SIGUSR1);
     }
     const int32_t status = bridge->start_thread("fake.wineserver", run_server, NULL);
     if (status != PP_WINE_OK || !mode_is("five_threads")) {

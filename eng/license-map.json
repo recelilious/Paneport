@@ -76,6 +76,7 @@
   "actions": {
     "actions/cache": "actions/cache",
     "actions/checkout": "actions/checkout",
+    "actions/download-artifact": "actions/download-artifact",
     "actions/setup-dotnet": "actions/setup-dotnet",
     "actions/upload-artifact": "actions/upload-artifact"
   },

@@ -16,6 +16,11 @@
 //       --list <sources.json> [--components eng/release/bundle-components.json]
 //   dotnet run tools/ArchiveSources.cs -- --check-forks --mode release|dry-run --tag <tag>
 //       only check the forks of the tag, before anything is built; fetch no revision and write nothing
+//   dotnet run tools/ArchiveSources.cs -- --check-forks --mode review
+//       the same for the checked-out commit, for the checks of a pull request: no --tag, and a fork's commit
+//       passes on any branch refs/heads/paneport/* or tag refs/tags/paneport/* of the fork, because the stage
+//       branch of an open pull request is not on paneport/integration yet (docs/design/forks.md section 4.1);
+//       a failure, as in release mode
 //   dotnet run tools/ArchiveSources.cs -- --self-test   check every rule on generated repositories
 //
 // Two rules keep an outsider's code out of the archives. GitHub serves a commit of any repository in a
@@ -23,8 +28,9 @@
 // nothing about whose commit it is. First, the URL of each top-level submodule, update = none ones
 // included, must be the sibling of this repository's origin that has the submodule's folder name: the
 // parent of the origin's URL plus "/" plus that name. Second, the recorded commit of each top-level
-// submodule that is fetched must be listed by git rev-list of the fork's branch paneport/integration,
-// within its last 10000 generations. That check fetches only the branch, as commits without trees, and
+// submodule that is fetched, or in review mode any, must be listed by git rev-list of the fork's branch
+// paneport/integration, within its last 10000 generations. That check fetches only the branch, as commits
+// without trees, and
 // never asks for the commit itself; the revision is fetched only after it, and in release mode not after a
 // failed check. A fork's own submodules are third-party upstreams on other hosts, and are not checked in
 // this way. In this repository's .gitmodules, and in a fork's or a nested one whose tree records a
@@ -74,12 +80,16 @@ internal enum Mode
 
     // A trial of the workflow: what cannot be read without credentials is a warning.
     DryRun,
+
+    // --check-forks in a pull request's checks, at the checked-out commit: a failure like Release, but a
+    // fork's commit may be on any of its paneport/* branches and tags (docs/design/forks.md section 4.1).
+    Review,
 }
 
 internal sealed record Options(Mode Mode, string Tag, string Out, string List, string? Components);
 
 // The options of --check-forks, which only checks the forks of the tag.
-internal sealed record CheckOptions(Mode Mode, string Tag);
+internal sealed record CheckOptions(Mode Mode, string? Tag);
 
 internal static class Arguments
 {
@@ -90,7 +100,7 @@ internal static class Arguments
     private static readonly string[] s_required = ["--mode", "--tag", "--out", "--list"];
 
     // The options of --check-forks, or null and what is wrong: the flag once, which takes no value, and exactly
-    // --mode and --tag.
+    // --mode and --tag, except that --mode review, which checks the checked-out commit, takes no --tag.
     public static CheckOptions? ParseCheck(IReadOnlyList<string> args, out string problem)
     {
         var values = new Dictionary<string, string>(StringComparer.Ordinal);
@@ -136,6 +146,20 @@ internal static class Arguments
         {
             problem = $"{CheckForks} is missing";
             return null;
+        }
+
+        if (!values.TryGetValue("--mode", out var modeText))
+        {
+            problem = "--mode is missing";
+            return null;
+        }
+
+        if (modeText == "review")
+        {
+            problem = values.ContainsKey("--tag")
+                ? "--tag is not allowed with --mode review, which checks the commit that is checked out"
+                : string.Empty;
+            return problem.Length > 0 ? null : new CheckOptions(Mode.Review, null);
         }
 
         if (s_checked.FirstOrDefault(name => !values.ContainsKey(name)) is { } missing)
@@ -325,8 +349,8 @@ internal sealed class Findings(Mode mode)
 
     public void Fail(string message) => Failures.Add(message);
 
-    // What a release cannot have: a failure in release mode, and a warning in a dry run.
-    public void Problem(string message) => (mode == Mode.Release ? Failures : Warnings).Add(message);
+    // What a release cannot have: a failure in release and review mode, and a warning in a dry run.
+    public void Problem(string message) => (mode == Mode.DryRun ? Warnings : Failures).Add(message);
 }
 
 internal static class Report
@@ -402,7 +426,8 @@ internal static class Cli
     private const string UsageText =
         "usage: dotnet run tools/ArchiveSources.cs -- --mode release|dry-run --tag <tag> --out <folder> "
             + "--list <sources.json> [--components <bundle-components.json>]\n"
-            + "       dotnet run tools/ArchiveSources.cs -- --check-forks --mode release|dry-run --tag <tag>";
+            + "       dotnet run tools/ArchiveSources.cs -- --check-forks --mode release|dry-run --tag <tag>\n"
+            + "       dotnet run tools/ArchiveSources.cs -- --check-forks --mode review";
 
     // Runs the tool for the git repository that holds the directory. allowFile lets the self-test fetch from
     // file:// URLs, which a run of the tool never does.
@@ -456,7 +481,8 @@ internal static class Cli
 
     // Checks each top-level submodule of the tag, and nothing of its archive: this repository's .gitmodules, read
     // as strictly as a release reads it, then each submodule's folder name, URL and, unless it is marked
-    // update = none, branch. No revision is fetched and nothing is written.
+    // update = none, branch (in review mode that of an update = none one too). No revision is fetched and nothing
+    // is written.
     private static int CheckForks(
         CheckOptions options,
         string directory,
@@ -468,13 +494,20 @@ internal static class Cli
         var root = Root(workspace.Git, directory);
         var findings = new Findings(options.Mode);
         var lines = new List<string>();
-        var visited = new Planner(workspace, findings, options.Mode).CheckForks(root, options.Tag, lines);
-        var mode = options.Mode == Mode.Release ? "release" : "dry-run";
+        var planner = new Planner(workspace, findings, options.Mode);
+        var visited = planner.CheckForks(root, options.Tag, lines);
+        var mode = options.Mode switch
+        {
+            Mode.Release => "release",
+            Mode.Review => "review",
+            _ => "dry-run",
+        };
+        var subject = options.Tag ?? (planner.Checked is { } head ? $"HEAD ({head})" : "HEAD");
         var counts = $"{Count(findings.Failures.Count, "failure")} and {Count(findings.Warnings.Count, "warning")}";
         Report.Print(
             output,
             actions,
-            [$"Forks of {options.Tag}, in {mode} mode:", .. lines],
+            [$"Forks of {subject}, in {mode} mode:", .. lines],
             findings,
             $"{Count(visited, "fork")} visited; {counts}.");
         return findings.Failures.Count > 0 ? 1 : 0;
@@ -610,6 +643,10 @@ internal sealed class Planner(Workspace workspace, Findings findings, Mode mode)
 
     public const int Generations = 10000;
 
+    // The generations that a run reads: Generations, which only the self-test changes, to make a commit lie
+    // beyond the limit without making thousands of them.
+    public static int GenerationLimit { get; set; } = Generations;
+
     private Git Git => workspace.Git;
 
     // What the archives of the tag hold, or null after a failure that leaves nothing to check.
@@ -639,16 +676,30 @@ internal sealed class Planner(Workspace workspace, Findings findings, Mode mode)
         return plan;
     }
 
-    // The commit that the tag names and the URL of the remote origin, or null after a failure.
-    private (string Commit, string Url)? Locate(Repository root, string tag)
+    // The commit that was checked, for the report: the commit of the tag, or of HEAD in review mode.
+    public string? Checked { get; private set; }
+
+    // The commit that the tag names, or HEAD without a tag, and the URL of the remote origin, or null after a
+    // failure.
+    private (string Commit, string Url)? Locate(Repository root, string? tag)
     {
-        var resolved = Git.Run(root, "rev-parse", "--verify", "--quiet", $"refs/tags/{tag}^{{commit}}");
+        var resolved = Git.Run(
+            root,
+            "rev-parse",
+            "--verify",
+            "--quiet",
+            tag is null ? "HEAD^{commit}" : $"refs/tags/{tag}^{{commit}}");
         var commit = resolved.Text.Trim();
         if (!resolved.Ok || !Names.IsCommit(commit))
         {
-            findings.Fail($"the tag {tag} does not resolve to a commit in this repository");
+            findings.Fail(
+                tag is null
+                    ? "HEAD does not resolve to a commit in this repository"
+                    : $"the tag {tag} does not resolve to a commit in this repository");
             return null;
         }
+
+        Checked = commit;
 
         var origin = Git.Run(root, "remote", "get-url", "origin");
         var url = origin.Text.Trim();
@@ -667,10 +718,11 @@ internal sealed class Planner(Workspace workspace, Findings findings, Mode mode)
         return (commit, url);
     }
 
-    // The checks of --check-forks: for each top-level submodule of the tag, its URL and then, unless it is marked
-    // update = none, its branch. A line of lines tells of each fork that passed its checks or only warned. It
-    // returns how many top-level submodules it visited.
-    public int CheckForks(Repository root, string tag, List<string> lines)
+    // The checks of --check-forks: for each top-level submodule of the tag or, in review mode, of HEAD, its URL
+    // and then its branch, unless it is marked update = none, which review mode checks too, so that an edit of
+    // .gitmodules cannot switch the check off. A line of lines tells of each fork that passed its
+    // checks or only warned. It returns how many top-level submodules it visited.
+    public int CheckForks(Repository root, string? tag, List<string> lines)
     {
         if (Locate(root, tag) is not var (commit, origin))
         {
@@ -686,13 +738,13 @@ internal sealed class Planner(Workspace workspace, Findings findings, Mode mode)
                 continue;
             }
 
-            if (module.UpdateNone)
+            if (module.UpdateNone && mode != Mode.Review)
             {
                 lines.Add($"  {module.Path}: {Urls.Normalize(resolved)}, update = none, so its branch is not read");
             }
             else if (OnBranch(module.Path, resolved, module.Commit))
             {
-                lines.Add($"  {module.Path} at {module.Commit}: on {Branch} of {Urls.Normalize(resolved)}");
+                lines.Add($"  {module.Path} at {module.Commit}: on {Where} of {Urls.Normalize(resolved)}");
             }
             else if (mode == Mode.DryRun)
             {
@@ -747,6 +799,16 @@ internal sealed class Planner(Workspace workspace, Findings findings, Mode mode)
 
     private const string Tip = "refs/checked/integration";
 
+    private const string NoRefs = "the fork has no branch or tag under paneport/";
+
+    // What the check lists, for a success line, and what it says it searched, for a finding.
+    private string Where => mode == Mode.Review ? "a paneport/* branch or tag" : Branch;
+
+    private string Searched =>
+        mode == Mode.Review
+            ? "any branch of refs/heads/paneport/* or tag of refs/tags/paneport/*"
+            : $"the branch {Branch}";
+
     // Whether the commit is within the last Generations generations of the branch of the fork at the URL; if
     // not, a problem is found. Only the branch is fetched, in a partial clone that takes commits without trees,
     // and rev-list lists its commits: nothing asks the fork for the commit itself, and no command here may fetch
@@ -765,27 +827,45 @@ internal sealed class Planner(Workspace workspace, Findings findings, Mode mode)
             Git.Run(repository, "config", key, value).Require("git config");
         }
 
+        string[] refspecs = mode == Mode.Review
+            ? ["+refs/heads/paneport/*:refs/checked/heads/*", "+refs/tags/paneport/*:refs/checked/tags/*"]
+            : [$"+refs/heads/{Branch}:{Tip}"];
         var fetched = Git.Network(
             repository,
             url,
-            "fetch",
-            "--no-tags",
-            "--depth",
-            Generations.ToString(CultureInfo.InvariantCulture),
-            "--filter=tree:0",
-            Remote,
-            $"+refs/heads/{Branch}:{Tip}");
+            [
+                "fetch",
+                "--no-tags",
+                "--depth",
+                GenerationLimit.ToString(CultureInfo.InvariantCulture),
+                "--filter=tree:0",
+                Remote,
+                .. refspecs,
+            ]);
         string why;
         if (!fetched.Ok)
         {
-            why = $"the branch cannot be fetched: {fetched.Reason}";
+            // git fails on a wildcard refspec that matches nothing; the remote's own list says whether that is why.
+            var probe = mode == Mode.Review
+                ? Git.Network(repository, url, "ls-remote", url, "refs/heads/paneport/*", "refs/tags/paneport/*")
+                : null;
+            why = probe is { Ok: true } && probe.Text.Trim().Length == 0
+                ? NoRefs
+                : $"the {(mode == Mode.Review ? "refs" : "branch")} cannot be fetched: {fetched.Reason}";
+        }
+        else if (mode == Mode.Review
+            && Git.Run(repository, "for-each-ref", "--count=1", "refs/checked/").Text.Trim().Length == 0)
+        {
+            why = NoRefs;
         }
         else
         {
-            var listed = Git.Run(repository, "rev-list", Tip);
+            var listed = mode == Mode.Review
+                ? Git.Run(repository, "rev-list", "--glob=refs/checked/*")
+                : Git.Run(repository, "rev-list", Tip);
             if (!listed.Ok)
             {
-                why = $"the branch cannot be listed: {listed.Reason}";
+                why = $"the {(mode == Mode.Review ? "refs" : "branch")} cannot be listed: {listed.Reason}";
             }
             else if (listed.Text.Split('\n').Any(line => line.TrimEnd('\r') == commit))
             {
@@ -793,12 +873,12 @@ internal sealed class Planner(Workspace workspace, Findings findings, Mode mode)
             }
             else
             {
-                why = "the branch does not list it";
+                why = mode == Mode.Review ? "none of the refs lists it" : "the branch does not list it";
             }
         }
 
         findings.Problem(
-            $"{path}: the revision {commit} is not on the branch {Branch} of {url} within its last {Generations} "
+            $"{path}: the revision {commit} is not on {Searched} of {url} within its last {GenerationLimit} "
                 + $"generations ({why}): a commit that is only in the fork network of that repository is not one of "
                 + "its own");
         return false;
@@ -1563,6 +1643,11 @@ internal sealed class Git(string home, bool allowFile)
             $"http.{url}.extraHeader=",
             "protocol.allow=never",
             "protocol.https.allow=always",
+
+            // A transfer that stays under 1000 bytes a second for 60 seconds is dropped, so that a server that
+            // stalls ends the command and the job, which has no other timeout, fails instead of hanging.
+            "http.lowSpeedLimit=1000",
+            "http.lowSpeedTime=60",
         ];
         if (allowFile)
         {
@@ -2076,6 +2161,8 @@ internal sealed record World(
         fixture.Write("skipped-one", "secret.txt", "never fetched\n");
         fixture.Git("skipped-one", "add", "--all");
         var x1 = fixture.Commit("skipped-one", "excluded one");
+        fixture.Git("skipped-one", "branch", Planner.Branch);
+        fixture.Git("skipped-one", "config", "uploadpack.allowFilter", "true");
 
         fixture.Git(".", "init", "--quiet", "Paneport-fork");
         fixture.Write("Paneport-fork", "f1.txt", "fork one\n");
@@ -2158,6 +2245,18 @@ internal sealed record World(
             .Git("Paneport-fork", "commit-tree", $"{f4}^{{tree}}", "-p", f4, "-p", f5, "-m", "merge both")
             .Text.Trim();
         fixture.Git("Paneport-fork", "update-ref", $"refs/heads/{Planner.Branch}", joined);
+
+        // A commit on a stage branch of the fork, paneport/M1, which paneport/integration does not reach, and one
+        // that only the tag paneport/archive/x reaches (the branch that it was made on is not under paneport/).
+        fixture.Git("Paneport-fork", "checkout", "--quiet", "-b", "paneport/M1", merged);
+        fixture.Write("Paneport-fork", "m1.txt", "a stage branch\n");
+        fixture.Git("Paneport-fork", "add", "m1.txt");
+        var f6 = fixture.Commit("Paneport-fork", "stage one");
+        fixture.Git("Paneport-fork", "checkout", "--quiet", "-b", "tagged-only", merged);
+        fixture.Write("Paneport-fork", "x.txt", "an archived commit\n");
+        fixture.Git("Paneport-fork", "add", "x.txt");
+        var f7 = fixture.Commit("Paneport-fork", "archived");
+        fixture.Git("Paneport-fork", "tag", "paneport/archive/x", f7);
         fixture.Git("Paneport-fork", "checkout", "--quiet", "main");
         fixture.Write("nested", "n1.txt", "nested one, changed later\n");
         fixture.Git("nested", "add", "n1.txt");
@@ -2254,7 +2353,36 @@ internal sealed record World(
         fixture.Git("super", "update-index", "--cacheinfo", record(SelfTest.ForkPath, f5));
         world(good, "v1.0.1", "super eight");
         fixture.Git("super", "push", "--quiet", "origin", "refs/tags/v1.0.0", "refs/tags/v1.0.1");
+
+        // v1.1.0 to v1.1.2, which the review mode reads at HEAD: the fork at a commit on its stage branch
+        // paneport/M1 only, at one that only the tag paneport/archive/x reaches, and at one that only the other
+        // repository, Paneport-fork.git, holds.
+        fixture.Git("super", "update-index", "--cacheinfo", record(SelfTest.ForkPath, f6));
+        world(good, "v1.1.0", "super nine");
+        fixture.Git("super", "update-index", "--cacheinfo", record(SelfTest.ForkPath, f7));
+        world(good, "v1.1.1", "super ten");
+        var other = fixture.Git("Paneport-fork.git", "rev-parse", "HEAD").Text.Trim();
+        fixture.Git("super", "update-index", "--cacheinfo", record(SelfTest.ForkPath, other));
+        world(good, "v1.1.2", "super eleven");
         fixture.Git("super", "update-index", "--cacheinfo", record(SelfTest.ForkPath, f3));
+
+        // v1.2.0: a fork whose repository does not exist, so that nothing can be fetched from it. v1.2.1: the
+        // submodule marked update = none at a commit that is on no paneport/* ref of its repository.
+        fixture.Write("skipped-one", "later.txt", "a commit on main only\n");
+        fixture.Git("skipped-one", "add", "later.txt");
+        var x2 = fixture.Commit("skipped-one", "excluded two");
+        world(
+            modules(
+                forkSection,
+                skippedSection,
+                section("external/Paneport-ghost", "external/Paneport-ghost", fixture.Url("Paneport-ghost"))),
+            "v1.2.0",
+            "a fork that does not exist",
+            record("external/Paneport-ghost", f1));
+        fixture.Git("super", "rm", "--cached", "--quiet", "external/Paneport-ghost");
+        fixture.Git("super", "update-index", "--cacheinfo", record(SelfTest.SkippedPath, x2));
+        world(good, "v1.2.1", "the skipped one moves on");
+        fixture.Git("super", "update-index", "--cacheinfo", record(SelfTest.SkippedPath, x1));
 
         // v0.7.0: a fork without the branch paneport/integration.
         fixture.Git(".", "init", "--quiet", "Paneport-nobranch");
@@ -2376,6 +2504,8 @@ internal static class SelfTest
             ForkRules(tally, fixture, world);
             Console.WriteLine("--check-forks:");
             CheckForks(tally, fixture, world);
+            Console.WriteLine("--check-forks --mode review, at HEAD:");
+            Review(tally, fixture, world);
             Console.WriteLine("A .gitmodules that git and the tool might read differently:");
             Modules(tally, world);
             NestedModules(tally, fixture, world);
@@ -2485,9 +2615,18 @@ internal static class SelfTest
                 && Arguments.ParseCheck(["--tag", "v0.1.0", "--mode", "dry-run", "--check-forks"], out _)
                     is { Mode: Mode.DryRun },
             "reads the arguments of --check-forks in any order");
+        tally.Expect(
+            Arguments.ParseCheck(["--check-forks", "--mode", "review"], out _) is { Mode: Mode.Review, Tag: null }
+                && Arguments.ParseCheck(["--mode", "review", "--check-forks"], out _) is { Mode: Mode.Review },
+            "reads --check-forks --mode review without a tag");
+        tally.Expect(
+            Arguments.Parse(["--mode", "review", "--tag", "v0.1.0", .. places], out _) is null,
+            "refuses the review mode for the archives");
         List<(string[] Args, string What)> wrongCheck =
         [
             (["--check-forks"], "--check-forks alone"),
+            (["--check-forks", "--mode", "review", "--tag", "v0.1.0"], "--check-forks review with a tag"),
+            (["--check-forks", "--mode", "review", "--out", "o"], "--check-forks review with --out"),
             (["--check-forks", "--mode", "release"], "--check-forks without --tag"),
             (["--check-forks", "--tag", "v0.1.0"], "--check-forks without --mode"),
             (["--check-forks", "yes", "--mode", "release", "--tag", "v0.1.0"], "a value for --check-forks"),
@@ -2876,6 +3015,114 @@ internal static class SelfTest
                     text);
             }
         }
+    }
+
+    private static (int Code, string Text) CheckHead(World world)
+    {
+        var writer = new StringWriter();
+        string[] args = ["--check-forks", "--mode", "review"];
+        var code = Cli.Run(args, world.Super, allowFile: true, writer, writer, false);
+        return (code, writer.ToString().ReplaceLineEndings("\n"));
+    }
+
+    // The review mode reads the commit that is checked out, so each case checks a tag out first.
+    private static void Review(Tally tally, Fixture fixture, World world)
+    {
+        List<(string Tag, bool Passes, string What)> cases =
+        [
+            ("v0.1.0", true, "a commit on paneport/integration"),
+            ("v0.8.0", true, "a commit that paneport/integration reaches through a merge"),
+            ("v1.1.0", true, "a commit only on the stage branch paneport/M1"),
+            ("v1.1.1", true, "a commit only under the tag paneport/archive/x"),
+            ("v0.5.0", false, "a commit on the fork's main and on no paneport/* ref"),
+            ("v1.1.2", false, "a commit that only another repository holds"),
+            ("v0.6.0", false, "a URL that is not beside this repository"),
+            ("v0.9.0", false, "a .gitmodules that names one path twice"),
+        ];
+        foreach (var (tag, passes, what) in cases)
+        {
+            fixture.Git("super", "checkout", "--quiet", "--force", "--detach", tag);
+            var (code, text) = CheckHead(world);
+            var head = fixture.Git("super", "rev-parse", "HEAD").Text.Trim();
+            tally.Expect(
+                passes
+                    ? code == 0 && text.Contains($"Forks of HEAD ({head}), in review mode:", StringComparison.Ordinal)
+                    : code == 1 && text.Contains("error: ", StringComparison.Ordinal),
+                $"{(passes ? "passes" : "fails")} in review mode at {tag}: {what}",
+                text);
+        }
+
+        fixture.Git("super", "checkout", "--quiet", "--force", "--detach", "v0.5.0");
+        var (failed, failure) = CheckHead(world);
+        tally.Expect(
+            failed == 1
+                && failure.Contains("refs/heads/paneport/*", StringComparison.Ordinal)
+                && failure.Contains("refs/tags/paneport/*", StringComparison.Ordinal)
+                && failure.Contains("within its last 10000 generations", StringComparison.Ordinal),
+            "names the refs that it searched, and the generations",
+            failure);
+        fixture.Git("super", "checkout", "--quiet", "--force", "--detach", "v0.7.0");
+        (failed, failure) = CheckHead(world);
+        tally.Expect(
+            failed == 1
+                && failure.Contains($"error: {SelfTest.NoBranchPath}: ", StringComparison.Ordinal)
+                && failure.Contains("the fork has no branch or tag under paneport/", StringComparison.Ordinal),
+            "fails on a fork that has no branch or tag under paneport/, with a reason that says so",
+            failure);
+        fixture.Git("super", "checkout", "--quiet", "--force", "--detach", "v1.2.0");
+        (failed, failure) = CheckHead(world);
+        tally.Expect(
+            failed == 1
+                && failure.Contains($"error: external/Paneport-ghost: the revision ", StringComparison.Ordinal)
+                && failure.Contains("cannot be fetched", StringComparison.Ordinal),
+            "fails on a fork whose repository does not exist, because nothing can be fetched from it",
+            failure);
+
+        fixture.Git("super", "checkout", "--quiet", "--force", "--detach", "v1.2.1");
+        (failed, failure) = CheckHead(world);
+        tally.Expect(
+            failed == 1
+                && failure.Contains($"error: {SkippedPath}: the revision ", StringComparison.Ordinal)
+                && failure.Contains("refs/heads/paneport/*", StringComparison.Ordinal),
+            "checks the branch of a submodule marked update = none too, and fails when its commit is on no "
+                + "paneport/* ref",
+            failure);
+        var (kept, keptText) = Check("v1.2.1", "release", world);
+        tally.Expect(
+            kept == 0 && keptText.Contains($"  {SkippedPath}: ", StringComparison.Ordinal),
+            "keeps the exemption of a submodule marked update = none in release mode, where only its URL is checked",
+            keptText);
+
+        fixture.Git("super", "checkout", "--quiet", "--force", "--detach", "v0.1.0");
+        Planner.GenerationLimit = 1;
+        try
+        {
+            (failed, failure) = CheckHead(world);
+            (kept, keptText) = Check("v0.1.0", "release", world);
+        }
+        finally
+        {
+            Planner.GenerationLimit = Planner.Generations;
+        }
+
+        tally.Expect(
+            failed == 1
+                && failure.Contains("within its last 1 generations", StringComparison.Ordinal)
+                && kept == 1
+                && keptText.Contains("within its last 1 generations", StringComparison.Ordinal),
+            "fails on a commit that lies beyond the generation limit, on a paneport/* ref in review mode and on "
+                + "paneport/integration in release mode",
+            failure + keptText);
+        var (release, releaseText) = Check("v1.1.0", "release", world);
+        tally.Expect(
+            release == 1 && releaseText.Contains("error: ", StringComparison.Ordinal),
+            "the commit only on the stage branch fails in release mode, which keeps the integration rule",
+            releaseText);
+        (release, releaseText) = Check("v1.1.0", "dry-run", world);
+        tally.Expect(
+            release == 0 && releaseText.Contains("warning: ", StringComparison.Ordinal),
+            "and only warns in dry-run mode",
+            releaseText);
     }
 
     // The rules for the .gitmodules of a fork, which is below this repository's own.

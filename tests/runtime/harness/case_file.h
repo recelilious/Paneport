@@ -58,13 +58,17 @@
 //                      number of frames that the program says it drew, its line
 //                      "d3d11_triangle: frames = <number>". They must differ by at most 1
 //   "frame_rate_cap"   optional, with "display": the cap in frames per second, an integer from 1
-//                      to 240, that the case's environment passes to DXMT (DXMT_CONFIG). The
-//                      harness then reads the times of the presents that the host counted while
-//                      the program ran (pp_frames_read) and says in the run's error output the
-//                      mean interval of the presents, after the first few, next to the cap's
-//                      interval (S6.6.3). It does not fail the case on them, because the
-//                      runner's layer does not honor DXMT's least time between presents: the
-//                      cap's effect is a device check
+//                      to 240, that the case's environment passes to DXMT as the
+//                      d3d11.preferredMaxFrameRate of its DXMT_CONFIG. The reader holds the two
+//                      to each other, reading the variable as DXMT does (entries apart by
+//                      semicolons, the last of a name winning): a case that names a cap that its
+//                      DXMT_CONFIG does not set, or that sets one without naming it, is refused.
+//                      The harness then reads the times of the presents that the host counted
+//                      while the program ran (pp_frames_read) and says in the run's error output
+//                      the mean interval of the presents, after the first few, next to the cap's
+//                      interval (S6.6.3). It fails the case when that mean is more than twice the
+//                      cap's, and not when it is less, because the runner's layer does not honor
+//                      DXMT's least time between presents: the cap's effect is a device check
 //   "program_folder"   optional, for a program: true makes the harness start the program the way
 //                      the app starts a game, with its folder as program_folder of
 //                      pp_process_config_t, which maps it as D: and makes it the working

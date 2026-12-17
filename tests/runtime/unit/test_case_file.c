@@ -445,18 +445,23 @@ static void present_count(void) {
             "runs no program");
 }
 
+// The environment member of a case that gives DXMT this configuration.
+#define PP_DXMT_ENVIRONMENT(config) "\"environment\": {\"DXMT_CONFIG\": \"" config "\"}, "
+
 // S6.6.3: the case names the cap whose effect on the presents' times the harness checks, which
-// needs a display, like the count of presents.
+// needs a display, like the count of presents, and which is the cap that its DXMT_CONFIG gives.
 static void frame_rate_cap(void) {
     pp_case_t result;
     char error[256] = "";
-    PP_CHECK(parse("{\"program\": \"a.exe\", \"frame_rate_cap\": 30, " PP_TAIL_DISPLAY, &result,
-                   error, sizeof error));
+    PP_CHECK(parse("{\"program\": \"a.exe\", \"frame_rate_cap\": 30, " PP_DXMT_ENVIRONMENT(
+                       "d3d11.preferredMaxFrameRate=30") PP_TAIL_DISPLAY,
+                   &result, error, sizeof error));
     PP_CHECK_EQUAL(result.frame_rate_cap, 30U);
     PP_CHECK(pp_case_needs_session(&result));
     pp_case_free(&result);
-    PP_CHECK(parse("{\"program\": \"a.exe\", \"frame_rate_cap\": 240, " PP_TAIL_DISPLAY, &result,
-                   error, sizeof error));
+    PP_CHECK(parse("{\"program\": \"a.exe\", \"frame_rate_cap\": 240, " PP_DXMT_ENVIRONMENT(
+                       "d3d11.preferredMaxFrameRate=240") PP_TAIL_DISPLAY,
+                   &result, error, sizeof error));
     PP_CHECK_EQUAL(result.frame_rate_cap, 240U);
     pp_case_free(&result);
     PP_CHECK(parse("{\"program\": \"a.exe\", " PP_TAIL_DISPLAY, &result, error, sizeof error));
@@ -474,6 +479,80 @@ static void frame_rate_cap(void) {
         "twice");
     refused("{\"session\": \"start_stop\", \"timeout_seconds\": 5, \"frame_rate_cap\": 30}",
             "runs no program");
+}
+
+// The text of a program case with a display, this DXMT_CONFIG and this "frame_rate_cap" member,
+// which is empty for none.
+static void cap_case_text(char *text, size_t size, const char *config, const char *cap_member) {
+    (void)snprintf(
+        text, size,
+        "{\"program\": \"a.exe\", %s\"environment\": {\"DXMT_CONFIG\": \"%s\"}, " PP_TAIL_DISPLAY,
+        cap_member, config);
+}
+
+#define PP_CAP_MEMBER_30 "\"frame_rate_cap\": 30, "
+
+// Checks that the reader takes a case of a cap and a DXMT_CONFIG that agree, or of no cap in
+// either.
+static void agrees(const char *config, const char *cap_member) {
+    char text[512];
+    cap_case_text(text, sizeof text, config, cap_member);
+    pp_case_t result;
+    char error[256] = "";
+    if (!parse(text, &result, error, sizeof error)) {
+        (void)fprintf(stderr, "\"%s\" was refused: %s\n", config, error);
+        PP_CHECK(false);
+        return;
+    }
+    pp_case_free(&result);
+}
+
+// Checks that the reader refuses a case of a cap and a DXMT_CONFIG that disagree.
+static void disagrees(const char *config, const char *cap_member, const char *part) {
+    char text[512];
+    cap_case_text(text, sizeof text, config, cap_member);
+    refused(text, part);
+}
+
+// The cap that "frame_rate_cap" names is the one that the case's DXMT_CONFIG gives DXMT, read as
+// DXMT reads it: entries apart by semicolons, white space around them, and the last entry of a
+// name winning. A case may neither name a cap that its environment does not set, nor set one
+// that it does not name, so that the report of the cap's interval is always for the cap that
+// DXMT got.
+static void frame_rate_cap_follows_dxmt_config(void) {
+    agrees("d3d11.preferredMaxFrameRate=30", PP_CAP_MEMBER_30);
+    agrees("other.option=1;d3d11.preferredMaxFrameRate=30;more=2", PP_CAP_MEMBER_30);
+    agrees("d3d11.preferredMaxFrameRate=60;d3d11.preferredMaxFrameRate=30", PP_CAP_MEMBER_30);
+    agrees(" d3d11.preferredMaxFrameRate = 30 ;", PP_CAP_MEMBER_30);
+    // A DXMT_CONFIG without the cap needs no member, and neither does a case without one.
+    agrees("other.option=1", "");
+    agrees("d3d11.preferredMaxFrameRateX=30", "");
+    agrees("", "");
+
+    static const char k_part[] = "must be the whole number";
+    disagrees("d3d11.preferredMaxFrameRate=60", PP_CAP_MEMBER_30, k_part);
+    disagrees("other.option=1", PP_CAP_MEMBER_30, k_part);
+    disagrees("", PP_CAP_MEMBER_30, k_part);
+    disagrees("d3d11.preferredMaxFrameRate=30;d3d11.preferredMaxFrameRate=40", PP_CAP_MEMBER_30,
+              k_part);
+    disagrees("d3d11.preferredMaxFrameRate=30x", PP_CAP_MEMBER_30, k_part);
+    disagrees("d3d11.preferredMaxFrameRate=", PP_CAP_MEMBER_30, k_part);
+    disagrees("d3d11.preferredMaxFrameRate=-30", PP_CAP_MEMBER_30, k_part);
+    disagrees("d3d11.preferredMaxFrameRate=1234567890", PP_CAP_MEMBER_30, k_part);
+    disagrees("d3d11.preferredMaxFrameRateX=30", PP_CAP_MEMBER_30, k_part);
+    refused("{\"program\": \"a.exe\", " PP_CAP_MEMBER_30 PP_TAIL_DISPLAY, k_part);
+
+    disagrees("d3d11.preferredMaxFrameRate=30", "", "needs \"frame_rate_cap\"");
+    disagrees("d3d11.preferredMaxFrameRate=abc", "", "needs \"frame_rate_cap\"");
+
+    // A session case has no "frame_rate_cap" and no program to report, so its environment is its
+    // own.
+    pp_case_t result;
+    char error[256] = "";
+    PP_CHECK(parse("{\"session\": \"start_stop\", \"timeout_seconds\": 5, \"environment\": "
+                   "{\"DXMT_CONFIG\": \"d3d11.preferredMaxFrameRate=30\"}}",
+                   &result, error, sizeof error));
+    pp_case_free(&result);
 }
 
 // The member of the session configuration case: the program starts as a game does.
@@ -783,6 +862,7 @@ int main(int argc, char **argv) {
         {"program_folder", program_folder},
         {"present_count", present_count},
         {"frame_rate_cap", frame_rate_cap},
+        {"frame_rate_cap_follows_dxmt_config", frame_rate_cap_follows_dxmt_config},
         {"audio_member", audio_member},
         {"input_member", input_member},
         {"image_regions_member", image_regions_member},

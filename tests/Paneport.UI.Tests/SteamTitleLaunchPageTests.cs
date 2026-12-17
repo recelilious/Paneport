@@ -117,6 +117,10 @@ public sealed class SteamTitleLaunchPageTests : IDisposable
         await _files.DockAsync(Id);
         SteamPageKit.Tap(harness, SteamPageKit.Button(page, "CheckAgain"));
         await classification.Entered.Task;
+
+        // Entered only says that the classifier was asked. The check then reads the entries again
+        // through real file IO, which one Flush does not wait for, so the test waits for the check.
+        await ((SteamTitleDetailsViewModel)page.DataContext!).CheckAgainCommand.ExecutionTask!;
         harness.Flush();
 
         Assert.Equal([Id], classification.Calls);

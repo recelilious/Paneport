@@ -142,11 +142,12 @@ jobs:
 
       # The tools check themselves on this runner before the job uses them (M9.1 verification);
       # tools/ArchiveSources.cs did so in the check of the tagged commit.
-      - name: Self-test the notices generator, the source archive script, the bundle check and the package scan
+      - name: Self-test the notices generator, the fetch of its upstream texts, the source archive script, the bundle check and the package scan
         if: ${{ !cancelled() && steps.tag.outcome == 'success' }}
         run: |
           status=0
           dotnet run tools/GenerateNotices.cs -- --self-test || status=1
+          eng/release/fetch-upstream-texts.sh --self-test || status=1
           eng/mac/make-source-archives.sh --self-test || status=1
           dotnet run tools/CheckBundle.cs -- --self-test || status=1
           dotnet run tools/ScanPackage.cs -- --self-test || status=1
@@ -370,36 +371,29 @@ jobs:
           BUILD: ${{ steps.version.outputs.build }}
         run: dotnet run tools/ReleaseVersion.cs -- --check-app "$APP" --version "$VERSION" --build "$BUILD"
 
-      # The texts that no package ships, as the ios job fetches them: over https only, with a size
-      # limit, into build/upstream/<sha256>, failing on a hash that differs. The generator checks
-      # each hash again when it reads the file.
+      # The texts that no package ships, as the ios job fetches them (ci.yml): the folder starts from
+      # the entry that the ios job saved under the key of the mapping, which a run of a tag reads
+      # from main, and eng/release/fetch-upstream-texts.sh fetches only the texts that it lacks,
+      # over https only, with a size limit of 4 MiB, pausing and trying again after a 429 from
+      # raw.githubusercontent.com, into build/upstream/<sha256>. It checks the hash of every file,
+      # cached or not, and fails on a hash that differs. The generator checks each hash again when
+      # it reads the file. This job saves no cache.
+      - name: Restore the license texts that no package ships from the cache
+        if: ${{ !cancelled() && steps.tag.outcome == 'success' && steps.app.outputs.path != '' }}
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: build/upstream
+          key: upstream-texts-v1-${{ hashFiles('eng/release/bundle-components.json') }}
+          restore-keys: upstream-texts-v1-
+
+      # The pauses of the script add up to 10 minutes at most; the limit of the step ends a fetch
+      # that hangs.
       - name: Fetch the license texts that no package ships
         if: ${{ !cancelled() && steps.tag.outcome == 'success' && steps.app.outputs.path != '' }}
+        timeout-minutes: 20
         run: |
-          list=$(dotnet run tools/GenerateNotices.cs -- --list-upstream)
-          mkdir -p build/upstream
-          status=0
-          while read -r hash url; do
-            [ -n "$hash" ] || continue
-            file="build/upstream/$hash"
-            if ! curl --proto '=https' --proto-redir '=https' -fsSL --retry 3 --max-filesize 1048576 \
-                -o "$file.part" "$url"; then
-              echo "::error title=Upstream texts::$url could not be fetched."
-              rm -f "$file.part"
-              status=1
-              continue
-            fi
-            actual=$(shasum -a 256 "$file.part" | cut -d ' ' -f 1)
-            if [ "$actual" != "$hash" ]; then
-              echo "::error title=Upstream texts::$url has the SHA-256 $actual, but eng/release/bundle-components.json gives $hash."
-              rm -f "$file.part"
-              status=1
-              continue
-            fi
-            mv "$file.part" "$file"
-            echo "Fetched $url ($hash)."
-          done <<< "$list"
-          exit "$status"
+          dotnet run tools/GenerateNotices.cs -- --list-upstream > "$RUNNER_TEMP/upstream-list"
+          eng/release/fetch-upstream-texts.sh "$RUNNER_TEMP/upstream-list" build/upstream
 
       # In release mode, a file that the mapping does not attribute and a text without a source
       # fail too (docs/design/release-engineering.md section 3). The report is the coverage report

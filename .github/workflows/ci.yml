@@ -1361,37 +1361,48 @@ jobs:
 
       # S9.1.1: the texts that no package ships, which eng/release/bundle-components.json names by
       # a raw.githubusercontent.com URL at a full commit and a SHA-256. The generator, which never
-      # uses the network, prints the list from the mapping; the step fetches each text over https
-      # only, with a size limit of 4 MiB, into build/upstream/<sha256>, and fails on a hash that
-      # differs, naming the URL and both hashes. The largest text, LLVM's table of Unicode names, is
-      # 1.5 MB. The generator checks each hash again when it reads the file.
-      - name: Fetch the license texts that no package ships
+      # uses the network, prints the list from the mapping, and eng/release/fetch-upstream-texts.sh
+      # puts each text into build/upstream/<sha256>, over https only, with a size limit of 4 MiB,
+      # and fails on a hash that differs, naming the URL and both hashes. The largest text, LLVM's
+      # table of Unicode names, is 1.5 MB. The generator checks each hash again when it reads the
+      # file. raw.githubusercontent.com answers HTTP 429 when several jobs fetch at once (run
+      # 50022262278, 2026-12-17), so the folder comes from a cache first. Its key follows the
+      # mapping; when no entry has that key, the newest entry of the same kind is the start. The
+      # script fetches only the texts that the folder lacks, pausing and trying again after a 429,
+      # and checks the hash of every file, cached or not. A run whose key had no entry saves the
+      # folder once every text is checked: a push to main does it for the runs that follow, and a
+      # pull request that leaves the mapping alone finds main's entry. release.yml restores the
+      # same entry by the same key.
+      - name: Self-test the fetch of the license texts (eng/release/fetch-upstream-texts.sh)
+        if: ${{ !cancelled() }}
+        run: eng/release/fetch-upstream-texts.sh --self-test
+
+      - name: Restore the license texts that no package ships from the cache
+        id: upstream-cache
         if: ${{ !cancelled() && (steps.apps.outputs.main != '' || steps.apps.outputs.test != '') }}
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: build/upstream
+          key: upstream-texts-v1-${{ hashFiles('eng/release/bundle-components.json') }}
+          restore-keys: upstream-texts-v1-
+
+      # The pauses of the script add up to 10 minutes at most; the limit of the step ends a fetch
+      # that hangs.
+      - name: Fetch the license texts that no package ships
+        id: upstream
+        if: ${{ !cancelled() && (steps.apps.outputs.main != '' || steps.apps.outputs.test != '') }}
+        timeout-minutes: 20
         run: |
-          list=$(dotnet run tools/GenerateNotices.cs -- --list-upstream)
-          mkdir -p build/upstream
-          status=0
-          while read -r hash url; do
-            [ -n "$hash" ] || continue
-            file="build/upstream/$hash"
-            if ! curl --proto '=https' --proto-redir '=https' -fsSL --retry 3 --max-filesize 4194304 \
-                -o "$file.part" "$url"; then
-              echo "::error title=Upstream texts::$url could not be fetched."
-              rm -f "$file.part"
-              status=1
-              continue
-            fi
-            actual=$(shasum -a 256 "$file.part" | cut -d ' ' -f 1)
-            if [ "$actual" != "$hash" ]; then
-              echo "::error title=Upstream texts::$url has the SHA-256 $actual, but eng/release/bundle-components.json gives $hash."
-              rm -f "$file.part"
-              status=1
-              continue
-            fi
-            mv "$file.part" "$file"
-            echo "Fetched $url ($hash)."
-          done <<< "$list"
-          exit "$status"
+          dotnet run tools/GenerateNotices.cs -- --list-upstream > "$RUNNER_TEMP/upstream-list"
+          eng/release/fetch-upstream-texts.sh "$RUNNER_TEMP/upstream-list" build/upstream
+
+      # Only after a fetch that checked every text, and not when the key had an entry already.
+      - name: Save the license texts that no package ships to the cache
+        if: ${{ !cancelled() && steps.upstream.outcome == 'success' && steps.upstream-cache.outputs.cache-hit != 'true' }}
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: build/upstream
+          key: upstream-texts-v1-${{ hashFiles('eng/release/bundle-components.json') }}
 
       # C-0003 section 3, C-0009 section 6: the archive of the exact corresponding source of each LGPL
       # component that is neither this repository nor a fork, today SteamKit2, which the build compiles
@@ -1678,7 +1689,12 @@ jobs:
 
       # The script plants six broken pages first, each of which must fail the walk and be named, and
       # then walks the real ones. Its verdict is the app's final line within a time limit.
+      # The script bounds every call of simctl and has a budget of its own, 26 minutes by default
+      # (--budget), after which it fails and cleans up. That budget must stay below this step's
+      # timeout-minutes, with room for its reserve: a step that the runner has to kill leaves the
+      # runner stuck in its post steps and the job's log is lost (2026-12-17).
+      # The budget below must stay about 4 minutes below the step's timeout-minutes.
       - name: Walk the pages in the iOS simulator (eng/mac/walk-pages.sh)
         if: ${{ !cancelled() && steps.simulator-app.outcome == 'success' }}
         timeout-minutes: 30
-        run: eng/mac/walk-pages.sh tests/device/bin/Release/net10.0-ios/iossimulator-arm64/Paneport.DeviceTest.app
+        run: eng/mac/walk-pages.sh --budget 1560 tests/device/bin/Release/net10.0-ios/iossimulator-arm64/Paneport.DeviceTest.app

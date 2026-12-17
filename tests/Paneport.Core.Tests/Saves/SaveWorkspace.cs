@@ -36,6 +36,10 @@ internal sealed class SaveWorkspace : IDisposable
 
     public string SavesFolder => StorageLayout.PathOf(Container, StorageLayout.Saves);
 
+    // The folder of the staging folders, written out here so that a change of its name is a change of
+    // the tests too: Library/Caches/Paneport/save-export.
+    public string StagingFolder => Path.Combine(Container, "Library", "Caches", "Paneport", "save-export");
+
     public FakeTimeProvider Clock { get; } = new();
 
     public RecordingLog Log => Prefixes.Log;
@@ -48,8 +52,8 @@ internal sealed class SaveWorkspace : IDisposable
     public string UserFolderOf(string name) =>
         Path.Combine(PrefixOf(name), "drive_c", "users", "paneport");
 
-    public SaveExporter Exporter(IPrefixFiles? files = null) =>
-        new(Container, files ?? new PhysicalPrefixFiles(), _ => FreeBytes, Clock, Log);
+    public SaveExporter Exporter(IPrefixFiles? files = null, Func<string>? runName = null) =>
+        new(Container, files ?? new PhysicalPrefixFiles(), _ => FreeBytes, Clock, Log, runName);
 
     // The folders and files of a save game: text, a binary file with every byte value, a file of 1.5
     // MiB, a name that is not ASCII, an empty file, a dot file and an empty folder.
@@ -88,10 +92,29 @@ internal sealed class SaveWorkspace : IDisposable
         File.WriteAllBytes(path, content);
     }
 
+    // A staging folder that an earlier run left: a folder of that run, with a copy of a prefix's user
+    // folder that holds a file that is in no prefix. Returns the run's folder.
+    public string AddStagingLeftover(string run, string name)
+    {
+        var folder = Path.Combine(StagingFolder, run, name);
+        Directory.CreateDirectory(Path.Combine(folder, "Desktop"));
+        File.WriteAllText(Path.Combine(folder, "Desktop", "half.txt"), "half a copy");
+        return Path.Combine(StagingFolder, run);
+    }
+
     // The names in the Saves folder, in order; none while the folder does not exist.
     public IReadOnlyList<string> SavesEntries() =>
         Directory.Exists(SavesFolder)
             ? [.. Directory.EnumerateFileSystemEntries(SavesFolder).Select(path => Path.GetFileName(path)).Order(StringComparer.Ordinal)]
+            : [];
+
+    // The paths below the staging folder at any depth, relative to it and in order; none while the
+    // folder does not exist.
+    public IReadOnlyList<string> StagingEntries() =>
+        Directory.Exists(StagingFolder)
+            ? [.. Directory.EnumerateFileSystemEntries(StagingFolder, "*", SearchOption.AllDirectories)
+                .Select(path => Path.GetRelativePath(StagingFolder, path).Replace(Path.DirectorySeparatorChar, '/'))
+                .Order(StringComparer.Ordinal)]
             : [];
 
     // The size of the files below a folder.

@@ -10,9 +10,10 @@ using Xunit;
 namespace Paneport.Core.Tests.Saves;
 
 // S7.0.2: the export of the prefixes' user folders against real temporary folders. The container's
-// Documents/Saves folder stands in for the one that the Files app shows. The tests that copy compare
-// the copy with the user folder file by file; the ones that fail or cancel check that the Saves
-// folder holds nothing of the export afterwards.
+// Documents/Saves folder stands in for the one that the Files app shows, and its
+// Library/Caches/Paneport/save-export folder for the staging folders. The tests that copy compare the
+// copy with the user folder file by file; the ones that fail or cancel check that the Saves folder
+// holds nothing of the export afterwards, and that nothing in it, whatever its name, was deleted.
 public sealed class SaveExporterTests
 {
     private const string FirstName = "shared-20261115T120000Z";
@@ -44,10 +45,11 @@ public sealed class SaveExporterTests
         Assert.Equal([FirstName], workspace.SavesEntries());
         Assert.False(Directory.Exists(Path.Combine(copy, "drive_c")));
         Assert.False(File.Exists(Path.Combine(copy, "user.reg")));
+        Assert.Empty(workspace.StagingEntries());
     }
 
     [Fact]
-    public async Task NothingInsideAPrefixChangesAndNothingOutsideTheSavesFolderIsWritten()
+    public async Task NothingInsideAPrefixChangesAndTheSavesFolderOnlyGainsTheFinishedFolders()
     {
         using var workspace = new SaveWorkspace();
         workspace.AddUserFiles("shared");
@@ -56,11 +58,46 @@ public sealed class SaveExporterTests
         var before = SaveWorkspace.Describe(workspace.PrefixesFolder);
         var files = new WatchedPrefixFiles();
 
-        await workspace.Exporter(files).ExportAsync(null, CancellationToken.None);
+        var result = await workspace.Exporter(files).ExportAsync(null, CancellationToken.None);
 
         Assert.Equal(before, SaveWorkspace.Describe(workspace.PrefixesFolder));
         Assert.NotEmpty(files.Changes);
-        Assert.All(files.Changes, path => Assert.StartsWith(workspace.SavesFolder, path, StringComparison.Ordinal));
+
+        // Every call that writes lies in the staging folder or in the Saves folder, and none in a prefix.
+        // In the Saves folder the calls make the folder itself and rename the finished folders into it,
+        // and nothing there is deleted: what the run deletes is its own staging folder.
+        Assert.All(
+            files.Changes,
+            path => Assert.True(
+                IsInside(workspace.StagingFolder, path) || IsInside(workspace.SavesFolder, path),
+                "A call changes something outside the staging folder and the Saves folder."));
+        Assert.Equal(
+            [workspace.SavesFolder, .. result.Exports.Select(export => Path.Combine(workspace.SavesFolder, export.FolderName))],
+            files.Changes.Where(path => IsInside(workspace.SavesFolder, path)).Distinct().Order(StringComparer.Ordinal));
+        Assert.NotEmpty(files.Deletes);
+        Assert.All(
+            files.Deletes,
+            path => Assert.True(IsInside(workspace.StagingFolder, path), "A call deletes outside the staging folder."));
+    }
+
+    [Fact]
+    public async Task EachRunStagesInAFolderOfItsOwn()
+    {
+        using var workspace = new SaveWorkspace();
+        workspace.AddUserFiles("shared");
+        var files = new WatchedPrefixFiles();
+        var exporter = workspace.Exporter(files);
+
+        await exporter.ExportAsync(null, CancellationToken.None);
+        await exporter.ExportAsync(null, CancellationToken.None);
+
+        var runs = files.Changes
+            .Where(path => string.Equals(Path.GetDirectoryName(path), workspace.StagingFolder, StringComparison.Ordinal))
+            .Distinct()
+            .ToList();
+        Assert.Equal(2, runs.Count);
+        Assert.All(runs, run => Assert.Matches("^[0-9a-f]{32}$", Path.GetFileName(run)));
+        Assert.Empty(workspace.StagingEntries());
     }
 
     [Fact]
@@ -241,6 +278,7 @@ public sealed class SaveExporterTests
 
         Assert.Equal(before, SaveWorkspace.Describe(workspace.SavesFolder));
         Assert.Equal(["shared-20261115T120000Z", "steam-480-20261115T120000Z"], workspace.SavesEntries());
+        Assert.Empty(workspace.StagingEntries());
         Assert.NotEqual(0, files.Copies);
     }
 
@@ -259,6 +297,7 @@ public sealed class SaveExporterTests
         Assert.IsType<IOException>(failure.InnerException);
         Assert.Equal(9, files.Copies);
         Assert.Empty(workspace.SavesEntries());
+        Assert.Empty(workspace.StagingEntries());
         AssertLogHoldsNoPathOrName(workspace);
         Assert.Contains(workspace.Log.Lines, line => line.Message.Contains("IOException", StringComparison.Ordinal));
     }
@@ -278,6 +317,10 @@ public sealed class SaveExporterTests
         Assert.Equal(
             SaveWorkspace.Describe(workspace.UserFolderOf("shared")),
             SaveWorkspace.Describe(Path.Combine(workspace.SavesFolder, FirstName)));
+
+        // What was not renamed went with the run's staging folder; nothing in the Saves folder did.
+        Assert.Empty(workspace.StagingEntries());
+        Assert.DoesNotContain(files.Deletes, path => IsInside(workspace.SavesFolder, path));
     }
 
     [Fact]
@@ -295,6 +338,7 @@ public sealed class SaveExporterTests
         Assert.Equal("There is not enough free space to export the saves.", failure.Message);
         Assert.Equal(0, files.Copies);
         Assert.False(Directory.Exists(workspace.SavesFolder));
+        Assert.False(Directory.Exists(workspace.StagingFolder));
 
         // The margin is the least that must stay free; an unknown amount does not refuse.
         workspace.FreeBytes = size + SaveExporter.SpaceMargin;
@@ -304,23 +348,183 @@ public sealed class SaveExporterTests
     }
 
     [Fact]
-    public async Task ALeftoverStagingFolderGoesAndNothingElseInTheSavesFolderDoes()
+    public async Task WhatTheUserKeepsInTheSavesFolderSurvivesEveryKindOfExport()
     {
         using var workspace = new SaveWorkspace();
         workspace.AddUserFiles("shared");
-        Directory.CreateDirectory(Path.Combine(workspace.SavesFolder, ".staging-shared-20250101T000000Z", "Desktop"));
-        File.WriteAllText(Path.Combine(workspace.SavesFolder, ".staging-shared-20250101T000000Z", "Desktop", "half.txt"), "half a copy");
-        Directory.CreateDirectory(Path.Combine(workspace.SavesFolder, "Old Export"));
-        File.WriteAllText(Path.Combine(workspace.SavesFolder, "Old Export", "keep.txt"), "kept");
-        File.WriteAllText(Path.Combine(workspace.SavesFolder, ".hidden-note"), "also kept");
-        File.WriteAllText(Path.Combine(workspace.SavesFolder, "note.txt"), "kept too");
+        workspace.AddUserFiles("steam-480");
 
-        await workspace.Exporter().ExportAsync(null, CancellationToken.None);
+        // Among the user's folders are two whose names start with a dot and the word that the staging
+        // folders of an earlier version started with. The export may not tell its own work from the
+        // user's by a name, and it deletes nothing in this folder.
+        var saves = workspace.SavesFolder;
+        Directory.CreateDirectory(Path.Combine(saves, ".staging-notes"));
+        File.WriteAllText(Path.Combine(saves, ".staging-notes", "plan.txt"), "kept");
+        Directory.CreateDirectory(Path.Combine(saves, ".staging-" + FirstName));
+        File.WriteAllText(Path.Combine(saves, ".staging-" + FirstName, "plan.txt"), "kept too");
+        Directory.CreateDirectory(Path.Combine(saves, "Old Export"));
+        File.WriteAllText(Path.Combine(saves, "Old Export", "keep.txt"), "kept as well");
+        File.WriteAllText(Path.Combine(saves, ".hidden-note"), "also kept");
+        File.WriteAllText(Path.Combine(saves, "note.txt"), "kept again");
+        var planted = SaveWorkspace.Describe(saves);
 
-        Assert.Equal([".hidden-note", "Old Export", "note.txt", FirstName], workspace.SavesEntries());
-        Assert.Equal("kept", File.ReadAllText(Path.Combine(workspace.SavesFolder, "Old Export", "keep.txt")));
-        Assert.Equal("also kept", File.ReadAllText(Path.Combine(workspace.SavesFolder, ".hidden-note")));
-        Assert.Equal("kept too", File.ReadAllText(Path.Combine(workspace.SavesFolder, "note.txt")));
+        void assertTheUsersFoldersAreUntouchedBy(WatchedPrefixFiles files)
+        {
+            Assert.Equal(planted, SaveWorkspace.Describe(saves));
+            Assert.DoesNotContain(files.Deletes, path => IsInside(saves, path));
+        }
+
+        // An export that is refused for want of space.
+        var enough = workspace.FreeBytes;
+        workspace.FreeBytes = 0;
+        var refused = new WatchedPrefixFiles();
+        await Assert.ThrowsAsync<SaveExportException>(() => workspace.Exporter(refused).ExportAsync(null, CancellationToken.None));
+        workspace.FreeBytes = enough;
+        assertTheUsersFoldersAreUntouchedBy(refused);
+
+        // One whose copy fails.
+        var failed = new WatchedPrefixFiles(copies =>
+        {
+            if (copies == 3)
+            {
+                throw new IOException("The copy was interrupted.");
+            }
+        });
+        await Assert.ThrowsAsync<SaveExportException>(() => workspace.Exporter(failed).ExportAsync(null, CancellationToken.None));
+        assertTheUsersFoldersAreUntouchedBy(failed);
+
+        // One whose first rename fails.
+        var unrenamed = new WatchedPrefixFiles(failMove: 1);
+        await Assert.ThrowsAsync<SaveExportException>(() => workspace.Exporter(unrenamed).ExportAsync(null, CancellationToken.None));
+        assertTheUsersFoldersAreUntouchedBy(unrenamed);
+
+        // One that is cancelled.
+        using var cancel = new CancellationTokenSource();
+        var cancelled = new WatchedPrefixFiles(copies =>
+        {
+            if (copies == 3)
+            {
+                cancel.Cancel();
+            }
+        });
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => workspace.Exporter(cancelled).ExportAsync(null, cancel.Token));
+        assertTheUsersFoldersAreUntouchedBy(cancelled);
+
+        // And one that works, which only adds its folders.
+        var good = new WatchedPrefixFiles();
+        var result = await workspace.Exporter(good).ExportAsync(null, CancellationToken.None);
+        Assert.Equal(2, result.Exports.Count);
+        Assert.DoesNotContain(good.Deletes, path => IsInside(saves, path));
+        Assert.Equal(
+            planted,
+            SaveWorkspace.Describe(saves).Where(line => result.Exports.All(export => !line.StartsWith(export.FolderName, StringComparison.Ordinal))));
+        Assert.Empty(workspace.StagingEntries());
+    }
+
+    [Fact]
+    public async Task LeftoversInTheStagingFolderAreSweptBeforeTheSpaceIsChecked()
+    {
+        using var workspace = new SaveWorkspace();
+        workspace.AddUserFiles("shared");
+        var leftover = workspace.AddStagingLeftover("earlier-run", "shared-20250101T000000Z");
+        Directory.CreateDirectory(Path.Combine(workspace.StagingFolder, "another-run"));
+        var seenAtTheCheck = new List<bool>();
+        using var exporter = new SaveExporter(
+            workspace.Container,
+            new PhysicalPrefixFiles(),
+            _ =>
+            {
+                seenAtTheCheck.Add(Directory.Exists(leftover));
+                return 0;
+            },
+            workspace.Clock,
+            workspace.Log);
+
+        var failure = await Assert.ThrowsAsync<SaveExportException>(() => exporter.ExportAsync(null, CancellationToken.None));
+
+        // The check found no free space and refused, and by then the leftovers were gone.
+        Assert.Equal("There is not enough free space to export the saves.", failure.Message);
+        Assert.Equal([false], seenAtTheCheck);
+        Assert.Empty(workspace.StagingEntries());
+        Assert.False(Directory.Exists(workspace.SavesFolder));
+        Assert.Contains(workspace.Log.Lines, line => line.Message == "Removed staging folders that earlier exports left (2).");
+    }
+
+    [Fact]
+    public async Task ALeftoverThatCannotBeDeletedStaysApartFromTheNextExport()
+    {
+        using var workspace = new SaveWorkspace();
+        workspace.AddUserFiles("shared");
+
+        // A run that the system ended left a copy with the very name that the next export takes, and a
+        // file that is in no prefix. Its delete fails, as that of a folder with a file in use would.
+        var leftover = workspace.AddStagingLeftover("earlier-run", FirstName);
+        var files = new WatchedPrefixFiles(failDelete: path => path == leftover ? new IOException("The folder is in use.") : null);
+
+        var result = await workspace.Exporter(files).ExportAsync(null, CancellationToken.None);
+
+        var copy = Path.Combine(workspace.SavesFolder, FirstName);
+        Assert.Equal(FirstName, Assert.Single(result.Exports).FolderName);
+        Assert.Equal(SaveWorkspace.Describe(workspace.UserFolderOf("shared")), SaveWorkspace.Describe(copy));
+        Assert.False(File.Exists(Path.Combine(copy, "Desktop", "half.txt")));
+        Assert.True(File.Exists(Path.Combine(leftover, FirstName, "Desktop", "half.txt")));
+        Assert.All(workspace.StagingEntries(), entry => Assert.StartsWith("earlier-run", entry, StringComparison.Ordinal));
+        Assert.Contains(workspace.Log.Lines, line => line.Message == "A staging folder stays: IOException.");
+    }
+
+    [Fact]
+    public async Task AStagingFolderThatExistsAlreadyFailsTheExportInsteadOfTakingItsFiles()
+    {
+        using var workspace = new SaveWorkspace();
+        workspace.AddUserFiles("shared");
+        var leftover = workspace.AddStagingLeftover("fixed-run", FirstName);
+        var files = new WatchedPrefixFiles(failDelete: path => path == leftover ? new IOException("The folder is in use.") : null);
+
+        // The run's staging folder has the name of the leftover, which the sweep could not delete.
+        var failure = await Assert.ThrowsAsync<SaveExportException>(
+            () => workspace.Exporter(files, () => "fixed-run").ExportAsync(null, CancellationToken.None));
+
+        Assert.Equal("The saves could not be exported (IOException).", failure.Message);
+        Assert.Equal(0, files.Copies);
+        Assert.Empty(workspace.SavesEntries());
+
+        // The folder is not this run's, so the run did not touch it.
+        Assert.Equal(
+            ["fixed-run", "fixed-run/" + FirstName, "fixed-run/" + FirstName + "/Desktop", "fixed-run/" + FirstName + "/Desktop/half.txt"],
+            workspace.StagingEntries());
+    }
+
+    [Fact]
+    public async Task AFailureWhileCleaningUpDoesNotReplaceTheFailureThatCameFirst()
+    {
+        using var workspace = new SaveWorkspace();
+        workspace.AddUserFiles("shared");
+        var files = new WatchedPrefixFiles(
+            copies =>
+            {
+                if (copies == 3)
+                {
+                    throw new IOException("The copy was interrupted.");
+                }
+            },
+            failDelete: _ => new InvalidOperationException("The folder cannot be deleted."));
+
+        var failure = await Assert.ThrowsAsync<SaveExportException>(
+            () => workspace.Exporter(files).ExportAsync(null, CancellationToken.None));
+
+        // The copy's failure is the one that is reported, and the half copy stays in the staging folder.
+        Assert.Equal("The saves could not be exported (IOException).", failure.Message);
+        Assert.Empty(workspace.SavesEntries());
+        Assert.NotEmpty(workspace.StagingEntries());
+
+        // The next export sweeps it away and copies the whole user folder.
+        var result = await workspace.Exporter().ExportAsync(null, CancellationToken.None);
+
+        Assert.Equal(FirstName, Assert.Single(result.Exports).FolderName);
+        Assert.Equal(
+            SaveWorkspace.Describe(workspace.UserFolderOf("shared")),
+            SaveWorkspace.Describe(Path.Combine(workspace.SavesFolder, FirstName)));
+        Assert.Empty(workspace.StagingEntries());
     }
 
     [Fact]
@@ -395,6 +599,10 @@ public sealed class SaveExporterTests
             workspace.Log.Lines,
             line => line.Message == "Exported saves (folders 1, files 7, links left out 0).");
     }
+
+    // Whether a path is a folder or lies below it, in the form in which the exporter writes paths.
+    private static bool IsInside(string folder, string path) =>
+        path == folder || path.StartsWith(folder + Path.DirectorySeparatorChar, StringComparison.Ordinal);
 
     private static void AssertLogHoldsNoPathOrName(SaveWorkspace workspace)
     {

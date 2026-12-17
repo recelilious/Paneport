@@ -5,16 +5,19 @@ using Paneport.Core.Prefixes;
 
 namespace Paneport.Core.Tests.Saves;
 
-// The physical files, recording every call that changes something, running a hook before each copy
-// and failing the move of a staging folder when a test says so, as a rename that the system refuses
-// would.
-internal sealed class WatchedPrefixFiles(Action<int>? beforeCopy = null, int? failMove = null) : IPrefixFiles
+// The physical files, recording every call that changes something or tries to delete, running a hook
+// before each copy, failing the move of a staging folder when a test says so, as a rename that the
+// system refuses would, and failing the delete of a folder with the exception that a test gives for
+// its path, as a folder with a file that is in use would.
+internal sealed class WatchedPrefixFiles(
+    Action<int>? beforeCopy = null, int? failMove = null, Func<string, Exception?>? failDelete = null) : IPrefixFiles
 {
     private readonly PhysicalPrefixFiles _inner = new();
     private readonly Lock _lock = new();
     private readonly List<string> _changes = [];
+    private readonly List<string> _deletes = [];
 
-    // The paths that the calls changed.
+    // The paths that the calls changed, or tried to.
     public IReadOnlyList<string> Changes
     {
         get
@@ -22,6 +25,18 @@ internal sealed class WatchedPrefixFiles(Action<int>? beforeCopy = null, int? fa
             lock (_lock)
             {
                 return [.. _changes];
+            }
+        }
+    }
+
+    // The paths that a call tried to delete, whether or not the delete worked.
+    public IReadOnlyList<string> Deletes
+    {
+        get
+        {
+            lock (_lock)
+            {
+                return [.. _deletes];
             }
         }
     }
@@ -94,19 +109,24 @@ internal sealed class WatchedPrefixFiles(Action<int>? beforeCopy = null, int? fa
 
     public void DeleteFile(string path)
     {
-        Record(path);
+        RecordDelete(path);
         _inner.DeleteFile(path);
     }
 
     public void DeleteDirectoryTree(string path)
     {
-        Record(path);
+        RecordDelete(path);
+        if (failDelete?.Invoke(path) is { } failure)
+        {
+            throw failure;
+        }
+
         _inner.DeleteDirectoryTree(path);
     }
 
     public bool DeleteDirectoryIfEmpty(string path)
     {
-        Record(path);
+        RecordDelete(path);
         return _inner.DeleteDirectoryIfEmpty(path);
     }
 
@@ -115,6 +135,15 @@ internal sealed class WatchedPrefixFiles(Action<int>? beforeCopy = null, int? fa
         lock (_lock)
         {
             _changes.Add(path);
+        }
+    }
+
+    private void RecordDelete(string path)
+    {
+        lock (_lock)
+        {
+            _changes.Add(path);
+            _deletes.Add(path);
         }
     }
 }

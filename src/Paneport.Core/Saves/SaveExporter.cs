@@ -17,10 +17,13 @@ namespace Paneport.Core.Saves;
 /// <para>
 /// Each folder is named for its prefix and the time of the export, such as
 /// <c>shared-20261217T083000Z</c>, with a number added when that name is taken. The copies are made
-/// in staging folders of the Saves folder, whose names start with a dot, and renamed into place once
-/// every copy is whole, so that an export that fails or is cancelled leaves no folder behind. It never replaces or deletes a
-/// folder of an earlier export. The only folders that it deletes are staging folders: those of its
-/// own failed run, and those that a run that the system ended left behind.
+/// in a staging folder of <c>Library/Caches/Paneport/save-export/</c>, which is new for each run, and
+/// each is renamed into the Saves folder once every copy is whole. Both folders are in the app
+/// container, on one volume, so a rename takes one step. So the only thing that an export does in the
+/// Saves folder is to add those folders: it never replaces, changes or deletes anything there, and an
+/// export that fails or is cancelled leaves no folder there. The only things that it deletes are
+/// staging folders of the caches folder: those of its own run, and those that an earlier run that the
+/// system ended left behind.
 /// </para>
 /// <para>
 /// The log holds counts and exception types only, never a path or a file name. Everything runs one
@@ -38,8 +41,13 @@ public sealed class SaveExporter : ISaveExporter, IDisposable
     /// </summary>
     public const string UserFolder = "drive_c/users/paneport";
 
+    /// <summary>
+    /// The name of the folder of <c>Library/Caches/Paneport/</c> that holds the staging folders of the
+    /// exports, one for each run.
+    /// </summary>
+    public const string StagingFolderName = "save-export";
+
     private const string LogSource = nameof(SaveExporter);
-    private const string StagingPrefix = ".staging-";
     private const long ReportEveryBytes = 1024 * 1024;
     private const int ReportEveryFiles = 64;
 
@@ -48,6 +56,7 @@ public sealed class SaveExporter : ISaveExporter, IDisposable
     private readonly Func<string, long?> _freeBytes;
     private readonly TimeProvider _time;
     private readonly ILog _log;
+    private readonly Func<string> _newRunName;
     private readonly SemaphoreSlim _gate = new(1, 1);
 
     /// <summary>Creates the exporter for an app container.</summary>
@@ -56,8 +65,16 @@ public sealed class SaveExporter : ISaveExporter, IDisposable
     /// <param name="freeBytes">The free space of the volume that holds a path, or null when unknown.</param>
     /// <param name="time">The clock, whose UTC time names the export's folders.</param>
     /// <param name="log">The log. No path or file name is written to it.</param>
+    /// <param name="newRunName">
+    /// Makes the name of a run's staging folder, which must not exist yet, or null for a random one.
+    /// </param>
     public SaveExporter(
-        string containerRoot, IPrefixFiles files, Func<string, long?> freeBytes, TimeProvider time, ILog log)
+        string containerRoot,
+        IPrefixFiles files,
+        Func<string, long?> freeBytes,
+        TimeProvider time,
+        ILog log,
+        Func<string>? newRunName = null)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(containerRoot);
         ArgumentNullException.ThrowIfNull(files);
@@ -69,6 +86,7 @@ public sealed class SaveExporter : ISaveExporter, IDisposable
         _freeBytes = freeBytes;
         _time = time;
         _log = log;
+        _newRunName = newRunName ?? (() => Guid.NewGuid().ToString("N"));
     }
 
     /// <inheritdoc />
@@ -103,6 +121,11 @@ public sealed class SaveExporter : ISaveExporter, IDisposable
 
     private SaveExportResult Run(IProgress<SaveExportProgress>? progress, CancellationToken cancellationToken)
     {
+        // What earlier runs left in the caches folder goes first, so that the space it held counts as
+        // free when the space is checked, and so that none of it can end up in this export.
+        var stagingFolder = Path.Combine(StorageLayout.PathOf(_containerRoot, StorageLayout.Caches), StagingFolderName);
+        SweepStaging(stagingFolder);
+
         var sources = FindSources(cancellationToken);
         if (sources.Count == 0)
         {
@@ -119,7 +142,11 @@ public sealed class SaveExporter : ISaveExporter, IDisposable
 
         var savesFolder = StorageLayout.PathOf(_containerRoot, StorageLayout.Saves);
         _files.CreateDirectory(savesFolder);
-        DeleteStaging(savesFolder);
+
+        // The run's own staging folder, which is new: nothing of an earlier run is in it. If this call
+        // fails, the folder is not this run's to delete.
+        var runFolder = Path.Combine(stagingFolder, _newRunName());
+        CreateNewFolder(runFolder);
 
         var stamp = _time.GetUtcNow().ToString("yyyyMMdd'T'HHmmss'Z'", CultureInfo.InvariantCulture);
         var tally = new Tally(total, progress);
@@ -130,7 +157,7 @@ public sealed class SaveExporter : ISaveExporter, IDisposable
             foreach (var source in sources)
             {
                 var name = UniqueName(savesFolder, $"{source.Name}-{stamp}");
-                var staging = Path.Combine(savesFolder, StagingPrefix + name);
+                var staging = Path.Combine(runFolder, name);
                 staged.Add((staging, Path.Combine(savesFolder, name)));
                 var files = Copy(source, staging, tally, cancellationToken);
                 exports.Add(new ExportedSaves(source.Name, name, files, source.Bytes));
@@ -147,14 +174,14 @@ public sealed class SaveExporter : ISaveExporter, IDisposable
         }
         catch
         {
-            // A folder that was renamed is whole and stays; what is still staged goes.
-            foreach (var (staging, _) in staged)
-            {
-                DeleteQuietly(staging);
-            }
-
+            // A folder that was renamed is whole and stays in the Saves folder, which this run never
+            // deletes from; what is still staged goes with the run's staging folder.
+            DeleteQuietly(runFolder);
             throw;
         }
+
+        // Every copy has moved, so the run's staging folder is empty.
+        DeleteQuietly(runFolder);
 
         var links = sources.Sum(source => source.Links);
         _log.Write(
@@ -214,11 +241,23 @@ public sealed class SaveExporter : ISaveExporter, IDisposable
 
     private bool Exists(string path) => _files.DirectoryExists(path) || _files.FileExists(path);
 
+    // A staging folder is always new. One that exists is what another run left, and copying into it
+    // would mix that run's files into this export, so it is a failure and not a folder to reuse.
+    private void CreateNewFolder(string folder)
+    {
+        if (Exists(folder))
+        {
+            throw new IOException("A staging folder exists already.");
+        }
+
+        _files.CreateDirectory(folder);
+    }
+
     // Copies a user folder's folders and files into the staging folder, which comes before what it
     // holds in the order of the entries. A link is left out. Returns how many files it copied.
     private int Copy(Source source, string staging, Tally tally, CancellationToken cancellationToken)
     {
-        _files.CreateDirectory(staging);
+        CreateNewFolder(staging);
         var files = 0;
         foreach (var entry in source.Entries)
         {
@@ -239,24 +278,39 @@ public sealed class SaveExporter : ISaveExporter, IDisposable
         return files;
     }
 
-    // A staging folder holds only a copy, so one that a stopped export left behind can go.
-    private void DeleteStaging(string savesFolder)
+    // Everything in the staging folder is a copy that Paneport made, in a folder that it made, so what a
+    // run that the system ended or whose delete failed left there can go. Nothing outside it is touched.
+    private void SweepStaging(string stagingFolder)
     {
-        foreach (var name in _files.ListFolders(savesFolder).Where(name => name.StartsWith(StagingPrefix, StringComparison.Ordinal)))
+        var removed = 0;
+        foreach (var name in _files.ListFolders(stagingFolder))
         {
-            DeleteQuietly(Path.Combine(savesFolder, name));
+            if (DeleteQuietly(Path.Combine(stagingFolder, name)))
+            {
+                removed++;
+            }
+        }
+
+        if (removed > 0)
+        {
+            _log.Write(LogLevel.Information, LogSource, $"Removed staging folders that earlier exports left ({removed}).");
         }
     }
 
-    private void DeleteQuietly(string folder)
+    // Deletes a staging folder when it can. One that stays does no harm: the next export sweeps it
+    // again, and a run's staging folder is new, so what stays cannot mix into an export. This runs in
+    // the handler of a failure too, where its own failure must not replace the first one.
+    private bool DeleteQuietly(string folder)
     {
         try
         {
             _files.DeleteDirectoryTree(folder);
+            return true;
         }
-        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
+        catch (Exception exception)
         {
             _log.Write(LogLevel.Warning, LogSource, $"A staging folder stays: {exception.GetType().Name}.");
+            return false;
         }
     }
 

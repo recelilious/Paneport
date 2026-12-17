@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: MIT
 
 using Paneport.Core.Compat;
+using Paneport.Core.Input;
 using Paneport.Core.Library;
 using Xunit;
 
@@ -31,6 +32,7 @@ public sealed class CompatPrecedenceTests
         Assert.Equal(id, settings.Id);
         Assert.Equal(CompatRating.Untested, settings.Rating);
         Assert.Equal(PrefixMode.Shared, settings.Prefix);
+        Assert.Equal(PadLayout.StandardName, settings.TouchLayout);
         Assert.Equal(1.0, settings.RenderScale);
         Assert.Equal(MetalFxMode.Off, settings.MetalFx);
         Assert.Null(settings.Drm);
@@ -88,6 +90,23 @@ public sealed class CompatPrecedenceTests
 
         // What the device layer leaves out, the bundled entry still sets.
         Assert.Equal(2000, settings.MemoryEstimateMiB);
+    }
+
+    [Fact]
+    public void TouchLayoutFollowsTheSamePrecedenceAsTheOtherScalars()
+    {
+        // The merge hands the name on as it is, the way it hands on a prefix mode; the layouts that the
+        // app ships decide what the overlay shows (docs/design/input.md section 10). The names here are
+        // made up.
+        var bundled = TestEntries.Steam() with { TouchLayout = "wide-left" };
+        var device = TestEntries.Steam() with { TouchLayout = "wide-right" };
+        var silent = TestEntries.Steam();
+
+        Assert.Equal(PadLayout.StandardName, CompatPrecedence.Merge(TestEntries.SteamId, silent, silent).TouchLayout);
+        Assert.Equal("wide-left", CompatPrecedence.Merge(TestEntries.SteamId, bundled, null).TouchLayout);
+        Assert.Equal("wide-left", CompatPrecedence.Merge(TestEntries.SteamId, bundled, silent).TouchLayout);
+        Assert.Equal("wide-right", CompatPrecedence.Merge(TestEntries.SteamId, bundled, device).TouchLayout);
+        Assert.Equal("wide-right", CompatPrecedence.Merge(TestEntries.SteamId, null, device).TouchLayout);
     }
 
     [Fact]

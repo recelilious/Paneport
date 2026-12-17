@@ -5,6 +5,7 @@ using System.Globalization;
 using CommunityToolkit.Mvvm.ComponentModel;
 using Paneport.Core.Compat;
 using Paneport.Core.Hosting;
+using Paneport.Core.Input;
 using Paneport.Core.Jit;
 using Paneport.Core.Launch;
 using Paneport.Core.Library;
@@ -305,6 +306,16 @@ public sealed partial class GameSessionController : ObservableObject
         {
             Set(GameLaunchPhase.Refused, problem!);
             return null;
+        }
+
+        // A name that this build does not ship shows the standard layout (docs/design/input.md section
+        // 10), and the launch goes on. The name comes from a file, so the line does not hold it.
+        if (!PadLayout.Knows(config.TouchLayout))
+        {
+            _log.Write(
+                LogLevel.Warning,
+                LogSource,
+                "The title's entry names an on-screen layout that this build does not ship, so the standard layout is shown.");
         }
 
         var memory = await LaunchMemoryCheck.CheckAsync(

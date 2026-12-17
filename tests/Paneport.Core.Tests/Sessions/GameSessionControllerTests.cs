@@ -3,9 +3,11 @@
 
 using Paneport.Core.Compat;
 using Paneport.Core.Hosting;
+using Paneport.Core.Input;
 using Paneport.Core.Jit;
 using Paneport.Core.Launch;
 using Paneport.Core.Library;
+using Paneport.Core.Logging;
 using Paneport.Core.Memory;
 using Paneport.Core.Sessions;
 using Paneport.Core.Tests.Compat;
@@ -88,6 +90,51 @@ public sealed class GameSessionControllerTests : IDisposable
         // No game starts in this run any more.
         await _controller.LaunchAsync(id, Token);
         Assert.Equal(5, _session.Calls.Count);
+    }
+
+    // S6.6.6: the on-screen layout that the entry names reaches the session's configuration.
+    [Fact]
+    public async Task ATitleThatNamesNoTouchLayoutGetsTheStandardOneWithoutAWarning()
+    {
+        var id = await PlayableAsync();
+
+        await _controller.LaunchAsync(id, Token);
+
+        Assert.Equal(GameLaunchPhase.Running, _controller.Phase);
+        Assert.Equal(PadLayout.StandardName, _session.Config!.TouchLayout);
+        Assert.Empty(LayoutWarnings());
+    }
+
+    [Fact]
+    public async Task ATouchLayoutThatThisBuildShipsStartsWithoutAWarning()
+    {
+        var id = await PlayableAsync();
+        await _workspace.Device.UpdateAsync(id, entry => entry! with { TouchLayout = PadLayout.StandardName }, Token);
+
+        await _controller.LaunchAsync(id, Token);
+
+        Assert.Equal(GameLaunchPhase.Running, _controller.Phase);
+        Assert.Equal(PadLayout.StandardName, _session.Config!.TouchLayout);
+        Assert.Empty(LayoutWarnings());
+    }
+
+    [Fact]
+    public async Task ATouchLayoutThatThisBuildDoesNotShipStillLaunchesAndIsLoggedWithoutItsName()
+    {
+        const string Name = "not-shipped-yet";
+        var id = await PlayableAsync();
+        await _workspace.Device.UpdateAsync(id, entry => entry! with { TouchLayout = Name }, Token);
+
+        await _controller.LaunchAsync(id, Token);
+
+        // The launch goes on, the overlay shows the standard layout, and the log says so once. The name
+        // comes from a file, so the line does not hold it.
+        Assert.Equal(GameLaunchPhase.Running, _controller.Phase);
+        Assert.Equal(Name, _session.Config!.TouchLayout);
+        Assert.Same(PadLayout.Standard, PadLayout.Find(_session.Config.TouchLayout));
+        var warning = Assert.Single(LayoutWarnings());
+        Assert.DoesNotContain(Name, warning.Message, StringComparison.Ordinal);
+        Assert.Contains("standard layout", warning.Message, StringComparison.Ordinal);
     }
 
     [Fact]
@@ -293,6 +340,23 @@ public sealed class GameSessionControllerTests : IDisposable
     }
 
     [Fact]
+    public async Task ASteamTitleKeepsTheTouchLayoutOfItsEntryToo()
+    {
+        // The Steam branch builds its configuration through the same code, so the layout of the
+        // reviewed entry reaches the session the same way.
+        _steam.Preparation = new SteamLaunchPreparation(
+            new SteamLaunchDecision(SteamLaunchVerdict.Direct, []),
+            SteamTitle(touchLayout: PadLayout.StandardName),
+            SteamInstallOf());
+
+        await _controller.LaunchAsync(TestEntries.SteamId, Token);
+
+        Assert.Equal(GameLaunchPhase.Running, _controller.Phase);
+        Assert.Equal(PadLayout.StandardName, _session.Config!.TouchLayout);
+        Assert.Empty(LayoutWarnings());
+    }
+
+    [Fact]
     public async Task ASteamTitleWithoutASourceIsRefusedAsBefore()
     {
         var controller = new GameSessionController(
@@ -317,6 +381,12 @@ public sealed class GameSessionControllerTests : IDisposable
         Assert.Equal(0, _steam.Prepares);
     }
 
+    // The warnings that the launch flow wrote about the on-screen layout.
+    private IReadOnlyList<LogLine> LayoutWarnings() => [.. _workspace.Log.Lines.Where(line =>
+        line.Level == LogLevel.Warning
+        && line.Source == nameof(GameSessionController)
+        && line.Message.Contains("layout", StringComparison.OrdinalIgnoreCase))];
+
     // An install folder with the program in it, below the test's temporary folder.
     private SteamInstall SteamInstallOf()
     {
@@ -326,13 +396,14 @@ public sealed class GameSessionControllerTests : IDisposable
         return new SteamInstall(TestEntries.SteamAppId, folder, "content");
     }
 
-    private static CompatTitle SteamTitle(string[]? arguments = null)
+    private static CompatTitle SteamTitle(string[]? arguments = null, string? touchLayout = null)
     {
         var bundled = TestEntries.Steam() with
         {
             Executable = new ExecutableSpec { Path = "bin/game.exe", WorkingDirectory = "bin", Arguments = arguments },
             Architecture = TitleArchitecture.X64,
             Drm = new DrmClassification { Ceg = CegStatus.No },
+            TouchLayout = touchLayout,
         };
         var device = TestEntries.Steam() with
         {

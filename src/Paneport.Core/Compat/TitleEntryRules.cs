@@ -19,6 +19,9 @@ internal static partial class TitleEntryRules
     private static readonly SearchValues<char> s_forbiddenInFileNames = SearchValues.Create(
         "\\:*?\"<>|" + new string([.. Enumerable.Range(0, 0x20).Select(code => (char)code)]));
 
+    // The most characters a layout's name holds, as the schema's $defs/layoutName says.
+    internal const int MaxLayoutNameLength = 64;
+
     private const string RelativePathRule =
         "The path is relative to the install folder, with forward slashes: no leading or trailing slash, no empty, "
         + ". or .. segment, no segment that ends in a dot or a space, and none of the characters that Windows "
@@ -86,6 +89,7 @@ internal static partial class TitleEntryRules
             }
         });
         CheckNamed(entry.Prefix, CompatNames.Prefix, "$.prefix", problems);
+        CheckLayoutName(entry.TouchLayout, "$.touchLayout", problems);
         CheckNamed(entry.Rating, CompatNames.Rating, "$.rating", problems);
 
         if (entry.Reports is { } reports)
@@ -376,6 +380,19 @@ internal static partial class TitleEntryRules
         }
     }
 
+    // The form of a layout's name, the schema's $defs/layoutName. Whether the app ships a layout of
+    // that name is no rule of a file: an unknown name shows the standard layout, so that an older app
+    // reads a newer entry (docs/design/input.md section 10).
+    private static void CheckLayoutName(string? name, string path, List<CompatProblem> problems)
+    {
+        if (name is not null && !(name.Length <= MaxLayoutNameLength && LayoutNamePattern().IsMatch(name)))
+        {
+            problems.Add(Invalid(
+                path,
+                "A layout name is lowercase ASCII letters and digits joined by single hyphens, at most 64 characters long."));
+        }
+    }
+
     private static void CheckRange(int? value, IntRange range, string path, List<CompatProblem> problems)
     {
         if (value is { } number && !range.Contains(number))
@@ -474,6 +491,9 @@ internal static partial class TitleEntryRules
     private static CompatProblem Invalid(string path, string message) => new(CompatRule.InvalidValue, path, message);
 
     private static CompatProblem Missing(string path, string message) => new(CompatRule.MissingField, path, message);
+
+    [GeneratedRegex("^[a-z0-9]+(-[a-z0-9]+)*\\z")]
+    private static partial Regex LayoutNamePattern();
 
     [GeneratedRegex("^[0-9a-f]{64}\\z")]
     internal static partial Regex Sha256Pattern();

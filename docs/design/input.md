@@ -6,7 +6,7 @@
 
 Back to the [design index](README.md).
 
-This document describes stage M6.1 (see the [L6 brief](stages/L6-2d-game.md)): how controllers, keyboards, mice and touches reach a Windows program. Where it and a contract differ, the [contracts](../contracts/README.md) win.
+This document describes stage M6.1 (see the [L6 brief](stages/L6-2d-game.md)): how controllers, keyboards, mice and touches reach a Windows program. Stage M6.6 added the layout field of section 10. Where it and a contract differ, the [contracts](../contracts/README.md) win.
 
 **Nothing here is verified on a device yet** (C-0012 section 1 item 9). The stage has two parts. Part 1 is everything on this repository's side: the host's queue, the capture, the on-screen gamepad and touch-to-mouse. Part 2 is the Wine fork's side, sections 4, 5 and 6. Both are built, and the harness plays a script through the whole path from `pp_input_submit` to a Windows program on a Mac (section 11).
 
@@ -171,13 +171,21 @@ A tap is a touch of at most 0.25 s and 10 points. A trackpad drag starts with a 
 
 ## 10. The layout field of C-0008
 
-C-0008 section 2 adds a controller or touch layout field together with this document. M6.6 adds it to the schema as an optional field (C-0008 section 5):
+C-0008 section 2 adds a controller or touch layout field together with this document. M6.6 (S6.6.6) added it to the schema as an optional field (C-0008 section 5):
 
 | Field | Type | Values | Default |
 |---|---|---|---|
 | `touchLayout` | string | The name of a layout that the app ships; `standard` is the only one | `standard` |
 
 A name that the app does not know falls back to `standard`, with a warning in the log, so that an older app can read a newer entry. The editor of layouts (plan section 10) would add layouts of the user's own, which never enter the reviewed database.
+
+**What the loader checks.** The form of the name, not the list of layouts: lowercase ASCII letters and digits joined by single hyphens, at most 64 characters, which is a slug's form (`$defs/layoutName` in the schema, `TitleEntryRules` in Paneport.Core). A value of another form, such as `Standard`, an empty text, a name with a space, one of more than 64 characters or a number, rejects the entry as any invalid value does ([compat-db.md](compat-db.md) section 6). A name that has the form and that this build does not ship loads, so that the fallback above can work.
+
+**The fallback.** `PadLayout.Find` gives the layout of a name, or `standard` for a name that the app does not know, and `PadLayout.Knows` tells the two cases apart. When a launch starts with a name that the app does not know, `GameSessionController` writes one warning to the log, without the name, which comes from a file, and the launch goes on.
+
+**Where the name goes.** `touchLayout` merges as the other scalars do (the device layer, then the reviewed entry, then `standard`; compat-db.md section 4) into `EffectiveTitleSettings.TouchLayout`. `GameSessionConfig.TouchLayout` carries it into the session, for a Steam title and a local title alike. `GameOverlayViewModel.Layout` is `PadLayout.Find` of that name, which the view model reads from the controller's configuration whenever the launch phase changes, and `GameOverlayView` hands it to `OnScreenGamepad.Layout`. Setting `OnScreenGamepad.Layout` lets go of every touch, so the view sets it only when the layout changes. The app's own screens offer no choice, since there is one layout.
+
+**The reviewed entries.** A test of the dotnet job requires every entry in `compat/titles/` that names a layout to name one that the app ships, so that the lenient fallback does not hide a typo in a reviewed entry (`CompatDatabaseTests.EveryFileInCompatTitlesLoads`).
 
 ## 11. Checks
 
@@ -187,6 +195,7 @@ A name that the app does not know falls back to `standard`, with a warning in th
 | Binding and struct layout | `tests/Paneport.Interop.Tests/` |
 | Conversions, slots, blocking and release, the menu chord, layout, hit mapping, sticks, touch-to-mouse | `tests/Paneport.Core.Tests/Input/` |
 | Taps and drags on the drawn controls, pass-through | `tests/Paneport.UI.Tests/` |
+| The layout field: its form, the default, the precedence, the hand-over to the session, the warning for a name that the app does not ship, and the overlay's layout | `tests/Paneport.Core.Tests/Compat/`, `tests/Paneport.Core.Tests/Sessions/` and `GameOverlayGamepadTests` in `tests/Paneport.UI.Tests/`; the schema's side in `tests/compat/` and `tools/CheckCompat.cs` (compat-db.md section 8) |
 | A scripted sequence through Wine to `input.exe` | `tests/win32/programs/input.c`, `tests/runtime/cases/input.json` and `tests/runtime/harness/input_script.c`: the case `input` plays more than 50 gamepad states and more than 30 key and mouse events in lockstep, with two bursts, and compares the whole transcript; the planted case `input_wrong_line` must fail |
 | The gamepad states through `xinput1_3.dll` | `tests/runtime/cases/input_xinput1_3.json`, the same script with `"input": "pads"` and no display |
 | The L6 smoke program's controls, in one session with its image, tone and memory checks | `tests/win32/programs/smoke.c`, `tests/runtime/cases/smoke.json` and the smoke script of `tests/runtime/harness/input_script.c`: `"input": "smoke"` plays 13 states of slot 0 in lockstep; the program prints each state and what it does to the triangle, and the harness then reads the color that the A button gave the triangle (S6.0.1) |

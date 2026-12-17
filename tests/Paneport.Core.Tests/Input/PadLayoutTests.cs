@@ -65,6 +65,16 @@ public sealed class PadLayoutTests
     public void AnUnknownNameFallsBackToTheStandardLayout(string? name) =>
         Assert.Same(PadLayout.Standard, PadLayout.Find(name));
 
+    [Theory]
+    [InlineData("standard", true)]
+    [InlineData("Standard", true)]
+    [InlineData("a-layout-of-a-newer-app", false)]
+    [InlineData("a layout of a newer app", false)]
+    [InlineData("", false)]
+    [InlineData(null, false)]
+    public void TheAppKnowsOnlyTheNamesOfTheLayoutsThatItShips(string? name, bool known) =>
+        Assert.Equal(known, PadLayout.Knows(name));
+
     [Fact]
     public void TheFrameIsAsWideAsTheSafeAreaAndAtTheBottomOfIt()
     {

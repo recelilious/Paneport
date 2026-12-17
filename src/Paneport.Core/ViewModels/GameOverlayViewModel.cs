@@ -44,6 +44,13 @@ public sealed partial class GameOverlayViewModel : ObservableObject, IDisposable
         ShowReadings();
     }
 
+    /// <summary>
+    /// Gets the layout of the on-screen gamepad: the one that the title's entry names in
+    /// <c>touchLayout</c>, or the standard layout (docs/design/input.md section 10).
+    /// </summary>
+    [ObservableProperty]
+    public partial PadLayout Layout { get; private set; } = PadLayout.Standard;
+
     /// <summary>Gets whether the menu is open.</summary>
     [ObservableProperty]
     public partial bool IsMenuOpen { get; private set; }
@@ -180,8 +187,14 @@ public sealed partial class GameOverlayViewModel : ObservableObject, IDisposable
 
     private void OnMonitorUpdated(object? sender, EventArgs e) => ShowReadings();
 
+    // The controller holds the session's config from before the launch starts, and the entry's
+    // touchLayout is in it, so the name is there from the first phase that the overlay sees. A name
+    // that this build does not ship gives the standard layout.
+    private void ShowLayout() => Layout = PadLayout.Find(_controller.Config?.TouchLayout);
+
     private void ShowPhase()
     {
+        ShowLayout();
         IsRunning = _controller.Phase == GameLaunchPhase.Running;
         IsGamepadShown = IsRunning && _input.IsOnScreenGamepadVisible;
         StatusText = _controller.Phase is GameLaunchPhase.Starting or GameLaunchPhase.Launching or GameLaunchPhase.Stopping

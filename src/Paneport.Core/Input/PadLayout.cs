@@ -32,7 +32,14 @@ public sealed class PadLayout
     /// <summary>Finds a layout by its name.</summary>
     /// <param name="name">The name, which may be null or one that this app does not know.</param>
     /// <returns>The named layout, or <see cref="Standard"/> so that an older app reads a newer entry.</returns>
-    public static PadLayout Find(string? name)
+    public static PadLayout Find(string? name) => FindKnown(name) ?? Standard;
+
+    /// <summary>Tells whether this app ships a layout of a name, so that a caller can log a name it does not know.</summary>
+    /// <param name="name">The name, which may be null.</param>
+    /// <returns>True when <see cref="Find"/> gives the layout of that name and not the standard one as a fallback.</returns>
+    public static bool Knows(string? name) => FindKnown(name) is not null;
+
+    private static PadLayout? FindKnown(string? name)
     {
         foreach (var layout in s_known)
         {
@@ -42,7 +49,7 @@ public sealed class PadLayout
             }
         }
 
-        return Standard;
+        return null;
     }
 
     private static PadElement[] BuildStandard() =>

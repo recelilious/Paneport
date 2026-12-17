@@ -29,6 +29,10 @@ namespace Paneport.Core.Sessions;
 /// The graphics settings of the entry. Only the frame rate cap and scaling that a later stage passes
 /// on (M6.6).
 /// </param>
+/// <param name="TouchLayout">
+/// The name of the on-screen gamepad's layout, <c>standard</c> unless the entry names another. The
+/// overlay of the game screen finds the layout by it (docs/design/input.md section 10).
+/// </param>
 public sealed record GameSessionConfig(
     TitleId Id,
     TitleArchitecture Architecture,
@@ -41,7 +45,8 @@ public sealed record GameSessionConfig(
     uint? JitPoolMiB,
     int? MemoryEstimateMiB,
     IReadOnlyList<string> BlockedExecutables,
-    GameGraphics Graphics)
+    GameGraphics Graphics,
+    string TouchLayout)
 {
     /// <summary>Wine's load order for every name of XInput: Wine's own, wherever the DLL lies.</summary>
     private const string BuiltinXInput = "xinput1_1,xinput1_2,xinput1_3,xinput1_4,xinput9_1_0=b";
@@ -122,7 +127,8 @@ public sealed record GameSessionConfig(
             settings.JitPoolMiB is { } pool ? (uint)pool : null,
             settings.MemoryEstimateMiB,
             settings.BlockedExecutables,
-            new GameGraphics(settings.RenderScale, settings.MetalFx, settings.FrameRateCap)), null);
+            new GameGraphics(settings.RenderScale, settings.MetalFx, settings.FrameRateCap),
+            settings.TouchLayout), null);
     }
 
     // Whether a working directory of an entry is the folder of the program, both relative to the

@@ -6,6 +6,7 @@ using System.Text.Json.Nodes;
 using System.Text.RegularExpressions;
 using Paneport.Core.Compat;
 using Paneport.Core.Hosting;
+using Paneport.Core.Input;
 using Paneport.Core.Library;
 using Xunit;
 
@@ -30,12 +31,14 @@ public sealed partial class TitleSchemaTests
     [Fact]
     public void SchemaDefinesTheFieldsOfC0008AndNoOthers()
     {
-        // C-0008 section 2, in its order, and section 4 for the reports.
+        // C-0008 section 2, in its order, then touchLayout, which C-0008 section 2 leaves to the design
+        // document for on-screen controls (docs/design/input.md section 10), and section 4 for the
+        // reports.
         Assert.Equal(
             [
                 "schemaVersion", "id", "name", "executable", "architecture", "drm", "launch", "graphicsApi",
                 "runtimes", "memoryEstimateMiB", "jitPoolMiB", "translator", "graphics", "environment",
-                "helperPolicy", "prefix", "rating", "reports",
+                "helperPolicy", "prefix", "touchLayout", "rating", "reports",
             ],
             PropertyNames(s_schema));
         Assert.Equal(["steamAppId", "exeSha256", "slug"], PropertyNames(Definition("id")));
@@ -118,6 +121,44 @@ public sealed partial class TitleSchemaTests
             Assert.Equal(integer.Range.Maximum, (long)integer.Clause["maximum"]!);
         });
         Assert.Equal(TitleId.MaxSlugLength, (int)Definition("slug")["maxLength"]!);
+        Assert.Equal(TitleEntryRules.MaxLayoutNameLength, (int)Definition("layoutName")["maxLength"]!);
+    }
+
+    [Fact]
+    public void LayoutNameFormAgreesWithTheCode()
+    {
+        // The schema checks the form of a layout name, and the code checks the same form. The names of
+        // the layouts that the app ships are of that form. The samples hold no line feed: .NET's $
+        // also matches before a final one, as for the slug, and the code ends the pattern with \z.
+        var pattern = (string)Definition("layoutName")["pattern"]!;
+        var maxLength = (int)Definition("layoutName")["maxLength"]!;
+        Regex[] dialects = [new(pattern), new(pattern, RegexOptions.ECMAScript)];
+        string[] samples =
+        [
+            PadLayout.StandardName, "a", "7", "left-handed", "left-handed-2", "a1-b2-c3", new('a', maxLength),
+            new('a', maxLength + 1), string.Empty, "Standard", "STANDARD", "left_handed", "left handed", "-left",
+            "left-", "left--handed", "left.handed", "left/handed", " standard", "standard ", "caf" + (char)0xE9,
+            ((char)0x661).ToString(), "standard" + (char)0x0 + "x",
+        ];
+
+        var disagreements = new List<string>();
+        foreach (var sample in samples)
+        {
+            var entry = TestEntries.Steam() with { TouchLayout = sample };
+            var readsInCode = !TitleEntryJson.Validate(entry, CompatLayer.Bundled)
+                .Any(problem => problem.Path == "$.touchLayout");
+            foreach (var dialect in dialects)
+            {
+                var readsInSchema = sample.Length <= maxLength && dialect.IsMatch(sample);
+                if (readsInSchema != readsInCode)
+                {
+                    disagreements.Add($"'{sample}' ({dialect.Options}): schema {readsInSchema}, code {readsInCode}");
+                }
+            }
+        }
+
+        Assert.Empty(disagreements);
+        Assert.Contains(PadLayout.StandardName, samples);
     }
 
     [Fact]
@@ -173,6 +214,8 @@ public sealed partial class TitleSchemaTests
 
         Assert.Equal("shared", (string?)Properties["prefix"]!["default"]);
         Assert.Equal(PrefixMode.Shared, defaults.Prefix);
+        Assert.Equal(PadLayout.StandardName, (string?)Properties["touchLayout"]!["default"]);
+        Assert.Equal(PadLayout.StandardName, defaults.TouchLayout);
         Assert.Equal("untested", (string?)Properties["rating"]!["default"]);
         Assert.Equal(CompatRating.Untested, defaults.Rating);
         Assert.Equal(1.0, (double)graphics["renderScale"]!["default"]!);
@@ -366,6 +409,7 @@ public sealed partial class TitleSchemaTests
         Environment = new Dictionary<string, string>(),
         HelperPolicy = new HelperPolicy { BlockedExecutables = ["Reporter.exe"] },
         Prefix = PrefixMode.Isolated,
+        TouchLayout = PadLayout.StandardName,
         Rating = CompatRating.Runs,
         Reports = [Report(CompatRating.Runs, ThermalState.Fair) with { Notes = "Fictional." }],
     };

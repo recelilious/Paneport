@@ -87,6 +87,11 @@
       "enum": ["shared", "isolated"],
       "default": "shared"
     },
+    "touchLayout": {
+      "description": "The layout of the on-screen gamepad, by the name of a layout that the app ships; standard is the only one so far (docs/design/input.md section 10, C-0008 section 2). A well-formed name that the app does not know shows the standard layout, so that an older app reads a newer entry.",
+      "$ref": "#/$defs/layoutName",
+      "default": "standard"
+    },
     "rating": {
       "description": "Computed from the reports, never edited by hand (C-0008 section 3).",
       "$ref": "#/$defs/rating",
@@ -283,6 +288,12 @@
     },
     "slug": {
       "description": "One or more groups of lowercase ASCII letters and digits joined by single hyphens, at most 64 characters, since the slug becomes a file name (C-0008 section 1, docs/design/app-shell.md section 2).",
+      "type": "string",
+      "maxLength": 64,
+      "pattern": "^[a-z0-9]+(-[a-z0-9]+)*$"
+    },
+    "layoutName": {
+      "description": "The name of an on-screen layout: one or more groups of lowercase ASCII letters and digits joined by single hyphens, at most 64 characters, the form of a slug. The schema checks the form only; whether the app ships a layout of that name is for the app and its tests (docs/design/input.md section 10).",
       "type": "string",
       "maxLength": 64,
       "pattern": "^[a-z0-9]+(-[a-z0-9]+)*$"

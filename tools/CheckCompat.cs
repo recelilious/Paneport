@@ -2098,6 +2098,7 @@ internal static class SelfTest
         ("schema-both-ids", "oneOf"),
         ("schema-path-to-parent-folder", "not"),
         ("schema-integer-with-fraction", "type"),
+        ("schema-touch-layout-not-a-name", "pattern"),
         ("schema-version-without-v", "anyOf"),
         ("schema-runs-without-frame-rates", "required"),
         ("json-member-twice", "json"),

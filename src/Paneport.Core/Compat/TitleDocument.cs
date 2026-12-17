@@ -60,6 +60,9 @@ internal sealed class TitleDocument
     [JsonPropertyName("prefix")]
     public string? Prefix { get; set; }
 
+    [JsonPropertyName("touchLayout")]
+    public string? TouchLayout { get; set; }
+
     [JsonPropertyName("rating")]
     public string? Rating { get; set; }
 

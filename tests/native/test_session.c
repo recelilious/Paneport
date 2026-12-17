@@ -1577,9 +1577,9 @@ static void threads_get_their_classes(void) {
     const uint64_t process = launch(0U, PP_OK);
     PP_CHECK_EQUAL(call_fake(&fixture, "fake_fork_server_qos"), QOS_CLASS_USER_INTERACTIVE);
     PP_CHECK_EQUAL(call_fake(&fixture, "fake_fork_guest_qos"), QOS_CLASS_USER_INITIATED);
-    if (own_class != QOS_CLASS_UNSPECIFIED) {
-        PP_CHECK_EQUAL(pthread_set_qos_class_self_np(own_class, own_priority), 0);
-    }
+    // A thread that had no class goes back to the default one, the nearest that can be set.
+    const qos_class_t restored = own_class == QOS_CLASS_UNSPECIFIED ? QOS_CLASS_DEFAULT : own_class;
+    PP_CHECK_EQUAL(pthread_set_qos_class_self_np(restored, own_priority), 0);
     PP_CHECK_EQUAL(pp_process_terminate(process, 0U), PP_OK);
     (void)wait_for_event(PP_EVENT_PROCESS_EXITED);
     settle();

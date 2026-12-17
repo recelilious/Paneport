@@ -13,8 +13,8 @@ Back to the [development plan](../development-plan.md).
 | L10 | Runtime migration to CoreCLR | Large | Planned | | |
 | S10.0.1 | Mono leftovers sweep | Small | Planned | | |
 | S10.0.2 | Evidence record and gate table | Small | Planned | | |
-| M10.1 | Signals and threads on CoreCLR | Medium | Planned | | |
-| S10.1.1 | CoreCLR signal survey | Small | Planned | | |
+| M10.1 | Signals and threads on CoreCLR | Medium | In progress | `docs/s10-1-1-coreclr-signals` | 2026-12-17 |
+| S10.1.1 | CoreCLR signal survey | Small | Done | `docs/s10-1-1-coreclr-signals` | 2026-12-17 |
 | S10.1.2 | Contract change proposal | Small | Planned | | |
 | S10.1.3 | Dispatcher changes | Small | Planned | | |
 | S10.1.4 | macOS CoreCLR interplay tests | Small | Planned | | |
@@ -291,7 +291,14 @@ Out:
 
 **Session log.**
 
-_No sessions yet._
+- **2026-12-17 (UTC), S10.1.1, branch `docs/s10-1-1-coreclr-signals`, based on `main` at `e2e65ea`.**
+  - **Entry condition.** Met: .NET 11.0.0 shipped with SDK 11.0.100 on 2026-11-10, and 11.0.1 on 2026-12-08; dotnet/macios's release `dotnet-11.0.1xx-xcode27.2.11039`, not a prerelease, shipped the iOS pack `Microsoft.iOS.Sdk.net11.0_27.2` 27.2.11039 for Xcode 27.2 the same day. L2 is Accepted. The links are in section 16 of `docs/design/coreclr-signals.md`.
+  - **Done.** The survey and the coexistence design, `docs/design/coreclr-signals.md`, read at dotnet/runtime `v11.0.0` and that dotnet/macios tag, with XNU for the kernel's side, and its row in `docs/design/README.md`. Each survey question of this brief is answered or marked open with the run that settles it (its sections 2 and 15). The forks' current branches, which are their pins, install no handler for the runtime's signals and send none (its section 4). The hang threshold on macOS is 2 seconds (its section 13).
+  - **Findings for the next stages.** CoreCLR takes faults on the threads it registered through per-thread Mach exception ports on iOS as on macOS, so no managed fault reaches the dispatcher, and the signal gate's criterion "Faults passed to the runtime" cannot hold under it. On Apple its handlers always call the saved action, the last-resort handler, so no call replaces Mono's crash chaining, and Mono's record-first rules matter only where the runtime saved the default action, as in the macOS test host. A stack overflow on a registered thread is the runtime's even in native code, and the runtime's own aborts go past the dispatcher to the last-resort handler. At every collection the runtime reads the registers of every thread in the process for its memory barrier, but it suspends or signals only threads it registered. While the JIT broker's debugger is attached, each `SIGUSR1` goes to the debugger first. The runtime ships as `libcoreclr.framework`, not linked statically as the risks above say.
+  - **Verification.** Each citation was read at its tag through GitHub's API or as a web page, and nothing was downloaded. The personal-data scan and a check of the relative links pass locally; lychee runs in CI.
+  - **Not yet verified.** The seven questions that section 15 of the document leaves open for a device or macOS run.
+  - **Left.** S10.1.2 to S10.1.5; M10.1 stays In progress.
+  - **Notes left** for S10.1.2 to S10.1.5, M10.2 and L10, in section 14 of the document.
 
 ## M10.2 Build and runtime migration
 

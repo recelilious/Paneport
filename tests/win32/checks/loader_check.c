@@ -257,8 +257,12 @@ static bool check_facts(struct pp_test_run *run, const char *area, enum pp_loade
 #define PP_LOADER_OBJECTS 4U
 
 static unsigned char g_objects[PP_LOADER_OBJECTS];
-static unsigned char *volatile g_pointers[PP_LOADER_OBJECTS] = {&g_objects[0], &g_objects[1],
-                                                                &g_objects[2], &g_objects[3]};
+static unsigned char *volatile g_pointers[PP_LOADER_OBJECTS] = {
+    &g_objects[0],
+    &g_objects[1],
+    &g_objects[2],
+    &g_objects[3],
+};
 
 static bool check_pointers(struct pp_test_run *run, const char *area) {
     bool holds_addresses = true;

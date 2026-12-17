@@ -98,6 +98,15 @@ public sealed partial class SavesSection : ObservableObject
             _log.Write(LogLevel.Warning, nameof(SavesSection), $"The export failed with {exception.GetType().Name}.");
             Message = $"The saves could not be exported ({exception.GetType().Name}).";
         }
+        catch (Exception exception)
+        {
+            // An exporter may throw what this section does not know, and the command runs on the UI
+            // thread, where nothing handles it, so no exception leaves here. A cancellation that this
+            // section did not ask for comes here too. Only the type is logged, and the message is generic.
+            Progress = 0;
+            _log.Write(LogLevel.Warning, nameof(SavesSection), $"The export failed with {exception.GetType().Name}.");
+            Message = "The saves could not be exported.";
+        }
         finally
         {
             IsBusy = false;

@@ -528,6 +528,30 @@ public sealed class SaveExporterTests
     }
 
     [Fact]
+    public async Task AnExceptionOfAnyOtherTypeBecomesASaveExportExceptionThatNamesOnlyItsType()
+    {
+        using var workspace = new SaveWorkspace();
+        workspace.AddUserFiles("shared");
+        var files = new WatchedPrefixFiles(copies =>
+        {
+            if (copies == 2)
+            {
+                throw new NotSupportedException(workspace.Container + " is not supported.");
+            }
+        });
+
+        var failure = await Assert.ThrowsAsync<SaveExportException>(
+            () => workspace.Exporter(files).ExportAsync(null, CancellationToken.None));
+
+        Assert.Equal("The saves could not be exported (NotSupportedException).", failure.Message);
+        Assert.IsType<NotSupportedException>(failure.InnerException);
+        Assert.Empty(workspace.SavesEntries());
+        Assert.Empty(workspace.StagingEntries());
+        AssertLogHoldsNoPathOrName(workspace);
+        Assert.Contains(workspace.Log.Lines, line => line.Message.Contains("NotSupportedException", StringComparison.Ordinal));
+    }
+
+    [Fact]
     public async Task TheProgressNeverRunsBackwardAndEndsAtTheWholeSize()
     {
         using var workspace = new SaveWorkspace();

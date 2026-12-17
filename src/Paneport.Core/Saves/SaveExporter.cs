@@ -98,10 +98,10 @@ public sealed class SaveExporter : ISaveExporter, IDisposable
         {
             return await Task.Run(() => Run(progress, cancellationToken), cancellationToken).ConfigureAwait(false);
         }
-        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
+        catch (Exception exception) when (exception is not (OperationCanceledException or SaveExportException))
         {
-            // The exceptions of the file system can name a local path in their message, so the user and
-            // the log get their type only.
+            // The exceptions of the file system, and any other that a path can cause, can name a local
+            // path in their message, so the user and the log get their type only.
             _log.Write(LogLevel.Error, LogSource, $"Exporting the saves failed with {exception.GetType().Name}.");
             throw new SaveExportException($"The saves could not be exported ({exception.GetType().Name}).", exception);
         }

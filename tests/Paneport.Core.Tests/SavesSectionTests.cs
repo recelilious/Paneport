@@ -108,6 +108,40 @@ public sealed class SavesSectionTests
     }
 
     [Fact]
+    public async Task AnyOtherFailureShowsAGenericMessageAndLogsOnlyItsType()
+    {
+        var log = new RecordingLog();
+        var exporter = new FakeSaveExporter { Failure = new InvalidOperationException("The message of the exporter.") };
+        var section = new SavesSection(exporter, log);
+
+        // The command does not throw: the section is the last that could catch it.
+        await section.ExportCommand.ExecuteAsync(null);
+
+        Assert.Equal("The saves could not be exported.", section.Message);
+        Assert.Equal(0, section.Progress);
+        Assert.False(section.IsBusy);
+        Assert.True(section.ExportCommand.CanExecute(null));
+        var line = Assert.Single(log.Lines);
+        Assert.Equal(LogLevel.Warning, line.Level);
+        Assert.Contains("InvalidOperationException", line.Message, StringComparison.Ordinal);
+        Assert.DoesNotContain("message of the exporter", line.Message, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task ACancellationThatTheSectionDidNotAskForIsAFailure()
+    {
+        var log = new RecordingLog();
+        var exporter = new FakeSaveExporter { Failure = new TaskCanceledException("The message of the exporter.") };
+        var section = new SavesSection(exporter, log);
+
+        await section.ExportCommand.ExecuteAsync(null);
+
+        Assert.Equal("The saves could not be exported.", section.Message);
+        Assert.False(section.IsBusy);
+        Assert.Contains("TaskCanceledException", Assert.Single(log.Lines).Message, StringComparison.Ordinal);
+    }
+
+    [Fact]
     public async Task WhileAnExportRunsTheButtonWaitsAndCancelStopsItWithNothingAdded()
     {
         var exporter = new FakeSaveExporter { Holds = true, Steps = [new SaveExportProgress(50, 100)] };

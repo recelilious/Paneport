@@ -2,7 +2,7 @@
 
 | Author | Timestamp (UTC) |
 |---|---|
-| Claude (Anthropic), for the Paneport project | 2026-11-10T09:15Z |
+| Claude (Anthropic), for the Paneport project | 2026-12-17T21:50Z |
 
 Back to the [design index](README.md).
 
@@ -28,7 +28,7 @@ The public headers live in `src/native/include/paneport/` (C-0005 section 1):
 
 | Header | What it declares |
 |---|---|
-| `common.h` | `PP_ABI_VERSION_MAJOR` 1 and `PP_ABI_VERSION_MINOR` 16, `pp_status_t` and its codes, `PP_EXPORT`, and the `extern "C"` guards |
+| `common.h` | `PP_ABI_VERSION_MAJOR` 1 and `PP_ABI_VERSION_MINOR` 17, `pp_status_t` and its codes, `PP_EXPORT`, and the `extern "C"` guards |
 | `audio.h` | The audio group, since version 1.13: `pp_audio_set_active` ([audio.md](audio.md) section 6) |
 | `display.h` | The display group: `pp_display_attach`, `pp_display_resize`, `pp_display_detach` and `pp_display_driver_loaded`, `pp_display_size_t`, `PP_E_NO_DISPLAY` and the pixel limit (section 7.1) |
 | `frames.h` | The frame group, since version 1.12: `pp_frames_read` and `PP_FRAMES_CAPACITY` ([session-flow.md](session-flow.md) section 6) |
@@ -57,6 +57,7 @@ The public headers live in `src/native/include/paneport/` (C-0005 section 1):
 - **Version 1.14.** L4 added two exports of the test builds for the layout suite of the device test flavor: `pp_test_jit_set_layout_plan` [main], which chooses before the pool is requested how the pool is laid out, and `pp_test_jit_layout_suite` [any, one at a time], which runs one probe of the suite on the ready pool and writes its result as text (section 9; [runtime-ios.md](runtime-ios.md) section 5.4). No struct was added. Nothing changed for the shipped framework, which exports neither.
 - **Version 1.15.** L5 added `pp_display_driver_loaded` [main] to the display group, which says whether the fork's display driver has registered its handler (section 7.1). It also added the test export `pp_test_scan_regions` for the run watch of the device test flavor, with the structs `pp_test_region_scan_t` and `pp_test_region_range_t`, which the layout table lists (section 9; [runtime-ios.md](runtime-ios.md) section 6.3). The shipped framework does not export the scan and does not compile `region_scan.c`. `tests/native/check_not_compiled.cmake` guards the list of shipped sources: it reads `paneport_host_shipped`, a static library that the test presets build from `PANEPORT_HOST_SOURCES`, as the framework is built, and not the framework itself.
 - **Version 1.16.** M6.1 added the input group in `input.h`: `pp_input_submit` [any], with the struct `pp_input_event_t`, which the layout table lists, and the test exports `pp_test_input_consume`, `pp_test_input_read` and `pp_test_input_read_gamepad` (`input.c`, section 7.2, [input.md](input.md) section 3). The fork's side, `input_state.h`, is behind version 8 of the bridge.
+- **Version 1.17.** S10.1.3 added the test exports `pp_test_signals_check_ownership` and `pp_test_signals_startup_facts`, with the `PP_TEST_OWNERSHIP_` and `PP_TEST_FACT_` values, for the ownership check of the signal dispatcher that the proposed C-0005 1.5 asks test builds to run after `pp_session_start` and when the first guest process reports its start ([signals.md](signals.md) section 15). No struct was added, and the shipped framework exports neither. The version is the one that the pull request assigns; it does not merge before recelilious accepts that proposal (C-0012 section 6).
 - **The bridge, version 2.** M4.4 appended `get_jit_pool` to `pp_wine_bridge_t` and raised `PP_WINE_BRIDGE_VERSION` to 2. The member lists the regions of the JIT code pool as `pp_wine_jit_region_t`, with the execute address, the write address and the size of each, which `session.c` copies from the provider's registry (`pp_jit_pool_copy`) without the signal dispatcher's handles. It lists them only in the provider's `ready` state; a test build that is ready through `pp_test_jit_set_ready` alone lists none. The bridge is no export, so the interface's version stays ([runtime-ios.md](runtime-ios.md) section 4.1). The cache key of Wine's build follows the header through `bridge_sha256` in `eng/mac/build-wine.sh`.
 - **The bridge, version 3.** M5.1 appended `get_display` and `set_display_handler` to `pp_wine_bridge_t`, with `pp_wine_display_t` and the handler type, and raised `PP_WINE_BRIDGE_VERSION` to 3 (section 7.1). The bridge is no export, so the interface's version follows the display functions alone.
 - **The bridge, version 4.** M6.3 appended `get_memory`, `tier_map` and `tier_unmap` to `pp_wine_bridge_t`, with `pp_wine_memory_t` and `PP_WINE_TIER_MIN_COMMIT_BYTES`, and raised `PP_WINE_BRIDGE_VERSION` to 4: the physical memory size that the session reports to Windows with its available part, and the memory tier's map and release ([memory.md](memory.md) sections 3 and 9). The bridge is no export, so the interface's version follows the test exports alone.
@@ -103,7 +104,7 @@ The host event thread (`event_thread.c`, named `paneport.host-events`) is the on
 - **Overflow.** The first time each queue refuses an entry, the thread delivers one warning line for it; later refusals are only counted, so a flood does not become a flood of notices. The warning goes straight to the log callback or the buffer, not through the full queue.
 - **Stopping.** `pp_shutdown` first refuses new posts, then waits for a counter of posts in progress to reach zero, and only then wakes the thread and waits for it to end. A producer that saw the host running just before it stopped may still be between its check and its push; once the counter is zero, every post that returned `PP_OK` has published its entry, so the thread delivers it in its last drain, and no claimed but unpublished slot can hide the entries behind it. A post that starts later sees the refusal and touches no queue, so the queues are freed after the thread ends. The test that holds a post at that point, through a hook of the test builds (section 9), checks it.
 
-The thread becomes known to the .NET runtime when it first runs a managed callback. That is expected for this thread and for no other host thread (C-0004 section 1).
+The thread becomes known to the .NET runtime when it first runs a managed callback. That is expected for this thread and for no other host thread (C-0004 section 1). Test builds check it: before each call of the event callback or the log callback, the thread checks that it is the host event thread, and ends the app with a crash record of SIGABRT and the message "A managed callback ran off the host event thread." if it is not (S10.1.3, as the proposed C-0005 1.5 asks; [signals.md](signals.md) section 15).
 
 ## 6. The log pipeline
 
@@ -207,6 +208,8 @@ The presets `ios-device-test`, `ios-simulator-test`, `macos-test`, `asan-ubsan` 
 | `pp_test_log_with_flags` | Version 1.5: a log line with a source, a process's handle, flags and a drop count, so that the binding tests read the two members that version 1.5 appended to `pp_log_line_t` ([interop.md](interop.md) section 8). |
 | `pp_test_duplicate_text` | A copy of a text in host memory, which the caller frees with `pp_free`. |
 | `pp_test_signals_check_installed` | Version 1.2: the signal dispatcher's installed check, which names the first signal whose handler was replaced ([signals.md](signals.md) section 7). |
+| `pp_test_signals_check_ownership` | Version 1.17: the ownership check of test builds, which fails at the first comparison that fails and returns its signal number or one of the two `PP_TEST_OWNERSHIP_` values for the exception ports ([signals.md](signals.md) section 15). |
+| `pp_test_signals_startup_facts` | Version 1.17: the facts of the device test's start-up check as a mask of `PP_TEST_FACT_` bits: the signals that the host's constructor took, CoreCLR, the exception port of the thread that called `pp_init`, and a handler on SIGUSR1 ([signals.md](signals.md) section 15). |
 | `pp_test_signal_harness_start`, `pp_test_signal_harness_stop`, `pp_test_signal_harness_read` | Version 1.2: the native part of the signal gate's stress harness, with `pp_test_signal_harness_config_t` and `pp_test_signal_counters_t`, which the layout table lists too and which follow the `struct_size` rule of section 2: the host reads a configuration's members inside the caller's `struct_size`, with defaults for the others, and writes only the counters inside it ([signals.md](signals.md) section 9). |
 
 A struct added to a header is added to the layout table and to Paneport.Interop in the same change.

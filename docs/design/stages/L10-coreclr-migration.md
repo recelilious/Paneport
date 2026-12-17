@@ -16,7 +16,7 @@ Back to the [development plan](../development-plan.md).
 | M10.1 | Signals and threads on CoreCLR | Medium | In progress | `docs/s10-1-1-coreclr-signals` | 2026-12-17 |
 | S10.1.1 | CoreCLR signal survey | Small | Done | `docs/s10-1-1-coreclr-signals` | 2026-12-17 |
 | S10.1.2 | Contract change proposal | Small | Planned | | |
-| S10.1.3 | Dispatcher changes | Small | Planned | | |
+| S10.1.3 | Dispatcher changes | Small | In progress | `feat/s10-1-3-dispatcher` | 2026-12-17 |
 | S10.1.4 | macOS CoreCLR interplay tests | Small | Planned | | |
 | S10.1.5 | Device signal test update | Small | Planned | | |
 | M10.2 | Build and runtime migration | Medium | Planned | | |
@@ -309,6 +309,16 @@ Out:
   - **Not yet verified.** The eight questions that section 15 of the document leaves open for a device or macOS run.
   - **Left.** S10.1.2 to S10.1.5; M10.1 stays In progress.
   - **Notes left** from sections 4, 9 and 13 to 15 of the document, under **Notes from earlier stages.** in three sections of this brief: M10.1's for S10.1.2 to S10.1.5 and the fork check, M10.2's for S10.2.1, S10.2.3, S10.2.4 and the smoke run, and L10's for the device run.
+- **2026-12-17 (UTC), S10.1.3, branch `feat/s10-1-3-dispatcher`, based on `main` at `a78213e4`.** In progress; the pull request does not merge before recelilious accepts the proposal of S10.1.2 on `contract/coreclr-runtime` (C-0005 1.5, C-0012 section 6). It is opened and reviewed first.
+  - **Done.** The dispatcher changes that the proposed section 4 asks of `src/native/host/` and `tests/native/`, described in [signals.md](../signals.md) section 15:
+    - the ownership check of test builds, with its export `pp_test_signals_check_ownership` and the start-up facts `pp_test_signals_startup_facts`, which raise `PP_ABI_VERSION_MINOR` to 17 (the coordinator assigned 17); it runs after `pp_session_start` and when the first guest process reports its start, replacing the check of the six signals there;
+    - the record before the runtime's handler by runtime: Mono's rules unchanged, and on CoreCLR only for a signal for which the constructor did not install the last-resort handler (`last_resort_at_load`);
+    - the check that each managed callback runs on the host event thread, which ends the app with a crash record of SIGABRT in test builds;
+    - routing to the saved action (handler, default action, ignore) as it already was, and the probe not moved.
+  - **How the host knows its runtime.** The survey and the brief name no switch, so `pp_signals_install` looks up `mono_set_crash_chaining` and `coreclr_initialize` with `dlsym(RTLD_DEFAULT, ...)` when `pp_init` runs: Mono if the first resolves, CoreCLR if only the second does, and Mono if neither does, which keeps the rules of `main` and of the native tests. In the app a wrong guess costs nothing, because the constructor took the signals and the last-resort handler writes the record; in the macOS test host, where the runtime started first, it would lose the record of a SIGFPE or of a fault below 4 KiB, which scenario 8 of S10.1.4 shows.
+  - **Verification.** On the workstation, in WSL with clang 22 and local stand-ins that were not committed (the machine context, the Darwin platform calls and a fake of the Mach port calls): every new case of both new programs passes, also under AddressSanitizer with UndefinedBehaviorSanitizer and under ThreadSanitizer, and `test_signal_chain` and `test_signal_installed` give the results that `main` gives (four cases of `test_signal_chain` end differently on Linux because of its signals, on `main` too). clang-format 22 and clang-tidy 22 report nothing on the new and changed files that the stand-ins can build.
+  - **Not yet verified.** CTest with the `asan-ubsan` and `tsan` presets on macOS, the Mach port cases against the real system, `session.c` and `test_exports.c`, which need the fork's header, whether `coreclr_initialize` resolves in the CoreCLR app (rule 9's start-up check shows it), and the dispatcher's device behavior ("not yet verified on device", C-0012 section 1).
+  - **Left.** The merge, after the acceptance; S10.1.2, S10.1.4 and S10.1.5; M10.1 stays In progress.
 
 ## M10.2 Build and runtime migration
 

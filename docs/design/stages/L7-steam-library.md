@@ -15,16 +15,16 @@ Back to the [development plan](../development-plan.md).
 | S7.0.2 | Save backup notice and export | Small | Done | `feat/s7-0-2-save-export` | 2026-12-17 |
 | S7.0.3 | Compatibility entries for the test titles | Small | Planned | | |
 | S7.0.4 | 32-bit Direct3D 11 path | Small | Planned | | |
-| M7.1 | Sign-in, library and downloads | Medium | In progress | `feat/m7-1-library-and-downloads`, `feat/m7-1-pages` | 2026-12-13 |
-| S7.1.1 | Library sync | Small | In progress | | |
-| S7.1.2 | Download queue, free-space check and resume state | Small | In progress | | |
-| S7.1.3 | Chunk writer and file assembly | Small | In progress | | |
-| S7.1.4 | Background task integration | Small | In progress | | |
-| S7.1.5 | App manifest writer | Small | In progress | | |
-| S7.1.6 | Updates | Small | In progress | | |
-| S7.1.7 | Sign-in UI | Small | In progress | | |
-| S7.1.8 | Library and downloads UI | Small | In progress | | |
-| S7.1.9 | Token store and sign-out | Small | In progress | | |
+| M7.1 | Sign-in, library and downloads | Medium | Done | `feat/m7-1-library-and-downloads`, `feat/m7-1-pages` | 2026-12-17 |
+| S7.1.1 | Library sync | Small | Done | | |
+| S7.1.2 | Download queue, free-space check and resume state | Small | Done | | |
+| S7.1.3 | Chunk writer and file assembly | Small | Done | | |
+| S7.1.4 | Background task integration | Small | Done | | |
+| S7.1.5 | App manifest writer | Small | Done | | |
+| S7.1.6 | Updates | Small | Done | | |
+| S7.1.7 | Sign-in UI | Small | Done | | |
+| S7.1.8 | Library and downloads UI | Small | Done | | |
+| S7.1.9 | Token store and sign-out | Small | Done | | |
 | M7.2 | Classification and direct launch of Steam titles | Medium | Done | [#97](https://github.com/recelilious/Paneport/pull/97) | 2026-12-16 |
 | S7.2.1 | Classifier on Steam install folders | Small | Done | [#97](https://github.com/recelilious/Paneport/pull/97) | 2026-12-16 |
 | S7.2.2 | SteamStub detector reuse | Small | Done | [#97](https://github.com/recelilious/Paneport/pull/97) | 2026-12-16 |
@@ -313,6 +313,29 @@ Scripts this stage creates: the fakes and the synthetic data builders in the tes
   - **After the review of the pages.** The background task's identifier follows the installed bundle identifier and Info.plist permits it with a wildcard; no task is open while a game holds the downloads; a return to the foreground leaves a connection alone that the task kept alive; the cancel question has a command of its own, so a double tap deletes nothing; an empty list asks only a signed-out user to sign in.
   - **Left.** The status rows stay In progress until the desktop download (check 5) is recorded in the pull request.
   - **Notes left** for L7, M7.2, M8.2, M6.6 and M8.4.
+- **2026-12-17 (UTC), the desktop download (check 5), run by recelilious on Windows at `f67a56d4` (`fix/m7-1-lows`, merged as [#119](https://github.com/recelilious/Paneport/pull/119)).**
+  - **Run.** recelilious ran the nine steps of the desktop procedure in a side chat that relayed the results, and finished at about 12:10. The desktop head ran in Release with `--folder` set to a folder outside the repository. The build downloaded nothing, because every package was already in the local package cache.
+  - **Results.**
+    1. The window opened, and Library said "Sign in to Steam to install your games."
+    2. During the sign-in, the Steam mobile app showed the device name "Paneport (desktop head)". Library then showed "Reading your library from Steam", then "Updated just now" with the list.
+    3. An install of a 685.4 MB title showed "Downloading, N%" with the size and the speed.
+    4. The window was closed at 56%. No app manifest (`appmanifest_*.acf`) was in the library's `steamapps` folder.
+    5. After reopening, not signed in, Library asked for the sign-in again. Downloads showed "Waiting in the queue", "387.9 MB of 685.4 MB", the note "Waiting for Steam", and Pause and Cancel.
+    6. After the second sign-in, the download went on by itself from that point and ended "Installed".
+    7. The app manifest was there, with one folder in `steamapps/common`.
+    8. Remove left "Not installed", with no app manifest and no folder in `steamapps/common`.
+    9. Sign out of Steam left the "Steam account" row showing "Signed out".
+  - **Verdict.** Check 5 passes, and with it the pass rule of S7.0.1:
+    - the app reported the install as complete ("Installed"), and only chunks that pass their length and SHA-1 check are written ([library-and-downloads.md](../library-and-downloads.md), Verification);
+    - the resumed download did not start from zero;
+    - the app manifest appeared only at the end;
+    - after a restart the app asked for the sign-in again, because no token was written to disk (C-0007 section 3).
+  - **Not covered.**
+    - Only one sign-in path ran, and which one was not recorded. The Steam Guard code path did not run.
+    - The run used `f67a56d4`. The desktop head of the current `main` did not run: M7.2's title page, S9.0 and S7.0.2 came later.
+    - Background behavior is not yet verified on the device; L7 verifies it.
+    - This record holds no account data, no title name and no local path.
+  - **Statuses before the merge.** M7.1 and S7.1.1 to S7.1.9 were In progress, and this record makes them Done. S7.0.1 stays Planned, because the integration session runs it again with the gate's commit (step 1 of the acceptance steps).
 
 ## M7.2 Classification and direct launch of Steam titles
 

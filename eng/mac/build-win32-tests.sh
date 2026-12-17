@@ -8,13 +8,15 @@
 #
 #   eng/mac/build-win32-tests.sh <target>
 #
-#   <target>  x86_64. M7.3 adds i686.
+#   <target>  x86_64 or i686. The i686 build leaves out pool.exe and shared_data.exe (S7.3.1).
 #
 # The programs go to $PANEPORT_BUILD_DIR/win32/<target>/, by default build/win32/<target>/ in
 # the repository, with a linker map beside each one and a compile_commands.json that
 # eng/mac/check-native-style.sh tidy reads. LLVM_MINGW names llvm-mingw's folder, as
 # eng/mac/bootstrap.sh --forks hands it on. The script also runs on Linux with llvm-mingw for
-# Linux, because it needs nothing of macOS. Bash 3.2 (C-0010 section 1).
+# Linux, because it needs nothing of macOS. A compile or a link that fails does not stop the
+# script: it goes on and fails after the last program, so that one run lists every problem, which
+# matters for a target whose code paths had no build before (S7.3.1). Bash 3.2 (C-0010 section 1).
 
 set -euo pipefail
 
@@ -25,12 +27,30 @@ fail() {
     exit 1
 }
 
-[ $# -eq 1 ] || fail "usage: eng/mac/build-win32-tests.sh <target>, where <target> is x86_64."
+[ $# -eq 1 ] || fail "usage: eng/mac/build-win32-tests.sh <target>, where <target> is x86_64 or \
+i686."
 target=$1
+# What the headers of a program must say of its target, the image base of the two loader programs
+# (S7.3.1), and the programs that have no build for it. loader_base is the linker's default for the
+# target, 0x140000000 for 64-bit programs and 0x400000 for 32-bit ones; loader_report_fixed.exe
+# names it on the link, so that a change of the default cannot move the fixed-base image.
 case "$target" in
-    x86_64) ;;
-    i686) fail "the i686 build comes with M7.3." ;;
-    *) fail "unknown target $target; the only target is x86_64." ;;
+    x86_64)
+        expected_machine=IMAGE_FILE_MACHINE_AMD64
+        loader_base=0x140000000
+        skipped_programs=""
+        ;;
+    i686)
+        expected_machine=IMAGE_FILE_MACHINE_I386
+        loader_base=0x400000
+        # Their checks are for 64-bit programs. pool.exe generates x86-64 code and asks for memory
+        # for ARM64EC code, which FEX's WoW64 module, the translator of i686 programs, does not
+        # use. shared_data.exe's thunks are those of the x64 ntdll, and the thunks of the i386
+        # ntdll have another form. The checks of both are still compiled into every program, with
+        # an i686 branch that fails and names M7.3, so that all programs link the same objects.
+        skipped_programs="pool shared_data"
+        ;;
+    *) fail "unknown target $target; the targets are x86_64 and i686." ;;
 esac
 
 [ -n "${LLVM_MINGW:-}" ] || fail "LLVM_MINGW is not set. Run eng/mac/bootstrap.sh --forks and the \
@@ -76,6 +96,16 @@ if [ -n "${HOME:-}" ] && [ "${HOME:-}" != / ]; then
     local_paths+=("$HOME")
 fi
 
+# The problems found so far. A compile or a link that fails is recorded, not fatal, and the script
+# fails after the last program, with the list.
+problems=0
+problem_list=""
+problem() {
+    problems=$((problems + 1))
+    problem_list="$problem_list  - $*"$'\n'
+    printf 'build-win32-tests: %s\n' "$*" >&2
+}
+
 echo "build-win32-tests: $("$compiler" --version | head -n 1), target $target-w64-mingw32"
 
 checks=()
@@ -84,6 +114,13 @@ for source in "$repo"/tests/win32/checks/*.c; do
 done
 programs=()
 for source in "$repo"/tests/win32/programs/*.c; do
+    name=$(basename "$source" .c)
+    case " $skipped_programs " in
+        *" $name "*)
+            echo "build-win32-tests: $name.exe is not built for $target: its checks are for 64-bit programs."
+            continue
+            ;;
+    esac
     programs+=("$source")
 done
 
@@ -111,7 +148,6 @@ for source in "${checks[@]}" "${programs[@]}"; do
     case "$source" in
         */seh_check.c) flags+=(-fms-extensions) ;;
     esac
-    "$compiler" "${flags[@]}" -c "$source" -o "$object"
     if [ "$first" = true ]; then
         first=false
     else
@@ -126,6 +162,9 @@ for source in "${checks[@]}" "${programs[@]}"; do
         done
         printf '],\n  "file": %s\n}' "$(json_string "$source")"
     } >> "$database"
+    if ! "$compiler" "${flags[@]}" -c "$source" -o "$object"; then
+        problem "the compile of $relative failed."
+    fi
 done
 printf '\n]\n' >> "$database"
 
@@ -135,11 +174,37 @@ for source in "${checks[@]}"; do
     shared_objects+=("$out/objects/$(printf '%s' "$relative" | tr '/' '_' | sed 's/\.c$/.o/')")
 done
 
+# Every program links every check, so none links while a check is missing.
+for object in "${shared_objects[@]}"; do
+    if [ ! -f "$object" ]; then
+        printf 'build-win32-tests: the problems found (%d):\n%s' "$problems" "$problem_list" >&2
+        fail "no program was linked, because a check did not compile."
+    fi
+done
+
+# The headers that llvm-readobj read back from the program that is being checked, and two ways to
+# ask them: the first word after "<name>:" on the first line that starts with that name, and
+# whether a flag is listed, as "<name> (0x<value>)".
+headers=""
+header_value() {
+    awk -v key="$1:" '$1 == key { print $2; exit }' <<< "$headers"
+}
+has_flag() {
+    grep -q -E -- "^ *$1 [(]0x[0-9A-Fa-f]+[)]\$" <<< "$headers"
+}
+
+# The link of the last program that failed with errors, so that a program that fails with the
+# same errors, as every program does when a check needs a symbol that is missing, does not
+# print them again.
+failed_log=""
+failed_name=""
 for source in "${programs[@]}"; do
     name=$(basename "$source" .c)
     relative=${source#"$repo"/}
     object="$out/objects/$(printf '%s' "$relative" | tr '/' '_' | sed 's/\.c$/.o/')"
     link_log="$out/$name.link.txt"
+    # The compile of this program failed and was reported.
+    [ -f "$object" ] || continue
     # Only d3d11_triangle.exe and smoke.exe import Direct3D 11, DXGI and the shader compiler;
     # dxguid holds the interface IDs they ask for. tone.exe and smoke.exe import COM, with which
     # they create the enumerator of the audio endpoints; tone.exe loads XAudio2 itself, and
@@ -151,40 +216,135 @@ for source in "${programs[@]}"; do
         tone) program_libraries=(-lole32) ;;
         smoke) program_libraries=(-ld3d11 -ldxgi -ld3dcompiler_47 -ldxguid -lole32) ;;
     esac
-    if ! "$compiler" "${ldflags[@]}" "-Wl,-Map=$out/$name.map" -o "$out/$name.exe" \
+    # The two loader programs (S7.3.1) are linked with options of their own, and every other
+    # program with the linker's defaults. Windows moves an image that is linked to be moved, which
+    # would change the lines that loader_report.exe prints from run to run, so both turn off
+    # dynamicbase, and with it the high-entropy flag that only means something with it: the image
+    # then loads at its preferred base, as in Wine. loader_report_fixed.exe has no relocations at
+    # all (--disable-reloc-section, lld's /fixed), which sets IMAGE_FILE_RELOCS_STRIPPED in the
+    # file header, and names its base. An i686 loader program is also linked large address
+    # aware (--large-address-aware, IMAGE_FILE_LARGE_ADDRESS_AWARE), so that it may use the
+    # memory above 2 GiB; x86-64 images are marked that way by default.
+    kind=ordinary
+    program_ldflags=()
+    case "$name" in
+        loader_report)
+            kind=relocatable
+            program_ldflags=(-Wl,--disable-dynamicbase -Wl,--disable-high-entropy-va)
+            ;;
+        loader_report_fixed)
+            kind=fixed
+            program_ldflags=(-Wl,--disable-reloc-section -Wl,--disable-dynamicbase
+                -Wl,--disable-high-entropy-va "-Wl,--image-base=$loader_base")
+            ;;
+    esac
+    if [ "$kind" != ordinary ] && [ "$target" = i686 ]; then
+        program_ldflags+=(-Wl,--large-address-aware)
+    fi
+    if ! "$compiler" "${ldflags[@]}" ${program_ldflags[@]+"${program_ldflags[@]}"} \
+        "-Wl,-Map=$out/$name.map" -o "$out/$name.exe" \
         "$object" "${shared_objects[@]}" ${program_libraries[@]+"${program_libraries[@]}"} \
         2> "$link_log"; then
-        cat "$link_log" >&2
-        fail "the link of $name.exe failed."
+        if [ -n "$failed_log" ] && cmp -s "$link_log" "$failed_log"; then
+            problem "the link of $name.exe failed with the errors of $failed_name.exe."
+        else
+            cat "$link_log" >&2
+            problem "the link of $name.exe failed."
+            failed_log=$link_log
+            failed_name=$name
+        fi
+        continue
     fi
     unexpected=$(grep -v -x -F -- "$expected_link_warning" "$link_log" || true)
     if [ -n "$unexpected" ]; then
         printf '%s\n' "$unexpected" >&2
-        fail "the link of $name.exe printed more than the expected warning about /align."
+        problem "the link of $name.exe printed more than the expected warning about /align."
+        continue
     fi
     # The searches read the image with its NUL bytes removed and its backslashes turned into
     # slashes, so that they also find a path in a UTF-16LE string, and a __FILE__, which clang
     # writes with backslashes for this target once a prefix map is given.
     searched="$out/$name.searched"
     LC_ALL=C tr -d '\000' < "$out/$name.exe" | LC_ALL=C tr '\\' '/' > "$searched"
+    holds_path=false
     for local_path in "${local_paths[@]}"; do
         if LC_ALL=C grep -q -a -F -- "$local_path" "$searched"; then
-            fail "$name.exe holds the path $local_path of this machine."
+            problem "$name.exe holds the path $local_path of this machine."
+            holds_path=true
         fi
     done
     if LC_ALL=C grep -q -a -E -- "/(Users|home|private/var|private/tmp|var/folders|tmp)/" \
         "$searched"; then
-        fail "$name.exe holds the path of a home or temporary folder."
+        problem "$name.exe holds the path of a home or temporary folder."
+        holds_path=true
     fi
     rm -f "$searched"
-    # The machine type and the section alignment, read back from the program's headers.
+    [ "$holds_path" = false ] || continue
+    # The machine type and the section alignment, read back from the program's headers; for a
+    # loader program also what its link asked for (S7.3.1): the image base, whether it has base
+    # relocations, and the flags of the file and DLL characteristics that follow from the options.
     headers=$("$readobj" --file-headers "$out/$name.exe")
-    machine=$(printf '%s\n' "$headers" | sed -n 's/^ *Machine: \([A-Z0-9_]*\).*/\1/p' | head -n 1)
-    alignment=$(printf '%s\n' "$headers" | sed -n 's/^ *SectionAlignment: \([0-9]*\).*/\1/p' | head -n 1)
-    [ "$machine" = IMAGE_FILE_MACHINE_AMD64 ] \
-        || fail "$name.exe has the machine type $machine, not IMAGE_FILE_MACHINE_AMD64."
-    [ "$alignment" = 16384 ] || fail "$name.exe has the section alignment $alignment, not 16384."
-    echo "build-win32-tests: $name.exe ($machine, sections aligned to $alignment bytes)"
+    machine=$(header_value Machine)
+    alignment=$(header_value SectionAlignment)
+    summary="$machine, sections aligned to $alignment bytes"
+    program_ok=true
+    if [ "$machine" != "$expected_machine" ]; then
+        problem "$name.exe has the machine type $machine, not $expected_machine."
+        program_ok=false
+    fi
+    if [ "$alignment" != 16384 ]; then
+        problem "$name.exe has the section alignment $alignment, not 16384."
+        program_ok=false
+    fi
+    if [ "$kind" != ordinary ]; then
+        image_base=$(header_value ImageBase)
+        relocations_size=$(header_value BaseRelocationTableSize)
+        # The numbers are compared as numbers: readobj prints hexadecimal digits in capitals.
+        if [ "$((image_base))" != "$((loader_base))" ]; then
+            problem "$name.exe has the image base $image_base, not $loader_base."
+            program_ok=false
+        fi
+        if has_flag IMAGE_DLL_CHARACTERISTICS_DYNAMIC_BASE; then
+            problem "$name.exe is linked with dynamicbase, which would move its image."
+            program_ok=false
+        fi
+        if [ "$kind" = fixed ]; then
+            if [ "$((relocations_size))" != 0 ]; then
+                problem "$name.exe has a relocation directory of $relocations_size bytes; it must have none."
+                program_ok=false
+            fi
+            if ! has_flag IMAGE_FILE_RELOCS_STRIPPED; then
+                problem "$name.exe lacks IMAGE_FILE_RELOCS_STRIPPED in its file header."
+                program_ok=false
+            fi
+            summary="$summary, base $image_base, no relocations"
+        else
+            if [ "$((relocations_size))" = 0 ]; then
+                problem "$name.exe has no relocation directory; it must have one."
+                program_ok=false
+            fi
+            if has_flag IMAGE_FILE_RELOCS_STRIPPED; then
+                problem "$name.exe has IMAGE_FILE_RELOCS_STRIPPED in its file header."
+                program_ok=false
+            fi
+            summary="$summary, base $image_base, with relocations"
+        fi
+        if [ "$target" = i686 ]; then
+            if has_flag IMAGE_FILE_LARGE_ADDRESS_AWARE; then
+                summary="$summary, large address aware"
+            else
+                problem "$name.exe lacks IMAGE_FILE_LARGE_ADDRESS_AWARE in its file header."
+                program_ok=false
+            fi
+        fi
+    fi
+    if [ "$program_ok" = true ]; then
+        echo "build-win32-tests: $name.exe ($summary)"
+    fi
 done
 
+if [ "$problems" -gt 0 ]; then
+    printf 'build-win32-tests: the problems found (%d):\n%s' "$problems" "$problem_list" >&2
+    fail "the build of the $target programs failed."
+fi
 echo "build-win32-tests: ${#programs[@]} programs in $out"

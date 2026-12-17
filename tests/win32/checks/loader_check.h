@@ -6,9 +6,11 @@
 // print it, each built for x86-64 and for i686, so that the loader of Windows, of Wine and of the
 // runtime of M7.3 can be told apart by the lines that they give.
 //
-// Natively on Windows 11 and in Wine, the lines are the same: the programs are linked without
-// address space layout randomization (eng/mac/build-win32-tests.sh), because with it Windows
-// moves every image, and the report would differ from run to run.
+// On Windows 11 the lines are those that tests/win32/README.md lists: the programs are linked
+// without address space layout randomization (eng/mac/build-win32-tests.sh), because with it
+// Windows moves every image, and the report would differ from run to run. Under Wine they are the
+// same when the loader gives the image its preferred base; the line about the base says where the
+// image went when it did not.
 
 #ifndef PP_LOADER_CHECK_H
 #define PP_LOADER_CHECK_H

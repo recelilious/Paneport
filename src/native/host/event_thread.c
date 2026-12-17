@@ -127,7 +127,8 @@ static void wait_for_work(void) {
 // host event thread (C-0005 section 4, "Guest and translator threads never attach to the
 // runtime"): a callback on another thread would attach that thread to the .NET runtime. A
 // callback that does not run there ends the app with a crash record. The shipped builds do not
-// check.
+// check. A managed callback that a later stage adds must call this before it calls managed code:
+// the check covers the callbacks of this file only.
 static void require_event_thread(void) {
 #ifdef PANEPORT_TEST_BUILD
     if (!pp_thread_role_is_event_thread()) {

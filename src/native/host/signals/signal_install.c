@@ -5,6 +5,9 @@
 // (docs/design/signals.md sections 3 and 7). None of this runs in a signal handler.
 
 #include <dlfcn.h>
+#ifdef __APPLE__
+#include <mach-o/dyld.h>
+#endif
 #include <signal.h>
 #include <stdatomic.h>
 #include <stdbool.h>
@@ -29,21 +32,48 @@ static struct {
     size_t size;
 } s_main_stack;
 
+// Whether the process has loaded an image whose file name is libcoreclr, in any form: the
+// library itself, or a framework of that name. The hosting function coreclr_initialize lives in
+// that image, and the image is loaded by hostfxr or by the app, not linked into the executable,
+// so a lookup in the global scope can miss it. Only Apple's dyld knows the list of images; the
+// Linux stand-ins of the native tests have none and report false.
+static bool libcoreclr_is_loaded(void) {
+#ifdef __APPLE__
+    const uint32_t count = _dyld_image_count();
+    for (uint32_t index = 0U; index < count; index++) {
+        const char *name = _dyld_get_image_name(index);
+        if (name == NULL) {
+            continue;
+        }
+        const char *base = strrchr(name, '/');
+        base = base != NULL ? base + 1 : name;
+        if (strncmp(base, "libcoreclr", strlen("libcoreclr")) == 0) {
+            return true;
+        }
+    }
+#endif
+    return false;
+}
+
 // Which .NET runtime the process runs, as far as the host can tell when pp_init runs. The runtime
-// is loaded and started by then, in the app and in the test host, and each runtime exports its
-// entry point: Mono's `mono_set_crash_chaining`, which Paneport.Interop imports from the
-// executable on the device (signals.md section 5), and CoreCLR's `coreclr_initialize`, the
-// hosting function that starts it (coreclr-signals.md section 3). The host looks the names up in
-// the process's global scope. A process in which neither resolves, such as the native tests, which
-// run without a runtime, counts as Mono: its rules are the ones that main has until M10.2, and
-// a CoreCLR app that wrongly counted as Mono still gets the record that the last-resort handler
-// writes, because its constructor took the signals. Mono's name is looked up first, so a process
-// that somehow has both keeps Mono's rules.
+// is loaded and started by then, in the app and in the test host. Each runtime exports an entry
+// point: Mono's `mono_set_crash_chaining`, which Paneport.Interop imports from the executable on
+// the device (signals.md section 5), and CoreCLR's `coreclr_initialize`, the hosting function
+// that starts it (coreclr-signals.md section 3). The decision, in this order:
+//   1. `mono_set_crash_chaining` resolves in the global scope: Mono.
+//   2. `coreclr_initialize` resolves in the global scope, or an image named libcoreclr is in
+//      dyld's list of loaded images: CoreCLR. The image list covers the case that the symbol is
+//      in a separately loaded library, which dlsym(RTLD_DEFAULT) may not see.
+//   3. Neither: Mono. This is the default on purpose: a process without a runtime, such as the
+//      native tests, keeps the rules that main has until M10.2, and a CoreCLR app that wrongly
+//      counted as Mono is caught by the start-up facts, whose PP_TEST_FACT_CORECLR bit shows
+//      the decision on the first run (signals.md section 15).
+// Mono's name is looked up first, so a process that somehow has both keeps Mono's rules.
 static uint32_t detect_runtime(void) {
     if (dlsym(RTLD_DEFAULT, "mono_set_crash_chaining") != NULL) {
         return PP_SIGNAL_RUNTIME_MONO;
     }
-    if (dlsym(RTLD_DEFAULT, "coreclr_initialize") != NULL) {
+    if (dlsym(RTLD_DEFAULT, "coreclr_initialize") != NULL || libcoreclr_is_loaded()) {
         return PP_SIGNAL_RUNTIME_CORECLR;
     }
     return PP_SIGNAL_RUNTIME_MONO;

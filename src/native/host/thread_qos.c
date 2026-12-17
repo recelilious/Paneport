@@ -64,20 +64,26 @@ const char *pp_thread_qos_class_name(pp_qos_class_t qos) {
     return k_class_names[qos];
 }
 
+// Says what a role got, or that the system refused it, and returns what the log answered.
+static pp_status_t log_role(const role_row_t *row, bool applied) {
+    if (applied) {
+        return pp_log(PP_LOG_INFO, "The thread class of %s is %s.", row->name,
+                      pp_thread_qos_class_name(row->qos));
+    }
+    return pp_log(PP_LOG_WARNING, "The system refused the thread class of %s, %s.", row->name,
+                  pp_thread_qos_class_name(row->qos));
+}
+
 bool pp_thread_qos_apply(pp_qos_role_t role) {
     if (!is_role(role)) {
         return false;
     }
-    const pp_qos_class_t qos = k_roles[role].qos;
-    const bool applied = pp_platform_set_thread_qos(qos);
-    if (!atomic_exchange(&s_logged[role], true)) {
-        if (applied) {
-            (void)pp_log(PP_LOG_INFO, "The thread class of %s is %s.", k_roles[role].name,
-                         pp_thread_qos_class_name(qos));
-        } else {
-            (void)pp_log(PP_LOG_WARNING, "The system refused the thread class of %s, %s.",
-                         k_roles[role].name, pp_thread_qos_class_name(qos));
-        }
+    const bool applied = pp_platform_set_thread_qos(k_roles[role].qos);
+    // The first thread of a role takes the line, so that two threads do not both say it. When the
+    // log refuses the line, because its queue is full, the thread gives the line back, and the
+    // next thread of the role says it. A role that has one thread, the wineserver's, has no next.
+    if (!atomic_exchange(&s_logged[role], true) && log_role(&k_roles[role], applied) != PP_OK) {
+        atomic_store(&s_logged[role], false);
     }
     return applied;
 }

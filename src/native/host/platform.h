@@ -54,9 +54,9 @@ typedef enum pp_qos_class_t {
     PP_QOS_USER_INTERACTIVE,
 } pp_qos_class_t;
 
-// Gives the calling thread the class, with the system's middle relative priority, and the threads
-// that it creates after that inherit it. Returns false when the class is PP_QOS_UNSPECIFIED or
-// the system refuses.
+// Gives the calling thread the class, with relative priority 0, which is the highest within the
+// class, and the threads that it creates after that inherit it. Returns false when the class is
+// PP_QOS_UNSPECIFIED or the system refuses.
 bool pp_platform_set_thread_qos(pp_qos_class_t qos);
 
 // Reads the class that the calling thread asked for, or PP_QOS_UNSPECIFIED when it has none that

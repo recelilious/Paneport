@@ -1561,15 +1561,25 @@ static bool class_line_seen(const char *text) {
 
 // The server's thread and the process's first thread get the class of their roles, as the system
 // reports them to the threads themselves, and the host says so in one line for each role (S6.6.4).
-// The fake process marks itself as a guest thread, as every thread of the fork does.
+// The fake process marks itself as a guest thread, as every thread of the fork does. A thread that
+// is made takes the class of the thread that makes it, so the test lowers its own class to the
+// lowest before it starts the session: the classes that the two threads then read can only be the
+// ones that the host gave them. The test's own class comes back once they are read.
 static void threads_get_their_classes(void) {
     fixture_t fixture;
     make_fixture(&fixture);
     start_host();
+    qos_class_t own_class = QOS_CLASS_UNSPECIFIED;
+    int own_priority = 0;
+    PP_CHECK_EQUAL(pthread_get_qos_class_np(pthread_self(), &own_class, &own_priority), 0);
+    PP_CHECK_EQUAL(pthread_set_qos_class_self_np(QOS_CLASS_BACKGROUND, 0), 0);
     start_session(&fixture, "FAKE_FORK_MODE=wait\0");
     const uint64_t process = launch(0U, PP_OK);
     PP_CHECK_EQUAL(call_fake(&fixture, "fake_fork_server_qos"), QOS_CLASS_USER_INTERACTIVE);
     PP_CHECK_EQUAL(call_fake(&fixture, "fake_fork_guest_qos"), QOS_CLASS_USER_INITIATED);
+    if (own_class != QOS_CLASS_UNSPECIFIED) {
+        PP_CHECK_EQUAL(pthread_set_qos_class_self_np(own_class, own_priority), 0);
+    }
     PP_CHECK_EQUAL(pp_process_terminate(process, 0U), PP_OK);
     (void)wait_for_event(PP_EVENT_PROCESS_EXITED);
     settle();

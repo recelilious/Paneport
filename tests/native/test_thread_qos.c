@@ -156,11 +156,42 @@ static void apply_logs_each_role_once(void) {
     PP_CHECK_EQUAL(pp_shutdown(), PP_OK);
 }
 
+// A line that the log refuses is given back, and the next thread of the role says it, so a line
+// that was dropped does not leave the role without one. Here the log refuses the line of the
+// first thread because the host has not started; the second thread says it, and the third finds
+// it said.
+static void apply_says_again_a_line_that_the_log_refused(void) {
+    apply_probe_t unlogged = {.role = PP_QOS_ROLE_GUEST};
+    pp_join_thread(pp_start_thread(apply_in_a_thread, &unlogged));
+    PP_CHECK(unlogged.applied);
+    PP_CHECK_EQUAL(unlogged.after, pp_thread_qos_class_of(PP_QOS_ROLE_GUEST));
+
+    class_lines_t kept;
+    memset(&kept, 0, sizeof kept);
+    atomic_init(&kept.count, 0U);
+    atomic_init(&kept.marker, 0U);
+    pp_start_host(NULL);
+    PP_CHECK_EQUAL(pp_set_log_callback(keep_class_line, &kept), PP_OK);
+    for (int thread = 0; thread < 2; thread++) {
+        apply_probe_t probe = {.role = PP_QOS_ROLE_GUEST};
+        pp_join_thread(pp_start_thread(apply_in_a_thread, &probe));
+        PP_CHECK(probe.applied);
+    }
+    PP_CHECK_EQUAL(pp_test_log(PP_LOG_INFO, MARKER_LINE), PP_OK);
+    pp_wait_for_count(&kept.marker, 1U);
+    PP_CHECK_EQUAL(atomic_load(&kept.count), (uint64_t)1U);
+    PP_CHECK_TEXT(kept.texts[0], GUEST_LINE);
+    PP_CHECK_EQUAL(kept.levels[0], PP_LOG_INFO);
+    PP_CHECK_EQUAL(pp_shutdown(), PP_OK);
+}
+
 int main(int argc, char **argv) {
     static const pp_test_case_t cases[] = {
         {"table_gives_each_role_its_class", table_gives_each_role_its_class},
         {"apply_gives_the_calling_thread_its_class", apply_gives_the_calling_thread_its_class},
         {"apply_logs_each_role_once", apply_logs_each_role_once},
+        {"apply_says_again_a_line_that_the_log_refused",
+         apply_says_again_a_line_that_the_log_refused},
     };
     return pp_run_case(argc, argv, cases, PP_CASE_COUNT(cases));
 }

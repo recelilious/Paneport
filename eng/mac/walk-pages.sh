@@ -5,10 +5,11 @@
 # Walks the pages of the device test flavor in the iOS simulator (C-0011 section 4,
 # docs/design/ios-app-head.md section 10):
 #
-#   eng/mac/walk-pages.sh [--limit <seconds>] <app>
+#   eng/mac/walk-pages.sh [--limit <seconds>] [--budget <seconds>] <app>
 #
-#   <app>    the simulator build of tests/device, Paneport.DeviceTest.app
-#   --limit  how long the walk may take from its launch to its final line, 420 seconds by default
+#   <app>     the simulator build of tests/device, Paneport.DeviceTest.app
+#   --limit   how long the walk may take from its launch to its final line, 420 seconds by default
+#   --budget  how long the whole run may take, 1560 seconds (26 minutes) by default
 #
 # It makes a simulated iPhone of its own from a runtime that the selected Xcode already has and
 # deletes it at the end. It never downloads a runtime. The app opens the pages itself, when its
@@ -22,6 +23,18 @@
 #
 # Before the walk it launches the app with planted pages, each of which must fail in its own way
 # and be named, so that a walk that can no longer fail is found. Bash 3.2 (C-0010 section 1).
+#
+# Nothing in the script may block without a bound. Every call of simctl runs through bounded(), which
+# ends it with TERM and then KILL when its bound passes, and a launch that never started the app is
+# tried once more. The whole run has a budget, and a call gets no more than the budget has left, less
+# a reserve for clean_up and the report. When the budget runs out the script fails on its own, names
+# what it was doing, prints what it has and the simctl processes that still run, and exits, so that
+# clean_up runs.
+#
+# THE DEFAULT BUDGET MUST STAY BELOW THE timeout-minutes OF THE STEP THAT RUNS THIS SCRIPT
+# (.github/workflows/ci.yml, now 30 minutes), with room for the reserve. A step that the runner has
+# to kill leaves the runner stuck in its post steps and the job's log is lost (2026-12-17), whereas a
+# script that fails on its own leaves the log.
 
 set -euo pipefail
 
@@ -37,14 +50,23 @@ fail() {
     exit 1
 }
 
-usage="usage: eng/mac/walk-pages.sh [--limit <seconds>] <app>"
+usage="usage: eng/mac/walk-pages.sh [--limit <seconds>] [--budget <seconds>] <app>"
 limit=420
+budget=1560
+# What clean_up and the report need after the budget, in seconds. A call gets no more than what is
+# left of the budget less this.
+reserve=150
 app=
 while [ $# -gt 0 ]; do
     case "$1" in
         --limit)
             [ $# -ge 2 ] || fail "$usage"
             limit=$2
+            shift 2
+            ;;
+        --budget)
+            [ $# -ge 2 ] || fail "$usage"
+            budget=$2
             shift 2
             ;;
         -*) fail "unknown option $1; $usage" ;;
@@ -59,20 +81,156 @@ done
 case "$limit" in
     '' | *[!0-9]*) fail "--limit must be a number of seconds, not $limit." ;;
 esac
+case "$budget" in
+    '' | *[!0-9]*) fail "--budget must be a number of seconds, not $budget." ;;
+esac
+[ "$budget" -gt "$reserve" ] || fail "--budget must be more than the reserve of $reserve s."
+budget_start=$SECONDS
 [ -f "$app/Info.plist" ] || fail "$app is not an app bundle."
 bundle=$(plutil -extract CFBundleIdentifier raw -o - "$app/Info.plist")
 executable=$(plutil -extract CFBundleExecutable raw -o - "$app/Info.plist")
 
+# --- The bounds ---------------------------------------------------------------------------------
+
+now() {
+    date -u '+%Y-%m-%d %H:%M:%S'
+}
+
+# Ends a process that was started in the background: TERM to it and to its children, then KILL after
+# a grace of <seconds>, then reaps it. Waits at most 5 s more after the KILL, so that a process that
+# the kernel will not end cannot block the script. Returns 1 when it is still there.
+stop_process() {
+    local pid=$1
+    local grace=$2
+    local waited=0
+    pkill -TERM -P "$pid" 2> /dev/null || true
+    kill -TERM "$pid" 2> /dev/null || true
+    while kill -0 "$pid" 2> /dev/null && [ "$waited" -lt "$grace" ]; do
+        sleep 1
+        waited=$((waited + 1))
+    done
+    if kill -0 "$pid" 2> /dev/null; then
+        pkill -KILL -P "$pid" 2> /dev/null || true
+        kill -KILL "$pid" 2> /dev/null || true
+        waited=0
+        while kill -0 "$pid" 2> /dev/null && [ "$waited" -lt 5 ]; do
+            sleep 1
+            waited=$((waited + 1))
+        done
+    fi
+    if kill -0 "$pid" 2> /dev/null; then
+        return 1
+    fi
+    wait "$pid" 2> /dev/null || true
+}
+
+# The seconds that TERM has to end a command before KILL. The self-check shortens it.
+kill_grace=10
+
+# Runs a command with a bound in seconds: bounded <what> <seconds> <stdout file> <stderr file> <command...>.
+# A file "-" leaves that stream as it is, and the stderr file "=" means the stdout file. It checks the command each second and, when the bound
+# passes, ends it (stop_process), says in one line which call timed out and after how long, and
+# returns 124. Otherwise it returns the command's status. No "timeout" command exists on macOS.
+bounded() {
+    local what=$1
+    local seconds=$2
+    local out=$3
+    local err=$4
+    local pid
+    local waited=0
+    local status=0
+    shift 4
+    case "$out|$err" in
+        "-|-") "$@" & ;;
+        "-|"*) "$@" 2> "$err" & ;;
+        *"|-") "$@" > "$out" & ;;
+        *"|=") "$@" > "$out" 2>&1 & ;;
+        *) "$@" > "$out" 2> "$err" & ;;
+    esac
+    pid=$!
+    while kill -0 "$pid" 2> /dev/null; do
+        if [ "$waited" -ge "$seconds" ]; then
+            say "$(now) UTC: $what timed out after $seconds s; ending it."
+            stop_process "$pid" "$kill_grace" || say "$what could not be ended."
+            return 124
+        fi
+        sleep 1
+        waited=$((waited + 1))
+    done
+    wait "$pid" || status=$?
+    return "$status"
+}
+
+# What is left of the budget for a call, less the reserve, in seconds. Zero or less: none.
+budget_left() {
+    echo $((budget - reserve - (SECONDS - budget_start)))
+}
+
+# The launch whose diagnostics over_budget prints, set while one is in progress, and how long
+# show_crash_reports may wait for a report.
+launching=
+launch_pid=
+crash_wait=60
+
+# The budget ran out: says what the script was doing, prints what it has and the simctl processes
+# that still run, and fails, which runs clean_up.
+over_budget() {
+    local doing=$1
+    say "$(now) UTC: the budget of $budget s ran out while $doing."
+    if [ -n "$launching" ]; then
+        crash_wait=5
+        explain
+    fi
+    say "the simctl processes that still run:"
+    ps -axo pid,etime,command | grep -i '[s]imctl' | head -n 20 || true
+    fail "The run's budget of $budget s ran out while $doing."
+}
+
+# bounded, with the smaller of its bound and what the budget has left. A call that the budget ended
+# fails the run through over_budget; one that its own bound ended returns 124.
+run_bounded() {
+    local what=$1
+    local seconds=$2
+    local left
+    local status=0
+    left=$(budget_left)
+    [ "$left" -gt 0 ] || over_budget "waiting to start $what"
+    if [ "$left" -lt "$seconds" ]; then
+        bounded "$what" "$left" "$3" "$4" "${@:5}" || status=$?
+        [ "$status" -ne 124 ] || over_budget "$what"
+    else
+        bounded "$what" "$seconds" "$3" "$4" "${@:5}" || status=$?
+    fi
+    return "$status"
+}
+
 work=$(mktemp -d)
 device=
 clean_up() {
+    if [ -n "$launch_pid" ] && kill -0 "$launch_pid" 2> /dev/null; then
+        stop_process "$launch_pid" 15 || true
+    fi
     if [ -n "$device" ]; then
-        xcrun simctl shutdown "$device" > /dev/null 2>&1 || true
-        xcrun simctl delete "$device" > /dev/null 2>&1 || true
+        bounded "simctl shutdown" 60 /dev/null /dev/null xcrun simctl shutdown "$device" || true
+        bounded "simctl delete" 60 /dev/null /dev/null xcrun simctl delete "$device" || true
     fi
     rm -rf "$work"
 }
 trap clean_up EXIT
+
+# A short run of the helper on this machine, which proves that it ends a command, and one that
+# ignores TERM, within seconds. A helper that cannot would leave the bounds below worth nothing.
+self_check() {
+    local begun=$SECONDS
+    local status=0
+    kill_grace=2 bounded "the self-check" 1 /dev/null /dev/null \
+        bash -c 'trap "" TERM; while :; do sleep 1; done' > /dev/null || status=$?
+    if [ "$status" -ne 124 ] || [ $((SECONDS - begun)) -ge 15 ]; then
+        fail "The bound did not end a command in time (status $status, $((SECONDS - begun)) s)."
+    fi
+    say "the bound ended a command that ignores TERM in $((SECONDS - begun)) s."
+}
+self_check
 
 # Takes what names the machine or a device out of a text: the home folder, the user and host names,
 # and identifiers in the shape of a UUID.
@@ -102,7 +260,10 @@ codesign --force --sign - --timestamp=none "$app" 2> /dev/null || fail "The app 
 # The newest runtime that is not newer than the SDK of the selected Xcode, or else the oldest one
 # that is newer, among those with one of the iPhones that Paneport supports (C-0001 section 2).
 sdk=$(xcrun --sdk iphonesimulator --show-sdk-version)
-choice=$(xcrun simctl list -j runtimes | jq -r --arg sdk "$sdk" '
+status=0
+run_bounded "simctl list runtimes" 60 "$work/runtimes.json" - xcrun simctl list -j runtimes || status=$?
+[ "$status" -eq 0 ] || fail "The installed simulator runtimes could not be listed (status $status)."
+choice=$(jq -r --arg sdk "$sdk" '
     def number: split(".") | map(tonumber);
     ["iPhone 18 Pro", "iPhone 17 Pro", "iPhone 18 Pro Max", "iPhone 17 Pro Max"] as $phones
     | [.runtimes[]
@@ -114,30 +275,48 @@ choice=$(xcrun simctl list -j runtimes | jq -r --arg sdk "$sdk" '
     | ([.[] | select((.version | number) <= ($sdk | number))] | max_by(.version | number))
         // ([.[] | select((.version | number) > ($sdk | number))] | min_by(.version | number))
         // empty
-    | [.runtime, .type, .version, .name] | join("|")')
+    | [.runtime, .type, .version, .name] | join("|")' "$work/runtimes.json")
 [ -n "$choice" ] || fail "The selected Xcode has no iOS simulator runtime with an iPhone that Paneport supports, and the walk downloads none."
 IFS='|' read -r runtime type version name <<< "$choice"
 say "walking on a simulated $name with iOS $version; the selected Xcode's SDK is $sdk."
 
 started=$SECONDS
-device=$(xcrun simctl create "Paneport page walk" "$type" "$runtime")
-xcrun simctl bootstatus "$device" -b > "$work/boot.txt" 2>&1 || {
+status=0
+run_bounded "simctl create" 120 "$work/device.txt" - xcrun simctl create "Paneport page walk" "$type" "$runtime" ||
+    status=$?
+[ "$status" -eq 0 ] || fail "The simulated iPhone could not be created (status $status)."
+device=$(cat "$work/device.txt")
+status=0
+run_bounded "simctl bootstatus" 600 "$work/boot.txt" = xcrun simctl bootstatus "$device" -b || status=$?
+if [ "$status" -ne 0 ]; then
     tail -n 20 "$work/boot.txt" | scrub
-    fail "The simulated iPhone did not boot."
-}
+    fail "The simulated iPhone did not boot (status $status)."
+fi
 say "the simulated iPhone booted in $((SECONDS - started)) s."
 started=$SECONDS
-xcrun simctl install "$device" "$app"
+status=0
+run_bounded "simctl install" 900 - - xcrun simctl install "$device" "$app" || status=$?
+[ "$status" -eq 0 ] || fail "The app could not be installed (status $status)."
 say "the app was installed in $((SECONDS - started)) s."
 
 # The file of the walk's lines in the app's data container (tests/device/PageWalk.cs). The container
 # stays the same for each launch of this install, but the simulator may make it only at the first
 # launch, so each launch looks it up until it is found. Sets container and lines, or returns 1.
+# The call has 60 s, or what the budget has left, though not less than 5 s: it never fails the run,
+# which the launch does.
 container=
 lines=
 find_lines() {
+    local seconds
+    local status=0
     if [ -z "$container" ]; then
-        container=$(xcrun simctl get_app_container "$device" "$bundle" data 2> /dev/null || true)
+        seconds=$(budget_left)
+        [ "$seconds" -ge 5 ] || seconds=5
+        [ "$seconds" -le 60 ] || seconds=60
+        bounded "simctl get_app_container" "$seconds" "$work/container.txt" /dev/null \
+            xcrun simctl get_app_container "$device" "$bundle" data || status=$?
+        container=
+        [ "$status" -ne 0 ] || container=$(cat "$work/container.txt")
         if [ -z "$container" ] || [ ! -d "$container" ]; then
             container=
             return 1
@@ -159,7 +338,7 @@ unwritable="page-walk: the walk's lines could not be written to "
 # output only tells that the app could not write the file, which fails the launch; a pass comes only
 # from the file. With a third argument the launch also ends that many seconds after its first page
 # was opened, so that a slow launch does not count as a slow page.
-launch() {
+launch_once() {
     local argument=$1
     local seconds=$2
     local after_opening=${3:-}
@@ -173,10 +352,12 @@ launch() {
         [ ! -e "$lines" ] || fail "The file of the walk's lines could not be deleted."
     fi
     touch "$work/launched"
-    launched_at=$(date -u '+%Y-%m-%d %H:%M:%S')
+    launched_at=$(now)
+    launching=$argument
     xcrun simctl launch --console --terminate-running-process "$device" "$bundle" "$argument" \
         > "$output" 2>&1 &
     simctl=$!
+    launch_pid=$simctl
     outcome=
     while [ -z "$outcome" ]; do
         find_lines || true
@@ -190,6 +371,8 @@ launch() {
         elif ! kill -0 "$simctl" 2> /dev/null; then
             # The last lines may have come after the look above.
             if grep -q '^page-walk: done: ' "$lines" 2> /dev/null; then outcome=finished; else outcome=ended; fi
+        elif [ "$(budget_left)" -le 0 ]; then
+            outcome=budget
         elif [ -n "$opened" ] && [ $((SECONDS - opened)) -ge "$after_opening" ]; then
             outcome=late
             seconds="$after_opening s with an open page"
@@ -200,9 +383,15 @@ launch() {
             sleep 1
         fi
     done
-    xcrun simctl terminate "$device" "$bundle" > /dev/null 2>&1 || true
-    kill "$simctl" 2> /dev/null || true
-    wait "$simctl" 2> /dev/null || true
+    # None of this may block: the terminate has 30 s, and simctl, which can ignore TERM while it
+    # waits on CoreSimulator, 15 s, and then KILL. The reserve of the budget pays for it.
+    bounded "simctl terminate" 30 /dev/null /dev/null xcrun simctl terminate "$device" "$bundle" || true
+    stop_process "$simctl" 15 || say "the launch's simctl could not be ended."
+    launch_pid=
+    if [ "$outcome" = budget ]; then
+        over_budget "the launch of $argument"
+    fi
+    launching=
 
     # A failure to write the file is the cause of any outcome but a final line in the file.
     if [ "$outcome" != finished ] && grep -qF "$unwritable" "$output"; then
@@ -232,6 +421,19 @@ launch() {
     esac
 }
 
+# Launches, and once more when the launch never started the app (the walk did not start, or the app
+# ended before it started), which a slow or stuck simulator does and a page never does, so that no
+# planted page expects such an outcome. The second launch comes after the first one's terminate.
+launch() {
+    launch_once "$@"
+    case "$outcome" in
+        *"the walk did not start" | "the app ended before the walk started")
+            say "$(now) UTC: the launch of $1 never started the app ($outcome); launching once more."
+            launch_once "$@"
+            ;;
+    esac
+}
+
 # --- What a failed launch recorded -------------------------------------------------------------
 
 # What the simulator recorded about a crash since the launch: the crash report's time, exception and
@@ -245,7 +447,7 @@ show_crash_reports() {
     while :; do
         reports=$(find "$HOME/Library/Logs/DiagnosticReports" -name "$executable-*.ips" \
             -newer "$work/launched" 2> /dev/null || true)
-        if [ -n "$reports" ] || [ "$waited" -ge 60 ]; then
+        if [ -n "$reports" ] || [ "$waited" -ge "$crash_wait" ]; then
             break
         fi
         sleep 1

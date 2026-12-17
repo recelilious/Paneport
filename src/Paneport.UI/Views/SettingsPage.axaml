@@ -96,6 +96,27 @@ SPDX-License-Identifier: MIT
                 Command="{Binding OpenJitSetupCommand}" />
       </StackPanel>
 
+      <!--
+      S7.0.2: the notice that the games' save files are not backed up, and the export of them to the
+      Saves folder, which the Files app shows. The notice is always there; the export, only where the
+      head has an exporter.
+      -->
+      <StackPanel x:Name="Saves" Spacing="6" DataContext="{Binding Saves}" x:DataType="vm:SavesSection">
+        <TextBlock Classes="section" Text="{Binding Heading}" />
+        <TextBlock x:Name="SavesNotice" Text="{Binding NoticeText}" TextWrapping="Wrap" />
+        <TextBlock x:Name="SavesExportText" Classes="secondary" Text="{Binding ExportText}" TextWrapping="Wrap"
+                   IsVisible="{Binding OffersExport}" />
+        <WrapPanel IsVisible="{Binding OffersExport}">
+          <Button x:Name="ExportSaves" Classes="touch" Content="Export saves" Command="{Binding ExportCommand}" />
+          <Button x:Name="CancelExport" Classes="touch" Content="Cancel" Command="{Binding ExportCancelCommand}"
+                  IsVisible="{Binding IsBusy}" />
+        </WrapPanel>
+        <ProgressBar x:Name="SavesProgress" Minimum="0" Maximum="1" Value="{Binding Progress}"
+                     IsVisible="{Binding IsBusy}" />
+        <TextBlock x:Name="SavesMessage" Text="{Binding Message}" TextWrapping="Wrap"
+                   IsVisible="{Binding Message, Converter={x:Static StringConverters.IsNotNullOrEmpty}}" />
+      </StackPanel>
+
       <!-- S9.0.2: the version, the licenses, and the LGPL notice with the source of this version. -->
       <StackPanel x:Name="About" Spacing="6" DataContext="{Binding About}" x:DataType="vm:AboutSection">
         <TextBlock Classes="section" Text="About" />

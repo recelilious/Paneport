@@ -28,7 +28,7 @@ public sealed class DownloadRunTests
     }
 
     [Fact]
-    public async Task ARunThatTheSpaceRefusesCreatesNoFileInTheDownloadsFolder()
+    public async Task ARunThatTheSpaceRefusesCreatesNoStagedFileAndNoJournal()
     {
         var (harness, record, _) = Prepared();
         using (harness)
@@ -81,6 +81,65 @@ public sealed class DownloadRunTests
             Assert.True(outcome.Succeeded);
             Assert.Equal(2, harness.Server.ManifestCalls);
             Assert.True(File.Exists(Path.Combine(harness.Folders.InstalledManifestsOf(RunHarness.AppId), "4100000101-1.manifest")));
+        }
+    }
+
+    // Moves the clock while the run waits on it, until the run has ended.
+    private static async Task<DownloadOutcome> DriveAsync(RunHarness harness, Task<DownloadOutcome> run)
+    {
+        try
+        {
+            await harness.Clock.DriveAsync(() => run.IsCompleted, "The run never ended.", Token);
+        }
+        catch
+        {
+            // The run goes on after the test has failed; its fault, if any, is observed here.
+            _ = run.ContinueWith(static task => task.Exception, CancellationToken.None, TaskContinuationOptions.OnlyOnFaulted, TaskScheduler.Default);
+            throw;
+        }
+
+        return await run;
+    }
+
+    [Fact]
+    public async Task AManifestThatIsDamagedBeforeTheCommitAndThatSteamRefusesEndsTheRunAfterThreeRounds()
+    {
+        var (harness, record, depot) = Prepared();
+        using (harness)
+        {
+            harness.Sink.OnFinishing = () =>
+            {
+                File.WriteAllBytes(harness.Download.ManifestPathOf(depot.Version(RunHarness.AppId)), [1, 2, 3]);
+                harness.Server.RefuseManifest(depot.DepotId, 1, DepotContentFailure.Refused);
+                harness.Sink.OnFinishing = null;
+            };
+
+            var outcome = await DriveAsync(harness, new DownloadRun(harness.Env, record, harness.Sink).RunAsync(Token));
+
+            Assert.Equal(DownloadStopReason.ContentGone, outcome.Reason);
+            Assert.Equal(1 + 15, harness.Server.ManifestCalls);
+            Assert.Equal(0, harness.Sink.Commits);
+        }
+    }
+
+    [Fact]
+    public async Task ARefreshThatGotNoAnswerIsAskedForAgain()
+    {
+        var (harness, record, depot) = Prepared();
+        using (harness)
+        {
+            var newer = new SyntheticDepot(depot.DepotId, manifestId: 2).AddFile("bin\\game.exe", 1500, seed: 3);
+            harness.Server.Add(newer);
+            harness.Server.RefuseManifest(depot.DepotId, 1, DepotContentFailure.ServersFailed);
+            var asked = 0;
+            harness.Refresh = (_, _) => Task.FromResult(
+                ++asked == 1 ? null : new RefreshedDepots([new DownloadDepot(newer.Version(RunHarness.AppId), 1)], 200));
+
+            var outcome = await DriveAsync(harness, new DownloadRun(harness.Env, record, harness.Sink).RunAsync(Token));
+
+            Assert.True(outcome.Succeeded);
+            Assert.Equal(2, asked);
+            Assert.Equal(200u, Assert.Single(harness.Saved).BuildId);
         }
     }
 

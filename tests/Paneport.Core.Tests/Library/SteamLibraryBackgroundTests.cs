@@ -213,29 +213,100 @@ public sealed class SteamLibraryBackgroundTests
         Assert.Equal([true], workspace.Background.Finishes);
     }
 
+    // A4: a game counts on iOS suspending the app in the background, which an open task prevents.
     [Fact]
-    public async Task ATaskThatEndsWhileAGameHoldsTheQueueDoesNotKeepTheDownloadsFromGoingOnAfterIt()
+    public async Task AGameThatHoldsTheQueueEndsTheTaskAndTheDownloadAsksForANewOneAfterIt()
+    {
+        await using var workspace = new LibraryWorkspace();
+        OfferTwo(workspace);
+        workspace.LogOn();
+        var library = await workspace.StartAsync(withBackground: true);
+        using var watcher = new StateWatcher(library);
+        var hold = workspace.Server.HoldFrom(1);
+        await library.InstallAsync(AppId, CancellationToken.None);
+        await library.InstallAsync(OtherAppId, CancellationToken.None);
+        await hold.WhenEnteredAsync(ChunkFetcher.Workers, Token);
+
+        var game = await library.HoldAsync("A game is running.", Token);
+
+        await workspace.Background.WhenAsync(task => task.Finishes.Count == 1, Token);
+        Assert.Equal([false], workspace.Background.Finishes);
+        Assert.False(workspace.Background.IsRunning);
+
+        // A trip to the background and back during the game asks for nothing.
+        library.SetForeground(false);
+        Assert.False(library.KeptRunning);
+        library.SetForeground(true);
+        Assert.Single(workspace.Background.Begins);
+
+        hold.Release();
+        await game.DisposeAsync();
+        await watcher.WhenAsync(state => state.IsFinished(AppId) && state.IsFinished(OtherAppId));
+        await workspace.Background.WhenAsync(task => task.Finishes.Count == 2, Token);
+        Assert.Equal(2, workspace.Background.Begins.Count);
+        Assert.Equal([false, true], workspace.Background.Finishes);
+    }
+
+    [Fact]
+    public async Task ACommitThatRunsWhenAGameTakesTheHoldKeepsTheTaskToItsEnd()
+    {
+        await using var workspace = new LibraryWorkspace();
+        workspace.Offer(Game());
+        workspace.LogOn();
+        var entered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var release = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var library = await workspace.StartAsync(
+            async (step, _) =>
+            {
+                if (step == CommitStep.MoveFiles)
+                {
+                    entered.TrySetResult();
+                    await release.Task;
+                }
+            },
+            withBackground: true);
+        await library.InstallAsync(AppId, CancellationToken.None);
+        await entered.Task.WaitAsync(Token);
+
+        var holding = library.HoldAsync("A game is running.", Token);
+        Assert.Empty(workspace.Background.Finishes);
+        Assert.True(workspace.Background.IsRunning);
+
+        release.SetResult();
+        await using var game = await holding;
+        await workspace.Background.WhenAsync(task => task.Finishes.Count == 1, Token);
+        Assert.Equal([true], workspace.Background.Finishes);
+    }
+
+    // B5: whether a return to the foreground finds the connections as they were.
+    [Fact]
+    public async Task TheLibrarySaysWhetherTheTaskKeptTheAppRunningInTheBackground()
     {
         await using var workspace = new LibraryWorkspace();
         workspace.Offer(Game());
         workspace.LogOn();
         var library = await workspace.StartAsync(withBackground: true);
         using var watcher = new StateWatcher(library);
+        Assert.False(library.KeptRunning);
         var hold = workspace.Server.HoldFrom(1);
         await library.InstallAsync(AppId, CancellationToken.None);
         await hold.WhenEnteredAsync(ChunkFetcher.Workers, Token);
 
-        // The app stays in the foreground during the game, and the task has nothing to report.
-        var game = await library.HoldAsync("A game is running.", Token);
-        workspace.Background.Expire();
-        await workspace.Background.WhenAsync(task => task.Finishes.Count == 1, Token);
-        hold.Release();
-        await game.DisposeAsync();
+        // Accepted, but not started: iOS may suspend the app.
+        workspace.Background.Starts = false;
+        library.SetForeground(false);
+        Assert.False(library.KeptRunning);
+        library.SetForeground(true);
 
-        // The download goes on in the foreground, and no new task is asked for after the expiry
-        // until the user acts or the app comes back (section 13).
+        workspace.Background.Starts = true;
+        library.SetForeground(false);
+        Assert.True(library.KeptRunning);
+
+        // The task ends in the background, and iOS suspends the app after it.
+        hold.Release();
         await watcher.WhenAsync(state => state.IsFinished(AppId));
-        Assert.Single(workspace.Background.Begins);
+        await workspace.Background.WhenAsync(task => task.Finishes.Count == 1, Token);
+        Assert.False(library.KeptRunning);
     }
 
     [Fact]
@@ -259,10 +330,10 @@ public sealed class SteamLibraryBackgroundTests
         using var watcher = new StateWatcher(library);
         await library.InstallAsync(AppId, CancellationToken.None);
         await entered.Task.WaitAsync(Token);
-        var timers = workspace.Clock.TimerCount;
 
+        // The bound of the expiry's own wait; the timer that spaces out progress does not count.
         workspace.Background.Expire();
-        await workspace.Clock.WhenTimersAsync(timers + 1, Token);
+        await workspace.Clock.WhenDueInAsync(TimeSpan.FromMilliseconds(1500), Token);
         Assert.Empty(workspace.Background.Finishes);
         workspace.Clock.Advance(TimeSpan.FromMilliseconds(1500));
         await workspace.Background.WhenAsync(task => task.Finishes.Count == 1, Token);

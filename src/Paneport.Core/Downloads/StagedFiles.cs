@@ -195,12 +195,14 @@ internal sealed class StagedFiles : IDisposable
     // commit, so that the read-back is not all that the commit stands on after a power loss. The
     // entries of the folders are not covered; a folder that is lost comes back with the next file
     // that is written (section 8). A file that is missing is left to the read-back, which creates it
-    // again. The flush is a parameter so that a test can count it.
-    internal void FlushToDisk(Action<SafeFileHandle>? flush = null)
+    // again. A cancel ends it between two files; the next run flushes them all. The flush is a
+    // parameter so that a test can count it.
+    internal void FlushToDisk(CancellationToken cancellationToken, Action<SafeFileHandle>? flush = null)
     {
         flush ??= static handle => RandomAccess.FlushToDisk(handle);
         foreach (var file in _plan.Files)
         {
+            cancellationToken.ThrowIfCancellationRequested();
             var path = InstallPath.Combine(_root, file.Path);
             if (!File.Exists(path))
             {

@@ -117,4 +117,10 @@ public interface ISteamLibrary
     /// </summary>
     /// <param name="isForeground">Whether the app is in the foreground.</param>
     void SetForeground(bool isForeground);
+
+    /// <summary>
+    /// Gets whether the background task of the downloads has run without a break since the app last
+    /// entered the background. iOS did not suspend the app then, so its connections are as they were.
+    /// </summary>
+    bool KeptRunning { get; }
 }

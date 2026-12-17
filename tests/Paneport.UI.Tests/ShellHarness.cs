@@ -59,13 +59,20 @@ internal sealed class ShellHarness : IDisposable
             .ToList();
 
     // Clicks the middle of a control with the mouse, as a user would.
-    public void Click(Control control)
+    public void Click(Control control) => ClickTimes(control, 1);
+
+    // Clicks a place of a control again and again, whatever is there by then, as a double tap does.
+    // The place is given as fractions of the control's width and height.
+    public void ClickTimes(Control control, int times, double height = 0.5, double width = 0.5)
     {
-        var middle = control.TranslatePoint(new Point(control.Bounds.Width / 2, control.Bounds.Height / 2), Window)
+        var place = control.TranslatePoint(new Point(control.Bounds.Width * width, control.Bounds.Height * height), Window)
             ?? throw new InvalidOperationException("The control is not in the window.");
-        Window.MouseDown(middle, MouseButton.Left);
-        Window.MouseUp(middle, MouseButton.Left);
-        Settle();
+        for (var time = 0; time < times; time++)
+        {
+            Window.MouseDown(place, MouseButton.Left);
+            Window.MouseUp(place, MouseButton.Left);
+            Settle();
+        }
     }
 
     // The navigation bar's buttons, in order.
@@ -80,6 +87,13 @@ internal sealed class ShellHarness : IDisposable
     public void OpenSection(ShellSection section)
     {
         Click(NavigationButtons().Single(button => Equals(button.Content, section.ToString())));
+    }
+
+    // Runs what the Steam pages' fake dispatcher queued, as the UI thread would, then settles.
+    public void Flush()
+    {
+        Fakes.Dispatcher.RunPending();
+        Settle();
     }
 
     // Runs what the dispatcher has queued and lays out the window, so that the view matches the

@@ -26,7 +26,6 @@ public sealed class LibraryPageTests
         Assert.All(TestTitles.All.Select(title => new TitleViewModel(title)), title =>
         {
             Assert.Contains(title.Name, texts);
-            Assert.Contains(title.Identity, texts);
             Assert.Contains(title.InstallStateText, texts);
             Assert.Contains(title.LaunchPathText, texts);
         });

@@ -33,11 +33,16 @@ internal sealed class SceneDelegate : UIResponder, IUIWindowSceneDelegate
 
     // UIKit calls it when the scene returns from the background, and also once when the scene
     // connects (Apple's scene life cycle). The JIT flow listens from launch, and that first call
-    // only has the host read the debugger flags, which is harmless. The Steam service subscribes
-    // only when the Steam gate page first opens. Another stage that subscribes at launch must expect
-    // the first call, which is no return from the background.
+    // only has the host read the debugger flags, which is harmless. SteamAppLifecycle counts the
+    // first call as no return from the background. Another stage that subscribes at launch must
+    // expect it too.
     [Export("sceneWillEnterForeground:")]
     public void WillEnterForeground(UIScene scene) => AppDelegate.Composition?.Lifecycle.NotifyEnteredForeground();
+
+    // UIKit calls it when the scene goes to the background. The Steam library counts only the
+    // foreground as a time for background time and for downloads that the user did not start.
+    [Export("sceneDidEnterBackground:")]
+    public void DidEnterBackground(UIScene scene) => AppDelegate.Composition?.Lifecycle.NotifyEnteredBackground();
 
     // The scene loses focus: the input layer lets go of every key, button and stick that is held
     // (docs/design/input.md section 7).

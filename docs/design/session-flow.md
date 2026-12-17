@@ -97,7 +97,7 @@ Once the session has ended, whether the game quit, exited or crashed, a prompt c
 |---|---|
 | Architecture | `architecture`; only x86-64 starts for now |
 | Program and arguments | `executable.path` and `executable.arguments` |
-| Working directory | The install folder, which is the `program_folder` of `pp_process_launch` and appears as `D:` ([single-process-wine.md](single-process-wine.md) sections 5 and 9). An `executable.workingDirectory` other than `.` is refused: the host takes no other yet |
+| Working directory | The folder that holds the program: the process starts in `D:\` for `game.exe` and in `D:\bin` for `bin/game.exe`. The `program_folder` of `pp_process_launch` and `D:` are the install folder ([single-process-wine.md](single-process-wine.md) sections 5 and 9). A missing `executable.workingDirectory` means that folder, and `""` means `.`. Any other folder is refused: the host takes no other yet. The table is in [steam-classification.md](steam-classification.md) section 10 |
 | Environment | `environment` of the entry, whose allow list is empty today, then `LANG` and `LC_ALL` as `de_DE.UTF-8` for the settings' `de-DE`, `en_US.UTF-8` for a tag the app does not know. This answers the question that [app-shell.md](app-shell.md) section 10 left to this stage; whether Wine takes the locale from these variables is confirmed by the harness case only as far as the program reading them back. Last comes `WINEDLLOVERRIDES`, which has Wine load its own XInput even where the game's folder holds another ([input.md](input.md) section 5). An entry can set none of the three |
 | Prefix | `shared`, or the title id for `prefix: isolated` (plan section 7.4) |
 | Shader cache folder | One per title below `Library/Caches/Paneport/shaders/` |
@@ -197,7 +197,7 @@ A device line is a line of the guest's standard output or standard error that st
 ## 12. Open items
 
 - The input of M6.1 behind `IGameInput` and `MenuChord`, and the audio of M6.2 (M6.6 or L6's integration).
-- A working directory other than the install folder, which needs a member of `pp_process_config_t`.
+- A working directory other than the program's own folder, which needs a member of `pp_process_config_t`.
 - The text of DXMT's device lines (section 9).
 - Everything on the device.
 

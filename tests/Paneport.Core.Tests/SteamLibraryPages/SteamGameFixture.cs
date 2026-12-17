@@ -1,0 +1,103 @@
+// SPDX-FileCopyrightText: 2026 recelilious and the Paneport contributors
+// SPDX-License-Identifier: MIT
+
+using Paneport.Core.Diagnostics;
+using Paneport.Core.Jit;
+using Paneport.Core.Launch;
+using Paneport.Core.Sessions;
+using Paneport.Core.Tests.Compat;
+using Paneport.Core.Tests.Library;
+using Paneport.Tests.Fakes;
+
+namespace Paneport.Core.Tests.SteamLibraryPages;
+
+// The game services as a head composes them for Steam titles: a real launch flow over a temporary
+// container, a fake host and session, and a fake Steam side that a test gives a decision. Not a test.
+internal sealed class SteamGameFixture : IDisposable
+{
+    private readonly TemporaryFolder _steamFolder = new();
+
+    public SteamGameFixture()
+    {
+        Fakes.Host.JitStatus = new JitStatus { State = JitState.Ready };
+        Files = new SteamCompatFiles(Workspace);
+        Controller = new GameSessionController(
+            Workspace.Compat,
+            Workspace.Importer,
+            Fakes.Host,
+            Fakes.Jit,
+            Prefixes,
+            Session,
+            Session,
+            Fakes.Settings,
+            Path.Combine(Workspace.Root, "shader-caches"),
+            Dispatcher,
+            TimeProvider.System,
+            Fakes.Log,
+            Source);
+        var records = new SessionRecordStore(Path.Combine(Workspace.Root, "sessions"), Fakes.Log);
+        Monitor = new SessionMonitor(
+            Controller,
+            new FakeFrameSource(),
+            new Paneport.Core.Memory.MemoryWatch(Fakes.Host, Fakes.Log),
+            Fakes.Host,
+            Fakes.Device,
+            Fakes.Build,
+            Fakes.Entitlements,
+            records,
+            Dispatcher,
+            Fakes.Time,
+            Fakes.Log,
+            Timeout.InfiniteTimeSpan);
+        Games = new GameServices
+        {
+            Compat = Workspace.Compat,
+            Importer = Workspace.Importer,
+            Controller = Controller,
+            Monitor = Monitor,
+            Records = records,
+            Input = new FakeGameInput(),
+            Exit = Session,
+            CreateRedactor = () => new PersonalDataRedactor([]),
+        };
+    }
+
+    public ImportWorkspace Workspace { get; } = new();
+
+    public FakeServices Fakes { get; } = new();
+
+    public SteamCompatFiles Files { get; }
+
+    public FakeGameSession Session { get; } = new();
+
+    public FakePrefixInstaller Prefixes { get; } = new();
+
+    public FakeUiDispatcher Dispatcher { get; } = new();
+
+    public FakeSteamLaunchSource Source { get; } = new();
+
+    public GameSessionController Controller { get; }
+
+    public SessionMonitor Monitor { get; }
+
+    public GameServices Games { get; }
+
+    // Makes the Steam side of a launch answer Direct for the title, whose entries the test wrote.
+    public Task PrepareDirectAsync(uint appId) => Source.SetDirectAsync(appId, Workspace.Compat, InstallFolderOf(appId));
+
+    // Makes the Steam side of a launch answer with the decision, which the flow refuses unless it is Direct.
+    public Task PrepareAsync(uint appId, SteamLaunchDecision decision) =>
+        Source.SetAsync(appId, decision, Workspace.Compat, InstallFolderOf(appId));
+
+    private string InstallFolderOf(uint appId) => Path.Combine(_steamFolder.Path, "common", $"app-{appId}");
+
+    // Makes the JIT status say that JIT is off, so that a launch waits for it.
+    public void JitOff() => Fakes.Host.JitStatus = new JitStatus { State = JitState.NotDebugged };
+
+    public void Dispose()
+    {
+        Monitor.Dispose();
+        Workspace.Dispose();
+        _steamFolder.Dispose();
+    }
+}

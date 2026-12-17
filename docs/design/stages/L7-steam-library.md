@@ -15,21 +15,21 @@ Back to the [development plan](../development-plan.md).
 | S7.0.2 | Save backup notice and export | Small | Planned | | |
 | S7.0.3 | Compatibility entries for the test titles | Small | Planned | | |
 | S7.0.4 | 32-bit Direct3D 11 path | Small | Planned | | |
-| M7.1 | Sign-in, library and downloads | Medium | In progress | `feat/m7-1-library-and-downloads` | 2026-12-13 |
+| M7.1 | Sign-in, library and downloads | Medium | In progress | `feat/m7-1-library-and-downloads`, `feat/m7-1-pages` | 2026-12-13 |
 | S7.1.1 | Library sync | Small | In progress | | |
 | S7.1.2 | Download queue, free-space check and resume state | Small | In progress | | |
 | S7.1.3 | Chunk writer and file assembly | Small | In progress | | |
-| S7.1.4 | Background task integration | Small | Planned | | |
+| S7.1.4 | Background task integration | Small | In progress | | |
 | S7.1.5 | App manifest writer | Small | In progress | | |
 | S7.1.6 | Updates | Small | In progress | | |
-| S7.1.7 | Sign-in UI | Small | Planned | | |
-| S7.1.8 | Library and downloads UI | Small | Planned | | |
+| S7.1.7 | Sign-in UI | Small | In progress | | |
+| S7.1.8 | Library and downloads UI | Small | In progress | | |
 | S7.1.9 | Token store and sign-out | Small | In progress | | |
-| M7.2 | Classification and direct launch of Steam titles | Medium | Planned | | |
-| S7.2.1 | Classifier on Steam install folders | Small | Planned | | |
-| S7.2.2 | SteamStub detector reuse | Small | Planned | | |
-| S7.2.3 | Launch decision | Small | Planned | | |
-| S7.2.4 | Direct launch wiring | Small | Planned | | |
+| M7.2 | Classification and direct launch of Steam titles | Medium | In progress | `feat/m7-2-steam-classification` | 2026-12-15 |
+| S7.2.1 | Classifier on Steam install folders | Small | In progress | | |
+| S7.2.2 | SteamStub detector reuse | Small | In progress | | |
+| S7.2.3 | Launch decision | Small | In progress | | |
+| S7.2.4 | Direct launch wiring | Small | In progress | | |
 | M7.3 | 32-bit and fixed-base programs | Medium | Planned | | |
 | S7.3.1 | i686 and fixed-base test programs | Small | Planned | | |
 | S7.3.2 | WoW64 module build | Small | Planned | | |
@@ -83,7 +83,7 @@ Steps:
 6. Open title A and start the install. Expected: the app shows the space the title needs next to the free space, then the download starts and its progress shows on the downloads page.
 7. During the download, go to the Home Screen for at least two minutes. Expected: a Live Activity shows the progress. Back in Paneport, the progress has moved on.
 8. During the download, swipe Paneport away in the app switcher, then open it again. Expected: the download continues from about where it stopped, not from zero, after a tap on Resume if the app asks for one (C-0007 section 4).
-9. Wait for the download to finish. Expected: title A shows as installed and classified for the Direct path, with no Steam API, no SteamStub and `ceg` `no`. The details also say whether the game ships a `steam_appid.txt`. Note the classification for the record (C-0007 section 5).
+9. Wait for the download to finish. Expected: title A shows as installed and classified for the Direct path, with no Steam API, no SteamStub and `ceg` `no`. The details also say whether the game ships a `steam_appid.txt`. Note the classification for the record (C-0007 section 5). The scan logs its cost without a path, as a line that starts "Classified a Steam title in" with the time, the number of files and the bytes read (steam-classification.md section 6). Read it in the diagnostics export of step 19 for the largest Steam title of the run, and note it in the evidence record.
 10. Start title A and enable JIT on the JIT setup screen as the app guides you. Expected: the JIT state reaches `ready` (C-0006 section 5), and the game starts full screen and reaches gameplay.
 11. Start the 10-minute measurement from the in-game menu (M6.5) and play until it ends. Expected: no crash and no memory kill. Note the median and 1% low frame rates, the peak footprint, the thermal state over time, the memory limit and whether Game Mode was active (C-0011 section 1). C-0012 sets no frame-rate threshold for this gate.
 12. Quit the game and relaunch Paneport as it asks (D9). Expected: title A still shows as installed.
@@ -126,7 +126,7 @@ The L7 session starts when M7.1, M7.2 and M7.3 are Done and D6 and D10 are recor
 
 1. Wires the stages together in both app heads. Sign-in and the library (M7.1) feed classification and the launch decision (M7.2), and Direct titles start through the session flow of M6.5 with the 32-bit and fixed-base support of M7.3. It checks the flow on Paneport.Desktop with fake services up to the launch request, which the fake host receives but cannot run.
 2. Does S7.0.3 with recelilious, S7.0.2 as D10 decides, and S7.0.4 if D6 picks a 32-bit Direct3D title.
-3. Confirms that the app from the `ios` job carries the 32-bit pieces of M7.3, the entries of S7.0.3 in its `compat/` snapshot, and the download task identifier in its Info.plist.
+3. Confirms that the app from the `ios` job carries the 32-bit pieces of M7.3, the entries of S7.0.3 in its `compat/` snapshot, and the entry `io.github.recelilious.paneport.*` for the download task in its Info.plist.
 4. Runs the `dotnet`, `native`, `ios` and `checks` jobs (C-0011 section 3), writes the evidence record template and the acceptance checklist, and opens the pull request with device behavior marked "not yet verified on device" (C-0012 section 1 item 9).
 5. Hands S7.0.1 and the acceptance steps to recelilious. Small fixes found on the device go on this branch. Larger problems become new stages (plan section 2.3) once recelilious agrees.
 6. After the run, completes the record with recelilious's results, updates the phase 3 row of `docs/evidence/README.md`, adds the test reports to the entries of S7.0.3, and sets L7 to Accepted once recelilious has merged the record.
@@ -148,6 +148,9 @@ The L7 session starts when M7.1, M7.2 and M7.3 are Done and D6 and D10 are recor
   - a `steam-` entry names `executable`, because without a program the title takes the Dock path even when its classification allows the Direct path, and a device `executable` where the entry names none is another program;
   - a `steam-` entry sets only `ceg`, unless it has a reason to set another member, because a reviewed `steamApi` or `steamStub` would also cover a program that an update puts at the same path (`compat-db.md` sections 4 and 5).
 - M8.3 ([L8 brief](L8-dock-alpha.md#m83-compatibility-checks-and-reports), session log of 2026-11-23): `tools/CheckCompat.cs` in the `checks` job checks the entries of S7.0.3 against the schema, and checks their file names, the launch and allow-list rules, the rating and the evidence records. A report names a record that the same change adds or that is merged already. The entry's `rating` is the computed one: `untested` while the reports name commit hashes, and after a release the lowest of what the target devices report on the highest release, each device's latest report replacing its earlier ones (`compat-db.md` sections 2.2 and 8.1).
+- M7.1 (session log of 2026-12-13): acceptance step 18, after a sign-out: installed titles stay in the list and can be removed; their updates wait for the next sign-in; titles that are not installed leave the list; unfinished downloads stay as paused on the Downloads page and can be cancelled, and after a sign-in they go on after a tap on Resume (`library-and-downloads.md` section 15).
+- M7.1 (session log of 2026-12-13): step 1 runs `dotnet run --project src/Paneport.Desktop -c Release -- --folder <path>`, with a folder outside any git working tree. Step 8: a download that was running when the app was swiped away goes on by itself once Steam is connected; one that iOS ended in the background waits for a tap on Resume. Step 6: the page shows the space needed and the free space only when there is not enough (sections 7, 12 and 13).
+- M7.1 (session log of 2026-12-13): nothing of the background task is verified on a device. The task's identifier is the installed app's bundle identifier and `.download`, and Info.plist permits it with `io.github.recelilious.paneport.*`. Step 7 settles whether iOS accepts that after a sideloading tool changed the bundle identifier: start a download, open the Downloads page and look for the sentence that downloads stop when the user leaves Paneport. It must not be there, and the Live Activity must appear after Home. If the sentence is there, the exported log says whether Info.plist did not permit the identifier, or iOS refused the registration or the request (section 13). The step also covers two returns to the app, one while the download still runs, where it must go on without a pause, and, with L7's game, that no Live Activity stays while the game runs.
 
 **Session log.**
 
@@ -286,7 +289,15 @@ Scripts this stage creates: the fakes and the synthetic data builders in the tes
 
 **Session log.**
 
-_No sessions yet._
+- **2026-12-13 (UTC), branches `feat/m7-1-library-and-downloads` (the engine) and `feat/m7-1-pages` (the pages and the app heads), based on `main` at `57414c2`.**
+  - **Decisions** (recelilious, 2026-12-13): a download leaves a fixed 2 GiB free, and the page shows both numbers; Paneport marks updates by itself, and nothing downloads before the user's tap. Downloads pause while a game runs, the brief's safe default.
+  - **Done.** The design, `docs/design/library-and-downloads.md`. The sync, the depot choice, the queue, the resume state, the chunk writer, the commit, updates, removal, sign-out, the app manifest (S7.1.1 to S7.1.3, S7.1.5, S7.1.6, S7.1.9), the background task over a port of its own (S7.1.4), the sign-in, library, title and downloads pages (S7.1.7, S7.1.8), one Steam service for the whole app on iOS, and `--folder` on the desktop.
+  - **Verification.** Checks 1 and 2 pass on Windows: the build without a warning, the Core, Steam and UI tests, the format checks, and the personal-data and license checks. The pull requests record the CI jobs, which also cover checks 3 and 4.
+  - **Not yet verified.** Background behavior and everything else on the device, and the desktop download against real Steam (check 5), which is recelilious's.
+  - **After the review of the engine.** Files that an install or update did not put in a title's folder are kept aside and never deleted; a removal marks its folder first and the next start finishes it; a sign-out closes a gate for syncs and downloads; content that every server refuses ends the download instead of waiting for ever.
+  - **After the review of the pages.** The background task's identifier follows the installed bundle identifier and Info.plist permits it with a wildcard; no task is open while a game holds the downloads; a return to the foreground leaves a connection alone that the task kept alive; the cancel question has a command of its own, so a double tap deletes nothing; an empty list asks only a signed-out user to sign in.
+  - **Left.** The status rows stay In progress until the desktop download (check 5) is recorded in the pull request.
+  - **Notes left** for L7, M7.2, M8.2, M6.6 and M8.4.
 
 ## M7.2 Classification and direct launch of Steam titles
 
@@ -307,7 +318,7 @@ _No sessions yet._
 In:
 
 - The install-folder scan (S7.2.1): whether `steam_api.dll` or `steam_api64.dll` is present anywhere in the folder, in any letter case, or is imported by any program file in it (C-0007 section 5). The design document defines which files count as program files and which import tables count, at least the normal and the delay-load imports. A program file that cannot be parsed leaves the Steam API marker uncertain, so the title takes the Dock path and the reason shows.
-- SteamStub (S7.2.2): M6.5's detector, run on the main program that the effective entry names. When no entry names one, the marker stays unknown and the title takes the Dock path.
+- SteamStub (S7.2.2): M6.5's detector, run on the main program that the effective entry names. When no entry names one, the marker stays unknown (recorded as true with a not-ruled-out finding, because C-0008's `steamStub` has no unknown value; steam-classification.md section 4) and the title takes the Dock path.
 - `steam_appid.txt`: recorded when the game ships one, never created (C-0007 section 5).
 - CEG: it cannot be read from files and is set by hand in the reviewed entry (C-0007 section 5). The computed classification leaves it `unknown`.
 - When the scan runs: after an install finishes, after every update, and before a launch when no current result exists.
@@ -343,7 +354,7 @@ Out:
 | ID | Module | Location | Independent check |
 |---|---|---|---|
 | S7.2.1 | Install-folder scanner | `src/Paneport.Core/` | Unit tests on synthetic folders: a `steam_api64.dll` in a nested folder, a program that imports `STEAM_API.DLL` through its normal or its delay-load imports, a shipped `steam_appid.txt`, an unparseable program file, and a clean folder each give the expected markers. A snapshot of names, sizes, hashes and timestamps is the same before and after the scan. |
-| S7.2.2 | SteamStub detector reuse | `src/Paneport.Core/` | Unit tests with M6.5's synthetic wrapped and unwrapped programs: the marker follows the main program the entry names, and stays unknown without one. |
+| S7.2.2 | SteamStub detector reuse | `src/Paneport.Core/` | Unit tests with M6.5's synthetic wrapped and unwrapped programs: the marker follows the main program the entry names, and stays unknown without one (recorded as true with a not-ruled-out finding, because C-0008's `steamStub` has no unknown value; steam-classification.md section 4). |
 | S7.2.3 | Launch decision | `src/Paneport.Core/` | Table-driven unit tests over every combination of computed markers, the reviewed `ceg` value, entry presence, device-layer overrides and a pending update, checked against C-0008 sections 1 and 5. |
 | S7.2.4 | Direct launch wiring | `src/Paneport.Core/`, `src/Paneport.UI/` | Unit tests with a fake host: the launch request carries the entry's program, working directory and arguments, its environment holds no Steam variable, and no file appears in the install folder. A headless UI test shows a Dock-path title without a Launch button. |
 
@@ -371,7 +382,7 @@ All of it runs without the iPhone. Real titles are classified only on the device
 - Direct launch needs a reviewed entry with `ceg` set to `no`, because CEG cannot be read from files (C-0007 section 5). Until M8.2, a Steam title without such an entry cannot start at all. Widening this needs changes to C-0007 section 5 and C-0008 section 5, so this stage does not try.
 - M6.5's SteamStub detector is tested only with synthetic files, and the research says the publicly reported signature is unverified. Any misreading errs toward the Dock path or shows up in L7's device run, and a reviewed `drm` value then wins over the computed one while the device runs the reviewed program (C-0008 section 1). Such a value also wins after an update that really adds SteamStub to the program at that path, so the entry sets it only with the device run as its reason, and only for the member that was misread (`compat-db.md` section 4).
 - Large install folders: the scan reads only headers and import tables. L7 notes its time on the device.
-- A game may need a working directory other than its program's folder. The entry's `workingDirectory` covers it.
+- A game may need a working directory other than its program's folder. The host starts a program only in its own folder, so an entry may name only that folder; another folder needs a change of the host interface (C-0005 section 2).
 
 **Hands over to.**
 
@@ -387,6 +398,9 @@ All of it runs without the iPhone. Real titles are classified only on the device
 - M6.4 ([L6 brief](L6-2d-game.md#m64-compatibility-database-core), session log of 2026-11-10): C-0008 section 5 forbids `arguments` that skip a launcher or an ownership check, and review checks that only in `compat/titles/`, never in a device file. A device `executable` with the reviewed path and other arguments keeps the reviewed classification (C-0008 1.1 section 1). The app therefore takes no device `arguments` from free text without a check; if this stage lets the user set arguments, its design document says how that check works (`compat-db.md` section 8).
 - M6.4 ([L6 brief](L6-2d-game.md#m64-compatibility-database-core), session log of 2026-11-10): a Steam title is judged by its path, so a reviewed `steamApi` or `steamStub` of false also wins after an update that adds that marker to the program at the same path, and only an entry that sets just `ceg` lets the scan after the update move the title to Dock (`compat-db.md` section 4). The tests of the update case use such an entry.
 - M6.5 ([L6 brief](L6-2d-game.md#m65-game-import-and-session-flow), session log of 2026-12-04): `Paneport.Core`'s `Classification` reads PE files and a folder (`docs/design/pe-classifier.md`), and `GameSessionController` runs a title's launch with its refusals (`docs/design/session-flow.md` section 3).
+- M7.1 (session log of 2026-12-13): installed titles come from `ISteamLibrary.State`, and `Changed` tells of every change: there is no event of its own for a finished install or update. A title that is installed, has no download and no pending update is ready for a scan; its app manifest's depots and build tell whether a kept result is still current. The install folder is `LibraryFolders.InstallFolderOf` with the manifest's folder name (`library-and-downloads.md` sections 5, 6 and 14).
+- M7.1 (session log of 2026-12-13): `ISteamLibrary.IsUpdatePending` is the flag that blocks a launch, also while an update is unfinished or was cancelled. `GameDownloadHold` already holds the downloads from `Preparing` on. No hold keeps the user from removing a title or tapping Update while its own game runs, so the launch of Steam titles adds that check.
+- M7.1 (session log of 2026-12-13): `TitleLibrary` lists imported and Steam titles together with their launch path from the compatibility database. The Library page does not use it, because it reads one entry per title; the Title details page of a Steam title is `SteamTitleDetailsViewModel`, which says "It cannot start them yet" where Play goes.
 
 **Session log.**
 

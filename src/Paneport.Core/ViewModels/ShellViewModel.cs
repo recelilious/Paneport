@@ -88,6 +88,16 @@ public sealed partial class ShellViewModel : ObservableObject, INavigator
         return ShowAsync(page, cancellationToken);
     }
 
+    /// <inheritdoc />
+    public void GoBackFrom(PageViewModel page)
+    {
+        ArgumentNullException.ThrowIfNull(page);
+        if (ReferenceEquals(CurrentPage, page) && CanGoBack)
+        {
+            GoBack();
+        }
+    }
+
     // Once the session of this run has ended, the relaunch prompt covers the shell (decision D9).
     private void OnLaunchChanged(object? sender, PropertyChangedEventArgs change)
     {
@@ -189,9 +199,23 @@ public sealed partial class ShellViewModel : ObservableObject, INavigator
     private PageViewModel CreatePage(ShellSection section) => section switch
     {
         ShellSection.Library => new LibraryViewModel(
-            _services.Library, this, _services.Log, _services.Games, _services.Diagnostics.CrashRecords, CreateJitSetup),
+            _services.Library,
+            this,
+            _services.Log,
+            _services.Games,
+            _services.Diagnostics.CrashRecords,
+            CreateJitSetup,
+            _services.SteamLibrary,
+            _services.Steam),
         ShellSection.Settings => new SettingsViewModel(
-            _services.Settings, _services.Steam, _services.Jit, _services.Diagnostics, this, _services.Log),
+            _services.Settings,
+            _services.Steam,
+            _services.Jit,
+            _services.Diagnostics,
+            this,
+            _services.Log,
+            _services.SteamLibrary,
+            _services.About),
         ShellSection.Diagnostics => new DiagnosticsViewModel(_services.Host, _services.Diagnostics, _services.Log),
         ShellSection.Developer when _developerPage is not null => _developerPage(this),
         _ => throw new ArgumentOutOfRangeException(nameof(section), section, "The section is not defined."),

@@ -1,11 +1,15 @@
 // SPDX-FileCopyrightText: 2026 recelilious and the Paneport contributors
 // SPDX-License-Identifier: MIT
 
+using Paneport.Core.Compat;
 using Paneport.Core.Hosting;
 using Paneport.Core.Jit;
+using Paneport.Core.Launch;
 using Paneport.Core.Library;
 using Paneport.Core.Memory;
 using Paneport.Core.Sessions;
+using Paneport.Core.Tests.Compat;
+using Paneport.Core.Tests.Launch;
 using Paneport.Core.Tests.Library;
 using Paneport.Tests.Fakes;
 using Xunit;
@@ -22,6 +26,8 @@ public sealed class GameSessionControllerTests : IDisposable
     private readonly FakePrefixInstaller _prefixes = new();
     private readonly FakeSettingsStore _settings = new();
     private readonly FakeUiDispatcher _dispatcher = new();
+    private readonly FakeSteamLaunchSource _steam = new();
+    private readonly TemporaryFolder _steamFolder = new();
     private readonly GameSessionController _controller;
     private readonly JitFlow _jit;
 
@@ -41,12 +47,17 @@ public sealed class GameSessionControllerTests : IDisposable
             Path.Combine(_workspace.Root, "shader-caches"),
             _dispatcher,
             TimeProvider.System,
-            _workspace.Log);
+            _workspace.Log,
+            _steam);
     }
 
     private static CancellationToken Token => TestContext.Current.CancellationToken;
 
-    public void Dispose() => _workspace.Dispose();
+    public void Dispose()
+    {
+        _workspace.Dispose();
+        _steamFolder.Dispose();
+    }
 
     [Fact]
     public async Task ADeclaredTitleRunsThroughToTheEndOfItsSession()
@@ -212,6 +223,125 @@ public sealed class GameSessionControllerTests : IDisposable
 
         Assert.Equal(GameLaunchPhase.Failed, _controller.Phase);
         Assert.Empty(_session.Calls);
+    }
+
+    // M7.2: the Steam branch of the launch flow.
+    [Fact]
+    public async Task ADockDecisionIsRefusedWithItsReasonsAndStartsNothing()
+    {
+        var reasons = new[] { SteamLaunchReason.SteamApiFound, SteamLaunchReason.CegUnknown, SteamLaunchReason.NeedsDockPath };
+        _steam.Preparation = new SteamLaunchPreparation(
+            new SteamLaunchDecision(SteamLaunchVerdict.Dock, reasons), SteamTitle(), SteamInstallOf());
+
+        await _controller.LaunchAsync(TestEntries.SteamId, Token);
+
+        Assert.Equal(GameLaunchPhase.Refused, _controller.Phase);
+        Assert.Equal(
+            string.Join(Environment.NewLine, reasons.Select(SteamLaunchDecision.TextOf)), _controller.Message);
+        Assert.Equal(1, _steam.Prepares);
+        Assert.Empty(_session.Calls);
+        Assert.Empty(_prefixes.Installed);
+        Assert.False(_controller.SessionUsed);
+    }
+
+    [Fact]
+    public async Task ATitleThatIsNotInstalledIsRefused()
+    {
+        _steam.Preparation = new SteamLaunchPreparation(
+            new SteamLaunchDecision(SteamLaunchVerdict.NotInstalled, [SteamLaunchReason.NotInstalled]), SteamTitle(), null);
+
+        await _controller.LaunchAsync(TestEntries.SteamId, Token);
+
+        Assert.Equal(GameLaunchPhase.Refused, _controller.Phase);
+        Assert.Equal(SteamLaunchDecision.TextOf(SteamLaunchReason.NotInstalled), _controller.Message);
+        Assert.Empty(_session.Calls);
+    }
+
+    [Fact]
+    public async Task ATitleWithAPendingUpdateIsRefused()
+    {
+        _steam.Preparation = new SteamLaunchPreparation(
+            new SteamLaunchDecision(SteamLaunchVerdict.UpdatePending, [SteamLaunchReason.UpdatePending]),
+            SteamTitle(),
+            SteamInstallOf());
+
+        await _controller.LaunchAsync(TestEntries.SteamId, Token);
+
+        Assert.Equal(GameLaunchPhase.Refused, _controller.Phase);
+        Assert.Equal(SteamLaunchDecision.TextOf(SteamLaunchReason.UpdatePending), _controller.Message);
+        Assert.Empty(_session.Calls);
+    }
+
+    [Fact]
+    public async Task ADirectDecisionStartsTheSessionWithTheEntrysProgramAndNoSteamVariable()
+    {
+        var install = SteamInstallOf() with { BuildId = 9876 };
+        _steam.Preparation = new SteamLaunchPreparation(
+            new SteamLaunchDecision(SteamLaunchVerdict.Direct, []), SteamTitle(["--windowed", "-nosplash"]), install);
+
+        await _controller.LaunchAsync(TestEntries.SteamId, Token);
+
+        Assert.Equal(GameLaunchPhase.Running, _controller.Phase);
+        Assert.Equal(["Show", "Start", "Launch"], _session.Calls);
+        var config = _session.Config!;
+        Assert.Equal("bin/game.exe", config.Program);
+        Assert.Equal(["--windowed", "-nosplash"], config.Arguments);
+        Assert.Equal(install.InstallFolder, config.ProgramFolder);
+        Assert.Equal("9876", config.GameBuild);
+        Assert.All(config.Environment, pair => Assert.False(DirectLaunchRequest.IsSteamVariable(pair.Key)));
+        Assert.True(_controller.SessionUsed);
+    }
+
+    [Fact]
+    public async Task ASteamTitleWithoutASourceIsRefusedAsBefore()
+    {
+        var controller = new GameSessionController(
+            _workspace.Compat,
+            _workspace.Importer,
+            _host,
+            _jit,
+            _prefixes,
+            _session,
+            _session,
+            _settings,
+            Path.Combine(_workspace.Root, "shader-caches"),
+            _dispatcher,
+            TimeProvider.System,
+            _workspace.Log);
+
+        await controller.LaunchAsync(TestEntries.SteamId, Token);
+
+        Assert.Equal(GameLaunchPhase.Refused, controller.Phase);
+        Assert.NotEmpty(controller.Message);
+        Assert.Empty(_session.Calls);
+        Assert.Equal(0, _steam.Prepares);
+    }
+
+    // An install folder with the program in it, below the test's temporary folder.
+    private SteamInstall SteamInstallOf()
+    {
+        var folder = Path.Combine(_steamFolder.Path, "common", "Orchard");
+        Directory.CreateDirectory(Path.Combine(folder, "bin"));
+        File.WriteAllBytes(Path.Combine(folder, "bin", "game.exe"), [0x4D, 0x5A]);
+        return new SteamInstall(TestEntries.SteamAppId, folder, "content");
+    }
+
+    private static CompatTitle SteamTitle(string[]? arguments = null)
+    {
+        var bundled = TestEntries.Steam() with
+        {
+            Executable = new ExecutableSpec { Path = "bin/game.exe", WorkingDirectory = "bin", Arguments = arguments },
+            Architecture = TitleArchitecture.X64,
+            Drm = new DrmClassification { Ceg = CegStatus.No },
+        };
+        var device = TestEntries.Steam() with
+        {
+            Drm = new DrmClassification { SteamApi = false, SteamStub = false, SteamAppIdFile = false },
+        };
+        return new CompatTitle(
+            TitleEntryResult.Loaded(bundled),
+            TitleEntryResult.Loaded(device),
+            CompatPrecedence.Merge(TestEntries.SteamId, bundled, device));
     }
 
     private async Task<TitleId> PlayableAsync()

@@ -78,11 +78,19 @@ internal sealed class FakePrefixInstaller : IPrefixInstaller
 
     public PrefixInstallOutcome Outcome { get; set; } = PrefixInstallOutcome.AlreadyCurrent;
 
-    public Task<PrefixInstallResult> InstallAsync(string prefixName, CancellationToken cancellationToken)
+    // When set, InstallAsync waits for it, so that a test holds a launch in its Preparing phase.
+    public TaskCompletionSource? Gate { get; set; }
+
+    public async Task<PrefixInstallResult> InstallAsync(string prefixName, CancellationToken cancellationToken)
     {
         _installed.Add(prefixName);
-        return Task.FromResult(new PrefixInstallResult(
-            Outcome, "prefixes/" + prefixName, 1, 1, Outcome == PrefixInstallOutcome.Failed ? "test" : null));
+        if (Gate is { } gate)
+        {
+            await gate.Task.WaitAsync(cancellationToken);
+        }
+
+        return new PrefixInstallResult(
+            Outcome, "prefixes/" + prefixName, 1, 1, Outcome == PrefixInstallOutcome.Failed ? "test" : null);
     }
 
     public string PathOf(string prefixName) => Path.Combine("/prefixes", prefixName);

@@ -3,8 +3,8 @@
 | Field | Value |
 |---|---|
 | Status | Accepted |
-| Version | 1.12 |
-| Date | 2026-12-04 |
+| Version | 1.13 |
+| Date | 2026-12-17 |
 | Owner | recelilious |
 
 These are engineering rules for managing licenses, not legal advice. Before a formal public release, have a professional review them if possible. That review must cover the provenance of the AI-written code in the forks (section 10).
@@ -71,7 +71,7 @@ For dual-licensed components, choose the less restrictive option. For example, F
 
 ## 6. Component register
 
-Checked on 2026-10-28, on 2026-10-29 for the rows that version 1.2 added, on 2026-10-31 for the rows that version 1.3 added, on 2026-11-10 for the rows that version 1.4 added or changed, on 2026-11-15 for the row that version 1.6 added, on 2026-11-21 for the rows that version 1.7 added or changed, on 2026-11-27 for the rows that version 1.11 adds, from the survey of M4.2 and the texts in the forks' sources, and on 2026-12-03 for the rows that version 1.12 adds. Licenses are taken from each repository's license file.
+Checked on 2026-10-28, on 2026-10-29 for the rows that version 1.2 added, on 2026-10-31 for the rows that version 1.3 added, on 2026-11-10 for the rows that version 1.4 added or changed, on 2026-11-15 for the row that version 1.6 added, on 2026-11-21 for the rows that version 1.7 added or changed, on 2026-11-27 for the rows that version 1.11 adds, from the survey of M4.2 and the texts in the forks' sources, on 2026-12-03 for the rows that version 1.12 adds, and on 2026-12-16 for the row that version 1.13 adds. Licenses are taken from each repository's license file.
 
 | Component | Purpose | License | Category |
 |---|---|---|---|
@@ -166,6 +166,7 @@ Checked on 2026-10-28, on 2026-10-29 for the rows that version 1.2 added, on 202
 | actions/checkout | GitHub Action that checks out the repository in CI | MIT | Tool |
 | actions/setup-dotnet | GitHub Action that installs the SDK that `global.json` pins in CI | MIT | Tool |
 | actions/upload-artifact | GitHub Action that uploads what a CI job built, such as the app of the `ios` job | MIT | Tool |
+| actions/download-artifact | GitHub Action that downloads what an earlier job of the same run uploaded, such as the release's assets for the job that creates the draft | MIT | Tool |
 | actions/cache | GitHub Action that saves what CI jobs reuse between runs, such as the builds of the forks, the build tools of the Mac and NuGet packages, and restores it | MIT | Tool |
 | GitHub-hosted runner images (actions/runner-images) | The virtual machine images that the CI jobs run on, with the tools installed on them; `eng/toolchain.json` pins the macOS image of the `ios` job (C-0009 section 2) | MIT, for the scripts and documentation that define the images; each installed tool keeps its own license, and Xcode has its own row | Tool |
 
@@ -276,6 +277,7 @@ If an explicit patent grant becomes necessary, our own code can move to `MIT OR 
 - actions/checkout license: <https://github.com/actions/checkout/blob/HEAD/LICENSE>
 - actions/setup-dotnet license: <https://github.com/actions/setup-dotnet/blob/HEAD/LICENSE>
 - actions/upload-artifact license: <https://github.com/actions/upload-artifact/blob/HEAD/LICENSE>
+- actions/download-artifact license: <https://github.com/actions/download-artifact/blob/HEAD/LICENSE>
 - actions/cache license: <https://github.com/actions/cache/blob/HEAD/LICENSE>
 - GitHub-hosted runner images license: <https://github.com/actions/runner-images/blob/HEAD/LICENSE>
 - MIT-Modern-Variant: <https://spdx.org/licenses/MIT-Modern-Variant.html>
@@ -320,3 +322,4 @@ If an explicit patent grant becomes necessary, our own code can move to `MIT OR 
 | 1.10 | 2026-11-26 | Accepted by recelilious, together with C-0004 1.3 and C-0011 1.5. Comes from stage M8.3 and from recelilious's decision D8 of 2026-11-23 that the compatibility check validates with a small JSON Schema validator of our own. Section 6 drops the row of JsonSchema.Net, which was under review for the check and is not used. |
 | 1.11 | 2026-11-30 | Accepted by recelilious. Comes from stage M4.4, the first stage that ships Wine's PE modules and FEX-Emu's module in the app, and from the survey of their third-party code in `docs/design/runtime-macos-harness.md` section 10. Section 5 allows twelve more permissive licenses that ask for a notice, NCSA, TU-Berlin-2.0, Unicode-DFS-2016, ICU, IJG, OLDAP-2.8, libpng-2.0, libtiff, BSD-4.3TAHOE, X11, ISC-Veillard and MIT-Khronos-old, with the notices of range-v3 and OpenLDAP that releases reproduce, and names FEX-Emu's Cephes under its author's permission of BSD terms, which recelilious accepted on 2026-11-21. Section 4 records that FFmpeg's GPL-2.0-or-later file `libavutil/aarch64/crc.S` is left out of the build, and CI fails if its symbol appears in a module. Section 6 registers every component of the PE modules' third-party code. Section 12 adds the SPDX sources. recelilious decided on 2026-11-30 that the LGPL libraries inside the Wine fork are covered under section 3 like Wine's own LGPL code, and that the University of California's advertising clauses in libtiff's `tif_lzw.c` and OpenLDAP's `include/ldap_queue.h` are handled under the University's withdrawal of that clause, with the acknowledgments kept in the notices; BSD-4-Clause is not added to section 5. |
 | 1.12 | 2026-12-04 | Accepted by recelilious. Comes from stage M5.2, the first stage that builds and ships the DXMT fork. Section 3 has releases and the public artifacts of the `ios` CI job carry the source of LLVM 15, whose static libraries are linked into DXMT's `winemetal.so`. Section 5 allows Spencer-94 and Unicode, Inc.'s notice of 2001 to 2004, both in LLVM's Support library. Section 6 registers LLVM 15.0.7, also as a build tool, and the code of other projects that the DXMT fork carries and that ships. Section 12 adds the sources. |
+| 1.13 | 2026-12-17 | Accepted by recelilious, together with C-0011 1.8. Registers in section 6 actions/download-artifact, which the `publish` job of C-0011 section 4 uses to take the release's assets from the `release` job. |

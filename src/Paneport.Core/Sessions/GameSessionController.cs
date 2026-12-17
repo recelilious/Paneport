@@ -6,6 +6,7 @@ using CommunityToolkit.Mvvm.ComponentModel;
 using Paneport.Core.Compat;
 using Paneport.Core.Hosting;
 using Paneport.Core.Jit;
+using Paneport.Core.Launch;
 using Paneport.Core.Library;
 using Paneport.Core.Logging;
 using Paneport.Core.Memory;
@@ -85,6 +86,7 @@ public sealed partial class GameSessionController : ObservableObject
     private readonly ILog _log;
     private readonly HashSet<ulong> _exitedEarly = [];
     private readonly Dictionary<ulong, long> _exitCodes = [];
+    private readonly ISteamLaunchSource? _steam;
     private ulong? _process;
     private bool _screenShown;
 
@@ -101,6 +103,10 @@ public sealed partial class GameSessionController : ObservableObject
     /// <param name="dispatcher">Runs the blocking stop after the screen shows that it stops.</param>
     /// <param name="time">The clock of the memory check.</param>
     /// <param name="log">The log.</param>
+    /// <param name="steam">
+    /// The Steam side of a launch, the classification and decision of a Steam title; null where the
+    /// app has no Steam library, which refuses every Steam title.
+    /// </param>
     public GameSessionController(
         CompatDatabase compat,
         GameImporter importer,
@@ -113,7 +119,8 @@ public sealed partial class GameSessionController : ObservableObject
         string shaderCacheRoot,
         IUiDispatcher dispatcher,
         TimeProvider time,
-        ILog log)
+        ILog log,
+        ISteamLaunchSource? steam = null)
     {
         ArgumentNullException.ThrowIfNull(compat);
         ArgumentNullException.ThrowIfNull(importer);
@@ -139,6 +146,7 @@ public sealed partial class GameSessionController : ObservableObject
         _dispatcher = dispatcher;
         _time = time;
         _log = log;
+        _steam = steam;
         _host.EventReceived += OnHostEvent;
     }
 
@@ -249,23 +257,50 @@ public sealed partial class GameSessionController : ObservableObject
     private async Task<(GameSessionConfig Config, string PrefixFolder)?> PrepareAsync(
         TitleId id, CancellationToken cancellationToken)
     {
-        // The files of a local title are read again at each launch, since they may have changed.
-        if (id.Source == TitleSource.Local)
-        {
-            await _importer.RefreshAsync(id, cancellationToken);
-        }
-
-        var title = await _compat.LoadAsync(id, cancellationToken);
-        var refusal = LaunchRefusal.Reasons(title);
-        if (refusal.Count > 0)
-        {
-            Set(GameLaunchPhase.Refused, string.Join(Environment.NewLine, refusal));
-            return null;
-        }
-
         var locale = (await _settings.LoadAsync(cancellationToken)).Locale;
-        var (config, problem) = GameSessionConfig.Create(
-            title.Effective, _importer.InstallFolderOf(id), locale, _shaderCacheRoot);
+        CompatTitle title;
+        GameSessionConfig? config;
+        string? problem;
+        if (id is { Source: TitleSource.Steam, SteamAppId: { } appId } && _steam is not null)
+        {
+            // A Steam title is classified unless this run scanned its installed content, and starts
+            // only on the Direct path (docs/design/steam-classification.md sections 8 and 9).
+            var prepared = await _steam.PrepareAsync(appId, cancellationToken);
+            title = prepared.Title;
+            if (!prepared.Decision.CanLaunch || prepared.Install is null)
+            {
+                Set(GameLaunchPhase.Refused, string.Join(Environment.NewLine, LaunchRefusal.Reasons(prepared.Decision)));
+                return null;
+            }
+
+            (config, problem) = DirectLaunchRequest.Create(
+                prepared.Decision, title, prepared.Install, locale, _shaderCacheRoot);
+        }
+        else
+        {
+            // The files of a local title are read again at each launch, since they may have changed.
+            if (id.Source == TitleSource.Local)
+            {
+                await _importer.RefreshAsync(id, cancellationToken);
+            }
+
+            title = await _compat.LoadAsync(id, cancellationToken);
+            var refusal = LaunchRefusal.Reasons(title);
+            if (refusal.Count == 0 && id.Source == TitleSource.Steam)
+            {
+                refusal = ["This build of Paneport cannot start Steam games."];
+            }
+
+            if (refusal.Count > 0)
+            {
+                Set(GameLaunchPhase.Refused, string.Join(Environment.NewLine, refusal));
+                return null;
+            }
+
+            (config, problem) = GameSessionConfig.Create(
+                title.Effective, _importer.InstallFolderOf(id), locale, _shaderCacheRoot);
+        }
+
         if (config is null)
         {
             Set(GameLaunchPhase.Refused, problem!);
@@ -302,7 +337,10 @@ public sealed partial class GameSessionController : ObservableObject
 
         cancellationToken.ThrowIfCancellationRequested();
         Directory.CreateDirectory(config.ShaderCacheFolder);
-        config = config with { GameBuild = title.Device.Entry?.Id.ExeSha256 is [var build, ..] ? build : null };
+        if (id.Source == TitleSource.Local)
+        {
+            config = config with { GameBuild = title.Device.Entry?.Id.ExeSha256 is [var build, ..] ? build : null };
+        }
         return (config, _prefixes.PathOf(config.PrefixName));
     }
 

@@ -7,6 +7,7 @@ using Paneport.Core.Input;
 using Paneport.Core.Library;
 using Paneport.Core.Logging;
 using Paneport.Core.Sessions;
+using Paneport.Core.Storage;
 using Paneport.Core.ViewModels;
 using Paneport.Interop;
 using Paneport.UI.Views;
@@ -301,7 +302,13 @@ internal static class DeviceFreeSpace
 {
     public static long? Of(string path)
     {
-        var attributes = NSFileManager.DefaultManager.GetFileSystemAttributes(path);
+        // A folder that does not exist yet has no attributes; its nearest ancestor is on the same volume.
+        if (NearestFolder.Of(path) is not { } folder)
+        {
+            return null;
+        }
+
+        var attributes = NSFileManager.DefaultManager.GetFileSystemAttributes(folder);
         return attributes is null ? null : (long)Math.Min(attributes.FreeSize, long.MaxValue);
     }
 }

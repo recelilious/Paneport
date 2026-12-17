@@ -6,11 +6,14 @@ using Avalonia.Logging;
 using Avalonia.Threading;
 using Foundation;
 using Paneport.Core;
+using Paneport.Core.About;
 using Paneport.Core.Compat;
 using Paneport.Core.Diagnostics;
+using Paneport.Core.Downloads;
 using Paneport.Core.Hosting;
 using Paneport.Core.Input;
 using Paneport.Core.Jit;
+using Paneport.Core.Launch;
 using Paneport.Core.Library;
 using Paneport.Core.Logging;
 using Paneport.Core.Memory;
@@ -22,6 +25,7 @@ using Paneport.Core.Steam;
 using Paneport.Core.Storage;
 using Paneport.Core.ViewModels;
 using Paneport.Interop;
+using Paneport.Steam;
 using Paneport.UI;
 using UIKit;
 
@@ -42,6 +46,12 @@ internal static partial class CompositionRoot
 
     // The folder of the log files below Library/Caches/Paneport/, which the device test flavor's Previous run page reads too.
     private const string LogsFolderName = "logs";
+
+    // The name under which Steam lists the app's sign-ins: fixed text, never the device's name.
+    private const string SteamDeviceName = "Paneport (iPhone)";
+
+    // The hold that keeps the downloads waiting while a game runs; it lives as long as the app.
+    private static GameDownloadHold? s_gameHold;
 
     public static AppComposition Compose()
     {
@@ -150,27 +160,88 @@ internal static partial class CompositionRoot
         var audio = new GameAudioSession(log);
         // The scene delegate reports to it, and the input of a game follows the scene (input.md section 7).
         var lifecycle = new AppLifecycle();
+        // The Steam service and the Steam library of M7.1, made once for the app. A failure leaves the app
+        // as it was before the library: signed out, with no Steam library.
+        var tokens = new SecureTokenStore(new KeychainItemStore(), log);
+        var steam = TryCreateSteam(storage, files, tokens, settings, compat, log);
+        // The classifier of installed Steam titles and what a launch of one asks (steam-classification.md
+        // sections 6 and 9). It reads the app manifests and the install folders and writes only the
+        // device layer of the compatibility database.
+        // A failure leaves Steam titles unclassified and unstartable, and the app runs on.
+        SteamTitleClassifier? classifier = null;
+        SteamLaunchSource? steamLaunch = null;
+        if (steam.Library is { } steamTitles)
+        {
+            try
+            {
+                var installs = new AppManifestInstalls(
+                    new LibraryFolders(storage.PathOf(StorageLayout.Library), storage.PathOf(StorageLayout.Downloads)), files, log);
+                classifier = new SteamTitleClassifier(compat, installs, log);
+                steamLaunch = new SteamLaunchSource(steamTitles, classifier, compat, installs);
+                classifier.Follow(steamTitles);
+            }
+            catch (Exception exception)
+            {
+                log.Write(LogLevel.Error, LogSource, $"Creating the classifier of Steam titles failed with {exception.GetType().Name}.");
+                classifier?.Dispose();
+                classifier = null;
+                steamLaunch = null;
+            }
+        }
+
         var games = ComposeGames(
-            new GameParts(host, jit, prefixes, compat, importer, settings, memoryWatch, device, diagnostics.Build, entitlements, audio, lifecycle),
+            new GameParts(host, jit, prefixes, compat, importer, settings, memoryWatch, device, diagnostics.Build, entitlements, audio, lifecycle, steamLaunch),
             storage.PathOf(StorageLayout.Caches),
             log,
             out var gameInput);
         var services = new AppServices(
             host: host,
             library: new ImportedLibrary(compat, importer, log),
-            steam: new SignedOutSteamService(),
+            steam: (ISteamService?)steam.Services?.Service ?? new SignedOutSteamService(),
             settings: settings,
-            tokens: new SecureTokenStore(new KeychainItemStore(), log),
+            tokens: tokens,
             log: log,
             diagnostics: diagnostics,
             jit: jit)
         {
             Games = games,
+
+            // The notices that the ios job and the release workflow put into the bundle's licenses
+            // folder (release-engineering.md section 1); a build without them shows a message.
+            About = new AboutSources(
+                BuildInfo.ReadVersion(),
+                new FolderNoticeSource(Path.Combine(NSBundle.MainBundle.BundlePath, "licenses")),
+                new UrlOpener()),
+            SteamLibrary = steam.Library is { } steamLibrary
+                ? new SteamLibraryServices(steamLibrary, new AvaloniaUiDispatcher(), compat, TimeProvider.System)
+                {
+                    Classification = classifier,
+                    ClassificationFailed = classifier is null,
+                    Games = games,
+                }
+                : null,
         };
+
+        // Downloads wait from the preparation of a launch on (library-and-downloads.md section 12).
+        if (steam.Library is { } library)
+        {
+            s_gameHold = new GameDownloadHold(games.Controller, library, log);
+        }
 
         // The host reads the debugger flags again on every entry into the foreground, which is how the
         // app sees StikDebug attach while it was away (C-0006 section 3 step 1).
         lifecycle.EnteredForeground += (_, _) => jit.NoteForeground();
+
+        // The Steam library and service follow the app's foreground and background (ios-app-head.md section 3).
+        var steamLifecycle = steam.Services is { } steamServices
+            ? new SteamAppLifecycle(steam.Library, steamServices.Service, steamServices.Service.NotifyForegroundReturned, log)
+            : null;
+        if (steamLifecycle is { } followed)
+        {
+            lifecycle.EnteredForeground += (_, _) => followed.EnteredForeground();
+            lifecycle.EnteredBackground += (_, _) => followed.EnteredBackground();
+        }
+
         var context = new DeveloperContext(
             services,
             lifecycle,
@@ -179,13 +250,20 @@ internal static partial class CompositionRoot
             prefixes.PathOf(PrefixNames.Shared),
             prefixInstall,
             audio,
-            gameInput);
+            gameInput,
+            steam.Services);
         Func<INavigator, PageViewModel>? developerPage = null;
         AddDeveloperMenu(context, ref developerPage);
         var shell = new ShellViewModel(services, developerPage);
         var run = new AppStart(shell, memory, (tick, interval) => DispatcherTimer.Run(tick, interval));
+
+        // The library starts on a worker and the saved sign-in follows it; nothing here waits for either.
+        _ = steamLifecycle?.StartAsync();
         return AppComposition.Running(shell, run, prefixInstall, log, lifecycle);
     }
+
+    // The Steam service and the Steam library, which exist together or not at all.
+    private sealed record SteamParts(SteamServices? Services, SteamLibrary? Library);
 
     // What the game services are made of.
     private sealed record GameParts(
@@ -200,7 +278,8 @@ internal static partial class CompositionRoot
         BuildStamp Build,
         IReadOnlyList<EntitlementReading> Entitlements,
         GameAudioSession Audio,
-        AppLifecycle Lifecycle);
+        AppLifecycle Lifecycle,
+        ISteamLaunchSource? Steam);
 
     // The launch flow of this run and what goes with it (docs/design/session-flow.md). The screens
     // are reached lazily, since the root view controller does not exist yet.
@@ -227,7 +306,8 @@ internal static partial class CompositionRoot
             Path.Combine(caches, "shaders"),
             dispatcher,
             TimeProvider.System,
-            log);
+            log,
+            parts.Steam);
         var records = new SessionRecordStore(Path.Combine(caches, "sessions"), log);
         monitor = new SessionMonitor(
             controller,
@@ -254,6 +334,77 @@ internal static partial class CompositionRoot
             Share = new DeviceFileShare(screen),
             CreateRedactor = CreateRedactor,
         };
+    }
+
+    // Creates the Steam service over SteamKit2 for the whole app. The device test flavor's Steam gate
+    // page uses this one, so that there is never a second client with the same login; it calls this
+    // only when the context has none.
+    internal static SteamServices CreateSteamServices(ILog log, ITokenStore tokens, string downloadsFolder) =>
+        SteamServices.Create(new SteamServiceOptions
+        {
+            Log = log,
+            Tokens = tokens,
+            DeviceName = SteamDeviceName,
+            DownloadsFolder = downloadsFolder,
+            MachineIdentity = MachineIdentity.LoadOrCreateAsync(new KeychainItemStore(), CancellationToken.None).GetAwaiter().GetResult(),
+        });
+
+    // Makes the Steam service and the Steam library, and registers the background task with iOS.
+    // Any failure is logged by its type and leaves the app signed out, with no Steam library.
+    private static SteamParts TryCreateSteam(
+        StorageBootstrap storage,
+        IFileSystem files,
+        ITokenStore tokens,
+        ISettingsStore settings,
+        CompatDatabase compat,
+        ILog log)
+    {
+        SteamServices? services = null;
+        try
+        {
+            services = CreateSteamServices(log, tokens, storage.PathOf(StorageLayout.Downloads));
+
+            // The identifier must be registered before the launch ends, and only once.
+            var scheduler = new ContinuedTaskScheduler(log);
+            scheduler.Register();
+            var library = new SteamLibrary(new SteamLibraryOptions
+            {
+                Folders = new LibraryFolders(storage.PathOf(StorageLayout.Library), storage.PathOf(StorageLayout.Downloads)),
+                Files = files,
+                CacheFolder = storage.PathOf(StorageLayout.Caches),
+                Source = services.LibrarySource,
+                Content = services.ContentSource,
+                Steam = services.Service,
+                Settings = settings,
+                FreeBytes = DeviceFreeSpace.Of,
+                MarkBackups = () => MarkBackups(storage, log),
+                Time = TimeProvider.System,
+                Log = log,
+                Background = new ContinuedDownloadTask(scheduler, TimeProvider.System, log),
+            });
+            return new SteamParts(services, library);
+        }
+        catch (Exception exception)
+        {
+            log.Write(LogLevel.Error, LogSource, $"Creating the Steam library failed with {exception.GetType().Name}.");
+            services?.Dispose();
+            return new SteamParts(null, null);
+        }
+    }
+
+    // Renews the backup marks of the library and the downloads after files were replaced. iOS treats
+    // the mark as guidance, so a failure only costs a line in the log.
+    private static void MarkBackups(StorageBootstrap storage, ILog log)
+    {
+        try
+        {
+            storage.MarkAgain(StorageLayout.Library);
+            storage.MarkAgain(StorageLayout.Downloads);
+        }
+        catch (IOException exception)
+        {
+            log.Write(LogLevel.Warning, LogSource, $"Marking the library for backups failed with {exception.GetType().Name}.");
+        }
     }
 
     // What takes the personal data out of text that leaves the device, with the values that only

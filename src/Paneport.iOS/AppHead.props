@@ -23,7 +23,9 @@ SPDX-License-Identifier: MIT
   The bundle identifier is recelilious's decision D3 (plan section 4.2), and the device test
   flavor shares it (D12), so that it replaces the main app on the device. Development builds take
   the version from here and the build number from CI's run number, which grows with every run;
-  release versions come from tags (C-0009 section 6).
+  release versions come from tags (C-0009 section 6). Info.plist, which both flavors use, permits the
+  background download task with the entry $(ApplicationId).*; a flavor that shares the bundle
+  identifier needs no entry of its own, and eng/mac/check-app.sh checks it for both.
   -->
   <PropertyGroup>
     <ApplicationId>io.github.recelilious.paneport</ApplicationId>
@@ -133,11 +135,16 @@ SPDX-License-Identifier: MIT
   configuration, which AppContext.GetData reads; the trimmer of iOS builds removes every
   AssemblyMetadataAttribute, so assembly metadata would be lost (IL2045). CI passes the
   pull request's head commit as PaneportCommit, because it checks out the merge commit; a local
-  build records none.
+  build records none. Only the release workflow passes PaneportReleaseTag, the tag that it builds,
+  and only the ios job PaneportRunUrl, the page of its run; the About section links to either
+  (release-engineering.md section 12). Every other build records "Not recorded", which the app
+  does not take for a tag or a page.
   -->
   <PropertyGroup>
     <PaneportCommit Condition="'$(PaneportCommit)' == ''">Not recorded: a local build</PaneportCommit>
     <PaneportFlavor Condition="'$(PaneportFlavor)' == ''">main app</PaneportFlavor>
+    <PaneportReleaseTag Condition="'$(PaneportReleaseTag)' == ''">Not recorded</PaneportReleaseTag>
+    <PaneportRunUrl Condition="'$(PaneportRunUrl)' == ''">Not recorded</PaneportRunUrl>
   </PropertyGroup>
 
   <ItemGroup>
@@ -146,6 +153,8 @@ SPDX-License-Identifier: MIT
     <RuntimeHostConfigurationOption Include="Paneport.Interpreter" Value="$(UseInterpreter)" />
     <RuntimeHostConfigurationOption Include="Paneport.HostPreset" Value="$(PaneportHostPreset)" />
     <RuntimeHostConfigurationOption Include="Paneport.Flavor" Value="$(PaneportFlavor)" />
+    <RuntimeHostConfigurationOption Include="Paneport.ReleaseTag" Value="$(PaneportReleaseTag)" />
+    <RuntimeHostConfigurationOption Include="Paneport.RunUrl" Value="$(PaneportRunUrl)" />
   </ItemGroup>
 
   <ItemGroup>

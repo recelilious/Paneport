@@ -75,6 +75,22 @@ internal sealed class InstalledTitles
         return manifests;
     }
 
+    /// <summary>Reads the app manifest of one app, and no other.</summary>
+    /// <param name="appId">The app ID.</param>
+    /// <param name="logProblems">Whether a manifest that is there but cannot be used is logged.</param>
+    /// <param name="cancellationToken">Cancels the read.</param>
+    /// <returns>The manifest, or null when there is none or it cannot be used.</returns>
+    public async Task<AppManifest?> LoadAsync(uint appId, bool logProblems, CancellationToken cancellationToken)
+    {
+        var path = _folders.AppManifestOf(appId);
+        if (!_files.FileExists(path))
+        {
+            return null;
+        }
+
+        return await TryLoadAsync(appId, path, cancellationToken, logProblems).ConfigureAwait(false);
+    }
+
     /// <summary>Writes an app manifest, replacing the one of the same app.</summary>
     /// <param name="manifest">The manifest.</param>
     /// <param name="cancellationToken">Cancels the write before the file is replaced.</param>
@@ -135,7 +151,7 @@ internal sealed class InstalledTitles
             && appId != 0;
     }
 
-    private async Task<AppManifest?> TryLoadAsync(uint appId, string path, CancellationToken cancellationToken)
+    private async Task<AppManifest?> TryLoadAsync(uint appId, string path, CancellationToken cancellationToken, bool logProblems = true)
     {
         string text;
         try
@@ -143,27 +159,32 @@ internal sealed class InstalledTitles
             var bytes = await _files.ReadAllBytesAsync(path, cancellationToken).ConfigureAwait(false);
             if (bytes.Length > AppManifestText.MaxLength * 4L)
             {
-                return Missing(appId, "is too large");
+                return Missing(appId, "is too large", logProblems);
             }
 
             text = new UTF8Encoding(encoderShouldEmitUTF8Identifier: false).GetString(bytes);
         }
         catch (Exception exception) when (exception is not OperationCanceledException)
         {
-            return Missing(appId, $"cannot be read ({exception.GetType().Name})");
+            return Missing(appId, $"cannot be read ({exception.GetType().Name})", logProblems);
         }
 
         if (!AppManifestText.TryRead(text, out var manifest))
         {
-            return Missing(appId, "is not an app manifest");
+            return Missing(appId, "is not an app manifest", logProblems);
         }
 
-        return manifest.AppId == appId ? manifest : Missing(appId, "names another app");
+        return manifest.AppId == appId ? manifest : Missing(appId, "names another app", logProblems);
     }
 
     // The log names the app ID taken from the file's name, and never the path.
-    private AppManifest? Missing(uint appId, string reason)
+    private AppManifest? Missing(uint appId, string reason, bool logProblems)
     {
+        if (!logProblems)
+        {
+            return null;
+        }
+
         _log.Write(LogLevel.Warning, LogSource, string.Create(CultureInfo.InvariantCulture, $"The app manifest of app {appId} {reason}; it counts as missing."));
         return null;
     }

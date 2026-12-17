@@ -20,6 +20,10 @@ internal static class LibraryTexts
     internal const string SignInNotDeleted = "Paneport could not delete the saved sign-in. Sign out again.";
     internal const string ListNotDeleted = "Paneport could not delete the saved game list. Sign out again.";
 
+    // Whether the text is one of those that a sign-out gives of its own. An exception of the file
+    // system has other texts, which can hold a path.
+    internal static bool IsOfSignOut(string text) => text is SignInNotDeleted or ListNotDeleted;
+
     internal static string Of(DepotChoiceProblem problem) => problem switch
     {
         DepotChoiceProblem.NoFolderName => NoFolder,

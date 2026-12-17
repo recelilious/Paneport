@@ -2,6 +2,8 @@
 // SPDX-License-Identifier: MIT
 
 using Paneport.Core;
+using Paneport.Core.About;
+using Paneport.Core.Compat;
 using Paneport.Core.Diagnostics;
 using Paneport.Core.Jit;
 using Paneport.Core.Library;
@@ -15,6 +17,7 @@ namespace Paneport.Tests.Fakes;
 internal sealed class FakeServices
 {
     private JitFlow? _jit;
+    private AboutSources? _about;
 
     public FakeServices()
     {
@@ -27,6 +30,23 @@ internal sealed class FakeServices
     public FakeLibraryService Library { get; } = new(TestTitles.All);
 
     public FakeSteamService Steam { get; } = new();
+
+    // The Steam library that the pages follow when a test turns UseSteamLibrary on.
+    public FakeSteamLibrary SteamLibrary { get; } = new();
+
+    // The dispatcher of the Steam pages; a test runs what it queued with Settle in the UI tests.
+    public FakeUiDispatcher Dispatcher { get; } = new();
+
+    public bool UseSteamLibrary { get; set; }
+
+    // The compatibility database that the Steam title page reads, or null for none.
+    public CompatDatabase? Compat { get; set; }
+
+    // The classification of Steam titles that the title page follows; the pages see it, and Games, only
+    // when a test turns UseSteamClassification on, as a head that classifies and starts Steam games.
+    public FakeSteamClassification SteamClassification { get; } = new();
+
+    public bool UseSteamClassification { get; set; }
 
     public FakeSettingsStore Settings { get; } = new();
 
@@ -60,6 +80,14 @@ internal sealed class FakeServices
 
     public IReadOnlyList<EntitlementReading> Entitlements { get; set; } = [];
 
+    // What the About section and the licenses screen read: a release's version, no notices and the
+    // fake URL opener, made on first use.
+    public AboutSources About
+    {
+        get => _about ??= new(new AppVersion("0.1.0", "123", ReleaseTag: "v0.1.0"), null, UrlOpener);
+        set => _about = value;
+    }
+
     public CrashRecordStore? CrashRecords { get; set; }
 
     public IReadOnlyList<FolderState> Folders { get; set; } = [];
@@ -75,8 +103,17 @@ internal sealed class FakeServices
 
     // The Settings page over these fakes, with the navigator that opens the JIT setup page.
     public SettingsViewModel ToSettingsViewModel(INavigator navigator) =>
-        new(Settings, Steam, Jit, ToDiagnosticsSources(), navigator, Log);
+        new(Settings, Steam, Jit, ToDiagnosticsSources(), navigator, Log, ToSteamLibraryServices(), About);
+
+    public SteamLibraryServices? ToSteamLibraryServices() =>
+        UseSteamLibrary
+            ? new SteamLibraryServices(SteamLibrary, Dispatcher, Compat, Time)
+            {
+                Classification = UseSteamClassification ? SteamClassification : null,
+                Games = UseSteamClassification ? Games : null,
+            }
+            : null;
 
     public AppServices ToAppServices() =>
-        new(Host, ImportedTitles ?? Library, Steam, Settings, Tokens, Log, ToDiagnosticsSources(), Jit) { Games = Games };
+        new(Host, ImportedTitles ?? Library, Steam, Settings, Tokens, Log, ToDiagnosticsSources(), Jit) { Games = Games, SteamLibrary = ToSteamLibraryServices(), About = About };
 }

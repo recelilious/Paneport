@@ -304,7 +304,9 @@ explain() {
 
 # Each plant, the limit of its launch in seconds, how its outcome must start, and for the page that
 # blocks the UI thread the seconds it may stay open. The first launch after the boot of a new device
-# took up to 172 seconds.
+# took up to 172 seconds, so it has 480. A later launch took 9 to 29 seconds, and up to 55 on a slow
+# runner (2026-12-17), where one wrote no line in 120, so each has 300. A limit costs time only when
+# a launch never opens a page.
 planted() {
     local plant=$1
     local seconds=$2
@@ -323,11 +325,11 @@ planted() {
 
 started=$SECONDS
 planted load-error 480 "failed pages: Planted load-error: load error: "
-planted creation-error 120 "failed pages: Developer > Planted creation-error: FAIL: System.InvalidOperationException"
-planted no-view 120 "failed pages: Planted no-view: no view template matches "
-planted layout-throw 120 "the app ended before the final line; the last page opened: Planted layout-throw"
-planted early-end 120 "the app ended before the final line; the last page opened: Planted early-end"
-planted hang 120 "no final line after 15 s with an open page; the last page opened: Planted hang" 15
+planted creation-error 300 "failed pages: Developer > Planted creation-error: FAIL: System.InvalidOperationException"
+planted no-view 300 "failed pages: Planted no-view: no view template matches "
+planted layout-throw 300 "the app ended before the final line; the last page opened: Planted layout-throw"
+planted early-end 300 "the app ended before the final line; the last page opened: Planted early-end"
+planted hang 300 "no final line after 15 s with an open page; the last page opened: Planted hang" 15
 say "the planted pages took $((SECONDS - started)) s."
 
 # --- The walk ---------------------------------------------------------------------------------

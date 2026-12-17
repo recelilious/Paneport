@@ -19,7 +19,7 @@ namespace Paneport.Core.Saves;
 /// <c>shared-20261217T083000Z</c>, with a number added when that name is taken. The copies are made
 /// in a staging folder of <c>Library/Caches/Paneport/save-export/</c>, which is new for each run, and
 /// each is renamed into the Saves folder once every copy is whole. Both folders are in the app
-/// container, on one volume, so a rename takes one step. So the only thing that an export does in the
+/// container, on one volume, so a rename takes one step. The only thing that an export does in the
 /// Saves folder is to add those folders: it never replaces, changes or deletes anything there, and an
 /// export that fails or is cancelled leaves no folder there. The only things that it deletes are
 /// staging folders of the caches folder: those of its own run, and those that an earlier run that the
@@ -293,7 +293,8 @@ public sealed class SaveExporter : ISaveExporter, IDisposable
 
         if (removed > 0)
         {
-            _log.Write(LogLevel.Information, LogSource, $"Removed staging folders that earlier exports left ({removed}).");
+            _log.Write(
+                LogLevel.Information, LogSource, $"Removed staging folders that earlier exports left ({removed}).");
         }
     }
 

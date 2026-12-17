@@ -209,6 +209,7 @@ paneport_native_test(test_session CASES
     session_drops_the_callers_shader_variables session_refuses_a_bad_shader_cache_folder
     install_layout_names_no_folder
     framework_layout_names_the_folders runtime_folder_may_end_in_slashes
+    threads_get_their_classes
     wrong_thread)
 target_compile_definitions(test_session PRIVATE "FAKE_FORK_PATH=\"$<TARGET_FILE:fake_wine_fork>\"")
 add_dependencies(test_session fake_wine_fork)
@@ -237,6 +238,13 @@ paneport_native_test(test_guest_output CASES
     woken_reader_takes_at_most_64_kib nul_bytes_become_replacements
     a_long_line_splits_into_marked_pieces long_line_pieces_reach_the_callback_marked
     a_burst_reports_the_dropped_lines normal_output_loses_nothing)
+
+# The classes of service of the host's thread roles (M6.6, S6.6.4): the table, the class that a
+# thread gets, and the one line that each role logs. The session test's last case checks the
+# wiring against the fake fork.
+paneport_native_test(test_thread_qos CASES
+    table_gives_each_role_its_class apply_gives_the_calling_thread_its_class
+    apply_logs_each_role_once)
 
 # The main-thread rule of the shipped builds, on the host that src/native/CMakeLists.txt builds
 # without the test exports and without PANEPORT_TEST_BUILD.

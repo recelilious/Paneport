@@ -90,6 +90,7 @@ set(PANEPORT_HOST_SOURCES
     host/signals/signal_install.c
     host/signals/signal_registry.c
     host/signals/thread_control.c
+    host/thread_qos.c
     host/thread_role.c
 )
 # The JIT provider's backend (docs/design/jit.md section 2): the debugger broker on iOS, and the

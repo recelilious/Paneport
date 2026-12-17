@@ -134,19 +134,24 @@ public sealed class GamePageTests
         await files.WriteAllBytesAsync(path, CrashRecordBytes.Build(), CancellationToken.None);
         game.Fakes.CrashRecords = await LaunchAsync(files, game);
 
+        // The notice comes from the library page's load, which ends after Show returns where the
+        // library reads through real file IO, so each look at the notice waits for the page's load.
         using (var harness = ShellHarness.Show(game.Fakes))
         {
+            await harness.StartedAsync();
             var notice = Find<TextBlock>(harness.Page<LibraryPage>(), "CrashNotice");
             Assert.True(notice.IsVisible);
             Assert.Contains("ended in a crash", notice.Text, StringComparison.Ordinal);
 
             harness.OpenSection(ShellSection.Library);
+            await harness.SectionOpenedAsync();
             Assert.False(Find<TextBlock>(harness.Page<LibraryPage>(), "CrashNotice").IsVisible);
         }
 
         // The next launch finds the same record, which was already said.
         game.Fakes.CrashRecords = await LaunchAsync(files, game);
         using var next = ShellHarness.Show(game.Fakes);
+        await next.StartedAsync();
         Assert.False(Find<TextBlock>(next.Page<LibraryPage>(), "CrashNotice").IsVisible);
         Assert.NotEqual(CrashRecordStatus.None, game.Fakes.CrashRecords.Current.Status);
     }

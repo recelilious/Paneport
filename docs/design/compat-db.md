@@ -6,7 +6,7 @@
 
 Back to the [design index](README.md).
 
-This document records the design of the compatibility database core: the title schema in `compat/schema/`, the typed model, the loader, the precedence rules and the device layer store in Paneport.Core, and the desktop head's folders. Stage M6.4 wrote it (see the [L6 brief](stages/L6-2d-game.md)). Stage M8.3 added the compatibility check that CI runs on the title files, with the rating it computes (sections 2.2 and 8.1; see the [L8 brief](stages/L8-dock-alpha.md)). It implements [C-0008](../contracts/C-0008-compatibility-database.md) and joins the domain model of [app-shell.md](app-shell.md). Where this document and a contract differ, the [contracts](../contracts/README.md) win.
+This document records the design of the compatibility database core: the title schema in `compat/schema/`, the typed model, the loader, the precedence rules and the device layer store in Paneport.Core, and the desktop head's folders. Stage M6.4 wrote it (see the [L6 brief](stages/L6-2d-game.md)). Stage M8.3 added the compatibility check that CI runs on the title files, with the rating it computes (sections 2.2 and 8.1; see the [L8 brief](stages/L8-dock-alpha.md)). Stage M6.6 added the layout field `touchLayout` (sections 2 and 4). It implements [C-0008](../contracts/C-0008-compatibility-database.md) and joins the domain model of [app-shell.md](app-shell.md). Where this document and a contract differ, the [contracts](../contracts/README.md) win.
 
 ## 1. Components
 
@@ -55,6 +55,7 @@ Every row of C-0008 section 2, and of section 4 for the reports, maps to a claus
 | `environment` | object whose keys are the `properties` listed, none so far; default `{}` | `CompatLists.EnvironmentKeys`; values are strings without U+0000 |
 | `helperPolicy.blockedExecutables` | unique items of `$defs/relativePath`; default `[]` | The same |
 | `prefix` | `shared` or `isolated`; default `shared` | The same names |
+| `touchLayout` (not in C-0008's table; see below) | `$defs/layoutName`: lowercase ASCII letters and digits joined by single hyphens, at most 64 characters; default `standard` | The same form and length (`TitleEntryRules.MaxLayoutNameLength`); the list of layouts is not checked |
 | `rating` | `$defs/rating`, the six ratings of section 3; default `untested` | The same names. The compatibility check computes it (section 2.2). |
 | `reports` | array of `$defs/report`; default `[]` | The same |
 | `reports[].date` | `YYYY-MM-DD` pattern, `format: date` | A calendar date |
@@ -73,6 +74,8 @@ Every row of C-0008 section 2, and of section 4 for the reports, maps to a claus
 Sizes are in MiB, and the field names say so.
 
 **The slug.** C-0008 section 1 allows "lowercase letters, digits and single hyphens". The schema reads this as app-shell.md section 2 does: one or more groups of lowercase ASCII letters and digits joined by single hyphens, with no leading, trailing or double hyphen. Every title has a slug, so the pattern applies to a Steam title's slug too. The slug is at most 64 characters long, as `TitleId.MaxSlugLength` says: it becomes the file names `local-<slug>.json` and `local-<slug>.json.tmp` (section 7), which NTFS and APFS limit to 255 units. The temporary file's name holds 15 characters besides the slug, so with a slug of more than 240 characters every save would fail.
+
+**The layout name.** C-0008 section 2 adds a controller or touch layout field together with the design document for on-screen controls, which is [input.md](input.md) section 10, and C-0008 section 5 lets a change add an optional field without raising `schemaVersion`. The field, `touchLayout`, names a layout that the app ships, and `standard` is the only one. The schema and the reader check the form of the name, which is a slug's, and not the list. A newer app's entry may name a layout that this build lacks, and input.md section 10 has that name show the standard layout, with a warning in the log, instead of rejecting the entry. A value of another form or another type is rejected as any invalid value is. The dotnet job holds the repository's own entries to the list (`CompatDatabaseTests.EveryFileInCompatTitlesLoads`), so that the fallback does not hide a typo in a reviewed entry.
 
 **The allow-lists** start empty, as the brief asks, so `translator` and `environment` hold only `{}` for now. A stage that needs an entry adds it to the schema's `properties` and to `CompatLists` in one change (C-0008 section 5). The environment allow-list never holds `SteamAppId`, `SteamGameId`, `SteamAppPath` or any other variable that `steam_api` or a DRM wrapper reads; a test rejects any name that starts with `Steam` in any letter case, because Windows reads environment names that way. Translator values are strings, like those of the environment; each allowed option may narrow its value in the schema.
 
@@ -131,7 +134,7 @@ Both layers use the fields and types of the schema. Each has rules of its own, w
 
 | Field | How the layers merge |
 |---|---|
-| Scalars: `name`, `architecture`, `memoryEstimateMiB`, `jitPoolMiB`, `prefix` | The device layer's value when it has one, else the bundled entry's, else the schema default or none |
+| Scalars: `name`, `architecture`, `memoryEstimateMiB`, `jitPoolMiB`, `prefix`, `touchLayout` | The device layer's value when it has one, else the bundled entry's, else the schema default or none |
 | `executable` | Replaced as a whole: a device `executable` replaces the reviewed program together with its working directory and arguments, because they belong to the program they were set for. The effective arguments are never null. |
 | `graphics` | Member by member, so that a user's render scale keeps the reviewed frame-rate cap |
 | `helperPolicy` | Member by member; its one member is a list |
@@ -199,7 +202,7 @@ Unclassified means that the classifier has not run yet, or, for a Steam title, t
 | Rules | The identity (`Identity`), the launch rule (`Launch`), the device layer's rules (`DeviceLayer`) |
 | File name | An `id` that does not match the name (`Identity`) |
 
-**Unknown fields** are rejected in both layers. In a reviewed file an unknown field is most often a misspelled one, which would otherwise be ignored without a word. The device layer is written by the app itself. Adding an optional field does not raise `schemaVersion` (C-0008 section 5), so a build can meet a device file that a newer build wrote, after recelilious installs an older build. That file is rejected: the title falls back to the defaults and the bundled entry, is classified again before its next launch, and the file stays until the next save replaces it. A build never carries values that it cannot check against its own rules.
+**Unknown fields** are rejected in both layers. In a reviewed file an unknown field is most often a misspelled one, which would otherwise be ignored without a word. The device layer is written by the app itself. Adding an optional field does not raise `schemaVersion` (C-0008 section 5), so a build can meet a device file that a newer build wrote, after recelilious installs an older build. That file is rejected: the title falls back to the defaults and the bundled entry, is classified again before its next launch, and the file stays until the next save replaces it. A build never carries values that it cannot check against its own rules. The one value that this leaves open is the name in `touchLayout`: a name of the right form that the build does not ship shows the standard layout (section 2).
 
 **A newer `schemaVersion`** may add or rename fields, so the reader reports only the version, before any other check. The file is rejected and left in place, as above. The bundled snapshot comes from the same commit as the app, so only the device layer can meet one.
 
@@ -256,7 +259,8 @@ Every rule of C-0008 sections 1 and 5 that the loader enforces, and the tests in
 | A local title shows no Steam marker (section 5) | The fixtures `local-steam-api.json`, `local-steam-stub.json`, `local-ceg-yes.json`; `LaunchRuleTests.ClassificationDecidesThePath` for the refusal |
 | The environment allow-list holds no Steam variable (section 5) | `TitleSchemaTests.EnvironmentAllowListHoldsNoSteamVariable`, `ListsMatchTheCode`; the fixture `environment-steam-key.json` |
 | Allow-list of translator options (section 2) | The fixture `translator-key.json`; `TitleSchemaTests.ListsMatchTheCode` |
-| Every `*.json` file in `compat/titles/` is checked (sections 1 and 5) | `CompatDatabaseTests.EveryFileInCompatTitlesLoads` |
+| Every `*.json` file in `compat/titles/` is checked (sections 1 and 5), and a `touchLayout` in it names a layout that the app ships | `CompatDatabaseTests.EveryFileInCompatTitlesLoads` |
+| The layout field (section 2, input.md section 10): the form of the name, the default `standard`, the precedence of the layers, and the hand-over to the session and the overlay | The fixtures `touch-layout-wrong-case.json`, `touch-layout-blank.json`, `touch-layout-too-long.json`, `touch-layout-number.json` and the device `touch-layout.json`; the valid fixtures that name `standard` and a name that the app does not ship; `CompatPrecedenceTests.TouchLayoutFollowsTheSamePrecedenceAsTheOtherScalars`; `TitleSchemaTests.LayoutNameFormAgreesWithTheCode`; `GameSessionConfigTests.TheTouchLayoutOfTheEntryReachesTheConfiguration`; `GameSessionControllerTests` (the warning for a name that the app does not ship); `GameOverlayGamepadTests` (the overlay's layout) |
 | The schema implements section 2 | `TitleSchemaTests`: `SchemaDefinesTheFieldsOfC0008AndNoOthers`, `SchemaNamesTheFieldsTheCodeWrites`, `RangesMatchTheCode`, `NamePatternFindsTheSameBlankNamesAsTheCode`, and one test per list of names |
 | Each field's type, range and form (sections 2 and 4) | `TitleEntryJsonTests.InvalidFixtureIsRejectedForTheRuleItBreaks`, which lists every invalid fixture with the rule it breaks |
 

@@ -93,6 +93,7 @@ internal static partial class TitleDocumentMapper
                 ? new HelperPolicy { BlockedExecutables = policy.BlockedExecutables }
                 : null,
             Prefix = FromName(document.Prefix, CompatNames.Prefix, "$.prefix", problems),
+            TouchLayout = document.TouchLayout,
             Rating = FromName(document.Rating, CompatNames.Rating, "$.rating", problems),
             Reports = FromReports(document.Reports, problems),
         };
@@ -147,6 +148,7 @@ internal static partial class TitleDocumentMapper
             ? new TitleDocument.HelperPolicyDocument { BlockedExecutables = policy.BlockedExecutables?.ToList() }
             : null,
         Prefix = NameOf(entry.Prefix, CompatNames.Prefix),
+        TouchLayout = entry.TouchLayout,
         Rating = NameOf(entry.Rating, CompatNames.Rating),
         Reports = entry.Reports?.Select(ToReport).ToList(),
     };

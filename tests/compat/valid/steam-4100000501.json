@@ -41,6 +41,7 @@
     ]
   },
   "prefix": "isolated",
+  "touchLayout": "standard",
   "rating": "runs",
   "reports": [
     {

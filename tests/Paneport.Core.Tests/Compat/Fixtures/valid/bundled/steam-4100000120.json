@@ -43,6 +43,7 @@
     ]
   },
   "prefix": "isolated",
+  "touchLayout": "standard",
   "rating": "playable",
   "reports": [
     {

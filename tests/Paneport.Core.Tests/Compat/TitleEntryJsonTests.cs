@@ -78,6 +78,10 @@ public sealed class TitleEntryJsonTests
         {
             "blocked-parent-path.json", CompatLayer.Bundled, CompatRule.InvalidValue, "$.helperPolicy.blockedExecutables[0]"
         },
+        { "touch-layout-wrong-case.json", CompatLayer.Bundled, CompatRule.InvalidValue, "$.touchLayout" },
+        { "touch-layout-blank.json", CompatLayer.Bundled, CompatRule.InvalidValue, "$.touchLayout" },
+        { "touch-layout-too-long.json", CompatLayer.Bundled, CompatRule.InvalidValue, "$.touchLayout" },
+        { "touch-layout-number.json", CompatLayer.Bundled, CompatRule.Type, "$.touchLayout" },
         { "bad-rating.json", CompatLayer.Bundled, CompatRule.InvalidValue, "$.rating" },
         { "launch-unclassified.json", CompatLayer.Bundled, CompatRule.InvalidValue, "$.launch" },
         { "direct-without-ceg.json", CompatLayer.Bundled, CompatRule.Launch, "$.launch" },
@@ -106,6 +110,7 @@ public sealed class TitleEntryJsonTests
         { "ceg-no.json", CompatLayer.Device, CompatRule.DeviceLayer, "$.drm.ceg" },
         { "ceg-yes.json", CompatLayer.Device, CompatRule.DeviceLayer, "$.drm.ceg" },
         { "jit-pool-too-large.json", CompatLayer.Device, CompatRule.InvalidValue, "$.jitPoolMiB" },
+        { "touch-layout.json", CompatLayer.Device, CompatRule.InvalidValue, "$.touchLayout" },
         { "empty-hash-list.json", CompatLayer.Device, CompatRule.InvalidValue, "$.id.exeSha256" },
         { "surrogate-name.json", CompatLayer.Device, CompatRule.Json, "$" },
     };

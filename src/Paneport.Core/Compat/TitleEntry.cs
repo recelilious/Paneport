@@ -77,6 +77,13 @@ public sealed record TitleEntry
     public PrefixMode? Prefix { get; init; }
 
     /// <summary>
+    /// Gets the name of the on-screen gamepad's layout, in the form of a slug (docs/design/input.md
+    /// section 10). A name that this build does not ship shows the standard layout, so the loader
+    /// checks the form of the name and not whether the name is known.
+    /// </summary>
+    public string? TouchLayout { get; init; }
+
+    /// <summary>
     /// Gets the rating computed from the reports (C-0008 section 3). Only a bundled entry holds it.
     /// </summary>
     public CompatRating? Rating { get; init; }

@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: MIT
 
 using System.Collections.ObjectModel;
+using Paneport.Core.Input;
 using Paneport.Core.Library;
 
 namespace Paneport.Core.Compat;
@@ -91,6 +92,7 @@ public static class CompatPrecedence
             BlockedExecutables =
                 device?.HelperPolicy?.BlockedExecutables ?? bundled?.HelperPolicy?.BlockedExecutables ?? [],
             Prefix = device?.Prefix ?? bundled?.Prefix ?? PrefixMode.Shared,
+            TouchLayout = device?.TouchLayout ?? bundled?.TouchLayout ?? PadLayout.StandardName,
 
             // Only reviewed entries hold ratings and reports, so the device layer adds none.
             Rating = bundled?.Rating ?? CompatRating.Untested,

@@ -123,6 +123,22 @@ paneport_native_test(test_signal_installed CASES
     passes_after_init fails_naming_replaced_signal fails_before_init stacks_follow_marks
     release_takes_stack_away uninstall_takes_stack_away last_resort_installed_at_load
     last_resort_only_where_default)
+# The ownership check of test builds and the check of the managed callbacks' thread (S10.1.3,
+# C-0005 section 4 as proposed for 1.5), and the dispatcher's rules on CoreCLR, which the second
+# program gets by exporting a stand-in for coreclr_initialize.
+paneport_native_test(test_signal_ownership CASES
+    fails_before_init passes_after_init fails_when_a_fault_signal_is_replaced
+    fails_when_sigusr1_is_replaced fails_when_sigusr1_gains_a_handler
+    fails_when_only_the_flags_change fails_when_sigterm_changes fails_when_sigpipe_changes
+    sigpipe_may_stay_default_on_mono sigint_and_sigquit_are_compared_on_ios_only
+    facts_show_the_start fails_when_the_thread_port_changes fails_when_a_task_port_changes
+    thread_port_found_by_init_is_kept ended_init_thread_leaves_nothing_to_compare
+    event_callback_off_the_event_thread_ends_the_app
+    log_callback_off_the_event_thread_ends_the_app)
+paneport_native_test(test_signal_runtime CASES
+    detected_as_coreclr record_first_without_the_constructor_handler
+    no_record_first_with_the_constructor_handler the_flag_decides_not_the_address
+    sigpipe_must_be_ignored sigpipe_ignored_passes)
 paneport_native_test(test_signal_harness CASES
     runs_sixty_seconds start_refused_before_init start_checks_its_conditions
     short_structs_follow_struct_size)

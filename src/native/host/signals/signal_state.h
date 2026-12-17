@@ -29,6 +29,11 @@
 // record before it goes to Mono (signals.md section 5).
 #define PP_SIGNAL_RUNTIME_NULL_LIMIT 4096U
 
+// The .NET runtime that the build runs on, as the host decided when pp_init installed the
+// dispatcher (signal_install.c, signals.md section 5). Mono is the default: a host that cannot
+// tell keeps the rules of Mono, the runtime of the shipped app until M10.2.
+enum { PP_SIGNAL_RUNTIME_MONO = 0, PP_SIGNAL_RUNTIME_CORECLR = 1 };
+
 // Which handler a marked thread's fault is in.
 enum { PP_SIGNAL_IN_NONE = 0, PP_SIGNAL_IN_GUEST = 1, PP_SIGNAL_IN_PROBE = 2 };
 
@@ -83,6 +88,17 @@ typedef struct pp_signal_state_t {
     // pp_signal_number(); written by pp_signals_install before it sets installed.
     struct sigaction saved[PP_SIGNAL_COUNT];
     _Atomic(bool) installed;
+
+    // A PP_SIGNAL_RUNTIME_ value, written by pp_signals_install before it sets installed. The
+    // handler reads it to choose between Mono's and CoreCLR's rule for the record before the
+    // runtime's handler (to_runtime in signal_handler.c).
+    _Atomic(uint32_t) runtime;
+
+    // Whether the host's constructor installed the last-resort handler for the signal, in the
+    // order of pp_signal_number(): written once before main, so before the runtime and the
+    // dispatcher exist, and read by the handler. A signal that had another action then, as in
+    // a test host that loads the library after its runtime started, stays false.
+    _Atomic(bool) last_resort_at_load[PP_SIGNAL_COUNT];
 
     pp_signal_thread_slot_t threads[PP_SIGNAL_MARKED_THREADS];
     _Atomic(uint32_t) threads_used; // One past the highest slot ever claimed.

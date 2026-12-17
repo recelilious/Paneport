@@ -7,11 +7,13 @@
 #include <sched.h>
 #include <stdatomic.h>
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 #include <time.h>
 
 #include "event_queue.h"
 #include "platform.h"
+#include "signals/signals.h"
 #include "thread_role.h"
 
 // How long the thread waits, before it delivers an event, for a line that a producer claimed
@@ -121,7 +123,22 @@ static void wait_for_work(void) {
 
 // The helpers below run on the event thread with callback_mutex held.
 
+// Test builds check, each time the host calls a managed callback, that the calling thread is the
+// host event thread (C-0005 section 4, "Guest and translator threads never attach to the
+// runtime"): a callback on another thread would attach that thread to the .NET runtime. A
+// callback that does not run there ends the app with a crash record. The shipped builds do not
+// check.
+static void require_event_thread(void) {
+#ifdef PANEPORT_TEST_BUILD
+    if (!pp_thread_role_is_event_thread()) {
+        pp_signals_end_app("A managed callback ran off the host event thread.");
+        abort();
+    }
+#endif
+}
+
 static void deliver_line(const pp_log_entry_t *entry) {
+    require_event_thread();
     const pp_log_line_t line = {
         .struct_size = (uint32_t)sizeof(pp_log_line_t),
         .level = entry->level,
@@ -207,6 +224,7 @@ static void receive_line(const pp_log_entry_t *entry) {
 static void receive_event(const pp_event_t *event) {
     (void)pthread_mutex_lock(&s_thread.callback_mutex);
     if (s_thread.event_callback != NULL) {
+        require_event_thread();
         s_thread.event_callback(event, s_thread.event_user_data);
     }
     (void)pthread_mutex_unlock(&s_thread.callback_mutex);
@@ -526,3 +544,18 @@ void pp_event_thread_set_log_callback(pp_log_callback_t callback, void *user_dat
 }
 
 bool pp_event_thread_is_current(void) { return pp_thread_role_is_event_thread(); }
+
+#ifdef PANEPORT_TEST_BUILD
+void pp_event_thread_deliver_from_caller(const pp_event_t *event, const pp_log_entry_t *entry) {
+    if (entry != NULL) {
+        (void)pthread_mutex_lock(&s_thread.callback_mutex);
+        if (s_thread.log_callback != NULL) {
+            deliver_line(entry);
+        }
+        (void)pthread_mutex_unlock(&s_thread.callback_mutex);
+    }
+    if (event != NULL) {
+        receive_event(event);
+    }
+}
+#endif

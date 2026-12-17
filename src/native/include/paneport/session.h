@@ -187,8 +187,8 @@ typedef struct pp_process_state_t {
  *         start the session, its own negative status, a PP_WINE_E_ code of
  *         paneport/wine_bridge.h, whose values are those of the host, such as PP_E_IO for a
  *         prefix that it cannot prepare or PP_E_OUT_OF_MEMORY, and PP_E_SYSTEM for any other
- *         answer; in test builds PP_E_SYSTEM when a signal handler of the dispatcher was
- *         replaced.
+ *         answer; in test builds PP_E_SYSTEM when the ownership check failed, such as when a
+ *         signal handler of the dispatcher was replaced.
  */
 PP_EXPORT pp_status_t pp_session_start(const pp_session_config_t *config);
 
@@ -218,14 +218,15 @@ PP_EXPORT pp_status_t pp_session_stop(void);
 /**
  * Launches a Windows program as the session's process, and returns once it finished its start,
  * or failed to start. The process-started event follows when it started, and the process-exited
- * event when it ends. The process's start sets up Wine's signal handling, so test builds check
- * again, when the runtime reports the start and before the process-started event, that the
- * signal dispatcher holds its six signals (C-0005 section 4). A replaced handler fails the
- * session, whose session-ended event then carries PP_E_SYSTEM, and the launch, with PP_E_SYSTEM.
+ * event when it ends. The process's start sets up Wine's signal handling, so test builds run the
+ * ownership check again, when the runtime reports the start and before the process-started
+ * event (pp_test_signals_check_ownership, C-0005 section 4). A failed comparison, such as a
+ * replaced handler of the signal dispatcher, fails the session, whose session-ended event then
+ * carries PP_E_SYSTEM, and the launch, with PP_E_SYSTEM.
  * The launch terminates the process with exit code 1 if it still runs; a process that has already
  * ended keeps its own exit code. A start that the runtime reports only after the launch's wait
  * for it ended, when the launch has already failed, still fails the session, and the host then
- * logs the error, naming the signal, and terminates the process with exit code 1.
+ * logs the error, naming the comparison, and terminates the process with exit code 1.
  *
  * Thread rule: [any]. Memory: the host copies what it keeps; the caller keeps ownership of
  * config.
@@ -249,7 +250,8 @@ PP_EXPORT pp_status_t pp_session_stop(void);
  *         code. PP_E_SYSTEM when the program did not finish its start within 120 s: the process
  *         is then still PP_PROCESS_STARTING, without an exit code, and its process-started or
  *         process-exited event follows once the runtime reports it. In test builds PP_E_SYSTEM
- *         when its start replaced a handler of the signal dispatcher.
+ *         when its start failed the ownership check, such as by replacing a handler of the
+ *         signal dispatcher.
  */
 PP_EXPORT pp_status_t pp_process_launch(const pp_process_config_t *config, uint64_t *process);
 

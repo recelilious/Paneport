@@ -504,6 +504,21 @@ PP_EXPORT pp_status_t pp_test_signals_check_installed(int32_t *replaced_signal) 
     return pp_signals_check_installed(replaced_signal);
 }
 
+PP_EXPORT pp_status_t pp_test_signals_check_ownership(int32_t *comparison) {
+    pp_error_clear();
+    return pp_signals_check_ownership(comparison);
+}
+
+PP_EXPORT pp_status_t pp_test_signals_startup_facts(uint32_t *facts) {
+    pp_error_clear();
+    if (facts == NULL) {
+        return pp_error_set(PP_E_INVALID_ARGUMENT, "pp_test_signals_startup_facts needs a place "
+                                                   "for the facts.");
+    }
+    *facts = pp_signals_startup_facts();
+    return PP_OK;
+}
+
 PP_EXPORT pp_status_t pp_test_jit_set_ready(uint8_t ready) {
     pp_error_clear();
     if (ready > 1U) {

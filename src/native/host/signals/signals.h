@@ -23,6 +23,7 @@
 #include <stdint.h>
 
 #include "paneport/common.h"
+#include "paneport/testing.h"
 #include "paneport/wine_bridge.h"
 
 // The number of signals that the dispatcher owns.
@@ -73,7 +74,7 @@ pp_status_t pp_signals_install(void);
 void pp_signals_uninstall(void);
 
 // Checks that each of the six signals still has the dispatcher's handler. Test builds run it
-// at the end of pp_init, and M4.3 after pp_session_start (C-0005 section 4). Sets
+// at the end of pp_init, and as the first comparison of the ownership check below. Sets
 // *replaced_signal, unless it is NULL, to 0 or to the first signal whose handler was replaced.
 // Returns PP_OK; PP_E_NOT_INITIALIZED before pp_signals_install; PP_E_SYSTEM, with a message
 // that names the signal, when a handler was replaced.
@@ -81,6 +82,38 @@ pp_status_t pp_signals_check_installed(int32_t *replaced_signal);
 
 // Returns the name of one of the six signals, such as "SIGSEGV", or "an unknown signal".
 const char *pp_signals_name(int32_t signal);
+
+// Returns the name of a comparison of the ownership check: a signal's name, such as "SIGUSR1", or
+// a text that names the exception port of the thread that called pp_init or the task's ports.
+// Any other number gets pp_signals_name's text.
+const char *pp_signals_comparison_name(int32_t comparison);
+
+#ifdef PANEPORT_TEST_BUILD
+// The ownership check of C-0005 section 4, which test builds run after pp_session_start and
+// when the first guest process reports its start, and which pp_test_signals_check_ownership
+// exports. It fails at the first comparison that fails: each of the six fault signals still has
+// the dispatcher's handler; SIGUSR1, SIGTERM and SIGPIPE, and on iOS SIGINT and SIGQUIT, each
+// still have the action that pp_init found, compared by handler and flags, and SIGPIPE is
+// ignored when the runtime is CoreCLR; the exception port for EXC_MASK_BAD_ACCESS of the thread
+// that called pp_init is still the one it found; and the task's exception ports for the kinds
+// that CoreCLR takes are still what it found. Sets *comparison, unless it is NULL, to 0 or to
+// the failed comparison: a signal number, PP_TEST_OWNERSHIP_THREAD_PORT or
+// PP_TEST_OWNERSHIP_TASK_PORTS. Returns PP_OK; PP_E_NOT_INITIALIZED before pp_signals_install;
+// PP_E_SYSTEM, with a message that names the comparison, when one failed. Any thread.
+pp_status_t pp_signals_check_ownership(int32_t *comparison);
+
+// The facts that the device test's start-up check shows (C-0005 section 4, "What each runtime
+// needs at start") as the mask of pp_test_signals_startup_facts: the bits of paneport/testing.h.
+// The last three are 0 before pp_signals_install has recorded them.
+uint32_t pp_signals_startup_facts(void);
+
+// Ends the app with a crash record, as a fault does: the record of SIGABRT with message, which
+// must be at most 63 bytes, then the signal's default action. Test builds use it where the host
+// finds that it broke a rule of C-0005 section 4 itself, such as a managed callback that does
+// not run on the host event thread. Any thread. It returns only when the thread blocks SIGABRT,
+// so a caller follows it with abort().
+void pp_signals_end_app(const char *message);
+#endif
 
 // Marks the calling thread as a guest or translator thread, or changes its mark; it keeps the
 // mark until pp_signals_unmark_thread or until it ends. The thread gets an alternate signal

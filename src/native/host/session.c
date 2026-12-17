@@ -131,9 +131,9 @@ typedef struct session_thread_t {
 // (output_done), so that the lines arrive before it (paneport/session.h), and while the runtime's
 // launch runs (launching), so that a refused launch decides its exit code. start_awaited says
 // that pp_process_launch still waits for the start, from its call into the runtime until its
-// wait ends. start_check_failed says that the check of the test builds found a handler of the
-// dispatcher replaced when the runtime reported the start, and replaced_signal names the first
-// such signal.
+// wait ends. start_check_failed says that the ownership check of the test builds failed when the
+// runtime reported the start, and replaced_signal names the comparison that failed first: a
+// signal number or one of the PP_TEST_OWNERSHIP_ values.
 typedef struct session_process_t {
     uint64_t handle;
     uint32_t state;
@@ -401,13 +401,13 @@ static bool names_the_process(uint64_t process) {
     return process == s_session.process.handle;
 }
 
-// Checks in test builds that the dispatcher still holds its six signals, and returns whether it
-// does; replaced receives the first signal whose handler was replaced, or 0. Always true in the
-// shipped builds.
+// Runs the ownership check of the test builds (C-0005 section 4) and returns whether it passed;
+// replaced receives the first comparison that failed, a signal number or one of the
+// PP_TEST_OWNERSHIP_ values, or 0. Always true in the shipped builds.
 static bool dispatcher_kept(int32_t *replaced) {
     *replaced = 0;
 #ifdef PANEPORT_TEST_BUILD
-    return pp_signals_check_installed(replaced) == PP_OK;
+    return pp_signals_check_ownership(replaced) == PP_OK;
 #else
     return true;
 #endif
@@ -421,9 +421,10 @@ static void end_unawaited_process(uint64_t process, int32_t replaced,
                                   wine_paneport_process_terminate_t terminate) {
     (void)pp_log(PP_LOG_ERROR,
                  "The Windows process's start, which the Wine runtime reported after "
-                 "pp_process_launch had stopped waiting for it, replaced the handler of %s of the "
-                 "signal dispatcher, so the session fails and the process ends with exit code 1.",
-                 pp_signals_name(replaced));
+                 "pp_process_launch had stopped waiting for it, failed the ownership check of the "
+                 "signal dispatcher at: %s. The session fails and the process ends with exit code "
+                 "1.",
+                 pp_signals_comparison_name(replaced));
     if (terminate != NULL && terminate(process, 1U) != PP_WINE_OK) {
         (void)pp_log(PP_LOG_ERROR, "The Wine runtime refused to terminate the process.");
     }
@@ -1062,9 +1063,10 @@ PP_EXPORT pp_status_t pp_session_start(const pp_session_config_t *config) {
     if (hook != NULL) {
         hook(hook_argument);
     }
-    // Test builds check that the runtime left the dispatcher's six handlers in place (C-0005
-    // section 4); the check's message names the first that it replaced.
-    status = pp_signals_check_installed(NULL);
+    // Test builds run the ownership check (C-0005 section 4): the runtime left the dispatcher's six
+    // handlers in place, and the runtime's signals and exception ports as pp_init found them. The
+    // check's message names the first comparison that failed.
+    status = pp_signals_check_ownership(NULL);
     if (status != PP_OK) {
         (void)pp_log(PP_LOG_ERROR, "The Wine session failed its check of the signal dispatcher.");
         return fail_started_session(status);
@@ -1294,18 +1296,18 @@ static bool keep_reader(pp_guest_output_t *output) {
     return running;
 }
 
-// Fails a launch whose process's start replaced a handler of the dispatcher, which the check of
-// the test builds found when the runtime reported the start and which failed the session then:
-// the process ends with exit code 1, unless it had already ended with its own.
+// Fails a launch whose process's start failed the ownership check of the test builds, which found
+// it when the runtime reported the start and failed the session then: the process ends with exit
+// code 1, unless it had already ended with its own.
 static pp_status_t fail_start_check(uint64_t handle, int32_t replaced) {
     (void)pp_log(PP_LOG_ERROR, "The Windows process failed the check of the signal dispatcher.");
     // A process that has already ended is not terminated again (pp_process_terminate).
     (void)pp_process_terminate(handle, 1U);
     return pp_error_set(PP_E_SYSTEM,
-                        "The process's start replaced the handler of %s of the signal dispatcher, "
-                        "so the session fails; the process ends with exit code 1, unless it had "
-                        "already ended with its own.",
-                        pp_signals_name(replaced));
+                        "The process's start failed the ownership check of the signal dispatcher "
+                        "at: %s. The session fails; the process ends with exit code 1, unless it "
+                        "had already ended with its own.",
+                        pp_signals_comparison_name(replaced));
 }
 
 PP_EXPORT pp_status_t pp_process_launch(const pp_process_config_t *config, uint64_t *process) {

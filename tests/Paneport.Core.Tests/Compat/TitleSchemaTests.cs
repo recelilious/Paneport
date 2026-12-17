@@ -142,11 +142,17 @@ public sealed partial class TitleSchemaTests
         ];
 
         var disagreements = new List<string>();
+        var accepted = new List<string>();
         foreach (var sample in samples)
         {
             var entry = TestEntries.Steam() with { TouchLayout = sample };
             var readsInCode = !TitleEntryJson.Validate(entry, CompatLayer.Bundled)
                 .Any(problem => problem.Path == "$.touchLayout");
+            if (readsInCode)
+            {
+                accepted.Add(sample);
+            }
+
             foreach (var dialect in dialects)
             {
                 var readsInSchema = sample.Length <= maxLength && dialect.IsMatch(sample);
@@ -158,7 +164,11 @@ public sealed partial class TitleSchemaTests
         }
 
         Assert.Empty(disagreements);
-        Assert.Contains(PadLayout.StandardName, samples);
+
+        // The agreement is not an empty one: both accept these samples and refuse the others.
+        Assert.Equal(
+            [PadLayout.StandardName, "a", "7", "left-handed", "left-handed-2", "a1-b2-c3", new string('a', maxLength)],
+            accepted);
     }
 
     [Fact]

@@ -82,6 +82,7 @@ export line it prints."
 compiler="$LLVM_MINGW/bin/$target-w64-mingw32-clang"
 readobj="$LLVM_MINGW/bin/llvm-readobj"
 [ -x "$compiler" ] || fail "$compiler is missing; LLVM_MINGW does not name an llvm-mingw folder."
+[ -x "$readobj" ] || fail "$readobj is missing; LLVM_MINGW does not name an llvm-mingw folder."
 
 build_dir=${PANEPORT_BUILD_DIR:-$repo/build}
 case $build_dir in
@@ -211,9 +212,12 @@ for object in "${shared_objects[@]}"; do
     fi
 done
 
-# The headers that llvm-readobj read back from the program that is being checked, and two ways to
-# ask them: the first word after "<name>:" on the first line that starts with that name, and
-# whether a flag is listed, as "<name> (0x<value>)".
+# The headers that llvm-readobj read back from the program that is being checked, and three ways
+# to ask them: the first word after "<name>:" on the first line that starts with that name,
+# whether a flag is listed, as "<name> (0x<value>)", and how many lists of flags there are, as
+# "Characteristics [ (0x<value>)": the file header has one, and the optional header has the one
+# of the DLL characteristics. A flag that is absent from a list that is there is a finding; a list
+# that is not there means that the headers were not read, and the flags prove nothing.
 headers=""
 header_value() {
     awk -v key="$1:" '$1 == key { print $2; exit }' <<< "$headers"
@@ -221,6 +225,11 @@ header_value() {
 has_flag() {
     grep -q -E -- "^ *$1 [(]0x[0-9A-Fa-f]+[)]\$" <<< "$headers"
 }
+count_lists() {
+    grep -c -E -- "^ *Characteristics \\[" <<< "$headers" || true
+}
+# What a number in the headers looks like, in hexadecimal or in decimal, for the arithmetic below.
+number_pattern='^(0[xX][0-9A-Fa-f]+|[0-9]+)$'
 
 # The link of the last program that failed with errors, so that a program that fails with the
 # same errors, as every program does when a check needs a symbol that is missing, does not
@@ -312,7 +321,33 @@ for source in "${programs[@]}"; do
     # The machine type and the section alignment, read back from the program's headers; for a
     # loader program also what its link asked for (S7.3.1): the image base, whether it has base
     # relocations, and the flags of the file and DLL characteristics that follow from the options.
-    headers=$("$readobj" --file-headers "$out/$name.exe")
+    if ! headers=$("$readobj" --file-headers "$out/$name.exe"); then
+        problem "llvm-readobj failed to read the headers of $name.exe."
+        continue
+    fi
+    # A field that the headers do not give reads as an empty string, which the arithmetic below
+    # takes for 0, so that a program without relocations would pass the check of them. Each field
+    # that is used has to be there, the numbers as numbers and the lists of flags as lists.
+    unreadable=false
+    for field in Machine SectionAlignment; do
+        if [ -z "$(header_value "$field")" ]; then
+            problem "$name.exe: could not read $field from the headers."
+            unreadable=true
+        fi
+    done
+    if [ "$kind" != ordinary ]; then
+        for field in ImageBase BaseRelocationTableSize; do
+            if ! [[ $(header_value "$field") =~ $number_pattern ]]; then
+                problem "$name.exe: could not read $field from the headers."
+                unreadable=true
+            fi
+        done
+        if [ "$(count_lists)" -lt 2 ]; then
+            problem "$name.exe: could not read both lists of Characteristics from the headers."
+            unreadable=true
+        fi
+    fi
+    [ "$unreadable" = false ] || continue
     machine=$(header_value Machine)
     alignment=$(header_value SectionAlignment)
     summary="$machine, sections aligned to $alignment bytes"
@@ -335,6 +370,10 @@ for source in "${programs[@]}"; do
         fi
         if has_flag IMAGE_DLL_CHARACTERISTICS_DYNAMIC_BASE; then
             problem "$name.exe is linked with dynamicbase, which would move its image."
+            program_ok=false
+        fi
+        if has_flag IMAGE_DLL_CHARACTERISTICS_HIGH_ENTROPY_VA; then
+            problem "$name.exe has IMAGE_DLL_CHARACTERISTICS_HIGH_ENTROPY_VA, which --disable-high-entropy-va clears."
             program_ok=false
         fi
         if [ "$kind" = fixed ]; then

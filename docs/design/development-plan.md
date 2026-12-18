@@ -212,7 +212,7 @@ The last column holds recelilious's answer and the date it was given. A stage se
 | M8.4 | AAA performance and launcher-service titles | L8 | M8.1, M8.2, M6.3; D6 | L | Measurements on the device |
 | M9.1 | Release workflow and compliance artifacts | L9 | M1.3 (the release itself waits for L8); its S9.1.1 comes first, before M2.3 merges | L | A dry-run release produces every artifact |
 | M10.1 | Signals and threads on CoreCLR | L10 | L2, and .NET 11 for iOS released | M | Contract changes; dispatcher tests with CoreCLR on macOS |
-| M10.2 | Build and runtime migration | L10 | M10.1 | L | Every CI job on .NET 11; the device gate |
+| M10.2 | Build and runtime migration | L10 | M10.1 | L | Every CI job on .NET 11; the 60-minute interplay run of M10.1 (D1: no local Mac); the device gate |
 
 Small stages are listed in each Large stage's brief.
 
@@ -384,7 +384,7 @@ Each of these goes through the contract process (C-0012 section 2) when its stag
 | After L6 | C-0004 | Settle the Direct3D 9 and Direct3D 12 open items (D11). |
 | M8.3 | C-0003, C-0011, C-0004 | Record the JsonSchema.Net decision (D8): drop its row from the register of C-0003 and its paragraph from section 5 of C-0011. Add `tests/compat/`, the title files on which the compatibility check tests itself, to the tree of C-0004 section 3. |
 | M9.1, L9 | C-0003 | Register any shipped component that the release dry run finds missing from the register. |
-| M10.1 | C-0005, C-0010 | Signal handling and the runtime on CoreCLR. |
+| M10.1 | C-0005, C-0009, C-0010, C-0012 | Signal handling and the runtime on CoreCLR. Accepted on 2026-12-18 as C-0005 1.5, C-0010 1.4, C-0009 1.7 and C-0012 1.2 (S10.1.2). |
 
 ## 9. Risks that shape the order
 

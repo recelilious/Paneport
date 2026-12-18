@@ -34,4 +34,15 @@ public static class RuntimeDescription
         var name = frameworkDescription.StartsWith(MonoPrefix, StringComparison.Ordinal) ? "Mono" : "CoreCLR";
         return $"{name} {version}";
     }
+
+    /// <summary>
+    /// Names how .NET for iOS on CoreCLR compiles an app of the given configuration, as the SDK
+    /// documents it: it does not measure the build.
+    /// </summary>
+    /// <param name="configuration">The build configuration that the build recorded, or <see langword="null"/> when it recorded none.</param>
+    /// <returns><c>Composite ReadyToRun</c> for <c>Release</c> (compared without regard to case), <c>Partial ReadyToRun</c> for any other value and for none.</returns>
+    public static string CompilationFor(string? configuration) =>
+        string.Equals(configuration, "Release", StringComparison.OrdinalIgnoreCase)
+            ? "Composite ReadyToRun"
+            : "Partial ReadyToRun";
 }

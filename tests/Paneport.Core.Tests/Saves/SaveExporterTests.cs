@@ -310,8 +310,19 @@ public sealed class SaveExporterTests
         workspace.AddUserFiles("steam-480");
         var files = new WatchedPrefixFiles(failMove: 2);
 
-        await Assert.ThrowsAsync<SaveExportException>(
+        var failure = await Assert.ThrowsAsync<SaveExportException>(
             () => workspace.Exporter(files).ExportAsync(null, CancellationToken.None));
+
+        // The report says how many folders were added, with counts only and no path.
+        Assert.Equal(
+            "The saves could not be exported (IOException). 1 of 2 folders were already added to the Saves folder and are whole; "
+            + "the export of the others failed.",
+            failure.Message);
+        Assert.IsType<IOException>(failure.InnerException);
+        Assert.Contains(
+            workspace.Log.Lines,
+            line => line.Message.Contains("1 of 2 folders", StringComparison.Ordinal));
+        AssertLogHoldsNoPathOrName(workspace);
 
         Assert.Equal([FirstName], workspace.SavesEntries());
         Assert.Equal(
@@ -321,6 +332,37 @@ public sealed class SaveExporterTests
         // What was not renamed went with the run's staging folder; nothing in the Saves folder did.
         Assert.Empty(workspace.StagingEntries());
         Assert.DoesNotContain(files.Deletes, path => IsInside(workspace.SavesFolder, path));
+    }
+
+    [Fact]
+    public async Task ARenameThatFindsItsNameTakenReplacesNothingAndFails()
+    {
+        using var workspace = new SaveWorkspace();
+        workspace.AddUserFiles("shared");
+        workspace.AddUserFiles("steam-480");
+        var taken = Path.Combine(workspace.SavesFolder, FirstName);
+        var keepsake = Path.Combine(taken, "keepsake.txt");
+
+        // The name is free when the exporter chooses it, and taken when the rename comes.
+        var files = new WatchedPrefixFiles(beforeMove: (number, final) =>
+        {
+            if (number == 1)
+            {
+                Directory.CreateDirectory(final);
+                File.WriteAllText(Path.Combine(final, "keepsake.txt"), "the user's own");
+            }
+        });
+
+        var failure = await Assert.ThrowsAsync<SaveExportException>(
+            () => workspace.Exporter(files).ExportAsync(null, CancellationToken.None));
+
+        // No rename had worked, so the message is the one of any other failure.
+        Assert.Equal("The saves could not be exported (IOException).", failure.Message);
+        Assert.Equal("the user's own", File.ReadAllText(keepsake));
+        Assert.Equal([FirstName], workspace.SavesEntries());
+        Assert.Equal(["keepsake.txt"], Directory.GetFileSystemEntries(taken).Select(Path.GetFileName));
+        Assert.Empty(workspace.StagingEntries());
+        AssertLogHoldsNoPathOrName(workspace);
     }
 
     [Fact]

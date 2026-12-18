@@ -167,9 +167,26 @@ public sealed class SaveExporter : ISaveExporter, IDisposable
             // the last file stops the export here, and none comes after this check.
             cancellationToken.ThrowIfCancellationRequested();
             tally.Report();
+            var renamed = 0;
             foreach (var (staging, final) in staged)
             {
-                _files.MoveDirectory(staging, final);
+                try
+                {
+                    _files.MoveDirectory(staging, final);
+                }
+                catch (Exception exception) when (renamed > 0)
+                {
+                    // An earlier folder is in the Saves folder already, whole, so the user is told how
+                    // many, as counts only: the messages of the file system can hold local paths.
+                    var counts = $"{renamed} of {staged.Count} folders were already added to the Saves folder and are whole";
+                    _log.Write(
+                        LogLevel.Error, LogSource, $"Exporting the saves failed with {exception.GetType().Name}; {counts}.");
+                    throw new SaveExportException(
+                        $"The saves could not be exported ({exception.GetType().Name}). {counts}; the export of the others failed.",
+                        exception);
+                }
+
+                renamed++;
             }
         }
         catch

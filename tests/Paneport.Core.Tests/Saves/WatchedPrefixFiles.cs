@@ -6,11 +6,15 @@ using Paneport.Core.Prefixes;
 namespace Paneport.Core.Tests.Saves;
 
 // The physical files, recording every call that changes something or tries to delete, running a hook
-// before each copy, failing the move of a staging folder when a test says so, as a rename that the
-// system refuses would, and failing the delete of a folder with the exception that a test gives for
-// its path, as a folder with a file that is in use would.
+// before each copy and each rename (with the number of the rename and its final path), failing the
+// move of a staging folder when a test says so, as a rename that the system refuses would, and failing
+// the delete of a folder with the exception that a test gives for its path, as a folder with a file
+// that is in use would.
 internal sealed class WatchedPrefixFiles(
-    Action<int>? beforeCopy = null, int? failMove = null, Func<string, Exception?>? failDelete = null) : IPrefixFiles
+    Action<int>? beforeCopy = null,
+    int? failMove = null,
+    Func<string, Exception?>? failDelete = null,
+    Action<int, string>? beforeMove = null) : IPrefixFiles
 {
     private readonly PhysicalPrefixFiles _inner = new();
     private readonly Lock _lock = new();
@@ -97,6 +101,7 @@ internal sealed class WatchedPrefixFiles(
     public void MoveDirectory(string sourcePath, string destinationPath)
     {
         Moves++;
+        beforeMove?.Invoke(Moves, destinationPath);
         if (Moves == failMove)
         {
             throw new IOException("The folder could not be renamed.");

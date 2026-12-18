@@ -13,12 +13,12 @@ Back to the [development plan](../development-plan.md).
 | L10 | Runtime migration to CoreCLR | Large | Planned | | |
 | S10.0.1 | Mono leftovers sweep | Small | Planned | | |
 | S10.0.2 | Evidence record and gate table | Small | Planned | | |
-| M10.1 | Signals and threads on CoreCLR | Medium | In progress | `docs/s10-1-1-coreclr-signals` | 2026-12-18 |
+| M10.1 | Signals and threads on CoreCLR | Medium | Done | `docs/s10-1-1-coreclr-signals` | 2026-12-18 |
 | S10.1.1 | CoreCLR signal survey | Small | Done | `docs/s10-1-1-coreclr-signals` | 2026-12-17 |
 | S10.1.2 | Contract change proposal | Small | Done | `contract/coreclr-runtime` | 2026-12-18 |
 | S10.1.3 | Dispatcher changes | Small | Done | `feat/s10-1-3-dispatcher` | 2026-12-18 |
 | S10.1.4 | macOS CoreCLR interplay tests | Small | Done | `feat/s10-1-4-interplay-tests` | 2026-12-18 |
-| S10.1.5 | Device signal test update | Small | In progress | `feat/s10-1-5-device-signal-test` | 2026-12-18 |
+| S10.1.5 | Device signal test update | Small | Done | `feat/s10-1-5-device-signal-test` | 2026-12-18 |
 | M10.2 | Build and runtime migration | Medium | Planned | | |
 | S10.2.1 | Project and toolchain move | Small | Planned | | |
 | S10.2.2 | Avalonia upgrade | Small | Planned | | |
@@ -134,7 +134,7 @@ The record and its attachments never contain a UDID, ECID, serial number, device
 
 1. confirms that `main` builds on .NET 11 with CoreCLR, and that `dotnet`, `native`, `ios` and `checks` are green on the integration commit;
 2. does S10.0.1 and prepares the template of S10.0.2;
-3. runs `eng/run-signal-interplay.sh` (from M10.1) for 60 minutes on .NET 11 on the integration commit, once in the `native` job with a raised duration (there is no local Mac, D1), and puts the summary in the pull request;
+3. runs `eng/run-signal-interplay.sh` (created in M10.1, first run for 60 minutes in M10.2's verification) again for 60 minutes on .NET 11 on the integration commit, once in the `native` job with a raised duration (there is no local Mac, D1), and puts the summary in the pull request;
 4. writes into the template the integration commit, the builds recelilious installs, and one regression row for each Large stage that is Accepted at that time;
 5. opens the pull request, and gives recelilious the acceptance steps in the Chinese summary (plan section 3.3);
 6. after recelilious has run the steps and filled in the record, continues in a new session: it commits the record, updates the gate table (S10.0.2), and sets L10 to Accepted once recelilious accepts it and the record is merged (plan section 2.4).
@@ -329,7 +329,7 @@ Out:
     - `eng/run-signal-interplay.sh --minutes N [--runtime MAJOR]`, Bash 3.2, which runs the suite for N minutes, prints the summary, and with `--runtime` sets `DOTNET_ROLL_FORWARD=LatestMajor` and makes the suite fail unless `Environment.Version.Major` is that version, so the run shows whether `dotnet test` hands the variable to the test application.
   - **Not covered.** Scenario 3, the probe route of a JIT test pool: the pool request happens once per process and `JitBindingTests` already drives it and asserts the state before it, so the suite cannot run it again without a hook that repeats the verification probe. A later change can add that hook.
   - **Verification.** On the workstation: `dotnet build` of Paneport.Interop and its tests with the packages already restored from the local cache (`dotnet restore --source` the local cache, `--locked-mode`, nothing fetched), and `dotnet format --verify-no-changes` on both; clang 22 with `-Wall -Wextra -Wpedantic -Wconversion -Wsign-conversion`, clang-format 22 and clang-tidy 22 on `signal_interplay.c` and `signal_harness.c` with a stand-in for `signal_context.h` that was not committed. Nothing ran: the tests and the new hooks need macOS and the host test library.
-  - **Not yet verified.** Everything at run time: the `native` job is the first run of the suite and of the three hooks. Unconfirmed assumptions the first run settles: the test host's thread that called `pp_init` has the runtime's exception port (`ThreadBadAccessPort`) and SIGUSR1 has the runtime's handler; a read of a page without protection is SIGSEGV or SIGBUS on macOS (the child test accepts both); `--filter-method` of the xunit.v3 test program selects the child's test; and whether `dotnet test` hands `DOTNET_ROLL_FORWARD` to the test application. The 60-minute run on .NET 11 is for recelilious or a Mac with .NET 11 installed.
+  - **Not yet verified.** Everything at run time: the `native` job is the first run of the suite and of the three hooks. Unconfirmed assumptions the first run settles: the test host's thread that called `pp_init` has the runtime's exception port (`ThreadBadAccessPort`) and SIGUSR1 has the runtime's handler; a read of a page without protection is SIGSEGV or SIGBUS on macOS (the child test accepts both); `--filter-method` of the xunit.v3 test program selects the child's test; and whether `dotnet test` hands `DOTNET_ROLL_FORWARD` to the test application. The 60-minute run on .NET 11 is for recelilious or a Mac with .NET 11 installed. (Superseded on 2026-12-18 by the D1 answer: M10.2's verification runs it, as the entry of 2026-12-18 below says.)
   - **Left.** The merge, after #140 and the acceptance; S10.1.2 and S10.1.5; M10.1 stays In progress.
 - **2026-12-18 (UTC), S10.1.5, branch `feat/s10-1-5-device-signal-test`, stacked on `feat/s10-1-4-interplay-tests` at `6b9f917e`.** In progress; the pull request is stacked on [#142](https://github.com/recelilious/Paneport/pull/142), which is stacked on [#140](https://github.com/recelilious/Paneport/pull/140), and does not merge before both merge and recelilious accepts the proposal of S10.1.2 (C-0005 1.5, C-0012 section 6). No native export is new, so `PP_ABI_VERSION_MINOR` stays at 18 and the Wine bridge version does not change; minor 19 stays unused.
   - **Done.**
@@ -348,9 +348,9 @@ Out:
     - C-0005's crash-record rule keeps `System.Runtime.CrashReportBeforeSignalChaining` at its default of 0.
     - The DXMT temporal scaler exception stays.
   - **Merged afterwards.** [#140](https://github.com/recelilious/Paneport/pull/140) (S10.1.3), [#142](https://github.com/recelilious/Paneport/pull/142) (S10.1.4) and [#144](https://github.com/recelilious/Paneport/pull/144) (S10.1.5), each with its pull request run green (`dotnet` on both runners, `native`, `ios`, `runtime` and `checks`).
-  - **Statuses.** S10.1.2, S10.1.3 and S10.1.4 are Done. S10.1.3 and S10.1.4 have everything their verification asks except what D1 moved: the `native` job ran their CTest and interplay suite, and the other jobs were green. For S10.1.4 the long run is M10.2's by the D1 answer, as item 3 of the verification allows. S10.1.5 and M10.1 stay In progress: the device run of the updated device signal test needs recelilious's device sitting, and it is L10's acceptance.
+  - **Statuses.** S10.1.2, S10.1.3 and S10.1.4 are Done. S10.1.3 and S10.1.4 have everything their verification asks except what D1 moved: the `native` job ran their CTest and interplay suite, and the other jobs were green. For S10.1.4 the long run is M10.2's by the D1 answer, as item 3 of the verification allows. S10.1.5 and M10.1 are Done too. S10.1.5's check is that the device test app builds the way L2 builds it, which the `ios` job did for `tests/device/Paneport.DeviceTest.csproj`, and that `Paneport.Core.Tests` covers the verdict on both runtimes, which the `dotnet` jobs ran; its run on the device is L10's acceptance. M10.1's verification has no device check (item 6), and every item of its Done-when holds.
   - **Changed in this brief.** The text on what S10.1.2 writes into each contract (a "Proposed changes" section with the exact change-log and index notes; the acceptance commit writes the version, the date and the rows), the D1 answer wherever the brief asks it or depends on it, and the gate rows quoted in the acceptance steps, which now follow C-0012 1.2.
-  - **Left.** The device run of S10.1.5; M10.1 is Done after it; M10.2 runs the 60 minutes.
+  - **Left.** The device run of the updated device signal test, in L10's acceptance; M10.2 runs the 60 minutes.
 
 ## M10.2 Build and runtime migration
 

@@ -304,8 +304,9 @@ jobs:
 
       # The template prefix is made with DXMT's modules in place of Wine's, and its check prepares
       # the same modules, so both come after DXMT is restored or built, as in the runtime job:
-      # make-template-prefix.sh stops when Wine, FEX or DXMT is missing. As there, each runs only
-      # when what it needs came from the cache or was built here, so a failed build shows alone.
+      # make-template-prefix.sh stops when Wine, FEX or DXMT is missing. As there, the make runs
+      # only when Wine, FEX and DXMT each came from the cache or were built here, and the check
+      # only when the template came from the cache or was made.
       - name: Make the template prefix, if the cache has none (eng/mac/make-template-prefix.sh)
         id: template
         if: ${{ !cancelled() && steps.tag.outcome == 'success' && steps.toolchain.outcome == 'success' && steps.template-cache.outputs.cache-hit != 'true' && (steps.wine-cache.outputs.cache-hit == 'true' || steps.wine.outcome == 'success') && (steps.fex-cache.outputs.cache-hit == 'true' || steps.fex.outcome == 'success') && (steps.dxmt-cache.outputs.cache-hit == 'true' || steps.dxmt.outcome == 'success') }}

@@ -38,9 +38,11 @@
 //   numbers: the gaps of 92 bytes between generated thunks read as two backslashes and match the UNC
 //   path pattern by chance, and no build step can leave text there. It is left out only when its
 //   command is 16 bytes long and its data lies inside the slice and inside the file range of the
-//   slice's __LINKEDIT segment, clear of the code signature, the symbol table and its strings; of any
-//   other slice every byte is read. The symbol and string tables, the chained fixups, the exports trie
-//   and every other byte of __LINKEDIT are read, since symbol names are text.
+//   slice's __LINKEDIT segment (whose offset and size fit the file), clear of the code signature, the
+//   symbol table and its strings, the dyld info, the tables of the dynamic symbol table and the data
+//   of every other linkedit_data_command; of any other slice every byte is read. The symbol and
+//   string tables, the chained fixups, the exports trie and every other byte of __LINKEDIT are read,
+//   since symbol names are text.
 //   In a managed assembly, the strings leave out the bodies of its methods, its metadata tables and
 //   its GUID heap, which hold instructions, tokens, flags, indexes and GUIDs, because printable runs
 //   among them can match a pattern by chance and no build step can leave text there. The string
@@ -2309,9 +2311,15 @@ internal static class MachO
                 signature.Dwarf |= name.SequenceEqual("__DWARF\0\0\0\0\0\0\0\0\0"u8);
                 if (name.SequenceEqual("__LINKEDIT\0\0\0\0\0\0"u8))
                 {
-                    var from = start + (long)BinaryPrimitives.ReadUInt64LittleEndian(Slice(bytes, offset + 40, 8));
-                    var length = (long)BinaryPrimitives.ReadUInt64LittleEndian(Slice(bytes, offset + 48, 8));
-                    linkEdits.Add((from, from + length));
+                    // Unsigned, so that no value wraps into a range that holds every table: a segment
+                    // whose offset and size do not fit the file claims nothing.
+                    var fileOffset = BinaryPrimitives.ReadUInt64LittleEndian(Slice(bytes, offset + 40, 8));
+                    var fileSize = BinaryPrimitives.ReadUInt64LittleEndian(Slice(bytes, offset + 48, 8));
+                    if (fileOffset <= (ulong)bytes.Length && fileSize <= (ulong)bytes.Length)
+                    {
+                        var from = start + (long)fileOffset;
+                        linkEdits.Add((from, from + (long)fileSize));
+                    }
                 }
             }
             else if (command == FunctionStartsCommand && size == LinkEditDataCommandSize)
@@ -2319,13 +2327,18 @@ internal static class MachO
                 var from = start + BinaryPrimitives.ReadUInt32LittleEndian(Slice(bytes, offset + 8, 4));
                 starts.Add((from, from + BinaryPrimitives.ReadUInt32LittleEndian(Slice(bytes, offset + 12, 4))));
             }
+            else if (command != FunctionStartsCommand)
+            {
+                AddOtherLinkEditRanges(bytes, start, offset, command, size, occupied);
+            }
 
             offset += size;
         }
 
         // A table of function starts is left out of the strings only when the claim holds together: it
         // is not empty, lies inside the slice, which ends at sliceEnd and inside the file, and inside
-        // __LINKEDIT, and is clear of the code signature, the symbol table and its strings, so that the
+        // __LINKEDIT, and is clear of the code signature, the symbol table and its strings, the dyld info,
+        // the dynamic symbol table's tables and the data of the other linkedit commands, so that the
         // names of symbols, which are text, are always read.
         foreach (var (from, to) in starts)
         {
@@ -2342,6 +2355,48 @@ internal static class MachO
         if (signature.CodeDirectoryFlags.Count == codeDirectories)
         {
             signature.UnsignedSlices++;
+        }
+    }
+
+    // Adds the data of a load command that points into __LINKEDIT, other than the code signature, the
+    // symbol table and the table of function starts, to the ranges that a table must be clear of: the
+    // dyld info, the tables of the dynamic symbol table, and every other linkedit_data_command, which
+    // holds the chained fixups, the exports trie, data in code and the like.
+    private static void AddOtherLinkEditRanges(
+        byte[] bytes, long start, long command, uint id, uint size, List<(long Start, long End)> occupied)
+    {
+        // Pairs of the offset in the command of a file offset that is followed by a count, and the
+        // bytes of one entry.
+        (int At, int Entry)[] tables = id switch
+        {
+            0x22 or 0x80000022 => [(8, 1), (16, 1), (24, 1), (32, 1), (40, 1)],
+            0xB => [(32, 8), (40, 56), (48, 8), (56, 4), (64, 8), (72, 8)],
+            _ => [],
+        };
+        if (tables.Length > 0)
+        {
+            if (size < (id == 0xB ? 80u : 48u))
+            {
+                throw new InvalidDataException("a load command is too short");
+            }
+
+            foreach (var (at, entry) in tables)
+            {
+                var from = start + BinaryPrimitives.ReadUInt32LittleEndian(Slice(bytes, command + at, 4));
+                var count = BinaryPrimitives.ReadUInt32LittleEndian(Slice(bytes, command + at + 4, 4));
+                occupied.Add((from, from + (count * (long)entry)));
+            }
+        }
+        else if (id is 0x1E or 0x1F or 0x20 or 0x21 or 0x29 or 0x2B
+            || ((id & 0x80000000) != 0 && size == LinkEditDataCommandSize))
+        {
+            if (size < LinkEditDataCommandSize)
+            {
+                throw new InvalidDataException("a load command is too short");
+            }
+
+            var from = start + BinaryPrimitives.ReadUInt32LittleEndian(Slice(bytes, command + 8, 4));
+            occupied.Add((from, from + BinaryPrimitives.ReadUInt32LittleEndian(Slice(bytes, command + 12, 4))));
         }
     }
 
@@ -3634,6 +3689,12 @@ internal static class SelfTest
                 WithFunctionStarts(gaps, extra: 4, order: FunctionStartsOrder.BeforeSignature))), path);
         Expect("a table that overlaps the string table is read",
             Files(("Paneport.iOS", WithFunctionStarts(gaps, [4, 4, 4, 4], extra: 4))), path);
+        Expect("a table that lies in the data of another linkedit command is read",
+            Files(("Paneport.iOS", WithFunctionStarts(gaps, otherCommand: 0x80000034))), path);
+        Expect("a table that lies in the exports trie is read",
+            Files(("Paneport.iOS", WithFunctionStarts(gaps, otherCommand: 0x80000033))), path);
+        Expect("a __LINKEDIT segment whose offset and size wrap is no claim",
+            Files(("Paneport.iOS", WithFunctionStarts(gaps, wrapSegment: true))), path);
         Expect("a command of another size than 16 is read",
             Files(("Paneport.iOS", WithFunctionStarts(gaps, commandSize: 24))), path);
         Expect("a table that overlaps the string table in a slice of a fat file is read",
@@ -4573,6 +4634,8 @@ internal static class SelfTest
         uint linkEditSkip = 0,
         uint linkEditShort = 0,
         uint commandSize = 16,
+        uint otherCommand = 0,
+        bool wrapSegment = false,
         FunctionStartsOrder order = FunctionStartsOrder.Default)
     {
         const int Header = 32;
@@ -4587,7 +4650,8 @@ internal static class SelfTest
             strings.Add(0);
         }
 
-        var commands = SegmentCommand + SymbolTableCommand + (int)commandSize + SignatureCommand;
+        var commands = SegmentCommand + SymbolTableCommand + (int)commandSize + SignatureCommand
+            + (otherCommand == 0 ? 0 : SignatureCommand);
         var data = Header + commands;
         var (tableAt, stringsAt, signatureAt) = order switch
         {
@@ -4605,13 +4669,21 @@ internal static class SelfTest
         BinaryPrimitives.WriteUInt64LittleEndian(segment.AsSpan(40), (ulong)(data + linkEditSkip));
         var linkEditSize = end - data - linkEditSkip + extra - linkEditShort;
         BinaryPrimitives.WriteUInt64LittleEndian(segment.AsSpan(48), (ulong)linkEditSize);
+        if (wrapSegment)
+        {
+            // Offset and size whose sum wraps to a range around zero when read as signed numbers.
+            BinaryPrimitives.WriteUInt64LittleEndian(segment.AsSpan(40), 0xC000000000000000);
+            BinaryPrimitives.WriteUInt64LittleEndian(segment.AsSpan(48), 0x8000000000000001);
+        }
+
         return Concat(
         [
-            Little(0xFEEDFACF, 0x0100000C, 0, 2, 4, (uint)commands, 0, 0),
+            Little(0xFEEDFACF, 0x0100000C, 0, 2, otherCommand == 0 ? 4u : 5u, (uint)commands, 0, 0),
             segment,
             Little(0x2, SymbolTableCommand, (uint)stringsAt, 0, (uint)stringsAt, (uint)strings.Count),
             Little(0x26, commandSize, (uint)tableAt, (uint)(table.Length + extra)),
             new byte[commandSize - 16],
+            .. otherCommand == 0 ? Array.Empty<byte[]>() : [Little(otherCommand, SignatureCommand, (uint)tableAt, (uint)table.Length)],
             Little(0x1D, SignatureCommand, (uint)signatureAt, (uint)superBlob.Length),
             .. order switch
             {

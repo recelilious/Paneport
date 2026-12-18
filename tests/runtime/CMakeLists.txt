@@ -81,9 +81,9 @@ if(PANEPORT_TESTS)
         valid_case environment_and_runs environment_and_runs_refused environment_of_the_runs
         inherited_environment session_cases session_cases_refused arguments_are_optional
         displays images_and_shader_cache images_and_shader_cache_refused program_folder present_count
-        frame_rate_cap memory_members memory_members_refused audio_member input_member
-        image_regions_member missing_or_repeated_member unknown_member wrong_type_or_range
-        file_names_only malformed error_names_the_line)
+        frame_rate_cap frame_rate_cap_follows_dxmt_config memory_members memory_members_refused
+        audio_member input_member image_regions_member missing_or_repeated_member unknown_member
+        wrong_type_or_range file_names_only malformed error_names_the_line)
     paneport_harness_test(test_expected CASES
         literal_and_pattern_lines carriage_returns pattern_matches_whole_line
         literal_is_not_a_pattern first_difference_named missing_lines extra_lines

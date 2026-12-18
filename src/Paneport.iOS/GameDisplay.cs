@@ -27,6 +27,10 @@ internal sealed class GameDisplay
     // How often the app asks whether the driver has loaded, from the attach until it has.
     private const double DriverCheckSeconds = 0.25;
 
+    // The refresh rate that the monitor of the game reports when the view is in no window and so has no
+    // screen to ask: a plain display's. MonitorRefreshRate logs a line that names it.
+    private const double UnknownScreenHertz = 60;
+
     private readonly Func<RootViewController?> _root;
     private readonly ILog _log;
     private readonly List<NSObject> _observers = [];
@@ -47,13 +51,17 @@ internal sealed class GameDisplay
     // says why its picture stopped.
     public event EventHandler<string>? Failed;
 
-    // The highest refresh rate of the screen that the game view is on, in Hz; 60 before the view has a
-    // window. A frame rate cap of an entry has to divide it.
-    public static double RefreshRateOf(RootViewController? root)
-    {
-        var refreshRate = root?.GameView.Window?.WindowScene?.Screen.MaximumFramesPerSecond ?? 60;
-        return (double)refreshRate;
-    }
+    // The highest refresh rate of the screen that the game view is on, in Hz, as the screen says it
+    // (MaximumFramesPerSecond: 120 on a ProMotion iPhone, 60 on the others), or 0 when the view is in no
+    // window and there is no screen to ask. The game view's loop treats a view in no window as one that
+    // there is nothing to pace for (game-view-and-overlay.md section 4), and the app does not make a rate
+    // up for it either: a frame rate cap of an entry has to divide this rate, and none can be checked
+    // against 0, so the session leaves the cap out and says why. The value is what the screen can do. The
+    // display link asks for 80 to 120 Hz and takes what Low Power Mode, heat and accessibility settings
+    // leave it (section 4), so a rate that the screen reaches only now and then is a device check
+    // (session-flow.md section 9).
+    public static double RefreshRateOf(RootViewController? root) =>
+        root?.GameView.Window?.WindowScene?.Screen is { } screen ? (double)screen.MaximumFramesPerSecond : 0;
 
     // Shows the overlay over the game view and attaches the layer. The render scale of the graphics
     // settings makes the monitor that the game sees smaller than the screen (Size). It throws when that
@@ -166,7 +174,26 @@ internal sealed class GameDisplay
             (double)bounds.Width,
             (double)bounds.Height,
             _graphics.HostScale((double)view.ContentScaleFactor),
-            RefreshRateOf(root));
+            MonitorRefreshRate(root));
+    }
+
+    // The rate that the monitor of the game reports: the screen's, or UnknownScreenHertz when the view is
+    // in no window. The host takes a rate from 1 to 1000, so the monitor needs one, and the next resize
+    // or attach that finds a window gives the real one. The line says what was reported, so that the
+    // value is not taken for the screen's. The cap does not use it (RefreshRateOf).
+    private double MonitorRefreshRate(RootViewController root)
+    {
+        var refreshRate = RefreshRateOf(root);
+        if (GameGraphics.RateIsKnown(refreshRate))
+        {
+            return refreshRate;
+        }
+
+        _log.Write(
+            LogLevel.Warning,
+            nameof(GameDisplay),
+            "The game view is in no window, so the monitor of the game is reported at 60 Hz.");
+        return UnknownScreenHertz;
     }
 
     // A change while the layer is detached needs nothing: the next attach reads the size.

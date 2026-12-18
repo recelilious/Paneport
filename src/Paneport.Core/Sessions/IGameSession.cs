@@ -42,8 +42,9 @@ public interface IGameSession
 public interface IGameScreen
 {
     /// <summary>
-    /// Gets the highest refresh rate of the screen that the game shows on, in Hz. A frame rate cap
-    /// must divide it (<see cref="GameGraphics.CapDivides"/>).
+    /// Gets the highest refresh rate of the screen that the game shows on, in Hz, or 0 when there is no
+    /// screen to ask, as when the game view is in no window. A frame rate cap must divide it
+    /// (<see cref="GameGraphics.CapDivides"/>), and none can be checked against 0.
     /// </summary>
     double RefreshRate { get; }
 

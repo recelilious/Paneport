@@ -279,6 +279,52 @@ public sealed class GameSessionConfigTests
         Assert.Null(config.Graphics.FrameRateCap);
     }
 
+    // The allow list of an entry's environment holds no DXMT_CONFIG, so settings that hold one did not
+    // come from a reader of this build. DXMT reads the variable as entries apart by semicolons and keeps
+    // the last entry of a name, so the cap goes after what is there and wins over an entry of its name.
+    [Theory]
+    [InlineData("d3d11.preferredMaxFrameRate=60", "d3d11.preferredMaxFrameRate=60;d3d11.preferredMaxFrameRate=40")]
+    [InlineData("other.option=1", "other.option=1;d3d11.preferredMaxFrameRate=40")]
+    [InlineData("other.option=1;", "other.option=1;d3d11.preferredMaxFrameRate=40")]
+    [InlineData("a=1; b=2 ;; ", "a=1; b=2;d3d11.preferredMaxFrameRate=40")]
+    [InlineData("", "d3d11.preferredMaxFrameRate=40")]
+    [InlineData(" ; ", "d3d11.preferredMaxFrameRate=40")]
+    public void TheCapIsAddedToADxmtConfigurationThatTheSettingsAlreadyHold(string held, string expected)
+    {
+        var settings = Settings() with
+        {
+            Environment = new Dictionary<string, string> { ["DXMT_CONFIG"] = held },
+            FrameRateCap = 40,
+        };
+
+        var (config, problem) = Create(settings, "en-US", refreshRate: 120);
+
+        Assert.Null(problem);
+        var variable = Assert.Single(config!.Environment, pair => pair.Key == "DXMT_CONFIG");
+        Assert.Equal(expected, variable.Value);
+        Assert.Equal(40, config.Graphics.FrameRateCap);
+    }
+
+    // A cap that is left out, or that the entry does not have, changes nothing in what the settings hold.
+    [Theory]
+    [InlineData(null, 120.0)]
+    [InlineData(50, 120.0)]
+    [InlineData(30, 0.0)]
+    public void ADxmtConfigurationOfTheSettingsStaysAsItIsWhenNoCapIsPassed(int? cap, double refreshRate)
+    {
+        var settings = Settings() with
+        {
+            Environment = new Dictionary<string, string> { ["DXMT_CONFIG"] = "other.option=1;" },
+            FrameRateCap = cap,
+        };
+
+        var (config, problem) = Create(settings, "en-US", refreshRate);
+
+        Assert.Null(problem);
+        Assert.Contains(new KeyValuePair<string, string>("DXMT_CONFIG", "other.option=1;"), config!.Environment);
+        Assert.Null(config.Graphics.FrameRateCap);
+    }
+
     [Fact]
     public void TheRenderScaleAndMetalFxOfTheEntryReachTheGraphics()
     {
@@ -314,6 +360,19 @@ public sealed class GameSessionConfigTests
     [InlineData(double.NaN, 1, false)]
     public void ACapDividesARefreshRateOnlyWhenTheRateIsAWholeMultiple(double refreshRate, int cap, bool divides) =>
         Assert.Equal(divides, GameGraphics.CapDivides(cap, refreshRate));
+
+    // A screen that cannot be asked, as when the game view is in no window, gives 0, and that is not a rate.
+    [Theory]
+    [InlineData(120.0, true)]
+    [InlineData(60.0, true)]
+    [InlineData(1.0, true)]
+    [InlineData(0.5, false)]
+    [InlineData(0.0, false)]
+    [InlineData(-60.0, false)]
+    [InlineData(double.NaN, false)]
+    [InlineData(double.PositiveInfinity, false)]
+    public void ARefreshRateIsKnownOnlyWhenItIsAtLeastOneHertz(double refreshRate, bool known) =>
+        Assert.Equal(known, GameGraphics.RateIsKnown(refreshRate));
 
     private static (GameSessionConfig? Config, string? Problem) Create(
         EffectiveTitleSettings settings, string locale, double refreshRate = 0) =>

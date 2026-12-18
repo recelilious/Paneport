@@ -192,6 +192,28 @@ public sealed class GameSessionControllerTests : IDisposable
         Assert.Contains("does not divide", warning.Message, StringComparison.Ordinal);
     }
 
+    // The screen gives no rate when the game view is in no window (IGameScreen.RefreshRate), so the cap
+    // cannot be checked and is left out. The line says that the rate was not known, and does not blame
+    // the cap for a rate that nobody read.
+    [Fact]
+    public async Task AFrameRateCapIsLeftOutWithOneWarningWhenTheScreenHasNoRefreshRate()
+    {
+        var id = await PlayableAsync();
+        _session.RefreshRate = 0;
+        await _workspace.Device.UpdateAsync(
+            id, entry => entry! with { Graphics = new GraphicsSettings { FrameRateCap = 30 } }, Token);
+
+        await _controller.LaunchAsync(id, Token);
+
+        Assert.Equal(GameLaunchPhase.Running, _controller.Phase);
+        Assert.DoesNotContain(_session.Config!.Environment, pair => pair.Key == "DXMT_CONFIG");
+        Assert.Null(_session.Config.Graphics.FrameRateCap);
+        Assert.Null(_session.ShownWith!.FrameRateCap);
+        var warning = Assert.Single(CapWarnings());
+        Assert.Contains("not known", warning.Message, StringComparison.Ordinal);
+        Assert.DoesNotContain("does not divide", warning.Message, StringComparison.Ordinal);
+    }
+
     [Fact]
     public async Task ATitleWithNoCapGetsNoCapWarning()
     {

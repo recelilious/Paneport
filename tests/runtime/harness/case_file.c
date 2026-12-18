@@ -7,12 +7,21 @@
 
 #include <ctype.h>
 #include <errno.h>
+#include <limits.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 
 #define PP_CASE_NAME_MAX 64U
 #define PP_CASE_VARIABLE_MAX 64U
+
+// The name of DXMT's option for the least time between two presents, which the cases of the frame
+// rate cap set through DXMT_CONFIG (d3d11_swapchain.cpp and config.cpp of the DXMT fork).
+#define PP_CASE_DXMT_CAP_KEY "d3d11.preferredMaxFrameRate"
+
+// How many digits of a cap's value the reader takes: a cap is from 1 to 240, so a longer number
+// is no cap, and a count of digits keeps the sum from overflowing.
+#define PP_CASE_CAP_DIGITS_MAX 9U
 
 // The state of one parse: where it is, on which line, and the first error.
 typedef struct reader_t {
@@ -196,16 +205,22 @@ static bool is_variable_name(const char *name) {
     return true;
 }
 
-// Whether one of the case's variables, kept as "NAME=value", has this name.
-static bool has_variable(const pp_case_t *result, const char *name) {
+// The value of the case's variable of this name, which the case keeps as "NAME=value", or NULL
+// when the case does not set it.
+static const char *variable_value(const pp_case_t *result, const char *name) {
     size_t length = strlen(name);
     for (size_t index = 0; index < result->variable_count; index++) {
         if (strncmp(result->variables[index], name, length) == 0 &&
             result->variables[index][length] == '=') {
-            return true;
+            return &result->variables[index][length + 1U];
         }
     }
-    return false;
+    return NULL;
+}
+
+// Whether one of the case's variables has this name.
+static bool has_variable(const pp_case_t *result, const char *name) {
+    return variable_value(result, name) != NULL;
 }
 
 // Reads one member of "environment" into the case as "NAME=value".
@@ -834,6 +849,80 @@ static bool check_input(reader_t *reader, const pp_case_t *result, const seen_t 
     return true;
 }
 
+// Moves past the white space at the start of a run of text, which ends at end.
+static const char *skip_white(const char *text, const char *end) {
+    while (text < end && isspace((unsigned char)*text) != 0) {
+        text++;
+    }
+    return text;
+}
+
+// Reads one entry of a DXMT_CONFIG value, length bytes long, the way DXMT does: a key, then =,
+// then a value that ends at the first white space. When the entry sets the cap, it stores the
+// whole number that the entry gives in *cap, or UINT_MAX when the value is no whole number, and
+// returns true.
+static bool read_cap_entry(const char *entry, size_t length, unsigned *cap) {
+    const size_t key_length = strlen(PP_CASE_DXMT_CAP_KEY);
+    const char *end = entry + length;
+    entry = skip_white(entry, end);
+    if ((size_t)(end - entry) < key_length ||
+        strncmp(entry, PP_CASE_DXMT_CAP_KEY, key_length) != 0) {
+        return false;
+    }
+    entry = skip_white(entry + key_length, end);
+    if (entry == end || *entry != '=') {
+        return false;
+    }
+    entry = skip_white(entry + 1, end);
+    unsigned value = 0U;
+    size_t digits = 0U;
+    while (entry < end && digits < PP_CASE_CAP_DIGITS_MAX && isdigit((unsigned char)*entry) != 0) {
+        value = (value * 10U) + (unsigned)(*entry - '0');
+        digits++;
+        entry++;
+    }
+    *cap = UINT_MAX;
+    if (digits > 0U && (entry == end || isspace((unsigned char)*entry) != 0)) {
+        *cap = value;
+    }
+    return true;
+}
+
+// The cap that a DXMT_CONFIG value sets, read as DXMT reads the variable (src/util/config/
+// config.cpp of the fork): entries apart by semicolons, and the last entry of a name winning.
+// Returns 0 when no entry sets the cap, and UINT_MAX when the last one is no whole number.
+static unsigned dxmt_config_cap(const char *config) {
+    unsigned cap = 0U;
+    const char *entry = config;
+    for (;;) {
+        const char *semicolon = strchr(entry, ';');
+        const size_t length = semicolon == NULL ? strlen(entry) : (size_t)(semicolon - entry);
+        unsigned entry_cap = 0U;
+        if (read_cap_entry(entry, length, &entry_cap)) {
+            cap = entry_cap;
+        }
+        if (semicolon == NULL) {
+            return cap;
+        }
+        entry = semicolon + 1;
+    }
+}
+
+// Holds "frame_rate_cap" to the cap that the case's DXMT_CONFIG passes to DXMT, in both
+// directions: the report of the cap's interval is for the cap that DXMT gets, so neither may
+// change without the other, and a cap in the environment is never left unreported.
+static void check_frame_rate_cap(reader_t *reader, const pp_case_t *result, const seen_t *seen) {
+    const char *config = variable_value(result, "DXMT_CONFIG");
+    const unsigned configured = config == NULL ? 0U : dxmt_config_cap(config);
+    if (seen->frame_rate_cap && configured != result->frame_rate_cap) {
+        fail_at(reader, "\"frame_rate_cap\" must be the whole number that the DXMT_CONFIG of "
+                        "\"environment\" gives d3d11.preferredMaxFrameRate");
+    } else if (!seen->frame_rate_cap && configured != 0U) {
+        fail_at(reader, "a DXMT_CONFIG that sets d3d11.preferredMaxFrameRate needs "
+                        "\"frame_rate_cap\" with the same number");
+    }
+}
+
 static void check_complete(reader_t *reader, const pp_case_t *result, const seen_t *seen) {
     if (seen->session) {
         if (seen->program || seen->arguments || seen->exit_code || seen->expected ||
@@ -864,6 +953,10 @@ static void check_complete(reader_t *reader, const pp_case_t *result, const seen
     }
     if (seen->frame_rate_cap && !seen->display) {
         fail_at(reader, "\"frame_rate_cap\" needs \"display\"");
+        return;
+    }
+    check_frame_rate_cap(reader, result, seen);
+    if (reader->failed) {
         return;
     }
     if (seen->image && seen->resize) {

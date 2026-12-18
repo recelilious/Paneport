@@ -259,6 +259,10 @@ public sealed partial class GameSessionController : ObservableObject
         TitleId id, CancellationToken cancellationToken)
     {
         var locale = (await _settings.LoadAsync(cancellationToken)).Locale;
+
+        // Read once, so that the check of the cap and the warning that says why a cap was left out
+        // look at the same rate.
+        var refreshRate = _screen.RefreshRate;
         CompatTitle title;
         GameSessionConfig? config;
         string? problem;
@@ -275,7 +279,7 @@ public sealed partial class GameSessionController : ObservableObject
             }
 
             (config, problem) = DirectLaunchRequest.Create(
-                prepared.Decision, title, prepared.Install, locale, _shaderCacheRoot, _screen.RefreshRate);
+                prepared.Decision, title, prepared.Install, locale, _shaderCacheRoot, refreshRate);
         }
         else
         {
@@ -299,7 +303,7 @@ public sealed partial class GameSessionController : ObservableObject
             }
 
             (config, problem) = GameSessionConfig.Create(
-                title.Effective, _importer.InstallFolderOf(id), locale, _shaderCacheRoot, _screen.RefreshRate);
+                title.Effective, _importer.InstallFolderOf(id), locale, _shaderCacheRoot, refreshRate);
         }
 
         if (config is null)
@@ -308,14 +312,17 @@ public sealed partial class GameSessionController : ObservableObject
             return null;
         }
 
-        // The session leaves out a cap that does not divide the screen's refresh rate (compat-db.md
-        // section 8), and the launch goes on without it.
+        // The session leaves out a cap that does not divide the screen's refresh rate, and one that cannot
+        // be checked because the screen has none to give (compat-db.md section 8), and the launch goes on
+        // without it. The line says which of the two it was.
         if (title.Effective.FrameRateCap is not null && config.Graphics.FrameRateCap is null)
         {
             _log.Write(
                 LogLevel.Warning,
                 LogSource,
-                "The title's frame rate cap does not divide the screen's refresh rate, so it is not applied.");
+                GameGraphics.RateIsKnown(refreshRate)
+                    ? "The title's frame rate cap does not divide the screen's refresh rate, so it is not applied."
+                    : "The screen's refresh rate is not known, so the title's frame rate cap is not applied.");
         }
 
         // A name that this build does not ship shows the standard layout (docs/design/input.md section

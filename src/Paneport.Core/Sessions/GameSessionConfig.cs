@@ -19,7 +19,8 @@ namespace Paneport.Core.Sessions;
 /// <param name="Environment">
 /// The session's environment, in the order of the names: the entry's variables, the translator's
 /// options as the variables that FEX reads (<see cref="TranslatorOptions"/>), the frame rate cap as
-/// DXMT's configuration, and the variables that the session sets itself.
+/// DXMT's configuration (added after the entry's own <c>DXMT_CONFIG</c>, if settings hold one), and the
+/// variables that the session sets itself.
 /// </param>
 /// <param name="ShaderCacheFolder">The title's shader cache folder.</param>
 /// <param name="ProgramFolder">The install folder, which the process sees as <c>D:</c>.</param>
@@ -60,6 +61,9 @@ public sealed record GameSessionConfig(
 
     /// <summary>The variable that DXMT reads its options from, as lines of its configuration file apart by semicolons.</summary>
     private const string DxmtConfig = "DXMT_CONFIG";
+
+    /// <summary>The name of DXMT's option that holds the frame rate cap, in frames per second.</summary>
+    private const string DxmtCapOption = "d3d11.preferredMaxFrameRate";
 
     /// <summary>
     /// Gets the build of the title's files, which a session record names: the SHA-256 of a local
@@ -145,7 +149,8 @@ public sealed record GameSessionConfig(
         {
             if (GameGraphics.CapDivides(cap, refreshRate))
             {
-                environment[DxmtConfig] = "d3d11.preferredMaxFrameRate=" + cap.ToString(CultureInfo.InvariantCulture);
+                environment.TryGetValue(DxmtConfig, out var configured);
+                environment[DxmtConfig] = WithCap(configured, cap);
             }
             else
             {
@@ -177,6 +182,18 @@ public sealed record GameSessionConfig(
             settings.BlockedExecutables,
             graphics,
             settings.TouchLayout), null);
+    }
+
+    // The value of DXMT_CONFIG with the cap in it. DXMT reads the variable as entries apart by semicolons
+    // and keeps the last entry of a name (src/util/config/config.cpp of the fork), so the cap goes after
+    // whatever the settings already hold, and wins over an entry of its name there. The allow list of an
+    // entry's environment holds no DXMT_CONFIG (CompatLists), so settings that hold one did not come from
+    // a reader of this build.
+    private static string WithCap(string? configured, int cap)
+    {
+        var option = DxmtCapOption + "=" + cap.ToString(CultureInfo.InvariantCulture);
+        var kept = configured?.TrimEnd(';', ' ', '\t', '\r', '\n');
+        return string.IsNullOrEmpty(kept) ? option : kept + ";" + option;
     }
 
     // Whether a working directory of an entry is the folder of the program, both relative to the
@@ -229,6 +246,14 @@ public sealed record GameGraphics(double RenderScale, MetalFxMode MetalFx, int? 
     public static GameGraphics Default { get; } = new(1, MetalFxMode.Off, null);
 
     /// <summary>
+    /// Gets whether a refresh rate is known: a screen's, which is at least 1 Hz. A screen that cannot be
+    /// asked, as when the game view is in no window, gives 0 (<see cref="IGameScreen.RefreshRate"/>).
+    /// </summary>
+    /// <param name="refreshRate">The refresh rate in Hz, or 0 when it is not known.</param>
+    /// <returns>True when it is a number of at least 1.</returns>
+    public static bool RateIsKnown(double refreshRate) => double.IsFinite(refreshRate) && refreshRate >= 1;
+
+    /// <summary>
     /// Gets whether a frame rate cap divides a refresh rate, so that a capped game shows each frame for
     /// the same number of refreshes. The refresh rate counts in whole hertz.
     /// </summary>
@@ -236,7 +261,7 @@ public sealed record GameGraphics(double RenderScale, MetalFxMode MetalFx, int? 
     /// <param name="refreshRate">The refresh rate of the screen in Hz, or 0 when it is not known.</param>
     /// <returns>True when the cap is at least 1 and divides the refresh rate.</returns>
     public static bool CapDivides(int cap, double refreshRate) =>
-        cap >= 1 && double.IsFinite(refreshRate) && refreshRate >= cap && (long)Math.Round(refreshRate) % cap == 0;
+        cap >= 1 && RateIsKnown(refreshRate) && refreshRate >= cap && (long)Math.Round(refreshRate) % cap == 0;
 
     /// <summary>
     /// Makes the scale of the display's size, in pixels per point: the screen's scale times the render

@@ -108,10 +108,18 @@
 // time between two presents, so a layer that honors it shows a mean interval of at least the
 // cap's interval. The runner's layer does not: in the first run, with DXMT reading the cap from
 // DXMT_CONFIG, the presents came every 13.64 ms in single mode and every 12.32 ms in pool mode,
-// against the cap's 33.33 ms. The report says the mean interval next to the cap's, and the case
-// does not fail on them; the cap's effect on the pace of a game is a device check.
+// against the cap's 33.33 ms. The report says the mean interval next to the cap's, and calls it
+// faster than the cap asks below the percentage here of the cap's interval; it does not fail the
+// case for that, because the cap's effect on the pace of a game is a device check.
+//
+// The other side does fail the case: a mean interval of more than this many times the cap's
+// means that something slowed the program below the cap, which a layer that ignores the cap
+// cannot do. The program of the case draws far faster than its cap on the runner, so a mean that
+// slow is a fault of the pacing and not of the runner's speed.
 #define PP_CHILD_CAP_SKIP 10U
 #define PP_CHILD_CAP_MIN_PRESENTS 40U
+#define PP_CHILD_CAP_FASTER_PERCENT 75.0
+#define PP_CHILD_CAP_SLOW_FACTOR 2.0
 
 // How long a display case waits for an image to arrive, in seconds, and how long it sleeps between
 // two readings, in nanoseconds: 20 ms.
@@ -1578,8 +1586,10 @@ static bool present_time(run_t *run, uint64_t sequence, uint64_t *time_ns) {
 // A case with frame_rate_cap: says, in the run's error output, how fast the presents counted since
 // before the launch came, next to the interval that the cap asks for. It takes the mean after the
 // first few presents, and not each interval, because the queue of drawables lets a few presents
-// through together. The case fails only when the host does not hold the presents or their times,
-// which is a fault of the harness, and not when the presents come faster than the cap.
+// through together. The case fails when the host does not hold the presents or their times, which
+// is a fault of the harness, and when the mean interval is more than PP_CHILD_CAP_SLOW_FACTOR
+// times the cap's, which is a fault of the pacing. It does not fail when the presents come faster
+// than the cap, which a layer that ignores the cap does.
 static void report_frame_rate_cap(run_t *run, uint64_t before) {
     const unsigned cap = run->test->frame_rate_cap;
     if (cap == 0U) {
@@ -1604,12 +1614,20 @@ static void report_frame_rate_cap(run_t *run, uint64_t before) {
     const double intervals = (double)(last_sequence - first_sequence);
     const double mean_ms = (double)(end_ns - start_ns) / intervals / 1.0e6;
     const double cap_ms = 1000.0 / (double)cap;
+    const char *verdict = "";
+    if (mean_ms < cap_ms * (PP_CHILD_CAP_FASTER_PERCENT / 100.0)) {
+        verdict = ", faster than the cap asks";
+    }
     char summary[PP_RESULT_TEXT_SIZE];
     (void)snprintf(summary, sizeof summary,
                    "cap of %u frames per second: %llu presents, the mean interval of the last %.0f "
-                   "is %.2f ms, the cap's is %.2f ms",
-                   cap, (unsigned long long)counted, intervals, mean_ms, cap_ms);
+                   "is %.2f ms, the cap's is %.2f ms%s",
+                   cap, (unsigned long long)counted, intervals, mean_ms, cap_ms, verdict);
     write_line(STDERR_FILENO, "paneport harness: ", summary);
+    if (mean_ms > cap_ms * PP_CHILD_CAP_SLOW_FACTOR) {
+        fail(run, "the presents came every %.2f ms, more than %.0f times the cap's %.2f ms",
+             mean_ms, PP_CHILD_CAP_SLOW_FACTOR, cap_ms);
+    }
 }
 
 // The capture file that the audio driver's capture back end writes for a case with audio, which

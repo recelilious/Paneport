@@ -33,6 +33,14 @@
 //   directory whose hash size, slot counts and offsets agree with its layout; of any other, every
 //   byte is read. The hashes are not recomputed. Everything else in a signature is read, and a hit
 //   there also names the blob that it is in.
+//   In a 64-bit little-endian Mach-O slice, thin or in a fat file, the strings also leave out the table
+//   of function starts (LC_FUNCTION_STARTS), which holds the gaps between function starts as ULEB128
+//   numbers: the gaps of 92 bytes between generated thunks read as two backslashes and match the UNC
+//   path pattern by chance, and no build step can leave text there. It is left out only when its
+//   command is 16 bytes long and its data lies inside the slice and inside the file range of the
+//   slice's __LINKEDIT segment, clear of the code signature, the symbol table and its strings; of any
+//   other slice every byte is read. The symbol and string tables, the chained fixups, the exports trie
+//   and every other byte of __LINKEDIT are read, since symbol names are text.
 //   In a managed assembly, the strings leave out the bodies of its methods, its metadata tables and
 //   its GUID heap, which hold instructions, tokens, flags, indexes and GUIDs, because printable runs
 //   among them can match a pattern by chance and no build step can leave text there. The string
@@ -832,11 +840,13 @@ internal sealed class MachOFile(SignatureMap map)
 
 // Where the parts of a file's code signatures lie, for the strings that the content rules read: the
 // byte range of each signature, the named parts that hold text, the other blobs, and the bytes that
-// hold hash values, which the strings leave out. Only bytes inside a signature are ever left out, and
-// never those of a part that holds text. Which bytes hold hash values is the file's own claim, taken
-// only from a blob and a code directory that hold together (MachO.ReadSuperBlob and
+// hold hash values, which the strings leave out. Of the bytes inside a signature, only hash values
+// are left out, and never those of a part that holds text. Which bytes hold hash values is the file's
+// own claim, taken only from a blob and a code directory that hold together (MachO.ReadSuperBlob and
 // LocateCodeDirectory) and only within that blob's length. The hashes are not recomputed, so the
-// slots of such a directory are taken at its word.
+// slots of such a directory are taken at its word. Outside every signature, the tables of function
+// starts that a slice's own claim places, which MachO.ReadThin takes only when it holds together, are
+// left out too.
 internal sealed class SignatureMap
 {
     public const string Identifier = "in a code directory's identifier";
@@ -855,6 +865,7 @@ internal sealed class SignatureMap
     private readonly List<(long Start, long End, string Name)> _texts = [];
     private readonly List<(long Start, long End, string Name)> _blobs = [];
     private readonly List<(long Start, long End)> _hashes = [];
+    private readonly List<(long Start, long End)> _tables = [];
 
     public void AddSignature(long start, long end) => Add(_signatures, (start, end));
 
@@ -863,6 +874,9 @@ internal sealed class SignatureMap
     public void AddBlob(long start, long end, string name) => Add(_blobs, (start, end, name));
 
     public void AddHashes(long start, long end) => Add(_hashes, (start, end));
+
+    // A table of function starts, which lies outside every signature.
+    public void AddTable(long start, long end) => Add(_tables, (start, end));
 
     // The pieces of a file of the given length whose strings are read, in order, each with whether it
     // lies in a code signature and the name of the part that it is, or null outside every part.
@@ -873,6 +887,7 @@ internal sealed class SignatureMap
         [
             .. _signatures
                 .Concat(_hashes)
+                .Concat(_tables)
                 .Concat(_texts.Select(part => (part.Start, part.End)))
                 .Concat(_blobs.Select(part => (part.Start, part.End)))
                 .SelectMany(range => new[] { range.Start, range.End })
@@ -912,6 +927,11 @@ internal sealed class SignatureMap
     private (bool Signed, bool Read, string? Part) At(long offset)
     {
         bool holds(long start, long end) => offset >= start && offset < end;
+        if (_tables.Any(range => holds(range.Start, range.End)))
+        {
+            return (false, false, null);
+        }
+
         if (!_signatures.Any(range => holds(range.Start, range.End)))
         {
             return (false, true, null);
@@ -929,7 +949,7 @@ internal sealed class SignatureMap
 
     private void Add<T>(List<T> list, T item)
     {
-        if (_signatures.Count + _texts.Count + _blobs.Count + _hashes.Count >= MaxParts)
+        if (_signatures.Count + _texts.Count + _blobs.Count + _hashes.Count + _tables.Count >= MaxParts)
         {
             throw new InvalidDataException("the code signatures have more parts than this reader reads");
         }
@@ -2128,6 +2148,10 @@ internal sealed class Signature(long fileLength)
 // LC_SEGMENT_64 names its segment in the 16 bytes after its size. A 32-bit or big-endian Mach-O
 // file and a fat file with 64-bit offsets are not parsed, and so are unreadable, as are more slices
 // or blobs than a real file holds and a symbol table, or the name of a marker, outside the file.
+// LC_FUNCTION_STARTS (0x26) is a 16-byte linkedit_data_command, the offset and the size of a table
+// of ULEB128 gaps between function starts; the strings leave it out when it lies inside its slice and
+// its __LINKEDIT segment (fileoff and filesize, at bytes 40 and 48 of the segment command), clear of the
+// code signature, the symbol table and its strings (ReadThin).
 // Mach-O headers are little-endian on arm64; fat headers and signature blobs are big-endian.
 // Offsets are long, so that no sum of the file's numbers overflows.
 internal static class MachO
@@ -2147,6 +2171,8 @@ internal static class MachO
     private const uint MaxSlices = 16;
     private const uint MaxBlobs = 64;
     private const uint CodeSignatureCommand = 0x1D;
+    private const uint FunctionStartsCommand = 0x26;
+    private const uint LinkEditDataCommandSize = 16;
     private const uint SymbolTableCommand = 0x2;
     private const uint Segment64Command = 0x19;
     private const uint SymbolTableCommandSize = 24;
@@ -2203,7 +2229,7 @@ internal static class MachO
 
         if (magic != FatMagic)
         {
-            ReadThin(bytes, 0, signature);
+            ReadThin(bytes, 0, bytes.Length, signature);
             return;
         }
 
@@ -2215,11 +2241,14 @@ internal static class MachO
 
         for (var index = 0; index < count; index++)
         {
-            ReadThin(bytes, BinaryPrimitives.ReadUInt32BigEndian(Slice(bytes, 8 + (index * 20) + 8, 4)), signature);
+            var slice = BinaryPrimitives.ReadUInt32BigEndian(Slice(bytes, 8 + (index * 20) + 8, 4));
+            var size = BinaryPrimitives.ReadUInt32BigEndian(Slice(bytes, 8 + (index * 20) + 12, 4));
+            ReadThin(bytes, slice, slice + (long)size, signature);
         }
     }
 
-    private static void ReadThin(byte[] bytes, long start, Signature signature)
+    // One slice, which lies from start up to sliceEnd, a limit that may lie beyond the file.
+    private static void ReadThin(byte[] bytes, long start, long sliceEnd, Signature signature)
     {
         if (BinaryPrimitives.ReadUInt32LittleEndian(Slice(bytes, start, 4)) != Magic64)
         {
@@ -2231,6 +2260,12 @@ internal static class MachO
         var codeDirectories = signature.CodeDirectoryFlags.Count;
         var commands = BinaryPrimitives.ReadUInt32LittleEndian(Slice(bytes, start + 16, 4));
         var offset = start + 32;
+
+        // What the claim about the table of function starts is checked against, each as a range of
+        // file offsets: the table, __LINKEDIT, the code signature, the symbol table and its strings.
+        var starts = new List<(long Start, long End)>();
+        var linkEdits = new List<(long Start, long End)>();
+        var occupied = new List<(long Start, long End)>();
         for (var index = 0L; index < commands; index++)
         {
             var command = BinaryPrimitives.ReadUInt32LittleEndian(Slice(bytes, offset, 4));
@@ -2247,6 +2282,7 @@ internal static class MachO
                 var superBlob = start + BinaryPrimitives.ReadUInt32LittleEndian(Slice(bytes, offset + 8, 4));
                 var end = superBlob + BinaryPrimitives.ReadUInt32LittleEndian(Slice(bytes, offset + 12, 4));
                 signature.Map.AddSignature(superBlob, Math.Min(end, bytes.Length));
+                occupied.Add((superBlob, end));
                 if (signature.SuperBlobs.Add(superBlob))
                 {
                     ReadSuperBlob(bytes, superBlob, Math.Min(end, bytes.Length), signature);
@@ -2257,6 +2293,10 @@ internal static class MachO
                 var symbols = start + BinaryPrimitives.ReadUInt32LittleEndian(Slice(bytes, offset + 8, 4));
                 var count = BinaryPrimitives.ReadUInt32LittleEndian(Slice(bytes, offset + 12, 4));
                 var table = Slice(bytes, symbols, count * (long)SymbolSize);
+                var strings = start + BinaryPrimitives.ReadUInt32LittleEndian(Slice(bytes, offset + 16, 4));
+                occupied.Add((symbols, symbols + (count * (long)SymbolSize)));
+                var stringsSize = BinaryPrimitives.ReadUInt32LittleEndian(Slice(bytes, offset + 20, 4));
+                occupied.Add((strings, strings + stringsSize));
                 for (var entry = 0; entry < table.Length && !signature.Stabs; entry += SymbolSize)
                 {
                     signature.Stabs = (table[entry + SymbolTypeField] & StabMask) != 0
@@ -2265,10 +2305,38 @@ internal static class MachO
             }
             else if (command == Segment64Command)
             {
-                signature.Dwarf |= Slice(bytes, offset + 8, 16).SequenceEqual("__DWARF\0\0\0\0\0\0\0\0\0"u8);
+                var name = Slice(bytes, offset + 8, 16);
+                signature.Dwarf |= name.SequenceEqual("__DWARF\0\0\0\0\0\0\0\0\0"u8);
+                if (name.SequenceEqual("__LINKEDIT\0\0\0\0\0\0"u8))
+                {
+                    var from = start + (long)BinaryPrimitives.ReadUInt64LittleEndian(Slice(bytes, offset + 40, 8));
+                    var length = (long)BinaryPrimitives.ReadUInt64LittleEndian(Slice(bytes, offset + 48, 8));
+                    linkEdits.Add((from, from + length));
+                }
+            }
+            else if (command == FunctionStartsCommand && size == LinkEditDataCommandSize)
+            {
+                var from = start + BinaryPrimitives.ReadUInt32LittleEndian(Slice(bytes, offset + 8, 4));
+                starts.Add((from, from + BinaryPrimitives.ReadUInt32LittleEndian(Slice(bytes, offset + 12, 4))));
             }
 
             offset += size;
+        }
+
+        // A table of function starts is left out of the strings only when the claim holds together: it
+        // is not empty, lies inside the slice, which ends at sliceEnd and inside the file, and inside
+        // __LINKEDIT, and is clear of the code signature, the symbol table and its strings, so that the
+        // names of symbols, which are text, are always read.
+        foreach (var (from, to) in starts)
+        {
+            if (to > from
+                && from >= start
+                && to <= Math.Min(sliceEnd, bytes.Length)
+                && linkEdits.Exists(own => from >= own.Start && to <= own.End)
+                && !occupied.Exists(other => from < other.End && to > other.Start))
+            {
+                signature.Map.AddTable(from, to);
+            }
         }
 
         if (signature.CodeDirectoryFlags.Count == codeDirectories)
@@ -3540,6 +3608,44 @@ internal static class SelfTest
         Expect("strings of the marker outside the file are unreadable",
             Files(("Paneport.iOS", WithTable([s_stripMarker], strings: 0x7FFFFFF0))),
             [new Finding(executable, Rules.UnreadableSignature)]);
+
+        // The table of function starts holds gaps as ULEB128 numbers, and two gaps of 92 read as two
+        // backslashes: with the next bytes they match the UNC path rule, as nine thunks of opengl32 did.
+        // The table is left out only when the file's claim holds together; otherwise it is read.
+        byte[] gaps = [.. "\\\\X\\llHXX"u8];
+        Finding[] path = [new Finding(executable, "local-path")];
+        Expect("a table of function starts with gaps that read as a UNC path passes",
+            Files(("Paneport.iOS", WithFunctionStarts(gaps))), []);
+        Expect("the same table in a framework passes", Files((Host, WithFunctionStarts(gaps))), []);
+        Expect("the same table in the second slice of a fat file passes",
+            Files(("Paneport.iOS", Fat(MachO(Entitlements(string.Empty)), WithFunctionStarts(gaps)))), []);
+        Expect("the same table in the first slice of a fat file passes",
+            Files(("Paneport.iOS", Fat(WithFunctionStarts(gaps), MachO(Entitlements(string.Empty))))), []);
+        Expect("the same text in the string table fails",
+            Files(("Paneport.iOS", WithFunctionStarts([4, 4, 4, 4], gaps))), path);
+        Expect("a table that runs past the end of its slice is read",
+            Files(("Paneport.iOS", WithFunctionStarts(gaps, extra: 4, order: FunctionStartsOrder.Last))), path);
+        Expect("a table that starts before __LINKEDIT is read",
+            Files(("Paneport.iOS", WithFunctionStarts(gaps, linkEditSkip: 4))), path);
+        Expect("a table that runs past the end of __LINKEDIT is read",
+            Files(("Paneport.iOS", WithFunctionStarts(gaps, linkEditShort: 4, order: FunctionStartsOrder.Last))), path);
+        Expect("a table that overlaps the code signature is read",
+            Files(("Paneport.iOS",
+                WithFunctionStarts(gaps, extra: 4, order: FunctionStartsOrder.BeforeSignature))), path);
+        Expect("a table that overlaps the string table is read",
+            Files(("Paneport.iOS", WithFunctionStarts(gaps, [4, 4, 4, 4], extra: 4))), path);
+        Expect("a command of another size than 16 is read",
+            Files(("Paneport.iOS", WithFunctionStarts(gaps, commandSize: 24))), path);
+        Expect("a table that overlaps the string table in a slice of a fat file is read",
+            Files(("Paneport.iOS",
+                Fat(MachO(Entitlements(string.Empty)), WithFunctionStarts(gaps, [4, 4, 4, 4], extra: 4)))),
+            path);
+        Expect("a table that runs past its slice in a fat file is read, although the file goes on",
+            Files(("Paneport.iOS",
+                Fat(
+                    WithFunctionStarts(gaps, extra: 4, order: FunctionStartsOrder.Last),
+                    MachO(Entitlements(string.Empty))))),
+            path);
     }
 
     // The exclusions of C-0009 section 4, by name.
@@ -3797,6 +3903,7 @@ internal static class SelfTest
             "a real dSYM file fails",
             "a real program that Apple's strip leaves with its marker passes",
             "the hash slots of a real linker signature and of a real codesign one are left out",
+            "the table of function starts of a real dylib, which holds many small functions, is left out",
         ];
         if (!OperatingSystem.IsMacOS())
         {
@@ -3817,10 +3924,15 @@ internal static class SelfTest
             // A call through a stub gives the program an indirect symbol, so that strip writes its
             // marker once it has removed the local symbols.
             File.WriteAllText(file("calls.c"), "#include <stdio.h>\nint main(void) { return puts(\"probe\") < 0; }\n");
+            // Several small functions, so that the table of function starts holds many gaps.
+            File.WriteAllText(
+                file("lib.c"),
+                string.Concat(Enumerable.Range(0, 12).Select(n => $"int f{n}(int x) {{ return x * {n + 2}; }}\n")));
             File.WriteAllBytes(file("Entitlements.plist"), Xml(Entitlements(string.Empty)));
             if (!Tool("xcrun", "clang", "-arch", "arm64", "-o", file("Probe"), file("probe.c"))
                 || !Tool("xcrun", "clang", "-arch", "arm64", "-g", "-o", file("Debug"), file("probe.c"))
-                || !Tool("xcrun", "clang", "-arch", "arm64", "-o", file("Calls"), file("calls.c")))
+                || !Tool("xcrun", "clang", "-arch", "arm64", "-o", file("Calls"), file("calls.c"))
+                || !Tool("xcrun", "clang", "-arch", "arm64", "-dynamiclib", "-o", file("Lib"), file("lib.c")))
             {
                 foreach (var name in names)
                 {
@@ -3842,7 +3954,8 @@ internal static class SelfTest
                 || !Tool("codesign", "--remove-signature", file("Unsigned"))
                 || !Tool("xcrun", "dsymutil", file("Debug"), "-o", file("Debug.dSYM"))
                 || !Tool("xcrun", "strip", "-S", "-x", file("Calls"))
-                || !Tool("codesign", "--force", "--sign", "-", file("Calls")))
+                || !Tool("codesign", "--force", "--sign", "-", file("Calls"))
+                || !Tool("codesign", "--remove-signature", file("Lib")))
             {
                 foreach (var name in names[1..])
                 {
@@ -3883,6 +3996,23 @@ internal static class SelfTest
 
             var (byLinker, byCodesign) = (leftOut(linked), leftOut(read("Probe")));
             Check(names[6], byLinker >= 32 && byCodesign >= 32, $"{byLinker} and {byCodesign} bytes left out");
+
+            // The table that LC_FUNCTION_STARTS names is all that a dylib without a signature leaves out.
+            var lib = read("Lib");
+            var tableSize = 0L;
+            var commandAt = 32;
+            for (var command = 0U; command < BinaryPrimitives.ReadUInt32LittleEndian(lib.AsSpan(16)); command++)
+            {
+                if (BinaryPrimitives.ReadUInt32LittleEndian(lib.AsSpan(commandAt)) == 0x26)
+                {
+                    tableSize = BinaryPrimitives.ReadUInt32LittleEndian(lib.AsSpan(commandAt + 12));
+                }
+
+                commandAt += (int)BinaryPrimitives.ReadUInt32LittleEndian(lib.AsSpan(commandAt + 4));
+            }
+
+            var left = leftOut(lib);
+            Check(names[7], tableSize > 0 && left == tableSize, $"{left} bytes left of a table of {tableSize}");
         }
         finally
         {
@@ -4415,6 +4545,80 @@ internal static class SelfTest
             nlist,
             names.ToArray(),
             superBlob,
+        ]);
+    }
+
+    // Where the table of function starts lies among the data after the load commands.
+    private enum FunctionStartsOrder
+    {
+        // The table, the strings of the symbol table, then the code signature.
+        Default,
+
+        // The strings, the code signature, then the table, at the end of the file.
+        Last,
+
+        // The table, the code signature, then the strings.
+        BeforeSignature,
+    }
+
+    // A thin 64-bit Mach-O file signed ad hoc, with load commands for a __LINKEDIT segment, an empty
+    // symbol table whose strings hold the given bytes after their empty name, an LC_FUNCTION_STARTS
+    // command of the given size and an LC_CODE_SIGNATURE. The command names the given table, with
+    // extra more bytes than it holds, in the given order; __LINKEDIT starts linkEditSkip bytes after
+    // the first data, or ends linkEditShort bytes before its end, or past it by extra.
+    private static byte[] WithFunctionStarts(
+        byte[] table,
+        byte[]? names = null,
+        uint extra = 0,
+        uint linkEditSkip = 0,
+        uint linkEditShort = 0,
+        uint commandSize = 16,
+        FunctionStartsOrder order = FunctionStartsOrder.Default)
+    {
+        const int Header = 32;
+        const int SegmentCommand = 72;
+        const int SymbolTableCommand = 24;
+        const int SignatureCommand = 16;
+        var superBlob = SuperBlob(AdHoc(Entitlements(string.Empty)));
+        var strings = new List<byte> { 0 };
+        strings.AddRange(names ?? []);
+        while (strings.Count % 4 != 0)
+        {
+            strings.Add(0);
+        }
+
+        var commands = SegmentCommand + SymbolTableCommand + (int)commandSize + SignatureCommand;
+        var data = Header + commands;
+        var (tableAt, stringsAt, signatureAt) = order switch
+        {
+            FunctionStartsOrder.Last =>
+                (data + strings.Count + superBlob.Length, data, data + strings.Count),
+            FunctionStartsOrder.BeforeSignature =>
+                (data, data + table.Length + superBlob.Length, data + table.Length),
+            _ => (data, data + table.Length, data + table.Length + strings.Count),
+        };
+        var end = Math.Max(tableAt + table.Length, signatureAt + superBlob.Length);
+        end = Math.Max(end, stringsAt + strings.Count);
+        var segment = new byte[SegmentCommand];
+        Little(0x19, SegmentCommand).CopyTo(segment, 0);
+        Encoding.ASCII.GetBytes("__LINKEDIT").CopyTo(segment, 8);
+        BinaryPrimitives.WriteUInt64LittleEndian(segment.AsSpan(40), (ulong)(data + linkEditSkip));
+        var linkEditSize = end - data - linkEditSkip + extra - linkEditShort;
+        BinaryPrimitives.WriteUInt64LittleEndian(segment.AsSpan(48), (ulong)linkEditSize);
+        return Concat(
+        [
+            Little(0xFEEDFACF, 0x0100000C, 0, 2, 4, (uint)commands, 0, 0),
+            segment,
+            Little(0x2, SymbolTableCommand, (uint)stringsAt, 0, (uint)stringsAt, (uint)strings.Count),
+            Little(0x26, commandSize, (uint)tableAt, (uint)(table.Length + extra)),
+            new byte[commandSize - 16],
+            Little(0x1D, SignatureCommand, (uint)signatureAt, (uint)superBlob.Length),
+            .. order switch
+            {
+                FunctionStartsOrder.Last => new[] { strings.ToArray(), superBlob, table },
+                FunctionStartsOrder.BeforeSignature => new[] { table, superBlob, strings.ToArray() },
+                _ => new[] { table, strings.ToArray(), superBlob },
+            },
         ]);
     }
 

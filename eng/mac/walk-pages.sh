@@ -28,21 +28,26 @@
 # (the SDK version), plutil and codesign, runs through bounded(), which ends it with TERM and then
 # KILL when its bound passes (60 s for the three that are not simctl, each codesign call too). A
 # launch that never started the app is tried once more, if the budget allows. The whole run has a
-# budget, and a call that runs through run_bounded gets the smaller of its bound and what the budget
-# has left, less a reserve for clean_up and the report. Four kinds of call do not: simctl terminate
-# and the end of the launch's simctl (stop_process), which come after a launch whose outcome is
-# already known, the calls of clean_up, and find_lines, which has the smaller of 60 s, the limit
-# that is left of its launch and what the budget has left, but not less than 5 s, because it never
-# fails the run and the diagnostics of a failed run use it after the budget ran out. Their bounds are
-# fixed and short (terminate 45 s at most, ending simctl 20 s, clean_up 170 s, find_lines 5 to 65 s),
-# and the reserve and the gap between the budget and the step's limit, about 4 minutes, pay for
-# them. When the budget runs out the script fails on its own, names what it was doing, prints what
-# it has and the simctl processes that still run, and exits, so that clean_up runs.
+# budget (1560 s), of which the last 260 s are a reserve for the report and clean_up. No wait that
+# starts goes past the budget: a call that runs through run_bounded gets the smaller of its bound and
+# what the budget has left less the reserve (capped); a launch ends when that is spent, whatever
+# limit it has; find_lines has the smaller of 60 s, the limit that is left of its launch and what the
+# budget has left, but not less than 5 s, because it never fails the run and the diagnostics use it after the
+# budget ran out; and what runs after a launch's outcome is known (simctl terminate 20 s, ending the
+# launch's simctl 10 s, the wait for a crash report) gets the smaller of its bound and what is left of
+# the whole budget (hard_capped), not less than 5 s. A launch that ends with the app running and no
+# final line (late, or the budget) first captures, before the terminate, the app's host process, a
+# 3 s sample of its main thread and a line of the machine (top, vm_stat, df), at most 36 s, and kills
+# the process with KILL if the terminate left it. The calls of clean_up have fixed bounds (40 s each
+# for shutdown and delete, and 10 s to find the device's host processes, which it ends with KILL when
+# one of the two timed out). Worst case in the reserve: about 245 s. When the budget runs out the
+# script fails on its own, names what it was doing, prints what it has and the simctl processes that
+# still run, and exits, so that clean_up runs. Bounds count the clock, not the passes of a loop.
 #
-# THE DEFAULT BUDGET MUST STAY ABOUT 4 MINUTES BELOW THE timeout-minutes OF THE STEP THAT RUNS THIS
-# SCRIPT (.github/workflows/ci.yml, now 30 minutes, with --budget 1560 given there), with room for
-# the reserve. A step that the runner has to kill leaves the runner stuck in its post steps and the
-# job's log is lost (2026-12-17), whereas a script that fails on its own leaves the log.
+# THE DEFAULT BUDGET MUST STAY AT LEAST 8 MINUTES BELOW THE timeout-minutes OF THE STEP THAT RUNS THIS
+# SCRIPT (.github/workflows/ci.yml, now 35 minutes, with --budget 1560 given there). A step that the
+# runner has to kill leaves the runner stuck in its post steps and the job's log is lost (PR #140,
+# 2026-12-18, at 30 minutes), whereas a script that fails on its own leaves the log.
 
 set -euo pipefail
 
@@ -63,7 +68,7 @@ limit=420
 budget=1560
 # What clean_up and the report need after the budget, in seconds. A call gets no more than what is
 # left of the budget less this.
-reserve=150
+reserve=260
 app=
 while [ $# -gt 0 ]; do
     case "$1" in
@@ -116,20 +121,18 @@ now() {
 stop_process() {
     local pid=$1
     local grace=$2
-    local waited=0
+    local begun=$SECONDS
     pkill -TERM -P "$pid" 2> /dev/null || true
     kill -TERM "$pid" 2> /dev/null || true
-    while kill -0 "$pid" 2> /dev/null && [ "$waited" -lt "$grace" ]; do
+    while kill -0 "$pid" 2> /dev/null && [ $((SECONDS - begun)) -lt "$grace" ]; do
         sleep 1
-        waited=$((waited + 1))
     done
     if kill -0 "$pid" 2> /dev/null; then
         pkill -KILL -P "$pid" 2> /dev/null || true
         kill -KILL "$pid" 2> /dev/null || true
-        waited=0
-        while kill -0 "$pid" 2> /dev/null && [ "$waited" -lt 5 ]; do
+        begun=$SECONDS
+        while kill -0 "$pid" 2> /dev/null && [ $((SECONDS - begun)) -lt 5 ]; do
             sleep 1
-            waited=$((waited + 1))
         done
     fi
     if kill -0 "$pid" 2> /dev/null; then
@@ -139,7 +142,7 @@ stop_process() {
 }
 
 # The seconds that TERM has to end a command before KILL. The self-check shortens it.
-kill_grace=10
+kill_grace=5
 
 # Runs a command with a bound in seconds: bounded <what> <seconds> <stdout file> <stderr file> <command...>.
 # A file "-" leaves that stream as it is, and the stderr file "=" means the stdout file. It checks the command each second and, when the bound
@@ -151,7 +154,7 @@ bounded() {
     local out=$3
     local err=$4
     local pid
-    local waited=0
+    local begun=$SECONDS
     local status=0
     shift 4
     case "$out|$err" in
@@ -163,13 +166,12 @@ bounded() {
     esac
     pid=$!
     while kill -0 "$pid" 2> /dev/null; do
-        if [ "$waited" -ge "$seconds" ]; then
+        if [ $((SECONDS - begun)) -ge "$seconds" ]; then
             say "$(now) UTC: $what timed out after $seconds s; ending it."
             stop_process "$pid" "$kill_grace" || say "$what could not be ended."
             return 124
         fi
         sleep 1
-        waited=$((waited + 1))
     done
     wait "$pid" || status=$?
     return "$status"
@@ -178,6 +180,22 @@ bounded() {
 # What is left of the budget for a call, less the reserve, in seconds. Zero or less: none.
 budget_left() {
     echo $((budget - reserve - (SECONDS - budget_start)))
+}
+
+# <seconds>, or what budget_left has if that is less. Zero or less when the budget is spent.
+capped() {
+    local left
+    left=$(budget_left)
+    if [ "$left" -lt "$1" ]; then echo "$left"; else echo "$1"; fi
+}
+
+# For the calls that run after a launch's outcome is known and may use the reserve: <seconds>, or
+# what is left of the whole budget, reserve included, if that is less, but not less than 5 s.
+# Nothing that runs after the budget may wait for its full bound.
+hard_capped() {
+    local left=$((budget - (SECONDS - budget_start)))
+    [ "$left" -ge 5 ] || left=5
+    if [ "$left" -lt "$1" ]; then echo "$left"; else echo "$1"; fi
 }
 
 # The launch whose diagnostics over_budget prints, set while one is in progress, and how long
@@ -207,13 +225,11 @@ run_bounded() {
     local seconds=$2
     local left
     local status=0
-    left=$(budget_left)
+    left=$(capped "$seconds")
     [ "$left" -gt 0 ] || over_budget "waiting to start $what"
-    if [ "$left" -lt "$seconds" ]; then
-        bounded "$what" "$left" "$3" "$4" "${@:5}" || status=$?
-        [ "$status" -ne 124 ] || over_budget "$what"
-    else
-        bounded "$what" "$seconds" "$3" "$4" "${@:5}" || status=$?
+    bounded "$what" "$left" "$3" "$4" "${@:5}" || status=$?
+    if [ "$status" -eq 124 ] && [ "$left" -lt "$seconds" ]; then
+        over_budget "$what"
     fi
     return "$status"
 }
@@ -222,11 +238,27 @@ work=$(mktemp -d)
 device=
 clean_up() {
     if [ -n "$launch_pid" ] && kill -0 "$launch_pid" 2> /dev/null; then
-        stop_process "$launch_pid" 15 || true
+        stop_process "$launch_pid" 10 || true
     fi
     if [ -n "$device" ]; then
-        bounded "simctl shutdown" 60 /dev/null /dev/null xcrun simctl shutdown "$device" || true
-        bounded "simctl delete" 60 /dev/null /dev/null xcrun simctl delete "$device" || true
+        local shutdown_status=0
+        local delete_status=0
+        bounded "simctl shutdown" 40 /dev/null /dev/null xcrun simctl shutdown "$device" || shutdown_status=$?
+        bounded "simctl delete" 40 /dev/null /dev/null xcrun simctl delete "$device" || delete_status=$?
+        # A device that would not shut down or be deleted leaves its processes, which thrash the
+        # runner's post steps (PR #143: 16 and 18 minutes): every host process with the device's
+        # path in its command line is ended with KILL, bounded.
+        if [ "$shutdown_status" -eq 124 ] || [ "$delete_status" -eq 124 ]; then
+            local ended=0
+            local leftover
+            bounded "pgrep the device's processes" 10 "$work/leftover.txt" /dev/null \
+                pgrep -f "CoreSimulator/Devices/$device" || true
+            while IFS= read -r leftover; do
+                [ -n "$leftover" ] || continue
+                kill -9 "$leftover" 2> /dev/null && ended=$((ended + 1))
+            done < "$work/leftover.txt"
+            say "simctl shutdown or delete timed out; ended $ended host processes of the device with kill -9."
+        fi
     fi
     rm -rf "$work"
 }
@@ -243,6 +275,23 @@ self_check() {
         fail "The bound did not end a command in time (status $status, $((SECONDS - begun)) s)."
     fi
     say "the bound ended a command that ignores TERM in $((SECONDS - begun)) s."
+    # A wait is capped by what the budget has left: with 3 s left, a 60 s bound becomes 3 s, and a
+    # sleep of 30 s is cut short by it. The real budget is put back afterwards.
+    local saved_budget=$budget
+    local saved_start=$budget_start
+    local cap
+    budget=$((reserve + 3))
+    budget_start=$SECONDS
+    cap=$(capped 60)
+    status=0
+    begun=$SECONDS
+    bounded "the capped self-check" "$cap" /dev/null /dev/null sleep 30 || status=$?
+    budget=$saved_budget
+    budget_start=$saved_start
+    if [ "$cap" -gt 3 ] || [ "$status" -ne 124 ] || [ $((SECONDS - begun)) -ge 15 ]; then
+        fail "The budget did not cap a wait (cap $cap s, status $status, $((SECONDS - begun)) s)."
+    fi
+    say "a bound of 60 s was capped to $cap s by the budget and ended a sleep of 30 s in $((SECONDS - begun)) s."
 }
 self_check
 
@@ -370,6 +419,54 @@ find_lines() {
 # The line that the walk prints on standard output when it cannot write the file.
 unwritable="page-walk: the walk's lines could not be written to "
 
+# What the machine and the app are doing when a launch ends with the app still running and no final
+# line (outcome late or budget), captured BEFORE the terminate, because the terminate destroys it
+# (PR #143's run 50195997677: the app stopped after a page, nothing said why, and the runner
+# thrashed). Sets stuck_pid to the app's host process, or to nothing. Each call is bounded and
+# hard_capped, so that the budget and the reserve hold: at most 36 s in all, about 10 s in the usual
+# case. The planted hang takes this path on every run, which proves it. Nothing here fails the run.
+stuck_pid=
+capture_stuck() {
+    stuck_pid=
+    if [ "${GITHUB_ACTIONS:-}" = true ]; then
+        echo "::group::The app that did not finish, and the machine"
+    fi
+    say "$(now) UTC: the launch of $launching ended with the app still running and no final line ($outcome); what it and the machine are doing:"
+    # The simulator app is a host process of the Mac, whose path holds the device and the executable.
+    bounded "pgrep the app" "$(hard_capped 5)" "$work/stuck-pid.txt" /dev/null \
+        pgrep -f "/Devices/$device/.*/$executable" || true
+    stuck_pid=$(head -n 1 "$work/stuck-pid.txt" 2> /dev/null || true)
+    if [ -z "$stuck_pid" ]; then
+        say "no host process of the app was found."
+    else
+        say "the app's host process is $stuck_pid."
+        rm -f "$work/sample.txt"
+        bounded "sample the app" "$(hard_capped 15)" "$work/sample.log" = \
+            /usr/bin/sample "$stuck_pid" 3 -file "$work/sample.txt" || true
+        if [ -s "$work/sample.txt" ]; then
+            say "the first thread of the app (the main thread), sampled for 3 s, the first 40 lines of its call tree:"
+            # sample lists the main thread first under "Call graph:"; || true because head can end awk.
+            awk '/^Call graph:/ { g = 1; next }
+                 g && /^Total number in stack/ { exit }
+                 g && /^ +[0-9]+ Thread_/ { n++ }
+                 g && n == 1' "$work/sample.txt" | head -n 40 | scrub || true
+        else
+            say "sample gave no output."
+            tail -n 3 "$work/sample.log" 2> /dev/null | scrub || true
+        fi
+    fi
+    say "the machine:"
+    bounded "top" "$(hard_capped 8)" "$work/state.txt" = top -l 1 -n 10 -o cpu || true
+    head -n 24 "$work/state.txt" | scrub || true
+    bounded "vm_stat" "$(hard_capped 5)" "$work/state.txt" = vm_stat || true
+    grep -E '^(Pages (free|active|occupied by compressor)|Swapins|Swapouts)' "$work/state.txt" || true
+    bounded "df" "$(hard_capped 5)" "$work/state.txt" = df -h "$work" || true
+    scrub < "$work/state.txt" || true
+    if [ "${GITHUB_ACTIONS:-}" = true ]; then
+        echo "::endgroup::"
+    fi
+}
+
 # --- One launch -------------------------------------------------------------------------------
 
 # Launches the app with an argument and waits for the final line, the app's end or the time limit.
@@ -432,11 +529,24 @@ launch_once() {
             sleep 1
         fi
     done
+    # The app is still running without a final line: what it and the machine do is lost at the
+    # terminate, so it is captured first.
+    stuck_pid=
+    case "$outcome" in
+        late | budget) capture_stuck ;;
+    esac
     # None of this may block: the terminate has 30 s, and simctl, which can ignore TERM while it
     # waits on CoreSimulator, 15 s, and then KILL. The reserve of the budget pays for it.
-    bounded "simctl terminate" 30 /dev/null /dev/null xcrun simctl terminate "$device" "$bundle" || true
-    stop_process "$simctl" 15 || say "the launch's simctl could not be ended."
+    bounded "simctl terminate" "$(hard_capped 20)" /dev/null /dev/null xcrun simctl terminate "$device" "$bundle" || true
+    stop_process "$simctl" "$(hard_capped 10)" || say "the launch's simctl could not be ended."
     launch_pid=
+    # A stuck app can outlive the terminate, and a runner that carries it thrashes in its post steps
+    # (PR #143): it is ended for good.
+    if [ -n "$stuck_pid" ] && kill -0 "$stuck_pid" 2> /dev/null; then
+        kill -9 "$stuck_pid" 2> /dev/null || true
+        sleep 1
+        say "the app's host process $stuck_pid was still there after the terminate; ended it with kill -9."
+    fi
     if [ "$outcome" = budget ]; then
         over_budget "the launch of $argument"
     fi
@@ -508,12 +618,14 @@ launch() {
 # among them; its time, against the launch's, tells.
 show_crash_reports() {
     local waited=0
+    local wait_for
     local reports
     local written
+    wait_for=$(hard_capped "$crash_wait")
     while :; do
         reports=$(find "$HOME/Library/Logs/DiagnosticReports" -name "$executable-*.ips" \
             -newer "$work/launched" 2> /dev/null || true)
-        if [ -n "$reports" ] || [ "$waited" -ge "$crash_wait" ]; then
+        if [ -n "$reports" ] || [ "$waited" -ge "$wait_for" ]; then
             break
         fi
         sleep 1

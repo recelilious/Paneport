@@ -2369,11 +2369,14 @@ internal static class MachO
     }
 
     // The tables of the dyld info and of the dynamic symbol table, as pairs of the offset in the command
-    // of a file offset that is followed by a count, and the bytes of one entry.
+    // of a file offset that is followed by a count, and the bytes of one entry. The dyld info counts
+    // bytes. The dynamic symbol table's entries are a dylib_table_of_contents of 8 bytes, a
+    // dylib_module_64 of 56, a dylib_reference of 4, an indirect symbol index of 4, and two tables of
+    // relocation_info of 8.
     private static (int At, int Entry)[] LinkEditTables(uint id) => id switch
     {
         0x22 or 0x80000022 => [(8, 1), (16, 1), (24, 1), (32, 1), (40, 1)],
-        0xB => [(32, 8), (40, 56), (48, 8), (56, 4), (64, 8), (72, 8)],
+        0xB => [(32, 8), (40, 56), (48, 4), (56, 4), (64, 8), (72, 8)],
         _ => [],
     };
 
@@ -5031,7 +5034,7 @@ internal static class SelfTest
         (int At, int Entry)[] tables = id switch
         {
             0x22 or 0x80000022 => [(8, 1), (16, 1), (24, 1), (32, 1), (40, 1)],
-            0xB => [(32, 8), (40, 56), (48, 8), (56, 4), (64, 8), (72, 8)],
+            0xB => [(32, 8), (40, 56), (48, 4), (56, 4), (64, 8), (72, 8)],
             _ => [],
         };
         if (tables.Length == 0)

@@ -7,16 +7,15 @@ SPDX-License-Identifier: MIT
   The build of the iOS app head, which Paneport.iOS.csproj and the device test flavor in
   tests/device both import, so that the two flavors differ only where the flavor sets a property
   before the import: the display name, the host build it embeds and the name of the flavor
-  (docs/design/ios-app-head.md section 10). The head is on Mono, the default runtime of
-  net10.0-ios (C-0010 section 1), for devices only, as arm64, with iOS 26.0 as the oldest version
+  (docs/design/ios-app-head.md section 10). The head is on CoreCLR, the runtime of
+  net11.0-ios (C-0010 section 1), for devices only, as arm64, with iOS 26.0 as the oldest version
   it supports (C-0001 section 2).
   -->
   <PropertyGroup>
     <OutputType>Exe</OutputType>
-    <TargetFramework>net10.0-ios</TargetFramework>
+    <TargetFramework>net11.0-ios</TargetFramework>
     <RuntimeIdentifier>ios-arm64</RuntimeIdentifier>
     <SupportedOSPlatformVersion>26.0</SupportedOSPlatformVersion>
-    <UseMonoRuntime>true</UseMonoRuntime>
   </PropertyGroup>
 
   <!--
@@ -36,7 +35,8 @@ SPDX-License-Identifier: MIT
   </PropertyGroup>
 
   <!--
-  Device builds compile everything ahead of time, with the interpreter off (C-0009 section 3).
+  Device builds compile the app composite ReadyToRun, with the interpreter for what that does not
+  precompile (C-0009 section 3).
   The build signs nothing: CI never holds an Apple identity (C-0009 section 5), and
   eng/mac/sign-adhoc.sh signs the app ad hoc with Entitlements.plist afterwards. The SDK picks
   up an Entitlements.plist next to the project file by itself, after this file, and then asks
@@ -45,7 +45,6 @@ SPDX-License-Identifier: MIT
   -p:EnableCodeSigning=true.
   -->
   <PropertyGroup>
-    <UseInterpreter>false</UseInterpreter>
     <EnableCodeSigning Condition="'$(EnableCodeSigning)' == ''">false</EnableCodeSigning>
     <EnableDefaultCodesignEntitlements Condition="'$(EnableCodeSigning)' != 'true'">false</EnableDefaultCodesignEntitlements>
     <CodesignEntitlements Condition="'$(EnableCodeSigning)' != 'true'"></CodesignEntitlements>
@@ -150,7 +149,6 @@ SPDX-License-Identifier: MIT
   <ItemGroup>
     <RuntimeHostConfigurationOption Include="Paneport.Commit" Value="$(PaneportCommit)" />
     <RuntimeHostConfigurationOption Include="Paneport.Configuration" Value="$(Configuration)" />
-    <RuntimeHostConfigurationOption Include="Paneport.Interpreter" Value="$(UseInterpreter)" />
     <RuntimeHostConfigurationOption Include="Paneport.HostPreset" Value="$(PaneportHostPreset)" />
     <RuntimeHostConfigurationOption Include="Paneport.Flavor" Value="$(PaneportFlavor)" />
     <RuntimeHostConfigurationOption Include="Paneport.ReleaseTag" Value="$(PaneportReleaseTag)" />

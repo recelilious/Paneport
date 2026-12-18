@@ -188,6 +188,8 @@ public sealed class DeviceLayerStore : IDisposable
             }
 
             cancellationToken.ThrowIfCancellationRequested();
+            // Known Windows-only limit: if two replaces land while a reader still holds the old file, the move can
+            // throw UnauthorizedAccessException (the old file is delete-pending). Reads are short, so this is rare.
             File.Move(temporary, file, overwrite: true);
         }
         catch

@@ -56,6 +56,7 @@ static void round_trip(void) {
     pp_run_result_add_failure(&written, "pp_session_stop returned %s, not %s", "PP_E_SYSTEM",
                               "PP_OK");
     pp_run_result_set_pool(&written, "regions 4 pool_fex_bytes 16842752 exec_pages_outside_pool 0");
+    pp_run_result_set_icache(&written, "icache_flushes 1203 icache_flush_bytes 8847360");
     pp_run_result_set_address(&written, "exec_pages_other 0 free_below_limit 42949672960");
     PP_CHECK(pp_run_result_write(&written, path));
     // Nothing is left beside the result.
@@ -84,6 +85,14 @@ static void round_trip(void) {
     PP_CHECK(counter == 16842752U);
     PP_CHECK(pp_pool_counter(read.pool, "exec_pages_outside_pool", &counter));
     PP_CHECK(counter == 0U);
+    // The flushes of the instruction cache, which pool mode adds in a line of their own.
+    PP_CHECK(read.has_icache);
+    PP_CHECK_TEXT(read.icache, "icache_flushes 1203 icache_flush_bytes 8847360");
+    PP_CHECK(pp_pool_counter(read.icache, "icache_flushes", &counter));
+    PP_CHECK(counter == 1203U);
+    PP_CHECK(pp_pool_counter(read.icache, "icache_flush_bytes", &counter));
+    PP_CHECK(counter == 8847360U);
+    PP_CHECK(!pp_pool_counter(read.icache, "pool_vm_calls", &counter));
     // The numbers of the address map, which pool mode adds too, read as the counters are.
     PP_CHECK(read.has_address);
     PP_CHECK_TEXT(read.address, "exec_pages_other 0 free_below_limit 42949672960");

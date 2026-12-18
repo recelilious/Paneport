@@ -96,6 +96,12 @@ void pp_run_result_set_pool(pp_run_result_t *result, const char *counters) {
     result->has_pool = true;
 }
 
+void pp_run_result_set_icache(pp_run_result_t *result, const char *counters) {
+    (void)snprintf(result->icache, sizeof result->icache, "%s", counters);
+    flatten(result->icache);
+    result->has_icache = true;
+}
+
 void pp_run_result_set_address(pp_run_result_t *result, const char *numbers) {
     (void)snprintf(result->address, sizeof result->address, "%s", numbers);
     flatten(result->address);
@@ -127,6 +133,9 @@ bool pp_run_result_write(const pp_run_result_t *result, const char *path) {
     }
     if (result->has_pool) {
         (void)fprintf(file, "pool %s\n", result->pool);
+    }
+    if (result->has_icache) {
+        (void)fprintf(file, "icache %s\n", result->icache);
     }
     if (result->has_address) {
         (void)fprintf(file, "address %s\n", result->address);
@@ -201,6 +210,10 @@ static bool read_item(char *line, pp_run_result_t *result, bool *trap_count_seen
     }
     if (strcmp(line, "pool") == 0 && !result->has_pool) {
         pp_run_result_set_pool(result, value);
+        return true;
+    }
+    if (strcmp(line, "icache") == 0 && !result->has_icache) {
+        pp_run_result_set_icache(result, value);
         return true;
     }
     if (strcmp(line, "address") == 0 && !result->has_address) {

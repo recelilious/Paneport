@@ -1,0 +1,219 @@
+// SPDX-FileCopyrightText: 2026 recelilious and the Paneport contributors
+// SPDX-License-Identifier: MIT
+
+using Paneport.DeviceTest;
+using Xunit;
+
+namespace Paneport.Core.Tests;
+
+// The line and the ping of the simulator walk's heartbeat (tests/device/WalkHeartbeat.cs), and the
+// breadcrumbs of the walk (tests/device/WalkTrace.cs).
+public sealed class WalkHeartbeatTests
+{
+    private static readonly DateTimeOffset s_start = new(2026, 12, 18, 1, 58, 51, 120, TimeSpan.Zero);
+
+    private static readonly WalkHeartbeatReading s_reading = new(12, 3, 1, 45L * 1024 * 1024 + 5, 312L * 1024 * 1024);
+
+    [Fact]
+    public void TheLineHasTheTimeToTheMillisecondTheAgeTheCollectionsAndTheMemory()
+    {
+        var line = WalkHeartbeat.Format(s_start.ToOffset(TimeSpan.FromHours(11)), TimeSpan.FromMilliseconds(1250), s_reading, 0);
+
+        Assert.Equal("2026-12-18T01:58:51.120Z ui-age=1.2s gc=12/3/1 managed=45MB ws=312MB", line);
+    }
+
+    [Fact]
+    public void AWorkingSetThatIosDoesNotReportIsPrintedAsZero()
+    {
+        var line = WalkHeartbeat.Format(s_start, TimeSpan.Zero, s_reading with { WorkingSetBytes = 0 }, 0);
+
+        Assert.EndsWith("ws=0MB", line, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void FailedWritesAreCountedInTheLine()
+    {
+        var line = WalkHeartbeat.Format(s_start, TimeSpan.Zero, s_reading, 3);
+
+        Assert.EndsWith(" write-failures=3", line, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void AgeCountsFromTheStartUntilTheUiThreadRunsAPing()
+    {
+        var test = new Rig();
+
+        test.Tick();
+        test.Now += TimeSpan.FromSeconds(1);
+        test.Tick();
+
+        Assert.Contains("ui-age=0.0s", test.Lines[0], StringComparison.Ordinal);
+        Assert.Contains("ui-age=1.0s", test.Lines[1], StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void ABlockedUiThreadGetsOnePingNotOnePerBeat()
+    {
+        var test = new Rig();
+
+        for (var beat = 0; beat < 5; beat++)
+        {
+            test.Tick();
+            test.Now += TimeSpan.FromSeconds(1);
+        }
+
+        Assert.Single(test.Pings);
+        Assert.Contains("ui-age=4.0s", test.Lines[4], StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void ThePingThatRunsResetsTheAgeAndFreesTheNextPing()
+    {
+        var test = new Rig();
+        test.Tick();
+        test.Now += TimeSpan.FromSeconds(3);
+
+        test.Pings[0]();
+        test.Now += TimeSpan.FromMilliseconds(400);
+        test.Tick();
+
+        Assert.Contains("ui-age=0.4s", test.Lines[1], StringComparison.Ordinal);
+        Assert.Equal(2, test.Pings.Count);
+    }
+
+    [Fact]
+    public void AFailedWriteDoesNotEndTheBeatAndShowsInTheNextLine()
+    {
+        var test = new Rig { SinkFails = true };
+
+        test.Tick();
+        test.SinkFails = false;
+        test.Tick();
+
+        Assert.Equal(1, test.Heartbeat.WriteFailures);
+        Assert.Single(test.Lines);
+        Assert.EndsWith(" write-failures=1", test.Lines[0], StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void AFailedPostIsTriedAgainAtTheNextBeatAndTheLineIsStillWritten()
+    {
+        var test = new Rig { PostFails = true };
+
+        test.Tick();
+        test.PostFails = false;
+        test.Tick();
+
+        Assert.Single(test.Pings);
+        Assert.Equal(2, test.Lines.Count);
+        Assert.Contains("heartbeat-error=InvalidOperationException", test.Lines[0], StringComparison.Ordinal);
+        Assert.Contains(" ui-age=", test.Lines[1], StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void AFailedReadingStillWritesALine()
+    {
+        var lines = new List<string>();
+        var heartbeat = new WalkHeartbeat(() => s_start, lines.Add, () => throw new InvalidOperationException("no"), _ => { });
+
+        heartbeat.Tick();
+
+        Assert.Equal("2026-12-18T01:58:51.120Z heartbeat-error=InvalidOperationException", Assert.Single(lines));
+    }
+
+    [Fact]
+    public void ATraceStepWritesNothingWithoutASink()
+    {
+        WalkTrace.SetSink(null);
+
+        var result = WalkTrace.Step("menu: a step", () => 7);
+
+        Assert.Equal(7, result);
+    }
+
+    [Fact]
+    public void ATraceStepWritesALineBeforeAndOneAfterWithTheMilliseconds()
+    {
+        var lines = new List<string>();
+        WalkTrace.SetSink(lines.Add);
+        try
+        {
+            var result = WalkTrace.Step("menu: a step", () =>
+            {
+                lines.Add("inside");
+                return 7;
+            });
+
+            Assert.Equal(7, result);
+        }
+        finally
+        {
+            WalkTrace.SetSink(null);
+        }
+
+        Assert.Equal(3, lines.Count);
+        Assert.Equal("menu: a step: begin", lines[0]);
+        Assert.Equal("inside", lines[1]);
+        Assert.Matches(@"^menu: a step: done in \d+ ms$", lines[2]);
+    }
+
+    [Fact]
+    public void ATraceStepNamesTheTypeOfAnExceptionAndLetsItGo()
+    {
+        var lines = new List<string>();
+        WalkTrace.SetSink(lines.Add);
+        try
+        {
+            _ = Assert.Throws<InvalidOperationException>(() => WalkTrace.Step<int>("menu: a step", () => throw new InvalidOperationException("secret text")));
+        }
+        finally
+        {
+            WalkTrace.SetSink(null);
+        }
+
+        Assert.Matches(@"^menu: a step: failed after \d+ ms with InvalidOperationException$", lines[1]);
+    }
+
+    private sealed class Rig
+    {
+        public Rig()
+        {
+            Now = s_start;
+            Heartbeat = new WalkHeartbeat(
+                () => Now,
+                line =>
+                {
+                    if (SinkFails)
+                    {
+                        throw new IOException("disk");
+                    }
+
+                    Lines.Add(line);
+                },
+                () => s_reading,
+                ping =>
+                {
+                    if (PostFails)
+                    {
+                        throw new InvalidOperationException("no dispatcher");
+                    }
+
+                    Pings.Add(ping);
+                });
+        }
+
+        public DateTimeOffset Now { get; set; }
+
+        public bool SinkFails { get; set; }
+
+        public bool PostFails { get; set; }
+
+        public List<string> Lines { get; } = [];
+
+        public List<Action> Pings { get; } = [];
+
+        public WalkHeartbeat Heartbeat { get; }
+
+        public void Tick() => Heartbeat.Tick();
+    }
+}

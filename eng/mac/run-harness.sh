@@ -427,22 +427,27 @@ for name in "${names[@]}"; do
         say "laying out the app's shape of the runtime"
         # Only the Unix libraries that the app carries, the list of eng/mac/ios-unix-libraries.txt,
         # which the iOS build and the bundle check read too. The macOS build makes more of them,
-        # such as opengl32.so, and a program whose chain needs one of those would run here and fail
-        # on the phone.
+        # such as wined3d.so and winevulkan.so, and a program whose chain needs one of those would
+        # run here and fail on the phone.
         eng/mac/ios-unix-libraries.sh check
         app_modules=$(eng/mac/ios-unix-libraries.sh names)
+        # One more on the Mac, which the app never carries: the macOS build of DXMT's winemetal.so
+        # links winemac.so, where the iOS build links ntdll.so alone (src/winemetal/unix/meson.build
+        # in the fork). winemac.drv itself stays disabled, as in every case (WINEDLLOVERRIDES).
+        macos_only_modules=winemac
         rm -rf "$runtime/app-unix"
         mkdir -p "$runtime/app-unix"
-        for module in $app_modules; do
+        for module in $app_modules $macos_only_modules; do
             if [ "$module" = wineserver ]; then
                 library="$wine/bin/wineserver.so"
             else
                 library="$wine/lib/wine/aarch64-unix/$module.so"
             fi
-            [ -f "$library" ] || fail "the app carries $module.so, which the macOS build does not make: $library."
+            [ -f "$library" ] || fail "the app's shape needs $module.so, which the macOS build does not make: $library."
             cp "$library" "$runtime/app-unix/"
         done
         say "the app carries these Unix libraries: ${app_modules//$'\n'/ }"
+        say "the macOS shape adds $macos_only_modules.so, which the macOS build of winemetal.so links"
         # The PE modules lose their debug sections, as in the app: the cases run those files.
         # Without the tool, the images of the Direct3D cases do not fit pool mode's image region.
         strip_args=()

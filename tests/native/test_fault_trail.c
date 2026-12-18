@@ -189,7 +189,10 @@ static void names_of_signals_routes_and_marks(void) {
 static void fill_regions(pp_fault_regions_t *regions) {
     memset(regions, 0, sizeof *regions);
     const pp_fault_image_t host = {
-        .name = "paneport_host", .base = 0x100000000U, .size = 0x400000U};
+        .name = "paneport_host",
+        .base = 0x100000000U,
+        .size = 0x400000U,
+    };
     const pp_fault_image_t wine = {.name = "ntdll.so", .base = 0x100800000U, .size = 0x200000U};
     PP_CHECK(pp_fault_regions_add_image(regions, &host));
     PP_CHECK(pp_fault_regions_add_image(regions, &wine));

@@ -22,8 +22,8 @@
 #
 # The key wine_ios is the Unix side of the Wine fork for iOS (eng/mac/build-wine-ios.sh): the
 # fork's commit, the pins of the forks' builds including the Xcode that holds the iPhoneOS SDK,
-# the script, and the header of the bridge, which that build includes too. Bash 3.2 (C-0010
-# section 1).
+# the script, the list of the libraries that it builds (eng/mac/ios-unix-libraries.txt), and the
+# header of the bridge, which that build includes too. Bash 3.2 (C-0010 section 1).
 #
 # The keys llvm_macos and llvm_ios are the static libraries of LLVM 15 that DXMT links
 # (eng/mac/build-llvm.sh): the pins of LLVM 15 and of the tools that build them, the script, the
@@ -74,7 +74,7 @@ forks=$({ pins macos-runner-image xcode llvm-mingw cmake ninja python bison flex
     cat eng/mac/bootstrap.sh eng/mac/select-xcode.sh; } | digest)
 wine=$({ echo "$forks"; cat eng/mac/build-wine.sh; } | digest)
 fex=$({ echo "$forks"; cat eng/mac/build-fex.sh; } | digest)
-wine_ios=$({ echo "$forks"; cat eng/mac/build-wine-ios.sh; echo "$bridge"; } | digest)
+wine_ios=$({ echo "$forks"; cat eng/mac/build-wine-ios.sh eng/mac/ios-unix-libraries.txt eng/mac/ios-unix-libraries.sh; echo "$bridge"; } | digest)
 llvm=$({ pins llvm-15 macos-runner-image xcode cmake ninja python
     cat eng/mac/build-llvm.sh eng/mac/bootstrap.sh eng/mac/select-xcode.sh; } | digest)
 wine_commit=$(git rev-parse HEAD:external/Paneport-wine)

@@ -1,0 +1,27 @@
+# SPDX-FileCopyrightText: 2026 recelilious and the Paneport contributors
+# SPDX-License-Identifier: MIT
+
+# The Unix libraries that the iOS app carries, one framework each, wine_<module>.framework
+# (docs/design/runtime-ios.md section 2). This is the one list of them. It is read, through
+# eng/mac/ios-unix-libraries.sh, by eng/mac/build-wine-ios.sh for what it builds, by
+# eng/mac/check-app.sh for what a bundle must hold and by eng/mac/run-harness.sh for the app's
+# shape of the runtime, so that the harness runs the programs with the Unix libraries that the
+# phone has and no others. eng/bundle-layout.json lists the same frameworks for
+# tools/CheckBundle.cs, and the helper's check command fails when the two differ.
+#
+# Columns, each row a module of its own:
+#   module   the name of <module>.so, and of the framework without its wine_ prefix
+#   builder  wine: built by eng/mac/build-wine-ios.sh from the Wine fork
+#            dxmt: built by eng/mac/build-dxmt.sh
+#   target   for wine, the make target of the library in the fork's build tree, which must end
+#            in <module>.so; for dxmt, a dash
+#
+# module        builder  target
+ntdll           wine     dlls/ntdll/ntdll.so
+wineserver      wine     server/wineserver.so
+win32u          wine     dlls/win32u/win32u.so
+ws2_32          wine     dlls/ws2_32/ws2_32.so
+wineios         wine     dlls/wineios.drv/wineios.so
+winecoreaudio   wine     dlls/winecoreaudio.drv/winecoreaudio.so
+opengl32        wine     dlls/opengl32/opengl32.so
+winemetal       dxmt     -

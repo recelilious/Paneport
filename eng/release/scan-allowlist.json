@@ -2,6 +2,12 @@
   "format": 1,
   "entries": [
     {
+      "file": "Frameworks/wine_opengl32.framework/wine_opengl32",
+      "rule": "local-path",
+      "sha256": "196a2f5dc9ca9b8e884c56adf635280417e9b2a4febd9b8c9b520d7b1bd361b4",
+      "reason": "Not a path: the nine bytes 5C 5C 58 5C 6C 6C 48 58 58 near the end of the iOS build of Wine's opengl32.so, which the rule reads as a network share because they start with two backslashes. Every one of them is a multiple of four: they are the sizes of nine of its generated thunks, 72 to 108 bytes each, as the table of function starts (LC_FUNCTION_STARTS) in its __LINKEDIT holds them, one byte each, on arm64. It names no person and no machine. The bytes change when the fork's opengl32 or the toolchain changes, and this entry then goes stale."
+    },
+    {
       "file": "licenses/THIRD_PARTY_NOTICES.md",
       "rule": "email",
       "sha256": "0794ca94ae63e7e9336f3e693108930a88d7f21b2ae9ee6cc366c2236723292c",

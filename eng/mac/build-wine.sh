@@ -108,6 +108,7 @@ cd "$work"
 started=$(date +%s)
 say "configuring"
 if ! "$source/configure" --prefix=/usr --enable-archs=arm64ec,aarch64,i386 \
+    ac_cv_have___clear_cache=no \
     --with-mingw=clang --disable-tests CFLAGS="-g -O2 $maps -I$repo/src/native/include" \
     CROSSCFLAGS="-g -O2 $maps" \
     LDFLAGS="-Wl,-headerpad_max_install_names" \
@@ -123,6 +124,8 @@ if ! "$source/configure" --prefix=/usr --enable-archs=arm64ec,aarch64,i386 \
     fail "configure failed; the end of its output and of config.log are above."
 fi
 grep -E '^configure: (WARNING|NOTICE)' configure.log || true
+# Scratch branch only: the planted answer, so that the log shows it.
+grep -m1 'for __clear_cache' configure.log || true
 # The compiler that configure chose for the Unix side, which is Xcode's, not llvm-mingw's.
 unix_cc=$(sed -n 's/^CC = //p' Makefile | head -n 1)
 if [ -n "$unix_cc" ]; then

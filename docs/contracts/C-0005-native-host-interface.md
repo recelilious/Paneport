@@ -3,8 +3,8 @@
 | Field | Value |
 |---|---|
 | Status | Accepted |
-| Version | 1.4 |
-| Date | 2026-12-10 |
+| Version | 1.5 |
+| Date | 2026-12-18 |
 | Owner | recelilious |
 
 This contract defines the C interface between the .NET side (`Paneport.Interop`) and the native host (`src/native/host`), the bridge between the native host and the Wine fork, and how signals are owned in the process. It fixes conventions and the initial function groups. Exact parameter lists are settled in the headers, and changing them follows the versioning rules in section 1.
@@ -67,33 +67,6 @@ Rules for these groups:
 
 ## 4. Signals
 
-- **The dispatcher owns the fault signals.** The host installs the process's single signal dispatcher in `pp_init`, after the .NET runtime has started and before any Wine thread exists. It owns SIGSEGV, SIGBUS, SIGILL, SIGFPE, SIGTRAP and SIGABRT.
-- **The forks never install handlers for them.** The Wine fork, the FEX fork and any other translator never call `sigaction` or `signal` for those signals. They register their fault handler through the bridge instead. Test builds check after `pp_session_start` that the dispatcher is still installed for each of them, and fail the session if it is not.
-- **Routing.** A fault goes to the guest path when the faulting thread is marked as a guest or translator thread, when the address is inside the JIT code pool, or when it is inside a registered guest reservation. While the JIT state is `verifying`, a fault inside the pool goes to the JIT probe instead (C-0006). Every other fault goes back to the handler the .NET runtime installed.
-- **No `SIGUSR1` or `SIGQUIT` for thread control.** Guest threads are suspended, have their context read and written, are woken for system calls the wineserver queues, and are terminated through Mach thread calls (`thread_suspend`, `thread_get_state`, `thread_set_state`, `thread_resume`) and in-process wake-ups. The in-process wineserver never sends `SIGUSR1` or `SIGQUIT`.
-- **Mono's crash chaining is off.** After the runtime starts, `Paneport.Interop` calls `mono_set_crash_chaining(FALSE)`. The phase 0 signal gate confirms that this call works on the device (C-0012).
-- This design assumes the Mono runtime, which C-0010 section 1 fixes. Mono for iOS ends with .NET 10, whose support ends on 2027-05-11. Moving to CoreCLR, which uses `SIGUSR1` itself, needs a change to this section before then (C-0012 section 3).
-
-## 5. Checks
-
-- A test in `tests/native` compiles every public header as C17 and as C++20.
-- In test builds the host exports a table of struct sizes and member offsets. `tests/Paneport.Interop.Tests` compares it with the C# definitions in the macOS CI job (C-0011 section 4) and on the device.
-
-## Proposed changes for 1.5
-
-**Not yet accepted.** Version 1.4 above stays binding until recelilious approves these changes, together with C-0010 1.4, C-0009 1.7 and C-0012 1.2. They come from stage M10.1: from the survey of stage S10.1.1, [coreclr-signals.md](../design/coreclr-signals.md) (pull request #136), whose section 13 gives the nine rules of the coexistence design and whose section 14 hands them to this proposal, and from stage S10.1.2, which words them.
-
-.NET for iOS 10 is the last release with Mono, and its support ends on 2027-05-11. .NET 11 for iOS runs on CoreCLR, which differs from Mono in four ways that section 4 must cover:
-
-- CoreCLR stops its threads for a collection by sending them `SIGUSR1`, where Mono suspended them with Mach calls. Its handler takes every `SIGUSR1` sent from inside the process, so nothing else in the process can use that signal.
-- CoreCLR takes the faults of the threads registered with it through thread-level Mach exception ports. A managed fault never reaches the dispatcher, and a native fault on such a thread reaches it only after the runtime has declined it.
-- On Apple platforms, CoreCLR's handlers for SIGSEGV, SIGBUS, SIGILL, SIGFPE and SIGABRT always call the action they replaced, so it has no switch like Mono's crash chaining and needs none.
-- CoreCLR's own fatal paths end in `abort()` after putting SIGABRT's saved action back, so they go past the dispatcher.
-
-The app keeps running on Mono until the change that moves the build to .NET 11 (C-0010 section 1, as proposed for 1.4). So each rule of the proposed section begins with the builds it holds for, both runtimes, Mono or CoreCLR, and `main` agrees with the section before that change and after it. The dispatcher changes that the section asks for (stage S10.1.3) merge only after it is Accepted. No function of section 2 changes. The ownership check's export for tests is declared in `paneport/testing.h`, with the other exports of test builds, and adding it raises the minor interface version, as section 1 says.
-
-**Section 4 would read:**
-
 - **Which runtime.** C-0010 section 1 fixes the .NET runtime of a build: Mono or CoreCLR. Each rule below begins with the builds it holds for: both runtimes, Mono or CoreCLR. Inside a rule for both runtimes, a sentence that begins "On Mono" or "On CoreCLR" holds only for builds on that runtime; any other mention of a runtime describes that runtime and does not limit the rule. The rules and sentences for Mono stay until the Runtime migration gate has passed (C-0012 section 3); a change to this contract then removes them.
 - **The dispatcher owns the fault signals.** *Both runtimes.* The host installs the process's single signal dispatcher in `pp_init`, after the .NET runtime has started and before any Wine thread exists. It owns SIGSEGV, SIGBUS, SIGILL, SIGFPE, SIGTRAP and SIGABRT.
 - **The forks never install handlers for them.** *Both runtimes.* The Wine fork, the FEX fork, the DXMT fork and any other translator or graphics layer never call `sigaction` or `signal` for those signals, except as the rule on the DXMT fork's temporal scaler path says. They register their fault handler through the bridge instead.
@@ -113,17 +86,17 @@ The app keeps running on Mono until the change that moves the build to .NET 11 (
   - the task's exception ports for the kinds of exception that CoreCLR takes (bad access, arithmetic, bad instruction, emulation, breakpoint and software) are still the ones that `pp_init` found, which is none unless a debugger was attached then.
 
   Every comparison is with what `pp_init` found, so the check holds on both runtimes. Test builds also export it, declared in `paneport/testing.h`, so that a test can run it where no session can start.
-- **The crash record on the runtime route.** *Both runtimes.* A fault that the dispatcher hands to a saved handler and that ends the app leaves the crash record of section 2. When the saved handler is the last-resort handler, that handler writes the record and the dispatcher writes none. When it is any other handler, the dispatcher writes the record before it calls the handler, for these faults. On Mono, whose crash path writes no record: every SIGILL, every SIGABRT, and every SIGSEGV or SIGBUS that an instruction raised at an address above 4 KiB. On CoreCLR: every fault of a signal for which the last-resort handler was not installed when the host's library was loaded, as in the test host on macOS, where the runtime starts before the library is loaded. For every other signal on CoreCLR the runtime's handler calls the last-resort handler, which writes the record. On CoreCLR the runtime's own fatal paths, a stack overflow on a registered thread among them, end in `abort()` past the dispatcher, and in the app the last-resort handler writes their record.
+- **The crash record on the runtime route.** *Both runtimes.* A fault that the dispatcher hands to a saved handler and that ends the app leaves the crash record of section 2. When the saved handler is the last-resort handler, that handler writes the record and the dispatcher writes none. When it is any other handler, the dispatcher writes the record before it calls the handler, for these faults. On Mono, whose crash path writes no record: every SIGILL, every SIGABRT, and every SIGSEGV or SIGBUS that an instruction raised at an address above 4 KiB. On CoreCLR: every fault of a signal for which the last-resort handler was not installed when the host's library was loaded, as in the test host on macOS, where the runtime starts before the library is loaded. For every other signal on CoreCLR the runtime's handler calls the last-resort handler, which writes the record. On CoreCLR the runtime setting `System.Runtime.CrashReportBeforeSignalChaining` keeps its default of 0, under which the runtime's handler calls its saved action before its own crash steps, so that the last-resort handler writes the record first. On CoreCLR the runtime's own fatal paths, a stack overflow on a registered thread among them, end in `abort()` past the dispatcher, and in the app the last-resort handler writes their record.
 - **What each runtime needs at start.** *Both runtimes, each as its sentence says.* On Mono, after the runtime starts, `Paneport.Interop` calls `mono_set_crash_chaining(FALSE)`; the phase 0 signal gate confirmed that this call works on the device (C-0012). On CoreCLR nothing replaces that call; instead the device test's start-up check shows four facts, which the evidence record of the signal dispatcher gate states (C-0012 section 3):
   - the runtime is CoreCLR;
   - the main thread has an exception port for `EXC_MASK_BAD_ACCESS`;
   - `SIGUSR1` has a handler, and it is not the dispatcher's;
   - the last-resort handler was installed, when the host's library was loaded, for SIGSEGV, SIGBUS, SIGILL, SIGFPE and SIGABRT, the five signals that the runtime then took over.
 
-The other changes:
+## 5. Checks
 
-1. **Section 4.** Replace the whole section with the text above. Of the present section, the first, third and fourth items stay word for word after the words that say which builds they hold for, except that routing now says what the dispatcher does with each kind of saved action; the check of the second item moves into the ownership check, which keeps both points at which test builds run it today; "Mono's crash chaining is off" becomes "What each runtime needs at start"; and the closing item, which assumes Mono, becomes "Which runtime".
-2. **Change log.** On acceptance, set the version to 1.5 and the date to the day of acceptance, change the index row in the same way, and add a row for 1.5 with the notes "Accepted by recelilious, together with C-0010 1.4, C-0009 1.7 and C-0012 1.2. Comes from stage M10.1: the survey of stage S10.1.1, `docs/design/coreclr-signals.md` sections 13 and 14 (pull request #136), and the proposal of stage S10.1.2. Section 4 says for each rule whether it holds on Mono, on CoreCLR or on both. It adds the last-resort handler, the signals and the Mach exception ports that belong to the runtime, the one exception for the DXMT fork's temporal scaler path, the reasons why guest and translator threads never attach to it, the rule that managed code stays out of guest memory on CoreCLR, the ownership check of test builds in place of the check of the six signals alone, and where the crash record of a fault on the runtime route comes from on each runtime. On CoreCLR nothing replaces Mono's crash-chaining call, and a start-up check of four facts takes its place in the gate's record. No function of section 2 changes; the ownership check's export for tests raises the minor interface version."
+- A test in `tests/native` compiles every public header as C17 and as C++20.
+- In test builds the host exports a table of struct sizes and member offsets. `tests/Paneport.Interop.Tests` compares it with the C# definitions in the macOS CI job (C-0011 section 4) and on the device.
 
 ## Change log
 
@@ -135,3 +108,4 @@ The other changes:
 | 1.2 | 2026-11-30 | Accepted by recelilious, together with C-0006 1.2. Comes from stage M4.4. Section 3: the Wine fork allocates the translator's code and the native code of PE images from the JIT pool, and gives the translator the writable address of each of its allocations. |
 | 1.3 | 2026-12-04 | Accepted by recelilious. Comes from stages M6.3 and M6.2. Section 3: through the bridge, the Wine fork also reads the derived physical memory size and the memory still available, obtains file-backed memory for large commits and gives it back, and reads whether audio is active and hears of its changes. |
 | 1.4 | 2026-12-10 | Accepted by recelilious, together with C-0006 1.3 and C-0012 1.1. Comes from stage L4 and from recelilious's decision of 2026-12-09 for layout D2. Section 3 calls the view of each region of the JIT pool its executable view, because a region that holds images also holds their data. The host's interface does not change. |
+| 1.5 | 2026-12-18 | Accepted by recelilious, together with C-0010 1.4, C-0009 1.7 and C-0012 1.2. Comes from stage M10.1: the survey of stage S10.1.1, `docs/design/coreclr-signals.md` sections 13 and 14 (pull request #136), and the proposal of stage S10.1.2. Section 4 says for each rule whether it holds on Mono, on CoreCLR or on both. It adds the last-resort handler, the signals and the Mach exception ports that belong to the runtime, the one exception for the DXMT fork's temporal scaler path, the reasons why guest and translator threads never attach to it, the rule that managed code stays out of guest memory on CoreCLR, the ownership check of test builds in place of the check of the six signals alone, and where the crash record of a fault on the runtime route comes from on each runtime, with the runtime setting `System.Runtime.CrashReportBeforeSignalChaining` kept at its default of 0 on CoreCLR so that the record comes first. On CoreCLR nothing replaces Mono's crash-chaining call, and a start-up check of four facts takes its place in the gate's record. No function of section 2 changes; the ownership check's export for tests raises the minor interface version. |

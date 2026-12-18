@@ -1693,9 +1693,10 @@ jobs:
       # (--budget), after which it fails and cleans up. A step that the runner has to kill leaves the
       # runner stuck in its post steps and the job's log is lost, which PR #140's run 50180824546 did
       # at 30 minutes (2026-12-18). The arithmetic: the budget of 1560 s (26 min) includes the
-      # script's reserve of 210 s for its report and its clean-up, so no call starts or waits past
-      # 1350 s (less the 10 s that a call needs to end). What runs in the reserve (terminate, the
-      # report, shutdown and delete) is bounded to about 195 s, so the script ends by 1560 s. The
+      # script's reserve of 260 s for its report and its clean-up, so no call starts or waits past
+      # 1300 s (less the 10 s that a call needs to end). What runs in the reserve (the capture of a
+      # stuck app, terminate, the report, shutdown, delete and the kill of the device's processes) is
+      # bounded to about 245 s, so the script ends by 1560 s. The
       # step's 35 minutes (2100 s) leave 540 s (9 min) of margin above that; the budget must stay at
       # least 8 minutes below the limit. The job's own limit of 90 minutes holds: the job took 43 to
       # 59 minutes with a walk of under 11 minutes (2026-12-17), so the steps before this one take

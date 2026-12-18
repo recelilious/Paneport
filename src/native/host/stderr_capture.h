@@ -13,11 +13,11 @@
 //
 // The write end is non-blocking, so that a write to descriptor 2 never waits for the reader: when
 // the pipe is full the write fails with EAGAIN and those bytes are lost, which no host code can
-// count, since the writer is the runtime's own. The reader never stops draining: it posts without
-// waiting, and a line that finds the log queue full is dropped and counted, and the count is
-// reported in one line, "stderr: N lines dropped", once room returns. The capture is made at most
-// once per process and stays for its life; shipped builds never compile it in, and the tests'
-// static builds and the harness do not call it, since they write to descriptor 2 themselves.
+// count, since the writer is the runtime's own. The reader never stops draining: it posts, waiting
+// at most 20 ms per line, and a line that finds the log queue full is dropped and counted, and the
+// count is reported in one line, "stderr: N lines dropped", once room returns. The capture is made
+// at most once per process and stays for its life; shipped builds never compile it in, and the
+// tests' static builds and the harness do not call it, since they write to descriptor 2 themselves.
 
 #ifndef PANEPORT_HOST_STDERR_CAPTURE_H
 #define PANEPORT_HOST_STDERR_CAPTURE_H
@@ -30,7 +30,7 @@
 // Captures descriptor 2 as described above, and logs one line of the host about what descriptor 2
 // was before. The host must run (pp_init succeeded), so that the lines have a queue. Returns
 // PP_OK, also when an earlier call made the capture, or PP_E_SYSTEM when a pipe, the thread or
-// the redirection failed, in which case descriptor 2 is as it was. The main thread.
+// the redirection failed, in which case descriptor 2 is as it was.
 pp_status_t pp_stderr_capture_start(void);
 
 #endif // PANEPORT_HOST_STDERR_CAPTURE_H

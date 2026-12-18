@@ -41,7 +41,8 @@ typedef struct report_t {
 // The child's side: where the callback reports, and how many runtime lines it saw.
 static int s_report_fd = -1;
 static _Atomic(uint64_t) s_runtime_lines;
-// Set by a case whose lines are too many to report.
+// Set before the capture starts, by a case whose lines are too many to report; with it set, even
+// the host's own line about descriptor 2 is not reported.
 static _Atomic(bool) s_quiet;
 
 static void report_line(const pp_log_line_t *line, void *user_data) {
@@ -75,7 +76,7 @@ static void write_stderr(const char *text, size_t length) {
 // Forks a child that starts the host, sets the callback and calls the capture, then runs body,
 // which writes to descriptor 2 and waits for the lines it expects; the parent collects what the
 // callback reported. A failed check in the child aborts it, which fails the case here.
-static void run_child(void (*body)(void), report_t *report) {
+static void run_child(void (*body)(void), report_t *report, bool quiet) {
     int results[2];
     PP_CHECK_EQUAL(pipe(results), 0);
     const pid_t child = fork();
@@ -84,6 +85,7 @@ static void run_child(void (*body)(void), report_t *report) {
         (void)close(results[0]);
         s_report_fd = results[1];
         (void)alarm(120U);
+        atomic_store(&s_quiet, quiet);
         pp_start_host(NULL);
         PP_CHECK_EQUAL(pp_set_log_callback(report_line, NULL), PP_OK);
         PP_CHECK_EQUAL(pp_stderr_capture_start(), PP_OK);
@@ -148,7 +150,7 @@ static void lines_body(void) {
 // and the host says what descriptor 2 was.
 static void lines_become_runtime_warnings(void) {
     report_t report;
-    run_child(lines_body, &report);
+    run_child(lines_body, &report, false);
     const report_line_t *lines[MAX_LINES];
     PP_CHECK_EQUAL(runtime_lines(&report, lines), 3U);
     PP_CHECK_TEXT(lines[0]->text, "stderr: err:module:load_dll one");
@@ -183,14 +185,13 @@ static void twice_body(void) {
 // A second call changes nothing: the descriptor is the same pipe and the line comes once.
 static void a_second_start_changes_nothing(void) {
     report_t report;
-    run_child(twice_body, &report);
+    run_child(twice_body, &report, false);
     const report_line_t *lines[MAX_LINES];
     PP_CHECK_EQUAL(runtime_lines(&report, lines), 1U);
     PP_CHECK_TEXT(lines[0]->text, "stderr: once");
 }
 
 static void flood_body(void) {
-    atomic_store(&s_quiet, true);
     // A write to descriptor 2 never waits for the reader.
     const int flags = fcntl(STDERR_FILENO, F_GETFL);
     PP_CHECK(flags >= 0 && ((unsigned)flags & (unsigned)O_NONBLOCK) != 0U);
@@ -214,7 +215,7 @@ static void flood_body(void) {
 
 static void a_flood_never_blocks_the_writer(void) {
     report_t report;
-    run_child(flood_body, &report);
+    run_child(flood_body, &report, true);
     PP_CHECK_EQUAL(report.count, 0U);
 }
 
@@ -231,7 +232,7 @@ static void long_body(void) {
 // prefix makes too long ends with "...", and a NUL byte becomes a question mark.
 static void long_lines_and_nul_bytes(void) {
     report_t report;
-    run_child(long_body, &report);
+    run_child(long_body, &report, false);
     const report_line_t *lines[MAX_LINES];
     PP_CHECK_EQUAL(runtime_lines(&report, lines), 3U);
     PP_CHECK_EQUAL(strlen(lines[0]->text), PP_GUEST_LINE_MAX);

@@ -256,7 +256,7 @@ static uint64_t monotonic_milliseconds(void) {
     if (clock_gettime(CLOCK_MONOTONIC, &now) != 0) {
         return 0U;
     }
-    return (uint64_t)now.tv_sec * 1000U + (uint64_t)now.tv_nsec / 1000000U;
+    return ((uint64_t)now.tv_sec * 1000U) + ((uint64_t)now.tv_nsec / 1000000U);
 }
 
 static void post_event(uint32_t kind, uint64_t handle, int64_t code) {

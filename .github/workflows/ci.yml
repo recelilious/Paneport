@@ -94,6 +94,65 @@ jobs:
         if: ${{ !cancelled() }}
         run: dotnet publish tests/Paneport.TrimTest/Paneport.TrimTest.csproj -c Release --no-build
 
+      # eng/trimming/Substitutions.props fails an iOS build that the trimmer did not link, and a
+      # build whose linked Process.dll still has the throwing getter. Its target runs here
+      # directly, as an iOS head, on the publish above, with each failure planted: the trimmer
+      # off, no linked assembly, and a Process.dll that the trimmer did not touch (the runtime
+      # pack's own). Each must fail with its own message and no other, and the unchanged
+      # publish must pass, so a branch that stops firing fails this step.
+      - name: Check that the iOS trimming guard fires (planted failures)
+        if: ${{ !cancelled() }}
+        shell: bash
+        run: |
+          project=tests/Paneport.TrimTest/Paneport.TrimTest.csproj
+          rid=$(dotnet msbuild "$project" -getProperty:NETCoreSdkPortableRuntimeIdentifier | tr -d '[:space:]')
+          check() {
+            dotnet msbuild "$project" -nologo -verbosity:minimal -property:Configuration=Release \
+              -target:PaneportCheckSubstitutions -property:TargetPlatformIdentifier=ios "$@"
+          }
+          # Plants one failure, and requires the first message and neither of the other two.
+          expect_only() {
+            local label=$1 want=$2 output other
+            shift 2
+            output=$(check "$@" 2>&1) && {
+              echo "$output"
+              echo "::error title=Trimming guard::$label: the build passed, but it must fail."
+              exit 1
+            }
+            if ! grep -qF "$want" <<< "$output"; then
+              echo "$output"
+              echo "::error title=Trimming guard::$label: the build did not fail with: $want"
+              exit 1
+            fi
+            for other in "The trimmer did not run for this iOS build" "The trimmer left no System.Diagnostics.Process.dll" "The trimmer did not stub Process.StartTime"; do
+              if [ "$other" != "$want" ] && grep -qF "$other" <<< "$output"; then
+                echo "$output"
+                echo "::error title=Trimming guard::$label: the build also failed with: $other"
+                exit 1
+              fi
+            done
+            echo "$label: failed with its own message, as expected."
+          }
+
+          expect_only "The trimmer off" "The trimmer did not run for this iOS build" -property:PublishTrimmed=false
+
+          expect_only "No linked assembly" "The trimmer left no System.Diagnostics.Process.dll" \
+            -property:IntermediateLinkDir="$RUNNER_TEMP/no-linked-assembly/"
+
+          pack=$(find "$HOME/.nuget/packages/microsoft.netcore.app.runtime.$rid" -path '*/lib/net11.0/System.Diagnostics.Process.dll' | head -n 1)
+          if [ -z "$pack" ]; then
+            echo "::error title=Trimming guard::The runtime pack of $rid holds no System.Diagnostics.Process.dll to plant."
+            exit 1
+          fi
+          expect_only "The old stub" "The trimmer did not stub Process.StartTime" \
+            -property:IntermediateLinkDir="$(dirname "$pack")/"
+
+          if ! check; then
+            echo "::error title=Trimming guard::The check failed on the trimmed publish, which must pass."
+            exit 1
+          fi
+          echo "The three planted failures failed with their own messages and the publish passed, as expected."
+
       - name: Save NuGet's packages to the cache, on main only
         if: ${{ !cancelled() && github.event_name == 'push' && github.ref == 'refs/heads/main' && steps.nuget-cache.outputs.cache-hit != 'true' }}
         uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0

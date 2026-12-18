@@ -212,6 +212,18 @@ SPDX-License-Identifier: MIT
   </ItemGroup>
 
   <!--
+  Every iOS build is trimmed. .NET for iOS 11 trims a device build by default and not a simulator
+  build on CoreCLR: its default link mode there is None (Xamarin.Shared.Sdk.Trimming.props),
+  so it sets PublishTrimmed to false and skips the trimmer. The stubs below apply only to code that
+  the trimmer links, so SdkOnly is set whenever MtouchLink is empty, and Substitutions.props fails a
+  build that the trimmer did not run for. A build that passes MtouchLink itself keeps its value; one
+  that passes None fails that check.
+  -->
+  <PropertyGroup>
+    <MtouchLink Condition="'$(MtouchLink)' == ''">SdkOnly</MtouchLink>
+  </PropertyGroup>
+
+  <!--
   SteamKit2's client reads Process.StartTime in its constructor, and .NET does not support that on
   iOS: it throws PlatformNotSupportedException, which ended the app when the Steam gate page opened.
   The trimmer stubs the getter, so SteamKit2 itself stays unchanged.

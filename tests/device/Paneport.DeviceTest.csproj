@@ -25,19 +25,16 @@ SPDX-License-Identifier: MIT
   has the host's simulator build and neither the Wine runtime nor the test programs, and it is never
   signed with an identity, packaged or uploaded. It runs on CoreCLR like the device build, and sets
   nothing for the interpreter or the compilation mode, so it takes the SDK defaults of a simulator
-  build, with one exception: MtouchLink. On CoreCLR, .NET for iOS does not trim a simulator build by
-  default (its default link mode is None, and then it skips the trimmer), whereas it trims a device
-  build. The stubs of eng/trimming (Process.StartTime, which SteamKit2's client reads and which
-  throws on iOS) apply only to code that the trimmer links, so an untrimmed simulator build fails the
-  Steam gate page in the walk. MtouchLink SdkOnly trims the simulator build as the device build is
-  trimmed, and Substitutions.props fails the build of an iOS head that the trimmer did not link.
+  build. AppHead.props sets MtouchLink to SdkOnly, so that this build is trimmed as the device build
+  is and the stubs of eng/trimming apply (Process.StartTime, which SteamKit2's client reads and
+  which throws on iOS); an untrimmed build fails the Steam gate page in the walk, and
+  Substitutions.props fails any iOS build that the trimmer did not link.
   The linker puts Simulator.entitlements.plist into a section of the executable, where the simulator
   reads what an app declares, because the Steam gate page reads the keychain when it is made.
   -->
   <PropertyGroup Condition="'$(PaneportSimulator)' == 'true'">
     <PaneportHostPreset>ios-simulator-test</PaneportHostPreset>
     <PaneportFlavor>device test flavor, simulator</PaneportFlavor>
-    <MtouchLink>SdkOnly</MtouchLink>
     <PaneportWineBundleDir>$(MSBuildThisFileDirectory)obj/no-wine-bundle</PaneportWineBundleDir>
     <PaneportTestProgramsDir>$(MSBuildThisFileDirectory)obj/no-test-programs</PaneportTestProgramsDir>
   </PropertyGroup>

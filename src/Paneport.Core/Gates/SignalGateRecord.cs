@@ -40,6 +40,9 @@ public sealed record SignalGateRecord(
     /// <summary>Gets the lines of the build and the device that follow the commit (S2.0.2); empty without them.</summary>
     public IReadOnlyList<string> BuildAndDevice { get; init; } = [];
 
+    /// <summary>Gets the start-up check that the run began with (S10.1.5); null without one.</summary>
+    public SignalGateStartup? Startup { get; init; }
+
     /// <summary>Gets the lines of the run's memory and thermal state that follow the verdict (S2.0.2); empty without them.</summary>
     public IReadOnlyList<string> MemoryAndThermal { get; init; } = [];
 
@@ -52,14 +55,22 @@ public sealed record SignalGateRecord(
         ArgumentNullException.ThrowIfNull(counters);
         return string.Join(
             '\n',
+            $"Runtime: {(counters.Runtime == SignalGateRuntime.CoreClr ? "CoreCLR" : "Mono")}",
             $"Elapsed: {SignalGate.Clock(counters.Duration)} of {SignalGate.Clock(target)}",
             $"Null-reference exceptions: {Count(counters.ExceptionsThrown)} thrown, {Count(counters.ExceptionsCaught)} caught",
             $"Reads through a null pointer: {Count(counters.NullPointerReads)} made, {Count(counters.NullPointerReadsCaught)} caught",
             $"Guest faults by mark: {Count(counters.GuestFaultsRaisedByMark)} raised, {Count(counters.GuestFaultsHandledByMark)} handled",
             $"Guest faults by address: {Count(counters.GuestFaultsRaisedByAddress)} raised, {Count(counters.GuestFaultsHandledByAddress)} handled",
-            $"Faults passed to the runtime's handler: {Count(counters.RuntimeFaults)}",
+            $"Faults of managed threads in the reservation: {Count(counters.ManagedReservationFaults)}, round trips: {counters.ReservationRoundTrips.Text()}",
+            $"Thread control: {Count(counters.ThreadControlRounds)} rounds, {Count(counters.ThreadControlFailures)} failures, {Count(counters.ThreadControlProgress)} counted by the suspended threads",
+            OwnershipText(counters),
+            counters.Runtime == SignalGateRuntime.CoreClr
+                ? $"Faults passed to the runtime's handler: {Count(counters.RuntimeFaults)} (CoreCLR resolves managed faults through its own port, so this is no criterion)"
+                : $"Faults passed to the runtime's handler: {Count(counters.RuntimeFaults)}",
             $"Unexpected faults: {Count(counters.UnexpectedFaults)}",
             string.Create(CultureInfo.InvariantCulture, $"Garbage collections: {counters.GarbageCollections:N0}"),
+            $"Collection pauses: {counters.CollectionPauses.Text()}",
+            $"Collection suspension times (call time less pause): {counters.CollectionSuspensions.Text()}",
             string.Create(CultureInfo.InvariantCulture, $"Longest heartbeat gap: {counters.LongestHeartbeatGap.TotalSeconds:0.000} s"),
             counters.StayedInForeground ? "Foreground: never left" : "Foreground: left, so the run is invalid");
     }
@@ -100,6 +111,11 @@ public sealed record SignalGateRecord(
             $"Target: {SignalGate.Clock(Target)}",
             CountersText(Counters, Target),
         ];
+        if (Startup is { } startup)
+        {
+            lines.Add("Start-up checks:\n" + startup.Text());
+        }
+
         if (Result is { } result)
         {
             lines.Add(ResultText(result, Target));
@@ -109,6 +125,10 @@ public sealed record SignalGateRecord(
         lines.Add(LastLine);
         return redactor.RedactReport(string.Join('\n', lines)) + '\n';
     }
+
+    private static string OwnershipText(SignalGateCounters counters) => counters.OwnershipFailures == 0
+        ? $"Ownership checks: {Count(counters.OwnershipChecks)} run, none failed"
+        : $"Ownership checks: {Count(counters.OwnershipChecks)} run, {Count(counters.OwnershipFailures)} failed, first at {counters.OwnershipFirstFailure}";
 
     private static string Utc(DateTimeOffset time) => time.UtcDateTime.ToString(TimeFormat, CultureInfo.InvariantCulture);
 

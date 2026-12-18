@@ -23,14 +23,16 @@ public static class SignalGate
     /// </summary>
     public static readonly TimeSpan HangThreshold = TimeSpan.FromSeconds(2);
 
-    /// <summary>Evaluates a run against the criteria of L2 step 13.</summary>
+    /// <summary>Evaluates a run against the criteria of L2 step 13 and of S10.1.5.</summary>
     /// <param name="counters">What the run counted.</param>
     /// <param name="requiredDuration">How long the run had to last: <see cref="GateDuration"/> for the gate.</param>
+    /// <param name="startup">The start-up check, whose checks join the criteria; null for none.</param>
     /// <returns>The verdict and every criterion.</returns>
-    public static SignalGateResult Evaluate(SignalGateCounters counters, TimeSpan requiredDuration)
+    public static SignalGateResult Evaluate(
+        SignalGateCounters counters, TimeSpan requiredDuration, SignalGateStartup? startup = null)
     {
         ArgumentNullException.ThrowIfNull(counters);
-        SignalGateCriterion[] criteria =
+        List<SignalGateCriterion> criteria =
         [
             new(
                 "Valid run",
@@ -48,17 +50,27 @@ public static class SignalGate
                 "made",
                 counters.NullPointerReadsCaught,
                 "caught"),
+        ];
 
-            // Each read must reach the runtime as a fault through the dispatcher. The run makes one for
-            // each exception of the loop, whose own null references the compiled code may check for
-            // null and throw without a fault (docs/design/signals.md section 5).
-            new(
+        // Mono has the dispatcher pass each read to its handler, which turns it into an exception.
+        // CoreCLR resolves every managed fault through its own exception port, so the dispatcher's
+        // count stays 0 and is no criterion there; its catches above and the faults of managed threads
+        // in the reservation below are what show that managed faults work (docs/design/coreclr-signals.md
+        // section 14). The run makes one read for each exception of the loop, whose own null references
+        // the compiled code may check for null and throw without a fault (docs/design/signals.md section 5).
+        if (counters.Runtime == SignalGateRuntime.Mono)
+        {
+            criteria.Add(new(
                 "Faults passed to the runtime",
                 counters.RuntimeFaults > 0
                     && counters.RuntimeFaults >= counters.ExceptionsThrown
                     && counters.RuntimeFaults >= counters.NullPointerReads,
                 $"{Count(counters.RuntimeFaults)} passed, {Count(counters.ExceptionsThrown)} thrown, "
-                    + $"{Count(counters.NullPointerReads)} reads made"),
+                    + $"{Count(counters.NullPointerReads)} reads made"));
+        }
+
+        criteria.AddRange(
+        [
             Equal(
                 "Guest faults by mark",
                 counters.GuestFaultsRaisedByMark,
@@ -71,7 +83,22 @@ public static class SignalGate
                 "raised",
                 counters.GuestFaultsHandledByAddress,
                 "handled by the guest path"),
+            new(
+                "Faults of managed threads in the reservation",
+                counters.ManagedReservationFaults > 0,
+                $"{Count(counters.ManagedReservationFaults)} planted, round trips: {counters.ReservationRoundTrips.Text()}"),
             new("Unexpected faults", counters.UnexpectedFaults == 0, Count(counters.UnexpectedFaults)),
+            new(
+                "Thread control",
+                counters.ThreadControlRounds > 0 && counters.ThreadControlFailures == 0 && counters.ThreadControlProgress > 0,
+                $"{Count(counters.ThreadControlRounds)} rounds, {Count(counters.ThreadControlFailures)} failures, "
+                    + $"{Count(counters.ThreadControlProgress)} counted by the suspended threads"),
+            new(
+                "Ownership checks",
+                counters.OwnershipChecks > 0 && counters.OwnershipFailures == 0,
+                counters.OwnershipFailures == 0
+                    ? $"{Count(counters.OwnershipChecks)} run, none failed"
+                    : $"{Count(counters.OwnershipChecks)} run, {Count(counters.OwnershipFailures)} failed, first at {counters.OwnershipFirstFailure}"),
             new(
                 "Garbage collections",
                 counters.GarbageCollections > 0,
@@ -88,7 +115,16 @@ public static class SignalGate
                 counters.DispatcherInstalled
                     ? "for SIGSEGV, SIGBUS, SIGILL, SIGFPE, SIGTRAP and SIGABRT"
                     : "a signal's handler was replaced"),
-        ];
+        ]);
+        if (startup is not null)
+        {
+            criteria.AddRange(startup.Checks().Select(check => check with { Name = "Start-up: " + check.Name }));
+            if (startup.FactsNotRead is null && startup.Runtime != counters.Runtime)
+            {
+                criteria.Add(new("Start-up: Runtime of the run", false, $"the run counted as {counters.Runtime}, the host decided on {startup.Runtime}"));
+            }
+        }
+
         return new SignalGateResult(criteria.All(criterion => criterion.Met), criteria);
     }
 

@@ -31,6 +31,11 @@ public sealed class SignalGateRecordTests
         GuestFaultsHandledByMark = 500,
         GuestFaultsRaisedByAddress = 400,
         GuestFaultsHandledByAddress = 400,
+        ManagedReservationFaults = 100,
+        ReservationRoundTrips = new TimingSummary(100, TimeSpan.FromMicroseconds(300), TimeSpan.FromMicroseconds(900), TimeSpan.FromMicroseconds(1204)),
+        ThreadControlRounds = 50,
+        ThreadControlProgress = 1_000,
+        OwnershipChecks = 40,
         RuntimeFaults = 1_000,
         GarbageCollections = 30,
         LongestHeartbeatGap = TimeSpan.FromMilliseconds(350),
@@ -65,14 +70,20 @@ public sealed class SignalGateRecordTests
             Started (UTC): 2026-12-03T09:00:00Z
             Written (UTC): 2026-12-03T13:00:01Z
             Target: 4:00:00
+            Runtime: Mono
             Elapsed: 4:00:01 of 4:00:00
             Null-reference exceptions: 1,000 thrown, 1,000 caught
             Reads through a null pointer: 1,000 made, 1,000 caught
             Guest faults by mark: 500 raised, 500 handled
             Guest faults by address: 400 raised, 400 handled
+            Faults of managed threads in the reservation: 100, round trips: 100 samples, median 300 us, 99th percentile 900 us, longest 1,204 us
+            Thread control: 50 rounds, 0 failures, 1,000 counted by the suspended threads
+            Ownership checks: 40 run, none failed
             Faults passed to the runtime's handler: 1,000
             Unexpected faults: 0
             Garbage collections: 30
+            Collection pauses: none
+            Collection suspension times (call time less pause): none
             Longest heartbeat gap: 0.350 s
             Foreground: never left
             Verdict: PASS
@@ -84,7 +95,10 @@ public sealed class SignalGateRecordTests
             met: Faults passed to the runtime: 1,000 passed, 1,000 thrown, 1,000 reads made
             met: Guest faults by mark: 500 raised, 500 handled by the guest path
             met: Guest faults by address: 400 raised, 400 handled by the guest path
+            met: Faults of managed threads in the reservation: 100 planted, round trips: 100 samples, median 300 us, 99th percentile 900 us, longest 1,204 us
             met: Unexpected faults: 0
+            met: Thread control: 50 rounds, 0 failures, 1,000 counted by the suspended threads
+            met: Ownership checks: 40 run, none failed
             met: Garbage collections: 30
             met: Longest heartbeat gap: 0.350 s, below 2 s to pass
             met: Dispatcher installed: for SIGSEGV, SIGBUS, SIGILL, SIGFPE, SIGTRAP and SIGABRT
@@ -183,6 +197,51 @@ public sealed class SignalGateRecordTests
 
         PlantedPersonalData.AssertNoneIn(Encoding.UTF8.GetString(_files.Content(File)!));
         Assert.Contains("ended at its target", (await _store.ReadAsync(Cancel)).Message, StringComparison.Ordinal);
+    }
+
+    // S10.1.5: the start-up checks are part of the record, with the verdict that holds them.
+    [Fact]
+    public async Task TheRecordKeepsTheStartupChecksOfACoreClrRun()
+    {
+        var counters = s_counters with { Runtime = SignalGateRuntime.CoreClr, RuntimeFaults = 0 };
+        var startup = CoreClrStartup();
+        var record = Record(SignalGateRunStatus.Ended, counters, startup) with { Startup = startup };
+
+        await _store.SaveAsync(record);
+
+        var text = (await _store.ReadAsync(Cancel)).Text;
+        Assert.Contains("\nRuntime: CoreCLR\n", text, StringComparison.Ordinal);
+        Assert.Contains(
+            "\nFaults passed to the runtime's handler: 0 (CoreCLR resolves managed faults through its own port, so this is no criterion)\n",
+            text,
+            StringComparison.Ordinal);
+        Assert.Contains(
+            "\nStart-up checks:\nmet: Runtime: CoreCLR, as the host decided\n"
+                + "met: Exception port of the thread that started the host: it has one for bad access\n"
+                + "met: SIGUSR1: it has a handler other than the dispatcher's\n"
+                + "met: Last-resort handler at load: installed for SIGSEGV, SIGBUS, SIGILL, SIGFPE, SIGABRT\n"
+                + "met: Dispatcher at start: installed for SIGSEGV, SIGBUS, SIGILL, SIGFPE, SIGTRAP and SIGABRT\n"
+                + "met: Signal and port ownership at start: every comparison holds\n",
+            text,
+            StringComparison.Ordinal);
+        Assert.Contains("\nVerdict: PASS\n", text, StringComparison.Ordinal);
+        Assert.DoesNotContain("Faults passed to the runtime:", text, StringComparison.Ordinal);
+    }
+
+    // The words that a start-up check takes from the app, an exception's type or the crash-chaining call's
+    // outcome, and the failure of an ownership check, go through the redactor with the rest.
+    [Fact]
+    public async Task NoPlantedPersonalDataOfAnyKindIsWrittenInTheStartupChecks()
+    {
+        var planted = string.Join(" ", PlantedPersonalData.Lines.Select(line => line.Line));
+        var startup = new SignalGateStartup { Runtime = SignalGateRuntime.Mono, CrashChaining = planted, CrashChainingOff = false };
+        var counters = s_counters with { OwnershipFailures = 1, OwnershipFirstFailure = planted };
+
+        await _store.SaveAsync(Record(SignalGateRunStatus.Ended, counters, startup) with { Startup = startup });
+
+        var text = Encoding.UTF8.GetString(_files.Content(File)!);
+        PlantedPersonalData.AssertNoneIn(text);
+        Assert.Contains("\nNOT MET: Start-up: Crash chaining: ", text, StringComparison.Ordinal);
     }
 
     // The text is shown as it was written, also when its counters would give another verdict.
@@ -312,7 +371,16 @@ public sealed class SignalGateRecordTests
         Assert.Contains("ended at its target", (await _store.ReadAsync(Cancel)).Message, StringComparison.Ordinal);
     }
 
-    private static SignalGateRecord Record(SignalGateRunStatus status, SignalGateCounters counters) => new(
+    private static SignalGateStartup CoreClrStartup() => new()
+    {
+        Runtime = SignalGateRuntime.CoreClr,
+        LastResort = SignalGateStartup.RequiredLastResort,
+        ThreadBadAccessPort = true,
+        Sigusr1Handler = true,
+    };
+
+    private static SignalGateRecord Record(
+        SignalGateRunStatus status, SignalGateCounters counters, SignalGateStartup? startup = null) => new(
         "0.1.0 (12), device test",
         "0123456789abcdef",
         s_started,
@@ -320,5 +388,5 @@ public sealed class SignalGateRecordTests
         SignalGate.GateDuration,
         status,
         counters,
-        status == SignalGateRunStatus.Running ? null : SignalGate.Evaluate(counters, SignalGate.GateDuration));
+        status == SignalGateRunStatus.Running ? null : SignalGate.Evaluate(counters, SignalGate.GateDuration, startup));
 }

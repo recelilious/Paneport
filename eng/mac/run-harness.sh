@@ -442,7 +442,7 @@ for name in "${names[@]}"; do
             [ -f "$library" ] || fail "the app carries $module.so, which the macOS build does not make: $library."
             cp "$library" "$runtime/app-unix/"
         done
-        say "the app carries these Unix libraries: $(echo $app_modules)"
+        say "the app carries these Unix libraries: ${app_modules//$'\n'/ }"
         # The PE modules lose their debug sections, as in the app: the cases run those files.
         # Without the tool, the images of the Direct3D cases do not fit pool mode's image region.
         strip_args=()

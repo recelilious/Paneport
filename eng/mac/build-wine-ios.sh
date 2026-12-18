@@ -139,6 +139,7 @@ say "configured in $(($(date +%s) - started)) s"
 
 # Only the Unix libraries, by name, the ones of eng/mac/ios-unix-libraries.txt that Wine builds. No
 # loader, no PE module, no install.
+"$repo/eng/mac/ios-unix-libraries.sh" check || fail "eng/mac/ios-unix-libraries.txt is malformed."
 targets=$("$repo/eng/mac/ios-unix-libraries.sh" targets | tr '\n' ' ')
 targets=${targets% }
 [ -n "$targets" ] || fail "eng/mac/ios-unix-libraries.txt names no library for Wine to build."

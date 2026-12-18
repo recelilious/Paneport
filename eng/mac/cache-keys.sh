@@ -74,7 +74,7 @@ forks=$({ pins macos-runner-image xcode llvm-mingw cmake ninja python bison flex
     cat eng/mac/bootstrap.sh eng/mac/select-xcode.sh; } | digest)
 wine=$({ echo "$forks"; cat eng/mac/build-wine.sh; } | digest)
 fex=$({ echo "$forks"; cat eng/mac/build-fex.sh; } | digest)
-wine_ios=$({ echo "$forks"; cat eng/mac/build-wine-ios.sh eng/mac/ios-unix-libraries.txt; echo "$bridge"; } | digest)
+wine_ios=$({ echo "$forks"; cat eng/mac/build-wine-ios.sh eng/mac/ios-unix-libraries.txt eng/mac/ios-unix-libraries.sh; echo "$bridge"; } | digest)
 llvm=$({ pins llvm-15 macos-runner-image xcode cmake ninja python
     cat eng/mac/build-llvm.sh eng/mac/bootstrap.sh eng/mac/select-xcode.sh; } | digest)
 wine_commit=$(git rev-parse HEAD:external/Paneport-wine)

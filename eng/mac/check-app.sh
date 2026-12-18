@@ -16,11 +16,11 @@
 #   the host build of the flavor: no pp_test_ export in the main app, the test exports in the
 #   device test flavor.
 # - Frameworks/wine_<module>.framework for each module of eng/mac/ios-unix-libraries.txt, which
-#   are ntdll, wineserver, win32u, ws2_32, wineios, winecoreaudio, opengl32 and winemetal (S4.4.2, S5.1.1,
-#   S5.2.1, S6.2.1): the identifier derived from D3, arm64 code for iOS with iOS 26.0 as the oldest
-#   version, the install name of the framework, dependencies only on frameworks of the bundle, the
-#   one run path @loader_path/.., and no link from the executable; and the PE modules and NLS
-#   files that a session starts from in wine/.
+#   are ntdll, wineserver, win32u, ws2_32, wineios, winecoreaudio, opengl32 and winemetal
+#   (S4.4.2, S5.1.1, S5.2.1, S6.2.1): the identifier derived from D3, arm64 code for iOS with iOS 26.0
+#   as the oldest version, the install name of the framework, dependencies only on frameworks of the
+#   bundle, the one run path @loader_path/.., and no link from the executable; and the PE modules and
+#   NLS files that a session starts from in wine/.
 # - Signatures: every one ad hoc, with no team identifier, none merely the linker's, and each
 #   verifies; no provisioning profile in the bundle.
 # - Entitlements: exactly com.apple.developer.kernel.increased-memory-limit, set to the Boolean

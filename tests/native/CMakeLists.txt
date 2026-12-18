@@ -266,7 +266,8 @@ paneport_native_test(test_fault_trail CASES
 # stderr.
 paneport_native_test(test_stderr_capture CASES
     lines_become_runtime_warnings a_second_start_changes_nothing
-    a_flood_never_blocks_the_writer long_lines_and_nul_bytes)
+    a_flood_never_blocks_the_writer long_lines_and_nul_bytes the_stop_gives_descriptor_2_back
+    a_stray_copy_is_not_read_after_the_stop a_closed_descriptor_2_is_closed_again)
 
 # The classes of service of the host's thread roles (M6.6, S6.6.4): the table, the class that a
 # thread gets, and the one line that each role logs. The session test's last case checks the

@@ -849,9 +849,22 @@ static bool check_input(reader_t *reader, const pp_case_t *result, const seen_t 
     return true;
 }
 
+// DXMT's isWhitespace (src/util/config/config.cpp of the fork): a space, a tab or a carriage
+// return. isspace() also takes a line feed, a vertical tab and a form feed, which DXMT does not.
+static bool is_dxmt_white(char letter) {
+    switch (letter) {
+    case ' ':
+    case '\t':
+    case '\r':
+        return true;
+    default:
+        return false;
+    }
+}
+
 // Moves past the white space at the start of a run of text, which ends at end.
 static const char *skip_white(const char *text, const char *end) {
-    while (text < end && isspace((unsigned char)*text) != 0) {
+    while (text < end && is_dxmt_white(*text)) {
         text++;
     }
     return text;
@@ -882,7 +895,7 @@ static bool read_cap_entry(const char *entry, size_t length, unsigned *cap) {
         entry++;
     }
     *cap = UINT_MAX;
-    if (digits > 0U && (entry == end || isspace((unsigned char)*entry) != 0)) {
+    if (digits > 0U && (entry == end || is_dxmt_white(*entry))) {
         *cap = value;
     }
     return true;
@@ -908,12 +921,37 @@ static unsigned dxmt_config_cap(const char *config) {
     }
 }
 
+// Whether a DXMT_CONFIG value has an entry that starts with "[", which DXMT reads as a section
+// line: the options after it apply only to the program that it names, so a cap there is not one
+// that the case's program gets.
+static bool dxmt_config_has_section(const char *config) {
+    const char *entry = config;
+    for (;;) {
+        const char *semicolon = strchr(entry, ';');
+        const char *end = semicolon == NULL ? entry + strlen(entry) : semicolon;
+        const char *first = skip_white(entry, end);
+        if (first < end && *first == '[') {
+            return true;
+        }
+        if (semicolon == NULL) {
+            return false;
+        }
+        entry = semicolon + 1;
+    }
+}
+
 // Holds "frame_rate_cap" to the cap that the case's DXMT_CONFIG passes to DXMT, in both
 // directions: the report of the cap's interval is for the cap that DXMT gets, so neither may
 // change without the other, and a cap in the environment is never left unreported.
 static void check_frame_rate_cap(reader_t *reader, const pp_case_t *result, const seen_t *seen) {
     const char *config = variable_value(result, "DXMT_CONFIG");
     const unsigned configured = config == NULL ? 0U : dxmt_config_cap(config);
+    if (seen->frame_rate_cap && config != NULL && dxmt_config_has_section(config)) {
+        fail_at(reader, "the DXMT_CONFIG of a case with \"frame_rate_cap\" holds no \"[section]\" "
+                        "entry, because DXMT applies the options that follow it only to the named "
+                        "program");
+        return;
+    }
     if (seen->frame_rate_cap && configured != result->frame_rate_cap) {
         fail_at(reader, "\"frame_rate_cap\" must be the whole number that the DXMT_CONFIG of "
                         "\"environment\" gives d3d11.preferredMaxFrameRate");

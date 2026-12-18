@@ -23,8 +23,10 @@
 // The capture ends with the Windows session. pp_stderr_capture_stop gives descriptor 2 back as the
 // launch had it, before it wakes the reader, which then takes what the pipe still held, queues it
 // and ends. Whatever descriptor 2 receives afterwards, such as a UIKit line that NSLog writes when
-// a system sheet closes, is not Wine's and never becomes a line of the runtime; and a copy of the
-// pipe's write end that some code made during the session is not read after the stop.
+// a system sheet closes, is not Wine's and never becomes a line of the runtime. A copy of the
+// pipe's write end that some code made during the session does not keep the reader going: it ends
+// once a look finds the pipe empty, and the stop waits for it at most half a second, so a copy
+// that keeps writing can add lines until then. The host makes no such copy.
 
 #ifndef PANEPORT_HOST_STDERR_CAPTURE_H
 #define PANEPORT_HOST_STDERR_CAPTURE_H

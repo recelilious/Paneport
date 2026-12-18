@@ -109,9 +109,10 @@ static void post_line(const char *line, size_t length, bool continuation, void *
 }
 
 // Reads the pipe until it ends. The stop gives descriptor 2 back and closes the write end of the
-// wake pipe: the reader then takes what the pipe still holds, and no more, and ends, even when a
-// copy of the pipe's write end that some code made stays open, so that nothing written after the
-// stop becomes a line.
+// wake pipe: the reader then reads, without waiting, until it finds the pipe empty, and ends, even
+// when a copy of the pipe's write end that some code made stays open. What descriptor 2 receives
+// after the stop never reaches the pipe; a copy that keeps writing can still add lines until the
+// reader finds the pipe empty, and the stop gives up waiting for the reader after half a second.
 static void *read_stderr(void *argument) {
     capture_t *capture = argument;
     pp_platform_name_thread("paneport.stderr");

@@ -362,10 +362,12 @@ static void *run_session_thread(void *argument) {
     bool ended_by_itself = false;
     if (s_session.threads_running == 0U &&
         (s_session.state == PP_SESSION_RUNNING || s_session.state == PP_SESSION_STOPPING)) {
-        // The fork's threads ended by themselves: the session is over.
+        // The fork's threads ended by themselves: the session is over. A stop that is in progress
+        // ends the capture itself, in finish_session, once it has waited for the runtime's last
+        // reports, which the capture still takes in until then.
+        ended_by_itself = s_session.state == PP_SESSION_RUNNING;
         s_session.state = PP_SESSION_ENDED;
         report_session_ended(PP_OK);
-        ended_by_itself = true;
     }
     (void)pthread_cond_broadcast(&s_session.changed);
     (void)pthread_mutex_unlock(&s_session.mutex);

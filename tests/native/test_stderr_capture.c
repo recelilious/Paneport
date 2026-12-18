@@ -263,15 +263,21 @@ static void long_lines_and_nul_bytes(void) {
     PP_CHECK_TEXT(lines[2]->text, "stderr: a?b");
 }
 
-// Whether a report holds a host line that begins with the text.
-static bool has_host_line(const report_t *report, const char *begin) {
+// How many host lines of a report begin with the text.
+static size_t count_host_lines(const report_t *report, const char *begin) {
+    size_t count = 0U;
     for (size_t index = 0U; index < report->count; index++) {
         if (report->lines[index].kind == 'H' &&
             strncmp(report->lines[index].text, begin, strlen(begin)) == 0) {
-            return true;
+            count++;
         }
     }
-    return false;
+    return count;
+}
+
+// Whether a report holds a host line that begins with the text.
+static bool has_host_line(const report_t *report, const char *begin) {
+    return count_host_lines(report, begin) > 0U;
 }
 
 // Reads what the temporary file holds from its start, as text.
@@ -377,6 +383,45 @@ static void a_closed_descriptor_2_is_closed_again(void) {
     PP_CHECK(has_host_line(&report, "Descriptor 2 is closed again;"));
 }
 
+// Calls the stop once the flag turns true, as the fork's last thread does while the main thread's
+// pp_session_stop does too.
+static void *stop_when_told(void *argument) {
+    _Atomic(bool) *go = argument;
+    while (!atomic_load(go)) {
+        pp_sleep_milliseconds(0);
+    }
+    pp_stderr_capture_stop();
+    return NULL;
+}
+
+static void concurrent_stops_body(void) {
+    write_stderr("during\n", 7U);
+    _Atomic(bool) go;
+    atomic_init(&go, false);
+    const pthread_t first = pp_start_thread(stop_when_told, &go);
+    const pthread_t second = pp_start_thread(stop_when_told, &go);
+    atomic_store(&go, true);
+    pp_stderr_capture_stop();
+    pp_join_thread(first);
+    pp_join_thread(second);
+    PP_CHECK(is_the_original());
+    wait_for_runtime_lines(1U);
+    // The host's lines about the stop come after the runtime's.
+    pp_sleep_milliseconds(200);
+}
+
+// Three callers of the stop at once, as the fork's last thread and the main thread's
+// pp_session_stop are, give descriptor 2 back once, deliver the line from before, and the host
+// says once that the capture ended.
+static void stops_from_many_threads_end_the_capture_once(void) {
+    report_t report;
+    run_child(concurrent_stops_body, &report, false, ORIGINAL_FILE);
+    const report_line_t *lines[MAX_LINES];
+    PP_CHECK_EQUAL(runtime_lines(&report, lines), 1U);
+    PP_CHECK_TEXT(lines[0]->text, "stderr: during");
+    PP_CHECK_EQUAL(count_host_lines(&report, "Descriptor 2 is a file again;"), 1U);
+}
+
 int main(int argc, char **argv) {
     static const pp_test_case_t k_cases[] = {
         {"lines_become_runtime_warnings", lines_become_runtime_warnings},
@@ -386,6 +431,8 @@ int main(int argc, char **argv) {
         {"the_stop_gives_descriptor_2_back", the_stop_gives_descriptor_2_back},
         {"a_stray_copy_is_not_read_after_the_stop", a_stray_copy_is_not_read_after_the_stop},
         {"a_closed_descriptor_2_is_closed_again", a_closed_descriptor_2_is_closed_again},
+        {"stops_from_many_threads_end_the_capture_once",
+         stops_from_many_threads_end_the_capture_once},
     };
     return pp_run_case(argc, argv, k_cases, PP_CASE_COUNT(k_cases));
 }

@@ -979,7 +979,7 @@ internal static class SelfTest
         {
           "version": 2,
           "dependencies": {
-            "net10.0": {
+            "net11.0": {
               "Sample.Direct": {
                 "type": "Direct",
                 "requested": "[1.0.0, )",
@@ -991,7 +991,7 @@ internal static class SelfTest
               "Sample.Central": { "type": "CentralTransitive", "resolved": "3.0.0", "contentHash": "c2FtcGxl" },
               "sample.project": { "type": "Project" }
             },
-            "net10.0/linux-x64": {
+            "net11.0/linux-x64": {
               "Sample.Native": { "type": "Transitive", "resolved": "4.0.0", "contentHash": "c2FtcGxl" }
             }
           }

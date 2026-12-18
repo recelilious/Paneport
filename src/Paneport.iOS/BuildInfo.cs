@@ -1,7 +1,6 @@
 // SPDX-FileCopyrightText: 2026 recelilious and the Paneport contributors
 // SPDX-License-Identifier: MIT
 
-using System.Runtime.CompilerServices;
 using Foundation;
 using Paneport.Core.About;
 using Paneport.Core.Diagnostics;
@@ -16,20 +15,22 @@ internal static class BuildInfo
     public static BuildStamp Read()
     {
         var version = ReadVersion();
-        var interpreter = string.Equals(Value("Paneport.Interpreter"), "true", StringComparison.OrdinalIgnoreCase) ? "On" : "Off";
+        var configuration = Value("Paneport.Configuration");
 
-        // Under full ahead-of-time compilation the runtime can run no code that it did not compile
-        // in advance; the interpreter would make it able to.
-        var compilation = RuntimeFeature.IsDynamicCodeSupported
-            ? "Ahead-of-time, with the interpreter for dynamic code"
-            : "Full ahead-of-time";
+        // CoreCLR on iOS always has the interpreter on, for the code that ReadyToRun did not
+        // precompile; no setting turns it off. Per the SDK's documentation, a Release build compiles
+        // everything composite ReadyToRun and a Debug build only part of it; the SDK chooses from
+        // the configuration, so this reports that choice and does not measure the build.
+        var compilation = string.Equals(configuration, "Release", StringComparison.OrdinalIgnoreCase)
+            ? "Composite ReadyToRun"
+            : "Partial ReadyToRun";
         return new BuildStamp(
             Commit: Value("Paneport.Commit"),
             Version: $"{version.Text}, {Value("Paneport.Flavor")}",
-            Configuration: Value("Paneport.Configuration"),
-            Runtime: "Mono",
+            Configuration: configuration,
+            Runtime: RuntimeDescription.Current,
             CompilationMode: compilation,
-            Interpreter: interpreter,
+            Interpreter: "On, for code that is not precompiled",
             HostImport: $"Framework, the {Value("Paneport.HostPreset")} build");
     }
 

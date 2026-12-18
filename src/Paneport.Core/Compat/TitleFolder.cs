@@ -68,7 +68,8 @@ internal sealed class TitleFolder(string path, CompatLayer layer)
         try
         {
             var stream = new FileStream(
-                file, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete, 4096, FileOptions.Asynchronous);
+                file, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete, 4096,
+                FileOptions.Asynchronous);
             await using (stream.ConfigureAwait(false))
             {
                 // A file that shrinks while it is read gives the bytes that were there.

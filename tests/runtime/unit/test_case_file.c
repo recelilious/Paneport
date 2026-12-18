@@ -790,6 +790,77 @@ static void malformed(void) {
 
 #define PP_TWO_IMAGE_REGIONS "\"pool_image_regions\": 2, "
 
+#define PP_DEVICE_HEAD "{\"program\": \"console.exe\", \"program_folder\": true, "
+#define PP_DEVICE_TAIL "\"timeout_seconds\": 60, \"exit_code\": 0, \"expected\": \"console.txt\"}"
+
+// "device_like": the app's way of starting a program, in two variants, which needs the pool, a
+// program folder, no variables of its own and a second run that reuses the prefix of the first.
+// Its child's environment loses the two variables that run-harness.sh exports and the app does not
+// set, and no other case's does.
+static void device_like(void) {
+    pp_case_t result;
+    char error[256] = "";
+    PP_CHECK(parse(PP_DEVICE_HEAD
+                   "\"device_like\": \"captured\", \"pool_mib\": 512, \"runs\": 2, " PP_DEVICE_TAIL,
+                   &result, error, sizeof error));
+    PP_CHECK_EQUAL(result.device_like, PP_CASE_DEVICE_CAPTURED);
+    PP_CHECK(pp_case_needs_pool(&result) && pp_case_needs_session(&result));
+    char path[] = "PATH=/bin";
+    char debug[] = "WINEDEBUG=err+all,fixme-all";
+    char overrides[] = "WINEDLLOVERRIDES=mscoree,mshtml=d";
+    char similar[] = "WINEDEBUGGER=1";
+    char *const base[] = {path, debug, overrides, similar, NULL};
+    char **environment = pp_case_inherited_environment(&result, base, NULL);
+    PP_CHECK(environment != NULL);
+    if (environment != NULL) {
+        PP_CHECK_TEXT(environment[0], "PATH=/bin");
+        PP_CHECK_TEXT(environment[1], "WINEDEBUGGER=1");
+        PP_CHECK(environment[2] == NULL);
+    }
+    free((void *)environment);
+    pp_case_free(&result);
+    PP_CHECK(parse(PP_DEVICE_HEAD
+                   "\"device_like\": \"dev_null\", \"pool_mib\": 512, \"runs\": 3, " PP_DEVICE_TAIL,
+                   &result, error, sizeof error));
+    PP_CHECK_EQUAL(result.device_like, PP_CASE_DEVICE_DEV_NULL);
+    pp_case_free(&result);
+    // Another case keeps both variables.
+    PP_CHECK(parse(PP_DEVICE_HEAD PP_DEVICE_TAIL, &result, error, sizeof error));
+    PP_CHECK_EQUAL(result.device_like, PP_CASE_DEVICE_OFF);
+    environment = pp_case_inherited_environment(&result, base, NULL);
+    PP_CHECK(environment != NULL);
+    if (environment != NULL) {
+        PP_CHECK_TEXT(environment[1], "WINEDEBUG=err+all,fixme-all");
+        PP_CHECK_TEXT(environment[2], "WINEDLLOVERRIDES=mscoree,mshtml=d");
+    }
+    free((void *)environment);
+    pp_case_free(&result);
+    refused(PP_DEVICE_HEAD
+            "\"device_like\": \"other\", \"pool_mib\": 512, \"runs\": 2, " PP_DEVICE_TAIL,
+            "\"captured\" or \"dev_null\"");
+    refused(PP_DEVICE_HEAD "\"device_like\": 1, \"pool_mib\": 512, \"runs\": 2, " PP_DEVICE_TAIL,
+            "string");
+    refused(PP_DEVICE_HEAD "\"device_like\": \"captured\", \"runs\": 2, " PP_DEVICE_TAIL,
+            "needs \"program_folder\": true and \"pool_mib\"");
+    refused("{\"program\": \"console.exe\", \"device_like\": \"captured\", \"pool_mib\": 512, "
+            "\"runs\": 2, " PP_DEVICE_TAIL,
+            "needs \"program_folder\": true and \"pool_mib\"");
+    refused(PP_DEVICE_HEAD "\"device_like\": \"captured\", \"pool_mib\": 512, \"runs\": 2, "
+                           "\"environment\": {\"LANG\": \"C\"}, " PP_DEVICE_TAIL,
+            "no \"environment\"");
+    refused(PP_DEVICE_HEAD "\"device_like\": \"captured\", \"pool_mib\": 512, " PP_DEVICE_TAIL,
+            "\"runs\" of 2 or more");
+    refused(PP_DEVICE_HEAD
+            "\"device_like\": \"captured\", \"pool_mib\": 512, \"runs\": 2, "
+            "\"memory\": {\"available_mib\": 5000, \"footprint_mib\": 1144}, " PP_DEVICE_TAIL,
+            "console program");
+    refused("{\"session\": \"start_stop\", \"timeout_seconds\": 5, \"device_like\": \"captured\"}",
+            "runs no program");
+    refused(PP_DEVICE_HEAD "\"device_like\": \"captured\", \"device_like\": \"dev_null\", "
+                           "\"pool_mib\": 512, \"runs\": 2, " PP_DEVICE_TAIL,
+            "appears twice");
+}
+
 // "pool_image_regions": 1 when it is left out, 1 or 2 when given, and no reason for a case to run
 // in pool mode only. Two image regions need a pool of three regions at least, and a session case
 // has no images.
@@ -866,6 +937,7 @@ int main(int argc, char **argv) {
         {"audio_member", audio_member},
         {"input_member", input_member},
         {"image_regions_member", image_regions_member},
+        {"device_like", device_like},
         {"malformed", malformed},
         {"error_names_the_line", error_names_the_line},
     };

@@ -325,6 +325,7 @@ typedef struct seen_t {
     bool frame_rate_cap;
     bool audio;
     bool input;
+    bool device_like;
 } seen_t;
 
 // The kinds of session case, by the value of their "session" member.
@@ -684,9 +685,25 @@ static void read_input(reader_t *reader, pp_case_t *result) {
     free(value);
 }
 
+// Reads the value of "device_like".
+static void read_device_like(reader_t *reader, pp_case_t *result) {
+    char *value = read_string(reader);
+    if (value == NULL) {
+        return;
+    }
+    if (strcmp(value, "captured") == 0) {
+        result->device_like = PP_CASE_DEVICE_CAPTURED;
+    } else if (strcmp(value, "dev_null") == 0) {
+        result->device_like = PP_CASE_DEVICE_DEV_NULL;
+    } else {
+        fail_at(reader, "\"device_like\" must be \"captured\" or \"dev_null\"");
+    }
+    free(value);
+}
+
 // Reads a member that describes the program, when name is one: program, arguments, exit_code,
-// expected, program_folder, audio or input. Returns whether it was one; a failure shows in
-// reader->failed.
+// expected, program_folder, audio, input or device_like. Returns whether it was one; a failure
+// shows in reader->failed.
 static bool read_program_member(reader_t *reader, const char *name, pp_case_t *result,
                                 seen_t *seen) {
     long number = 0;
@@ -718,6 +735,10 @@ static bool read_program_member(reader_t *reader, const char *name, pp_case_t *r
     } else if (strcmp(name, "input") == 0) {
         if (first_time(reader, &seen->input)) {
             read_input(reader, result);
+        }
+    } else if (strcmp(name, "device_like") == 0) {
+        if (first_time(reader, &seen->device_like)) {
+            read_device_like(reader, result);
         }
     } else {
         return false;
@@ -819,6 +840,9 @@ static void read_member(reader_t *reader, pp_case_t *result, seen_t *seen) {
 // that the image check makes, and goes with audio and a memory stub too, because smoke.exe makes
 // all of them in one run; the others take none of them.
 static bool check_input(reader_t *reader, const pp_case_t *result, const seen_t *seen) {
+    if (!seen->input) {
+        return true;
+    }
     if (result->input == PP_CASE_INPUT_SEQUENCE && !seen->display) {
         fail_at(reader, "\"input\" as \"sequence\" needs \"display\"");
         return false;
@@ -923,17 +947,42 @@ static void check_frame_rate_cap(reader_t *reader, const pp_case_t *result, cons
     }
 }
 
+// What a device-like case needs: the pool, a program folder, no variables of its own, and a second
+// run, which is the one that finds the first run's prefix.
+static bool check_device_like(reader_t *reader, const pp_case_t *result, const seen_t *seen) {
+    if (!seen->device_like) {
+        return true;
+    }
+    if (!result->program_folder || !seen->pool_mib || seen->environment) {
+        fail_at(reader, "\"device_like\" needs \"program_folder\": true and \"pool_mib\", and no "
+                        "\"environment\"");
+        return false;
+    }
+    if (result->runs < 2U) {
+        fail_at(reader,
+                "\"device_like\" needs \"runs\" of 2 or more, so that a run reuses the prefix "
+                "of the run before");
+        return false;
+    }
+    if (seen->display || seen->audio || seen->input || seen->memory || seen->memory_tier) {
+        fail_at(reader, "\"device_like\" is for a console program, without \"display\", \"audio\", "
+                        "\"input\", \"memory\" or \"memory_tier\"");
+        return false;
+    }
+    return true;
+}
+
 static void check_complete(reader_t *reader, const pp_case_t *result, const seen_t *seen) {
     if (seen->session) {
         if (seen->program || seen->arguments || seen->exit_code || seen->expected ||
             seen->pool_check || seen->pool_image_regions || seen->display || seen->resize ||
             seen->image || seen->shader_cache || seen->present_count || seen->frame_rate_cap ||
             seen->program_folder || seen->memory || seen->memory_tier || seen->audio ||
-            seen->input) {
+            seen->input || seen->device_like) {
             fail_at(reader, "a session case runs no program, so it has no program, arguments, "
                             "exit_code, expected, pool_check, pool_image_regions, display, "
                             "resize, image, shader_cache, present_count, frame_rate_cap, "
-                            "program_folder, memory, memory_tier, audio or input");
+                            "program_folder, memory, memory_tier, audio, input or device_like");
         } else if (!seen->timeout) {
             fail_at(reader, "a session case needs timeout_seconds");
         }
@@ -963,7 +1012,7 @@ static void check_complete(reader_t *reader, const pp_case_t *result, const seen
         fail_at(reader, "\"image\" and \"resize\" do not go together");
         return;
     }
-    if (seen->input && !check_input(reader, result, seen)) {
+    if (!check_input(reader, result, seen) || !check_device_like(reader, result, seen)) {
         return;
     }
     // Two image regions leave at least one region of generated code, so the pool has three.
@@ -1032,6 +1081,20 @@ static bool names(const char *entry, size_t length, const char *variable) {
         return false;
     }
     return strncmp(entry, variable, length) == 0;
+}
+
+// Whether an entry of an environment names a variable that the app does not set and that a
+// device-like case therefore leaves out of its child's environment.
+static bool dropped_for_device(const char *entry, const pp_case_t *test) {
+    if (test->device_like == PP_CASE_DEVICE_OFF) {
+        return false;
+    }
+    const char *equals = strchr(entry, '=');
+    const size_t length = equals == NULL ? strlen(entry) : (size_t)(equals - entry);
+    if (names(entry, length, "WINEDEBUG")) {
+        return true;
+    }
+    return names(entry, length, "WINEDLLOVERRIDES");
 }
 
 // Whether an entry of an environment, "NAME=value", names WINEPREFIX, the audio driver's capture
@@ -1104,7 +1167,8 @@ char **pp_case_inherited_environment(const pp_case_t *test, char *const base[], 
     }
     size_t used = 0;
     for (size_t index = 0; index < count; index++) {
-        if (!replaced(base[index], test) && (added == NULL || !same_name(base[index], added))) {
+        if (!replaced(base[index], test) && !dropped_for_device(base[index], test) &&
+            (added == NULL || !same_name(base[index], added))) {
             result[used] = base[index];
             used++;
         }

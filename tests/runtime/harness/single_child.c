@@ -50,6 +50,10 @@
 // (docs/design/audio.md section 4).
 #define PP_CHILD_OUTPUT_FAILED_PREFIX "audio: the output could not be started"
 
+// The lowest descriptor that the copy of a device-like child's error pipe may take, out of the way
+// of the ones that the runtime opens first.
+#define PP_CHILD_KEPT_DESCRIPTOR 10
+
 // How many events a run keeps; a run has three at most.
 #define PP_CHILD_EVENTS 16U
 
@@ -235,6 +239,11 @@ typedef struct run_t {
     char capture[PATH_MAX];
 } run_t;
 
+// Where the child's own lines go: its standard error, unless a device-like case with "dev_null"
+// moved that onto /dev/null, and then a copy of the pipe that the harness reads. Set once, by the
+// main thread, before the host starts.
+static int s_diagnostics = STDERR_FILENO;
+
 static void write_all(int descriptor, const char *data, size_t length) {
     while (length > 0U) {
         const ssize_t written = write(descriptor, data, length);
@@ -338,7 +347,7 @@ static void fail(run_t *run, const char *format, ...) {
     (void)vsnprintf(text, sizeof text, format, list);
     va_end(list);
     pp_run_result_add_failure(run->result, "%s", text);
-    write_line(STDERR_FILENO, "paneport_harness: ", text);
+    write_line(s_diagnostics, "paneport_harness: ", text);
 }
 
 static const char *status_name(pp_status_t status) {
@@ -546,10 +555,10 @@ static void on_log(const pp_log_line_t *line, void *user_data) {
             pp_input_log_add(&child->input_log, text);
         }
     } else if (source == PP_LOG_SOURCE_HOST) {
-        write_line(STDERR_FILENO, "paneport host: ", text);
+        write_line(s_diagnostics, "paneport host: ", text);
         note_thread_class(child, text);
     } else {
-        write_line(STDERR_FILENO, "", text);
+        write_line(s_diagnostics, "", text);
         const size_t prefix = sizeof PP_CHILD_POOL_PREFIX - 1U;
         const size_t window = sizeof PP_CHILD_WINDOW_PREFIX - 1U;
         if (source == PP_LOG_SOURCE_RUNTIME && strncmp(text, PP_CHILD_POOL_PREFIX, prefix) == 0) {
@@ -1011,7 +1020,7 @@ static pp_layer_host_t *attach_display(run_t *run) {
     (void)snprintf(line, sizeof line,
                    "the layer is %ux%u points at scale %u on the Metal device %s", display->width,
                    display->height, display->scale, pp_layer_host_device(layer));
-    write_line(STDERR_FILENO, "paneport_harness: ", line);
+    write_line(s_diagnostics, "paneport_harness: ", line);
     const pp_display_size_t size = display_size(display);
     if (!expect(run, "pp_display_attach", pp_display_attach(pp_layer_host_layer(layer), &size),
                 PP_OK)) {
@@ -1093,7 +1102,7 @@ static bool expect_image(run_t *run, pp_layer_host_t *layer, uint32_t number,
                    read[1].blue, read[2].red, read[2].green, read[2].blue, read[3].red,
                    read[3].green, read[3].blue, read[4].red, read[4].green, read[4].blue, color.red,
                    color.green, color.blue, width, height);
-    write_line(STDERR_FILENO, "paneport_harness: ", text);
+    write_line(s_diagnostics, "paneport_harness: ", text);
     if (image.count > after && shows(&image, width, height, &color)) {
         return true;
     }
@@ -1167,7 +1176,7 @@ static void check_tier(run_t *run) {
                    " with the reservation's decommitted, %" PRIu64 " once freed; refused %" PRIu32
                    "; punch failures %" PRIu32,
                    committed, decommitted, freed, refused, punch_failures);
-    write_line(STDERR_FILENO, "paneport_harness: ", line);
+    write_line(s_diagnostics, "paneport_harness: ", line);
     if (!committed_seen || !decommitted_seen || !freed_seen) {
         fail(run, "the program did not say that its blocks were committed, decommitted and freed");
         return;
@@ -1406,7 +1415,7 @@ static size_t show_input_lines(run_t *run, size_t first) {
     for (size_t index = first; index < count; index++) {
         char line[PP_INPUT_LOG_LINE_SIZE];
         pp_input_log_read(log, index, line, sizeof line);
-        write_line(STDERR_FILENO, "paneport_harness: printed instead: ", line);
+        write_line(s_diagnostics, "paneport_harness: printed instead: ", line);
     }
     return count;
 }
@@ -1492,9 +1501,9 @@ static void play_script(run_t *run) {
     }
     char summary[PP_RESULT_TEXT_SIZE];
     pp_input_latency_summary(&pads, "input delay, gamepads", summary, sizeof summary);
-    write_line(STDERR_FILENO, "paneport_harness: ", summary);
+    write_line(s_diagnostics, "paneport_harness: ", summary);
     pp_input_latency_summary(&devices, "input delay, keys and mouse", summary, sizeof summary);
-    write_line(STDERR_FILENO, "paneport_harness: ", summary);
+    write_line(s_diagnostics, "paneport_harness: ", summary);
 }
 
 // Plays the script and then ends the program by making its file, also after a step that could not
@@ -1558,7 +1567,7 @@ static void check_present_count(run_t *run, uint64_t before) {
     char summary[PP_RESULT_TEXT_SIZE];
     (void)snprintf(summary, sizeof summary, "presents counted %llu, frames drawn %llu",
                    (unsigned long long)counted, (unsigned long long)drawn);
-    write_line(STDERR_FILENO, "paneport harness: ", summary);
+    write_line(s_diagnostics, "paneport harness: ", summary);
     if (counted > drawn + 1U || drawn > counted + 1U) {
         fail(run, "the host counted %llu presents for %llu frames", (unsigned long long)counted,
              (unsigned long long)drawn);
@@ -1623,7 +1632,7 @@ static void report_frame_rate_cap(run_t *run, uint64_t before) {
                    "cap of %u frames per second: %llu presents, the mean interval of the last %.0f "
                    "is %.2f ms, the cap's is %.2f ms%s",
                    cap, (unsigned long long)counted, intervals, mean_ms, cap_ms, verdict);
-    write_line(STDERR_FILENO, "paneport harness: ", summary);
+    write_line(s_diagnostics, "paneport harness: ", summary);
     if (mean_ms > cap_ms * PP_CHILD_CAP_SLOW_FACTOR) {
         fail(run, "the presents came every %.2f ms, more than %.0f times the cap's %.2f ms",
              mean_ms, PP_CHILD_CAP_SLOW_FACTOR, cap_ms);
@@ -1773,7 +1782,7 @@ static void check_left(run_t *run) {
     (void)snprintf(summary, sizeof summary,
                    "pulls after the session %zu then %zu, inactive %zu then %zu", first, second,
                    stopped, later);
-    write_line(STDERR_FILENO, "paneport harness: audio: ", summary);
+    write_line(s_diagnostics, "paneport harness: audio: ", summary);
     if (first != 0U && second > first && paused && stopped != 0U && later == stopped) {
         (void)unlink(run->capture);
     }
@@ -1802,10 +1811,10 @@ static void check_audio(run_t *run) {
         passed = pp_audio_check_pattern(&signal, error, sizeof error);
     } else {
         passed = pp_audio_check_tone(&signal, summary, sizeof summary, error, sizeof error);
-        write_line(STDERR_FILENO, "paneport harness: audio: ", summary);
+        write_line(s_diagnostics, "paneport harness: audio: ", summary);
         char gaps[PP_RESULT_TEXT_SIZE] = "";
         pp_audio_describe_gaps(&signal, gaps, sizeof gaps);
-        write_line(STDERR_FILENO, "paneport harness: audio: ", gaps);
+        write_line(s_diagnostics, "paneport harness: audio: ", gaps);
         if (passed && audio == PP_CASE_AUDIO_INTERRUPTED) {
             passed = pp_audio_check_pause(&signal, error, sizeof error);
         }
@@ -1828,6 +1837,38 @@ static bool is_attached_at_the_end(const pp_case_t *test) {
         return true;
     }
     return test->input == PP_CASE_INPUT_SMOKE;
+}
+
+// What a launch from a thread of its own works with.
+typedef struct launch_t {
+    const pp_process_config_t *config;
+    uint64_t process;
+    pp_status_t status;
+} launch_t;
+
+static void *launch_on_thread(void *argument) {
+    launch_t *launch = argument;
+    launch->status = pp_process_launch(launch->config, &launch->process);
+    return NULL;
+}
+
+// Calls pp_process_launch. A device-like case calls it from a secondary thread, as the app does
+// from a thread of the .NET thread pool, and waits for it; the other cases call it on the main
+// thread.
+static pp_status_t launch_program(run_t *run, const pp_process_config_t *config,
+                                  uint64_t *process) {
+    if (run->test->device_like == PP_CASE_DEVICE_OFF) {
+        return pp_process_launch(config, process);
+    }
+    launch_t launch = {config, 0U, PP_E_SYSTEM};
+    pthread_t thread;
+    if (pthread_create(&thread, NULL, launch_on_thread, &launch) != 0) {
+        fail(run, "cannot start the thread that launches the program");
+        return PP_E_SYSTEM;
+    }
+    (void)pthread_join(thread, NULL);
+    *process = launch.process;
+    return launch.status;
 }
 
 // A program case: the session starts, the program runs in it with its output captured, and the
@@ -1890,7 +1931,7 @@ static void run_program(run_t *run) {
     };
     uint64_t process = 0U;
     const uint64_t presents_before = presents_counted(run);
-    status = pp_process_launch(&config, &process);
+    status = launch_program(run, &config, &process);
     (void)expect(run, "pp_process_launch", status, PP_OK);
     free(arguments);
     // A process that got its handle reports its end, also after a launch that failed. Its start
@@ -2067,10 +2108,40 @@ static void run_kind(run_t *run) {
     }
 }
 
+// Gives a device-like case's child what the app's process has and the harness's child has not: the
+// descriptor 2 of the iOS app is probably /dev/null, where Wine turns its error and fixme output
+// off when the runtime starts (dlls/ntdll/unix/debug.c), and Mono ignores SIGPIPE. The harness
+// keeps its own lines on a copy of the pipe that it reads. A child that starts with the pipe on
+// descriptor 2 is the case "captured"; the case "dev_null" changes it here, before the host starts.
+static bool prepare_device_like(run_t *run) {
+    const pp_case_device_t kind = run->test->device_like;
+    if (kind == PP_CASE_DEVICE_OFF) {
+        return true;
+    }
+    if (signal(SIGPIPE, SIG_IGN) == SIG_ERR) {
+        fail(run, "cannot ignore SIGPIPE");
+        return false;
+    }
+    if (kind == PP_CASE_DEVICE_DEV_NULL) {
+        const int kept = fcntl(STDERR_FILENO, F_DUPFD_CLOEXEC, PP_CHILD_KEPT_DESCRIPTOR);
+        const int null = open("/dev/null", O_WRONLY | O_CLOEXEC);
+        const bool moved = kept >= 0 && null >= 0 && dup2(null, STDERR_FILENO) >= 0;
+        if (null >= 0) {
+            (void)close(null);
+        }
+        if (!moved) {
+            fail(run, "cannot put /dev/null on descriptor 2");
+            return false;
+        }
+        s_diagnostics = kept;
+    }
+    return true;
+}
+
 // Runs the host and the session for a case that was read, stops the host, then makes the child's
 // own check.
 static void run_case(run_t *run) {
-    if (!prepare_address_map(run) || !prepare_capture(run)) {
+    if (!prepare_address_map(run) || !prepare_capture(run) || !prepare_device_like(run)) {
         return;
     }
     const pp_init_config_t config = {
@@ -2144,7 +2215,7 @@ int pp_single_child_run(const pp_single_child_t *paths) {
     const int length =
         snprintf(result_path, sizeof result_path, "%s/%s", paths->logs, PP_RESULT_FILE);
     if (length <= 0 || (size_t)length >= sizeof result_path) {
-        write_line(STDERR_FILENO, "paneport_harness: ", "the path of the run's result is too long");
+        write_line(s_diagnostics, "paneport_harness: ", "the path of the run's result is too long");
         return 1;
     }
     pp_case_t test;
@@ -2186,7 +2257,7 @@ int pp_single_child_run(const pp_single_child_t *paths) {
         }
     }
     if (!pp_run_result_write(&result, result_path)) {
-        write_line(STDERR_FILENO, "paneport_harness: ", "cannot write the run's result");
+        write_line(s_diagnostics, "paneport_harness: ", "cannot write the run's result");
         return 1;
     }
     return result.failure_count == 0U && result.trap_count == 0U ? 0 : 1;

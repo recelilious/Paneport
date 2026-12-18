@@ -72,8 +72,12 @@
 
 // How a line of the runtime's log starts that holds the counters of the JIT code pool, which
 // the Wine fork logs when the program ends (docs/design/runtime-ios.md section 4). The fork also
-// logs a line with that start when it takes the pool over, and the last one is the counters.
+// logs a line with that start when it takes the pool over, and the last one that is not the
+// instruction cache's is the counters. The counters of the instruction cache flushes follow in a
+// line of their own, since the host cuts a line at 511 bytes and the line of the pool's counters
+// has no room left for them; it starts with the name of the first of them.
 #define PP_CHILD_POOL_PREFIX "jit pool: "
+#define PP_CHILD_ICACHE_PREFIX "icache_flushes "
 
 // The size of a region of the pool, the host's PP_JIT_REGION_MIB: the room that one image
 // region holds for the spans of images.
@@ -177,6 +181,8 @@ typedef struct child_t {
     bool events_lost;
     bool pool_seen;
     char pool[PP_RESULT_TEXT_SIZE];
+    bool icache_seen;
+    char icache[PP_RESULT_TEXT_SIZE];
     bool window_seen;
     char window[PP_RESULT_TEXT_SIZE];
     // The last image that a display case's program painted, by its number, and whether the
@@ -563,8 +569,14 @@ static void on_log(const pp_log_line_t *line, void *user_data) {
         const size_t window = sizeof PP_CHILD_WINDOW_PREFIX - 1U;
         if (source == PP_LOG_SOURCE_RUNTIME && strncmp(text, PP_CHILD_POOL_PREFIX, prefix) == 0) {
             (void)pthread_mutex_lock(&child->mutex);
-            (void)snprintf(child->pool, sizeof child->pool, "%s", text + prefix);
-            child->pool_seen = true;
+            if (strncmp(text + prefix, PP_CHILD_ICACHE_PREFIX,
+                        sizeof PP_CHILD_ICACHE_PREFIX - 1U) == 0) {
+                (void)snprintf(child->icache, sizeof child->icache, "%s", text + prefix);
+                child->icache_seen = true;
+            } else {
+                (void)snprintf(child->pool, sizeof child->pool, "%s", text + prefix);
+                child->pool_seen = true;
+            }
             (void)pthread_mutex_unlock(&child->mutex);
         } else if (source == PP_LOG_SOURCE_RUNTIME &&
                    strncmp(text, PP_CHILD_WINDOW_PREFIX, window) == 0) {
@@ -775,15 +787,23 @@ static void check_pool(run_t *run) {
         return;
     }
     char counters[PP_RESULT_TEXT_SIZE];
+    char icache[PP_RESULT_TEXT_SIZE];
     (void)pthread_mutex_lock(&run->child->mutex);
     const bool seen = run->child->pool_seen;
     (void)snprintf(counters, sizeof counters, "%s", run->child->pool);
+    const bool icache_seen = run->child->icache_seen;
+    (void)snprintf(icache, sizeof icache, "%s", run->child->icache);
     (void)pthread_mutex_unlock(&run->child->mutex);
     if (!seen) {
         fail(run, "the runtime logged no counters of the JIT code pool");
         return;
     }
     pp_run_result_set_pool(run->result, counters);
+    if (!icache_seen) {
+        fail(run, "the runtime logged no counters of the instruction cache flushes");
+        return;
+    }
+    pp_run_result_set_icache(run->result, icache);
     uint64_t allocations = 0U;
     uint64_t frees = 0U;
     uint64_t refusals = 0U;
@@ -797,6 +817,8 @@ static void check_pool(run_t *run) {
     uint64_t maxima_lowered = 0U;
     uint64_t vm_calls = 0U;
     uint64_t vm_failures = 0U;
+    uint64_t icache_flushes = 0U;
+    uint64_t icache_flush_bytes = 0U;
     if (!pool_counter(run, counters, "allocations", &allocations) ||
         !pool_counter(run, counters, "frees", &frees) ||
         !pool_counter(run, counters, "refusals", &refusals) ||
@@ -809,7 +831,9 @@ static void check_pool(run_t *run) {
         !pool_counter(run, counters, "pool_pe_data_pages", &data_pages) ||
         !pool_counter(run, counters, "pool_pe_maxima_lowered", &maxima_lowered) ||
         !pool_counter(run, counters, "pool_vm_calls", &vm_calls) ||
-        !pool_counter(run, counters, "pool_vm_failures", &vm_failures)) {
+        !pool_counter(run, counters, "pool_vm_failures", &vm_failures) ||
+        !pool_counter(run, icache, "icache_flushes", &icache_flushes) ||
+        !pool_counter(run, icache, "icache_flush_bytes", &icache_flush_bytes)) {
         return;
     }
     if (image_outside != 0U) {
@@ -860,6 +884,21 @@ static void check_pool(run_t *run) {
     if (allocations < 2U) {
         fail(run, "the JIT code pool handed out %llu ranges, fewer than the translator's two",
              (unsigned long long)allocations);
+    }
+    // Generated code is invalidated in the instruction cache by NtFlushInstructionCache, on its
+    // execute addresses (docs/design/runtime-ios.md section 4.3): FEX calls it for its dispatcher
+    // and for every block. A run in which the pool handed out ranges and the fork flushed nothing
+    // is what the iOS build did until it flushed anything: the cache may have held the code in its
+    // old form while it ran.
+    if (allocations > 0U && icache_flushes == 0U) {
+        fail(run,
+             "the JIT code pool handed out %llu ranges and the fork flushed the instruction "
+             "cache for none of them (icache_flushes 0)",
+             (unsigned long long)allocations);
+    }
+    if (icache_flush_bytes < icache_flushes) {
+        fail(run, "the fork counted %llu bytes in %llu flushes of the instruction cache",
+             (unsigned long long)icache_flush_bytes, (unsigned long long)icache_flushes);
     }
     if (outside != 0U) {
         fail(run, "%llu host pages outside the JIT code pool became executable",

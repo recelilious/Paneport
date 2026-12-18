@@ -112,7 +112,7 @@ paneport_native_test(test_signal_routing CASES
     pool_counts_by_program_counter mark_ends_with_its_thread tables_refuse_when_full
     marked_thread_table_full)
 paneport_native_test(test_signal_guest CASES
-    handler_sees_only_guest_faults declined_fault_ends_with_record
+    handler_sees_only_guest_faults guest_faults_reach_the_trail declined_fault_ends_with_record
     fault_without_handler_ends_with_record removal_waits_for_handler
     marked_thread_overflow_ends_with_record guest_handler_fault_ends_with_record
     probe_handler_fault_ends_with_record)
@@ -254,6 +254,14 @@ paneport_native_test(test_guest_output CASES
     woken_reader_takes_at_most_64_kib nul_bytes_become_replacements
     a_long_line_splits_into_marked_pieces long_line_pieces_reach_the_callback_marked
     a_burst_reports_the_dropped_lines normal_output_loses_nothing)
+# The fault trail of test builds: the record of the first faults that reach the guest fault handler,
+# the texts and the table of regions of its log lines, and the report of a process's end. The planted
+# faults that the dispatcher records are a case of test_signal_guest.
+paneport_native_test(test_fault_trail CASES
+    first_eight_are_kept concurrent_faults_keep_eight_whole_entries
+    names_of_signals_routes_and_marks regions_place_addresses the_table_counts_what_it_refuses
+    pool_region_lines counts_lines entry_lines the_longest_entry_line_fits
+    report_logs_counts_and_faults image_extent_holds_its_own_code)
 # The capture of descriptor 2 in test builds, run in a forked child so that the runner keeps its own
 # stderr.
 paneport_native_test(test_stderr_capture CASES
@@ -331,17 +339,29 @@ paneport_signal_safe_check(jit_probe_handler_shipped paneport_host_shipped "jit_
 # The scanner for writable and executable mappings (L5, S5.0.1) is for test builds only: the
 # shipped build has neither its file, nor an object of it, nor its symbols, and the test build,
 # as a control, has all three. The check fails when someone adds the file to the shipped sources.
-function(paneport_not_compiled_check name library expect)
+function(paneport_not_compiled_check name library expect file symbols)
     add_test(NAME ${name}
         COMMAND "${CMAKE_COMMAND}"
             "-DNM=${CMAKE_NM}"
             "-DOBJECTS=$<TARGET_OBJECTS:${library}>"
             "-DTARGET_SOURCES=$<TARGET_PROPERTY:${library},SOURCES>"
             "-DSTRIP_UNDERSCORE=${strip_underscore}"
-            "-DFILE=region_scan.c"
-            "-DSYMBOLS=pp_region_scan_add|pp_region_scan_walk"
+            "-DFILE=${file}"
+            "-DSYMBOLS=${symbols}"
             "-DEXPECT=${expect}"
             -P "${CMAKE_CURRENT_SOURCE_DIR}/check_not_compiled.cmake")
 endfunction()
-paneport_not_compiled_check(region_scan_shipped.not_compiled paneport_host_shipped ABSENT)
-paneport_not_compiled_check(region_scan_test_build.compiled paneport_host_objects PRESENT)
+paneport_not_compiled_check(region_scan_shipped.not_compiled paneport_host_shipped ABSENT
+    region_scan.c "pp_region_scan_add|pp_region_scan_walk")
+paneport_not_compiled_check(region_scan_test_build.compiled paneport_host_objects PRESENT
+    region_scan.c "pp_region_scan_add|pp_region_scan_walk")
+# The fault trail's report is for test builds too: the shipped framework has neither the files of its
+# texts and report, nor their symbols.
+paneport_not_compiled_check(fault_report_shipped.not_compiled paneport_host_shipped ABSENT
+    fault_report.c "pp_fault_report_log|pp_fault_report_session_started")
+paneport_not_compiled_check(fault_report_test_build.compiled paneport_host_objects PRESENT
+    fault_report.c "pp_fault_report_log|pp_fault_report_session_started")
+paneport_not_compiled_check(fault_text_shipped.not_compiled paneport_host_shipped ABSENT
+    fault_text.c "pp_fault_format_entry|pp_fault_describe_address")
+paneport_not_compiled_check(fault_text_test_build.compiled paneport_host_objects PRESENT
+    fault_text.c "pp_fault_format_entry|pp_fault_describe_address")

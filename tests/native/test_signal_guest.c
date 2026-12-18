@@ -86,6 +86,14 @@ static void *fault_as_guest(void *argument) {
     return NULL;
 }
 
+// One fault of a thread without a mark on the page that the stand-in owns, which no guest route
+// claims.
+static void *fault_unmarked_on_runtime_page(void *argument) {
+    guest_test_t *test = argument;
+    pp_signal_plant_read(page_at(test, RUNTIME_PAGE));
+    return NULL;
+}
+
 static void *fault_unmarked(void *argument) {
     guest_test_t *test = argument;
     pp_signal_plant_read(page_at(test, RESERVATION_PAGE));
@@ -122,6 +130,63 @@ static void handler_sees_only_guest_faults(void) {
     PP_CHECK_EQUAL(counters.runtime, 2U);
     PP_CHECK_EQUAL(pp_signals_set_guest_handler(NULL, NULL), PP_OK);
     PP_CHECK_EQUAL(pp_signals_remove_reservation(reservation), PP_OK);
+    pp_unmap_pages(test.pages, PAGE_COUNT);
+}
+
+enum { TRAIL_FAULTS = 10 };
+
+// Ten faults of a marked thread, at the bytes of one page in turn, a load and a store alternately.
+static void *fault_ten_times_as_guest(void *argument) {
+    guest_test_t *test = argument;
+    PP_CHECK_EQUAL(pp_signals_mark_thread(PP_THREAD_MARK_GUEST), PP_OK);
+    for (size_t index = 0U; index < (size_t)TRAIL_FAULTS; index++) {
+        unsigned char *at = page_at(test, GUEST_PAGE) + index;
+        if (index % 2U == 0U) {
+            pp_signal_plant_read(at);
+        } else {
+            pp_signal_plant_write(at);
+        }
+    }
+    PP_CHECK_EQUAL(pp_signals_unmark_thread(), PP_OK);
+    return NULL;
+}
+
+// The dispatcher records the faults that it routes to the guest handler in test builds: of ten, the
+// first eight are kept whole in their order, with the route, the mark, the signal, the code, the
+// address and the program counter that the handler got, and the count says ten; the counters still
+// count ten handled, and a fault on the runtime's page, which the stand-in resolves, is no part of
+// the trail (signals.md section 6).
+static void guest_faults_reach_the_trail(void) {
+    guest_test_t test;
+    set_up(&test, NULL);
+    PP_CHECK_EQUAL(pp_signals_set_guest_handler(counting_handler, &test), PP_OK);
+
+    pp_run_on_thread(fault_ten_times_as_guest, &test);
+    // A fault of the runtime's route goes to the stand-in and not to the trail.
+    pp_run_on_thread(fault_unmarked_on_runtime_page, &test);
+
+    pp_fault_trail_snapshot_t trail;
+    pp_signals_read_fault_trail(&trail);
+    PP_CHECK_EQUAL(trail.count, (uint64_t)TRAIL_FAULTS);
+    PP_CHECK_EQUAL(trail.kept, PP_FAULT_TRAIL_SLOTS);
+    PP_CHECK_EQUAL(trail.pending, 0U);
+    const uint64_t page = (uint64_t)(uintptr_t)page_at(&test, GUEST_PAGE);
+    for (uint32_t index = 0U; index < trail.kept; index++) {
+        const pp_fault_entry_t *entry = &trail.entries[index];
+        PP_CHECK_EQUAL(entry->route, PP_FAULT_ROUTE_THREAD_MARK);
+        PP_CHECK_EQUAL(entry->thread_mark, PP_THREAD_MARK_GUEST);
+        PP_CHECK(entry->signal == SIGSEGV || entry->signal == SIGBUS);
+        PP_CHECK(entry->code > 0);
+        PP_CHECK_EQUAL(entry->fault_address, page + index);
+        PP_CHECK(entry->program_counter != 0U);
+    }
+
+    pp_signal_counters_t counters;
+    pp_signals_read_counters(&counters);
+    PP_CHECK_EQUAL(counters.guest_handled, (uint64_t)TRAIL_FAULTS);
+    PP_CHECK_EQUAL(counters.guest_declined, 0U);
+    PP_CHECK_EQUAL(counters.runtime, 1U);
+    PP_CHECK_EQUAL(pp_signals_set_guest_handler(NULL, NULL), PP_OK);
     pp_unmap_pages(test.pages, PAGE_COUNT);
 }
 
@@ -333,6 +398,7 @@ int main(int argc, char **argv) {
     s_program = argv[0];
     static const pp_test_case_t cases[] = {
         {"handler_sees_only_guest_faults", handler_sees_only_guest_faults},
+        {"guest_faults_reach_the_trail", guest_faults_reach_the_trail},
         {"declined_fault_ends_with_record", declined_fault_ends_with_record},
         {"fault_without_handler_ends_with_record", fault_without_handler_ends_with_record},
         {"removal_waits_for_handler", removal_waits_for_handler},

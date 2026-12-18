@@ -523,11 +523,14 @@ for name in "${names[@]}"; do
     # In pool mode the result of a program's last run holds the counters of the JIT code pool.
     if [ "$mode" = pool ] && [ -f "$logs/$name/run-result.txt" ]; then
         pool_counters=$(sed -n 's/^pool //p' "$logs/$name/run-result.txt")
+        # The flushes of the instruction cache, which the fork logs in a line of their own.
+        icache_counters=$(sed -n 's/^icache //p' "$logs/$name/run-result.txt")
         if [ -n "$pool_counters" ]; then
             printf '    pool: %s\n' "$pool_counters"
+            printf '    icache: %s\n' "${icache_counters:--}"
             printf '| %s | %s |\n' "$name" "$pool_counters" >> "$pool_rows"
             # What the images of the native machine take of the pool, beside the translator.
-            printf '| %s | %s | %s | %s | %s | %s | %s | %s | %s | %s | %s | %s |\n' "$name" \
+            printf '| %s | %s | %s | %s | %s | %s | %s | %s | %s | %s | %s | %s | %s | %s |\n' "$name" \
                 "$(counter "$pool_counters" pool_bytes)" \
                 "$(counter "$pool_counters" pool_pe_bytes)" \
                 "$(counter "$pool_counters" pool_pe_code_bytes)" \
@@ -538,7 +541,9 @@ for name in "${names[@]}"; do
                 "$(counter "$pool_counters" image_exec_pages_outside_pool)" \
                 "$(counter "$pool_counters" pool_pe_data_pages)" \
                 "$(counter "$pool_counters" pool_vm_calls)" \
-                "$(counter "$pool_counters" pool_vm_failures)" >> "$share_rows"
+                "$(counter "$pool_counters" pool_vm_failures)" \
+                "$(counter "$icache_counters" icache_flushes)" \
+                "$(counter "$icache_counters" icache_flush_bytes)" >> "$share_rows"
         fi
         # And what the child's walk of the address map found, with the session's window.
         address_numbers=$(sed -n 's/^address //p' "$logs/$name/run-result.txt")
@@ -576,8 +581,8 @@ fi
 if [ -s "$share_rows" ]; then
     {
         printf '\n### The images in the pool\n\n'
-        printf 'Bytes, at their largest while the program ran: the spans of the images of the native machine, the host pages of their native code, and the translator'"'"'s code. Then the host pages of the images'"'"' data that the fork reprotected in place, the calls that the fork made on the pool'"'"'s memory, and those that the system refused. The regions that the fork keeps for images come after the images, then the images that no region had room for.\n\n'
-        printf '| Case | Pool | Image spans | Native code | Images | Image regions | Images refused | Generated code | Executable image pages outside | Data pages | Calls | Refused calls |\n|---|---|---|---|---|---|---|---|---|---|---|---|\n'
+        printf 'Bytes, at their largest while the program ran: the spans of the images of the native machine, the host pages of their native code, and the translator'"'"'s code. Then the host pages of the images'"'"' data that the fork reprotected in place, the calls that the fork made on the pool'"'"'s memory, and those that the system refused, and last the flushes of the instruction cache that the fork made and the bytes that they covered. The regions that the fork keeps for images come after the images, then the images that no region had room for.\n\n'
+        printf '| Case | Pool | Image spans | Native code | Images | Image regions | Images refused | Generated code | Executable image pages outside | Data pages | Calls | Refused calls | Cache flushes | Flushed bytes |\n|---|---|---|---|---|---|---|---|---|---|---|---|---|---|\n'
         cat "$share_rows"
     } >> "$summary"
 fi

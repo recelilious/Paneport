@@ -43,6 +43,11 @@
 #include "paneport/wine_bridge.h"
 #include "platform.h"
 #include "signals/signals.h"
+#ifdef PANEPORT_FAULT_TRAIL
+#include "fault_report.h"
+#include "fault_text.h"
+#include "jit/jit_pool_report.h"
+#endif
 #ifdef PANEPORT_STDERR_CAPTURE
 #include "stderr_capture.h"
 #endif
@@ -522,6 +527,11 @@ static void bridge_process_exited(uint64_t process, uint32_t exit_code) {
                          "start.",
                          (unsigned)exit_code);
         }
+#ifdef PANEPORT_FAULT_TRAIL
+        // The faults that the dispatcher routed to the guest handler, which may be all that is
+        // known of why a process ended at once.
+        pp_fault_report_log(level);
+#endif
         s_session.process.state = PP_PROCESS_EXITED;
         s_session.process.exit_code = exit_code;
         report_exit_when_ready();
@@ -794,6 +804,20 @@ static void log_image(const char *what, const void *address) {
     }
     (void)pp_log(PP_LOG_INFO, "The image of %s, %s, is loaded at 0x%" PRIxPTR ".", what, name,
                  (uintptr_t)image.dli_fbase);
+#ifdef PANEPORT_FAULT_TRAIL
+    // The fault report places an address in the image from here to the end of its last segment.
+    uint64_t extent = 0U;
+    if (pp_platform_image_extent(image.dli_fbase, &extent)) {
+        const pp_fault_image_t known = {
+            .name = name,
+            .base = (uint64_t)(uintptr_t)image.dli_fbase,
+            .size = extent,
+        };
+        (void)pp_fault_report_note_image(&known);
+    } else {
+        (void)pp_log(PP_LOG_INFO, "The extent of the image of %s could not be read.", what);
+    }
+#endif
 }
 
 // Whether the file at path exists and is a regular file.
@@ -1063,8 +1087,16 @@ PP_EXPORT pp_status_t pp_session_start(const pp_session_config_t *config) {
     }
     // Once per launch, since a launch runs one session: the host's image, found by its own
     // state, and the runtime's, by its start entry point.
+#ifdef PANEPORT_FAULT_TRAIL
+    pp_fault_report_session_started();
+#endif
     log_image("the host", (const void *)&s_session);
     log_image("the Wine runtime", dlsym(library, WINE_PANEPORT_SESSION_START));
+#ifdef PANEPORT_FAULT_TRAIL
+    // The pool is ready before a session starts; its regions place the addresses of the lines of
+    // guest faults, and of Wine's own stderr.
+    pp_jit_pool_report();
+#endif
     (void)pthread_mutex_lock(&s_session.mutex);
     s_session.library = library;
     s_session.stop = stop;

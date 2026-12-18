@@ -156,11 +156,15 @@ jobs:
       # src/Paneport.iOS/AppHead.props keeps Avalonia.iOS whole through eng/trimming/KeepAvaloniaIOSWhole.props.
       # Its first target hooks into an internal target of the trimmer's package; a name that has gone
       # leaves it unrun and the build passing, with the keyboard lost on the device. Its second target
-      # fails the build then. Both run here on the trimmed test app, whose SDK chain is the same, with
-      # SteamKit2.dll in the place of Avalonia.iOS.dll, and each failure planted: the first target
-      # hooked into a target that does not exist, which is what a rename looks like to it, and an
-      # assembly that is not among the files to publish. Each must fail with its own message and not
-      # the other's, the unchanged run must pass, and so must a run without the trimmer.
+      # fails the build then. Both run here as the SDK runs them, through the target
+      # ComputeFilesToPublish of the trimmed test app, so that the second target's own hooks
+      # (BeforeTargets) and condition are used, not a call by name; the SDK chain is the same as the
+      # iOS build's. SteamKit2.dll stands in for Avalonia.iOS.dll, and each failure is planted: the
+      # first target hooked into a target that does not exist, which is what a rename looks like to
+      # it, and an assembly that is not among the files to publish. Each must fail with its own
+      # message and not the other's. The unchanged run must pass and print the guard's line, which
+      # tells a guard that ran from one that never did (the build log of the ios job holds the same
+      # line), and a run without the trimmer must pass without it.
       - name: Check that the Avalonia.iOS guard fires (planted failures)
         if: ${{ !cancelled() }}
         shell: bash
@@ -169,9 +173,10 @@ jobs:
           check() {
             dotnet msbuild "$project" -nologo -verbosity:minimal -property:Configuration=Release \
               -property:CustomAfterMicrosoftCommonTargets="$GITHUB_WORKSPACE/eng/trimming/KeepAvaloniaIOSWhole.props" \
-              -property:PaneportKeepWholeAssembly=SteamKit2.dll \
-              -target:ComputeResolvedFilesToPublishList,_ComputeManagedAssemblyToLink,PaneportCheckKeepAvaloniaIOSWhole "$@"
+              -property:_IsPublishing=true -property:PaneportKeepWholeAssembly=SteamKit2.dll \
+              -target:ResolveReferences,ComputeFilesToPublish "$@"
           }
+          pass_line="PaneportCheckKeepAvaloniaIOSWhole: SteamKit2.dll is kept whole"
           not_run="The trimmer runs, but the target PaneportKeepAvaloniaIOSWhole did not"
           not_found="The target PaneportKeepAvaloniaIOSWhole ran, but"
           # Plants one failure, and requires its message and not the other one.
@@ -201,15 +206,27 @@ jobs:
           expect_only "No such assembly" "$not_found" "$not_run" \
             -property:PaneportKeepWholeAssembly=Not.There.dll
 
-          if ! check; then
+          if ! output=$(check 2>&1); then
+            echo "$output"
             echo "::error title=Avalonia.iOS guard::The check failed with the first target in place, which must pass."
             exit 1
           fi
-          if ! check -property:PublishTrimmed=false -property:PaneportKeepWholeBefore=PaneportNoSuchTarget; then
+          if ! grep -qF "$pass_line" <<< "$output"; then
+            echo "$output"
+            echo "::error title=Avalonia.iOS guard::The check passed without its line, so the guard did not run: $pass_line"
+            exit 1
+          fi
+          if ! output=$(check -property:PublishTrimmed=false -property:PaneportKeepWholeBefore=PaneportNoSuchTarget 2>&1); then
+            echo "$output"
             echo "::error title=Avalonia.iOS guard::The check failed on a run without the trimmer, which must pass."
             exit 1
           fi
-          echo "The two planted failures failed with their own messages, and the other two runs passed, as expected."
+          if grep -qF "$pass_line" <<< "$output"; then
+            echo "$output"
+            echo "::error title=Avalonia.iOS guard::The guard ran without the trimmer, whose condition says it must not."
+            exit 1
+          fi
+          echo "The two planted failures failed with their own messages, the unchanged run passed with the guard's line, and the run without the trimmer passed without it, as expected."
 
       - name: Save NuGet's packages to the cache, on main only
         if: ${{ !cancelled() && github.event_name == 'push' && github.ref == 'refs/heads/main' && steps.nuget-cache.outputs.cache-hit != 'true' }}

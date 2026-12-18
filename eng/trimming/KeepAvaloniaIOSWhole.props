@@ -17,19 +17,25 @@ SPDX-License-Identifier: MIT
   target that hooks into a name that has gone never runs, and nothing says so; the assembly would
   be trimmed and the keyboard's input lost on the device. So the first target records that it ran
   and that it found the assembly, and the second fails the build when the trimmer runs without
-  either record. The second hooks into ILLink, the SDK's target for the trim (a placeholder in
-  Microsoft.NET.Publish.targets that the trimmer's package redefines), and into
-  ComputeFilesToPublish, which depends on it, in case ILLink is renamed. MSBuild runs the targets
-  that a target depends on first and its BeforeTargets next, so the first target has had its turn.
-  Without PublishTrimmed the check stays silent; eng/trimming/Substitutions.props fails an iOS
-  build that the trimmer did not run for.
+  either record. The second hooks into _RunILLink, which runs the trimmer, into ILLink, the SDK's
+  target for the trim (a placeholder in Microsoft.NET.Publish.targets that the trimmer's package
+  redefines), and into ComputeFilesToPublish, which depends on ILLink, so that the renaming of one
+  of the three does not stop it; the first of them to run is the one that counts. MSBuild runs the
+  targets that a target depends on first and its BeforeTargets next, so the first target has had
+  its turn, and, for _RunILLink, whose dependencies are the targets that the trimmer needs, the
+  trimmer has not started: the guard names its cause before the trimmer's own errors do. When both
+  records are there, it prints one line saying so, which the build log of an iOS build then holds,
+  so that "the guard ran and passed" can be told from "the guard never ran". Without PublishTrimmed
+  the check stays silent; eng/trimming/Substitutions.props fails an iOS build that the trimmer did
+  not run for.
 
-  The dotnet job of CI drives both targets on tests/Paneport.TrimTest, whose chain is the SDK's,
-  with PaneportKeepWholeAssembly naming an assembly that this app publishes, and plants each
-  failure: PaneportKeepWholeBefore naming a target that does not exist, which is what a rename
-  looks like to the first target, and an assembly that is not among the files to publish
-  (.github/workflows/ci.yml, "Check that the Avalonia.iOS guard fires"). Neither property is set
-  anywhere else.
+  The dotnet job of CI runs the SDK's own chain on tests/Paneport.TrimTest (the target
+  ComputeFilesToPublish, with the properties of a publish), so that the second target runs through
+  its own hooks and its own condition, with PaneportKeepWholeAssembly naming an assembly that this
+  app publishes. It plants each failure: PaneportKeepWholeBefore naming a target that does not
+  exist, which is what a rename looks like to the first target, and an assembly that is not among
+  the files to publish (.github/workflows/ci.yml, "Check that the Avalonia.iOS guard fires").
+  Neither property is set anywhere else.
   -->
   <PropertyGroup>
     <PaneportKeepWholeAssembly Condition="'$(PaneportKeepWholeAssembly)' == ''">Avalonia.iOS.dll</PaneportKeepWholeAssembly>
@@ -49,9 +55,10 @@ SPDX-License-Identifier: MIT
     </PropertyGroup>
   </Target>
 
-  <Target Name="PaneportCheckKeepAvaloniaIOSWhole" BeforeTargets="ILLink;ComputeFilesToPublish"
+  <Target Name="PaneportCheckKeepAvaloniaIOSWhole" BeforeTargets="_RunILLink;ILLink;ComputeFilesToPublish"
           Condition="'$(PublishTrimmed)' == 'true' And '$(RunILLink)' != 'false'">
     <Error Condition="'$(_PaneportKeepWholeRan)' != 'true'" Text="The trimmer runs, but the target PaneportKeepAvaloniaIOSWhole did not, so $(PaneportKeepWholeAssembly) would be trimmed and the keyboard's input lost on the device. It hooks into $(PaneportKeepWholeBefore) with BeforeTargets, an internal target of the trimmer's package that a newer SDK may have renamed (eng/trimming/KeepAvaloniaIOSWhole.props)." />
     <Error Condition="'$(_PaneportKeepWholeRan)' == 'true' And '$(_PaneportKeptWholeFound)' != 'true'" Text="The target PaneportKeepAvaloniaIOSWhole ran, but $(PaneportKeepWholeAssembly) is not among the files to publish, so it set TrimMode=copy on nothing. Either the SDK no longer lists the assembly in ResolvedFileToPublish at that point, or the app does not reference it any more (eng/trimming/KeepAvaloniaIOSWhole.props)." />
+    <Message Condition="'$(_PaneportKeepWholeRan)' == 'true' And '$(_PaneportKeptWholeFound)' == 'true'" Importance="high" Text="PaneportCheckKeepAvaloniaIOSWhole: $(PaneportKeepWholeAssembly) is kept whole, TrimMode=copy." />
   </Target>
 </Project>

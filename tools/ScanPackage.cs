@@ -37,12 +37,15 @@
 //   of function starts (LC_FUNCTION_STARTS), which holds the gaps between function starts as ULEB128
 //   numbers: the gaps of 92 bytes between generated thunks read as two backslashes and match the UNC
 //   path pattern by chance, and no build step can leave text there. It is left out only when its
-//   command is 16 bytes long and its data lies inside the slice and inside the file range of the
-//   slice's __LINKEDIT segment (whose offset and size fit the file), clear of the code signature, the
-//   symbol table and its strings, the dyld info, the tables of the dynamic symbol table and the data
-//   of every other linkedit_data_command; of any other slice every byte is read. The symbol and
-//   string tables, the chained fixups, the exports trie and every other byte of __LINKEDIT are read,
-//   since symbol names are text.
+//   command is 16 bytes long and its data is not empty, ends inside the slice (in a fat file, where
+//   the fat header's size for the slice says) and inside the file, and lies inside the file range of
+//   a __LINKEDIT segment of the slice (whose offset and size fit the file), clear of the code
+//   signature, the symbol table and its strings, the dyld info, the tables of the dynamic symbol
+//   table and the data of every other linkedit_data_command (segment split info, data in code, the
+//   code signature DRs, the linker optimization hint, the atom info and any other 16-byte command
+//   with the high bit set, such as the exports trie and the chained fixups); of any other slice
+//   every byte is read. The symbol and string tables, the chained fixups, the exports trie and every
+//   other byte of __LINKEDIT are read, since symbol names are text.
 //   In a managed assembly, the strings leave out the bodies of its methods, its metadata tables and
 //   its GUID heap, which hold instructions, tokens, flags, indexes and GUIDs, because printable runs
 //   among them can match a pattern by chance and no build step can leave text there. The string
@@ -2151,9 +2154,15 @@ internal sealed class Signature(long fileLength)
 // file and a fat file with 64-bit offsets are not parsed, and so are unreadable, as are more slices
 // or blobs than a real file holds and a symbol table, or the name of a marker, outside the file.
 // LC_FUNCTION_STARTS (0x26) is a 16-byte linkedit_data_command, the offset and the size of a table
-// of ULEB128 gaps between function starts; the strings leave it out when it lies inside its slice and
-// its __LINKEDIT segment (fileoff and filesize, at bytes 40 and 48 of the segment command), clear of the
-// code signature, the symbol table and its strings (ReadThin).
+// of ULEB128 gaps between function starts; the strings leave it out when it is not empty, ends inside
+// its slice (in a fat file, where the fat header's size for the slice says) and inside the file, and
+// lies inside a __LINKEDIT segment of the slice (fileoff and filesize, at bytes 40 and 48 of the
+// segment command, which must fit the file), clear of the code signature, the symbol table and its
+// strings, the dyld info, the tables of the dynamic symbol table, and the data of the other
+// linkedit_data_commands (LC_SEGMENT_SPLIT_INFO, LC_DATA_IN_CODE, LC_DYLIB_CODE_SIGN_DRS,
+// LC_LINKER_OPTIMIZATION_HINT, LC_ATOM_INFO and any other command with the high bit set and 16 bytes
+// long, such as LC_DYLD_EXPORTS_TRIE and LC_DYLD_CHAINED_FIXUPS), and the command is 16 bytes long
+// (ReadThin, AddOtherLinkEditRanges).
 // Mach-O headers are little-endian on arm64; fat headers and signature blobs are big-endian.
 // Offsets are long, so that no sum of the file's numbers overflows.
 internal static class MachO
@@ -2336,14 +2345,15 @@ internal static class MachO
         }
 
         // A table of function starts is left out of the strings only when the claim holds together: it
-        // is not empty, lies inside the slice, which ends at sliceEnd and inside the file, and inside
-        // __LINKEDIT, and is clear of the code signature, the symbol table and its strings, the dyld info,
-        // the dynamic symbol table's tables and the data of the other linkedit commands, so that the
-        // names of symbols, which are text, are always read.
+        // is not empty, ends inside the slice, which ends where sliceEnd says (for a slice of a fat file,
+        // where the fat header's size says) and inside the file, lies inside a __LINKEDIT segment of the
+        // slice, and is clear of the code signature, the symbol table and its strings, the dyld info, the
+        // tables of the dynamic symbol table and the data of the other linkedit commands
+        // (AddOtherLinkEditRanges), so that the names of symbols, which are text, are always read. Its
+        // offset is added to the start of the slice, so it never starts before it.
         foreach (var (from, to) in starts)
         {
             if (to > from
-                && from >= start
                 && to <= Math.Min(sliceEnd, bytes.Length)
                 && linkEdits.Exists(own => from >= own.Start && to <= own.End)
                 && !occupied.Exists(other => from < other.End && to > other.Start))
@@ -2360,8 +2370,11 @@ internal static class MachO
 
     // Adds the data of a load command that points into __LINKEDIT, other than the code signature, the
     // symbol table and the table of function starts, to the ranges that a table must be clear of: the
-    // dyld info, the tables of the dynamic symbol table, and every other linkedit_data_command, which
-    // holds the chained fixups, the exports trie, data in code and the like.
+    // dyld info (LC_DYLD_INFO 0x22 and LC_DYLD_INFO_ONLY 0x80000022), the tables of the dynamic symbol
+    // table (LC_DYSYMTAB 0xB), and the linkedit_data_commands, which are LC_SEGMENT_SPLIT_INFO (0x1E),
+    // LC_DATA_IN_CODE (0x29), LC_DYLIB_CODE_SIGN_DRS (0x2B), LC_LINKER_OPTIMIZATION_HINT (0x2E) and
+    // LC_ATOM_INFO (0x36) by number, and any other command with the high bit set and 16 bytes long,
+    // which covers LC_DYLD_EXPORTS_TRIE (0x80000033) and LC_DYLD_CHAINED_FIXUPS (0x80000034).
     private static void AddOtherLinkEditRanges(
         byte[] bytes, long start, long command, uint id, uint size, List<(long Start, long End)> occupied)
     {
@@ -2387,7 +2400,7 @@ internal static class MachO
                 occupied.Add((from, from + (count * (long)entry)));
             }
         }
-        else if (id is 0x1E or 0x1F or 0x20 or 0x21 or 0x29 or 0x2B
+        else if (id is 0x1E or 0x29 or 0x2B or 0x2E or 0x36
             || ((id & 0x80000000) != 0 && size == LinkEditDataCommandSize))
         {
             if (size < LinkEditDataCommandSize)
@@ -3693,6 +3706,20 @@ internal static class SelfTest
             Files(("Paneport.iOS", WithFunctionStarts(gaps, otherCommand: 0x80000034))), path);
         Expect("a table that lies in the exports trie is read",
             Files(("Paneport.iOS", WithFunctionStarts(gaps, otherCommand: 0x80000033))), path);
+        Expect("a table after the strings and the code signature passes",
+            Files(("Paneport.iOS", WithFunctionStarts(gaps, order: FunctionStartsOrder.Last))), []);
+        Expect("a table that lies in the data of the linker optimization hint is read",
+            Files(("Paneport.iOS", WithFunctionStarts(gaps, otherCommand: 0x2E))), path);
+        Expect("a table that lies in the data of the atom info is read",
+            Files(("Paneport.iOS", WithFunctionStarts(gaps, otherCommand: 0x36))), path);
+        Expect("a table that overlaps the entries of the symbol table is read",
+            Files(("Paneport.iOS",
+                WithFunctionStarts([.. gaps, .. new byte[16]], symbolsInTable: true, order: FunctionStartsOrder.Last))),
+            path);
+        Expect("a table that runs past the end of the file, in a slice that does too, is read",
+            Files(("Paneport.iOS",
+                FatPastEnd(WithFunctionStarts(gaps, extra: 32, order: FunctionStartsOrder.Last)))),
+            path);
         Expect("a __LINKEDIT segment whose offset and size wrap is no claim",
             Files(("Paneport.iOS", WithFunctionStarts(gaps, wrapSegment: true))), path);
         Expect("a command of another size than 16 is read",
@@ -4622,11 +4649,13 @@ internal static class SelfTest
         BeforeSignature,
     }
 
-    // A thin 64-bit Mach-O file signed ad hoc, with load commands for a __LINKEDIT segment, an empty
-    // symbol table whose strings hold the given bytes after their empty name, an LC_FUNCTION_STARTS
-    // command of the given size and an LC_CODE_SIGNATURE. The command names the given table, with
-    // extra more bytes than it holds, in the given order; __LINKEDIT starts linkEditSkip bytes after
-    // the first data, or ends linkEditShort bytes before its end, or past it by extra.
+    // A thin 64-bit Mach-O file signed ad hoc, with load commands for a __LINKEDIT segment, a symbol
+    // table, an LC_FUNCTION_STARTS command of the given size and an LC_CODE_SIGNATURE. The symbol table
+    // has no entries and its strings hold the given bytes after their empty name; with symbolsInTable it
+    // has one entry, in the last 16 bytes of the table, which must hold zeros there. The command names
+    // the given table, with extra more bytes than it holds, in the given order; __LINKEDIT starts
+    // linkEditSkip bytes after the first data, or ends linkEditShort bytes before its end, or past it
+    // by extra. With otherCommand, a 16-byte command of that number names the table as its data.
     private static byte[] WithFunctionStarts(
         byte[] table,
         byte[]? names = null,
@@ -4636,6 +4665,7 @@ internal static class SelfTest
         uint commandSize = 16,
         uint otherCommand = 0,
         bool wrapSegment = false,
+        bool symbolsInTable = false,
         FunctionStartsOrder order = FunctionStartsOrder.Default)
     {
         const int Header = 32;
@@ -4680,7 +4710,8 @@ internal static class SelfTest
         [
             Little(0xFEEDFACF, 0x0100000C, 0, 2, otherCommand == 0 ? 4u : 5u, (uint)commands, 0, 0),
             segment,
-            Little(0x2, SymbolTableCommand, (uint)stringsAt, 0, (uint)stringsAt, (uint)strings.Count),
+            Little(0x2, SymbolTableCommand, symbolsInTable ? (uint)(tableAt + table.Length - 16) : (uint)stringsAt,
+                symbolsInTable ? 1u : 0u, (uint)stringsAt, (uint)strings.Count),
             Little(0x26, commandSize, (uint)tableAt, (uint)(table.Length + extra)),
             new byte[commandSize - 16],
             .. otherCommand == 0 ? Array.Empty<byte[]>() : [Little(otherCommand, SignatureCommand, (uint)tableAt, (uint)table.Length)],
@@ -4946,6 +4977,16 @@ internal static class SelfTest
             slices[index].CopyTo(file, starts[index]);
         }
 
+        return file;
+    }
+
+    // A fat file of the given slices whose last slice has a size that runs 64 bytes past the end of
+    // the file.
+    private static byte[] FatPastEnd(params byte[][] slices)
+    {
+        var file = Fat(slices);
+        var size = 8 + ((slices.Length - 1) * 20) + 12;
+        BinaryPrimitives.WriteUInt32BigEndian(file.AsSpan(size), (uint)slices[^1].Length + 64);
         return file;
     }
 

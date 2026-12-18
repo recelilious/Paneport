@@ -451,6 +451,70 @@ PP_EXPORT pp_status_t pp_test_signal_harness_stop(void);
 PP_EXPORT pp_status_t pp_test_signal_harness_read(pp_test_signal_counters_t *counters);
 
 /**
+ * Starts the thread control loop of the interplay suite (S10.1.4): `workers` threads, marked as
+ * guest threads, count in user code, and one more thread suspends each of them in turn, reads
+ * its registers, writes them back, reads them again and resumes it, with the Mach calls of
+ * C-0005 section 4. It needs pp_init(). Version 1.18 added it.
+ *
+ * Thread rule: [any]. Memory: none.
+ *
+ * @param workers The threads to suspend; 1 to 16.
+ * @param pause_microseconds The pause after each round over the workers; at most 1,000,000.
+ * @return PP_OK; PP_E_INVALID_ARGUMENT for a value out of range; PP_E_NOT_INITIALIZED before
+ *         pp_init(); PP_E_BUSY while the loop runs; PP_E_SYSTEM.
+ */
+PP_EXPORT pp_status_t pp_test_thread_control_loop_start(uint32_t workers,
+                                                        uint32_t pause_microseconds);
+
+/**
+ * Stops the thread control loop: the suspending thread ends, no worker stays suspended, and the
+ * workers end. The counters keep their final values until the next start. Version 1.18 added
+ * it.
+ *
+ * Thread rule: [any]. Memory: none.
+ *
+ * @return PP_OK, also when the loop was not running.
+ */
+PP_EXPORT pp_status_t pp_test_thread_control_loop_stop(void);
+
+/**
+ * Reads the counters of the thread control loop. Version 1.18 added it.
+ *
+ * Thread rule: [any]. Memory: none.
+ *
+ * @param rounds Receives the rounds over all workers that the suspending thread finished.
+ * @param failures Receives the calls that failed or read back other registers than they wrote.
+ * @param progress Receives the sum of the workers' counts, which grows while they run.
+ * @return PP_OK; PP_E_INVALID_ARGUMENT for NULL.
+ */
+PP_EXPORT pp_status_t pp_test_thread_control_loop_read(uint64_t *rounds, uint64_t *failures,
+                                                       uint64_t *progress);
+
+/** The kind of pp_test_signals_fault() that reads inside the stress harness's reservation. */
+#define PP_TEST_FAULT_IN_RESERVATION 1U
+/** The kind that reads a page that nothing registered, a native fault that no route takes. */
+#define PP_TEST_FAULT_UNREGISTERED 2U
+/** The kind that calls abort(). */
+#define PP_TEST_FAULT_ABORT 3U
+
+/**
+ * Plants a fault on the calling thread, as a host call made from a managed thread does in the
+ * interplay suite (S10.1.4, scenarios 2 and 8). PP_TEST_FAULT_IN_RESERVATION needs the stress
+ * harness to run: the harness's guest fault handler takes it, counts it by address and skips
+ * the instruction, and the call returns. The other two end the app with a crash record, unless
+ * a handler of the runtime ends them differently. Version 1.18 added it.
+ *
+ * Thread rule: [any]. Memory: none.
+ *
+ * @param kind PP_TEST_FAULT_IN_RESERVATION, PP_TEST_FAULT_UNREGISTERED or
+ *             PP_TEST_FAULT_ABORT.
+ * @return PP_OK after a fault that was handled; PP_E_INVALID_ARGUMENT for another kind;
+ *         PP_E_NOT_INITIALIZED for the first kind while the harness does not run; PP_E_SYSTEM
+ *         for the second kind if the fault did not end the app.
+ */
+PP_EXPORT pp_status_t pp_test_signals_fault(uint32_t kind);
+
+/**
  * Sets whether the JIT state counts as ready for pp_session_start (C-0005 section 2) besides the
  * JIT provider's own state, which the macOS harness needs: there, FEX maps its code with MAP_JIT
  * and no pool exists. Until it is called, the provider's state alone answers. Version 1.4 added

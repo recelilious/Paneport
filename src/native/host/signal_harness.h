@@ -41,4 +41,9 @@ extern pp_harness_faults_t pp_harness_faults;
 // unexpected, and declines a fault outside its pages, which ends the app.
 uint32_t pp_harness_handle_fault(pp_guest_fault_t *fault, void *user_data);
 
+// Returns where the registered reservation of a running harness starts, for the fault hook of
+// the interplay suite (signal_interplay.c), or NULL while the harness does not run. The
+// pages stay until the harness stops, so the caller reads them before it stops the harness.
+const volatile unsigned char *pp_harness_reservation(void);
+
 #endif // PANEPORT_HOST_SIGNAL_HARNESS_H

@@ -278,6 +278,85 @@ public static unsafe class HostTestExports
     /// </summary>
     public static void StopSignalHarness() => HostCalls.Check(NativeMethods.TestSignalHarnessStop());
 
+    /// <summary>The comparison of <see cref="CheckSignalOwnership"/> that names the exception port of the thread that called <c>pp_init</c>.</summary>
+    public const int OwnershipThreadPort = 1000;
+
+    /// <summary>The comparison of <see cref="CheckSignalOwnership"/> that names the task's exception ports.</summary>
+    public const int OwnershipTaskPorts = 1001;
+
+    /// <summary>
+    /// Runs the ownership check of C-0005 section 4 (<c>pp_test_signals_check_ownership</c>, version 1.17):
+    /// the six fault signals still have the dispatcher's handler, the runtime's signals still have
+    /// the actions that <c>pp_init</c> found, and the exception ports are still the ones it found.
+    /// Any thread.
+    /// </summary>
+    /// <returns>
+    /// 0 when every comparison holds, or the first that fails: the number of a signal,
+    /// <see cref="OwnershipThreadPort"/> or <see cref="OwnershipTaskPorts"/>.
+    /// </returns>
+    /// <exception cref="HostException">The host has not started.</exception>
+    public static int CheckSignalOwnership()
+    {
+        var comparison = 0;
+        var status = NativeMethods.TestSignalsCheckOwnership(&comparison);
+        if (comparison != 0)
+        {
+            return comparison;
+        }
+
+        HostCalls.Check(status);
+        return 0;
+    }
+
+    /// <summary>
+    /// Reads the facts of the start-up check that the device test shows
+    /// (<c>pp_test_signals_startup_facts</c>, version 1.17). Any thread.
+    /// </summary>
+    /// <returns>The facts that hold.</returns>
+    public static HostStartupFacts ReadStartupFacts()
+    {
+        uint facts;
+        HostCalls.Check(NativeMethods.TestSignalsStartupFacts(&facts));
+        return (HostStartupFacts)facts;
+    }
+
+    /// <summary>
+    /// Starts the thread control loop of the interplay suite (<c>pp_test_thread_control_loop_start</c>,
+    /// version 1.18): worker threads, marked as guest threads, count in user code while one more
+    /// thread suspends, reads, writes and resumes each of them in turn. Any thread.
+    /// </summary>
+    /// <param name="workers">The threads to suspend; 1 to 16.</param>
+    /// <param name="pauseMicroseconds">The pause after each round over the workers; at most one second.</param>
+    /// <exception cref="HostException">A value is out of range, or the loop runs already (<see cref="HostStatus.Busy"/>).</exception>
+    public static void StartThreadControlLoop(uint workers, uint pauseMicroseconds) =>
+        HostCalls.Check(NativeMethods.TestThreadControlLoopStart(workers, pauseMicroseconds));
+
+    /// <summary>
+    /// Stops the thread control loop, leaving no worker suspended; its counters keep their final
+    /// values until the next start (<c>pp_test_thread_control_loop_stop</c>). Any thread.
+    /// </summary>
+    public static void StopThreadControlLoop() => HostCalls.Check(NativeMethods.TestThreadControlLoopStop());
+
+    /// <summary>Reads the counters of the thread control loop (<c>pp_test_thread_control_loop_read</c>). Any thread.</summary>
+    /// <returns>The counters.</returns>
+    public static ThreadControlCounters ReadThreadControlLoop()
+    {
+        ulong rounds;
+        ulong failures;
+        ulong progress;
+        HostCalls.Check(NativeMethods.TestThreadControlLoopRead(&rounds, &failures, &progress));
+        return new ThreadControlCounters(rounds, failures, progress);
+    }
+
+    /// <summary>
+    /// Plants a fault on the calling thread (<c>pp_test_signals_fault</c>, version 1.18), as a host call
+    /// made from a managed thread does. <see cref="HostFaultKind.InReservation"/> returns once the
+    /// stress harness's handler has taken it; the other kinds end the process. Any thread.
+    /// </summary>
+    /// <param name="kind">The fault.</param>
+    /// <exception cref="HostException">The kind is unknown, or the harness does not run for the first kind.</exception>
+    public static void PlantFault(HostFaultKind kind) => HostCalls.Check(NativeMethods.TestSignalsFault((uint)kind));
+
     /// <summary>
     /// Reads the counters of the stress harness and of the signal dispatcher
     /// (<c>pp_test_signal_harness_read</c>). Any thread.

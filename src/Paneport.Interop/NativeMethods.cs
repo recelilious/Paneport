@@ -143,6 +143,24 @@ internal static unsafe partial class NativeMethods
     [LibraryImport(NativeHost.LibraryName, EntryPoint = "pp_test_signals_check_installed")]
     internal static partial int TestSignalsCheckInstalled(int* replacedSignal);
 
+    [LibraryImport(NativeHost.LibraryName, EntryPoint = "pp_test_signals_check_ownership")]
+    internal static partial int TestSignalsCheckOwnership(int* comparison);
+
+    [LibraryImport(NativeHost.LibraryName, EntryPoint = "pp_test_signals_startup_facts")]
+    internal static partial int TestSignalsStartupFacts(uint* facts);
+
+    [LibraryImport(NativeHost.LibraryName, EntryPoint = "pp_test_thread_control_loop_start")]
+    internal static partial int TestThreadControlLoopStart(uint workers, uint pauseMicroseconds);
+
+    [LibraryImport(NativeHost.LibraryName, EntryPoint = "pp_test_thread_control_loop_stop")]
+    internal static partial int TestThreadControlLoopStop();
+
+    [LibraryImport(NativeHost.LibraryName, EntryPoint = "pp_test_thread_control_loop_read")]
+    internal static partial int TestThreadControlLoopRead(ulong* rounds, ulong* failures, ulong* progress);
+
+    [LibraryImport(NativeHost.LibraryName, EntryPoint = "pp_test_signals_fault")]
+    internal static partial int TestSignalsFault(uint kind);
+
     [LibraryImport(NativeHost.LibraryName, EntryPoint = "pp_test_signal_harness_start")]
     internal static partial int TestSignalHarnessStart(NativeSignalHarnessConfig* config);
 

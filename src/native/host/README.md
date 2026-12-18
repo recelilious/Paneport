@@ -35,6 +35,7 @@ The code of the native host (C-0004 section 2), in C17. [native-host.md](../../.
 | `frames.c` | The ring of present times of `paneport/frames.h`, behind the performance HUD ([session-flow.md](../../../docs/design/session-flow.md) section 6) |
 | `test_exports.c` | The `pp_test_` exports of `paneport/testing.h`, compiled into test builds only |
 | `signal_harness.c`, `signal_harness.h`, `signal_harness_handler.c` | The native part of the signal gate's stress harness and its `pp_test_` exports, and its guest fault handler in a file of its own, so that a test can list the handler's calls; compiled into test builds only |
+| `signal_interplay.c` | The hooks of the interplay suite (S10.1.4): a loop that suspends, reads, writes and resumes guest-marked worker threads with the Mach calls, and a fault planted on the calling thread; compiled into test builds only |
 | `Info.plist.in` | The template of the framework's Info.plist |
 
 Everything here is our own code under the MIT License (C-0003 section 4). It holds no mutable global state except the documented process-wide singleton of each part.

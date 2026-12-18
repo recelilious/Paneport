@@ -10,9 +10,9 @@ Scope: whether stage M10.2 (build and runtime migration to .NET 11 and CoreCLR o
 
 ## 1. Verdict
 
-M10.2 cannot start on its literal condition. The stage requires an Avalonia release that ships iOS assets for .NET 11, and no Avalonia release does: Avalonia.iOS 12.2.2 (published 2026-12-15) has dependency groups only for `net10.0-ios26.0`, `net10.0-maccatalyst26.0` and `net10.0-tvos26.0`, and the Avalonia team says .NET 11 apps use the existing .NET 10 builds. The other conditions are met: .NET 11 is generally available (2026-11-10), the serviced runtime 11.0.1 and SDK 11.0.101 shipped on 2026-12-08, and the iOS workload release for Xcode 27.2 exists.
+M10.2 cannot start on its literal condition. The stage requires an Avalonia release that ships iOS assets for .NET 11, and no Avalonia release does: Avalonia.iOS 12.2.2 (published 2026-12-15) has dependency groups only for `net10.0-ios26.0`, `net10.0-maccatalyst26.0` and `net10.0-tvos26.0`, and the Avalonia team says .NET 11 apps use the existing .NET 10 builds. The stage also depends on M10.1, which is not Done yet. The other conditions are met: .NET 11 is generally available (2026-11-10), the serviced runtime 11.0.1 and SDK 11.0.101 shipped on 2026-12-08, and the iOS workload release for Xcode 27.2 exists.
 
-What blocks: only the wording of the Avalonia condition. Whether a `net11.0-ios` app restores, builds and runs against the `net10.0-ios26.0` assets has not been tested (no downloads were allowed), so recelilious must either keep the stage Blocked until Avalonia publishes `net11.0-ios` assets (no date found) or redefine the condition as "a release that works from a `net11.0-ios` app", with the first restore and build of S10.2.2 as the proof. The CI toolchain also has to move: the workload needs Xcode 27.2, but the pinned Xcode 27.1 is below it.
+What blocks, besides M10.1: only the wording of the Avalonia condition. Whether a `net11.0-ios` app restores, builds and runs against the `net10.0-ios26.0` assets has not been tested (no downloads were allowed), so the project owner must either keep the stage Blocked until Avalonia publishes `net11.0-ios` assets (no date found) or redefine the condition as "a release that works from a `net11.0-ios` app", with the first restore and build of S10.2.2 as the proof. The Xcode pin also has to move: the workload needs Xcode 27.2, but the pinned Xcode 27.1 is below it. The runner image is already `xcode-27`, which carries Xcode 27.2.
 
 ## 2. Findings
 
@@ -50,7 +50,7 @@ What blocks: only the wording of the Avalonia condition. Whether a `net11.0-ios`
 
 ### 2.6 .NET 11 release state
 
-- General availability was announced 2026-11-10 ([blog](https://devblogs.microsoft.com/dotnet/announcing-dotnet-11/)). The latest servicing release is runtime 11.0.1 with SDK 11.0.101 (2026-12-08). Correction to the first report: the notes say the release has security and non-security fixes, with 24 CVEs listed ([release notes](https://github.com/dotnet/core/blob/main/release-notes/11.0/11.0.1/11.0.1.md), [download page](https://dotnet.microsoft.com/en-us/download/dotnet/11.0)).
+- General availability was announced 2026-11-10 ([blog](https://devblogs.microsoft.com/dotnet/announcing-dotnet-11/)). The latest servicing release is runtime 11.0.1 with SDK 11.0.101 (2026-12-08). Its notes list security and non-security fixes, with 24 CVEs ([release notes](https://github.com/dotnet/core/blob/main/release-notes/11.0/11.0.1/11.0.1.md), [download page](https://dotnet.microsoft.com/en-us/download/dotnet/11.0)).
 
 ### 2.7 iOS workload, Xcode and runners
 
@@ -78,9 +78,9 @@ What blocks: only the wording of the Avalonia condition. Whether a `net11.0-ios`
 ## 3. Effect on M10.2
 
 - Condition: rewrite the Avalonia part of the stage condition, or keep M10.2 Blocked (section 1). If redefined, S10.2.2 starts with a restore and build of a `net11.0-ios` project on Avalonia 12.2.2 as the proof, and falls back to staying Blocked if it fails.
-- S10.2.1: pin SDK 11.0.101 in `global.json`; use runtime 11.0.1 or later. Pin Xcode 27.2 and the workload set 11.0.101.1; move the runner to the `xcode-27` image and select Xcode 27.2 explicitly, which changes `eng/toolchain.json` and C-0009 section 2. Delete `UseMonoRuntime` and the interpreter list (C-0009 section 3).
+- S10.2.1: pin SDK 11.0.101 in `global.json`; use runtime 11.0.1 or later. Pin Xcode 27.2 and the workload set 11.0.101.1 in `eng/toolchain.json`, where C-0009 section 2 keeps both pins, so the change is a reviewed change of its own and not a contract change. The CI jobs already run on the `xcode-27` image, whose default is Xcode 27.1, so the job selects Xcode 27.2 explicitly. Delete `UseMonoRuntime` and the interpreter list (C-0009 section 3).
 - S10.2.2: Avalonia 12.1.4 to 12.2.2 for all five packages; recheck the xunit.v3 pin against the new range. Add the Info.plist key for 120 Hz, expect different idle wake-ups, touch timing and touch cancelation, and check the M2.1 overlay on the device.
-- S10.2.3: SteamKit2 and protobuf-net stay as pinned unless recelilious wants Beta.3 (net11.0 target, System.IO.Hashing 11.0.0, removal of dynamic WebAPI); the interpreter claim has no new confirmation, so the device smoke run decides.
+- S10.2.3: SteamKit2 and protobuf-net stay as pinned unless the project owner wants Beta.3 (net11.0 target, System.IO.Hashing 11.0.0, removal of dynamic WebAPI); the interpreter claim has no new confirmation, so the device smoke run decides.
 - S10.2.5: CI check for CoreCLR must be verified on the first build, since the iOS file names were not found.
 - Registrations under C-0003 section 5 before the bump: Avalonia.BuildServices 12.0.0 and MicroCom.Runtime 0.11.7 are covered by existing rows but their license texts were not read; if Beta.3 is chosen, check the rows for System.IO.Hashing 11.0.0.
 - Risks to add: the 138870 and 137837 mixed-mode defects, the runtime 11.0.1 floor, the January 2027 servicing release, and a floating-point layout check on the device.

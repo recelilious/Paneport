@@ -9,7 +9,7 @@
 #
 #   <app>     the simulator build of tests/device, Paneport.DeviceTest.app
 #   --limit   how long the walk may take from its launch to its final line, 420 seconds by default
-#   --budget  how long the whole run may take, 1560 seconds (26 minutes) by default
+#   --budget  how long the whole run may take, 1620 seconds (27 minutes) by default
 #
 # It makes a simulated iPhone of its own from a runtime that the selected Xcode already has and
 # deletes it at the end. It never downloads a runtime. The app opens the pages itself, when its
@@ -19,33 +19,42 @@
 # lines and the time limit, never from the exit status of simctl or from the app's output, which can
 # lose its last lines when the app ends quickly. The walk fails when a page fails, when the app ends
 # early (simctl's end) and when the final line does not come, and the script then names the last page
-# that was opened and prints what the simulator recorded about a crash.
+# that was opened and prints what the simulator recorded about a crash, and the app's heartbeat
+# (walk-heartbeat.txt, a line a second), which says what the UI thread did when the app stopped.
 #
 # Before the walk it launches the app with planted pages, each of which must fail in its own way
 # and be named, so that a walk that can no longer fail is found. Bash 3.2 (C-0010 section 1).
 #
 # Nothing in the script may block without a bound. Every call of simctl, and the calls of xcrun
 # (the SDK version), plutil and codesign, runs through bounded(), which ends it with TERM and then
-# KILL when its bound passes (60 s for the three that are not simctl, each codesign call too). A
-# launch that never started the app is tried once more, if the budget allows. The whole run has a
-# budget (1560 s), of which the last 260 s are a reserve for the report and clean_up. No wait that
-# starts goes past the budget: a call that runs through run_bounded gets the smaller of its bound and
-# what the budget has left less the reserve (capped); a launch ends when that is spent, whatever
-# limit it has; find_lines has the smaller of 60 s, the limit that is left of its launch and what the
-# budget has left, but not less than 5 s, because it never fails the run and the diagnostics use it after the
-# budget ran out; and what runs after a launch's outcome is known (simctl terminate 20 s, ending the
-# launch's simctl 10 s, the wait for a crash report) gets the smaller of its bound and what is left of
-# the whole budget (hard_capped), not less than 5 s. A launch that ends with the app running and no
-# final line (late, or the budget) first captures, before the terminate, the app's host process, a
-# 3 s sample of its main thread and a line of the machine (top, vm_stat, df), at most 36 s, and kills
-# the process with KILL if the terminate left it. The calls of clean_up have fixed bounds (40 s each
-# for shutdown and delete, and 10 s to find the device's host processes, which it ends with KILL when
-# one of the two timed out). Worst case in the reserve: about 245 s. When the budget runs out the
-# script fails on its own, names what it was doing, prints what it has and the simctl processes that
-# still run, and exits, so that clean_up runs. Bounds count the clock, not the passes of a loop.
+# KILL when its bound passes (60 s for the three that are not simctl, each codesign call too). A call
+# that its bound ends takes up to 12 s more (a poll of 1 s, a grace of 5 s after TERM, up to 5 s after
+# KILL, a poll of 1 s), and that is counted below. A launch that never started the app is tried once
+# more, if the budget allows. The whole run has a budget (1620 s), of which the last 330 s are a
+# reserve for the report and clean_up. No wait that starts goes past the budget: a call that runs
+# through run_bounded gets the smaller of its bound and what the budget has left less the reserve
+# (capped); a launch ends when that is spent, whatever limit it has; find_lines has the smaller of
+# 60 s, the limit that is left of its launch and what the budget has left, but not less than 5 s,
+# because it never fails the run and the diagnostics use it after the budget ran out; and what runs
+# after a launch's outcome is known (simctl terminate 20 s, ending the launch's simctl 10 s, the wait
+# for a crash report) gets the smaller of its bound and what is left of the whole budget
+# (hard_capped), not less than 5 s. A launch that ends with the app running and no final line (late,
+# or the budget) first captures, before the terminate, the app's host processes, a 3 s sample of the
+# first one's main thread and a few lines of the machine (top, vm_stat, sysctl, df), and then ends
+# every one of those processes that the terminate left with KILL. The calls of clean_up have fixed
+# bounds (40 s each for shutdown and delete, and 10 s to find the device's host processes, which it
+# ends with KILL when one of the two timed out). Worst case in the reserve, each call that is ended
+# counted with its 12 s: the capture 91 s (bounds 5, 12, 8, 4, 4 and 4 s, with a grace of 2 s that
+# makes each overrun 9 s), terminate 32, the end of the launch's simctl 17, the kill of the app 1, the
+# report of over_budget 26 (the container 17, the crash report wait 7, the rest 2), clean_up 127 (52,
+# 52, 22 and the kills 1): 294 s, and 306 s with the overrun of the call that the budget cut. That is
+# inside the reserve of 330 s. The capture takes about 12 s in the usual case. When the budget runs
+# out the script fails on its own, names what it was doing, prints what it has and the simctl
+# processes that still run, and exits, so that clean_up runs. Bounds count the clock, not the passes
+# of a loop.
 #
 # THE DEFAULT BUDGET MUST STAY AT LEAST 8 MINUTES BELOW THE timeout-minutes OF THE STEP THAT RUNS THIS
-# SCRIPT (.github/workflows/ci.yml, now 35 minutes, with --budget 1560 given there). A step that the
+# SCRIPT (.github/workflows/ci.yml, now 36 minutes, with --budget 1620 given there). A step that the
 # runner has to kill leaves the runner stuck in its post steps and the job's log is lost (PR #140,
 # 2026-12-18, at 30 minutes), whereas a script that fails on its own leaves the log.
 
@@ -65,10 +74,10 @@ fail() {
 
 usage="usage: eng/mac/walk-pages.sh [--limit <seconds>] [--budget <seconds>] <app>"
 limit=420
-budget=1560
+budget=1620
 # What clean_up and the report need after the budget, in seconds. A call gets no more than what is
 # left of the budget less this.
-reserve=260
+reserve=330
 app=
 while [ $# -gt 0 ]; do
     case "$1" in
@@ -394,6 +403,7 @@ say "the app was installed in $((SECONDS - started)) s."
 # its whole bound, cannot make the loop check that limit late.
 container=
 lines=
+heartbeat=
 find_lines() {
     local cap=${1:-}
     local seconds=60
@@ -413,6 +423,7 @@ find_lines() {
             return 1
         fi
         lines="$container/Library/Caches/Paneport/page-walk.txt"
+        heartbeat="$container/Library/Caches/Paneport/walk-heartbeat.txt"
     fi
 }
 
@@ -422,12 +433,16 @@ unwritable="page-walk: the walk's lines could not be written to "
 # What the machine and the app are doing when a launch ends with the app still running and no final
 # line (outcome late or budget), captured BEFORE the terminate, because the terminate destroys it
 # (PR #143's run 50195997677: the app stopped after a page, nothing said why, and the runner
-# thrashed). Sets stuck_pid to the app's host process, or to nothing. Each call is bounded and
-# hard_capped, so that the budget and the reserve hold: at most 36 s in all, about 10 s in the usual
-# case. The planted hang takes this path on every run, which proves it. Nothing here fails the run.
-stuck_pid=
+# thrashed). Sets stuck_pids to every host process that matches the app (a space between them), or to
+# nothing, and samples the first one. Each call is bounded and hard_capped, and its grace after TERM
+# is 2 s, so that the budget and the reserve hold: at most 91 s in all, about 12 s in the usual case.
+# The planted hang takes this path on every run, which proves it. Nothing here fails the run.
+stuck_pids=
 capture_stuck() {
-    stuck_pid=
+    local stuck_pid
+    local saved_grace=$kill_grace
+    stuck_pids=
+    kill_grace=2
     if [ "${GITHUB_ACTIONS:-}" = true ]; then
         echo "::group::The app that did not finish, and the machine"
     fi
@@ -435,13 +450,14 @@ capture_stuck() {
     # The simulator app is a host process of the Mac, whose path holds the device and the executable.
     bounded "pgrep the app" "$(hard_capped 5)" "$work/stuck-pid.txt" /dev/null \
         pgrep -f "/Devices/$device/.*/$executable" || true
+    stuck_pids=$(paste -s -d ' ' "$work/stuck-pid.txt" 2> /dev/null || true)
     stuck_pid=$(head -n 1 "$work/stuck-pid.txt" 2> /dev/null || true)
     if [ -z "$stuck_pid" ]; then
         say "no host process of the app was found."
     else
-        say "the app's host process is $stuck_pid."
+        say "the app's host processes: $stuck_pids; the first one is sampled."
         rm -f "$work/sample.txt"
-        bounded "sample the app" "$(hard_capped 15)" "$work/sample.log" = \
+        bounded "sample the app" "$(hard_capped 12)" "$work/sample.log" = \
             /usr/bin/sample "$stuck_pid" 3 -file "$work/sample.txt" || true
         if [ -s "$work/sample.txt" ]; then
             say "the first thread of the app (the main thread), sampled for 3 s, the first 40 lines of its call tree:"
@@ -456,15 +472,21 @@ capture_stuck() {
         fi
     fi
     say "the machine:"
-    bounded "top" "$(hard_capped 8)" "$work/state.txt" = top -l 1 -n 10 -o cpu || true
-    head -n 24 "$work/state.txt" | scrub || true
-    bounded "vm_stat" "$(hard_capped 5)" "$work/state.txt" = vm_stat || true
+    # Two samples, a second apart, and only the second is printed: the CPU of the first is the
+    # average since each process began, not of an interval.
+    bounded "top" "$(hard_capped 8)" "$work/state.txt" = \
+        top -l 2 -s 1 -n 10 -o cpu -stats pid,command,cpu,mem,state || true
+    awk '/^Processes:/ { n++ } n == 2' "$work/state.txt" | head -n 24 | scrub || true
+    bounded "vm_stat" "$(hard_capped 4)" "$work/state.txt" = vm_stat || true
     grep -E '^(Pages (free|active|occupied by compressor)|Swapins|Swapouts)' "$work/state.txt" || true
-    bounded "df" "$(hard_capped 5)" "$work/state.txt" = df -h "$work" || true
+    bounded "sysctl vm.swapusage" "$(hard_capped 4)" "$work/state.txt" = sysctl vm.swapusage || true
+    scrub < "$work/state.txt" || true
+    bounded "df" "$(hard_capped 4)" "$work/state.txt" = df -h "$work" || true
     scrub < "$work/state.txt" || true
     if [ "${GITHUB_ACTIONS:-}" = true ]; then
         echo "::endgroup::"
     fi
+    kill_grace=$saved_grace
 }
 
 # --- One launch -------------------------------------------------------------------------------
@@ -486,10 +508,13 @@ launch_once() {
     local room
     local simctl
     local last
+    local stuck
+    local left_over
     output="$work/output.txt"
     if find_lines; then
         rm -f "$lines"
         [ ! -e "$lines" ] || fail "The file of the walk's lines could not be deleted."
+        rm -f "$heartbeat"
     fi
     touch "$work/launched"
     launched_at=$(now)
@@ -531,21 +556,27 @@ launch_once() {
     done
     # The app is still running without a final line: what it and the machine do is lost at the
     # terminate, so it is captured first.
-    stuck_pid=
+    stuck_pids=
     case "$outcome" in
         late | budget) capture_stuck ;;
     esac
-    # None of this may block: the terminate has 30 s, and simctl, which can ignore TERM while it
-    # waits on CoreSimulator, 15 s, and then KILL. The reserve of the budget pays for it.
+    # None of this may block: the terminate has 20 s, and simctl, which can ignore TERM while it
+    # waits on CoreSimulator, 10 s, and then KILL. The reserve of the budget pays for it.
     bounded "simctl terminate" "$(hard_capped 20)" /dev/null /dev/null xcrun simctl terminate "$device" "$bundle" || true
     stop_process "$simctl" "$(hard_capped 10)" || say "the launch's simctl could not be ended."
     launch_pid=
     # A stuck app can outlive the terminate, and a runner that carries it thrashes in its post steps
     # (PR #143): it is ended for good.
-    if [ -n "$stuck_pid" ] && kill -0 "$stuck_pid" 2> /dev/null; then
-        kill -9 "$stuck_pid" 2> /dev/null || true
+    left_over=
+    for stuck in $stuck_pids; do
+        if kill -0 "$stuck" 2> /dev/null; then
+            kill -9 "$stuck" 2> /dev/null || true
+            left_over="$left_over $stuck"
+        fi
+    done
+    if [ -n "$left_over" ]; then
         sleep 1
-        say "the app's host process $stuck_pid was still there after the terminate; ended it with kill -9."
+        say "the app's host processes$left_over were still there after the terminate; ended them with kill -9."
     fi
     if [ "$outcome" = budget ]; then
         over_budget "the launch of $argument"
@@ -642,13 +673,35 @@ show_crash_reports() {
             def frames($images): .[0:40][] |
                 "  \($images[.imageIndex].name // "?") \(.symbol // "+\(.imageOffset)")";
             .usedImages as $images
-            | "exception: \(.exception // {} | [.type, .signal, .subtype] | map(select(. != null)) | join(" "))",
+            | "captured: \(.captureTime // "?"), pid \(.pid // "?"), process launched \(.procLaunch // "?")",
+              "exception: \(.exception // {} | [.type, .signal, .subtype] | map(select(. != null)) | join(" "))",
               "termination: \(.termination // {} | [.namespace, .code, .indicator] | map(select(. != null) | tostring) | join(" "))",
               ((.asi // {}) | to_entries[] | "\(.key): \(.value | tostring)"),
               (if .lastExceptionBacktrace then "last exception:", (.lastExceptionBacktrace | frames($images)) else empty end),
               "crashed thread:", (.threads[.faultingThread // 0].frames // [] | frames($images))' | scrub ||
             say "the report could not be read."
     done <<< "$reports"
+}
+
+# The heartbeat file of the app (tests/device/WalkHeartbeat.cs), one line a second: the first <first>
+# lines and the last <last>, never more, through scrub. ui-age is the seconds since the UI thread last
+# ran the heartbeat's ping, gc the collections of generations 0, 1 and 2, managed the managed heap and
+# ws the working set.
+show_heartbeat() {
+    local first=$1
+    local last=$2
+    local count
+    if [ ! -f "$heartbeat" ]; then
+        say "the app wrote no heartbeat."
+        return
+    fi
+    count=$(($(wc -l < "$heartbeat")))
+    say "the app's heartbeat ($count lines; ui-age: seconds since the UI thread last ran its ping):"
+    if [ "$count" -le $((first + last)) ]; then
+        cut -c 1-200 "$heartbeat" | scrub || true
+    else
+        { head -n "$first" "$heartbeat"; [ "$first" -eq 0 ] || echo "..."; tail -n "$last" "$heartbeat"; } | cut -c 1-200 | scrub || true
+    fi
 }
 
 # The walk's lines, the end of what the app printed and logged, and the crash reports, of a launch
@@ -665,6 +718,7 @@ explain() {
     else
         say "the walk wrote no line."
     fi
+    show_heartbeat 2 15
     say "the end of the app's output:"
     tail -n 120 "$output" | scrub
     if find_lines; then
@@ -695,7 +749,11 @@ planted() {
     local begun=$SECONDS
     launch "--page-walk-plant=$plant" "$seconds" "$after_opening"
     case "$outcome" in
-        "$expected"*) say "planted $plant failed as expected in $((SECONDS - begun)) s: $outcome" ;;
+        "$expected"*)
+            say "planted $plant failed as expected in $((SECONDS - begun)) s: $outcome"
+            # The heartbeat shows on every run, so that a log that needs it has seen it work.
+            [ "$plant" != hang ] || show_heartbeat 0 1
+            ;;
         *)
             explain
             fail "The planted page $plant did not fail as it must: $outcome"

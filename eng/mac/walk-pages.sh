@@ -28,15 +28,19 @@
 # (the SDK version), plutil and codesign, runs through bounded(), which ends it with TERM and then
 # KILL when its bound passes (60 s for the three that are not simctl, each codesign call too). A
 # launch that never started the app is tried once more, if the budget allows. The whole run has a
-# budget (1560 s), of which the last 210 s are a reserve for the report and clean_up. No wait that
+# budget (1560 s), of which the last 260 s are a reserve for the report and clean_up. No wait that
 # starts goes past the budget: a call that runs through run_bounded gets the smaller of its bound and
 # what the budget has left less the reserve (capped); a launch ends when that is spent, whatever
 # limit it has; find_lines has the smaller of 60 s, the limit that is left of its launch and what the
 # budget has left, but not less than 5 s, because it never fails the run and the diagnostics use it after the
 # budget ran out; and what runs after a launch's outcome is known (simctl terminate 20 s, ending the
 # launch's simctl 10 s, the wait for a crash report) gets the smaller of its bound and what is left of
-# the whole budget (hard_capped), not less than 5 s. The calls of clean_up have fixed bounds (40 s
-# each for shutdown and delete). Worst case in the reserve: about 195 s. When the budget runs out the
+# the whole budget (hard_capped), not less than 5 s. A launch that ends with the app running and no
+# final line (late, or the budget) first captures, before the terminate, the app's host process, a
+# 3 s sample of its main thread and a line of the machine (top, vm_stat, df), at most 36 s, and kills
+# the process with KILL if the terminate left it. The calls of clean_up have fixed bounds (40 s each
+# for shutdown and delete, and 10 s to find the device's host processes, which it ends with KILL when
+# one of the two timed out). Worst case in the reserve: about 245 s. When the budget runs out the
 # script fails on its own, names what it was doing, prints what it has and the simctl processes that
 # still run, and exits, so that clean_up runs. Bounds count the clock, not the passes of a loop.
 #
@@ -64,7 +68,7 @@ limit=420
 budget=1560
 # What clean_up and the report need after the budget, in seconds. A call gets no more than what is
 # left of the budget less this.
-reserve=210
+reserve=260
 app=
 while [ $# -gt 0 ]; do
     case "$1" in
@@ -237,8 +241,24 @@ clean_up() {
         stop_process "$launch_pid" 10 || true
     fi
     if [ -n "$device" ]; then
-        bounded "simctl shutdown" 40 /dev/null /dev/null xcrun simctl shutdown "$device" || true
-        bounded "simctl delete" 40 /dev/null /dev/null xcrun simctl delete "$device" || true
+        local shutdown_status=0
+        local delete_status=0
+        bounded "simctl shutdown" 40 /dev/null /dev/null xcrun simctl shutdown "$device" || shutdown_status=$?
+        bounded "simctl delete" 40 /dev/null /dev/null xcrun simctl delete "$device" || delete_status=$?
+        # A device that would not shut down or be deleted leaves its processes, which thrash the
+        # runner's post steps (PR #143: 16 and 18 minutes): every host process with the device's
+        # path in its command line is ended with KILL, bounded.
+        if [ "$shutdown_status" -eq 124 ] || [ "$delete_status" -eq 124 ]; then
+            local ended=0
+            local leftover
+            bounded "pgrep the device's processes" 10 "$work/leftover.txt" /dev/null \
+                pgrep -f "CoreSimulator/Devices/$device" || true
+            while IFS= read -r leftover; do
+                [ -n "$leftover" ] || continue
+                kill -9 "$leftover" 2> /dev/null && ended=$((ended + 1))
+            done < "$work/leftover.txt"
+            say "simctl shutdown or delete timed out; ended $ended host processes of the device with kill -9."
+        fi
     fi
     rm -rf "$work"
 }
@@ -399,6 +419,54 @@ find_lines() {
 # The line that the walk prints on standard output when it cannot write the file.
 unwritable="page-walk: the walk's lines could not be written to "
 
+# What the machine and the app are doing when a launch ends with the app still running and no final
+# line (outcome late or budget), captured BEFORE the terminate, because the terminate destroys it
+# (PR #143's run 50195997677: the app stopped after a page, nothing said why, and the runner
+# thrashed). Sets stuck_pid to the app's host process, or to nothing. Each call is bounded and
+# hard_capped, so that the budget and the reserve hold: at most 36 s in all, about 10 s in the usual
+# case. The planted hang takes this path on every run, which proves it. Nothing here fails the run.
+stuck_pid=
+capture_stuck() {
+    stuck_pid=
+    if [ "${GITHUB_ACTIONS:-}" = true ]; then
+        echo "::group::The app that did not finish, and the machine"
+    fi
+    say "$(now) UTC: the launch of $launching ended with the app still running and no final line ($outcome); what it and the machine are doing:"
+    # The simulator app is a host process of the Mac, whose path holds the device and the executable.
+    bounded "pgrep the app" "$(hard_capped 5)" "$work/stuck-pid.txt" /dev/null \
+        pgrep -f "/Devices/$device/.*/$executable" || true
+    stuck_pid=$(head -n 1 "$work/stuck-pid.txt" 2> /dev/null || true)
+    if [ -z "$stuck_pid" ]; then
+        say "no host process of the app was found."
+    else
+        say "the app's host process is $stuck_pid."
+        rm -f "$work/sample.txt"
+        bounded "sample the app" "$(hard_capped 15)" "$work/sample.log" = \
+            /usr/bin/sample "$stuck_pid" 3 -file "$work/sample.txt" || true
+        if [ -s "$work/sample.txt" ]; then
+            say "the first thread of the app (the main thread), sampled for 3 s, the first 40 lines of its call tree:"
+            # sample lists the main thread first under "Call graph:"; || true because head can end awk.
+            awk '/^Call graph:/ { g = 1; next }
+                 g && /^Total number in stack/ { exit }
+                 g && /^ +[0-9]+ Thread_/ { n++ }
+                 g && n == 1' "$work/sample.txt" | head -n 40 | scrub || true
+        else
+            say "sample gave no output."
+            tail -n 3 "$work/sample.log" 2> /dev/null | scrub || true
+        fi
+    fi
+    say "the machine:"
+    bounded "top" "$(hard_capped 8)" "$work/state.txt" = top -l 1 -n 10 -o cpu || true
+    head -n 24 "$work/state.txt" | scrub || true
+    bounded "vm_stat" "$(hard_capped 5)" "$work/state.txt" = vm_stat || true
+    grep -E '^(Pages (free|active|occupied by compressor)|Swapins|Swapouts)' "$work/state.txt" || true
+    bounded "df" "$(hard_capped 5)" "$work/state.txt" = df -h "$work" || true
+    scrub < "$work/state.txt" || true
+    if [ "${GITHUB_ACTIONS:-}" = true ]; then
+        echo "::endgroup::"
+    fi
+}
+
 # --- One launch -------------------------------------------------------------------------------
 
 # Launches the app with an argument and waits for the final line, the app's end or the time limit.
@@ -461,11 +529,24 @@ launch_once() {
             sleep 1
         fi
     done
+    # The app is still running without a final line: what it and the machine do is lost at the
+    # terminate, so it is captured first.
+    stuck_pid=
+    case "$outcome" in
+        late | budget) capture_stuck ;;
+    esac
     # None of this may block: the terminate has 30 s, and simctl, which can ignore TERM while it
     # waits on CoreSimulator, 15 s, and then KILL. The reserve of the budget pays for it.
     bounded "simctl terminate" "$(hard_capped 20)" /dev/null /dev/null xcrun simctl terminate "$device" "$bundle" || true
     stop_process "$simctl" "$(hard_capped 10)" || say "the launch's simctl could not be ended."
     launch_pid=
+    # A stuck app can outlive the terminate, and a runner that carries it thrashes in its post steps
+    # (PR #143): it is ended for good.
+    if [ -n "$stuck_pid" ] && kill -0 "$stuck_pid" 2> /dev/null; then
+        kill -9 "$stuck_pid" 2> /dev/null || true
+        sleep 1
+        say "the app's host process $stuck_pid was still there after the terminate; ended it with kill -9."
+    fi
     if [ "$outcome" = budget ]; then
         over_budget "the launch of $argument"
     fi

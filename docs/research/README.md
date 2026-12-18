@@ -1,6 +1,6 @@
 # Research
 
-This folder holds the research behind Paneport: an implementation roadmap and nine research notes. Claude (Anthropic) produced all of them in October 2026, working as AI research agents for the project. They are published as a snapshot for anyone who finds them useful, not as maintained documents. The binding project rules are the [contracts](../contracts/README.md); this research is not binding.
+This folder holds the research behind Paneport: an implementation roadmap and ten research notes. Claude (Anthropic) produced them in October and December 2026, working as AI research agents for the project. They are published as a snapshot for anyone who finds them useful, not as maintained documents. The binding project rules are the [contracts](../contracts/README.md); this research is not binding.
 
 ## Reading guide
 
@@ -25,6 +25,7 @@ All timestamps are UTC.
 | [steam_launch_single_process.md](steam_launch_single_process.md) | 2026-10-27T13:01Z | Launching Steam games from a single iOS process so that steam_api and Steam DRM work: ranked architectures and their legal tiers |
 | [process_and_memory_model.md](process_and_memory_model.md) | 2026-10-27T13:10Z | Hosting many Windows processes in one iOS process, extra processes through app extensions, and measured memory ceilings |
 | [avalonia_ui_layer.md](avalonia_ui_layer.md) | 2026-10-27T13:21Z | Avalonia and .NET as the UI shell: rendering and overlays on iOS, the .NET iOS toolchain, SteamKit2 under AOT, and a framework comparison, with each key claim checked by an independent verifier |
+| [dotnet11_ios_readiness.md](dotnet11_ios_readiness.md) | 2026-12-18T02:19Z | Whether stage M10.2 can start: .NET 11 and Avalonia 12.2 iOS assets, the Xcode 27.2 and runner change, CoreCLR defaults on iOS, known runtime defects, and the SteamKit2 and protobuf-net pins |
 
 ## Authorship
 

@@ -101,8 +101,10 @@ public sealed partial class PersonalDataRedactor
     // "2026-12-18 17:45:12.345678+1100 Paneport[612:34567] ". The time and the zone tell where the
     // device is, and the process's name can be the re-signed app's. The whole prefix goes, and the
     // message stays. It takes the form of that prefix, so that the date and time of the export's
-    // own header, which have no process after them, stay.
-    [GeneratedRegex(@"\b\d{4}-\d{2}-\d{2}[ T]\d{2}:\d{2}:\d{2}(?:[.,]\d{1,9})?(?:[ ]?(?:Z|[+-]\d{2}:?\d{2}))?[ \t]+[^\[\]\r\n]{1,64}?\[\d+:[0-9A-Fa-f]+\][ ]?")]
+    // own header, which have no process after them, stay. NSLog writes the name and the bracket
+    // without a space between them, and a process id has no leading zero, so a time in brackets
+    // after a space, such as "[01:30]", is no prefix.
+    [GeneratedRegex(@"\b\d{4}-\d{2}-\d{2}[ T]\d{2}:\d{2}:\d{2}(?:[.,]\d{1,9})?(?:[ ]?(?:Z|[+-]\d{2}:?\d{2}))?[ \t]+[^\[\]\r\n]{0,63}[^\[\]\s]\[[1-9]\d*:[0-9A-Fa-f]+\][ ]?")]
     private static partial Regex SystemLogPrefix();
 
     // "Alex's iPhone" and the like, as iOS names a device by default.

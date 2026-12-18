@@ -139,6 +139,9 @@ public sealed class PersonalDataRedactorTests
     [InlineData("2026-12-18 17:45:12 the session started")]
     [InlineData("2026-12-18 17:45:12+1100\n[612:34567] a line of its own")]
     [InlineData("[00:44.1] runtime: stderr: err:module:load_dll one [1:2]")]
+    // A time in brackets after a space is no process id: NSLog writes none between the name and it.
+    [InlineData("2026-12-18 17:45:12 Round timer [01:30] started")]
+    [InlineData("2026-12-18 17:45:12 Round timer [1:30] started")]
     public void ADateAndTimeWithoutAProcessStay(string line)
     {
         Assert.Equal(line, _redactor.Redact(line));

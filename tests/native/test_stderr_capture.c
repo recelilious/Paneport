@@ -1,0 +1,252 @@
+// SPDX-FileCopyrightText: 2026 recelilious and the Paneport contributors
+// SPDX-License-Identifier: MIT
+
+// The capture of descriptor 2 in test builds (stderr_capture.h). Each case runs the capture in a
+// forked child, because the capture replaces descriptor 2 for the rest of the process's life,
+// which would swallow the test runner's own messages. The child hosts the log callback, writes
+// to its descriptor 2 as Wine does, and reports every log line that the callback got through a
+// pipe of its own; the parent checks the lines.
+
+#include <fcntl.h>
+#include <signal.h>
+#include <stdatomic.h>
+#include <stdbool.h>
+#include <stdint.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <sys/stat.h>
+#include <sys/wait.h>
+#include <unistd.h>
+
+#include "guest_output.h"
+#include "paneport/host.h"
+#include "pp_check.h"
+#include "stderr_capture.h"
+#include "test_support.h"
+
+enum { MAX_LINES = 64, MAX_TEXT = 700 };
+
+typedef struct report_line_t {
+    char kind;
+    int level;
+    char text[MAX_TEXT];
+} report_line_t;
+
+typedef struct report_t {
+    report_line_t lines[MAX_LINES];
+    size_t count;
+} report_t;
+
+// The child's side: where the callback reports, and how many runtime lines it saw.
+static int s_report_fd = -1;
+static _Atomic(uint64_t) s_runtime_lines;
+// Set by a case whose lines are too many to report.
+static _Atomic(bool) s_quiet;
+
+static void report_line(const pp_log_line_t *line, void *user_data) {
+    (void)user_data;
+    if (line->source == PP_LOG_SOURCE_RUNTIME) {
+        (void)atomic_fetch_add(&s_runtime_lines, 1U);
+    }
+    if (atomic_load(&s_quiet)) {
+        return;
+    }
+    char text[MAX_TEXT + 32];
+    const int length =
+        snprintf(text, sizeof text, "%c %d %s\n", line->source == PP_LOG_SOURCE_RUNTIME ? 'R' : 'H',
+                 (int)line->level, line->text);
+    PP_CHECK(length > 0);
+    PP_CHECK_EQUAL(write(s_report_fd, text, (size_t)length), length);
+}
+
+static void wait_for_runtime_lines(uint64_t expected) {
+    for (int round = 0; round < 20000 && atomic_load(&s_runtime_lines) < expected; round++) {
+        pp_sleep_milliseconds(1);
+    }
+    PP_CHECK(atomic_load(&s_runtime_lines) >= expected);
+}
+
+// Writes the whole text to descriptor 2, which is the capture's pipe by now.
+static void write_stderr(const char *text, size_t length) {
+    PP_CHECK_EQUAL(write(STDERR_FILENO, text, length), (ssize_t)length);
+}
+
+// Forks a child that starts the host, sets the callback and calls the capture, then runs body,
+// which writes to descriptor 2 and waits for the lines it expects; the parent collects what the
+// callback reported. A failed check in the child aborts it, which fails the case here.
+static void run_child(void (*body)(void), report_t *report) {
+    int results[2];
+    PP_CHECK_EQUAL(pipe(results), 0);
+    const pid_t child = fork();
+    PP_CHECK(child >= 0);
+    if (child == 0) {
+        (void)close(results[0]);
+        s_report_fd = results[1];
+        (void)alarm(120U);
+        pp_start_host(NULL);
+        PP_CHECK_EQUAL(pp_set_log_callback(report_line, NULL), PP_OK);
+        PP_CHECK_EQUAL(pp_stderr_capture_start(), PP_OK);
+        body();
+        _exit(0);
+    }
+    (void)close(results[1]);
+    static char buffer[64 * 1024];
+    size_t used = 0U;
+    for (;;) {
+        const ssize_t count = read(results[0], buffer + used, sizeof buffer - 1U - used);
+        if (count <= 0) {
+            break;
+        }
+        used += (size_t)count;
+    }
+    buffer[used] = '\0';
+    (void)close(results[0]);
+    int status = 0;
+    PP_CHECK_EQUAL(waitpid(child, &status, 0), child);
+    PP_CHECK(WIFEXITED(status));
+    PP_CHECK_EQUAL(WEXITSTATUS(status), 0);
+    report->count = 0U;
+    char *save = NULL;
+    for (char *text = strtok_r(buffer, "\n", &save); text != NULL;
+         text = strtok_r(NULL, "\n", &save)) {
+        PP_CHECK(report->count < (size_t)MAX_LINES);
+        report_line_t *line = &report->lines[report->count];
+        PP_CHECK(text[0] != '\0' && text[1] == ' ');
+        line->kind = text[0];
+        char *level_end = NULL;
+        line->level = (int)strtol(text + 2, &level_end, 10);
+        const char *start = level_end;
+        PP_CHECK(start != text + 2 && *start == ' ');
+        PP_CHECK(strlen(start + 1) < (size_t)MAX_TEXT);
+        (void)snprintf(line->text, sizeof line->text, "%s", start + 1);
+        report->count++;
+    }
+}
+
+// The runtime lines of a report, in order.
+static size_t runtime_lines(const report_t *report, const report_line_t *lines[MAX_LINES]) {
+    size_t count = 0U;
+    for (size_t index = 0U; index < report->count; index++) {
+        if (report->lines[index].kind == 'R') {
+            lines[count++] = &report->lines[index];
+        }
+    }
+    return count;
+}
+
+static void lines_body(void) {
+    static const char k_first[] = "err:module:load_dll one\r\nsecond\npart";
+    write_stderr(k_first, sizeof k_first - 1U);
+    write_stderr("ial", 3U);
+    write_stderr(" tail\n", 6U);
+    wait_for_runtime_lines(3U);
+}
+
+// Lines of descriptor 2 arrive as runtime lines at warning level with the prefix, split at line
+// feeds, a carriage return before one removed, and a line that is written in two parts joined;
+// and the host says what descriptor 2 was.
+static void lines_become_runtime_warnings(void) {
+    report_t report;
+    run_child(lines_body, &report);
+    const report_line_t *lines[MAX_LINES];
+    PP_CHECK_EQUAL(runtime_lines(&report, lines), 3U);
+    PP_CHECK_TEXT(lines[0]->text, "stderr: err:module:load_dll one");
+    PP_CHECK_TEXT(lines[1]->text, "stderr: second");
+    PP_CHECK_TEXT(lines[2]->text, "stderr: partial tail");
+    for (size_t index = 0U; index < 3U; index++) {
+        PP_CHECK_EQUAL(lines[index]->level, PP_LOG_WARNING);
+    }
+    bool described = false;
+    for (size_t index = 0U; index < report.count; index++) {
+        if (report.lines[index].kind == 'H' &&
+            strncmp(report.lines[index].text, "Descriptor 2 was ", 17U) == 0) {
+            described = true;
+        }
+    }
+    PP_CHECK(described);
+}
+
+static void twice_body(void) {
+    struct stat before;
+    struct stat after;
+    PP_CHECK_EQUAL(fstat(STDERR_FILENO, &before), 0);
+    PP_CHECK_EQUAL(pp_stderr_capture_start(), PP_OK);
+    PP_CHECK_EQUAL(fstat(STDERR_FILENO, &after), 0);
+    PP_CHECK(before.st_ino == after.st_ino && before.st_dev == after.st_dev);
+    write_stderr("once\n", 5U);
+    wait_for_runtime_lines(1U);
+    pp_sleep_milliseconds(200);
+    PP_CHECK_EQUAL(atomic_load(&s_runtime_lines), 1U);
+}
+
+// A second call changes nothing: the descriptor is the same pipe and the line comes once.
+static void a_second_start_changes_nothing(void) {
+    report_t report;
+    run_child(twice_body, &report);
+    const report_line_t *lines[MAX_LINES];
+    PP_CHECK_EQUAL(runtime_lines(&report, lines), 1U);
+    PP_CHECK_TEXT(lines[0]->text, "stderr: once");
+}
+
+static void flood_body(void) {
+    atomic_store(&s_quiet, true);
+    // A write to descriptor 2 never waits for the reader.
+    const int flags = fcntl(STDERR_FILENO, F_GETFL);
+    PP_CHECK(flags >= 0 && ((unsigned)flags & (unsigned)O_NONBLOCK) != 0U);
+    char block[1024];
+    memset(block, 'x', sizeof block);
+    block[sizeof block - 1U] = '\n';
+    (void)alarm(60U);
+    for (int index = 0; index < 8192; index++) {
+        // A full pipe refuses the write, and the bytes are lost; the loop does not wait.
+        (void)write(STDERR_FILENO, block, sizeof block);
+    }
+    // Once the reader is done, the descriptor still works.
+    uint64_t seen = 0U;
+    do {
+        seen = atomic_load(&s_runtime_lines);
+        pp_sleep_milliseconds(300);
+    } while (atomic_load(&s_runtime_lines) != seen);
+    write_stderr("end\n", 4U);
+    wait_for_runtime_lines(seen + 1U);
+}
+
+static void a_flood_never_blocks_the_writer(void) {
+    report_t report;
+    run_child(flood_body, &report);
+    PP_CHECK_EQUAL(report.count, 0U);
+}
+
+static void long_body(void) {
+    char text[701];
+    memset(text, 'a', 700U);
+    text[700] = '\n';
+    write_stderr(text, sizeof text);
+    write_stderr("a\0b\n", 4U);
+    wait_for_runtime_lines(3U);
+}
+
+// A line over the log line's size is cut into pieces that each carry the prefix, a piece that the
+// prefix makes too long ends with "...", and a NUL byte becomes a question mark.
+static void long_lines_and_nul_bytes(void) {
+    report_t report;
+    run_child(long_body, &report);
+    const report_line_t *lines[MAX_LINES];
+    PP_CHECK_EQUAL(runtime_lines(&report, lines), 3U);
+    PP_CHECK_EQUAL(strlen(lines[0]->text), PP_GUEST_LINE_MAX);
+    PP_CHECK(strncmp(lines[0]->text, "stderr: aaa", 11U) == 0);
+    PP_CHECK_TEXT(lines[0]->text + PP_GUEST_LINE_MAX - 3U, "...");
+    PP_CHECK_EQUAL(strlen(lines[1]->text), 8U + 700U - PP_GUEST_LINE_MAX);
+    PP_CHECK_TEXT(lines[2]->text, "stderr: a?b");
+}
+
+int main(int argc, char **argv) {
+    static const pp_test_case_t k_cases[] = {
+        {"lines_become_runtime_warnings", lines_become_runtime_warnings},
+        {"a_second_start_changes_nothing", a_second_start_changes_nothing},
+        {"a_flood_never_blocks_the_writer", a_flood_never_blocks_the_writer},
+        {"long_lines_and_nul_bytes", long_lines_and_nul_bytes},
+    };
+    return pp_run_case(argc, argv, k_cases, PP_CASE_COUNT(k_cases));
+}

@@ -43,6 +43,9 @@
 #include "paneport/wine_bridge.h"
 #include "platform.h"
 #include "signals/signals.h"
+#ifdef PANEPORT_STDERR_CAPTURE
+#include "stderr_capture.h"
+#endif
 #include "thread_qos.h"
 #include "tier/tier.h"
 #include "wine/paneport.h"
@@ -147,6 +150,9 @@ typedef struct session_process_t {
     bool launching;
     bool output_done;
     bool exit_posted;
+    // When the runtime reported the start, in milliseconds of the monotonic clock; meaningful
+    // while started is set.
+    uint64_t started_at;
 } session_process_t;
 
 // The session: a process-wide singleton (C-0010 section 3). The mutex guards every member, and
@@ -243,6 +249,15 @@ static struct timespec deadline_after(uint64_t milliseconds) {
 }
 
 // --- Events ---------------------------------------------------------------------------------
+
+// The monotonic clock in milliseconds, for the lifetime that the end of a process reports.
+static uint64_t monotonic_milliseconds(void) {
+    struct timespec now;
+    if (clock_gettime(CLOCK_MONOTONIC, &now) != 0) {
+        return 0U;
+    }
+    return (uint64_t)now.tv_sec * 1000U + (uint64_t)now.tv_nsec / 1000000U;
+}
 
 static void post_event(uint32_t kind, uint64_t handle, int64_t code) {
     const pp_event_t event = {
@@ -476,6 +491,7 @@ static void bridge_process_started(uint64_t process) {
         }
         s_session.process.state = PP_PROCESS_RUNNING;
         s_session.process.started = true;
+        s_session.process.started_at = monotonic_milliseconds();
         post_event(PP_EVENT_PROCESS_STARTED, process, 0);
         (void)pthread_cond_broadcast(&s_session.changed);
     }
@@ -489,6 +505,23 @@ static void bridge_process_started(uint64_t process) {
 static void bridge_process_exited(uint64_t process, uint32_t exit_code) {
     (void)pthread_mutex_lock(&s_session.mutex);
     if (names_the_process(process) && s_session.process.state != PP_PROCESS_EXITED) {
+        // How long the process lived tells a guest that was aborted at once from one that ran.
+        // The line is queued before the exit event, which report_exit_when_ready posts.
+        const uint64_t now = monotonic_milliseconds();
+        // A failure shows in the diagnostics export even when its log is full.
+        const int32_t level = exit_code == 0U ? PP_LOG_INFO : PP_LOG_WARNING;
+        if (s_session.process.started && now >= s_session.process.started_at) {
+            (void)pp_log(level,
+                         "The Windows process ended with exit code %u, %llu ms after the runtime "
+                         "reported its start.",
+                         (unsigned)exit_code,
+                         (unsigned long long)(now - s_session.process.started_at));
+        } else {
+            (void)pp_log(level,
+                         "The Windows process ended with exit code %u without a report of its "
+                         "start.",
+                         (unsigned)exit_code);
+        }
         s_session.process.state = PP_PROCESS_EXITED;
         s_session.process.exit_code = exit_code;
         report_exit_when_ready();
@@ -1000,6 +1033,13 @@ PP_EXPORT pp_status_t pp_session_start(const pp_session_config_t *config) {
 
     // What the session reports to Windows as physical memory follows the limit of this moment.
     pp_governor_fix_physical_memory();
+
+#ifdef PANEPORT_STDERR_CAPTURE
+    // Wine reads descriptor 2 once, when the runtime initialises, and prints the reasons for a
+    // process's end to it alone: test builds of the device capture it before the runtime loads. A
+    // failure costs the diagnostics only.
+    (void)pp_stderr_capture_start();
+#endif
 
     // The runtime stays loaded until the process ends: its threads and state outlive the session.
     void *library = dlopen(runtime.library, RTLD_NOW | RTLD_LOCAL);

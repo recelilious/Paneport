@@ -254,6 +254,11 @@ paneport_native_test(test_guest_output CASES
     woken_reader_takes_at_most_64_kib nul_bytes_become_replacements
     a_long_line_splits_into_marked_pieces long_line_pieces_reach_the_callback_marked
     a_burst_reports_the_dropped_lines normal_output_loses_nothing)
+# The capture of descriptor 2 in test builds, run in a forked child so that the runner keeps its own
+# stderr.
+paneport_native_test(test_stderr_capture CASES
+    lines_become_runtime_warnings a_second_start_changes_nothing
+    a_flood_never_blocks_the_writer long_lines_and_nul_bytes)
 
 # The classes of service of the host's thread roles (M6.6, S6.6.4): the table, the class that a
 # thread gets, and the one line that each role logs. The session test's last case checks the

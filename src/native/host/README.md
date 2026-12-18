@@ -1,3 +1,4 @@
+| `stderr_capture.c`, `stderr_capture.h` | Test builds of the framework only: the capture of descriptor 2 before the Wine runtime loads, as a non-blocking pipe whose reader queues each line as a runtime warning with the prefix `stderr: ` ([native-host.md](../../../docs/design/native-host.md) section 6) |
 <!--
 SPDX-FileCopyrightText: 2026 recelilious and the Paneport contributors
 SPDX-License-Identifier: MIT

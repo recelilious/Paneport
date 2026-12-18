@@ -1352,22 +1352,10 @@
       "reason": "The profile folder of the fixed generic user name of the template prefix, paneport, which C-0009 section 4 asks for, in the form that Wine's registry files write (docs/design/runtime-ios.md section 7). It names no person and no folder of a build machine."
     },
     {
-      "file": "Microsoft.iOS.dll",
-      "rule": "local-path",
-      "sha256": "781d73adcb8fea590f6fc5b83e38ad6ac15fa3542562527efd7d41f646bd8849",
-      "reason": "The home folder of the user of Microsoft's build agent, in the path of the PDB that the debug directory of Microsoft.iOS.dll records, as the runtime pack of .NET for iOS 27.1.10018 ships the assembly; the iOS build keeps recorded symbol paths (docs/design/release-engineering.md section 9.5). It names no person."
-    },
-    {
-      "file": "Paneport.DeviceTest",
+      "file": "Frameworks/libcoreclr.framework/libcoreclr",
       "rule": "local-path",
       "sha256": "9a09ac3910170055d9de7a25ac97f23402295686d31cd3e6f70765fe40872b4d",
-      "reason": "The home folder of the user of Microsoft's build agent, in the source paths that string literals of Microsoft's prebuilt static libraries keep, which the .NET SDK links into the device test executable from its runtime packs, as into the main app's. Every such path lies in work/1 below that folder, the working folder of an Azure Pipelines agent, and none in this job's checkout folder, which the build-path rule checks; no strip removes text from __TEXT (docs/design/release-engineering.md section 9.7). It names no person."
-    },
-    {
-      "file": "Paneport.iOS",
-      "rule": "local-path",
-      "sha256": "9a09ac3910170055d9de7a25ac97f23402295686d31cd3e6f70765fe40872b4d",
-      "reason": "The home folder of the user of Microsoft's build agent, in the source paths that string literals of Microsoft's prebuilt static libraries keep, which the .NET SDK links into the executable from its runtime packs. Every such path lies in work/1 below that folder, the working folder of an Azure Pipelines agent, and none in this job's checkout folder, which the build-path rule checks; no strip removes text from __TEXT (docs/design/release-engineering.md section 9.7). It names no person."
+      "reason": "The home folder of the user of Microsoft's build agent, in text that Microsoft's own libcoreclr keeps, as the runtime pack Microsoft.NETCore.App.Runtime.ios-arm64 of dotnet/runtime v11.0.1 ships the file (the .NET SDK copies it into both flavors of the app as Frameworks/libcoreclr.framework). Microsoft builds libcoreclr on an Azure Pipelines agent, and the text is a path from that machine; Paneport neither builds nor changes the file. The path is not in this job's checkout folder, NuGet's packages folder, the SDK's folder, the fork tools' folder or the runner's temporary folder, which the build-path rule checks (docs/design/release-engineering.md section 9.4). It names no person."
     }
   ]
 }

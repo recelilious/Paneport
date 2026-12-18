@@ -3712,6 +3712,16 @@ internal static class SelfTest
             Files(("Paneport.iOS", WithFunctionStarts(gaps, otherCommand: 0x2E))), path);
         Expect("a table that lies in the data of the atom info is read",
             Files(("Paneport.iOS", WithFunctionStarts(gaps, otherCommand: 0x36))), path);
+        Expect("a table that lies in the dyld info is read",
+            Files(("Paneport.iOS",
+                WithFunctionStarts(gaps, otherCommand: 0x80000022, order: FunctionStartsOrder.Last))),
+            path);
+        Expect("a table that lies in the old dyld info is read",
+            Files(("Paneport.iOS", WithFunctionStarts(gaps, otherCommand: 0x22, order: FunctionStartsOrder.Last))),
+            path);
+        Expect("a table that lies in the tables of the dynamic symbol table is read",
+            Files(("Paneport.iOS", WithFunctionStarts(gaps, otherCommand: 0xB, order: FunctionStartsOrder.Last))),
+            path);
         Expect("a table that overlaps the entries of the symbol table is read",
             Files(("Paneport.iOS",
                 WithFunctionStarts([.. gaps, .. new byte[16]], symbolsInTable: true, order: FunctionStartsOrder.Last))),
@@ -4680,8 +4690,9 @@ internal static class SelfTest
             strings.Add(0);
         }
 
-        var commands = SegmentCommand + SymbolTableCommand + (int)commandSize + SignatureCommand
-            + (otherCommand == 0 ? 0 : SignatureCommand);
+        // The dyld info and the dynamic symbol table are longer commands, whose tables are at other bytes.
+        var otherSize = otherCommand switch { 0 => 0, 0x22 or 0x80000022 => 48, 0xB => 80, _ => SignatureCommand };
+        var commands = SegmentCommand + SymbolTableCommand + (int)commandSize + SignatureCommand + otherSize;
         var data = Header + commands;
         var (tableAt, stringsAt, signatureAt) = order switch
         {
@@ -4710,11 +4721,13 @@ internal static class SelfTest
         [
             Little(0xFEEDFACF, 0x0100000C, 0, 2, otherCommand == 0 ? 4u : 5u, (uint)commands, 0, 0),
             segment,
-            Little(0x2, SymbolTableCommand, symbolsInTable ? (uint)(tableAt + table.Length - 16) : (uint)stringsAt,
+            Little(0x2, SymbolTableCommand, symbolsInTable ? (uint)(tableAt + table.Length - 16) : 0,
                 symbolsInTable ? 1u : 0u, (uint)stringsAt, (uint)strings.Count),
             Little(0x26, commandSize, (uint)tableAt, (uint)(table.Length + extra)),
             new byte[commandSize - 16],
-            .. otherCommand == 0 ? Array.Empty<byte[]>() : [Little(otherCommand, SignatureCommand, (uint)tableAt, (uint)table.Length)],
+            .. otherCommand == 0
+                ? Array.Empty<byte[]>()
+                : [OtherCommand(otherCommand, otherSize, tableAt, table.Length)],
             Little(0x1D, SignatureCommand, (uint)signatureAt, (uint)superBlob.Length),
             .. order switch
             {
@@ -4978,6 +4991,20 @@ internal static class SelfTest
         }
 
         return file;
+    }
+
+    // A load command with the given number and size whose first table is at the given offset: for the
+    // dyld info the rebase info, of the given length in bytes, and for the dynamic symbol table the
+    // table of contents, of two entries. Every other table of it is empty.
+    private static byte[] OtherCommand(uint id, int size, int offset, int length)
+    {
+        var command = new byte[size];
+        var at = id == 0xB ? 32 : 8;
+        BinaryPrimitives.WriteUInt32LittleEndian(command, id);
+        BinaryPrimitives.WriteUInt32LittleEndian(command.AsSpan(4), (uint)size);
+        BinaryPrimitives.WriteUInt32LittleEndian(command.AsSpan(at), (uint)offset);
+        BinaryPrimitives.WriteUInt32LittleEndian(command.AsSpan(at + 4), id == 0xB ? 2u : (uint)length);
+        return command;
     }
 
     // A fat file of the given slices whose last slice has a size that runs 64 bytes past the end of

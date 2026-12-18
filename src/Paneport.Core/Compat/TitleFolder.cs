@@ -60,6 +60,9 @@ internal sealed class TitleFolder(string path, CompatLayer layer)
     // without being read whole. Null when the file does not exist.
     // The read shares write and delete, so that on Windows a reader never blocks a writer of the app itself:
     // a page reads in the background while a scan replaces the file (DeviceLayerStore moves a new file over it).
+    // Writers of title files must therefore replace them atomically (temporary file, then move), because a reader
+    // no longer blocks an in-place write and could see a truncated file; a partial read is tolerated only while a
+    // newer read supersedes it.
     private static async Task<byte[]?> ReadAsync(string file, CancellationToken cancellationToken)
     {
         try

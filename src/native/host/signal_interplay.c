@@ -38,7 +38,10 @@
 static struct {
     pthread_mutex_t mutex;
     bool running;
-    _Atomic(bool) stopping;
+    // The stop ends the suspender first and the workers after it, so that no visit finds a
+    // worker that has ended: the suspend of an ended thread fails, and the loop counts it.
+    _Atomic(bool) suspender_stopping;
+    _Atomic(bool) workers_stopping;
     pthread_t workers[PP_INTERPLAY_MAX_WORKERS];
     uint32_t numbers[PP_INTERPLAY_MAX_WORKERS]; // Each worker's argument.
     uint32_t ports[PP_INTERPLAY_MAX_WORKERS];   // The workers' Mach thread names.
@@ -75,7 +78,7 @@ static void *run_worker(void *argument) {
         (void)atomic_fetch_add_explicit(&s_loop.failures, 1U, memory_order_relaxed);
     }
     (void)atomic_fetch_add_explicit(&s_loop.ready, 1U, memory_order_release);
-    while (!atomic_load_explicit(&s_loop.stopping, memory_order_acquire)) {
+    while (!atomic_load_explicit(&s_loop.workers_stopping, memory_order_acquire)) {
         atomic_store_explicit(progress, atomic_load_explicit(progress, memory_order_relaxed) + 1U,
                               memory_order_relaxed);
     }
@@ -112,7 +115,7 @@ static bool visit_worker(uint32_t index) {
 
 static void *run_suspender(void *argument) {
     (void)argument;
-    while (!atomic_load_explicit(&s_loop.stopping, memory_order_acquire)) {
+    while (!atomic_load_explicit(&s_loop.suspender_stopping, memory_order_acquire)) {
         for (uint32_t index = 0U; index < s_loop.port_count; index++) {
             if (!visit_worker(index)) {
                 (void)atomic_fetch_add_explicit(&s_loop.failures, 1U, memory_order_relaxed);
@@ -124,13 +127,15 @@ static void *run_suspender(void *argument) {
     return NULL;
 }
 
-// Ends the threads and gives the ports back. Called with the mutex held.
+// Ends the threads and gives the ports back. Called with the mutex held. The suspender ends
+// before the workers are told to stop, so that its last round finds every worker still running.
 static void stop_locked(void) {
-    atomic_store_explicit(&s_loop.stopping, true, memory_order_release);
+    atomic_store_explicit(&s_loop.suspender_stopping, true, memory_order_release);
     if (s_loop.suspender_started) {
         (void)pthread_join(s_loop.suspender, NULL);
         s_loop.suspender_started = false;
     }
+    atomic_store_explicit(&s_loop.workers_stopping, true, memory_order_release);
     for (uint32_t index = 0U; index < s_loop.worker_count; index++) {
         if (atomic_load_explicit(&s_loop.stuck[index], memory_order_acquire)) {
             (void)pthread_detach(s_loop.workers[index]);
@@ -193,7 +198,8 @@ PP_EXPORT pp_status_t pp_test_thread_control_loop_start(uint32_t workers,
     }
     s_loop.running = true;
     s_loop.pause_microseconds = pause_microseconds;
-    atomic_store_explicit(&s_loop.stopping, false, memory_order_release);
+    atomic_store_explicit(&s_loop.suspender_stopping, false, memory_order_release);
+    atomic_store_explicit(&s_loop.workers_stopping, false, memory_order_release);
     atomic_store_explicit(&s_loop.ready, 0U, memory_order_relaxed);
     atomic_store_explicit(&s_loop.rounds, 0U, memory_order_relaxed);
     atomic_store_explicit(&s_loop.failures, 0U, memory_order_relaxed);

@@ -2125,7 +2125,10 @@ static bool prepare_device_like(run_t *run) {
     if (kind == PP_CASE_DEVICE_DEV_NULL) {
         const int kept = fcntl(STDERR_FILENO, F_DUPFD_CLOEXEC, PP_CHILD_KEPT_DESCRIPTOR);
         const int null = open("/dev/null", O_WRONLY | O_CLOEXEC);
-        const bool moved = kept >= 0 && null >= 0 && dup2(null, STDERR_FILENO) >= 0;
+        bool moved = false;
+        if (kept >= 0 && null >= 0) {
+            moved = dup2(null, STDERR_FILENO) >= 0;
+        }
         if (null >= 0) {
             (void)close(null);
         }

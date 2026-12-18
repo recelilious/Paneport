@@ -9,17 +9,32 @@ SPDX-License-Identifier: MIT
   appends. An entry that names no method fails the build (IL2007 to IL2009), and the target below
   fails it when the trimmer got no stubs: only get_StartTime calls get_StartTimeCore, which throws
   on iOS, so the stub takes it out of the assembly.
+
+  The trimmer applies a substitution only to an assembly that it links, and .NET for iOS does not
+  always run it: with MtouchLink None, the default of a CoreCLR simulator build, it sets
+  PublishTrimmed to false and skips ILLink. src/Paneport.iOS/AppHead.props therefore sets MtouchLink
+  to SdkOnly when it is empty, for every iOS build.
+  A build that trims nothing keeps the throwing getter and passes every check of the trimmer, so for
+  an iOS head the target also fails the build when the trimmer did not run (PublishTrimmed is not
+  true) or left no System.Diagnostics.Process.dll in the linked directory. The target runs after
+  ILLink even when ILLink is skipped by its condition, and after ComputeFilesToPublish, which
+  requests ILLink, in case the SDK stops requesting it. The dotnet job of CI runs the target with each
+  of the three errors planted and fails if one stops firing (.github/workflows/ci.yml, "Check that
+  the iOS trimming guard fires").
   -->
   <PropertyGroup>
     <PaneportSubstitutions>$(MSBuildThisFileDirectory)substitutions/ios-unsupported.xml</PaneportSubstitutions>
     <_ExtraTrimmerArgs>$(_ExtraTrimmerArgs) --substitutions "$(PaneportSubstitutions)"</_ExtraTrimmerArgs>
   </PropertyGroup>
 
-  <Target Name="PaneportCheckSubstitutions" AfterTargets="ILLink">
+  <Target Name="PaneportCheckSubstitutions" AfterTargets="ILLink;ComputeFilesToPublish">
     <PropertyGroup>
+      <_PaneportIsIosHead Condition="'$(TargetPlatformIdentifier)' == 'ios'">true</_PaneportIsIosHead>
       <_PaneportLinkedProcess>$([MSBuild]::NormalizePath('$(MSBuildProjectDirectory)', '$(IntermediateLinkDir)', 'System.Diagnostics.Process.dll'))</_PaneportLinkedProcess>
       <_PaneportStartTimeThrows Condition="Exists('$(_PaneportLinkedProcess)')">$([System.IO.File]::ReadAllText('$(_PaneportLinkedProcess)').Contains('get_StartTimeCore'))</_PaneportStartTimeThrows>
     </PropertyGroup>
+    <Error Condition="'$(_PaneportIsIosHead)' == 'true' And '$(PublishTrimmed)' != 'true'" Text="The trimmer did not run for this iOS build (PublishTrimmed is '$(PublishTrimmed)', MtouchLink is '$(MtouchLink)'), so nothing stubs Process.StartTime, which SteamKit2's client reads and which throws on iOS. .NET for iOS does not trim a build whose MtouchLink is None, its default for a CoreCLR simulator build. Set MtouchLink to SdkOnly, as src/Paneport.iOS/AppHead.props does when it is empty (eng/trimming/README.md)." />
+    <Error Condition="'$(_PaneportIsIosHead)' == 'true' And '$(PublishTrimmed)' == 'true' And !Exists('$(_PaneportLinkedProcess)')" Text="The trimmer left no System.Diagnostics.Process.dll in $(_PaneportLinkedProcess), so the stub of Process.StartTime cannot be checked (eng/trimming/Substitutions.props)." />
     <Error Condition="'$(_PaneportStartTimeThrows)' == 'True'" Text="The trimmer did not stub Process.StartTime, which SteamKit2's client reads and which throws on iOS (eng/trimming/Substitutions.props)." />
   </Target>
 </Project>

@@ -5,43 +5,43 @@
       "file": "licenses/THIRD_PARTY_NOTICES.md",
       "rule": "email",
       "sha256": "0794ca94ae63e7e9336f3e693108930a88d7f21b2ae9ee6cc366c2236723292c",
-      "reason": "An author's e-mail address in THIRD-PARTY-NOTICES.TXT of the .NET runtime's pack, as dotnet/runtime v10.0.14 has it; the notices keep it as upstream wrote it (C-0003 section 5)."
+      "reason": "An author's e-mail address in THIRD-PARTY-NOTICES.TXT of the .NET runtime's pack, as dotnet/runtime v11.0.1 has it; the notices keep it as upstream wrote it (C-0003 section 5)."
     },
     {
       "file": "licenses/THIRD_PARTY_NOTICES.md",
       "rule": "email",
       "sha256": "3b4a73b0928f2b76511ba9a721722959c949aaab762df61092133e3cb5302109",
-      "reason": "An author's e-mail address in THIRD-PARTY-NOTICES.TXT of the .NET runtime's pack, as dotnet/runtime v10.0.14 has it; the notices keep it as upstream wrote it (C-0003 section 5)."
+      "reason": "An author's e-mail address in THIRD-PARTY-NOTICES.TXT of the .NET runtime's pack, as dotnet/runtime v11.0.1 has it; the notices keep it as upstream wrote it (C-0003 section 5)."
     },
     {
       "file": "licenses/THIRD_PARTY_NOTICES.md",
       "rule": "email",
       "sha256": "5a31107457d03ab2974911bf6bf672babba54fea4ff02e718c78c7828bf89be5",
-      "reason": "An author's e-mail address in THIRD-PARTY-NOTICES.TXT of the .NET runtime's pack, as dotnet/runtime v10.0.14 has it; the notices keep it as upstream wrote it (C-0003 section 5)."
+      "reason": "An author's e-mail address in THIRD-PARTY-NOTICES.TXT of the .NET runtime's pack, as dotnet/runtime v11.0.1 has it; the notices keep it as upstream wrote it (C-0003 section 5)."
     },
     {
       "file": "licenses/THIRD_PARTY_NOTICES.md",
       "rule": "email",
       "sha256": "9b75a698d66e98516406f112ca02482e41a515dc6eda2c0caf8f14a82574cbb3",
-      "reason": "An author's e-mail address in THIRD-PARTY-NOTICES.TXT of the .NET runtime's pack, as dotnet/runtime v10.0.14 has it; the notices keep it as upstream wrote it (C-0003 section 5)."
+      "reason": "An author's e-mail address in THIRD-PARTY-NOTICES.TXT of the .NET runtime's pack, as dotnet/runtime v11.0.1 has it; the notices keep it as upstream wrote it (C-0003 section 5)."
     },
     {
       "file": "licenses/THIRD_PARTY_NOTICES.md",
       "rule": "email",
       "sha256": "9db599a7508b48e5aaae50a785d052fb48f678389685c362556a298e7e452a48",
-      "reason": "An author's e-mail address in THIRD-PARTY-NOTICES.TXT of the .NET runtime's pack, as dotnet/runtime v10.0.14 has it; the notices keep it as upstream wrote it (C-0003 section 5)."
+      "reason": "An author's e-mail address in THIRD-PARTY-NOTICES.TXT of the .NET runtime's pack, as dotnet/runtime v11.0.1 has it; the notices keep it as upstream wrote it (C-0003 section 5)."
     },
     {
       "file": "licenses/THIRD_PARTY_NOTICES.md",
       "rule": "email",
       "sha256": "dc13e5208b8061b814c0375f81ee65b6f7fdbe94db837a49720126000c844734",
-      "reason": "An author's e-mail address in THIRD-PARTY-NOTICES.TXT of the .NET runtime's pack, as dotnet/runtime v10.0.14 has it; the notices keep it as upstream wrote it (C-0003 section 5)."
+      "reason": "An author's e-mail address in THIRD-PARTY-NOTICES.TXT of the .NET runtime's pack, as dotnet/runtime v11.0.1 has it; the notices keep it as upstream wrote it (C-0003 section 5)."
     },
     {
       "file": "licenses/THIRD_PARTY_NOTICES.md",
       "rule": "email",
       "sha256": "f984eaf1dfbcba5f35ae0639e511ab368078f4be07f5b25769fb5407f676f932",
-      "reason": "An author's e-mail address in THIRD-PARTY-NOTICES.TXT of the .NET runtime's pack, as dotnet/runtime v10.0.14 has it; the notices keep it as upstream wrote it (C-0003 section 5)."
+      "reason": "An author's e-mail address in THIRD-PARTY-NOTICES.TXT of the .NET runtime's pack, as dotnet/runtime v11.0.1 has it; the notices keep it as upstream wrote it (C-0003 section 5)."
     },
     {
       "file": "licenses/THIRD_PARTY_NOTICES.md",
@@ -479,43 +479,43 @@
       "file": "licenses/texts/02-net-runtime.txt",
       "rule": "email",
       "sha256": "0794ca94ae63e7e9336f3e693108930a88d7f21b2ae9ee6cc366c2236723292c",
-      "reason": "An author's e-mail address in THIRD-PARTY-NOTICES.TXT of the .NET runtime's pack, as dotnet/runtime v10.0.14 has it; the notices keep it as upstream wrote it (C-0003 section 5)."
+      "reason": "An author's e-mail address in THIRD-PARTY-NOTICES.TXT of the .NET runtime's pack, as dotnet/runtime v11.0.1 has it; the notices keep it as upstream wrote it (C-0003 section 5)."
     },
     {
       "file": "licenses/texts/02-net-runtime.txt",
       "rule": "email",
       "sha256": "3b4a73b0928f2b76511ba9a721722959c949aaab762df61092133e3cb5302109",
-      "reason": "An author's e-mail address in THIRD-PARTY-NOTICES.TXT of the .NET runtime's pack, as dotnet/runtime v10.0.14 has it; the notices keep it as upstream wrote it (C-0003 section 5)."
+      "reason": "An author's e-mail address in THIRD-PARTY-NOTICES.TXT of the .NET runtime's pack, as dotnet/runtime v11.0.1 has it; the notices keep it as upstream wrote it (C-0003 section 5)."
     },
     {
       "file": "licenses/texts/02-net-runtime.txt",
       "rule": "email",
       "sha256": "5a31107457d03ab2974911bf6bf672babba54fea4ff02e718c78c7828bf89be5",
-      "reason": "An author's e-mail address in THIRD-PARTY-NOTICES.TXT of the .NET runtime's pack, as dotnet/runtime v10.0.14 has it; the notices keep it as upstream wrote it (C-0003 section 5)."
+      "reason": "An author's e-mail address in THIRD-PARTY-NOTICES.TXT of the .NET runtime's pack, as dotnet/runtime v11.0.1 has it; the notices keep it as upstream wrote it (C-0003 section 5)."
     },
     {
       "file": "licenses/texts/02-net-runtime.txt",
       "rule": "email",
       "sha256": "9b75a698d66e98516406f112ca02482e41a515dc6eda2c0caf8f14a82574cbb3",
-      "reason": "An author's e-mail address in THIRD-PARTY-NOTICES.TXT of the .NET runtime's pack, as dotnet/runtime v10.0.14 has it; the notices keep it as upstream wrote it (C-0003 section 5)."
+      "reason": "An author's e-mail address in THIRD-PARTY-NOTICES.TXT of the .NET runtime's pack, as dotnet/runtime v11.0.1 has it; the notices keep it as upstream wrote it (C-0003 section 5)."
     },
     {
       "file": "licenses/texts/02-net-runtime.txt",
       "rule": "email",
       "sha256": "9db599a7508b48e5aaae50a785d052fb48f678389685c362556a298e7e452a48",
-      "reason": "An author's e-mail address in THIRD-PARTY-NOTICES.TXT of the .NET runtime's pack, as dotnet/runtime v10.0.14 has it; the notices keep it as upstream wrote it (C-0003 section 5)."
+      "reason": "An author's e-mail address in THIRD-PARTY-NOTICES.TXT of the .NET runtime's pack, as dotnet/runtime v11.0.1 has it; the notices keep it as upstream wrote it (C-0003 section 5)."
     },
     {
       "file": "licenses/texts/02-net-runtime.txt",
       "rule": "email",
       "sha256": "dc13e5208b8061b814c0375f81ee65b6f7fdbe94db837a49720126000c844734",
-      "reason": "An author's e-mail address in THIRD-PARTY-NOTICES.TXT of the .NET runtime's pack, as dotnet/runtime v10.0.14 has it; the notices keep it as upstream wrote it (C-0003 section 5)."
+      "reason": "An author's e-mail address in THIRD-PARTY-NOTICES.TXT of the .NET runtime's pack, as dotnet/runtime v11.0.1 has it; the notices keep it as upstream wrote it (C-0003 section 5)."
     },
     {
       "file": "licenses/texts/02-net-runtime.txt",
       "rule": "email",
       "sha256": "f984eaf1dfbcba5f35ae0639e511ab368078f4be07f5b25769fb5407f676f932",
-      "reason": "An author's e-mail address in THIRD-PARTY-NOTICES.TXT of the .NET runtime's pack, as dotnet/runtime v10.0.14 has it; the notices keep it as upstream wrote it (C-0003 section 5)."
+      "reason": "An author's e-mail address in THIRD-PARTY-NOTICES.TXT of the .NET runtime's pack, as dotnet/runtime v11.0.1 has it; the notices keep it as upstream wrote it (C-0003 section 5)."
     },
     {
       "file": "licenses/texts/05-capstone.txt",
@@ -1352,22 +1352,10 @@
       "reason": "The profile folder of the fixed generic user name of the template prefix, paneport, which C-0009 section 4 asks for, in the form that Wine's registry files write (docs/design/runtime-ios.md section 7). It names no person and no folder of a build machine."
     },
     {
-      "file": "Microsoft.iOS.dll",
-      "rule": "local-path",
-      "sha256": "781d73adcb8fea590f6fc5b83e38ad6ac15fa3542562527efd7d41f646bd8849",
-      "reason": "The home folder of the user of Microsoft's build agent, in the path of the PDB that the debug directory of Microsoft.iOS.dll records, as the runtime pack of .NET for iOS 27.1.10018 ships the assembly; the iOS build keeps recorded symbol paths (docs/design/release-engineering.md section 9.5). It names no person."
-    },
-    {
-      "file": "Paneport.DeviceTest",
+      "file": "Frameworks/libcoreclr.framework/libcoreclr",
       "rule": "local-path",
       "sha256": "9a09ac3910170055d9de7a25ac97f23402295686d31cd3e6f70765fe40872b4d",
-      "reason": "The home folder of the user of Microsoft's build agent, in the source paths that string literals of Microsoft's prebuilt static libraries keep, which the .NET SDK links into the device test executable from its runtime packs, as into the main app's. Every such path lies in work/1 below that folder, the working folder of an Azure Pipelines agent, and none in this job's checkout folder, which the build-path rule checks; no strip removes text from __TEXT (docs/design/release-engineering.md section 9.7). It names no person."
-    },
-    {
-      "file": "Paneport.iOS",
-      "rule": "local-path",
-      "sha256": "9a09ac3910170055d9de7a25ac97f23402295686d31cd3e6f70765fe40872b4d",
-      "reason": "The home folder of the user of Microsoft's build agent, in the source paths that string literals of Microsoft's prebuilt static libraries keep, which the .NET SDK links into the executable from its runtime packs. Every such path lies in work/1 below that folder, the working folder of an Azure Pipelines agent, and none in this job's checkout folder, which the build-path rule checks; no strip removes text from __TEXT (docs/design/release-engineering.md section 9.7). It names no person."
+      "reason": "The home folder of the user of Microsoft's build agent, in text that Microsoft's own libcoreclr keeps, as the runtime pack Microsoft.NETCore.App.Runtime.ios-arm64 of dotnet/runtime v11.0.1 ships the file (the .NET SDK copies it into both flavors of the app as Frameworks/libcoreclr.framework). Microsoft builds libcoreclr on an Azure Pipelines agent, and the text is a path from that machine; Paneport does not build the file, and stripping (eng/release/strip-binaries.sh) and ad-hoc signing (eng/mac/sign-adhoc.sh) leave this text as Microsoft built it. The path is not in this job's checkout folder, NuGet's packages folder, the SDK's folder, the fork tools' folder or the runner's temporary folder, which the build-path rule checks (docs/design/release-engineering.md section 9.4). It names no person."
     }
   ]
 }

@@ -13,10 +13,10 @@ SPDX-License-Identifier: MIT
   </PropertyGroup>
 
   <ItemGroup>
-    <PackageVersion Include="Avalonia" Version="12.1.4" />
-    <PackageVersion Include="Avalonia.Desktop" Version="12.1.4" />
-    <PackageVersion Include="Avalonia.iOS" Version="12.1.4" />
-    <PackageVersion Include="Avalonia.Themes.Fluent" Version="12.1.4" />
+    <PackageVersion Include="Avalonia" Version="12.2.2" />
+    <PackageVersion Include="Avalonia.Desktop" Version="12.2.2" />
+    <PackageVersion Include="Avalonia.iOS" Version="12.2.2" />
+    <PackageVersion Include="Avalonia.Themes.Fluent" Version="12.2.2" />
   </ItemGroup>
 
   <!--
@@ -47,14 +47,15 @@ SPDX-License-Identifier: MIT
   </ItemGroup>
 
   <!--
-  Test libraries. Avalonia.Headless.XUnit 12.1.4 is built against xunit.v3 3.2.2, so
-  xunit.v3 moves only together with it.
+  Test libraries. Avalonia.Headless.XUnit 12.2.2 needs xunit.v3.extensibility.core 3.2.2 or later
+  and below 4.0.0, so
+  xunit.v3 stays at 3.2.2 until that package moves.
   Avalonia.Skia is already in the shipped heads; the UI tests use it only to draw the page pictures
   of PageRenders.cs, when PANEPORT_RENDER_DIR is set.
   -->
   <ItemGroup>
-    <PackageVersion Include="Avalonia.Headless.XUnit" Version="12.1.4" />
-    <PackageVersion Include="Avalonia.Skia" Version="12.1.4" />
+    <PackageVersion Include="Avalonia.Headless.XUnit" Version="12.2.2" />
+    <PackageVersion Include="Avalonia.Skia" Version="12.2.2" />
     <PackageVersion Include="xunit.v3" Version="3.2.2" />
   </ItemGroup>
 </Project>

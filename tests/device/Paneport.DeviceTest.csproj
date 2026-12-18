@@ -23,9 +23,12 @@ SPDX-License-Identifier: MIT
   The simulator build (C-0011 section 4, docs/design/ios-app-head.md section 10): the same flavor
   with -p:PaneportSimulator=true, for the page walk that the ios job runs in the iOS simulator. It
   has the host's simulator build and neither the Wine runtime nor the test programs, and it is never
-  signed with an identity, packaged or uploaded. Mono has no just-in-time compiler in the simulator of
-  a Mac with Apple silicon, so without ahead-of-time compilation, which takes minutes, its code runs
-  in Mono's interpreter, which needs the assemblies' IL. The code is trimmed as on the device.
+  signed with an identity, packaged or uploaded. It runs on CoreCLR like the device build, and sets
+  nothing for the interpreter or the compilation mode, so it takes the SDK defaults of a simulator
+  build. AppHead.props sets MtouchLink to SdkOnly, so that this build is trimmed as the device build
+  is and the stubs of eng/trimming apply (Process.StartTime, which SteamKit2's client reads and
+  which throws on iOS); an untrimmed build fails the Steam gate page in the walk, and
+  Substitutions.props fails any iOS build that the trimmer did not link.
   The linker puts Simulator.entitlements.plist into a section of the executable, where the simulator
   reads what an app declares, because the Steam gate page reads the keychain when it is made.
   -->
@@ -40,8 +43,6 @@ SPDX-License-Identifier: MIT
 
   <PropertyGroup Condition="'$(PaneportSimulator)' == 'true'">
     <RuntimeIdentifier>iossimulator-arm64</RuntimeIdentifier>
-    <UseInterpreter>true</UseInterpreter>
-    <EnableAssemblyILStripping>false</EnableAssemblyILStripping>
     <MtouchExtraArgs>$(MtouchExtraArgs) --gcc_flags "-sectcreate __TEXT __entitlements $(MSBuildThisFileDirectory)Simulator.entitlements.plist"</MtouchExtraArgs>
   </PropertyGroup>
 

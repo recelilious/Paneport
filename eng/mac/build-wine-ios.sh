@@ -3,10 +3,11 @@
 # SPDX-License-Identifier: MIT
 
 # Cross-builds the Unix side of the Wine fork in external/Paneport-wine for iOS devices
-# (S4.4.1): the libraries ntdll.so, wineserver.so, win32u.so, ws2_32.so, wineios.so and
-# winecoreaudio.so, with Xcode's iPhoneOS SDK and the target arm64-apple-ios26.0. Nothing else of
-# Wine is built for iOS: the PE modules and FEX's module are the macOS job's files, and the loader
-# has no use in an app (docs/design/runtime-ios.md section 2).
+# (S4.4.1): the libraries that eng/mac/ios-unix-libraries.txt lists for it (ntdll.so,
+# wineserver.so, win32u.so, ws2_32.so, wineios.so and winecoreaudio.so), with Xcode's iPhoneOS SDK
+# and the target arm64-apple-ios26.0. Nothing else of Wine is built for iOS: the PE modules and
+# FEX's module are the macOS job's files, and the loader has no use in an app
+# (docs/design/runtime-ios.md section 2).
 #
 #   eng/mac/build-wine-ios.sh --tools <macOS Wine build tree> [--jobs <n>]
 #
@@ -136,8 +137,11 @@ ios=$(sed -n 's/^checking whether the target is iOS\.\.\. //p' configure.log | h
 [ "$ios" = yes ] || fail "the fork's configure did not detect iOS (it answered \"${ios:-nothing}\"): the SDK or the target flags are wrong."
 say "configured in $(($(date +%s) - started)) s"
 
-# Only the Unix libraries, by name. No loader, no PE module, no install.
-targets="dlls/ntdll/ntdll.so server/wineserver.so dlls/win32u/win32u.so dlls/ws2_32/ws2_32.so dlls/wineios.drv/wineios.so dlls/winecoreaudio.drv/winecoreaudio.so"
+# Only the Unix libraries, by name, the ones of eng/mac/ios-unix-libraries.txt that Wine builds. No
+# loader, no PE module, no install.
+targets=$("$repo/eng/mac/ios-unix-libraries.sh" targets | tr '\n' ' ')
+targets=${targets% }
+[ -n "$targets" ] || fail "eng/mac/ios-unix-libraries.txt names no library for Wine to build."
 built=$(date +%s)
 say "building $targets with $jobs jobs"
 # shellcheck disable=SC2086 # The target names are words of their own.

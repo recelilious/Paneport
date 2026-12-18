@@ -394,8 +394,9 @@ if [ ${#names[@]} -eq 0 ]; then
 fi
 
 # M4.4: the case session_bundle_layout starts its session from a folder tree shaped like the app,
-# made from this build with the packaging script of the ios job: each Unix library as a framework
-# in Frameworks/, and wine/ with the PE modules and the NLS files. The tree has no lib/wine, so
+# made from this build with the packaging script of the ios job: each Unix library that the app
+# carries (eng/mac/ios-unix-libraries.txt, and no other) as a framework in Frameworks/, and wine/
+# with the PE modules and the NLS files. The tree has no lib/wine, so
 # only the framework layout can start the session there (docs/design/runtime-ios.md section 2).
 #
 # L5: the two Direct3D cases run from that tree too, because its PE modules are the ones that the
@@ -424,9 +425,24 @@ runs_from_app() {
 for name in "${names[@]}"; do
     if runs_from_app "$name"; then
         say "laying out the app's shape of the runtime"
+        # Only the Unix libraries that the app carries, the list of eng/mac/ios-unix-libraries.txt,
+        # which the iOS build and the bundle check read too. The macOS build makes more of them,
+        # such as opengl32.so, and a program whose chain needs one of those would run here and fail
+        # on the phone.
+        eng/mac/ios-unix-libraries.sh check
+        app_modules=$(eng/mac/ios-unix-libraries.sh names)
         rm -rf "$runtime/app-unix"
         mkdir -p "$runtime/app-unix"
-        cp "$wine"/lib/wine/aarch64-unix/*.so "$wine/bin/wineserver.so" "$runtime/app-unix/"
+        for module in $app_modules; do
+            if [ "$module" = wineserver ]; then
+                library="$wine/bin/wineserver.so"
+            else
+                library="$wine/lib/wine/aarch64-unix/$module.so"
+            fi
+            [ -f "$library" ] || fail "the app carries $module.so, which the macOS build does not make: $library."
+            cp "$library" "$runtime/app-unix/"
+        done
+        say "the app carries these Unix libraries: $(echo $app_modules)"
         # The PE modules lose their debug sections, as in the app: the cases run those files.
         # Without the tool, the images of the Direct3D cases do not fit pool mode's image region.
         strip_args=()

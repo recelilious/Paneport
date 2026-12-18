@@ -106,6 +106,44 @@ public sealed class PersonalDataRedactorTests
         Assert.Equal(expected, redacted);
     }
 
+    // The capture of a test build once took in a line that UIKit wrote with NSLog after the session.
+    // The prefix holds the device's local time with its zone, the process's name and its ids.
+    [Theory]
+    [InlineData("2026-12-18 17:45:12.345678+1100 Paneport[612:34567] ")]
+    [InlineData("2026-12-18 17:45:12.345678-0800 Paneport[612:34567] ")]
+    [InlineData("2026-12-18 17:45:12.345678+11:00 Paneport[612:34567] ")]
+    [InlineData("2026-12-18 17:45:12+0000 Paneport[61:1a2b3c] ")]
+    [InlineData("2026-12-18 17:45:12.3Z Paneport[61:1A2B3C]")]
+    [InlineData("2026-12-18 17:45:12.345678+1100 My Game[612:34567] ")]
+    public void ASystemLogPrefixIsRemovedAndItsMessageStays(string prefix)
+    {
+        var redacted = _redactor.Redact($"runtime: stderr: {prefix}[UIKit] share sheet closed");
+
+        Assert.Equal("runtime: stderr: [UIKit] share sheet closed", redacted);
+    }
+
+    [Fact]
+    public void ASystemLogPrefixGoesFromEveryLineOfAReport()
+    {
+        const string Prefix = "2026-12-18 17:45:12.345678+1100 Paneport[612:34567] ";
+        var report = $"first\n[00:44.1] runtime: stderr: {Prefix}one\n[00:44.2] runtime: stderr: {Prefix}two\nlast";
+
+        Assert.Equal(
+            "first\n[00:44.1] runtime: stderr: one\n[00:44.2] runtime: stderr: two\nlast",
+            _redactor.RedactReport(report));
+    }
+
+    // The export's own dates and times, and a time that no process follows, are not a prefix.
+    [Theory]
+    [InlineData("Made: 2026-12-18T05:02:00Z")]
+    [InlineData("2026-12-18 17:45:12 the session started")]
+    [InlineData("2026-12-18 17:45:12+1100\n[612:34567] a line of its own")]
+    [InlineData("[00:44.1] runtime: stderr: err:module:load_dll one [1:2]")]
+    public void ADateAndTimeWithoutAProcessStay(string line)
+    {
+        Assert.Equal(line, _redactor.Redact(line));
+    }
+
     [Fact]
     public void ShortAndEmptyKnownValuesAreIgnored()
     {

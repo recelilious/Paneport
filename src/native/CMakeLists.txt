@@ -110,7 +110,8 @@ else()
     list(APPEND PANEPORT_HOST_SOURCES host/governor/governor_platform_stub.c)
 endif()
 set(PANEPORT_HOST_TEST_SOURCES
-    host/jit/jit_layout_probe.c host/jit/jit_layout_suite.c host/jit/jit_self_test.c
+    host/fault_report.c host/fault_text.c host/jit/jit_layout_probe.c
+    host/jit/jit_layout_suite.c host/jit/jit_pool_report.c host/jit/jit_self_test.c
     host/region_scan.c host/signal_harness.c host/signal_harness_handler.c host/signal_interplay.c
     host/signals/signal_ownership.c host/signals/signal_ports.c host/stderr_capture.c
     host/test_exports.c host/tier/tier_canary.c)
@@ -157,11 +158,14 @@ target_include_directories(paneport_host_objects
 target_include_directories(paneport_host_objects SYSTEM PRIVATE "${PANEPORT_WINE_ENTRY_INCLUDE}")
 if(PANEPORT_TEST_BUILD)
     target_compile_definitions(paneport_host_objects PUBLIC PANEPORT_TEST_BUILD=1)
-    # The device test flavor captures descriptor 2 (host/stderr_capture.h). The static form, which
-    # the CTest cases and the harness use, writes to descriptor 2 itself, and the shared form
-    # lives in the .NET test host, so only the framework gets the call.
+    # The device test flavor captures descriptor 2 (host/stderr_capture.h) and logs the fault
+    # trail (host/fault_report.h). The static form, which the CTest cases and the harness use,
+    # writes to descriptor 2 itself, and the shared form lives in the .NET test host, so only the
+    # framework gets the calls. The trail itself (signals/fault_trail.h) is kept in every test
+    # build, as PANEPORT_TEST_BUILD alone compiles it into the dispatcher.
     if(PANEPORT_HOST_FORM STREQUAL "framework")
-        target_compile_definitions(paneport_host_objects PRIVATE PANEPORT_STDERR_CAPTURE=1)
+        target_compile_definitions(paneport_host_objects PRIVATE PANEPORT_STDERR_CAPTURE=1
+                                   PANEPORT_FAULT_TRAIL=1)
     endif()
 endif()
 

@@ -290,6 +290,12 @@ void pp_signals_read_counters(pp_signal_counters_t *counters) {
         atomic_load_explicit(&pp_signal_state.probe_declined_count, memory_order_relaxed);
 }
 
+#ifdef PANEPORT_TEST_BUILD
+void pp_signals_read_fault_trail(pp_fault_trail_snapshot_t *snapshot) {
+    pp_fault_trail_read(&pp_signal_state.fault_trail, snapshot);
+}
+#endif
+
 // --- The text of a fatal log line --------------------------------------------------------------
 
 // Serializes the writers of the fatal text; the handler reads without it. A process-wide

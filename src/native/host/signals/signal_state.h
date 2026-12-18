@@ -118,6 +118,11 @@ typedef struct pp_signal_state_t {
     _Atomic(uint64_t) probe_handled_count;
     _Atomic(uint64_t) probe_declined_count;
 
+#ifdef PANEPORT_TEST_BUILD
+    // The first faults that reached the guest fault handler (fault_trail.h); test builds only.
+    pp_fault_trail_t fault_trail;
+#endif
+
     // The last text that a log line of level error left for the crash record of an abort, kept
     // as a sequence lock (odd while a writer works): the thread that logged it, when (seconds of
     // CLOCK_MONOTONIC), and the text, NUL-terminated and packed little-endian into words, so

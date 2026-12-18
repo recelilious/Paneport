@@ -23,6 +23,8 @@ Tests of [Paneport.Interop](../../src/Paneport.Interop/README.md), which run on 
 | `SignalBindingTests.cs` | The signal dispatcher's bindings: the dispatcher holds all six signals in the test host, and the stress harness starts, reports its counters, refuses a second start and a bad configuration, and stops, without threads; the CTest suite plants the faults |
 | `DisplayBindingTests.cs` | The display group of versions 1.8 and 1.15 against the host test library, on the stand-in main thread: attach, resize and detach, a second attach that is busy, a resize or a detach without a layer that has no display, sizes outside the limits, the answer that no driver has loaded, and another thread, which each arrive as a `HostException` with the host's status; a made-up address stands in for the layer, which the host never touches |
 | `ManagedFaultTests.cs` | The signal gate's read through a null pointer throws a `NullReferenceException` on CoreCLR, at the smallest and the largest offset that it allows and at the gate's |
+| `InterplayTests.cs` | The interplay suite of S10.1.4 on CoreCLR, the runtime of these tests: the host decides that its runtime is CoreCLR, the ownership check passes, and one test runs scenarios 1, 2, 4, 5, 6 and 7 of the L10 brief at the same time for `PANEPORT_INTERPLAY_SECONDS` seconds (5 by default): managed threads catch null reads, guard-page, read-only and reservation faults are handled on the guest path, a managed thread faults inside the reservation through a host call, a thread forces collections, guest-marked threads are suspended, read, written and resumed with Mach calls, events and log lines reach managed callbacks on one thread, and the ownership check runs throughout. It writes a summary with the round trip and each collection's pause to `PANEPORT_INTERPLAY_SUMMARY`. Scenario 3 is not covered (see the L10 brief) |
+| `InterplayChildTests.cs` | Scenario 8: a native fault inside a host call from a managed thread, an unregistered page and `abort()`, ends a child process of this program, which leaves the crash record of C-0005 section 2 in a folder that `PANEPORT_INTERPLAY_CRASH_FOLDER` names |
 | `SessionBindingTests.cs` | The session and process groups of version 1.4 without a session, which the host test library never runs: the five bindings answer `PP_E_NO_SESSION`, `PP_E_INVALID_ARGUMENT` or `PP_E_JIT_NOT_READY`, the JIT stand-in crosses, and a line's source and process reach the log handler |
 | `SessionOptionsTests.cs`, `StringBlockTests.cs` | The public session API: its values against `session.h`, its defaults, what it refuses before a call, the handle of a failed launch, and the environment and argument blocks byte by byte |
 
@@ -30,4 +32,10 @@ Run them on a Mac from the repository root, once the library is built:
 
 ```bash
 PANEPORT_HOST_LIBRARY="$PWD/build/native/macos-test/libpaneport_host.dylib" dotnet test tests/Paneport.Interop.Tests/Paneport.Interop.Tests.csproj
+```
+
+The interplay suite for a longer time, with the summary, from the repository root (S10.1.4; `--runtime 11` needs .NET 11 installed beside the pinned SDK):
+
+```bash
+eng/run-signal-interplay.sh --minutes 60 --runtime 11
 ```

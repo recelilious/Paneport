@@ -153,6 +153,64 @@ jobs:
           fi
           echo "The three planted failures failed with their own messages and the publish passed, as expected."
 
+      # src/Paneport.iOS/AppHead.props keeps Avalonia.iOS whole through eng/trimming/KeepAvaloniaIOSWhole.props.
+      # Its first target hooks into an internal target of the trimmer's package; a name that has gone
+      # leaves it unrun and the build passing, with the keyboard lost on the device. Its second target
+      # fails the build then. Both run here on the trimmed test app, whose SDK chain is the same, with
+      # SteamKit2.dll in the place of Avalonia.iOS.dll, and each failure planted: the first target
+      # hooked into a target that does not exist, which is what a rename looks like to it, and an
+      # assembly that is not among the files to publish. Each must fail with its own message and not
+      # the other's, the unchanged run must pass, and so must a run without the trimmer.
+      - name: Check that the Avalonia.iOS guard fires (planted failures)
+        if: ${{ !cancelled() }}
+        shell: bash
+        run: |
+          project=tests/Paneport.TrimTest/Paneport.TrimTest.csproj
+          check() {
+            dotnet msbuild "$project" -nologo -verbosity:minimal -property:Configuration=Release \
+              -property:CustomAfterMicrosoftCommonTargets="$GITHUB_WORKSPACE/eng/trimming/KeepAvaloniaIOSWhole.props" \
+              -property:PaneportKeepWholeAssembly=SteamKit2.dll \
+              -target:ComputeResolvedFilesToPublishList,_ComputeManagedAssemblyToLink,PaneportCheckKeepAvaloniaIOSWhole "$@"
+          }
+          not_run="The trimmer runs, but the target PaneportKeepAvaloniaIOSWhole did not"
+          not_found="The target PaneportKeepAvaloniaIOSWhole ran, but"
+          # Plants one failure, and requires its message and not the other one.
+          expect_only() {
+            local label=$1 want=$2 other=$3 output
+            shift 3
+            output=$(check "$@" 2>&1) && {
+              echo "$output"
+              echo "::error title=Avalonia.iOS guard::$label: the build passed, but it must fail."
+              exit 1
+            }
+            if ! grep -qF "$want" <<< "$output"; then
+              echo "$output"
+              echo "::error title=Avalonia.iOS guard::$label: the build did not fail with: $want"
+              exit 1
+            fi
+            if grep -qF "$other" <<< "$output"; then
+              echo "$output"
+              echo "::error title=Avalonia.iOS guard::$label: the build also failed with: $other"
+              exit 1
+            fi
+            echo "$label: failed with its own message, as expected."
+          }
+
+          expect_only "The first target renamed away" "$not_run" "$not_found" \
+            -property:PaneportKeepWholeBefore=PaneportNoSuchTarget
+          expect_only "No such assembly" "$not_found" "$not_run" \
+            -property:PaneportKeepWholeAssembly=Not.There.dll
+
+          if ! check; then
+            echo "::error title=Avalonia.iOS guard::The check failed with the first target in place, which must pass."
+            exit 1
+          fi
+          if ! check -property:PublishTrimmed=false -property:PaneportKeepWholeBefore=PaneportNoSuchTarget; then
+            echo "::error title=Avalonia.iOS guard::The check failed on a run without the trimmer, which must pass."
+            exit 1
+          fi
+          echo "The two planted failures failed with their own messages, and the other two runs passed, as expected."
+
       - name: Save NuGet's packages to the cache, on main only
         if: ${{ !cancelled() && github.event_name == 'push' && github.ref == 'refs/heads/main' && steps.nuget-cache.outputs.cache-hit != 'true' }}
         uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0

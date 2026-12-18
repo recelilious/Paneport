@@ -15,7 +15,7 @@ The design comes from Wine's, FEX's and DXMT's own source, read through Paneport
 - **In M8.1:** the per-process state of Wine's Unix side and its re-indexing (S8.1.2); the POSIX state of each pseudo-process (S8.1.3); a `CreateProcess` path that starts a pseudo-process with its own wineserver connection and never forks or execs (S8.1.4); handles, waits, pipes, shared memory and exit codes between pseudo-processes (S8.1.5); the helper policy (S8.1.6); our own multi-process Win32 programs and their harness cases (S8.1.7). The harness's trap of `fork`, `exec` and `posix_spawn` stays on.
 - **Not in M8.1:** the Dock host (M8.2); tuning and launcher-service titles (M8.4); any crash isolation between pseudo-processes; a second iOS process or an app extension (C-0004 section 1); 32-bit processes, which M7.3 brings and section 5 only keeps room for.
 - **State.** This document is the whole of S8.1.1. Nothing of M8.1 is built. The code of S8.1.2 to S8.1.5 changes the memory layer of the Wine fork, `dlls/ntdll/unix/virtual.c`, which layout D2 of the JIT code pool changed last and which has not yet run on the iPhone, so that code is held until D2 has run on recelilious's phone (section 9 says which answers wait for that run). S8.1.7's programs and the inventory check of section 3.3 do not touch the fork's memory layer.
-- **What was read.** Main at `6723c254`, which pins Wine `2459c1198987b4b27cc18965dcc088f42cc3839e` (four commits of M6.1 on top of `b9a7cd79`, in `win32u`, `wineios.drv` and `xinput1_3` only), FEX `7f25c3dc24a83c0ff9acc14822b1af63198dade5` and DXMT `9020b40d1a96df3ada17d7025248958c4bd1d4db`. Every line number of this document is at those revisions.
+- **What was read.** Main at `6723c254`, which pins Wine `2459c1198987b4b27cc18965dcc088f42cc3839e` (four commits of M6.1 on top of `b9a7cd79`, in `win32u`, `wineios.drv` and `xinput1_3` only), FEX `7f25c3dc24a83c0ff9acc14822b1af63198dade5` and DXMT `9020b40d1a96df3ada17d7025248958c4bd1d4db`. Every line number of this document is at those revisions. Four rows of the Wine fork are the exception: the two counters of the instruction cache's flushes and the flags of `NtFlushInstructionCache`, which L4's fix of that call changed in `virtual.c` at fork commit `6c7ab56d9c9e4552831cf420b3450619cf81aba0` (Paneport-wine `paneport/L4-icache`). Their lines are at that commit, which also moves every line of `virtual.c` after line 1462 by 1 to 194 lines; the other rows keep their lines at `2459c119`.
 
 ## 2. The model
 
@@ -872,6 +872,8 @@ Files in `dlls/ntdll/unix/` of the Wine fork.
 | jit_image_slot_count | 1515 | Needs change | shared, lock |  | Number of slots; incremented 1987 |
 | jit_image_slot_capacity | 1516 | Shared | shared, lock |  | Allocated slots; grows by 64 (1958-1963) |
 | jit_pool_stats | 1517 | Needs change | shared, lock | yes | One set of counters and one code_limit for the app |
+| jit_pool_icache_flushes | 1526 (at `6c7ab56`) | Shared | shared | yes | Calls of NtFlushInstructionCache that invalidated the instruction cache for some memory. Atomic, with no lock, since FEX flushes for every block; the pool's line reports one count for the app, which is what it should report |
+| jit_pool_icache_flush_bytes | 1527 (at `6c7ab56`) | Shared | shared | yes | The bytes that those calls covered. Atomic, as the count is |
 | session_ranges | 3310 | Shared | once |  | Ranges the session reserved (up to 32); |
 | session_range_count | 3311 | Shared | once |  | Number of ranges |
 | session_address_limit | 3312 | Shared | once |  | Guard at 3361 refuses a second call |
@@ -880,8 +882,9 @@ Files in `dlls/ntdll/unix/` of the Wine fork.
 | ldt_bitmap | 5583 | Not built | n/a |  | x86 only, not built for ARM64 |
 | pagemap_fd | 7313 | Shared | once |  | Open fails on iOS; unlocked lazy init. A different variable from the one at 254 |
 | once | 8292 | Shared | once |  | FIXME flag in prefetch_memory |
-| once | 8394 | Shared | once |  | FIXME flag in NtFlushInstructionCache (other process) |
-| once | 8398 | Shared | once |  | FIXME flag in NtFlushInstructionCache (no clear-cache) |
+| once | 8578 (at `6c7ab56`) | Shared | once |  | FIXME flag in NtFlushInstructionCache (other process), in the branch for Apple silicon, which the iOS build compiles |
+| once | 8588 (at `6c7ab56`; 8394 at `2459c119`) | Not built | n/a |  | FIXME flag in NtFlushInstructionCache (other process), in the HAVE___CLEAR_CACHE branch. The iOS build has no HAVE___CLEAR_CACHE, and the Apple branch comes first on Apple silicon |
+| once | 8594 (at `6c7ab56`; 8398 at `2459c119`) | Not built | n/a |  | FIXME flag in NtFlushInstructionCache (no clear-cache), which an aarch64 build can no longer reach: it fails to compile with `#error`. The flag that the iOS build did reach is the reason for the change |
 | p_thread_get_register_pointer_values | 8407 | Shared | once |  | dlsym result for NtFlushProcessWriteBuffers; |
 | tgrpvs_init_once | 8408 | Shared | once |  | pthread_once of that lookup |
 | membarrier_init_once | 8451 | Shared | once |  | pthread_once for membarrier registration |

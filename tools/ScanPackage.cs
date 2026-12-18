@@ -2368,6 +2368,15 @@ internal static class MachO
         }
     }
 
+    // The tables of the dyld info and of the dynamic symbol table, as pairs of the offset in the command
+    // of a file offset that is followed by a count, and the bytes of one entry.
+    private static (int At, int Entry)[] LinkEditTables(uint id) => id switch
+    {
+        0x22 or 0x80000022 => [(8, 1), (16, 1), (24, 1), (32, 1), (40, 1)],
+        0xB => [(32, 8), (40, 56), (48, 8), (56, 4), (64, 8), (72, 8)],
+        _ => [],
+    };
+
     // Adds the data of a load command that points into __LINKEDIT, other than the code signature, the
     // symbol table and the table of function starts, to the ranges that a table must be clear of: the
     // dyld info (LC_DYLD_INFO 0x22 and LC_DYLD_INFO_ONLY 0x80000022), the tables of the dynamic symbol
@@ -2378,14 +2387,7 @@ internal static class MachO
     private static void AddOtherLinkEditRanges(
         byte[] bytes, long start, long command, uint id, uint size, List<(long Start, long End)> occupied)
     {
-        // Pairs of the offset in the command of a file offset that is followed by a count, and the
-        // bytes of one entry.
-        (int At, int Entry)[] tables = id switch
-        {
-            0x22 or 0x80000022 => [(8, 1), (16, 1), (24, 1), (32, 1), (40, 1)],
-            0xB => [(32, 8), (40, 56), (48, 8), (56, 4), (64, 8), (72, 8)],
-            _ => [],
-        };
+        var tables = LinkEditTables(id);
         if (tables.Length > 0)
         {
             if (size < (id == 0xB ? 80u : 48u))
@@ -3712,16 +3714,33 @@ internal static class SelfTest
             Files(("Paneport.iOS", WithFunctionStarts(gaps, otherCommand: 0x2E))), path);
         Expect("a table that lies in the data of the atom info is read",
             Files(("Paneport.iOS", WithFunctionStarts(gaps, otherCommand: 0x36))), path);
-        Expect("a table that lies in the dyld info is read",
-            Files(("Paneport.iOS",
-                WithFunctionStarts(gaps, otherCommand: 0x80000022, order: FunctionStartsOrder.Last))),
-            path);
+        string[] dyldTables = ["rebase info", "binding info", "weak binding info", "lazy binding info", "export info"];
+        for (var table = 0; table < dyldTables.Length; table++)
+        {
+            Expect($"a table that lies in the {dyldTables[table]} of the dyld info is read",
+                Files(("Paneport.iOS", WithFunctionStarts(
+                    gaps, otherCommand: 0x80000022, otherTable: table, order: FunctionStartsOrder.Last))),
+                path);
+        }
+
+        Expect("a table that no table of the dyld info and of the dynamic symbol table touches passes",
+            Files(("Paneport.iOS", Fat(
+                WithFunctionStarts(gaps, otherCommand: 0x80000022, otherTable: -1, order: FunctionStartsOrder.Last),
+                WithFunctionStarts(gaps, otherCommand: 0xB, otherTable: -1, order: FunctionStartsOrder.Last)))),
+            []);
         Expect("a table that lies in the old dyld info is read",
             Files(("Paneport.iOS", WithFunctionStarts(gaps, otherCommand: 0x22, order: FunctionStartsOrder.Last))),
             path);
-        Expect("a table that lies in the tables of the dynamic symbol table is read",
-            Files(("Paneport.iOS", WithFunctionStarts(gaps, otherCommand: 0xB, order: FunctionStartsOrder.Last))),
-            path);
+        string[] symbolTables =
+            ["table of contents", "module table", "referenced symbols", "indirect symbols", "external relocations",
+                "local relocations"];
+        for (var table = 0; table < symbolTables.Length; table++)
+        {
+            Expect($"a table that lies in the {symbolTables[table]} of the dynamic symbol table is read",
+                Files(("Paneport.iOS", WithFunctionStarts(
+                    gaps, otherCommand: 0xB, otherTable: table, order: FunctionStartsOrder.Last))),
+                path);
+        }
         Expect("a table that overlaps the entries of the symbol table is read",
             Files(("Paneport.iOS",
                 WithFunctionStarts([.. gaps, .. new byte[16]], symbolsInTable: true, order: FunctionStartsOrder.Last))),
@@ -4665,7 +4684,9 @@ internal static class SelfTest
     // has one entry, in the last 16 bytes of the table, which must hold zeros there. The command names
     // the given table, with extra more bytes than it holds, in the given order; __LINKEDIT starts
     // linkEditSkip bytes after the first data, or ends linkEditShort bytes before its end, or past it
-    // by extra. With otherCommand, a 16-byte command of that number names the table as its data.
+    // by extra. With otherCommand, a command of that number names the table as its data: a 16-byte one in
+    // its only table, the dyld info and the dynamic symbol table in the table of the given index, which
+    // starts three entries before the table and ends with the entry that holds its last byte.
     private static byte[] WithFunctionStarts(
         byte[] table,
         byte[]? names = null,
@@ -4674,6 +4695,7 @@ internal static class SelfTest
         uint linkEditShort = 0,
         uint commandSize = 16,
         uint otherCommand = 0,
+        int otherTable = 0,
         bool wrapSegment = false,
         bool symbolsInTable = false,
         FunctionStartsOrder order = FunctionStartsOrder.Default)
@@ -4727,7 +4749,7 @@ internal static class SelfTest
             new byte[commandSize - 16],
             .. otherCommand == 0
                 ? Array.Empty<byte[]>()
-                : [OtherCommand(otherCommand, otherSize, tableAt, table.Length)],
+                : [OtherCommand(otherCommand, otherSize, tableAt, table.Length, otherTable)],
             Little(0x1D, SignatureCommand, (uint)signatureAt, (uint)superBlob.Length),
             .. order switch
             {
@@ -4993,17 +5015,41 @@ internal static class SelfTest
         return file;
     }
 
-    // A load command with the given number and size whose first table is at the given offset: for the
-    // dyld info the rebase info, of the given length in bytes, and for the dynamic symbol table the
-    // table of contents, of two entries. Every other table of it is empty.
-    private static byte[] OtherCommand(uint id, int size, int offset, int length)
+    // A load command with the given number and size that names the bytes at the given offset and of the
+    // given length: for the dyld info and the dynamic symbol table in the table of the given index, from
+    // three entries before them to the entry that holds their last byte, so that a count or an entry size
+    // that is too small leaves them out, and for any other in its only table. Every other table of it is
+    // empty, and with a negative index, so is the whole command.
+    private static byte[] OtherCommand(uint id, int size, int offset, int length, int table)
     {
+        const int Before = 3;
         var command = new byte[size];
-        var at = id == 0xB ? 32 : 8;
         BinaryPrimitives.WriteUInt32LittleEndian(command, id);
         BinaryPrimitives.WriteUInt32LittleEndian(command.AsSpan(4), (uint)size);
-        BinaryPrimitives.WriteUInt32LittleEndian(command.AsSpan(at), (uint)offset);
-        BinaryPrimitives.WriteUInt32LittleEndian(command.AsSpan(at + 4), id == 0xB ? 2u : (uint)length);
+        // The offsets in the command and the bytes of an entry, written out here, so that a wrong size in the
+        // scan is not repeated by the file that checks it.
+        (int At, int Entry)[] tables = id switch
+        {
+            0x22 or 0x80000022 => [(8, 1), (16, 1), (24, 1), (32, 1), (40, 1)],
+            0xB => [(32, 8), (40, 56), (48, 8), (56, 4), (64, 8), (72, 8)],
+            _ => [],
+        };
+        if (tables.Length == 0)
+        {
+            BinaryPrimitives.WriteUInt32LittleEndian(command.AsSpan(8), (uint)offset);
+            BinaryPrimitives.WriteUInt32LittleEndian(command.AsSpan(12), (uint)length);
+            return command;
+        }
+
+        if (table < 0)
+        {
+            return command;
+        }
+
+        var (at, entry) = tables[table];
+        BinaryPrimitives.WriteUInt32LittleEndian(command.AsSpan(at), (uint)(offset - (Before * entry)));
+        var count = Before + ((length + entry - 1) / entry);
+        BinaryPrimitives.WriteUInt32LittleEndian(command.AsSpan(at + 4), (uint)count);
         return command;
     }
 

@@ -25,9 +25,10 @@ internal static class EmbeddedRoot
         if (size is { } clientSize)
         {
             // The method is not public; the window implementation reads its size from here.
-            window.GetType()
+            var resize = window.GetType()
                 .GetMethod("Resize", BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic, [typeof(Size), typeof(WindowResizeReason)])
-                ?.Invoke(window, [clientSize, WindowResizeReason.Unspecified]);
+                ?? throw new InvalidOperationException("The headless window implementation has no Resize(Size, WindowResizeReason) any more.");
+            resize.Invoke(window, [clientSize, WindowResizeReason.Unspecified]);
         }
 
         var root = new EmbeddableControlRoot(window);

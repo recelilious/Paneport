@@ -92,6 +92,7 @@ echo "Version: $short_version ($build_number)"
 [[ "$build_number" =~ ^[0-9]+$ ]] || problem "CFBundleVersion is $build_number, not an integer."
 
 executable="$app/$(value "$plist" CFBundleExecutable)"
+links_coreclr=false
 [ -f "$executable" ] || problem "the bundle has no executable $executable."
 if [ -f "$executable" ]; then
     if architectures=$(lipo -archs "$executable"); then
@@ -105,14 +106,35 @@ if [ -f "$executable" ]; then
         || problem "the executable's run paths lack @executable_path/Frameworks."
     # CoreCLR, the runtime of net11.0-ios (C-0010 section 1): the executable links the runtime's
     # framework, which the bundle carries, and the composite ReadyToRun code is one framework.
-    otool -L "$executable" | grep -F -q "@rpath/libcoreclr.framework/libcoreclr" \
-        || problem "the executable does not link @rpath/libcoreclr.framework/libcoreclr; the app must run on CoreCLR."
+    if otool -L "$executable" | grep -F -q "@rpath/libcoreclr.framework/libcoreclr"; then
+        links_coreclr=true
+    else
+        problem "the executable does not link @rpath/libcoreclr.framework/libcoreclr; the app must run on CoreCLR."
+    fi
 fi
-[ -f "$app/Frameworks/libcoreclr.framework/libcoreclr" ] \
-    || problem "the bundle has no Frameworks/libcoreclr.framework/libcoreclr."
-r2r=$(find "$app/Frameworks" -maxdepth 1 -type d -name '*.r2r.framework' | wc -l | tr -d ' ')
+has_coreclr=false
+if [ -f "$app/Frameworks/libcoreclr.framework/libcoreclr" ]; then
+    has_coreclr=true
+else
+    problem "the bundle has no Frameworks/libcoreclr.framework/libcoreclr."
+fi
+# A bundle without Frameworks/ is a problem of its own, and must not end the script: find would fail
+# under set -e before the later checks report theirs.
+r2r_frameworks=""
+if [ -d "$app/Frameworks" ]; then
+    r2r_frameworks=$(find "$app/Frameworks" -maxdepth 1 -type d -name '*.r2r.framework' | sort)
+else
+    problem "the bundle has no Frameworks folder."
+fi
+r2r=0
+if [ -n "$r2r_frameworks" ]; then
+    r2r=$(printf '%s\n' "$r2r_frameworks" | wc -l | tr -d ' ')
+fi
 [ "$r2r" = 1 ] || problem "the bundle has $r2r composite ReadyToRun frameworks, not one."
-echo "Runtime: CoreCLR, $(basename "$(find "$app/Frameworks" -maxdepth 1 -type d -name '*.r2r.framework' | head -n 1)")"
+# Said only when every check above found it so.
+if [ "$links_coreclr" = true ] && [ "$has_coreclr" = true ] && [ "$r2r" = 1 ]; then
+    echo "Runtime: CoreCLR, $(basename "$r2r_frameworks")"
+fi
 
 framework="$app/Frameworks/paneport_host.framework"
 if [ -f "$framework/paneport_host" ]; then

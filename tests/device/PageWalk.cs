@@ -25,6 +25,10 @@ namespace Paneport.DeviceTest;
 // started, except the Overlay gate's, which opening starts on a device too. A page is announced
 // before it opens, so that the last line names the page that ended the app. Each line goes to a file,
 // from which eng/mac/walk-pages.sh takes its verdict, while it can be written, and to standard output.
+// A launch for the walk also runs a heartbeat (WalkHeartbeatThread: walk-heartbeat.txt, a line a second)
+// and marks its steps back to the menu and the menu's read of the build and the device in the same
+// file, for the next walk that gets stuck (WalkTrace). None of those lines is one that the runner reads
+// for its verdict.
 // The walk never handles an exception of the dispatcher or of a layout pass: those end the app, as
 // they do in a normal launch (C-0010 section 2).
 internal sealed class PageWalk
@@ -90,6 +94,10 @@ internal sealed class PageWalk
         }
 
         var walk = new PageWalk(cachesFolder, signalGateRecords, log, plant);
+
+        // The heartbeat and the menu's breadcrumbs: evidence for a walk that gets stuck (walk-pages.sh prints it).
+        WalkTrace.SetSink(walk.Print);
+        WalkHeartbeatThread.Start(cachesFolder);
 
         Control.LoadedEvent.AddClassHandler<MainView>((view, _) => walk.Start(view));
     }
@@ -180,21 +188,28 @@ internal sealed class PageWalk
             var entryName = $"{name} > {entry.Title}";
             await VisitAsync(shell, topLevel, entryName, () => menu.OpenCommand.ExecuteAsync(entry));
             var isSignalGate = shell.CurrentPage is SignalGateViewModel;
-            GoBackTo(shell, menu);
+            GoBackTo(shell, menu, entryName, name);
             if (isSignalGate)
             {
                 await VisitWithRecordAsync(shell, topLevel, entryName, () => menu.OpenCommand.ExecuteAsync(entry));
-                GoBackTo(shell, menu);
+                GoBackTo(shell, menu, entryName, name);
             }
         }
     }
 
-    private static void GoBackTo(ShellViewModel shell, PageViewModel page)
+    // Goes back to the menu, with a line before and one after: the walk of PR #143 stopped here, in the
+    // UI thread, and nothing said where. The lines start with "back", so that walk-pages.sh takes them
+    // for neither a page that opens, nor a result, nor the final line.
+    private void GoBackTo(ShellViewModel shell, PageViewModel page, string origin, string destination)
     {
+        Print($"back from {origin}");
+        var clock = Stopwatch.StartNew();
         while (!ReferenceEquals(shell.CurrentPage, page) && shell.CanGoBack)
         {
             shell.GoBackCommand.Execute(null);
         }
+
+        Print($"back at {destination} after {clock.ElapsedMilliseconds} ms");
     }
 
     // Opens the signal gate page a second time, with a planted record of a run that did not end, and takes

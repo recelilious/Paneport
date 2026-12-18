@@ -6,6 +6,7 @@ using Foundation;
 using Paneport.Core;
 using Paneport.Core.Gates;
 using Paneport.Core.Jit;
+using Paneport.Core.Logging;
 using Paneport.Core.Sessions;
 using Paneport.Core.Storage;
 using Paneport.Core.ViewModels;
@@ -180,8 +181,18 @@ internal static partial class CompositionRoot
                         () => new OverlayGateViewModel(services.Diagnostics, redactor, log)),
                 ],
                 log,
-                () => BuildAndDeviceText.Of(new DiagnosticsViewModel(services.Host, services.Diagnostics, log), redactor));
+                () => ReadBuildAndDevice(services, redactor, log));
         };
+    }
+
+    // The menu's read of the build and the device, in two steps that a walk marks in its file (WalkTrace):
+    // a walk got stuck here once, and the lines say which step the UI thread was in.
+    private static string ReadBuildAndDevice(AppServices services, PersonalDataRedactor redactor, ILog log)
+    {
+        var diagnostics = WalkTrace.Step(
+            "menu: reading the build and the device",
+            () => new DiagnosticsViewModel(services.Host, services.Diagnostics, log));
+        return WalkTrace.Step("menu: making and redacting the text", () => BuildAndDeviceText.Of(diagnostics, redactor));
     }
 
     // Tells the watch about the app's trips to the background, each of which it scans after. UIKit says

@@ -8,7 +8,7 @@
 #   eng/mac/select-xcode.sh
 #
 # The image keeps several releases side by side, each in a version-named folder such as
-# /Applications/Xcode_27.1.app, and its default Xcode can move past the pin while the pinned
+# /Applications/Xcode_27.2.app, and its default Xcode can differ from the pin while the pinned
 # one is still installed. Some of those folders are links to other releases, such as a
 # release candidate. The bootstrap's check compares only the version number, which a release
 # candidate shares with its final release, so this script refuses a folder that resolves to

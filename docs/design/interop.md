@@ -12,7 +12,7 @@ This document describes Paneport.Interop, the .NET side of the host interface of
 
 Paneport.Interop holds the source-generated bindings to the native host (C-0004 section 2). It is the only project that may use unsafe code and `LibraryImport` (C-0010 section 2), and it depends on nothing else in the solution. Paneport.iOS adapts it to Paneport.Core's `IRuntimeHost` (M1.3), the device test flavor runs its conformance test on the device (M1.3), and its tests run on macOS against the host test library (section 8).
 
-- **Build.** `net10.0`, `IsAotCompatible`, `AllowUnsafeBlocks`, and the assembly attribute `DisableRuntimeMarshalling`, which the project file adds. The `dotnet` job builds it in `eng/ci.slnf` with the AOT and trimming analyzers, and the trimmed test app roots it.
+- **Build.** `net11.0`, `IsAotCompatible`, `AllowUnsafeBlocks`, and the assembly attribute `DisableRuntimeMarshalling`, which the project file adds. The `dotnet` job builds it in `eng/ci.slnf` with the AOT and trimming analyzers, and the trimmed test app roots it.
 - **No package.** The bindings need only the base class library.
 
 ## 2. The library name per target

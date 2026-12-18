@@ -655,14 +655,42 @@ static void judge_shader_cache(const single_t *single, unsigned number, pp_shade
     pp_shader_cache_free(&now);
 }
 
-// One run of single mode: a fresh copy of the template prefix with the program in it, and a
-// harness child that runs it. Returns false, with a message in error, when the run could not
-// start.
+// Makes the staged program and its folder read-only, or writable again. The folder of test programs
+// in the signed app bundle is read-only on a device. A device-like case makes its folder read-only
+// for the child, and writable again afterwards, so that the next run can stage the program anew and
+// the prefix can be removed.
+static bool set_program_folder_writable(const pp_case_t *test, const char *folder, bool writable,
+                                        char *error) {
+    char program[PATH_MAX];
+    if (!join(program, sizeof program, folder, test->program)) {
+        (void)snprintf(error, PP_HARNESS_ERROR_SIZE, "a path is too long");
+        return false;
+    }
+    mode_t mode = 0555;
+    if (writable) {
+        mode = 0755;
+    }
+    if (chmod(program, mode) != 0 || chmod(folder, mode) != 0) {
+        (void)snprintf(error, PP_HARNESS_ERROR_SIZE, "cannot change the permissions of %s", folder);
+        return false;
+    }
+    return true;
+}
+
+// One run of single mode: a fresh copy of the template prefix with the program in it (a device-like
+// case's runs after the first reuse the prefix that the run before left, and stage the program
+// again), and a harness child that runs it. Returns false, with a message in error, when the run
+// could not start.
 static bool run_single_once(const options_t *options, const single_t *single, const pp_case_t *test,
                             char *const environment[], unsigned number, single_run_t *run,
                             char *error) {
-    if (!pp_prefix_remove(options->prefix, error, PP_HARNESS_ERROR_SIZE) ||
-        !pp_prefix_copy(options->template_folder, options->prefix, error, PP_HARNESS_ERROR_SIZE)) {
+    const bool device = test->device_like != PP_CASE_DEVICE_OFF;
+    // The app keeps one prefix for all the launches of a game: a device-like case's later runs find
+    // what the run before left in it.
+    if (!(device && number > 1U) &&
+        (!pp_prefix_remove(options->prefix, error, PP_HARNESS_ERROR_SIZE) ||
+         !pp_prefix_copy(options->template_folder, options->prefix, error,
+                         PP_HARNESS_ERROR_SIZE))) {
         return false;
     }
     char folder[PATH_MAX];
@@ -715,8 +743,15 @@ static bool run_single_once(const options_t *options, const single_t *single, co
         arguments[next++] = "--shader-cache";
         arguments[next++] = (char *)single->shader_cache;
     }
-    if (!pp_child_run(arguments, environment, directory, test->timeout_seconds,
-                      PP_HARNESS_OUTPUT_LIMIT, &run->child)) {
+    if (device && !set_program_folder_writable(test, folder, false, error)) {
+        return false;
+    }
+    const bool ran = pp_child_run(arguments, environment, directory, test->timeout_seconds,
+                                  PP_HARNESS_OUTPUT_LIMIT, &run->child);
+    if (device && !set_program_folder_writable(test, folder, true, error)) {
+        return false;
+    }
+    if (!ran) {
         (void)snprintf(error, PP_HARNESS_ERROR_SIZE, "%s", run->child.message);
         return false;
     }

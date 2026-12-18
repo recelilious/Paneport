@@ -414,7 +414,8 @@ app_template="$runtime/prefix-materialized-app"
 runs_from_app() {
     [ "$in_process" = true ] && [ "$planted" = false ] || return 1
     case $1 in
-        session_bundle_layout | d3d11_clear | d3d11_triangle | d3d11_triangle_half | \
+        session_bundle_layout | console_device_captured | console_device_dev_null | \
+            d3d11_clear | d3d11_triangle | d3d11_triangle_half | \
             d3d11_triangle_cap | smoke | smoke_pixel_constants) return 0 ;;
         *) return 1 ;;
     esac

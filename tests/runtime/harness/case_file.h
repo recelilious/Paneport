@@ -100,6 +100,18 @@
 //                      Neither goes with "resize", "image" or "audio". "smoke" plays the smoke
 //                      script of input_script.h into smoke.exe in the same way, with "display",
 //                      and goes with "image", "audio" and "memory" but not with "resize"
+//   "device_like"      optional, for a program, with "program_folder": true, "pool_mib" and "runs"
+//   of
+//                      2 or more, and without "environment": "captured" or "dev_null" makes every
+//                      run start the program as the app on a device does, so far as the harness can
+//                      (pp_case_device_t). The case's child has no WINEDEBUG and no
+//                      WINEDLLOVERRIDES, ignores SIGPIPE, calls pp_process_launch from a secondary
+//                      thread, and finds the program's folder read-only; the runs after the first
+//                      reuse the prefix that the run before left, where the other cases start from
+//                      a fresh copy of the template. With "captured" the child's standard error
+//                      stays the pipe that the harness reads; with "dev_null" it is /dev/null, and
+//                      the child's own lines go to a copy of the pipe that it made before
+//
 //
 // A case with a display, a memory stub, program_folder, audio or input needs a session, so multi
 // mode skips it. A case with pool_mib, pool_check or memory_tier runs in pool mode only; the other
@@ -199,6 +211,19 @@ typedef enum pp_case_input_t {
     PP_CASE_INPUT_SMOKE,
 } pp_case_input_t;
 
+// How a program case copies the app's way of starting a program (docs/design/runtime-ios.md
+// section 4.5).
+typedef enum pp_case_device_t {
+    // The harness's usual way.
+    PP_CASE_DEVICE_OFF = 0,
+    // "captured": the device-like start, with standard error a pipe that the harness reads, so that
+    // Wine's own error lines reach the case's error output.
+    PP_CASE_DEVICE_CAPTURED,
+    // "dev_null": the device-like start, with standard error /dev/null, where Wine turns its error
+    // output off.
+    PP_CASE_DEVICE_DEV_NULL,
+} pp_case_device_t;
+
 // A display of a case, as pp_display_size_t takes it.
 typedef struct pp_case_display_t {
     unsigned width;
@@ -263,6 +288,8 @@ typedef struct pp_case_t {
     pp_case_audio_t audio;
     // What the case does with input.
     pp_case_input_t input;
+    // Whether the program starts the way the app starts it on a device.
+    pp_case_device_t device_like;
 } pp_case_t;
 
 // The prefix of the program's output lines that the comparison of a case with an image ignores.
@@ -299,7 +326,8 @@ char **pp_case_environment(const pp_case_t *test, char *const base[], const char
 // The environment of the harness's child in single mode: the first PP_CASE_MAX_ENVIRONMENT
 // entries of base without WINEPREFIX, without PANEPORT_AUDIO_CAPTURE and without the variables
 // that the case sets, which reach the session through its configuration instead, so that no
-// inherited value competes with them.
+// inherited value competes with them. A device-like case also loses WINEDEBUG and
+// WINEDLLOVERRIDES, which eng/mac/run-harness.sh exports for every case and the app does not set.
 // Then added, an entry that the harness gives the child, unless it is NULL; base's entry of the
 // same name is left out. The caller frees the array; the strings stay owned by base and by the
 // caller. Returns NULL when out of memory.

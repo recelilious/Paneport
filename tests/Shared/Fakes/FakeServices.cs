@@ -74,9 +74,9 @@ internal sealed class FakeServices
         Commit: "0123456789abcdef0123456789abcdef01234567",
         Version: "0.1.0 (7)",
         Configuration: "Release",
-        Runtime: "Mono",
-        CompilationMode: "Full ahead-of-time",
-        Interpreter: "Off",
+        Runtime: "CoreCLR 11.0.1",
+        CompilationMode: "Composite ReadyToRun",
+        Interpreter: "On, for code that is not precompiled",
         HostImport: "Framework");
 
     public IReadOnlyList<EntitlementReading> Entitlements { get; set; } = [];

@@ -47,7 +47,7 @@ public sealed class SteamGatePageTests
         var (window, view) = await ShowAsync(fakes, page, dispatcher);
 
         // Step 16: the build, signed out, no token stored.
-        Assert.Contains("Release, Mono, Full ahead-of-time, interpreter: Off", Texts(view));
+        Assert.Contains("Release, CoreCLR 11.0.1, Composite ReadyToRun, interpreter: On, for code that is not precompiled", Texts(view));
         fakes.Steam.Status = new SteamSessionStatus(SteamSessionState.SignedOut, false, SteamTransport.None, null);
         Settle(window, dispatcher);
         Assert.Equal("Signed out", Text(view, "Session"));

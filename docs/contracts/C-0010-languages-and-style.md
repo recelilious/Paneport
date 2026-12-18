@@ -3,8 +3,8 @@
 | Field | Value |
 |---|---|
 | Status | Accepted |
-| Version | 1.3 |
-| Date | 2026-11-27 |
+| Version | 1.4 |
+| Date | 2026-12-18 |
 | Owner | recelilious |
 
 This contract fixes which languages each part of Paneport uses and how code in them is written.
@@ -13,14 +13,14 @@ This contract fixes which languages each part of Paneport uses and how code in t
 
 | Area | Language | Version |
 |---|---|---|
-| App shell, services, Steam, interop bindings, tests, tools | C# | C# 14 on .NET 10 |
-| .NET runtime on iOS | Mono, the default runtime of `net10.0-ios` | .NET 10 is the last .NET for iOS release that supports Mono: .NET 11 rejects Mono iOS builds, and .NET for iOS 10 is supported until 2027-05-11. Moving to CoreCLR needs a change to this contract and to C-0005, because CoreCLR uses `SIGUSR1` on Apple platforms. That move is planned before 2027-05-11 (C-0012 section 3). |
+| App shell, services, Steam, interop bindings, tests, tools | C# | The default C# version of the pinned SDK, on that SDK's .NET version (C-0009 section 2): C# 14 on .NET 10 while `global.json` pins a .NET 10 SDK, and C# 15 on .NET 11 once it pins a .NET 11 SDK |
+| .NET runtime on iOS | Mono, the default runtime of `net10.0-ios`, while the app targets `net10.0-ios`; CoreCLR, the default runtime of `net11.0-ios`, once it targets `net11.0-ios` | .NET 10 is the last .NET for iOS release that supports Mono: a .NET 11 build that asks for Mono fails, and .NET for iOS 10 is supported until 2027-05-11. The app and the device test app move to `net11.0-ios` in the change that moves `global.json` to a .NET 11 SDK, before that date (C-0012 section 3), and no build mixes the two. C-0005 section 4 holds the signal rules for each runtime. |
 | UI markup | AXAML | Avalonia 12 |
 | Native host | C, with Objective-C where Apple APIs need it | C17; Objective-C with ARC |
 | Dock host | C | C17, built as a Windows program with llvm-mingw |
 | Code inside the forks | The upstream project's language and standard | As upstream |
 | Build steps that run only on macOS | Bash | Bash 3.2, which macOS ships |
-| Cross-platform tools | C# file-based apps, run with `dotnet run <file>.cs` | .NET 10 |
+| Cross-platform tools | C# file-based apps, run with `dotnet run <file>.cs` | The .NET version of the pinned SDK (C-0009 section 2) |
 | Build and configuration files | CMake, MSBuild XML, GitHub Actions YAML, JSON and JSON Schema (draft 2020-12), Xcode configuration files | Versions pinned under C-0009 section 2 |
 
 Our own code and scripts are never written in Swift, Kotlin, Python or Rust. Build tools that the forks require, such as Meson for DXMT, may run on the macOS build host.
@@ -107,3 +107,4 @@ SPDX-License-Identifier: MIT
 | 1.1 | 2026-11-17 | Accepted by recelilious, together with C-0003 1.6. Comes from stage M4.2, which makes the first changes to files of the Wine fork; LGPL-2.1 section 2(b) asks that a changed file carry a prominent notice with the date of each change. Section 4 says which changed fork files carry the notice: those under the LGPL or Apache-2.0, or in a fork under one of them. It gives the notice's form, one line for each stage with the UTC dates of its changes, its place, the commit it comes in, when a generated file needs a line of its own and when a line goes, and names the notice as the second deviation from upstream style. Section 6 applies section 4 to changed files as well as new ones. |
 | 1.2 | 2026-11-23 | Accepted by recelilious, together with C-0003 1.9, C-0004 1.2, C-0006 1.1 and C-0009 1.3. Comes from stage M3.1 and from recelilious's decision of 2026-11-23 that Paneport names StikDebug's built-in `universal.js` in its JIT request and writes no broker script of its own (C-0006 1.1). Section 1 drops the row of the JIT broker script, because Paneport writes no JavaScript. |
 | 1.3 | 2026-11-27 | Accepted by recelilious, together with C-0005 1.1. Comes from stage M2.4 and from recelilious's decision of 2026-11-26 that the managed exception record is a stage of its own. Section 2 says what that record may hold: the type and method names of the exception and of its frames, but never its message. It also says what an unhandled exception is, and that nothing goes on after one. |
+| 1.4 | 2026-12-18 | Accepted by recelilious, together with C-0005 1.5, C-0009 1.7 and C-0012 1.2. Comes from stage M10.1: the survey of stage S10.1.1, `docs/design/coreclr-signals.md` sections 1 and 14 (pull request #136), and the proposal of stage S10.1.2. Section 1 names CoreCLR as the .NET runtime on iOS once the app targets `net11.0-ios`, and Mono until then; for C# code, the default C# version of the pinned SDK, which is C# 15 on .NET 11 once `global.json` pins a .NET 11 SDK; and, for the tools, the .NET version of the pinned SDK. |

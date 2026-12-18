@@ -3,8 +3,8 @@
 | Field | Value |
 |---|---|
 | Status | Accepted |
-| Version | 1.6 |
-| Date | 2026-12-15 |
+| Version | 1.7 |
+| Date | 2026-12-18 |
 | Owner | recelilious |
 
 This contract defines the environments, the pinned toolchain, the build stages, the app bundle, signing and installation, and what a release contains.
@@ -25,7 +25,7 @@ Every version below is recorded in the repository, and changing one is a reviewe
 
 | Tool | Where the pin lives |
 |---|---|
-| .NET 10 SDK | `global.json` |
+| The .NET SDK: a .NET 10 SDK while the app runs on Mono, and a .NET 11 SDK from the change that moves it to CoreCLR (C-0010 section 1) | `global.json` |
 | The iOS workload set: the workload set version that the iOS workload is installed from, such as `10.0.403` | `eng/toolchain.json`, installed with `dotnet workload install ios --version` and checked against `dotnet workload --version` |
 | The Xcode version that workload set needs | `eng/toolchain.json`, checked against `xcodebuild -version` |
 | llvm-mingw release | `eng/toolchain.json` |
@@ -46,7 +46,7 @@ The runtime libraries that llvm-mingw links into shipped binaries (the mingw-w64
 |---|---|---|
 | 1. Native, Mach-O side | macOS | The native host, and the Unix sides of the Wine and DXMT forks for `arm64-apple-ios`, as frameworks. |
 | 2. Native, Windows side | macOS, with llvm-mingw | Wine's PE modules (ARM64EC, AArch64 and i386), FEX's emulation modules, DXMT's PE modules and the Dock host (x86-64). |
-| 3. .NET app | macOS, through Pair to Mac or CI | The app on the Mono runtime with full ahead-of-time compilation. The interpreter stays off unless the phase 0 SteamKit2 gate shows it is needed (C-0012); then it is enabled only for the assemblies listed in `eng/toolchain.json`, for example `MtouchInterpreter=-all,protobuf-net`. |
+| 3. .NET app | macOS, through Pair to Mac or CI | On Mono: the app with full ahead-of-time compilation. The interpreter stays off unless the phase 0 SteamKit2 gate shows it is needed (C-0012); then it is enabled only for the assemblies listed in `eng/toolchain.json`, for example `MtouchInterpreter=-all,protobuf-net`. On CoreCLR: the app compiled ahead of time in the way that .NET for iOS 11 uses by default for a Release build for the device, composite ReadyToRun, with the runtime's interpreter for code that is not precompiled. Mono's interpreter settings have no effect there, and the list of assemblies leaves `eng/toolchain.json`. |
 | 4. Package | macOS | The `.ipa`. |
 | 5. Sign and install | Windows or macOS | The app installed on the test device. |
 
@@ -66,7 +66,7 @@ Development builds may come from a local Mac. Release builds always come from th
 
 - Every embedded framework is signed with the same identity as the app.
 - `tools/CheckBundle.cs` checks each built app against `eng/bundle-layout.json`: every framework and PE module in its folder with its architecture, nothing missing or misplaced, test programs only in the device test flavor, and a template prefix free of host names and absolute host paths.
-- The .NET bindings import the native host as `@rpath/paneport_host.framework/paneport_host`, and the framework is embedded with a `NativeReference` of kind `Framework`. The phase 1 gate checks on a device that this resolves under Mono; if it does not, the bindings use `__Internal`.
+- The .NET bindings import the native host as `@rpath/paneport_host.framework/paneport_host`, and the framework is embedded with a `NativeReference` of kind `Framework`. The phase 1 gate checks on a device that this resolves under Mono, and the Runtime migration gate checks it again under CoreCLR (C-0012 section 3); on a runtime where it does not, the bindings use `__Internal`. The app's executable links the framework, so that the host's library is loaded before the .NET runtime starts (C-0005 section 4).
 - Neither the bundle nor a release contains anything listed in C-0003 section 8 (Microsoft's Windows runtimes, Valve's client components, Wine Mono, Wine Gecko, game files), or anything C-0003 section 5 marks as under review, such as Apple's Metal Shader Converter, until its review is recorded. The MIT-licensed .NET runtime and .NET for iOS assemblies are part of the app and are listed in `THIRD_PARTY_NOTICES.md`.
 
 **Entitlements**
@@ -125,3 +125,4 @@ The bundle identifier is chosen by recelilious.
 | 1.4 | 2026-11-27 | Accepted by recelilious. Comes from stage M4.4. Section 4 adds the bundle locations of the template prefix, `wine/prefix-template/`, and of the device test flavor's test programs, `test-programs/`, and the bundle check. |
 | 1.5 | 2026-11-30 | Accepted by recelilious. Comes from stage M4.4. Section 4 drops `wine/arm64ec-windows/`, because the 64-bit PE modules are ARM64X files in `wine/aarch64-windows/`, adds `wine/nls/` for Wine's NLS files, and names the Wine frameworks `wine_<module>.framework`. |
 | 1.6 | 2026-12-15 | Accepted by recelilious. Comes from stage M7.1. Section 4 sets the value of `BGTaskSchedulerPermittedIdentifiers` to the bundle identifier followed by `.*` instead of one fixed identifier, because a sideloading tool may add to the bundle identifier when it installs the app, the app builds the background download task's identifier from the installed bundle identifier, and Apple asks for an entry that ends with `.*` to cover the identifier of a continued processing task. |
+| 1.7 | 2026-12-18 | Accepted by recelilious, together with C-0005 1.5, C-0010 1.4 and C-0012 1.2. Comes from stage M10.1: the survey of stage S10.1.1, `docs/design/coreclr-signals.md` sections 9 and 14 (pull request #136), and the proposal of stage S10.1.2. Section 2 pins a .NET 10 SDK while the app runs on Mono and a .NET 11 SDK from the change that moves it to CoreCLR. Section 3 says what stage 3 produces on each runtime. Section 4 has the Runtime migration gate check the native host import under CoreCLR, and says that the executable links the host framework so that it is loaded before the runtime starts. |

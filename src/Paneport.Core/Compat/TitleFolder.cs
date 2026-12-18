@@ -58,12 +58,14 @@ internal sealed class TitleFolder(string path, CompatLayer layer)
 
     // Reads at most one byte more than a title file may hold, so that a larger file is rejected
     // without being read whole. Null when the file does not exist.
+    // The read shares write and delete, so that on Windows a reader never blocks a writer of the app itself:
+    // a page reads in the background while a scan replaces the file (DeviceLayerStore moves a new file over it).
     private static async Task<byte[]?> ReadAsync(string file, CancellationToken cancellationToken)
     {
         try
         {
             var stream = new FileStream(
-                file, FileMode.Open, FileAccess.Read, FileShare.Read, 4096, FileOptions.Asynchronous);
+                file, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete, 4096, FileOptions.Asynchronous);
             await using (stream.ConfigureAwait(false))
             {
                 // A file that shrinks while it is read gives the bytes that were there.

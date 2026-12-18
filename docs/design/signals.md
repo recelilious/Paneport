@@ -2,7 +2,7 @@
 
 | Author | Timestamp (UTC) |
 |---|---|
-| Claude (Anthropic), for the Paneport project | 2026-12-17T21:50Z |
+| Claude (Anthropic), for the Paneport project | 2026-12-18T00:20Z |
 
 Back to the [design index](README.md).
 
@@ -22,7 +22,7 @@ The host installs the process's single handler of SIGSEGV, SIGBUS, SIGILL, SIGFP
 | Registries | `signals/signal_registry.c`, `signals/signal_state.h` | The writers of the routing tables, and the state that the handler reads |
 | Machine context | `signals/signal_context.h` | The program counter of a signal's context on arm64, and the single instructions with which the harness and the tests plant faults |
 | Thread control | `signals/thread_control.h`, `signals/thread_control.c` | The Mach helpers of section 8 |
-| Stress harness | `src/native/host/signal_harness.c`, `signal_harness.h`, `signal_harness_handler.c` | The native part of the signal gate and its `pp_test_` exports, with its guest fault handler in a file of its own for the `nm` check, in test builds only (section 9) |
+| Stress harness | `src/native/host/signal_harness.c`, `signal_harness.h`, `signal_harness_handler.c`, `signal_interplay.c` | The native part of the signal gate and its `pp_test_` exports, with its guest fault handler in a file of its own for the `nm` check, in test builds only (section 9) |
 | Thread role | `src/native/host/thread_role.c`, `thread_role.h` | The faulting thread's role for the crash record and the bounds of its stack, which the handler reads (sections 3 and 6) |
 | Bindings | `src/Paneport.Interop/` | `MonoRuntime.TurnOffCrashChaining`, and the signal functions of `HostTestExports` |
 | Startup | `src/Paneport.iOS/CompositionRoot.cs` | The crash-chaining call before `pp_init` |
@@ -297,5 +297,7 @@ SIGPIPE has its own rule because Wine's `server_init_process` (`dlls/ntdll/unix/
 **The start-up facts.** `pp_test_signals_startup_facts` returns the facts that the device test's start-up check shows under the proposal's "What each runtime needs at start": which of the six signals the host's constructor took, whether the host decided on CoreCLR, whether the thread that called `pp_init` had an exception port for `EXC_MASK_BAD_ACCESS`, and whether SIGUSR1 had a handler other than the dispatcher's. They are bits of one mask (`PP_TEST_FACT_` in `paneport/testing.h`). Binding them in Paneport.Interop and showing them on the device is for S10.1.4 and S10.1.5.
 
 **Tests.** `test_signal_ownership` runs the check with a stand-in handler in the runtime's place: it fails, naming SIGUSR1, when another handler or only other flags replace the stand-in, or when a handler appears on a SIGUSR1 that had none; it fails naming a fault signal, SIGTERM or SIGPIPE when a handler replaces theirs; SIGPIPE passes when it is ignored after `pp_init` found it at the default, whatever the flags, and fails when it went from ignored to the default; it compares SIGINT and SIGQUIT on iOS and not on macOS; it fails for a changed exception port of the thread or of the task and passes when the port is put back; a run of 200 checks leaves the send rights of the recorded port as they were; and a managed callback off the event thread ends a child process with the record. `test_signal_runtime` defines a stand-in `coreclr_initialize` (`runtime_stand_in.h`), so the host counts its process as CoreCLR: the fault of a signal for which the constructor installed no last-resort handler gets the record first and one for which it did gets none, at an address below and above 4 KiB, and SIGPIPE must be ignored, which it passes with any flags, as after Wine's own call, and fails with a handler or with the default action. The Mono rules stay held by `test_signal_chain`, unchanged.
+
+**The interplay suite.** S10.1.4's suite in `tests/Paneport.Interop.Tests/` (`InterplayTests.cs`, `InterplayChildTests.cs`) runs the dispatcher beside CoreCLR on macOS, the runtime of the test program, which takes managed faults through Mach exception ports as the device does ([coreclr-signals.md](coreclr-signals.md) sections 8 and 14). It uses the harness's marked and unmarked threads, and three hooks of `signal_interplay.c` (version 1.18): a loop that suspends, reads, writes back and resumes guest-marked workers with the calls of `thread_control.h`, and a fault planted on the calling thread, which a managed thread calls to fault inside the harness's reservation (timed, the round trip of the runtime's port) or to end a child process with a native fault and its crash record. `eng/run-signal-interplay.sh` runs it for a number of minutes.
 
 **What only the `native` job shows.** The Mach port cases (`signal_ports.c` and the port cases of `test_signal_ownership`), the check that the stand-in's symbol is found by `dlsym` in a macOS executable, the arm64 fault planting of `test_signal_runtime`, and the two sanitizer presets. A local Linux build with stand-ins for the machine context and a fake of the Mach port calls ran the logic of every case of both programs, and `test_signal_chain` and `test_signal_installed` beside them with the same results as on `main`.

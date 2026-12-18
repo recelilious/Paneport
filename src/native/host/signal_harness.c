@@ -335,3 +335,11 @@ PP_EXPORT pp_status_t pp_test_signal_harness_read(pp_test_signal_counters_t *cou
     }
     return PP_OK;
 }
+
+const volatile unsigned char *pp_harness_reservation(void) {
+    if (!atomic_load_explicit(&s_harness.active, memory_order_acquire)) {
+        return NULL;
+    }
+    return pp_harness_faults.pages +
+           ((size_t)PP_HARNESS_RESERVATION_PAGE * pp_harness_faults.page_size);
+}

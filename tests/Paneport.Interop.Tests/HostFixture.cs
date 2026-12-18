@@ -12,8 +12,17 @@ namespace Paneport.Interop.Tests;
 /// </summary>
 public sealed class HostFixture : IDisposable
 {
+    private readonly bool _ownsFolder;
+
     /// <summary>The environment variable that names the host test library.</summary>
     public const string LibraryVariable = "PANEPORT_HOST_LIBRARY";
+
+    /// <summary>
+    /// The environment variable that names the crash record folder of a child process that the
+    /// interplay suite starts (scenario 8), so that its parent finds the record. Without it the host
+    /// gets a folder of its own, which <see cref="Dispose"/> removes.
+    /// </summary>
+    public const string CrashFolderVariable = "PANEPORT_INTERPLAY_CRASH_FOLDER";
 
     /// <summary>Loads the library, sends the bindings to it, and starts the host on <see cref="Main"/>.</summary>
     public HostFixture()
@@ -32,7 +41,11 @@ public sealed class HostFixture : IDisposable
         NativeLibrary.SetDllImportResolver(
             typeof(NativeHost).Assembly, (name, _, _) => name == NativeHost.LibraryName ? library : 0);
 
-        CrashRecordFolder = Directory.CreateTempSubdirectory("paneport-interop-").FullName;
+        var named = Environment.GetEnvironmentVariable(CrashFolderVariable);
+        _ownsFolder = string.IsNullOrEmpty(named);
+        CrashRecordFolder = _ownsFolder
+            ? Directory.CreateTempSubdirectory("paneport-interop-").FullName
+            : named!;
         Main.Run(() => NativeHost.Initialize(CrashRecordFolder));
     }
 
@@ -47,6 +60,9 @@ public sealed class HostFixture : IDisposable
     {
         Main.Run(NativeHost.Shutdown);
         Main.Dispose();
-        Directory.Delete(CrashRecordFolder, recursive: true);
+        if (_ownsFolder)
+        {
+            Directory.Delete(CrashRecordFolder, recursive: true);
+        }
     }
 }

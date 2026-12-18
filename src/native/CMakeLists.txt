@@ -111,7 +111,7 @@ else()
 endif()
 set(PANEPORT_HOST_TEST_SOURCES
     host/jit/jit_layout_probe.c host/jit/jit_layout_suite.c host/jit/jit_self_test.c
-    host/region_scan.c host/signal_harness.c host/signal_harness_handler.c
+    host/region_scan.c host/signal_harness.c host/signal_harness_handler.c host/signal_interplay.c
     host/signals/signal_ownership.c host/signals/signal_ports.c host/test_exports.c
     host/tier/tier_canary.c)
 

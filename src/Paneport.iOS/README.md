@@ -5,7 +5,7 @@ SPDX-License-Identifier: MIT
 
 # Paneport.iOS
 
-The iOS app head (C-0004 section 2): .NET for iOS on Mono (C-0010 section 1), built for iPhones with arm64 and iOS 26.0 or later (C-0001 section 2). It shows the shell of Paneport.UI over an idle game view, starts the native host behind the interface of C-0005, and gives the shell the device's storage, keychain and diagnostics. [ios-app-head.md](../../docs/design/ios-app-head.md) describes it.
+The iOS app head (C-0004 section 2): .NET for iOS on CoreCLR, the runtime of `net11.0-ios`, built for iPhones with arm64 and iOS 26.0 or later (C-0001 section 2). It shows the shell of Paneport.UI over an idle game view, starts the native host behind the interface of C-0005, and gives the shell the device's storage, keychain and diagnostics. [ios-app-head.md](../../docs/design/ios-app-head.md) describes it.
 
 | File | What it is |
 |---|---|
@@ -56,7 +56,7 @@ eng/mac/bootstrap.sh --ios
 dotnet build src/Paneport.iOS/Paneport.iOS.csproj -c Release
 ```
 
-The build makes `bin/Release/net10.0-ios/ios-arm64/Paneport.iOS.app`, unsigned; `tools/GenerateNotices.cs` places its third-party notices in it, and `eng/mac/sign-adhoc.sh`, `eng/mac/check-app.sh` and `eng/mac/package-ipa.sh` sign, check and package it as the `ios` job does. On Windows without a Mac, the `ios` job of CI builds both flavors and uploads their `.ipa` files ([dev-environment.md](../../docs/design/dev-environment.md)).
+The build makes `bin/Release/net11.0-ios/ios-arm64/Paneport.iOS.app`, unsigned; `tools/GenerateNotices.cs` places its third-party notices in it, and `eng/mac/sign-adhoc.sh`, `eng/mac/check-app.sh` and `eng/mac/package-ipa.sh` sign, check and package it as the `ios` job does. On Windows without a Mac, the `ios` job of CI builds both flavors and uploads their `.ipa` files ([dev-environment.md](../../docs/design/dev-environment.md)).
 
 - **Depends on:** Paneport.Core, Paneport.Steam, Paneport.UI and Paneport.Interop, and the Avalonia.iOS package. Nothing may depend on this project; the device test flavor compiles its sources instead.
-- **Build:** `net10.0-ios` for `ios-arm64` only. Release compiles everything ahead of time with the interpreter off (C-0009 section 3). The build signs nothing; CI signs the app ad hoc afterwards, with no Apple identity (C-0009 section 5). The bundle identifier is `io.github.recelilious.paneport` (D3). `eng/ci.slnf` leaves the project out (C-0011 section 4).
+- **Build:** `net11.0-ios` for `ios-arm64` only. Release compiles the app as one composite ReadyToRun framework and keeps the interpreter for what that does not precompile (C-0009 section 3); `eng/mac/check-app.sh` checks that the bundle carries CoreCLR's `libcoreclr.framework`. The build signs nothing; CI signs the app ad hoc afterwards, with no Apple identity (C-0009 section 5). The bundle identifier is `io.github.recelilious.paneport` (D3). `eng/ci.slnf` leaves the project out (C-0011 section 4).

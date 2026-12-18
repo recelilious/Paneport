@@ -238,8 +238,10 @@ static void a_failed_start_ends_the_capture(void) { run_child(failed_start_body)
 int main(int argc, char **argv) {
     static const pp_test_case_t k_cases[] = {
         {"the_stop_ends_the_capture", the_stop_ends_the_capture},
-        {"a_session_that_ends_by_itself_ends_the_capture",
-         a_session_that_ends_by_itself_ends_the_capture},
+        {
+            "a_session_that_ends_by_itself_ends_the_capture",
+            a_session_that_ends_by_itself_ends_the_capture,
+        },
         {"a_failed_start_ends_the_capture", a_failed_start_ends_the_capture},
     };
     return pp_run_case(argc, argv, k_cases, PP_CASE_COUNT(k_cases));

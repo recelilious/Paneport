@@ -431,8 +431,10 @@ int main(int argc, char **argv) {
         {"the_stop_gives_descriptor_2_back", the_stop_gives_descriptor_2_back},
         {"a_stray_copy_is_not_read_after_the_stop", a_stray_copy_is_not_read_after_the_stop},
         {"a_closed_descriptor_2_is_closed_again", a_closed_descriptor_2_is_closed_again},
-        {"stops_from_many_threads_end_the_capture_once",
-         stops_from_many_threads_end_the_capture_once},
+        {
+            "stops_from_many_threads_end_the_capture_once",
+            stops_from_many_threads_end_the_capture_once,
+        },
     };
     return pp_run_case(argc, argv, k_cases, PP_CASE_COUNT(k_cases));
 }

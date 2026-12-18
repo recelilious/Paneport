@@ -169,19 +169,10 @@ SPDX-License-Identifier: MIT
   </ItemGroup>
 
   <!--
-  Avalonia.iOS is kept whole. When .NET for iOS trims an assembly with NSObject subclasses, its
-  MarkNSObjectsStep preserves their members through dynamic dependencies by name, and the names
-  of explicitly implemented protocol members, such as those of Avalonia's text input responder,
-  do not resolve (IL2037). Those members would then be trimmed away and the keyboard's input lost.
-  Copied whole, the assembly keeps every member and gets no such dependency.
+  Avalonia.iOS is kept whole, and the build fails when the hook that does it has gone stale
+  (eng/trimming/KeepAvaloniaIOSWhole.props).
   -->
-  <Target Name="PaneportKeepAvaloniaIOSWhole" BeforeTargets="_ComputeManagedAssemblyToLink">
-    <ItemGroup>
-      <ResolvedFileToPublish Condition="'%(ResolvedFileToPublish.Filename)%(ResolvedFileToPublish.Extension)' == 'Avalonia.iOS.dll'">
-        <TrimMode>copy</TrimMode>
-      </ResolvedFileToPublish>
-    </ItemGroup>
-  </Target>
+  <Import Project="$(MSBuildThisFileDirectory)../../eng/trimming/KeepAvaloniaIOSWhole.props" />
 
   <!--
   Every project that an app head references is built with PaneportIosApp set, so that a library can

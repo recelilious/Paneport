@@ -381,15 +381,15 @@ static bool ignoring_repeats(int signal_number, const siginfo_t *info) {
     return from_instruction(info);
 }
 
-// Whether the runtime's handler may end the app without a record of its own: with crash
-// chaining off, Mono does so in its crash path for every SIGILL, and for a SIGSEGV or SIGBUS in
-// managed code above the page of its null-reference checks, a stack overflow among them
-// (signals.md section 5). Which code faulted, the handler cannot tell, so every such SIGSEGV or
-// SIGBUS counts. A SIGABRT counts too, because a managed exception that nothing caught ends in
+// Whether Mono's handler may end the app without a record of its own: with crash chaining off,
+// Mono does so in its crash path for every SIGILL, and for a SIGSEGV or SIGBUS in managed code
+// above the page of its null-reference checks, a stack overflow among them (signals.md
+// section 5). Which code faulted, the handler cannot tell, so every such SIGSEGV or SIGBUS
+// counts. A SIGABRT counts too, because a managed exception that nothing caught ends in
 // abort(). Its record never describes a crash that did not happen: nothing in Paneport sends
 // SIGABRT, and abort() does not return, since a handler that returns finds the default action
 // back and the signal raised again.
-static bool runtime_may_end(int signal_number, const siginfo_t *info) {
+static bool mono_may_end(int signal_number, const siginfo_t *info) {
     if (signal_number == SIGILL || signal_number == SIGABRT) {
         return true;
     }
@@ -397,6 +397,26 @@ static bool runtime_may_end(int signal_number, const siginfo_t *info) {
         return false;
     }
     return fault_address(info) > PP_SIGNAL_RUNTIME_NULL_LIMIT;
+}
+
+// Whether the runtime's saved handler, which is not the last-resort handler, may end the app
+// without a record of its own, for the signal at index (C-0005 section 4, the crash record on
+// the runtime route). On Mono the rule of mono_may_end holds. On CoreCLR the rule is the
+// signal's alone: its handlers call the action they saved, so for a signal that had the
+// last-resort handler when the library loaded the runtime's handler reaches that handler, which
+// writes the record. Only a signal that did not have it then, as in the test host on macOS,
+// where the runtime starts before the library is loaded, needs the record first
+// (coreclr-signals.md section 9).
+static bool runtime_may_end(int signal_number, int index, const siginfo_t *info) {
+    if (atomic_load_explicit(&pp_signal_state.runtime, memory_order_relaxed) ==
+        PP_SIGNAL_RUNTIME_CORECLR) {
+        if (atomic_load_explicit(&pp_signal_state.last_resort_at_load[index],
+                                 memory_order_relaxed)) {
+            return false;
+        }
+        return true;
+    }
+    return mono_may_end(signal_number, info);
 }
 
 // The message of an abort's record: the text that pp_signals_note_fatal_text kept, when the
@@ -447,10 +467,12 @@ static const char *abort_message(char *buffer) {
 // Hands a fault to the action that the signal had before the dispatcher, with the original
 // arguments. The default action ends the app with a record; ignore returns, unless the signal
 // would come back at once, which counts as the default action. The handler of the action is
-// checked before its flags, which may be stale (pp_signal_is_default). A fault or an abort that
-// the runtime's handler may end without a record gets its record first; when the runtime chains
-// to the last-resort handler instead, that handler writes the record again. A SIGABRT has a
-// message of its own in each record, chosen by the signal.
+// checked before its flags, which may be stale (pp_signal_is_default). A saved handler other
+// than the last-resort handler that may end the app without a record of its own gets the record
+// first (runtime_may_end); when the saved handler is the last-resort handler, it writes the
+// record and the dispatcher writes none, and when the runtime's own handler chains to it, that
+// handler writes the record again. A SIGABRT has a message of its own in each record, chosen by
+// the signal.
 static void to_runtime(int signal_number, siginfo_t *info, void *context) {
     (void)atomic_fetch_add_explicit(&pp_signal_state.runtime_count, 1U, memory_order_relaxed);
     const bool overflow = stack_overflow(signal_number, info);
@@ -482,7 +504,8 @@ static void to_runtime(int signal_number, siginfo_t *info, void *context) {
         end_app(signal_number, info, context, PP_THREAD_MARK_NONE, message, NULL);
         return;
     }
-    if (saved->sa_sigaction != pp_signal_last_resort && runtime_may_end(signal_number, info)) {
+    if (saved->sa_sigaction != pp_signal_last_resort &&
+        runtime_may_end(signal_number, index, info)) {
         write_record(signal_number, info, context, PP_THREAD_MARK_NONE, first_message, NULL);
     }
     call_saved(saved, signal_number, info, context);
@@ -541,7 +564,8 @@ void pp_signal_last_resort(int signal_number, siginfo_t *info, void *context) {
 // Installs the last-resort handler for each of the six signals that still has the default
 // action when the host is loaded: before main, and so before the runtime installs its own
 // handlers and saves what it found. A signal that already has another action keeps it, as in
-// a test host that loads the host's library after its runtime started.
+// a test host that loads the host's library after its runtime started, and its flag in
+// last_resort_at_load stays false, which the CoreCLR rule of runtime_may_end reads.
 __attribute__((constructor)) static void install_last_resort(void) {
     for (size_t index = 0U; index < PP_SIGNAL_COUNT; index++) {
         const int signal_number = pp_signal_number(index);
@@ -554,6 +578,15 @@ __attribute__((constructor)) static void install_last_resort(void) {
         action.sa_sigaction = pp_signal_last_resort;
         action.sa_flags = pp_signal_action_flags();
         (void)sigemptyset(&action.sa_mask);
-        (void)sigaction(signal_number, &action, NULL);
+        if (sigaction(signal_number, &action, NULL) == 0) {
+            atomic_store_explicit(&pp_signal_state.last_resort_at_load[index], true,
+                                  memory_order_relaxed);
+        }
     }
 }
+
+#ifdef PANEPORT_TEST_BUILD
+void pp_signals_end_app(const char *message) {
+    end_app(SIGABRT, NULL, NULL, mark_of(own_slot()), message, NULL);
+}
+#endif

@@ -87,6 +87,13 @@ void pp_event_thread_set_log_callback(pp_log_callback_t callback, void *user_dat
 bool pp_event_thread_is_current(void);
 
 #ifdef PANEPORT_TEST_BUILD
+// Test builds only: calls the callbacks on the calling thread, which the check that each managed
+// callback runs on the host event thread then ends the app for unless the caller is that thread:
+// the log callback for entry, if there is one and a log callback is set, and the event callback
+// for event, if there is one and an event callback is set. A test calls it off the event thread
+// to see the check (tests/native/test_event_thread.c).
+void pp_event_thread_deliver_from_caller(const pp_event_t *event, const pp_log_entry_t *entry);
+
 // A function that a post calls between its check that the thread runs and its push.
 typedef void (*pp_post_hook_t)(void *argument);
 

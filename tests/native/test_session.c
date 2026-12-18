@@ -504,6 +504,39 @@ static void launch_check_fails_a_quick_program(void) {
     stop_host();
 }
 
+// The two check points run the whole ownership check, not only the six fault signals: a runtime
+// that takes SIGUSR1, one of the signals that only the ownership check compares, fails the
+// session start in test builds. A check that went back to the six signals would pass this session.
+static void session_start_check_covers_sigusr1(void) {
+    fixture_t fixture;
+    make_fixture(&fixture);
+    start_host();
+    PP_CHECK_EQUAL(pp_test_jit_set_ready(1U), PP_OK);
+    const pp_session_config_t config = session_config(&fixture, "FAKE_FORK_MODE=sigusr1\0");
+    PP_CHECK_EQUAL(pp_session_start(&config), PP_E_SYSTEM);
+    PP_CHECK(strstr(pp_last_error(), "SIGUSR1") != NULL);
+    PP_CHECK_EQUAL(wait_for_event(PP_EVENT_SESSION_ENDED).code, PP_E_SYSTEM);
+    PP_CHECK_EQUAL(pp_shutdown(), PP_OK);
+    (void)signal(SIGUSR1, SIG_DFL);
+}
+
+// The same at the first guest process's start: the launch fails and names SIGUSR1, the process
+// is terminated with exit code 1, and the session ends with PP_E_SYSTEM.
+static void launch_check_covers_sigusr1(void) {
+    fixture_t fixture;
+    make_fixture(&fixture);
+    start_host();
+    start_session(&fixture, "FAKE_FORK_MODE=launch_sigusr1\0");
+    const uint64_t process = launch(1U, PP_E_SYSTEM);
+    PP_CHECK(process != 0U);
+    PP_CHECK(strstr(pp_last_error(), "SIGUSR1") != NULL);
+    PP_CHECK_EQUAL(wait_for_event(PP_EVENT_PROCESS_EXITED).code, 1);
+    PP_CHECK_EQUAL(wait_for_event(PP_EVENT_SESSION_ENDED).code, PP_E_SYSTEM);
+    check_state(process, PP_PROCESS_EXITED, 1U);
+    stop_host();
+    (void)signal(SIGUSR1, SIG_DFL);
+}
+
 static void plant_sigbus_handler(void *argument) {
     (void)argument;
     struct sigaction action;
@@ -1615,6 +1648,8 @@ int main(int argc, char **argv) {
         {"replaced_handler_fails_session", replaced_handler_fails_session},
         {"launch_check_fails_the_session", launch_check_fails_the_session},
         {"launch_check_fails_a_quick_program", launch_check_fails_a_quick_program},
+        {"session_start_check_covers_sigusr1", session_start_check_covers_sigusr1},
+        {"launch_check_covers_sigusr1", launch_check_covers_sigusr1},
         {"started_hook_runs_before_check", started_hook_runs_before_check},
         {"runtime_refusal_fails_session", runtime_refusal_fails_session},
         {"launch_needs_a_session", launch_needs_a_session},

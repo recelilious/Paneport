@@ -4,6 +4,10 @@
 // Installing the dispatcher, the installed check and the alternate signal stacks
 // (docs/design/signals.md sections 3 and 7). None of this runs in a signal handler.
 
+#include <dlfcn.h>
+#ifdef __APPLE__
+#include <mach-o/dyld.h>
+#endif
 #include <signal.h>
 #include <stdatomic.h>
 #include <stdbool.h>
@@ -16,6 +20,9 @@
 #include "error.h"
 #include "signal_state.h"
 #include "signals.h"
+#ifdef PANEPORT_TEST_BUILD
+#include "signal_ownership.h"
+#endif
 
 // The alternate stack that pp_signals_install gave the thread that installed the dispatcher,
 // the main thread, and that pp_signals_uninstall takes away again: a process-wide singleton
@@ -24,6 +31,53 @@ static struct {
     void *stack;
     size_t size;
 } s_main_stack;
+
+// Whether the process has loaded an image whose file name is libcoreclr, in any form: the
+// library itself, or a framework of that name. The hosting function coreclr_initialize lives in
+// that image, and the image is loaded by hostfxr or by the app, not linked into the executable,
+// so a lookup in the global scope can miss it. Only Apple's dyld knows the list of images; the
+// Linux stand-ins of the native tests have none and report false.
+static bool libcoreclr_is_loaded(void) {
+#ifdef __APPLE__
+    const uint32_t count = _dyld_image_count();
+    for (uint32_t index = 0U; index < count; index++) {
+        const char *name = _dyld_get_image_name(index);
+        if (name == NULL) {
+            continue;
+        }
+        const char *base = strrchr(name, '/');
+        base = base != NULL ? base + 1 : name;
+        if (strncmp(base, "libcoreclr", strlen("libcoreclr")) == 0) {
+            return true;
+        }
+    }
+#endif
+    return false;
+}
+
+// Which .NET runtime the process runs, as far as the host can tell when pp_init runs. The runtime
+// is loaded and started by then, in the app and in the test host. Each runtime exports an entry
+// point: Mono's `mono_set_crash_chaining`, which Paneport.Interop imports from the executable on
+// the device (signals.md section 5), and CoreCLR's `coreclr_initialize`, the hosting function
+// that starts it (coreclr-signals.md section 3). The decision, in this order:
+//   1. `mono_set_crash_chaining` resolves in the global scope: Mono.
+//   2. `coreclr_initialize` resolves in the global scope, or an image named libcoreclr is in
+//      dyld's list of loaded images: CoreCLR. The image list covers the case that the symbol is
+//      in a separately loaded library, which dlsym(RTLD_DEFAULT) may not see.
+//   3. Neither: Mono. This is the default on purpose: a process without a runtime, such as the
+//      native tests, keeps the rules that main has until M10.2, and a CoreCLR app that wrongly
+//      counted as Mono is caught by the start-up facts, whose PP_TEST_FACT_CORECLR bit shows
+//      the decision on the first run (signals.md section 15).
+// Mono's name is looked up first, so a process that somehow has both keeps Mono's rules.
+static uint32_t detect_runtime(void) {
+    if (dlsym(RTLD_DEFAULT, "mono_set_crash_chaining") != NULL) {
+        return PP_SIGNAL_RUNTIME_MONO;
+    }
+    if (dlsym(RTLD_DEFAULT, "coreclr_initialize") != NULL || libcoreclr_is_loaded()) {
+        return PP_SIGNAL_RUNTIME_CORECLR;
+    }
+    return PP_SIGNAL_RUNTIME_MONO;
+}
 
 // Whether two actions name the same handler. sa_handler and sa_sigaction share their storage,
 // so the handler compares as one whatever the flags say.
@@ -79,6 +133,7 @@ pp_status_t pp_signals_install(void) {
                                 pp_signals_name(pp_signal_number(index)));
         }
     }
+    atomic_store_explicit(&pp_signal_state.runtime, detect_runtime(), memory_order_relaxed);
     atomic_store_explicit(&pp_signal_state.installed, true, memory_order_release);
 
     pp_status_t status = install_dispatcher();
@@ -90,6 +145,18 @@ pp_status_t pp_signals_install(void) {
             restore_saved(PP_SIGNAL_COUNT);
         }
     }
+#ifdef PANEPORT_TEST_BUILD
+    // What the ownership check of test builds compares with later (signal_ownership.c).
+    if (status == PP_OK) {
+        status = pp_signal_ownership_record();
+        if (status != PP_OK) {
+            restore_saved(PP_SIGNAL_COUNT);
+            pp_signal_stack_release(s_main_stack.stack, s_main_stack.size);
+            s_main_stack.stack = NULL;
+            s_main_stack.size = 0U;
+        }
+    }
+#endif
     if (status != PP_OK) {
         atomic_store_explicit(&pp_signal_state.installed, false, memory_order_release);
     }
@@ -100,6 +167,9 @@ void pp_signals_uninstall(void) {
     if (atomic_load_explicit(&pp_signal_state.installed, memory_order_acquire)) {
         restore_saved(PP_SIGNAL_COUNT);
         atomic_store_explicit(&pp_signal_state.installed, false, memory_order_release);
+#ifdef PANEPORT_TEST_BUILD
+        pp_signal_ownership_forget();
+#endif
         pp_signal_stack_release(s_main_stack.stack, s_main_stack.size);
         s_main_stack.stack = NULL;
         s_main_stack.size = 0U;
@@ -146,6 +216,27 @@ const char *pp_signals_name(int32_t signal) {
         return "SIGABRT";
     default:
         return "an unknown signal";
+    }
+}
+
+const char *pp_signals_comparison_name(int32_t comparison) {
+    switch (comparison) {
+    case SIGUSR1:
+        return "SIGUSR1";
+    case SIGTERM:
+        return "SIGTERM";
+    case SIGPIPE:
+        return "SIGPIPE";
+    case SIGINT:
+        return "SIGINT";
+    case SIGQUIT:
+        return "SIGQUIT";
+    case PP_TEST_OWNERSHIP_THREAD_PORT:
+        return "The exception port for EXC_MASK_BAD_ACCESS of the thread that called pp_init";
+    case PP_TEST_OWNERSHIP_TASK_PORTS:
+        return "The task's exception ports for the kinds that CoreCLR takes";
+    default:
+        return pp_signals_name(comparison);
     }
 }
 

@@ -315,6 +315,59 @@ PP_EXPORT pp_status_t pp_test_duplicate_text(const char *text, char **copy);
  */
 PP_EXPORT pp_status_t pp_test_signals_check_installed(int32_t *replaced_signal);
 
+/** The comparison of the ownership check that names the exception port of the thread that called
+ * pp_init(). */
+#define PP_TEST_OWNERSHIP_THREAD_PORT 1000
+/** The comparison of the ownership check that names the task's exception ports. */
+#define PP_TEST_OWNERSHIP_TASK_PORTS 1001
+
+/**
+ * Runs the ownership check of C-0005 section 4, which test builds run after pp_session_start()
+ * has started the session and again when the first guest process of the session reports its
+ * start, so that a test can run it where no session can start. It fails at the first comparison
+ * that fails: each of SIGSEGV, SIGBUS, SIGILL, SIGFPE, SIGTRAP and SIGABRT still has the signal
+ * dispatcher's handler; SIGUSR1, SIGTERM and SIGPIPE, and on iOS SIGINT and SIGQUIT, each still
+ * have the action that pp_init() found, compared by handler and flags, and on CoreCLR SIGPIPE is
+ * also ignored; the exception port for EXC_MASK_BAD_ACCESS of the thread that called pp_init()
+ * is still the one that pp_init() found; and the task's exception ports for bad access,
+ * arithmetic, bad instruction, emulation, breakpoint and software exceptions are still the ones
+ * that pp_init() found.
+ *
+ * Thread rule: [any]. Memory: none.
+ *
+ * @param comparison Receives 0, or the comparison that failed: the number of a signal, or
+ *                   PP_TEST_OWNERSHIP_THREAD_PORT or PP_TEST_OWNERSHIP_TASK_PORTS; may be NULL.
+ * @return PP_OK; PP_E_NOT_INITIALIZED before pp_init(); PP_E_SYSTEM when a comparison failed,
+ *         with a message that names it.
+ */
+PP_EXPORT pp_status_t pp_test_signals_check_ownership(int32_t *comparison);
+
+/**
+ * The facts of the start-up check that C-0005 section 4 asks the device test to show, in the
+ * mask of pp_test_signals_startup_facts(): bit `index` (0 to 5) says that the host's
+ * constructor installed the last-resort handler for the signal at that index of SIGSEGV, SIGBUS,
+ * SIGILL, SIGFPE, SIGTRAP, SIGABRT, when the library was loaded.
+ */
+#define PP_TEST_FACT_LAST_RESORT_AT_LOAD(index) (UINT32_C(1) << (index))
+/** The host decided that the .NET runtime is CoreCLR when pp_init() ran. */
+#define PP_TEST_FACT_CORECLR (UINT32_C(1) << 8U)
+/** The thread that called pp_init() had an exception port for EXC_MASK_BAD_ACCESS then. */
+#define PP_TEST_FACT_THREAD_BAD_ACCESS_PORT (UINT32_C(1) << 9U)
+/** SIGUSR1 had a handler other than the dispatcher's when pp_init() ran. */
+#define PP_TEST_FACT_SIGUSR1_HANDLER (UINT32_C(1) << 10U)
+
+/**
+ * Reads the facts that the device test's start-up check shows (C-0005 section 4, "What each
+ * runtime needs at start"). The three facts about the runtime, the main thread's exception port
+ * and SIGUSR1 are 0 before pp_init() has recorded them.
+ *
+ * Thread rule: [any]. Memory: none.
+ *
+ * @param facts Receives the PP_TEST_FACT_ bits.
+ * @return PP_OK; PP_E_INVALID_ARGUMENT for NULL.
+ */
+PP_EXPORT pp_status_t pp_test_signals_startup_facts(uint32_t *facts);
+
 /**
  * How the stress harness of the signal gate runs (docs/design/signals.md section 9).
  */

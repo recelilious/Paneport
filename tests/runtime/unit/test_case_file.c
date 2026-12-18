@@ -524,6 +524,11 @@ static void frame_rate_cap_follows_dxmt_config(void) {
     agrees("other.option=1;d3d11.preferredMaxFrameRate=30;more=2", PP_CAP_MEMBER_30);
     agrees("d3d11.preferredMaxFrameRate=60;d3d11.preferredMaxFrameRate=30", PP_CAP_MEMBER_30);
     agrees(" d3d11.preferredMaxFrameRate = 30 ;", PP_CAP_MEMBER_30);
+    // A tab or a carriage return ends the value, as DXMT's isWhitespace takes it.
+    agrees("d3d11.preferredMaxFrameRate=30\\t", PP_CAP_MEMBER_30);
+    agrees("d3d11.preferredMaxFrameRate=30\\r", PP_CAP_MEMBER_30);
+    // A section line in a case with no cap in it is not the cap's business.
+    agrees("[x];other=1", "");
     // A DXMT_CONFIG without the cap needs no member, and neither does a case without one.
     agrees("other.option=1", "");
     agrees("d3d11.preferredMaxFrameRateX=30", "");
@@ -537,10 +542,19 @@ static void frame_rate_cap_follows_dxmt_config(void) {
               k_part);
     disagrees("d3d11.preferredMaxFrameRate=30x", PP_CAP_MEMBER_30, k_part);
     disagrees("d3d11.preferredMaxFrameRate=", PP_CAP_MEMBER_30, k_part);
+    // A line feed or a form feed is no white space to DXMT, so the value is not the number.
+    disagrees("d3d11.preferredMaxFrameRate=30\\n", PP_CAP_MEMBER_30, k_part);
+    disagrees("d3d11.preferredMaxFrameRate=30\\f", PP_CAP_MEMBER_30, k_part);
     disagrees("d3d11.preferredMaxFrameRate=-30", PP_CAP_MEMBER_30, k_part);
     disagrees("d3d11.preferredMaxFrameRate=1234567890", PP_CAP_MEMBER_30, k_part);
     disagrees("d3d11.preferredMaxFrameRateX=30", PP_CAP_MEMBER_30, k_part);
     refused("{\"program\": \"a.exe\", " PP_CAP_MEMBER_30 PP_TAIL_DISPLAY, k_part);
+
+    // DXMT applies the options after a section line only to the named program.
+    static const char k_section[] = "holds no \"[section]\" entry";
+    disagrees("[program.exe];d3d11.preferredMaxFrameRate=30", PP_CAP_MEMBER_30, k_section);
+    disagrees("d3d11.preferredMaxFrameRate=30;[x]", PP_CAP_MEMBER_30, k_section);
+    disagrees(" [x]", PP_CAP_MEMBER_30, k_section);
 
     disagrees("d3d11.preferredMaxFrameRate=30", "", "needs \"frame_rate_cap\"");
     disagrees("d3d11.preferredMaxFrameRate=abc", "", "needs \"frame_rate_cap\"");

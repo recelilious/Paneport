@@ -112,8 +112,8 @@ endif()
 set(PANEPORT_HOST_TEST_SOURCES
     host/jit/jit_layout_probe.c host/jit/jit_layout_suite.c host/jit/jit_self_test.c
     host/region_scan.c host/signal_harness.c host/signal_harness_handler.c host/signal_interplay.c
-    host/signals/signal_ownership.c host/signals/signal_ports.c host/test_exports.c
-    host/tier/tier_canary.c)
+    host/signals/signal_ownership.c host/signals/signal_ports.c host/stderr_capture.c
+    host/test_exports.c host/tier/tier_canary.c)
 
 find_package(Threads REQUIRED)
 
@@ -157,6 +157,12 @@ target_include_directories(paneport_host_objects
 target_include_directories(paneport_host_objects SYSTEM PRIVATE "${PANEPORT_WINE_ENTRY_INCLUDE}")
 if(PANEPORT_TEST_BUILD)
     target_compile_definitions(paneport_host_objects PUBLIC PANEPORT_TEST_BUILD=1)
+    # The device test flavor captures descriptor 2 (host/stderr_capture.h). The static form, which
+    # the CTest cases and the harness use, writes to descriptor 2 itself, and the shared form
+    # lives in the .NET test host, so only the framework gets the call.
+    if(PANEPORT_HOST_FORM STREQUAL "framework")
+        target_compile_definitions(paneport_host_objects PRIVATE PANEPORT_STDERR_CAPTURE=1)
+    endif()
 endif()
 
 if(PANEPORT_HOST_FORM STREQUAL "framework")

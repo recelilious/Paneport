@@ -1,7 +1,6 @@
 // SPDX-FileCopyrightText: 2026 recelilious and the Paneport contributors
 // SPDX-License-Identifier: MIT
 
-using System.Globalization;
 using Avalonia.Threading;
 using CommunityToolkit.Mvvm.Input;
 using Foundation;
@@ -16,7 +15,7 @@ using UIKit;
 namespace Paneport.DeviceTest;
 
 // The signal gate page (L2 steps 11 to 13 and 15, docs/design/signals.md section 9): the startup
-// check, a run of four hours or of ten minutes with live counters, and the result screen, which
+// check, which shows each fact and each check of the runtime that the host decided on (S10.1.5), a run of four hours or of ten minutes with live counters, and the result screen, which
 // shows the run's record: the build, the device, the counters, the verdict and the run's memory
 // and thermal state (S2.0.2). While a run lasts the screen stays on, and the run turns invalid if
 // the app leaves the foreground. The record store keeps the run in a file, so that its result
@@ -39,6 +38,7 @@ internal sealed class SignalGateViewModel : PageViewModel
     private readonly SignalGateRecordStore _records;
     private readonly PersonalDataRedactor _redactor;
     private SignalGateRun? _run;
+    private SignalGateStartup? _runStartup;
     private GateRunMetrics _metrics = new();
     private IDisposable? _following;
     private DateTimeOffset _started;
@@ -46,6 +46,7 @@ internal sealed class SignalGateViewModel : PageViewModel
     private IDisposable? _timer;
     private NSObject? _backgroundObserver;
     private string _startupCheck = string.Empty;
+    private SignalGateStartup _startup = new();
     private string _status = NoRunStatus;
     private string _counters = string.Empty;
     private string _result = string.Empty;
@@ -68,7 +69,10 @@ internal sealed class SignalGateViewModel : PageViewModel
     public static string Description =>
         "Runs the signal dispatcher's stress test: a managed null-reference loop that also reads through a "
             + "null pointer, marked native threads that fault on a guard page and a read-only page, unmarked "
-            + "threads that fault in a guest reservation, garbage collections and a heartbeat. Start the run, "
+            + "threads that fault in a guest reservation, managed threads that fault in it through a host call, "
+            + "the host's thread control loop over guest threads, the check of who owns each signal and exception "
+            + "port, garbage collections (timed on CoreCLR) and a heartbeat. The verdict follows the runtime that "
+            + "the host decided on at start. Start the run, "
             + "leave the app in the foreground without touching it, and read the result when the timer ends.";
 
     public RelayCommand StartGateRunCommand { get; }
@@ -104,17 +108,6 @@ internal sealed class SignalGateViewModel : PageViewModel
         private set => SetProperty(ref _result, value);
     }
 
-    private static string SignalName(int signal) => signal switch
-    {
-        4 => "SIGILL",
-        5 => "SIGTRAP",
-        6 => "SIGABRT",
-        8 => "SIGFPE",
-        10 => "SIGBUS",
-        11 => "SIGSEGV",
-        _ => string.Create(CultureInfo.InvariantCulture, $"signal {signal}"),
-    };
-
     protected override void OnShown()
     {
         if (_run is null)
@@ -141,22 +134,70 @@ internal sealed class SignalGateViewModel : PageViewModel
 
     private bool CanStart() => _run is null or { Finished: true };
 
+    // The checks that the verdict holds: the facts of the host about its runtime, who owns the signals and
+    // the ports, and, on Mono, the call that turned off crash chaining (L2 step 11, S10.1.5). The runtime is
+    // the one that the host decided on: the build's own text names it in the record as well.
     private void CheckStartup()
     {
-        string dispatcher;
+        var startup = new SignalGateStartup
+        {
+            ReplacedSignal = Check(HostTestExports.CheckSignalsInstalled),
+            OwnershipFailure = Check(HostTestExports.CheckSignalOwnership),
+        };
         try
         {
-            var replaced = HostTestExports.CheckSignalsInstalled();
-            dispatcher = replaced == 0
-                ? "installed for SIGSEGV, SIGBUS, SIGILL, SIGFPE, SIGTRAP and SIGABRT"
-                : $"not installed: {SignalName(replaced)} has another handler";
+            var facts = HostTestExports.ReadStartupFacts();
+            startup = startup with
+            {
+                Runtime = facts.HasFlag(HostStartupFacts.CoreClr) ? SignalGateRuntime.CoreClr : SignalGateRuntime.Mono,
+                LastResort = LastResortSignals(facts),
+                ThreadBadAccessPort = facts.HasFlag(HostStartupFacts.ThreadBadAccessPort),
+                Sigusr1Handler = facts.HasFlag(HostStartupFacts.Sigusr1Handler),
+            };
         }
         catch (Exception exception)
         {
-            dispatcher = $"not checked ({exception.GetType().Name})";
+            startup = startup with { FactsNotRead = exception.GetType().Name };
         }
 
-        StartupCheck = $"Crash chaining: {_diagnostics.CrashChaining.Description}\nDispatcher: {dispatcher}";
+        if (startup.Runtime == SignalGateRuntime.Mono)
+        {
+            startup = startup with
+            {
+                CrashChaining = _diagnostics.CrashChaining.Description,
+                CrashChainingOff = _diagnostics.CrashChaining.Outcome == CrashChainingOutcome.TurnedOff,
+            };
+        }
+
+        _startup = startup;
+        StartupCheck = startup.Text();
+    }
+
+    // The result of a check that returns 0 when it holds, or what it found; or the value for a check that could not run.
+    private static int Check(Func<int> check)
+    {
+        try
+        {
+            return check();
+        }
+        catch (Exception)
+        {
+            return SignalGateStartup.CouldNotRun;
+        }
+    }
+
+    private static string[] LastResortSignals(HostStartupFacts facts)
+    {
+        (HostStartupFacts Flag, string Name)[] signals =
+        [
+            (HostStartupFacts.LastResortSegv, "SIGSEGV"),
+            (HostStartupFacts.LastResortBus, "SIGBUS"),
+            (HostStartupFacts.LastResortIll, "SIGILL"),
+            (HostStartupFacts.LastResortFpe, "SIGFPE"),
+            (HostStartupFacts.LastResortTrap, "SIGTRAP"),
+            (HostStartupFacts.LastResortAbort, "SIGABRT"),
+        ];
+        return [.. signals.Where(signal => facts.HasFlag(signal.Flag)).Select(signal => signal.Name)];
     }
 
     private void Start(TimeSpan target)
@@ -164,9 +205,11 @@ internal sealed class SignalGateViewModel : PageViewModel
         SignalGateRun run;
         try
         {
-            run = new SignalGateRun(target, TimeProvider.System);
+            CheckStartup();
+            run = new SignalGateRun(target, _startup.Runtime, TimeProvider.System);
             run.Start();
             _run = run;
+            _runStartup = _startup;
             _started = TimeProvider.System.GetUtcNow();
         }
         catch (Exception exception)
@@ -232,7 +275,7 @@ internal sealed class SignalGateViewModel : PageViewModel
     private void Finish(SignalGateRun run, SignalGateRunStatus end, string status)
     {
         var counters = run.Stop();
-        var result = SignalGate.Evaluate(counters, run.Target);
+        var result = SignalGate.Evaluate(counters, run.Target, _runStartup);
         var record = MakeRecord(run, end, counters, result);
         _following?.Dispose();
         _following = null;
@@ -291,6 +334,7 @@ internal sealed class SignalGateViewModel : PageViewModel
         SignalGateRun run, SignalGateRunStatus status, SignalGateCounters counters, SignalGateResult? result) =>
         new(_diagnostics.Build.Version, _diagnostics.Build.Commit, _started, TimeProvider.System.GetUtcNow(), run.Target, status, counters, result)
         {
+            Startup = _runStartup,
             BuildAndDevice = [$"Build: {GateSummary.BuildText(_diagnostics.Build)}", GateSummary.DeviceLine(_diagnostics.Device)],
             MemoryAndThermal = _metrics.Lines(),
         };

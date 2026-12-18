@@ -51,6 +51,8 @@ static struct {
     _Atomic(uint64_t) rounds;
     _Atomic(uint64_t) failures;
     _Atomic(uint64_t) progress[PP_INTERPLAY_MAX_WORKERS];
+    // A worker whose resume failed stays suspended.
+    _Atomic(bool) stuck[PP_INTERPLAY_MAX_WORKERS];
 } s_loop = {.mutex = PTHREAD_MUTEX_INITIALIZER};
 
 static void sleep_microseconds(uint32_t microseconds) {
@@ -82,9 +84,11 @@ static void *run_worker(void *argument) {
 }
 
 // One worker's turn: suspend, read its registers, write them back and read them again, resume.
-// The thread always resumes, so that the loop's end finds no thread stopped. Returns whether
-// every call succeeded and the second read agrees with the first.
-static bool visit_worker(uint32_t port) {
+// The thread always resumes, so that the loop's end finds no thread stopped; if the resume fails,
+// the worker is marked stuck, and the stop detaches it and skips its join, which would wait for
+// ever. Returns whether every call succeeded and the second read agrees with the first.
+static bool visit_worker(uint32_t index) {
+    const uint32_t port = s_loop.ports[index];
     pp_thread_state_t before = {.struct_size = (uint32_t)sizeof before};
     pp_thread_state_t after = {.struct_size = (uint32_t)sizeof after};
     if (pp_thread_control_suspend(port) != PP_OK) {
@@ -101,6 +105,7 @@ static bool visit_worker(uint32_t port) {
     }
     if (pp_thread_control_resume(port) != PP_OK) {
         ok = false;
+        atomic_store_explicit(&s_loop.stuck[index], true, memory_order_release);
     }
     return ok;
 }
@@ -109,7 +114,7 @@ static void *run_suspender(void *argument) {
     (void)argument;
     while (!atomic_load_explicit(&s_loop.stopping, memory_order_acquire)) {
         for (uint32_t index = 0U; index < s_loop.port_count; index++) {
-            if (!visit_worker(s_loop.ports[index])) {
+            if (!visit_worker(index)) {
                 (void)atomic_fetch_add_explicit(&s_loop.failures, 1U, memory_order_relaxed);
             }
         }
@@ -127,6 +132,10 @@ static void stop_locked(void) {
         s_loop.suspender_started = false;
     }
     for (uint32_t index = 0U; index < s_loop.worker_count; index++) {
+        if (atomic_load_explicit(&s_loop.stuck[index], memory_order_acquire)) {
+            (void)pthread_detach(s_loop.workers[index]);
+            continue;
+        }
         (void)pthread_join(s_loop.workers[index], NULL);
     }
     for (uint32_t index = 0U; index < s_loop.port_count; index++) {
@@ -190,6 +199,7 @@ PP_EXPORT pp_status_t pp_test_thread_control_loop_start(uint32_t workers,
     atomic_store_explicit(&s_loop.failures, 0U, memory_order_relaxed);
     for (uint32_t index = 0U; index < PP_INTERPLAY_MAX_WORKERS; index++) {
         atomic_store_explicit(&s_loop.progress[index], 0U, memory_order_relaxed);
+        atomic_store_explicit(&s_loop.stuck[index], false, memory_order_relaxed);
     }
     pp_status_t status = start_workers(workers);
     if (status == PP_OK) {
@@ -233,6 +243,8 @@ PP_EXPORT pp_status_t pp_test_thread_control_loop_read(uint64_t *rounds, uint64_
     return PP_OK;
 }
 
+// A fault in the reservation reads the harness's pages, which the harness's stop unmaps: the caller
+// stops its fault threads before it stops the harness, as InterplayTests does.
 PP_EXPORT pp_status_t pp_test_signals_fault(uint32_t kind) {
     pp_error_clear();
     if (kind == PP_TEST_FAULT_IN_RESERVATION) {

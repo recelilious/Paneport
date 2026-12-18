@@ -25,6 +25,12 @@ public sealed class InterplayTests(HostFixture host)
     private const int DefaultSeconds = 5;
     private const int WaitMilliseconds = 30_000;
 
+    // The hang threshold on macOS, the device's (docs/design/coreclr-signals.md section 13,
+    // signals.md section 9): the longest gap between two beats of the heartbeat thread must stay below it.
+    private const int HangThresholdMilliseconds = 2000;
+
+    private const int HeartbeatMilliseconds = 10;
+
     // The kind of the events that the suite posts, and the text of the log lines, among the
     // host's own.
     private const uint EventKind = 0x494E54;
@@ -121,6 +127,7 @@ public sealed class InterplayTests(HostFixture host)
         private readonly ConcurrentDictionary<int, bool> _logThreads = new();
         private readonly ConcurrentQueue<TimeSpan> _roundTrips = new();
         private readonly ConcurrentQueue<TimeSpan> _pauses = new();
+        private readonly ConcurrentQueue<TimeSpan> _suspensions = new();
         private long _nullFaults;
         private long _roundTripFaults;
         private long _collections;
@@ -129,6 +136,8 @@ public sealed class InterplayTests(HostFixture host)
         private long _logsPosted;
         private long _logsDelivered;
         private long _ownershipChecks;
+        private long _longestGapTicks;
+        private long _beats;
 
         public ConcurrentQueue<string> Failures { get; } = new();
 
@@ -161,6 +170,7 @@ public sealed class InterplayTests(HostFixture host)
                 threads.Add(Start("events", PostEvents));
                 threads.Add(Start("log lines", PostLogLines));
                 threads.Add(Start("ownership checks", CheckOwnership));
+                threads.Add(Start("heartbeat", Heartbeat));
 
                 _stop.CancelAfter(duration);
                 _stop.Token.WaitHandle.WaitOne();
@@ -217,6 +227,26 @@ public sealed class InterplayTests(HostFixture host)
 
         private void Fail(string message) => Failures.Enqueue(message);
 
+        // The pass criterion of the brief: a thread that does nothing but sleep and note the time. A
+        // stall of every managed thread, such as a collection that waits for a faulting thread, shows
+        // as one long gap between its beats.
+        private void Heartbeat()
+        {
+            var last = Stopwatch.GetTimestamp();
+            while (!_stop.IsCancellationRequested)
+            {
+                Thread.Sleep(HeartbeatMilliseconds);
+                var now = Stopwatch.GetTimestamp();
+                var gap = now - last;
+                last = now;
+                Interlocked.Increment(ref _beats);
+                if (gap > Volatile.Read(ref _longestGapTicks))
+                {
+                    Volatile.Write(ref _longestGapTicks, gap);
+                }
+            }
+        }
+
         // Scenario 1: managed threads dereference null in a loop and catch every exception.
         private void FaultThroughNull(int offset)
         {
@@ -268,8 +298,16 @@ public sealed class InterplayTests(HostFixture host)
                 if (round % 8 == 0)
                 {
                     var before = GC.GetTotalPauseDuration();
+                    var start = Stopwatch.GetTimestamp();
                     GC.Collect(round % 24 == 0 ? 2 : round % 16 == 0 ? 1 : 0, GCCollectionMode.Forced, blocking: true);
-                    _pauses.Enqueue(GC.GetTotalPauseDuration() - before);
+                    var call = Stopwatch.GetElapsedTime(start);
+                    var pause = GC.GetTotalPauseDuration() - before;
+                    _pauses.Enqueue(pause);
+
+                    // The runtime has no call for the time that a collection waits to suspend the
+                    // threads, so the suspension time is what the call took beyond the pause: the
+                    // suspension, and the restart after it (open question 8 of coreclr-signals.md).
+                    _suspensions.Enqueue(call > pause ? call - pause : TimeSpan.Zero);
                     Interlocked.Increment(ref _collections);
                 }
             }
@@ -385,6 +423,13 @@ public sealed class InterplayTests(HostFixture host)
             Require(loop.Rounds > 0, "The thread control loop finished no round.");
             Require(loop.Progress > before.Loop.Progress, "The suspended threads made no progress.");
 
+            // The brief's pass criterion: no gap of the heartbeat reaches the hang threshold.
+            var longest = LongestGap();
+            Require(Volatile.Read(ref _beats) > 0, "The heartbeat never beat.");
+            Require(
+                longest < TimeSpan.FromMilliseconds(HangThresholdMilliseconds),
+                string.Create(CultureInfo.InvariantCulture, $"The longest heartbeat gap was {longest.TotalMilliseconds:F0} ms, not below the hang threshold of {HangThresholdMilliseconds} ms."));
+
             // Scenario 4.
             Require(Interlocked.Read(ref _collections) > 0, "No collection ran.");
 
@@ -404,6 +449,8 @@ public sealed class InterplayTests(HostFixture host)
             Require(comparison == 0, $"The ownership check failed at comparison {comparison} after the run.");
         }
 
+        private TimeSpan LongestGap() => Stopwatch.GetElapsedTime(0, Volatile.Read(ref _longestGapTicks));
+
         private void Require(bool condition, string message)
         {
             if (!condition)
@@ -413,7 +460,7 @@ public sealed class InterplayTests(HostFixture host)
         }
 
         // The numbers that the script prints, and open question 8 of the survey wants from macOS: each
-        // collection's pause, where no activation is lost.
+        // collection's pause and suspension time, where no activation is lost, and the heartbeat's longest gap.
         private string Summarize(TimeSpan duration, Counters after)
         {
             var text = new StringBuilder();
@@ -428,6 +475,10 @@ public sealed class InterplayTests(HostFixture host)
             text.AppendLine(CultureInfo.InvariantCulture, $"Round trips of a managed thread's fault in the reservation: {Describe(_roundTrips)}");
             text.AppendLine(CultureInfo.InvariantCulture, $"Thread control rounds: {after.Loop.Rounds}; failures: {after.Loop.Failures}");
             text.AppendLine(CultureInfo.InvariantCulture, $"Collections forced: {Interlocked.Read(ref _collections)}; their pauses: {Describe(_pauses)}");
+            text.AppendLine(CultureInfo.InvariantCulture, $"Collection suspension times (call time less pause): {Describe(_suspensions)}");
+            text.AppendLine(
+                CultureInfo.InvariantCulture,
+                $"Longest heartbeat gap: {LongestGap().TotalMilliseconds:F1} ms; hang threshold: {HangThresholdMilliseconds} ms; beats: {Interlocked.Read(ref _beats)}");
             text.AppendLine(CultureInfo.InvariantCulture, $"Events delivered: {Interlocked.Read(ref _eventsDelivered)}; log lines delivered: {Interlocked.Read(ref _logsDelivered)}");
             text.AppendLine(CultureInfo.InvariantCulture, $"Ownership checks: {Interlocked.Read(ref _ownershipChecks)}");
             return text.ToString();

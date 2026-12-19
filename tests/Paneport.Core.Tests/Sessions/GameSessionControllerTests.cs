@@ -310,6 +310,47 @@ public sealed class GameSessionControllerTests : IDisposable
         Assert.Equal(640u, _jit.PoolMiB);
     }
 
+
+    [Fact]
+    public async Task ATitleThatNeedsALargerPoolThanTheMappedOneIsRefusedBeforeAnythingStarts()
+    {
+        var id = await PlayableAsync();
+        await _workspace.Device.UpdateAsync(id, entry => entry! with { JitPoolMiB = 896 }, Token);
+        _host.JitStatus = new JitStatus { State = JitState.Ready, PoolMiB = 512 };
+
+        await _controller.LaunchAsync(id, Token);
+
+        Assert.Equal(GameLaunchPhase.Refused, _controller.Phase);
+        Assert.Contains("smaller code pool than this game needs", _controller.Message, StringComparison.Ordinal);
+        Assert.Contains("enable JIT from this game's page", _controller.Message, StringComparison.Ordinal);
+        Assert.Empty(_prefixes.Installed);
+        Assert.Empty(_session.Calls);
+        Assert.False(_controller.SessionUsed);
+    }
+
+    [Theory]
+    [InlineData(512, 512)]
+    [InlineData(300, 512)]
+    [InlineData(null, 512)]
+    [InlineData(null, 768)]
+
+    // The limit allows 768 MiB, so the title's 896 is brought down to the pool that is mapped.
+    [InlineData(896, 768)]
+    public async Task ATitleThatTheMappedPoolServesStartsWithIt(int? jitOverride, int mapped)
+    {
+        var id = await PlayableAsync();
+        if (jitOverride is { } size)
+        {
+            await _workspace.Device.UpdateAsync(id, entry => entry! with { JitPoolMiB = size }, Token);
+        }
+
+        _host.JitStatus = new JitStatus { State = JitState.Ready, PoolMiB = (uint)mapped };
+
+        await _controller.LaunchAsync(id, Token);
+
+        Assert.Equal(GameLaunchPhase.Running, _controller.Phase);
+        Assert.Equal(["Show", "Start", "Launch"], _session.Calls);
+    }
     [Fact]
     public async Task ARefusalByTheMemoryCheckStopsTheLaunch()
     {

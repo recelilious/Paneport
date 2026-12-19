@@ -347,10 +347,31 @@ public sealed partial class GameSessionController : ObservableObject
         // The pool's size is asked for when the debugger attaches, so it is set before JIT is.
         _jit.PoolMiB = config.JitPoolMiB ?? JitPool.DefaultMiB;
         _jit.Refresh();
-        if (_jit.Status?.State != JitState.Ready)
+        if (_jit.Status is not { State: JitState.Ready } ready)
         {
             Set(GameLaunchPhase.NeedsJit, "Enable JIT, then start the game again.");
             return null;
+        }
+
+        // The pool is fixed for the life of the process (C-0006 step 8), so a pool that was mapped
+        // earlier, at the default size or for another title, is the one this launch gets.
+        var mapped = ready.PoolMiB;
+        if (mapped > 0)
+        {
+            var wanted = LaunchMemoryCheck.PoolMiB((int?)config.JitPoolMiB, _host.GetMemoryStatus().Budget.LimitBytes);
+            if (config.JitPoolMiB is not null && mapped < wanted)
+            {
+                _log.Write(LogLevel.Warning, LogSource, $"JIT is ready with a pool of {mapped} MiB, and the title needs {wanted} MiB.");
+                Set(
+                    GameLaunchPhase.Refused,
+                    "JIT was enabled with a smaller code pool than this game needs. Close Paneport, open it again and enable JIT from this game's page.");
+                return null;
+            }
+
+            if (mapped != wanted)
+            {
+                _log.Write(LogLevel.Information, LogSource, $"JIT is ready with a pool of {mapped} MiB; the title would ask for {wanted} MiB.");
+            }
         }
 
         Set(GameLaunchPhase.Preparing, "Preparing the Windows files.");

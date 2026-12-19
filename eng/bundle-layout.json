@@ -155,6 +155,10 @@
       "reason": "Wine Gecko (C-0003 section 8)"
     },
     {
+      "pattern": "**/windows/mono",
+      "reason": "Wine Mono, as installed in a Windows prefix (C-0003 section 8)"
+    },
+    {
       "pattern": "*.msi",
       "reason": "a Windows Installer package, such as Wine Mono's and Wine Gecko's (C-0003 section 8)"
     },

@@ -1600,6 +1600,8 @@ internal static class Exclusions
 
     private static readonly string[] s_wine = ["wine-mono", "wine_mono", "wine-gecko", "wine_gecko"];
 
+    private static readonly string[] s_wineShare = ["mono", "gecko"];
+
     private static readonly string[] s_metal = ["libmetalirconverter", "metalirconverter"];
 
     // Why an entry is excluded, or null when it is not.
@@ -1625,6 +1627,19 @@ internal static class Exclusions
         }
 
         if (parts.Any(part => StartsWithAny(part, s_wine)))
+        {
+            return "Wine Mono or Wine Gecko";
+        }
+
+        // Wine Mono as installed in a Windows prefix, which has no wine-mono name: C-0003 section 8
+        // downloads it on the device when first needed. Wine's own share/wine/mono and gecko folders too.
+        if (parts.Select((part, index) => (part, index)).Any(item => item.index > 0
+                && ((item.part.Equals("mono", StringComparison.OrdinalIgnoreCase)
+                        && parts[item.index - 1].Equals("windows", StringComparison.OrdinalIgnoreCase))
+                    || (s_wineShare.Contains(item.part, StringComparer.OrdinalIgnoreCase)
+                        && item.index > 1
+                        && parts[item.index - 1].Equals("wine", StringComparison.OrdinalIgnoreCase)
+                        && parts[item.index - 2].Equals("share", StringComparison.OrdinalIgnoreCase)))))
         {
             return "Wine Mono or Wine Gecko";
         }
@@ -3788,6 +3803,10 @@ internal static class SelfTest
             ("redist/VC_redist.x64.exe", [1, 2, 3, 4]),
             ("wine/mono/wine-mono-9.4.0/lib/mono.dll", [1, 2, 3, 4]),
             ("gecko/wine_gecko/xul.dll", [1, 2, 3, 4]),
+            ("drive_c/windows/mono/mono-2.0/lib.bin", [1, 2, 3, 4]),
+            ("wine/prefix-template/drive_c/Windows/Mono/x.dll", [1, 2, 3, 4]),
+            ("Resources/share/wine/mono/a.cab", [1, 2, 3, 4]),
+            ("Resources/share/wine/gecko/b.cab", [1, 2, 3, 4]),
             ("wine/x86_64-windows/vcomp140.dll", Pe(marker: false)),
             ("wine/x86_64-windows/mfc140u.dll", Pe(marker: false)),
             ("share/setup.MSI", [1, 2, 3, 4]),
@@ -3814,7 +3833,9 @@ internal static class SelfTest
                 ("Paneport.Steam.dll", Pe(marker: false)),
                 ("wine/x86_64-windows/kernel32.dll", Pe(marker: false)),
                 ("licenses/my_steam_api_notes.txt", Text("notes")),
-                ("licenses/wine-notes.txt", Text("notes"))),
+                ("licenses/wine-notes.txt", Text("notes")),
+                ("licenses/windows/monotype.txt", Text("notes")),
+                ("Resources/fonts/mono/a.ttf", Text("notes"))),
             []);
     }
 

@@ -1734,6 +1734,8 @@ internal static class SelfTest
             addReal("a Visual C++ OpenMP runtime fails", "wine/aarch64-windows/vcomp140.dll", Pe(0xAA64), "wine/aarch64-windows/vcomp140.dll");
             addReal("an MFC runtime fails", "wine/aarch64-windows/mfc140u.dll", Pe(0xAA64), "wine/aarch64-windows/mfc140u.dll");
             addReal("a Steamworks dylib fails", "Frameworks/libsteam_api.dylib", [1, 2, 3, 4, 5, 6, 7, 8], "Frameworks/libsteam_api.dylib");
+            addReal("a Wine Mono folder of a prefix fails, in any case", "Resources/prefix/drive_c/Windows/Mono/mono-2.0/lib.bin",
+                [1, 2, 3, 4, 5, 6, 7, 8], "Resources/prefix/drive_c/Windows/Mono");
         }
         else
         {

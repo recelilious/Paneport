@@ -4,10 +4,11 @@
 // The log of DXMT in a case with "frame_rate_cap" (S6.6.3). DXMT writes its log to a file only
 // when DXMT_LOG_PATH names a folder, as a Windows path of the program's prefix, so the harness
 // makes a folder of its own in the prefix, names it in that variable, and reads the file after the
-// run: DXMT logs "Found config env: d3d11.preferredMaxFrameRate=<cap>" when it reads the cap from
-// DXMT_CONFIG, which shows that the setting reached it. The log can name the graphics device and
-// paths, so it stays in the prefix: the harness copies none of it into the case's logs, and a
-// failure's message names the file below the prefix, the line that was expected and the names of
+// run: when DXMT reads DXMT_CONFIG it logs "Found config env: " and the whole value, so the line
+// holds "d3d11.preferredMaxFrameRate=<cap>" as one of the value's entries, which shows that the
+// setting reached it. The log can name the graphics device and paths, so it stays in the prefix:
+// the harness copies none of it into the case's logs, and a failure's message names the file below
+// the prefix, the line that was expected and the names of
 // the files that the folder holds, never the file's content. Every function runs on the harness's
 // only thread.
 
@@ -43,10 +44,12 @@ bool pp_dxmt_log_line(unsigned cap, char *line, size_t size);
 // writes a message into error and returns false.
 bool pp_dxmt_log_prepare(const char *prefix, char *error, size_t error_size);
 
-// Checks that the log of program below the prefix holds the line of cap, as a whole line after its
-// level. On failure it writes a message into message that names the file as a path below the
-// prefix and the Windows path that the program saw, and the line that was expected, and returns
-// false.
+// Checks that the log of program below the prefix holds the line of cap: a line with the message
+// after its level, nothing or a space before it, and then the whole value of DXMT_CONFIG, whose
+// entries are apart by semicolons and whose last entry for the cap must give the cap. A line that
+// is longer than 511 bytes is not judged. On failure it writes a message into message that names
+// the file as a path below the prefix and the Windows path that the program saw, and the line
+// that was expected, and returns false.
 bool pp_dxmt_log_check(const char *prefix, const char *program, unsigned cap, char *message,
                        size_t message_size);
 

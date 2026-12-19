@@ -72,9 +72,10 @@
 //                      DXMT's least time between presents: the cap's effect is a device check.
 //                      The harness also sets DXMT_LOG_PATH to a folder of the prefix, which the
 //                      case may not set itself, and fails the case when DXMT's log there, after
-//                      the run, holds no line "Found config env:
-//                      d3d11.preferredMaxFrameRate=<cap>" (dxmt_log.h), which shows that the cap
-//                      reached DXMT
+//                      the run, holds no line "Found config env: " with a DXMT_CONFIG value whose
+//                      last d3d11.preferredMaxFrameRate entry is the cap (dxmt_log.h), which shows
+//                      that the cap reached DXMT. The check runs after the session has stopped,
+//                      when DXMT's log file is closed
 //   "program_folder"   optional, for a program: true makes the harness start the program the way
 //                      the app starts a game, with its folder as program_folder of
 //                      pp_process_config_t, which maps it as D: and makes it the working

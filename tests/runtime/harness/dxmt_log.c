@@ -6,6 +6,7 @@
 
 #include "dxmt_log.h"
 
+#include <ctype.h>
 #include <dirent.h>
 #include <errno.h>
 #include <limits.h>
@@ -16,9 +17,11 @@
 #include <unistd.h>
 
 // DXMT's logger writes a level, "info:  " for the line of interest here, before each message.
-// Whatever the level's spelling, the line must end with the message and have a space before it.
+// The message must have a space before it or nothing, and the value of DXMT_CONFIG follows it.
 #define PP_DXMT_LOG_SUFFIX "_d3d11.log"
-#define PP_DXMT_LOG_MESSAGE "Found config env: d3d11.preferredMaxFrameRate="
+#define PP_DXMT_LOG_MESSAGE "Found config env: "
+#define PP_DXMT_LOG_KEY "d3d11.preferredMaxFrameRate"
+#define PP_DXMT_LOG_DIGITS 9U
 #define PP_DXMT_LOG_FILE_NAMES 8U
 
 bool pp_dxmt_log_entry(char *entry, size_t size) {
@@ -37,7 +40,7 @@ bool pp_dxmt_log_file_name(const char *program, char *name, size_t size) {
 }
 
 bool pp_dxmt_log_line(unsigned cap, char *line, size_t size) {
-    const int written = snprintf(line, size, "%s%u", PP_DXMT_LOG_MESSAGE, cap);
+    const int written = snprintf(line, size, "%s%s=%u", PP_DXMT_LOG_MESSAGE, PP_DXMT_LOG_KEY, cap);
     return written > 0 && (size_t)written < size;
 }
 
@@ -87,29 +90,102 @@ bool pp_dxmt_log_prepare(const char *prefix, char *error, size_t error_size) {
     return clean;
 }
 
-// Whether the line, without its line end, is the message after a level: it ends with the message
-// and has a space before it, or nothing.
-static bool is_the_line(const char *text, size_t length, const char *expected) {
-    const size_t wanted = strlen(expected);
+// Whether c is white space as DXMT reads its configuration: a space or a tab (a carriage return
+// is taken off the end of a line before).
+static bool is_white(char c) {
+    return c == ' ' || c == '\t';
+}
+
+static const char *skip_white(const char *text, const char *end) {
+    while (text < end && is_white(*text)) {
+        text++;
+    }
+    return text;
+}
+
+// Reads one entry of the value that DXMT logged, length bytes long. When the entry sets the cap, it
+// stores the whole number that it gives in *cap, or UINT_MAX when the value is no whole number,
+// and returns true.
+static bool read_cap_entry(const char *entry, size_t length, unsigned *cap) {
+    const size_t key_length = strlen(PP_DXMT_LOG_KEY);
+    const char *end = entry + length;
+    entry = skip_white(entry, end);
+    if ((size_t)(end - entry) < key_length || strncmp(entry, PP_DXMT_LOG_KEY, key_length) != 0) {
+        return false;
+    }
+    entry = skip_white(entry + key_length, end);
+    if (entry == end || *entry != '=') {
+        return false;
+    }
+    entry = skip_white(entry + 1, end);
+    unsigned value = 0U;
+    size_t digits = 0U;
+    while (entry < end && digits < PP_DXMT_LOG_DIGITS && isdigit((unsigned char)*entry) != 0) {
+        value = (value * 10U) + (unsigned)(*entry - '0');
+        digits++;
+        entry++;
+    }
+    *cap = UINT_MAX;
+    if (digits > 0U && (entry == end || is_white(*entry))) {
+        *cap = value;
+    }
+    return true;
+}
+
+// Whether the line, without its line end, is DXMT's line for the cap: the message after a level
+// (nothing or a space before it) with the whole value of DXMT_CONFIG after it, whose entries are
+// apart by semicolons, and whose last entry for the cap is the one that DXMT uses and must be the
+// expected cap.
+static bool is_the_line(const char *text, size_t length, unsigned cap) {
     while (length > 0U && (text[length - 1U] == '\n' || text[length - 1U] == '\r')) {
         length--;
     }
-    if (length < wanted || memcmp(text + length - wanted, expected, wanted) != 0) {
-        return false;
+    const size_t message_length = strlen(PP_DXMT_LOG_MESSAGE);
+    const char *end = text + length;
+    for (const char *at = text; (size_t)(end - at) >= message_length; at++) {
+        if (memcmp(at, PP_DXMT_LOG_MESSAGE, message_length) != 0 ||
+            (at != text && at[-1] != ' ')) {
+            continue;
+        }
+        bool seen = false;
+        unsigned last = 0U;
+        const char *entry = at + message_length;
+        for (;;) {
+            const char *semicolon = memchr(entry, ';', (size_t)(end - entry));
+            const char *stop = semicolon == NULL ? end : semicolon;
+            unsigned entry_cap = 0U;
+            if (read_cap_entry(entry, (size_t)(stop - entry), &entry_cap)) {
+                seen = true;
+                last = entry_cap;
+            }
+            if (semicolon == NULL) {
+                break;
+            }
+            entry = semicolon + 1;
+        }
+        return seen && last == cap;
     }
-    return length == wanted || text[length - wanted - 1U] == ' ';
+    return false;
 }
 
-// Reads the file's lines and says whether one of them is the expected line. A line longer than
-// the buffer is judged by its first part and its last, as one that ends in the expected line
-// cannot be long.
-static bool holds_line(FILE *file, const char *expected) {
+// Reads the file's lines and says whether one of them is the expected line. A line is judged
+// when it is whole in the buffer: it ends there with a line end or with the file. A longer line
+// is never the line, since DXMT's is short.
+static bool holds_line(FILE *file, unsigned cap) {
     char buffer[512];
     bool at_start = true;
     while (fgets(buffer, sizeof buffer, file) != NULL) {
         const size_t length = strlen(buffer);
         const bool complete = length > 0U && buffer[length - 1U] == '\n';
-        if (at_start && is_the_line(buffer, length, expected)) {
+        bool whole = complete;
+        if (!whole) {
+            const int next = fgetc(file);
+            whole = next == EOF;
+            if (next != EOF) {
+                (void)ungetc(next, file);
+            }
+        }
+        if (at_start && whole && is_the_line(buffer, length, cap)) {
             return true;
         }
         at_start = complete;
@@ -175,7 +251,7 @@ bool pp_dxmt_log_check(const char *prefix, const char *program, unsigned cap, ch
         append_names(folder, message, message_size);
         return false;
     }
-    const bool found = holds_line(file, line);
+    const bool found = holds_line(file, cap);
     (void)fclose(file);
     if (!found) {
         (void)snprintf(message, message_size,

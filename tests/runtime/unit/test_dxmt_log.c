@@ -112,6 +112,29 @@ static void line_is_found(void) {
     write_log(prefix, "d3d11_triangle_d3d11.log",
               "Found config env: d3d11.preferredMaxFrameRate=45");
     PP_CHECK(pp_dxmt_log_check(prefix, "d3d11_triangle.exe", 45U, message, sizeof message));
+    // DXMT logs the whole value of DXMT_CONFIG: the cap may be one of several entries, in any
+    // place, with white space around the entry and a carriage return after it.
+    write_log(prefix, "d3d11_triangle_d3d11.log",
+              "info:  Found config env: d3d11.preferredMaxFrameRate=30;x=1\n"
+              "info:  Found config env: x=1;d3d11.preferredMaxFrameRate=31\n"
+              "info:  Found config env: x=1; d3d11.preferredMaxFrameRate = 32 ;y=2\r\n");
+    PP_CHECK(pp_dxmt_log_check(prefix, "d3d11_triangle.exe", 30U, message, sizeof message));
+    PP_CHECK(pp_dxmt_log_check(prefix, "d3d11_triangle.exe", 31U, message, sizeof message));
+    PP_CHECK(pp_dxmt_log_check(prefix, "d3d11_triangle.exe", 32U, message, sizeof message));
+    // With the cap twice in a value, the last entry is the one that DXMT uses.
+    write_log(prefix, "d3d11_triangle_d3d11.log",
+              "info:  Found config env: d3d11.preferredMaxFrameRate=60;"
+              "d3d11.preferredMaxFrameRate=30\n");
+    PP_CHECK(pp_dxmt_log_check(prefix, "d3d11_triangle.exe", 30U, message, sizeof message));
+    PP_CHECK(!pp_dxmt_log_check(prefix, "d3d11_triangle.exe", 60U, message, sizeof message));
+    write_log(prefix, "d3d11_triangle_d3d11.log",
+              "info:  Found config env: d3d11.preferredMaxFrameRate=30;"
+              "d3d11.preferredMaxFrameRate=60\n");
+    PP_CHECK(!pp_dxmt_log_check(prefix, "d3d11_triangle.exe", 30U, message, sizeof message));
+    // A value without the cap, or with a cap of another option's name, is no line of the cap.
+    write_log(prefix, "d3d11_triangle_d3d11.log",
+              "info:  Found config env: x=30;d3d11.preferredMaxFrameRateX=30\n");
+    PP_CHECK(!pp_dxmt_log_check(prefix, "d3d11_triangle.exe", 30U, message, sizeof message));
     remove_prefix(prefix);
 }
 
@@ -121,13 +144,13 @@ static void line_is_missing(void) {
     char message[512];
     make_prefix(prefix, sizeof prefix);
     PP_CHECK(pp_dxmt_log_prepare(prefix, error, sizeof error));
-    // Another cap, a longer number that ends the same way, text before the message without a
-    // space, and the message in the middle of a line are not the line.
+    // Another cap, a longer number that ends the same way, a number with text on it, text before
+    // the message without a space, and the message in the middle of a line are not the line.
     write_log(prefix, "d3d11_triangle_d3d11.log",
               "info:  Found config env: d3d11.preferredMaxFrameRate=60\n"
               "info:  Found config env: d3d11.preferredMaxFrameRate=130\n"
               "info:  xFound config env: d3d11.preferredMaxFrameRate=30\n"
-              "info:  Found config env: d3d11.preferredMaxFrameRate=30 and more\n");
+              "info:  Found config env: d3d11.preferredMaxFrameRate=30x\n");
     PP_CHECK(!pp_dxmt_log_check(prefix, "d3d11_triangle.exe", 30U, message, sizeof message));
     holds(message, "drive_c/paneport-tests/dxmt-log/d3d11_triangle_d3d11.log");
     holds(message, "C:\\paneport-tests\\dxmt-log\\d3d11_triangle_d3d11.log");
@@ -141,6 +164,15 @@ static void line_is_missing(void) {
     (void)memset(text, 'x', sizeof text);
     (void)snprintf(text + 700, sizeof text - 700,
                    " Found config env: d3d11.preferredMaxFrameRate=30\n");
+    write_log(prefix, "d3d11_triangle_d3d11.log", text);
+    PP_CHECK(!pp_dxmt_log_check(prefix, "d3d11_triangle.exe", 30U, message, sizeof message));
+    // A line of more than one buffer is not judged by its first part, which here ends exactly with
+    // the expected text in the middle of the line.
+    const char *wanted = " Found config env: d3d11.preferredMaxFrameRate=30";
+    (void)memset(text, 'x', sizeof text);
+    (void)memcpy(text + 511U - strlen(wanted), wanted, strlen(wanted));
+    text[600] = '\n';
+    text[601] = '\0';
     write_log(prefix, "d3d11_triangle_d3d11.log", text);
     PP_CHECK(!pp_dxmt_log_check(prefix, "d3d11_triangle.exe", 30U, message, sizeof message));
     remove_prefix(prefix);

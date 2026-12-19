@@ -1693,10 +1693,13 @@ static bool prepare_dxmt_log(run_t *run) {
     return true;
 }
 
-// A case with frame_rate_cap: once the program has ended, checks that DXMT's log holds the line
-// that it writes when it reads the cap from DXMT_CONFIG, which shows that the setting reached it.
-// The message names the file below the prefix and the line, and holds none of the log's content,
-// which can name the graphics device and paths, and which no log of the case receives.
+// A case with frame_rate_cap: once the program has ended and the session has stopped, checks that
+// DXMT's log holds the line that it writes when it reads DXMT_CONFIG, which shows that the setting
+// reached it. DXMT's logger does not flush its file, so the line is in the file only when the
+// program's d3d11 module has been unloaded and the file closed; the check therefore waits for the
+// session's end, and that the file is complete by then is shown only by the runtime job. The
+// message names the file below the prefix and the line and holds none of the log's content, which
+// can name the graphics device and paths, and which no log of the case receives.
 static void check_dxmt_log(run_t *run) {
     const unsigned cap = run->test->frame_rate_cap;
     if (cap == 0U) {
@@ -2005,6 +2008,7 @@ static void run_program(run_t *run) {
     status = launch_program(run, &config, &process);
     (void)expect(run, "pp_process_launch", status, PP_OK);
     free(arguments);
+    bool ended = false;
     // A process that got its handle reports its end, also after a launch that failed. Its start
     // may come before the program fails to load its DLLs, and its exit code then says why, which
     // the comparison of exit codes names; the order of the two events says nothing about the run.
@@ -2014,12 +2018,12 @@ static void run_program(run_t *run) {
         interrupt_audio(run);
         pp_event_t exited;
         if (wait_for_event(run, PP_EVENT_PROCESS_EXITED, "process-exited", &exited)) {
+            ended = true;
             run->result->has_exit_code = true;
             run->result->exit_code = (uint32_t)exited.code;
             check_tier(run);
             check_present_count(run, presents_before);
             report_frame_rate_cap(run, presents_before);
-            check_dxmt_log(run);
         }
         if (is_attached_at_the_end(test)) {
             (void)expect(run, "pp_display_detach", pp_display_detach(), PP_OK);
@@ -2029,6 +2033,9 @@ static void run_program(run_t *run) {
     status = pp_session_stop();
     (void)expect(run, "pp_session_stop", status, PP_OK);
     check_audio(run);
+    if (ended) {
+        check_dxmt_log(run);
+    }
     close_tier(run);
     if (layer != NULL) {
         if (process == 0U) {

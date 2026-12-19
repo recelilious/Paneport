@@ -153,7 +153,8 @@ budget_start=$SECONDS
 # and 90 s it sends USR1 to the script, whose handler prints the verdict with builtins only (it starts
 # no process) and exits, which runs clean_up with short bounds; after the budget and 360 s it ends the
 # script with KILL, 3 minutes before the 36 minutes of the step. The loop sleeps 5 s at a time, so that
-# clean_up can end it without leaving a long sleep behind.
+# clean_up can end it at its very end: the loop keeps running while clean_up runs, so that the KILL still
+# comes, and it leaves when the script is gone.
 watchdog_fired() {
     trap '' USR1
     hurried=1
@@ -164,9 +165,9 @@ main_pid=$$
 watchdog_at=$((budget_start + budget + 90))
 watchdog_kill=$((budget_start + budget + 360))
 (
-    while [ "$SECONDS" -lt "$watchdog_at" ]; do sleep 5; done
+    while [ "$SECONDS" -lt "$watchdog_at" ]; do kill -0 "$main_pid" 2> /dev/null || exit 0; sleep 5; done
     kill -USR1 "$main_pid" 2> /dev/null || exit 0
-    while [ "$SECONDS" -lt "$watchdog_kill" ]; do sleep 5; done
+    while [ "$SECONDS" -lt "$watchdog_kill" ]; do kill -0 "$main_pid" 2> /dev/null || exit 0; sleep 5; done
     pkill -KILL -P "$main_pid" 2> /dev/null || true
     kill -KILL "$main_pid" 2> /dev/null || true
 ) > /dev/null 2>&1 &
@@ -337,8 +338,9 @@ end_device_processes() {
 
 clean_up() {
     local bound=40
-    # The watchdog's loop ends here; it fires only in a run that has not ended.
-    [ -z "$watchdog_pid" ] || kill "$watchdog_pid" 2> /dev/null || true
+    # A late USR1 must not re-enter the handler, whose fail would exit and cut the clean-up short.
+    # The watchdog keeps running until the end of this function, so that its KILL still comes.
+    trap '' USR1
     # After the watchdog fired the step has a few minutes left: short bounds.
     [ -z "$hurried" ] || bound=15
     if [ -n "$launch_pid" ] && kill -0 "$launch_pid" 2> /dev/null; then
@@ -356,6 +358,7 @@ clean_up() {
         fi
     fi
     rm -rf "$work"
+    [ -z "$watchdog_pid" ] || kill "$watchdog_pid" 2> /dev/null || true
 }
 trap clean_up EXIT
 

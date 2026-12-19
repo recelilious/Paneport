@@ -15,10 +15,13 @@ namespace Paneport.DeviceTest;
 // delegate, and no managed view may sit behind it: Core Animation would otherwise call the managed
 // view on a thread that Mono does not know, and attaching it aborts on the guest's stack (L4 step 8,
 // C-0005 section 4). The check runs on the main thread, costs well under a second and fails with the
-// name of the check and its numbers.
+// name of the check and its numbers. Two lines are information only: whether a commit from another
+// thread lays out an unrelated view that needs layout, and whether it lays out the game view through
+// its own backing layer. The first is a risk that this layer cannot remove, since Core Animation
+// decides it; the second shows the path that the hosted layer closes.
 internal static class HostedLayerCheck
 {
-    private static readonly TimeSpan s_replayLimit = TimeSpan.FromSeconds(10);
+    private static readonly TimeSpan s_replayLimit = TimeSpan.FromSeconds(3);
 
     // The failure, or null. The line for the walk's output goes to print.
     public static string? Run(RootViewController root, Action<string> print)
@@ -60,6 +63,9 @@ internal static class HostedLayerCheck
             return $"scale: the hosted layer's contents scale {layerScale} differs from the view's scale {scale}";
         }
 
+        // Nothing in the window may need layout when the other thread commits, or the replay would lay
+        // out views (Avalonia's among them) off the main thread for reasons of its own.
+        SettleLayout(root, view);
         if (ReplayOffMain(hosted, view) is { } replay)
         {
             return $"off-main replay on the hosted layer: {replay}";
@@ -70,13 +76,14 @@ internal static class HostedLayerCheck
             return $"off-main layout: the game view was laid out {view.OffMainLayoutCount} times off the main thread by the replay on the hosted layer";
         }
 
-        if (RunUnrelatedViewCase(root, hosted, view) is { } unrelated)
+        if (RunUnrelatedViewCase(root, hosted, view, print) is { } unrelated)
         {
             return unrelated;
         }
 
         // Informational: the same sequence on the backing layer, whose delegate is the game view. It shows
         // in the CI log whether layout does follow a commit from another thread.
+        SettleLayout(root, view);
         var before = view.OffMainLayoutCount;
         var backing = ReplayOffMain(view.Layer, view);
         view.LayoutIfNeeded();
@@ -86,8 +93,12 @@ internal static class HostedLayerCheck
     }
 
     // A view that needs layout, then the driver's sequence on another thread while the main thread does
-    // not turn the run loop: that view's layout must not run on the other thread.
-    private static string? RunUnrelatedViewCase(RootViewController root, CAMetalLayer hosted, GameView view)
+    // not turn the run loop. The game view must not be laid out on the other thread. Whether the
+    // unrelated view is laid out there is Core Animation's choice, not the hosted layer's, so that count
+    // is printed as information: a count above 0 means that a commit on a guest thread can reach any
+    // managed view that needs layout at that moment, which only moving the driver's transactions to the
+    // main thread would prevent.
+    private static string? RunUnrelatedViewCase(RootViewController root, CAMetalLayer hosted, GameView view, Action<string> print)
     {
         if (root.View is not { } host)
         {
@@ -98,7 +109,7 @@ internal static class HostedLayerCheck
         host.AddSubview(probe);
         try
         {
-            probe.LayoutIfNeeded();
+            SettleLayout(root, view);
             probe.Reset();
             probe.SetNeedsLayout();
             var before = view.OffMainLayoutCount;
@@ -107,11 +118,13 @@ internal static class HostedLayerCheck
                 return $"unrelated view: the replay failed: {replay}";
             }
 
-            if (probe.OffMainLayouts != 0 || view.OffMainLayoutCount != before)
+            var offMain = probe.OffMainLayouts;
+            if (view.OffMainLayoutCount != before)
             {
-                return $"unrelated view: layout ran off the main thread (probe {probe.OffMainLayouts} times, game view {view.OffMainLayoutCount - before} times)";
+                return $"unrelated view: the game view was laid out {view.OffMainLayoutCount - before} times off the main thread (the probe {offMain} times)";
             }
 
+            print($"hosted layer: informational: a commit from another thread laid out an unrelated view that needed layout {offMain} times off the main thread");
             probe.LayoutIfNeeded();
             return null;
         }
@@ -119,6 +132,21 @@ internal static class HostedLayerCheck
         {
             probe.RemoveFromSuperview();
         }
+    }
+
+    // Lays out everything in the window that needs it, on the main thread.
+    private static void SettleLayout(RootViewController root, GameView view)
+    {
+        if (view.Window is { } window)
+        {
+            window.LayoutIfNeeded();
+        }
+        else
+        {
+            root.View?.LayoutIfNeeded();
+        }
+
+        view.LayoutIfNeeded();
     }
 
     // The driver's sequence of calls on a thread of its own: a transaction with actions off that adds a
@@ -163,11 +191,17 @@ internal static class HostedLayerCheck
                     CATransaction.Commit();
 
                     // No drawable is fine (a simulator without a Metal device gives none); the call is
-                    // what the driver makes.
-                    _ = metal.NextDrawable();
+                    // what the driver makes. The pool has three drawables, so the wrapper goes now and
+                    // not with the collector.
+                    (metal.NextDrawable() as IDisposable)?.Dispose();
                 }
 
+                // In a transaction of its own as well, so that the thread leaves no implicit transaction
+                // to be committed when it ends, after the main thread has stopped waiting.
+                CATransaction.Begin();
+                CATransaction.DisableActions = true;
                 extra.RemoveFromSuperLayer();
+                CATransaction.Commit();
             }
             catch (Exception exception)
             {

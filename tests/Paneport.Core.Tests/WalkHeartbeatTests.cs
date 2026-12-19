@@ -174,6 +174,136 @@ public sealed class WalkHeartbeatTests
         Assert.Matches(@"^menu: a step: failed after \d+ ms with InvalidOperationException$", lines[1]);
     }
 
+    [Fact]
+    public void TheLineHasNoStepAndNoQuestionWhenNoneIsMarked()
+    {
+        var line = WalkHeartbeat.Format(s_start, TimeSpan.Zero, s_reading, 0);
+
+        Assert.DoesNotContain("ui-step", line, StringComparison.Ordinal);
+        Assert.DoesNotContain("input-prepare", line, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void EachStepHasAFixedLowerCaseAsciiName()
+    {
+        var names = new List<string>();
+        foreach (var step in Enum.GetValues<WalkStep>().Where(step => step != WalkStep.None))
+        {
+            var name = WalkMarks.Name(step);
+            names.Add(name);
+            Assert.Matches("^[a-z]+(-[a-z]+)*$", name);
+        }
+
+        Assert.Equal(names.Count, names.Distinct(StringComparer.Ordinal).Count());
+        Assert.Equal(string.Empty, WalkMarks.Name(WalkStep.None));
+    }
+
+    [Fact]
+    public void TheStepAndTheAgeOfTheQuestionComeAfterTheWorkingSetAndBeforeTheWriteFailures()
+    {
+        var line = WalkHeartbeat.Format(s_start, TimeSpan.FromSeconds(9), s_reading, 2, WalkStep.CaptureEnable, TimeSpan.FromMilliseconds(3250));
+
+        Assert.Equal(
+            "2026-12-18T01:58:51.120Z ui-age=9.0s gc=12/3/1 managed=45MB ws=312MB ui-step=capture-enable input-prepare=3.2s write-failures=2",
+            line);
+    }
+
+    [Fact]
+    public void AMarkedStepShowsInTheLineAndIsGoneAfterTheCall()
+    {
+        var test = new Rig();
+
+        test.Marks.Run(WalkStep.ConsumeInput, () => test.Tick());
+        test.Tick();
+
+        Assert.EndsWith(" ui-step=consume-input", test.Lines[0], StringComparison.Ordinal);
+        Assert.DoesNotContain("ui-step", test.Lines[1], StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void AStepThatThrowsIsClearedToo()
+    {
+        var marks = new WalkMarks();
+
+        _ = Assert.Throws<InvalidOperationException>(() => marks.Run(WalkStep.RouterOn, () => throw new InvalidOperationException("no")));
+
+        Assert.Equal(WalkStep.None, marks.Step);
+    }
+
+    [Fact]
+    public void AStepThatReturnsAValueIsClearedAndGivesTheValueBack()
+    {
+        var marks = new WalkMarks();
+        var during = WalkStep.None;
+
+        var value = marks.Run(WalkStep.CaptureEnable, () =>
+        {
+            during = marks.Step;
+            return 7;
+        });
+
+        Assert.Equal(7, value);
+        Assert.Equal(WalkStep.CaptureEnable, during);
+        Assert.Equal(WalkStep.None, marks.Step);
+    }
+
+    [Fact]
+    public void TheQuestionShowsItsAgeFromTheMomentItWentOutUntilItIsDone()
+    {
+        var test = new Rig();
+        test.Marks.PrepareOut(s_start);
+
+        test.Now += TimeSpan.FromSeconds(4);
+        test.Tick();
+        test.Marks.PrepareDone();
+        test.Tick();
+
+        Assert.EndsWith(" input-prepare=4.0s", test.Lines[0], StringComparison.Ordinal);
+        Assert.DoesNotContain("input-prepare", test.Lines[1], StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void AStepAndAQuestionCanBeInTheSameLineAndTheAgeStaysFirst()
+    {
+        var test = new Rig();
+        test.Marks.PrepareOut(s_start);
+
+        test.Marks.Run(WalkStep.CaptureStop, () => test.Tick());
+
+        Assert.Matches(@"^\S+ ui-age=0\.0s gc=\S+ managed=\d+MB ws=\d+MB ui-step=capture-stop input-prepare=0\.0s$", test.Lines[0]);
+    }
+
+    [Fact]
+    public void AHeartbeatWithoutMarksWritesTheLineAsBefore()
+    {
+        var lines = new List<string>();
+        var heartbeat = new WalkHeartbeat(() => s_start, lines.Add, () => s_reading, _ => { });
+
+        heartbeat.Tick();
+
+        Assert.Equal("2026-12-18T01:58:51.120Z ui-age=0.0s gc=12/3/1 managed=45MB ws=312MB", lines[0]);
+    }
+
+    [Fact]
+    public async Task ReadingTheMarksDoesNotWaitForTheUiThread()
+    {
+        // The marks hold no lock: a UI thread that is blocked inside a marked call, here a call that
+        // does not return until the heartbeat has written its line, cannot hold the line up.
+        var test = new Rig();
+        using var written = new ManualResetEventSlim();
+        var worker = Task.Run(() => test.Marks.Run(WalkStep.ConsumeInput, () => written.Wait(TimeSpan.FromSeconds(30))));
+        while (test.Marks.Step != WalkStep.ConsumeInput)
+        {
+            Thread.Yield();
+        }
+
+        test.Tick();
+        written.Set();
+        await worker;
+
+        Assert.EndsWith(" ui-step=consume-input", test.Lines[0], StringComparison.Ordinal);
+    }
+
     private sealed class Rig
     {
         public Rig()
@@ -199,8 +329,11 @@ public sealed class WalkHeartbeatTests
                     }
 
                     Pings.Add(ping);
-                });
+                },
+                Marks);
         }
+
+        public WalkMarks Marks { get; } = new();
 
         public DateTimeOffset Now { get; set; }
 

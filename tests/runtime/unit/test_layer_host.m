@@ -3,17 +3,21 @@
 
 // S5.1.6: the harness's layer host without Wine. The test presents images that it knows into the
 // layer from a thread of its own, as a guest's thread does, and the readback must find their
-// colors at the fixed points.
+// colors at the fixed points. The harness's wait on the main thread runs the main dispatch queue
+// (main_loop.h).
 
 #import <Foundation/Foundation.h>
 #import <Metal/Metal.h>
 #import <QuartzCore/QuartzCore.h>
 
+#include <dispatch/dispatch.h>
 #include <pthread.h>
 #include <stdint.h>
 #include <stdlib.h>
+#include <time.h>
 
 #include "layer_host.h"
+#include "main_loop.h"
 #include "pp_check.h"
 
 // The colors of the center, and of the corners from the top left to the bottom right.
@@ -172,11 +176,58 @@ static void resized(void) {
     pp_layer_host_free(host);
 }
 
+static uint64_t now_nanoseconds(void) {
+    struct timespec now;
+    (void)clock_gettime(CLOCK_MONOTONIC, &now);
+    return ((uint64_t)now.tv_sec * 1000000000U) + (uint64_t)now.tv_nsec;
+}
+
+// A job on the main dispatch queue, as the display driver posts them, and what it saw.
+typedef struct main_job_t {
+    bool ran;
+    bool on_main;
+} main_job_t;
+
+static void post_to_main(main_job_t *job) {
+    dispatch_async(dispatch_get_main_queue(), ^{
+      job->on_main = pthread_main_np() != 0;
+      job->ran = true;
+    });
+}
+
+static void *wait_off_main(void *argument) {
+    uint64_t *elapsed = argument;
+    const uint64_t before = now_nanoseconds();
+    pp_main_loop_wait(20000000L);
+    *elapsed = now_nanoseconds() - before;
+    return NULL;
+}
+
+// The wait of the main thread runs the jobs of the main dispatch queue and lasts as long as it was
+// asked to; on another thread it only sleeps, and the jobs wait for the main thread.
+static void main_loop_runs_the_main_queue(void) {
+    PP_CHECK(pthread_main_np() != 0);
+    main_job_t job = {false, false};
+    post_to_main(&job);
+    uint64_t elapsed = 0U;
+    pthread_t thread;
+    PP_CHECK_EQUAL(pthread_create(&thread, NULL, wait_off_main, &elapsed), 0);
+    PP_CHECK_EQUAL(pthread_join(thread, NULL), 0);
+    PP_CHECK(elapsed >= 20000000U);
+    PP_CHECK(!job.ran);
+    const uint64_t before = now_nanoseconds();
+    pp_main_loop_wait(50000000L);
+    PP_CHECK(now_nanoseconds() - before >= 50000000U);
+    PP_CHECK(job.ran);
+    PP_CHECK(job.on_main);
+}
+
 int main(int argc, char **argv) {
     static const pp_test_case_t cases[] = {
         {"known_image", known_image},
         {"last_image", last_image},
         {"resized", resized},
+        {"main_loop_runs_the_main_queue", main_loop_runs_the_main_queue},
     };
     return pp_run_case(argc, argv, cases, PP_CASE_COUNT(cases));
 }

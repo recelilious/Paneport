@@ -48,6 +48,12 @@ internal sealed class WatchedPrefixFiles(
 
     public int Copies { get; private set; }
 
+    // True when a copy itself ended in a cancel, whatever the caller does afterwards.
+    public bool CopyWasCancelled { get; private set; }
+
+    // True when a copy that ended in a cancel left a file under its destination.
+    public bool CancelledCopyLeftFile { get; private set; }
+
     public int Moves { get; private set; }
 
     public bool DirectoryExists(string path) => _inner.DirectoryExists(path);
@@ -70,7 +76,16 @@ internal sealed class WatchedPrefixFiles(
         beforeCopyOf?.Invoke(sourcePath);
         Copies++;
         Record(destinationPath);
-        return _inner.CopyFile(sourcePath, destinationPath, cancellationToken);
+        try
+        {
+            return _inner.CopyFile(sourcePath, destinationPath, cancellationToken);
+        }
+        catch (OperationCanceledException)
+        {
+            CopyWasCancelled = true;
+            CancelledCopyLeftFile = File.Exists(destinationPath);
+            throw;
+        }
     }
 
     public void CloneFile(string sourcePath, string destinationPath)

@@ -409,6 +409,9 @@ public sealed class SaveExporterTests
             () => workspace.Exporter(files).ExportAsync(null, cancel.Token));
 
         Assert.Equal(1, files.Copies);
+        // The copy itself stopped on the token and left no part of the file; a whole-file copy would not.
+        Assert.True(files.CopyWasCancelled);
+        Assert.False(files.CancelledCopyLeftFile);
         Assert.Empty(workspace.SavesEntries());
         Assert.Empty(workspace.StagingEntries());
     }
@@ -445,6 +448,7 @@ public sealed class SaveExporterTests
         Assert.Equal(1700, new FileInfo(Path.Combine(saves, "grows.sav")).Length);
         Assert.Equal(500, new FileInfo(Path.Combine(saves, "shrinks.sav")).Length);
         Assert.Equal(new SaveExportProgress(2200, 2200), reports[^1]);
+        Assert.Equal(reports.Select(report => report.CopiedBytes).Order(), reports.Select(report => report.CopiedBytes));
     }
 
     [Fact]

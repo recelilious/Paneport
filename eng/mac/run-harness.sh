@@ -486,6 +486,7 @@ summary="$logs/summary.md"
     printf '| Case | Result |\n|---|---|\n'
 } > "$summary"
 failed=0
+skipped=0
 passed=0
 pool_rows="$logs/pool-rows.md"
 : > "$pool_rows"
@@ -499,6 +500,7 @@ for name in "${names[@]}"; do
     if [ "$name" = session_bundle_layout ] && [ "$in_process" = false ]; then
         printf 'SKIP %s: the layout of the app is for the modes that run a session\n' "$name"
         printf '| %s | SKIP: the layout of the app is for the modes that run a session |\n' "$name" >> "$summary"
+        skipped=$((skipped + 1))
         continue
     fi
     prefix="$runtime/prefixes/$name"
@@ -584,7 +586,7 @@ for name in "${names[@]}"; do
             # The delay from a submitted event to the program, which the case "input" measures.
             sed -n "s/^paneport_harness: input delay/    input delay/p" "$logs/$name/stderr.txt" 2> /dev/null || true
             ;;
-        "SKIP "*) ;;
+        "SKIP "*) skipped=$((skipped + 1)) ;;
         *)
             failed=$((failed + 1))
             if [ "$planted" = false ]; then
@@ -595,7 +597,7 @@ for name in "${names[@]}"; do
     esac
     printf '| %s | %s |\n' "$name" "$(printf '%s' "$line" | sed 's/|/\\|/g')" >> "$summary"
 done
-printf '\n%s passed, %s failed.\n' "$passed" "$failed" >> "$summary"
+printf '\n%s passed, %s failed, %s skipped.\n' "$passed" "$failed" "$skipped" >> "$summary"
 if [ -s "$pool_rows" ]; then
     {
         printf '\n### The JIT code pool\n\n'
@@ -623,5 +625,5 @@ if [ -n "${GITHUB_STEP_SUMMARY:-}" ]; then
     cat "$summary" >> "$GITHUB_STEP_SUMMARY"
 fi
 
-say "$passed passed, $failed failed; the logs are in $logs"
+say "$passed passed, $failed failed, $skipped skipped; the logs are in $logs"
 [ "$failed" -eq 0 ]

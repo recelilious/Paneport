@@ -7,7 +7,8 @@
 #
 #   eng/mac/cache-keys.sh
 #
-# The build tools: their pins in eng/toolchain.json and the bootstrap. A fork's build: the fork's
+# The build tools: their pins in eng/toolchain.json, the pins of the macOS image and of Xcode that
+# compile bison from source, and the bootstrap. A fork's build: the fork's
 # commit; the pins of the macOS image and of the tools that build the forks; the fork's build
 # script; the bootstrap; and select-xcode.sh. A pin that no fork build uses, such as gitleaks',
 # is in no key, so that moving it rebuilds nothing. A key names its fork's commit in full; the
@@ -69,7 +70,7 @@ pins() {
     done
 }
 digest() { shasum -a 256 | cut -c1-16; }
-tools=$({ pins cmake python llvm-mingw meson ninja bison; cat eng/mac/bootstrap.sh; } | digest)
+tools=$({ pins cmake python llvm-mingw meson ninja bison macos-runner-image xcode; cat eng/mac/bootstrap.sh; } | digest)
 forks=$({ pins macos-runner-image xcode llvm-mingw cmake ninja python bison flex
     cat eng/mac/bootstrap.sh eng/mac/select-xcode.sh; } | digest)
 wine=$({ echo "$forks"; cat eng/mac/build-wine.sh; } | digest)

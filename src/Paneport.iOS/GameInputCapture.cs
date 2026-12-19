@@ -53,6 +53,20 @@ internal sealed class GameInputCapture
 
     public bool HasMouse => _mice.Count > 0;
 
+    // Asks GameController for what Enable would ask for on the main thread, and throws the answers away.
+    // GameController probably gets the first answers from the system's controller service (not shown by a
+    // stack), so a caller that does not want to wait for that service on the UI thread calls this on another
+    // thread first and calls Enable when it returns. That is not shown to make Enable fast: Enable asks the
+    // same three again on the main thread, and Subscribe and the sync calls ask more. The calls here only
+    // read and touch no field of the capture, so any thread may make them. Each is guarded on its own, and
+    // a failure is logged by type. Any thread; Enable and everything else of the capture is main thread only.
+    public void Prepare()
+    {
+        Guard("Asking for the controllers", () => _ = GCController.Controllers);
+        Guard("Asking for the keyboard", () => _ = GCKeyboard.CoalescedKeyboard?.KeyboardInput);
+        Guard("Asking for the mice", () => _ = GCMouse.Mice);
+    }
+
     // Starts the capture, or adds an owner to it. A lease that is for a game also turns off the
     // system's gestures on the controllers' Menu and View buttons for as long as it lasts; the
     // developer page's does not. Disposing the lease more than once does nothing. Main thread.

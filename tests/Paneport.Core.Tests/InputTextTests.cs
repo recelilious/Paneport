@@ -123,6 +123,14 @@ public sealed class InputTextTests
     }
 
     [Fact]
+    public void TheStartTextsAreOneLineEach()
+    {
+        Assert.DoesNotContain('\n', InputText.Starting);
+        Assert.DoesNotContain('\n', InputText.Slow);
+        Assert.Contains("5 seconds", InputText.Slow, StringComparison.Ordinal);
+    }
+
+    [Fact]
     public void TheLogGivesEventsBackInOrderBeforeItIsFull()
     {
         var events = new InputEventLog();

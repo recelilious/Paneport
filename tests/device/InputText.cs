@@ -33,6 +33,12 @@ internal static class InputText
         (PadButtons.Y, "Y"),
     ];
 
+    public const string Starting = "Starting the capture.";
+
+    public const string Slow =
+        "The system's game controller service has not answered for 5 seconds. The page starts when it does; "
+        + "the rest of the app keeps working.";
+
     public static string Unavailable(string type) =>
         string.Create(CultureInfo.InvariantCulture, $"This build cannot take the input here ({type}).");
 

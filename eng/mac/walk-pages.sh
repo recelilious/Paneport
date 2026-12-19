@@ -29,6 +29,16 @@
 # Before the walk it launches the app with planted pages, each of which must fail in its own way
 # and be named, so that a walk that can no longer fail is found. Bash 3.2 (C-0010 section 1).
 #
+# The self-check runs before everything else of the run (and a second part, on fixed samples of the
+# pure helpers, before the first planted launch). It proves, in about 5 s, with no simulator, that
+# bounded ends a command that ignores TERM, that capped cuts a bound to what the budget has left, that
+# run_bounded ends a command that outlives its bound and passes a quick one through with its status,
+# that hard_capped gives the smaller of its bound and what the budget has left and never less than
+# 5 s, that the budget outcome is reached and reported (over_budget runs in a subshell whose fail only
+# prints and exits 42, so the real fail and clean_up do not run), and that never_started and
+# simctl_only answer fixed samples right. A check that breaks fails the walk with a line that names it.
+# find_lines has no check: it needs the simulator.
+#
 # Nothing in the script may block without a bound. Every call of simctl, and the calls of xcrun
 # (the SDK version), plutil and codesign, runs through bounded(), which ends it with TERM and then
 # KILL when its bound passes (60 s for the three that are not simctl, each codesign call too). A call
@@ -449,6 +459,84 @@ self_check() {
         fail "The budget did not cap a wait (cap $cap s, status $status, $((SECONDS - begun)) s)."
     fi
     say "a bound of 60 s was capped to $cap s by the budget and ended a sleep of 30 s in $((SECONDS - begun)) s."
+    self_check_bounds
+}
+
+# What the check of the helpers that wrap bounded proves, in a few seconds (about 5), with no
+# simulator and no process but sleep and bash: which check broke is named in the failure line. Each
+# part that changes the budget does it in a subshell, so that the real budget is never touched and
+# the real fail, whose exit would run clean_up, is replaced there by one that prints and exits 42.
+self_check_bounds() {
+    local first=$SECONDS
+    local begun=$SECONDS
+    local status=0
+    local out
+    local got
+    # run_bounded ends a command that outlives its bound (TERM, then KILL, reaped) and says so.
+    begun=$SECONDS
+    run_bounded "the run_bounded self-check" 1 /dev/null /dev/null sleep 30 > "$work/sc-timeout.txt" || status=$?
+    if [ "$status" -ne 124 ] || [ $((SECONDS - begun)) -ge 15 ] || [ -n "$unended" ] ||
+        ! grep -q 'the run_bounded self-check timed out after 1 s' "$work/sc-timeout.txt"; then
+        fail "Self-check run_bounded (timeout) broke: status $status, $((SECONDS - begun)) s, unended '$unended'; it must end a sleep of 30 s at its bound of 1 s with status 124 and the timed-out line."
+    fi
+    # run_bounded passes a quick command through with its status and its output, and says nothing.
+    status=0
+    run_bounded "the run_bounded quick self-check" 5 "$work/sc-quick.txt" - bash -c 'echo quick; exit 3' > "$work/sc-quiet.txt" || status=$?
+    if [ "$status" -ne 3 ] || [ "$(cat "$work/sc-quick.txt")" != quick ] || [ -s "$work/sc-quiet.txt" ]; then
+        fail "Self-check run_bounded (quick command) broke: status $status, output '$(cat "$work/sc-quick.txt")'; it must return the command's status 3 with its output and no timed-out line."
+    fi
+    # hard_capped: the smaller of its bound and what the whole budget has left, not below its floor of 5.
+    got=$( (budget=1000; budget_start=$SECONDS; hard_capped 100) )
+    [ "$got" = 100 ] || fail "Self-check hard_capped (room) broke: it gave $got for a bound of 100 s with about 1000 s left."
+    # A stalled runner may let a few seconds pass inside the subshell, so 25 to 30 is accepted.
+    got=$( (budget=30; budget_start=$SECONDS; hard_capped 100) )
+    case "$got" in
+        25 | 26 | 27 | 28 | 29 | 30) ;;
+        *) fail "Self-check hard_capped (cut) broke: it gave $got for a bound of 100 s with about 30 s left." ;;
+    esac
+    got=$( (budget=30; budget_start=$((SECONDS - 100)); hard_capped 100) )
+    [ "$got" = 5 ] || fail "Self-check hard_capped (floor) broke: it gave $got for a bound of 100 s with the budget spent; the floor is 5 s."
+    # The budget outcome: a wait that the budget cuts, and one that cannot start, reach over_budget,
+    # which reports what the script was doing and fails (the replaced fail exits with 42 and also
+    # prints unended, which bounded sets inside the subshell only). The budget leaves 5 s for the wait,
+    # so that a stall of a few seconds before it starts does not turn it into one that cannot start.
+    begun=$SECONDS
+    status=0
+    out=$(
+        fail() { printf 'FAILED: %s\nunended=[%s]\n' "$*" "$unended"; exit 42; }
+        ps() { :; }
+        launching=
+        unended=
+        budget=$((reserve + 5))
+        budget_start=$SECONDS
+        run_bounded "the budget self-check" 60 /dev/null /dev/null sleep 30
+    ) || status=$?
+    case "$out" in
+        *"FAILED: The run's budget of $((reserve + 5)) s ran out while the budget self-check."*) ;;
+        *) status=99 ;;
+    esac
+    case "$out" in
+        *"unended=[]"*) ;;
+        *) status=98 ;;
+    esac
+    if [ "$status" -ne 42 ] || [ $((SECONDS - begun)) -ge 15 ]; then
+        fail "Self-check budget outcome (a wait cut by the budget) broke: status $status after $((SECONDS - begun)) s, output '$out'; it must end the sleep and fail with the budget's line."
+    fi
+    status=0
+    out=$(
+        fail() { printf 'FAILED: %s\n' "$*"; exit 42; }
+        ps() { :; }
+        launching=
+        budget=$reserve
+        budget_start=$SECONDS
+        run_bounded "the unstarted self-check" 60 /dev/null /dev/null sleep 30
+    ) || status=$?
+    case "$out" in
+        *"FAILED: The run's budget of $reserve s ran out while waiting to start the unstarted self-check."*) ;;
+        *) status=99 ;;
+    esac
+    [ "$status" -eq 42 ] || fail "Self-check budget outcome (no budget to start) broke: status $status, output '$out'; it must fail with the budget's line before any wait starts."
+    say "run_bounded ended a sleep and passed a quick command, hard_capped cut and floored a bound, and the budget outcome was reported, in $((SECONDS - first)) s."
 }
 self_check
 
@@ -982,6 +1070,53 @@ simctl_only() {
     return 0
 }
 
+# The pure helpers on fixed samples, with no simulator and no process: a verdict that took the wrong
+# one of "never started" and "the app ran" would recover a simulator for an app that crashed, or
+# report a wedged simulator as a page that failed. Runs once, before the first planted launch, and
+# names the sample that broke.
+self_check_samples() {
+    local file="$work/sc-samples.txt"
+    local sample
+    local expected
+    local want
+    # A sample of the launch's output, whether simctl_only calls it simctl's alone (0) or not (1).
+    simctl_sample() {
+        printf '%b' "$2" > "$file"
+        if simctl_only "$file"; then want=0; else want=1; fi
+        [ "$want" = "$3" ] || fail "Self-check simctl_only broke on the sample '$1': it answered $want, not $3."
+    }
+    rm -f "$file"
+    [ "$(simctl_only "$file" && echo 0)" = 0 ] || fail "Self-check simctl_only broke on the sample 'a missing file': it must count as no output of the app."
+    simctl_sample "empty output" '' 0
+    simctl_sample "blank lines only" '\n  \n' 0
+    simctl_sample "a multi-line simctl error with unindented detail" \
+        'An error was encountered processing the command (domain=FBSOpenApplicationServiceErrorDomain, code=1):\nSimulator device failed to launch com.example.app.\nThe request was denied by service delegate (SBMainWorkspace).\n' 0
+    simctl_sample "an error after blank lines" '\n\nxcrun: error: unable to find utility "simctl"\ndetail\n' 0
+    simctl_sample "a header without a final newline" 'Unable to launch com.example.app' 0
+    simctl_sample "a CoreSimulator domain line" 'Domain=com.apple.CoreSimulator.SimError\nCode=405\n' 0
+    simctl_sample "app output first" 'page-walk: open Developer\nAn error was encountered\n' 1
+    simctl_sample "an app error that looks like one" 'Failed to load the store\n' 1
+    simctl_sample "app output after blank lines" '\nInvalid argument\n' 1
+    # The outcomes that never_started takes for a launch that did not start the app (0), and those of
+    # the planted pages and of a walk, which it must not (1).
+    for sample in \
+        "no final line after 300 s; the walk did not start|0" \
+        "no line, no heartbeat and no host process of the app after 90 s; the walk did not start|0" \
+        "the app ended before the walk started|0" \
+        "failed pages: Planted load-error: load error: x|1" \
+        "the app ended before the final line; the last page opened: Planted early-end|1" \
+        "no final line after 15 s with an open page; the last page opened: Planted hang|1" \
+        "the app could not write the walk's lines: x|1" \
+        "passed|1" \
+        "|1"; do
+        expected=${sample##*|}
+        sample=${sample%|*}
+        if never_started "$sample"; then want=0; else want=1; fi
+        [ "$want" = "$expected" ] || fail "Self-check never_started broke on the outcome '$sample': it answered $want, not $expected."
+    done
+    say "never_started and simctl_only answered their fixed samples right."
+}
+
 # The crash reports of the app that the simulator wrote since the last launch began, without a wait.
 crash_reports() {
     find "$HOME/Library/Logs/DiagnosticReports" -name "$executable-*.ips" \
@@ -1268,6 +1403,7 @@ planted() {
     esac
 }
 
+self_check_samples
 started=$SECONDS
 planted load-error 480 "failed pages: Planted load-error: load error: "
 planted creation-error 300 "failed pages: Developer > Planted creation-error: FAIL: System.InvalidOperationException"

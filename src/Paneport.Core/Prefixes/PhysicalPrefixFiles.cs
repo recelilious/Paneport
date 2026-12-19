@@ -1,11 +1,15 @@
 // SPDX-FileCopyrightText: 2026 recelilious and the Paneport contributors
 // SPDX-License-Identifier: MIT
 
+using System.Buffers;
+
 namespace Paneport.Core.Prefixes;
 
 /// <summary>The prefix files through System.IO, which behaves the same on iOS and on the workstation.</summary>
 public sealed class PhysicalPrefixFiles : IPrefixFiles
 {
+    private const int CopyChunkBytes = 1024 * 1024;
+
     /// <inheritdoc />
     public bool DirectoryExists(string path) => Directory.Exists(path);
 
@@ -41,14 +45,55 @@ public sealed class PhysicalPrefixFiles : IPrefixFiles
     public void CreateDirectory(string path) => Directory.CreateDirectory(path);
 
     /// <inheritdoc />
-    public void CopyFile(string sourcePath, string destinationPath)
+    public long CopyFile(string sourcePath, string destinationPath, CancellationToken cancellationToken)
     {
-        using var input = new FileStream(sourcePath, FileMode.Open, FileAccess.Read, FileShare.Read);
-        using var output = new FileStream(destinationPath, FileMode.Create, FileAccess.Write, FileShare.None);
-        input.CopyTo(output);
+        // One chunk is a megabyte: a cancel waits for at most one read and one write of that size, a
+        // fraction of a second on the slowest storage of a phone, and the calls are few enough that
+        // they cost next to nothing against the copy itself. A file smaller than that is one chunk.
+        var buffer = ArrayPool<byte>.Shared.Rent(CopyChunkBytes);
+        var copied = 0L;
+        var whole = false;
+        try
+        {
+            using (var input = new FileStream(sourcePath, FileMode.Open, FileAccess.Read, FileShare.Read))
+            using (var output = new FileStream(destinationPath, FileMode.Create, FileAccess.Write, FileShare.None))
+            {
+                int read;
+                while ((read = input.Read(buffer, 0, CopyChunkBytes)) > 0)
+                {
+                    cancellationToken.ThrowIfCancellationRequested();
+                    output.Write(buffer, 0, read);
+                    copied += read;
+                }
 
-        // The rename that follows a copy is the commit, so the content must be on storage first.
-        output.Flush(flushToDisk: true);
+                // The rename that follows a copy is the commit, so the content must be on storage first.
+                output.Flush(flushToDisk: true);
+                whole = true;
+            }
+        }
+        finally
+        {
+            ArrayPool<byte>.Shared.Return(buffer);
+            if (!whole)
+            {
+                // A part of a file must not stay under the destination's name, whatever stopped the copy.
+                TryDelete(destinationPath);
+            }
+        }
+
+        return copied;
+    }
+
+    private static void TryDelete(string path)
+    {
+        try
+        {
+            File.Delete(path);
+        }
+        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
+        {
+            // What stays is in a staging folder that the caller deletes, and the first failure is the one to report.
+        }
     }
 
     /// <inheritdoc />

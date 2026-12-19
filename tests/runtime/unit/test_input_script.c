@@ -496,7 +496,7 @@ static void log_waits_for_lines(void) {
     uint64_t first = 0U;
     const uint64_t before = pp_input_now_nanoseconds();
     PP_CHECK_EQUAL(pthread_create(&thread, NULL, feed, &feeder), 0);
-    PP_CHECK(pp_input_log_wait(&log, 1U, lines, 3U, 5000U, never, NULL, &first, message,
+    PP_CHECK(pp_input_log_wait(&log, 1U, lines, 3U, 5000U, never, NULL, NULL, &first, message,
                                sizeof message) == PP_INPUT_WAIT_OK);
     // The first line came after the 20 ms pause and before the wait ended.
     PP_CHECK(first >= before + 15000000U);
@@ -505,10 +505,10 @@ static void log_waits_for_lines(void) {
     PP_CHECK_EQUAL(pp_input_log_count(&log), 4U);
     // Lines that are already there end the wait at once, and extra lines are not looked at.
     pp_input_log_add(&log, "input: more");
-    PP_CHECK(pp_input_log_wait(&log, 1U, lines, 3U, 100U, NULL, NULL, NULL, message,
+    PP_CHECK(pp_input_log_wait(&log, 1U, lines, 3U, 100U, NULL, NULL, NULL, NULL, message,
                                sizeof message) == PP_INPUT_WAIT_OK);
     // A wait for no lines is done.
-    PP_CHECK(pp_input_log_wait(&log, 1U, lines, 0U, 100U, NULL, NULL, NULL, message,
+    PP_CHECK(pp_input_log_wait(&log, 1U, lines, 0U, 100U, NULL, NULL, NULL, NULL, message,
                                sizeof message) == PP_INPUT_WAIT_OK);
     // A line longer than the log holds is cut, so it differs from every line of the script.
     char long_line[400];
@@ -516,7 +516,7 @@ static void log_waits_for_lines(void) {
     long_line[sizeof long_line - 1U] = '\0';
     pp_input_log_add(&log, long_line);
     const char *const wanted[] = {long_line};
-    PP_CHECK(pp_input_log_wait(&log, 5U, wanted, 1U, 100U, NULL, NULL, NULL, message,
+    PP_CHECK(pp_input_log_wait(&log, 5U, wanted, 1U, 100U, NULL, NULL, NULL, NULL, message,
                                sizeof message) == PP_INPUT_WAIT_MISMATCH);
     pp_input_log_destroy(&log);
 }
@@ -530,7 +530,7 @@ static void log_names_a_wrong_line(void) {
     char message[256] = "";
     // The wrong second line ends the wait before the third arrives or the time passes.
     const uint64_t before = pp_input_now_nanoseconds();
-    PP_CHECK(pp_input_log_wait(&log, 0U, lines, 3U, 5000U, never, NULL, NULL, message,
+    PP_CHECK(pp_input_log_wait(&log, 0U, lines, 3U, 5000U, never, NULL, NULL, NULL, message,
                                sizeof message) == PP_INPUT_WAIT_MISMATCH);
     PP_CHECK(pp_input_now_nanoseconds() - before < 1000000000U);
     PP_CHECK(strstr(message, "line 2") != NULL);
@@ -546,17 +546,55 @@ static void log_times_out_and_cancels(void) {
     pp_input_log_add(&log, "input: a");
     char message[256] = "";
     const uint64_t before = pp_input_now_nanoseconds();
-    PP_CHECK(pp_input_log_wait(&log, 0U, lines, 2U, 120U, never, NULL, NULL, message,
+    PP_CHECK(pp_input_log_wait(&log, 0U, lines, 2U, 120U, never, NULL, NULL, NULL, message,
                                sizeof message) == PP_INPUT_WAIT_TIMEOUT);
     PP_CHECK(pp_input_now_nanoseconds() - before >= 100000000U);
     PP_CHECK(strstr(message, "input: b") != NULL);
     PP_CHECK(strstr(message, "1 of 2") != NULL);
-    PP_CHECK(pp_input_log_wait(&log, 0U, lines, 2U, 5000U, always, NULL, NULL, message,
+    PP_CHECK(pp_input_log_wait(&log, 0U, lines, 2U, 5000U, always, NULL, NULL, NULL, message,
                                sizeof message) == PP_INPUT_WAIT_CANCELLED);
     PP_CHECK(strstr(message, "input: b") != NULL);
     // A line that arrives is found even where the program has ended, as long as it is there.
-    PP_CHECK(pp_input_log_wait(&log, 0U, lines, 1U, 5000U, always, NULL, NULL, message,
+    PP_CHECK(pp_input_log_wait(&log, 0U, lines, 1U, 5000U, always, NULL, NULL, NULL, message,
                                sizeof message) == PP_INPUT_WAIT_OK);
+    pp_input_log_destroy(&log);
+}
+
+// What the idle callback of a wait was given.
+typedef struct idle_calls_t {
+    unsigned count;
+    long nanoseconds;
+} idle_calls_t;
+
+static void note_idle(void *context, long nanoseconds) {
+    idle_calls_t *calls = context;
+    calls->count++;
+    calls->nanoseconds = nanoseconds;
+    const struct timespec pause = {0, nanoseconds};
+    (void)nanosleep(&pause, NULL);
+}
+
+// A wait with an idle callback hands it the time between two looks at the log, 10 ms each, as the
+// harness's child runs its main loop there, and still finds the lines and keeps its timeout.
+static void log_wait_hands_time_to_idle(void) {
+    static pp_input_log_t log;
+    PP_CHECK(pp_input_log_init(&log));
+    const char *const lines[] = {"input: a", "input: b"};
+    feeder_t feeder = {&log, lines, 2U, 30U};
+    pthread_t thread;
+    char message[256] = "";
+    idle_calls_t calls = {0U, 0L};
+    PP_CHECK_EQUAL(pthread_create(&thread, NULL, feed, &feeder), 0);
+    PP_CHECK(pp_input_log_wait(&log, 0U, lines, 2U, 5000U, NULL, note_idle, &calls, NULL, message,
+                               sizeof message) == PP_INPUT_WAIT_OK);
+    (void)pthread_join(thread, NULL);
+    PP_CHECK(calls.count > 0U);
+    PP_CHECK_EQUAL(calls.nanoseconds, 10000000L);
+    const char *const more[] = {"input: c"};
+    const uint64_t before = pp_input_now_nanoseconds();
+    PP_CHECK(pp_input_log_wait(&log, 2U, more, 1U, 100U, never, note_idle, &calls, NULL, message,
+                               sizeof message) == PP_INPUT_WAIT_TIMEOUT);
+    PP_CHECK(pp_input_now_nanoseconds() - before >= 100000000U);
     pp_input_log_destroy(&log);
 }
 
@@ -620,6 +658,7 @@ int main(int argc, char **argv) {
         {"log_waits_for_lines", log_waits_for_lines},
         {"log_names_a_wrong_line", log_names_a_wrong_line},
         {"log_times_out_and_cancels", log_times_out_and_cancels},
+        {"log_wait_hands_time_to_idle", log_wait_hands_time_to_idle},
         {"log_keeps_what_it_can", log_keeps_what_it_can},
         {"latency_summary", latency_summary},
     };

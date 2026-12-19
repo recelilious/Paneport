@@ -577,6 +577,14 @@ for name in "${names[@]}"; do
             printf '| %s | %s |\n' "$name" "$address_numbers" >> "$address_rows"
         fi
     fi
+    # A display case's result holds where the harness's layer was changed, gave out its drawables
+    # and laid out its sentinel, which the case's line judges; the counts show what it judged.
+    if [ "$mode" != multi ] && [ -f "$logs/$name/run-result.txt" ]; then
+        thread_counts=$(sed -n 's/^threads //p' "$logs/$name/run-result.txt")
+        if [ -n "$thread_counts" ]; then
+            printf '    threads: %s\n' "$thread_counts"
+        fi
+    fi
     # A session case has no session to run in multi mode, so it neither passes nor fails there.
     case "$line" in
         "PASS "*)

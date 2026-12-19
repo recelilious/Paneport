@@ -34,7 +34,10 @@
 //                      session starts (pp_display_attach), as an object of the integers width and
 //                      height, in points from 1 to 4096, scale, from 1 to 4, and refresh_rate, in
 //                      Hz from 1 to 240. The case then also follows the program's lines that start
-//                      with "window: painted" (single_child.c)
+//                      with "window: painted" (single_child.c), and fails when the layer was
+//                      changed on a thread other than the main thread, gave out a drawable on the
+//                      main thread, or saw a commit on another thread lay out the sentinel beside
+//                      it (layer_host.h); the run's result holds the counts as threads
 //   "resize"           optional, with "display": the size that the harness reports once it saw the
 //                      first painted image, an object of the same members. Without it the harness
 //                      ends the program after its first image, with exit_code as its exit code, and
@@ -56,7 +59,9 @@
 //   "present_count"    optional, with "display": true makes the harness compare the presents
 //                      that the host counted while the program ran (pp_frames_read) with the
 //                      number of frames that the program says it drew, its line
-//                      "d3d11_triangle: frames = <number>". They must differ by at most 1
+//                      "d3d11_triangle: frames = <number>". The presents may be at most 1 more,
+//                      and at most 30 fewer, for the frames that got no drawable before the main
+//                      thread gave the layer the swapchain's properties (PP_CHILD_SKIPPED_FRAMES)
 //   "frame_rate_cap"   optional, with "display": the cap in frames per second, an integer from 1
 //                      to 240, that the case's environment passes to DXMT as the
 //                      d3d11.preferredMaxFrameRate of its DXMT_CONFIG. The reader holds the two

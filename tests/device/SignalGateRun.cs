@@ -228,7 +228,8 @@ internal sealed class SignalGateRun
     }
 
     // The managed fault of the gate, one for each exception of the loop: the dispatcher passes it to
-    // Mono, which turns it into a NullReferenceException (docs/design/signals.md section 5).
+    // the runtime: Mono's handler turns it into a NullReferenceException (docs/design/signals.md
+    // section 5), and on CoreCLR the runtime's own exception port does (coreclr-signals.md section 8).
     private void ReadThroughNullPointer()
     {
         Interlocked.Increment(ref _nullPointerReads);

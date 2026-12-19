@@ -189,7 +189,7 @@ internal static class CompositionRoot
 #else
             "Release",
 #endif
-        Runtime: "CoreCLR",
+        Runtime: RuntimeDescription.Current,
         CompilationMode: "Just-in-time",
         Interpreter: "Not used",
         HostImport: "None: fake host");

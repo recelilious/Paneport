@@ -141,6 +141,84 @@ public sealed class BindingTests(HostFixture host)
     }
 
     [Fact]
+    public void AnExceptionInTheLogHandlerIsCaughtAndReported()
+    {
+        const string Failing = "a line that the log handler throws on";
+        const string Next = "the line after the failing one";
+        using var failures = new BlockingCollection<Exception>();
+        using var lines = new BlockingCollection<string>();
+        NativeHost.SetCallbackFailureHandler(failures.Add);
+        host.Main.Run(() => NativeHost.SetLogHandler(line =>
+        {
+            if (line.Text == Failing)
+            {
+                throw new InvalidOperationException("thrown by the log handler");
+            }
+
+            lines.Add(line.Text);
+        }));
+        try
+        {
+            HostTestExports.Log(HostLogLevel.Warning, Failing);
+            Assert.True(failures.TryTake(out var failure, WaitMilliseconds, TestContext.Current.CancellationToken));
+            Assert.Equal("thrown by the log handler", Assert.IsType<InvalidOperationException>(failure).Message);
+
+            // The exception never reached the host, which still runs and delivers the next line. The
+            // host's own lines may come first, such as the one it logged when it started.
+            HostTestExports.Log(HostLogLevel.Warning, Next);
+            string text;
+            do
+            {
+                Assert.True(lines.TryTake(out text!, WaitMilliseconds, TestContext.Current.CancellationToken));
+            }
+            while (text != Next);
+        }
+        finally
+        {
+            host.Main.Run(() => NativeHost.SetLogHandler(null));
+            NativeHost.SetCallbackFailureHandler(null);
+        }
+    }
+
+    [Fact]
+    public void AnExceptionInTheFailureHandlerIsSwallowed()
+    {
+        using var failures = new BlockingCollection<Exception>();
+        using var events = new BlockingCollection<HostEvent>();
+        NativeHost.SetCallbackFailureHandler(exception =>
+        {
+            failures.Add(exception);
+            throw new InvalidOperationException("thrown by the failure handler");
+        });
+        host.Main.Run(() => NativeHost.SetEventHandler(hostEvent =>
+        {
+            if (hostEvent.Kind == 13)
+            {
+                throw new InvalidOperationException("thrown by the event handler");
+            }
+
+            events.Add(hostEvent);
+        }));
+        try
+        {
+            HostTestExports.PostEvent(13, 0);
+            Assert.True(failures.TryTake(out var failure, WaitMilliseconds, TestContext.Current.CancellationToken));
+            Assert.Equal("thrown by the event handler", Assert.IsType<InvalidOperationException>(failure).Message);
+
+            // The failure handler's own exception stopped in the binding, so the host still runs and
+            // delivers the next event.
+            HostTestExports.PostEvent(14, 1);
+            Assert.True(events.TryTake(out var next, WaitMilliseconds, TestContext.Current.CancellationToken));
+            Assert.Equal(14U, next.Kind);
+        }
+        finally
+        {
+            host.Main.Run(() => NativeHost.SetEventHandler(null));
+            NativeHost.SetCallbackFailureHandler(null);
+        }
+    }
+
+    [Fact]
     public void TextRoundTripsThroughHostMemory()
     {
         var text = "h" + (char)0xE9 + "llo from host memory";

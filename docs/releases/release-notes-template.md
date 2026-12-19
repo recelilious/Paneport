@@ -43,7 +43,7 @@ JIT, which every game needs, is verified only on the iOS builds that `compat/ios
 - Games that need anti-cheat are out of scope (C-0001 section 5).
 - SideStore and Sideloadly are not supported routes, and a free Apple account must re-sign the app every 7 days (C-0009 section 5).
 - JIT is verified only on the iOS builds that `compat/ios-builds.json` lists (C-0006 section 6).
-- Paneport runs on Mono from .NET for iOS 10, whose support ends on 2027-05-11 (C-0010 section 1).
+- Paneport runs on CoreCLR, the runtime of .NET 11 for iOS; the defects of that runtime that are known are listed in [docs/design/coreclr-migration.md](../design/coreclr-migration.md) section 10 (C-0010 section 1).
 
 ## Licenses
 

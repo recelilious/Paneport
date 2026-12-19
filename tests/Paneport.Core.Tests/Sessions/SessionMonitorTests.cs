@@ -57,7 +57,7 @@ public sealed class SessionMonitorTests : IDisposable
             new MemoryWatch(_host, _workspace.Log),
             _host,
             new FakeDeviceInfo(),
-            new BuildStamp(Commit, "0.1.0", "Release", "Mono", "AOT", "off", "framework"),
+            new BuildStamp(Commit, "0.1.0", "Release", "CoreCLR 11.0.1", "Composite ReadyToRun", "On, for code that is not precompiled", "framework"),
             [new EntitlementReading(EntitlementNames.GetTaskAllow, true, EntitlementSourceState.Read, true, EntitlementSourceState.Read)],
             _records,
             _dispatcher,

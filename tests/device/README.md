@@ -43,7 +43,7 @@ The `ios` job also walks its pages in the iOS simulator, with a build of its own
 
 ```bash
 dotnet build tests/device/Paneport.DeviceTest.csproj -c Release -p:PaneportSimulator=true
-eng/mac/walk-pages.sh tests/device/bin/Release/net10.0-ios/iossimulator-arm64/Paneport.DeviceTest.app
+eng/mac/walk-pages.sh tests/device/bin/Release/net11.0-ios/iossimulator-arm64/Paneport.DeviceTest.app
 ```
 
 The `ios` job builds the device build, signs it ad hoc, checks and scans it, and uploads it as `Paneport-test-<commit>`. [ios-app-head.md](../../docs/design/ios-app-head.md) section 10 describes the flavor and its pages, and L1's acceptance steps use them.

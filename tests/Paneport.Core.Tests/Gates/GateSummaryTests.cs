@@ -32,7 +32,7 @@ public sealed class GateSummaryTests
         Assert.Equal(
             """
             Gate: Transparent overlay
-            Build: Release, Mono, Full ahead-of-time, interpreter: Off
+            Build: Release, CoreCLR 11.0.1, Composite ReadyToRun, interpreter: On, for code that is not precompiled
             Version: 0.1.0 (7)
             Commit: 0123456789abcdef0123456789abcdef01234567
             Device: iPhone18,1, iOS 26.1 (23B85)
@@ -91,6 +91,6 @@ public sealed class GateSummaryTests
     {
         var build = _services.Build with { Interpreter = "On" };
 
-        Assert.Equal("Release, Mono, Full ahead-of-time, interpreter: On", GateSummary.BuildText(build));
+        Assert.Equal("Release, CoreCLR 11.0.1, Composite ReadyToRun, interpreter: On", GateSummary.BuildText(build));
     }
 }

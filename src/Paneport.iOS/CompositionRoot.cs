@@ -36,9 +36,9 @@ namespace Paneport.IOS;
 // storage folders and the log first, so that every later step can log; the previous run's crash
 // records; the recorder of unhandled managed exceptions with the entry points that need no
 // platform; Avalonia's platform, without its app delegate or scene delegate, and then the
-// dispatcher's entry point; the call that turns off Mono's crash chaining; then the native host,
-// whose interface version is checked before pp_init, which installs the signal dispatcher; and the
-// shell over the device's services.
+// dispatcher's entry point; then the native host, whose interface version is checked before
+// pp_init, which installs the signal dispatcher; and the shell over the device's services. The app
+// runs on CoreCLR, so no call into the runtime comes before pp_init.
 // The device test flavor adds its developer menu through AddDeveloperMenu, which only its own
 // sources implement (tests/device).
 internal static partial class CompositionRoot
@@ -107,13 +107,10 @@ internal static partial class CompositionRoot
         // alone, so the dispatcher never catches them.
         DispatcherExceptionFilter.Install(Dispatcher.UIThread, recorder);
 
-        // C-0005 section 4 turns Mono's crash chaining off. Mono then chains a fault in native
-        // code, or on a thread it does not know, to the handler it found when it started, the
-        // host's last-resort handler, which writes the crash record. A SIGILL, and a fault in
-        // managed code that is no null reference, end in Mono's own crash path instead, for which
-        // the dispatcher writes the record first (signals.md section 5). The runtime runs;
-        // pp_init comes next.
-        var crashChaining = CrashChainingState.Run(MonoRuntime.TurnOffCrashChaining, log);
+        // The app runs on CoreCLR. C-0005 section 4 ("What each runtime needs at start") has no call
+        // into the runtime for it: the call that turns off Mono's crash chaining is not replaced, so
+        // the app makes none before pp_init, and the diagnostics say so.
+        var crashChaining = CrashChainingState.NotCalled;
 
         var nativeHost = new InteropNativeHost();
         var start = HostStartup.Start(nativeHost, crashFolder, new AvaloniaUiDispatcher(), log);

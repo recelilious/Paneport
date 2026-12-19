@@ -12,7 +12,7 @@ This document describes Paneport.Interop, the .NET side of the host interface of
 
 Paneport.Interop holds the source-generated bindings to the native host (C-0004 section 2). It is the only project that may use unsafe code and `LibraryImport` (C-0010 section 2), and it depends on nothing else in the solution. Paneport.iOS adapts it to Paneport.Core's `IRuntimeHost` (M1.3), the device test flavor runs its conformance test on the device (M1.3), and its tests run on macOS against the host test library (section 8).
 
-- **Build.** `net10.0`, `IsAotCompatible`, `AllowUnsafeBlocks`, and the assembly attribute `DisableRuntimeMarshalling`, which the project file adds. The `dotnet` job builds it in `eng/ci.slnf` with the AOT and trimming analyzers, and the trimmed test app roots it.
+- **Build.** `net11.0`, `IsAotCompatible`, `AllowUnsafeBlocks`, and the assembly attribute `DisableRuntimeMarshalling`, which the project file adds. The `dotnet` job builds it in `eng/ci.slnf` with the AOT and trimming analyzers, and the trimmed test app roots it.
 - **No package.** The bindings need only the base class library.
 
 ## 2. The library name per target
@@ -21,11 +21,11 @@ Every binding imports one name, `NativeHost.LibraryName`, which is `@rpath/panep
 
 | Target | Resolution |
 |---|---|
-| iOS, the main app and the device test flavor | The runtime opens the name as it stands. It resolves when the app's executable carries `@executable_path/Frameworks` among its run paths, as Apple's packaging of frameworks asks, and the framework sits in `Frameworks/`, embedded with a `NativeReference` of kind `Framework`; M1.3 confirms both in its build. If the name does not resolve under Mono on the device, the fallback of C-0009 section 4 is `__Internal`: M1.3 then links the host into the executable and registers a resolver that returns `NativeLibrary.GetMainProgramHandle()` for the name, or changes the constant in a reviewed change. L1 records which import its build uses. |
+| iOS, the main app and the device test flavor | The runtime opens the name as it stands. It resolves when the app's executable carries `@executable_path/Frameworks` among its run paths, as Apple's packaging of frameworks asks, and the framework sits in `Frameworks/`, embedded with a `NativeReference` of kind `Framework`; M1.3 confirms both in its build. If the name does not resolve on the device, the fallback of C-0009 section 4 is `__Internal`: M1.3 then links the host into the executable and registers a resolver that returns `NativeLibrary.GetMainProgramHandle()` for the name, or changes the constant in a reviewed change. L1 records which import its build uses. |
 | macOS, `tests/Paneport.Interop.Tests` | The tests register a resolver with `NativeLibrary.SetDllImportResolver` that loads the library that `PANEPORT_HOST_LIBRARY` names, `build/native/macos-test/libpaneport_host.dylib` (section 8). |
 | Windows and Linux | Nothing loads the host. The desktop head uses a fake host (M0.3), and the `dotnet` job only builds the bindings. |
 
-**Mono's own function.** One binding imports a function of the runtime rather than of the host: `MonoRuntime.TurnOffCrashChaining` calls `mono_set_crash_chaining(FALSE)` (C-0005 section 4). It imports `__Internal`, the main program, because on the device Mono is linked into the app's executable; M2.2 confirmed this name for the stage, and the `ios` job checks that both flavors' executables export the symbol ([signals.md](signals.md) section 5). Only the iOS head calls it; CoreCLR, under which the desktop head and the tests run, has no such function.
+**No call into the runtime.** The bindings import no function of the runtime, only the host's. Until M10.2 one did: `MonoRuntime.TurnOffCrashChaining` called Mono's `mono_set_crash_chaining(FALSE)` from `__Internal` (C-0005 section 4). The iOS app runs on CoreCLR since M10.2, which has no such function and, per C-0005 section 4 ("What each runtime needs at start"), needs nothing in its place, so the binding and its call are gone ([signals.md](signals.md) section 5).
 
 ## 3. Bindings
 
@@ -59,7 +59,6 @@ Every binding imports one name, `NativeHost.LibraryName`, which is `@rpath/panep
 | `HostInput.Submit(events)` | `pp_input_submit` of version 1.16, with the record `HostInputEvent` and the enums `HostInputKind` and `HostTouchPhase`. It returns how many events the full queue dropped, and a batch of 16 events or fewer allocates nothing ([input.md](input.md) section 3) | Any |
 | `HostTestExports` | The exports of `paneport/testing.h`, the signal dispatcher's installed check and the stress harness of version 1.2 among them, since version 1.14 `SetJitLayoutPlan(plan)` and `RunJitLayoutSuiteProbe(probe)` for the layout suite, since version 1.15 `ScanRegions()` for the scan of writable and executable mappings, which returns `HostRegionScan` with up to 16 ranges, and since version 1.16 `ConsumeInput(on)`, `ReadInput(events)` and `ReadGamepad(slot)` | Any |
 | `HostAbi` | `PP_ABI_VERSION_MAJOR` and `PP_ABI_VERSION_MINOR` as these bindings know them, and how to unpack and compare versions | Any |
-| `MonoRuntime.TurnOffCrashChaining()` | `mono_set_crash_chaining(FALSE)`, a function of Mono (section 2) | Main, at startup |
 | `ManagedFault.ReadThroughNull(offset)` | None: a read in managed code that always faults, for the signal gate ([signals.md](signals.md) section 9) | Any |
 
 - **Errors.** A call that fails throws `HostException` with the `HostStatus` that the host returned and the host's message, which the bindings read with `pp_last_error` on the same thread before any other call into the host can replace it. When `pp_process_launch` fails after the host gave the process a handle, `HostException.Process` holds it, and the process-exited event with that handle follows.
@@ -88,7 +87,7 @@ C-0005 section 5 asks that every struct's size and member offsets match between 
 ## 7. AOT, trimming and runtimes
 
 - The bindings use no reflection and no runtime marshalling, so the AOT and trimming analyzers report nothing, and the trimmed publish of `tests/Paneport.TrimTest` shows no warning.
-- `UnmanagedCallersOnly` callbacks and function pointers work under Mono's full AOT on iOS and under CoreCLR, so they move to CoreCLR with M10.1 and M10.2 without a change.
+- `UnmanagedCallersOnly` callbacks and function pointers work on CoreCLR, which the app runs on since M10.2, as they did under Mono's full AOT, so the move needed no change to them.
 
 ## 8. Tests
 
@@ -102,7 +101,7 @@ C-0005 section 5 asks that every struct's size and member offsets match between 
 
 - **M1.3** did this ([ios-app-head.md](ios-app-head.md) section 4): it adapts `NativeHost` to `IRuntimeHost`: `ImplementationName` names the native host, `AbiVersion` comes from `ReadAbiVersion`, and `GetMemoryBudget` maps to Paneport.Core's `MemoryBudget`. It checks the version before `Initialize`, passes `Library/Caches/Paneport/` as the crash record folder, sets the handlers on the main thread and dispatches events to the UI thread, and points the failure handler at its log. Its crash record reader follows the table in [native-host.md](native-host.md) section 8, and its developer pages call `LayoutConformance.Check` and `HostTestExports.WriteTestCrashRecord`.
 - **M3.1** did this: the bindings of version 1.3, the JIT group, with `NativeJitStatus` in `ManagedLayouts` and the status code `HostStatus.JitState` ([jit.md](jit.md)). L3 calls them from the JIT setup screen.
-- **M2.2** did this: the bindings of version 1.2, the signal dispatcher's installed check and the stress harness, with their two structs in `ManagedLayouts`, and `MonoRuntime` for the crash-chaining call of the iOS head ([signals.md](signals.md)).
+- **M2.2** did this: the bindings of version 1.2, the signal dispatcher's installed check and the stress harness, with their two structs in `ManagedLayouts`, and `MonoRuntime` for the crash-chaining call of the iOS head ([signals.md](signals.md)); M10.2 removed `MonoRuntime` with the call, because the app runs on CoreCLR.
 - **M4.3** did this: the bindings of version 1.4, the session and process groups, with `NativeSessionConfig`, `NativeProcessConfig` and `NativeProcessState` in `ManagedLayouts`, the internal `SessionCalls`, the status codes `HostStatus.JitNotReady`, `SessionExists` and `NoSession`, `HostLogSource` and the line's process in `HostLogLine`, and the test exports `pp_test_jit_set_ready` and `pp_test_log_with_source` ([single-process-wine.md](single-process-wine.md)). The safe API of the session, with constants for its event kinds, process states and architectures, came with S4.0.1.
 - **S4.4.7** did this: the bindings of version 1.5, the members `Flags` and `Dropped` of `NativeLogLine` (in `ManagedLayouts`), `HostLogMarks`, the line's `Marks` and `DroppedLines` in `HostLogLine`, and the test export `pp_test_log_with_flags`, so that a console reads a program's lines with their continuation marks and the reports of dropped lines ([runtime-ios.md](runtime-ios.md) section 8).
 - **M4.4** did this: the bindings of version 1.6, `HostTestExports.RunJitLayoutProbe` and `HostTestExports.LogAddressMap` for the two test exports that the version added; no struct changed.

@@ -11,9 +11,9 @@ namespace Paneport.Core.Diagnostics;
 /// <param name="Commit">The commit that was built, or a text that says none was recorded.</param>
 /// <param name="Version">The app's version, such as <c>0.1.0 (12)</c>.</param>
 /// <param name="Configuration">The build configuration, such as <c>Release</c>.</param>
-/// <param name="Runtime">The .NET runtime, such as <c>Mono</c>.</param>
-/// <param name="CompilationMode">How managed code was compiled, such as <c>full ahead-of-time</c>.</param>
-/// <param name="Interpreter">The interpreter setting, such as <c>off</c> (C-0009 section 3).</param>
+/// <param name="Runtime">The .NET runtime and its version, such as <c>CoreCLR 11.0.1</c>.</param>
+/// <param name="CompilationMode">How managed code was compiled, such as <c>Composite ReadyToRun</c>.</param>
+/// <param name="Interpreter">The interpreter setting, such as <c>On, for code that is not precompiled</c> (C-0009 section 3).</param>
 /// <param name="HostImport">How the app imports the native host (C-0009 section 4).</param>
 public sealed record BuildStamp(
     string Commit,

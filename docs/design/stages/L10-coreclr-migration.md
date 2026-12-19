@@ -19,9 +19,9 @@ Back to the [development plan](../development-plan.md).
 | S10.1.3 | Dispatcher changes | Small | Done | `feat/s10-1-3-dispatcher` | 2026-12-18 |
 | S10.1.4 | macOS CoreCLR interplay tests | Small | Done | `feat/s10-1-4-interplay-tests` | 2026-12-18 |
 | S10.1.5 | Device signal test update | Small | Done | `feat/s10-1-5-device-signal-test` | 2026-12-18 |
-| M10.2 | Build and runtime migration | Medium | Planned | | |
-| S10.2.1 | Project and toolchain move | Small | Planned | | |
-| S10.2.2 | Avalonia upgrade | Small | Planned | | |
+| M10.2 | Build and runtime migration | Medium | In progress | `build/m10-2-coreclr-migration` | 2026-12-18 |
+| S10.2.1 | Project and toolchain move | Small | In progress | `build/m10-2-toolchain` (#153) | 2026-12-18 |
+| S10.2.2 | Avalonia upgrade | Small | In progress | `build/m10-2-toolchain` (#153) | 2026-12-18 |
 | S10.2.3 | SteamKit2 check | Small | Planned | | |
 | S10.2.4 | Interop changes | Small | Planned | | |
 | S10.2.5 | CI move | Small | Planned | | |
@@ -477,4 +477,4 @@ Out:
 
 **Session log.**
 
-_No sessions yet._
+- 2026-12-18, coordinator (Claude Opus 5.5): cut `build/m10-2-coreclr-migration` from `main` and started M10.2 with sub-PR A (#153, S10.2.1 and S10.2.2: SDK 11.0.101, Xcode 27.2, workload set 11.0.101.1, `net11.0` and `net11.0-ios`, the Mono and interpreter settings removed, Avalonia 12.2.2, the lock files). Its first push is the Avalonia proof of the M10.2 goal, in the `ios` job. Then S10.2.3, S10.2.4 and S10.2.6 in parallel, the 60-minute interplay run of verification item 3 once on a branch that is not merged, S10.2.5, and the device check. Each sub-PR targets this branch and gets one review; recelilious merges this branch into `main`.

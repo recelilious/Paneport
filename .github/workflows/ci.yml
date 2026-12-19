@@ -94,6 +94,140 @@ jobs:
         if: ${{ !cancelled() }}
         run: dotnet publish tests/Paneport.TrimTest/Paneport.TrimTest.csproj -c Release --no-build
 
+      # eng/trimming/Substitutions.props fails an iOS build that the trimmer did not link, and a
+      # build whose linked Process.dll still has the throwing getter. Its target runs here
+      # directly, as an iOS head, on the publish above, with each failure planted: the trimmer
+      # off, no linked assembly, and a Process.dll that the trimmer did not touch (the runtime
+      # pack's own). Each must fail with its own message and no other, and the unchanged
+      # publish must pass, so a branch that stops firing fails this step.
+      - name: Check that the iOS trimming guard fires (planted failures)
+        if: ${{ !cancelled() }}
+        shell: bash
+        run: |
+          project=tests/Paneport.TrimTest/Paneport.TrimTest.csproj
+          rid=$(dotnet msbuild "$project" -getProperty:NETCoreSdkPortableRuntimeIdentifier | tr -d '[:space:]')
+          check() {
+            dotnet msbuild "$project" -nologo -verbosity:minimal -property:Configuration=Release \
+              -target:PaneportCheckSubstitutions -property:TargetPlatformIdentifier=ios "$@"
+          }
+          # Plants one failure, and requires the first message and neither of the other two.
+          expect_only() {
+            local label=$1 want=$2 output other
+            shift 2
+            output=$(check "$@" 2>&1) && {
+              echo "$output"
+              echo "::error title=Trimming guard::$label: the build passed, but it must fail."
+              exit 1
+            }
+            if ! grep -qF "$want" <<< "$output"; then
+              echo "$output"
+              echo "::error title=Trimming guard::$label: the build did not fail with: $want"
+              exit 1
+            fi
+            for other in "The trimmer did not run for this iOS build" "The trimmer left no System.Diagnostics.Process.dll" "The trimmer did not stub Process.StartTime"; do
+              if [ "$other" != "$want" ] && grep -qF "$other" <<< "$output"; then
+                echo "$output"
+                echo "::error title=Trimming guard::$label: the build also failed with: $other"
+                exit 1
+              fi
+            done
+            echo "$label: failed with its own message, as expected."
+          }
+
+          expect_only "The trimmer off" "The trimmer did not run for this iOS build" -property:PublishTrimmed=false
+
+          expect_only "No linked assembly" "The trimmer left no System.Diagnostics.Process.dll" \
+            -property:IntermediateLinkDir="$RUNNER_TEMP/no-linked-assembly/"
+
+          pack=$(find "$HOME/.nuget/packages/microsoft.netcore.app.runtime.$rid" -path '*/lib/net11.0/System.Diagnostics.Process.dll' | head -n 1)
+          if [ -z "$pack" ]; then
+            echo "::error title=Trimming guard::The runtime pack of $rid holds no System.Diagnostics.Process.dll to plant."
+            exit 1
+          fi
+          expect_only "The old stub" "The trimmer did not stub Process.StartTime" \
+            -property:IntermediateLinkDir="$(dirname "$pack")/"
+
+          if ! check; then
+            echo "::error title=Trimming guard::The check failed on the trimmed publish, which must pass."
+            exit 1
+          fi
+          echo "The three planted failures failed with their own messages and the publish passed, as expected."
+
+      # src/Paneport.iOS/AppHead.props keeps Avalonia.iOS whole through eng/trimming/KeepAvaloniaIOSWhole.props.
+      # Its first target hooks into an internal target of the trimmer's package; a name that has gone
+      # leaves it unrun and the build passing, with the keyboard lost on the device. Its second target
+      # fails the build then. Both run here as the SDK runs them, through the target
+      # ComputeFilesToPublish of the trimmed test app, so that the second target's own hooks
+      # (BeforeTargets) and condition are used, not a call by name; the SDK chain is the same as the
+      # iOS build's. SteamKit2.dll stands in for Avalonia.iOS.dll, and each failure is planted: the
+      # first target hooked into a target that does not exist, which is what a rename looks like to
+      # it, and an assembly that is not among the files to publish. Each must fail with its own
+      # message and not the other's. The unchanged run must pass and print the guard's line, which
+      # tells a guard that ran from one that never did (the build log of the ios job holds the same
+      # line), and a run without the trimmer must pass without it.
+      - name: Check that the Avalonia.iOS guard fires (planted failures)
+        if: ${{ !cancelled() }}
+        shell: bash
+        run: |
+          project=tests/Paneport.TrimTest/Paneport.TrimTest.csproj
+          check() {
+            dotnet msbuild "$project" -nologo -verbosity:minimal -property:Configuration=Release \
+              -property:CustomAfterMicrosoftCommonTargets="$GITHUB_WORKSPACE/eng/trimming/KeepAvaloniaIOSWhole.props" \
+              -property:_IsPublishing=true -property:PaneportKeepWholeAssembly=SteamKit2.dll \
+              -target:ResolveReferences,ComputeFilesToPublish "$@"
+          }
+          pass_line="PaneportCheckKeepAvaloniaIOSWhole: SteamKit2.dll is kept whole"
+          not_run="The trimmer runs, but the target PaneportKeepAvaloniaIOSWhole did not"
+          not_found="The target PaneportKeepAvaloniaIOSWhole ran, but"
+          # Plants one failure, and requires its message and not the other one.
+          expect_only() {
+            local label=$1 want=$2 other=$3 output
+            shift 3
+            output=$(check "$@" 2>&1) && {
+              echo "$output"
+              echo "::error title=Avalonia.iOS guard::$label: the build passed, but it must fail."
+              exit 1
+            }
+            if ! grep -qF "$want" <<< "$output"; then
+              echo "$output"
+              echo "::error title=Avalonia.iOS guard::$label: the build did not fail with: $want"
+              exit 1
+            fi
+            if grep -qF "$other" <<< "$output"; then
+              echo "$output"
+              echo "::error title=Avalonia.iOS guard::$label: the build also failed with: $other"
+              exit 1
+            fi
+            echo "$label: failed with its own message, as expected."
+          }
+
+          expect_only "The first target renamed away" "$not_run" "$not_found" \
+            -property:PaneportKeepWholeBefore=PaneportNoSuchTarget
+          expect_only "No such assembly" "$not_found" "$not_run" \
+            -property:PaneportKeepWholeAssembly=Not.There.dll
+
+          if ! output=$(check 2>&1); then
+            echo "$output"
+            echo "::error title=Avalonia.iOS guard::The check failed with the first target in place, which must pass."
+            exit 1
+          fi
+          if ! grep -qF "$pass_line" <<< "$output"; then
+            echo "$output"
+            echo "::error title=Avalonia.iOS guard::The check passed without its line, so the guard did not run: $pass_line"
+            exit 1
+          fi
+          if ! output=$(check -property:PublishTrimmed=false -property:PaneportKeepWholeBefore=PaneportNoSuchTarget 2>&1); then
+            echo "$output"
+            echo "::error title=Avalonia.iOS guard::The check failed on a run without the trimmer, which must pass."
+            exit 1
+          fi
+          if grep -qF "$pass_line" <<< "$output"; then
+            echo "$output"
+            echo "::error title=Avalonia.iOS guard::The guard ran without the trimmer, whose condition says it must not."
+            exit 1
+          fi
+          echo "The two planted failures failed with their own messages, the unchanged run passed with the guard's line, and the run without the trimmer passed without it, as expected."
+
       - name: Save NuGet's packages to the cache, on main only
         if: ${{ !cancelled() && github.event_name == 'push' && github.ref == 'refs/heads/main' && steps.nuget-cache.outputs.cache-hit != 'true' }}
         uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
@@ -1288,7 +1422,8 @@ jobs:
           fi
           cat build/test-programs/SHA256SUMS
 
-      # Release with full ahead-of-time compilation and the interpreter off (C-0009 section 3),
+      # Release for CoreCLR: composite ReadyToRun, with the runtime's interpreter for code that is not
+      # precompiled (C-0009 section 3),
       # without signing. The build stamp gets the pull request's head commit, because the job
       # checks out the merge commit, and the run number as the build number; a push names its
       # own commit.
@@ -1705,4 +1840,4 @@ jobs:
       - name: Walk the pages in the iOS simulator (eng/mac/walk-pages.sh)
         if: ${{ !cancelled() && steps.simulator-app.outcome == 'success' }}
         timeout-minutes: 36
-        run: eng/mac/walk-pages.sh --budget 1620 tests/device/bin/Release/net10.0-ios/iossimulator-arm64/Paneport.DeviceTest.app
+        run: eng/mac/walk-pages.sh --budget 1620 tests/device/bin/Release/net11.0-ios/iossimulator-arm64/Paneport.DeviceTest.app

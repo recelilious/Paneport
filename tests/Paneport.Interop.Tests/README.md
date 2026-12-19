@@ -34,7 +34,7 @@ Run them on a Mac from the repository root, once the library is built:
 PANEPORT_HOST_LIBRARY="$PWD/build/native/macos-test/libpaneport_host.dylib" dotnet test tests/Paneport.Interop.Tests/Paneport.Interop.Tests.csproj
 ```
 
-The interplay suite for a longer time, with the summary, from the repository root (S10.1.4; `--runtime 11` needs .NET 11 installed beside the pinned SDK):
+The interplay suite for a longer time, with the summary, from the repository root (S10.1.4; `--runtime 11` names the major version that the run must use, which the pinned SDK of .NET 11 provides):
 
 ```bash
 eng/run-signal-interplay.sh --minutes 60 --runtime 11

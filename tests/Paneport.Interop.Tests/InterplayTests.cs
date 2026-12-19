@@ -95,9 +95,10 @@ public sealed class InterplayTests(HostFixture host)
             : int.Parse(text, NumberStyles.None, CultureInfo.InvariantCulture);
     }
 
-    // The 60-minute run needs .NET 11, which the app runs on after M10.2, beside the SDK of .NET 10
-    // (docs/design/coreclr-signals.md section 14): the script names the major version that it
-    // expects, which also shows whether DOTNET_ROLL_FORWARD reached the test application.
+    // The 60-minute run names the major version of .NET that it must run on
+    // (docs/design/coreclr-signals.md section 14). The test application targets net11.0, as the app
+    // does since M10.2, so the script's DOTNET_ROLL_FORWARD matters only for a run on a newer runtime;
+    // a run that got another major version fails here.
     private static void CheckExpectedRuntime()
     {
         var expected = Environment.GetEnvironmentVariable(RuntimeVariable);

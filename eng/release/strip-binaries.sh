@@ -13,8 +13,8 @@
 #
 # It runs Xcode's strip with -S -x on the main executable and on the binary of each framework and
 # library in Frameworks/: -S removes the debugging symbols, -x the local ones. The global symbols
-# stay, among them the executable's export of mono_set_crash_chaining, which eng/mac/check-app.sh
-# checks afterwards. A file that already has a signature loses it here, and eng/mac/sign-adhoc.sh
+# stay, among them the host framework's pp_ exports, whose pp_test_ ones eng/mac/check-app.sh counts afterwards.
+# A file that already has a signature loses it here, and eng/mac/sign-adhoc.sh
 # signs every file again. It counts each file's debugging entries before and after, as nm -a lists
 # them, and fails once every file is done if one keeps any. Strip's own marker does not count: into
 # a file that it leaves with indirect symbols but no local symbol, strip writes one N_OPT entry

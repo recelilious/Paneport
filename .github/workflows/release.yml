@@ -346,7 +346,8 @@ jobs:
             exit 1
           fi
 
-      # Release with full ahead-of-time compilation and the interpreter off (C-0009 section 3),
+      # Release for CoreCLR: composite ReadyToRun, with the runtime's interpreter for code that is not
+      # precompiled (C-0009 section 3),
       # stripped (AppHead.props) and without signing, with the version and the build number of the
       # tag. The build stamp gets the tagged commit, and the About section the tag, whose release
       # page holds the source archives.

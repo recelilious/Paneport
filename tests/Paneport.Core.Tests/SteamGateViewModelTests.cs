@@ -34,13 +34,13 @@ public sealed class SteamGateViewModelTests
         await page.LoadAsync(Token);
 
         Assert.Equal("Steam gate", page.Header);
-        Assert.Equal("Release, Mono, Full ahead-of-time, interpreter: Off", page.BuildText);
+        Assert.Equal("Release, CoreCLR 11.0.1, Composite ReadyToRun, interpreter: On, for code that is not precompiled", page.BuildText);
         Assert.Equal("Signed out", page.SessionText);
         Assert.Equal("not checked yet", page.TokenStoredText);
         Assert.Equal("none yet", page.TransportText);
         Assert.Equal(1, _services.Steam.ResumeCalls);
         Assert.Equal(string.Empty, page.SignInTimesText);
-        Assert.Contains("Build: Release, Mono, Full ahead-of-time, interpreter: Off", page.Summary, StringComparison.Ordinal);
+        Assert.Contains("Build: Release, CoreCLR 11.0.1, Composite ReadyToRun, interpreter: On, for code that is not precompiled", page.Summary, StringComparison.Ordinal);
     }
 
     [Fact]
@@ -370,7 +370,7 @@ public sealed class SteamGateViewModelTests
         var summary = page.CurrentSummary();
 
         Assert.StartsWith(
-            "Gate: SteamKit2 on the device\nBuild: Release, Mono, Full ahead-of-time, interpreter: Off\n"
+            "Gate: SteamKit2 on the device\nBuild: Release, CoreCLR 11.0.1, Composite ReadyToRun, interpreter: On, for code that is not precompiled\n"
                 + "Version: 0.1.0 (7)\nCommit: 0123456789abcdef0123456789abcdef01234567\nDevice: iPhone18,1, iOS 26.1 (23B85)\nSession: ",
             summary,
             StringComparison.Ordinal);
@@ -415,7 +415,7 @@ public sealed class SteamGateViewModelTests
 
         var lines = page.Summary.Split('\n');
         Assert.Equal("Gate: SteamKit2 on the device", lines[0]);
-        Assert.Equal("Build: Release, Mono, Full ahead-of-time, interpreter: Off", lines[1]);
+        Assert.Equal("Build: Release, CoreCLR 11.0.1, Composite ReadyToRun, interpreter: On, for code that is not precompiled", lines[1]);
         Assert.Equal("Device: iPhone18,1, iOS 26.1 (23B85)", lines[4]);
         Assert.Contains("; kept: kept by <redacted>; transport: ", page.Summary, StringComparison.Ordinal);
         Assert.DoesNotContain("kept by Release", page.Summary, StringComparison.Ordinal);

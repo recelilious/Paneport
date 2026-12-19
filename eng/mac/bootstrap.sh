@@ -66,7 +66,7 @@ fi
 
 command -v dotnet >/dev/null 2>&1 \
     || fail "dotnet is not on the PATH. Install the .NET SDK version that global.json pins \
-(https://dotnet.microsoft.com/download/dotnet/10.0), then run this script again."
+(https://dotnet.microsoft.com/download/dotnet/11.0), then run this script again."
 
 # Xcode first, so that a wrong Xcode stops the script before anything is installed.
 say "checking the .NET SDK and Xcode against their pins"

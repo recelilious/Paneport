@@ -147,7 +147,22 @@ internal sealed class GameDisplay
     {
         if (_shownOn is { } root)
         {
-            HostDisplay.Attach((nint)root.GameView.MetalLayer.Handle, Size(root));
+            var view = root.GameView;
+            var layer = view.MetalLayer;
+
+            // Guest threads change the layer (display-driver.md section 6). A delegate or a view's own
+            // layer would send their Core Animation work into managed code on a thread of the guest.
+            if (layer.Delegate is not null || layer.WeakDelegate is not null)
+            {
+                throw new InvalidOperationException("The game view's layer has a delegate, so the guest's threads would call managed code.");
+            }
+
+            if (layer.Handle == view.Layer.Handle)
+            {
+                throw new InvalidOperationException("The game view's layer is the view's own backing layer, so the guest's threads would call managed code.");
+            }
+
+            HostDisplay.Attach((nint)layer.Handle, Size(root));
         }
     }
 

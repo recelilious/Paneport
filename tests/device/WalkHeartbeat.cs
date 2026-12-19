@@ -19,6 +19,10 @@ internal readonly record struct WalkHeartbeatReading(int Gen0, int Gen1, int Gen
 // figures show growth. The ping is posted only when the one before it has run, so a blocked UI thread
 // does not queue hundreds of them.
 //
+// The line also says where the UI thread stands when a page marked it (WalkMarks): ui-step= names the call
+// that it is in, and input-prepare= tells that the Input page's question to GameController is out. The
+// marks are read without a lock, so they cost the heartbeat nothing that the UI thread could hold.
+//
 // Tick runs on the heartbeat's own thread and takes no lock, so that nothing the UI thread or the host
 // holds can stop it. Nothing it does may end the app: a failure of the post, of the reading or of the
 // sink is kept and shown in a later line (write-failures=), never thrown.
@@ -30,13 +34,16 @@ internal sealed class WalkHeartbeat
     private readonly Action<string> _sink;
     private readonly Func<WalkHeartbeatReading> _read;
     private readonly Action<Action> _post;
+    private readonly WalkMarks? _marks;
     private long _lastRanTicks;
     private int _pending;
     private int _writeFailures;
 
     public WalkHeartbeat(
-        Func<DateTimeOffset> clock, Action<string> sink, Func<WalkHeartbeatReading> read, Action<Action> post)
+        Func<DateTimeOffset> clock, Action<string> sink, Func<WalkHeartbeatReading> read, Action<Action> post,
+        WalkMarks? marks = null)
     {
+        _marks = marks;
         _clock = clock;
         _sink = sink;
         _read = read;
@@ -57,7 +64,8 @@ internal sealed class WalkHeartbeat
             now = _clock();
             PostPing();
             var age = TimeSpan.FromTicks(Math.Max(0, now.UtcTicks - Interlocked.Read(ref _lastRanTicks)));
-            line = Format(now, age, _read(), WriteFailures);
+            var (step, prepareAge) = ReadMarks(now);
+            line = Format(now, age, _read(), WriteFailures, step, prepareAge);
         }
         catch (Exception exception)
         {
@@ -100,6 +108,19 @@ internal sealed class WalkHeartbeat
         Volatile.Write(ref _pending, 0);
     }
 
+    // The marks of the page, read without a lock: a field read each, so a UI thread that is blocked in a marked
+    // call cannot hold the heartbeat up.
+    private (WalkStep Step, TimeSpan? PrepareAge) ReadMarks(DateTimeOffset now)
+    {
+        if (_marks is null)
+        {
+            return (WalkStep.None, null);
+        }
+
+        var started = _marks.PrepareStartTicks;
+        return (_marks.Step, started == 0 ? null : TimeSpan.FromTicks(Math.Max(0, now.UtcTicks - started)));
+    }
+
     private DateTimeOffset SafeNow()
     {
         try
@@ -113,14 +134,33 @@ internal sealed class WalkHeartbeat
     }
 
     // For example "2026-12-18T01:58:52.123Z ui-age=0.0s gc=12/3/1 managed=45MB ws=312MB". The working
-    // set may be 0 where iOS reports none.
-    public static string Format(DateTimeOffset time, TimeSpan uiAge, WalkHeartbeatReading reading, int writeFailures)
+    // set may be 0 where iOS reports none. Only when set, "ui-step=<name>" (the marked call that the UI
+    // thread is in, WalkMarks) and "input-prepare=<seconds>s" (the Input page's question to
+    // GameController has been out that long) follow the working set; write-failures stays last.
+    public static string Format(
+        DateTimeOffset time,
+        TimeSpan uiAge,
+        WalkHeartbeatReading reading,
+        int writeFailures,
+        WalkStep uiStep = WalkStep.None,
+        TimeSpan? inputPrepareAge = null)
     {
         var line = string.Create(
             CultureInfo.InvariantCulture,
             $"{time.UtcDateTime:yyyy-MM-dd'T'HH:mm:ss.fff}Z ui-age={uiAge.TotalSeconds:F1}s "
             + $"gc={reading.Gen0}/{reading.Gen1}/{reading.Gen2} "
             + $"managed={reading.ManagedBytes / BytesPerMegabyte}MB ws={reading.WorkingSetBytes / BytesPerMegabyte}MB");
+        var step = WalkMarks.Name(uiStep);
+        if (step.Length > 0)
+        {
+            line += " ui-step=" + step;
+        }
+
+        if (inputPrepareAge is { } prepare)
+        {
+            line += string.Create(CultureInfo.InvariantCulture, $" input-prepare={prepare.TotalSeconds:F1}s");
+        }
+
         return writeFailures > 0 ? line + $" write-failures={writeFailures}" : line;
     }
 }

@@ -4,6 +4,7 @@
 #include "case_file.h"
 
 #include "audio_capture.h"
+#include "dxmt_log.h"
 
 #include <ctype.h>
 #include <errno.h>
@@ -189,11 +190,11 @@ static bool read_arguments(reader_t *reader, pp_case_t *result) {
 }
 
 // The name of an environment variable that a case may set: capital letters, digits and
-// underscores, not starting with a digit. WINEPREFIX is the harness's own.
+// underscores, not starting with a digit. WINEPREFIX and DXMT_LOG_PATH are the harness's own.
 static bool is_variable_name(const char *name) {
     size_t length = strlen(name);
     if (length == 0U || length > PP_CASE_VARIABLE_MAX || isdigit((unsigned char)name[0]) != 0 ||
-        strcmp(name, "WINEPREFIX") == 0) {
+        strcmp(name, "WINEPREFIX") == 0 || strcmp(name, PP_DXMT_LOG_VARIABLE) == 0) {
         return false;
     }
     for (size_t index = 0; index < length; index++) {
@@ -237,7 +238,7 @@ static bool read_variable(reader_t *reader, pp_case_t *result) {
     bool read = false;
     if (!is_variable_name(name)) {
         fail_at(reader, "a variable's name is capital letters, digits and underscores, does not "
-                        "start with a digit, and is not WINEPREFIX");
+                        "start with a digit, and is not WINEPREFIX or DXMT_LOG_PATH");
     } else if (has_variable(result, name)) {
         fail_at(reader, "a variable appears twice");
     } else if (take(reader, ':', "expected : after a variable's name")) {

@@ -702,10 +702,9 @@ static void read_device_like(reader_t *reader, pp_case_t *result) {
     free(value);
 }
 
-// Reads a member that describes the program, when name is one: program, arguments, exit_code,
-// expected, program_folder, case_sensitive_volume, audio, input or device_like. Returns whether it
-// was one; a failure shows in reader->failed.
-static bool read_program_member(reader_t *reader, const char *name, pp_case_t *result,
+// Reads a member that says what runs, when name is one: program, arguments, exit_code or
+// expected. Returns whether it was one; a failure shows in reader->failed.
+static bool read_command_member(reader_t *reader, const char *name, pp_case_t *result,
                                 seen_t *seen) {
     long number = 0;
     if (strcmp(name, "program") == 0) {
@@ -725,7 +724,21 @@ static bool read_program_member(reader_t *reader, const char *name, pp_case_t *r
         if (first_time(reader, &seen->expected)) {
             result->expected = read_string(reader);
         }
-    } else if (strcmp(name, "program_folder") == 0) {
+    } else {
+        return false;
+    }
+    return true;
+}
+
+// Reads a member that describes the program, when name is one: program, arguments, exit_code,
+// expected, program_folder, case_sensitive_volume, audio, input or device_like. Returns whether it
+// was one; a failure shows in reader->failed.
+static bool read_program_member(reader_t *reader, const char *name, pp_case_t *result,
+                                seen_t *seen) {
+    if (read_command_member(reader, name, result, seen)) {
+        return true;
+    }
+    if (strcmp(name, "program_folder") == 0) {
         if (first_time(reader, &seen->program_folder)) {
             (void)read_boolean(reader, &result->program_folder);
         }

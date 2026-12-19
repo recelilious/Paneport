@@ -1576,6 +1576,8 @@ internal static class Strings
 // review. A PE file named like one of Microsoft's runtimes passes when it carries Wine's builtin
 // marker, the text "Wine builtin DLL" right after the 64-byte DOS header, which winebuild --builtin
 // writes into Wine's own modules of those names.
+// eng/bundle-layout.json holds the same names as globs in its "excluded" list, which
+// tools/CheckBundle.cs checks on the built app; keep the two lists the same.
 internal static class Exclusions
 {
     private static readonly string[] s_valve =
@@ -3786,6 +3788,8 @@ internal static class SelfTest
             ("redist/VC_redist.x64.exe", [1, 2, 3, 4]),
             ("wine/mono/wine-mono-9.4.0/lib/mono.dll", [1, 2, 3, 4]),
             ("gecko/wine_gecko/xul.dll", [1, 2, 3, 4]),
+            ("wine/x86_64-windows/vcomp140.dll", Pe(marker: false)),
+            ("wine/x86_64-windows/mfc140u.dll", Pe(marker: false)),
             ("share/setup.MSI", [1, 2, 3, 4]),
             ("Frameworks/libmetalirconverter.dylib", [1, 2, 3, 4]),
             ("Frameworks/MetalIRConverter.framework/MetalIRConverter", [1, 2, 3, 4]),

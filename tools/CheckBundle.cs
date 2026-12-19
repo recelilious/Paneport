@@ -1707,6 +1707,40 @@ internal static class SelfTest
             ("Resources/share/wine/gecko/a.cab", Rules.Excluded),
             ("Resources/share/wine/gecko/b.cab", Rules.Excluded));
 
+        // Names of the real eng/bundle-layout.json, which tools/ScanPackage.cs holds as well (its class
+        // Exclusions). They run against that file itself, so that dropping an entry fails the self-test.
+        var realPath = Cli.DefaultLayout;
+        if (File.Exists(realPath))
+        {
+            var real = Layout.Parse(File.ReadAllText(realPath), realPath);
+            var withReal = new Layout
+            {
+                Frameworks = strict.Frameworks,
+                PeFolders = strict.PeFolders,
+                RequiredFiles = strict.RequiredFiles,
+                TestPrograms = strict.TestPrograms,
+                Prefix = strict.Prefix,
+                Excluded = real.Excluded,
+            };
+            void addReal(string name, string file, byte[] bytes, string expected)
+            {
+                var app = Path.Combine(root, $"case{next++}", "Paneport.app");
+                Directory.CreateDirectory(app);
+                Write(app, Flavor.Main, false);
+                Put(app, file, bytes);
+                Expect(name, app, Flavor.Main, withReal, [(expected, Rules.Excluded)]);
+            }
+
+            addReal("a Visual C++ OpenMP runtime fails", "wine/aarch64-windows/vcomp140.dll", Pe(0xAA64), "wine/aarch64-windows/vcomp140.dll");
+            addReal("an MFC runtime fails", "wine/aarch64-windows/mfc140u.dll", Pe(0xAA64), "wine/aarch64-windows/mfc140u.dll");
+            addReal("a Steamworks dylib fails", "Frameworks/libsteam_api.dylib", [1, 2, 3, 4, 5, 6, 7, 8], "Frameworks/libsteam_api.dylib");
+        }
+        else
+        {
+            Console.WriteLine($"Skipped: {realPath} is not found from the current folder.");
+            s_skipped++;
+        }
+
         // The test programs.
         addCase("a test programs folder in the main app fails", Flavor.Main,
             app => PutTestPrograms(app, ("console.exe", Pe(0x8664))),

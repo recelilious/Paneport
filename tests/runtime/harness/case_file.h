@@ -8,7 +8,8 @@
 //   "environment"      optional: an object whose members are environment variables, each
 //                      with its value as a string, which every run of the program gets on top
 //                      of the harness's own environment. A name is capital letters, digits and
-//                      underscores, does not start with a digit, and is not WINEPREFIX
+//                      underscores, does not start with a digit, and is not WINEPREFIX or
+//                      DXMT_LOG_PATH, which the harness sets for a case with "frame_rate_cap"
 //   "runs"             optional: how many times the program runs, from 1 to 100, 1 when it is
 //                      left out. The case passes only when every run passes, and its runs stop
 //                      at the first that fails
@@ -68,7 +69,12 @@
 //                      the mean interval of the presents, after the first few, next to the cap's
 //                      interval (S6.6.3). It fails the case when that mean is more than twice the
 //                      cap's, and not when it is less, because the runner's layer does not honor
-//                      DXMT's least time between presents: the cap's effect is a device check
+//                      DXMT's least time between presents: the cap's effect is a device check.
+//                      The harness also sets DXMT_LOG_PATH to a folder of the prefix, which the
+//                      case may not set itself, and fails the case when DXMT's log there, after
+//                      the run, holds no line "Found config env:
+//                      d3d11.preferredMaxFrameRate=<cap>" (dxmt_log.h), which shows that the cap
+//                      reached DXMT
 //   "program_folder"   optional, for a program: true makes the harness start the program the way
 //                      the app starts a game, with its folder as program_folder of
 //                      pp_process_config_t, which maps it as D: and makes it the working

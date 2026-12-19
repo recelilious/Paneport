@@ -169,6 +169,7 @@ static void environment_and_runs_refused(void) {
     refused_with("{\"A-B\": \"0\"}", "1", "capital letters");
     refused_with("{\"\": \"0\"}", "1", "capital letters");
     refused_with("{\"WINEPREFIX\": \"/tmp\"}", "1", "WINEPREFIX");
+    refused_with("{\"DXMT_LOG_PATH\": \"C:\\\\logs\"}", "1", "DXMT_LOG_PATH");
     refused_with("{\"A\": \"0\", \"A\": \"1\"}", "1", "twice");
     refused_with("{\"A\": 0}", "1", "string");
     refused_with("[\"A=0\"]", "1", "object");

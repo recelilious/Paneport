@@ -36,8 +36,8 @@
 # KILL, a poll of 1 s), and that is counted below. A simulator that stopped answering (a launch that
 # never started the app and left no line, no heartbeat and no crash report, or an install that its
 # bound of 300 s ended) is shut down, booted again and given the app again, once per run, and the launch
-# is made once more, if the budget allows (at most 640 s for the recovery, and a launch of at most 220 s,
-# which must both fit in what the budget has left, see the worst case below); a launch that wrote a line, a
+# is made once more, if the budget allows (best effort: at most 640 s for the recovery, and a launch of at most 220 s,
+# which the runtime test below checks against what the budget has left); a launch that wrote a line, a
 # heartbeat or a crash report is never made again. When the recovery does not happen or does not help,
 # the verdict says "the simulator stopped answering" and why, which is not a page that failed or an app
 # that crashed. The whole run has a budget (1620 s), of which the last 330 s are a
@@ -80,43 +80,48 @@
 # look for the app's logs (no container), and the wait for a crash report is 0 (5 s only when the app
 # ended at once). A launch that started keeps the full lookups and explanations.
 #
-# THE WORST CASE, read from the code (seconds). The path runs from the start of the first planted launch,
-# after boot and install, to the test in launch() that decides on the recovery, for a simulator that
-# answers nothing. "over" is what a call whose bound ended it takes more (a poll of 1, a grace of 5 after
-# TERM, up to 5 after KILL, a poll of 1: 12; stop_process with a grace of 10: 7). "to" is the running total.
+# WHAT IS GUARANTEED AND WHAT IS BEST EFFORT. Guaranteed: the verdict before the step's limit (the
+# watchdog below), that a launch that started (a line, a heartbeat or a crash report) is never made
+# again, and that no real failure is hidden behind the recovery. Best effort: the recovery. Whether it
+# fits in the budget cannot be promised: the time before the first planted launch varies (boot about
+# 84 s, install 72 to 160 s, and the script's own checks, so about 160 to 250 s are spent when the first
+# launch starts), and a recovery early in the run may leave too little for the rest of the walk. That
+# is accepted: when the recovery is refused or fails, the run ends at once with the verdict that the
+# simulator stopped answering and why (no further launch is made on a simulator that is wedged).
 #
-#   line     call or wait                                     bound  over  worst    to
-#   810      find_lines at the launch's start and in the poll
-#   835        up to the check: the last call starts at 89 s
-#            and has the floor of 5 s                            94    12    106   106
-#            the poll's sleeps, the check's own statements        2     0      2   108
-#   776      pgrep, the early check                               5    12     17   125
-#   874      simctl terminate (hard_capped 20)                   20    12     32   157
-#   876      stop_process of the launch's simctl (grace 10)      10     7     17   174
-#   912      find_lines after the launch, lookup_cap 5            5    12     17   191
-#   1186     explain: the app's logs, skipped (no container)      0     0      0   191
-#   1060     explain: crash report wait, crash_wait 0             0     0      0   191
-#   1032     the test: budget_left against recovery_worst + relaunch_limit
+# TYPICAL FIGURES (seconds), from the code. From the start of the first planted launch to the test in
+# launch() that decides on the recovery, for a simulator that answers nothing, the path is: the lookups
+# of the launch until start_check (find_lines in launch_once, the last starting at 89 s with the floor
+# of 5 s, up to 106 with the overrun of a call that its bound ends), the check (app_absent, 5 s and
+# 12 of overrun), terminate (hard_capped 20, 32 with the overrun), the end of the launch's simctl
+# (stop_process, 17), and find_lines after the launch (lookup_cap 5, 17); explain skips the app's logs
+# (no container) and does not wait for a crash report (crash_wait 0): up to 191 s, usually about 110.
+# The recovery (recover_simulator) is 639 s at worst, counted as recovery_worst (640): shutdown 40 + 12,
+# the kill of the device's host processes 10 + 12 + 1, bootstatus 240 + 12, install 300 + 12. It is
+# usually far shorter (a boot of 84 s and an install of 72 to 160 s).
 #
-# Left at the test: 1290 (the budget less the reserve) - 160 (boot and install before the launch, in the
-# runs cited, measured and not bounded) - 191 = 939 s at worst. Then the recovery, 639 s with 640 counted
-# (shutdown 40 + 12, kill of the device's host processes after a shutdown that was ended 10 + 12 + 1,
-# bootstatus 240 + 12, install 300 + 12), and its launch, relaunch_limit 220 s and 17 s of overrun (the
-# poll's last find_lines starts at the limit and has the floor of 5 s): 939 - 640 - 220 - 17 = 62 s of
-# margin at worst, more than the 60 s that it must keep. To get it the relaunch has 220 s and not 300
-# (the first launch after a boot took up to 172 s) and start_check 90 s and not 120 (a warm launch needed
-# up to 55 s for its first line); the reserve of 330 s after the budget pays for what follows the
-# relaunch's outcome. Launches that reach their limit (late) are not on this path: they spend more
-# (the capture of a stuck app, 91 s), and the test then says that the budget does not allow a recovery.
+# THE RUNTIME TEST decides, with what the budget really has left. In launch(), after a launch that never
+# started the app, the recovery is made only if
+#
+#   budget_left >= recovery_worst + relaunch_limit + relaunch_overrun + recovery_margin
+#
+# (640 + 220 + 17 + 60 = 937 s), the variables that the code uses: the recovery at its worst, the
+# relaunch's limit (at most relaunch_limit), what the relaunch can take beyond its limit (the poll's
+# last find_lines, the floor of 5 s and the overrun of 12), and a margin. budget_left is the budget
+# less the reserve and what has passed. Otherwise the verdict says so and nothing is recovered. With
+# typical figures (1290 s less about 160 to 250 s before the launch and about 110 to 191 s on the
+# path) about 850 to 1020 s are left, so the recovery happens in the usual case and may be refused at
+# the worst of the path; the test, not a promise, decides. A launch that reaches its limit spends more
+# (the capture of a stuck app, 91 s) and is not recovered unless the test passes.
 #
 # The launch after the recovery is never ended early (nothing is left to recover it), and the early
 # check is reasoned, not measured, see start_check. The recovery runs for
 # a launch that never started the app (the early end, or the limit with no line, heartbeat or crash
 # report), for one whose simctl could not be ended, and for "the app ended before the walk started"
-# only when the launch's output holds nothing of simctl's own errors (simctl_only: the forms that simctl
-# itself prints, "An error was encountered", a domain of CoreSimulator, "Underlying error", "Unable to
-# lookup/launch/boot/install", "xcrun: error:" and "simctl: ", and indented lines after one), or nothing;
-# an app that ran and printed, even "Failed to load the store", keeps that verdict.
+# only when the launch's output is simctl's own (simctl_only: the first non-empty line is a header of
+# simctl: "An error was encountered", "xcrun: error:", "simctl: ", "Unable to lookup/launch/boot/install"
+# or a Domain= line of CoreSimulator, and then every line after it counts as simctl's detail), or
+# nothing; an app that ran and printed, even "Failed to load the store", keeps that verdict.
 #
 # A runner that is starved can take minutes to start one process (PR #167, 2026-12-19: calls with
 # bounds of 5, 12 and 8 s were reported 7, 8 and 6 minutes apart, and the step ended at its timeout
@@ -334,6 +339,8 @@ hard_capped() {
 # The launch whose diagnostics over_budget prints, set while one is in progress, and how long
 # show_crash_reports may wait for a report.
 launching=
+# Whether the evidence of the launch was printed already (explain prints it once per launch).
+explained=
 launch_pid=
 crash_wait=60
 
@@ -501,6 +508,11 @@ run_bounded "codesign the app" 60 /dev/null /dev/null codesign --force --sign - 
 # be a new one, so the look for it starts over. The launch after it has relaunch_limit seconds.
 recovery_worst=640
 relaunch_limit=220
+# What the relaunch can take beyond its limit (the poll's last find_lines starts at the limit, has the
+# floor of 5 s and 12 s of overrun) and the margin that the test keeps after it; the test in launch()
+# needs recovery_worst + the relaunch's limit + relaunch_overrun + recovery_margin.
+relaunch_overrun=17
+recovery_margin=60
 recover_reason=
 recover_simulator() {
     local status=0
@@ -762,8 +774,8 @@ capture_stuck() {
 # only when pgrep itself says there is none. The check is one bounded pgrep, and it does nothing but
 # wait on when pgrep times out, fails or finds a process. Until the check is made find_lines gets no
 # more than the time left to start_check (not less than 5 s, so 17 s with the overrun), so that a
-# wedged CoreSimulator cannot push the check past 106 s (start_check - 1 + 5 + 12); the rows of the
-# table in the header add up what follows.
+# wedged CoreSimulator cannot push the check past 106 s (start_check - 1 + 5 + 12); the header adds up what
+# follows.
 start_check=90
 
 # Whether no host process of the app exists: only pgrep's own status 1 with no output says so. A bound
@@ -804,6 +816,7 @@ launch_once() {
     local early_cap
     [ -z "${4:-}" ] || checked=1
     output="$work/output.txt"
+    explained=
     unended=
     lookup_cap=
     phase="the launch of $argument"
@@ -900,7 +913,7 @@ launch_once() {
     # call, here and in explain, has 5 s. Only a launch that started keeps the full ones.
     case "$outcome" in
         early) lookup_cap=5 ;;
-        late) [ -n "$container" ] || lookup_cap=5 ;;
+        late | ended) [ -n "$container" ] || lookup_cap=5 ;;
     esac
     [ -z "$unended" ] || lookup_cap=5
 
@@ -948,27 +961,23 @@ never_started() {
     return 1
 }
 
-# Whether the file holds no output of the app: it is missing or empty, or each of its lines is simctl's
-# own error (an error line, its detail, an indented continuation), so that an app that ran and printed
-# before it ended is told from a simctl that could not start it. Takes the file and returns 0 or 1.
-# Only simctl's own forms count, never a line that an app could print too ("Failed to load the store",
-# "Invalid argument"): the error's first line, its domain, the underlying error, a failure of one of the
-# four verbs, and the errors of xcrun and of simctl itself (no backslash in the bracket of the verbs).
-simctl_error='^(An error was encountered|Domain=.*CoreSimulator|Underlying error|Unable to (lookup|launch|boot|install)|xcrun: error:|simctl: )'
+# Whether the file holds no output of the app: it is missing or empty, or it is simctl's own error, so
+# that an app that ran and printed before it ended is told from a simctl that could not start it. Takes
+# the file and returns 0 or 1. The output is simctl's alone when its first non-empty line is one of
+# simctl's header forms (simctl_error), and then every line after it counts as simctl's detail, indented
+# or not ("Simulator device failed to launch <bundle>.", "The request was denied by service delegate").
+# Any other first line is the app's output, even one that looks like an error ("Failed to load the
+# store", "Invalid argument"), and the output is not simctl's alone.
+simctl_error='^(An error was encountered|xcrun: error:|simctl: |Unable to (lookup|launch|boot|install)|Domain=.*CoreSimulator)'
 simctl_only() {
     local line
-    local seen=
     [ -s "$1" ] || return 0
     while IFS= read -r line || [ -n "$line" ]; do
         if [[ $line =~ ^[[:space:]]*$ ]]; then
             continue
-        elif [[ $line =~ $simctl_error ]]; then
-            seen=1
-        elif [[ $line =~ ^[[:space:]] ]] && [ -n "$seen" ]; then
-            continue
-        else
-            return 1
         fi
+        [[ $line =~ $simctl_error ]]
+        return
     done < "$1"
     return 0
 }
@@ -996,6 +1005,7 @@ launch() {
     local reason
     local retry_limit=$2
     local left
+    local need
     local wedged
     launch_once "$@"
     never_started "$outcome" || return 0
@@ -1030,8 +1040,9 @@ launch() {
     fi
     [ "$retry_limit" -le "$relaunch_limit" ] || retry_limit=$relaunch_limit
     left=$(budget_left)
-    if [ "$left" -lt $((recovery_worst + retry_limit)) ]; then
-        outcome="$reason; the budget has $left s left and a recovery with a new launch needs up to $((recovery_worst + retry_limit)) s, so the simulator was not recovered"
+    need=$((recovery_worst + retry_limit + relaunch_overrun + recovery_margin))
+    if [ "$left" -lt "$need" ]; then
+        outcome="$reason; the budget has $left s left and a recovery with a new launch needs up to $need s, so the simulator was not recovered"
         return
     fi
     recovered=1
@@ -1168,6 +1179,13 @@ show_heartbeat() {
 # that failed.
 explain() {
     local file
+    # A launch is explained once: launch() explains one that never started the app, and the callers
+    # that fail on its outcome explain again.
+    if [ -n "$explained" ]; then
+        say "the evidence of this launch was printed above."
+        return 0
+    fi
+    explained=1
     if [ "${GITHUB_ACTIONS:-}" = true ]; then
         echo "::group::What the app and the simulator recorded"
     fi

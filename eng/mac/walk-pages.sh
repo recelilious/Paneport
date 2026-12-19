@@ -16,7 +16,11 @@
 #
 # Its status is 0 when every page opened, 75 when the simulator or the runner stopped answering (in
 # the last attempt), and 1 for everything else: a page that failed, a planted page that did not fail
-# as it must, a budget that ran out, a tool that failed.
+# as it must, a budget that ran out, a tool that failed, and a launch that the budget ended with no
+# line, no heartbeat and no host process of the app (a simulator that stopped answering, which the budget
+# of a whole attempt ended before any verdict of a call: a gap that is kept, because a status 75 must
+# never come from a guess; the three flakes seen on 2026-12-19 end by the verdicts that have 75), and
+# the app that ended at once after the simulator was recovered (a kill by code signing looks the same).
 #
 # It makes a simulated iPhone of its own from a runtime that the selected Xcode already has and
 # deletes it at the end. It never downloads a runtime. The app opens the pages itself, when its
@@ -159,12 +163,14 @@
 # have passed (1710 s): the handler prints the verdict with builtins only, as the simulator or the
 # runner stopped answering and in what the script was doing, and exits with status 75, which runs
 # clean_up with bounds of 15 s; and the watchdog ends the attempt with KILL at the budget and 360 s
-# (1980 s), which the supervisor counts as the same verdict. The watchdog waits with the builtin too.
+# (1980 s, up to 7 s more: the loop polls every 5 s and waits 2 s before the KILL, so the USR1 can be up
+# to 5 s late and the KILL 7 s, 1987 s), which the supervisor counts as the same verdict. The watchdog
+# waits with the builtin too.
 #
 # THE WORST END OF BOTH ATTEMPTS MUST STAY AT LEAST 8 MINUTES BELOW THE timeout-minutes OF THE STEP
 # THAT RUNS THIS SCRIPT (.github/workflows/ci.yml, now 76 minutes, with --budget 1620 given there):
-# 2 * (budget + 360) + 50 s, the watchdog's KILL of each attempt and the end of the simulator between
-# them, which is 4010 s, and 76 minutes are 4560 s, 550 s more. A step that the runner has to kill
+# 2 * (budget + 360 + 7) + 50 s, the watchdog's KILL of each attempt (with its 7 s of poll) and the end
+# of the simulator between them, which is 4024 s, and 76 minutes are 4560 s, 536 s more. A step that the runner has to kill
 # leaves the runner stuck in its post steps and the job's log is lost (PR #140, 2026-12-18, at 30
 # minutes), whereas a script that fails on its own leaves the log.
 
@@ -386,9 +392,17 @@ signal_children() {
 # a grace of <seconds>, then reaps it. Waits at most 5 s more after the KILL, so that a process that
 # the kernel will not end cannot block the script. Returns 1 when it is still there. It starts no
 # process that it waits for: the waits are pause, the checks the builtin kill -0, and the pkill of the
-# children runs in the background (signal_children). So it takes the grace, 5 s and a second of each
-# of its two loops at most (12 s with the grace of 5, 9 s with 2, 17 s with 10), by the shell's own
-# clock, whatever the machine needs to start a process.
+# children runs in the background (signal_children).
+#
+# The children are signalled first and the process after them, because a process that dies before
+# pkill has listed it leaves its children to the init process, where nothing signals them any more
+# (reproduced in WSL: a "bash -c 'sleep 77'" that was ended at once left its sleep in 5 of 5 runs). So
+# at each of the two stages the script waits for the pkill it started, with the builtin clock and
+# pause, for at most 2 s (at most half of the grace, rounded down, so the target keeps most of it; none
+# with a grace of 1), and then signals the process, whether the pkill is done or hangs. That wait
+# belongs to the stage's own time (the grace counts from before it, the 5 s after the KILL too), so the
+# whole takes the grace, 5 s and a second of each of its two loops at most (12 s with the grace of 5,
+# 9 s with 2, 17 s with 10), by the shell's own clock, whatever the machine needs to start a process.
 #
 # It signals the process and its direct children only (pkill -P), which is enough: xcrun execs simctl
 # and a backgrounded subshell is the command itself, so the process that was started is the one that
@@ -398,15 +412,20 @@ stop_process() {
     local pid=$1
     local grace=$2
     local begun=$SECONDS
+    local listed
+    listed=$((grace / 2))
+    [ "$listed" -le 2 ] || listed=2
     signal_children TERM "$pid"
+    await_listing $! "$begun" "$listed"
     kill -TERM "$pid" 2> /dev/null || true
     while kill -0 "$pid" 2> /dev/null && [ $((SECONDS - begun)) -lt "$grace" ]; do
         pause 1
     done
     if kill -0 "$pid" 2> /dev/null; then
-        signal_children KILL "$pid"
-        kill -KILL "$pid" 2> /dev/null || true
         begun=$SECONDS
+        signal_children KILL "$pid"
+        await_listing $! "$begun" 2
+        kill -KILL "$pid" 2> /dev/null || true
         while kill -0 "$pid" 2> /dev/null && [ $((SECONDS - begun)) -lt 5 ]; do
             pause 1
         done
@@ -415,6 +434,14 @@ stop_process() {
         return 1
     fi
     wait "$pid" 2> /dev/null || true
+}
+
+# Waits until the background pkill <pid> is done or <seconds> have passed since <begun>, by the
+# builtin kill -0 and pause.
+await_listing() {
+    while kill -0 "$1" 2> /dev/null && [ $((SECONDS - $2)) -lt "$3" ]; do
+        pause 1
+    done
 }
 
 # The seconds that TERM has to end a command before KILL. The self-check shortens it.
@@ -494,7 +521,8 @@ bounded() {
 # child) and never the supervisor. The supervisor has no budget of its own and needs none: it waits
 # for an attempt with the builtin wait, and an attempt ends at its budget and 360 s at the latest (the
 # watchdog's KILL); end_simulator is bounded (50 s). So with two attempts the script ends at
-# 2 * (budget + 360) + 50 s at the latest, 4010 s with the budget of 1620, which the step's
+# 2 * (budget + 360 + 7) + 50 s at the latest (the 7 s are the watchdog's poll of 5 s and its pause
+# of 2 s), 4024 s with the budget of 1620, which the step's
 # timeout-minutes in ci.yml must cover with 8 minutes to spare. --attempts 1 turns the retry off; use
 # it on a Mac whose other simulators must survive, because end_simulator ends the simulator service.
 attempt_pid=
@@ -502,8 +530,9 @@ run_attempt=start_attempt
 restart=end_simulator
 
 # Runs the walk as a child and returns its status: start_attempt <number>.
+attempt_script=$0
 start_attempt() {
-    PANEPORT_WALK_ATTEMPT=$1 PANEPORT_WALK_STATE=$work "$BASH" "$0" \
+    PANEPORT_WALK_ATTEMPT=$1 PANEPORT_WALK_STATE=$work "$BASH" "$attempt_script" \
         --limit "$limit" --budget "$budget" --attempts "$attempts" "$app" &
     attempt_pid=$!
     wait "$attempt_pid"
@@ -592,7 +621,7 @@ supervise() {
 
 # The supervisor's rule, tried with attempts that only return a status: stub_attempt takes the next of
 # stub_statuses (a "k" after 137 leaves the watchdog's file), and stub_restart counts. Each case is
-# "<attempts>|<statuses>|<final status>|<attempts run>|<restarts>". It starts one process (rm) and
+# "<attempts>|<statuses>|<final status>|<attempts run>|<restarts>". It starts a few processes (sleep, rm and a stub script) and
 # takes no time, so it runs before every walk.
 stub_statuses=
 stub_runs=0
@@ -642,6 +671,27 @@ supervisor_check() {
     attempts=$saved_attempts
     run_attempt=start_attempt
     restart=end_simulator
+    # The real helpers, once each: kill_listed on a file that names a sleeping process (it ends it and
+    # counts 1; a name that is no number is skipped), and start_attempt on a one-line script that ends
+    # with the status of a wedge, which it must return.
+    local sleeper
+    sleep 60 &
+    sleeper=$!
+    printf '%s\nnot-a-pid\n' "$sleeper" > "$work/listed.txt"
+    kill_listed "$work/listed.txt"
+    wait "$sleeper" 2> /dev/null || true
+    if [ "$ended" -ne 1 ] || kill -0 "$sleeper" 2> /dev/null; then
+        fail "The supervisor's self-check failed: kill_listed reached $ended processes and the sleeper is $(kill -0 "$sleeper" 2> /dev/null && echo there || echo gone), not 1 and gone."
+    fi
+    printf 'exit %s\n' "$wedged_status" > "$work/stub-attempt.sh"
+    attempt_script=$work/stub-attempt.sh
+    status=0
+    start_attempt 1 || status=$?
+    attempt_script=$0
+    attempt_pid=
+    if [ "$status" -ne "$wedged_status" ]; then
+        fail "The supervisor's self-check failed: start_attempt returned $status for an attempt that ends with $wedged_status."
+    fi
     say "the supervisor's self-check passed ($count cases: only a first attempt that ends with status $wedged_status, or that its watchdog ended, is followed by a second, and --attempts 1 by none)."
 }
 
@@ -1496,7 +1546,7 @@ launch() {
     if never_started "$outcome"; then
         case "$outcome" in
             "the app ended before the walk started"*)
-                outcome="$reason; after the recovery the app ended at once again ($outcome), so the app itself may end at start-up (a kill by code signing, for example) as much as the simulator may be at fault"
+                outcome="the app ended at once after the simulator was recovered ($outcome); before that, $reason. The app itself may end at start-up (a kill by code signing, for example) as much as the simulator may be at fault, so this has the status of a failure, 1, and no second attempt"
                 ;;
             *)
                 outcome="$reason; after the recovery the launch never started the app either ($outcome)"

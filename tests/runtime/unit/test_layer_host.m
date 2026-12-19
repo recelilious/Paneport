@@ -3,17 +3,21 @@
 
 // S5.1.6: the harness's layer host without Wine. The test presents images that it knows into the
 // layer from a thread of its own, as a guest's thread does, and the readback must find their
-// colors at the fixed points.
+// colors at the fixed points. The host counts the threads of the layer's changes and drawables,
+// and the harness's wait on the main thread runs the main dispatch queue (main_loop.h).
 
 #import <Foundation/Foundation.h>
 #import <Metal/Metal.h>
 #import <QuartzCore/QuartzCore.h>
 
+#include <dispatch/dispatch.h>
 #include <pthread.h>
 #include <stdint.h>
 #include <stdlib.h>
+#include <time.h>
 
 #include "layer_host.h"
+#include "main_loop.h"
 #include "pp_check.h"
 
 // The colors of the center, and of the corners from the top left to the bottom right.
@@ -172,11 +176,108 @@ static void resized(void) {
     pp_layer_host_free(host);
 }
 
+static uint64_t now_nanoseconds(void) {
+    struct timespec now;
+    (void)clock_gettime(CLOCK_MONOTONIC, &now);
+    return ((uint64_t)now.tv_sec * 1000000000U) + (uint64_t)now.tv_nsec;
+}
+
+static void print_threads(const pp_layer_threads_t *threads) {
+    for (uint32_t index = 0U; index < PP_LAYER_CHANGES; index++) {
+        (void)fprintf(stderr, "%s: %llu on the main thread, %llu on others\n",
+                      pp_layer_change_name(index), (unsigned long long)threads->changes_main[index],
+                      (unsigned long long)threads->changes_other[index]);
+    }
+    (void)fprintf(stderr, "nextDrawable: %llu on the main thread, %llu on others\n",
+                  (unsigned long long)threads->next_drawable_main,
+                  (unsigned long long)threads->next_drawable_other);
+    (void)fprintf(stderr, "the sentinel's layouts: %llu on the main thread, %llu on others\n",
+                  (unsigned long long)threads->layouts_main,
+                  (unsigned long long)threads->layouts_other);
+}
+
+// The host counts its own changes of the layer on the main thread, when it makes and resizes the
+// layer, and the presenter's change of framebufferOnly and its drawable on the presenter's thread.
+// The test's presenter changes the layer on its thread, as the driver no longer does, and its
+// thread commits that change when it ends; the sentinel's layouts are only printed, because
+// whether Core Animation lays out a tree in no window at a commit is the system's business.
+static void threads_are_counted(void) {
+    pp_layer_host_t *host = make_host(320.0, 200.0, 1.0);
+    pp_layer_threads_t threads;
+    pp_layer_host_threads(host, &threads);
+    print_threads(&threads);
+    for (uint32_t index = 0U; index < PP_LAYER_CHANGES; index++) {
+        PP_CHECK_EQUAL(threads.changes_other[index], 0U);
+    }
+    PP_CHECK(threads.changes_main[PP_LAYER_SET_DEVICE] >= 1U);
+    PP_CHECK(threads.changes_main[PP_LAYER_SET_DRAWABLE_SIZE] >= 1U);
+    PP_CHECK_EQUAL(threads.next_drawable_main, 0U);
+    PP_CHECK_EQUAL(threads.next_drawable_other, 0U);
+    const uint64_t sizes = threads.changes_main[PP_LAYER_SET_DRAWABLE_SIZE];
+    pp_layer_host_mark(host);
+    present_on_a_thread(host, s_known);
+    expect_image(host, 1U, 320U, 200U, s_known);
+    pp_layer_host_resize(host, 200.0, 320.0, 1.0);
+    pp_layer_host_mark(host);
+    pp_main_loop_wait(20000000L);
+    pp_layer_host_threads(host, &threads);
+    print_threads(&threads);
+    PP_CHECK(threads.changes_other[PP_LAYER_SET_FRAMEBUFFER_ONLY] >= 1U);
+    PP_CHECK(threads.changes_main[PP_LAYER_SET_DRAWABLE_SIZE] > sizes);
+    PP_CHECK_EQUAL(threads.next_drawable_main, 0U);
+    PP_CHECK_EQUAL(threads.next_drawable_other, 1U);
+    PP_CHECK_TEXT(pp_layer_change_name(PP_LAYER_SET_DRAWABLE_SIZE), "setDrawableSize:");
+    PP_CHECK_TEXT(pp_layer_change_name(PP_LAYER_CHANGES), "?");
+    pp_layer_host_free(host);
+}
+
+// A job on the main dispatch queue, as the display driver posts them, and what it saw.
+typedef struct main_job_t {
+    bool ran;
+    bool on_main;
+} main_job_t;
+
+static void post_to_main(main_job_t *job) {
+    dispatch_async(dispatch_get_main_queue(), ^{
+      job->on_main = pthread_main_np() != 0;
+      job->ran = true;
+    });
+}
+
+static void *wait_off_main(void *argument) {
+    uint64_t *elapsed = argument;
+    const uint64_t before = now_nanoseconds();
+    pp_main_loop_wait(20000000L);
+    *elapsed = now_nanoseconds() - before;
+    return NULL;
+}
+
+// The wait of the main thread runs the jobs of the main dispatch queue and lasts as long as it was
+// asked to; on another thread it only sleeps, and the jobs wait for the main thread.
+static void main_loop_runs_the_main_queue(void) {
+    PP_CHECK(pthread_main_np() != 0);
+    main_job_t job = {false, false};
+    post_to_main(&job);
+    uint64_t elapsed = 0U;
+    pthread_t thread;
+    PP_CHECK_EQUAL(pthread_create(&thread, NULL, wait_off_main, &elapsed), 0);
+    PP_CHECK_EQUAL(pthread_join(thread, NULL), 0);
+    PP_CHECK(elapsed >= 20000000U);
+    PP_CHECK(!job.ran);
+    const uint64_t before = now_nanoseconds();
+    pp_main_loop_wait(50000000L);
+    PP_CHECK(now_nanoseconds() - before >= 50000000U);
+    PP_CHECK(job.ran);
+    PP_CHECK(job.on_main);
+}
+
 int main(int argc, char **argv) {
     static const pp_test_case_t cases[] = {
         {"known_image", known_image},
         {"last_image", last_image},
         {"resized", resized},
+        {"threads_are_counted", threads_are_counted},
+        {"main_loop_runs_the_main_queue", main_loop_runs_the_main_queue},
     };
     return pp_run_case(argc, argv, cases, PP_CASE_COUNT(cases));
 }

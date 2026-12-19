@@ -132,15 +132,20 @@ typedef enum pp_input_wait_t {
 
 // Waits until the log holds count lines from index first on, and compares each with the line of
 // the same place in lines, as soon as it arrives, so that a wrong line ends the wait at once. At
-// most timeout_milliseconds pass; cancelled, which may be NULL, is asked about every 50 ms with
-// its context and ends the wait with PP_INPUT_WAIT_CANCELLED when it returns true. The time at
-// which the first of the lines arrived, in nanoseconds of the monotonic clock, goes to
-// first_arrival when it is not NULL and the wait did not time out before it. A message for the
-// outcomes other than OK goes to message. Lines beyond the expected ones are not looked at.
+// most timeout_milliseconds pass; cancelled, which may be NULL, is asked about at every look at the
+// log, at least every 50 ms, with its context and ends the wait with PP_INPUT_WAIT_CANCELLED when
+// it returns true. Between two looks the wait sleeps on the log's condition variable, which a new
+// line wakes, for 50 ms at most; when idle is not NULL, it calls idle instead, with its context and
+// 10 ms in nanoseconds, during which the caller's thread may do other work, such as run its main
+// run loop (main_loop.h). The callbacks run without the log's lock. The time at which the first of
+// the lines arrived, in nanoseconds of the monotonic clock, goes to first_arrival when it is not
+// NULL and the wait did not time out before it. A message for the outcomes other than OK goes to
+// message. Lines beyond the expected ones are not looked at.
 pp_input_wait_t pp_input_log_wait(pp_input_log_t *log, size_t first, const char *const *lines,
                                   size_t count, unsigned timeout_milliseconds,
-                                  bool (*cancelled)(void *), void *context, uint64_t *first_arrival,
-                                  char *message, size_t message_size);
+                                  bool (*cancelled)(void *), void (*idle)(void *, long),
+                                  void *context, uint64_t *first_arrival, char *message,
+                                  size_t message_size);
 
 // The time now on the monotonic clock, in nanoseconds, as the log's arrival times are taken.
 uint64_t pp_input_now_nanoseconds(void);

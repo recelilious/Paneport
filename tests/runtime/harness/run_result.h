@@ -27,6 +27,10 @@
 //                    session had ended, and what the runtime logged of the session's window of
 //                    addresses, as names and decimal values in turn: exec_pages_other,
 //                    free_below_limit and the others of docs/design/runtime-ios.md section 6
+//   threads <text>   in a display case, where the harness's layer was changed, gave out its
+//                    drawables and laid out its sentinel (layer_host.h), as names and decimal
+//                    values in turn: changes_main, changes_other, next_drawable_main,
+//                    next_drawable_other, layouts_main and layouts_other
 //
 // A text holds no control character. trap_count is always there, once, and the trap lines come
 // after it, no more of them than it counts: the parent names the refused calls by the count, so
@@ -62,6 +66,8 @@ typedef struct pp_run_result_t {
     char icache[PP_RESULT_TEXT_SIZE];
     bool has_address;
     char address[PP_RESULT_TEXT_SIZE];
+    bool has_threads;
+    char threads[PP_RESULT_TEXT_SIZE];
 } pp_run_result_t;
 
 // Clears a result: no exit code, no trap and no failure.
@@ -86,6 +92,10 @@ void pp_run_result_set_icache(pp_run_result_t *result, const char *counters);
 
 // Sets the numbers of the address map, cut to fit, with every control character shown as a dot.
 void pp_run_result_set_address(pp_run_result_t *result, const char *numbers);
+
+// Sets the counts of the threads of the layer, cut to fit, with every control character shown as a
+// dot.
+void pp_run_result_set_threads(pp_run_result_t *result, const char *numbers);
 
 // Reads the counter called name from a text of names and decimal values in turn, each after one
 // space, such as "regions 4 pool_fex_bytes 65536". Returns false when the text has no such name

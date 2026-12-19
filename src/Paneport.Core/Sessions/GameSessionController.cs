@@ -354,21 +354,34 @@ public sealed partial class GameSessionController : ObservableObject
         }
 
         // The pool is fixed for the life of the process (C-0006 step 8), so a pool that was mapped
-        // earlier, at the default size or for another title, is the one this launch gets.
+        // earlier, at the default size or for another title, is the one this launch gets. Only a
+        // pool that was asked for at less than the title's size is refused: one that was asked for
+        // at its size (JIT enabled from this game's page) is what a restart would give again, even
+        // when the host granted less, by its limits at the time, or the limit has grown since.
         var mapped = ready.PoolMiB;
         if (mapped > 0)
         {
             var wanted = LaunchMemoryCheck.PoolMiB((int?)config.JitPoolMiB, _host.GetMemoryStatus().Budget.LimitBytes);
-            if (config.JitPoolMiB is not null && mapped < wanted)
+            if (config.JitPoolMiB is { } asked && ready.RequestedMiB != 0 && ready.RequestedMiB < asked && mapped < wanted)
             {
-                _log.Write(LogLevel.Warning, LogSource, $"JIT is ready with a pool of {mapped} MiB, and the title needs {wanted} MiB.");
+                _log.Write(
+                    LogLevel.Warning,
+                    LogSource,
+                    $"JIT is ready with a pool of {mapped} MiB, asked for at {ready.RequestedMiB} MiB, and the title needs {wanted} MiB.");
                 Set(
                     GameLaunchPhase.Refused,
                     "JIT was enabled with a smaller code pool than this game needs. Close Paneport, open it again and enable JIT from this game's page.");
                 return null;
             }
 
-            if (mapped != wanted)
+            if (mapped < wanted)
+            {
+                _log.Write(
+                    LogLevel.Warning,
+                    LogSource,
+                    $"JIT is ready with a pool of {mapped} MiB, below the {wanted} MiB that the title asks for; it was asked for at {ready.RequestedMiB} MiB, so a restart would not give more.");
+            }
+            else if (mapped != wanted)
             {
                 _log.Write(LogLevel.Information, LogSource, $"JIT is ready with a pool of {mapped} MiB; the title would ask for {wanted} MiB.");
             }

@@ -310,13 +310,14 @@ public sealed class GameSessionControllerTests : IDisposable
         Assert.Equal(640u, _jit.PoolMiB);
     }
 
-
     [Fact]
     public async Task ATitleThatNeedsALargerPoolThanTheMappedOneIsRefusedBeforeAnythingStarts()
     {
         var id = await PlayableAsync();
         await _workspace.Device.UpdateAsync(id, entry => entry! with { JitPoolMiB = 896 }, Token);
-        _host.JitStatus = new JitStatus { State = JitState.Ready, PoolMiB = 512 };
+
+        // JIT was enabled at the default size, before this title was chosen.
+        _host.JitStatus = new JitStatus { State = JitState.Ready, RequestedMiB = JitPool.DefaultMiB, PoolMiB = 512 };
 
         await _controller.LaunchAsync(id, Token);
 
@@ -326,6 +327,22 @@ public sealed class GameSessionControllerTests : IDisposable
         Assert.Empty(_prefixes.Installed);
         Assert.Empty(_session.Calls);
         Assert.False(_controller.SessionUsed);
+    }
+
+    [Fact]
+    public async Task APoolAskedForAtTheTitlesSizeStartsEvenWhenTheHostGrantedLess()
+    {
+        var id = await PlayableAsync();
+        await _workspace.Device.UpdateAsync(id, entry => entry! with { JitPoolMiB = 640 }, Token);
+
+        // JIT was enabled from this game's page and the host granted less, by its limits at the
+        // time: a restart would ask for the same size again, so a refusal could never be cleared.
+        _host.JitStatus = new JitStatus { State = JitState.Ready, RequestedMiB = 640, PoolMiB = 576 };
+
+        await _controller.LaunchAsync(id, Token);
+
+        Assert.Equal(GameLaunchPhase.Running, _controller.Phase);
+        Assert.Equal(["Show", "Start", "Launch"], _session.Calls);
     }
 
     [Theory]
@@ -351,6 +368,7 @@ public sealed class GameSessionControllerTests : IDisposable
         Assert.Equal(GameLaunchPhase.Running, _controller.Phase);
         Assert.Equal(["Show", "Start", "Launch"], _session.Calls);
     }
+
     [Fact]
     public async Task ARefusalByTheMemoryCheckStopsTheLaunch()
     {

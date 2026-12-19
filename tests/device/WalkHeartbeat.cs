@@ -133,6 +133,56 @@ internal sealed class WalkHeartbeat
         }
     }
 
+    // The beats of the heartbeat's thread, on the clock so that the time each one takes does not drift
+    // them. The thread has written beat number "beat" (0 at the start of the run) and "elapsed" has passed
+    // since that start. It returns the number to write next and how long to wait for it. After a stall of
+    // more than an interval the missed beats are skipped, not written in a burst: the number jumps to the
+    // beat last due (the wait is zero, so one line is written at once) and the one after it is due on the
+    // clock again. A clock that stands still or runs back never skips; an interval of zero or less never
+    // waits. Never throws, at any values.
+    public static (long NextBeat, TimeSpan Wait, bool Skipped) NextBeat(long beat, TimeSpan interval, TimeSpan elapsed)
+    {
+        if (interval <= TimeSpan.Zero)
+        {
+            return (beat, TimeSpan.Zero, false);
+        }
+
+        var next = beat == long.MaxValue ? beat : beat + 1;
+        var wait = Subtract(Multiply(interval.Ticks, next), elapsed.Ticks);
+        if (wait >= -interval.Ticks)
+        {
+            return (next, TimeSpan.FromTicks(Math.Max(0, wait)), false);
+        }
+
+        var due = Math.Max(0, elapsed.Ticks / interval.Ticks);
+        var late = Subtract(Multiply(interval.Ticks, due), elapsed.Ticks);
+        return (due, TimeSpan.FromTicks(Math.Max(0, late)), true);
+    }
+
+    private static long Multiply(long a, long b)
+    {
+        try
+        {
+            return checked(a * b);
+        }
+        catch (OverflowException)
+        {
+            return long.MaxValue;
+        }
+    }
+
+    private static long Subtract(long a, long b)
+    {
+        try
+        {
+            return checked(a - b);
+        }
+        catch (OverflowException)
+        {
+            return a < 0 ? long.MinValue : long.MaxValue;
+        }
+    }
+
     // For example "2026-12-18T01:58:52.123Z ui-age=0.0s gc=12/3/1 managed=45MB ws=312MB". The working
     // set may be 0 where iOS reports none. Only when set, "ui-step=<name>" (the marked call that the UI
     // thread is in, WalkMarks) and "input-prepare=<seconds>s" (the Input page's question to

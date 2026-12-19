@@ -38,6 +38,115 @@ public sealed class WalkHeartbeatTests
         Assert.EndsWith(" write-failures=3", line, StringComparison.Ordinal);
     }
 
+    private static readonly TimeSpan s_second = TimeSpan.FromSeconds(1);
+
+    [Fact]
+    public void ABeatOnTimeWaitsForTheNextOneOnTheClock()
+    {
+        var (next, wait, skipped) = WalkHeartbeat.NextBeat(4, s_second, TimeSpan.FromSeconds(4));
+
+        Assert.Equal(5, next);
+        Assert.Equal(s_second, wait);
+        Assert.False(skipped);
+    }
+
+    [Fact]
+    public void ABeatALittleLateWaitsOnlyForTheRestOfTheInterval()
+    {
+        var (next, wait, skipped) = WalkHeartbeat.NextBeat(4, s_second, TimeSpan.FromMilliseconds(4300));
+
+        Assert.Equal(5, next);
+        Assert.Equal(TimeSpan.FromMilliseconds(700), wait);
+        Assert.False(skipped);
+    }
+
+    [Fact]
+    public void ABeatThatIsExactlyOneIntervalLateIsNotYetASkip()
+    {
+        var (next, wait, skipped) = WalkHeartbeat.NextBeat(4, s_second, TimeSpan.FromSeconds(6));
+
+        Assert.Equal(5, next);
+        Assert.Equal(TimeSpan.Zero, wait);
+        Assert.False(skipped);
+    }
+
+    [Fact]
+    public void AStallOfSeveralIntervalsSkipsToTheBeatLastDueAndNeverBursts()
+    {
+        var (next, wait, skipped) = WalkHeartbeat.NextBeat(4, s_second, TimeSpan.FromMilliseconds(12400));
+
+        Assert.Equal(12, next);
+        Assert.Equal(TimeSpan.Zero, wait);
+        Assert.True(skipped);
+
+        // The beat after it is due on the clock again, not at once.
+        var (after, afterWait, afterSkipped) = WalkHeartbeat.NextBeat(next, s_second, TimeSpan.FromMilliseconds(12401));
+        Assert.Equal(13, after);
+        Assert.Equal(TimeSpan.FromMilliseconds(599), afterWait);
+        Assert.False(afterSkipped);
+    }
+
+    [Fact]
+    public void AClockThatStandsStillOrRunsBackNeverSkips()
+    {
+        var (next, wait, skipped) = WalkHeartbeat.NextBeat(4, s_second, TimeSpan.FromSeconds(4));
+        var (again, againWait, againSkipped) = WalkHeartbeat.NextBeat(next, s_second, TimeSpan.FromSeconds(4));
+        var (back, backWait, backSkipped) = WalkHeartbeat.NextBeat(again, s_second, TimeSpan.FromSeconds(1));
+
+        Assert.False(skipped);
+        Assert.Equal(6, again);
+        Assert.Equal(TimeSpan.FromSeconds(2), againWait);
+        Assert.False(againSkipped);
+        Assert.Equal(7, back);
+        Assert.Equal(TimeSpan.FromSeconds(6), backWait);
+        Assert.False(backSkipped);
+    }
+
+    [Fact]
+    public void ANegativeElapsedTimeWaitsAndDoesNotThrow()
+    {
+        var (next, wait, skipped) = WalkHeartbeat.NextBeat(0, s_second, TimeSpan.FromSeconds(-5));
+
+        Assert.Equal(1, next);
+        Assert.Equal(TimeSpan.FromSeconds(6), wait);
+        Assert.False(skipped);
+    }
+
+    [Fact]
+    public void AnIntervalOfZeroOrLessNeverWaitsAndNeverSkips()
+    {
+        var (next, wait, skipped) = WalkHeartbeat.NextBeat(3, TimeSpan.Zero, TimeSpan.FromHours(1));
+        var (nextBack, waitBack, skippedBack) = WalkHeartbeat.NextBeat(3, TimeSpan.FromSeconds(-1), TimeSpan.FromHours(1));
+
+        Assert.Equal((3L, TimeSpan.Zero, false), (next, wait, skipped));
+        Assert.Equal((3L, TimeSpan.Zero, false), (nextBack, waitBack, skippedBack));
+    }
+
+    [Fact]
+    public void LargeValuesDoNotOverflowOrThrow()
+    {
+        // A run of a year at one second a beat.
+        var year = TimeSpan.FromDays(365);
+        var (next, wait, skipped) = WalkHeartbeat.NextBeat(31_535_999, s_second, year);
+        Assert.Equal(31_536_000, next);
+        Assert.Equal(TimeSpan.Zero, wait);
+        Assert.False(skipped);
+
+        // The ends of the ranges: no exception, a wait that is never negative, a counter that never falls.
+        foreach (var beat in new[] { 0L, long.MaxValue - 1, long.MaxValue })
+        {
+            foreach (var elapsed in new[] { TimeSpan.MinValue, TimeSpan.Zero, year, TimeSpan.MaxValue })
+            {
+                foreach (var interval in new[] { TimeSpan.FromTicks(1), s_second, TimeSpan.MaxValue })
+                {
+                    var (n, w, _) = WalkHeartbeat.NextBeat(beat, interval, elapsed);
+                    Assert.True(w >= TimeSpan.Zero);
+                    Assert.True(n >= 0);
+                }
+            }
+        }
+    }
+
     [Fact]
     public void AgeCountsFromTheStartUntilTheUiThreadRunsAPing()
     {

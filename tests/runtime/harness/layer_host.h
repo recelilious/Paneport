@@ -76,6 +76,9 @@ typedef struct pp_layer_threads_t {
     // the root is committed, on the thread that commits it. The main thread marks the sentinel
     // after each of its own commits (pp_layer_host_mark), so a commit on another thread that holds
     // the root finds it marked nearly always, as it would find an app's view that needs layout.
+    // The root is in no window, and whether the system lays out such a tree at a commit is not
+    // established. The main thread's own commits find the sentinel marked too, so layouts_main
+    // shows it: while that is 0, the system does not, and layouts_other judges nothing.
     uint64_t layouts_main;
     uint64_t layouts_other;
 } pp_layer_threads_t;

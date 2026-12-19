@@ -1482,8 +1482,10 @@ static void describe_changes(const uint64_t counts[PP_LAYER_CHANGES], char *text
 // commits its transactions only on the main thread, and takes drawables only on the threads that
 // present (docs/design/display-driver.md section 6). So the case fails when a change ran on another
 // thread, when nextDrawable ran on the main thread, and when the sentinel was laid out on another
-// thread, which a commit there does. The sums go into the run's result, and the changes on the main
-// thread, which include the harness's own, to the error output.
+// thread, which a commit there does. The sentinel judges only when the system lays it out at all:
+// a count of 0 on the main thread, whose own commits find it marked, means that it does not, and
+// the error output then says that the layout check judged nothing. The sums go into the run's
+// result, and the changes on the main thread, which include the harness's own, to the error output.
 static void check_layer_threads(run_t *run, const pp_layer_host_t *layer) {
     pp_layer_threads_t threads;
     pp_layer_host_threads(layer, &threads);
@@ -1507,6 +1509,10 @@ static void check_layer_threads(run_t *run, const pp_layer_host_t *layer) {
     char changes[PP_RESULT_TEXT_SIZE];
     describe_changes(threads.changes_main, changes, sizeof changes);
     write_line(s_diagnostics, "paneport_harness: layer changes on the main thread: ", changes);
+    if (threads.layouts_main == 0U) {
+        write_line(s_diagnostics, "paneport_harness: layer threads: ",
+                   "the sentinel was never laid out: the layout check judged nothing");
+    }
     if (changes_other > 0U) {
         describe_changes(threads.changes_other, changes, sizeof changes);
         fail(run, "the layer was changed on a thread that is not the main thread: %s", changes);

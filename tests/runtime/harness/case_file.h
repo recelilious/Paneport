@@ -35,9 +35,10 @@
 //                      height, in points from 1 to 4096, scale, from 1 to 4, and refresh_rate, in
 //                      Hz from 1 to 240. The case then also follows the program's lines that start
 //                      with "window: painted" (single_child.c), and fails when the layer was
-//                      changed on a thread other than the main thread, gave out a drawable on the
-//                      main thread, or saw a commit on another thread lay out the sentinel beside
-//                      it (layer_host.h); the run's result holds the counts as threads
+//                      changed on a thread other than the main thread or gave out a drawable on
+//                      the main thread. A layout of the sentinel beside it on another thread
+//                      fails the case too, but that count judges only where the main thread's
+//                      is above 0 (layer_host.h); the run's result holds the counts as threads
 //   "resize"           optional, with "display": the size that the harness reports once it saw the
 //                      first painted image, an object of the same members. Without it the harness
 //                      ends the program after its first image, with exit_code as its exit code, and

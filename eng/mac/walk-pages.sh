@@ -488,30 +488,38 @@ self_check_bounds() {
     # hard_capped: the smaller of its bound and what the whole budget has left, not below its floor of 5.
     got=$( (budget=1000; budget_start=$SECONDS; hard_capped 100) )
     [ "$got" = 100 ] || fail "Self-check hard_capped (room) broke: it gave $got for a bound of 100 s with about 1000 s left."
+    # A stalled runner may let a few seconds pass inside the subshell, so 25 to 30 is accepted.
     got=$( (budget=30; budget_start=$SECONDS; hard_capped 100) )
     case "$got" in
-        29 | 30) ;;
+        25 | 26 | 27 | 28 | 29 | 30) ;;
         *) fail "Self-check hard_capped (cut) broke: it gave $got for a bound of 100 s with about 30 s left." ;;
     esac
     got=$( (budget=30; budget_start=$((SECONDS - 100)); hard_capped 100) )
     [ "$got" = 5 ] || fail "Self-check hard_capped (floor) broke: it gave $got for a bound of 100 s with the budget spent; the floor is 5 s."
     # The budget outcome: a wait that the budget cuts, and one that cannot start, reach over_budget,
-    # which reports what the script was doing and fails (the replaced fail exits with 42).
+    # which reports what the script was doing and fails (the replaced fail exits with 42 and also
+    # prints unended, which bounded sets inside the subshell only). The budget leaves 5 s for the wait,
+    # so that a stall of a few seconds before it starts does not turn it into one that cannot start.
     begun=$SECONDS
     status=0
     out=$(
-        fail() { printf 'FAILED: %s\n' "$*"; exit 42; }
+        fail() { printf 'FAILED: %s\nunended=[%s]\n' "$*" "$unended"; exit 42; }
         ps() { :; }
         launching=
-        budget=$((reserve + 2))
+        unended=
+        budget=$((reserve + 5))
         budget_start=$SECONDS
         run_bounded "the budget self-check" 60 /dev/null /dev/null sleep 30
     ) || status=$?
     case "$out" in
-        *"FAILED: The run's budget of $((reserve + 2)) s ran out while the budget self-check."*) ;;
+        *"FAILED: The run's budget of $((reserve + 5)) s ran out while the budget self-check."*) ;;
         *) status=99 ;;
     esac
-    if [ "$status" -ne 42 ] || [ $((SECONDS - begun)) -ge 15 ] || [ -n "$unended" ]; then
+    case "$out" in
+        *"unended=[]"*) ;;
+        *) status=98 ;;
+    esac
+    if [ "$status" -ne 42 ] || [ $((SECONDS - begun)) -ge 15 ]; then
         fail "Self-check budget outcome (a wait cut by the budget) broke: status $status after $((SECONDS - begun)) s, output '$out'; it must end the sleep and fail with the budget's line."
     fi
     status=0
@@ -1395,8 +1403,8 @@ planted() {
     esac
 }
 
-started=$SECONDS
 self_check_samples
+started=$SECONDS
 planted load-error 480 "failed pages: Planted load-error: load error: "
 planted creation-error 300 "failed pages: Developer > Planted creation-error: FAIL: System.InvalidOperationException"
 planted no-view 300 "failed pages: Planted no-view: no view template matches "

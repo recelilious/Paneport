@@ -50,6 +50,10 @@ public sealed partial class PersonalDataRedactor
         // value would otherwise stand in front of "<redacted>", which the rule does not take for
         // a bundle identifier, and the team identifier would stay.
         text = TeamPrefixed().Replace(text, "<team>.");
+
+        // Before the rest as well: a line that the system's log writes holds the device's local time
+        // with its zone, the process's name and its ids, and the rules below would cut parts of them.
+        text = SystemLogPrefix().Replace(text, string.Empty);
         foreach (var value in _known)
         {
             text = text.Replace(value, "<redacted>", StringComparison.OrdinalIgnoreCase);
@@ -91,6 +95,17 @@ public sealed partial class PersonalDataRedactor
     // The whole line, so that nothing can stand beside the fact.
     [GeneratedRegex(@"^(?:Commit: [0-9a-f]{40}|(?:Depot key|Manifest request code): (?:obtained|not granted))\z")]
     private static partial Regex OwnFact();
+
+    // The prefix that NSLog and the system's log put before a line that reaches a process's
+    // descriptor 2: the date, the time with its zone offset, the process's name and its ids, as in
+    // "2026-12-18 17:45:12.345678+1100 Paneport[612:34567] ". The time and the zone tell where the
+    // device is, and the process's name can be the re-signed app's. The whole prefix goes, and the
+    // message stays. It takes the form of that prefix, so that the date and time of the export's
+    // own header, which have no process after them, stay. NSLog writes the name and the bracket
+    // without a space between them, and a process id has no leading zero, so a time in brackets
+    // after a space, such as "[01:30]", is no prefix.
+    [GeneratedRegex(@"\b\d{4}-\d{2}-\d{2}[ T]\d{2}:\d{2}:\d{2}(?:[.,]\d{1,9})?(?:[ ]?(?:Z|[+-]\d{2}:?\d{2}))?[ \t]+[^\[\]\r\n]{0,63}[^\[\]\s]\[[1-9]\d*:[0-9A-Fa-f]+\][ ]?")]
+    private static partial Regex SystemLogPrefix();
 
     // "Alex's iPhone" and the like, as iOS names a device by default.
     [GeneratedRegex(@"[\p{L}\p{N}_.-]+(?:['’]s |的)(?:iPhone|iPad|iPod|Mac)[\p{L}\p{N}]*", RegexOptions.IgnoreCase)]

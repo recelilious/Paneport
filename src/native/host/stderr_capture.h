@@ -16,8 +16,17 @@
 // count, since the writer is the runtime's own. The reader never stops draining: it posts, waiting
 // at most 20 ms per line, and a line that finds the log queue full is dropped and counted, and the
 // count is reported in one line, "stderr: N lines dropped", once room returns. The capture is made
-// at most once per process and stays for its life; shipped builds never compile it in, and the
-// tests' static builds and the harness do not call it, since they write to descriptor 2 themselves.
+// at most once per process and lasts until the session ends (below); shipped builds never compile
+// it in, and the tests' static builds and the harness do not call it, since they write to
+// descriptor 2 themselves.
+//
+// The capture ends with the Windows session. pp_stderr_capture_stop gives descriptor 2 back as the
+// launch had it, before it wakes the reader, which then takes what the pipe still held, queues it
+// and ends. Whatever descriptor 2 receives afterwards, such as a UIKit line that NSLog writes when
+// a system sheet closes, is not Wine's and never becomes a line of the runtime. A copy of the
+// pipe's write end that some code made during the session does not keep the reader going: it ends
+// once a look finds the pipe empty, and the stop waits for it at most half a second, so a copy
+// that keeps writing can add lines until then. The host makes no such copy.
 
 #ifndef PANEPORT_HOST_STDERR_CAPTURE_H
 #define PANEPORT_HOST_STDERR_CAPTURE_H
@@ -32,5 +41,11 @@
 // PP_OK, also when an earlier call made the capture, or PP_E_SYSTEM when a pipe, the thread or
 // the redirection failed, in which case descriptor 2 is as it was.
 pp_status_t pp_stderr_capture_start(void);
+
+// Ends the capture: puts descriptor 2 back as pp_stderr_capture_start found it (open on the same
+// file, with its own flags, or closed if it was closed), lets the reader queue the bytes that the
+// pipe held, waits for it for at most half a second, and logs one host line. Does nothing when no
+// capture runs, also on a second call. Any thread.
+void pp_stderr_capture_stop(void);
 
 #endif // PANEPORT_HOST_STDERR_CAPTURE_H

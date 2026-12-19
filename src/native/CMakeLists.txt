@@ -219,6 +219,21 @@ if(PANEPORT_TESTS)
         "${PANEPORT_WINE_ENTRY_INCLUDE}")
     target_link_libraries(paneport_host_shipped PUBLIC Threads::Threads)
 
+    # The host as the device's test flavor compiles it, with the capture of descriptor 2 that the
+    # static form leaves out (host/stderr_capture.h), for test_session_stderr, which checks that the
+    # session gives descriptor 2 back on every way out of it.
+    add_library(paneport_host_capturing STATIC ${PANEPORT_HOST_SOURCES}
+                ${PANEPORT_HOST_TEST_SOURCES})
+    target_include_directories(paneport_host_capturing
+        PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}/include"
+        INTERFACE "${CMAKE_CURRENT_SOURCE_DIR}/host"
+        PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/host")
+    target_include_directories(paneport_host_capturing SYSTEM PRIVATE
+        "${PANEPORT_WINE_ENTRY_INCLUDE}")
+    target_compile_definitions(paneport_host_capturing PUBLIC PANEPORT_TEST_BUILD=1
+                               PRIVATE PANEPORT_STDERR_CAPTURE=1)
+    target_link_libraries(paneport_host_capturing PUBLIC Threads::Threads)
+
     enable_testing()
     add_subdirectory("${PANEPORT_REPOSITORY_ROOT}/tests/native" "${CMAKE_BINARY_DIR}/tests")
 endif()

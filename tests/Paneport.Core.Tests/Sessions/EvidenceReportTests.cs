@@ -62,6 +62,24 @@ public sealed class EvidenceReportTests
         Assert.Equal(s_realLines, lines);
     }
 
+    // A line of the system's log, which reached descriptor 2 of a test build and was shown as the
+    // runtime's, loses its prefix: the local time with its zone, the process's name and its ids.
+    [Fact]
+    public void ASystemLogPrefixOfACapturedLineIsRemoved()
+    {
+        string[] console =
+        [
+            "[00:40.0] runtime: stderr: err:virtual:virtual_setup_exception stack overflow",
+            "[01:44.2] runtime: stderr: 2026-12-18 17:45:12.345678+1100 Paneport[612:34567] [UIKit] share sheet closed",
+        ];
+
+        var lines = ConsoleOf(Build(Evidence(console)));
+
+        Assert.Equal(
+            [console[0], "[01:44.2] runtime: stderr: [UIKit] share sheet closed"],
+            lines);
+    }
+
     [Fact]
     public void PlantedValuesAreGoneAndEveryOtherLineStays()
     {

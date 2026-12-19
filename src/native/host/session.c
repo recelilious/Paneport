@@ -340,6 +340,15 @@ static void bridge_log(int32_t level, const char *text) {
     }
 }
 
+// Gives descriptor 2 back to the launch when the session ends, in test builds that capture it
+// (stderr_capture.h): what it receives afterwards is not the runtime's. A call that finds no
+// capture does nothing, so every way out of a session may call it. No lock is held.
+static void end_stderr_capture(void) {
+#ifdef PANEPORT_STDERR_CAPTURE
+    pp_stderr_capture_stop();
+#endif
+}
+
 static void *run_session_thread(void *argument) {
     session_thread_t *slot = argument;
     pp_platform_name_thread(slot->name);
@@ -350,14 +359,21 @@ static void *run_session_thread(void *argument) {
 
     (void)pthread_mutex_lock(&s_session.mutex);
     s_session.threads_running--;
+    bool ended_by_itself = false;
     if (s_session.threads_running == 0U &&
         (s_session.state == PP_SESSION_RUNNING || s_session.state == PP_SESSION_STOPPING)) {
-        // The fork's threads ended by themselves: the session is over.
+        // The fork's threads ended by themselves: the session is over. A stop that is in progress
+        // ends the capture itself, in finish_session, once it has waited for the runtime's last
+        // reports, which the capture still takes in until then.
+        ended_by_itself = s_session.state == PP_SESSION_RUNNING;
         s_session.state = PP_SESSION_ENDED;
         report_session_ended(PP_OK);
     }
     (void)pthread_cond_broadcast(&s_session.changed);
     (void)pthread_mutex_unlock(&s_session.mutex);
+    if (ended_by_itself) {
+        end_stderr_capture();
+    }
     return NULL;
 }
 
@@ -769,6 +785,7 @@ static pp_status_t fail_started_session(pp_status_t status) {
     report_session_ended(status);
     (void)pthread_cond_broadcast(&s_session.changed);
     (void)pthread_mutex_unlock(&s_session.mutex);
+    end_stderr_capture();
     return status;
 }
 
@@ -1241,6 +1258,7 @@ static void finish_session(pp_guest_output_t *output) {
     report_session_ended(PP_OK);
     (void)pthread_cond_broadcast(&s_session.changed);
     (void)pthread_mutex_unlock(&s_session.mutex);
+    end_stderr_capture();
 }
 
 PP_EXPORT pp_status_t pp_session_stop(void) {

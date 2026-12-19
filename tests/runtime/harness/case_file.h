@@ -106,10 +106,10 @@
 //                      harness can (pp_case_device_t). The case's child has no WINEDEBUG and no
 //                      WINEDLLOVERRIDES, ignores SIGPIPE, calls pp_process_launch from a secondary
 //                      thread, and finds the program's folder read-only; the runs after the first
-//                      reuse the prefix that the run before left, where the other cases start from a
-//                      fresh copy of the template. With "captured" the child's standard error stays
-//                      the pipe that the harness reads; with "dev_null" it is /dev/null, and the
-//                      child's own lines go to a copy of the pipe that it made before
+//                      reuse the prefix that the run before left, where the other cases start from
+//                      a fresh copy of the template. With "captured" the child's standard error
+//                      stays the pipe that the harness reads; with "dev_null" it is /dev/null, and
+//                      the child's own lines go to a copy of the pipe that it made before
 //
 // A case with a display, a memory stub, program_folder, audio or input needs a session, so multi
 // mode skips it. A case with pool_mib, pool_check or memory_tier runs in pool mode only; the other

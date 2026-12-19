@@ -110,7 +110,8 @@ else()
     list(APPEND PANEPORT_HOST_SOURCES host/governor/governor_platform_stub.c)
 endif()
 set(PANEPORT_HOST_TEST_SOURCES
-    host/jit/jit_layout_probe.c host/jit/jit_layout_suite.c host/jit/jit_self_test.c
+    host/fault_report.c host/fault_text.c host/jit/jit_layout_probe.c
+    host/jit/jit_layout_suite.c host/jit/jit_pool_report.c host/jit/jit_self_test.c
     host/region_scan.c host/signal_harness.c host/signal_harness_handler.c host/signal_interplay.c
     host/signals/signal_ownership.c host/signals/signal_ports.c host/stderr_capture.c
     host/test_exports.c host/tier/tier_canary.c)
@@ -157,11 +158,14 @@ target_include_directories(paneport_host_objects
 target_include_directories(paneport_host_objects SYSTEM PRIVATE "${PANEPORT_WINE_ENTRY_INCLUDE}")
 if(PANEPORT_TEST_BUILD)
     target_compile_definitions(paneport_host_objects PUBLIC PANEPORT_TEST_BUILD=1)
-    # The device test flavor captures descriptor 2 (host/stderr_capture.h). The static form, which
-    # the CTest cases and the harness use, writes to descriptor 2 itself, and the shared form
-    # lives in the .NET test host, so only the framework gets the call.
+    # The device test flavor captures descriptor 2 (host/stderr_capture.h) and logs the fault
+    # trail (host/fault_report.h). The static form, which the CTest cases and the harness use,
+    # writes to descriptor 2 itself, and the shared form lives in the .NET test host, so only the
+    # framework gets the calls. The trail itself (signals/fault_trail.h) is kept in every test
+    # build, as PANEPORT_TEST_BUILD alone compiles it into the dispatcher.
     if(PANEPORT_HOST_FORM STREQUAL "framework")
-        target_compile_definitions(paneport_host_objects PRIVATE PANEPORT_STDERR_CAPTURE=1)
+        target_compile_definitions(paneport_host_objects PRIVATE PANEPORT_STDERR_CAPTURE=1
+                                   PANEPORT_FAULT_TRAIL=1)
     endif()
 endif()
 
@@ -214,6 +218,21 @@ if(PANEPORT_TESTS)
     target_include_directories(paneport_host_shipped SYSTEM PRIVATE
         "${PANEPORT_WINE_ENTRY_INCLUDE}")
     target_link_libraries(paneport_host_shipped PUBLIC Threads::Threads)
+
+    # The host as the device's test flavor compiles it, with the capture of descriptor 2 that the
+    # static form leaves out (host/stderr_capture.h), for test_session_stderr, which checks that the
+    # session gives descriptor 2 back on every way out of it.
+    add_library(paneport_host_capturing STATIC ${PANEPORT_HOST_SOURCES}
+                ${PANEPORT_HOST_TEST_SOURCES})
+    target_include_directories(paneport_host_capturing
+        PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}/include"
+        INTERFACE "${CMAKE_CURRENT_SOURCE_DIR}/host"
+        PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/host")
+    target_include_directories(paneport_host_capturing SYSTEM PRIVATE
+        "${PANEPORT_WINE_ENTRY_INCLUDE}")
+    target_compile_definitions(paneport_host_capturing PUBLIC PANEPORT_TEST_BUILD=1
+                               PRIVATE PANEPORT_STDERR_CAPTURE=1)
+    target_link_libraries(paneport_host_capturing PUBLIC Threads::Threads)
 
     enable_testing()
     add_subdirectory("${PANEPORT_REPOSITORY_ROOT}/tests/native" "${CMAKE_BINARY_DIR}/tests")

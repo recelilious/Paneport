@@ -58,7 +58,7 @@ The states are those of C-0006 section 5, as the `PP_JIT_STATE_` values 0 to 6 o
 | any but `ready` and `failed` | A thread, a reading of the flags or the memory limit, or a dispatcher range that the system refuses | `failed` (system) |
 
 - **One transition per input.** Each input of the machine makes at most one transition, and the provider compares the state before and after each input, so every change reaches the log and the event callback (C-0005 section 1). The event's kind is `PP_EVENT_JIT_STATE_CHANGED` (1) and its code the new state; `pp_jit_get_state` tells the rest.
-- **The end states.** `ready` and `failed` take no input; leaving `failed` needs a relaunch (C-0006 section 5). In `ready`, a reading is only recorded: a pool once authorized stays authorized, and a debugger that attaches later is reported as foreign.
+- **The end states.** `ready` and `failed` take no input; leaving `failed` needs a relaunch (C-0006 section 5), and a relaunch of the app alone may not be enough: on the device, after a failure at verification (L4 sitting of 2026-12-18), what worked was to close LocalDevVPN, StikDebug and the app, wait a moment and redo the whole flow, so the app's advice and the host's log line name that second step too. In `ready`, a reading is only recorded: a pool once authorized stays authorized, and a debugger that attaches later is reported as foreign.
 - **Times.** Every input carries the time at which it happened, from the platform's clock, so the machine books the time spent in each state, and the tests drive the timeouts with a clock of their own.
 
 ## 4. Pool size and regions

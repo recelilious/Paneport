@@ -15,7 +15,7 @@ The design comes from Wine's, FEX's and DXMT's own source, read through Paneport
 - **In M8.1:** the per-process state of Wine's Unix side and its re-indexing (S8.1.2); the POSIX state of each pseudo-process (S8.1.3); a `CreateProcess` path that starts a pseudo-process with its own wineserver connection and never forks or execs (S8.1.4); handles, waits, pipes, shared memory and exit codes between pseudo-processes (S8.1.5); the helper policy (S8.1.6); our own multi-process Win32 programs and their harness cases (S8.1.7). The harness's trap of `fork`, `exec` and `posix_spawn` stays on.
 - **Not in M8.1:** the Dock host (M8.2); tuning and launcher-service titles (M8.4); any crash isolation between pseudo-processes; a second iOS process or an app extension (C-0004 section 1); 32-bit processes, which M7.3 brings and section 5 only keeps room for.
 - **State.** This document is the whole of S8.1.1. Nothing of M8.1 is built. The code of S8.1.2 to S8.1.5 changes the memory layer of the Wine fork, `dlls/ntdll/unix/virtual.c`, which layout D2 of the JIT code pool changed last and which has not yet run on the iPhone, so that code is held until D2 has run on recelilious's phone (section 9 says which answers wait for that run). S8.1.7's programs and the inventory check of section 3.3 do not touch the fork's memory layer.
-- **What was read.** Main at `6723c254`, which pins Wine `2459c1198987b4b27cc18965dcc088f42cc3839e` (four commits of M6.1 on top of `b9a7cd79`, in `win32u`, `wineios.drv` and `xinput1_3` only), FEX `7f25c3dc24a83c0ff9acc14822b1af63198dade5` and DXMT `9020b40d1a96df3ada17d7025248958c4bd1d4db`. Every line number of this document is at those revisions.
+- **What was read.** Main at `6723c254`, which pins Wine `2459c1198987b4b27cc18965dcc088f42cc3839e` (four commits of M6.1 on top of `b9a7cd79`, in `win32u`, `wineios.drv` and `xinput1_3` only), FEX `7f25c3dc24a83c0ff9acc14822b1af63198dade5` and DXMT `9020b40d1a96df3ada17d7025248958c4bd1d4db`. Every line number of this document is at those revisions. Five rows of the Wine fork are the exception: the two counters of the instruction cache's flushes and the flags of `NtFlushInstructionCache`, which L4's fix of that call changed in `virtual.c` at fork commit `6c7ab56d9c9e4552831cf420b3450619cf81aba0` (Paneport-wine `paneport/L4-icache`). Their lines are at that commit, which also moves every line of `virtual.c` after line 1462 by 1 to 194 lines; the other rows keep their lines at `2459c119`.
 
 ## 2. The model
 
@@ -27,7 +27,7 @@ A session holds one wineserver, one address space, one JIT code pool and one cop
 | The wineserver thread and its state, which already keeps every object, handle table, window and message queue per client | Its own connection to the wineserver: a socket pair, as upstream gives a child (section 7) |
 | The address space: the session's window, the top-down area, the ARM64EC code map, the reservation at `0x140000000`, the shared user data (section 5) | Its views of that address space: its images, heaps, stacks, TEBs and PEB, each owned by it (section 5) |
 | The JIT code pool: its regions, its image part and its code part (section 9) | Its own copy of every PE module it loads, FEX's module among them, in the pool's image part, and FEX's code buffers in the pool's code part, within a budget (section 9) |
-| The code and the shared state of the Unix libraries: `ntdll.so`, `wineserver.so`, `win32u.so`, `ws2_32.so`, `wineios.so`, `winecoreaudio.so` and DXMT's `winemetal.so` | A Unix-side record of its own that holds what those libraries keep for one process today (sections 3 and 4) |
+| The code and the shared state of the Unix libraries: `ntdll.so`, `wineserver.so`, `win32u.so`, `ws2_32.so`, `wineios.so`, `winecoreaudio.so`, `opengl32.so` and DXMT's `winemetal.so` | A Unix-side record of its own that holds what those libraries keep for one process today (sections 3 and 4) |
 | The screen, the layer, the input queue and the audio route (section 3) | Its windows, classes, GDI objects, audio streams and other objects, which win32u and the drivers keep per process (section 3) |
 | The host's session, its event thread and its crash record | A host handle, so that the host reports its start and end (section 7) |
 
@@ -41,7 +41,9 @@ A session holds one wineserver, one address space, one JIT code pool and one cop
 
 **What counts.** State that a Unix library keeps in its own globals, at file scope or as a static inside a function, and every call that reads or changes the state of the iOS process as a whole: the environment, the current folder, the umask, the locale, limits, signal handlers and masks, `exit`, `kill`, `fork` and `exec`, the descriptors 0 to 2 and mappings at fixed addresses.
 
-**Which libraries.** The six Unix libraries that `eng/mac/build-wine-ios.sh` builds (line 140: `ntdll.so`, `wineserver.so`, `win32u.so`, `ws2_32.so`, `wineios.so` and `winecoreaudio.so`) and DXMT's `winemetal.so` (`eng/mac/build-dxmt.sh`); the iOS build ships no other.
+**Which libraries.** The seven Unix libraries that `eng/mac/build-wine-ios.sh` builds (the list of `eng/mac/ios-unix-libraries.txt`: `ntdll.so`, `wineserver.so`, `win32u.so`, `ws2_32.so`, `wineios.so`, `winecoreaudio.so` and `opengl32.so`) and DXMT's `winemetal.so` (`eng/mac/build-dxmt.sh`); the iOS build ships no other.
+
+**Added after the inventory.** `opengl32.so` joined the list at L4 step 8, after the inventory was made, so the table below has no row for it. Its process attach stores the callback that the client side passes (and, in a WoW64 process, a mask of address bits), and its source also keeps file-scope state: the Vulkan function table and instance and a tree of Vulkan devices (`dlls/opengl32/unix_wgl.c` in the fork). The audits of S8.1.2 must read it before its code.
 
 **What it leaves out.** `winemetal.so` also links DXMT's shader converter, airconv, written in C++, and LLVM 15, both statically. Their state is not listed row by row; it is one per app, Shared, once. The design assumes that it is as safe to use from threads of several processes as from several threads of one: that the converter keeps no state between two conversions, and that LLVM's global registries are filled once. One place already breaks it, between two threads of one process too: `llvm_overwrite` in DXMT's `airconv_context.cpp:67` sets a global `cl::opt` behind a once-flag that a second thread can pass before the value is set. S8.1.2 checks that place and the rest of the assumption, and also that no process's end runs `llvm_shutdown`, which would destroy LLVM's managed statics under the others. The debug channels of each Wine library (`__wine_dbch_*`, `include/wine/debug.h:505-511`) are writable globals that cache the session's `WINEDEBUG` at first use: one family per library, Shared, once, with no rows of their own. win32u's `dibdrv/` folder was not read; its two statics (`dibdrv/dc.c:589-591`, a dummy bitmap) are Shared, and writing them is harmless.
 
@@ -872,6 +874,8 @@ Files in `dlls/ntdll/unix/` of the Wine fork.
 | jit_image_slot_count | 1515 | Needs change | shared, lock |  | Number of slots; incremented 1987 |
 | jit_image_slot_capacity | 1516 | Shared | shared, lock |  | Allocated slots; grows by 64 (1958-1963) |
 | jit_pool_stats | 1517 | Needs change | shared, lock | yes | One set of counters and one code_limit for the app |
+| jit_pool_icache_flushes | 1526 (at `6c7ab56`) | Shared | shared | yes | Calls of NtFlushInstructionCache that invalidated the instruction cache for some memory. Atomic, with no lock, since FEX flushes for every block; the pool's line reports one count for the app, which is what it should report |
+| jit_pool_icache_flush_bytes | 1527 (at `6c7ab56`) | Shared | shared | yes | The bytes that those calls covered. Atomic, as the count is |
 | session_ranges | 3310 | Shared | once |  | Ranges the session reserved (up to 32); |
 | session_range_count | 3311 | Shared | once |  | Number of ranges |
 | session_address_limit | 3312 | Shared | once |  | Guard at 3361 refuses a second call |
@@ -880,8 +884,9 @@ Files in `dlls/ntdll/unix/` of the Wine fork.
 | ldt_bitmap | 5583 | Not built | n/a |  | x86 only, not built for ARM64 |
 | pagemap_fd | 7313 | Shared | once |  | Open fails on iOS; unlocked lazy init. A different variable from the one at 254 |
 | once | 8292 | Shared | once |  | FIXME flag in prefetch_memory |
-| once | 8394 | Shared | once |  | FIXME flag in NtFlushInstructionCache (other process) |
-| once | 8398 | Shared | once |  | FIXME flag in NtFlushInstructionCache (no clear-cache) |
+| once | 8578 (at `6c7ab56`) | Shared | once |  | FIXME flag in NtFlushInstructionCache (other process), in the branch for Apple silicon, which the iOS build compiles |
+| once | 8588 (at `6c7ab56`; 8394 at `2459c119`) | Not built | n/a |  | FIXME flag in NtFlushInstructionCache (other process), in the HAVE___CLEAR_CACHE branch. The iOS build has no HAVE___CLEAR_CACHE, and the Apple branch comes first on Apple silicon |
+| once | 8594 (at `6c7ab56`; 8398 at `2459c119`) | Not built | n/a |  | FIXME flag in NtFlushInstructionCache (no clear-cache), which an aarch64 build can no longer reach: it fails to compile with `#error`. The flag that the iOS build did reach is the reason for the change |
 | p_thread_get_register_pointer_values | 8407 | Shared | once |  | dlsym result for NtFlushProcessWriteBuffers; |
 | tgrpvs_init_once | 8408 | Shared | once |  | pthread_once of that lookup |
 | membarrier_init_once | 8451 | Shared | once |  | pthread_once for membarrier registration |

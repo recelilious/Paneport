@@ -21,6 +21,10 @@
 # early (simctl's end) and when the final line does not come, and the script then names the last page
 # that was opened and prints what the simulator recorded about a crash, and the app's heartbeat
 # (walk-heartbeat.txt, a line a second), which says what the UI thread did when the app stopped.
+# A launch with no final line and a page opened is also reported with what the last line of the heartbeat
+# says when the UI thread had not run its ping for 5 s or more (the age, and the marked call that the UI
+# thread was in, if any), and not as a walk that did not start; a last line that is older than 5 s at the
+# launch's end is reported as that and not taken for the UI thread's state.
 #
 # Before the walk it launches the app with planted pages, each of which must fail in its own way
 # and be named, so that a walk that can no longer fail is found. Bash 3.2 (C-0010 section 1).
@@ -105,6 +109,15 @@ case "$limit" in
 esac
 case "$budget" in
     '' | *[!0-9]*) fail "--budget must be a number of seconds, not $budget." ;;
+esac
+# Nine digits at most, so that the arithmetic below cannot overflow.
+case ${#limit} in
+    [1-9]) ;;
+    *) fail "--limit must have at most 9 digits." ;;
+esac
+case ${#budget} in
+    [1-9]) ;;
+    *) fail "--budget must have at most 9 digits." ;;
 esac
 # Base 10, so that a value such as 0900 is not read as octal.
 limit=$((10#$limit))
@@ -478,7 +491,7 @@ capture_stuck() {
         top -l 2 -s 1 -n 10 -o cpu -stats pid,command,cpu,mem,state || true
     awk '/^Processes:/ { n++ } n == 2' "$work/state.txt" | head -n 24 | scrub || true
     bounded "vm_stat" "$(hard_capped 4)" "$work/state.txt" = vm_stat || true
-    grep -E '^(Pages (free|active|occupied by compressor)|Swapins|Swapouts)' "$work/state.txt" || true
+    grep -E '^(Pages (free|active|occupied by compressor)|Swapins|Swapouts)' "$work/state.txt" | scrub || true
     bounded "sysctl vm.swapusage" "$(hard_capped 4)" "$work/state.txt" = sysctl vm.swapusage || true
     scrub < "$work/state.txt" || true
     bounded "df" "$(hard_capped 4)" "$work/state.txt" = df -h "$work" || true
@@ -510,6 +523,7 @@ launch_once() {
     local last
     local stuck
     local left_over
+    local stalled
     output="$work/output.txt"
     if find_lines; then
         rm -f "$lines"
@@ -554,6 +568,7 @@ launch_once() {
             sleep 1
         fi
     done
+    launch_ended_at=$(date +%s)
     # The app is still running without a final line: what it and the machine do is lost at the
     # terminate, so it is captured first.
     stuck_pids=
@@ -607,7 +622,13 @@ launch_once() {
             fi
             ;;
         ended) outcome="the app ended before the final line; the last page opened: $last" ;;
-        late) outcome="no final line after $seconds; the last page opened: $last" ;;
+        late)
+            if [ "$last" != none ] && stalled=$(heartbeat_clause); then
+                outcome="no final line after $seconds; the last page opened: $last; $stalled"
+            else
+                outcome="no final line after $seconds; the last page opened: $last"
+            fi
+            ;;
     esac
 }
 
@@ -683,6 +704,63 @@ show_crash_reports() {
     done <<< "$reports"
 }
 
+# What the heartbeat (tests/device/WalkHeartbeat.cs) says about the UI thread at the end of a launch that
+# has no final line and a page opened. Prints the clause that follows the verdict's "last page opened", and
+# succeeds, or fails and prints nothing when the file or its last line says no such thing. The heartbeat has
+# a thread of its own, so a last line that says that the ping has not run for a time is a UI thread that
+# was blocked or starved, and not an app that was never started (that has no heartbeat or no line of the
+# walk). Three cases, from the last line and the file's time:
+# - The last line is older than heartbeat_stale_seconds at the end of the launch (launch_ended_at): the
+#   heartbeat's thread was starved or the app stood still, and the line is not taken for the end state; the
+#   clause says how old it is.
+# - ui-age is at least ui_stall_seconds: the clause gives the age, and the step of the line (ui-step=,
+#   which the Input page marks around its calls that leave the process) or, with none, that the UI thread
+#   stood outside any marked step while the Input page's question to GameController (input-prepare=) was
+#   out, which is a wait that GameController does on the main queue and no marked call of the page.
+# - Otherwise no clause.
+# ui_stall_seconds is low (a planted page that blocks the UI thread for 15 s, of which the runner may
+# spend a few before it sees the page opened, must reach it even when the heartbeat's thread is slow), which
+# costs nothing: the clause is added only to a launch that already failed, and it states the measured age.
+ui_stall_seconds=5
+heartbeat_stale_seconds=5
+launch_ended_at=0
+heartbeat_clause() {
+    local line
+    local age
+    local step
+    local prepare
+    local modified
+    [ -f "$heartbeat" ] || return 1
+    line=$(tail -n 1 "$heartbeat")
+    age=$(printf '%s\n' "$line" | sed -n 's/.* ui-age=\([0-9][0-9]*\)\.[0-9]s .*/\1/p')
+    case "$age" in
+        '' | *[!0-9]*) return 1 ;;
+    esac
+    modified=$(stat -f %m "$heartbeat" 2> /dev/null || true)
+    case "$modified" in
+        '' | *[!0-9]*) modified=$(stat -c %Y "$heartbeat" 2> /dev/null || true) ;;
+    esac
+    case "$modified" in
+        '' | *[!0-9]*) ;;
+        *)
+            if [ $((launch_ended_at - modified)) -gt "$heartbeat_stale_seconds" ]; then
+                echo "the heartbeat's last line was $((launch_ended_at - modified)) s old when the launch ended, so it says nothing of the UI thread at the end"
+                return 0
+            fi
+            ;;
+    esac
+    [ "$age" -ge "$ui_stall_seconds" ] || return 1
+    step=$(printf '%s\n' "$line" | sed -n 's/.* ui-step=\([a-z][a-z-]*\).*/\1/p')
+    prepare=$(printf '%s\n' "$line" | sed -n 's/.* input-prepare=\([0-9][0-9]*\)\.[0-9]s.*/\1/p')
+    if [ -n "$step" ]; then
+        echo "the UI thread had not run its ping for $age s at the last beat of the heartbeat, in the step $step"
+    elif [ -n "$prepare" ]; then
+        echo "the UI thread had not run its ping for $age s at the last beat of the heartbeat, outside any marked step while the Input page's question to GameController had been out for $prepare s (GameController may be working on the main queue)"
+    else
+        echo "the UI thread had not run its ping for $age s at the last beat of the heartbeat"
+    fi
+}
+
 # The heartbeat file of the app (tests/device/WalkHeartbeat.cs), one line a second: the first <first>
 # lines and the last <last>, never more, through scrub. ui-age is the seconds since the UI thread last
 # ran the heartbeat's ping, gc the collections of generations 0, 1 and 2, managed the managed heap and
@@ -737,7 +815,10 @@ explain() {
 # --- The planted pages ------------------------------------------------------------------------
 
 # Each plant, the limit of its launch in seconds, how its outcome must start, and for the page that
-# blocks the UI thread the seconds it may stay open. The first launch after the boot of a new device
+# blocks the UI thread the seconds it may stay open and a second start that its outcome may have instead
+# (the planted hang says that the UI thread had not run its ping, or, when the heartbeat's thread was starved
+# so that its last line is old, how old that line was; both state a measure that only a heartbeat that
+# works can give, and a missing heartbeat gives neither). The first launch after the boot of a new device
 # took up to 172 seconds, so it has 480. A later launch took 9 to 29 seconds, and up to 55 on a slow
 # runner (2026-12-17), where one wrote no line in 120, so each has 300. A limit costs time only when
 # a launch never opens a page.
@@ -746,10 +827,11 @@ planted() {
     local seconds=$2
     local expected=$3
     local after_opening=${4:-}
+    local other=${5:-$expected}
     local begun=$SECONDS
     launch "--page-walk-plant=$plant" "$seconds" "$after_opening"
     case "$outcome" in
-        "$expected"*)
+        "$expected"* | "$other"*)
             say "planted $plant failed as expected in $((SECONDS - begun)) s: $outcome"
             # The heartbeat shows on every run, so that a log that needs it has seen it work.
             [ "$plant" != hang ] || show_heartbeat 0 1
@@ -767,7 +849,7 @@ planted creation-error 300 "failed pages: Developer > Planted creation-error: FA
 planted no-view 300 "failed pages: Planted no-view: no view template matches "
 planted layout-throw 300 "the app ended before the final line; the last page opened: Planted layout-throw"
 planted early-end 300 "the app ended before the final line; the last page opened: Planted early-end"
-planted hang 300 "no final line after 15 s with an open page; the last page opened: Planted hang" 15
+planted hang 300 "no final line after 15 s with an open page; the last page opened: Planted hang; the UI thread had not run its ping for " 15 "no final line after 15 s with an open page; the last page opened: Planted hang; the heartbeat's last line was "
 say "the planted pages took $((SECONDS - started)) s."
 
 # --- The walk ---------------------------------------------------------------------------------

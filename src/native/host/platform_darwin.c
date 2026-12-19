@@ -4,10 +4,12 @@
 #include "platform.h"
 
 #include <fcntl.h>
+#include <mach-o/loader.h>
 #include <mach/mach.h>
 #include <pthread.h>
 #include <pthread/qos.h>
 #include <stddef.h>
+#include <string.h>
 #include <sys/sysctl.h>
 #include <time.h>
 
@@ -52,6 +54,42 @@ bool pp_platform_device_model(char *buffer, size_t size, size_t *needed) {
     // The value carries its NUL; a value that grew between the two calls is cut, never overrun.
     buffer[(written < size ? written : size) - 1U] = '\0';
     *needed = written;
+    return true;
+}
+
+bool pp_platform_image_extent(const void *header, uint64_t *size) {
+    const struct mach_header_64 *image = header;
+    if (image == NULL || image->magic != MH_MAGIC_64) {
+        return false;
+    }
+    // The segments lie at their link addresses plus the image's slide, so the extent is the
+    // difference of the highest end and the lowest start, where the zero page, which holds no
+    // memory, does not count.
+    uint64_t low = UINT64_MAX;
+    uint64_t high = 0U;
+    const unsigned char *cursor = (const unsigned char *)(image + 1);
+    for (uint32_t index = 0U; index < image->ncmds; index++) {
+        struct load_command command;
+        (void)memcpy(&command, cursor, sizeof command);
+        if (command.cmd == LC_SEGMENT_64) {
+            struct segment_command_64 segment;
+            (void)memcpy(&segment, cursor, sizeof segment);
+            if (segment.vmsize != 0U &&
+                memcmp(segment.segname, SEG_PAGEZERO, sizeof SEG_PAGEZERO) != 0) {
+                const uint64_t end = segment.vmaddr + segment.vmsize;
+                low = segment.vmaddr < low ? segment.vmaddr : low;
+                high = end > high ? end : high;
+            }
+        }
+        if (command.cmdsize < sizeof command) {
+            return false;
+        }
+        cursor += command.cmdsize;
+    }
+    if (high <= low) {
+        return false;
+    }
+    *size = high - low;
     return true;
 }
 

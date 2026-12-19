@@ -47,7 +47,8 @@ internal static class WalkHeartbeatThread
                 GC.CollectionCount(2),
                 GC.GetTotalMemory(forceFullCollection: false),
                 Environment.WorkingSet),
-            ping => Dispatcher.UIThread.Post(ping));
+            ping => Dispatcher.UIThread.Post(ping),
+            WalkMarks.Shared);
         var clock = Stopwatch.StartNew();
         var beat = 0L;
         while (true)
@@ -64,6 +65,14 @@ internal static class WalkHeartbeatThread
             // Beats on the clock, not drifting by the time each one takes.
             beat++;
             var wait = (s_interval * beat) - clock.Elapsed;
+
+            // After a stall of more than a beat the missed beats are skipped, not written at once.
+            if (wait < -s_interval)
+            {
+                beat = (long)(clock.Elapsed / s_interval);
+                wait = (s_interval * beat) - clock.Elapsed;
+            }
+
             Thread.Sleep(wait > TimeSpan.Zero ? wait : TimeSpan.Zero);
         }
     }

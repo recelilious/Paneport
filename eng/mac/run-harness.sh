@@ -394,8 +394,9 @@ if [ ${#names[@]} -eq 0 ]; then
 fi
 
 # M4.4: the case session_bundle_layout starts its session from a folder tree shaped like the app,
-# made from this build with the packaging script of the ios job: each Unix library as a framework
-# in Frameworks/, and wine/ with the PE modules and the NLS files. The tree has no lib/wine, so
+# made from this build with the packaging script of the ios job: each Unix library that the app
+# carries (eng/mac/ios-unix-libraries.txt, and no other) as a framework in Frameworks/, and wine/
+# with the PE modules and the NLS files. The tree has no lib/wine, so
 # only the framework layout can start the session there (docs/design/runtime-ios.md section 2).
 #
 # L5: the two Direct3D cases run from that tree too, because its PE modules are the ones that the
@@ -407,6 +408,8 @@ fi
 # smoke.exe, makes a Direct3D 11 device, so their images need the same region as the two Direct3D
 # cases. So do d3d11_triangle_half and d3d11_triangle_cap (S6.6.3), which are d3d11_triangle on the
 # monitor that a render scale of 0.5 makes and with a frame rate cap.
+# The console cases console_device_captured and console_device_dev_null run from it as well, as
+# session_bundle_layout does (runtime-ios.md section 5.7).
 app="$runtime/app"
 app_template="$runtime/prefix-materialized-app"
 
@@ -424,9 +427,29 @@ runs_from_app() {
 for name in "${names[@]}"; do
     if runs_from_app "$name"; then
         say "laying out the app's shape of the runtime"
+        # Only the Unix libraries that the app carries, the list of eng/mac/ios-unix-libraries.txt,
+        # which the iOS build and the bundle check read too. The macOS build makes more of them,
+        # such as wined3d.so and winevulkan.so, and a program whose chain needs one of those would
+        # run here and fail on the phone.
+        eng/mac/ios-unix-libraries.sh check
+        app_modules=$(eng/mac/ios-unix-libraries.sh names)
+        # One more on the Mac, which the app never carries: the macOS build of DXMT's winemetal.so
+        # links winemac.so, where the iOS build links ntdll.so alone (src/winemetal/unix/meson.build
+        # in the fork). winemac.drv itself stays disabled, as in every case (WINEDLLOVERRIDES).
+        macos_only_modules=winemac
         rm -rf "$runtime/app-unix"
         mkdir -p "$runtime/app-unix"
-        cp "$wine"/lib/wine/aarch64-unix/*.so "$wine/bin/wineserver.so" "$runtime/app-unix/"
+        for module in $app_modules $macos_only_modules; do
+            if [ "$module" = wineserver ]; then
+                library="$wine/bin/wineserver.so"
+            else
+                library="$wine/lib/wine/aarch64-unix/$module.so"
+            fi
+            [ -f "$library" ] || fail "the app's shape needs $module.so, which the macOS build does not make: $library."
+            cp "$library" "$runtime/app-unix/"
+        done
+        say "the app carries these Unix libraries: ${app_modules//$'\n'/ }"
+        say "the macOS shape adds $macos_only_modules.so, which the macOS build of winemetal.so links"
         # The PE modules lose their debug sections, as in the app: the cases run those files.
         # Without the tool, the images of the Direct3D cases do not fit pool mode's image region.
         strip_args=()
@@ -479,6 +502,7 @@ for name in "${names[@]}"; do
         continue
     fi
     prefix="$runtime/prefixes/$name"
+    chmod -R u+w "$prefix" 2> /dev/null || true
     rm -rf "$prefix"
     mkdir -p "$runtime/prefixes"
     if [ "$in_process" = true ]; then
@@ -518,16 +542,20 @@ for name in "${names[@]}"; do
         end_case_server
         trap - EXIT INT TERM
     fi
+    chmod -R u+w "$prefix" 2> /dev/null || true
     rm -rf "$prefix"
     printf '%s\n' "$line"
     # In pool mode the result of a program's last run holds the counters of the JIT code pool.
     if [ "$mode" = pool ] && [ -f "$logs/$name/run-result.txt" ]; then
         pool_counters=$(sed -n 's/^pool //p' "$logs/$name/run-result.txt")
+        # The flushes of the instruction cache, which the fork logs in a line of their own.
+        icache_counters=$(sed -n 's/^icache //p' "$logs/$name/run-result.txt")
         if [ -n "$pool_counters" ]; then
             printf '    pool: %s\n' "$pool_counters"
+            printf '    icache: %s\n' "${icache_counters:--}"
             printf '| %s | %s |\n' "$name" "$pool_counters" >> "$pool_rows"
             # What the images of the native machine take of the pool, beside the translator.
-            printf '| %s | %s | %s | %s | %s | %s | %s | %s | %s | %s | %s | %s |\n' "$name" \
+            printf '| %s | %s | %s | %s | %s | %s | %s | %s | %s | %s | %s | %s | %s | %s |\n' "$name" \
                 "$(counter "$pool_counters" pool_bytes)" \
                 "$(counter "$pool_counters" pool_pe_bytes)" \
                 "$(counter "$pool_counters" pool_pe_code_bytes)" \
@@ -538,7 +566,9 @@ for name in "${names[@]}"; do
                 "$(counter "$pool_counters" image_exec_pages_outside_pool)" \
                 "$(counter "$pool_counters" pool_pe_data_pages)" \
                 "$(counter "$pool_counters" pool_vm_calls)" \
-                "$(counter "$pool_counters" pool_vm_failures)" >> "$share_rows"
+                "$(counter "$pool_counters" pool_vm_failures)" \
+                "$(counter "$icache_counters" icache_flushes)" \
+                "$(counter "$icache_counters" icache_flush_bytes)" >> "$share_rows"
         fi
         # And what the child's walk of the address map found, with the session's window.
         address_numbers=$(sed -n 's/^address //p' "$logs/$name/run-result.txt")
@@ -576,8 +606,8 @@ fi
 if [ -s "$share_rows" ]; then
     {
         printf '\n### The images in the pool\n\n'
-        printf 'Bytes, at their largest while the program ran: the spans of the images of the native machine, the host pages of their native code, and the translator'"'"'s code. Then the host pages of the images'"'"' data that the fork reprotected in place, the calls that the fork made on the pool'"'"'s memory, and those that the system refused. The regions that the fork keeps for images come after the images, then the images that no region had room for.\n\n'
-        printf '| Case | Pool | Image spans | Native code | Images | Image regions | Images refused | Generated code | Executable image pages outside | Data pages | Calls | Refused calls |\n|---|---|---|---|---|---|---|---|---|---|---|---|\n'
+        printf 'Bytes, at their largest while the program ran: the spans of the images of the native machine, the host pages of their native code, and the translator'"'"'s code. Then the host pages of the images'"'"' data that the fork reprotected in place, the calls that the fork made on the pool'"'"'s memory, and those that the system refused, and last the flushes of the instruction cache that the fork made and the bytes that they covered. The regions that the fork keeps for images come after the images, then the images that no region had room for.\n\n'
+        printf '| Case | Pool | Image spans | Native code | Images | Image regions | Images refused | Generated code | Executable image pages outside | Data pages | Calls | Refused calls | Cache flushes | Flushed bytes |\n|---|---|---|---|---|---|---|---|---|---|---|---|---|---|\n'
         cat "$share_rows"
     } >> "$summary"
 fi

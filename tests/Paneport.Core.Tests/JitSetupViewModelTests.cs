@@ -67,7 +67,7 @@ public sealed class JitSetupViewModelTests
         var page = Create(Status(JitState.Failed) with { Failure = failure });
 
         Assert.Equal(
-            reason + " Close Paneport in the app switcher, open it again and tap Enable JIT again.",
+            reason + " Close Paneport in the app switcher, open it again and tap Enable JIT again. If that does not help, close LocalDevVPN, StikDebug and Paneport, wait a moment, then turn LocalDevVPN on, open Paneport and tap Enable JIT.",
             page.FailureText);
     }
 

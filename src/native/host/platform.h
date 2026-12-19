@@ -41,6 +41,11 @@ bool pp_platform_punch_hole(int file, uint64_t offset, uint64_t length);
 // never reads the stub of the macOS test builds.
 bool pp_platform_footprint(uint64_t *bytes);
 
+// Reads how many bytes the image whose Mach-O header lies at header takes in memory, from the
+// header to the end of its last segment, into *size. Returns false when header is not the header of
+// a 64-bit image or the image has no segment. Test builds use it to place an address in an image.
+bool pp_platform_image_extent(const void *header, uint64_t *size);
+
 // The classes of service that the system gives a thread: the host's names for the QOS_CLASS_
 // values of Apple's pthread/qos.h. The scheduler runs the work of a higher class sooner, and a
 // phone lets the two highest use its performance cores. The values rise with the class.

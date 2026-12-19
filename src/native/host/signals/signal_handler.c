@@ -312,6 +312,13 @@ static void to_guest(uint32_t route, pp_signal_thread_slot_t *own, int signal_nu
         message = PP_MESSAGE_PROBE_DECLINED;
         inside = PP_SIGNAL_IN_PROBE;
     }
+#ifdef PANEPORT_TEST_BUILD
+    // The trail keeps the first faults of the guest route before the handler runs, which may
+    // never return (fault_trail.h).
+    if (route != PP_FAULT_ROUTE_JIT_PROBE) {
+        pp_fault_trail_record(&pp_signal_state.fault_trail, &fault);
+    }
+#endif
     if (own != NULL) {
         // The fault that opens the handler, for the record of a fault inside it.
         atomic_store_explicit(&own->first_signal, fault.signal, memory_order_relaxed);

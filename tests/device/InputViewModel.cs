@@ -17,7 +17,10 @@ namespace Paneport.DeviceTest;
 // the last events that the host gave back, with the count of dropped ones. Leaving the page undoes all
 // of it. While a game shows or a Windows session is active the page says so and does nothing, since
 // the host's test consumer refuses then. Nothing here throws out of the page's callbacks. The page lives
-// on the UI thread. Not yet verified on device.
+// on the UI thread, except for the first questions to GameController (GameInputCapture.Prepare), which
+// a system service answers and which a thread of the pool asks, so that a service that is slow to answer
+// does not hold the UI thread for those calls (Enable asks them once more on it).
+// Not yet verified on device.
 internal sealed partial class InputViewModel : PageViewModel
 {
     private const string LogSource = "InputPage";
@@ -31,6 +34,7 @@ internal sealed partial class InputViewModel : PageViewModel
     private readonly InputEventLog _events = new();
     private readonly (uint Packet, InputEvent State)[] _slots = new (uint, InputEvent)[PlayerSlots.Count];
     private readonly HostInputEvent[] _read = new HostInputEvent[ReadBatch];
+    private readonly InputStartGate _gate;
     private IDisposable? _timer;
     private IDisposable? _lease;
     private bool _consuming;
@@ -41,6 +45,17 @@ internal sealed partial class InputViewModel : PageViewModel
         : base(log)
     {
         _input = input;
+        _gate = new InputStartGate(
+            AskTheSystem,
+            action => Dispatcher.UIThread.Post(action),
+            (delay, action) => DispatcherTimer.Run(
+                () =>
+                {
+                    action();
+                    return false;
+                },
+                delay),
+            type => Log.Write(LogLevel.Warning, LogSource, $"Handing the answer to the UI thread failed with {type}."));
     }
 
     public override string Header => "Input";
@@ -82,9 +97,40 @@ internal sealed partial class InputViewModel : PageViewModel
             return;
         }
 
+        // A run on an overloaded machine blocked the UI thread for 684 s in this start (run 50369015209).
+        // No stack was taken, so the cause is likely and not shown: the first answers of GameController
+        // come from a system service. They are asked on another thread, and the UI thread goes on with the
+        // capture only when they are answered; Enable still asks the same three on the UI thread then. The
+        // rules of a page that is left, opened again or answered late are InputStartGate's.
+        Text = InputText.Starting;
+        _gate.Begin(() => Text = InputText.Slow, Resume);
+    }
+
+    // The question to GameController, on a thread of the pool, with the mark that it is out.
+    private Task AskTheSystem()
+    {
+        var capture = _input.Capture;
+        // Marked before the pool is asked, so that a pool that is slow to start the call shows too.
+        WalkMarks.Shared.PrepareOut(DateTimeOffset.UtcNow);
+        return Task.Run(() =>
+        {
+            try
+            {
+                capture.Prepare();
+            }
+            finally
+            {
+                WalkMarks.Shared.PrepareDone();
+            }
+        });
+    }
+
+    // The rest of the start, on the UI thread, once the system answered. Enable still asks the system again here.
+    private void Resume()
+    {
         try
         {
-            HostTestExports.ConsumeInput(true);
+            WalkMarks.Shared.Run(WalkStep.ConsumeInput, () => HostTestExports.ConsumeInput(true));
             _consuming = true;
         }
         catch (HostException exception) when (exception.Status == HostStatus.Busy)
@@ -105,8 +151,11 @@ internal sealed partial class InputViewModel : PageViewModel
             _showedOnScreenGamepad = _input.Router.ShowsOnScreenGamepad;
             _routerOn = true;
             _input.Router.ShowsOnScreenGamepad = false;
-            _lease = _input.Capture.Enable(forGame: false);
-            _input.Router.IsActive = true;
+            _lease = WalkMarks.Shared.Run(WalkStep.CaptureEnable, () => _input.Capture.Enable(forGame: false));
+            WalkMarks.Shared.Run(WalkStep.RouterOn, () =>
+            {
+                _input.Router.IsActive = true;
+            });
             Text = "Waiting for the first reading.";
             _timer = DispatcherTimer.Run(Refresh, s_refreshInterval);
         }
@@ -121,19 +170,24 @@ internal sealed partial class InputViewModel : PageViewModel
     // Undoes everything that Start did, each step on its own, and does nothing when Start did nothing.
     private void Stop()
     {
+        _gate.Cancel();
         _timer?.Dispose();
         _timer = null;
         TryStep("Stopping the capture", () =>
         {
-            _lease?.Dispose();
+            var lease = _lease;
             _lease = null;
+            WalkMarks.Shared.Run(WalkStep.CaptureStop, () => lease?.Dispose());
         });
         TryStep("Stopping the router", () =>
         {
             if (_routerOn)
             {
                 _routerOn = false;
-                _input.Router.IsActive = false;
+                WalkMarks.Shared.Run(WalkStep.RouterOff, () =>
+                {
+                    _input.Router.IsActive = false;
+                });
                 _input.Router.ShowsOnScreenGamepad = _showedOnScreenGamepad;
             }
         });
@@ -142,7 +196,7 @@ internal sealed partial class InputViewModel : PageViewModel
             if (_consuming)
             {
                 _consuming = false;
-                HostTestExports.ConsumeInput(false);
+                WalkMarks.Shared.Run(WalkStep.ConsumeRelease, () => HostTestExports.ConsumeInput(false));
             }
         });
     }

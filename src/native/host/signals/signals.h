@@ -25,6 +25,9 @@
 #include "paneport/common.h"
 #include "paneport/testing.h"
 #include "paneport/wine_bridge.h"
+#ifdef PANEPORT_TEST_BUILD
+#include "fault_trail.h"
+#endif
 
 // The number of signals that the dispatcher owns.
 #define PP_SIGNAL_COUNT 6
@@ -160,6 +163,14 @@ bool pp_signals_has_guest_handler(void);
 
 // Reads the counters. Any thread.
 void pp_signals_read_counters(pp_signal_counters_t *counters);
+
+#ifdef PANEPORT_TEST_BUILD
+// Test builds only: copies the fault trail, the first PP_FAULT_TRAIL_SLOTS faults that reached the
+// guest fault handler, with the count of all of them (signals/fault_trail.h). The dispatcher
+// records a fault before it calls the handler, so a fault whose handler never returns is in it
+// although the counters above do not hold it. Any thread.
+void pp_signals_read_fault_trail(pp_fault_trail_snapshot_t *snapshot);
+#endif
 
 // Keeps one line of a log text of level error for the crash record of an abort that follows it:
 // the Wine fork logs why it ends the app and then calls abort(), and the abort's record would

@@ -20,6 +20,9 @@
 //                    the program ended, as names and decimal values in turn: pool_fex_bytes,
 //                    pool_pe_bytes, exec_pages_outside_pool and the others of
 //                    docs/design/runtime-ios.md section 4
+//   icache <text>    in pool mode, the counters of the instruction cache flushes that the runtime
+//                    logged in a line of its own, icache_flushes and icache_flush_bytes, as
+//                    names and decimal values in turn
 //   address <text>   in pool mode, what the child's walk of the address map found when the
 //                    session had ended, and what the runtime logged of the session's window of
 //                    addresses, as names and decimal values in turn: exec_pages_other,
@@ -55,6 +58,8 @@ typedef struct pp_run_result_t {
     bool failures_cut;
     bool has_pool;
     char pool[PP_RESULT_TEXT_SIZE];
+    bool has_icache;
+    char icache[PP_RESULT_TEXT_SIZE];
     bool has_address;
     char address[PP_RESULT_TEXT_SIZE];
 } pp_run_result_t;
@@ -74,6 +79,10 @@ void pp_run_result_add_trap(pp_run_result_t *result, const char *report);
 // Sets the counters of the JIT code pool, cut to fit, with every control character shown as a
 // dot.
 void pp_run_result_set_pool(pp_run_result_t *result, const char *counters);
+
+// Sets the counters of the instruction cache flushes, cut to fit, with every control character
+// shown as a dot.
+void pp_run_result_set_icache(pp_run_result_t *result, const char *counters);
 
 // Sets the numbers of the address map, cut to fit, with every control character shown as a dot.
 void pp_run_result_set_address(pp_run_result_t *result, const char *numbers);

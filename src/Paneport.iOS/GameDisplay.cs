@@ -39,6 +39,7 @@ internal sealed class GameDisplay
     private RootViewController? _shownOn;
     private NSTimer? _driverCheck;
     private bool _tookLayer;
+    private bool _warnedUnknownRate;
 
     public GameDisplay(Func<RootViewController?> root, ILog log)
     {
@@ -75,6 +76,7 @@ internal sealed class GameDisplay
         }
 
         _graphics = graphics;
+        _warnedUnknownRate = false;
         _shownOn = root;
         root.SetGameShown(true);
 
@@ -189,10 +191,16 @@ internal sealed class GameDisplay
             return refreshRate;
         }
 
-        _log.Write(
-            LogLevel.Warning,
-            nameof(GameDisplay),
-            "The game view is in no window, so the monitor of the game is reported at 60 Hz.");
+        // One line per session, not one per Size call.
+        if (!_warnedUnknownRate)
+        {
+            _warnedUnknownRate = true;
+            _log.Write(
+                LogLevel.Warning,
+                nameof(GameDisplay),
+                "The game view is in no window, so the monitor of the game is reported at 60 Hz.");
+        }
+
         return UnknownScreenHertz;
     }
 

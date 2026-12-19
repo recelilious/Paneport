@@ -43,6 +43,11 @@
 #include "paneport/wine_bridge.h"
 #include "platform.h"
 #include "signals/signals.h"
+#ifdef PANEPORT_FAULT_TRAIL
+#include "fault_report.h"
+#include "fault_text.h"
+#include "jit/jit_pool_report.h"
+#endif
 #ifdef PANEPORT_STDERR_CAPTURE
 #include "stderr_capture.h"
 #endif
@@ -335,6 +340,15 @@ static void bridge_log(int32_t level, const char *text) {
     }
 }
 
+// Gives descriptor 2 back to the launch when the session ends, in test builds that capture it
+// (stderr_capture.h): what it receives afterwards is not the runtime's. A call that finds no
+// capture does nothing, so every way out of a session may call it. No lock is held.
+static void end_stderr_capture(void) {
+#ifdef PANEPORT_STDERR_CAPTURE
+    pp_stderr_capture_stop();
+#endif
+}
+
 static void *run_session_thread(void *argument) {
     session_thread_t *slot = argument;
     pp_platform_name_thread(slot->name);
@@ -345,14 +359,21 @@ static void *run_session_thread(void *argument) {
 
     (void)pthread_mutex_lock(&s_session.mutex);
     s_session.threads_running--;
+    bool ended_by_itself = false;
     if (s_session.threads_running == 0U &&
         (s_session.state == PP_SESSION_RUNNING || s_session.state == PP_SESSION_STOPPING)) {
-        // The fork's threads ended by themselves: the session is over.
+        // The fork's threads ended by themselves: the session is over. A stop that is in progress
+        // ends the capture itself, in finish_session, once it has waited for the runtime's last
+        // reports, which the capture still takes in until then.
+        ended_by_itself = s_session.state == PP_SESSION_RUNNING;
         s_session.state = PP_SESSION_ENDED;
         report_session_ended(PP_OK);
     }
     (void)pthread_cond_broadcast(&s_session.changed);
     (void)pthread_mutex_unlock(&s_session.mutex);
+    if (ended_by_itself) {
+        end_stderr_capture();
+    }
     return NULL;
 }
 
@@ -522,6 +543,11 @@ static void bridge_process_exited(uint64_t process, uint32_t exit_code) {
                          "start.",
                          (unsigned)exit_code);
         }
+#ifdef PANEPORT_FAULT_TRAIL
+        // The faults that the dispatcher routed to the guest handler, which may be all that is
+        // known of why a process ended at once.
+        pp_fault_report_log(level);
+#endif
         s_session.process.state = PP_PROCESS_EXITED;
         s_session.process.exit_code = exit_code;
         report_exit_when_ready();
@@ -759,6 +785,7 @@ static pp_status_t fail_started_session(pp_status_t status) {
     report_session_ended(status);
     (void)pthread_cond_broadcast(&s_session.changed);
     (void)pthread_mutex_unlock(&s_session.mutex);
+    end_stderr_capture();
     return status;
 }
 
@@ -794,6 +821,20 @@ static void log_image(const char *what, const void *address) {
     }
     (void)pp_log(PP_LOG_INFO, "The image of %s, %s, is loaded at 0x%" PRIxPTR ".", what, name,
                  (uintptr_t)image.dli_fbase);
+#ifdef PANEPORT_FAULT_TRAIL
+    // The fault report places an address in the image from here to the end of its last segment.
+    uint64_t extent = 0U;
+    if (pp_platform_image_extent(image.dli_fbase, &extent)) {
+        const pp_fault_image_t known = {
+            .name = name,
+            .base = (uint64_t)(uintptr_t)image.dli_fbase,
+            .size = extent,
+        };
+        (void)pp_fault_report_note_image(&known);
+    } else {
+        (void)pp_log(PP_LOG_INFO, "The extent of the image of %s could not be read.", what);
+    }
+#endif
 }
 
 // Whether the file at path exists and is a regular file.
@@ -1063,8 +1104,16 @@ PP_EXPORT pp_status_t pp_session_start(const pp_session_config_t *config) {
     }
     // Once per launch, since a launch runs one session: the host's image, found by its own
     // state, and the runtime's, by its start entry point.
+#ifdef PANEPORT_FAULT_TRAIL
+    pp_fault_report_session_started();
+#endif
     log_image("the host", (const void *)&s_session);
     log_image("the Wine runtime", dlsym(library, WINE_PANEPORT_SESSION_START));
+#ifdef PANEPORT_FAULT_TRAIL
+    // The pool is ready before a session starts; its regions place the addresses of the lines of
+    // guest faults, and of Wine's own stderr.
+    pp_jit_pool_report();
+#endif
     (void)pthread_mutex_lock(&s_session.mutex);
     s_session.library = library;
     s_session.stop = stop;
@@ -1209,6 +1258,7 @@ static void finish_session(pp_guest_output_t *output) {
     report_session_ended(PP_OK);
     (void)pthread_cond_broadcast(&s_session.changed);
     (void)pthread_mutex_unlock(&s_session.mutex);
+    end_stderr_capture();
 }
 
 PP_EXPORT pp_status_t pp_session_stop(void) {

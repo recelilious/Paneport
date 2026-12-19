@@ -64,6 +64,9 @@ typedef struct pp_display_size_t {
  * The caller keeps the layer alive, and gives it to no other owner, until pp_display_detach()
  * returned. The host never touches the layer itself; the graphics layers present into it.
  *
+ * The layer has no managed delegate and is not a view's own backing layer: the fork's threads
+ * change it, and Core Animation would call the delegate or the view on them.
+ *
  * Thread rule: [main]. Memory: the caller owns the layer and size; the host keeps the layer's
  * address and the values, not size.
  *

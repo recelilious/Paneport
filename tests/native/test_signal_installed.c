@@ -156,6 +156,39 @@ static void last_resort_installed_at_load(void) {
     }
 }
 
+// The newer action that the hook below plants.
+static void newer_handler(int signal_number) { (void)signal_number; }
+
+static void plant_newer_action(void) {
+    struct sigaction action;
+    memset(&action, 0, sizeof action);
+    action.sa_handler = newer_handler;
+    PP_CHECK_EQUAL(sigemptyset(&action.sa_mask), 0);
+    PP_CHECK_EQUAL(sigaction(SIGSEGV, &action, NULL), 0);
+}
+
+// Another party replaces the action of SIGSEGV after the actions were saved and before the
+// dispatcher goes in: the install fails, the other signals get their saved actions back, and
+// SIGSEGV keeps the newer action instead of the stale one that was saved.
+static void racing_install_keeps_newer_action(void) {
+    struct sigaction before;
+    PP_CHECK_EQUAL(sigaction(SIGSEGV, NULL, &before), 0);
+    pp_signals_set_saved_hook(plant_newer_action);
+    PP_CHECK_EQUAL(pp_signals_install(), PP_E_SYSTEM);
+    pp_signals_set_saved_hook(NULL);
+    PP_CHECK(strstr(pp_last_error(), "SIGSEGV") != NULL);
+    struct sigaction now;
+    PP_CHECK_EQUAL(sigaction(SIGSEGV, NULL, &now), 0);
+    PP_CHECK(now.sa_handler == newer_handler);
+    for (size_t index = 0U; index < PP_SIGNAL_COUNT; index++) {
+        const int signal_number = pp_test_signal_at(index);
+        if (signal_number != SIGSEGV) {
+            PP_CHECK(has_last_resort(signal_number));
+        }
+    }
+    PP_CHECK_EQUAL(sigaction(SIGSEGV, &before, NULL), 0);
+}
+
 // Child: it started with SIGTRAP ignored, which its parent arranged; the host left SIGTRAP
 // alone and took the other five.
 static void child_keeps_ignored(const char *folder) {
@@ -193,6 +226,7 @@ int main(int argc, char **argv) {
         {"uninstall_takes_stack_away", uninstall_takes_stack_away},
         {"last_resort_installed_at_load", last_resort_installed_at_load},
         {"last_resort_only_where_default", last_resort_only_where_default},
+        {"racing_install_keeps_newer_action", racing_install_keeps_newer_action},
     };
     static const pp_child_case_t children[] = {
         {"keeps_ignored", child_keeps_ignored},

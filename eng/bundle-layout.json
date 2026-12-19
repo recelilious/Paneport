@@ -136,6 +136,7 @@
     },
     "note": "The template's fixed user name is paneport, which eng/mac/make-template-prefix.sh sets through USER, and its computer name is PANEPORT (S4.4.6). forbiddenStrings holds names that must not appear in any text of the template; the template step adds the values of the machine that made it, such as its host name, through --forbid-file. marker is the version marker of docs/design/runtime-ios.md section 7: its version is the integer in versionFile."
   },
+  "excludedNote": "The names that C-0009 section 4 keeps out of the app. tools/ScanPackage.cs holds the same names in its class Exclusions, which scans the .ipa; keep the two lists the same. A pattern without a slash matches a file or folder name, and unlessWineBuiltin lets Wine's own build of a module pass.",
   "excluded": [
     {
       "pattern": "wine-mono*",
@@ -152,6 +153,10 @@
     {
       "pattern": "**/share/wine/gecko/**",
       "reason": "Wine Gecko (C-0003 section 8)"
+    },
+    {
+      "pattern": "**/windows/mono",
+      "reason": "Wine Mono, as installed in a Windows prefix (C-0003 section 8)"
     },
     {
       "pattern": "*.msi",
@@ -178,7 +183,7 @@
       "reason": "Valve's client (C-0003 section 8)"
     },
     {
-      "pattern": "steam_api*.dll",
+      "pattern": "steam_api*",
       "reason": "Valve's Steamworks library, which games ship (C-0003 section 8)"
     },
     {
@@ -222,17 +227,17 @@
       "reason": "a Microsoft DirectX redistributable (C-0003 section 8)"
     },
     {
-      "pattern": "d3dx10_*.dll",
+      "pattern": "d3dx10*.dll",
       "unlessWineBuiltin": true,
       "reason": "a Microsoft DirectX redistributable (C-0003 section 8)"
     },
     {
-      "pattern": "d3dx11_*.dll",
+      "pattern": "d3dx11*.dll",
       "unlessWineBuiltin": true,
       "reason": "a Microsoft DirectX redistributable (C-0003 section 8)"
     },
     {
-      "pattern": "xinput1_*.dll",
+      "pattern": "xinput*.dll",
       "unlessWineBuiltin": true,
       "reason": "a Microsoft DirectX redistributable (C-0003 section 8)"
     },
@@ -240,6 +245,106 @@
       "pattern": "xaudio2_*.dll",
       "unlessWineBuiltin": true,
       "reason": "a Microsoft DirectX redistributable (C-0003 section 8)"
+    },
+    {
+      "pattern": "wine_mono*",
+      "reason": "Wine Mono (C-0003 section 8)"
+    },
+    {
+      "pattern": "wine_gecko*",
+      "reason": "Wine Gecko (C-0003 section 8)"
+    },
+    {
+      "pattern": "libsteam_api*",
+      "reason": "Valve's Steamworks library, which games ship (C-0003 section 8)"
+    },
+    {
+      "pattern": "tier0_s*",
+      "reason": "Valve's client (C-0003 section 8)"
+    },
+    {
+      "pattern": "vstdlib_s*",
+      "reason": "Valve's client (C-0003 section 8)"
+    },
+    {
+      "pattern": "gameoverlayui*",
+      "reason": "Valve's client (C-0003 section 8)"
+    },
+    {
+      "pattern": "steamerrorreporter*",
+      "reason": "Valve's client (C-0003 section 8)"
+    },
+    {
+      "pattern": "crashhandler*",
+      "reason": "Valve's client (C-0003 section 8)"
+    },
+    {
+      "pattern": "steamui.dll",
+      "reason": "Valve's client (C-0003 section 8)"
+    },
+    {
+      "pattern": "vc_redist*",
+      "reason": "an installer of Microsoft's runtimes (C-0003 section 8)"
+    },
+    {
+      "pattern": "vcredist*",
+      "reason": "an installer of Microsoft's runtimes (C-0003 section 8)"
+    },
+    {
+      "pattern": "dxsetup*",
+      "reason": "an installer of Microsoft's runtimes (C-0003 section 8)"
+    },
+    {
+      "pattern": "dxwebsetup*",
+      "reason": "an installer of Microsoft's runtimes (C-0003 section 8)"
+    },
+    {
+      "pattern": "vccorlib*.dll",
+      "unlessWineBuiltin": true,
+      "reason": "a Microsoft Visual C++ runtime (C-0003 section 8)"
+    },
+    {
+      "pattern": "mfc*.dll",
+      "unlessWineBuiltin": true,
+      "reason": "a Microsoft Visual C++ runtime (C-0003 section 8)"
+    },
+    {
+      "pattern": "vcomp*.dll",
+      "unlessWineBuiltin": true,
+      "reason": "a Microsoft Visual C++ runtime (C-0003 section 8)"
+    },
+    {
+      "pattern": "d3dcsx*.dll",
+      "unlessWineBuiltin": true,
+      "reason": "a Microsoft DirectX redistributable (C-0003 section 8)"
+    },
+    {
+      "pattern": "x3daudio*.dll",
+      "unlessWineBuiltin": true,
+      "reason": "a Microsoft DirectX redistributable (C-0003 section 8)"
+    },
+    {
+      "pattern": "xapofx*.dll",
+      "unlessWineBuiltin": true,
+      "reason": "a Microsoft DirectX redistributable (C-0003 section 8)"
+    },
+    {
+      "pattern": "dxcompiler.dll",
+      "unlessWineBuiltin": true,
+      "reason": "Microsoft's shader compiler (C-0003 section 8)"
+    },
+    {
+      "pattern": "dxil.dll",
+      "unlessWineBuiltin": true,
+      "reason": "Microsoft's shader compiler (C-0003 section 8)"
+    },
+    {
+      "pattern": "libmetalirconverter*",
+      "reason": "Apple's Metal Shader Converter, which C-0003 section 5 keeps Under review"
+    },
+    {
+      "pattern": "metalirconverter*",
+      "reason": "Apple's Metal Shader Converter, which C-0003 section 5 keeps Under review"
     }
   ]
 }

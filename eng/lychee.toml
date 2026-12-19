@@ -37,3 +37,15 @@ max_retries = 3
 retry_wait_time = 2
 timeout = 20
 accept_timeouts = true
+
+# www.gnu.org and learn.microsoft.com answered 429 to all three runs of the job's step with several
+# links in a row (2026-12-19), whatever the retries and their pauses did. Each gets one request at a
+# time and at least 2 seconds between two, which lychee 0.24.2 supports per host (the [hosts] table,
+# lychee.example.toml of that release). Neither host is left out and 429 stays a failure.
+[hosts."www.gnu.org"]
+concurrency = 1
+request_interval = "2s"
+
+[hosts."learn.microsoft.com"]
+concurrency = 1
+request_interval = "2s"

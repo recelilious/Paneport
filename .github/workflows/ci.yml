@@ -904,7 +904,7 @@ jobs:
     # in 5 to 10 minutes, DXMT's in 1 min 30 s (run 47159853968, with LLVM's iOS libraries from
     # the cache that the runtime job saves).
     # The job took 43 to 46 min on usual runners, 58 min 55 s on PR #97, over 60 on slow ones (2026-12-17).
-    timeout-minutes: 90
+    timeout-minutes: 130
     concurrency:
       group: ios-${{ github.event.pull_request.number || github.sha }}
       cancel-in-progress: ${{ github.event_name == 'pull_request' }}
@@ -1689,20 +1689,29 @@ jobs:
 
       # The script plants six broken pages first, each of which must fail the walk and be named, and
       # then walks the real ones. Its verdict is the app's final line within a time limit.
-      # The script bounds every call of simctl and has a budget of its own, 27 minutes by default
-      # (--budget), after which it fails and cleans up. A step that the runner has to kill leaves the
-      # runner stuck in its post steps and the job's log is lost, which PR #140's run 50180824546 did
-      # at 30 minutes (2026-12-18). The arithmetic: the budget of 1620 s (27 min) includes the
-      # script's reserve of 330 s for its report and its clean-up, so no call starts or waits past
-      # 1290 s, and the call that the budget cuts may take 12 s more to end. What runs in the reserve
-      # (the capture of a stuck app, terminate, the report, shutdown, delete and the kill of the
-      # device's processes, each call that is ended counted with its 12 s) is bounded to 294 s, 306 s
-      # with that last call, so the script ends by 1620 s. The step's 36 minutes (2160 s) leave 540 s
-      # (9 min) of margin above the budget, which must stay at least 8 minutes below the limit. The
-      # job's own limit of 90 minutes holds: the job took 43 to 59 minutes with a walk of under 11
-      # minutes (2026-12-17), so the steps before this one take about 50 at most, and 50 plus 36 is 86.
-      # A walk that uses the whole step has failed anyway.
+      # The script bounds every call of simctl and each attempt of the walk has a budget of its own,
+      # 27 minutes by default (--budget), after which it fails and cleans up. A step that the runner
+      # has to kill leaves the runner stuck in its post steps and the job's log is lost, which PR
+      # #140's run 50180824546 did at 30 minutes (2026-12-18). The script makes two attempts at most:
+      # when the first ends with the verdict that the simulator or the runner stopped answering
+      # (status 75; three of about ten ios runs on 2026-12-19, jobs 155685620929, 155706136272 and
+      # 155695098168, and a rerun on a fresh runner passed each time), it ends the simulator service
+      # and walks once more with a fresh budget; a page that failed or a planted page that did not
+      # fail (status 1) is final at once. The arithmetic of one attempt: the budget of 1620 s (27 min)
+      # includes the script's reserve of 330 s for its report and its clean-up, so no call starts or
+      # waits past 1290 s, and the call that the budget cuts may take 12 s more to end. What runs in
+      # the reserve (the capture of a stuck app, terminate, the report, shutdown, delete and the kill
+      # of the device's processes, each call that is ended counted with its 12 s) is bounded to 308 s,
+      # 320 s with that last call, so an attempt ends by 1620 s, and its watchdog ends it with KILL
+      # at 1980 s (the budget and 360 s) on a runner too starved for that. Of both attempts: the
+      # worst end is 1980 + 50 (the end of the simulator service between them) + 1980 = 4010 s. The
+      # step's 76 minutes (4560 s) leave 550 s (9 min) of margin above that, which must stay at least
+      # 8 minutes. A walk that passes takes about 8 minutes, and one that passes at its second attempt
+      # after a first that used its whole budget about 36. The job's own limit of 130 minutes holds:
+      # the job took 43 to 59 minutes with a walk of under 11 minutes (2026-12-17), so the steps
+      # before this one take about 50 at most (a cold build), and 50 plus 76 is 126. A walk that uses
+      # the whole step has failed anyway.
       - name: Walk the pages in the iOS simulator (eng/mac/walk-pages.sh)
         if: ${{ !cancelled() && steps.simulator-app.outcome == 'success' }}
-        timeout-minutes: 36
+        timeout-minutes: 76
         run: eng/mac/walk-pages.sh --budget 1620 tests/device/bin/Release/net10.0-ios/iossimulator-arm64/Paneport.DeviceTest.app

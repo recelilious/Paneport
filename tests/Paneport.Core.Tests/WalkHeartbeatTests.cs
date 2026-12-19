@@ -124,11 +124,14 @@ public sealed class WalkHeartbeatTests
     [Fact]
     public void ATraceStepWritesNothingWithoutASink()
     {
+        var lines = new List<string>();
+        WalkTrace.SetSink(lines.Add);
         WalkTrace.SetSink(null);
 
         var result = WalkTrace.Step("menu: a step", () => 7);
 
         Assert.Equal(7, result);
+        Assert.Empty(lines);
     }
 
     [Fact]

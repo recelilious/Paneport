@@ -100,18 +100,16 @@
 //                      Neither goes with "resize", "image" or "audio". "smoke" plays the smoke
 //                      script of input_script.h into smoke.exe in the same way, with "display",
 //                      and goes with "image", "audio" and "memory" but not with "resize"
-//   "device_like"      optional, for a program, with "program_folder": true, "pool_mib" and "runs"
-//   of
-//                      2 or more, and without "environment": "captured" or "dev_null" makes every
-//                      run start the program as the app on a device does, so far as the harness can
-//                      (pp_case_device_t). The case's child has no WINEDEBUG and no
+//   "device_like"      optional, for a program, with "program_folder": true, "pool_mib" and
+//                      "runs" of 2 or more, and without "environment": "captured" or "dev_null"
+//                      makes every run start the program as the app on a device does, so far as the
+//                      harness can (pp_case_device_t). The case's child has no WINEDEBUG and no
 //                      WINEDLLOVERRIDES, ignores SIGPIPE, calls pp_process_launch from a secondary
 //                      thread, and finds the program's folder read-only; the runs after the first
-//                      reuse the prefix that the run before left, where the other cases start from
-//                      a fresh copy of the template. With "captured" the child's standard error
-//                      stays the pipe that the harness reads; with "dev_null" it is /dev/null, and
-//                      the child's own lines go to a copy of the pipe that it made before
-//
+//                      reuse the prefix that the run before left, where the other cases start from a
+//                      fresh copy of the template. With "captured" the child's standard error stays
+//                      the pipe that the harness reads; with "dev_null" it is /dev/null, and the
+//                      child's own lines go to a copy of the pipe that it made before
 //
 // A case with a display, a memory stub, program_folder, audio or input needs a session, so multi
 // mode skips it. A case with pool_mib, pool_check or memory_tier runs in pool mode only; the other

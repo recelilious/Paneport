@@ -428,7 +428,7 @@ static bool runtime_may_end(int signal_number, int index, const siginfo_t *info)
 
 // The message of an abort's record: the text that pp_signals_note_fatal_text kept, when the
 // calling thread logged it and it is recent, else the fixed text. The Wine fork logs why it ends
-// the app and calls abort() on the same thread at once, while Mono aborts for an unhandled
+// the app and calls abort() on the same thread at once, while the runtime aborts for an unhandled
 // managed exception long after, and on another thread, an old error line of which must not name
 // it. buffer receives the copy and must hold PP_CRASH_RECORD_MESSAGE_SIZE bytes. Reads the
 // sequence lock of the writer; a text that changes under it is read again a few times, then

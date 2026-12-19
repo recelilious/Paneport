@@ -21,7 +21,7 @@ Every binding imports one name, `NativeHost.LibraryName`, which is `@rpath/panep
 
 | Target | Resolution |
 |---|---|
-| iOS, the main app and the device test flavor | The runtime opens the name as it stands. It resolves when the app's executable carries `@executable_path/Frameworks` among its run paths, as Apple's packaging of frameworks asks, and the framework sits in `Frameworks/`, embedded with a `NativeReference` of kind `Framework`; M1.3 confirms both in its build. If the name does not resolve under Mono on the device, the fallback of C-0009 section 4 is `__Internal`: M1.3 then links the host into the executable and registers a resolver that returns `NativeLibrary.GetMainProgramHandle()` for the name, or changes the constant in a reviewed change. L1 records which import its build uses. |
+| iOS, the main app and the device test flavor | The runtime opens the name as it stands. It resolves when the app's executable carries `@executable_path/Frameworks` among its run paths, as Apple's packaging of frameworks asks, and the framework sits in `Frameworks/`, embedded with a `NativeReference` of kind `Framework`; M1.3 confirms both in its build. If the name does not resolve on the device, the fallback of C-0009 section 4 is `__Internal`: M1.3 then links the host into the executable and registers a resolver that returns `NativeLibrary.GetMainProgramHandle()` for the name, or changes the constant in a reviewed change. L1 records which import its build uses. |
 | macOS, `tests/Paneport.Interop.Tests` | The tests register a resolver with `NativeLibrary.SetDllImportResolver` that loads the library that `PANEPORT_HOST_LIBRARY` names, `build/native/macos-test/libpaneport_host.dylib` (section 8). |
 | Windows and Linux | Nothing loads the host. The desktop head uses a fake host (M0.3), and the `dotnet` job only builds the bindings. |
 
@@ -87,7 +87,7 @@ C-0005 section 5 asks that every struct's size and member offsets match between 
 ## 7. AOT, trimming and runtimes
 
 - The bindings use no reflection and no runtime marshalling, so the AOT and trimming analyzers report nothing, and the trimmed publish of `tests/Paneport.TrimTest` shows no warning.
-- `UnmanagedCallersOnly` callbacks and function pointers work under Mono's full AOT on iOS and under CoreCLR, so they move to CoreCLR with M10.1 and M10.2 without a change.
+- `UnmanagedCallersOnly` callbacks and function pointers work on CoreCLR, which the app runs on since M10.2, as they did under Mono's full AOT, so the move needed no change to them.
 
 ## 8. Tests
 

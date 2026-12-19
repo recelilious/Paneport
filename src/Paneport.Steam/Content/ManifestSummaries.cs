@@ -28,7 +28,7 @@ internal static class ManifestSummaries
 
     // The chunks that a test download takes: mostly the smallest, so that it is quick, and a few of
     // the largest, which have the full size, so that it also decrypts and decompresses such chunks
-    // under full ahead-of-time compilation. The same manifest always gives the same chunks, the
+    // in the device build. The same manifest always gives the same chunks, the
     // small ones first.
     public static IReadOnlyList<ManifestChunk> TestChunks(DepotManifestData manifest, int count)
     {

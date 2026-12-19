@@ -25,8 +25,13 @@ public sealed class TitleFolderReadTests : IDisposable
 
     private static CancellationToken Token => TestContext.Current.CancellationToken;
 
+    private static TimeSpan Wait => TimeSpan.FromSeconds(10);
+
     public void Dispose() => _workspace.Dispose();
 
+    // The race shows only on Windows, where the share mode of an open file is enforced: there a reader that did
+    // not share write makes the write below throw. On Unix .NET's FileShare is advisory, so the write succeeds
+    // either way and the test checks only that the read still gives the new entry.
     [Fact]
     public async Task TheBundledFileCanBeWrittenWhileAReadHoldsItAndTheReadThenGivesTheNewEntry()
     {
@@ -35,21 +40,30 @@ public sealed class TitleFolderReadTests : IDisposable
         var release = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         var folder = new TitleFolder(_workspace.BundledFolder, CompatLayer.Bundled)
         {
-            WhileOpen = async _ =>
+            // Bounded and cancellable, so that a failing run ends in a report and not in a hang.
+            WhileOpen = async token =>
             {
                 entered.TrySetResult();
-                await release.Task;
+                await release.Task.WaitAsync(Wait, token);
             },
         };
 
         var reading = folder.LoadAsync(TitleId.Steam(Id), Token);
-        await entered.Task.WaitAsync(TimeSpan.FromSeconds(10), Token);
+        try
+        {
+            await entered.Task.WaitAsync(Wait, Token);
 
-        // The reader holds the file open. A reader that did not share write would make this throw an IOException.
-        _files.Bundled(Id, CegStatus.Unknown);
+            // The reader holds the file open. On Windows a reader that did not share write would make this
+            // throw an IOException.
+            _files.Bundled(Id, CegStatus.Unknown);
+        }
+        finally
+        {
+            // Whatever happened above, the held read is let go and its file closes.
+            release.TrySetResult();
+        }
 
-        release.SetResult();
-        var result = await reading;
+        var result = await reading.WaitAsync(Wait, Token);
 
         Assert.Equal(TitleEntryStatus.Loaded, result.Status);
         Assert.Equal(CegStatus.Unknown, result.Entry!.Drm!.Ceg);

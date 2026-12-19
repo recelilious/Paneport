@@ -66,6 +66,23 @@
 # processes that still run, and exits, so that clean_up runs. Bounds count the clock, not the passes
 # of a loop.
 #
+# A launch that never started the app is ended early. Each launch looks once, when 120 s of it have
+# passed (start_check), whether the walk wrote a line, the app a heartbeat and a bounded pgrep (5 s, 17
+# with the overrun) finds a host process of the app; with none of the three it ends at once and counts as
+# a launch that never started, so that the recovery has the budget it needs. A pgrep that times out or
+# fails, a process, a line or a heartbeat make it wait on to the launch's own limit, so a slow but live
+# start is never cut. The first planted launch (480 s) would otherwise spend its whole limit on an app
+# that is not there (PR #169: the wedges of jobs 155577052194, 155586737370 and 155403212348 were such
+# launches) and leave about 650 s, short of the 916 s that the recovery and its launch need. Before
+# that launch about 160 s of the budget are spent (boot and install, in the runs cited), so it has 1130
+# s; the early end takes 120 + 1 + 17 + 32 + 17 = 187 s at worst (the check point, the poll, pgrep, the
+# terminate, the end of simctl), 130 s usually, which leaves 1290 - 160 - 187 = 943 s at worst, at least
+# the 916 s that the recovery (616) and a launch of 300 need, with 27 s to spare. The recovery runs for
+# a launch that never started the app (the early end, or the limit with no line, heartbeat or crash
+# report), for one whose simctl could not be ended, and for "the app ended before the walk started"
+# only when the launch's output holds nothing of the app (simctl's own error, or nothing); an app that
+# ran and printed keeps that verdict.
+#
 # A runner that is starved can take minutes to start one process (PR #167, 2026-12-19: calls with
 # bounds of 5, 12 and 8 s were reported 7, 8 and 6 minutes apart, and the step ended at its timeout
 # with no verdict), so the script may see a bound pass late, whatever it counts. A watchdog, a loop of
@@ -605,6 +622,7 @@ capture_skipped() {
 }
 capture_stuck() {
     local stuck_pid=
+    local sampled=
     local pid
     local saved_grace=$kill_grace
     stuck_pids=
@@ -637,6 +655,7 @@ capture_stuck() {
         say "the app's host processes: $stuck_pids; the first one is sampled."
         rm -f "$work/sample.txt"
         if capture_step 12; then
+            sampled=1
             bounded "sample the app" "$cap_bound" "$work/sample.log" = \
                 /usr/bin/sample "$stuck_pid" 3 -file "$work/sample.txt" || true
         else
@@ -649,7 +668,7 @@ capture_stuck() {
                  g && /^Total number in stack/ { exit }
                  g && /^ +[0-9]+ Thread_/ { n++ }
                  g && n == 1' "$work/sample.txt" | head -n 40 | scrub || true
-        else
+        elif [ -n "$sampled" ]; then
             say "sample gave no output."
             tail -n 3 "$work/sample.log" 2> /dev/null | scrub || true
         fi
@@ -690,6 +709,28 @@ capture_stuck() {
 
 # --- One launch -------------------------------------------------------------------------------
 
+# When a launch is looked at once for the sign that it never started the app: no line of the walk, no
+# heartbeat and no host process of the app. A launch that shows the sign is ended at once and taken for
+# one that never started, so that the recovery has the budget it needs (PR #169: the first planted
+# launch waited its 480 s for an app that was never there, and 650 s were left of a recovery that needs
+# 916). 120 s is more than twice the 55 s that a warm launch needed to write its first line on a slow
+# runner, and the app's host process exists from the first seconds of a launch, so a slow but live start
+# shows a process and is never cut; the check is one bounded pgrep, and it does nothing but wait on when
+# pgrep times out, fails or finds a process. Early enough that the first planted launch ends by about
+# 120 + 17 (pgrep) + 32 (terminate) + 17 (end of simctl) = 186 s at worst, which leaves the budget what
+# the recovery and a new launch need (see the arithmetic in the header).
+start_check=120
+
+# Whether no host process of the app exists: only pgrep's own status 1 with no output says so. A bound
+# that ended it (124), any other status and any output say nothing, and the launch goes on waiting.
+app_absent() {
+    local status=0
+    rm -f "$work/early-pid.txt"
+    bounded "pgrep the app (early check)" 5 "$work/early-pid.txt" /dev/null \
+        pgrep -f "/Devices/$device/.*/$executable" || status=$?
+    [ "$status" -eq 1 ] && [ ! -s "$work/early-pid.txt" ]
+}
+
 # Launches the app with an argument and waits for the final line, the app's end or the time limit.
 # Sets outcome to passed, or to what went wrong; output names the file with what the app printed, and
 # lines the file with the walk's lines, which is deleted before the launch. The app makes it with its
@@ -710,6 +751,7 @@ launch_once() {
     local stuck
     local left_over
     local stalled
+    local checked=
     output="$work/output.txt"
     unended=
     phase="the launch of $argument"
@@ -747,6 +789,12 @@ launch_once() {
         elif [ $((budget - reserve - (SECONDS - budget_start))) -le 0 ]; then
             # No command substitution: the clock check must not wait for a process on a starved runner.
             outcome=budget
+        elif [ -z "$checked" ] && [ $((SECONDS - begun)) -ge "$start_check" ] &&
+            [ $((seconds - (SECONDS - begun))) -ge 30 ] && [ $((budget - (SECONDS - budget_start))) -ge $((reserve + 30)) ] &&
+            [ ! -e "$lines" ] && [ ! -e "$heartbeat" ] && { checked=1; app_absent; }; then
+            # The early end of a launch that never started the app (start_check). No command substitution.
+            outcome=early
+            seconds="$((SECONDS - begun)) s"
         elif [ -n "$opened" ] && [ $((SECONDS - opened)) -ge "$after_opening" ]; then
             outcome=late
             seconds="$after_opening s with an open page"
@@ -801,6 +849,7 @@ launch_once() {
         case "$outcome" in
             ended) outcome="the app ended before the walk started" ;;
             late) outcome="no final line after $seconds; the walk did not start" ;;
+            early) outcome="no line, no heartbeat and no host process of the app after $seconds; the walk did not start" ;;
         esac
         return
     fi
@@ -815,7 +864,7 @@ launch_once() {
             fi
             ;;
         ended) outcome="the app ended before the final line; the last page opened: $last" ;;
-        late)
+        late | early)
             if [ "$last" != none ] && stalled=$(heartbeat_clause); then
                 outcome="no final line after $seconds; the last page opened: $last; $stalled"
             else
@@ -832,6 +881,14 @@ never_started() {
         *"the walk did not start" | "the app ended before the walk started") return 0 ;;
     esac
     return 1
+}
+
+# Whether the file holds no output of the app: it is missing or empty, or each of its lines is simctl's
+# own error (an error line, its detail, an indented continuation), so that an app that ran and printed
+# before it ended is told from a simctl that could not start it. Takes the file and returns 0 or 1.
+simctl_only() {
+    [ -s "$1" ] || return 0
+    ! grep -qvE '^([[:space:]]*$|[[:space:]]+|An error was encountered|Domain=|Underlying error|Failed to |Unable to |Invalid |Operation |xcrun: |simctl[: ]|.*CoreSimulator)' "$1"
 }
 
 # The crash reports of the app that the simulator wrote since the last launch began, without a wait.
@@ -854,8 +911,16 @@ launch() {
     local reason
     local retry_limit=$2
     local left
+    local wedged
     launch_once "$@"
     never_started "$outcome" || return 0
+    wedged=
+    case "$outcome" in
+        *"the walk did not start") wedged=1 ;;
+        *) simctl_only "$output" && wedged=1 ;;
+    esac
+    [ -z "$unended" ] || wedged=1
+    [ -n "$wedged" ] || return 0
     say "$(now) UTC: the launch of $1 never started the app ($outcome); its evidence follows."
     saved_wait=$crash_wait
     crash_wait=5

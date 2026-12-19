@@ -72,8 +72,8 @@ struct listing {
 };
 
 static wchar_t fold_letter(wchar_t letter, enum fold fold) {
-    const bool lower = letter >= L'a' && letter <= L'z';
-    const bool upper = letter >= L'A' && letter <= L'Z';
+    const bool lower = (letter >= L'a' && letter <= L'z') != 0;
+    const bool upper = (letter >= L'A' && letter <= L'Z') != 0;
     if (upper && (fold == FOLD_LOWER || fold == FOLD_SWAPPED)) {
         return (wchar_t)(letter + PP_LOOKUP_CASE_GAP);
     }
@@ -140,7 +140,7 @@ static bool make_path(wchar_t *path, const struct places *places, const wchar_t 
     if (relative == NULL) {
         return true;
     }
-    return append(path, L"\\", FOLD_EXACT) && append(path, relative, fold);
+    return (append(path, L"\\", FOLD_EXACT) && append(path, relative, fold)) != 0;
 }
 
 static bool write_text(const wchar_t *path, const char *text) {
@@ -151,20 +151,22 @@ static bool write_text(const wchar_t *path, const char *text) {
     }
     const DWORD length = (DWORD)strlen(text);
     DWORD written = 0;
-    const bool done = WriteFile(file, text, length, &written, NULL) != FALSE && written == length;
-    return CloseHandle(file) != FALSE && done;
+    const bool done =
+        (WriteFile(file, text, length, &written, NULL) != FALSE && written == length) != 0;
+    return (CloseHandle(file) != FALSE && done) != 0;
 }
 
 // Makes a file whose relative path is given in the stated case.
 static bool make_file(const struct places *places, const wchar_t *relative, enum fold fold,
                       const char *text) {
     wchar_t path[PP_LOOKUP_PATH_MAX];
-    return make_path(path, places, relative, fold) && write_text(path, text);
+    return (make_path(path, places, relative, fold) && write_text(path, text)) != 0;
 }
 
 static bool make_folder(const struct places *places, const wchar_t *relative) {
     wchar_t path[PP_LOOKUP_PATH_MAX];
-    return make_path(path, places, relative, FOLD_EXACT) && CreateDirectoryW(path, NULL) != FALSE;
+    return (make_path(path, places, relative, FOLD_EXACT) &&
+            CreateDirectoryW(path, NULL) != FALSE) != 0;
 }
 
 // What an open handle says of the file, and for a file what it holds.
@@ -217,10 +219,10 @@ static bool same_found(const struct found *left, const struct found *right) {
     if (!left->found) {
         return left->error == right->error;
     }
-    return left->opened == right->opened && left->attributes == right->attributes &&
-           left->size == right->size && left->serial == right->serial &&
-           left->index_high == right->index_high && left->index_low == right->index_low &&
-           strcmp(left->content, right->content) == 0;
+    return (left->opened == right->opened && left->attributes == right->attributes &&
+            left->size == right->size && left->serial == right->serial &&
+            left->index_high == right->index_high && left->index_low == right->index_low &&
+            strcmp(left->content, right->content) == 0) != 0;
 }
 
 // Looks relative up in every case and checks that each answer is the exact one's. exact gets the
@@ -256,8 +258,8 @@ static bool present_in_all_cases(struct pp_test_run *run, const struct places *p
     const bool agreed = agree(run, places, relative, &exact);
     // A folder has no content, and the size that a file system gives it is its own business.
     const bool folder = (exact.attributes & FILE_ATTRIBUTE_DIRECTORY) != 0U;
-    return agreed && exact.found && exact.opened && strcmp(exact.content, text) == 0 &&
-           (folder || exact.size == strlen(text));
+    return (agreed && exact.found && exact.opened && strcmp(exact.content, text) == 0 &&
+            (folder || exact.size == strlen(text))) != 0;
 }
 
 // Whether relative is missing in the exact case and in every other, with one error.
@@ -265,7 +267,7 @@ static bool missing_in_all_cases(struct pp_test_run *run, const struct places *p
                                  const wchar_t *relative) {
     struct found exact;
     const bool agreed = agree(run, places, relative, &exact);
-    return agreed && !exact.found;
+    return (agreed && !exact.found) != 0;
 }
 
 static bool list_folder(const struct places *places, const wchar_t *relative,
@@ -293,7 +295,7 @@ static bool list_folder(const struct places *places, const wchar_t *relative,
     } while (FindNextFileW(search, &entry) != FALSE);
     listing->ended = GetLastError() == ERROR_NO_MORE_FILES;
     FindClose(search);
-    return listing->ended && !listing->overflowed;
+    return (listing->ended && !listing->overflowed) != 0;
 }
 
 // How many entries of the listing are spelled exactly as name.
@@ -339,8 +341,8 @@ static bool make_tree(const struct places *places) {
     if (!make_path(path, places, NULL, FOLD_EXACT) || CreateDirectoryW(path, NULL) == FALSE) {
         return false;
     }
-    bool made = make_folder(places, k_assets) && make_folder(places, k_textures) &&
-                make_file(places, k_wall, FOLD_EXACT, k_wall_text);
+    bool made = (make_folder(places, k_assets) && make_folder(places, k_textures) &&
+                 make_file(places, k_wall, FOLD_EXACT, k_wall_text)) != 0;
     for (size_t index = 0; made && index < PP_LOOKUP_FILE_COUNT; index++) {
         made = make_file(places, k_files[index].name, FOLD_EXACT, k_files[index].text);
     }
@@ -348,9 +350,9 @@ static bool make_tree(const struct places *places) {
 }
 
 static bool check_open_and_attributes(struct pp_test_run *run, const struct places *places) {
-    bool passed = present_in_all_cases(run, places, k_wall, k_wall_text) &&
-                  present_in_all_cases(run, places, k_textures, "") &&
-                  present_in_all_cases(run, places, k_assets, "");
+    bool passed = (present_in_all_cases(run, places, k_wall, k_wall_text) &&
+                   present_in_all_cases(run, places, k_textures, "") &&
+                   present_in_all_cases(run, places, k_assets, "")) != 0;
     for (size_t index = 0; index < PP_LOOKUP_FILE_COUNT; index++) {
         if (!present_in_all_cases(run, places, k_files[index].name, k_files[index].text)) {
             pp_test_line(run, "%s: file %zu differs", run->program, index);
@@ -362,12 +364,15 @@ static bool check_open_and_attributes(struct pp_test_run *run, const struct plac
 
 static bool check_listing(const struct places *places) {
     const wchar_t *names[PP_LOOKUP_FILE_COUNT + 1U];
+    unsigned count = 0;
     for (size_t index = 0; index < PP_LOOKUP_FILE_COUNT; index++) {
-        names[index] = k_files[index].name;
+        names[count] = k_files[index].name;
+        count++;
     }
-    names[PP_LOOKUP_FILE_COUNT] = k_assets;
-    bool passed = listing_is(places, names, (unsigned)(PP_LOOKUP_FILE_COUNT + 1U));
-    for (size_t index = 0; passed && index <= PP_LOOKUP_FILE_COUNT; index++) {
+    names[count] = k_assets;
+    count++;
+    bool passed = listing_is(places, names, count);
+    for (unsigned index = 0; passed && index < count; index++) {
         passed = search_finds_stored_name(places, names[index]);
     }
     return passed;
@@ -381,10 +386,10 @@ static void quiet_folder(void) { Sleep(2200U); }
 
 static bool check_missing(struct pp_test_run *run, const struct places *places) {
     quiet_folder();
-    return missing_in_all_cases(run, places, L"NoSuchFile.Txt") &&
-           missing_in_all_cases(run, places, L"NoSuchFolder\\Deep.Txt") &&
-           missing_in_all_cases(run, places, L"Assets\\Textures\\Missing.PNG") &&
-           missing_in_all_cases(run, places, L"Assets\\Missing\\Wall.PNG");
+    return (missing_in_all_cases(run, places, L"NoSuchFile.Txt") &&
+            missing_in_all_cases(run, places, L"NoSuchFolder\\Deep.Txt") &&
+            missing_in_all_cases(run, places, L"Assets\\Textures\\Missing.PNG") &&
+            missing_in_all_cases(run, places, L"Assets\\Missing\\Wall.PNG")) != 0;
 }
 
 // A name that was looked up and missing is created in one case and must then be found in all.
@@ -393,10 +398,10 @@ static bool check_create(struct pp_test_run *run, const struct places *places) {
     static const wchar_t fresh[] = L"NewName.Txt";
     quiet_folder();
     bool passed = missing_in_all_cases(run, places, fresh);
-    passed = passed && make_file(places, fresh, FOLD_UPPER, "fresh");
-    passed = passed && present_in_all_cases(run, places, fresh, "fresh");
+    passed = (passed && make_file(places, fresh, FOLD_UPPER, "fresh")) != 0;
+    passed = (passed && present_in_all_cases(run, places, fresh, "fresh")) != 0;
     wchar_t path[PP_LOOKUP_PATH_MAX];
-    passed = passed && make_path(path, places, k_files[0].name, FOLD_LOWER);
+    passed = (passed && make_path(path, places, k_files[0].name, FOLD_LOWER)) != 0;
     if (passed) {
         HANDLE again =
             CreateFileW(path, GENERIC_WRITE, 0, NULL, CREATE_NEW, FILE_ATTRIBUTE_NORMAL, NULL);
@@ -409,9 +414,9 @@ static bool check_create(struct pp_test_run *run, const struct places *places) {
     }
     const wchar_t *stored = L"NEWNAME.TXT";
     struct listing listing;
-    return passed && list_folder(places, L"*", &listing, FOLD_EXACT) &&
-           listed(&listing, stored) == 1U && listed(&listing, fresh) == 0U &&
-           listed(&listing, k_files[0].name) == 1U;
+    return (passed && list_folder(places, L"*", &listing, FOLD_EXACT) &&
+            listed(&listing, stored) == 1U && listed(&listing, fresh) == 0U &&
+            listed(&listing, k_files[0].name) == 1U) != 0;
 }
 
 // A file that is renamed through a name of another case is missing under every case of its old
@@ -422,13 +427,13 @@ static bool check_rename(struct pp_test_run *run, const struct places *places) {
     bool passed = present_in_all_cases(run, places, old_name, k_files[1].text);
     wchar_t from[PP_LOOKUP_PATH_MAX];
     wchar_t to[PP_LOOKUP_PATH_MAX];
-    passed = passed && make_path(from, places, old_name, FOLD_LOWER) &&
-             make_path(to, places, moved, FOLD_EXACT) && MoveFileW(from, to) != FALSE;
-    passed = passed && missing_in_all_cases(run, places, old_name) &&
-             present_in_all_cases(run, places, moved, k_files[1].text);
+    passed = (passed && make_path(from, places, old_name, FOLD_LOWER) &&
+              make_path(to, places, moved, FOLD_EXACT) && MoveFileW(from, to) != FALSE) != 0;
+    passed = (passed && missing_in_all_cases(run, places, old_name) &&
+              present_in_all_cases(run, places, moved, k_files[1].text)) != 0;
     struct listing listing;
-    return passed && list_folder(places, L"*", &listing, FOLD_EXACT) &&
-           listed(&listing, moved) == 1U && listed(&listing, old_name) == 0U;
+    return (passed && list_folder(places, L"*", &listing, FOLD_EXACT) &&
+            listed(&listing, moved) == 1U && listed(&listing, old_name) == 0U) != 0;
 }
 
 // A file that is deleted through a name of another case is missing in every case, and a new file
@@ -438,14 +443,15 @@ static bool check_delete(struct pp_test_run *run, const struct places *places) {
     const wchar_t *old_name = k_files[3].name;
     wchar_t path[PP_LOOKUP_PATH_MAX];
     bool passed = present_in_all_cases(run, places, old_name, k_files[3].text);
-    passed = passed && make_path(path, places, old_name, FOLD_UPPER) && DeleteFileW(path) != FALSE;
-    passed = passed && missing_in_all_cases(run, places, old_name);
-    passed = passed && make_file(places, again, FOLD_EXACT, "again") &&
-             present_in_all_cases(run, places, again, "again") &&
-             present_in_all_cases(run, places, old_name, "again");
+    passed = (passed && make_path(path, places, old_name, FOLD_UPPER) &&
+              DeleteFileW(path) != FALSE) != 0;
+    passed = (passed && missing_in_all_cases(run, places, old_name)) != 0;
+    passed = (passed && make_file(places, again, FOLD_EXACT, "again") &&
+              present_in_all_cases(run, places, again, "again") &&
+              present_in_all_cases(run, places, old_name, "again")) != 0;
     struct listing listing;
-    return passed && list_folder(places, L"*", &listing, FOLD_EXACT) &&
-           listed(&listing, again) == 1U && listed(&listing, old_name) == 0U;
+    return (passed && list_folder(places, L"*", &listing, FOLD_EXACT) &&
+            listed(&listing, again) == 1U && listed(&listing, old_name) == 0U) != 0;
 }
 
 // Deletes every file of the folder and the folders in it, by the names that a listing gives, and
@@ -465,12 +471,12 @@ static bool remove_tree(const struct places *places) {
     struct listing listing;
     (void)list_folder(places, L"*", &listing, FOLD_EXACT);
     for (unsigned index = 0; index < listing.count; index++) {
-        removed = make_path(path, places, listing.names[index], FOLD_EXACT) &&
-                  DeleteFileW(path) != FALSE && removed;
+        removed = (make_path(path, places, listing.names[index], FOLD_EXACT) &&
+                   DeleteFileW(path) != FALSE && removed) != 0;
     }
-    removed =
-        make_path(path, places, NULL, FOLD_EXACT) && RemoveDirectoryW(path) != FALSE && removed;
-    return removed && GetFileAttributesW(path) == INVALID_FILE_ATTRIBUTES;
+    removed = (make_path(path, places, NULL, FOLD_EXACT) && RemoveDirectoryW(path) != FALSE &&
+               removed) != 0;
+    return (removed && GetFileAttributesW(path) == INVALID_FILE_ATTRIBUTES) != 0;
 }
 
 static void line_for(struct pp_test_run *run, const char *area, const char *what, bool passed) {
@@ -481,6 +487,7 @@ static void line_for(struct pp_test_run *run, const char *area, const char *what
 bool pp_file_lookup_report(struct pp_test_run *run, const char *area, const char *root) {
     const unsigned failures = run->failures;
     struct places places;
+    memset(&places, 0, sizeof places);
     if (!pp_test_check(run, make_places(&places, root, PP_LOOKUP_FOLDER), "the root path fits")) {
         return false;
     }
@@ -568,11 +575,11 @@ static bool bench_remove(const struct places *places, unsigned files) {
     for (unsigned index = 0; index < files; index++) {
         wchar_t name[PP_LOOKUP_NAME_MAX];
         bench_name(name, index, FOLD_EXACT);
-        removed =
-            make_path(path, places, name, FOLD_EXACT) && DeleteFileW(path) != FALSE && removed;
+        removed = (make_path(path, places, name, FOLD_EXACT) && DeleteFileW(path) != FALSE &&
+                   removed) != 0;
     }
-    removed =
-        make_path(path, places, NULL, FOLD_EXACT) && RemoveDirectoryW(path) != FALSE && removed;
+    removed = (make_path(path, places, NULL, FOLD_EXACT) && RemoveDirectoryW(path) != FALSE &&
+               removed) != 0;
     return removed;
 }
 
@@ -603,7 +610,8 @@ bool pp_file_lookup_bench(struct pp_test_run *run, const char *area, const char 
                           unsigned files) {
     const unsigned failures = run->failures;
     struct places places;
-    if (!pp_test_check(run, files >= 1U && files <= PP_FILE_LOOKUP_BENCH_MAX,
+    memset(&places, 0, sizeof places);
+    if (!pp_test_check(run, (files >= 1U && files <= PP_FILE_LOOKUP_BENCH_MAX) != 0,
                        "the number of files is from 1 to 100000") ||
         !pp_test_check(run, make_places(&places, root, PP_LOOKUP_BENCH_FOLDER),
                        "the root path fits")) {

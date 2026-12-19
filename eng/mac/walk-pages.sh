@@ -75,9 +75,12 @@
 # that is not there (PR #169: the wedges of jobs 155577052194, 155586737370 and 155403212348 were such
 # launches) and leave about 650 s, short of the 916 s that the recovery and its launch need. Before
 # that launch about 160 s of the budget are spent (boot and install, in the runs cited), so it has 1130
-# s; the early end takes 120 + 1 + 17 + 32 + 17 = 187 s at worst (the check point, the poll, pgrep, the
-# terminate, the end of simctl), 130 s usually, which leaves 1290 - 160 - 187 = 943 s at worst, at least
-# the 916 s that the recovery (616) and a launch of 300 need, with 27 s to spare. The recovery runs for
+# s; the early end takes 138 + 17 + 32 + 17 = 204 s at worst (the check at 138 s at the latest,
+# because until it is made find_lines gets no more than the time left to start_check, but not less
+# than 5 s, and a call that is ended takes 12 s more; pgrep; the terminate; the end of simctl), 130 s usually, which
+# leaves 1290 - 160 - 204 = 926 s at worst, at least the 916 s that the recovery (616) and a launch of
+# 300 need, with 10 s to spare. The launch after the recovery is never ended early (nothing is left to
+# recover it), and the early check is reasoned, not measured, see start_check. The recovery runs for
 # a launch that never started the app (the early end, or the limit with no line, heartbeat or crash
 # report), for one whose simctl could not be ended, and for "the app ended before the walk started"
 # only when the launch's output holds nothing of the app (simctl's own error, or nothing); an app that
@@ -714,20 +717,27 @@ capture_stuck() {
 # one that never started, so that the recovery has the budget it needs (PR #169: the first planted
 # launch waited its 480 s for an app that was never there, and 650 s were left of a recovery that needs
 # 916). 120 s is more than twice the 55 s that a warm launch needed to write its first line on a slow
-# runner, and the app's host process exists from the first seconds of a launch, so a slow but live start
-# shows a process and is never cut; the check is one bounded pgrep, and it does nothing but wait on when
-# pgrep times out, fails or finds a process. Early enough that the first planted launch ends by about
-# 120 + 17 (pgrep) + 32 (terminate) + 17 (end of simctl) = 186 s at worst, which leaves the budget what
-# the recovery and a new launch need (see the arithmetic in the header).
+# runner. That the app's host process exists from the first seconds of a launch is reasoned, not
+# measured, so the launch after the recovery (a first launch after a fresh boot and the last attempt,
+# with nothing left to recover it) is never ended early, and every other launch is ended only when
+# pgrep itself says there is none. The check is one bounded pgrep, and it does nothing but wait on when
+# pgrep times out, fails or finds a process. Until the check is made find_lines gets no more than the
+# time left to start_check (not less than 5 s, so 17 s with the overrun), so that a wedged
+# CoreSimulator cannot push the check past about 138 s; the first planted launch then ends by about
+# 138 + 17 (pgrep) + 32 (terminate) + 17 (end of simctl) = 204 s at worst, which leaves the budget what
+# the recovery and a new launch need, 1290 - 160 - 204 = 926 s against 916 (see the header).
 start_check=120
 
 # Whether no host process of the app exists: only pgrep's own status 1 with no output says so. A bound
 # that ended it (124), any other status and any output say nothing, and the launch goes on waiting.
+# A pgrep that had to be ended must not mark the launch as wedged: unended is kept as it was.
 app_absent() {
     local status=0
+    local was_unended=$unended
     rm -f "$work/early-pid.txt"
     bounded "pgrep the app (early check)" 5 "$work/early-pid.txt" /dev/null \
         pgrep -f "/Devices/$device/.*/$executable" || status=$?
+    unended=$was_unended
     [ "$status" -eq 1 ] && [ ! -s "$work/early-pid.txt" ]
 }
 
@@ -739,6 +749,7 @@ app_absent() {
 # output only tells that the app could not write the file, which fails the launch; a pass comes only
 # from the file. With a third argument the launch also ends that many seconds after its first page
 # was opened, so that a slow launch does not count as a slow page.
+# A fourth argument (any text) turns the early check off for the launch.
 launch_once() {
     local argument=$1
     local seconds=$2
@@ -752,6 +763,8 @@ launch_once() {
     local left_over
     local stalled
     local checked=
+    local early_cap
+    [ -z "${4:-}" ] || checked=1
     output="$work/output.txt"
     unended=
     phase="the launch of $argument"
@@ -775,6 +788,11 @@ launch_once() {
             room=$((after_opening - (SECONDS - opened)))
         fi
         [ "$room" -ge 0 ] || room=0
+        if [ -z "$checked" ]; then
+            early_cap=$((start_check - (SECONDS - begun)))
+            [ "$early_cap" -ge "$room" ] || room=$early_cap
+            [ "$room" -ge 0 ] || room=0
+        fi
         find_lines "$room" || true
         if [ -n "$after_opening" ] && [ -z "$opened" ] && grep -q '^page-walk: opening ' "$lines" 2> /dev/null; then
             opened=$SECONDS
@@ -887,8 +905,21 @@ never_started() {
 # own error (an error line, its detail, an indented continuation), so that an app that ran and printed
 # before it ended is told from a simctl that could not start it. Takes the file and returns 0 or 1.
 simctl_only() {
+    local line
+    local seen=
     [ -s "$1" ] || return 0
-    ! grep -qvE '^([[:space:]]*$|[[:space:]]+|An error was encountered|Domain=|Underlying error|Failed to |Unable to |Invalid |Operation |xcrun: |simctl[: ]|.*CoreSimulator)' "$1"
+    while IFS= read -r line || [ -n "$line" ]; do
+        if [[ $line =~ ^[[:space:]]*$ ]]; then
+            continue
+        elif [[ $line =~ ^(An\ error\ was\ encountered|Domain=.*CoreSimulator|Underlying\ error|Failed\ to\ |Unable\ to\ |Invalid\ |Operation\ |xcrun:\ |simctl[:\ ]) ]]; then
+            seen=1
+        elif [[ $line =~ ^[[:space:]] ]] && [ -n "$seen" ]; then
+            continue
+        else
+            return 1
+        fi
+    done < "$1"
+    return 0
 }
 
 # The crash reports of the app that the simulator wrote since the last launch began, without a wait.
@@ -947,7 +978,7 @@ launch() {
         outcome="$reason; its recovery failed: $recover_reason"
         return
     fi
-    launch_once "$1" "$retry_limit" "${3:-}"
+    launch_once "$1" "$retry_limit" "${3:-}" no-early-end
     if never_started "$outcome"; then
         outcome="$reason; after the recovery the launch never started the app either ($outcome)"
     fi

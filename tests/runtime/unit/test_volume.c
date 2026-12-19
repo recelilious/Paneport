@@ -1,0 +1,248 @@
+// SPDX-FileCopyrightText: 2026 recelilious and the Paneport contributors
+// SPDX-License-Identifier: MIT
+
+// The case-sensitive volume of a case with "case_sensitive_volume" (S6.6.1): the commands that
+// make, mount and detach it, the check that it is case-sensitive, and its removal. A script
+// stands in for hdiutil, which exists on a Mac only: it logs its arguments, makes the image file
+// that "create" names, and fails or plants a file when a flag file next to it says so. That
+// the real commands make a case-sensitive volume is for the runtime job to show.
+
+#include <dirent.h>
+#include <limits.h>
+#include <stdbool.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <sys/stat.h>
+#include <unistd.h>
+
+#include "pp_check.h"
+#include "prefix.h"
+#include "volume.h"
+
+#define PP_TEST_TEXT 4096U
+
+// A folder of its own for one test, which holds the stand-in tool, its log, its flags, the
+// mount point and the folder that TMPDIR names, where the image goes.
+typedef struct sandbox_t {
+    char folder[PATH_MAX];
+    char tool[PATH_MAX];
+    char mount[PATH_MAX];
+} sandbox_t;
+
+static void join(char *out, size_t size, const char *folder, const char *name) {
+    PP_CHECK(snprintf(out, size, "%s/%s", folder, name) < (int)size);
+}
+
+static void make_sandbox(sandbox_t *sandbox) {
+    const char *base = getenv("TMPDIR"); // NOLINT(concurrency-mt-unsafe)
+    if (base == NULL || base[0] != '/') {
+        base = "/tmp";
+    }
+    PP_CHECK(snprintf(sandbox->folder, sizeof sandbox->folder, "%s/paneport-test-volume-XXXXXX",
+                      base) < (int)sizeof sandbox->folder);
+    PP_CHECK(mkdtemp(sandbox->folder) != NULL);
+    char images[PATH_MAX];
+    join(images, sizeof images, sandbox->folder, "images");
+    PP_CHECK_EQUAL(mkdir(images, 0755), 0);
+    // The harness makes the image folder below TMPDIR.
+    PP_CHECK_EQUAL(setenv("TMPDIR", images, 1), 0); // NOLINT(concurrency-mt-unsafe)
+    join(sandbox->tool, sizeof sandbox->tool, sandbox->folder, "hdiutil");
+    join(sandbox->mount, sizeof sandbox->mount, sandbox->folder, "mount");
+
+    FILE *script = fopen(sandbox->tool, "w");
+    PP_CHECK(script != NULL);
+    PP_CHECK(fprintf(script,
+                     "#!/bin/sh\n"
+                     "dir='%s'\n"
+                     "echo \"$@\" >> \"$dir/log\"\n"
+                     "verb=$1\n"
+                     "if [ -e \"$dir/fail-$verb\" ]; then echo boom >&2; exit 1; fi\n"
+                     "case $verb in\n"
+                     "create) for last; do :; done; : > \"$last.sparseimage\" ;;\n"
+                     "attach) mp=; while [ $# -gt 0 ]; do\n"
+                     "  if [ \"$1\" = -mountpoint ]; then mp=$2; fi; shift; done\n"
+                     "  if [ -e \"$dir/insensitive\" ]; then : > \"$mp/caseprobe\"; fi ;;\n"
+                     "esac\n"
+                     "exit 0\n",
+                     sandbox->folder) > 0);
+    PP_CHECK_EQUAL(fclose(script), 0);
+    PP_CHECK_EQUAL(chmod(sandbox->tool, 0755), 0);
+}
+
+static void flag(const sandbox_t *sandbox, const char *name, bool set) {
+    char path[PATH_MAX];
+    join(path, sizeof path, sandbox->folder, name);
+    if (set) {
+        FILE *file = fopen(path, "w");
+        PP_CHECK(file != NULL);
+        PP_CHECK_EQUAL(fclose(file), 0);
+    } else {
+        PP_CHECK_EQUAL(unlink(path), 0);
+    }
+}
+
+static void holds(const char *text, const char *part) {
+    if (strstr(text, part) == NULL) {
+        (void)fprintf(stderr, "\"%s\" does not hold \"%s\"\n", text, part);
+        PP_CHECK(false);
+    }
+}
+
+static void log_holds(const sandbox_t *sandbox, const char *part) {
+    char path[PATH_MAX];
+    char text[PP_TEST_TEXT] = "";
+    join(path, sizeof path, sandbox->folder, "log");
+    FILE *file = fopen(path, "r");
+    PP_CHECK(file != NULL);
+    (void)fread(text, 1, sizeof text - 1U, file);
+    PP_CHECK_EQUAL(fclose(file), 0);
+    holds(text, part);
+}
+
+static bool exists(const char *path) {
+    struct stat status;
+    return lstat(path, &status) == 0;
+}
+
+// How many entries the folder that TMPDIR names holds: the images of volumes that were not
+// deleted.
+static unsigned images_left(const sandbox_t *sandbox) {
+    char images[PATH_MAX];
+    join(images, sizeof images, sandbox->folder, "images");
+    DIR *folder = opendir(images);
+    PP_CHECK(folder != NULL);
+    unsigned count = 0;
+    for (const struct dirent *entry = readdir(folder); entry != NULL; entry = readdir(folder)) {
+        if (strcmp(entry->d_name, ".") != 0 && strcmp(entry->d_name, "..") != 0) {
+            count++;
+        }
+    }
+    (void)closedir(folder);
+    return count;
+}
+
+static void finish(const sandbox_t *sandbox) {
+    char error[256] = "";
+    PP_CHECK(pp_prefix_remove(sandbox->folder, error, sizeof error));
+}
+
+static void volume_is_made_and_removed(void) {
+    sandbox_t sandbox;
+    make_sandbox(&sandbox);
+    pp_volume_t volume;
+    char error[256] = "";
+    PP_CHECK(pp_volume_attach(&volume, sandbox.tool, sandbox.mount, error, sizeof error));
+    PP_CHECK(volume.attached);
+    PP_CHECK(exists(sandbox.mount));
+    char image[PATH_MAX];
+    PP_CHECK(snprintf(image, sizeof image, "%s/volume.sparseimage", volume.image_folder) <
+             (int)sizeof image);
+    PP_CHECK(exists(image));
+    // The image is made case-sensitive, sparse and of the size that volume.h names, and mounted
+    // at the folder without a window of the Finder.
+    log_holds(&sandbox, "create -size 512m -fs Case-sensitive APFS -volname PaneportCaseSensitive "
+                        "-type SPARSE -quiet ");
+    log_holds(&sandbox, "attach -mountpoint ");
+    log_holds(&sandbox, sandbox.mount);
+    log_holds(&sandbox, "-nobrowse -noverify -noautoopen -quiet ");
+    // The probe's files are gone from the volume.
+    char probe[PATH_MAX];
+    join(probe, sizeof probe, sandbox.mount, "CaseProbe");
+    PP_CHECK(!exists(probe));
+    join(probe, sizeof probe, sandbox.mount, "caseprobe");
+    PP_CHECK(!exists(probe));
+
+    PP_CHECK(pp_volume_detach(&volume, sandbox.tool, error, sizeof error));
+    PP_CHECK(!volume.attached);
+    PP_CHECK_EQUAL(images_left(&sandbox), 0);
+    log_holds(&sandbox, "detach ");
+    log_holds(&sandbox, " -force -quiet");
+    // A second detach has nothing to do.
+    PP_CHECK(pp_volume_detach(&volume, sandbox.tool, error, sizeof error));
+    finish(&sandbox);
+}
+
+static void volume_refused_when_not_case_sensitive(void) {
+    sandbox_t sandbox;
+    make_sandbox(&sandbox);
+    flag(&sandbox, "insensitive", true);
+    pp_volume_t volume;
+    char error[256] = "";
+    PP_CHECK(!pp_volume_attach(&volume, sandbox.tool, sandbox.mount, error, sizeof error));
+    holds(error, "is not case-sensitive");
+    PP_CHECK(!volume.attached);
+    // The volume that was mounted is detached again, and its image goes.
+    log_holds(&sandbox, "detach ");
+    PP_CHECK_EQUAL(images_left(&sandbox), 0);
+    finish(&sandbox);
+}
+
+static void tool_failure_is_named(void) {
+    sandbox_t sandbox;
+    make_sandbox(&sandbox);
+    pp_volume_t volume;
+    char error[256] = "";
+    flag(&sandbox, "fail-create", true);
+    PP_CHECK(!pp_volume_attach(&volume, sandbox.tool, sandbox.mount, error, sizeof error));
+    holds(error, "create failed");
+    holds(error, "boom");
+    PP_CHECK(!volume.attached);
+    PP_CHECK_EQUAL(images_left(&sandbox), 0);
+    flag(&sandbox, "fail-create", false);
+
+    flag(&sandbox, "fail-attach", true);
+    error[0] = '\0';
+    PP_CHECK(!pp_volume_attach(&volume, sandbox.tool, sandbox.mount, error, sizeof error));
+    holds(error, "attach failed");
+    PP_CHECK(!volume.attached);
+    PP_CHECK_EQUAL(images_left(&sandbox), 0);
+    flag(&sandbox, "fail-attach", false);
+
+    // A tool that does not exist is a failure with a message too.
+    char missing[PATH_MAX];
+    join(missing, sizeof missing, sandbox.folder, "no-such-tool");
+    error[0] = '\0';
+    PP_CHECK(!pp_volume_attach(&volume, missing, sandbox.mount, error, sizeof error));
+    PP_CHECK(error[0] != '\0');
+    PP_CHECK_EQUAL(images_left(&sandbox), 0);
+    finish(&sandbox);
+}
+
+// A volume that cannot be detached keeps its image, so that no file of a mounted volume is
+// deleted, and a later detach finishes the work.
+static void detach_keeps_the_image_when_it_fails(void) {
+    sandbox_t sandbox;
+    make_sandbox(&sandbox);
+    pp_volume_t volume;
+    char error[256] = "";
+    PP_CHECK(pp_volume_attach(&volume, sandbox.tool, sandbox.mount, error, sizeof error));
+    flag(&sandbox, "fail-detach", true);
+    PP_CHECK(!pp_volume_detach(&volume, sandbox.tool, error, sizeof error));
+    holds(error, "detach failed");
+    PP_CHECK(volume.attached);
+    PP_CHECK_EQUAL(images_left(&sandbox), 1);
+    flag(&sandbox, "fail-detach", false);
+    PP_CHECK(pp_volume_detach(&volume, sandbox.tool, error, sizeof error));
+    PP_CHECK(!volume.attached);
+    PP_CHECK_EQUAL(images_left(&sandbox), 0);
+    finish(&sandbox);
+}
+
+static void detach_without_attach(void) {
+    pp_volume_t volume;
+    memset(&volume, 0, sizeof volume);
+    char error[256] = "";
+    PP_CHECK(pp_volume_detach(&volume, "/nonexistent/hdiutil", error, sizeof error));
+}
+
+int main(int argc, char **argv) {
+    static const pp_test_case_t cases[] = {
+        {"volume_is_made_and_removed", volume_is_made_and_removed},
+        {"volume_refused_when_not_case_sensitive", volume_refused_when_not_case_sensitive},
+        {"tool_failure_is_named", tool_failure_is_named},
+        {"detach_keeps_the_image_when_it_fails", detach_keeps_the_image_when_it_fails},
+        {"detach_without_attach", detach_without_attach},
+    };
+    return pp_run_case(argc, argv, cases, PP_CASE_COUNT(cases));
+}

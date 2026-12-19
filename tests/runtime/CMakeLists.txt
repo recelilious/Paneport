@@ -24,6 +24,7 @@ add_library(paneport_harness_core STATIC
     harness/prefix.c
     harness/run_result.c
     harness/shader_cache.c
+    harness/volume.c
 )
 # The host's public headers serve the scripted input, whose events are pp_input_event_t.
 target_include_directories(paneport_harness_core PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}/harness"
@@ -82,7 +83,7 @@ if(PANEPORT_TESTS)
         inherited_environment session_cases session_cases_refused arguments_are_optional
         displays images_and_shader_cache images_and_shader_cache_refused program_folder present_count
         frame_rate_cap frame_rate_cap_follows_dxmt_config memory_members memory_members_refused
-        audio_member input_member image_regions_member device_like
+        case_sensitive_volume audio_member input_member image_regions_member device_like
         missing_or_repeated_member unknown_member
         wrong_type_or_range file_names_only malformed error_names_the_line)
     paneport_harness_test(test_expected CASES
@@ -115,6 +116,9 @@ if(PANEPORT_TESTS)
         copy_names_what_it_cannot_read remove_takes_everything
         remove_takes_links_and_missing_folders remove_names_what_it_cannot_read)
     paneport_harness_test(test_shader_cache CASES make_and_remove libraries_are_found changes_are_named)
+    paneport_harness_test(test_volume CASES
+        volume_is_made_and_removed volume_refused_when_not_case_sensitive tool_failure_is_named
+        detach_keeps_the_image_when_it_fails detach_without_attach)
     paneport_harness_test(test_run_result CASES
         round_trip exit_codes texts_stay_on_their_lines failed_write_changes_nothing
         exit_code_compared_whole missing_file_named malformed_files_refused)

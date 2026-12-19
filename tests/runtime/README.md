@@ -9,7 +9,7 @@ The runtime harness: our own C17 code under MIT that runs the Win32 test program
 
 | Folder | What it holds |
 |---|---|
-| [harness/](harness/) | The harness: the case reader, the expected outputs and their comparison, the child process, the prefixes and the result file of single mode, the shader cache folder of a case, its child role, the small address map of pool mode, the layer host of the display cases, and `main.c` |
+| [harness/](harness/) | The harness: the case reader, the expected outputs and their comparison, the child process, the prefixes and the result file of single mode, the shader cache folder of a case, the case-sensitive volume of a case, its child role, the small address map of pool mode, the layer host of the display cases, and `main.c` |
 | [trap/](trap/) | The fork and exec trap of single mode, `libpaneport_trap.dylib` |
 | [cases/](cases/) | One JSON file per case |
 | [expected/](expected/) | The expected outputs that the cases name |
@@ -44,6 +44,12 @@ A session case checks the session API of single mode instead of running a progra
 
 ```json
 {"program": "console.exe", "arguments": ["--session", "two words", "--flag=value"], "environment": {"LANG": "de_DE.UTF-8", "LC_ALL": "de_DE.UTF-8", "WINEDLLOVERRIDES": "xinput1_1,xinput1_2,xinput1_3,xinput1_4,xinput9_1_0=b"}, "program_folder": true, "timeout_seconds": 300, "exit_code": 0, "expected": "session_config.txt"}
+```
+
+`case_sensitive_volume`, `true` or `false`, makes the harness mount a case-sensitive volume at `C:\paneport-tests\volume` of the run's prefix for each run, so that a program meets what the iPhone's file system does to a name of another letter case: the default volume of a Mac is case-insensitive, and Wine's Unix side finds such a name through the host and never scans a folder, while on a case-sensitive volume it reads the folder ([file-lookup-cache.md](../../docs/design/file-lookup-cache.md)). The harness makes the volume with `hdiutil`, which is part of macOS: a sparse disk image of 512 MiB with a case-sensitive APFS volume, in a temporary folder, mounted at the folder with `hdiutil attach -mountpoint`. It checks that the volume tells `CaseProbe` from `caseprobe`, and fails the case with the command's own message when it cannot make, mount or check it. After the run it detaches the volume and deletes the image; a detach that fails keeps the image and fails the case. It goes with every mode, needs no session, and is for program cases only. The program takes the folder as an argument. The cases `file_lookup` and `file_lookup_bench` use it. The second reports the time of 10,000 lookups in a folder of 10,000 files, cold and warm, on a line that its expected output matches with a pattern, and does not judge the speed: the cache that the plan's check of 10 times needs does not exist yet, so the figures are the baseline, in the case's `stdout.txt` in the logs that the `runtime` job uploads.
+
+```json
+{"program": "file_lookup.exe", "arguments": ["C:\\paneport-tests\\volume", "check"], "case_sensitive_volume": true, "timeout_seconds": 300, "exit_code": 0, "expected": "file_lookup.txt"}
 ```
 
 In pool mode the harness's child gets the JIT state ready with a real pool, as an app does, instead of the answer of the test builds: it plants the memory limit, opens the enabler, requests the pool from the native host's simulated broker and waits for `ready`. The Wine fork serves FEX's code from the pool, and no other memory is executable but the native PE images ([runtime-ios.md](../../docs/design/runtime-ios.md) section 4). A case can set two more members, and then runs in pool mode only, while the other modes print `SKIP` for it: `pool_mib`, the pool's size from 256 to 896, and `pool_check`, `refusal` or `evict`, a check of the pool's counters besides the program's output:

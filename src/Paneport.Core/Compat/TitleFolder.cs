@@ -13,6 +13,10 @@ internal sealed class TitleFolder(string path, CompatLayer layer)
 
     public string Path { get; } = path;
 
+    // Lets a test hold a read after its file is open and before a byte is read, so that a write to the file
+    // can be tried while the reader holds it. Null in the app, which never sets it.
+    internal Func<CancellationToken, Task>? WhileOpen { get; init; }
+
     public string FileOf(TitleId id) => System.IO.Path.Combine(Path, id + Extension);
 
     public async Task<TitleEntryResult> LoadAsync(TitleId id, CancellationToken cancellationToken)
@@ -63,7 +67,7 @@ internal sealed class TitleFolder(string path, CompatLayer layer)
     // Writers of title files must therefore replace them atomically (temporary file, then move), because a reader
     // no longer blocks an in-place write and could see a truncated file; a partial read is tolerated only while a
     // newer read supersedes it.
-    private static async Task<byte[]?> ReadAsync(string file, CancellationToken cancellationToken)
+    private async Task<byte[]?> ReadAsync(string file, CancellationToken cancellationToken)
     {
         try
         {
@@ -72,6 +76,11 @@ internal sealed class TitleFolder(string path, CompatLayer layer)
                 FileOptions.Asynchronous);
             await using (stream.ConfigureAwait(false))
             {
+                if (WhileOpen is { } hold)
+                {
+                    await hold(cancellationToken).ConfigureAwait(false);
+                }
+
                 // A file that shrinks while it is read gives the bytes that were there.
                 var buffer = new byte[(int)Math.Min(stream.Length, TitleEntryJson.MaxFileBytes + 1L)];
                 var read = await stream.ReadAtLeastAsync(

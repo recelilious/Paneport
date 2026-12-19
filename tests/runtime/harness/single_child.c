@@ -2149,9 +2149,10 @@ static void run_kind(run_t *run) {
 
 // Gives a device-like case's child what the app's process has and the harness's child has not: the
 // descriptor 2 of the iOS app is probably /dev/null, where Wine turns its error and fixme output
-// off when the runtime starts (dlls/ntdll/unix/debug.c), and the app's runtime ignores SIGPIPE. The harness
-// keeps its own lines on a copy of the pipe that it reads. A child that starts with the pipe on
-// descriptor 2 is the case "captured"; the case "dev_null" changes it here, before the host starts.
+// off when the runtime starts (dlls/ntdll/unix/debug.c), and the app's runtime ignores SIGPIPE.
+// The harness keeps its own lines on a copy of the pipe that it reads. A child that starts with
+// the pipe on descriptor 2 is the case "captured"; the case "dev_null" changes it here, before the
+// host starts.
 static bool prepare_device_like(run_t *run) {
     const pp_case_device_t kind = run->test->device_like;
     if (kind == PP_CASE_DEVICE_OFF) {

@@ -23,7 +23,7 @@ internal sealed class FlakyPrefixFiles(int? failAfterCopies = null, int? failAft
 
     public void CreateDirectory(string path) => _inner.CreateDirectory(path);
 
-    public void CopyFile(string sourcePath, string destinationPath)
+    public long CopyFile(string sourcePath, string destinationPath, CancellationToken cancellationToken)
     {
         if (Copies >= failAfterCopies)
         {
@@ -31,7 +31,7 @@ internal sealed class FlakyPrefixFiles(int? failAfterCopies = null, int? failAft
         }
 
         Copies++;
-        _inner.CopyFile(sourcePath, destinationPath);
+        return _inner.CopyFile(sourcePath, destinationPath, cancellationToken);
     }
 
     public int Clones { get; private set; }

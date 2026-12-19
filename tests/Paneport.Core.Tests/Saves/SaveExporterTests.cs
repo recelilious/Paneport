@@ -366,6 +366,88 @@ public sealed class SaveExporterTests
     }
 
     [Fact]
+    public async Task ARenameThatFindsItsNameTakenAfterAnotherWorkedKeepsTheFirstAndReplacesNothing()
+    {
+        using var workspace = new SaveWorkspace();
+        workspace.AddUserFiles("shared");
+        workspace.AddUserFiles("steam-480");
+        var second = "steam-480-20261115T120000Z";
+        var taken = Path.Combine(workspace.SavesFolder, second);
+
+        // The first rename works; a name that was free when chosen is taken when the second comes.
+        var files = new WatchedPrefixFiles(beforeMove: (number, final) =>
+        {
+            if (number == 2)
+            {
+                Directory.CreateDirectory(final);
+                File.WriteAllText(Path.Combine(final, "keepsake.txt"), "the user's own");
+            }
+        });
+
+        var failure = await Assert.ThrowsAsync<SaveExportException>(
+            () => workspace.Exporter(files).ExportAsync(null, CancellationToken.None));
+
+        Assert.Contains("1 of 2 folders were already added", failure.Message, StringComparison.Ordinal);
+        Assert.Equal("the user's own", File.ReadAllText(Path.Combine(taken, "keepsake.txt")));
+        Assert.Equal(["keepsake.txt"], Directory.GetFileSystemEntries(taken).Select(Path.GetFileName));
+        Assert.Equal([FirstName, second], workspace.SavesEntries());
+        Assert.Empty(workspace.StagingEntries());
+        AssertLogHoldsNoPathOrName(workspace);
+    }
+
+    [Fact]
+    public async Task ACancelInTheMiddleOfALargeFileStopsInsideItAndLeavesNoExport()
+    {
+        using var workspace = new SaveWorkspace();
+        workspace.WriteBytes("shared", SaveWorkspace.User + "Saves/big.sav", new byte[8 * 1024 * 1024]);
+        using var cancel = new CancellationTokenSource();
+
+        // The only entry check has passed when the copy starts, so only the chunks can stop it.
+        var files = new WatchedPrefixFiles(beforeCopyOf: _ => cancel.Cancel());
+
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(
+            () => workspace.Exporter(files).ExportAsync(null, cancel.Token));
+
+        Assert.Equal(1, files.Copies);
+        Assert.Empty(workspace.SavesEntries());
+        Assert.Empty(workspace.StagingEntries());
+    }
+
+    [Fact]
+    public async Task ProgressAndTheResultCountTheBytesCopiedWhenAFileChangesAfterTheListing()
+    {
+        using var workspace = new SaveWorkspace();
+        workspace.WriteBytes("shared", SaveWorkspace.User + "Saves/grows.sav", new byte[1000]);
+        workspace.WriteBytes("shared", SaveWorkspace.User + "Saves/shrinks.sav", new byte[3000]);
+        var grows = Path.Combine(workspace.UserFolderOf("shared"), "Saves", "grows.sav");
+        var shrinks = Path.Combine(workspace.UserFolderOf("shared"), "Saves", "shrinks.sav");
+
+        // The listing has been taken when the first copy starts: one file gains bytes, the other loses them.
+        var files = new WatchedPrefixFiles(beforeCopyOf: source =>
+        {
+            if (source == grows)
+            {
+                File.WriteAllBytes(grows, new byte[1700]);
+            }
+            else if (source == shrinks)
+            {
+                File.WriteAllBytes(shrinks, new byte[500]);
+            }
+        });
+        var reports = new List<SaveExportProgress>();
+
+        var result = await workspace.Exporter(files).ExportAsync(new ImmediateProgress<SaveExportProgress>(reports.Add), CancellationToken.None);
+
+        var export = Assert.Single(result.Exports);
+        Assert.Equal(2200, export.Bytes);
+        Assert.Equal(2200, result.Bytes);
+        var saves = Path.Combine(workspace.SavesFolder, export.FolderName, "Saves");
+        Assert.Equal(1700, new FileInfo(Path.Combine(saves, "grows.sav")).Length);
+        Assert.Equal(500, new FileInfo(Path.Combine(saves, "shrinks.sav")).Length);
+        Assert.Equal(new SaveExportProgress(2200, 2200), reports[^1]);
+    }
+
+    [Fact]
     public async Task AnExportThatDoesNotFitIsRefusedBeforeAnythingIsCopied()
     {
         using var workspace = new SaveWorkspace();

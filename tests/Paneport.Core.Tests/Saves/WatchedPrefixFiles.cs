@@ -14,7 +14,8 @@ internal sealed class WatchedPrefixFiles(
     Action<int>? beforeCopy = null,
     int? failMove = null,
     Func<string, Exception?>? failDelete = null,
-    Action<int, string>? beforeMove = null) : IPrefixFiles
+    Action<int, string>? beforeMove = null,
+    Action<string>? beforeCopyOf = null) : IPrefixFiles
 {
     private readonly PhysicalPrefixFiles _inner = new();
     private readonly Lock _lock = new();
@@ -63,12 +64,13 @@ internal sealed class WatchedPrefixFiles(
         _inner.CreateDirectory(path);
     }
 
-    public void CopyFile(string sourcePath, string destinationPath)
+    public long CopyFile(string sourcePath, string destinationPath, CancellationToken cancellationToken)
     {
         beforeCopy?.Invoke(Copies);
+        beforeCopyOf?.Invoke(sourcePath);
         Copies++;
         Record(destinationPath);
-        _inner.CopyFile(sourcePath, destinationPath);
+        return _inner.CopyFile(sourcePath, destinationPath, cancellationToken);
     }
 
     public void CloneFile(string sourcePath, string destinationPath)

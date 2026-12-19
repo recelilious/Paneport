@@ -299,18 +299,18 @@ internal static partial class Probes
     [GeneratedRegex(@"\Alychee ([0-9][^\s]*)")]
     private static partial Regex LycheeVersion();
 
-    // "Xcode 27.1", followed by the build version on the next line.
+    // "Xcode 27.2", followed by the build version on the next line.
     [GeneratedRegex(@"\AXcode ([0-9][^\s]*)")]
     private static partial Regex XcodeVersion();
 
-    // "10.0.403", alone on its line. Without a workload set the SDK prints
+    // "11.0.101", alone on its line. Without a workload set the SDK prints
     // "<feature band>-manifests.<hash>", and for a workload set that global.json names but that
     // is missing it adds "(not installed)"; neither passes.
     [GeneratedRegex(@"\A([0-9][^\s]*)(\r?\n|\z)")]
     private static partial Regex WorkloadSetVersion();
 
     // A row of the table that dotnet workload list prints: the workload ID, the manifest
-    // version and the installation source, as in "ios   27.1.10018/10.0.100   SDK 10.0.400".
+    // version and the installation source, as in "ios   27.2.11078/11.0.101   SDK 11.0.101".
     [GeneratedRegex(@"^[ \t]*ios[ \t]+[0-9]", RegexOptions.Multiline)]
     public static partial Regex IosWorkloadRow();
 
@@ -916,8 +916,8 @@ internal static class SelfTest
               }
             },
             "lychee": { "version": "0.24.2", "source": "https://example.com/lychee" },
-            "xcode": { "version": "27.1", "source": "https://example.com/xcode" },
-            "ios-workload-set": { "version": "10.0.403", "source": "https://example.com/workloads" },
+            "xcode": { "version": "27.2", "source": "https://example.com/xcode" },
+            "ios-workload-set": { "version": "11.0.101", "source": "https://example.com/workloads" },
             "macos-runner-image": { "version": "xcode-27", "source": "https://example.com/images" },
             "cmake": {
               "version": "4.4.5",
@@ -990,7 +990,7 @@ internal static class SelfTest
 
     private const string XcodeOutput =
         """
-        Xcode 27.1
+        Xcode 27.2
         Build version 27A9275
         """;
 
@@ -999,7 +999,7 @@ internal static class SelfTest
 
         Installed Workload Id      Manifest Version       Installation Source
         --------------------------------------------------------------------
-        ios                        27.1.10018/10.0.100    SDK 10.0.400
+        ios                        27.2.11078/11.0.101    SDK 11.0.101
 
         Use `dotnet workload search` to find additional workloads to install.
         """;
@@ -1024,16 +1024,16 @@ internal static class SelfTest
         var tally = new Tally();
 
         Console.WriteLine("SDK:");
-        var sdk = GlobalJson.Parse("""{ "sdk": { "version": "10.0.403", "rollForward": "disable" } }""");
-        tally.Expect(sdk == new SdkPin("10.0.403", "disable"), "global.json yields the version and roll-forward");
-        tally.Expect(Checks.Sdk(sdk, new CommandResult(0, "10.0.403\n", "")).Count == 0, "the pinned SDK passes");
-        tally.Expect(Checks.Sdk(sdk, new CommandResult(0, "10.0.404\n", "")).Count == 1, "another SDK fails");
+        var sdk = GlobalJson.Parse("""{ "sdk": { "version": "11.0.101", "rollForward": "disable" } }""");
+        tally.Expect(sdk == new SdkPin("11.0.101", "disable"), "global.json yields the version and roll-forward");
+        tally.Expect(Checks.Sdk(sdk, new CommandResult(0, "11.0.101\n", "")).Count == 0, "the pinned SDK passes");
+        tally.Expect(Checks.Sdk(sdk, new CommandResult(0, "11.0.102\n", "")).Count == 1, "another SDK fails");
         tally.Expect(
             Checks.Sdk(sdk, new CommandResult(145, "", "A compatible .NET SDK was not found.")).Count == 1,
             "a missing SDK fails");
         tally.Expect(Checks.Sdk(sdk, null).Count == 1, "a missing dotnet fails");
         tally.Expect(
-            Checks.Sdk(sdk with { RollForward = "latestFeature" }, new CommandResult(0, "10.0.403", "")).Count == 1,
+            Checks.Sdk(sdk with { RollForward = "latestFeature" }, new CommandResult(0, "11.0.101", "")).Count == 1,
             "a pin that may roll forward fails");
         tally.Expect(Rejects(() => GlobalJson.Parse("""{ "sdk": { } }""")), "global.json without a version fails");
         tally.Expect(Rejects(() => GlobalJson.Parse("[]")), "global.json that is no object fails");
@@ -1042,7 +1042,7 @@ internal static class SelfTest
         var pins = ToolchainJson.Parse(Pinned);
         string[] expected =
         [
-            "reuse 6.2.0", "gitleaks 8.30.1", "lychee 0.24.2", "xcode 27.1", "ios-workload-set 10.0.403",
+            "reuse 6.2.0", "gitleaks 8.30.1", "lychee 0.24.2", "xcode 27.2", "ios-workload-set 11.0.101",
             "macos-runner-image xcode-27", "cmake 4.4.5", "llvm 23.1.5", "ninja 1.13.2", "llvm-mingw 20261104",
             "meson 1.12.1", "python 3.14.10", "bison 3.8.2", "flex 2.6.4",
         ];
@@ -1122,27 +1122,27 @@ internal static class SelfTest
         var workloadSet = pins.Single(pin => pin.Name == "ios-workload-set");
         tally.Expect(
             Checks.Tool(xcode, Output(XcodeOutput)).Count == 0
-                && Checks.Tool(workloadSet, Output("10.0.403\n")).Count == 0
+                && Checks.Tool(workloadSet, Output("11.0.101\n")).Count == 0
                 && Checks.IosWorkload(Output(WorkloadList)).Count == 0,
-            "the pinned pair passes: Xcode 27.1 and workload set 10.0.403 with the ios workload");
+            "the pinned pair passes: Xcode 27.2 and workload set 11.0.101 with the ios workload");
         tally.Expect(
-            Names(Checks.Tool(xcode, Output("Xcode 27.0\nBuild version 27A266a\n")), "xcode 27.0", "pins 27.1"),
+            Names(Checks.Tool(xcode, Output("Xcode 27.0\nBuild version 27A266a\n")), "xcode 27.0", "pins 27.2"),
             "another Xcode fails and names the found and the pinned version");
         tally.Expect(
-            Names(Checks.Tool(xcode, Output("Xcode 27.1.1\nBuild version 27A9300\n")), "27.1.1", "pins 27.1"),
+            Names(Checks.Tool(xcode, Output("Xcode 27.2.1\nBuild version 27A9300\n")), "27.2.1", "pins 27.2"),
             "a later release of the pinned Xcode fails, because the pin is exact");
         var commandLineToolsOnly = new CommandResult(1, "", "xcode-select: error: tool 'xcodebuild' requires Xcode");
         tally.Expect(
             Checks.Tool(xcode, (_, _) => commandLineToolsOnly).Count == 1, "Command Line Tools without Xcode fail");
         tally.Expect(Checks.Tool(xcode, (_, _) => null).Count == 1, "a Mac without xcodebuild fails");
         tally.Expect(
-            Names(Checks.Tool(workloadSet, Output("10.0.402.1\n")), "ios-workload-set 10.0.402.1", "pins 10.0.403"),
+            Names(Checks.Tool(workloadSet, Output("11.0.100.1\n")), "ios-workload-set 11.0.100.1", "pins 11.0.101"),
             "another workload set fails and names the found and the pinned version");
         tally.Expect(
-            Checks.Tool(workloadSet, Output("10.0.400-manifests.4c6e1d8a\n")).Count == 1,
+            Checks.Tool(workloadSet, Output("11.0.100-manifests.4c6e1d8a\n")).Count == 1,
             "the SDK's own manifests without a workload set fail");
         tally.Expect(
-            Checks.Tool(workloadSet, Output("10.0.403 (not installed)\n")).Count == 1,
+            Checks.Tool(workloadSet, Output("11.0.101 (not installed)\n")).Count == 1,
             "a workload set that is named but not installed fails");
         tally.Expect(
             Checks.IosWorkload(Output(Edit(WorkloadList, "ios       ", "maui-ios  "))).Count == 1,
@@ -1407,13 +1407,13 @@ internal static class SelfTest
             Checks.Missing(pins, Probes.Xcode).Count == 0 && Checks.Missing(pins, Probes.IosWorkload).Count == 0,
             "every tool of --xcode and --ios-workload is pinned in the fixture");
         var withoutXcode = ToolchainJson.Parse(
-            Edit(Pinned, "\"xcode\": { \"version\": \"27.1\", \"source\": \"https://example.com/xcode\" },", ""));
+            Edit(Pinned, "\"xcode\": { \"version\": \"27.2\", \"source\": \"https://example.com/xcode\" },", ""));
         tally.Expect(
             Names(Checks.Missing(withoutXcode, Probes.Xcode), "pins no xcode", "--xcode"),
             "--xcode without an Xcode pin fails instead of comparing nothing");
         var withoutWorkloadSet = ToolchainJson.Parse(Edit(
             Pinned,
-            "\"ios-workload-set\": { \"version\": \"10.0.403\", \"source\": \"https://example.com/workloads\" },",
+            "\"ios-workload-set\": { \"version\": \"11.0.101\", \"source\": \"https://example.com/workloads\" },",
             ""));
         tally.Expect(
             Names(Checks.Missing(withoutWorkloadSet, Probes.IosWorkload), "pins no ios-workload-set", "--ios-workload"),

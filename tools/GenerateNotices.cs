@@ -8,10 +8,15 @@
 // licenses/ at the root of the bundle, before the bundle is signed, and with --out into a build
 // output folder too, never into git. It lists every file of the bundle and attributes each one to
 // Paneport or to components of the register in C-0003 section 6 through
-// eng/release/bundle-components.json. The main executable maps to the components that the mapping
-// names for it and to the component of every package in the app's lock file, through
-// eng/license-map.json, because full AOT compiles every package into it. The register and the map
-// are read by the files in tools/Shared/, which tools/CheckLicenses.cs includes too. A text that no
+// eng/release/bundle-components.json. The bundle is a CoreCLR one: the runtime is the framework
+// libcoreclr.framework beside the libSystem.*.framework natives of the runtime pack, the managed
+// assemblies are ReadyToRun compiled into a composite image in Frameworks/<app>.r2r.framework, and
+// the type maps of .NET for iOS and of the app, the _*.TypeMap*.dll files, hold the generated
+// mapping of managed and native types. The main executable and the ReadyToRun framework map to the
+// components that the mapping names for the executable and to the component of every package in the
+// app's lock file, through eng/license-map.json, because the composite image holds the code of
+// every package. The register and the map are read by the files in tools/Shared/, which
+// tools/CheckLicenses.cs includes too. A text that no
 // package ships comes from raw.githubusercontent.com at a full commit: the ios job fetches it into
 // build/upstream/ and checks its SHA-256, and the tool, which never uses the network, checks the
 // hash again when it reads the file. An LGPL component that is neither this repository nor a fork
@@ -599,7 +604,7 @@ internal sealed record PathPattern(string Pattern, Regex Matcher);
 // eng/release/bundle-components.json: the reviewed mapping from the files of an app bundle to
 // Paneport or to components of the register, and where each component's license texts come from.
 // MainExecutablePaths are the files that, like the main executable, hold what the build makes of
-// the whole app, such as the ahead-of-time data of generic instances of every assembly.
+// the whole app, such as the ReadyToRun framework with the compiled code of every assembly.
 internal sealed record Mapping(
     IReadOnlyList<string> MainExecutable,
     IReadOnlyList<PathPattern> MainExecutablePaths,
@@ -1827,7 +1832,8 @@ internal static partial class Notices
     public const string TextsFolder = "texts";
     public const int Format = 1;
 
-    // C-0003 section 3: SteamKit2 is the one LGPL component that .NET AOT compiles into the executable.
+    // C-0003 section 3: SteamKit2 is the one LGPL component that the build may compile into the main
+    // executable or its ReadyToRun framework.
     public const string StaticLgplComponent = "SteamKit2";
 
     // The order of the components in all three outputs.
@@ -3699,7 +3705,7 @@ internal sealed class Fixture
             $"      \"{package.Id}\": {{ \"type\": \"Transitive\", \"resolved\": \"{package.Version}\" }}");
         WriteFile(
             Path.Combine(Repository, "src", "Sample", "packages.lock.json"),
-            $"{{\n  \"version\": 2,\n  \"dependencies\": {{\n    \"net10.0-ios\": {{\n{string.Join(",\n", entries)}\n"
+            $"{{\n  \"version\": 2,\n  \"dependencies\": {{\n    \"net11.0-ios\": {{\n{string.Join(",\n", entries)}\n"
                 + "    }\n  }\n}\n");
     }
 
@@ -3982,12 +3988,12 @@ internal static partial class SelfTest
             {
               "version": 2,
               "dependencies": {
-                "net10.0-ios": {
+                "net11.0-ios": {
                   "Sample.Direct": { "type": "Direct", "requested": "[1.0.0, )", "resolved": "1.0.0" },
                   "Sample.Transitive": { "type": "Transitive", "resolved": "2.0.0" },
                   "sample.project": { "type": "Project" }
                 },
-                "net10.0-ios/ios-arm64": {
+                "net11.0-ios/ios-arm64": {
                   "Sample.Native": { "type": "Transitive", "resolved": "3.0.0" },
                   "sample.direct": { "type": "Transitive", "resolved": "1.0.0" }
                 }
@@ -4004,8 +4010,8 @@ internal static partial class SelfTest
             {
               "version": 2,
               "dependencies": {
-                "net10.0-ios": { "Sample.Twice": { "type": "Direct", "resolved": "1.0.0" } },
-                "net10.0-ios/ios-arm64": { "sample.twice": { "type": "Transitive", "resolved": "2.0.0" } }
+                "net11.0-ios": { "Sample.Twice": { "type": "Direct", "resolved": "1.0.0" } },
+                "net11.0-ios/ios-arm64": { "sample.twice": { "type": "Transitive", "resolved": "2.0.0" } }
               }
             }
             """;

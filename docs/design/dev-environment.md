@@ -59,7 +59,7 @@ That move is the M10.2 note of section 2: the pins now name iOS 27.2 and Xcode 2
 - **SDK.** The version that `global.json` pins, from <https://dotnet.microsoft.com/download/dotnet/11.0>. `dotnet --version` at the repository root prints it.
 - **IDE.** Visual Studio 2026, or Rider 2026.1 or later. Visual Studio 2022 17.14 cannot target `net11.0` (NETSDK1233, [dotnet/sdk#51678](https://github.com/dotnet/sdk/issues/51678)).
 - **What builds here.** Everything in `eng/ci.slnf`: the libraries, the desktop head, the tests and the trimmed test app, and the tools. [solution-and-build.md](solution-and-build.md) and [CONTRIBUTING.md](../../CONTRIBUTING.md) list the commands.
-- **Paneport.iOS.** It does not build on Windows alone, because the ahead-of-time compiler for iOS and Apple's linker run only on macOS ([avalonia_ui_layer.md](../research/avalonia_ui_layer.md) section 2.2). Without the iOS workload:
+- **Paneport.iOS.** It does not build on Windows alone, because the build tools of .NET for iOS and Apple's linker run only on macOS ([avalonia_ui_layer.md](../research/avalonia_ui_layer.md) section 2.2). Without the iOS workload:
   - Always name `eng/ci.slnf` in `dotnet build`, `dotnet test`, `dotnet restore` and `dotnet format`. A bare command at the repository root picks up `Paneport.slnx`, which holds Paneport.iOS, and fails with NETSDK1147.
   - Open `eng/ci.slnf` in an IDE rather than `Paneport.slnx`, which it cannot fully load.
   - Do not run the `dotnet workload restore` that the SDK then suggests: it installs workloads without regard to the pinned workload set.

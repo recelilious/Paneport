@@ -1422,7 +1422,8 @@ jobs:
           fi
           cat build/test-programs/SHA256SUMS
 
-      # Release with full ahead-of-time compilation and the interpreter off (C-0009 section 3),
+      # Release for CoreCLR: composite ReadyToRun, with the runtime's interpreter for code that is not
+      # precompiled (C-0009 section 3),
       # without signing. The build stamp gets the pull request's head commit, because the job
       # checks out the merge commit, and the run number as the build number; a push names its
       # own commit.

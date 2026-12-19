@@ -549,8 +549,8 @@ internal static partial class Unseen
             }
         }
 
-        // The SDK applies the #: directives of an included file to the tool that includes it (checked
-        // with SDK 10.0.403). So a shared file carries none, and each tool states its own, where this
+        // The SDK applies the #: directives of an included file to the tool that includes it (as of
+        // SDK 10.0.403, not rechecked on 11). So a shared file carries none, and each tool states its own, where this
         // checker and the lock-file rule above see them.
         foreach (var shared in tracked.Where(IsShared))
         {
@@ -979,7 +979,7 @@ internal static class SelfTest
         {
           "version": 2,
           "dependencies": {
-            "net10.0": {
+            "net11.0": {
               "Sample.Direct": {
                 "type": "Direct",
                 "requested": "[1.0.0, )",
@@ -991,7 +991,7 @@ internal static class SelfTest
               "Sample.Central": { "type": "CentralTransitive", "resolved": "3.0.0", "contentHash": "c2FtcGxl" },
               "sample.project": { "type": "Project" }
             },
-            "net10.0/linux-x64": {
+            "net11.0/linux-x64": {
               "Sample.Native": { "type": "Transitive", "resolved": "4.0.0", "contentHash": "c2FtcGxl" }
             }
           }

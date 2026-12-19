@@ -299,32 +299,32 @@
       "reason": "an installer of Microsoft's runtimes (C-0003 section 8)"
     },
     {
-      "pattern": "vccorlib*",
+      "pattern": "vccorlib*.dll",
       "unlessWineBuiltin": true,
       "reason": "a Microsoft Visual C++ runtime (C-0003 section 8)"
     },
     {
-      "pattern": "mfc*",
+      "pattern": "mfc*.dll",
       "unlessWineBuiltin": true,
       "reason": "a Microsoft Visual C++ runtime (C-0003 section 8)"
     },
     {
-      "pattern": "vcomp*",
+      "pattern": "vcomp*.dll",
       "unlessWineBuiltin": true,
       "reason": "a Microsoft Visual C++ runtime (C-0003 section 8)"
     },
     {
-      "pattern": "d3dcsx*",
+      "pattern": "d3dcsx*.dll",
       "unlessWineBuiltin": true,
       "reason": "a Microsoft DirectX redistributable (C-0003 section 8)"
     },
     {
-      "pattern": "x3daudio*",
+      "pattern": "x3daudio*.dll",
       "unlessWineBuiltin": true,
       "reason": "a Microsoft DirectX redistributable (C-0003 section 8)"
     },
     {
-      "pattern": "xapofx*",
+      "pattern": "xapofx*.dll",
       "unlessWineBuiltin": true,
       "reason": "a Microsoft DirectX redistributable (C-0003 section 8)"
     },

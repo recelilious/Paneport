@@ -830,9 +830,12 @@ jobs:
           printf '#!/bin/sh\nexit 1\n' > build/planted/git-fails/git
           printf '#!/bin/sh\nexit 0\n' > build/planted/git-empty/git
           chmod +x build/planted/git-fails/git build/planted/git-empty/git
+          # Exit 2 is the listing's failure; any other status would be a failure for another reason.
           for stand_in in git-fails git-empty; do
-            if PATH="$PWD/build/planted/$stand_in:$PATH" eng/mac/check-native-style.sh format; then
-              echo "::error title=Planted listing failure::The format check passed with the $stand_in stand-in."
+            status=0
+            PATH="$PWD/build/planted/$stand_in:$PATH" eng/mac/check-native-style.sh format || status=$?
+            if [ "$status" -ne 2 ]; then
+              echo "::error title=Planted listing failure::The format check gave status $status with the $stand_in stand-in, not 2."
               exit 1
             fi
           done

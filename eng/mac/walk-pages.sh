@@ -106,6 +106,15 @@ esac
 case "$budget" in
     '' | *[!0-9]*) fail "--budget must be a number of seconds, not $budget." ;;
 esac
+# Nine digits at most, so that the arithmetic below cannot overflow.
+case ${#limit} in
+    [1-9]) ;;
+    *) fail "--limit must have at most 9 digits." ;;
+esac
+case ${#budget} in
+    [1-9]) ;;
+    *) fail "--budget must have at most 9 digits." ;;
+esac
 # Base 10, so that a value such as 0900 is not read as octal.
 limit=$((10#$limit))
 budget=$((10#$budget))
@@ -478,7 +487,7 @@ capture_stuck() {
         top -l 2 -s 1 -n 10 -o cpu -stats pid,command,cpu,mem,state || true
     awk '/^Processes:/ { n++ } n == 2' "$work/state.txt" | head -n 24 | scrub || true
     bounded "vm_stat" "$(hard_capped 4)" "$work/state.txt" = vm_stat || true
-    grep -E '^(Pages (free|active|occupied by compressor)|Swapins|Swapouts)' "$work/state.txt" || true
+    grep -E '^(Pages (free|active|occupied by compressor)|Swapins|Swapouts)' "$work/state.txt" | scrub || true
     bounded "sysctl vm.swapusage" "$(hard_capped 4)" "$work/state.txt" = sysctl vm.swapusage || true
     scrub < "$work/state.txt" || true
     bounded "df" "$(hard_capped 4)" "$work/state.txt" = df -h "$work" || true

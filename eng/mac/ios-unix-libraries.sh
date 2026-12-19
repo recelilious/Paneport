@@ -10,7 +10,8 @@
 #                                           builds, one per line
 #   eng/mac/ios-unix-libraries.sh check     fails unless the list is well formed and the
 #                                           frameworks of eng/bundle-layout.json that start with
-#                                           wine_ are exactly its modules
+#                                           wine_ are exactly its modules, and so are the
+#                                           names in the self-test of tools/CheckBundle.cs
 #
 # Bash 3.2 (C-0010 section 1).
 
@@ -78,6 +79,28 @@ case ${1:-} in
         if [ "$listed" != "$framed" ]; then
             echo "ios-unix-libraries: eng/bundle-layout.json names the frameworks wine_<module> for:" >&2
             printf '    %s\n' $framed >&2
+            echo "ios-unix-libraries: eng/mac/ios-unix-libraries.txt lists:" >&2
+            printf '    %s\n' $listed >&2
+            problems=1
+        fi
+        # The self-test of tools/CheckBundle.cs makes the frameworks from a literal array of the
+        # same names; the array is the foreach line before the wine_{module}.framework Put.
+        checker="$repo/tools/CheckBundle.cs"
+        [ -f "$checker" ] || fail "$checker is missing."
+        tested=$(awk '
+            /foreach \(var module in new\[\] \{/ {
+                names = $0
+                sub(/.*new\[\] \{/, "", names)
+                sub(/\}.*/, "", names)
+                gsub(/[ ",]+/, "\n", names)
+                held = names
+                next
+            }
+            /wine_\{module\}\.framework/ && held != "" { printf "%s\n", held; held = "" }
+        ' "$checker" | awk 'NF' | sort)
+        if [ "$listed" != "$tested" ]; then
+            echo "ios-unix-libraries: the self-test of tools/CheckBundle.cs makes the frameworks for:" >&2
+            printf '    %s\n' $tested >&2
             echo "ios-unix-libraries: eng/mac/ios-unix-libraries.txt lists:" >&2
             printf '    %s\n' $listed >&2
             problems=1

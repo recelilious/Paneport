@@ -408,6 +408,8 @@ fi
 # smoke.exe, makes a Direct3D 11 device, so their images need the same region as the two Direct3D
 # cases. So do d3d11_triangle_half and d3d11_triangle_cap (S6.6.3), which are d3d11_triangle on the
 # monitor that a render scale of 0.5 makes and with a frame rate cap.
+# The console cases console_device_captured and console_device_dev_null run from it as well, as
+# session_bundle_layout does (runtime-ios.md section 5.7).
 app="$runtime/app"
 app_template="$runtime/prefix-materialized-app"
 
@@ -500,6 +502,7 @@ for name in "${names[@]}"; do
         continue
     fi
     prefix="$runtime/prefixes/$name"
+    chmod -R u+w "$prefix" 2> /dev/null || true
     rm -rf "$prefix"
     mkdir -p "$runtime/prefixes"
     if [ "$in_process" = true ]; then
@@ -539,6 +542,7 @@ for name in "${names[@]}"; do
         end_case_server
         trap - EXIT INT TERM
     fi
+    chmod -R u+w "$prefix" 2> /dev/null || true
     rm -rf "$prefix"
     printf '%s\n' "$line"
     # In pool mode the result of a program's last run holds the counters of the JIT code pool.

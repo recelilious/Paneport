@@ -77,7 +77,7 @@
 # early end or any other never started launch is kept cheap: after it (and after a launch whose simctl
 # could not be ended, or one that ended with the data container never found) every find_lines call, in
 # launch_once and in explain, has the floor of 5 s (lookup_cap, 17 s with the overrun), explain does not
-# look for the app's logs (no container), and the wait for a crash report is 0 (5 s only when the app
+# look for the app's logs (no container), and the wait for a crash report is 0 (20 s only when the app
 # ended at once). A launch that started keeps the full lookups and explanations.
 #
 # WHAT IS GUARANTEED AND WHAT IS BEST EFFORT. Guaranteed: the verdict before the step's limit (the
@@ -996,7 +996,8 @@ crash_reports() {
 # keeps the recovery from happening or from helping, the outcome says "the simulator stopped answering"
 # and why, as distinct from a page that failed or an app that crashed. The first launch's evidence is
 # logged before the recovery stamps a new launch and overwrites the output. The launch after a recovery
-# has at most 220 s (relaunch_limit): it is the first one after a boot, which took up to 172 s. The
+# has at most 220 s (relaunch_limit): it is the first one after a boot, which took up to 172 s; a late
+# outcome of it says when its limit was cut. The
 # outcome of a launch that never started the app is explained with lookups of 5 s and without the
 # data container's logs and the wait for a crash report that only an app that started leaves (the header
 # has the worst case of the whole path to the recovery's budget test).
@@ -1007,6 +1008,7 @@ launch() {
     local left
     local need
     local wedged
+    local cut=
     launch_once "$@"
     never_started "$outcome" || return 0
     wedged=
@@ -1019,11 +1021,12 @@ launch() {
     say "$(now) UTC: the launch of $1 never started the app ($outcome); its evidence follows."
     # A launch that never started the app has nothing that only an app that started leaves: its lookups
     # have 5 s (lookup_cap) and the data container's logs are skipped; the crash report is waited for
-    # (5 s) only when the app may have ended at once.
+    # only when the app may have ended at once, for 20 s, since a report can come some seconds after the
+    # crash, and an app killed at start-up with no output must not be taken for a wedged simulator.
     lookup_cap=5
     saved_wait=$crash_wait
     case "$outcome" in
-        "the app ended before the walk started"*) crash_wait=5 ;;
+        "the app ended before the walk started"*) crash_wait=20 ;;
         *) crash_wait=0 ;;
     esac
     explain
@@ -1038,7 +1041,10 @@ launch() {
         outcome="$reason; the simulator had been recovered once in this run already, so it is not recovered again"
         return
     fi
-    [ "$retry_limit" -le "$relaunch_limit" ] || retry_limit=$relaunch_limit
+    if [ "$retry_limit" -gt "$relaunch_limit" ]; then
+        cut=$retry_limit
+        retry_limit=$relaunch_limit
+    fi
     left=$(budget_left)
     need=$((recovery_worst + retry_limit + relaunch_overrun + recovery_margin))
     if [ "$left" -lt "$need" ]; then
@@ -1052,7 +1058,20 @@ launch() {
     fi
     launch_once "$1" "$retry_limit" "${3:-}" no-early-end
     if never_started "$outcome"; then
-        outcome="$reason; after the recovery the launch never started the app either ($outcome)"
+        case "$outcome" in
+            "the app ended before the walk started"*)
+                outcome="$reason; after the recovery the app ended at once again ($outcome), so the app itself may end at start-up (a kill by code signing, for example) as much as the simulator may be at fault"
+                ;;
+            *)
+                outcome="$reason; after the recovery the launch never started the app either ($outcome)"
+                ;;
+        esac
+    elif [ -n "$cut" ]; then
+        # The planted checks match the start of an outcome, and the walk's own success is "passed", so a
+        # note at the end of a late outcome changes no verdict.
+        case "$outcome" in
+            "no final line after"*) outcome="$outcome (after the recovery the launch had $retry_limit s, not the $cut s of the first)" ;;
+        esac
     fi
 }
 

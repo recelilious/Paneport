@@ -211,24 +211,18 @@ jobs:
           key: ${{ steps.keys.outputs.wine_ios }}
 
       - name: Build Wine, if the cache has no build (eng/mac/build-wine.sh)
+        id: wine
         if: ${{ !cancelled() && steps.tag.outcome == 'success' && steps.toolchain.outcome == 'success' && steps.wine-cache.outputs.cache-hit != 'true' }}
         run: |
           git submodule update --init --depth 1 external/Paneport-wine
           eng/mac/build-wine.sh
 
       - name: Build FEX's ARM64EC module, if the cache has none (eng/mac/build-fex.sh)
+        id: fex
         if: ${{ !cancelled() && steps.tag.outcome == 'success' && steps.toolchain.outcome == 'success' && steps.fex-cache.outputs.cache-hit != 'true' }}
         run: |
           git submodule update --init --depth 1 external/Paneport-FEX
           eng/mac/build-fex.sh
-
-      - name: Make the template prefix, if the cache has none (eng/mac/make-template-prefix.sh)
-        if: ${{ !cancelled() && steps.tag.outcome == 'success' && steps.toolchain.outcome == 'success' && steps.template-cache.outputs.cache-hit != 'true' }}
-        run: eng/mac/make-template-prefix.sh
-
-      - name: Check the template prefix (eng/mac/make-template-prefix.sh --check)
-        if: ${{ !cancelled() && steps.tag.outcome == 'success' }}
-        run: eng/mac/make-template-prefix.sh --check build/prefix-template
 
       # As in the ios job: Wine's tools for macOS first, which the build for iOS uses.
       - name: Build the Unix side of Wine for iOS, if the cache has none (eng/mac/build-wine-ios.sh)
@@ -296,6 +290,7 @@ jobs:
         run: eng/mac/build-llvm.sh --platform ios
 
       - name: Build DXMT, if the cache has no build (eng/mac/build-dxmt.sh)
+        id: dxmt
         if: ${{ !cancelled() && steps.tag.outcome == 'success' && steps.toolchain.outcome == 'success' && steps.dxmt-cache.outputs.cache-hit != 'true' }}
         run: |
           git submodule update --init --depth 1 external/Paneport-dxmt
@@ -306,6 +301,20 @@ jobs:
         run: |
           git submodule update --init --depth 1 external/Paneport-dxmt
           eng/mac/build-dxmt.sh --platform ios
+
+      # The template prefix is made with DXMT's modules in place of Wine's, and its check prepares
+      # the same modules, so both come after DXMT is restored or built, as in the runtime job:
+      # make-template-prefix.sh stops when Wine, FEX or DXMT is missing. As there, the make runs
+      # only when Wine, FEX and DXMT each came from the cache or were built here, and the check
+      # only when the template came from the cache or was made.
+      - name: Make the template prefix, if the cache has none (eng/mac/make-template-prefix.sh)
+        id: template
+        if: ${{ !cancelled() && steps.tag.outcome == 'success' && steps.toolchain.outcome == 'success' && steps.template-cache.outputs.cache-hit != 'true' && (steps.wine-cache.outputs.cache-hit == 'true' || steps.wine.outcome == 'success') && (steps.fex-cache.outputs.cache-hit == 'true' || steps.fex.outcome == 'success') && (steps.dxmt-cache.outputs.cache-hit == 'true' || steps.dxmt.outcome == 'success') }}
+        run: eng/mac/make-template-prefix.sh
+
+      - name: Check the template prefix (eng/mac/make-template-prefix.sh --check)
+        if: ${{ !cancelled() && steps.tag.outcome == 'success' && (steps.template-cache.outputs.cache-hit == 'true' || steps.template.outcome == 'success') }}
+        run: eng/mac/make-template-prefix.sh --check build/prefix-template
 
       - name: Lay out the Wine runtime of the app (eng/mac/package-wine-frameworks.sh)
         id: wine-bundle

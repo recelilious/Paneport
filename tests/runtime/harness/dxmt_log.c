@@ -24,10 +24,19 @@
 #define PP_DXMT_LOG_DIGITS 9U
 #define PP_DXMT_LOG_FILE_NAMES 8U
 
+// Whether a call of snprintf that returned written wrote its whole output, with room for the end,
+// into a buffer of size bytes.
+static bool fits(int written, size_t size) {
+    if (written <= 0) {
+        return false;
+    }
+    return (size_t)written < size;
+}
+
 bool pp_dxmt_log_entry(char *entry, size_t size) {
     const int length =
         snprintf(entry, size, "%s=%s", PP_DXMT_LOG_VARIABLE, PP_DXMT_LOG_WINDOWS_FOLDER);
-    return length > 0 && (size_t)length < size;
+    return fits(length, size);
 }
 
 bool pp_dxmt_log_file_name(const char *program, char *name, size_t size) {
@@ -36,12 +45,12 @@ bool pp_dxmt_log_file_name(const char *program, char *name, size_t size) {
         length -= 4U;
     }
     const int written = snprintf(name, size, "%.*s%s", (int)length, program, PP_DXMT_LOG_SUFFIX);
-    return written > 0 && (size_t)written < size;
+    return fits(written, size);
 }
 
 bool pp_dxmt_log_line(unsigned cap, char *line, size_t size) {
     const int written = snprintf(line, size, "%s%s=%u", PP_DXMT_LOG_MESSAGE, PP_DXMT_LOG_KEY, cap);
-    return written > 0 && (size_t)written < size;
+    return fits(written, size);
 }
 
 // Writes base, folder and name joined by the separator into path.
@@ -49,7 +58,7 @@ static bool log_path(const char *base, const char *separator, const char *folder
                      char *path, size_t size) {
     const int written =
         snprintf(path, size, "%s%s%s%s%s", base, separator, folder, separator, name);
-    return written > 0 && (size_t)written < size;
+    return fits(written, size);
 }
 
 bool pp_dxmt_log_prepare(const char *prefix, char *error, size_t error_size) {
@@ -60,19 +69,24 @@ bool pp_dxmt_log_prepare(const char *prefix, char *error, size_t error_size) {
         return false;
     }
     if (mkdir(folder, 0755) != 0 && errno != EEXIST) {
+        char reason[128] = "unknown error";
+        (void)strerror_r(errno, reason, sizeof reason);
         (void)snprintf(error, error_size, "cannot make %s below the prefix: %s",
-                       PP_DXMT_LOG_PREFIX_FOLDER, strerror(errno));
+                       PP_DXMT_LOG_PREFIX_FOLDER, reason);
         return false;
     }
     DIR *directory = opendir(folder);
     if (directory == NULL) {
+        char reason[128] = "unknown error";
+        (void)strerror_r(errno, reason, sizeof reason);
         (void)snprintf(error, error_size, "cannot read %s below the prefix: %s",
-                       PP_DXMT_LOG_PREFIX_FOLDER, strerror(errno));
+                       PP_DXMT_LOG_PREFIX_FOLDER, reason);
         return false;
     }
     bool clean = true;
     const struct dirent *entry = NULL;
-    while ((entry = readdir(directory)) != NULL) {
+    // The harness reads the folder on one thread, so readdir's static state is no concern.
+    while ((entry = readdir(directory)) != NULL) { // NOLINT(concurrency-mt-unsafe)
         char path[PATH_MAX + 1];
         if (strcmp(entry->d_name, ".") == 0 || strcmp(entry->d_name, "..") == 0) {
             continue;
@@ -92,7 +106,12 @@ bool pp_dxmt_log_prepare(const char *prefix, char *error, size_t error_size) {
 
 // Whether c is white space as DXMT reads its configuration: a space or a tab (a carriage return
 // is taken off the end of a line before).
-static bool is_white(char c) { return c == ' ' || c == '\t'; }
+static bool is_white(char c) {
+    if (c == ' ') {
+        return true;
+    }
+    return c == '\t';
+}
 
 static const char *skip_white(const char *text, const char *end) {
     while (text < end && is_white(*text)) {
@@ -160,7 +179,10 @@ static bool is_the_line(const char *text, size_t length, unsigned cap) {
             }
             entry = semicolon + 1;
         }
-        return seen && last == cap;
+        if (!seen) {
+            return false;
+        }
+        return last == cap;
     }
     return false;
 }
@@ -173,17 +195,25 @@ static bool holds_line(FILE *file, unsigned cap) {
     bool at_start = true;
     while (fgets(buffer, sizeof buffer, file) != NULL) {
         const size_t length = strlen(buffer);
-        const bool complete = length > 0U && buffer[length - 1U] == '\n';
+        bool complete = false;
+        if (length > 0U) {
+            complete = buffer[length - 1U] == '\n';
+        }
         bool whole = complete;
-        if (!whole) {
+        bool at_end = false;
+        if (!complete) {
             const int next = fgetc(file);
-            whole = next == EOF;
-            if (next != EOF) {
+            at_end = next == EOF;
+            whole = at_end;
+            if (!at_end) {
                 (void)ungetc(next, file);
             }
         }
         if (at_start && whole && is_the_line(buffer, length, cap)) {
             return true;
+        }
+        if (at_end) {
+            break;
         }
         at_start = complete;
     }
@@ -199,7 +229,9 @@ static void append_names(const char *folder, char *message, size_t size) {
     }
     unsigned count = 0U;
     const struct dirent *entry = NULL;
-    while ((entry = readdir(directory)) != NULL && count < PP_DXMT_LOG_FILE_NAMES) {
+    // One thread reads the folder, as above.
+    while ((entry = readdir(directory)) != NULL && // NOLINT(concurrency-mt-unsafe)
+           count < PP_DXMT_LOG_FILE_NAMES) {
         if (entry->d_name[0] == '.') {
             continue;
         }

@@ -92,9 +92,7 @@ bool pp_dxmt_log_prepare(const char *prefix, char *error, size_t error_size) {
 
 // Whether c is white space as DXMT reads its configuration: a space or a tab (a carriage return
 // is taken off the end of a line before).
-static bool is_white(char c) {
-    return c == ' ' || c == '\t';
-}
+static bool is_white(char c) { return c == ' ' || c == '\t'; }
 
 static const char *skip_white(const char *text, const char *end) {
     while (text < end && is_white(*text)) {
@@ -143,8 +141,7 @@ static bool is_the_line(const char *text, size_t length, unsigned cap) {
     const size_t message_length = strlen(PP_DXMT_LOG_MESSAGE);
     const char *end = text + length;
     for (const char *at = text; (size_t)(end - at) >= message_length; at++) {
-        if (memcmp(at, PP_DXMT_LOG_MESSAGE, message_length) != 0 ||
-            (at != text && at[-1] != ' ')) {
+        if (memcmp(at, PP_DXMT_LOG_MESSAGE, message_length) != 0 || (at != text && at[-1] != ' ')) {
             continue;
         }
         bool seen = false;

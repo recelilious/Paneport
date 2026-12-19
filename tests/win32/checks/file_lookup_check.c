@@ -227,6 +227,7 @@ static bool same_found(const struct found *left, const struct found *right) {
 // exact answer. A difference prints the case that differed, so that a log shows which it was.
 static bool agree(struct pp_test_run *run, const struct places *places, const wchar_t *relative,
                   struct found *exact) {
+    memset(exact, 0, sizeof *exact);
     wchar_t path[PP_LOOKUP_PATH_MAX];
     if (!make_path(path, places, relative, FOLD_EXACT)) {
         return false;
@@ -372,7 +373,14 @@ static bool check_listing(const struct places *places) {
     return passed;
 }
 
+// Lets the folder go quiet for longer than the 2 s after which a cached listing may answer "no such
+// name" (section 3.3 of the design), so that the lookups that follow are served by the negative
+// path of such a cache and not by a scan. Without it every miss falls inside the cache's racy
+// window.
+static void quiet_folder(void) { Sleep(2200U); }
+
 static bool check_missing(struct pp_test_run *run, const struct places *places) {
+    quiet_folder();
     return missing_in_all_cases(run, places, L"NoSuchFile.Txt") &&
            missing_in_all_cases(run, places, L"NoSuchFolder\\Deep.Txt") &&
            missing_in_all_cases(run, places, L"Assets\\Textures\\Missing.PNG") &&
@@ -383,6 +391,7 @@ static bool check_missing(struct pp_test_run *run, const struct places *places) 
 // A create of an existing name in another case must fail, as on Windows.
 static bool check_create(struct pp_test_run *run, const struct places *places) {
     static const wchar_t fresh[] = L"NewName.Txt";
+    quiet_folder();
     bool passed = missing_in_all_cases(run, places, fresh);
     passed = passed && make_file(places, fresh, FOLD_UPPER, "fresh");
     passed = passed && present_in_all_cases(run, places, fresh, "fresh");

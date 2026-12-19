@@ -79,6 +79,8 @@ Each top-level window keeps a copy of its pixels, which its surface's flush upda
 
 The driver sets every property that it relies on at each present: the device, `BGRA8Unorm`, the sRGB color space, `framebufferOnly` off, and the drawable's size, which is the mode's size.
 
+Guest threads change the layer: the cursor layer's transaction when the driver loads, the properties and `nextDrawable`. The layer the app hands over therefore has **no managed delegate** and is **not a view's backing layer**: a managed view behind it would be called on a guest thread, which attaches the thread to Mono on a stack that is not Mono's (C-0005 section 4). The app hands a stock `CAMetalLayer` that is a sublayer of the game view's plain layer ([game-view-and-overlay.md](game-view-and-overlay.md) section 3). One risk stays open: a commit on a guest thread may also lay out other layers of the window that need layout at that moment, managed views among them. The simulator walk prints whether Core Animation does that; if it does, the driver's transactions belong on the main thread, which is a change to the Wine fork.
+
 **A swapchain's view (S5.2.2).** The driver exports the table `iosdrv_metal_functions` (`iosdrv_metal.h`, `metal_ios.m`), which DXMT's Unix side finds with `dlsym`. The runner presented through it in run 47149377635 (macOS; iOS is not yet verified on device). A view is a swapchain's claim on the layer:
 
 - **Claim.** The view joins the driver's list as the last step of its creation, so a failed creation leaves nothing behind.

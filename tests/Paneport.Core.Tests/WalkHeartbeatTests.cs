@@ -141,7 +141,7 @@ public sealed class WalkHeartbeatTests
                 {
                     var (n, w, _) = WalkHeartbeat.NextBeat(beat, interval, elapsed);
                     Assert.True(w >= TimeSpan.Zero);
-                    Assert.True(n >= 0);
+                    Assert.True(n >= beat);
                 }
             }
         }

@@ -58,6 +58,8 @@ static void round_trip(void) {
     pp_run_result_set_pool(&written, "regions 4 pool_fex_bytes 16842752 exec_pages_outside_pool 0");
     pp_run_result_set_icache(&written, "icache_flushes 1203 icache_flush_bytes 8847360");
     pp_run_result_set_address(&written, "exec_pages_other 0 free_below_limit 42949672960");
+    pp_run_result_set_threads(&written, "changes_main 9 changes_other 0 next_drawable_main 0 "
+                                        "next_drawable_other 41 layouts_main 12 layouts_other 0");
     PP_CHECK(pp_run_result_write(&written, path));
     // Nothing is left beside the result.
     char temporary[PATH_MAX];
@@ -98,6 +100,12 @@ static void round_trip(void) {
     PP_CHECK_TEXT(read.address, "exec_pages_other 0 free_below_limit 42949672960");
     PP_CHECK(pp_pool_counter(read.address, "free_below_limit", &counter));
     PP_CHECK(counter == 42949672960U);
+    // Where a display case's layer was changed, which single mode adds, read as the counters are.
+    PP_CHECK(read.has_threads);
+    PP_CHECK_TEXT(read.threads, "changes_main 9 changes_other 0 next_drawable_main 0 "
+                                "next_drawable_other 41 layouts_main 12 layouts_other 0");
+    PP_CHECK(pp_pool_counter(read.threads, "next_drawable_other", &counter));
+    PP_CHECK(counter == 41U);
     PP_CHECK(!pp_pool_counter(read.pool, "regions 4", &counter));
     PP_CHECK(!pp_pool_counter(read.pool, "fex_bytes", &counter));
     PP_CHECK(!pp_pool_counter("regions four", "regions", &counter));
@@ -280,6 +288,8 @@ static void malformed_files_refused(void) {
     refused(path, "exit_code 18446744073709551616\ntrap_count 0\n", 1U);
     refused(path, "trap_count 0\nexit_code 1\nexit_code 2\n", 3U);
     refused(path, "trap_count 0\ncolor 1\n", 2U);
+    // The items of one value come once.
+    refused(path, "trap_count 0\nthreads changes_main 1\nthreads changes_main 2\n", 3U);
     refused(path, "failure\n", 1U);
     refused(path, "failures_cut 2\n", 1U);
     refused(path, "trap_count x\n", 1U);

@@ -118,7 +118,8 @@ if(PANEPORT_TESTS)
     paneport_harness_test(test_shader_cache CASES make_and_remove libraries_are_found changes_are_named)
     paneport_harness_test(test_volume CASES
         volume_is_made_and_removed volume_refused_when_not_case_sensitive tool_failure_is_named
-        detach_keeps_the_image_when_it_fails detach_without_attach)
+        detach_keeps_the_image_when_it_fails detach_without_attach
+        probe_tells_names_apart_by_case)
     paneport_harness_test(test_run_result CASES
         round_trip exit_codes texts_stay_on_their_lines failed_write_changes_nothing
         exit_code_compared_whole missing_file_named malformed_files_refused)

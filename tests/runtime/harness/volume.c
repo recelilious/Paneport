@@ -41,7 +41,10 @@ static bool run_tool(const char *tool, char *const arguments[], unsigned timeout
     memset(&result, 0, sizeof result);
     const bool started =
         pp_child_run(arguments, environ, NULL, timeout_seconds, PP_VOLUME_OUTPUT_LIMIT, &result);
-    bool succeeded = started && result.exited && result.exit_code == 0;
+    bool succeeded = false;
+    if (started && result.exited && result.exit_code == 0) {
+        succeeded = true;
+    }
     if (!succeeded) {
         const char *tail = result.errors != NULL && result.errors_length > 0U ? result.errors : "";
         (void)snprintf(error, error_size, "%s %s failed: %s: %.200s", tool, arguments[1],
@@ -73,7 +76,7 @@ static bool make_image_folder(pp_volume_t *volume, char *error, size_t error_siz
 
 // Whether the volume at mount_point tells two names that differ in case only apart, which only a
 // case-sensitive volume does: a folder of a case-insensitive volume has one file of them.
-static bool is_case_sensitive(const char *mount_point, char *error, size_t error_size) {
+bool pp_volume_probe_case(const char *mount_point, char *error, size_t error_size) {
     char upper[PATH_MAX];
     char lower[PATH_MAX];
     if (snprintf(upper, sizeof upper, "%s/CaseProbe", mount_point) >= (int)sizeof upper ||
@@ -140,8 +143,8 @@ static bool make_and_mount(pp_volume_t *volume, const char *tool, char *error, s
     return true;
 }
 
-bool pp_volume_attach(pp_volume_t *volume, const char *tool, const char *mount_point, char *error,
-                      size_t error_size) {
+bool pp_volume_attach_probed(pp_volume_t *volume, const char *tool, const char *mount_point,
+                             pp_volume_probe_t probe, char *error, size_t error_size) {
     memset(volume, 0, sizeof *volume);
     if (strlen(mount_point) >= sizeof volume->mount_point) {
         (void)snprintf(error, error_size, "the mount point's path is too long");
@@ -152,8 +155,7 @@ bool pp_volume_attach(pp_volume_t *volume, const char *tool, const char *mount_p
         !make_image_folder(volume, error, error_size)) {
         return false;
     }
-    if (make_and_mount(volume, tool, error, error_size) &&
-        is_case_sensitive(mount_point, error, error_size)) {
+    if (make_and_mount(volume, tool, error, error_size) && probe(mount_point, error, error_size)) {
         return true;
     }
     // What was made goes again, and the first message stays the one that is reported.
@@ -164,12 +166,13 @@ bool pp_volume_attach(pp_volume_t *volume, const char *tool, const char *mount_p
 
 bool pp_volume_detach(pp_volume_t *volume, const char *tool, char *error, size_t error_size) {
     if (volume->attached) {
-        char *const detach[] = {(char *)tool, "detach", volume->mount_point,
-                                "-force",     "-quiet", NULL};
+        char *const detach[] = {
+            (char *)tool, "detach", volume->mount_point, "-force", "-quiet", NULL,
+        };
         bool detached = false;
         for (unsigned tries = 0; !detached && tries < PP_VOLUME_DETACH_TRIES; tries++) {
             if (tries > 0U) {
-                (void)sleep(1U);
+                (void)sleep(1U); // NOLINT(concurrency-mt-unsafe)
             }
             detached = run_tool(tool, detach, PP_VOLUME_MOUNT_SECONDS, error, error_size);
         }
@@ -185,4 +188,10 @@ bool pp_volume_detach(pp_volume_t *volume, const char *tool, char *error, size_t
         volume->image_folder[0] = '\0';
     }
     return true;
+}
+
+bool pp_volume_attach(pp_volume_t *volume, const char *tool, const char *mount_point, char *error,
+                      size_t error_size) {
+    return pp_volume_attach_probed(volume, tool, mount_point, pp_volume_probe_case, error,
+                                   error_size);
 }

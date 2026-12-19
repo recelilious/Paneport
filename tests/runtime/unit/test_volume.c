@@ -100,6 +100,24 @@ static void log_holds(const sandbox_t *sandbox, const char *part) {
     holds(text, part);
 }
 
+// The check of the volume that the tests use: the folder of a stand-in lies on the machine's own
+// volume, which is case-insensitive on a Mac, so the stand-in tool plants a file named caseprobe
+// when the test wants the volume refused, and this check refuses a volume that holds one.
+static bool stand_in_probe(const char *mount_point, char *error, size_t error_size) {
+    char path[PATH_MAX];
+    join(path, sizeof path, mount_point, "caseprobe");
+    if (access(path, F_OK) == 0) {
+        (void)snprintf(error, error_size, "the volume at %s is not case-sensitive", mount_point);
+        return false;
+    }
+    return true;
+}
+
+static bool attach(pp_volume_t *volume, const sandbox_t *sandbox, char *error, size_t error_size) {
+    return pp_volume_attach_probed(volume, sandbox->tool, sandbox->mount, stand_in_probe, error,
+                                   error_size);
+}
+
 static bool exists(const char *path) {
     struct stat status;
     return lstat(path, &status) == 0;
@@ -113,11 +131,13 @@ static unsigned images_left(const sandbox_t *sandbox) {
     DIR *folder = opendir(images);
     PP_CHECK(folder != NULL);
     unsigned count = 0;
+    // NOLINTBEGIN(concurrency-mt-unsafe): readdir has a buffer of its own only on some systems.
     for (const struct dirent *entry = readdir(folder); entry != NULL; entry = readdir(folder)) {
         if (strcmp(entry->d_name, ".") != 0 && strcmp(entry->d_name, "..") != 0) {
             count++;
         }
     }
+    // NOLINTEND(concurrency-mt-unsafe)
     (void)closedir(folder);
     return count;
 }
@@ -132,7 +152,7 @@ static void volume_is_made_and_removed(void) {
     make_sandbox(&sandbox);
     pp_volume_t volume;
     char error[256] = "";
-    PP_CHECK(pp_volume_attach(&volume, sandbox.tool, sandbox.mount, error, sizeof error));
+    PP_CHECK(attach(&volume, &sandbox, error, sizeof error));
     PP_CHECK(volume.attached);
     PP_CHECK(exists(sandbox.mount));
     char image[PATH_MAX];
@@ -169,7 +189,7 @@ static void volume_refused_when_not_case_sensitive(void) {
     flag(&sandbox, "insensitive", true);
     pp_volume_t volume;
     char error[256] = "";
-    PP_CHECK(!pp_volume_attach(&volume, sandbox.tool, sandbox.mount, error, sizeof error));
+    PP_CHECK(!attach(&volume, &sandbox, error, sizeof error));
     holds(error, "is not case-sensitive");
     PP_CHECK(!volume.attached);
     // The volume that was mounted is detached again, and its image goes.
@@ -184,7 +204,7 @@ static void tool_failure_is_named(void) {
     pp_volume_t volume;
     char error[256] = "";
     flag(&sandbox, "fail-create", true);
-    PP_CHECK(!pp_volume_attach(&volume, sandbox.tool, sandbox.mount, error, sizeof error));
+    PP_CHECK(!attach(&volume, &sandbox, error, sizeof error));
     holds(error, "create failed");
     holds(error, "boom");
     PP_CHECK(!volume.attached);
@@ -193,7 +213,7 @@ static void tool_failure_is_named(void) {
 
     flag(&sandbox, "fail-attach", true);
     error[0] = '\0';
-    PP_CHECK(!pp_volume_attach(&volume, sandbox.tool, sandbox.mount, error, sizeof error));
+    PP_CHECK(!attach(&volume, &sandbox, error, sizeof error));
     holds(error, "attach failed");
     PP_CHECK(!volume.attached);
     PP_CHECK_EQUAL(images_left(&sandbox), 0);
@@ -203,7 +223,8 @@ static void tool_failure_is_named(void) {
     char missing[PATH_MAX];
     join(missing, sizeof missing, sandbox.folder, "no-such-tool");
     error[0] = '\0';
-    PP_CHECK(!pp_volume_attach(&volume, missing, sandbox.mount, error, sizeof error));
+    PP_CHECK(!pp_volume_attach_probed(&volume, missing, sandbox.mount, stand_in_probe, error,
+                                      sizeof error));
     PP_CHECK(error[0] != '\0');
     PP_CHECK_EQUAL(images_left(&sandbox), 0);
     finish(&sandbox);
@@ -216,7 +237,7 @@ static void detach_keeps_the_image_when_it_fails(void) {
     make_sandbox(&sandbox);
     pp_volume_t volume;
     char error[256] = "";
-    PP_CHECK(pp_volume_attach(&volume, sandbox.tool, sandbox.mount, error, sizeof error));
+    PP_CHECK(attach(&volume, &sandbox, error, sizeof error));
     flag(&sandbox, "fail-detach", true);
     PP_CHECK(!pp_volume_detach(&volume, sandbox.tool, error, sizeof error));
     holds(error, "detach failed");
@@ -226,6 +247,36 @@ static void detach_keeps_the_image_when_it_fails(void) {
     PP_CHECK(pp_volume_detach(&volume, sandbox.tool, error, sizeof error));
     PP_CHECK(!volume.attached);
     PP_CHECK_EQUAL(images_left(&sandbox), 0);
+    finish(&sandbox);
+}
+
+// The real check agrees with what the machine's own folder does with two names of one letter case:
+// it passes on a case-sensitive folder and refuses a case-insensitive one, and it leaves no file.
+static void probe_tells_names_apart_by_case(void) {
+    sandbox_t sandbox;
+    make_sandbox(&sandbox);
+    char name[PATH_MAX];
+    join(name, sizeof name, sandbox.folder, "Name");
+    FILE *file = fopen(name, "w");
+    PP_CHECK(file != NULL);
+    PP_CHECK_EQUAL(fclose(file), 0);
+    join(name, sizeof name, sandbox.folder, "name");
+    bool sensitive = true;
+    if (exists(name)) {
+        sensitive = false;
+    }
+    join(name, sizeof name, sandbox.folder, "Name");
+    PP_CHECK_EQUAL(unlink(name), 0);
+    char error[256] = "";
+    const bool probed = pp_volume_probe_case(sandbox.folder, error, sizeof error);
+    PP_CHECK_EQUAL(probed, sensitive);
+    if (!sensitive) {
+        holds(error, "is not case-sensitive");
+    }
+    join(name, sizeof name, sandbox.folder, "CaseProbe");
+    PP_CHECK(!exists(name));
+    join(name, sizeof name, sandbox.folder, "caseprobe");
+    PP_CHECK(!exists(name));
     finish(&sandbox);
 }
 
@@ -243,6 +294,7 @@ int main(int argc, char **argv) {
         {"tool_failure_is_named", tool_failure_is_named},
         {"detach_keeps_the_image_when_it_fails", detach_keeps_the_image_when_it_fails},
         {"detach_without_attach", detach_without_attach},
+        {"probe_tells_names_apart_by_case", probe_tells_names_apart_by_case},
     };
     return pp_run_case(argc, argv, cases, PP_CASE_COUNT(cases));
 }

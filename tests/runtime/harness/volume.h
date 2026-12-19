@@ -38,12 +38,25 @@ typedef struct pp_volume_t {
     bool attached;
 } pp_volume_t;
 
+// Checks that the volume at mount_point is case-sensitive: two files whose names differ in case
+// only must both exist. On failure it writes a message into error and returns false.
+bool pp_volume_probe_case(const char *mount_point, char *error, size_t error_size);
+
+// A check of a mounted volume, as pp_volume_probe_case is.
+typedef bool (*pp_volume_probe_t)(const char *mount_point, char *error, size_t error_size);
+
 // Makes a case-sensitive volume and mounts it at mount_point, which is made when it is missing.
 // tool is PP_VOLUME_TOOL, or a stand-in of the same command line for the tests. After the mount
 // it checks the volume: two files whose names differ in case only must both exist. On failure it
 // detaches and deletes what it made, writes a message into error and returns false.
 bool pp_volume_attach(pp_volume_t *volume, const char *tool, const char *mount_point, char *error,
                       size_t error_size);
+
+// As pp_volume_attach, with the check of the mounted volume given. The tests of the harness pass a
+// check of their own, because the folder of a stand-in tool lies on the volume of the machine that
+// runs them, which is case-insensitive on a Mac.
+bool pp_volume_attach_probed(pp_volume_t *volume, const char *tool, const char *mount_point,
+                             pp_volume_probe_t probe, char *error, size_t error_size);
 
 // Detaches the volume, which ends the programs that still use it with errors, and deletes the
 // image. A volume that is not attached is left as it is and the call succeeds. On failure it

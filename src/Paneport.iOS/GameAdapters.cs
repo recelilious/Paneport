@@ -62,8 +62,10 @@ internal sealed class DeviceGameSession : IGameSession
                 return true;
             });
         }
-        catch (NativeHostException)
+        catch
         {
+            // Any failure after the audio started, such as a malformed name in the environment block,
+            // ends the audio session again.
             _audio.Stop();
             throw;
         }
@@ -86,12 +88,19 @@ internal sealed class DeviceGameSession : IGameSession
     // The audio session ends only once the Windows session, which uses it, has stopped.
     public void Stop()
     {
-        Call(() =>
+        try
         {
-            HostSession.Stop();
-            return true;
-        });
-        _audio.Stop();
+            Call(() =>
+            {
+                HostSession.Stop();
+                return true;
+            });
+        }
+        finally
+        {
+            // A stop that fails still ends the audio session.
+            _audio.Stop();
+        }
     }
 
     private static T Call<T>(Func<T> call) => HostExports.Call(s_addedIn, () =>

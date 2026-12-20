@@ -4,7 +4,7 @@
 |---|---|---|
 | Template | Claude (Anthropic), for the Paneport project | 2026-12-13T03:30Z |
 | Results | Claude (Anthropic), from the reports of the sitting | 2026-12-20T16:25Z |
-| Update | Claude (Anthropic), from the side chat's reading of the three exports of the final package | 2026-12-20T16:36Z |
+| Update | Claude (Anthropic), from the side chat's reading of the three exports of the final package (time of the edit) | 2026-12-20T16:36Z |
 
 Back to the [evidence index](README.md).
 
@@ -103,7 +103,7 @@ Each result is the criterion's by what the device showed on `0af1b805`. What rec
 | G3. No mapping whose current protection is both writable and executable during the run | 5, 6, 7, 8 | Pass. 65 scans during the run and 74 in the launch, 0 findings, no failed scan |
 | G4. Translated code runs for at least 10 minutes after the detach, including a background trip | 6, 7, 8 | Pass. The last heartbeat came 12:05.5 after the detach, and the run held one trip to the background of 137.1 s and three short ones |
 | G5. The record states the pool size, the authorization time and the iOS build, and the build is added to `compat/ios-builds.json` | 2, 4, 11 | Pass. 512 MiB, 2,154 ms, iOS 27.4 (24D5036h) on `iPhone18,1`; the commit of this record adds the build |
-| G6. The native host framework resolves as C-0009 section 4 describes | 2 | Pass. C-0009 section 4 has the bindings import the host as `@rpath/paneport_host.framework/paneport_host` and the gate check that this resolves under Mono. On `0af1b805` (host interface 1.18) the Import line of each export reads "Framework: @rpath/paneport_host.framework/paneport_host, loaded from Frameworks/paneport_host.framework/paneport_host", with "Compatible: the app's bindings use version 1.18"; every launch started the host. Also seen on `951c943c` (1.16) |
+| G6. The native host framework resolves as C-0009 section 4 describes | 2 | Pass. C-0009 section 4 has the bindings import the host as `@rpath/paneport_host.framework/paneport_host` and the gate check that this resolves. On `0af1b805` (host interface 1.18) the Import line of each export reads "Framework: @rpath/paneport_host.framework/paneport_host, loaded from Frameworks/paneport_host.framework/paneport_host", with "Compatible: the app's bindings use version 1.18"; every launch started the host. Also seen on `951c943c` (1.16) |
 
 ## Deviations
 

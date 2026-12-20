@@ -2309,7 +2309,9 @@ int pp_single_child_run(const pp_single_child_t *paths) {
         char *variables[PP_CASE_MAX_VARIABLES + 1U];
         size_t variable_count = test.variable_count;
         char log_entry[sizeof PP_DXMT_LOG_VARIABLE + sizeof PP_DXMT_LOG_WINDOWS_FOLDER];
-        memcpy(variables, test.variables, variable_count * sizeof variables[0]);
+        for (size_t index = 0; index < variable_count; index++) {
+            variables[index] = test.variables[index];
+        }
         if (test.frame_rate_cap != 0U && pp_dxmt_log_entry(log_entry, sizeof log_entry)) {
             variables[variable_count++] = log_entry;
         }

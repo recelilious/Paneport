@@ -18,6 +18,7 @@ namespace Paneport.IOS;
 internal sealed class OverlayView : AvaloniaView
 {
     private readonly Func<CGPoint, bool> _belongsToGameView;
+    private int _offMainLayouts;
 
     public OverlayView()
     {
@@ -33,6 +34,25 @@ internal sealed class OverlayView : AvaloniaView
     }
 
     public TouchReporter? Reporter { get; set; }
+
+    // How many times UIKit laid this view out on a thread that is not the main thread: the witness
+    // that GameView has too. A flagged layout on a guest thread would reach this view's managed
+    // layout, so the console line of the display reports it (GameDisplay.OffMainLayoutLine).
+    public int OffMainLayoutCount => Volatile.Read(ref _offMainLayouts);
+
+    // A layout pass off the main thread is counted and goes no further: base is Avalonia's managed
+    // layout, which must not run on a thread of the guest (C-0005 section 4). The main thread's pass
+    // is the one that Avalonia does as before.
+    public override void LayoutSubviews()
+    {
+        if (!NSThread.IsMain)
+        {
+            _ = Interlocked.Increment(ref _offMainLayouts);
+            return;
+        }
+
+        base.LayoutSubviews();
+    }
 
     public override bool PointInside(CGPoint point, UIEvent? uievent) =>
         Keeps(point) && base.PointInside(point, uievent);

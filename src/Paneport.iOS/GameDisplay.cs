@@ -52,6 +52,9 @@ internal sealed class GameDisplay
     // says why its picture stopped.
     public event EventHandler<string>? Failed;
 
+    // Raised with the sentence of the off-main layout counts each time the layer is detached.
+    public event EventHandler<string>? OffMainLayoutsCounted;
+
     // The highest refresh rate of the screen that the game view is on, in Hz, as the screen says it
     // (MaximumFramesPerSecond: 120 on a ProMotion iPhone, 60 on the others), or 0 when the view is in no
     // window and there is no screen to ask. The game view's loop treats a view in no window as one that
@@ -169,6 +172,7 @@ internal sealed class GameDisplay
     private void Detach()
     {
         StopDriverCheck();
+        var attached = _layer.IsAttached;
         try
         {
             _layer.Detach();
@@ -177,7 +181,27 @@ internal sealed class GameDisplay
         {
             _log.Write(LogLevel.Warning, nameof(GameDisplay), $"Detaching the display failed with {exception.Status}.");
         }
+
+        if (attached)
+        {
+            ReportOffMainLayouts();
+        }
     }
+
+    // Says how often UIKit laid the two views out off the main thread, each time the host's layer is
+    // detached, 0 included (game-view-and-overlay.md section 8). Main thread only, where both counts
+    // are read.
+    private void ReportOffMainLayouts()
+    {
+        if (_shownOn is { } root)
+        {
+            OffMainLayoutsCounted?.Invoke(this, OffMainLayoutLine(root.GameView.OffMainLayoutCount, root.OverlayOffMainLayoutCount));
+        }
+    }
+
+    // The sentence of the line that the console shows (the console adds its own prefix and time).
+    internal static string OffMainLayoutLine(int gameView, int overlay) =>
+        FormattableString.Invariant($"display: off-main layouts since launch: game view {gameView}, overlay {overlay}");
 
     // The size that the host turns into the monitor of the game: the view's points, at the scale of the
     // screen's pixels times the title's render scale. The layer stretches the smaller picture over the
@@ -286,6 +310,7 @@ internal sealed class GameDisplay
         if (attached && !_layer.IsAttached)
         {
             _log.Write(LogLevel.Information, nameof(GameDisplay), "The scene is inactive, so the display is detached.");
+            ReportOffMainLayouts();
         }
     }
 

@@ -44,8 +44,10 @@ struct winemetal_exports {
     object_release_function object_release;
 };
 
-static void *find_export(HMODULE library, const char *name) {
-    return (void *)(void (*)(void))GetProcAddress(library, name);
+typedef void (*any_function)(void);
+
+static any_function find_export(HMODULE library, const char *name) {
+    return (any_function)GetProcAddress(library, name);
 }
 
 // Loads the library and finds its exports. Returns whether they are all there.

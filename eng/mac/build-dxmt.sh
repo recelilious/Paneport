@@ -145,7 +145,7 @@ fi
 rm -rf "$work" "$out"
 mkdir -p "$work" "$out"
 started=$(date +%s)
-if ! GIT_DIR="$git_dir" meson setup "$@" "-Dnative_llvm_path=$llvm" --buildtype release "$work" "$copy" \
+if ! GIT_DIR="$git_dir" meson setup "$@" "-Dnative_llvm_path=$llvm" --buildtype release -Db_ndebug=if-release "$work" "$copy" \
     > "$work/../setup.log" 2>&1; then
     tail -n 60 "$work/../setup.log" >&2
     fail "Meson's setup failed; the end of its output is above."

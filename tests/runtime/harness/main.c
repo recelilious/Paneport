@@ -297,8 +297,9 @@ static void report_streams(const pp_case_t *test, const pp_child_result_t *run, 
         if (!pp_errors_contain(run->errors == NULL ? "" : run->errors, run->errors_length,
                                test->error_contains[index])) {
             char reason[600];
-            (void)snprintf(reason, sizeof reason, "the error output does not hold \"%s\"",
-                           test->error_contains[index]);
+            (void)snprintf(reason, sizeof reason, "the error output does not hold \"%s\"%s",
+                           test->error_contains[index],
+                           run->errors_truncated ? " (the error output was cut)" : "");
             add_reason(reasons, reason);
         }
     }

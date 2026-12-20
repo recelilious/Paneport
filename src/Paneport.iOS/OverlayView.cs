@@ -42,12 +42,15 @@ internal sealed class OverlayView : AvaloniaView
 
     // A layout pass off the main thread is counted and goes no further: base is Avalonia's managed
     // layout, which must not run on a thread of the guest (C-0005 section 4). The main thread's pass
-    // is the one that Avalonia does as before.
+    // is the one that Avalonia does as before, and a skipped pass is asked for again there.
     public override void LayoutSubviews()
     {
         if (!NSThread.IsMain)
         {
             _ = Interlocked.Increment(ref _offMainLayouts);
+
+            // The skipped pass is asked for again on the main thread, so that no layout is lost.
+            NSOperationQueue.MainQueue.AddOperation(SetNeedsLayout);
             return;
         }
 

@@ -172,7 +172,6 @@ internal sealed class GameDisplay
     private void Detach()
     {
         StopDriverCheck();
-        var attached = _layer.IsAttached;
         try
         {
             _layer.Detach();
@@ -182,15 +181,13 @@ internal sealed class GameDisplay
             _log.Write(LogLevel.Warning, nameof(GameDisplay), $"Detaching the display failed with {exception.Status}.");
         }
 
-        if (attached)
-        {
-            ReportOffMainLayouts();
-        }
+        ReportOffMainLayouts();
     }
 
-    // Says how often UIKit laid the two views out off the main thread, each time the host's layer is
-    // detached, 0 included (game-view-and-overlay.md section 8). Main thread only, where both counts
-    // are read.
+    // Says how often UIKit laid the two views out off the main thread, each time the display is
+    // detached (also when the layer was detached already), 0 included
+    // (game-view-and-overlay.md section 3). Main thread only, where both counts are read; the counts
+    // belong to the screen that holds the views.
     private void ReportOffMainLayouts()
     {
         if (_shownOn is { } root)
@@ -201,7 +198,7 @@ internal sealed class GameDisplay
 
     // The sentence of the line that the console shows (the console adds its own prefix and time).
     internal static string OffMainLayoutLine(int gameView, int overlay) =>
-        FormattableString.Invariant($"display: off-main layouts since launch: game view {gameView}, overlay {overlay}");
+        FormattableString.Invariant($"The display was laid out off the main thread {gameView} times for the game view and {overlay} times for the overlay.");
 
     // The size that the host turns into the monitor of the game: the view's points, at the scale of the
     // screen's pixels times the title's render scale. The layer stretches the smaller picture over the

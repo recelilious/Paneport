@@ -271,6 +271,19 @@ bool pp_wine_reported_unhandled(const char *errors, size_t length, char *line, s
                             line_size);
 }
 
+bool pp_errors_contain(const char *errors, size_t length, const char *text) {
+    size_t text_length = strlen(text);
+    if (text_length == 0U) {
+        return false;
+    }
+    for (size_t start = 0; start + text_length <= length; start++) {
+        if (memcmp(errors + start, text, text_length) == 0) {
+            return true;
+        }
+    }
+    return false;
+}
+
 bool pp_graphics_reported_error(const char *errors, size_t length, char *line, size_t line_size) {
     // DXMT's log prefix of an error, the two classes of its shader cache, and Metal's validation.
     static const char *const markers[] = {

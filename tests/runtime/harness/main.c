@@ -285,13 +285,22 @@ static void compare_output(const pp_case_t *test, const pp_expected_t *expected,
 }
 
 // Wine's report of an unhandled exception in the error output, and the streams that were cut.
-static void report_streams(const pp_child_result_t *run, char *reasons) {
+static void report_streams(const pp_case_t *test, const pp_child_result_t *run, char *reasons) {
     char line[512];
     if (pp_wine_reported_unhandled(run->errors == NULL ? "" : run->errors, run->errors_length, line,
                                    sizeof line)) {
         char reason[600];
         (void)snprintf(reason, sizeof reason, "Wine reported: %s", line);
         add_reason(reasons, reason);
+    }
+    for (size_t index = 0; index < test->error_contains_count; index++) {
+        if (!pp_errors_contain(run->errors == NULL ? "" : run->errors, run->errors_length,
+                               test->error_contains[index])) {
+            char reason[600];
+            (void)snprintf(reason, sizeof reason, "the error output does not hold \"%s\"",
+                           test->error_contains[index]);
+            add_reason(reasons, reason);
+        }
     }
     if (run->output_truncated) {
         add_reason(reasons, "the output went past 4 MiB and was cut");
@@ -313,7 +322,7 @@ static void judge_multi(const pp_case_t *test, const pp_expected_t *expected,
                        test->exit_code);
         add_reason(reasons, reason);
     }
-    report_streams(run, reasons);
+    report_streams(test, run, reasons);
 }
 
 // What one run of single mode left: how the harness child ended, with its output and error
@@ -413,7 +422,7 @@ static void judge_single(const pp_case_t *test, const pp_expected_t *expected,
             add_reason(reasons, reason);
         }
     }
-    report_streams(child, reasons);
+    report_streams(test, child, reasons);
     char line[512];
     if (test->has_image && pp_graphics_reported_error(child->errors == NULL ? "" : child->errors,
                                                       child->errors_length, line, sizeof line)) {

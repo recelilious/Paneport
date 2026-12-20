@@ -116,6 +116,13 @@
 //                      a fresh copy of the template. With "captured" the child's standard error
 //                      stays the pipe that the harness reads; with "dev_null" it is /dev/null, and
 //                      the child's own lines go to a copy of the pipe that it made before
+//   "error_contains"   optional, for a program: an array of 1 to 4 strings, each of which the
+//                      error output of the run must hold, as a stretch of text that may start
+//                      anywhere in a line. It is for what a layer below the program says on the
+//                      standard error of the process and the program cannot see, such as the
+//                      line that the guard of DXMT's Unix side prints for an Objective-C exception
+//                      (winemetal_guard.exe). Each run of the case is checked. It does not go
+//                      with device_like "dev_null", whose error output is /dev/null
 //
 // A case with a display, a memory stub, program_folder, audio or input needs a session, so multi
 // mode skips it. A case with pool_mib, pool_check or memory_tier runs in pool mode only; the other
@@ -132,6 +139,7 @@
 #include <stddef.h>
 
 #define PP_CASE_MAX_ARGUMENTS 16U
+#define PP_CASE_MAX_ERROR_STRINGS 4U
 #define PP_CASE_MAX_VARIABLES 16U
 #define PP_CASE_MAX_RUNS 100
 #define PP_CASE_MAX_FRAME_RATE_CAP 240
@@ -249,6 +257,9 @@ typedef struct pp_case_t {
     char *program;
     char *arguments[PP_CASE_MAX_ARGUMENTS];
     size_t argument_count;
+    // The strings that the error output of each run must hold ("error_contains").
+    char *error_contains[PP_CASE_MAX_ERROR_STRINGS];
+    size_t error_contains_count;
     // The environment's variables, each as "NAME=value".
     char *variables[PP_CASE_MAX_VARIABLES];
     size_t variable_count;

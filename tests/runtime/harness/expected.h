@@ -76,6 +76,10 @@ void pp_expected_compare_ignoring(const pp_expected_t *expected, const char *out
 // is none.
 bool pp_wine_reported_unhandled(const char *errors, size_t length, char *line, size_t line_size);
 
+// Whether the error output, length bytes, holds text, which is not empty, anywhere in it: the
+// check of a case's "error_contains" strings. A NUL byte in the output ends no match.
+bool pp_errors_contain(const char *errors, size_t length, const char *text);
+
 // The same for an error of the graphics layer: DXMT's log, its shader cache, or an assertion of
 // Metal's API validation.
 bool pp_graphics_reported_error(const char *errors, size_t length, char *line, size_t line_size);

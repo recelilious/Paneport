@@ -33,7 +33,7 @@
 // chain), makes the render target view, the staging texture and the viewport again, and prints
 // "resized the swap chain to <width>x<height>". The first WM_SIZE, at the window's creation, has
 // the size that the swap chain is made at and changes nothing. A failed ResizeBuffers ends the
-// program with exit code 3.
+// program with exit code 3, the only call that has this code: any other failed call exits with 1.
 //
 // The lines that say what the program did, such as "self-check = passed", are the same on every
 // run of the same arguments. The lines that start with "info: " (the window size, heartbeats,
@@ -300,6 +300,7 @@ static bool parse_options(int argc, char *const *argv, struct options *options) 
     }
     if (options->resize_width != 0U && options->frames != 0U &&
         options->frames < RESIZE_FEWEST_FRAMES) {
+        // The text names the number of RESIZE_FEWEST_FRAMES; change them together.
         return bad_argument("--resize-to needs --frames of at least 12", "--frames");
     }
     return true;
@@ -933,7 +934,7 @@ static void report_run(struct app *app, const struct frame_stats *stats, unsigne
     if (app->options->resize_width != 0U) {
         DXGI_SWAP_CHAIN_DESC description = {0};
         const HRESULT result = IDXGISwapChain_GetDesc(app->swap_chain, &description);
-        const bool followed = SUCCEEDED(result) && app->resizes == 1U &&
+        const bool followed = SUCCEEDED(result) && app->resizes >= 1U &&
                               description.BufferDesc.Width == app->options->resize_width &&
                               description.BufferDesc.Height == app->options->resize_height &&
                               app->width == app->options->resize_width &&

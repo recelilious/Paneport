@@ -11,7 +11,7 @@ This is the record of the phase 1 gate, One triangle, for the [L5 brief](../desi
 
 **What the record keeps apart.** "The device showed" is what Paneport's pages and exports held and what recelilious said. A **lead** is a reading of those facts by the side chat or by a later diagnosis that no measurement on the device confirmed.
 
-**Acceptance.** The verdict below is the gate's by its criteria. L5's gate counts only once L4 is accepted, and both acceptances are recelilious's.
+**Acceptance.** The verdict below is the gate's by its criteria. It is provisional: L5's gate counts only once L4 is accepted, and both acceptances, with the deviations, are recelilious's. G6 is not shown on the verified build (deviation 2). If recelilious does not accept, the gate row in the evidence README and the iOS 27.4 entry in `compat/ios-builds.json` revert.
 
 C-0012 section 3, which is authoritative, says that the gate passes when:
 
@@ -97,12 +97,12 @@ Each result is the criterion's by what the device showed on `0af1b805`. What rec
 
 | Criterion | Steps | Result |
 |---|---|---|
-| G1. A Direct3D 11 test program renders a rotating triangle full screen | 5, 6, 7 | Pass. The triangle turned for the whole 720 s, in a window of the screen's native 1206x2622 pixels, by recelilious's words and 34,769 frames. Deviations 4 and 5 |
+| G1. A Direct3D 11 test program renders a rotating triangle full screen | 5, 6, 7 | Pass, by recelilious's words. The triangle turned for the whole 720 s, in a window of the screen's native 1206x2622 pixels, by recelilious's words and 34,769 frames. Deviations 4 and 5 |
 | G2. Authorization of the default pool succeeds, the debugger detaches, and the pool is verified | 4 | Pass. 512 MiB of 512 MiB in 4 of 4 regions, the detach at 15:32:32 UTC, and the probe passed on 36 pages of 4 regions |
 | G3. No mapping whose current protection is both writable and executable during the run | 5, 6, 7, 8 | Pass. 65 scans during the run and 74 in the launch, 0 findings, no failed scan |
 | G4. Translated code runs for at least 10 minutes after the detach, including a background trip | 6, 7, 8 | Pass. The last heartbeat came 12:05.5 after the detach, and the run held one trip to the background of 137.1 s and three short ones |
 | G5. The record states the pool size, the authorization time and the iOS build, and the build is added to `compat/ios-builds.json` | 2, 4, 11 | Pass. 512 MiB, 2,154 ms, iOS 27.4 (24D5036h) on `iPhone18,1`; the commit of this record adds the build |
-| G6. The native host framework resolves as C-0009 section 4 describes | 2 | Pass on what `951c943c` showed, in Diagnostics and in its export. Not relayed for `0af1b805` (deviation 2) |
+| G6. The native host framework resolves as C-0009 section 4 describes | 2 | Not shown on the verified build. Seen on `951c943c` (host interface 1.16), in Diagnostics and in its export; the Import line of `0af1b805` (1.18) was not relayed (deviation 2). Needs recelilious's explicit acceptance, or the reading of the Import line |
 
 ## Deviations
 
@@ -111,8 +111,8 @@ Each result is the criterion's by what the device showed on `0af1b805`. What rec
 3. **The JIT offer** (step 3) was checked with the sample program on `951c943c`, not with the triangle's entry on `0af1b805`.
 4. **No picture.** Step 5 asks for a photo or a screenshot; recelilious gave words. The words do not name the dark blue, the edges or the status line. The `smoke.exe` run of the same package, whose last frame the program read back, had the triangle's exact color at its center and the clear color at its corners.
 5. **Stretched after a turn.** recelilious saw the triangle's picture stretched after the phone was turned. Lead, by the side chat: `d3d11_triangle.c` reads its client size once, sizes its swap chain from it and handles neither `WM_SIZE` nor `ResizeBuffers`, so the picture of the launch's size is scaled over the turned view; that is what a program does that never resizes its swap chain, and no fault of the runtime. `window.exe` fills the screen with one color and cannot show a stretch. No test program resizes its swap chain yet, so an undistorted picture after a turn is not verified on device.
-6. **The 1% low of 2.3 fps.** The median was 60.0 fps. The program computes the 1% low from the slowest hundredth of its frame times, here 348 of 34,769, and the 137.1 s in the background and the shorter trips fall into them. Between the trips every heartbeat shows 600 frames in 10 s (under Logs). C-0012 sets no frame rate for this gate; the phase 2 gate does, and a run that goes to the background needs another measure there.
-7. **The exports were not checked item by item** for what a record must never hold (step 10), as far as the reports say.
+6. **The 1% low of 2.3 fps.** The median was 60.0 fps. The program computes the 1% low from the slowest hundredth of its frame times, here 348 of 34,769, and the 137.1 s in the background and the shorter trips fall into them (a lead, computed from the reports, not a measurement). Between the trips every heartbeat shows 600 frames in 10 s (under Logs). C-0012 sets no frame rate for this gate; the phase 2 gate does, and a run that goes to the background needs another measure there.
+7. **The exports were not checked item by item** for what a record must never hold (step 10), as far as the reports say. The reports name no forbidden item, which is an absence of evidence, not a check; the exports of the passing launches were not searched for team or bundle identifiers. A text search of the three exports of `0af1b805` closes this.
 8. **Not relayed** for the final package: the entitlements, the times in DebuggerAttached and WaitingDetach, `pool_pe_bytes`, and the mappings whose maximum protection allows both. The exports hold them.
 9. **The system changed during the sitting.** The gate ran on iOS 27.4 (24D5036h); L4's program steps ran two days earlier on 27.3 (24C65).
 
@@ -324,6 +324,6 @@ Attempt 3 (`a4778c95`, 2026-12-20 05:10:15 UTC), from "Previous run":
 
 | Field | Value |
 |---|---|
-| Verdict | Pass, by the gate's criteria: G1 to G5 on `Paneport-test-0af1b805e520`, and G6 on what `Paneport-test-951c943ccdcd` showed, with the nine deviations above. The gate counts once recelilious has accepted L4 and this record with its deviations; only recelilious can waive a criterion |
+| Verdict | Pass, by the gate's criteria, provisionally: G1 to G5 on `Paneport-test-0af1b805e520`; G6 not shown on that build, seen on `Paneport-test-951c943ccdcd`; with the nine deviations above. The gate counts once recelilious has accepted L4 and this record with its deviations; only recelilious can waive a criterion |
 | Tester | `recelilious` |
 | Date (UTC) | 2026-12-20 |

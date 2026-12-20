@@ -86,6 +86,12 @@
 #define DEFAULT_SECONDS 10U
 #define HEARTBEAT_SECONDS 10.0
 
+// A frame of this many microseconds or more is a stall, such as the time that iOS holds the
+// process in the background: the driver sends no message on a detach, so the program cannot tell
+// a hidden period from a stall, and the period is one long frame. The second 1% low leaves these
+// frames out.
+#define LONG_FRAME_MICROSECONDS 1000000U
+
 // The triangle turns by this many radians per frame when a frame count is given, and by this
 // many radians per second when a duration is given.
 #define RADIANS_PER_FRAME 0.02F
@@ -164,6 +170,12 @@ struct frame_stats {
     double median_fps;
     double low_fps;
     size_t samples;
+    // The same 1% low over the frames shorter than LONG_FRAME_MICROSECONDS, and what it leaves
+    // out: the number of those frames and their summed time in seconds.
+    double short_low_fps;
+    size_t short_samples;
+    size_t long_frames;
+    double long_seconds;
 };
 
 // Everything the program holds, so that one function releases it all. The window procedure
@@ -340,9 +352,30 @@ static int compare_times(const void *left, const void *right) {
     return a < b ? -1 : 1;
 }
 
+// The average rate of the slowest 1% of the first count of the sorted times, at least one frame:
+// the number of those frames divided by their summed time. Zero when count is 0.
+static double low_frame_rate(const uint32_t *sorted, size_t count) {
+    if (count == 0U) {
+        return 0.0;
+    }
+    size_t slowest = count / 100U;
+    if (slowest < 1U) {
+        slowest = 1U;
+    }
+    double slowest_sum = 0.0;
+    for (size_t index = count - slowest; index < count; index++) {
+        slowest_sum += (double)sorted[index];
+    }
+    return ((double)slowest * 1000000.0) / slowest_sum;
+}
+
 // The median frame rate, and the 1% low frame rate: the average rate of the slowest 1% of the
 // frames, at least one frame, which is the number of those frames divided by their summed time.
-// The times are sorted in place. False when there are none.
+// The 1% low over all frames is the metric of C-0011 section 1; it is kept as it is. A frame that
+// spans a trip to the background is one frame of many seconds and decides it, so the same
+// calculation also runs over the frames shorter than LONG_FRAME_MICROSECONDS, and the stats say
+// how many frames that leaves out and how long they took. The times are sorted in place. False
+// when there are none.
 static bool compute_frame_stats(struct frame_times *times, struct frame_stats *stats) {
     const size_t count = times->count;
     if (count == 0U) {
@@ -354,17 +387,19 @@ static bool compute_frame_stats(struct frame_times *times, struct frame_stats *s
     const double lower = (double)times->values[lower_index];
     const double upper = (double)times->values[upper_index];
     const double middle = (lower + upper) / 2.0;
-    size_t slowest = count / 100U;
-    if (slowest < 1U) {
-        slowest = 1U;
-    }
-    double slowest_sum = 0.0;
-    for (size_t index = count - slowest; index < count; index++) {
-        slowest_sum += (double)times->values[index];
+    size_t short_count = count;
+    double long_microseconds = 0.0;
+    while (short_count > 0U && times->values[short_count - 1U] >= LONG_FRAME_MICROSECONDS) {
+        short_count--;
+        long_microseconds += (double)times->values[short_count];
     }
     stats->median_fps = 1000000.0 / middle;
-    stats->low_fps = ((double)slowest * 1000000.0) / slowest_sum;
+    stats->low_fps = low_frame_rate(times->values, count);
     stats->samples = count;
+    stats->short_low_fps = low_frame_rate(times->values, short_count);
+    stats->short_samples = short_count;
+    stats->long_frames = count - short_count;
+    stats->long_seconds = long_microseconds / 1000000.0;
     return true;
 }
 
@@ -877,7 +912,12 @@ static uint32_t frame_microseconds(const struct app *app, LONGLONG ticks) {
 }
 
 // Draws the frames until the count or the time is reached, times each, and prints a heartbeat
-// every 10 seconds. False after a failed call, a closed window or a lack of memory.
+// line when the run passes a multiple of 10 seconds. A gap of more than 10 seconds, such as a
+// trip to the background, gives one line when the next frame ends, not one per frame: the
+// threshold moves on past the current time. So the lines that are printed, not the 10-second
+// steps that elapsed, are the heartbeats; each carries its own time and frame count, and the
+// reader of the lines (RunWatch.cs, EvidenceReport.cs) counts lines. False after a failed call, a
+// closed window or a lack of memory.
 static bool run_frames(struct app *app, struct frame_times *times, unsigned *frames_done) {
     const struct options *options = app->options;
     const LONGLONG start = now_ticks();
@@ -915,7 +955,9 @@ static bool run_frames(struct app *app, struct frame_times *times, unsigned *fra
         const double total = (double)(finished - start) / (double)app->frequency;
         if (total >= next_heartbeat) {
             pp_test_line(app->run, "info: heartbeat after %.0f seconds, %u frames", total, frame);
-            next_heartbeat += HEARTBEAT_SECONDS;
+            do {
+                next_heartbeat += HEARTBEAT_SECONDS;
+            } while (next_heartbeat <= total);
         }
         if (last) {
             return true;
@@ -949,6 +991,17 @@ static void report_run(struct app *app, const struct frame_stats *stats, unsigne
     }
     pp_test_line(run, "info: median %.1f fps, 1%% low %.1f fps, %u frames timed", stats->median_fps,
                  stats->low_fps, (unsigned)stats->samples);
+    // Its own line: the line above is read by EvidenceReport.cs, which keeps its format.
+    if (stats->short_samples == 0U) {
+        pp_test_line(run, "info: below 1 s: no frame, %u frames of 1 s or more left out, %.1f s",
+                     (unsigned)stats->long_frames, stats->long_seconds);
+    } else {
+        pp_test_line(run,
+                     "info: below 1 s: 1%% low %.1f fps, %u frames timed, %u of 1 s or more "
+                     "left out, %.1f s",
+                     stats->short_low_fps, (unsigned)stats->short_samples,
+                     (unsigned)stats->long_frames, stats->long_seconds);
+    }
 }
 
 // With --hold, keeps the last frame until the harness read the layer. The harness knows the start
@@ -997,7 +1050,7 @@ static void run_program(struct app *app) {
         pp_test_line(app->run, "info: window %ux%u", app->width, app->height);
     }
     unsigned frames_done = 0U;
-    struct frame_stats stats = {0.0, 0.0, 0U};
+    struct frame_stats stats = {0.0, 0.0, 0U, 0.0, 0U, 0U, 0.0};
     if (ready && run_frames(app, &times, &frames_done) && compute_frame_stats(&times, &stats)) {
         report_run(app, &stats, frames_done);
         hold_last_frame(app);

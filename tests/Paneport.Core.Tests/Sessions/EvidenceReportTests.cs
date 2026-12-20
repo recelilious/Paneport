@@ -45,6 +45,7 @@ public sealed class EvidenceReportTests
         "[00:30.1] address map: max_address 0x7ffffffeffff wx 0 pool_max_writable 8192 pool_kept_max_writable 8100 pool_kept_data_max_exec 0",
         "[00:30.2] info: frames = 1800",
         "[00:30.3] info: median 60.0 fps, 1% low 58.7 fps, 1800 frames timed",
+        "[00:30.35] info: below 1 s: 1% low 59.1 fps, 1798 frames timed, 2 of 1 s or more left out, 137.0 s",
         "[00:30.4] result: pass",
         "[00:30.5] console: Process exited with exit code 0.",
         "[00:30.6] console: Session ended.",
@@ -218,6 +219,7 @@ public sealed class EvidenceReportTests
         Assert.Contains("Last heartbeat: after 20 s, 1200 frames, at 00:24.3 since the detach", lines);
         Assert.Contains("Frames at the end: 1800", lines);
         Assert.Contains("Timing: median 60.0 fps, 1% low 58.7 fps, 1800 frames timed", lines);
+        Assert.Contains("Timing below 1 s: 1% low 59.1 fps, 1798 frames timed, 2 of 1 s or more left out, 137.0 s", lines);
     }
 
     [Fact]

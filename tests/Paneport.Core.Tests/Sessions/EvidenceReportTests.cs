@@ -223,6 +223,22 @@ public sealed class EvidenceReportTests
     }
 
     [Fact]
+    public void TheBelowOneSecondLineOfARunWithoutShortFramesIsReadWhole()
+    {
+        string[] swapped =
+        [
+            .. s_realLines.Select(line => line.Contains("info: below 1 s:", StringComparison.Ordinal)
+                ? "[00:30.35] info: below 1 s: no frame, 3 frames of 1 s or more left out, 9.0 s"
+                : line),
+        ];
+
+        var lines = Build(Evidence(swapped)).Split('\n');
+
+        Assert.Contains("Timing: median 60.0 fps, 1% low 58.7 fps, 1800 frames timed", lines);
+        Assert.Contains("Timing below 1 s: no frame, 3 frames of 1 s or more left out, 9.0 s", lines);
+    }
+
+    [Fact]
     public void WithoutTheProgramsLinesTheReportSaysSo()
     {
         var text = Build(Evidence(["[00:01.0] console: Session started."]));

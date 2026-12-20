@@ -91,6 +91,7 @@ internal static partial class CompositionRoot
         ConsoleViewModel? console = null;
         var consoleScreen = new ConsoleScreen(screen, () => new RunStatusViewModel(watch, console!), log);
         consoleScreen.Failed += (_, text) => watch.NoteMoment(text);
+        consoleScreen.OffMainLayoutsCounted += (_, text) => console!.AddNote(text);
         console = new ConsoleViewModel(
             new GuestSession(
                 NSBundle.MainBundle.BundlePath,

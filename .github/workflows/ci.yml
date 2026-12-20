@@ -821,6 +821,26 @@ jobs:
           fi
           echo "The format check failed on the planted error, as expected."
 
+      # A git that fails, or lists nothing, must fail the check too, not end it with "No file to
+      # check" and 0. The stand-in git is made here, in build/, which git ignores.
+      - name: Check that a failing file listing fails the check (planted)
+        if: ${{ !cancelled() }}
+        run: |
+          mkdir -p build/planted/git-fails build/planted/git-empty
+          printf '#!/bin/sh\nexit 1\n' > build/planted/git-fails/git
+          printf '#!/bin/sh\nexit 0\n' > build/planted/git-empty/git
+          chmod +x build/planted/git-fails/git build/planted/git-empty/git
+          # Exit 2 is the listing's failure; any other status would be a failure for another reason.
+          for stand_in in git-fails git-empty; do
+            status=0
+            PATH="$PWD/build/planted/$stand_in:$PATH" eng/mac/check-native-style.sh format || status=$?
+            if [ "$status" -ne 2 ]; then
+              echo "::error title=Planted listing failure::The format check gave status $status with the $stand_in stand-in, not 2."
+              exit 1
+            fi
+          done
+          echo "The format check failed on both planted listings, as expected."
+
       - name: Build and test with AddressSanitizer and UndefinedBehaviorSanitizer (preset asan-ubsan)
         if: ${{ !cancelled() }}
         working-directory: src/native

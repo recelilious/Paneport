@@ -222,6 +222,14 @@ typedef struct pp_wine_display_t {
  * thread, and may call only get_display and log of the bridge; set_display_handler from inside
  * it fails with PP_WINE_E_BUSY.
  *
+ * While a display is attached, the host's main thread also serves the main dispatch queue, because
+ * the fork posts its changes of the layer there: it changes the layer and commits its transactions
+ * of Core Animation only on the main thread, in jobs that it never waits for. The app's main thread
+ * serves the queue in UIKit's run loop, and the macOS harness's child runs the main run loop
+ * wherever it waits. Inside the host's own calls, pp_session_stop and pp_display_detach among
+ * them, the main thread serves nothing. The rule came in L4 without a member, so the version
+ * stays 8.
+ *
  * @param display The display after the change. Host memory, valid until the handler returns.
  * @param user_data The value given to set_display_handler.
  */

@@ -29,13 +29,14 @@ add_library(paneport_harness_core STATIC
 target_include_directories(paneport_harness_core PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}/harness"
     "${PANEPORT_REPOSITORY_ROOT}/src/native/include")
 
-# The layer host of the display cases (S5.1.6): a CAMetalLayer of the harness's own and its
-# readback, a library of its own because nothing else of the harness needs these frameworks.
-add_library(paneport_layer_host STATIC harness/layer_host.m)
+# The layer host of the display cases (S5.1.6): a CAMetalLayer of the harness's own, its readback
+# and the threads of its changes, and the waits of the child's main thread, which run the main run
+# loop. A library of its own because nothing else of the harness needs these frameworks.
+add_library(paneport_layer_host STATIC harness/layer_host.m harness/main_loop.m)
 target_include_directories(paneport_layer_host PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}/harness")
 target_compile_options(paneport_layer_host PRIVATE -fobjc-arc)
-target_link_libraries(paneport_layer_host PUBLIC "-framework CoreGraphics"
-    "-framework Foundation" "-framework Metal" "-framework QuartzCore")
+target_link_libraries(paneport_layer_host PUBLIC "-framework CoreFoundation"
+    "-framework CoreGraphics" "-framework Foundation" "-framework Metal" "-framework QuartzCore")
 
 # The fork and exec trap of single mode (S4.3.9, section 5.2), a library of its own: dyld applies
 # the interposing of an image that it loads at launch to every image that it binds, except that
@@ -103,7 +104,7 @@ if(PANEPORT_TESTS)
         smoke_is_well_formed smoke_follows_the_program smoke_matches_expected_output
         smoke_case_matches_script
         log_waits_for_lines log_names_a_wrong_line log_times_out_and_cancels
-        log_keeps_what_it_can
+        log_wait_hands_time_to_idle log_keeps_what_it_can
         latency_summary)
     target_compile_definitions(test_input_script PRIVATE
         "PP_REPOSITORY_ROOT=\"${PANEPORT_REPOSITORY_ROOT}\"")
@@ -131,12 +132,14 @@ if(PANEPORT_TESTS)
     add_dependencies(test_single_parent paneport_harness_fake_child)
 
     # S5.1.6: the layer host without Wine: images that the test knows are presented into the
-    # layer and read back at the fixed points.
+    # layer and read back at the fixed points, the threads of the layer's changes are counted, and
+    # the main thread's wait runs the main dispatch queue.
     add_executable(test_layer_host unit/test_layer_host.m)
     target_compile_options(test_layer_host PRIVATE -fobjc-arc)
     target_link_libraries(test_layer_host PRIVATE paneport_layer_host)
     target_include_directories(test_layer_host PRIVATE "${PANEPORT_REPOSITORY_ROOT}/tests/native")
-    foreach(test_case IN ITEMS known_image last_image resized)
+    foreach(test_case IN ITEMS known_image last_image resized threads_are_counted
+            main_loop_runs_the_main_queue)
         add_test(NAME test_layer_host.${test_case} COMMAND test_layer_host ${test_case})
         set_tests_properties(test_layer_host.${test_case} PROPERTIES TIMEOUT 120)
     endforeach()

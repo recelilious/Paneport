@@ -11,14 +11,16 @@ using UIKit;
 namespace Paneport.DeviceTest;
 
 // The simulator walk's check of the game view's hosted layer (game-view-and-overlay.md section 3). The
-// Wine fork's display driver changes that layer from the guest's threads, so it must have no managed
-// delegate, and no managed view may sit behind it: Core Animation would otherwise call the managed
-// view on a thread that Mono does not know, and attaching it aborts on the guest's stack (L4 step 8,
-// C-0005 section 4). The check runs on the main thread, costs well under a second and fails with the
-// name of the check and its numbers. Two lines are information only: whether a commit from another
-// thread lays out an unrelated view that needs layout, and whether it lays out the game view through
-// its own backing layer. The first is a risk that this layer cannot remove, since Core Animation
-// decides it; the second shows the path that the hosted layer closes.
+// Wine fork's display driver changed that layer from the guest's threads until 2026-12-19, and changes
+// it only on the main thread since (display-driver.md section 6). The layer keeps the rule as a second
+// guard: it must have no managed delegate, and no managed view may sit behind it. Core Animation would
+// otherwise call the managed view on a thread that Mono does not know, if a guest thread ever commits
+// again, and attaching it aborts on the guest's stack (L4 step 8, C-0005 section 4). The check runs
+// on the main thread, costs well under a second and fails with the name of the check and its numbers.
+// Two lines are information only: whether a commit from another thread lays out an unrelated view
+// that needs layout, and whether it lays out the game view through its own backing layer. The first
+// is a risk that this layer cannot remove, since Core Animation decides it; the second shows the path
+// that the hosted layer closes.
 internal static class HostedLayerCheck
 {
     private static readonly TimeSpan s_replayLimit = TimeSpan.FromSeconds(3);
@@ -92,12 +94,12 @@ internal static class HostedLayerCheck
         return null;
     }
 
-    // A view that needs layout, then the driver's sequence on another thread while the main thread does
-    // not turn the run loop. The game view must not be laid out on the other thread. Whether the
-    // unrelated view is laid out there is Core Animation's choice, not the hosted layer's, so that count
-    // is printed as information: a count above 0 means that a commit on a guest thread can reach any
-    // managed view that needs layout at that moment, which only moving the driver's transactions to the
-    // main thread would prevent.
+    // A view that needs layout, then the sequence that the driver ran before 2026-12-19 on another thread
+    // while the main thread does not turn the run loop. The game view must not be laid out on the other
+    // thread. Whether the unrelated view is laid out there is Core Animation's choice, not the hosted
+    // layer's, so that count is printed as information: a count above 0 means that a commit on a guest
+    // thread can reach any managed view that needs layout at that moment, which is why the driver's
+    // transactions moved to the main thread.
     private static string? RunUnrelatedViewCase(RootViewController root, CAMetalLayer hosted, GameView view, Action<string> print)
     {
         if (root.View is not { } host)
@@ -149,8 +151,9 @@ internal static class HostedLayerCheck
         view.LayoutIfNeeded();
     }
 
-    // The driver's sequence of calls on a thread of its own: a transaction with actions off that adds a
-    // layer, one that sets the properties of a metal layer, the next drawable, and the layer's removal.
+    // The driver's sequence of calls from before 2026-12-19 on a thread of its own: a transaction with
+    // actions off that adds a layer, one that sets the properties of a metal layer, the next drawable,
+    // and the layer's removal.
     // The main thread waits and runs nothing meanwhile. Returns the failure, or null.
     private static string? ReplayOffMain(CALayer layer, GameView view)
     {

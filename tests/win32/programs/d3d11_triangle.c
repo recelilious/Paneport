@@ -21,6 +21,19 @@
 //   --hold         keeps the last frame, with the swap chain, until the harness made the file
 //                  C:\paneport-tests\read, which says that it read the layer, and for a minute at
 //                  most
+//   --resize-to WxH  after 10 frames, sets the window to a client area of W by H pixels with
+//                  SetWindowPos, which the program then follows as it follows a turn of the
+//                  device: the last frame is drawn, and with --self-check checked, at that size,
+//                  and the run checks with GetDesc that the buffers have it. At least 12 frames
+//                  with --frames.
+//
+// The program follows the size of its window. WM_SIZE records the new client size, and the next
+// frame, when it differs from the size of the back buffer, releases the views of the back buffer,
+// calls ResizeBuffers (the same buffer count, the new size, the format and flags of the swap
+// chain), makes the render target view, the staging texture and the viewport again, and prints
+// "resized the swap chain to <width>x<height>". The first WM_SIZE, at the window's creation, has
+// the size that the swap chain is made at and changes nothing. A failed ResizeBuffers ends the
+// program with exit code 3.
 //
 // The lines that say what the program did, such as "self-check = passed", are the same on every
 // run of the same arguments. The lines that start with "info: " (the window size, heartbeats,
@@ -83,6 +96,15 @@
 #define TRIANGLE_RADIUS_SHARE 0.45F
 #define BUFFER_COUNT 2U
 
+// --resize-to: the frames drawn before the window is resized, the fewest frames that a run with
+// --frames then needs (the resize, and a few frames at the new size, the last of which the
+// self-check reads), the largest side that the option takes, and the exit code of a failed
+// ResizeBuffers.
+#define RESIZE_AFTER_FRAMES 10U
+#define RESIZE_FEWEST_FRAMES 12U
+#define RESIZE_MAX_SIDE 16384U
+#define EXIT_RESIZE_FAILED 3
+
 // The frame times that the statistics use: the capacity starts small, doubles when it is full,
 // and stops at the maximum, after which a frame still counts but is not timed.
 #define FRAME_TIMES_FIRST_CAPACITY 4096U
@@ -127,6 +149,8 @@ struct options {
     bool self_check;
     bool no_vsync;
     bool hold;
+    unsigned resize_width;
+    unsigned resize_height;
 };
 
 // The frame times, in microseconds, in a growable array with a maximum capacity.
@@ -152,6 +176,11 @@ struct app {
     bool self_check_passed;
     unsigned width;
     unsigned height;
+    // The client size that the last WM_SIZE reported, 0 before the first.
+    unsigned wanted_width;
+    unsigned wanted_height;
+    unsigned resizes;
+    bool resize_failed;
     LONGLONG frequency;
     ID3D11Device *device;
     ID3D11DeviceContext *context;
@@ -212,6 +241,35 @@ static bool parse_count_option(int argc, char *const *argv, int *index, struct o
     return true;
 }
 
+// Reads the size after --resize-to, at argv[*index], as <width>x<height>, each from 1 to
+// RESIZE_MAX_SIDE, and moves the index past it.
+static bool parse_size_option(int argc, char *const *argv, int *index, struct options *options) {
+    if (options->resize_width != 0U) {
+        return bad_argument("--resize-to is given once", argv[*index]);
+    }
+    if (*index + 1 >= argc) {
+        return bad_argument("missing size after", argv[*index]);
+    }
+    const char *text = argv[*index + 1];
+    const char *separator = strchr(text, 'x');
+    char width_text[16];
+    const size_t width_length = separator == NULL ? 0U : (size_t)(separator - text);
+    if (width_length == 0U || width_length >= sizeof width_text) {
+        return bad_argument("not a size, <width>x<height>", text);
+    }
+    memcpy(width_text, text, width_length);
+    width_text[width_length] = '\0';
+    const unsigned width = parse_count(width_text);
+    const unsigned height = parse_count(separator + 1);
+    if (width == 0U || height == 0U || width > RESIZE_MAX_SIDE || height > RESIZE_MAX_SIDE) {
+        return bad_argument("not a size from 1x1 to 16384x16384", text);
+    }
+    options->resize_width = width;
+    options->resize_height = height;
+    (*index)++;
+    return true;
+}
+
 // Fills the options from the arguments. An unknown or malformed argument prints one line on the
 // standard error and gives false; main then exits with 2.
 static bool parse_options(int argc, char *const *argv, struct options *options) {
@@ -229,12 +287,20 @@ static bool parse_options(int argc, char *const *argv, struct options *options) 
             options->no_vsync = true;
         } else if (strcmp(argument, "--hold") == 0) {
             options->hold = true;
+        } else if (strcmp(argument, "--resize-to") == 0) {
+            if (!parse_size_option(argc, argv, &index, options)) {
+                return false;
+            }
         } else {
             return bad_argument("unknown argument", argument);
         }
     }
     if (options->frames == 0U && options->seconds == 0U) {
         options->seconds = DEFAULT_SECONDS;
+    }
+    if (options->resize_width != 0U && options->frames != 0U &&
+        options->frames < RESIZE_FEWEST_FRAMES) {
+        return bad_argument("--resize-to needs --frames of at least 12", "--frames");
     }
     return true;
 }
@@ -378,6 +444,18 @@ static LRESULT CALLBACK window_procedure(HWND window, UINT message, WPARAM wpara
     case WM_CLOSE:
         if (app != NULL) {
             app->closed = true;
+        }
+        return 0;
+    case WM_SIZE:
+        // The client size is the low and the high word. A minimized window and a size of zero
+        // change nothing.
+        if (app != NULL && wparam != (WPARAM)SIZE_MINIMIZED) {
+            const unsigned width = (unsigned)LOWORD((DWORD_PTR)lparam);
+            const unsigned height = (unsigned)HIWORD((DWORD_PTR)lparam);
+            if (width != 0U && height != 0U) {
+                app->wanted_width = width;
+                app->wanted_height = height;
+            }
         }
         return 0;
     case WM_ERASEBKGND:
@@ -670,6 +748,75 @@ static bool run_self_check(struct app *app) {
     return true;
 }
 
+// ---- Resizing ---------------------------------------------------------------------------------
+
+// Makes the staging texture again at the size of the back buffer.
+static bool remake_staging(struct app *app) {
+    RELEASE(app->staging);
+    return create_staging(app);
+}
+
+// Follows the window: when the last WM_SIZE named a size other than the back buffer's, releases
+// every reference to the back buffer, resizes the buffers, and makes the view and the staging
+// texture of the new size. The viewport and the transform read app->width and app->height at each
+// draw. False after a failed call, which also marks the resize as failed.
+static bool follow_window_size(struct app *app) {
+    if (app->wanted_width == 0U ||
+        (app->wanted_width == app->width && app->wanted_height == app->height)) {
+        return true;
+    }
+    const unsigned width = app->wanted_width;
+    const unsigned height = app->wanted_height;
+    // The context holds the view, and the view holds the back buffer.
+    ID3D11DeviceContext_ClearState(app->context);
+    ID3D11DeviceContext_Flush(app->context);
+    RELEASE(app->target);
+    DXGI_SWAP_CHAIN_DESC description;
+    HRESULT result = IDXGISwapChain_GetDesc(app->swap_chain, &description);
+    if (SUCCEEDED(result)) {
+        result = IDXGISwapChain_ResizeBuffers(app->swap_chain, 0U, width, height,
+                                              DXGI_FORMAT_UNKNOWN, description.Flags);
+    }
+    if (FAILED(result)) {
+        report_failure(app, "IDXGISwapChain::ResizeBuffers", result);
+        app->resize_failed = true;
+        return false;
+    }
+    app->width = width;
+    app->height = height;
+    app->resizes++;
+    if (!create_target(app)) {
+        return false;
+    }
+    if (app->options->self_check && !remake_staging(app)) {
+        return false;
+    }
+    pp_test_line(app->run, "d3d11_triangle: resized the swap chain to %ux%u", width, height);
+    return true;
+}
+
+// For --resize-to: sets the window to the client size of the option, and checks that the window
+// took it, so that the next frame resizes the swap chain.
+static bool request_window_resize(struct app *app) {
+    const unsigned width = app->options->resize_width;
+    const unsigned height = app->options->resize_height;
+    if (SetWindowPos(app->window, NULL, 0, 0, (int)width, (int)height,
+                     SWP_NOZORDER | SWP_NOACTIVATE) == 0) {
+        report_failure(app, "SetWindowPos", HRESULT_FROM_WIN32(GetLastError()));
+        return false;
+    }
+    pump_messages();
+    RECT area = {0, 0, 0, 0};
+    if (GetClientRect(app->window, &area) == 0 || (unsigned)area.right != width ||
+        (unsigned)area.bottom != height) {
+        (void)fprintf(stderr, "d3d11_triangle: the window's client area is %ldx%ld, not %ux%u\n",
+                      (long)area.right, (long)area.bottom, width, height);
+        app->run->failures++;
+        return false;
+    }
+    return true;
+}
+
 // ---- Frames ---------------------------------------------------------------------------------
 
 static LONGLONG now_ticks(void) {
@@ -743,6 +890,13 @@ static bool run_frames(struct app *app, struct frame_times *times, unsigned *fra
             app->run->failures++;
             return false;
         }
+        if (app->options->resize_width != 0U && frame == RESIZE_AFTER_FRAMES &&
+            !request_window_resize(app)) {
+            return false;
+        }
+        if (!follow_window_size(app)) {
+            return false;
+        }
         const double elapsed = (double)(now_ticks() - start) / (double)app->frequency;
         const bool last = is_last_frame(options, frame, elapsed);
         if (!render_frame(app, angle_of(options, frame, elapsed), last)) {
@@ -775,6 +929,17 @@ static void report_run(struct app *app, const struct frame_stats *stats, unsigne
         pp_test_check(run, app->self_check_passed, "the self-check pixels are as expected");
         pp_test_line(run, "d3d11_triangle: self-check = %s",
                      app->self_check_passed ? "passed" : "failed");
+    }
+    if (app->options->resize_width != 0U) {
+        DXGI_SWAP_CHAIN_DESC description = {0};
+        const HRESULT result = IDXGISwapChain_GetDesc(app->swap_chain, &description);
+        const bool followed = SUCCEEDED(result) && app->resizes == 1U &&
+                              description.BufferDesc.Width == app->options->resize_width &&
+                              description.BufferDesc.Height == app->options->resize_height &&
+                              app->width == app->options->resize_width &&
+                              app->height == app->options->resize_height;
+        pp_test_check(run, followed, "the buffers followed the window");
+        pp_test_line(run, "d3d11_triangle: resize = %s", followed ? "passed" : "failed");
     }
     if (app->options->frames != 0U) {
         pp_test_line(run, "d3d11_triangle: frames = %u", frames_done);
@@ -841,7 +1006,7 @@ static void run_program(struct app *app) {
 }
 
 int main(int argc, char **argv) {
-    struct options options = {0U, 0U, false, false, false, false};
+    struct options options = {0U, 0U, false, false, false, false, 0U, 0U};
     if (!parse_options(argc, argv, &options)) {
         return 2;
     }
@@ -858,5 +1023,9 @@ int main(int argc, char **argv) {
                      options.no_vsync ? "off" : "on");
     }
     run_program(&app);
-    return pp_test_finish(&run, 0);
+    const int code = pp_test_finish(&run, 0);
+    if (app.resize_failed) {
+        return EXIT_RESIZE_FAILED;
+    }
+    return code;
 }

@@ -30,7 +30,7 @@ The current verdict of each gate of C-0012 section 3, with its latest record: **
 | 0 | Transparent overlay | Pass | [2026-12-05-l2-overlay.md](2026-12-05-l2-overlay.md) |
 | 0 | Signal dispatcher | Pass | [2026-12-05-l2-signal-dispatcher.md](2026-12-05-l2-signal-dispatcher.md) |
 | 0 | SteamKit2 on the device | Waived | [2026-12-06-l2-steamkit2-waiver.md](2026-12-06-l2-steamkit2-waiver.md) |
-| 1 | One triangle | Pass (provisional: counts once recelilious accepts L4, the record and its deviations; G6 not shown on the verified build) | [2026-12-20-l5-one-triangle.md](2026-12-20-l5-one-triangle.md) |
+| 1 | One triangle | Pass (provisional: counts once recelilious accepts L4, the record and its deviations) | [2026-12-20-l5-one-triangle.md](2026-12-20-l5-one-triangle.md) |
 | 2 | A 2D game | Not run | |
 | 3 | Steam download | Not run | |
 | 4 | Alpha with Dock | Not run | |
@@ -51,7 +51,7 @@ Every record has a row here. The commit that fills in a record gives its row the
 | [2026-12-06-l3-jit.md](2026-12-06-l3-jit.md) | L3 JIT on the iPhone | None | Pass, with two deviations that the record states, and the times, the peak footprint and the thermal state not recorded; recelilious accepted L3 on 2026-12-06 |
 | [2026-12-09-l4-pool-diagnostics.md](2026-12-09-l4-pool-diagnostics.md) | L4 First Windows program on the iPhone (the diagnostic sitting for the JIT pool layout) | None | Pass for the diagnostic, no acceptance of L4: the layout suite answered, and layout D2 follows; the sample program's first run failed with `c0000017` |
 | [2026-12-18-l4-first-program.md](2026-12-18-l4-first-program.md) | L4 First Windows program on the iPhone | None | Pass by its steps, with six deviations that the record states: the sample program failed four times before the fix of #156, and the steps ran on five packages between 2026-12-17 and 2026-12-20; recelilious's acceptance is still to come |
-| [2026-12-20-l5-one-triangle.md](2026-12-20-l5-one-triangle.md) | L5 One triangle | One triangle | Pass by the gate's criteria, provisionally, with nine deviations that the record states: the triangle failed on three packages before it passed, and the host's import was read on an earlier package of the sitting; recelilious's acceptance of L4 and of this record is still to come |
+| [2026-12-20-l5-one-triangle.md](2026-12-20-l5-one-triangle.md) | L5 One triangle | One triangle | Pass by the gate's criteria, provisionally, with six deviations that the record states: the triangle failed on three packages before it passed, and recelilious gave words and no picture; recelilious's acceptance of L4 and of this record is still to come |
 
 ## Record template
 

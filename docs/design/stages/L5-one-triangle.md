@@ -10,12 +10,12 @@ Back to the [development plan](../development-plan.md).
 
 | Stage | Title | Level | Status | Branch or PR | Last session |
 |---|---|---|---|---|---|
-| L5 | One triangle | Large | In progress | [#91](https://github.com/recelilious/Paneport/pull/91) | 2026-12-13 |
+| L5 | One triangle | Large | In progress | [#91](https://github.com/recelilious/Paneport/pull/91) | 2026-12-20 |
 | M5.1 | iOS display driver | Medium | Done | [#63](https://github.com/recelilious/Paneport/pull/63) | 2026-12-03 |
 | M5.2 | DXMT on the runtime | Medium | Done | [#66](https://github.com/recelilious/Paneport/pull/66) | 2026-12-04 |
 | S5.0.1 | W^X region scanner and the 10-minute and background checks | Small | Done | [#91](https://github.com/recelilious/Paneport/pull/91) | 2026-12-13 |
 | S5.0.2 | Diagnostics export for evidence | Small | Done | [#91](https://github.com/recelilious/Paneport/pull/91) | 2026-12-13 |
-| S5.0.3 | Verified iOS build entry for the phase 1 gate | Small | Planned | | |
+| S5.0.3 | Verified iOS build entry for the phase 1 gate | Small | In progress | `docs/evidence-l4-l5-sitting` | 2026-12-20 |
 | S5.1.1 | Driver skeleton and registration | Small | Done | [#63](https://github.com/recelilious/Paneport/pull/63) | 2026-12-03 |
 | S5.1.2 | Virtual monitor and display modes | Small | Done | [#63](https://github.com/recelilious/Paneport/pull/63) | 2026-12-03 |
 | S5.1.3 | Window to layer mapping | Small | Done | [#63](https://github.com/recelilious/Paneport/pull/63) | 2026-12-03 |
@@ -104,12 +104,22 @@ The record and its attachments never contain personal data or secrets: no UDID, 
     - S5.0.2: "Export diagnostics" in the console, which writes the redacted text of `EvidenceReport` and opens the share sheet.
     - The display path in the console: `GameDisplay` serves the game screen and the console, and `d3d11_triangle.exe` has an entry of 12 minutes.
     - Interface 1.15: the scan and `pp_display_driver_loaded`.
-    - The [evidence template](../../evidence/2026-12-13-l5-one-triangle.md).
+    - The evidence template, now the [record](../../evidence/2026-12-20-l5-one-triangle.md).
   - **The background.** The layer is detached while the scene is inactive, and nothing else stops the program ([display-driver.md](../display-driver.md) section 4).
   - **Image regions.** The coordinator ruled that the product keeps K = 1, on the numbers of run [49061941804](https://github.com/recelilious/Paneport/actions/runs/49061941804) ([runtime-ios.md](../runtime-ios.md) section 5.7). `d3d11_clear` and `d3d11_triangle` run from the app's layout with stripped modules, and `pool_two_image_regions` keeps the second region covered.
   - **Fix round after the review** of d1b60096. The main finding: a scene that was inactive before the program's first window left the session without a picture for good. The layer now stays attached until the display driver has loaded. The team prefix in front of a re-signed bundle identifier is redacted again, the peak values come from every memory sample, and the status line fits a phone in portrait. Twelve smaller findings stay open and are listed in the pull request.
   - **Not yet verified on device.** All of it: the scans on iOS, the status line, the share sheet, the picture, the return from the background, and whether iOS refuses the work that DXMT submits without a layer.
   - **Left.** The device sitting for L4 and L5, then the record, S5.0.3 and the gate table.
+- **2026-12-20 (UTC), the gate's record.** Branch `docs/evidence-l4-l5-sitting`, from `main` at `a66ba228`. Claude Fable 5.2 wrote the records from the 25 reports of the side chat that led the sitting.
+  - **The run.** recelilious ran the gate on 2026-12-20, from about 15:32 to 16:07 UTC, on `Paneport-test-0af1b805e520` (the head of [#185](https://github.com/recelilious/Paneport/pull/185), whose source tree is `main` at `59c6bfd6`), on an `iPhone18,1` with iOS 27.4 (24D5036h). The [record](../../evidence/2026-12-20-l5-one-triangle.md) has every step.
+    - `d3d11_triangle.exe --seconds 720` ran its 720 s and ended with exit code 0: 34,769 frames, a median of 60.0 fps, 65 scans without a finding, the last heartbeat 12:05.5 after the detach, and a trip to the background of 137.1 s from which it came back at once.
+    - The default pool of 512 MiB was authorized in 2,154 ms, and the probe passed on 36 pages of 4 regions. One image region held the 26 images without a refusal, so K = 1 stands.
+    - `window.exe` filled the screen in both colors and after a turn, and the optional `smoke.exe --pixel-constants --seconds 20` read the triangle's color back from its last frame.
+  - **Before it.** The triangle failed on three packages, on 2026-12-18, 2026-12-19 and 2026-12-20, for three causes: the missing Unix library of `opengl32` ([#160](https://github.com/recelilious/Paneport/pull/160)), a layout of the managed game view on a guest thread ([#183](https://github.com/recelilious/Paneport/pull/183) and [#184](https://github.com/recelilious/Paneport/pull/184)) and a Metal selector that the phone lacks ([#185](https://github.com/recelilious/Paneport/pull/185)). The [L4 brief](L4-first-windows-program.md)'s session log has the diagnoses.
+  - **The verdict.** Pass by the gate's criteria, with nine deviations that the record states. The ones that need a look: the host's import (G6) was read on the sitting's first package and not on the last; the picture was stretched after a turn, because the test program never resizes its swap chain; the 1% low of 2.3 fps comes from the time in the background; recelilious gave words and no picture.
+  - **Done.** S5.0.3: `compat/ios-builds.json` lists iOS 27.4 (24D5036h) on `iPhone18,1` with the record, as an entry of its own, because L3's entry is for build 24C5049f. The gate's row in the [evidence index](../../evidence/README.md) reads Pass.
+  - **Answered for later stages.** No sign that iOS refuses DXMT's work around a trip to the background. Frames go on while the layer is detached and the app is still active (a lead from the heartbeats). Not verified: an undistorted picture after a turn, and what Wine's monitor reads after a turn.
+  - **Left.** recelilious's acceptance of L4 and then of L5, which keeps L5 In progress until then; S5.0.3 is Done once this branch is merged.
 
 ## M5.1 iOS display driver
 

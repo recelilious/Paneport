@@ -141,6 +141,12 @@ pp_status_t pp_signals_mark_thread(uint32_t mark);
 // pp_signals_mark_thread set. Returns PP_OK.
 pp_status_t pp_signals_unmark_thread(void);
 
+// Returns the calling thread's mark (PP_THREAD_MARK_), or PP_THREAD_MARK_NONE for a thread without
+// one. It reads the table of marked threads without a lock and calls nothing but pthread_self, as
+// the dispatcher does. Any thread; the uncaught-exception handler of the host reads it
+// (uncaught_guard.h).
+uint32_t pp_signals_current_mark(void);
+
 // Registers a range of the JIT code pool, from start for size bytes, and returns its handle.
 // Returns PP_OK; PP_E_INVALID_ARGUMENT for a NULL handle, a start of 0, a size of 0 or a range
 // past the end of the address space; PP_E_OUT_OF_MEMORY when the table is full.

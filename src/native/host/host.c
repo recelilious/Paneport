@@ -21,6 +21,7 @@
 #include "platform.h"
 #include "signals/signals.h"
 #include "thread_role.h"
+#include "uncaught_guard.h"
 #include "wine_session.h"
 
 enum {
@@ -135,6 +136,10 @@ PP_EXPORT pp_status_t pp_init(const pp_init_config_t *config) {
 #ifdef PANEPORT_TEST_BUILD
     pp_thread_role_set_main_thread();
 #endif
+    // The last step of a pp_init that succeeds: from here on the process's uncaught-exception
+    // handler is the host's, and the handler that was set stays the one it calls (C-0005
+    // section 4).
+    pp_uncaught_guard_install();
     atomic_store_explicit(&s_host.state, PP_HOST_RUNNING, memory_order_release);
     (void)pp_log(PP_LOG_INFO, "The native host started, with interface version %d.%d.",
                  PP_ABI_VERSION_MAJOR, PP_ABI_VERSION_MINOR);

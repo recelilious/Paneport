@@ -551,6 +551,8 @@ void pp_signal_dispatch(int signal_number, siginfo_t *info, void *context) {
     errno = saved_errno;
 }
 
+uint32_t pp_signals_current_mark(void) { return mark_of(own_slot()); }
+
 // The handler that the runtime's own handler chains to for a fault it does not take, such as a
 // fault in native code: with Mono's crash chaining off, Mono calls the handler that it found
 // when it started, before its own crash path (signals.md section 5).

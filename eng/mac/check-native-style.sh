@@ -16,7 +16,9 @@
 #       tests/win32 in the compile database of each build folder, which CMake writes when it
 #       configures a preset, and eng/mac/build-win32-tests.sh writes for the Win32 programs.
 #
-# Exit codes: 0 nothing to report, 1 a finding, 2 a usage error. Bash 3.2 (C-0010 section 1).
+# Exit codes: 0 nothing to report, 1 a finding, 2 a usage error, a failing git, or an empty list of
+# files to check; the tidy mode likewise exits with 2 when a database lists no file of ours.
+# Bash 3.2 (C-0010 section 1).
 
 set -euo pipefail
 
@@ -36,15 +38,26 @@ case "$mode" in
         if [ $# -gt 0 ]; then
             files=("$@")
         else
+            # The list comes from a command substitution, not a process substitution, so that a
+            # failing git fails the check: the exit status of a process substitution is lost.
+            listing=$(git ls-files --cached --others --exclude-standard -- \
+                'src/*.c' 'src/*.h' 'src/*.m' 'src/*.mm' 'src/*.cpp' \
+                'tests/*.c' 'tests/*.h' 'tests/*.m' 'tests/*.mm' 'tests/*.cpp' \
+                'tools/*.c' 'tools/*.h' 'tools/*.cpp') || {
+                echo "git ls-files failed, so the files to check are not known." >&2
+                exit 2
+            }
             files=()
             while IFS= read -r file; do
                 files+=("$file")
-            done < <(git ls-files --cached --others --exclude-standard -- \
-                'src/*.c' 'src/*.h' 'src/*.m' 'src/*.mm' 'src/*.cpp' \
-                'tests/*.c' 'tests/*.h' 'tests/*.m' 'tests/*.mm' 'tests/*.cpp' \
-                'tools/*.c' 'tools/*.h' 'tools/*.cpp')
+            done <<< "$listing"
         fi
-        [ ${#files[@]} -gt 0 ] || { echo "No file to check."; exit 0; }
+        # src/ and tests/ hold C, Objective-C and C++ files, so an empty list means that the listing
+        # went wrong, not that there is nothing to check.
+        if [ ${#files[@]} -eq 0 ] || [ -z "${files[0]}" ]; then
+            echo "No file to check, but the repository holds some: the file list is empty." >&2
+            exit 2
+        fi
         echo "clang-format: $(clang-format --version)"
         echo "Checking ${#files[@]} files."
         clang-format --dry-run --Werror "${files[@]}"

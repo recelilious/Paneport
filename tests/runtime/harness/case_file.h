@@ -35,7 +35,11 @@
 //                      session starts (pp_display_attach), as an object of the integers width and
 //                      height, in points from 1 to 4096, scale, from 1 to 4, and refresh_rate, in
 //                      Hz from 1 to 240. The case then also follows the program's lines that start
-//                      with "window: painted" (single_child.c)
+//                      with "window: painted" (single_child.c), and fails when the layer was
+//                      changed on a thread other than the main thread or gave out a drawable on
+//                      the main thread. A layout of the sentinel beside it on another thread
+//                      fails the case too, but that count judges only where the main thread's
+//                      is above 0 (layer_host.h); the run's result holds the counts as threads
 //   "resize"           optional, with "display": the size that the harness reports once it saw the
 //                      first painted image, an object of the same members. Without it the harness
 //                      ends the program after its first image, with exit_code as its exit code, and
@@ -57,7 +61,9 @@
 //   "present_count"    optional, with "display": true makes the harness compare the presents
 //                      that the host counted while the program ran (pp_frames_read) with the
 //                      number of frames that the program says it drew, its line
-//                      "d3d11_triangle: frames = <number>". They must differ by at most 1
+//                      "d3d11_triangle: frames = <number>". The presents may be at most 1 more,
+//                      and at most 30 fewer, for the frames that got no drawable before the main
+//                      thread gave the layer the swapchain's properties (PP_CHILD_SKIPPED_FRAMES)
 //   "frame_rate_cap"   optional, with "display": the cap in frames per second, an integer from 1
 //                      to 240, that the case's environment passes to DXMT as the
 //                      d3d11.preferredMaxFrameRate of its DXMT_CONFIG. The reader holds the two
@@ -80,6 +86,15 @@
 //                      the app starts a game, with its folder as program_folder of
 //                      pp_process_config_t, which maps it as D: and makes it the working
 //                      directory, instead of by its path on C:
+//   "case_sensitive_volume"
+//                      optional, for a program: true makes the harness mount a case-sensitive
+//                      volume at C:\paneport-tests\volume for each run, a disk image that hdiutil
+//                      makes and the harness detaches and deletes after the run (volume.h,
+//                      S6.6.1). Wine on the default volume of a Mac finds a name of another letter
+//                      case through the host and never scans a folder, as it does on iOS; on this
+//                      volume it scans. The program takes the folder as an argument. The harness
+//                      fails the run when the mounted volume is not case-sensitive. It goes with
+//                      every mode and needs no session
 //   "memory"           optional, for a program: the memory that the harness's memory stub
 //                      reports from before the session starts (pp_test_set_memory_stub), as an
 //                      object of the integers available_mib, from 1 to 65536, and footprint_mib,
@@ -284,6 +299,9 @@ typedef struct pp_case_t {
     pp_case_tier_t memory_tier;
     // Whether the program starts with its folder as program_folder.
     bool program_folder;
+    // Whether the harness mounts a case-sensitive volume at C:\paneport-tests\volume for each
+    // run (volume.h).
+    bool case_sensitive_volume;
     // Whether the host's count of presents is compared with the program's count of frames.
     bool present_count;
     // The frame rate cap, in frames per second, whose interval the harness reports next to the

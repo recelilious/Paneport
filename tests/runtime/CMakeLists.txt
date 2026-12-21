@@ -25,18 +25,20 @@ add_library(paneport_harness_core STATIC
     harness/prefix.c
     harness/run_result.c
     harness/shader_cache.c
+    harness/volume.c
 )
 # The host's public headers serve the scripted input, whose events are pp_input_event_t.
 target_include_directories(paneport_harness_core PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}/harness"
     "${PANEPORT_REPOSITORY_ROOT}/src/native/include")
 
-# The layer host of the display cases (S5.1.6): a CAMetalLayer of the harness's own and its
-# readback, a library of its own because nothing else of the harness needs these frameworks.
-add_library(paneport_layer_host STATIC harness/layer_host.m)
+# The layer host of the display cases (S5.1.6): a CAMetalLayer of the harness's own, its readback
+# and the threads of its changes, and the waits of the child's main thread, which run the main run
+# loop. A library of its own because nothing else of the harness needs these frameworks.
+add_library(paneport_layer_host STATIC harness/layer_host.m harness/main_loop.m)
 target_include_directories(paneport_layer_host PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}/harness")
 target_compile_options(paneport_layer_host PRIVATE -fobjc-arc)
-target_link_libraries(paneport_layer_host PUBLIC "-framework CoreGraphics"
-    "-framework Foundation" "-framework Metal" "-framework QuartzCore")
+target_link_libraries(paneport_layer_host PUBLIC "-framework CoreFoundation"
+    "-framework CoreGraphics" "-framework Foundation" "-framework Metal" "-framework QuartzCore")
 
 # The fork and exec trap of single mode (S4.3.9, section 5.2), a library of its own: dyld applies
 # the interposing of an image that it loads at launch to every image that it binds, except that
@@ -83,7 +85,7 @@ if(PANEPORT_TESTS)
         inherited_environment session_cases session_cases_refused arguments_are_optional
         displays images_and_shader_cache images_and_shader_cache_refused program_folder present_count
         frame_rate_cap frame_rate_cap_follows_dxmt_config memory_members memory_members_refused
-        audio_member input_member image_regions_member device_like
+        case_sensitive_volume audio_member input_member image_regions_member device_like
         missing_or_repeated_member unknown_member
         wrong_type_or_range file_names_only malformed error_names_the_line)
     paneport_harness_test(test_dxmt_log CASES
@@ -106,7 +108,7 @@ if(PANEPORT_TESTS)
         smoke_is_well_formed smoke_follows_the_program smoke_matches_expected_output
         smoke_case_matches_script
         log_waits_for_lines log_names_a_wrong_line log_times_out_and_cancels
-        log_keeps_what_it_can
+        log_wait_hands_time_to_idle log_keeps_what_it_can
         latency_summary)
     target_compile_definitions(test_input_script PRIVATE
         "PP_REPOSITORY_ROOT=\"${PANEPORT_REPOSITORY_ROOT}\"")
@@ -118,6 +120,10 @@ if(PANEPORT_TESTS)
         copy_names_what_it_cannot_read remove_takes_everything
         remove_takes_links_and_missing_folders remove_names_what_it_cannot_read)
     paneport_harness_test(test_shader_cache CASES make_and_remove libraries_are_found changes_are_named)
+    paneport_harness_test(test_volume CASES
+        volume_is_made_and_removed volume_refused_when_not_case_sensitive tool_failure_is_named
+        detach_keeps_the_image_when_it_fails detach_without_attach
+        probe_tells_names_apart_by_case)
     paneport_harness_test(test_run_result CASES
         round_trip exit_codes texts_stay_on_their_lines failed_write_changes_nothing
         exit_code_compared_whole missing_file_named malformed_files_refused)
@@ -134,12 +140,14 @@ if(PANEPORT_TESTS)
     add_dependencies(test_single_parent paneport_harness_fake_child)
 
     # S5.1.6: the layer host without Wine: images that the test knows are presented into the
-    # layer and read back at the fixed points.
+    # layer and read back at the fixed points, the threads of the layer's changes are counted, and
+    # the main thread's wait runs the main dispatch queue.
     add_executable(test_layer_host unit/test_layer_host.m)
     target_compile_options(test_layer_host PRIVATE -fobjc-arc)
     target_link_libraries(test_layer_host PRIVATE paneport_layer_host)
     target_include_directories(test_layer_host PRIVATE "${PANEPORT_REPOSITORY_ROOT}/tests/native")
-    foreach(test_case IN ITEMS known_image last_image resized)
+    foreach(test_case IN ITEMS known_image last_image resized threads_are_counted
+            main_loop_runs_the_main_queue)
         add_test(NAME test_layer_host.${test_case} COMMAND test_layer_host ${test_case})
         set_tests_properties(test_layer_host.${test_case} PROPERTIES TIMEOUT 120)
     endforeach()

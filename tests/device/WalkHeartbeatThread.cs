@@ -62,18 +62,11 @@ internal static class WalkHeartbeatThread
                 // Tick keeps its own failures; nothing may end the app.
             }
 
-            // Beats on the clock, not drifting by the time each one takes.
-            beat++;
-            var wait = (s_interval * beat) - clock.Elapsed;
-
-            // After a stall of more than a beat the missed beats are skipped, not written at once.
-            if (wait < -s_interval)
-            {
-                beat = (long)(clock.Elapsed / s_interval);
-                wait = (s_interval * beat) - clock.Elapsed;
-            }
-
-            Thread.Sleep(wait > TimeSpan.Zero ? wait : TimeSpan.Zero);
+            // Beats on the clock, not drifting by the time each one takes; after a stall of more than a
+            // beat the missed beats are skipped, not written at once (WalkHeartbeat.NextBeat).
+            var (next, wait, _) = WalkHeartbeat.NextBeat(beat, s_interval, clock.Elapsed);
+            beat = next;
+            Thread.Sleep(wait);
         }
     }
 }

@@ -78,7 +78,7 @@ The size figures of dotnet/macios's `iOS-CoreCLR-R2R-size.txt` are the reference
 
 - **The workflows' comments.** `ci.yml` and `release.yml` describe the Release build as composite ReadyToRun with the runtime's interpreter for code that is not precompiled (C-0009 section 3); neither carries a setting for it.
 - **The 60-minute interplay run.** **Filled after the device check:** the summary and the run's link. The script is `eng/run-signal-interplay.sh`; its test app targets .NET 11.
-- **The `ios` job's time.** See section 11.
+- **The `ios` job's time.** See section 11. Since `main`'s retry of the simulator walk, which reached this branch with the merge of `main` at `9604c100`, the job's limit is 130 minutes and the walk step's 76 ([repository-checks.md](repository-checks.md) section 6, step 23).
 
 ## 6. Trimming and SteamKit2
 
@@ -101,6 +101,8 @@ The crash-chaining call and its binding are gone (C-0005 section 4, "What each r
 - `AnExceptionInAHandlerIsCaughtAndReported`, `AnExceptionInTheLogHandlerIsCaughtAndReported` and `AnExceptionInTheFailureHandlerIsSwallowed`: no managed exception reaches the host from an event handler, a log handler or the failure handler itself.
 - `AReadThroughANullPointerThrowsANullReferenceException` (`ManagedFaultTests`): the signal gate's read through null becomes a `NullReferenceException` at the offsets that the documentation allows.
 - The conformance, binding and interplay tests run unchanged.
+
+C-0005 1.6 (accepted on 2026-12-21, after this document was first written) added to section 4 the rule "The host holds the uncaught-exception handler", marked for both runtimes. Its implementation was not on `main` when `main` was merged into this branch at `9604c100`, so the branch does not have it either; it is not part of M10.2 and reaches the branch only through a later merge of `main`.
 
 **Filled after the device check:** how the host import `@rpath/paneport_host.framework/paneport_host` resolved on the device under CoreCLR, and whether the fallback `__Internal` of C-0009 section 4 was needed.
 

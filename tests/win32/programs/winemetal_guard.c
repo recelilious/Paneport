@@ -61,9 +61,12 @@ static bool load_exports(struct pp_test_run *run, struct winemetal_exports *expo
     exports->array_count = (array_count_function)find_export(library, "NSArray_count");
     exports->array_object = (array_object_function)find_export(library, "NSArray_object");
     exports->object_release = (object_release_function)find_export(library, "NSObject_release");
-    return pp_test_check(run,
-                         exports->copy_all_devices != NULL && exports->array_count != NULL &&
-                             exports->array_object != NULL && exports->object_release != NULL,
+    bool all_found = false;
+    if (exports->copy_all_devices != NULL && exports->array_count != NULL &&
+        exports->array_object != NULL && exports->object_release != NULL) {
+        all_found = true;
+    }
+    return pp_test_check(run, all_found,
                          "winemetal.dll exports WMTCopyAllDevices, NSArray_count, NSArray_object "
                          "and NSObject_release");
 }

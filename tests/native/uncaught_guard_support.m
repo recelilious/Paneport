@@ -6,6 +6,8 @@
 #include "uncaught_guard_support.h"
 
 #import <Foundation/Foundation.h>
+#include <stdio.h>
+#include <stdlib.h>
 
 static void handler_a(NSException *exception) {
     (void)exception;
@@ -61,9 +63,17 @@ int pp_guard_test_handler_kind(void) {
     return PP_GUARD_TEST_HANDLER_OTHER;
 }
 
+// +[NSString stringWithUTF8String:] returns nil for bytes that are not UTF-8. A case would then
+// raise an exception without the name or the reason that it checks for, so the test ends here,
+// saying why, instead of raising one.
 void pp_guard_test_raise(const char *name, const char *reason) {
     NSString *exception_name = [NSString stringWithUTF8String:name];
     NSString *exception_reason = [NSString stringWithUTF8String:reason];
+    if (exception_name == nil || exception_reason == nil) {
+        (void)fprintf(stderr, "The exception's name or reason is not UTF-8.\n");
+        (void)fflush(stderr);
+        abort();
+    }
     NSException *exception = [NSException exceptionWithName:exception_name
                                                      reason:exception_reason
                                                    userInfo:nil];

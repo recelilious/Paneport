@@ -90,8 +90,10 @@ static void child_log(const pp_log_line_t *line, void *user_data) {
 
 // The crash record writer's hook: it holds each write between its temporary file and the rename.
 static void hold_writer(void) {
-    struct timespec pause = {.tv_sec = HOLD_MILLISECONDS / 1000L,
-                             .tv_nsec = (HOLD_MILLISECONDS % 1000L) * 1000000L};
+    struct timespec pause = {
+        .tv_sec = HOLD_MILLISECONDS / 1000L,
+        .tv_nsec = (HOLD_MILLISECONDS % 1000L) * 1000000L,
+    };
     while (nanosleep(&pause, &pause) != 0) {
     }
 }
@@ -238,8 +240,9 @@ static void child_untouched(const char *folder) {
 // The folders of a session: a runtime folder whose ntdll.so is the fake of the Wine fork, and a
 // prefix. The parent makes them in the child's folder and takes them away.
 static void make_session_folders(const char *folder) {
-    static const char *const k_folders[] = {"runtime", "runtime/lib", "runtime/lib/wine",
-                                            "runtime/lib/wine/aarch64-unix", "prefix"};
+    static const char *const k_folders[] = {
+        "runtime", "runtime/lib", "runtime/lib/wine", "runtime/lib/wine/aarch64-unix", "prefix",
+    };
     for (size_t index = 0U; index < sizeof k_folders / sizeof k_folders[0]; index++) {
         char path[PATH_MAX];
         PP_CHECK(snprintf(path, sizeof path, "%s/%s", folder, k_folders[index]) > 0);
@@ -252,8 +255,9 @@ static void make_session_folders(const char *folder) {
 }
 
 static void remove_session_folders(const char *folder) {
-    static const char *const k_folders[] = {"runtime/lib/wine/aarch64-unix", "runtime/lib/wine",
-                                            "runtime/lib", "runtime", "prefix"};
+    static const char *const k_folders[] = {
+        "runtime/lib/wine/aarch64-unix", "runtime/lib/wine", "runtime/lib", "runtime", "prefix",
+    };
     char library[PATH_MAX];
     PP_CHECK(snprintf(library, sizeof library, "%s/runtime/%s", folder,
                       PP_WINE_INSTALL_LIBRARY_PATH) > 0);

@@ -42,7 +42,7 @@
 #endif
 
 // The reason of every exception here: it holds a path, which no line or record may show.
-#define SECRET_REASON "failed to open /Users/someone/secret-folder/file"
+#define SECRET_REASON "failed to open /opt/secret-folder/file"
 
 // How long a child's crash record writer holds a write, so that the host event thread delivers the
 // guard's log line before the process ends.
@@ -321,7 +321,7 @@ static void read_log(const char *folder, char *text, size_t size) {
 
 // The record names nothing of the reason, which holds a path.
 static void check_no_reason(const char *text) {
-    PP_CHECK(strstr(text, "someone") == NULL);
+    PP_CHECK(strstr(text, "secret-folder") == NULL);
     PP_CHECK(strstr(text, "secret-folder") == NULL);
 }
 

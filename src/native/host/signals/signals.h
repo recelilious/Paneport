@@ -189,7 +189,8 @@ void pp_signals_read_counters(pp_signal_counters_t *counters);
 void pp_signals_read_fault_trail(pp_fault_trail_snapshot_t *snapshot);
 #endif
 
-// Keeps one line of a log text of level error for the crash record of an abort that follows it:
+// Keeps one line of a log text of level error, or the name of an Objective-C exception that the
+// host's handler noted, for the crash record of an abort that follows it:
 // the Wine fork logs why it ends the app and then calls abort(), and the abort's record would
 // otherwise carry only a fixed text. The directories of paths are taken out (redact.h), and a
 // text longer than the record's message keeps its last 60 bytes after "...". The newest line

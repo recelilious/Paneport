@@ -3,8 +3,8 @@
 
 // The host's uncaught-exception handler (C-0005 section 4, docs/design/signals.md section 16).
 // It is compiled with ARC, which only retains and releases the exception's name here: the code
-// creates no Objective-C object, and nothing on the path of a guest or translator thread sends a
-// message other than the two that read the name.
+// creates no Objective-C object, and the only messages that the path of a guest or translator
+// thread sends are the ones that read the name: class, isKindOfClass:, name, length and getBytes.
 
 #include "uncaught_guard.h"
 
@@ -65,6 +65,7 @@ static size_t copy_name(NSException *exception, char *buffer, size_t size) {
                                  range:NSMakeRange(0U, name.length)
                         remainingRange:NULL];
     if (copied == NO) {
+        buffer[0] = '\0';
         return 0U;
     }
     buffer[used] = '\0';

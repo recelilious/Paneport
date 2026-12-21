@@ -114,7 +114,13 @@ static bool same_set(const port_set_t *first, const port_set_t *second) {
 // meet each step of the thread's end (docs/design/signals.md section 8): a thread that is no
 // longer active or is terminated, a port that no longer leads to the thread, the port's death
 // while the request was on its way, which MIG's stub reports as MIG_SERVER_DIED, and a dead name
-// once the kernel has destroyed the port.
+// once the kernel has destroyed the port. KERN_FAILURE is what the read of exception ports
+// reports for a thread that is no longer active. The list is shorter than thread_ended's in
+// thread_control.c on purpose: the record holds a send right of its own to the thread's port,
+// which the host gives back only in pp_signal_ports_forget, so the name stays a send right or
+// becomes a dead name and can never be an invalid name or right. KERN_INVALID_NAME,
+// KERN_INVALID_RIGHT and MACH_SEND_INVALID_RIGHT would mean that the host lost that right,
+// which the check reports as a port that could not be read instead of hiding it.
 static bool thread_has_ended(kern_return_t result) {
     switch (result) {
     case KERN_INVALID_ARGUMENT:
@@ -186,6 +192,12 @@ int pp_signal_ports_compare(int32_t *mach_result) {
         return PP_PORTS_SAME;
     }
     return PP_PORTS_TASK_CHANGED;
+}
+
+uint32_t pp_signal_ports_swap_thread(uint32_t thread) {
+    const mach_port_t previous = s_recorded.thread;
+    s_recorded.thread = (mach_port_t)thread;
+    return (uint32_t)previous;
 }
 
 bool pp_signal_ports_thread_has_bad_access(void) {

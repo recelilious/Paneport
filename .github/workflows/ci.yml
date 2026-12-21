@@ -761,8 +761,9 @@ jobs:
     timeout-minutes: 45
     env:
       # The image has System Integrity Protection disabled. With this setting,
-      # test_thread_control.destroyed_request_fails_as_ended, which reports itself skipped where
-      # SIP is enabled, fails instead, so that an image that enables it is noticed
+      # test_thread_control.destroyed_request_fails_as_ended and
+      # test_signal_ownership.port_death_during_a_read_counts_as_ended, which report themselves
+      # skipped where SIP is enabled, fail instead, so that an image that enables it is noticed
       # (docs/design/signals.md section 10).
       PANEPORT_EXPECT_SIP_DISABLED: "1"
     steps:

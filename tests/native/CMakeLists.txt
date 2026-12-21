@@ -133,6 +133,7 @@ paneport_native_test(test_signal_ownership CASES
     sigpipe_may_stay_default_on_mono sigint_and_sigquit_are_compared_on_ios_only
     facts_show_the_start fails_when_the_thread_port_changes fails_when_a_task_port_changes
     thread_port_found_by_init_is_kept ended_init_thread_leaves_nothing_to_compare
+    port_death_during_a_read_counts_as_ended
     event_callback_off_the_event_thread_ends_the_app
     log_callback_off_the_event_thread_ends_the_app)
 paneport_native_test(test_signal_runtime CASES

@@ -6,6 +6,12 @@
       "iosBuild": "24C5049f",
       "deviceModel": "iPhone18,1",
       "evidence": ["docs/evidence/2026-12-06-l3-jit.md"]
+    },
+    {
+      "iosVersion": "27.4",
+      "iosBuild": "24D5036h",
+      "deviceModel": "iPhone18,1",
+      "evidence": ["docs/evidence/2026-12-20-l5-one-triangle.md"]
     }
   ]
 }

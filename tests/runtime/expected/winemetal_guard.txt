@@ -1,0 +1,6 @@
+= winemetal_guard: an x86-64 build
+= winemetal_guard: winemetal.dll loaded with its exports
+= winemetal_guard: got the list of devices
+= winemetal_guard: survived the call that raised an exception
+= winemetal_guard: released the list
+= result: pass

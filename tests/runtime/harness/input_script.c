@@ -800,8 +800,10 @@ size_t pp_input_step_line_count(const pp_input_step_t *step) {
 #define NANOSECONDS_PER_SECOND UINT64_C(1000000000)
 #define NANOSECONDS_PER_MILLISECOND UINT64_C(1000000)
 
-// How often a wait asks whether the program is gone, in milliseconds.
+// How often a wait asks whether the program is gone, in milliseconds, and how long it hands to its
+// idle callback between two looks at the log.
 #define CANCEL_STEP_MILLISECONDS 50U
+#define IDLE_STEP_MILLISECONDS 10U
 
 uint64_t pp_input_now_nanoseconds(void) {
     struct timespec now;
@@ -887,8 +889,9 @@ static void deadline_after(unsigned milliseconds, struct timespec *deadline) {
 
 pp_input_wait_t pp_input_log_wait(pp_input_log_t *log, size_t first, const char *const *lines,
                                   size_t count, unsigned timeout_milliseconds,
-                                  bool (*cancelled)(void *), void *context, uint64_t *first_arrival,
-                                  char *message, size_t message_size) {
+                                  bool (*cancelled)(void *), void (*idle)(void *, long),
+                                  void *context, uint64_t *first_arrival, char *message,
+                                  size_t message_size) {
     const uint64_t end =
         pp_input_now_nanoseconds() + ((uint64_t)timeout_milliseconds * NANOSECONDS_PER_MILLISECOND);
     size_t checked = 0U;
@@ -915,7 +918,7 @@ pp_input_wait_t pp_input_log_wait(pp_input_log_t *log, size_t first, const char 
                            lines[checked]);
             break;
         }
-        // The context's callback may take its own lock, so the log's is released for it.
+        // The context's callbacks may take their own locks, so the log's is released for them.
         if (cancelled != NULL) {
             (void)pthread_mutex_unlock(&log->mutex);
             const bool gone = cancelled(context);
@@ -929,9 +932,15 @@ pp_input_wait_t pp_input_log_wait(pp_input_log_t *log, size_t first, const char 
                 break;
             }
         }
-        struct timespec until;
-        deadline_after(CANCEL_STEP_MILLISECONDS, &until);
-        (void)pthread_cond_timedwait(&log->changed, &log->mutex, &until);
+        if (idle != NULL) {
+            (void)pthread_mutex_unlock(&log->mutex);
+            idle(context, (long)IDLE_STEP_MILLISECONDS * (long)NANOSECONDS_PER_MILLISECOND);
+            (void)pthread_mutex_lock(&log->mutex);
+        } else {
+            struct timespec until;
+            deadline_after(CANCEL_STEP_MILLISECONDS, &until);
+            (void)pthread_cond_timedwait(&log->changed, &log->mutex, &until);
+        }
     }
     if (outcome == PP_INPUT_WAIT_OK && first_arrival != NULL && count > 0U) {
         *first_arrival = log->arrived[first];

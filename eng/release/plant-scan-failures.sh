@@ -3,15 +3,16 @@
 # SPDX-License-Identifier: MIT
 
 # The planted failures of the package scan (M9.1, S9.1.3; C-0009 section 6). It copies a scanned
-# .ipa twice into a temporary folder, plants a generated fake provisioning profile inside the app of
-# the first copy and a generated local path inside the main executable of the second, and runs
-# tools/ScanPackage.cs on each copy. Each scan must find what was planted: it must exit with 1 and
-# name the planted file and its rule. Both copies stay in the temporary folder, which the script
-# deletes; neither is uploaded or committed.
+# .ipa three times into a temporary folder, plants a generated fake provisioning profile inside
+# the app of the first copy, a generated local path inside the main executable of the second and a
+# generated file in a windows/mono folder of a prefix (Wine Mono, C-0003 section 8) in the third, and
+# runs tools/ScanPackage.cs on each copy. Each scan must find what was planted: it must exit with 1
+# and name the planted file and its rule. The copies stay in the temporary folder, which the script
+# deletes; none is uploaded or committed.
 #
 #   eng/release/plant-scan-failures.sh <package.ipa>     from the repository root, on macOS
 #
-# The planted values are made up and exist only in the copies. Exit codes: 0 both scans failed as
+# The planted values are made up and exist only in the copies. Exit codes: 0 all three scans failed as
 # expected, 1 a scan did not, 2 usage. Bash 3.2 (C-0010 section 1).
 
 set -euo pipefail
@@ -76,7 +77,17 @@ printf '\000/Users/planted-name/build/planted.o\000' >> "$work/path/$app/$execut
 planted=$(printf '/Users/planted-name' | shasum -a 256 | cut -d ' ' -f 1)
 expect_finding "$path_copy" "$app/$executable" "local-path: sha256 $planted"
 
+# 3. Wine Mono as installed in a Windows prefix, a folder windows/mono that no wine-mono name marks
+# (C-0003 section 8 downloads it on the device). The folder is spelled in mixed case on purpose.
+mono_copy="$work/planted-mono.ipa"
+cp "$ipa" "$mono_copy"
+mkdir -p "$work/mono/$app/planted-prefix/drive_c/Windows/Mono"
+printf 'Planted by eng/release/plant-scan-failures.sh. Not Wine Mono.\n' \
+    > "$work/mono/$app/planted-prefix/drive_c/Windows/Mono/planted.txt"
+(cd "$work/mono" && zip -q "$mono_copy" "$app/planted-prefix/drive_c/Windows/Mono/planted.txt")
+expect_finding "$mono_copy" "$app/planted-prefix/drive_c/Windows/Mono/planted.txt" excluded-file
+
 if [ "$problems" -ne 0 ]; then
     exit 1
 fi
-echo "plant-scan-failures: both planted findings failed the scan."
+echo "plant-scan-failures: all three planted findings failed the scan."

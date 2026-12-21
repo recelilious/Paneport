@@ -47,6 +47,9 @@ internal sealed class RootViewController : UIViewController
     // The render loop of the game view, made on first use so that a launch creates no Metal object.
     public RenderLoop RenderLoop => _renderLoop ??= new RenderLoop(GameView, FrameStatistics, _composition.Log);
 
+    // The layouts of the overlay view off the main thread, 0 while there is none (OverlayView).
+    public int OverlayOffMainLayoutCount => _overlayView?.OffMainLayoutCount ?? 0;
+
     public bool IsOverlayShown => _screen?.IsOverlayShown ?? false;
 
     // The safe area in points, for overlays; the shell takes it as padding.

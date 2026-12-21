@@ -407,7 +407,8 @@ fi
 # S6.0.1: the cases smoke and smoke_pixel_constants run from that tree as well. Their program,
 # smoke.exe, makes a Direct3D 11 device, so their images need the same region as the two Direct3D
 # cases. So do d3d11_triangle_half and d3d11_triangle_cap (S6.6.3), which are d3d11_triangle on the
-# monitor that a render scale of 0.5 makes and with a frame rate cap.
+# monitor that a render scale of 0.5 makes and with a frame rate cap, and d3d11_triangle_resize,
+# which resizes its window.
 # The console cases console_device_captured and console_device_dev_null run from it as well, as
 # session_bundle_layout does (runtime-ios.md section 5.7).
 app="$runtime/app"
@@ -419,7 +420,7 @@ runs_from_app() {
     case $1 in
         session_bundle_layout | console_device_captured | console_device_dev_null | \
             d3d11_clear | d3d11_triangle | d3d11_triangle_half | \
-            d3d11_triangle_cap | smoke | smoke_pixel_constants) return 0 ;;
+            d3d11_triangle_cap | d3d11_triangle_resize | smoke | smoke_pixel_constants) return 0 ;;
         *) return 1 ;;
     esac
 }
@@ -544,7 +545,14 @@ for name in "${names[@]}"; do
     fi
     chmod -R u+w "$prefix" 2> /dev/null || true
     rm -rf "$prefix"
+    # The harness prints a note of its own as a line that starts with four spaces, before the case's
+    # line: a volume that was detached although the tool reported a failure. It goes under the line.
+    notes=$(printf '%s\n' "$line" | sed -n '/^    /p')
+    line=$(printf '%s\n' "$line" | sed '/^    /d')
     printf '%s\n' "$line"
+    if [ -n "$notes" ]; then
+        printf '%s\n' "$notes"
+    fi
     # In pool mode the result of a program's last run holds the counters of the JIT code pool.
     if [ "$mode" = pool ] && [ -f "$logs/$name/run-result.txt" ]; then
         pool_counters=$(sed -n 's/^pool //p' "$logs/$name/run-result.txt")
@@ -575,6 +583,21 @@ for name in "${names[@]}"; do
         if [ -n "$address_numbers" ]; then
             printf '    address: %s\n' "$address_numbers"
             printf '| %s | %s |\n' "$name" "$address_numbers" >> "$address_rows"
+        fi
+    fi
+    # A display case's result holds where the harness's layer was changed, gave out its drawables
+    # and laid out its sentinel, which the case's line judges; the counts show what it judged.
+    if [ "$mode" != multi ] && [ -f "$logs/$name/run-result.txt" ]; then
+        thread_counts=$(sed -n 's/^threads //p' "$logs/$name/run-result.txt")
+        if [ -n "$thread_counts" ]; then
+            printf '    threads: %s\n' "$thread_counts"
+            # The main thread's own commits find the sentinel marked, so a count of 0 there means
+            # that the system does not lay it out, and the layout count judged nothing.
+            case "$thread_counts " in
+                *"layouts_main 0 "*)
+                    printf '    threads: the sentinel was never laid out: the layout check judged nothing\n'
+                    ;;
+            esac
         fi
     fi
     # A session case has no session to run in multi mode, so it neither passes nor fails there.

@@ -122,7 +122,7 @@ paneport_native_test(test_thread_control CASES
 paneport_native_test(test_signal_installed CASES
     passes_after_init fails_naming_replaced_signal fails_before_init stacks_follow_marks
     release_takes_stack_away uninstall_takes_stack_away last_resort_installed_at_load
-    last_resort_only_where_default)
+    last_resort_only_where_default racing_install_keeps_newer_action)
 # The ownership check of test builds and the check of the managed callbacks' thread (S10.1.3,
 # C-0005 section 4 as proposed for 1.5), and the dispatcher's rules on CoreCLR, which the second
 # program gets by exporting a stand-in for coreclr_initialize.

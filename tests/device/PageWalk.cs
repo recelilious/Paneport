@@ -14,6 +14,7 @@ using Microsoft.Win32.SafeHandles;
 using Paneport.Core.Gates;
 using Paneport.Core.Logging;
 using Paneport.Core.ViewModels;
+using Paneport.IOS;
 using Paneport.UI.Views;
 
 namespace Paneport.DeviceTest;
@@ -127,6 +128,8 @@ internal sealed class PageWalk
                 throw new TimeoutException("The shell did not start.");
             }
 
+            RunHostedLayerCheck();
+
             if (_plant is not null)
             {
                 var planted = PlantedPageViewModel.Create(_plant, shell, _log);
@@ -147,6 +150,28 @@ internal sealed class PageWalk
         }
 
         Print($"done: {_pages} pages, {_failed} failed");
+    }
+
+    // The game view's hosted layer, once, before the pages: a failure counts as a failed page.
+    private void RunHostedLayerCheck()
+    {
+        string? failure;
+        try
+        {
+            failure = AppDelegate.Composition?.Screen is { } screen
+                ? HostedLayerCheck.Run(screen, Print)
+                : "there is no screen";
+        }
+        catch (Exception exception)
+        {
+            failure = Describe(exception);
+        }
+
+        if (failure is not null)
+        {
+            _failed++;
+            Print($"FAIL hosted layer: {failure}");
+        }
     }
 
     // Opens one page and prints its result, then the entries of a developer menu, each on top of it.

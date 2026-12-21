@@ -8,7 +8,8 @@
 //   "environment"      optional: an object whose members are environment variables, each
 //                      with its value as a string, which every run of the program gets on top
 //                      of the harness's own environment. A name is capital letters, digits and
-//                      underscores, does not start with a digit, and is not WINEPREFIX
+//                      underscores, does not start with a digit, and is not WINEPREFIX or
+//                      DXMT_LOG_PATH, which the harness sets for a case with "frame_rate_cap"
 //   "runs"             optional: how many times the program runs, from 1 to 100, 1 when it is
 //                      left out. The case passes only when every run passes, and its runs stop
 //                      at the first that fails
@@ -34,7 +35,11 @@
 //                      session starts (pp_display_attach), as an object of the integers width and
 //                      height, in points from 1 to 4096, scale, from 1 to 4, and refresh_rate, in
 //                      Hz from 1 to 240. The case then also follows the program's lines that start
-//                      with "window: painted" (single_child.c)
+//                      with "window: painted" (single_child.c), and fails when the layer was
+//                      changed on a thread other than the main thread or gave out a drawable on
+//                      the main thread. A layout of the sentinel beside it on another thread
+//                      fails the case too, but that count judges only where the main thread's
+//                      is above 0 (layer_host.h); the run's result holds the counts as threads
 //   "resize"           optional, with "display": the size that the harness reports once it saw the
 //                      first painted image, an object of the same members. Without it the harness
 //                      ends the program after its first image, with exit_code as its exit code, and
@@ -56,7 +61,9 @@
 //   "present_count"    optional, with "display": true makes the harness compare the presents
 //                      that the host counted while the program ran (pp_frames_read) with the
 //                      number of frames that the program says it drew, its line
-//                      "d3d11_triangle: frames = <number>". They must differ by at most 1
+//                      "d3d11_triangle: frames = <number>". The presents may be at most 1 more,
+//                      and at most 30 fewer, for the frames that got no drawable before the main
+//                      thread gave the layer the swapchain's properties (PP_CHILD_SKIPPED_FRAMES)
 //   "frame_rate_cap"   optional, with "display": the cap in frames per second, an integer from 1
 //                      to 240, that the case's environment passes to DXMT as the
 //                      d3d11.preferredMaxFrameRate of its DXMT_CONFIG. The reader holds the two
@@ -68,11 +75,26 @@
 //                      the mean interval of the presents, after the first few, next to the cap's
 //                      interval (S6.6.3). It fails the case when that mean is more than twice the
 //                      cap's, and not when it is less, because the runner's layer does not honor
-//                      DXMT's least time between presents: the cap's effect is a device check
+//                      DXMT's least time between presents: the cap's effect is a device check.
+//                      The harness also sets DXMT_LOG_PATH to a folder of the prefix, which the
+//                      case may not set itself, and fails the case when DXMT's log there, after
+//                      the run, holds no line "Found config env: " with a DXMT_CONFIG value whose
+//                      last d3d11.preferredMaxFrameRate entry is the cap (dxmt_log.h), which shows
+//                      that the cap reached DXMT. The check runs after the session has stopped,
+//                      when DXMT's log file is closed
 //   "program_folder"   optional, for a program: true makes the harness start the program the way
 //                      the app starts a game, with its folder as program_folder of
 //                      pp_process_config_t, which maps it as D: and makes it the working
 //                      directory, instead of by its path on C:
+//   "case_sensitive_volume"
+//                      optional, for a program: true makes the harness mount a case-sensitive
+//                      volume at C:\paneport-tests\volume for each run, a disk image that hdiutil
+//                      makes and the harness detaches and deletes after the run (volume.h,
+//                      S6.6.1). Wine on the default volume of a Mac finds a name of another letter
+//                      case through the host and never scans a folder, as it does on iOS; on this
+//                      volume it scans. The program takes the folder as an argument. The harness
+//                      fails the run when the mounted volume is not case-sensitive. It goes with
+//                      every mode and needs no session
 //   "memory"           optional, for a program: the memory that the harness's memory stub
 //                      reports from before the session starts (pp_test_set_memory_stub), as an
 //                      object of the integers available_mib, from 1 to 65536, and footprint_mib,
@@ -110,6 +132,13 @@
 //                      a fresh copy of the template. With "captured" the child's standard error
 //                      stays the pipe that the harness reads; with "dev_null" it is /dev/null, and
 //                      the child's own lines go to a copy of the pipe that it made before
+//   "error_contains"   optional, for a program: an array of 1 to 4 strings, each of which the
+//                      error output of the run must hold, as a stretch of text that may start
+//                      anywhere in a line. It is for what a layer below the program says on the
+//                      standard error of the process and the program cannot see, such as the
+//                      line that the guard of DXMT's Unix side prints for an Objective-C exception
+//                      (winemetal_guard.exe). Each run of the case is checked. It does not go
+//                      with device_like "dev_null", whose error output is /dev/null
 //
 // A case with a display, a memory stub, program_folder, audio or input needs a session, so multi
 // mode skips it. A case with pool_mib, pool_check or memory_tier runs in pool mode only; the other
@@ -126,6 +155,7 @@
 #include <stddef.h>
 
 #define PP_CASE_MAX_ARGUMENTS 16U
+#define PP_CASE_MAX_ERROR_STRINGS 4U
 #define PP_CASE_MAX_VARIABLES 16U
 #define PP_CASE_MAX_RUNS 100
 #define PP_CASE_MAX_FRAME_RATE_CAP 240
@@ -243,6 +273,9 @@ typedef struct pp_case_t {
     char *program;
     char *arguments[PP_CASE_MAX_ARGUMENTS];
     size_t argument_count;
+    // The strings that the error output of each run must hold ("error_contains").
+    char *error_contains[PP_CASE_MAX_ERROR_STRINGS];
+    size_t error_contains_count;
     // The environment's variables, each as "NAME=value".
     char *variables[PP_CASE_MAX_VARIABLES];
     size_t variable_count;
@@ -277,6 +310,9 @@ typedef struct pp_case_t {
     pp_case_tier_t memory_tier;
     // Whether the program starts with its folder as program_folder.
     bool program_folder;
+    // Whether the harness mounts a case-sensitive volume at C:\paneport-tests\volume for each
+    // run (volume.h).
+    bool case_sensitive_volume;
     // Whether the host's count of presents is compared with the program's count of frames.
     bool present_count;
     // The frame rate cap, in frames per second, whose interval the harness reports next to the

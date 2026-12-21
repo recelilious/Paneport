@@ -31,6 +31,39 @@ public sealed class PhysicalPrefixFilesTests
     }
 
     [Fact]
+    public void CopyFileCopiesInChunksAndReturnsTheBytesCopied()
+    {
+        using var folder = new TemporaryFolder();
+        var content = new byte[(3 * 1024 * 1024) + 17];
+        new Random(3).NextBytes(content);
+        var source = Path.Combine(folder.Path, "source.bin");
+        var destination = Path.Combine(folder.Path, "copy.bin");
+        File.WriteAllBytes(source, content);
+
+        var copied = new PhysicalPrefixFiles().CopyFile(source, destination, CancellationToken.None);
+
+        Assert.Equal(content.Length, copied);
+        Assert.Equal(content, File.ReadAllBytes(destination));
+    }
+
+    [Fact]
+    public void ACopyThatIsCancelledStopsInTheFileAndLeavesNothingUnderTheDestinationName()
+    {
+        using var folder = new TemporaryFolder();
+        var source = Path.Combine(folder.Path, "source.bin");
+        var destination = Path.Combine(folder.Path, "copy.bin");
+        File.WriteAllBytes(source, new byte[4 * 1024 * 1024]);
+        using var cancel = new CancellationTokenSource();
+        cancel.Cancel();
+
+        Assert.Throws<OperationCanceledException>(
+            () => new PhysicalPrefixFiles().CopyFile(source, destination, cancel.Token));
+
+        Assert.False(File.Exists(destination));
+        Assert.Equal(4 * 1024 * 1024, new FileInfo(source).Length);
+    }
+
+    [Fact]
     public void ListFoldersNamesTheFoldersThatLieDirectlyInAFolderInOrdinalOrder()
     {
         using var folder = new TemporaryFolder();

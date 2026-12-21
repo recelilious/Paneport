@@ -108,6 +108,12 @@ void pp_run_result_set_address(pp_run_result_t *result, const char *numbers) {
     result->has_address = true;
 }
 
+void pp_run_result_set_threads(pp_run_result_t *result, const char *numbers) {
+    (void)snprintf(result->threads, sizeof result->threads, "%s", numbers);
+    flatten(result->threads);
+    result->has_threads = true;
+}
+
 bool pp_run_result_write(const pp_run_result_t *result, const char *path) {
     char temporary[PATH_MAX];
     const int length = snprintf(temporary, sizeof temporary, "%s.new", path);
@@ -139,6 +145,9 @@ bool pp_run_result_write(const pp_run_result_t *result, const char *path) {
     }
     if (result->has_address) {
         (void)fprintf(file, "address %s\n", result->address);
+    }
+    if (result->has_threads) {
+        (void)fprintf(file, "threads %s\n", result->threads);
     }
     bool written = ferror(file) == 0;
     if (fclose(file) != 0) {
@@ -218,6 +227,10 @@ static bool read_item(char *line, pp_run_result_t *result, bool *trap_count_seen
     }
     if (strcmp(line, "address") == 0 && !result->has_address) {
         pp_run_result_set_address(result, value);
+        return true;
+    }
+    if (strcmp(line, "threads") == 0 && !result->has_threads) {
+        pp_run_result_set_threads(result, value);
         return true;
     }
     return false;

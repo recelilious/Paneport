@@ -2,7 +2,7 @@
 
 | Author | Timestamp (UTC) |
 |---|---|
-| Claude (Anthropic), for the Paneport project | 2026-12-17T10:10Z |
+| Claude (Anthropic), for the Paneport project | 2026-12-19T04:55Z |
 
 Back to the [design index](README.md).
 
@@ -43,7 +43,7 @@ The Files app shows the folder because Info.plist has `UIFileSharingEnabled` and
 - **What is in the copy.** Every folder and file of the user folder: empty folders, dot files and names that are not ASCII too. The content of each file is copied byte for byte, and each file is flushed to storage after it is copied, as the prefix installer's copy does. Modification times and file modes are not kept: a copied file has the time at which the export wrote it. A restore, which does not exist yet (section 8), would have to take that into account.
 - **What is left out.** Symbolic links. They are counted, and the result says how many. The listing does not follow a link, so what a link points at is never read. The template prefix holds no link: `eng/mac/make-template-prefix.sh` makes it with an empty `HOME`, so that Wine does not link the shell folders to the home folder ([runtime-ios.md](runtime-ios.md) section 7), and fails the build on any link that is left. The usual places of saves, `Documents`, `AppData` and `Saved Games`, are real folders, so leaving links out loses none of them today, and the rule keeps an export from leaving the prefix through a link that a game makes.
 - **The name.** `<prefix name>-<yyyyMMdd>T<HHmmss>Z`, in UTC, such as `shared-20261217T083000Z`. When a file or folder of that name exists, the export takes the first of `-2`, `-3` and so on that does not. An export of several prefixes in one run has the same time in each name.
-- **A prefix that is in use.** The export reads a live prefix: it takes no lock and does not wait for a prefix install or upgrade, a running game or any other writer. A file that changes while it is copied gives a copy of what the export read, so the files of one export may come from slightly different moments, and the sizes in the result and in the progress are those of the listing, not of the bytes copied. A file or folder that disappears during the copy, as when an install replaces a prefix, fails the export with the file system's exception; the run's staging folder goes and the user sees the exception's type.
+- **A prefix that is in use.** The export reads a live prefix: it takes no lock and does not wait for a prefix install or upgrade, a running game or any other writer. A file that changes while it is copied gives a copy of what the export read, so the files of one export may come from slightly different moments, and the sizes in the result and in the progress are the bytes copied, not those of the listing: a file that grows or shrinks after the listing counts as what was read. A file or folder that disappears during the copy, as when an install replaces a prefix, fails the export with the file system's exception; the run's staging folder goes and the user sees the exception's type.
 
 ## 4. The steps of an export
 
@@ -53,7 +53,7 @@ The Files app shows the folder because Info.plist has `UIFileSharingEnabled` and
 2. **List.** The prefixes and their user folders, with `IPrefixFiles.ListFolders` and `IPrefixFiles.List`. No user folder anywhere is a result with no folders, not a failure, and nothing is created.
 3. **Space.** Add up the files' sizes. When the free space of the container's volume, from `DeviceFreeSpace.Of` on iOS, is less than the sum and `SpaceMargin` (256 MiB, as for an import), refuse with "There is not enough free space to export the saves." Nothing was copied by then. A free space that is not known does not refuse.
 4. **Folders.** Create `Documents/Saves/` when it is missing, and the run's staging folder, `Library/Caches/Paneport/save-export/<run>/`, where `<run>` is a new random name of 32 hexadecimal digits. A staging folder that exists already fails the export, and the export never copies into it, so the files of an earlier run cannot become part of a new export.
-5. **Copy.** For each prefix, copy its user folder into `<run>/<name>`, where `<name>` is the export folder's name (section 3), one file at a time. The listing puts a folder before what it holds, so each parent exists. Cancellation is checked before each entry, so a cancel takes effect between two files, not in the middle of one.
+5. **Copy.** For each prefix, copy its user folder into `<run>/<name>`, where `<name>` is the export folder's name (section 3), one file at a time. The listing puts a folder before what it holds, so each parent exists. `IPrefixFiles.CopyFile` copies in chunks of 1 MiB, checks the cancellation token between chunks and returns the bytes it copied, so a cancel takes effect within one chunk, even in the middle of a very large file; a copy that stops deletes its partial file, and in any case the copies lie in the run's staging folder, never under a name in the Saves folder. The step 3 sum is the listing's estimate: the progress's total is that sum until the end, and the last report, like the result, holds the bytes copied.
 6. **Rename.** Check for cancellation one last time, then rename each copy to `Documents/Saves/<name>`. Both folders are in the app container, on one volume, so a rename takes one step: the folder is there whole or not at all. `Directory.Move` refuses a destination that exists, so a rename replaces and merges nothing. No cancellation is looked at after the check.
 7. **Clean up.** Delete the run's staging folder, which is empty now.
 
@@ -61,7 +61,7 @@ A failure or a cancel before the renames deletes the run's staging folder with e
 
 A failure of any kind reaches the user as `SaveExportException`, with the exception's type and no path, because the messages of the file system can hold local paths. A cancel is not a failure and reaches the caller as an `OperationCanceledException`.
 
-Progress is reported when a megabyte or 64 files have been copied since the last report, and at the end, so that thousands of small files do not flood the UI thread. The reports never run backward and the last one is the whole size.
+Progress is reported when a megabyte or 64 files have been copied since the last report, and at the end, so that thousands of small files do not flood the UI thread. A report comes after each file, not within one. The reports never run backward and the last one is the whole size, which is the bytes copied.
 
 ## 5. What the tests check
 
@@ -74,13 +74,15 @@ Progress is reported when a megabyte or 64 files have been copied since the last
 | No user folder anywhere is an empty result, and nothing is created, not even the Saves folder | `WithoutAUserFolderThereIsNothingToExportAndNothingIsCreated` |
 | A taken name gets a number, an earlier export is not replaced, and two exports started together run one after the other | `AnExportThatFindsTheNameTakenGetsANumberAndReplacesNothing`, `TwoExportsStartedTogetherRunOneAfterTheOther` |
 | Links are left out, counted and not followed, and a user folder that is a link is not exported | `LinksAreLeftOutCountedAndNeverFollowed`, `AUserFolderThatIsALinkIsNotExported` |
-| A cancel, a failed copy and a failed rename leave nothing in the Saves folder and no staging folder, and touch no earlier export | `ACancelledExportLeavesNothingBehindAndTouchesNoEarlierExport`, `AFailedCopyLeavesNothingBehindAndTheMessageNamesNoPath`, `ARenameThatFailsKeepsTheFolderThatIsWholeAndRemovesTheRest`, `ARenameThatFindsItsNameTakenReplacesNothingAndFails` |
+| A cancel, a failed copy and a failed rename leave nothing in the Saves folder and no staging folder, and touch no earlier export | `ACancelledExportLeavesNothingBehindAndTouchesNoEarlierExport`, `AFailedCopyLeavesNothingBehindAndTheMessageNamesNoPath`, `ARenameThatFailsKeepsTheFolderThatIsWholeAndRemovesTheRest`, `ARenameThatFindsItsNameTakenReplacesNothingAndFails`, `ARenameThatFindsItsNameTakenAfterAnotherWorkedKeepsTheFirstAndReplacesNothing` (a name planted between the free-name check and the rename is never overwritten: the export fails with its clear error and does not take another name) |
 | Too little free space refuses before a copy, to the byte, and creates nothing | `AnExportThatDoesNotFitIsRefusedBeforeAnythingIsCopied` |
 | Each run stages in a folder of its own | `EachRunStagesInAFolderOfItsOwn` |
 | The leftovers of earlier runs go before the space is checked | `LeftoversInTheStagingFolderAreSweptBeforeTheSpaceIsChecked` |
 | A leftover that cannot be deleted stays apart from the next export, and a staging folder that exists already fails the export instead of taking its files | `ALeftoverThatCannotBeDeletedStaysApartFromTheNextExport`, `AStagingFolderThatExistsAlreadyFailsTheExportInsteadOfTakingItsFiles` |
 | A clean-up that fails does not replace the first failure, and the next export sweeps its leftover | `AFailureWhileCleaningUpDoesNotReplaceTheFailureThatCameFirst` |
 | A failure of any type becomes a `SaveExportException` that names only its type, and the section shows a generic message for one it does not know | `AnExceptionOfAnyOtherTypeBecomesASaveExportExceptionThatNamesOnlyItsType`, `SavesSectionTests.AnyOtherFailureShowsAGenericMessageAndLogsOnlyItsType`, `ACancellationThatTheSectionDidNotAskForIsAFailure` |
+| A cancel lands within a chunk of a large file and leaves no export; a cancelled copy leaves no file under its name; the copy returns the bytes copied | `ACancelInTheMiddleOfALargeFileStopsInsideItAndLeavesNoExport`, `PhysicalPrefixFilesTests.CopyFileCopiesInChunksAndReturnsTheBytesCopied`, `PhysicalPrefixFilesTests.ACopyThatIsCancelledStopsInTheFileAndLeavesNothingUnderTheDestinationName` |
+| Progress and the result count the bytes copied, also for a file that changed after the listing | `ProgressAndTheResultCountTheBytesCopiedWhenAFileChangesAfterTheListing` |
 | Progress and its steps | `TheProgressNeverRunsBackwardAndEndsAtTheWholeSize`, `ThousandsOfSmallFilesAreReportedInStepsAndNotOneByOne` |
 | The log holds counts and no path or name | `TheLogHoldsCountsAndNoPathOrName` and the checks of the failure tests |
 | The listings that the export relies on | `PhysicalPrefixFilesTests` |

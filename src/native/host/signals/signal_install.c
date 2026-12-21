@@ -24,6 +24,14 @@
 #include "signal_ownership.h"
 #endif
 
+#ifdef PANEPORT_TEST_BUILD
+// The hook of the tests that runs after the actions are saved and before the dispatcher is
+// installed: the race window of install_dispatcher. Set before pp_signals_install, one thread.
+static pp_signals_saved_hook_t s_saved_hook;
+
+void pp_signals_set_saved_hook(pp_signals_saved_hook_t hook) { s_saved_hook = hook; }
+#endif
+
 // The alternate stack that pp_signals_install gave the thread that installed the dispatcher,
 // the main thread, and that pp_signals_uninstall takes away again: a process-wide singleton
 // (C-0010 section 3), which only that thread reads and writes.
@@ -94,6 +102,8 @@ static void restore_saved(size_t count) {
 
 // Installs the dispatcher for each signal. An action that changed between reading it and
 // replacing it would leave the dispatcher chaining to the wrong handler, so that undoes all.
+// The signals before it get their saved actions back; the changed one gets the newer action
+// back, which the sigaction call returned, because that is not ours to discard.
 static pp_status_t install_dispatcher(void) {
     struct sigaction action;
     (void)memset(&action, 0, sizeof action);
@@ -110,7 +120,8 @@ static pp_status_t install_dispatcher(void) {
                                 pp_signals_name(signal_number));
         }
         if (!same_action(&replaced, &pp_signal_state.saved[index])) {
-            restore_saved(index + 1U);
+            restore_saved(index);
+            (void)sigaction(signal_number, &replaced, NULL);
             return pp_error_set(PP_E_SYSTEM,
                                 "The action of %s changed while the dispatcher was installed.",
                                 pp_signals_name(signal_number));
@@ -133,6 +144,11 @@ pp_status_t pp_signals_install(void) {
                                 pp_signals_name(pp_signal_number(index)));
         }
     }
+#ifdef PANEPORT_TEST_BUILD
+    if (s_saved_hook != NULL) {
+        s_saved_hook();
+    }
+#endif
     atomic_store_explicit(&pp_signal_state.runtime, detect_runtime(), memory_order_relaxed);
     atomic_store_explicit(&pp_signal_state.installed, true, memory_order_release);
 

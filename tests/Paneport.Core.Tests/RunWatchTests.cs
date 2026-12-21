@@ -479,6 +479,7 @@ public sealed class RunWatchTests : IDisposable
     [InlineData("info: heartbeat after 10 seconds")]
     [InlineData("info: heartbeat after 10 seconds, 600 frames and more")]
     [InlineData("info: median 59.9 fps, 1% low 30.0 fps, 14000 frames timed")]
+    [InlineData("info: while active, median 59.9 fps, 1% low 30.0 fps, 13000 frames timed; 1000 frames and 20.0 s hidden in 1 inactive periods")]
     [InlineData("info: frames = lots")]
     [InlineData("a user line: info: frames = 9")]
     public void OtherLinesAreNotFrameReports(string text)

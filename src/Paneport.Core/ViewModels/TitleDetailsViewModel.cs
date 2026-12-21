@@ -81,6 +81,14 @@ public sealed partial class TitleDetailsViewModel : PageViewModel
     [ObservableProperty]
     public partial bool NeedsJit { get; private set; }
 
+    /// <summary>Gets whether a launch of this title is live, which locks the removal and the declaration.</summary>
+    [ObservableProperty]
+    [NotifyCanExecuteChangedFor(nameof(DeclareCommand))]
+    [NotifyCanExecuteChangedFor(nameof(RevokeCommand))]
+    [NotifyCanExecuteChangedFor(nameof(AskRemovalCommand))]
+    [NotifyCanExecuteChangedFor(nameof(RemoveCommand))]
+    public partial bool IsLaunchLive { get; private set; }
+
     /// <summary>Gets whether the removal waits for the user to confirm it.</summary>
     [ObservableProperty]
     public partial bool ConfirmsRemoval { get; private set; }
@@ -127,22 +135,30 @@ public sealed partial class TitleDetailsViewModel : PageViewModel
         ShowLaunch();
     }
 
-    [RelayCommand]
+    [RelayCommand(CanExecute = nameof(CanChange))]
     private Task DeclareAsync(CancellationToken cancellationToken) => SetDeclarationAsync(true, cancellationToken);
 
-    [RelayCommand]
+    [RelayCommand(CanExecute = nameof(CanChange))]
     private Task RevokeAsync(CancellationToken cancellationToken) => SetDeclarationAsync(false, cancellationToken);
 
-    [RelayCommand]
-    private void AskRemoval() => ConfirmsRemoval = true;
+    [RelayCommand(CanExecute = nameof(CanChange))]
+    private void AskRemoval()
+    {
+        if (IsLaunchLive)
+        {
+            return;
+        }
+
+        ConfirmsRemoval = true;
+    }
 
     [RelayCommand]
     private void KeepTitle() => ConfirmsRemoval = false;
 
-    [RelayCommand]
+    [RelayCommand(CanExecute = nameof(CanChange))]
     private async Task RemoveAsync(CancellationToken cancellationToken)
     {
-        if (_games is null || !ConfirmsRemoval)
+        if (_games is null || !ConfirmsRemoval || IsLaunchLive)
         {
             return;
         }
@@ -176,7 +192,7 @@ public sealed partial class TitleDetailsViewModel : PageViewModel
 
     private async Task SetDeclarationAsync(bool declared, CancellationToken cancellationToken)
     {
-        if (_games is null || IsRemoved)
+        if (_games is null || IsRemoved || IsLaunchLive)
         {
             return;
         }
@@ -193,6 +209,8 @@ public sealed partial class TitleDetailsViewModel : PageViewModel
 
         await RefreshAsync(cancellationToken);
     }
+
+    private bool CanChange() => !IsLaunchLive;
 
     private async Task RefreshAsync(CancellationToken cancellationToken)
     {
@@ -229,6 +247,14 @@ public sealed partial class TitleDetailsViewModel : PageViewModel
 
         var controller = _games!.Controller;
         var ours = controller.Title == Title.Title.Id;
+        IsLaunchLive = ours && controller.Phase is GameLaunchPhase.Checking or GameLaunchPhase.Preparing
+            or GameLaunchPhase.Starting or GameLaunchPhase.Launching or GameLaunchPhase.Running
+            or GameLaunchPhase.Stopping;
+        if (IsLaunchLive)
+        {
+            ConfirmsRemoval = false;
+        }
+
         NeedsJit = ours && controller.Phase == GameLaunchPhase.NeedsJit;
         CanLaunch = controller.CanLaunch && Refusal.Length == 0;
         if (controller.Unavailable is { } unavailable)

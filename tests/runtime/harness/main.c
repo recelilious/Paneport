@@ -56,6 +56,7 @@
 #include "run_result.h"
 #include "shader_cache.h"
 #include "single_child.h"
+#include "volume.h"
 
 #define PP_HARNESS_OUTPUT_LIMIT ((size_t)4U * 1024U * 1024U)
 #define PP_HARNESS_ERROR_SIZE 512U
@@ -266,6 +267,26 @@ static bool stage_program(const options_t *options, const pp_case_t *test, char 
     return true;
 }
 
+// Prints the note of a detach that failed and still counted as done, as a line that starts with
+// four spaces: eng/mac/run-harness.sh prints it under the case's line, so that the log shows how
+// often it happens.
+static void print_volume_note(const pp_volume_t *volume) {
+    if (volume->note[0] != '\0') {
+        (void)printf("    volume: %s\n", volume->note);
+    }
+}
+
+// Mounts the case-sensitive volume of a case with "case_sensitive_volume" at the folder below the
+// program's folder in the prefix, where the program finds it as C:\paneport-tests\volume.
+static bool attach_volume(const char *program_folder, pp_volume_t *volume, char *error) {
+    char mount_point[PATH_MAX];
+    if (!join(mount_point, sizeof mount_point, program_folder, PP_VOLUME_FOLDER)) {
+        (void)snprintf(error, PP_HARNESS_ERROR_SIZE, "a path is too long");
+        return false;
+    }
+    return pp_volume_attach(volume, PP_VOLUME_TOOL, mount_point, error, PP_HARNESS_ERROR_SIZE);
+}
+
 // --- Judging a run ---------------------------------------------------------------------------
 
 static void compare_output(const pp_case_t *test, const pp_expected_t *expected,
@@ -285,13 +306,23 @@ static void compare_output(const pp_case_t *test, const pp_expected_t *expected,
 }
 
 // Wine's report of an unhandled exception in the error output, and the streams that were cut.
-static void report_streams(const pp_child_result_t *run, char *reasons) {
+static void report_streams(const pp_case_t *test, const pp_child_result_t *run, char *reasons) {
     char line[512];
     if (pp_wine_reported_unhandled(run->errors == NULL ? "" : run->errors, run->errors_length, line,
                                    sizeof line)) {
         char reason[600];
         (void)snprintf(reason, sizeof reason, "Wine reported: %s", line);
         add_reason(reasons, reason);
+    }
+    for (size_t index = 0; index < test->error_contains_count; index++) {
+        if (!pp_errors_contain(run->errors == NULL ? "" : run->errors, run->errors_length,
+                               test->error_contains[index])) {
+            char reason[600];
+            (void)snprintf(reason, sizeof reason, "the error output does not hold \"%s\"%s",
+                           test->error_contains[index],
+                           run->errors_truncated ? " (the error output was cut)" : "");
+            add_reason(reasons, reason);
+        }
     }
     if (run->output_truncated) {
         add_reason(reasons, "the output went past 4 MiB and was cut");
@@ -313,7 +344,7 @@ static void judge_multi(const pp_case_t *test, const pp_expected_t *expected,
                        test->exit_code);
         add_reason(reasons, reason);
     }
-    report_streams(run, reasons);
+    report_streams(test, run, reasons);
 }
 
 // What one run of single mode left: how the harness child ended, with its output and error
@@ -413,7 +444,7 @@ static void judge_single(const pp_case_t *test, const pp_expected_t *expected,
             add_reason(reasons, reason);
         }
     }
-    report_streams(child, reasons);
+    report_streams(test, child, reasons);
     char line[512];
     if (test->has_image && pp_graphics_reported_error(child->errors == NULL ? "" : child->errors,
                                                       child->errors_length, line, sizeof line)) {
@@ -491,6 +522,12 @@ static int run_multi(const options_t *options, const char *name, const pp_case_t
         (void)printf("ERROR %s: %s\n", name, error);
         return 2;
     }
+    pp_volume_t volume;
+    memset(&volume, 0, sizeof volume);
+    if (test->case_sensitive_volume && !attach_volume(folder, &volume, error)) {
+        (void)printf("ERROR %s: %s\n", name, error);
+        return 2;
+    }
 
     char *arguments[PP_CASE_MAX_ARGUMENTS + 3U];
     arguments[0] = (char *)options->loader;
@@ -523,6 +560,14 @@ static int run_multi(const options_t *options, const char *name, const pp_case_t
     }
     free((void *)environment);
     free(prefix_variable);
+    // The volume goes before the verdict, so that no run leaves a mounted image behind.
+    if (test->case_sensitive_volume &&
+        !pp_volume_detach(&volume, PP_VOLUME_TOOL, error, sizeof error)) {
+        (void)printf("ERROR %s: %s\n", name, error);
+        pp_child_result_free(&run);
+        return 2;
+    }
+    print_volume_note(&volume);
     if (!started) {
         (void)printf("ERROR %s: %s\n", name, run.message);
         pp_child_result_free(&run);
@@ -746,8 +791,18 @@ static bool run_single_once(const options_t *options, const single_t *single, co
     if (device && !set_program_folder_writable(test, folder, false, error)) {
         return false;
     }
+    pp_volume_t volume;
+    memset(&volume, 0, sizeof volume);
+    if (test->case_sensitive_volume && !attach_volume(folder, &volume, error)) {
+        return false;
+    }
     const bool ran = pp_child_run(arguments, environment, directory, test->timeout_seconds,
                                   PP_HARNESS_OUTPUT_LIMIT, &run->child);
+    if (test->case_sensitive_volume &&
+        !pp_volume_detach(&volume, PP_VOLUME_TOOL, error, PP_HARNESS_ERROR_SIZE)) {
+        return false;
+    }
+    print_volume_note(&volume);
     if (device && !set_program_folder_writable(test, folder, true, error)) {
         return false;
     }

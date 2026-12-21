@@ -52,22 +52,24 @@ static void make_sandbox(sandbox_t *sandbox) {
 
     FILE *script = fopen(sandbox->tool, "w");
     PP_CHECK(script != NULL);
-    PP_CHECK(fprintf(script,
-                     "#!/bin/sh\n"
-                     "dir='%s'\n"
-                     "echo \"$@\" >> \"$dir/log\"\n"
-                     "verb=$1\n"
-                     "if [ -e \"$dir/fail-$verb-once\" ]; then rm \"$dir/fail-$verb-once\"; echo "
-                     "gone >&2; exit 1; fi\n"
-                     "if [ -e \"$dir/fail-$verb\" ]; then echo boom >&2; exit 1; fi\n"
-                     "case $verb in\n"
-                     "create) for last; do :; done; : > \"$last.sparseimage\" ;;\n"
-                     "attach) mp=; while [ $# -gt 0 ]; do\n"
-                     "  if [ \"$1\" = -mountpoint ]; then mp=$2; fi; shift; done\n"
-                     "  if [ -e \"$dir/insensitive\" ]; then : > \"$mp/caseprobe\"; fi ;;\n"
-                     "esac\n"
-                     "exit 0\n",
-                     sandbox->folder) > 0);
+    PP_CHECK(
+        fprintf(script,
+                "#!/bin/sh\n"
+                "dir='%s'\n"
+                "echo \"$@\" >> \"$dir/log\"\n"
+                "verb=$1\n"
+                "if [ -e \"$dir/fail-$verb-once\" ]; then rm \"$dir/fail-$verb-once\"; echo "
+                "gone >&2; exit 1; fi\n"
+                "if [ -e \"$dir/fail-$verb\" ]; then echo boom >&2; echo \" second line\" >&2; "
+                "exit 1; fi\n"
+                "case $verb in\n"
+                "create) for last; do :; done; : > \"$last.sparseimage\" ;;\n"
+                "attach) mp=; while [ $# -gt 0 ]; do\n"
+                "  if [ \"$1\" = -mountpoint ]; then mp=$2; fi; shift; done\n"
+                "  if [ -e \"$dir/insensitive\" ]; then : > \"$mp/caseprobe\"; fi ;;\n"
+                "esac\n"
+                "exit 0\n",
+                sandbox->folder) > 0);
     PP_CHECK_EQUAL(fclose(script), 0);
     PP_CHECK_EQUAL(chmod(sandbox->tool, 0755), 0);
 }
@@ -259,6 +261,10 @@ static void detach_keeps_the_image_when_it_fails(void) {
     holds(error, "detach failed");
     holds(error, "boom");
     holds(error, "still mounted after 5 tries");
+    PP_CHECK(strchr(error, '\n') == NULL);
+    holds(error, "first: ");
+    holds(error, "boom  second line; last: ");
+    holds(error, "boom  second line (the volume");
     PP_CHECK(volume.note[0] == '\0');
     PP_CHECK(volume.attached);
     PP_CHECK_EQUAL(images_left(&sandbox), 1);
@@ -324,6 +330,58 @@ static void look_finds_no_volume_in_a_plain_folder(void) {
     finish(&sandbox);
 }
 
+static unsigned looks_made;
+
+// Says mounted at the first look and gone at every later one, as a unmount that finishes late does.
+static bool gone_after_one_look(const char *mount_point) {
+    (void)mount_point;
+    looks_made++;
+    return looks_made < 2U;
+}
+
+// The note and the error keep the words of the first failed try, which is the cause, next to those
+// of the last one: the first try fails with "gone", the second with "boom", and then nothing is
+// mounted.
+static void detach_note_keeps_the_first_words(void) {
+    sandbox_t sandbox;
+    make_sandbox(&sandbox);
+    pp_volume_t volume;
+    char error[512] = "";
+    PP_CHECK(attach(&volume, &sandbox, error, sizeof error));
+    looks_made = 0U;
+    volume.look = gone_after_one_look;
+    flag(&sandbox, "fail-detach-once", true);
+    flag(&sandbox, "fail-detach", true);
+    PP_CHECK(pp_volume_detach(&volume, sandbox.tool, error, sizeof error));
+    holds(volume.note, "try 2 of 5");
+    holds(volume.note, "first: ");
+    holds(volume.note, "gone; last: ");
+    holds(volume.note, "boom  second line");
+    PP_CHECK(strchr(volume.note, '\n') == NULL);
+    PP_CHECK(!volume.attached);
+    PP_CHECK_EQUAL(images_left(&sandbox), 0);
+    flag(&sandbox, "fail-detach", false);
+    finish(&sandbox);
+}
+
+// The real look says mounted for a volume of its own: /dev is a mount of its own on macOS and on
+// Linux. It also says mounted for a folder that cannot be looked at, and gone for one whose path
+// runs through a file.
+static void look_finds_a_volume_of_its_own(void) {
+    PP_CHECK(pp_volume_is_mounted("/dev"));
+    sandbox_t sandbox;
+    make_sandbox(&sandbox);
+    char file[PATH_MAX];
+    join(file, sizeof file, sandbox.folder, "file");
+    FILE *handle = fopen(file, "w");
+    PP_CHECK(handle != NULL);
+    PP_CHECK_EQUAL(fclose(handle), 0);
+    char below[PATH_MAX];
+    join(below, sizeof below, file, "below");
+    PP_CHECK(!pp_volume_is_mounted(below));
+    finish(&sandbox);
+}
+
 // The real check agrees with what the machine's own folder does with two names of one letter case:
 // it passes on a case-sensitive folder and refuses a case-insensitive one, and it leaves no file.
 static void probe_tells_names_apart_by_case(void) {
@@ -370,6 +428,8 @@ int main(int argc, char **argv) {
         {"detach_done_when_the_volume_is_gone", detach_done_when_the_volume_is_gone},
         {"detach_tries_again_while_mounted", detach_tries_again_while_mounted},
         {"look_finds_no_volume_in_a_plain_folder", look_finds_no_volume_in_a_plain_folder},
+        {"detach_note_keeps_the_first_words", detach_note_keeps_the_first_words},
+        {"look_finds_a_volume_of_its_own", look_finds_a_volume_of_its_own},
         {"detach_without_attach", detach_without_attach},
         {"probe_tells_names_apart_by_case", probe_tells_names_apart_by_case},
     };

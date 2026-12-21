@@ -393,6 +393,7 @@ struct clock_verdict {
     ULONGLONG advance;
     ULONGLONG reference;
     ULONGLONG bound;
+    ULONGLONG floor;
     bool caught_up;
 };
 
@@ -506,9 +507,22 @@ static bool wait_for_start(struct clock_series *series) {
     return false;
 }
 
-// Holds the reading against each clock that has not reached the target yet.
-static void judge_reading(struct clock_series *series, const struct clock_reading *reading) {
+// Holds the reading against each clock that has not reached the target yet. `prior` is the
+// reading before it, or NULL for the first one after the sleep. A clock that crossed the target
+// between the two changed after the prior reading began, so its value was sampled at most one
+// writer period before then; a clock that runs slow or counts in the wrong unit falls short of
+// the floor that gives, however long the wait went on.
+static void judge_reading(struct clock_series *series, const struct clock_reading *reading,
+                          const struct clock_reading *prior) {
     ULONGLONG reference = counter_span_ms(series, series->previous.before, reading->after);
+    ULONGLONG floor = 0;
+    if (prior != NULL) {
+        ULONGLONG waited = counter_span_ms(series, series->start.after, prior->before);
+        ULONGLONG slack = PP_THREADS_CLOCK_ROUNDING_MS + PP_THREADS_CLOCK_STORE_MS;
+        if (waited > slack) {
+            floor = waited - slack;
+        }
+    }
     for (size_t index = 0; index < CLOCK_COUNT; index++) {
         struct clock_verdict *verdict = &series->verdicts[index];
         if (verdict->caught_up) {
@@ -518,16 +532,20 @@ static void judge_reading(struct clock_series *series, const struct clock_readin
             clock_advance(index, clock_ms(reading, index), clock_ms(&series->start, index));
         verdict->reference = reference;
         verdict->bound = reference + PP_THREADS_CLOCK_ROUNDING_MS + PP_THREADS_CLOCK_STORE_MS;
+        verdict->floor = floor;
         verdict->caught_up = verdict->advance >= series->target;
     }
 }
 
-// Whether a clock reached its target and did not run past the bound.
+// Whether a clock reached its target and stayed between the floor and the bound.
 static bool verdict_passes(const struct clock_verdict *verdict) {
     if (!verdict->caught_up) {
         return false;
     }
-    return verdict->advance <= verdict->bound;
+    if (verdict->advance > verdict->bound) {
+        return false;
+    }
+    return verdict->advance >= verdict->floor;
 }
 
 static bool all_caught_up(const struct clock_series *series) {
@@ -548,13 +566,14 @@ static void catch_up(struct clock_series *series) {
         slept > PP_THREADS_CLOCK_ROUNDING_MS ? slept - PP_THREADS_CLOCK_ROUNDING_MS : 0;
     ULONGLONG limit = series->resumed.before + wait_counts(series);
     series->last = series->resumed;
-    judge_reading(series, &series->last);
+    judge_reading(series, &series->last, NULL);
     while (!all_caught_up(series) && series->last.after <= limit) {
+        struct clock_reading prior = series->last;
         Sleep(1);
         if (!read_clocks(series, &series->last)) {
             return;
         }
-        judge_reading(series, &series->last);
+        judge_reading(series, &series->last, &prior);
     }
 }
 
@@ -564,7 +583,7 @@ static void judge_unchanged(struct clock_series *series) {
     struct clock_reading seen = series->start;
     series->start = series->previous;
     series->target = 1;
-    judge_reading(series, &seen);
+    judge_reading(series, &seen, NULL);
     series->start = seen;
     series->last = seen;
 }
@@ -626,11 +645,13 @@ static void report_clocks(struct pp_test_run *run, const char *area,
     for (size_t index = 0; index < CLOCK_COUNT; index++) {
         const struct clock_verdict *verdict = &series->verdicts[index];
         pp_test_line(run,
-                     "%s: clocks: %s: advance %llu ms, to be at least %llu and at most %llu; the "
-                     "counter advanced %llu ms from the previous reading; reached: %s",
+                     "%s: clocks: %s: advance %llu ms, to be at least %llu (the target), at least "
+                     "%llu (the floor since the reading before) and at most %llu; the counter "
+                     "advanced %llu ms from the previous reading; reached: %s",
                      area, verdict->name, (unsigned long long)verdict->advance,
-                     (unsigned long long)series->target, (unsigned long long)verdict->bound,
-                     (unsigned long long)verdict->reference, yes_no(verdict->caught_up));
+                     (unsigned long long)series->target, (unsigned long long)verdict->floor,
+                     (unsigned long long)verdict->bound, (unsigned long long)verdict->reference,
+                     yes_no(verdict->caught_up));
     }
 }
 

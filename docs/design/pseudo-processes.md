@@ -931,7 +931,7 @@ Files in `dlls/ntdll/unix/` of the Wine fork.
 | warn | 6694 | Shared | once |  | FIXME flag in NtLockFile |
 | warned | 7096 | Shared | once |  | FIXME flag for device info |
 
-**lookup_cache.c** (new with S6.6.1; the line is that of the fork's branch `paneport/S6.6.1` at `300af5cc`, not of the pinned revision)
+**lookup_cache.c** (new with S6.6.1; the line is that of the pinned revision, `5689fac3`)
 
 | Symbol | Line | Class | Re-index | Hot | What and why |
 |---|---|---|---|---|---|

@@ -41,7 +41,8 @@
 // same on every frame; the flag only decides which frames the third line of frame rates leaves
 // out. A frame is hidden when the program was inactive at its start or at its end, when the flag
 // changed while the messages of the frame were pumped, or when it is the first frame after a
-// return to active; every other frame is timed "while active".
+// return to active; every other frame is timed "while active". A frame of 1 s or more that was counted as
+// active is moved to the hidden frames when the next pump brings a change of the flag.
 //
 // The lines that say what the program did, such as "self-check = passed", are the same on every
 // run of the same arguments. The lines that start with "info: " (the window size, heartbeats,
@@ -946,11 +947,12 @@ static uint32_t frame_microseconds(const struct app *app, LONGLONG ticks) {
 
 // What run_frames knows of the program's activity at the start of the frame that is running:
 // whether it was active, the number of changes of the flag then, and whether the frame before
-// ended with a return to active.
+// ended with a return to active, and the time of that frame if it was counted as active (else 0).
 struct frame_mark {
     bool active;
     unsigned changes;
     bool returned;
+    uint32_t counted_microseconds;
 };
 
 // A frame is hidden when the program was inactive at its start or at its end, when the flag
@@ -961,14 +963,38 @@ static bool frame_is_hidden(const struct app *app, const struct frame_mark *mark
 }
 
 // Takes the end of one frame as the start of the next.
-static void mark_frame_end(const struct app *app, struct frame_mark *mark) {
+static void mark_frame_end(const struct app *app, struct frame_mark *mark, bool hidden,
+                           uint32_t microseconds) {
+    mark->counted_microseconds = 0U;
+    if (!hidden) {
+        mark->counted_microseconds = microseconds;
+    }
     mark->returned = app->active && app->activity_changes != mark->changes;
     mark->active = app->active;
     mark->changes = app->activity_changes;
 }
 
+// A frame that spans a stall can end before the messages of the change reach the program: they are
+// pumped by the next frame. When the flag changed in that pump and the frame before was counted as
+// active and took LONG_FRAME_MICROSECONDS or more, it is moved to the hidden frames. A shorter
+// frame is kept, as a change on a frame boundary is the normal case of a return.
+static void hide_stalled_frame(struct app *app, struct frame_times *active,
+                               struct frame_mark *mark) {
+    const uint32_t microseconds = mark->counted_microseconds;
+    if (app->activity_changes == mark->changes || microseconds < LONG_FRAME_MICROSECONDS ||
+        active->count == 0U || active->count >= FRAME_TIMES_MAX ||
+        active->values[active->count - 1U] != microseconds) {
+        return;
+    }
+    active->count--;
+    app->hidden_frames++;
+    app->hidden_microseconds += (double)microseconds;
+    mark->counted_microseconds = 0U;
+}
+
 // Counts one frame: every frame goes into the times of all frames; a hidden frame is only added
 // to the tally of hidden frames, and any other frame also to the times of the frames while
+// The tally and the times agree only below FRAME_TIMES_MAX frames; a longer run stops storing.
 // active. False when memory ran out.
 static bool record_frame(struct app *app, struct frame_times *all, struct frame_times *active,
                          uint32_t microseconds, bool hidden) {
@@ -998,9 +1024,10 @@ static bool run_frames(struct app *app, struct frame_times *times, struct frame_
     LONGLONG previous = start;
     double next_heartbeat = HEARTBEAT_SECONDS;
     unsigned frame = 0U;
-    struct frame_mark mark = {app->active, app->activity_changes, false};
+    struct frame_mark mark = {app->active, app->activity_changes, false, 0U};
     for (;;) {
         pump_messages();
+        hide_stalled_frame(app, active_times, &mark);
         if (app->closed) {
             (void)fprintf(stderr, "d3d11_triangle: the window was closed\n");
             app->run->failures++;
@@ -1020,13 +1047,13 @@ static bool run_frames(struct app *app, struct frame_times *times, struct frame_
         }
         const LONGLONG finished = now_ticks();
         const bool hidden = frame_is_hidden(app, &mark);
-        if (!record_frame(app, times, active_times, frame_microseconds(app, finished - previous),
-                          hidden)) {
+        const uint32_t microseconds = frame_microseconds(app, finished - previous);
+        if (!record_frame(app, times, active_times, microseconds, hidden)) {
             (void)fprintf(stderr, "d3d11_triangle: out of memory for the frame times\n");
             app->run->failures++;
             return false;
         }
-        mark_frame_end(app, &mark);
+        mark_frame_end(app, &mark, hidden, microseconds);
         previous = finished;
         frame++;
         *frames_done = frame;
@@ -1046,7 +1073,7 @@ static bool run_frames(struct app *app, struct frame_times *times, struct frame_
 // Prints the third line of frame rates, over the frames that were not hidden, and what it leaves
 // out. Its own line, and without "info: median", which EvidenceReport.cs reads in the first. With
 // no frame timed it says so, as the line of the frames below 1 s does. A run that is told nothing
-// of its activity has no hidden frame, and the line equals the first.
+// of its activity has no hidden frame, and the line has the rates of the first.
 static void report_while_active(const struct app *app, const struct frame_stats *active) {
     const double hidden_seconds = app->hidden_microseconds / 1000000.0;
     if (active->samples == 0U) {

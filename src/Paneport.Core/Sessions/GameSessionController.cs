@@ -503,9 +503,17 @@ public sealed partial class GameSessionController : ObservableObject
         }
     }
 
-    // Shows that the session stops, then stops it once the screen had a chance to draw.
+    // Shows that the session stops, then stops it once the screen had a chance to draw. A session
+    // stops once: the first cause and its message stay when another one arrives, such as a failed
+    // launch call after the session ended during it. The phase check is enough because a run has one
+    // session (CanLaunch needs !SessionUsed), and every launch resets the phase through Set(Checking).
     private void BeginStop(string message)
     {
+        if (Phase is GameLaunchPhase.Stopping or GameLaunchPhase.Ended)
+        {
+            return;
+        }
+
         Set(GameLaunchPhase.Stopping, message);
         _dispatcher.PostBackground(() => FinishStop(message));
     }

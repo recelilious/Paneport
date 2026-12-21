@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: MIT
 
 using System.Globalization;
+using System.Runtime.ExceptionServices;
 using Paneport.Core.Logging;
 
 namespace Paneport.Core.Hosting;
@@ -22,6 +23,11 @@ namespace Paneport.Core.Hosting;
 /// by <see cref="ReserveLines"/> more, so that a program's flood does not hide them. A line over the bound is dropped and
 /// counted for its source, and one entry reports the gap where it was: before the next line of that
 /// source that is accepted, and before the next event for every source. Events are never dropped.
+/// </para>
+/// <para>
+/// A callback that throws does not lose the rest of its drain: every item is delivered, in order,
+/// and then the first exception goes on to the dispatcher, which records it.
+/// Later exceptions of the same drain are not raised.
 /// </para>
 /// </remarks>
 internal sealed class HostFeed
@@ -179,7 +185,11 @@ internal sealed class HostFeed
         }
 
         // Consecutive lines go out as one batch; an event ends the batch, so the order holds.
+        // A callback that throws does not take the rest of the drain with it: the items are no longer
+        // in the queue, so each is still delivered, and the first exception goes on to the
+        // dispatcher once the drain is done.
         List<HostLogEntry> batch = [];
+        ExceptionDispatchInfo? failure = null;
         foreach (var item in taken)
         {
             if (!item.IsEvent)
@@ -188,14 +198,22 @@ internal sealed class HostFeed
                 continue;
             }
 
-            Flush(batch);
-            _onEvent(item.Event);
+            Flush(batch, ref failure);
+            try
+            {
+                _onEvent(item.Event);
+            }
+            catch (Exception exception)
+            {
+                failure ??= ExceptionDispatchInfo.Capture(exception);
+            }
         }
 
-        Flush(batch);
+        Flush(batch, ref failure);
+        failure?.Throw();
     }
 
-    private void Flush(List<HostLogEntry> batch)
+    private void Flush(List<HostLogEntry> batch, ref ExceptionDispatchInfo? failure)
     {
         if (batch.Count == 0)
         {
@@ -204,7 +222,14 @@ internal sealed class HostFeed
 
         var lines = batch.ToArray();
         batch.Clear();
-        _onLines(lines);
+        try
+        {
+            _onLines(lines);
+        }
+        catch (Exception exception)
+        {
+            failure ??= ExceptionDispatchInfo.Capture(exception);
+        }
     }
 
     private readonly record struct Item(bool IsEvent, bool IsReport, HostLogEntry Line, HostEventInfo Event);

@@ -267,6 +267,15 @@ static bool stage_program(const options_t *options, const pp_case_t *test, char 
     return true;
 }
 
+// Prints the note of a detach that failed and still counted as done, as a line that starts with
+// four spaces: eng/mac/run-harness.sh prints it under the case's line, so that the log shows how
+// often it happens.
+static void print_volume_note(const pp_volume_t *volume) {
+    if (volume->note[0] != '\0') {
+        (void)printf("    volume: %s\n", volume->note);
+    }
+}
+
 // Mounts the case-sensitive volume of a case with "case_sensitive_volume" at the folder below the
 // program's folder in the prefix, where the program finds it as C:\paneport-tests\volume.
 static bool attach_volume(const char *program_folder, pp_volume_t *volume, char *error) {
@@ -297,13 +306,23 @@ static void compare_output(const pp_case_t *test, const pp_expected_t *expected,
 }
 
 // Wine's report of an unhandled exception in the error output, and the streams that were cut.
-static void report_streams(const pp_child_result_t *run, char *reasons) {
+static void report_streams(const pp_case_t *test, const pp_child_result_t *run, char *reasons) {
     char line[512];
     if (pp_wine_reported_unhandled(run->errors == NULL ? "" : run->errors, run->errors_length, line,
                                    sizeof line)) {
         char reason[600];
         (void)snprintf(reason, sizeof reason, "Wine reported: %s", line);
         add_reason(reasons, reason);
+    }
+    for (size_t index = 0; index < test->error_contains_count; index++) {
+        if (!pp_errors_contain(run->errors == NULL ? "" : run->errors, run->errors_length,
+                               test->error_contains[index])) {
+            char reason[600];
+            (void)snprintf(reason, sizeof reason, "the error output does not hold \"%s\"%s",
+                           test->error_contains[index],
+                           run->errors_truncated ? " (the error output was cut)" : "");
+            add_reason(reasons, reason);
+        }
     }
     if (run->output_truncated) {
         add_reason(reasons, "the output went past 4 MiB and was cut");
@@ -325,7 +344,7 @@ static void judge_multi(const pp_case_t *test, const pp_expected_t *expected,
                        test->exit_code);
         add_reason(reasons, reason);
     }
-    report_streams(run, reasons);
+    report_streams(test, run, reasons);
 }
 
 // What one run of single mode left: how the harness child ended, with its output and error
@@ -384,7 +403,13 @@ static void report_child(const pp_case_t *test, const single_run_t *run, char *r
         add_list(reasons, "the harness child found: ", result->failures, result->failure_count,
                  tail);
     }
-    if (result->trap_count > 0U) {
+    if (test->trap_expected_count > 0U) {
+        char trap_reason[PP_HARNESS_REASONS_SIZE];
+        if (!pp_run_result_trap_matches(result, test->trap_expected, test->trap_expected_count,
+                                        trap_reason, sizeof trap_reason)) {
+            add_reason(reasons, trap_reason);
+        }
+    } else if (result->trap_count > 0U) {
         char head[64];
         (void)snprintf(head, sizeof head,
                        "the trap refused %u call%s: ", (unsigned)result->trap_count,
@@ -392,6 +417,8 @@ static void report_child(const pp_case_t *test, const single_run_t *run, char *r
         add_list(reasons, head, result->traps, result->trap_lines,
                  result->trap_count > result->trap_lines ? "; and more" : "");
     }
+    // A refused call explains the child's exit with 1, an expected one too: the child exits with 1
+    // whenever the trap refused a call (single_child.c), and the trap's part has judged it above.
     const bool explained = (result->failure_count + result->trap_count) > 0U;
     if (child->exited && child->exit_code != 0 && !explained) {
         (void)snprintf(reason, sizeof reason, "the harness child exited with %d", child->exit_code);
@@ -425,7 +452,7 @@ static void judge_single(const pp_case_t *test, const pp_expected_t *expected,
             add_reason(reasons, reason);
         }
     }
-    report_streams(child, reasons);
+    report_streams(test, child, reasons);
     char line[512];
     if (test->has_image && pp_graphics_reported_error(child->errors == NULL ? "" : child->errors,
                                                       child->errors_length, line, sizeof line)) {
@@ -548,6 +575,7 @@ static int run_multi(const options_t *options, const char *name, const pp_case_t
         pp_child_result_free(&run);
         return 2;
     }
+    print_volume_note(&volume);
     if (!started) {
         (void)printf("ERROR %s: %s\n", name, run.message);
         pp_child_result_free(&run);
@@ -561,11 +589,14 @@ static int run_multi(const options_t *options, const char *name, const pp_case_t
 // Whether the mode is pool mode: single mode with the JIT code pool.
 static bool is_pool_mode(const options_t *options) { return strcmp(options->mode, "pool") == 0; }
 
-// A session case in multi mode, which has no session API, or a case of pool mode in another
-// mode: its line says so, and so does its log.
+// A case that "modes" does not place in this mode, a session case in multi mode, which has no
+// session API, or a case of pool mode in another mode: its line says so, and so does its log.
 static int skip(const options_t *options, const char *name, const pp_case_t *test) {
     char summary[256];
-    if (pp_case_needs_pool(test) && !is_pool_mode(options)) {
+    if (!pp_case_runs_in_mode(test, options->mode)) {
+        (void)snprintf(summary, sizeof summary, "SKIP %s: the case runs in %s mode only\n", name,
+                       pp_case_modes_text(test->modes));
+    } else if (pp_case_needs_pool(test) && !is_pool_mode(options)) {
         (void)snprintf(
             summary, sizeof summary,
             "SKIP %s: the case has pool_mib, pool_check or memory_tier, so it runs in pool mode "
@@ -782,6 +813,7 @@ static bool run_single_once(const options_t *options, const single_t *single, co
         !pp_volume_detach(&volume, PP_VOLUME_TOOL, error, PP_HARNESS_ERROR_SIZE)) {
         return false;
     }
+    print_volume_note(&volume);
     if (device && !set_program_folder_writable(test, folder, true, error)) {
         return false;
     }
@@ -893,7 +925,8 @@ static int run_case(const options_t *options, const char *name, bool single) {
         (void)printf("ERROR %s: %s: %s\n", name, options->case_path, error);
         return 2;
     }
-    if ((!single && (test.kind != PP_CASE_PROGRAM || pp_case_needs_session(&test))) ||
+    if (!pp_case_runs_in_mode(&test, options->mode) ||
+        (!single && (test.kind != PP_CASE_PROGRAM || pp_case_needs_session(&test))) ||
         (pp_case_needs_pool(&test) && !is_pool_mode(options))) {
         const int skipped = skip(options, name, &test);
         pp_case_free(&test);

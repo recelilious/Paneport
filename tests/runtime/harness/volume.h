@@ -28,6 +28,10 @@
 // the 10,000 files of the benchmark take 40 to 80 MiB of it.
 #define PP_VOLUME_SIZE_MIB 512U
 
+// Whether a volume is still mounted at mount_point. A test passes a stand-in, because the folder of
+// a stand-in tool has no volume of its own.
+typedef bool (*pp_volume_look_t)(const char *mount_point);
+
 typedef struct pp_volume_t {
     // The temporary folder that holds the image, or "" before pp_volume_attach and after
     // pp_volume_detach.
@@ -36,6 +40,11 @@ typedef struct pp_volume_t {
     char mount_point[PATH_MAX];
     // Whether the volume is mounted.
     bool attached;
+    // What pp_volume_detach asks when a detach has failed, or NULL for pp_volume_is_mounted.
+    pp_volume_look_t look;
+    // Set by pp_volume_detach, or "": what the harness prints under the case, for a detach that
+    // failed and still counted as done because nothing was mounted any more.
+    char note[1024];
 } pp_volume_t;
 
 // Checks that the volume at mount_point is case-sensitive: two files whose names differ in case
@@ -58,10 +67,18 @@ bool pp_volume_attach(pp_volume_t *volume, const char *tool, const char *mount_p
 bool pp_volume_attach_probed(pp_volume_t *volume, const char *tool, const char *mount_point,
                              pp_volume_probe_t probe, char *error, size_t error_size);
 
+// Whether a volume is mounted at mount_point: its device differs from that of the folder that holds
+// it. The device is compared, and not the name of a mount in statfs, because the mount point may
+// lie below a link such as /var, which is /private/var, and a name would have to be resolved first.
+// A mount point that is missing is not mounted; one that cannot be looked at counts as mounted.
+bool pp_volume_is_mounted(const char *mount_point);
+
 // Detaches the volume, which ends the programs that still use it with errors, and deletes the
-// image. A volume that is not attached is left as it is and the call succeeds. On failure it
-// writes a message into error and returns false; the image stays, so that nothing deletes files
-// that are still mounted.
+// image. A volume that is not attached is left as it is and the call succeeds. A failed try is
+// repeated after a longer pause each time; when one has failed and no volume is mounted any more,
+// the detach is done and volume->note holds what the tool said. On failure it writes a message into
+// error, with the tool's words and the number of tries, and returns false; the image stays, so
+// that nothing deletes files that are still mounted.
 bool pp_volume_detach(pp_volume_t *volume, const char *tool, char *error, size_t error_size);
 
 #endif

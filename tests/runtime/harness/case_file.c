@@ -4,6 +4,7 @@
 #include "case_file.h"
 
 #include "audio_capture.h"
+#include "dxmt_log.h"
 
 #include <ctype.h>
 #include <errno.h>
@@ -188,12 +189,139 @@ static bool read_arguments(reader_t *reader, pp_case_t *result) {
     }
 }
 
+// Reads the value of a member that is an array of at least 1 and at most max strings, none empty,
+// since an empty string is in every text: "error_contains" and "trap_expected". The strings go into
+// items, which the case frees, and count counts them.
+static bool read_text_list(reader_t *reader, const char *member, char **items, size_t *count,
+                           size_t max) {
+    char message[128];
+    (void)snprintf(message, sizeof message, "\"%s\" must be an array of strings", member);
+    if (!take(reader, '[', message)) {
+        return false;
+    }
+    for (;;) {
+        if (*count == max) {
+            (void)snprintf(message, sizeof message, "\"%s\" has at most %zu strings", member, max);
+            fail_at(reader, message);
+            return false;
+        }
+        char *text = read_string(reader);
+        if (text == NULL) {
+            return false;
+        }
+        items[*count] = text;
+        (*count)++;
+        if (text[0] == '\0') {
+            (void)snprintf(message, sizeof message, "a string of \"%s\" must not be empty", member);
+            fail_at(reader, message);
+            return false;
+        }
+        if (at(reader, ']')) {
+            reader->position++;
+            return true;
+        }
+        (void)snprintf(message, sizeof message, "expected , or ] in \"%s\"", member);
+        if (!take(reader, ',', message)) {
+            return false;
+        }
+    }
+}
+
+// The modes of the harness, by the name that "modes" gives them.
+static const struct {
+    const char *name;
+    unsigned bit;
+} k_modes[] = {
+    {"single", PP_CASE_MODE_SINGLE},
+    {"pool", PP_CASE_MODE_POOL},
+    {"multi", PP_CASE_MODE_MULTI},
+};
+
+#define PP_MODE_COUNT (sizeof k_modes / sizeof k_modes[0])
+
+// The bit of the mode with this name, or 0 when there is no such mode.
+static unsigned mode_bit(const char *name) {
+    for (size_t index = 0; index < PP_MODE_COUNT; index++) {
+        if (strcmp(name, k_modes[index].name) == 0) {
+            return k_modes[index].bit;
+        }
+    }
+    return 0U;
+}
+
+// Reads the value of "modes": 1 to 3 distinct names of modes.
+static bool read_modes(reader_t *reader, pp_case_t *result) {
+    if (!take(reader, '[', "\"modes\" must be an array of strings")) {
+        return false;
+    }
+    if (at(reader, ']')) {
+        fail_at(reader, "\"modes\" must name at least one mode");
+        return false;
+    }
+    for (size_t count = 0;; count++) {
+        if (count == PP_MODE_COUNT) {
+            fail_at(reader, "\"modes\" has at most 3 modes");
+            return false;
+        }
+        char *name = read_string(reader);
+        if (name == NULL) {
+            return false;
+        }
+        const unsigned bit = mode_bit(name);
+        free(name);
+        if (bit == 0U) {
+            fail_at(reader, "a mode of \"modes\" must be \"single\", \"pool\" or \"multi\"");
+            return false;
+        }
+        if ((result->modes & bit) != 0U) {
+            fail_at(reader, "a mode appears twice in \"modes\"");
+            return false;
+        }
+        result->modes |= bit;
+        if (at(reader, ']')) {
+            reader->position++;
+            return true;
+        }
+        if (!take(reader, ',', "expected , or ] in \"modes\"")) {
+            return false;
+        }
+    }
+}
+
+bool pp_case_runs_in_mode(const pp_case_t *test, const char *mode) {
+    if (test->modes == 0U) {
+        return true;
+    }
+    return (test->modes & mode_bit(mode)) != 0U;
+}
+
+const char *pp_case_modes_text(unsigned modes) {
+    switch (modes & (PP_CASE_MODE_SINGLE | PP_CASE_MODE_POOL | PP_CASE_MODE_MULTI)) {
+    case PP_CASE_MODE_SINGLE:
+        return "single";
+    case PP_CASE_MODE_POOL:
+        return "pool";
+    case PP_CASE_MODE_MULTI:
+        return "multi";
+    case PP_CASE_MODE_SINGLE | PP_CASE_MODE_POOL:
+        return "single and pool";
+    case PP_CASE_MODE_SINGLE | PP_CASE_MODE_MULTI:
+        return "single and multi";
+    case PP_CASE_MODE_POOL | PP_CASE_MODE_MULTI:
+        return "pool and multi";
+    case PP_CASE_MODE_SINGLE | PP_CASE_MODE_POOL | PP_CASE_MODE_MULTI:
+        return "single, pool and multi";
+    default:
+        return "no";
+    }
+}
+
 // The name of an environment variable that a case may set: capital letters, digits and
-// underscores, not starting with a digit. WINEPREFIX is the harness's own.
+// underscores, not starting with a digit. WINEPREFIX and DXMT_LOG_PATH are the harness's own.
 static bool is_variable_name(const char *name) {
     size_t length = strlen(name);
     if (length == 0U || length > PP_CASE_VARIABLE_MAX || isdigit((unsigned char)name[0]) != 0 ||
-        strcmp(name, "WINEPREFIX") == 0) {
+        strcmp(name, "WINEPREFIX") == 0 || strcmp(name, PP_DXMT_LOG_VARIABLE) == 0) {
         return false;
     }
     for (size_t index = 0; index < length; index++) {
@@ -237,7 +365,7 @@ static bool read_variable(reader_t *reader, pp_case_t *result) {
     bool read = false;
     if (!is_variable_name(name)) {
         fail_at(reader, "a variable's name is capital letters, digits and underscores, does not "
-                        "start with a digit, and is not WINEPREFIX");
+                        "start with a digit, and is not WINEPREFIX or DXMT_LOG_PATH");
     } else if (has_variable(result, name)) {
         fail_at(reader, "a variable appears twice");
     } else if (take(reader, ':', "expected : after a variable's name")) {
@@ -305,6 +433,9 @@ static bool is_file_name(const char *name, const char *suffix) {
 typedef struct seen_t {
     bool program;
     bool arguments;
+    bool error_contains;
+    bool trap_expected;
+    bool modes;
     bool environment;
     bool runs;
     bool timeout;
@@ -702,8 +833,8 @@ static void read_device_like(reader_t *reader, pp_case_t *result) {
     free(value);
 }
 
-// Reads a member that says what runs, when name is one: program, arguments, exit_code or
-// expected. Returns whether it was one; a failure shows in reader->failed.
+// Reads a member that says what runs, when name is one: program, arguments, error_contains,
+// exit_code or expected. Returns whether it was one; a failure shows in reader->failed.
 static bool read_command_member(reader_t *reader, const char *name, pp_case_t *result,
                                 seen_t *seen) {
     long number = 0;
@@ -714,6 +845,11 @@ static bool read_command_member(reader_t *reader, const char *name, pp_case_t *r
     } else if (strcmp(name, "arguments") == 0) {
         if (first_time(reader, &seen->arguments)) {
             (void)read_arguments(reader, result);
+        }
+    } else if (strcmp(name, "error_contains") == 0) {
+        if (first_time(reader, &seen->error_contains)) {
+            (void)read_text_list(reader, "error_contains", result->error_contains,
+                                 &result->error_contains_count, PP_CASE_MAX_ERROR_STRINGS);
         }
     } else if (strcmp(name, "exit_code") == 0) {
         if (first_time(reader, &seen->exit_code)) {
@@ -730,23 +866,11 @@ static bool read_command_member(reader_t *reader, const char *name, pp_case_t *r
     return true;
 }
 
-// Reads a member that describes the program, when name is one: program, arguments, exit_code,
-// expected, program_folder, case_sensitive_volume, audio, input or device_like. Returns whether it
-// was one; a failure shows in reader->failed.
-static bool read_program_member(reader_t *reader, const char *name, pp_case_t *result,
-                                seen_t *seen) {
-    if (read_command_member(reader, name, result, seen)) {
-        return true;
-    }
-    if (strcmp(name, "program_folder") == 0) {
-        if (first_time(reader, &seen->program_folder)) {
-            (void)read_boolean(reader, &result->program_folder);
-        }
-    } else if (strcmp(name, "case_sensitive_volume") == 0) {
-        if (first_time(reader, &seen->case_sensitive_volume)) {
-            (void)read_boolean(reader, &result->case_sensitive_volume);
-        }
-    } else if (strcmp(name, "audio") == 0) {
+// Reads a member that describes what the program is given or does, when name is one: audio,
+// input or device_like. Returns whether it was one; a failure shows in reader->failed.
+static bool read_environment_member(reader_t *reader, const char *name, pp_case_t *result,
+                                    seen_t *seen) {
+    if (strcmp(name, "audio") == 0) {
         if (first_time(reader, &seen->audio)) {
             read_audio(reader, result);
         }
@@ -757,6 +881,29 @@ static bool read_program_member(reader_t *reader, const char *name, pp_case_t *r
     } else if (strcmp(name, "device_like") == 0) {
         if (first_time(reader, &seen->device_like)) {
             read_device_like(reader, result);
+        }
+    } else {
+        return false;
+    }
+    return true;
+}
+
+// Reads a member that describes the program, when name is one: program, arguments,
+// error_contains, exit_code, expected, program_folder, case_sensitive_volume, audio, input or
+// device_like. Returns whether it was one; a failure shows in reader->failed.
+static bool read_program_member(reader_t *reader, const char *name, pp_case_t *result,
+                                seen_t *seen) {
+    if (read_command_member(reader, name, result, seen) ||
+        read_environment_member(reader, name, result, seen)) {
+        return true;
+    }
+    if (strcmp(name, "program_folder") == 0) {
+        if (first_time(reader, &seen->program_folder)) {
+            (void)read_boolean(reader, &result->program_folder);
+        }
+    } else if (strcmp(name, "case_sensitive_volume") == 0) {
+        if (first_time(reader, &seen->case_sensitive_volume)) {
+            (void)read_boolean(reader, &result->case_sensitive_volume);
         }
     } else {
         return false;
@@ -785,6 +932,24 @@ static bool read_run_member(reader_t *reader, const char *name, pp_case_t *resul
         if (first_time(reader, &seen->timeout)) {
             read_bounded(reader, 1, 3600, &number, "\"timeout_seconds\" must be from 1 to 3600");
             result->timeout_seconds = (unsigned)number;
+        }
+    } else {
+        return false;
+    }
+    return true;
+}
+
+// Reads a member that says where the case runs and what its trap may report, when name is one:
+// modes or trap_expected. Returns whether it was one; a failure shows in reader->failed.
+static bool read_place_member(reader_t *reader, const char *name, pp_case_t *result, seen_t *seen) {
+    if (strcmp(name, "modes") == 0) {
+        if (first_time(reader, &seen->modes)) {
+            (void)read_modes(reader, result);
+        }
+    } else if (strcmp(name, "trap_expected") == 0) {
+        if (first_time(reader, &seen->trap_expected)) {
+            (void)read_text_list(reader, "trap_expected", result->trap_expected,
+                                 &result->trap_expected_count, PP_CASE_MAX_TRAP_STRINGS);
         }
     } else {
         return false;
@@ -842,13 +1007,14 @@ static void read_member(reader_t *reader, pp_case_t *result, seen_t *seen) {
     if (!read_program_member(reader, name, result, seen) &&
         !read_run_member(reader, name, result, seen) &&
         !read_pool_member(reader, name, result, seen) &&
+        !read_place_member(reader, name, result, seen) &&
         !read_display_member(reader, name, result, seen)) {
         fail_at(reader,
-                "unknown member; a case has program, arguments, environment, runs, "
+                "unknown member; a case has program, arguments, error_contains, environment, runs, "
                 "timeout_seconds, exit_code, expected, session, pool_mib, pool_check, "
                 "pool_image_regions, display, resize, image, shader_cache, "
                 "present_count, frame_rate_cap, program_folder, case_sensitive_volume, memory, "
-                "memory_tier, audio and input");
+                "memory_tier, audio, input, device_like, modes and trap_expected");
     }
     free(name);
 }
@@ -1029,38 +1195,105 @@ static bool check_device_like(reader_t *reader, const pp_case_t *result, const s
     return true;
 }
 
-static void check_complete(reader_t *reader, const pp_case_t *result, const seen_t *seen) {
-    if (seen->session) {
-        if (seen->program || seen->arguments || seen->exit_code || seen->expected ||
-            seen->pool_check || seen->pool_image_regions || seen->display || seen->resize ||
-            seen->image || seen->shader_cache || seen->present_count || seen->frame_rate_cap ||
-            seen->program_folder || seen->case_sensitive_volume || seen->memory ||
-            seen->memory_tier || seen->audio || seen->input || seen->device_like) {
-            fail_at(reader,
-                    "a session case runs no program, so it has no program, arguments, "
-                    "exit_code, expected, pool_check, pool_image_regions, display, "
-                    "resize, image, shader_cache, present_count, frame_rate_cap, "
-                    "program_folder, case_sensitive_volume, memory, memory_tier, audio, input or "
-                    "device_like");
-        } else if (!seen->timeout) {
-            fail_at(reader, "a session case needs timeout_seconds");
-        }
-        return;
+// Whether a session case, which runs no program, has a member that describes one: the members
+// of the command and of the program's environment.
+static bool has_program_member(const seen_t *seen) {
+    if (seen->program || seen->arguments || seen->error_contains || seen->trap_expected ||
+        seen->exit_code || seen->expected || seen->program_folder || seen->case_sensitive_volume ||
+        seen->audio || seen->input || seen->device_like) {
+        return true;
     }
+    return false;
+}
+
+// Whether a session case has a member that describes what a program shows or keeps in memory.
+static bool has_display_or_memory_member(const seen_t *seen) {
+    if (seen->pool_check || seen->pool_image_regions || seen->display || seen->resize ||
+        seen->image || seen->shader_cache || seen->present_count || seen->frame_rate_cap ||
+        seen->memory || seen->memory_tier) {
+        return true;
+    }
+    return false;
+}
+
+// Checks a session case: it runs no program, and it needs timeout_seconds.
+static void check_session(reader_t *reader, const seen_t *seen) {
+    if (has_program_member(seen) || has_display_or_memory_member(seen)) {
+        fail_at(reader,
+                "a session case runs no program, so it has no program, arguments, error_contains, "
+                "trap_expected, exit_code, expected, pool_check, pool_image_regions, display, "
+                "resize, image, shader_cache, present_count, frame_rate_cap, "
+                "program_folder, case_sensitive_volume, memory, memory_tier, audio, input or "
+                "device_like");
+    } else if (!seen->timeout) {
+        fail_at(reader, "a session case needs timeout_seconds");
+    }
+}
+
+// Checks the members that need another one, or do not go with another one. Returns whether
+// they are fine.
+static bool check_needs(reader_t *reader, const pp_case_t *result, const seen_t *seen) {
     if (seen->resize && !seen->display) {
         fail_at(reader, "\"resize\" needs \"display\"");
-        return;
+        return false;
+    }
+    if (seen->error_contains && result->device_like == PP_CASE_DEVICE_DEV_NULL) {
+        fail_at(reader, "\"error_contains\" does not go with \"device_like\" as \"dev_null\", "
+                        "whose error output is /dev/null");
+        return false;
     }
     if ((seen->image || seen->shader_cache) && !seen->display) {
         fail_at(reader, "\"image\" and \"shader_cache\" need \"display\"");
-        return;
+        return false;
     }
     if (seen->present_count && !seen->display) {
         fail_at(reader, "\"present_count\" needs \"display\"");
-        return;
+        return false;
     }
     if (seen->frame_rate_cap && !seen->display) {
         fail_at(reader, "\"frame_rate_cap\" needs \"display\"");
+        return false;
+    }
+    return true;
+}
+
+// Checks "modes" and "trap_expected" against each other and against what rules a mode out: multi
+// mode has no session API and no trap, and the other modes have no pool of the case's size.
+static bool check_modes(reader_t *reader, const pp_case_t *result, const seen_t *seen) {
+    if (seen->trap_expected && !seen->modes) {
+        fail_at(reader, "\"trap_expected\" needs \"modes\", since a case that expects a refused "
+                        "call cannot run in every mode");
+        return false;
+    }
+    if (seen->trap_expected && (result->modes & PP_CASE_MODE_MULTI) != 0U) {
+        fail_at(reader, "\"trap_expected\" does not go with \"modes\" that names \"multi\", which "
+                        "has no trap");
+        return false;
+    }
+    if ((result->modes & PP_CASE_MODE_MULTI) != 0U &&
+        (result->kind != PP_CASE_PROGRAM || pp_case_needs_session(result))) {
+        fail_at(reader, "\"modes\" names \"multi\", which skips a session case and a case with a "
+                        "display, a memory stub, program_folder, audio or input");
+        return false;
+    }
+    if ((result->modes & (PP_CASE_MODE_SINGLE | PP_CASE_MODE_MULTI)) != 0U &&
+        pp_case_needs_pool(result)) {
+        fail_at(reader, "\"modes\" names \"single\" or \"multi\", which skip a case with pool_mib, "
+                        "pool_check or memory_tier, a case of pool mode only");
+        return false;
+    }
+    return true;
+}
+
+static void check_complete(reader_t *reader, const pp_case_t *result, const seen_t *seen) {
+    if (seen->session) {
+        check_session(reader, seen);
+        if (!reader->failed) {
+            (void)check_modes(reader, result, seen);
+        }
+        return;
+    }
+    if (!check_modes(reader, result, seen) || !check_needs(reader, result, seen)) {
         return;
     }
     check_frame_rate_cap(reader, result, seen);
@@ -1282,6 +1515,12 @@ void pp_case_free(pp_case_t *value) {
     free(value->program);
     for (size_t index = 0; index < value->argument_count; index++) {
         free(value->arguments[index]);
+    }
+    for (size_t index = 0; index < value->error_contains_count; index++) {
+        free(value->error_contains[index]);
+    }
+    for (size_t index = 0; index < value->trap_expected_count; index++) {
+        free(value->trap_expected[index]);
     }
     for (size_t index = 0; index < value->variable_count; index++) {
         free(value->variables[index]);

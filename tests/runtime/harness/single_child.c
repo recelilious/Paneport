@@ -28,6 +28,7 @@
 #include "address_space.h"
 #include "audio_capture.h"
 #include "case_file.h"
+#include "dxmt_log.h"
 #include "input_script.h"
 #include "layer_host.h"
 #include "main_loop.h"
@@ -98,6 +99,11 @@
 // How a line of a display case's program starts that says which image it painted: "window:
 // painted <number> with <red> <green> <blue>".
 #define PP_CHILD_PAINTED_PREFIX "window: painted "
+
+// The lines of a display case's program that say it was told it has the focus, and that it lost it
+// (WM_ACTIVATEAPP, tests/win32/programs/window.c).
+#define PP_CHILD_ACTIVATED_LINE "window: app activated"
+#define PP_CHILD_DEACTIVATED_LINE "window: app deactivated"
 
 // How a line of a case's program starts that says it keeps its last frame in the layer until the
 // file of PP_CHILD_READ_FILE is there (tests/win32/programs/d3d11_triangle.c).
@@ -207,6 +213,9 @@ typedef struct child_t {
     pp_layer_color_t painted_color;
     // Whether the program said that it keeps its last frame.
     bool holding;
+    // How often the program was told that it has the focus, and that it lost it.
+    uint32_t activations;
+    uint32_t deactivations;
     bool driver_seen;
     // Whether the host said the class of service of the wineserver's thread and of the guest
     // threads.
@@ -463,6 +472,22 @@ static void note_painted(child_t *child, const char *text) {
     (void)pthread_mutex_unlock(&child->mutex);
 }
 
+// Counts the program's lines that say it was told it has the focus and that it lost it.
+static void note_activation(child_t *child, const char *text) {
+    const bool activated = strcmp(text, PP_CHILD_ACTIVATED_LINE) == 0;
+    const bool deactivated = strcmp(text, PP_CHILD_DEACTIVATED_LINE) == 0;
+    if (!activated && !deactivated) {
+        return;
+    }
+    (void)pthread_mutex_lock(&child->mutex);
+    if (activated) {
+        child->activations++;
+    } else {
+        child->deactivations++;
+    }
+    (void)pthread_mutex_unlock(&child->mutex);
+}
+
 // Notes the program's line that says it keeps its last frame.
 static void note_holding(child_t *child, const char *text) {
     if (strncmp(text, PP_CHILD_HOLD_PREFIX, sizeof PP_CHILD_HOLD_PREFIX - 1U) != 0) {
@@ -567,6 +592,7 @@ static void on_log(const pp_log_line_t *line, void *user_data) {
         }
         note_painted(child, text);
         note_holding(child, text);
+        note_activation(child, text);
         note_tier(child, text);
         note_frames(child, text);
         if (child->input_wanted && (!child->input_transcript_only ||
@@ -1116,6 +1142,34 @@ static bool wait_for_painted(run_t *run, uint32_t number, pp_layer_color_t *colo
     return arrived;
 }
 
+// Waits until the program was told `count` times that it has the focus (active) or that it lost it;
+// fails the run when the process ended or the run's deadline passed without that. A thread of the
+// driver tells the program, so the harness waits for the lines. It calls this only after a step
+// that went well, when the driver must have sent them, so a failed first half reaches no wait.
+// When a line never comes, window.exe's own waits of 60 s each end (two of them when the first
+// deactivation is missing) and the program exits, so the process's end bounds the wait before the
+// case's deadline.
+static bool wait_for_activation(run_t *run, bool active, uint32_t count) {
+    child_t *child = run->child;
+    pp_event_t exited;
+    bool arrived = false;
+    for (;;) {
+        (void)pthread_mutex_lock(&child->mutex);
+        arrived = (active ? child->activations : child->deactivations) >= count;
+        const bool ended = find_event(child, PP_EVENT_PROCESS_EXITED, &exited);
+        (void)pthread_mutex_unlock(&child->mutex);
+        if (arrived || ended || getppid() != run->parent || past(&run->deadline)) {
+            break;
+        }
+        run_main_loop(run, PP_CHILD_WAIT_STEP_NANOSECONDS);
+    }
+    if (!arrived) {
+        fail(run, active ? "the program was not told that it got the focus again"
+                         : "the program was not told that it lost the focus");
+    }
+    return arrived;
+}
+
 static bool near(uint8_t left, uint8_t right) { return abs((int)left - (int)right) <= 2; }
 
 // Whether an image has the size and, within 2 of 255 at every point, the color.
@@ -1314,17 +1368,25 @@ static uint32_t settled_count(const run_t *run, pp_layer_host_t *layer) {
 
 // Detaches the display and attaches the same layer again while the program still shows its second
 // image, as the app does when its scene deactivates and is active again (display-driver.md section
-// 4): the driver must present the windows anew, without the program painting anything.
-static void reattach_display(run_t *run, pp_layer_host_t *layer) {
+// 4): the driver must present the windows anew, without the program painting anything, and it
+// tells the program that it lost the focus and got it back. The program was told once, at its
+// start, that it has the focus, so the wait after the attach is for the second time. Returns true
+// only when every step went well, so that the caller waits for nothing that cannot come.
+static bool reattach_display(run_t *run, pp_layer_host_t *layer) {
     if (!expect(run, "pp_display_detach before another attach", pp_display_detach(), PP_OK)) {
-        return;
+        return false;
     }
     const uint32_t before = settled_count(run, layer);
-    const pp_display_size_t size = display_size(&run->test->resize);
-    if (expect(run, "pp_display_attach after a detach",
-               pp_display_attach(pp_layer_host_layer(layer), &size), PP_OK)) {
-        (void)expect_image(run, layer, 2U, &run->test->resize, before);
+    if (!wait_for_activation(run, false, 1U)) {
+        return false;
     }
+    const pp_display_size_t size = display_size(&run->test->resize);
+    if (!expect(run, "pp_display_attach after a detach",
+                pp_display_attach(pp_layer_host_layer(layer), &size), PP_OK) ||
+        !expect_image(run, layer, 2U, &run->test->resize, before)) {
+        return false;
+    }
+    return wait_for_activation(run, true, 2U);
 }
 
 // A case without a resize: the program paints without a pause, so that its thread nearly always
@@ -1431,15 +1493,21 @@ static void check_held_image(run_t *run, pp_layer_host_t *layer) {
 // runs. The program ends by itself once PP_CHILD_DETACHED_FILE is there.
 static void follow_display(run_t *run, pp_layer_host_t *layer) {
     const pp_case_display_t *resized = &run->test->resize;
+    bool reattached = false;
     if (expect_image(run, layer, 1U, &run->test->display, 0U)) {
         pp_layer_host_resize(layer, resized->width, resized->height, resized->scale);
         const pp_display_size_t size = display_size(resized);
         if (expect(run, "pp_display_resize", pp_display_resize(&size), PP_OK) &&
             expect_image(run, layer, 2U, resized, 0U)) {
-            reattach_display(run, layer);
+            reattached = reattach_display(run, layer);
         }
     }
     (void)expect(run, "pp_display_detach", pp_display_detach(), PP_OK);
+    // The program is told again that it lost the focus. Only a first half that went well waits
+    // for it, so that a case that failed there ends as fast as before.
+    if (reattached) {
+        (void)wait_for_activation(run, false, 2U);
+    }
     // The program paints its third image without a display: none of it may reach the layer.
     const uint32_t detached = settled_count(run, layer);
     make_mark(run, PP_CHILD_DETACHED_FILE);
@@ -1782,6 +1850,40 @@ static void report_frame_rate_cap(run_t *run, uint64_t before) {
     }
 }
 
+// A case with frame_rate_cap: makes the folder that DXMT_LOG_PATH names in the run's prefix,
+// where DXMT writes its log (dxmt_log.h). The prefix is a fresh copy for each run.
+static bool prepare_dxmt_log(run_t *run) {
+    if (run->test->frame_rate_cap == 0U) {
+        return true;
+    }
+    char error[256];
+    if (!pp_dxmt_log_prepare(run->paths->prefix, error, sizeof error)) {
+        fail(run, "%s", error);
+        return false;
+    }
+    return true;
+}
+
+// A case with frame_rate_cap: once the program has ended and the session has stopped, checks that
+// DXMT's log holds the line that it writes when it reads DXMT_CONFIG, which shows that the setting
+// reached it. DXMT's logger does not flush its file, so the line is in the file only when the
+// program's d3d11 module has been unloaded and the file closed; the check therefore waits for the
+// session's end, and that the file is complete by then is shown only by the runtime job. The
+// message names the file below the prefix and the line and holds none of the log's content, which
+// can name the graphics device and paths, and which no log of the case receives.
+static void check_dxmt_log(run_t *run) {
+    const unsigned cap = run->test->frame_rate_cap;
+    if (cap == 0U) {
+        return;
+    }
+    char message[PP_RESULT_TEXT_SIZE];
+    if (!pp_dxmt_log_check(run->paths->prefix, run->test->program, cap, message, sizeof message)) {
+        fail(run, "%s", message);
+        return;
+    }
+    write_line(s_diagnostics, "paneport_harness: ", "the log of DXMT holds the cap's line");
+}
+
 // The capture file that the audio driver's capture back end writes for a case with audio, which
 // the harness named to this process in its environment (main.c). A file of an earlier run goes
 // first, since the driver appends.
@@ -2027,7 +2129,7 @@ static void run_program(run_t *run) {
         fail(run, "out of memory");
         return;
     }
-    if (!prepare_jit(run) || !plant_memory(run) || !open_tier(run)) {
+    if (!prepare_jit(run) || !plant_memory(run) || !open_tier(run) || !prepare_dxmt_log(run)) {
         free(arguments);
         close_tier(run);
         return;
@@ -2075,6 +2177,7 @@ static void run_program(run_t *run) {
     status = launch_program(run, &config, &process);
     (void)expect(run, "pp_process_launch", status, PP_OK);
     free(arguments);
+    bool ended = false;
     // A process that got its handle reports its end, also after a launch that failed. Its start
     // may come before the program fails to load its DLLs, and its exit code then says why, which
     // the comparison of exit codes names; the order of the two events says nothing about the run.
@@ -2084,6 +2187,7 @@ static void run_program(run_t *run) {
         interrupt_audio(run);
         pp_event_t exited;
         if (wait_for_event(run, PP_EVENT_PROCESS_EXITED, "process-exited", &exited)) {
+            ended = true;
             run->result->has_exit_code = true;
             run->result->exit_code = (uint32_t)exited.code;
             check_tier(run);
@@ -2098,6 +2202,9 @@ static void run_program(run_t *run) {
     status = pp_session_stop();
     (void)expect(run, "pp_session_stop", status, PP_OK);
     check_audio(run);
+    if (ended) {
+        check_dxmt_log(run);
+    }
     close_tier(run);
     if (layer != NULL) {
         if (process == 0U) {
@@ -2370,7 +2477,17 @@ int pp_single_child_run(const pp_single_child_t *paths) {
     if (pp_case_read(paths->case_path, &test, error, sizeof error)) {
         run.test = &test;
         bool failed = false;
-        char *environment = make_block(test.variables, test.variable_count, &failed);
+        // A case with a cap also gets DXMT_LOG_PATH, which names the folder of DXMT's log.
+        char *variables[PP_CASE_MAX_VARIABLES + 1U];
+        size_t variable_count = test.variable_count;
+        char log_entry[sizeof PP_DXMT_LOG_VARIABLE + sizeof PP_DXMT_LOG_WINDOWS_FOLDER];
+        for (size_t index = 0; index < variable_count; index++) {
+            variables[index] = test.variables[index];
+        }
+        if (test.frame_rate_cap != 0U && pp_dxmt_log_entry(log_entry, sizeof log_entry)) {
+            variables[variable_count++] = log_entry;
+        }
+        char *environment = make_block(variables, variable_count, &failed);
         run.environment = environment;
         (void)clock_gettime(CLOCK_MONOTONIC, &run.deadline);
         run.deadline.tv_sec += (time_t)test.timeout_seconds;

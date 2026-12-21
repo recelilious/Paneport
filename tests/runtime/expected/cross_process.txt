@@ -1,0 +1,5 @@
+= procs: pipe carried "hello through the pipe"
+= procs: named event set by the child
+= procs: shared memory holds the child's pattern
+= procs: child exited with 42
+= result: pass

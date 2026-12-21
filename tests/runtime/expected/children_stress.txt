@@ -1,0 +1,3 @@
+= procs: 25 children live
+= procs: 25 children exited with their codes
+= result: pass

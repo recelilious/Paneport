@@ -20,9 +20,11 @@
 #define PP_VOLUME_MAKE_SECONDS 300U
 #define PP_VOLUME_MOUNT_SECONDS 120U
 #define PP_VOLUME_OUTPUT_LIMIT 65536U
-// A detach that finds the volume busy is tried again, as long as the programs that used it are
-// still closing their files.
+// A detach that fails is tried again, as long as the programs that used it are still closing
+// their files, with a pause of 1, 2, 3 and 4 seconds before the second to the fifth try. Each try
+// may itself wait PP_VOLUME_MOUNT_SECONDS for the system, so the pause stays short.
 #define PP_VOLUME_DETACH_TRIES 5U
+#define PP_VOLUME_WORDS_SIZE 512U
 
 extern char **environ;
 
@@ -33,8 +35,22 @@ static void describe(char *error, size_t error_size, const char *what, const cha
     (void)snprintf(error, error_size, "cannot %s %s: %s", what, path, text);
 }
 
+// Puts a text on one line, so that a message is one line of the log and of the summary table, and
+// cuts the white space off its end.
+static void on_one_line(char *text) {
+    size_t length = 0U;
+    for (; text[length] != '\0'; length++) {
+        if (text[length] == '\n' || text[length] == '\r') {
+            text[length] = ' ';
+        }
+    }
+    while (length > 0U && text[length - 1U] == ' ') {
+        text[--length] = '\0';
+    }
+}
+
 // Runs the tool with the arguments after its name. A failure writes the tool's own words into
-// error, from the tail of its error output.
+// error, from its error output, or from its standard output when that is empty, on one line.
 static bool run_tool(const char *tool, char *const arguments[], unsigned timeout_seconds,
                      char *error, size_t error_size) {
     pp_child_result_t result;
@@ -46,9 +62,15 @@ static bool run_tool(const char *tool, char *const arguments[], unsigned timeout
         succeeded = true;
     }
     if (!succeeded) {
-        const char *tail = result.errors != NULL && result.errors_length > 0U ? result.errors : "";
+        const char *tail = "";
+        if (result.errors != NULL && result.errors_length > 0U) {
+            tail = result.errors;
+        } else if (result.output != NULL && result.output_length > 0U) {
+            tail = result.output;
+        }
         (void)snprintf(error, error_size, "%s %s failed: %s: %.200s", tool, arguments[1],
                        result.message, tail);
+        on_one_line(error);
     }
     pp_child_result_free(&result);
     return succeeded;
@@ -164,19 +186,73 @@ bool pp_volume_attach_probed(pp_volume_t *volume, const char *tool, const char *
     return false;
 }
 
-bool pp_volume_detach(pp_volume_t *volume, const char *tool, char *error, size_t error_size) {
-    if (volume->attached) {
-        char *const detach[] = {
-            (char *)tool, "detach", volume->mount_point, "-force", "-quiet", NULL,
-        };
-        bool detached = false;
-        for (unsigned tries = 0; !detached && tries < PP_VOLUME_DETACH_TRIES; tries++) {
-            if (tries > 0U) {
-                (void)sleep(1U); // NOLINT(concurrency-mt-unsafe)
-            }
-            detached = run_tool(tool, detach, PP_VOLUME_MOUNT_SECONDS, error, error_size);
+bool pp_volume_is_mounted(const char *mount_point) {
+    struct stat mounted;
+    if (stat(mount_point, &mounted) != 0) {
+        return errno != ENOENT && errno != ENOTDIR;
+    }
+    char parent[PATH_MAX];
+    struct stat outer;
+    if (snprintf(parent, sizeof parent, "%s/..", mount_point) >= (int)sizeof parent ||
+        stat(parent, &outer) != 0) {
+        return true;
+    }
+    return mounted.st_dev != outer.st_dev;
+}
+
+// What the tool said at the first failed try and at the last one, as "first: ...; last: ...", or
+// the words alone when they are the same try.
+static void both_words(char *text, size_t text_size, const char *first, const char *last,
+                       unsigned tries) {
+    if (tries <= 1U) {
+        (void)snprintf(text, text_size, "%.200s", last);
+    } else {
+        (void)snprintf(text, text_size, "first: %.200s; last: %.200s", first, last);
+    }
+}
+
+// Detaches the volume. The tool is run without -quiet, so that a failure has its words. A try that
+// fails while nothing is mounted at the mount point any more is done: the unmount finished
+// although the tool reported an error, as when it waited too long for the system, and every later
+// try would fail because there is nothing to detach. The words of the first failed try, which are
+// the cause, and of the last one go into the note then, and into the error of a detach that fails.
+static bool detach_volume(pp_volume_t *volume, const char *tool, char *error, size_t error_size) {
+    char *const detach[] = {(char *)tool, "detach", volume->mount_point, "-force", NULL};
+    const pp_volume_look_t look = volume->look != NULL ? volume->look : pp_volume_is_mounted;
+    char first[PP_VOLUME_WORDS_SIZE] = "";
+    char words[PP_VOLUME_WORDS_SIZE] = "";
+    char both[PP_VOLUME_WORDS_SIZE] = "";
+    unsigned tries = 1U;
+    for (; tries <= PP_VOLUME_DETACH_TRIES; tries++) {
+        if (tries > 1U) {
+            (void)sleep(tries - 1U); // NOLINT(concurrency-mt-unsafe)
         }
-        if (!detached) {
+        if (run_tool(tool, detach, PP_VOLUME_MOUNT_SECONDS, words, sizeof words)) {
+            return true;
+        }
+        if (tries == 1U) {
+            (void)snprintf(first, sizeof first, "%s", words);
+        }
+        if (!look(volume->mount_point)) {
+            both_words(both, sizeof both, first, words, tries);
+            (void)snprintf(volume->note, sizeof volume->note,
+                           "the detach failed at try %u of %u but nothing is mounted at %.300s any "
+                           "more, so it counts as done: %s",
+                           tries, PP_VOLUME_DETACH_TRIES, volume->mount_point, both);
+            on_one_line(volume->note);
+            return true;
+        }
+    }
+    both_words(both, sizeof both, first, words, PP_VOLUME_DETACH_TRIES);
+    (void)snprintf(error, error_size, "%s (the volume is still mounted after %u tries)", both,
+                   PP_VOLUME_DETACH_TRIES);
+    return false;
+}
+
+bool pp_volume_detach(pp_volume_t *volume, const char *tool, char *error, size_t error_size) {
+    volume->note[0] = '\0';
+    if (volume->attached) {
+        if (!detach_volume(volume, tool, error, error_size)) {
             return false;
         }
         volume->attached = false;

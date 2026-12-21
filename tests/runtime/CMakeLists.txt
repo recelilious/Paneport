@@ -19,6 +19,7 @@ add_library(paneport_harness_core STATIC
     harness/case_file.c
     harness/child.c
     harness/crash_copy.c
+    harness/dxmt_log.c
     harness/expected.c
     harness/input_script.c
     harness/prefix.c
@@ -85,13 +86,16 @@ if(PANEPORT_TESTS)
         displays images_and_shader_cache images_and_shader_cache_refused program_folder present_count
         frame_rate_cap frame_rate_cap_follows_dxmt_config memory_members memory_members_refused
         case_sensitive_volume audio_member input_member image_regions_member device_like
+        error_contains_member modes_member modes_refused trap_expected_member trap_expected_refused
         missing_or_repeated_member unknown_member
         wrong_type_or_range file_names_only malformed error_names_the_line)
+    paneport_harness_test(test_dxmt_log CASES
+        names_and_entry folder_is_made_clean line_is_found line_is_missing log_is_missing)
     paneport_harness_test(test_expected CASES
         literal_and_pattern_lines carriage_returns pattern_matches_whole_line
         literal_is_not_a_pattern first_difference_named missing_lines extra_lines
         control_characters_quoted bad_expected_files crossed_parentheses_refused unhandled_reported
-        info_lines_ignored graphics_error_reported)
+        info_lines_ignored errors_contain graphics_error_reported)
     paneport_harness_test(test_child CASES
         output_and_exit_code input_is_empty directory_is_used timeout_ends_the_group
         signal_reported output_cut_at_the_limit errors_keep_their_tail errors_cut_on_the_last_read
@@ -109,7 +113,8 @@ if(PANEPORT_TESTS)
         latency_summary)
     target_compile_definitions(test_input_script PRIVATE
         "PP_REPOSITORY_ROOT=\"${PANEPORT_REPOSITORY_ROOT}\"")
-    paneport_harness_test(test_files CASES cases_are_valid expected_outputs_are_valid)
+    paneport_harness_test(test_files CASES cases_are_valid expected_outputs_are_valid
+        uncached_cases_pair_with_cached)
     target_compile_definitions(test_files PRIVATE
         "PP_REPOSITORY_ROOT=\"${PANEPORT_REPOSITORY_ROOT}\"")
     paneport_harness_test(test_prefix CASES
@@ -119,11 +124,14 @@ if(PANEPORT_TESTS)
     paneport_harness_test(test_shader_cache CASES make_and_remove libraries_are_found changes_are_named)
     paneport_harness_test(test_volume CASES
         volume_is_made_and_removed volume_refused_when_not_case_sensitive tool_failure_is_named
-        detach_keeps_the_image_when_it_fails detach_without_attach
-        probe_tells_names_apart_by_case)
+        detach_keeps_the_image_when_it_fails detach_done_when_the_volume_is_gone
+        detach_tries_again_while_mounted look_finds_no_volume_in_a_plain_folder detach_without_attach
+        probe_tells_names_apart_by_case detach_note_keeps_the_first_words
+        look_finds_a_volume_of_its_own)
     paneport_harness_test(test_run_result CASES
         round_trip exit_codes texts_stay_on_their_lines failed_write_changes_nothing
-        exit_code_compared_whole missing_file_named malformed_files_refused)
+        exit_code_compared_whole missing_file_named malformed_files_refused
+        trap_matches_expected)
 
     # The parent role of single mode, main.c, end to end: the harness built with a fake of its
     # child role, which needs neither the host nor Wine and reports the exit code that its

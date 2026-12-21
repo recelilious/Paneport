@@ -8,7 +8,8 @@
 //   "environment"      optional: an object whose members are environment variables, each
 //                      with its value as a string, which every run of the program gets on top
 //                      of the harness's own environment. A name is capital letters, digits and
-//                      underscores, does not start with a digit, and is not WINEPREFIX
+//                      underscores, does not start with a digit, and is not WINEPREFIX or
+//                      DXMT_LOG_PATH, which the harness sets for a case with "frame_rate_cap"
 //   "runs"             optional: how many times the program runs, from 1 to 100, 1 when it is
 //                      left out. The case passes only when every run passes, and its runs stop
 //                      at the first that fails
@@ -40,7 +41,10 @@
 //                      fails the case too, but that count judges only where the main thread's
 //                      is above 0 (layer_host.h); the run's result holds the counts as threads
 //   "resize"           optional, with "display": the size that the harness reports once it saw the
-//                      first painted image, an object of the same members. Without it the harness
+//                      first painted image, an object of the same members. The case then also
+//                      detaches and attaches the display in mid-run, and waits for the program's
+//                      lines "window: app deactivated" and "window: app activated" after each
+//                      step that went well (single_child.c). Without it the harness
 //                      ends the program after its first image, with exit_code as its exit code, and
 //                      then detaches the display
 //   "image"            optional, with "display" and without "resize": what the harness reads from
@@ -74,7 +78,13 @@
 //                      the mean interval of the presents, after the first few, next to the cap's
 //                      interval (S6.6.3). It fails the case when that mean is more than twice the
 //                      cap's, and not when it is less, because the runner's layer does not honor
-//                      DXMT's least time between presents: the cap's effect is a device check
+//                      DXMT's least time between presents: the cap's effect is a device check.
+//                      The harness also sets DXMT_LOG_PATH to a folder of the prefix, which the
+//                      case may not set itself, and fails the case when DXMT's log there, after
+//                      the run, holds no line "Found config env: " with a DXMT_CONFIG value whose
+//                      last d3d11.preferredMaxFrameRate entry is the cap (dxmt_log.h), which shows
+//                      that the cap reached DXMT. The check runs after the session has stopped,
+//                      when DXMT's log file is closed
 //   "program_folder"   optional, for a program: true makes the harness start the program the way
 //                      the app starts a game, with its folder as program_folder of
 //                      pp_process_config_t, which maps it as D: and makes it the working
@@ -125,10 +135,38 @@
 //                      a fresh copy of the template. With "captured" the child's standard error
 //                      stays the pipe that the harness reads; with "dev_null" it is /dev/null, and
 //                      the child's own lines go to a copy of the pipe that it made before
+//   "error_contains"   optional, for a program: an array of 1 to 4 strings, each of which the
+//                      error output of the run must hold, as a stretch of text that may start
+//                      anywhere in a line. It is for what a layer below the program says on the
+//                      standard error of the process and the program cannot see, such as the
+//                      line that the guard of DXMT's Unix side prints for an Objective-C exception
+//                      (winemetal_guard.exe). Each run of the case is checked. It does not go
+//                      with device_like "dev_null", whose error output is /dev/null
+//   "modes"            optional: an array of 1 to 3 distinct strings, each "single", "pool" or
+//                      "multi", the harness's modes (--mode of main.c). The case runs only in the
+//                      modes that it names; any other mode skips it, as it skips a session case in
+//                      multi mode. It is for the multi-process cases of M8.1, which are listed for
+//                      multi mode only until single mode has a CreateProcess path (S8.1.4), so that
+//                      the single and pool runs do not fail on them, and for the case of the
+//                      CreateProcess failure, which runs in single and pool mode only. The reader
+//                      refuses a list that names a mode which the other members rule out: "multi"
+//                      for a session case or a case that needs a session, "single" or "multi" for
+//                      a case that runs in pool mode only
+//   "trap_expected"    optional, for a program, with "modes", which must not name "multi", since
+//                      multi mode has no trap: an array of 1 to 4 non-empty strings, each the start
+//                      of a report of the fork and exec trap (trap.h), such as "fork from
+//                      ntdll.so!spawn_process". It is for a case whose program calls CreateProcess
+//                      while single-process mode cannot start a second process: the armed trap
+//                      refuses Wine's fork, CreateProcess fails and the program goes on. The run
+//                      passes the trap's part only when the trap refused at least one call, every
+//                      refused call has its report kept, and every report starts with one of the
+//                      strings (pp_run_result_trap_matches). Without the member, any refused call
+//                      fails the run
 //
 // A case with a display, a memory stub, program_folder, audio or input needs a session, so multi
 // mode skips it. A case with pool_mib, pool_check or memory_tier runs in pool mode only; the other
-// modes skip it. pool_image_regions does not make a case one of pool mode only.
+// modes skip it. pool_image_regions does not make a case one of pool mode only. A case with "modes"
+// runs in the modes that it names, and that check comes before the others.
 //
 // Any other member, a missing one or a value of another type is an error, so that a typo fails
 // the case instead of being ignored. Strings are ASCII; the reader refuses the JSON escape of a
@@ -141,6 +179,8 @@
 #include <stddef.h>
 
 #define PP_CASE_MAX_ARGUMENTS 16U
+#define PP_CASE_MAX_ERROR_STRINGS 4U
+#define PP_CASE_MAX_TRAP_STRINGS 4U
 #define PP_CASE_MAX_VARIABLES 16U
 #define PP_CASE_MAX_RUNS 100
 #define PP_CASE_MAX_FRAME_RATE_CAP 240
@@ -237,6 +277,11 @@ typedef enum pp_case_device_t {
     PP_CASE_DEVICE_DEV_NULL,
 } pp_case_device_t;
 
+// The bits of pp_case_t's modes, one for each mode of the harness.
+#define PP_CASE_MODE_SINGLE 1U
+#define PP_CASE_MODE_POOL 2U
+#define PP_CASE_MODE_MULTI 4U
+
 // A display of a case, as pp_display_size_t takes it.
 typedef struct pp_case_display_t {
     unsigned width;
@@ -258,6 +303,15 @@ typedef struct pp_case_t {
     char *program;
     char *arguments[PP_CASE_MAX_ARGUMENTS];
     size_t argument_count;
+    // The strings that the error output of each run must hold ("error_contains").
+    char *error_contains[PP_CASE_MAX_ERROR_STRINGS];
+    size_t error_contains_count;
+    // The starts of the reports that the trap may give ("trap_expected").
+    char *trap_expected[PP_CASE_MAX_TRAP_STRINGS];
+    size_t trap_expected_count;
+    // The modes that the case runs in, as PP_CASE_MODE_ bits, or 0 for a case without "modes",
+    // which the other rules place.
+    unsigned modes;
     // The environment's variables, each as "NAME=value".
     char *variables[PP_CASE_MAX_VARIABLES];
     size_t variable_count;
@@ -317,6 +371,14 @@ bool pp_case_needs_pool(const pp_case_t *test);
 // Whether a program case needs a session, which multi mode does not have: it has a display, a
 // memory stub, program_folder, audio or input.
 bool pp_case_needs_session(const pp_case_t *test);
+
+// Whether a case's "modes" allows a run in the mode, "single", "pool" or "multi"; true for a case
+// without "modes", and false for any other name when it has them.
+bool pp_case_runs_in_mode(const pp_case_t *test, const char *mode);
+
+// The names of the modes in a set of PP_CASE_MODE_ bits, for a message: "multi", "single and pool",
+// "single, pool and multi". A set without a bit gives "no".
+const char *pp_case_modes_text(unsigned modes);
 
 // Parses the text of a case file, length bytes long. On success it fills result, which the
 // caller frees with pp_case_free; on failure it writes a message with the line number into

@@ -97,8 +97,17 @@ public static class LaunchMemoryCheck
         && !MemoryLimitCheck.IsFarBelowExpected(result.LimitBytes)
         && needs.TotalBytes <= GameModeLimitBytes;
 
-    // The size of the request of C-0006 section 4: the title's or the default, within the
-    // minimum and the maximum, and never more than one eighth of the limit.
+    /// <summary>
+    /// Gives the size of the pool request of C-0006 section 4 in MiB: the title's or the default, within the
+    /// minimum and the maximum, and never more than one eighth of the limit.
+    /// </summary>
+    /// <param name="jitPoolMiB">The title's pool size, or null for the default.</param>
+    /// <param name="limitBytes">The memory limit.</param>
+    /// <returns>The size that the request gets, in MiB.</returns>
+    public static uint PoolMiB(int? jitPoolMiB, ulong limitBytes) =>
+        (uint)(PoolBytes(jitPoolMiB, limitBytes) / MemoryLimitCheck.BytesPerMegabyte);
+
+    // The size of the request of C-0006 section 4 in bytes.
     private static ulong PoolBytes(int? jitPoolMiB, ulong limitBytes)
     {
         var requested = Math.Clamp(jitPoolMiB ?? (int)JitPool.DefaultMiB, (int)JitPool.MinimumMiB, (int)JitPool.MaximumMiB);

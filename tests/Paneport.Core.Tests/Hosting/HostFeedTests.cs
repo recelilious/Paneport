@@ -239,6 +239,133 @@ public sealed class HostFeedTests
         Assert.DoesNotContain(_lines, line => line.DroppedLines > 0);
     }
 
+    // A subscriber that throws must not take the rest of the drain with it. The first exception goes
+    // on to the dispatcher, which records it, as before; the items after it are delivered first.
+    [Fact]
+    public void AThrowingLinesCallbackStillDeliversTheItemsAfterIt()
+    {
+        var seen = new List<string>();
+        var first = true;
+        var feed = new HostFeed(
+            _dispatcher,
+            batch =>
+            {
+                seen.AddRange(batch.Select(line => $"lines:{line.Text}"));
+                if (first)
+                {
+                    first = false;
+                    throw new InvalidOperationException("lines");
+                }
+            },
+            hostEvent => seen.Add($"event:{hostEvent.Kind}"));
+        feed.AddLine(Line("a"));
+        feed.AddLine(Line("b"));
+        feed.AddEvent(new HostEventInfo(3, 0, 1, 0));
+        feed.AddLine(Line("c"));
+        feed.AddEvent(new HostEventInfo(4, 0, 1, 0));
+
+        var thrown = Assert.Throws<InvalidOperationException>(() => _dispatcher.RunPending());
+
+        Assert.Equal("lines", thrown.Message);
+        Assert.Equal(["lines:a", "lines:b", "event:3", "lines:c", "event:4"], seen);
+        Assert.Equal(0, _dispatcher.Pending);
+    }
+
+    [Fact]
+    public void AThrowingEventCallbackStillDeliversTheItemsAfterIt()
+    {
+        var seen = new List<string>();
+        var feed = new HostFeed(
+            _dispatcher,
+            batch => seen.AddRange(batch.Select(line => $"lines:{line.Text}")),
+            hostEvent =>
+            {
+                seen.Add($"event:{hostEvent.Kind}");
+                if (hostEvent.Kind == 3)
+                {
+                    throw new InvalidOperationException("event");
+                }
+            });
+        feed.AddLine(Line("a"));
+        feed.AddEvent(new HostEventInfo(3, 0, 1, 0));
+        feed.AddLine(Line("b"));
+        feed.AddEvent(new HostEventInfo(4, 0, 1, 0));
+        feed.AddLine(Line("c"));
+
+        var thrown = Assert.Throws<InvalidOperationException>(() => _dispatcher.RunPending());
+
+        Assert.Equal("event", thrown.Message);
+        Assert.Equal(["lines:a", "event:3", "lines:b", "event:4", "lines:c"], seen);
+    }
+
+    // Only the first exception of a drain goes on; the later ones do not hide it.
+    [Fact]
+    public void ADrainThatSeesTwoFailuresRaisesTheFirstAndStillDeliversEverything()
+    {
+        var seen = new List<string>();
+        var feed = new HostFeed(
+            _dispatcher,
+            batch => seen.AddRange(batch.Select(line => line.Text)),
+            hostEvent =>
+            {
+                seen.Add($"event:{hostEvent.Kind}");
+                throw new InvalidOperationException($"event {hostEvent.Kind}");
+            });
+        feed.AddEvent(new HostEventInfo(3, 0, 1, 0));
+        feed.AddLine(Line("a"));
+        feed.AddEvent(new HostEventInfo(4, 0, 1, 0));
+
+        var thrown = Assert.Throws<InvalidOperationException>(() => _dispatcher.RunPending());
+
+        Assert.Equal("event 3", thrown.Message);
+        Assert.Equal(["event:3", "a", "event:4"], seen);
+    }
+
+    // A drain that was cut at the limit and posted again: the failure in the first drain loses nothing
+    // of its own rest, and the next drain still runs with the items it was left.
+    [Fact]
+    public void AFailureInALongDrainKeepsTheRestOfItAndTheNextDrain()
+    {
+        var queue = new OneAtATimeDispatcher();
+        var delivered = new List<string>();
+        var first = true;
+        var feed = new HostFeed(
+            queue,
+            batch =>
+            {
+                delivered.AddRange(batch.Select(line => line.Text));
+                if (first)
+                {
+                    first = false;
+                    throw new InvalidOperationException("lines");
+                }
+            },
+            hostEvent => delivered.Add($"event:{hostEvent.Kind}"));
+        for (var index = 0; index < HostFeed.DrainLimit - 1; index++)
+        {
+            feed.AddLine(Line($"{index}"));
+        }
+
+        feed.AddEvent(new HostEventInfo(3, 0, 1, 0));
+        for (var index = 0; index < 100; index++)
+        {
+            feed.AddLine(Line($"later{index}"));
+        }
+
+        // The first drain's only batch throws; the event after it in the same drain still arrives.
+        Assert.Throws<InvalidOperationException>(queue.RunOne);
+        Assert.Equal(HostFeed.DrainLimit, delivered.Count);
+        Assert.Equal("event:3", delivered[^1]);
+        Assert.Equal(1, queue.Pending);
+
+        queue.RunOne();
+        Assert.Equal(0, queue.Pending);
+        var expected = Enumerable.Range(0, HostFeed.DrainLimit - 1).Select(index => $"{index}")
+            .Append("event:3")
+            .Concat(Enumerable.Range(0, 100).Select(index => $"later{index}"));
+        Assert.Equal(expected, delivered);
+    }
+
     // A producer thread sends numbered lines while the test drains as the UI thread does. Whatever
     // the timing, the lines that arrive are in order, and the lines that arrived plus the ones that
     // the reports count are all the lines that were sent.

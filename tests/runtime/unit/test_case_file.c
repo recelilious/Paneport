@@ -169,6 +169,7 @@ static void environment_and_runs_refused(void) {
     refused_with("{\"A-B\": \"0\"}", "1", "capital letters");
     refused_with("{\"\": \"0\"}", "1", "capital letters");
     refused_with("{\"WINEPREFIX\": \"/tmp\"}", "1", "WINEPREFIX");
+    refused_with("{\"DXMT_LOG_PATH\": \"C:\\\\logs\"}", "1", "DXMT_LOG_PATH");
     refused_with("{\"A\": \"0\", \"A\": \"1\"}", "1", "twice");
     refused_with("{\"A\": 0}", "1", "string");
     refused_with("[\"A=0\"]", "1", "object");
@@ -958,6 +959,213 @@ static void error_names_the_line(void) {
     PP_CHECK(strncmp(error, "line 3:", 7U) == 0);
 }
 
+// "error_contains" lists the strings that the error output must hold: one to four, none empty,
+// for a program case, and not with the device-like start whose error output is /dev/null.
+static void error_contains_member(void) {
+    pp_case_t result;
+    char error[256] = "";
+    PP_CHECK(parse("{\"program\": \"a.exe\", \"error_contains\": [\"[lib] call raised: \", \"b\"], "
+                   "\"timeout_seconds\": 5, \"exit_code\": 0, \"expected\": \"a.txt\"}",
+                   &result, error, sizeof error));
+    PP_CHECK_EQUAL(result.error_contains_count, 2);
+    PP_CHECK_TEXT(result.error_contains[0], "[lib] call raised: ");
+    PP_CHECK_TEXT(result.error_contains[1], "b");
+    pp_case_free(&result);
+    PP_CHECK_EQUAL(result.error_contains_count, 0);
+    PP_CHECK(parse("{\"program\": \"a.exe\", \"timeout_seconds\": 5, \"exit_code\": 0, "
+                   "\"expected\": \"a.txt\"}",
+                   &result, error, sizeof error));
+    PP_CHECK_EQUAL(result.error_contains_count, 0);
+    pp_case_free(&result);
+    PP_CHECK(parse("{\"program\": \"a.exe\", \"error_contains\": [\"1\", \"2\", \"3\", \"4\"], "
+                   "\"timeout_seconds\": 5, \"exit_code\": 0, \"expected\": \"a.txt\"}",
+                   &result, error, sizeof error));
+    PP_CHECK_EQUAL(result.error_contains_count, 4);
+    pp_case_free(&result);
+
+    refused("{\"program\": \"a.exe\", \"error_contains\": [\"1\", \"2\", \"3\", \"4\", \"5\"], "
+            "\"timeout_seconds\": 5, \"exit_code\": 0, \"expected\": \"a.txt\"}",
+            "at most 4");
+    refused("{\"program\": \"a.exe\", \"error_contains\": [], \"timeout_seconds\": 5, "
+            "\"exit_code\": 0, \"expected\": \"a.txt\"}",
+            "expected a string");
+    refused("{\"program\": \"a.exe\", \"error_contains\": [\"\"], \"timeout_seconds\": 5, "
+            "\"exit_code\": 0, \"expected\": \"a.txt\"}",
+            "must not be empty");
+    refused("{\"program\": \"a.exe\", \"error_contains\": \"a\", \"timeout_seconds\": 5, "
+            "\"exit_code\": 0, \"expected\": \"a.txt\"}",
+            "array of strings");
+    refused("{\"program\": \"a.exe\", \"error_contains\": [\"a\"], \"error_contains\": [\"b\"], "
+            "\"timeout_seconds\": 5, \"exit_code\": 0, \"expected\": \"a.txt\"}",
+            "twice");
+    refused("{\"session\": \"start_stop\", \"error_contains\": [\"a\"], \"timeout_seconds\": 5}",
+            "error_contains");
+    refused(PP_DEVICE_HEAD "\"device_like\": \"dev_null\", \"pool_mib\": 512, \"runs\": 2, "
+                           "\"error_contains\": [\"a\"], " PP_DEVICE_TAIL,
+            "/dev/null");
+}
+
+// The start and the end of a program case's object, which the cases of "modes" and
+// "trap_expected" tests take around the members that they try.
+#define PP_MODES_HEAD "{\"program\": \"a.exe\", "
+#define PP_MODES_TAIL ", \"timeout_seconds\": 5, \"exit_code\": 0, \"expected\": \"a.txt\"}"
+
+static void modes_member(void) {
+    pp_case_t result;
+    char error[256] = "";
+    // A case without "modes" runs in every mode that its other members allow.
+    PP_CHECK(parse(PP_MODES_HEAD "\"runs\": 1" PP_MODES_TAIL, &result, error, sizeof error));
+    PP_CHECK_EQUAL(result.modes, 0);
+    PP_CHECK(pp_case_runs_in_mode(&result, "single"));
+    PP_CHECK(pp_case_runs_in_mode(&result, "pool"));
+    PP_CHECK(pp_case_runs_in_mode(&result, "multi"));
+    pp_case_free(&result);
+
+    PP_CHECK(
+        parse(PP_MODES_HEAD "\"modes\": [\"multi\"]" PP_MODES_TAIL, &result, error, sizeof error));
+    PP_CHECK_EQUAL(result.modes, PP_CASE_MODE_MULTI);
+    PP_CHECK(!pp_case_runs_in_mode(&result, "single"));
+    PP_CHECK(!pp_case_runs_in_mode(&result, "pool"));
+    PP_CHECK(pp_case_runs_in_mode(&result, "multi"));
+    PP_CHECK(!pp_case_runs_in_mode(&result, "other"));
+    pp_case_free(&result);
+
+    // The order of the names does not matter, and the list reads in the harness's order.
+    PP_CHECK(parse(PP_MODES_HEAD "\"modes\": [\"pool\", \"single\"]" PP_MODES_TAIL, &result, error,
+                   sizeof error));
+    PP_CHECK_EQUAL(result.modes, PP_CASE_MODE_SINGLE | PP_CASE_MODE_POOL);
+    PP_CHECK(pp_case_runs_in_mode(&result, "single"));
+    PP_CHECK(pp_case_runs_in_mode(&result, "pool"));
+    PP_CHECK(!pp_case_runs_in_mode(&result, "multi"));
+    PP_CHECK_TEXT(pp_case_modes_text(result.modes), "single and pool");
+    pp_case_free(&result);
+
+    PP_CHECK(parse(PP_MODES_HEAD "\"modes\": [\"multi\", \"pool\", \"single\"]" PP_MODES_TAIL,
+                   &result, error, sizeof error));
+    PP_CHECK_EQUAL(result.modes, PP_CASE_MODE_SINGLE | PP_CASE_MODE_POOL | PP_CASE_MODE_MULTI);
+    PP_CHECK(pp_case_runs_in_mode(&result, "multi"));
+    pp_case_free(&result);
+
+    PP_CHECK_TEXT(pp_case_modes_text(PP_CASE_MODE_SINGLE), "single");
+    PP_CHECK_TEXT(pp_case_modes_text(PP_CASE_MODE_POOL), "pool");
+    PP_CHECK_TEXT(pp_case_modes_text(PP_CASE_MODE_MULTI), "multi");
+    PP_CHECK_TEXT(pp_case_modes_text(PP_CASE_MODE_SINGLE | PP_CASE_MODE_MULTI), "single and multi");
+    PP_CHECK_TEXT(pp_case_modes_text(PP_CASE_MODE_POOL | PP_CASE_MODE_MULTI), "pool and multi");
+    PP_CHECK_TEXT(pp_case_modes_text(PP_CASE_MODE_SINGLE | PP_CASE_MODE_POOL | PP_CASE_MODE_MULTI),
+                  "single, pool and multi");
+
+    // The list goes with what the case's other members allow.
+    PP_CHECK(
+        parse(PP_MODES_HEAD
+              "\"modes\": [\"single\", \"pool\"], \"display\": "
+              "{\"width\": 64, \"height\": 64, \"scale\": 1, \"refresh_rate\": 60}" PP_MODES_TAIL,
+              &result, error, sizeof error));
+    pp_case_free(&result);
+    PP_CHECK(parse(PP_MODES_HEAD "\"modes\": [\"pool\"], \"pool_mib\": 512" PP_MODES_TAIL, &result,
+                   error, sizeof error));
+    PP_CHECK_EQUAL(result.modes, PP_CASE_MODE_POOL);
+    pp_case_free(&result);
+    PP_CHECK(parse("{\"session\": \"start_stop\", \"modes\": [\"single\", \"pool\"], "
+                   "\"timeout_seconds\": 5}",
+                   &result, error, sizeof error));
+    PP_CHECK_EQUAL(result.modes, PP_CASE_MODE_SINGLE | PP_CASE_MODE_POOL);
+    pp_case_free(&result);
+    PP_CHECK_EQUAL(result.modes, 0);
+}
+
+static void modes_refused(void) {
+    refused(PP_MODES_HEAD "\"modes\": []" PP_MODES_TAIL, "at least one mode");
+    refused(PP_MODES_HEAD "\"modes\": [\"fast\"]" PP_MODES_TAIL, "must be \"single\"");
+    refused(PP_MODES_HEAD "\"modes\": [\"Single\"]" PP_MODES_TAIL, "must be \"single\"");
+    refused(PP_MODES_HEAD "\"modes\": [\"\"]" PP_MODES_TAIL, "must be \"single\"");
+    refused(PP_MODES_HEAD "\"modes\": [\"single\", \"single\"]" PP_MODES_TAIL, "appears twice");
+    refused(PP_MODES_HEAD "\"modes\": [\"single\", \"pool\", \"pool\"]" PP_MODES_TAIL,
+            "appears twice");
+    refused(PP_MODES_HEAD "\"modes\": [1]" PP_MODES_TAIL, "expected a string");
+    refused(PP_MODES_HEAD "\"modes\": \"multi\"" PP_MODES_TAIL, "array of strings");
+    refused(PP_MODES_HEAD "\"modes\": [\"single\", 2]" PP_MODES_TAIL, "expected a string");
+    refused(PP_MODES_HEAD "\"modes\": [\"single\", \"pool\", \"multi\", \"single\"]" PP_MODES_TAIL,
+            "at most 3");
+    refused(PP_MODES_HEAD "\"modes\": [\"single\" \"pool\"]" PP_MODES_TAIL, "expected , or ]");
+    refused(PP_MODES_HEAD "\"modes\": [\"single\"], \"modes\": [\"pool\"]" PP_MODES_TAIL, "twice");
+    // A mode that the case's other members rule out.
+    refused("{\"session\": \"start_stop\", \"modes\": [\"multi\"], \"timeout_seconds\": 5}",
+            "\"multi\"");
+    refused("{\"session\": \"start_stop\", \"modes\": [\"single\", \"multi\"], "
+            "\"timeout_seconds\": 5}",
+            "\"multi\"");
+    refused(PP_MODES_HEAD "\"modes\": [\"multi\"], \"program_folder\": true" PP_MODES_TAIL,
+            "\"multi\"");
+    refused(PP_MODES_HEAD "\"modes\": [\"pool\", \"multi\"], \"memory\": "
+                          "{\"available_mib\": 1, \"footprint_mib\": 1}" PP_MODES_TAIL,
+            "\"multi\"");
+    refused(PP_MODES_HEAD "\"modes\": [\"single\"], \"pool_mib\": 512" PP_MODES_TAIL,
+            "pool mode only");
+    refused(PP_MODES_HEAD
+            "\"modes\": [\"pool\", \"multi\"], \"pool_check\": \"evict\"" PP_MODES_TAIL,
+            "pool mode only");
+    refused("{\"session\": \"start_stop\", \"modes\": [\"single\"], \"pool_mib\": 512, "
+            "\"timeout_seconds\": 5}",
+            "pool mode only");
+    refused(PP_MODES_HEAD
+            "\"modes\": [\"single\", \"pool\"], \"memory_tier\": \"on\"" PP_MODES_TAIL,
+            "pool mode only");
+}
+
+static void trap_expected_member(void) {
+    pp_case_t result;
+    char error[256] = "";
+    PP_CHECK(parse(PP_MODES_HEAD "\"modes\": [\"single\", \"pool\"], \"trap_expected\": "
+                                 "[\"fork from ntdll.so!spawn_process\"]" PP_MODES_TAIL,
+                   &result, error, sizeof error));
+    PP_CHECK_EQUAL(result.trap_expected_count, 1);
+    PP_CHECK_TEXT(result.trap_expected[0], "fork from ntdll.so!spawn_process");
+    pp_case_free(&result);
+    PP_CHECK_EQUAL(result.trap_expected_count, 0);
+    PP_CHECK(result.trap_expected[0] == NULL);
+
+    PP_CHECK(parse(PP_MODES_HEAD "\"trap_expected\": [\"a\", \"b\", \"c\", \"d\"], "
+                                 "\"modes\": [\"pool\"]" PP_MODES_TAIL,
+                   &result, error, sizeof error));
+    PP_CHECK_EQUAL(result.trap_expected_count, 4);
+    PP_CHECK_TEXT(result.trap_expected[3], "d");
+    pp_case_free(&result);
+
+    // Without the member, a case expects no refused call.
+    PP_CHECK(
+        parse(PP_MODES_HEAD "\"modes\": [\"pool\"]" PP_MODES_TAIL, &result, error, sizeof error));
+    PP_CHECK_EQUAL(result.trap_expected_count, 0);
+    pp_case_free(&result);
+}
+
+static void trap_expected_refused(void) {
+    refused(PP_MODES_HEAD "\"modes\": [\"pool\"], \"trap_expected\": []" PP_MODES_TAIL,
+            "expected a string");
+    refused(PP_MODES_HEAD "\"modes\": [\"pool\"], \"trap_expected\": [\"\"]" PP_MODES_TAIL,
+            "must not be empty");
+    refused(PP_MODES_HEAD "\"modes\": [\"pool\"], \"trap_expected\": [1]" PP_MODES_TAIL,
+            "expected a string");
+    refused(PP_MODES_HEAD "\"modes\": [\"pool\"], \"trap_expected\": \"fork\"" PP_MODES_TAIL,
+            "array of strings");
+    refused(PP_MODES_HEAD "\"modes\": [\"pool\"], \"trap_expected\": [\"1\", \"2\", \"3\", \"4\", "
+                          "\"5\"]" PP_MODES_TAIL,
+            "at most 4");
+    refused(PP_MODES_HEAD "\"modes\": [\"pool\"], \"trap_expected\": [\"a\"], \"trap_expected\": "
+                          "[\"b\"]" PP_MODES_TAIL,
+            "twice");
+    // It needs "modes", which must not name multi mode, which has no trap.
+    refused(PP_MODES_HEAD "\"trap_expected\": [\"fork\"]" PP_MODES_TAIL, "needs \"modes\"");
+    refused(PP_MODES_HEAD
+            "\"modes\": [\"single\", \"multi\"], \"trap_expected\": [\"fork\"]" PP_MODES_TAIL,
+            "has no trap");
+    refused(PP_MODES_HEAD "\"modes\": [\"multi\"], \"trap_expected\": [\"fork\"]" PP_MODES_TAIL,
+            "has no trap");
+    // A session case runs no program, so it has nothing that the trap could refuse.
+    refused("{\"session\": \"start_stop\", \"modes\": [\"single\"], \"trap_expected\": [\"fork\"], "
+            "\"timeout_seconds\": 5}",
+            "trap_expected");
+}
+
 int main(int argc, char **argv) {
     static const pp_test_case_t cases[] = {
         {"valid_case", valid_case},
@@ -968,6 +1176,7 @@ int main(int argc, char **argv) {
         {"session_cases", session_cases},
         {"session_cases_refused", session_cases_refused},
         {"arguments_are_optional", arguments_are_optional},
+        {"error_contains_member", error_contains_member},
         {"missing_or_repeated_member", missing_or_repeated_member},
         {"unknown_member", unknown_member},
         {"wrong_type_or_range", wrong_type_or_range},
@@ -986,6 +1195,10 @@ int main(int argc, char **argv) {
         {"input_member", input_member},
         {"image_regions_member", image_regions_member},
         {"device_like", device_like},
+        {"modes_member", modes_member},
+        {"modes_refused", modes_refused},
+        {"trap_expected_member", trap_expected_member},
+        {"trap_expected_refused", trap_expected_refused},
         {"malformed", malformed},
         {"error_names_the_line", error_names_the_line},
     };

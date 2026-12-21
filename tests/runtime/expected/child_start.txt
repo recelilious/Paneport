@@ -1,0 +1,3 @@
+= procs: child exited with 7
+= procs: child has its own process id
+= result: pass

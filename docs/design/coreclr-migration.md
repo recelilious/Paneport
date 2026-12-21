@@ -152,6 +152,7 @@ The Mono figures are the sizes of the artifacts that the run uploaded, as GitHub
 - If the footprint or the start time changed, a follow-up proposes a new budget for M6.3. **Filled after the device check.**
 - Contract sentences about Mono and full ahead-of-time compilation (C-0009 sections 1 and 3, and C-0003 section 3's statement that SteamKit2 is compiled statically into the executable) stay until a contract change after the Runtime migration gate; this stage changes no contract. The release notes' template, which is not a contract, no longer says that the app runs on Mono.
 - The file and line of each SDK hook (section 6) at the released versions.
+- The code that carries out the rules that C-0005 section 4 marks for Mono stays on this branch: `detect_runtime` in `src/native/host/signals/signal_install.c`, the Mono branch of `SignalGate`, `CrashChainingState`, and their tests. By recelilious's decision of 2026-12-21, M10.2 removes only the call into Mono and the Mono build settings, and S10.0.1 removes that code after the Runtime migration gate has passed and C-0005 has been changed ([L10 brief](stages/L10-coreclr-migration.md), M10.2, "Done when").
 
 ## 13. Sources
 

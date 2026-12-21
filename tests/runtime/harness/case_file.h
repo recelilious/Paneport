@@ -41,7 +41,10 @@
 //                      fails the case too, but that count judges only where the main thread's
 //                      is above 0 (layer_host.h); the run's result holds the counts as threads
 //   "resize"           optional, with "display": the size that the harness reports once it saw the
-//                      first painted image, an object of the same members. Without it the harness
+//                      first painted image, an object of the same members. The case then also
+//                      detaches and attaches the display in mid-run, and waits for the program's
+//                      lines "window: app deactivated" and "window: app activated" after each
+//                      step that went well (single_child.c). Without it the harness
 //                      ends the program after its first image, with exit_code as its exit code, and
 //                      then detaches the display
 //   "image"            optional, with "display" and without "resize": what the harness reads from

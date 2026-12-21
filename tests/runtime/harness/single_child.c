@@ -100,6 +100,11 @@
 // painted <number> with <red> <green> <blue>".
 #define PP_CHILD_PAINTED_PREFIX "window: painted "
 
+// The lines of a display case's program that say it was told it has the focus, and that it lost it
+// (WM_ACTIVATEAPP, tests/win32/programs/window.c).
+#define PP_CHILD_ACTIVATED_LINE "window: app activated"
+#define PP_CHILD_DEACTIVATED_LINE "window: app deactivated"
+
 // How a line of a case's program starts that says it keeps its last frame in the layer until the
 // file of PP_CHILD_READ_FILE is there (tests/win32/programs/d3d11_triangle.c).
 #define PP_CHILD_HOLD_PREFIX "info: the last frame stays"
@@ -208,6 +213,9 @@ typedef struct child_t {
     pp_layer_color_t painted_color;
     // Whether the program said that it keeps its last frame.
     bool holding;
+    // How often the program was told that it has the focus, and that it lost it.
+    uint32_t activations;
+    uint32_t deactivations;
     bool driver_seen;
     // Whether the host said the class of service of the wineserver's thread and of the guest
     // threads.
@@ -464,6 +472,22 @@ static void note_painted(child_t *child, const char *text) {
     (void)pthread_mutex_unlock(&child->mutex);
 }
 
+// Counts the program's lines that say it was told it has the focus and that it lost it.
+static void note_activation(child_t *child, const char *text) {
+    const bool activated = strcmp(text, PP_CHILD_ACTIVATED_LINE) == 0;
+    const bool deactivated = strcmp(text, PP_CHILD_DEACTIVATED_LINE) == 0;
+    if (!activated && !deactivated) {
+        return;
+    }
+    (void)pthread_mutex_lock(&child->mutex);
+    if (activated) {
+        child->activations++;
+    } else {
+        child->deactivations++;
+    }
+    (void)pthread_mutex_unlock(&child->mutex);
+}
+
 // Notes the program's line that says it keeps its last frame.
 static void note_holding(child_t *child, const char *text) {
     if (strncmp(text, PP_CHILD_HOLD_PREFIX, sizeof PP_CHILD_HOLD_PREFIX - 1U) != 0) {
@@ -568,6 +592,7 @@ static void on_log(const pp_log_line_t *line, void *user_data) {
         }
         note_painted(child, text);
         note_holding(child, text);
+        note_activation(child, text);
         note_tier(child, text);
         note_frames(child, text);
         if (child->input_wanted && (!child->input_transcript_only ||
@@ -1117,6 +1142,34 @@ static bool wait_for_painted(run_t *run, uint32_t number, pp_layer_color_t *colo
     return arrived;
 }
 
+// Waits until the program was told `count` times that it has the focus (active) or that it lost it;
+// fails the run when the process ended or the run's deadline passed without that. A thread of the
+// driver tells the program, so the harness waits for the lines. It calls this only after a step
+// that went well, when the driver must have sent them, so a failed first half reaches no wait.
+// When a line never comes, window.exe's own waits of 60 s each end (two of them when the first
+// deactivation is missing) and the program exits, so the process's end bounds the wait before the
+// case's deadline.
+static bool wait_for_activation(run_t *run, bool active, uint32_t count) {
+    child_t *child = run->child;
+    pp_event_t exited;
+    bool arrived = false;
+    for (;;) {
+        (void)pthread_mutex_lock(&child->mutex);
+        arrived = (active ? child->activations : child->deactivations) >= count;
+        const bool ended = find_event(child, PP_EVENT_PROCESS_EXITED, &exited);
+        (void)pthread_mutex_unlock(&child->mutex);
+        if (arrived || ended || getppid() != run->parent || past(&run->deadline)) {
+            break;
+        }
+        run_main_loop(run, PP_CHILD_WAIT_STEP_NANOSECONDS);
+    }
+    if (!arrived) {
+        fail(run, active ? "the program was not told that it got the focus again"
+                         : "the program was not told that it lost the focus");
+    }
+    return arrived;
+}
+
 static bool near(uint8_t left, uint8_t right) { return abs((int)left - (int)right) <= 2; }
 
 // Whether an image has the size and, within 2 of 255 at every point, the color.
@@ -1315,17 +1368,25 @@ static uint32_t settled_count(const run_t *run, pp_layer_host_t *layer) {
 
 // Detaches the display and attaches the same layer again while the program still shows its second
 // image, as the app does when its scene deactivates and is active again (display-driver.md section
-// 4): the driver must present the windows anew, without the program painting anything.
-static void reattach_display(run_t *run, pp_layer_host_t *layer) {
+// 4): the driver must present the windows anew, without the program painting anything, and it
+// tells the program that it lost the focus and got it back. The program was told once, at its
+// start, that it has the focus, so the wait after the attach is for the second time. Returns true
+// only when every step went well, so that the caller waits for nothing that cannot come.
+static bool reattach_display(run_t *run, pp_layer_host_t *layer) {
     if (!expect(run, "pp_display_detach before another attach", pp_display_detach(), PP_OK)) {
-        return;
+        return false;
     }
     const uint32_t before = settled_count(run, layer);
-    const pp_display_size_t size = display_size(&run->test->resize);
-    if (expect(run, "pp_display_attach after a detach",
-               pp_display_attach(pp_layer_host_layer(layer), &size), PP_OK)) {
-        (void)expect_image(run, layer, 2U, &run->test->resize, before);
+    if (!wait_for_activation(run, false, 1U)) {
+        return false;
     }
+    const pp_display_size_t size = display_size(&run->test->resize);
+    if (!expect(run, "pp_display_attach after a detach",
+                pp_display_attach(pp_layer_host_layer(layer), &size), PP_OK) ||
+        !expect_image(run, layer, 2U, &run->test->resize, before)) {
+        return false;
+    }
+    return wait_for_activation(run, true, 2U);
 }
 
 // A case without a resize: the program paints without a pause, so that its thread nearly always
@@ -1432,15 +1493,21 @@ static void check_held_image(run_t *run, pp_layer_host_t *layer) {
 // runs. The program ends by itself once PP_CHILD_DETACHED_FILE is there.
 static void follow_display(run_t *run, pp_layer_host_t *layer) {
     const pp_case_display_t *resized = &run->test->resize;
+    bool reattached = false;
     if (expect_image(run, layer, 1U, &run->test->display, 0U)) {
         pp_layer_host_resize(layer, resized->width, resized->height, resized->scale);
         const pp_display_size_t size = display_size(resized);
         if (expect(run, "pp_display_resize", pp_display_resize(&size), PP_OK) &&
             expect_image(run, layer, 2U, resized, 0U)) {
-            reattach_display(run, layer);
+            reattached = reattach_display(run, layer);
         }
     }
     (void)expect(run, "pp_display_detach", pp_display_detach(), PP_OK);
+    // The program is told again that it lost the focus. Only a first half that went well waits
+    // for it, so that a case that failed there ends as fast as before.
+    if (reattached) {
+        (void)wait_for_activation(run, false, 2U);
+    }
     // The program paints its third image without a display: none of it may reach the layer.
     const uint32_t detached = settled_count(run, layer);
     make_mark(run, PP_CHILD_DETACHED_FILE);

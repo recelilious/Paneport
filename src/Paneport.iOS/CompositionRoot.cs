@@ -211,6 +211,11 @@ internal static partial class CompositionRoot
             Games = games,
             SaveExporter = saveExporter,
 
+            // What signs Steam off for the Dock host and back on after it (C-0007 section 4).
+            DockSteam = steam is { Services: { } steamServices, Library: { } dockLibrary }
+                ? steamServices.CreateDockHandoff(dockLibrary)
+                : new NoDockSteamHandoff(),
+
             // The notices that the ios job and the release workflow put into the bundle's licenses
             // folder (release-engineering.md section 1); a build without them shows a message.
             About = new AboutSources(

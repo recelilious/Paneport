@@ -7,7 +7,7 @@ namespace Paneport.Core.Saves;
 /// <param name="PrefixName">The prefix that it copies, such as <c>shared</c>.</param>
 /// <param name="FolderName">The folder's name in the Saves folder.</param>
 /// <param name="Files">How many files it holds.</param>
-/// <param name="Bytes">The files' size in bytes.</param>
+/// <param name="Bytes">The bytes that were copied, which can differ from the listing's sizes for a file that changed during the export.</param>
 public sealed record ExportedSaves(string PrefixName, string FolderName, int Files, long Bytes);
 
 /// <summary>What an export did.</summary>

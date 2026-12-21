@@ -38,10 +38,17 @@ public interface IPrefixFiles
     /// <param name="path">The folder's full path.</param>
     void CreateDirectory(string path);
 
-    /// <summary>Copies a file's content to a new or existing file and flushes it to storage.</summary>
+    /// <summary>
+    /// Copies a file's content to a new or existing file and flushes it to storage. It copies in chunks
+    /// and checks the token between them, so that a cancel lands within one chunk, and a copy that
+    /// stops leaves no file under the destination's name.
+    /// </summary>
     /// <param name="sourcePath">The file to copy.</param>
     /// <param name="destinationPath">The file to write, in a folder that exists.</param>
-    void CopyFile(string sourcePath, string destinationPath);
+    /// <param name="cancellationToken">Stops the copy between two chunks.</param>
+    /// <returns>The number of bytes that were read from the source and written, which can differ from the size that a listing gave when the file changed since.</returns>
+    /// <exception cref="OperationCanceledException">The token was cancelled before the copy was whole.</exception>
+    long CopyFile(string sourcePath, string destinationPath, CancellationToken cancellationToken);
 
     /// <summary>
     /// Copies a file with the platform's own file copy, which on Apple platforms clones the file on

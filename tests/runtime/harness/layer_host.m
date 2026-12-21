@@ -3,18 +3,42 @@
 
 #include "layer_host.h"
 
+#import <CoreFoundation/CoreFoundation.h>
 #import <CoreGraphics/CoreGraphics.h>
 #import <Foundation/Foundation.h>
 #import <Metal/Metal.h>
 #import <QuartzCore/QuartzCore.h>
 
+#include <pthread.h>
+#include <stdatomic.h>
+#include <stdbool.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 
-// The harness's layer. Its drawables are readable whatever the presenter asks for.
+// The order of the main run loop's observer that marks the sentinel. Core Animation commits the
+// main thread's implicit transaction from an observer of the same points of a turn, before
+// waiting and at the exit, whose order is 2000000 by observation, not by any documentation; this
+// one comes after it, so that the commit leaves the sentinel marked. The harness's child marks it
+// after each of its waits too (pp_layer_host_mark), whatever the order.
+#define PP_LAYER_MARK_ORDER 2100000L
+
+// Counts a call on the thread that makes it. The counters are atomic integers that need no
+// initializer: a setter may run from inside [super init], before the subclass's init, and the
+// allocation of the object has zeroed them by then.
+static void count_on_thread(_Atomic uint64_t *on_main, _Atomic uint64_t *off_main) {
+    if (pthread_main_np() != 0) {
+        (void)atomic_fetch_add_explicit(on_main, 1U, memory_order_relaxed);
+    } else {
+        (void)atomic_fetch_add_explicit(off_main, 1U, memory_order_relaxed);
+    }
+}
+
+// The harness's layer. Its drawables are readable whatever the presenter asks for, and it counts
+// where its changes of PP_LAYER_CHANGES and its nextDrawable calls ran.
 @interface PPCaptureLayer : CAMetalLayer
 - (void)readImage:(pp_layer_image_t *)image;
+- (void)readThreads:(pp_layer_threads_t *)threads;
 @end
 
 @implementation PPCaptureLayer {
@@ -23,6 +47,11 @@
     pp_layer_image_t _image;
     // The drawable of _image; the handlers may run in another order than the presents.
     NSUInteger _drawableID;
+    // The counts of count_on_thread, by the index of the change.
+    _Atomic uint64_t _changesMain[PP_LAYER_CHANGES];
+    _Atomic uint64_t _changesOther[PP_LAYER_CHANGES];
+    _Atomic uint64_t _nextDrawableMain;
+    _Atomic uint64_t _nextDrawableOther;
 }
 
 - (instancetype)init {
@@ -34,9 +63,64 @@
     return self;
 }
 
+- (void)noteChange:(uint32_t)change {
+    count_on_thread(&_changesMain[change], &_changesOther[change]);
+}
+
+- (void)addSublayer:(CALayer *)layer {
+    [self noteChange:PP_LAYER_ADD_SUBLAYER];
+    [super addSublayer:layer];
+}
+
+- (void)insertSublayer:(CALayer *)layer atIndex:(unsigned)position {
+    [self noteChange:PP_LAYER_INSERT_SUBLAYER_AT_INDEX];
+    [super insertSublayer:layer atIndex:position];
+}
+
+- (void)insertSublayer:(CALayer *)layer below:(CALayer *)sibling {
+    [self noteChange:PP_LAYER_INSERT_SUBLAYER_BELOW];
+    [super insertSublayer:layer below:sibling];
+}
+
+- (void)insertSublayer:(CALayer *)layer above:(CALayer *)sibling {
+    [self noteChange:PP_LAYER_INSERT_SUBLAYER_ABOVE];
+    [super insertSublayer:layer above:sibling];
+}
+
+- (void)setDevice:(id<MTLDevice>)device {
+    [self noteChange:PP_LAYER_SET_DEVICE];
+    [super setDevice:device];
+}
+
+- (void)setPixelFormat:(MTLPixelFormat)pixelFormat {
+    [self noteChange:PP_LAYER_SET_PIXEL_FORMAT];
+    [super setPixelFormat:pixelFormat];
+}
+
+- (void)setColorspace:(CGColorSpaceRef)colorspace {
+    [self noteChange:PP_LAYER_SET_COLORSPACE];
+    [super setColorspace:colorspace];
+}
+
+- (void)setDrawableSize:(CGSize)drawableSize {
+    [self noteChange:PP_LAYER_SET_DRAWABLE_SIZE];
+    [super setDrawableSize:drawableSize];
+}
+
+- (void)setOpaque:(BOOL)opaque {
+    [self noteChange:PP_LAYER_SET_OPAQUE];
+    [super setOpaque:opaque];
+}
+
 - (void)setFramebufferOnly:(BOOL)framebufferOnly {
     (void)framebufferOnly;
+    [self noteChange:PP_LAYER_SET_FRAMEBUFFER_ONLY];
     super.framebufferOnly = NO;
+}
+
+- (void)setPresentsWithTransaction:(BOOL)presentsWithTransaction {
+    [self noteChange:PP_LAYER_SET_PRESENTS_WITH_TRANSACTION];
+    [super setPresentsWithTransaction:presentsWithTransaction];
 }
 
 - (void)readImage:(pp_layer_image_t *)image {
@@ -45,7 +129,19 @@
     [_lock unlock];
 }
 
+- (void)readThreads:(pp_layer_threads_t *)threads {
+    for (uint32_t index = 0U; index < PP_LAYER_CHANGES; index++) {
+        threads->changes_main[index] =
+            atomic_load_explicit(&_changesMain[index], memory_order_relaxed);
+        threads->changes_other[index] =
+            atomic_load_explicit(&_changesOther[index], memory_order_relaxed);
+    }
+    threads->next_drawable_main = atomic_load_explicit(&_nextDrawableMain, memory_order_relaxed);
+    threads->next_drawable_other = atomic_load_explicit(&_nextDrawableOther, memory_order_relaxed);
+}
+
 - (id<CAMetalDrawable>)nextDrawable {
+    count_on_thread(&_nextDrawableMain, &_nextDrawableOther);
     id<CAMetalDrawable> drawable = [super nextDrawable];
     // The handler gets the drawable as its argument, and the system reuses it only afterwards.
     [drawable addPresentedHandler:^(id<MTLDrawable> shown) {
@@ -120,11 +216,37 @@
 
 @end
 
+// The delegate of the sentinel, as a view is the delegate of its layer in the app. Core Animation
+// asks it to lay the sentinel out on the thread that commits.
+@interface PPSentinelDelegate : NSObject <CALayerDelegate>
+- (void)readLayoutsOnMain:(uint64_t *)onMain offMain:(uint64_t *)offMain;
+@end
+
+@implementation PPSentinelDelegate {
+    _Atomic uint64_t _layoutsMain;
+    _Atomic uint64_t _layoutsOther;
+}
+
+- (void)layoutSublayersOfLayer:(CALayer *)layer {
+    (void)layer;
+    count_on_thread(&_layoutsMain, &_layoutsOther);
+}
+
+- (void)readLayoutsOnMain:(uint64_t *)onMain offMain:(uint64_t *)offMain {
+    *onMain = atomic_load_explicit(&_layoutsMain, memory_order_relaxed);
+    *offMain = atomic_load_explicit(&_layoutsOther, memory_order_relaxed);
+}
+
+@end
+
 // What the host keeps between calls.
 @interface PPLayerHost : NSObject
 @property(nonatomic, strong) CALayer *root;
 @property(nonatomic, strong) PPCaptureLayer *layer;
 @property(nonatomic, copy) NSString *deviceName;
+// The sentinel beside the layer, and its delegate, which the sentinel holds weakly.
+@property(nonatomic, strong) CALayer *sentinel;
+@property(nonatomic, strong) PPSentinelDelegate *sentinelDelegate;
 @end
 
 @implementation PPLayerHost
@@ -133,6 +255,8 @@
 struct pp_layer_host_t {
     // An owned reference to the PPLayerHost.
     void *state;
+    // The observer of the main run loop that marks the sentinel, an owned reference.
+    CFRunLoopObserverRef observer;
 };
 
 static PPLayerHost *state_of(const pp_layer_host_t *host) {
@@ -151,6 +275,16 @@ void pp_layer_host_resize(pp_layer_host_t *host, double width, double height, do
         [CATransaction commit];
         [CATransaction flush];
     }
+}
+
+// Puts the sentinel into the root, below the layer, with its delegate, and returns it.
+static CALayer *add_sentinel(PPLayerHost *state) {
+    CALayer *sentinel = [CALayer layer];
+    state.sentinelDelegate = [[PPSentinelDelegate alloc] init];
+    sentinel.delegate = state.sentinelDelegate;
+    state.sentinel = sentinel;
+    [state.root insertSublayer:sentinel atIndex:0U];
+    return sentinel;
 }
 
 pp_layer_host_t *pp_layer_host_create(double width, double height, double scale, char *error,
@@ -174,6 +308,20 @@ pp_layer_host_t *pp_layer_host_create(double width, double height, double scale,
         state.layer.pixelFormat = MTLPixelFormatBGRA8Unorm;
         state.layer.opaque = YES;
         [state.root addSublayer:state.layer];
+        CALayer *sentinel = add_sentinel(state);
+        host->observer = CFRunLoopObserverCreateWithHandler(
+            kCFAllocatorDefault, kCFRunLoopBeforeWaiting | kCFRunLoopExit, true,
+            PP_LAYER_MARK_ORDER, ^(CFRunLoopObserverRef observer, CFRunLoopActivity activity) {
+              (void)observer;
+              (void)activity;
+              [sentinel setNeedsLayout];
+            });
+        if (host->observer == NULL) {
+            (void)snprintf(error, error_size, "out of memory");
+            free(host);
+            return NULL;
+        }
+        CFRunLoopAddObserver(CFRunLoopGetMain(), host->observer, kCFRunLoopCommonModes);
         host->state = (void *)CFBridgingRetain(state);
         pp_layer_host_resize(host, width, height, scale);
         return host;
@@ -182,6 +330,9 @@ pp_layer_host_t *pp_layer_host_create(double width, double height, double scale,
 
 void pp_layer_host_free(pp_layer_host_t *host) {
     if (host != NULL) {
+        // The observer's block holds the sentinel; it is gone once the observer is invalidated.
+        CFRunLoopObserverInvalidate(host->observer);
+        CFRelease(host->observer);
         CFRelease(host->state);
         free(host);
     }
@@ -211,3 +362,30 @@ void pp_layer_host_read(pp_layer_host_t *host, pp_layer_image_t *image) {
     (void)memset(image, 0, sizeof *image);
     [state_of(host).layer readImage:image];
 }
+
+const char *pp_layer_change_name(uint32_t change) {
+    static const char *const k_names[PP_LAYER_CHANGES] = {
+        "addSublayer:",
+        "insertSublayer:atIndex:",
+        "insertSublayer:below:",
+        "insertSublayer:above:",
+        "setDevice:",
+        "setPixelFormat:",
+        "setColorspace:",
+        "setDrawableSize:",
+        "setOpaque:",
+        "setFramebufferOnly:",
+        "setPresentsWithTransaction:",
+    };
+    return change < PP_LAYER_CHANGES ? k_names[change] : "?";
+}
+
+void pp_layer_host_threads(const pp_layer_host_t *host, pp_layer_threads_t *threads) {
+    (void)memset(threads, 0, sizeof *threads);
+    PPLayerHost *state = state_of(host);
+    [state.layer readThreads:threads];
+    [state.sentinelDelegate readLayoutsOnMain:&threads->layouts_main
+                                      offMain:&threads->layouts_other];
+}
+
+void pp_layer_host_mark(pp_layer_host_t *host) { [state_of(host).sentinel setNeedsLayout]; }

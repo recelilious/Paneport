@@ -25,7 +25,11 @@ internal sealed class ConsoleScreen : IGameScreen
         _status = status;
         _display = new GameDisplay(root, log);
         _display.Failed += (_, text) => Failed?.Invoke(this, text);
+        _display.OffMainLayoutsCounted += (_, text) => OffMainLayoutsCounted?.Invoke(this, text);
     }
+
+    // Raised with the sentence of the off-main layout counts each time the display is detached.
+    public event EventHandler<string>? OffMainLayoutsCounted;
 
     // Raised with a few words when the picture could not come back after the scene was inactive.
     public event EventHandler<string>? Failed;

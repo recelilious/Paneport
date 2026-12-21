@@ -18,7 +18,7 @@ This document describes the two layers of the app's screen: the game view, which
 
 ```text
 RootViewController.View          black
-  GameView                       UIView with a CAMetalLayer, opaque
+  GameView                       UIView with a plain layer; one CAMetalLayer inside it, opaque
   OverlayView : AvaloniaView     CAMetalLayer, not opaque
     EmbeddableControlRoot        transparent by the style
       ScreenView                 the opaque shell, or an overlay
@@ -37,7 +37,17 @@ The order at startup matters, because `TopLevel` reads `TransparencyBackgroundFa
 2. `RootViewController.ViewDidLoad` adds the game view.
 3. Then it creates the `OverlayView` and adds it on top.
 
-## 3. Who owns the layer
+## 3. The game view's CAMetalLayer
+
+The game view holds one stock `CAMetalLayer` as a sublayer of its own backing layer, which is a plain `CALayer`. It does not use `layerClass`, and it never gives the layer a delegate. The reason is the guest's threads. The Wine fork's display driver used to change the layer from them: a `CATransaction` that added the cursor layer, and then the layer's properties. UIKit makes a view the delegate of its backing layer, and a managed view is a registered type, so Core Animation work on a guest thread could reach managed code (the view's layout, or the retain that .NET for iOS overrides) and attach the thread to Mono on a stack that is not Mono's. That broke the first run of L4 step 8 (C-0005 section 4: a thread that the Wine fork or a graphics layer creates never calls managed code). Since 2026-12-19 the driver changes the layer and commits its transactions only on the main thread, in a job on the main dispatch queue, and takes and presents drawables on its own threads outside any transaction (display-driver.md section 6). The stock layer without a delegate stays as a second guard: it has no managed type behind it, and with no delegate Core Animation has nothing managed to message, whichever thread touches it.
+
+The view keeps the layer over its bounds at its scale from the main thread, inside a transaction with actions off (`LayoutSubviews`, `MovedToWindow`). The simulator walk checks the rule (`tests/device/HostedLayerCheck.cs`): no delegate, a sublayer of a plain layer, frame and scale in step, and no layout of the game view on a thread that is not the main thread while the sequence of calls that the driver made before 2026-12-19 runs on one. It also prints, as information only, whether that sequence lays out an unrelated view that needs layout: Core Animation decides that, not the layer, and the driver's transactions on the main thread rule it out for the driver itself. `GameDisplay` refuses to attach a layer that has a delegate or is a view's own layer.
+
+**The witness of layouts off the main thread** (L4, 2026-12-20). `GameView` and `OverlayView` each count the layout passes that UIKit runs on a thread that is not the main thread (`OffMainLayoutCount`, an `int` changed with `Interlocked` and read with `Volatile`). Both overrides of `LayoutSubviews` count and return on such a pass. The overlay does so without calling `base`, which is Avalonia's managed layout and must not run on a guest thread (C-0005 section 4), and asks for the skipped pass again with `SetNeedsLayout` on the main queue; the game view calls `base`, which is UIKit's, as before. On the main thread both behave as they did. Nothing but the simulator walk read the game view's count (`HostedLayerCheck`), and the overlay had none, so a Direct3D run on the phone would not have shown a layout pass off the main thread unless Mono crashed on it, which it does only on the process's first Windows thread ([display-driver.md](display-driver.md) section 6). Now `GameDisplay` raises an event with a line each time the host's layer is detached (the call of `Hide`, a screen that UIKit replaced, and a scene that went inactive), and the device test flavor's console shows it among its own lines:
+
+`console: The display was laid out off the main thread N times for the game view and M times for the overlay.`
+
+with the time since the detach in front, as every console line has it. It prints always, 0 and 0 included, so that a clean run is positive evidence, and the export's Console section carries it. The counts are read on the main thread and belong to the screen (the `RootViewController`) that holds the two views, so a screen that UIKit replaced starts them again at 0. `Hide` also reports when the layer was detached already, so the last line is never older than the end of the run, but a layout that the teardown triggers after the report is not counted. In a normal run only this line shows them. The main app has no console, and `DeviceGameScreen` prints nothing yet.
 
 The game view's `CAMetalLayer` has **at most one owner at a time**. This is the rule for M5.1.
 

@@ -166,7 +166,7 @@ public sealed class PrefixInstaller : IPrefixInstaller, IDisposable
                 continue;
             }
 
-            CopyEntry(entry, Resolve(staging, entry.Path));
+            CopyEntry(entry, Resolve(staging, entry.Path), cancellationToken);
             copied.Add(entry);
         }
 
@@ -263,12 +263,12 @@ public sealed class PrefixInstaller : IPrefixInstaller, IDisposable
             if (entry.Kind == PrefixEntryKind.File)
             {
                 var temporary = destination + TemporarySuffix;
-                _files.CopyFile(Resolve(_templateFolder, entry.Path), temporary);
+                _files.CopyFile(Resolve(_templateFolder, entry.Path), temporary, cancellationToken);
                 _files.ReplaceFile(temporary, destination);
             }
             else
             {
-                CopyEntry(entry, destination);
+                CopyEntry(entry, destination, cancellationToken);
             }
         }
 
@@ -394,7 +394,7 @@ public sealed class PrefixInstaller : IPrefixInstaller, IDisposable
 
     // Creates a folder or a link, or copies a file straight to its place (a first install's
     // staging folder is not visible under the prefix's name, so it needs no temporary file).
-    private void CopyEntry(PrefixEntry entry, string destination)
+    private void CopyEntry(PrefixEntry entry, string destination, CancellationToken cancellationToken)
     {
         switch (entry.Kind)
         {
@@ -406,7 +406,7 @@ public sealed class PrefixInstaller : IPrefixInstaller, IDisposable
                 _files.CreateSymbolicLink(destination, entry.LinkTarget!);
                 break;
             default:
-                _files.CopyFile(Resolve(_templateFolder, entry.Path), destination);
+                _files.CopyFile(Resolve(_templateFolder, entry.Path), destination, cancellationToken);
                 break;
         }
     }

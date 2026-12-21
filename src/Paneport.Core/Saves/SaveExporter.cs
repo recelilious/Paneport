@@ -159,14 +159,14 @@ public sealed class SaveExporter : ISaveExporter, IDisposable
                 var name = UniqueName(savesFolder, $"{source.Name}-{stamp}");
                 var staging = Path.Combine(runFolder, name);
                 staged.Add((staging, Path.Combine(savesFolder, name)));
-                var files = Copy(source, staging, tally, cancellationToken);
-                exports.Add(new ExportedSaves(source.Name, name, files, source.Bytes));
+                var (files, bytes) = Copy(source, staging, tally, cancellationToken);
+                exports.Add(new ExportedSaves(source.Name, name, files, bytes));
             }
 
             // The renames make the folders appear and take little time, so a cancel that comes after
             // the last file stops the export here, and none comes after this check.
             cancellationToken.ThrowIfCancellationRequested();
-            tally.Report();
+            tally.Finish();
             var renamed = 0;
             foreach (var (staging, final) in staged)
             {
@@ -271,11 +271,13 @@ public sealed class SaveExporter : ISaveExporter, IDisposable
     }
 
     // Copies a user folder's folders and files into the staging folder, which comes before what it
-    // holds in the order of the entries. A link is left out. Returns how many files it copied.
-    private int Copy(Source source, string staging, Tally tally, CancellationToken cancellationToken)
+    // holds in the order of the entries. A link is left out. Returns how many files and bytes it copied:
+    // the bytes read, which differ from the listing's sizes for a file that changed since.
+    private (int Files, long Bytes) Copy(Source source, string staging, Tally tally, CancellationToken cancellationToken)
     {
         CreateNewFolder(staging);
         var files = 0;
+        var bytes = 0L;
         foreach (var entry in source.Entries)
         {
             cancellationToken.ThrowIfCancellationRequested();
@@ -286,13 +288,15 @@ public sealed class SaveExporter : ISaveExporter, IDisposable
             }
             else if (entry.Kind == PrefixEntryKind.File)
             {
-                _files.CopyFile(Path.Combine(source.Folder, relative), Path.Combine(staging, relative));
+                var copied = _files.CopyFile(
+                    Path.Combine(source.Folder, relative), Path.Combine(staging, relative), cancellationToken);
                 files++;
-                tally.Add(entry.Length);
+                bytes += copied;
+                tally.Add(copied);
             }
         }
 
-        return files;
+        return (files, bytes);
     }
 
     // Everything in the staging folder is a copy that Paneport made, in a folder that it made, so what a
@@ -350,6 +354,7 @@ public sealed class SaveExporter : ISaveExporter, IDisposable
     // the last report, and at the end, so that thousands of small files do not flood the UI thread.
     private sealed class Tally(long total, IProgress<SaveExportProgress>? progress)
     {
+        private long _total = total;
         private long _copied;
         private long _reported;
         private int _files;
@@ -368,7 +373,14 @@ public sealed class SaveExporter : ISaveExporter, IDisposable
         {
             _reported = _copied;
             _files = 0;
-            progress?.Report(new SaveExportProgress(_copied, Math.Max(total, _copied)));
+            progress?.Report(new SaveExportProgress(_copied, Math.Max(_total, _copied)));
+        }
+
+        // The last report: the listing's total was an estimate, so the whole is what was copied.
+        public void Finish()
+        {
+            _total = _copied;
+            Report();
         }
     }
 }

@@ -544,7 +544,14 @@ for name in "${names[@]}"; do
     fi
     chmod -R u+w "$prefix" 2> /dev/null || true
     rm -rf "$prefix"
+    # The harness prints a note of its own as a line that starts with four spaces, before the case's
+    # line: a volume that was detached although the tool reported a failure. It goes under the line.
+    notes=$(printf '%s\n' "$line" | sed -n '/^    /p')
+    line=$(printf '%s\n' "$line" | sed '/^    /d')
     printf '%s\n' "$line"
+    if [ -n "$notes" ]; then
+        printf '%s\n' "$notes"
+    fi
     # In pool mode the result of a program's last run holds the counters of the JIT code pool.
     if [ "$mode" = pool ] && [ -f "$logs/$name/run-result.txt" ]; then
         pool_counters=$(sed -n 's/^pool //p' "$logs/$name/run-result.txt")

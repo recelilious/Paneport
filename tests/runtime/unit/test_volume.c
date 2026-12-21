@@ -57,6 +57,8 @@ static void make_sandbox(sandbox_t *sandbox) {
                      "dir='%s'\n"
                      "echo \"$@\" >> \"$dir/log\"\n"
                      "verb=$1\n"
+                     "if [ -e \"$dir/fail-$verb-once\" ]; then rm \"$dir/fail-$verb-once\"; echo "
+                     "gone >&2; exit 1; fi\n"
                      "if [ -e \"$dir/fail-$verb\" ]; then echo boom >&2; exit 1; fi\n"
                      "case $verb in\n"
                      "create) for last; do :; done; : > \"$last.sparseimage\" ;;\n"
@@ -111,6 +113,18 @@ static bool stand_in_probe(const char *mount_point, char *error, size_t error_si
         return false;
     }
     return true;
+}
+
+// The looks of a mounted volume that the tests use: a stand-in tool mounts nothing, so what lies at
+// its mount point is whatever a test says.
+static bool still_mounted(const char *mount_point) {
+    (void)mount_point;
+    return true;
+}
+
+static bool nothing_mounted(const char *mount_point) {
+    (void)mount_point;
+    return false;
 }
 
 static bool attach(pp_volume_t *volume, const sandbox_t *sandbox, char *error, size_t error_size) {
@@ -177,7 +191,8 @@ static void volume_is_made_and_removed(void) {
     PP_CHECK(!volume.attached);
     PP_CHECK_EQUAL(images_left(&sandbox), 0);
     log_holds(&sandbox, "detach ");
-    log_holds(&sandbox, " -force -quiet");
+    log_holds(&sandbox, " -force");
+    PP_CHECK(volume.note[0] == '\0');
     // A second detach has nothing to do.
     PP_CHECK(pp_volume_detach(&volume, sandbox.tool, error, sizeof error));
     finish(&sandbox);
@@ -231,22 +246,81 @@ static void tool_failure_is_named(void) {
 }
 
 // A volume that cannot be detached keeps its image, so that no file of a mounted volume is
-// deleted, and a later detach finishes the work.
+// deleted, and a later detach finishes the work. The error has the tool's words and the tries.
 static void detach_keeps_the_image_when_it_fails(void) {
     sandbox_t sandbox;
     make_sandbox(&sandbox);
     pp_volume_t volume;
-    char error[256] = "";
+    char error[512] = "";
     PP_CHECK(attach(&volume, &sandbox, error, sizeof error));
+    volume.look = still_mounted;
     flag(&sandbox, "fail-detach", true);
     PP_CHECK(!pp_volume_detach(&volume, sandbox.tool, error, sizeof error));
     holds(error, "detach failed");
+    holds(error, "boom");
+    holds(error, "still mounted after 5 tries");
+    PP_CHECK(volume.note[0] == '\0');
     PP_CHECK(volume.attached);
     PP_CHECK_EQUAL(images_left(&sandbox), 1);
     flag(&sandbox, "fail-detach", false);
     PP_CHECK(pp_volume_detach(&volume, sandbox.tool, error, sizeof error));
     PP_CHECK(!volume.attached);
     PP_CHECK_EQUAL(images_left(&sandbox), 0);
+    finish(&sandbox);
+}
+
+// A detach that failed once while the unmount had finished is done: the image goes, and the note
+// has the tool's words. The tool is not run again.
+static void detach_done_when_the_volume_is_gone(void) {
+    sandbox_t sandbox;
+    make_sandbox(&sandbox);
+    pp_volume_t volume;
+    char error[512] = "";
+    PP_CHECK(attach(&volume, &sandbox, error, sizeof error));
+    volume.look = nothing_mounted;
+    flag(&sandbox, "fail-detach-once", true);
+    PP_CHECK(pp_volume_detach(&volume, sandbox.tool, error, sizeof error));
+    PP_CHECK(!volume.attached);
+    PP_CHECK_EQUAL(images_left(&sandbox), 0);
+    holds(volume.note, "try 1 of 5");
+    holds(volume.note, "nothing is mounted at");
+    holds(volume.note, sandbox.mount);
+    holds(volume.note, "gone");
+    PP_CHECK(strchr(volume.note, '\n') == NULL);
+    // The next detach has nothing to do, and no note.
+    PP_CHECK(pp_volume_detach(&volume, sandbox.tool, error, sizeof error));
+    PP_CHECK(volume.note[0] == '\0');
+    finish(&sandbox);
+}
+
+// A failed try that finds the volume still mounted is tried again, and a later try that works ends
+// the detach with no note.
+static void detach_tries_again_while_mounted(void) {
+    sandbox_t sandbox;
+    make_sandbox(&sandbox);
+    pp_volume_t volume;
+    char error[512] = "";
+    PP_CHECK(attach(&volume, &sandbox, error, sizeof error));
+    volume.look = still_mounted;
+    flag(&sandbox, "fail-detach-once", true);
+    PP_CHECK(pp_volume_detach(&volume, sandbox.tool, error, sizeof error));
+    PP_CHECK(volume.note[0] == '\0');
+    PP_CHECK(!volume.attached);
+    PP_CHECK_EQUAL(images_left(&sandbox), 0);
+    finish(&sandbox);
+}
+
+// The real look: a plain folder holds no volume, and neither does a folder that is missing.
+static void look_finds_no_volume_in_a_plain_folder(void) {
+    sandbox_t sandbox;
+    make_sandbox(&sandbox);
+    char folder[PATH_MAX];
+    join(folder, sizeof folder, sandbox.folder, "plain");
+    PP_CHECK_EQUAL(mkdir(folder, 0755), 0);
+    PP_CHECK(!pp_volume_is_mounted(folder));
+    char missing[PATH_MAX];
+    join(missing, sizeof missing, sandbox.folder, "missing");
+    PP_CHECK(!pp_volume_is_mounted(missing));
     finish(&sandbox);
 }
 
@@ -293,6 +367,9 @@ int main(int argc, char **argv) {
         {"volume_refused_when_not_case_sensitive", volume_refused_when_not_case_sensitive},
         {"tool_failure_is_named", tool_failure_is_named},
         {"detach_keeps_the_image_when_it_fails", detach_keeps_the_image_when_it_fails},
+        {"detach_done_when_the_volume_is_gone", detach_done_when_the_volume_is_gone},
+        {"detach_tries_again_while_mounted", detach_tries_again_while_mounted},
+        {"look_finds_no_volume_in_a_plain_folder", look_finds_no_volume_in_a_plain_folder},
         {"detach_without_attach", detach_without_attach},
         {"probe_tells_names_apart_by_case", probe_tells_names_apart_by_case},
     };

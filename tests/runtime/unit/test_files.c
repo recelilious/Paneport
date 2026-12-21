@@ -157,9 +157,39 @@ static void read_case(const char *name, pp_case_t *test) {
     }
 }
 
+// Reads the text of the case file of a name in tests/runtime/cases into text.
+static void read_case_text(const char *name, char *text, size_t size) {
+    char file[256];
+    PP_CHECK((size_t)snprintf(file, sizeof file, "%s.json", name) < sizeof file);
+    char path[PP_PATH_SIZE];
+    join(path, "tests/runtime/cases", file);
+    FILE *stream = fopen(path, "rb");
+    PP_CHECK(stream != NULL);
+    size_t length = fread(text, 1U, size - 1U, stream);
+    PP_CHECK(feof(stream) != 0);
+    (void)fclose(stream);
+    text[length] = '\0';
+}
+
+// The text of the uncached case without its switch must be the text of the cached case, so that a
+// member that pp_case_t gains later, and that the checks below do not name, cannot differ.
+static void check_uncached_text(const char *cached_name, const char *uncached_name) {
+    static const char switch_member[] = "\"environment\": {\"PANEPORT_LOOKUP_CACHE\": \"0\"}, ";
+    char cached[2048];
+    char uncached[2048];
+    read_case_text(cached_name, cached, sizeof cached);
+    read_case_text(uncached_name, uncached, sizeof uncached);
+    char *at = strstr(uncached, switch_member);
+    PP_CHECK(at != NULL);
+    PP_CHECK(strstr(at + 1, switch_member) == NULL);
+    memmove(at, at + sizeof switch_member - 1U, strlen(at + sizeof switch_member - 1U) + 1U);
+    PP_CHECK_TEXT(uncached, cached);
+}
+
 // Checks that an uncached case is its cached case with the lookup cache's switch at 0 and with
 // nothing else different, so that the two stay alike and share one expected output (S6.6.1).
 static void check_uncached_pair(const char *cached_name, const char *uncached_name) {
+    check_uncached_text(cached_name, uncached_name);
     pp_case_t cached;
     pp_case_t uncached;
     read_case(cached_name, &cached);

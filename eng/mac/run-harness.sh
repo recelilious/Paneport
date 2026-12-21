@@ -288,7 +288,8 @@ figure_text() {
 }
 
 # Judges the two runs of file_lookup_bench from their standard output logs, the cached run $1
-# and the uncached run $2, and prints two lines: the verdict on warm_us, which starts with PASS or
+# FAIL (and, for a fail that is under 3 times, a line that names the switch), and create_us of both
+# runs. Returns 0 for a pass and 1 for a fail. Only the first line
 # FAIL, and create_us of both runs. Returns 0 for a pass and 1 for a fail. Only the first line
 # decides. The creates are a printed note on purpose: the figure is the time of 10,000 creates on
 # a shared runner, which varies by more than the cache's cost of one fstatat and one lock for
@@ -334,6 +335,12 @@ judge_lookup_speed() {
         else
             printf 'FAIL lookup_cache_speed: warm_us of the cached run %s us, of the uncached run %s us, %s; at least %s times are needed\n' \
                 "$cached_warm" "$uncached_warm" "$times" "$lookup_speed_factor"
+            # An uncached run that is hardly slower than the cached one more likely ran with the
+            # cache on than has a cache that does not work: its case passes either way, because
+            # both name one expected output. Say so, so that the log points at the switch first.
+            if [ "$uncached_warm" -lt $((cached_warm * 3)) ]; then
+                printf 'the uncached run is less than 3 times slower, so PANEPORT_LOOKUP_CACHE=0 may not have reached the host (the case environment in single and pool mode, the child process in multi mode)\n'
+            fi
             verdict=1
         fi
     fi
@@ -452,6 +459,17 @@ lookup_speed_self_test() {
     out=$(judge_lookup_speed "$cached" "$uncached") && rc=0 || rc=$?
     expect_verdict fail "$out" "cached run 100 us" "uncached run 999 us" "9.9 times"
     [ "$rc" -eq 1 ] || { echo "self-test: one us short returned $rc." >&2; status=1; }
+
+    # A run hardly slower than the cached one names the switch, and one at 9.9 times does not.
+    planted_log "$uncached" 600 150
+    out=$(judge_lookup_speed "$cached" "$uncached") && rc=0 || rc=$?
+    expect_verdict fail "$out" "1.5 times" "PANEPORT_LOOKUP_CACHE=0 may not have reached the host"
+    [ "$rc" -eq 1 ] || { echo "self-test: a run at 1.5 times returned $rc." >&2; status=1; }
+    planted_log "$uncached" 600 999
+    out=$(judge_lookup_speed "$cached" "$uncached") && rc=0 || rc=$?
+    case "$out" in
+        *"may not have reached"*) echo "self-test: a run at 9.9 times named the switch." >&2; status=1 ;;
+    esac
 
     # No timing line in the cached log, and no log at all for the uncached one.
     printf 'file_lookup: result: pass\n' > "$cached"

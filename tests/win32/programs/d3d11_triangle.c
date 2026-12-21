@@ -958,8 +958,10 @@ struct frame_mark {
 // A frame is hidden when the program was inactive at its start or at its end, when the flag
 // changed while its messages were pumped, or when it is the first frame after a return to active.
 static bool frame_is_hidden(const struct app *app, const struct frame_mark *mark) {
-    return !mark->active || !app->active || app->activity_changes != mark->changes ||
-           mark->returned;
+    if (!mark->active || !app->active || mark->returned) {
+        return true;
+    }
+    return app->activity_changes != mark->changes;
 }
 
 // Takes the end of one frame as the start of the next.
@@ -969,7 +971,10 @@ static void mark_frame_end(const struct app *app, struct frame_mark *mark, bool 
     if (!hidden) {
         mark->counted_microseconds = microseconds;
     }
-    mark->returned = app->active && app->activity_changes != mark->changes;
+    mark->returned = false;
+    if (app->active && app->activity_changes != mark->changes) {
+        mark->returned = true;
+    }
     mark->active = app->active;
     mark->changes = app->activity_changes;
 }
@@ -994,8 +999,8 @@ static void hide_stalled_frame(struct app *app, struct frame_times *active,
 
 // Counts one frame: every frame goes into the times of all frames; a hidden frame is only added
 // to the tally of hidden frames, and any other frame also to the times of the frames while
-// The tally and the times agree only below FRAME_TIMES_MAX frames; a longer run stops storing.
-// active. False when memory ran out.
+// active. The tally and the times agree only below FRAME_TIMES_MAX frames; a longer run stops
+// storing. False when memory ran out.
 static bool record_frame(struct app *app, struct frame_times *all, struct frame_times *active,
                          uint32_t microseconds, bool hidden) {
     if (!frame_times_add(all, microseconds)) {

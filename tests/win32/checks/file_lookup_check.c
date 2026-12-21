@@ -638,7 +638,7 @@ bool pp_file_lookup_bench(struct pp_test_run *run, const char *area, const char 
                      "exact_us=%llu",
                      area, files, files, create, cold, warm, exact);
         line_for(run, area, "every lookup found its file", misses == 0U);
-        pp_test_line(run, "%s: the speed is not judged; the figures are the baseline", area);
+        pp_test_line(run, "%s: the speed is judged by the harness, from two runs", area);
     }
     line_for(run, area, "the files and the folder are removed", bench_remove(&places, files));
     return run->failures == failures;

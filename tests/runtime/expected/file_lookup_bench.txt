@@ -2,6 +2,6 @@
 = file_lookup: made 10000 files in one folder
 ~ file_lookup: timing files=10000 lookups=10000 create_us=[0-9]+ cold_us=[0-9]+ warm_us=[0-9]+ exact_us=[0-9]+
 = file_lookup: every lookup found its file: pass
-= file_lookup: the speed is not judged; the figures are the baseline
+= file_lookup: the speed is judged by the harness, from two runs
 = file_lookup: the files and the folder are removed: pass
 = result: pass

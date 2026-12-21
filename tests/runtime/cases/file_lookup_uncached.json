@@ -1,0 +1,1 @@
+{"program": "file_lookup.exe", "arguments": ["C:\\paneport-tests\\volume", "check"], "environment": {"PANEPORT_LOOKUP_CACHE": "0"}, "case_sensitive_volume": true, "timeout_seconds": 300, "exit_code": 0, "expected": "file_lookup.txt"}

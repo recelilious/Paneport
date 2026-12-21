@@ -8,6 +8,7 @@
 #
 #   eng/mac/run-harness.sh [--mode single|pool|multi] [--address-map small|small-unbounded]
 #                          [--template <folder>] [--planted] [--no-build] [<case> ...]
+#   eng/mac/run-harness.sh --self-test
 #
 #   --mode single  the default: the wineserver as a thread and the program as a group of threads
 #                  in one process, the harness's child, started through the native host's session
@@ -38,7 +39,15 @@
 #   --planted      run the planted cases of tests/runtime/planted instead: each has one wrong
 #                  expectation, so the run fails and names them, which CI checks
 #   --no-build     use what is built, and fail when something is missing
+#   --self-test    run the judgment of the lookup cache's speed (below) on planted figures and
+#                  exit: nothing is built or run
 #   <case>         the names of the cases to run, such as console; all of them by default
+#
+# When a run holds both file_lookup_bench and file_lookup_bench_uncached and both passed, the
+# script also judges the lookup cache's speed (S6.6.1): the warm_us of the cached run must be at
+# least 10 times smaller than the uncached run's, else the run fails with one line that has both
+# figures; a missing figure fails it too. The create_us of the two runs is printed on a line of its
+# own and judged by no one. Before it judges, the script runs the judgment on planted figures.
 #
 # Build output lives under $PANEPORT_BUILD_DIR, by default build/ in the repository, and the
 # logs under $PANEPORT_BUILD_DIR/runtime/logs. The fork tools come from eng/mac/bootstrap.sh
@@ -63,6 +72,7 @@ template_option=
 address_map=
 planted=false
 build=true
+self_test=false
 names=()
 while [ $# -gt 0 ]; do
     case "$1" in
@@ -83,6 +93,13 @@ while [ $# -gt 0 ]; do
             ;;
         --planted) planted=true; shift ;;
         --no-build) build=false; shift ;;
+        --self-test)
+            [ $# -eq 1 ] && [ "$mode" = single ] && [ -z "$template_option$address_map" ] &&
+                [ "$planted" = false ] && [ "$build" = true ] && [ ${#names[@]} -eq 0 ] ||
+                fail "--self-test takes no other argument."
+            self_test=true
+            shift
+            ;;
         -*) fail "unknown option $1." ;;
         *) names+=("$1"); shift ;;
     esac
@@ -241,6 +258,201 @@ with_timeout() {
     done
     wait "$child"
 }
+
+# --- The speed of the lookup cache (S6.6.1) ---------------------------------------------------
+
+# The plan's gate: the cache's warm_us must be at least this many times smaller than the run
+# without it.
+lookup_speed_factor=10
+
+# Prints the number after name (create_us or warm_us) on the timing line that file_lookup.exe
+# prints, from the log file $1, or nothing when the file or the figure is not there. Carriage
+# returns are dropped, so a log with Windows line ends reads the same.
+lookup_figure() {
+    local name=$2
+    [ -f "$1" ] || return 0
+    tr -d '\r' < "$1" |
+        sed -n "s/^file_lookup: timing .* $name=\\([0-9][0-9]*\\)\\( .*\\)\\{0,1\\}\$/\\1/p" | head -n 1
+}
+
+# A figure for a line of text: "N us", or "missing" when it is empty.
+figure_text() {
+    if [ -n "$1" ]; then
+        printf '%s us' "$1"
+    else
+        printf 'missing'
+    fi
+}
+
+# Judges the two runs of file_lookup_bench from their standard output logs, the cached run $1
+# and the uncached run $2, and prints two lines: the verdict on warm_us, which starts with PASS or
+# FAIL, and create_us of both runs. Returns 0 for a pass and 1 for a fail. Only the first line
+# decides. The creates are a printed note on purpose: the figure is the time of 10,000 creates on
+# a shared runner, which varies by more than the cache's cost of one fstatat and one lock for
+# each create, so a limit would fail runs for the runner's noise. The first figures of the job
+# show whether a limit has ground.
+judge_lookup_speed() {
+    local cached_warm uncached_warm cached_create uncached_create
+    cached_warm=$(lookup_figure "$1" warm_us)
+    uncached_warm=$(lookup_figure "$2" warm_us)
+    cached_create=$(lookup_figure "$1" create_us)
+    uncached_create=$(lookup_figure "$2" create_us)
+    # A figure of more than 15 digits would overflow the arithmetic below; no run has one.
+    [ "${#cached_warm}" -le 15 ] || cached_warm=
+    [ "${#uncached_warm}" -le 15 ] || uncached_warm=
+    [ "${#cached_create}" -le 15 ] || cached_create=
+    [ "${#uncached_create}" -le 15 ] || uncached_create=
+    # Decimal, whatever the digits: 010 is 10 here, not 8.
+    [ -z "$cached_warm" ] || cached_warm=$((10#$cached_warm))
+    [ -z "$uncached_warm" ] || uncached_warm=$((10#$uncached_warm))
+    [ -z "$cached_create" ] || cached_create=$((10#$cached_create))
+    [ -z "$uncached_create" ] || uncached_create=$((10#$uncached_create))
+    local verdict=0
+    if [ -z "$cached_warm" ] || [ -z "$uncached_warm" ]; then
+        printf 'FAIL lookup_cache_speed: warm_us of the cached run %s, of the uncached run %s; a figure is missing\n' \
+            "$(figure_text "$cached_warm")" \
+            "$(figure_text "$uncached_warm")"
+        verdict=1
+    elif [ "$uncached_warm" -eq 0 ]; then
+        printf 'FAIL lookup_cache_speed: warm_us of the cached run %s us, of the uncached run 0 us; the uncached run measured nothing\n' \
+            "$cached_warm"
+        verdict=1
+    else
+        local times
+        if [ "$cached_warm" -eq 0 ]; then
+            times="the cached run took under 1 us"
+        else
+            local tenths=$((uncached_warm * 10 / cached_warm))
+            times="$((tenths / 10)).$((tenths % 10)) times"
+        fi
+        if [ "$uncached_warm" -ge $((cached_warm * lookup_speed_factor)) ]; then
+            printf 'PASS lookup_cache_speed: warm_us of the cached run %s us, of the uncached run %s us, %s; at least %s times are needed\n' \
+                "$cached_warm" "$uncached_warm" "$times" "$lookup_speed_factor"
+        else
+            printf 'FAIL lookup_cache_speed: warm_us of the cached run %s us, of the uncached run %s us, %s; at least %s times are needed\n' \
+                "$cached_warm" "$uncached_warm" "$times" "$lookup_speed_factor"
+            verdict=1
+        fi
+    fi
+    local note=
+    if [ -n "$cached_create" ] && [ -n "$uncached_create" ] && [ "$((cached_create * 2))" -gt "$((uncached_create * 3))" ]; then
+        note="; the creates are more than half as slow again with the cache, which no one judges yet"
+    fi
+    printf 'create_us of the cached run %s, of the uncached run %s%s\n' \
+        "$(figure_text "$cached_create")" \
+        "$(figure_text "$uncached_create")" "$note"
+    return "$verdict"
+}
+
+# Runs judge_lookup_speed on planted logs and fails unless each gives the verdict that it must:
+# the exact factor passes, one us short fails and names both figures, a missing figure, a
+# missing log, another program's timing line and an uncached run that measured nothing fail, a
+# cached run under a microsecond passes, Windows line ends read the same, and the creates are
+# printed with both figures and judged by no one.
+lookup_speed_self_test() {
+    local folder out rc status=0
+    folder=$(mktemp -d "${TMPDIR:-/tmp}/paneport-lookup-speed.XXXXXX") || fail "no folder for the self-test."
+    # Writes the log $1 with a timing line of the given create_us ($2) and warm_us ($3).
+    planted_log() {
+        printf 'file_lookup: made 10000 files in one folder\nfile_lookup: timing files=10000 lookups=10000 create_us=%s cold_us=7 warm_us=%s exact_us=9\nfile_lookup: result: pass\n' \
+            "$2" "$3" > "$1"
+    }
+    # Expects the verdict $1 (pass or fail) on the first line of the text $2, and each further
+    # argument somewhere in it.
+    expect_verdict() {
+        local want=$1 got=0 text=$2
+        shift 2
+        printf '%s\n' "$text" | head -n 1 | grep -q "^$(printf '%s' "$want" | tr 'a-z' 'A-Z') lookup_cache_speed: " || got=1
+        if [ "$got" -ne 0 ]; then
+            printf 'self-test: expected %s, got: %s\n' "$want" "$(printf '%s' "$text" | head -n 1)" >&2
+            status=1
+        fi
+        local part
+        for part in "$@"; do
+            case "$text" in
+                *"$part"*) ;;
+                *) printf 'self-test: the output lacks "%s": %s\n' "$part" "$text" >&2; status=1 ;;
+            esac
+        done
+    }
+    local cached="$folder/cached.txt" uncached="$folder/uncached.txt"
+
+    planted_log "$cached" 500 100
+    planted_log "$uncached" 600 1000
+    out=$(judge_lookup_speed "$cached" "$uncached") && rc=0 || rc=$?
+    expect_verdict pass "$out" "cached run 100 us" "uncached run 1000 us" "10.0 times" "create_us of the cached run 500 us, of the uncached run 600 us"
+    [ "$rc" -eq 0 ] || { echo "self-test: the exact factor returned $rc." >&2; status=1; }
+    if [ "$(printf '%s\n' "$out" | grep -c '^create_us')" -ne 1 ]; then
+        echo "self-test: the creates are not on one line." >&2
+        status=1
+    fi
+
+    planted_log "$uncached" 600 999
+    out=$(judge_lookup_speed "$cached" "$uncached") && rc=0 || rc=$?
+    expect_verdict fail "$out" "cached run 100 us" "uncached run 999 us" "9.9 times"
+    [ "$rc" -eq 1 ] || { echo "self-test: one us short returned $rc." >&2; status=1; }
+
+    # No timing line in the cached log, and no log at all for the uncached one.
+    printf 'file_lookup: result: pass\n' > "$cached"
+    out=$(judge_lookup_speed "$cached" "$uncached") && rc=0 || rc=$?
+    expect_verdict fail "$out" "cached run missing" "uncached run 999 us"
+    [ "$rc" -eq 1 ] || { echo "self-test: a missing figure returned $rc." >&2; status=1; }
+    planted_log "$cached" 500 100
+    out=$(judge_lookup_speed "$cached" "$folder/none.txt") && rc=0 || rc=$?
+    expect_verdict fail "$out" "cached run 100 us" "uncached run missing"
+    [ "$rc" -eq 1 ] || { echo "self-test: a missing log returned $rc." >&2; status=1; }
+
+    # Another program's line of the same shape is no timing line of file_lookup.
+    printf 'other: timing create_us=1 warm_us=1\n' > "$cached"
+    out=$(judge_lookup_speed "$cached" "$uncached") && rc=0 || rc=$?
+    expect_verdict fail "$out" "cached run missing"
+
+    # An unreadable figure is a missing one.
+    printf 'file_lookup: timing files=1 lookups=1 create_us=1 cold_us=1 warm_us=x exact_us=1\n' > "$cached"
+    out=$(judge_lookup_speed "$cached" "$uncached") && rc=0 || rc=$?
+    expect_verdict fail "$out" "cached run missing"
+
+    # A cached run under a microsecond passes against a run that measured something, and two runs
+    # that measured nothing do not pass.
+    planted_log "$cached" 500 0
+    planted_log "$uncached" 600 5
+    out=$(judge_lookup_speed "$cached" "$uncached") && rc=0 || rc=$?
+    expect_verdict pass "$out" "cached run 0 us" "under 1 us"
+    planted_log "$uncached" 600 0
+    out=$(judge_lookup_speed "$cached" "$uncached") && rc=0 || rc=$?
+    expect_verdict fail "$out" "measured nothing"
+
+    # Windows line ends, as a log may have them.
+    planted_log "$cached" 500 100
+    planted_log "$uncached" 600 2500
+    sed 's/$/\r/' "$cached" > "$cached.crlf"
+    sed 's/$/\r/' "$uncached" > "$uncached.crlf"
+    out=$(judge_lookup_speed "$cached.crlf" "$uncached.crlf") && rc=0 || rc=$?
+    expect_verdict pass "$out" "cached run 100 us" "uncached run 2500 us" "25.0 times"
+
+    # The creates are judged by no one: a cached run twice as slow at creating still passes, and
+    # the line says so.
+    planted_log "$cached" 1400 100
+    planted_log "$uncached" 600 2500
+    out=$(judge_lookup_speed "$cached" "$uncached") && rc=0 || rc=$?
+    expect_verdict pass "$out" "create_us of the cached run 1400 us, of the uncached run 600 us" "no one judges yet"
+    [ "$rc" -eq 0 ] || { echo "self-test: slower creates returned $rc." >&2; status=1; }
+    # Missing creates are a note as well.
+    printf 'file_lookup: timing files=1 lookups=1 cold_us=1 warm_us=100 exact_us=1\n' > "$cached"
+    out=$(judge_lookup_speed "$cached" "$uncached") && rc=0 || rc=$?
+    expect_verdict pass "$out" "create_us of the cached run missing, of the uncached run 600 us"
+
+    rm -rf "$folder"
+    if [ "$status" -ne 0 ]; then
+        fail "the self-test of the judgment of the lookup cache's speed failed."
+    fi
+    say "the judgment of the lookup cache's speed passed its self-test on planted figures"
+}
+
+if [ "$self_test" = true ]; then
+    lookup_speed_self_test
+    exit 0
+fi
 
 # --- Build what is missing ------------------------------------------------------------------
 
@@ -493,6 +705,9 @@ share_rows="$logs/share-rows.md"
 : > "$share_rows"
 address_rows="$logs/address-rows.md"
 : > "$address_rows"
+# The lines of the two runs of the lookup cache's benchmark, for the judgment after the cases.
+bench_line=
+bench_uncached_line=
 for name in "${names[@]}"; do
     case_file="$case_folder/$name.json"
     [ -f "$case_file" ] || fail "there is no case $name in $case_folder."
@@ -609,8 +824,36 @@ for name in "${names[@]}"; do
             ;;
     esac
     printf '| %s | %s |\n' "$name" "$(printf '%s' "$line" | sed 's/|/\\|/g')" >> "$summary"
+    case "$name" in
+        file_lookup_bench) bench_line=$line ;;
+        file_lookup_bench_uncached) bench_uncached_line=$line ;;
+    esac
 done
+
+# S6.6.1: when the run holds both benchmark cases, the cached run's warm_us must be at least 10
+# times smaller than the uncached run's. It is judged here, after the cases, because it compares two
+# runs of one runner, so that the runner's speed cancels out, and no case sees both. A run that
+# names only one of them, such as a run of one case, has nothing to compare. A pair in which a case
+# did not pass is not judged: that case has failed the run already, and its log may have no timing.
+lookup_rows=
+if [ "$planted" = false ] && [ -n "$bench_line" ] && [ -n "$bench_uncached_line" ]; then
+    if [ "${bench_line#PASS }" != "$bench_line" ] && [ "${bench_uncached_line#PASS }" != "$bench_uncached_line" ]; then
+        lookup_speed_self_test
+        lookup_text=$(judge_lookup_speed "$logs/file_lookup_bench/stdout.txt" \
+            "$logs/file_lookup_bench_uncached/stdout.txt") || failed=$((failed + 1))
+        printf '%s\n' "$lookup_text"
+        lookup_rows=$(printf '%s\n' "$lookup_text" | sed 's/^/- /')
+    elif [ "${bench_line#SKIP }" = "$bench_line" ] || [ "${bench_uncached_line#SKIP }" = "$bench_uncached_line" ]; then
+        printf 'lookup_cache_speed: not judged, a benchmark case did not pass\n'
+    fi
+fi
 printf '\n%s passed, %s failed.\n' "$passed" "$failed" >> "$summary"
+if [ -n "$lookup_rows" ]; then
+    {
+        printf '\n### The lookup cache\n\n'
+        printf '%s\n' "$lookup_rows"
+    } >> "$summary"
+fi
 if [ -s "$pool_rows" ]; then
     {
         printf '\n### The JIT code pool\n\n'

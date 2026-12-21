@@ -5,6 +5,7 @@
 | Template | Claude (Anthropic), for the Paneport project | 2026-12-13T03:30Z |
 | Results | Claude (Anthropic), from the reports of the sitting | 2026-12-20T16:25Z |
 | Update | Claude (Anthropic), from the side chat's reading of the three exports of the final package (time of the edit) | 2026-12-20T16:36Z |
+| Acceptance | Claude (Anthropic), from recelilious's answer (time of the edit) | undefined |
 
 Back to the [evidence index](README.md).
 
@@ -12,7 +13,7 @@ This is the record of the phase 1 gate, One triangle, for the [L5 brief](../desi
 
 **What the record keeps apart.** "The device showed" is what Paneport's pages and exports held and what recelilious said. A **lead** is a reading of those facts by the side chat or by a later diagnosis that no measurement on the device confirmed.
 
-**Acceptance.** The verdict below is the gate's by its criteria. It is provisional in one sense: L5's gate counts only once recelilious has accepted L4 and this record with its deviations. If recelilious does not accept, the gate row in the evidence README and the iOS 27.4 entry in `compat/ios-builds.json` revert.
+**Acceptance.** The verdict below is the gate's by its criteria. Until 2026-12-21 it was provisional in one sense: L5's gate would count only once recelilious had accepted L4 and this record with its deviations, and if recelilious had not accepted, the gate row in the evidence README and the iOS 27.4 entry in `compat/ios-builds.json` would have reverted. On 2026-12-21, at about 13:01 UTC, recelilious accepted L4 and this record with its six deviations, as they stand. The gate counts, its verdict is Pass, and the iOS 27.4 entry stays. The answer does not accept L5 as a stage.
 
 C-0012 section 3, which is authoritative, says that the gate passes when:
 
@@ -324,6 +325,6 @@ Attempt 3 (`a4778c95`, 2026-12-20 05:10:15 UTC), from "Previous run":
 
 | Field | Value |
 |---|---|
-| Verdict | Pass, by the gate's criteria, provisionally: G1 to G6 on `Paneport-test-0af1b805e520`, with the six deviations above. The gate counts once recelilious has accepted L4 and this record with its deviations; only recelilious can waive a criterion |
+| Verdict | Pass, by the gate's criteria: G1 to G6 on `Paneport-test-0af1b805e520`, with the six deviations above. The verdict was provisional until 2026-12-21, when recelilious accepted L4 and this record with its deviations, as they stand, at about 13:01 UTC; the gate counts from then. Only recelilious can waive a criterion |
 | Tester | `recelilious` |
 | Date (UTC) | 2026-12-20 |

@@ -120,6 +120,10 @@ The record and its attachments never contain personal data or secrets: no UDID, 
   - **Done.** S5.0.3: `compat/ios-builds.json` lists iOS 27.4 (24D5036h) on `iPhone18,1` with the record, as an entry of its own, because L3's entry is for build 24C5049f. The gate's row in the [evidence index](../../evidence/README.md) reads Pass.
   - **Answered for later stages.** No sign that iOS refuses DXMT's work around a trip to the background. Frames go on while the layer is detached and the app is still active (a lead from the heartbeats). Not verified: an undistorted picture after a turn, and what Wine's monitor reads after a turn.
   - **Left.** recelilious's acceptance of L4 and then of L5, which keeps L5 In progress until then; S5.0.3 is Done once this branch is merged.
+- **2026-12-21 (UTC), the gate's record accepted, by the coordinating session.** Pull request: [#201](https://github.com/recelilious/Paneport/pull/201).
+  - **The decision.** At about 13:01 UTC recelilious accepted L4 and the phase 1 gate in one answer ([L4 brief](L4-first-windows-program.md), entry of 2026-12-21). The [record](../../evidence/2026-12-20-l5-one-triangle.md) with its six deviations is accepted as it stands, so the gate One triangle counts: its verdict is Pass and no longer provisional, and the iOS 27.4 (24D5036h) entry of `compat/ios-builds.json` stays. Nothing is waived, and no criterion, number or deviation of the record changed.
+  - **Not covered.** The answer does not accept L5 as a stage. L5 stays In progress.
+  - **Left.** L5's own acceptance, which the coordinating session asks recelilious for later. Also open: pull request [#191](https://github.com/recelilious/Paneport/pull/191), the display activation on detach, and a device sitting after it merges.
 
 ## M5.1 iOS display driver
 

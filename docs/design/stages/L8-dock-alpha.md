@@ -19,13 +19,13 @@ Back to the [development plan](../development-plan.md).
 | S8.1.5 | Cross-process handles and waits | Small | Planned | | |
 | S8.1.6 | Helper policy | Small | Planned | | |
 | S8.1.7 | Multi-process test programs | Small | Planned | | |
-| M8.2 | Dock host | Medium | Planned | | |
+| M8.2 | Dock host | Medium | In progress | `feat/s8-2-6-dock-steam-handoff` | 2026-12-21 |
 | S8.2.1 | Design document and interface records | Small | Planned | | |
 | S8.2.2 | Package downloader and pin verifier | Small | Planned | | |
 | S8.2.3 | Dock host core | Small | Planned | | |
 | S8.2.4 | Token channel | Small | Planned | | |
 | S8.2.5 | Cache cleanup | Small | Planned | | |
-| S8.2.6 | Steam service coordination | Small | Planned | | |
+| S8.2.6 | Steam service coordination | Small | Done | `feat/s8-2-6-dock-steam-handoff` | 2026-12-21 |
 | S8.2.7 | CEG preparation | Small | Planned | | |
 | M8.3 | Compatibility checks and reports | Medium | Done | [#44](https://github.com/recelilious/Paneport/pull/44) | 2026-11-27 |
 | S8.3.1 | Validator | Small | Done | [#44](https://github.com/recelilious/Paneport/pull/44) | 2026-11-27 |
@@ -236,7 +236,11 @@ _No sessions yet._
 
 **Session log.**
 
-_No sessions yet._
+- **2026-12-21 (UTC), branch `feat/s8-2-6-dock-steam-handoff`, based on `main` at `bd13e5ae`: S8.2.6, Steam service coordination.**
+  - **Decision.** recelilious answered "do them in parallel" on 2026-12-21, which allowed S8.2.2, S8.2.5 and S8.2.6 to start before M8.1 is done. The stage needs nothing of the Dock host itself.
+  - **Done.** `IDockSteamHandoff` and its stub `NoDockSteamHandoff` in `Paneport.Core/Steam`, and `DockSteamHandoff` with `SteamService.SignOffKeepingSignInAsync` in `Paneport.Steam`, created by `SteamServices.CreateDockHandoff` and reachable as `AppServices.DockSteam` for the Dock launch wiring of S8.0.1. The hand-off holds the downloads ("A game is using Steam."), signs the session off and keeps the saved sign-in, and the lease's disposal resumes and releases the hold right after the resume has started. While a lease is active, `ResumeAsync` logs on to nothing and answers `NothingSaved`; a return to the foreground does nothing; a second lease is refused. The reasons are in [steam-service.md](../steam-service.md) section 4 and [library-and-downloads.md](../library-and-downloads.md) section 12.
+  - **Verification.** Locally, on Windows: the Steam and Core test projects pass, over fakes, with no network and no clock wait. The new tests cover the order of hold and sign-off, the kept saved sign-in, the resume and the release at disposal, a failed and a cancelled sign-off, a sign-out by the user during the lease, the blocked resume and foreground return, the single lease and a log with no secret.
+  - **Not yet verified on device.** How Valve's client signing in beside Paneport's session behaves, and LoggedInElsewhere. A sign-in that the user starts during a lease is not blocked, which is an open item (steam-service.md section 15).
 
 ## M8.3 Compatibility checks and reports
 

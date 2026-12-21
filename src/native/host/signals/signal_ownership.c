@@ -97,6 +97,15 @@ static pp_status_t fail(int32_t *reported, int32_t comparison, const char *what)
     return pp_error_set(PP_E_SYSTEM, "%s %s", pp_signals_comparison_name(comparison), what);
 }
 
+// Fails the check for a port that could not be read, with the Mach result of the read.
+static pp_status_t fail_unreadable(int32_t *reported, int32_t comparison, int32_t mach_result) {
+    if (reported != NULL) {
+        *reported = comparison;
+    }
+    return pp_error_set(PP_E_SYSTEM, "%s could not be read (Mach error %d).",
+                        pp_signals_comparison_name(comparison), (int)mach_result);
+}
+
 // Whether SIGPIPE's current action is acceptable. Wine's server_init_process calls
 // sigaction(SIGPIPE, SIG_IGN, no flags) in the first guest process, after pp_init, and CoreCLR
 // ignores SIGPIPE too, so an ignored SIGPIPE passes whatever its flags. On CoreCLR it must be
@@ -155,18 +164,19 @@ pp_status_t pp_signals_check_ownership(int32_t *comparison) {
     if (status != PP_OK) {
         return status;
     }
-    switch (pp_signal_ports_compare()) {
+    int32_t mach_result = 0;
+    switch (pp_signal_ports_compare(&mach_result)) {
     case PP_PORTS_SAME:
         return PP_OK;
     case PP_PORTS_THREAD_CHANGED:
         return fail(comparison, PP_TEST_OWNERSHIP_THREAD_PORT,
                     "is no longer the one that pp_init found.");
     case PP_PORTS_THREAD_UNREADABLE:
-        return fail(comparison, PP_TEST_OWNERSHIP_THREAD_PORT, "could not be read.");
+        return fail_unreadable(comparison, PP_TEST_OWNERSHIP_THREAD_PORT, mach_result);
     case PP_PORTS_TASK_CHANGED:
         return fail(comparison, PP_TEST_OWNERSHIP_TASK_PORTS, "are no longer what pp_init found.");
     default:
-        return fail(comparison, PP_TEST_OWNERSHIP_TASK_PORTS, "could not be read.");
+        return fail_unreadable(comparison, PP_TEST_OWNERSHIP_TASK_PORTS, mach_result);
     }
 }
 

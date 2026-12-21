@@ -6,8 +6,10 @@
 #include "signal_ports.h"
 
 #include <mach/mach.h>
+#include <mach/mig_errors.h>
 #include <stdbool.h>
 #include <stddef.h>
+#include <stdint.h>
 
 #include "error.h"
 
@@ -108,11 +110,17 @@ static bool same_set(const port_set_t *first, const port_set_t *second) {
 }
 
 // Whether a failed read says that the thread has ended, which leaves nothing to compare.
+// pthread_join can return before the kernel has ended the thread, so a read after the join can
+// meet each step of the thread's end (docs/design/signals.md section 8): a thread that is no
+// longer active or is terminated, a port that no longer leads to the thread, the port's death
+// while the request was on its way, which MIG's stub reports as MIG_SERVER_DIED, and a dead name
+// once the kernel has destroyed the port.
 static bool thread_has_ended(kern_return_t result) {
     switch (result) {
     case KERN_INVALID_ARGUMENT:
     case KERN_TERMINATED:
     case KERN_FAILURE:
+    case MIG_SERVER_DIED:
     case MACH_SEND_INVALID_DEST:
         return true;
     default:
@@ -150,7 +158,8 @@ void pp_signal_ports_forget(void) {
     s_recorded.recorded = false;
 }
 
-int pp_signal_ports_compare(void) {
+int pp_signal_ports_compare(int32_t *mach_result) {
+    *mach_result = KERN_SUCCESS;
     if (!s_recorded.recorded) {
         return PP_PORTS_SAME;
     }
@@ -163,10 +172,12 @@ int pp_signal_ports_compare(void) {
             return PP_PORTS_THREAD_CHANGED;
         }
     } else if (!thread_has_ended(result)) {
+        *mach_result = (int32_t)result;
         return PP_PORTS_THREAD_UNREADABLE;
     }
     result = read_task_ports(&current);
     if (result != KERN_SUCCESS) {
+        *mach_result = (int32_t)result;
         return PP_PORTS_TASK_UNREADABLE;
     }
     const bool same = same_set(&current, &s_recorded.task_ports);

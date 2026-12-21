@@ -16,8 +16,10 @@
 #include <signal.h>
 #include <stdbool.h>
 #include <stdint.h>
+#include <stdio.h>
 #include <string.h>
 #include <sys/wait.h>
+#include <time.h>
 #include <unistd.h>
 
 #include "event_thread.h"
@@ -62,9 +64,17 @@ static void check_fails_at(int32_t expected, const char *name) {
     PP_CHECK(strstr(pp_last_error(), name) != NULL);
 }
 
+// Checks that the ownership check passes; when it does not, prints the comparison that failed
+// and the check's message, which names the comparison and, for a port that could not be read,
+// the Mach result.
 static void check_passes(void) {
     int32_t comparison = -1;
-    PP_CHECK_EQUAL(pp_test_signals_check_ownership(&comparison), PP_OK);
+    const pp_status_t status = pp_test_signals_check_ownership(&comparison);
+    if (status != PP_OK) {
+        (void)fprintf(stderr, "The ownership check returned %d at comparison %d: %s\n", (int)status,
+                      (int)comparison, pp_last_error());
+    }
+    PP_CHECK_EQUAL(status, PP_OK);
     PP_CHECK_EQUAL(comparison, 0);
     PP_CHECK_EQUAL(pp_test_signals_check_ownership(NULL), PP_OK);
 }
@@ -391,16 +401,60 @@ static void thread_port_found_by_init_is_kept(void) {
 }
 
 // A thread that ends leaves nothing to compare, so the check still passes when the thread that
-// called pp_init is gone.
+// called pp_init is gone. The thread hands over a send right to its own port, which keeps the
+// name valid until the kernel destroys the port and leaves a dead name.
 static void *init_and_end(void *argument) {
-    (void)argument;
     pp_start_host(NULL);
+    *(mach_port_t *)argument = mach_thread_self();
     return NULL;
 }
 
+// The longest wait for the port of an ended thread to die, which leaves room for slow sanitizer
+// runs.
+#define PP_PORT_DEATH_LIMIT_MILLISECONDS 60000
+
+static int64_t elapsed_milliseconds(const struct timespec *start) {
+    struct timespec now;
+    PP_CHECK_EQUAL(clock_gettime(CLOCK_MONOTONIC, &now), 0);
+    return (((int64_t)now.tv_sec - (int64_t)start->tv_sec) * 1000) +
+           (((int64_t)now.tv_nsec - (int64_t)start->tv_nsec) / 1000000);
+}
+
+static mach_port_type_t port_type(mach_port_t port) {
+    mach_port_type_t type = 0U;
+    PP_CHECK_EQUAL(mach_port_type(mach_task_self(), port, &type), KERN_SUCCESS);
+    return type;
+}
+
+// pthread_join can return before the kernel has ended the thread, and the kernel destroys the
+// thread's port only when it frees the thread (docs/design/signals.md section 8), so a check
+// right after the join can meet any step of the thread's end, the port's death in the middle of
+// a read among them. The check therefore runs again and again from the join until the port is a
+// dead name, and once more on the dead name, and must pass at every step.
 static void ended_init_thread_leaves_nothing_to_compare(void) {
-    pp_run_on_thread(init_and_end, NULL);
+    mach_port_t port = MACH_PORT_NULL;
+    pp_run_on_thread(init_and_end, &port);
+    PP_CHECK(MACH_PORT_VALID(port));
+    struct timespec start;
+    PP_CHECK_EQUAL(clock_gettime(CLOCK_MONOTONIC, &start), 0);
+    uint32_t checks = 0U;
+    mach_port_type_t type = port_type(port);
+    while ((type & MACH_PORT_TYPE_DEAD_NAME) == 0U) {
+        const int64_t elapsed = elapsed_milliseconds(&start);
+        if (elapsed >= PP_PORT_DEATH_LIMIT_MILLISECONDS) {
+            (void)fprintf(stderr,
+                          "The port of the ended thread was not dead after %lld ms and %u checks "
+                          "(port type 0x%x).\n",
+                          (long long)elapsed, (unsigned)checks, (unsigned)type);
+            pp_check_failed(__FILE__, __LINE__, "the port of the ended thread dies in time");
+        }
+        check_passes();
+        checks++;
+        type = port_type(port);
+    }
     check_passes();
+    (void)printf("%u checks passed between the join and the port's death.\n", (unsigned)checks);
+    PP_CHECK_EQUAL(mach_port_deallocate(mach_task_self(), port), KERN_SUCCESS);
 }
 
 static void count_event(const pp_event_t *event, void *user_data) {

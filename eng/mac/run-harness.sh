@@ -47,7 +47,9 @@
 # script also judges the lookup cache's speed (S6.6.1): the warm_us of the cached run must be at
 # least 10 times smaller than the uncached run's, else the run fails with one line that has both
 # figures; a missing figure fails it too. The create_us of the two runs is printed on a line of its
-# own and judged by no one. Before it judges, the script runs the judgment on planted figures.
+# own and judged by no one. A run of every case (no names on the command line) that lacks either
+# case fails with one line; a pair in which a case failed or was skipped prints one "not judged"
+# line. Before it judges, the script runs the judgment and its glue on planted figures and lines.
 #
 # Build output lives under $PANEPORT_BUILD_DIR, by default build/ in the repository, and the
 # logs under $PANEPORT_BUILD_DIR/runtime/logs. The fork tools come from eng/mac/bootstrap.sh
@@ -271,8 +273,9 @@ lookup_speed_factor=10
 lookup_figure() {
     local name=$2
     [ -f "$1" ] || return 0
+    # The last sed reads to the end, so that no earlier one is stopped by a closed pipe (pipefail).
     tr -d '\r' < "$1" |
-        sed -n "s/^file_lookup: timing .* $name=\\([0-9][0-9]*\\)\\( .*\\)\\{0,1\\}\$/\\1/p" | head -n 1
+        sed -n "s/^file_lookup: timing .* $name=\\([0-9][0-9]*\\)\\( .*\\)\\{0,1\\}\$/\\1/p" | sed -n 1p
 }
 
 # A figure for a line of text: "N us", or "missing" when it is empty.
@@ -344,6 +347,52 @@ judge_lookup_speed() {
     return "$verdict"
 }
 
+# The kind of a result line of the harness, from its first word: pass, skip, none for an empty line,
+# and fail for anything else, as the loop of the cases counts a line that is not PASS or SKIP.
+result_kind() {
+    case "$1" in
+        "PASS "*) echo pass ;;
+        "FAIL "*) echo fail ;;
+        "SKIP "*) echo skip ;;
+        "") echo none ;;
+        *) echo fail ;;
+    esac
+}
+
+# The glue that decides whether the speed is judged, so that a hole in it cannot pass in silence.
+# $1 is full for a run of every case, with no names on the command line, and part otherwise; $2
+# and $3 are the result lines of file_lookup_bench and file_lookup_bench_uncached ("" when the
+# case did not run), $4 and $5 their standard output logs. It prints each line that it has and
+# returns 1 only for a verdict that fails: the speed judged and short, or a full run that lacks a
+# case. A case that failed (any result line but PASS and SKIP) has failed the run
+# already, the loop counted it once, so the pair is then not judged and the function returns 0.
+judge_lookup_cases() {
+    local scope=$1 cached_kind uncached_kind
+    cached_kind=$(result_kind "$2")
+    uncached_kind=$(result_kind "$3")
+    if [ "$scope" = full ] && { [ "$cached_kind" = none ] || [ "$uncached_kind" = none ]; }; then
+        printf 'FAIL lookup_cache_speed: a run of every case lacks %s\n' \
+            "$([ "$cached_kind" = none ] && echo file_lookup_bench)$([ "$cached_kind" = none ] && [ "$uncached_kind" = none ] && echo ' and ')$([ "$uncached_kind" = none ] && echo file_lookup_bench_uncached)"
+        return 1
+    fi
+    if [ "$cached_kind" = none ] && [ "$uncached_kind" = none ]; then
+        return 0
+    fi
+    if [ "$cached_kind" = none ] || [ "$uncached_kind" = none ]; then
+        printf 'lookup_cache_speed: not judged, only one of the two benchmark cases was run\n'
+        return 0
+    fi
+    if [ "$cached_kind" = fail ] || [ "$uncached_kind" = fail ]; then
+        printf 'lookup_cache_speed: not judged, a benchmark case did not pass\n'
+        return 0
+    fi
+    if [ "$cached_kind" = skip ] || [ "$uncached_kind" = skip ]; then
+        printf 'lookup_cache_speed: not judged, a benchmark case was skipped\n'
+        return 0
+    fi
+    judge_lookup_speed "$4" "$5"
+}
+
 # Runs judge_lookup_speed on planted logs and fails unless each gives the verdict that it must:
 # the exact factor passes, one us short fails and names both figures, a missing figure, a
 # missing log, another program's timing line and an uncached run that measured nothing fail, a
@@ -356,6 +405,18 @@ lookup_speed_self_test() {
     planted_log() {
         printf 'file_lookup: made 10000 files in one folder\nfile_lookup: timing files=10000 lookups=10000 create_us=%s cold_us=7 warm_us=%s exact_us=9\nfile_lookup: result: pass\n' \
             "$2" "$3" > "$1"
+    }
+    # Writes the log $2 as the log $1 with a carriage return before each line end, and fails the
+    # self-test when the result has none, so that the test of Windows line ends cannot be empty.
+    add_carriage_returns() {
+        local text
+        while IFS= read -r text || [ -n "$text" ]; do
+            printf '%s\r\n' "$text"
+        done < "$1" > "$2"
+        if [ "$(tr -cd '\r' < "$2" | wc -c | tr -d ' ')" -eq 0 ]; then
+            echo "self-test: the planted log with Windows line ends has no carriage return." >&2
+            status=1
+        fi
     }
     # Expects the verdict $1 (pass or fail) on the first line of the text $2, and each further
     # argument somewhere in it.
@@ -425,8 +486,9 @@ lookup_speed_self_test() {
     # Windows line ends, as a log may have them.
     planted_log "$cached" 500 100
     planted_log "$uncached" 600 2500
-    sed 's/$/\r/' "$cached" > "$cached.crlf"
-    sed 's/$/\r/' "$uncached" > "$uncached.crlf"
+    # printf, not sed: BSD sed reads \r in a replacement as the letter r
+    add_carriage_returns "$cached" "$cached.crlf"
+    add_carriage_returns "$uncached" "$uncached.crlf"
     out=$(judge_lookup_speed "$cached.crlf" "$uncached.crlf") && rc=0 || rc=$?
     expect_verdict pass "$out" "cached run 100 us" "uncached run 2500 us" "25.0 times"
 
@@ -441,6 +503,54 @@ lookup_speed_self_test() {
     printf 'file_lookup: timing files=1 lookups=1 cold_us=1 warm_us=100 exact_us=1\n' > "$cached"
     out=$(judge_lookup_speed "$cached" "$uncached") && rc=0 || rc=$?
     expect_verdict pass "$out" "create_us of the cached run missing, of the uncached run 600 us"
+
+    # The glue that decides whether to judge, on planted result lines. A case that failed has
+    # failed the run already, so the pair is then not judged and counts nothing a second time.
+    planted_log "$cached" 500 100
+    planted_log "$uncached" 600 1000
+    out=$(judge_lookup_cases part "PASS a" "PASS b" "$cached" "$uncached") && rc=0 || rc=$?
+    expect_verdict pass "$out" "10.0 times"
+    [ "$rc" -eq 0 ] || { echo "self-test: two passes judged to $rc." >&2; status=1; }
+    planted_log "$uncached" 600 999
+    out=$(judge_lookup_cases full "PASS a" "PASS b" "$cached" "$uncached") && rc=0 || rc=$?
+    expect_verdict fail "$out" "9.9 times"
+    [ "$rc" -eq 1 ] || { echo "self-test: two passes that are too close returned $rc." >&2; status=1; }
+    local pair
+    for pair in "PASS a|FAIL b" "FAIL a|PASS b" "FAIL a|FAIL b" "PASSED a|PASS b" "PASS a|ok"; do
+        out=$(judge_lookup_cases part "${pair%%|*}" "${pair##*|}" "$cached" "$uncached") && rc=0 || rc=$?
+        case "$out" in
+            "lookup_cache_speed: not judged, a benchmark case did not pass") ;;
+            *) echo "self-test: the pair '$pair' gave: $out" >&2; status=1 ;;
+        esac
+        [ "$rc" -eq 0 ] || { echo "self-test: the pair '$pair' counted a failure again ($rc)." >&2; status=1; }
+    done
+    for pair in "SKIP a|SKIP b" "SKIP a|PASS b" "PASS a|SKIP b"; do
+        out=$(judge_lookup_cases full "${pair%%|*}" "${pair##*|}" "$cached" "$uncached") && rc=0 || rc=$?
+        case "$out" in
+            "lookup_cache_speed: not judged, a benchmark case was skipped") ;;
+            *) echo "self-test: the pair '$pair' gave: $out" >&2; status=1 ;;
+        esac
+        [ "$rc" -eq 0 ] || { echo "self-test: the pair '$pair' returned $rc." >&2; status=1; }
+    done
+    out=$(judge_lookup_cases part "PASS a" "" "$cached" "$uncached") && rc=0 || rc=$?
+    case "$out" in
+        "lookup_cache_speed: not judged, only one of the two benchmark cases was run") ;;
+        *) echo "self-test: one case of two gave: $out" >&2; status=1 ;;
+    esac
+    [ "$rc" -eq 0 ] || { echo "self-test: one case of two returned $rc." >&2; status=1; }
+    out=$(judge_lookup_cases part "" "" "$cached" "$uncached") && rc=0 || rc=$?
+    if [ -n "$out" ] || [ "$rc" -ne 0 ]; then
+        echo "self-test: a run of other cases printed or failed: $out ($rc)." >&2
+        status=1
+    fi
+    out=$(judge_lookup_cases full "" "" "$cached" "$uncached") && rc=0 || rc=$?
+    expect_verdict fail "$out" "lacks file_lookup_bench and file_lookup_bench_uncached"
+    [ "$rc" -eq 1 ] || { echo "self-test: a full run without both cases returned $rc." >&2; status=1; }
+    out=$(judge_lookup_cases full "PASS a" "" "$cached" "$uncached") && rc=0 || rc=$?
+    expect_verdict fail "$out" "lacks file_lookup_bench_uncached"
+    case "$out" in
+        *"lacks file_lookup_bench and"*) echo "self-test: it named the case that ran: $out" >&2; status=1 ;;
+    esac
 
     rm -rf "$folder"
     if [ "$status" -ne 0 ]; then
@@ -599,7 +709,9 @@ else
     case_folder="$repo/tests/runtime/cases"
     expected="$repo/tests/runtime/expected"
 fi
+lookup_scope=part
 if [ ${#names[@]} -eq 0 ]; then
+    [ "$planted" = true ] || lookup_scope=full
     for file in "$case_folder"/*.json; do
         names+=("$(basename "$file" .json)")
     done
@@ -830,21 +942,21 @@ for name in "${names[@]}"; do
     esac
 done
 
-# S6.6.1: when the run holds both benchmark cases, the cached run's warm_us must be at least 10
-# times smaller than the uncached run's. It is judged here, after the cases, because it compares two
-# runs of one runner, so that the runner's speed cancels out, and no case sees both. A run that
-# names only one of them, such as a run of one case, has nothing to compare. A pair in which a case
-# did not pass is not judged: that case has failed the run already, and its log may have no timing.
+# S6.6.1: when the run holds both benchmark cases and both passed, the cached run's warm_us must be
+# at least 10 times smaller than the uncached run's. It is judged here, after the cases, because it
+# compares two runs of one runner, so that the runner's speed cancels out, and no case sees both.
+# judge_lookup_cases says when the pair is not judged (a case failed or was skipped, or only one
+# ran) and fails a run of every case that lacks one of the two. The judgment first runs on planted
+# figures. The planted cases have no such pair.
 lookup_rows=
-if [ "$planted" = false ] && [ -n "$bench_line" ] && [ -n "$bench_uncached_line" ]; then
-    if [ "${bench_line#PASS }" != "$bench_line" ] && [ "${bench_uncached_line#PASS }" != "$bench_uncached_line" ]; then
-        lookup_speed_self_test
-        lookup_text=$(judge_lookup_speed "$logs/file_lookup_bench/stdout.txt" \
-            "$logs/file_lookup_bench_uncached/stdout.txt") || failed=$((failed + 1))
+if [ "$planted" = false ]; then
+    lookup_speed_self_test
+    lookup_text=$(judge_lookup_cases "$lookup_scope" "$bench_line" "$bench_uncached_line" \
+        "$logs/file_lookup_bench/stdout.txt" "$logs/file_lookup_bench_uncached/stdout.txt") ||
+        failed=$((failed + 1))
+    if [ -n "$lookup_text" ]; then
         printf '%s\n' "$lookup_text"
         lookup_rows=$(printf '%s\n' "$lookup_text" | sed 's/^/- /')
-    elif [ "${bench_line#SKIP }" = "$bench_line" ] || [ "${bench_uncached_line#SKIP }" = "$bench_uncached_line" ]; then
-        printf 'lookup_cache_speed: not judged, a benchmark case did not pass\n'
     fi
 fi
 printf '\n%s passed, %s failed.\n' "$passed" "$failed" >> "$summary"

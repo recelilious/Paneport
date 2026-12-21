@@ -311,6 +311,65 @@ public sealed class GameSessionControllerTests : IDisposable
     }
 
     [Fact]
+    public async Task ATitleThatNeedsALargerPoolThanTheMappedOneIsRefusedBeforeAnythingStarts()
+    {
+        var id = await PlayableAsync();
+        await _workspace.Device.UpdateAsync(id, entry => entry! with { JitPoolMiB = 896 }, Token);
+
+        // JIT was enabled at the default size, before this title was chosen.
+        _host.JitStatus = new JitStatus { State = JitState.Ready, RequestedMiB = JitPool.DefaultMiB, PoolMiB = 512 };
+
+        await _controller.LaunchAsync(id, Token);
+
+        Assert.Equal(GameLaunchPhase.Refused, _controller.Phase);
+        Assert.Contains("smaller code pool than this game needs", _controller.Message, StringComparison.Ordinal);
+        Assert.Contains("enable JIT from this game's page", _controller.Message, StringComparison.Ordinal);
+        Assert.Empty(_prefixes.Installed);
+        Assert.Empty(_session.Calls);
+        Assert.False(_controller.SessionUsed);
+    }
+
+    [Fact]
+    public async Task APoolAskedForAtTheTitlesSizeStartsEvenWhenTheHostGrantedLess()
+    {
+        var id = await PlayableAsync();
+        await _workspace.Device.UpdateAsync(id, entry => entry! with { JitPoolMiB = 640 }, Token);
+
+        // JIT was enabled from this game's page and the host granted less, by its limits at the
+        // time: a restart would ask for the same size again, so a refusal could never be cleared.
+        _host.JitStatus = new JitStatus { State = JitState.Ready, RequestedMiB = 640, PoolMiB = 576 };
+
+        await _controller.LaunchAsync(id, Token);
+
+        Assert.Equal(GameLaunchPhase.Running, _controller.Phase);
+        Assert.Equal(["Show", "Start", "Launch"], _session.Calls);
+    }
+
+    [Theory]
+    [InlineData(512, 512)]
+    [InlineData(300, 512)]
+    [InlineData(null, 512)]
+    [InlineData(null, 768)]
+
+    // The limit allows 768 MiB, so the title's 896 is brought down to the pool that is mapped.
+    [InlineData(896, 768)]
+    public async Task ATitleThatTheMappedPoolServesStartsWithIt(int? jitOverride, int mapped)
+    {
+        var id = await PlayableAsync();
+        if (jitOverride is { } size)
+        {
+            await _workspace.Device.UpdateAsync(id, entry => entry! with { JitPoolMiB = size }, Token);
+        }
+
+        _host.JitStatus = new JitStatus { State = JitState.Ready, PoolMiB = (uint)mapped };
+
+        await _controller.LaunchAsync(id, Token);
+
+        Assert.Equal(GameLaunchPhase.Running, _controller.Phase);
+        Assert.Equal(["Show", "Start", "Launch"], _session.Calls);
+    }
+
+    [Fact]
     public async Task ARefusalByTheMemoryCheckStopsTheLaunch()
     {
         var id = await PlayableAsync();

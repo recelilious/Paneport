@@ -1145,6 +1145,9 @@ static bool wait_for_painted(run_t *run, uint32_t number, pp_layer_color_t *colo
 // fails the run when the process ended or the run's deadline passed without that. A thread of the
 // driver tells the program, so the harness waits for the lines. It calls this only after a step
 // that went well, when the driver must have sent them, so a failed first half reaches no wait.
+// When a line never comes, window.exe's own waits of 60 s each end (two of them when the first
+// deactivation is missing) and the program exits, so the process's end bounds the wait before the
+// case's deadline.
 static bool wait_for_activation(run_t *run, bool active, uint32_t count) {
     child_t *child = run->child;
     pp_event_t exited;

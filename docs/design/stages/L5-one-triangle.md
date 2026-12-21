@@ -105,11 +105,17 @@ The record and its attachments never contain personal data or secrets: no UDID, 
     - The display path in the console: `GameDisplay` serves the game screen and the console, and `d3d11_triangle.exe` has an entry of 12 minutes.
     - Interface 1.15: the scan and `pp_display_driver_loaded`.
     - The [evidence template](../../evidence/2026-12-13-l5-one-triangle.md).
-  - **The background.** The layer is detached while the scene is inactive, and nothing else stops the program ([display-driver.md](../display-driver.md) section 4).
+  - **The background.** The layer is detached while the scene is inactive, and the program is told that it lost the focus and that it has it again, which is all that stops it ([display-driver.md](../display-driver.md) section 4).
   - **Image regions.** The coordinator ruled that the product keeps K = 1, on the numbers of run [49061941804](https://github.com/recelilious/Paneport/actions/runs/49061941804) ([runtime-ios.md](../runtime-ios.md) section 5.7). `d3d11_clear` and `d3d11_triangle` run from the app's layout with stripped modules, and `pool_two_image_regions` keeps the second region covered.
   - **Fix round after the review** of d1b60096. The main finding: a scene that was inactive before the program's first window left the session without a picture for good. The layer now stays attached until the display driver has loaded. The team prefix in front of a re-signed bundle identifier is redacted again, the peak values come from every memory sample, and the status line fits a phone in portrait. Twelve smaller findings stay open and are listed in the pull request.
   - **Not yet verified on device.** All of it: the scans on iOS, the status line, the share sheet, the picture, the return from the background, and whether iOS refuses the work that DXMT submits without a layer.
   - **Left.** The device sitting for L4 and L5, then the record, S5.0.3 and the gate table.
+
+- **2026-12-21 (UTC), the focus on a detach and an attach.** recelilious decided on 2026-12-20 that the driver tells the program, when the layer is detached, that it lost the focus, as Windows does when another application comes to the front, and tells it again when the layer is attached. recelilious approved the change on 2026-12-21. Paneport branch `feat/display-activation-on-detach`, Wine fork branch `paneport/M5.1-activation-on-detach` at `44a642d3` (commits `dc13dcc` for the activation and `44a642d` for the pacing of `next_drawable`).
+  - **Done.** The driver posts `WM_IOSDRV_ACTIVATE` to the foreground window on a detach and to the window it took the focus from on an attach, and the window's own thread makes the win32u calls ([display-driver.md](../display-driver.md) section 4). `window.exe` prints `WM_ACTIVATEAPP`, `WM_ACTIVATE`, `WM_SETFOCUS` and `WM_KILLFOCUS`, and the harness waits for them on the success path of the cases that detach mid-run. On an attach, a window that minimised itself on the loss of focus is restored, and the monitor fit is posted for it. The pin of `external/Paneport-wine` moves to `44a642d3`.
+  - **Not done.** The statistics of `d3d11_triangle` that leave out the hidden frames, which wait for the owner's answer after #188.
+  - **No case of its own.** The restore of a window that minimised itself on the loss of focus, the attach at another size and a foreground window on another thread have no case: window.exe never minimises, and CI shows none of them.
+  - **Not verified on device.** The messages are inferred from the code and have run nowhere. The device steps are in [display-driver.md](../display-driver.md) section 8.
 
 ## M5.1 iOS display driver
 

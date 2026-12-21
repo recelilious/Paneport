@@ -19,8 +19,9 @@ namespace Paneport.IOS;
 // the scene deactivates, which waits for the driver's last command buffer, and attached again when the
 // scene is active. The one exception is the time before the display driver has loaded, when nothing uses
 // the layer and a session that found none would stay without a picture (LayerAttachment). The program
-// goes on meanwhile, at the pace that the driver gives it without a layer, and its frames go nowhere
-// until iOS suspends the app. Whether iOS refuses the work that DXMT still submits in that time is for
+// is told that it lost the focus and has it again (WM_ACTIVATEAPP). One that goes on anyway runs at
+// the pace that the driver gives it without a layer, and its frames go nowhere until iOS suspends
+// the app. Whether iOS refuses the work that DXMT still submits in that time is for
 // the device to show: DXMT logs "Device error at frame" and goes on.
 internal sealed class GameDisplay
 {

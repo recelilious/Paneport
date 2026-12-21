@@ -12,6 +12,11 @@
 // lines say, for the planted case. "repaint" paints the first image again and again until the
 // harness ends the program. Without an argument it shows each color for five seconds, for
 // a run by hand.
+//
+// It also prints the messages that tell it whether it has the focus, as the driver sends them when
+// the layer is detached and attached (docs/design/display-driver.md section 4): "window: app
+// activated" and "window: app deactivated" for WM_ACTIVATEAPP, "window: activate <state>" for
+// WM_ACTIVATE, and "window: focus set" and "window: focus lost". The harness waits for them.
 
 #include <stdbool.h>
 #include <stdlib.h>
@@ -30,6 +35,7 @@
 // The window's state: the color that it paints, as the number of its image. The program has one
 // window and one thread, so this is a local of main that the window procedure reaches.
 struct picture {
+    struct pp_test_run *run;
     unsigned number;
     COLORREF color;
     bool resized;
@@ -56,6 +62,28 @@ static LRESULT CALLBACK window_procedure(HWND window, UINT message, WPARAM wpara
     case WM_SIZE:
         if (picture != NULL) {
             picture->resized = true;
+        }
+        return 0;
+    case WM_ACTIVATEAPP:
+        if (picture != NULL) {
+            pp_test_line(picture->run, "%s",
+                         wparam != 0U ? "window: app activated" : "window: app deactivated");
+        }
+        return 0;
+    case WM_ACTIVATE:
+        if (picture != NULL) {
+            pp_test_line(picture->run, "window: activate %u", (unsigned)LOWORD(wparam));
+        }
+        // The default procedure sets the focus on an activation.
+        return DefWindowProcW(window, message, wparam, lparam);
+    case WM_SETFOCUS:
+        if (picture != NULL) {
+            pp_test_line(picture->run, "window: focus set");
+        }
+        return 0;
+    case WM_KILLFOCUS:
+        if (picture != NULL) {
+            pp_test_line(picture->run, "window: focus lost");
         }
         return 0;
     case WM_ERASEBKGND:
@@ -214,7 +242,7 @@ int main(int argc, char **argv) {
     }
     report_display(&run);
 
-    struct picture picture = {1U, color_of(1U), false, wrong_color};
+    struct picture picture = {&run, 1U, color_of(1U), false, wrong_color};
     const WNDCLASSW class = {
         .lpfnWndProc = window_procedure,
         .hInstance = GetModuleHandleW(NULL),

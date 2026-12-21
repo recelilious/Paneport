@@ -403,7 +403,13 @@ static void report_child(const pp_case_t *test, const single_run_t *run, char *r
         add_list(reasons, "the harness child found: ", result->failures, result->failure_count,
                  tail);
     }
-    if (result->trap_count > 0U) {
+    if (test->trap_expected_count > 0U) {
+        char trap_reason[PP_HARNESS_REASONS_SIZE];
+        if (!pp_run_result_trap_matches(result, test->trap_expected, test->trap_expected_count,
+                                        trap_reason, sizeof trap_reason)) {
+            add_reason(reasons, trap_reason);
+        }
+    } else if (result->trap_count > 0U) {
         char head[64];
         (void)snprintf(head, sizeof head,
                        "the trap refused %u call%s: ", (unsigned)result->trap_count,
@@ -411,6 +417,8 @@ static void report_child(const pp_case_t *test, const single_run_t *run, char *r
         add_list(reasons, head, result->traps, result->trap_lines,
                  result->trap_count > result->trap_lines ? "; and more" : "");
     }
+    // A refused call explains the child's exit with 1, an expected one too: the child exits with 1
+    // whenever the trap refused a call (single_child.c), and the trap's part has judged it above.
     const bool explained = (result->failure_count + result->trap_count) > 0U;
     if (child->exited && child->exit_code != 0 && !explained) {
         (void)snprintf(reason, sizeof reason, "the harness child exited with %d", child->exit_code);
@@ -581,11 +589,14 @@ static int run_multi(const options_t *options, const char *name, const pp_case_t
 // Whether the mode is pool mode: single mode with the JIT code pool.
 static bool is_pool_mode(const options_t *options) { return strcmp(options->mode, "pool") == 0; }
 
-// A session case in multi mode, which has no session API, or a case of pool mode in another
-// mode: its line says so, and so does its log.
+// A case that "modes" does not place in this mode, a session case in multi mode, which has no
+// session API, or a case of pool mode in another mode: its line says so, and so does its log.
 static int skip(const options_t *options, const char *name, const pp_case_t *test) {
     char summary[256];
-    if (pp_case_needs_pool(test) && !is_pool_mode(options)) {
+    if (!pp_case_runs_in_mode(test, options->mode)) {
+        (void)snprintf(summary, sizeof summary, "SKIP %s: the case runs in %s mode only\n", name,
+                       pp_case_modes_text(test->modes));
+    } else if (pp_case_needs_pool(test) && !is_pool_mode(options)) {
         (void)snprintf(
             summary, sizeof summary,
             "SKIP %s: the case has pool_mib, pool_check or memory_tier, so it runs in pool mode "
@@ -914,7 +925,8 @@ static int run_case(const options_t *options, const char *name, bool single) {
         (void)printf("ERROR %s: %s: %s\n", name, options->case_path, error);
         return 2;
     }
-    if ((!single && (test.kind != PP_CASE_PROGRAM || pp_case_needs_session(&test))) ||
+    if (!pp_case_runs_in_mode(&test, options->mode) ||
+        (!single && (test.kind != PP_CASE_PROGRAM || pp_case_needs_session(&test))) ||
         (pp_case_needs_pool(&test) && !is_pool_mode(options))) {
         const int skipped = skip(options, name, &test);
         pp_case_free(&test);

@@ -35,6 +35,15 @@
 // the size that the swap chain is made at and changes nothing. A failed ResizeBuffers ends the
 // program with exit code 3, the only call that has this code: any other failed call exits with 1.
 //
+// The program is told whether it is active. WM_ACTIVATEAPP sets a flag that is true before the
+// first message, so that a run on a system that never sends the message counts every frame, and
+// each change to inactive counts one inactive period. The program does not pause and draws the
+// same on every frame; the flag only decides which frames the third line of frame rates leaves
+// out. A frame is hidden when the program was inactive at its start or at its end, when the flag
+// changed while the messages of the frame were pumped, or when it is the first frame after a
+// return to active; every other frame is timed "while active". A frame of 1 s or more that was
+// counted as active is moved to the hidden frames when the next pump brings a change of the flag.
+//
 // The lines that say what the program did, such as "self-check = passed", are the same on every
 // run of the same arguments. The lines that start with "info: " (the window size, heartbeats,
 // frame rates) vary from machine to machine and run to run; an expected output cannot hold them.
@@ -87,9 +96,9 @@
 #define HEARTBEAT_SECONDS 10.0
 
 // A frame of this many microseconds or more is a stall, such as the time that iOS holds the
-// process in the background: the driver sends no message on a detach, so the program cannot tell
-// a hidden period from a stall, and the period is one long frame. The second 1% low leaves these
-// frames out.
+// process in the background. Where the driver sends no WM_ACTIVATEAPP on a detach, the program
+// cannot tell a hidden period from a stall, and the period is one long frame. The second 1% low
+// leaves these frames out.
 #define LONG_FRAME_MICROSECONDS 1000000U
 
 // The triangle turns by this many radians per frame when a frame count is given, and by this
@@ -193,6 +202,14 @@ struct app {
     unsigned wanted_height;
     unsigned resizes;
     bool resize_failed;
+    // Whether the program is active: true before the first WM_ACTIVATEAPP. The number of changes
+    // of the flag, the number of changes to inactive, and the frames that were hidden with their
+    // summed time in microseconds.
+    bool active;
+    unsigned activity_changes;
+    unsigned inactive_periods;
+    unsigned hidden_frames;
+    double hidden_microseconds;
     LONGLONG frequency;
     ID3D11Device *device;
     ID3D11DeviceContext *context;
@@ -467,6 +484,18 @@ static void release_all(struct app *app) {
 
 // ---- Window ---------------------------------------------------------------------------------
 
+// Notes what WM_ACTIVATEAPP said. A message that repeats the state changes nothing.
+static void note_activity(struct app *app, bool active) {
+    if (app->active == active) {
+        return;
+    }
+    app->active = active;
+    app->activity_changes++;
+    if (!active) {
+        app->inactive_periods++;
+    }
+}
+
 static LRESULT CALLBACK window_procedure(HWND window, UINT message, WPARAM wparam, LPARAM lparam) {
     // NOLINTNEXTLINE(performance-no-int-to-ptr): the window keeps main's pointer as a number.
     struct app *app = (struct app *)GetWindowLongPtrW(window, GWLP_USERDATA);
@@ -492,6 +521,11 @@ static LRESULT CALLBACK window_procedure(HWND window, UINT message, WPARAM wpara
                 app->wanted_width = width;
                 app->wanted_height = height;
             }
+        }
+        return 0;
+    case WM_ACTIVATEAPP:
+        if (app != NULL) {
+            note_activity(app, wparam != 0U);
         }
         return 0;
     case WM_ERASEBKGND:
@@ -911,21 +945,94 @@ static uint32_t frame_microseconds(const struct app *app, LONGLONG ticks) {
     return (uint32_t)microseconds;
 }
 
+// What run_frames knows of the program's activity at the start of the frame that is running:
+// whether it was active, the number of changes of the flag then, and whether the frame before
+// ended with a return to active, and the time of that frame if it was counted as active (else 0).
+struct frame_mark {
+    bool active;
+    unsigned changes;
+    bool returned;
+    uint32_t counted_microseconds;
+};
+
+// A frame is hidden when the program was inactive at its start or at its end, when the flag
+// changed while its messages were pumped, or when it is the first frame after a return to active.
+static bool frame_is_hidden(const struct app *app, const struct frame_mark *mark) {
+    if (!mark->active || !app->active || mark->returned) {
+        return true;
+    }
+    return app->activity_changes != mark->changes;
+}
+
+// Takes the end of one frame as the start of the next.
+static void mark_frame_end(const struct app *app, struct frame_mark *mark, bool hidden,
+                           uint32_t microseconds) {
+    mark->counted_microseconds = 0U;
+    if (!hidden) {
+        mark->counted_microseconds = microseconds;
+    }
+    mark->returned = false;
+    if (app->active && app->activity_changes != mark->changes) {
+        mark->returned = true;
+    }
+    mark->active = app->active;
+    mark->changes = app->activity_changes;
+}
+
+// A frame that spans a stall can end before the messages of the change reach the program: they are
+// pumped by the next frame. When the flag changed in that pump and the frame before was counted as
+// active and took LONG_FRAME_MICROSECONDS or more, it is moved to the hidden frames. A shorter
+// frame is kept, as a change on a frame boundary is the normal case of a return.
+static void hide_stalled_frame(struct app *app, struct frame_times *active,
+                               struct frame_mark *mark) {
+    const uint32_t microseconds = mark->counted_microseconds;
+    if (app->activity_changes == mark->changes || microseconds < LONG_FRAME_MICROSECONDS ||
+        active->count == 0U || active->count >= FRAME_TIMES_MAX ||
+        active->values[active->count - 1U] != microseconds) {
+        return;
+    }
+    active->count--;
+    app->hidden_frames++;
+    app->hidden_microseconds += (double)microseconds;
+    mark->counted_microseconds = 0U;
+}
+
+// Counts one frame: every frame goes into the times of all frames; a hidden frame is only added
+// to the tally of hidden frames, and any other frame also to the times of the frames while
+// active. The tally and the times agree only below FRAME_TIMES_MAX frames; a longer run stops
+// storing. False when memory ran out.
+static bool record_frame(struct app *app, struct frame_times *all, struct frame_times *active,
+                         uint32_t microseconds, bool hidden) {
+    if (!frame_times_add(all, microseconds)) {
+        return false;
+    }
+    if (hidden) {
+        app->hidden_frames++;
+        app->hidden_microseconds += (double)microseconds;
+        return true;
+    }
+    return frame_times_add(active, microseconds);
+}
+
 // Draws the frames until the count or the time is reached, times each, and prints a heartbeat
 // line when the run passes a multiple of 10 seconds. A gap of more than 10 seconds, such as a
 // trip to the background, gives one line when the next frame ends, not one per frame: the
 // threshold moves on past the current time. So the lines that are printed, not the 10-second
 // steps that elapsed, are the heartbeats; each carries its own time and frame count, and the
 // reader of the lines (RunWatch.cs, EvidenceReport.cs) counts lines. False after a failed call, a
-// closed window or a lack of memory.
-static bool run_frames(struct app *app, struct frame_times *times, unsigned *frames_done) {
+// closed window or a lack of memory. A second set of times keeps the frames that were not hidden
+// (see frame_is_hidden).
+static bool run_frames(struct app *app, struct frame_times *times, struct frame_times *active_times,
+                       unsigned *frames_done) {
     const struct options *options = app->options;
     const LONGLONG start = now_ticks();
     LONGLONG previous = start;
     double next_heartbeat = HEARTBEAT_SECONDS;
     unsigned frame = 0U;
+    struct frame_mark mark = {app->active, app->activity_changes, false, 0U};
     for (;;) {
         pump_messages();
+        hide_stalled_frame(app, active_times, &mark);
         if (app->closed) {
             (void)fprintf(stderr, "d3d11_triangle: the window was closed\n");
             app->run->failures++;
@@ -944,11 +1051,14 @@ static bool run_frames(struct app *app, struct frame_times *times, unsigned *fra
             return false;
         }
         const LONGLONG finished = now_ticks();
-        if (!frame_times_add(times, frame_microseconds(app, finished - previous))) {
+        const bool hidden = frame_is_hidden(app, &mark);
+        const uint32_t microseconds = frame_microseconds(app, finished - previous);
+        if (!record_frame(app, times, active_times, microseconds, hidden)) {
             (void)fprintf(stderr, "d3d11_triangle: out of memory for the frame times\n");
             app->run->failures++;
             return false;
         }
+        mark_frame_end(app, &mark, hidden, microseconds);
         previous = finished;
         frame++;
         *frames_done = frame;
@@ -965,8 +1075,29 @@ static bool run_frames(struct app *app, struct frame_times *times, unsigned *fra
     }
 }
 
+// Prints the third line of frame rates, over the frames that were not hidden, and what it leaves
+// out. Its own line, and without "info: median", which EvidenceReport.cs reads in the first. With
+// no frame timed it says so, as the line of the frames below 1 s does. A run that is told nothing
+// of its activity has no hidden frame, and the line has the rates of the first.
+static void report_while_active(const struct app *app, const struct frame_stats *active) {
+    const double hidden_seconds = app->hidden_microseconds / 1000000.0;
+    if (active->samples == 0U) {
+        pp_test_line(app->run,
+                     "info: while active, no frame timed; %u frames and %.1f s hidden in %u "
+                     "inactive periods",
+                     app->hidden_frames, hidden_seconds, app->inactive_periods);
+    } else {
+        pp_test_line(app->run,
+                     "info: while active, median %.1f fps, 1%% low %.1f fps, %u frames timed; "
+                     "%u frames and %.1f s hidden in %u inactive periods",
+                     active->median_fps, active->low_fps, (unsigned)active->samples,
+                     app->hidden_frames, hidden_seconds, app->inactive_periods);
+    }
+}
+
 // Prints what the run did: the lines of the deterministic part, then the varying ones.
-static void report_run(struct app *app, const struct frame_stats *stats, unsigned frames_done) {
+static void report_run(struct app *app, const struct frame_stats *stats,
+                       const struct frame_stats *active, unsigned frames_done) {
     struct pp_test_run *run = app->run;
     if (app->options->self_check) {
         pp_test_check(run, app->self_check_passed, "the self-check pixels are as expected");
@@ -1002,6 +1133,7 @@ static void report_run(struct app *app, const struct frame_stats *stats, unsigne
                      stats->short_low_fps, (unsigned)stats->short_samples,
                      (unsigned)stats->long_frames, stats->long_seconds);
     }
+    report_while_active(app, active);
 }
 
 // With --hold, keeps the last frame until the harness read the layer. The harness knows the start
@@ -1025,6 +1157,7 @@ static void hold_last_frame(struct app *app) {
 static void run_program(struct app *app) {
     const struct options *options = app->options;
     struct frame_times times = {NULL, 0U, 0U};
+    struct frame_times active_times = {NULL, 0U, 0U};
     LARGE_INTEGER frequency;
     (void)QueryPerformanceFrequency(&frequency);
     app->frequency = frequency.QuadPart;
@@ -1051,10 +1184,15 @@ static void run_program(struct app *app) {
     }
     unsigned frames_done = 0U;
     struct frame_stats stats = {0.0, 0.0, 0U, 0.0, 0U, 0U, 0.0};
-    if (ready && run_frames(app, &times, &frames_done) && compute_frame_stats(&times, &stats)) {
-        report_run(app, &stats, frames_done);
+    struct frame_stats active_stats = {0.0, 0.0, 0U, 0.0, 0U, 0U, 0.0};
+    if (ready && run_frames(app, &times, &active_times, &frames_done) &&
+        compute_frame_stats(&times, &stats)) {
+        // False when every frame was hidden; the stats then keep their zero samples.
+        (void)compute_frame_stats(&active_times, &active_stats);
+        report_run(app, &stats, &active_stats, frames_done);
         hold_last_frame(app);
     }
+    free(active_times.values);
     free(times.values);
     release_all(app);
 }
@@ -1065,7 +1203,7 @@ int main(int argc, char **argv) {
         return 2;
     }
     struct pp_test_run run = {"d3d11_triangle", 0U, false};
-    struct app app = {.run = &run, .options = &options};
+    struct app app = {.run = &run, .options = &options, .active = true};
     pp_test_line(&run, "d3d11_triangle: an %s build", PP_TEST_ARCHITECTURE);
     if (options.frames != 0U) {
         pp_test_line(&run, "d3d11_triangle: %s, %u frames, vsync %s",

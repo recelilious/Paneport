@@ -68,8 +68,19 @@ typedef struct pp_signal_counters_t {
 // the calling thread an alternate signal stack unless it has one. pp_init calls it once, on
 // the main thread. Returns PP_OK; PP_E_ALREADY_INITIALIZED; PP_E_OUT_OF_MEMORY when the stack
 // cannot be allocated; PP_E_SYSTEM when the system refuses an action, or when an action
-// changed while the dispatcher was installed. On an error nothing stays installed.
+// changed while the dispatcher was installed. On an error the dispatcher is gone: the saved
+// actions are back, except that a changed action stays as the other party left it.
 pp_status_t pp_signals_install(void);
+
+#ifdef PANEPORT_TEST_BUILD
+// A function that pp_signals_install runs after it saved the actions and before it installs
+// the dispatcher, so that a test can change an action in that window.
+typedef void (*pp_signals_saved_hook_t)(void);
+
+// Test builds only: sets the hook, or none for NULL. Call it before pp_signals_install, from the
+// thread that calls that.
+void pp_signals_set_saved_hook(pp_signals_saved_hook_t hook);
+#endif
 
 // Puts the saved actions back and takes away the alternate stack that pp_signals_install gave
 // the calling thread. pp_init calls it, on the thread that installed the dispatcher, when it

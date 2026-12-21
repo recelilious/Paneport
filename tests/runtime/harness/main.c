@@ -267,6 +267,15 @@ static bool stage_program(const options_t *options, const pp_case_t *test, char 
     return true;
 }
 
+// Prints the note of a detach that failed and still counted as done, as a line that starts with
+// four spaces: eng/mac/run-harness.sh prints it under the case's line, so that the log shows how
+// often it happens.
+static void print_volume_note(const pp_volume_t *volume) {
+    if (volume->note[0] != '\0') {
+        (void)printf("    volume: %s\n", volume->note);
+    }
+}
+
 // Mounts the case-sensitive volume of a case with "case_sensitive_volume" at the folder below the
 // program's folder in the prefix, where the program finds it as C:\paneport-tests\volume.
 static bool attach_volume(const char *program_folder, pp_volume_t *volume, char *error) {
@@ -548,6 +557,7 @@ static int run_multi(const options_t *options, const char *name, const pp_case_t
         pp_child_result_free(&run);
         return 2;
     }
+    print_volume_note(&volume);
     if (!started) {
         (void)printf("ERROR %s: %s\n", name, run.message);
         pp_child_result_free(&run);
@@ -782,6 +792,7 @@ static bool run_single_once(const options_t *options, const single_t *single, co
         !pp_volume_detach(&volume, PP_VOLUME_TOOL, error, PP_HARNESS_ERROR_SIZE)) {
         return false;
     }
+    print_volume_note(&volume);
     if (device && !set_program_folder_writable(test, folder, true, error)) {
         return false;
     }

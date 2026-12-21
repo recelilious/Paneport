@@ -202,6 +202,14 @@ static unsigned long long ticks_to_ms(LONGLONG ticks) {
     return (unsigned long long)ticks * 1000ULL / (unsigned long long)g_frequency;
 }
 
+// A deadline and its test on QueryPerformanceCounter, not on the tick count, which Wine reads from
+// shared data that the wineserver writes and which can come late on a loaded runner.
+static LONGLONG deadline_after_ms(unsigned long long milliseconds) {
+    return counter_now() + (LONGLONG)(milliseconds * (unsigned long long)g_frequency / 1000ULL);
+}
+
+static bool deadline_passed(LONGLONG deadline) { return counter_now() >= deadline; }
+
 // ---- children ----
 
 static void close_child(PROCESS_INFORMATION *child) {
@@ -525,7 +533,7 @@ static int child_exceptions(int argc, char *const *argv) {
 // before that fails the wait.
 static bool exc_wait_progress(struct pp_test_run *run, const volatile struct exc_shared *shared,
                               HANDLE process) {
-    const ULONGLONG deadline = GetTickCount64() + PP_LEFTOVERS_WAIT_MS;
+    const LONGLONG deadline = deadline_after_ms(PP_LEFTOVERS_WAIT_MS);
     for (;;) {
         bool all = true;
         for (unsigned index = 0U; index < PP_LEFTOVERS_EXC_THREADS; index++) {
@@ -539,7 +547,7 @@ static bool exc_wait_progress(struct pp_test_run *run, const volatile struct exc
         if (WaitForSingleObject(process, 0U) == WAIT_OBJECT_0) {
             return pp_test_check(run, false, "the child's threads count before it ends");
         }
-        if (GetTickCount64() >= deadline) {
+        if (deadline_passed(deadline)) {
             return pp_test_check(run, false, "the child's threads count within 60 seconds");
         }
         Sleep(PP_LEFTOVERS_POLL_MS);
@@ -811,7 +819,7 @@ static bool own_check_all(const struct own_files *files) {
 }
 
 // Reads every file, then writes every file again and reads it, until the time is up.
-static bool own_busy(const struct own_files *files, ULONGLONG until) {
+static bool own_busy(const struct own_files *files, LONGLONG until) {
     do {
         if (!own_check_all(files)) {
             return false;
@@ -821,7 +829,7 @@ static bool own_busy(const struct own_files *files, ULONGLONG until) {
                 return false;
             }
         }
-    } while (GetTickCount64() < until);
+    } while (!deadline_passed(until));
     return own_check_all(files);
 }
 
@@ -871,7 +879,7 @@ static bool remove_child_files(struct pp_test_run *run, unsigned round) {
 
 static bool files_end_child(struct pp_test_run *run, struct random_state *random,
                             struct own_files *files, PROCESS_INFORMATION *child, unsigned round) {
-    const ULONGLONG until = GetTickCount64() + (random_next(random) % 300U);
+    const LONGLONG until = deadline_after_ms(random_next(random) % 300U);
     if (!pp_test_check(run, own_busy(files, until),
                        "the parent's files hold their content and size while the child runs")) {
         return false;
@@ -1015,7 +1023,7 @@ static bool lock_start_threads(void) {
         }
         close_handle(thread);
     }
-    const ULONGLONG deadline = GetTickCount64() + PP_LEFTOVERS_WAIT_MS;
+    const LONGLONG deadline = deadline_after_ms(PP_LEFTOVERS_WAIT_MS);
     for (;;) {
         bool all = true;
         for (unsigned index = 0U; index < PP_LEFTOVERS_LOCK_THREADS; index++) {
@@ -1026,7 +1034,7 @@ static bool lock_start_threads(void) {
         if (all) {
             return true;
         }
-        if (GetTickCount64() >= deadline) {
+        if (deadline_passed(deadline)) {
             return false;
         }
         Sleep(PP_LEFTOVERS_POLL_MS);
@@ -1111,11 +1119,13 @@ static DWORD WINAPI probe_thread(LPVOID parameter) {
     return 0U;
 }
 
-// Waits for the child's "ready" event, which a child that ends first never sets.
-static bool lock_wait_ready(struct pp_test_run *run, HANDLE ready, HANDLE process) {
+// Waits for the child's "ready" event, which a child that ends first never sets; what names the
+// check of a failure.
+static bool wait_ready_or_end(struct pp_test_run *run, HANDLE ready, HANDLE process,
+                              const char *what) {
     const HANDLE handles[2] = {ready, process};
     const DWORD waited = WaitForMultipleObjects(2U, handles, FALSE, PP_LEFTOVERS_WAIT_MS);
-    return pp_test_check(run, waited == WAIT_OBJECT_0, "the child's threads run before the end");
+    return pp_test_check(run, waited == WAIT_OBJECT_0, what);
 }
 
 static bool lock_end_child(struct pp_test_run *run, struct random_state *random,
@@ -1123,7 +1133,7 @@ static bool lock_end_child(struct pp_test_run *run, struct random_state *random,
     if (self_exit) {
         return expect_exit_code(run, child->hProcess, PP_LEFTOVERS_EXIT_CODE);
     }
-    if (!lock_wait_ready(run, ready, child->hProcess)) {
+    if (!wait_ready_or_end(run, ready, child->hProcess, "the child's threads run before the end")) {
         return false;
     }
     Sleep(random_next(random) % 80U);
@@ -1319,8 +1329,8 @@ static int child_pipe(int argc, char *const *argv) {
         CreateThread(NULL, 0U, pipe_thread, NULL, 0U, NULL) == NULL) {
         return PP_LEFTOVERS_SETUP_EXIT_CODE;
     }
-    const ULONGLONG deadline = GetTickCount64() + PP_LEFTOVERS_WAIT_MS;
-    while (g_pipe_blocking == 0 && GetTickCount64() < deadline) {
+    const LONGLONG deadline = deadline_after_ms(PP_LEFTOVERS_WAIT_MS);
+    while (g_pipe_blocking == 0 && !deadline_passed(deadline)) {
         Sleep(PP_LEFTOVERS_POLL_MS);
     }
     // The thread has set its flag; it is in the read, or about to be, when the event comes.
@@ -1342,7 +1352,9 @@ static bool relaunch_pipe_round(struct pp_test_run *run, unsigned round) {
     if (ok) {
         char arguments[PP_LEFTOVERS_NAME_MAX];
         format_text(arguments, sizeof arguments, "pipe-child %lu %u", GetCurrentProcessId(), round);
-        ok = (start_child(run, arguments, &child) && lock_wait_ready(run, ready, child.hProcess) &&
+        ok = (start_child(run, arguments, &child) &&
+              wait_ready_or_end(run, ready, child.hProcess,
+                                "the child's thread is in its pipe read before the end") &&
               kill_child(run, child.hProcess) &&
               expect_exit_code(run, child.hProcess, PP_LEFTOVERS_KILL_CODE)) != 0;
     }
@@ -1404,12 +1416,12 @@ int main(int argc, char **argv) {
     if (!pp_test_check(&run, argc >= 2, "the first argument names a role")) {
         return pp_test_finish(&run, 0);
     }
+    read_frequency();
     for (size_t index = 0U; index < sizeof k_child_roles / sizeof k_child_roles[0]; index++) {
         if (strcmp(argv[1], k_child_roles[index].name) == 0) {
             return k_child_roles[index].run(argc, argv);
         }
     }
-    read_frequency();
     bool found = false;
     for (size_t index = 0U; index < sizeof k_parent_roles / sizeof k_parent_roles[0]; index++) {
         if (strcmp(argv[1], k_parent_roles[index].name) == 0) {

@@ -28,6 +28,7 @@
 #include "address_space.h"
 #include "audio_capture.h"
 #include "case_file.h"
+#include "dxmt_log.h"
 #include "input_script.h"
 #include "layer_host.h"
 #include "main_loop.h"
@@ -1782,6 +1783,40 @@ static void report_frame_rate_cap(run_t *run, uint64_t before) {
     }
 }
 
+// A case with frame_rate_cap: makes the folder that DXMT_LOG_PATH names in the run's prefix,
+// where DXMT writes its log (dxmt_log.h). The prefix is a fresh copy for each run.
+static bool prepare_dxmt_log(run_t *run) {
+    if (run->test->frame_rate_cap == 0U) {
+        return true;
+    }
+    char error[256];
+    if (!pp_dxmt_log_prepare(run->paths->prefix, error, sizeof error)) {
+        fail(run, "%s", error);
+        return false;
+    }
+    return true;
+}
+
+// A case with frame_rate_cap: once the program has ended and the session has stopped, checks that
+// DXMT's log holds the line that it writes when it reads DXMT_CONFIG, which shows that the setting
+// reached it. DXMT's logger does not flush its file, so the line is in the file only when the
+// program's d3d11 module has been unloaded and the file closed; the check therefore waits for the
+// session's end, and that the file is complete by then is shown only by the runtime job. The
+// message names the file below the prefix and the line and holds none of the log's content, which
+// can name the graphics device and paths, and which no log of the case receives.
+static void check_dxmt_log(run_t *run) {
+    const unsigned cap = run->test->frame_rate_cap;
+    if (cap == 0U) {
+        return;
+    }
+    char message[PP_RESULT_TEXT_SIZE];
+    if (!pp_dxmt_log_check(run->paths->prefix, run->test->program, cap, message, sizeof message)) {
+        fail(run, "%s", message);
+        return;
+    }
+    write_line(s_diagnostics, "paneport_harness: ", "the log of DXMT holds the cap's line");
+}
+
 // The capture file that the audio driver's capture back end writes for a case with audio, which
 // the harness named to this process in its environment (main.c). A file of an earlier run goes
 // first, since the driver appends.
@@ -2027,7 +2062,7 @@ static void run_program(run_t *run) {
         fail(run, "out of memory");
         return;
     }
-    if (!prepare_jit(run) || !plant_memory(run) || !open_tier(run)) {
+    if (!prepare_jit(run) || !plant_memory(run) || !open_tier(run) || !prepare_dxmt_log(run)) {
         free(arguments);
         close_tier(run);
         return;
@@ -2075,6 +2110,7 @@ static void run_program(run_t *run) {
     status = launch_program(run, &config, &process);
     (void)expect(run, "pp_process_launch", status, PP_OK);
     free(arguments);
+    bool ended = false;
     // A process that got its handle reports its end, also after a launch that failed. Its start
     // may come before the program fails to load its DLLs, and its exit code then says why, which
     // the comparison of exit codes names; the order of the two events says nothing about the run.
@@ -2084,6 +2120,7 @@ static void run_program(run_t *run) {
         interrupt_audio(run);
         pp_event_t exited;
         if (wait_for_event(run, PP_EVENT_PROCESS_EXITED, "process-exited", &exited)) {
+            ended = true;
             run->result->has_exit_code = true;
             run->result->exit_code = (uint32_t)exited.code;
             check_tier(run);
@@ -2098,6 +2135,9 @@ static void run_program(run_t *run) {
     status = pp_session_stop();
     (void)expect(run, "pp_session_stop", status, PP_OK);
     check_audio(run);
+    if (ended) {
+        check_dxmt_log(run);
+    }
     close_tier(run);
     if (layer != NULL) {
         if (process == 0U) {
@@ -2370,7 +2410,17 @@ int pp_single_child_run(const pp_single_child_t *paths) {
     if (pp_case_read(paths->case_path, &test, error, sizeof error)) {
         run.test = &test;
         bool failed = false;
-        char *environment = make_block(test.variables, test.variable_count, &failed);
+        // A case with a cap also gets DXMT_LOG_PATH, which names the folder of DXMT's log.
+        char *variables[PP_CASE_MAX_VARIABLES + 1U];
+        size_t variable_count = test.variable_count;
+        char log_entry[sizeof PP_DXMT_LOG_VARIABLE + sizeof PP_DXMT_LOG_WINDOWS_FOLDER];
+        for (size_t index = 0; index < variable_count; index++) {
+            variables[index] = test.variables[index];
+        }
+        if (test.frame_rate_cap != 0U && pp_dxmt_log_entry(log_entry, sizeof log_entry)) {
+            variables[variable_count++] = log_entry;
+        }
+        char *environment = make_block(variables, variable_count, &failed);
         run.environment = environment;
         (void)clock_gettime(CLOCK_MONOTONIC, &run.deadline);
         run.deadline.tv_sec += (time_t)test.timeout_seconds;

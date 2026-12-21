@@ -309,6 +309,13 @@ public sealed partial class SteamTitleDetailsViewModel : PageViewModel
     [ObservableProperty]
     public partial string CancelQuestion { get; private set; } = string.Empty;
 
+    /// <summary>
+    /// Gets the read of the title's entries that the last <see cref="OnShown"/> started, which nothing else awaits:
+    /// the shell's own load follows it and supersedes it. A caller that needs the page to be quiet awaits it.
+    /// </summary>
+    /// <remarks>It is internal for tests, which await it instead of waiting for the read to end during a flush.</remarks>
+    internal Task ShownRead { get; private set; } = Task.CompletedTask;
+
     /// <inheritdoc/>
     protected override Task OnLoadAsync(CancellationToken cancellationToken) => LoadCompatAsync(cancellationToken);
 
@@ -334,7 +341,7 @@ public sealed partial class SteamTitleDetailsViewModel : PageViewModel
         // shows no decision that a newer scan may have changed.
         _stale = _steam.Compat is not null;
         Refresh();
-        _ = ReloadCompatAsync();
+        ShownRead = ReloadCompatAsync();
     }
 
     /// <inheritdoc/>

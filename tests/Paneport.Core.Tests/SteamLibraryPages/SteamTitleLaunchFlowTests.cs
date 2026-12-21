@@ -52,8 +52,23 @@ public sealed class SteamTitleLaunchFlowTests : IDisposable
         }
 
         _fixture.Library.Publish(SteamSamples.State([title], downloads));
-        return await _fixture.ShowAsync(
-            new SteamTitleDetailsViewModel(Id, title.Name, Services(), _fixture.Fakes.Log, navigator, jitSetup));
+        return await ShowAsync(new SteamTitleDetailsViewModel(Id, title.Name, Services(), _fixture.Fakes.Log, navigator, jitSetup));
+    }
+
+    // Shows the page, and waits for both reads that showing starts: the one of the shell's load and the one that
+    // the page starts itself, which nothing else awaits.
+    private async Task<SteamTitleDetailsViewModel> ShowAsync(SteamTitleDetailsViewModel page)
+    {
+        await _fixture.ShowAsync(page);
+        await EndOfShownReadAsync(page);
+        return page;
+    }
+
+    // Waits for the read that the page started when it was shown, and runs what the dispatcher queued meanwhile.
+    private async Task EndOfShownReadAsync(SteamTitleDetailsViewModel page)
+    {
+        await page.ShownRead.WaitAsync(TimeSpan.FromSeconds(10), Token);
+        _fixture.Dispatcher.RunPending();
     }
 
     private static string[] Lines(SteamTitleDetailsViewModel page) => [.. page.LaunchReasonItems];
@@ -176,7 +191,10 @@ public sealed class SteamTitleLaunchFlowTests : IDisposable
         Assert.Empty(Lines(page));
 
         await hold.ReleaseAsync();
-        await RunUntilAsync(() => page.LaunchText == SteamTitleDetailsViewModel.StartsDirectly && page.CanLaunch);
+        await EndOfShownReadAsync(page);
+
+        Assert.Equal(SteamTitleDetailsViewModel.StartsDirectly, page.LaunchText);
+        Assert.True(page.CanLaunch);
     }
 
     [Fact]
@@ -271,12 +289,12 @@ public sealed class SteamTitleLaunchFlowTests : IDisposable
             ClassificationFailed = true,
         };
         _fixture.Library.Publish(SteamSamples.State([Installed]));
-        var notClassified = await _fixture.ShowAsync(new SteamTitleDetailsViewModel(Id, "Lantern Test App", services, _fixture.Fakes.Log));
+        var notClassified = await ShowAsync(new SteamTitleDetailsViewModel(Id, "Lantern Test App", services, _fixture.Fakes.Log));
 
         Assert.Equal([SteamTitleDetailsViewModel.ClassifierFailed], Lines(notClassified));
 
         await Files.DirectAsync(Id);
-        var direct = await _fixture.ShowAsync(new SteamTitleDetailsViewModel(Id, "Lantern Test App", services, _fixture.Fakes.Log));
+        var direct = await ShowAsync(new SteamTitleDetailsViewModel(Id, "Lantern Test App", services, _fixture.Fakes.Log));
 
         Assert.Equal([SteamTitleDetailsViewModel.ClassifierFailed], Lines(direct));
         Assert.False(direct.ShowsPlay);
@@ -786,7 +804,10 @@ public sealed class SteamTitleLaunchFlowTests : IDisposable
         // Until the entries are read again, the page says that it checks.
         Assert.Equal(SteamTitleDetailsViewModel.Checking, page.LaunchText);
         await hold.ReleaseAsync();
-        await RunUntilAsync(() => page.LaunchText == SteamTitleDetailsViewModel.NeedsDock && !page.CanCheckAgain);
+        await EndOfShownReadAsync(page);
+
+        Assert.Equal(SteamTitleDetailsViewModel.NeedsDock, page.LaunchText);
+        Assert.False(page.CanCheckAgain);
     }
 
     private string BundledFile => Path.Combine(_games.Workspace.BundledFolder, $"steam-{Id}.json");
@@ -910,6 +931,7 @@ public sealed class SteamTitleLaunchFlowTests : IDisposable
 
         var details = Assert.IsType<SteamTitleDetailsViewModel>(Assert.Single(_fixture.Navigator.Pushed));
         details.NotifyShown();
+        await EndOfShownReadAsync(details);
         _fixture.Publish(SteamSamples.State([Installed]));
         await RunUntilAsync(() => details.CanLaunch);
         await details.LaunchCommand.ExecuteAsync(null);

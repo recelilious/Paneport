@@ -18,7 +18,8 @@
 // the probe beside the holder. Every wait is bounded, 60 seconds, and a child that is left when
 // a check fails is terminated. Kernel object names carry this process's id.
 //
-// Case fixed_pair, in multi mode.
+// Case fixed_pair, in multi mode. The case's member "companions" makes the harness copy
+// fixed_hold.exe into the prefix beside this program, where the path of the child points.
 
 #include <stdarg.h>
 #include <stdbool.h>

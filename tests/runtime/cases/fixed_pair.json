@@ -1,1 +1,1 @@
-{"program": "fixed_pair.exe", "modes": ["multi"], "timeout_seconds": 120, "exit_code": 0, "expected": "fixed_pair.txt"}
+{"program": "fixed_pair.exe", "companions": ["fixed_hold.exe"], "modes": ["multi"], "timeout_seconds": 120, "exit_code": 0, "expected": "fixed_pair.txt"}

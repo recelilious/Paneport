@@ -27,6 +27,7 @@ using Paneport.Core.Storage;
 using Paneport.Core.ViewModels;
 using Paneport.Interop;
 using Paneport.Steam;
+using Paneport.Steam.Dock;
 using Paneport.UI;
 using UIKit;
 
@@ -167,7 +168,9 @@ internal static partial class CompositionRoot
         // The Steam service and the Steam library of M7.1, made once for the app. A failure leaves the app
         // as it was before the library: signed out, with no Steam library.
         var tokens = new SecureTokenStore(new KeychainItemStore(), log);
-        var steam = TryCreateSteam(storage, files, tokens, settings, compat, log);
+        // Valve's cached login state goes at launch, after a session and at sign-out (C-0007 section 3).
+        var valveCache = new ValveClientCache(storage.PathOf(StorageLayout.Prefixes), log);
+        var steam = TryCreateSteam(storage, files, tokens, settings, compat, valveCache, log);
         // The classifier of installed Steam titles and what a launch of one asks (steam-classification.md
         // sections 6 and 9). It reads the app manifests and the install folders and writes only the
         // device layer of the compatibility database.
@@ -194,7 +197,7 @@ internal static partial class CompositionRoot
         }
 
         var games = ComposeGames(
-            new GameParts(host, jit, prefixes, compat, importer, settings, memoryWatch, device, diagnostics.Build, entitlements, audio, lifecycle, steamLaunch),
+            new GameParts(host, jit, prefixes, compat, importer, settings, memoryWatch, device, diagnostics.Build, entitlements, audio, lifecycle, steamLaunch, valveCache),
             storage.PathOf(StorageLayout.Caches),
             log,
             out var gameInput);
@@ -210,6 +213,7 @@ internal static partial class CompositionRoot
         {
             Games = games,
             SaveExporter = saveExporter,
+            ValveCache = valveCache,
 
             // What signs Steam off for the Dock host and back on after it (C-0007 section 4).
             DockSteam = steam is { Services: { } steamServices, Library: { } dockLibrary }
@@ -265,7 +269,7 @@ internal static partial class CompositionRoot
         Func<INavigator, PageViewModel>? developerPage = null;
         AddDeveloperMenu(context, ref developerPage);
         var shell = new ShellViewModel(services, developerPage);
-        var run = new AppStart(shell, memory, (tick, interval) => DispatcherTimer.Run(tick, interval));
+        var run = new AppStart(shell, memory, (tick, interval) => DispatcherTimer.Run(tick, interval), valveCache, log);
 
         // The library starts on a worker and the saved sign-in follows it; nothing here waits for either.
         _ = steamLifecycle?.StartAsync();
@@ -289,7 +293,8 @@ internal static partial class CompositionRoot
         IReadOnlyList<EntitlementReading> Entitlements,
         GameAudioSession Audio,
         AppLifecycle Lifecycle,
-        ISteamLaunchSource? Steam);
+        ISteamLaunchSource? Steam,
+        IValveClientCacheCleaner ValveCache);
 
     // The launch flow of this run and what goes with it (docs/design/session-flow.md). The screens
     // are reached lazily, since the root view controller does not exist yet.
@@ -317,7 +322,8 @@ internal static partial class CompositionRoot
             dispatcher,
             TimeProvider.System,
             log,
-            parts.Steam);
+            parts.Steam,
+            parts.ValveCache);
         var records = new SessionRecordStore(Path.Combine(caches, "sessions"), log);
         monitor = new SessionMonitor(
             controller,
@@ -367,6 +373,7 @@ internal static partial class CompositionRoot
         ITokenStore tokens,
         ISettingsStore settings,
         CompatDatabase compat,
+        ValveClientCache valveCache,
         ILog log)
     {
         SteamServices? services = null;
@@ -392,6 +399,7 @@ internal static partial class CompositionRoot
                 Log = log,
                 Background = new ContinuedDownloadTask(scheduler, TimeProvider.System, log),
             });
+            valveCache.RegisterSignOutStep(library);
             return new SteamParts(services, library);
         }
         catch (Exception exception)

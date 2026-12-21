@@ -425,6 +425,7 @@ static bool entry_matches(const struct runtime_function *entry,
 // and the region's base, the others nothing; and the int3 gap after G_A must give nothing.
 static void lookup_view(struct pp_jit_env *env, const struct unwind_api *api,
                         const struct unwind_region *region, size_t found, const char *when) {
+    pp_jit_guard_stage("the lookup %s", when);
     const uint64_t base = (uint64_t)(uintptr_t)region->base;
     for (size_t index = 0U; index < UNWIND_FUNCTIONS; index++) {
         DWORD64 image_base = 0U;
@@ -450,6 +451,7 @@ static void lookup_view(struct pp_jit_env *env, const struct unwind_api *api,
 // After a table is removed, G_A has no entry.
 static void lookup_gone(struct pp_jit_env *env, const struct unwind_api *api,
                         const struct unwind_region *region) {
+    pp_jit_guard_stage("the lookup after the removal");
     DWORD64 image_base = 0U;
     const uint64_t base = (uint64_t)(uintptr_t)region->base;
     if (api->lookup(base + region->prolog[FUNCTION_A], &image_base, NULL) != NULL) {
@@ -611,6 +613,7 @@ static void judge_in_caller(struct pp_jit_env *env, const struct unwind_block *b
 static void walk_view(struct pp_jit_env *env, const struct unwind_region *region,
                       struct unwind_block *block, const struct walk_plan *plan) {
     const char *variant = k_function_names[plan->function];
+    pp_jit_guard_stage("the walk through %s", variant);
     const uint8_t *g = region->base + k_function_offsets[plan->function];
     block->callback = (uint64_t)(uintptr_t)&jit_walk;
     block->g_begin = (uint64_t)(uintptr_t)g;
@@ -720,6 +723,7 @@ static void judge_observed(struct pp_jit_env *env, const struct unwind_region *r
 static void exception_view(struct pp_jit_env *env, const struct unwind_region *region,
                            struct unwind_block *block, size_t function_index) {
     const char *variant = k_function_names[function_index];
+    pp_jit_guard_stage("the exception through %s", variant);
     block->callback = (uint64_t)(uintptr_t)&jit_raise;
     block->g_target = (uint64_t)(uintptr_t)(region->base + k_function_offsets[function_index]);
     block->observer_calls = 0U;
@@ -778,11 +782,13 @@ void pp_jit_table_add(struct pp_jit_env *env) {
     struct unwind_region region;
     if (build_region(env, &region, &block)) {
         const DWORD64 base = (DWORD64)(uintptr_t)region.base;
+        pp_jit_guard_stage("the registration");
         if (api.add(region.table, UNWIND_FUNCTIONS, base) == FALSE) {
             pp_jit_fail(env, "RtlAddFunctionTable returned FALSE");
         } else {
             lookup_view(env, &api, &region, UNWIND_FUNCTIONS, "after the registration");
             run_views(env, &region, &block);
+            pp_jit_guard_stage("the removal");
             if (api.remove(region.table) == FALSE) {
                 pp_jit_fail(env, "RtlDeleteFunctionTable returned FALSE");
             } else {
@@ -823,6 +829,7 @@ void pp_jit_table_callback(struct pp_jit_env *env) {
     if (build_region(env, &region, &block)) {
         const DWORD64 base = (DWORD64)(uintptr_t)region.base;
         // The identifier is the base with its two low bits set, as the call requires.
+        pp_jit_guard_stage("the registration");
         if (api.install(base | 3U, base, UNWIND_RANGE, jit_table_callback, &region, NULL) ==
             FALSE) {
             pp_jit_fail(env, "RtlInstallFunctionTableCallback returned FALSE");
@@ -833,6 +840,7 @@ void pp_jit_table_callback(struct pp_jit_env *env) {
                 pp_jit_fail(env, "the lookups did not call the callback");
             }
             run_views(env, &region, &block);
+            pp_jit_guard_stage("the removal");
             if (api.remove(region.base + 3) == FALSE) {
                 pp_jit_fail(env, "RtlDeleteFunctionTable of the callback returned FALSE");
             } else {
@@ -864,15 +872,18 @@ void pp_jit_table_growable(struct pp_jit_env *env) {
     if (build_region(env, &region, &block)) {
         const ULONG_PTR base = (ULONG_PTR)region.base;
         void *table = NULL;
+        pp_jit_guard_stage("the registration");
         const DWORD status =
             api.add_growable(&table, region.table, 1U, UNWIND_FUNCTIONS, base, base + UNWIND_RANGE);
         if (status != 0U || table == NULL) {
             pp_jit_fail(env, "RtlAddGrowableFunctionTable returned 0x%08lx", (unsigned long)status);
         } else {
             lookup_view(env, &api, &region, 1U, "with one entry");
+            pp_jit_guard_stage("RtlGrowFunctionTable");
             api.grow(table, UNWIND_FUNCTIONS);
             lookup_view(env, &api, &region, UNWIND_FUNCTIONS, "after RtlGrowFunctionTable");
             run_views(env, &region, &block);
+            pp_jit_guard_stage("the removal");
             api.delete_growable(table);
             lookup_gone(env, &api, &region);
         }

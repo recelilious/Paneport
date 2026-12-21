@@ -6,9 +6,10 @@
 // through the guard. A fault that a check does not expect, in generated code or anywhere else,
 // becomes a failure line that names the exception and where it happened, and the thread leaves
 // through ExitThread instead of crashing the program; an exception that nothing catches does the
-// same through the unhandled-exception filter. A check that passes its bound becomes a failure
-// line too, and the remaining checks are not run. Only the x86-64 build has the guard: the jit
-// checks have no i686 version before M7.3.
+// same through the unhandled-exception filter, and so does an exception that cannot be continued.
+// A worker that ends before its check returned is a failure as well. A check that makes no
+// progress within its bound becomes a failure line too, and the remaining checks are not run. Only
+// the x86-64 build has the guard: the jit checks have no i686 version before M7.3.
 
 #ifndef PP_JIT_GUARD_H
 #define PP_JIT_GUARD_H
@@ -22,11 +23,11 @@
 // The exit code of a guarded thread that the guard ended after a fault.
 #define PP_JIT_GUARD_EXIT 0x6A17U
 
-// The bounds of the checks, in milliseconds: a check, a handshake between two threads, and how
-// long a check keeps looking for a patched value before it calls the old one stale.
+// The bounds of the checks, in milliseconds: how long a check may go without progress (a new
+// stage, see pp_jit_guard_stage) before it counts as hung, and a handshake between two threads.
+// They only end a failure; passing never depends on them.
 #define PP_JIT_CHECK_MS 120000U
 #define PP_JIT_HANDSHAKE_MS 30000U
-#define PP_JIT_STALE_MS 10000U
 
 // The page size that the checks lay their code out for, the allocation granularity, and the
 // size of the allocations of most checks.
@@ -79,13 +80,23 @@ bool pp_jit_guard_install(struct pp_test_run *run);
 // Removes them again, after the last check.
 void pp_jit_guard_remove(void);
 
-// Runs one check on a fresh worker thread and waits up to PP_JIT_CHECK_MS for it, then prints
-// the check's verdict line, "<area>: <name>: <description>: pass|fail", with a failure line
-// before it when a fault ended the worker or the bound passed. After a hang it ends the worker
+// Runs one check on a fresh worker thread and waits for it as long as it makes progress, then
+// prints the check's verdict line, "<area>: <name>: <description>: pass|fail", with a failure
+// line before it when a fault ended the worker, the worker ended before its check returned, or
+// PP_JIT_CHECK_MS passed without progress. After a hang it ends the worker
 // and its helpers with TerminateThread, which may leave a lock of the process held, so the
 // caller runs no further check. Called by the main thread only.
 enum pp_jit_outcome pp_jit_guard_run(struct pp_jit_env *env, pp_jit_check_function check,
                                      const char *description);
+
+// Names what the calling guarded thread does now, like printf, for example "round 17" or "walk
+// through G_B". A failure line that the guard prints for the thread ends with it, and each call
+// counts as progress of the check. At most 95 characters are kept.
+void pp_jit_guard_stage(const char *format, ...) __attribute__((format(printf, 1, 2)));
+
+// Called by a fault hook that declines a fault it has seen before: the guard's failure line for
+// that fault ends with the note, which must be a string that outlives the check.
+void pp_jit_guard_note(const char *note);
 
 // Sets and clears the hook for expected faults. Called by the check's own worker only; the hook
 // stays set until it is cleared or the check ends.
@@ -97,8 +108,12 @@ void pp_jit_guard_clear_hook(void);
 void pp_jit_guard_add_range(const char *label, const void *base, size_t size);
 
 // Starts a helper thread through the guard, which watches it like the worker. Returns its slot,
-// or -1 with a failure line. The guard owns the thread's handle until the check ends.
-int pp_jit_guard_start(struct pp_jit_env *env, pp_jit_thread_function function, void *argument);
+// or -1 with a failure line. The guard owns the thread's handle until the check ends. When the
+// worker ends without finishing its check, the guard stores 1 in *stop, resumes the helper if it
+// is suspended and waits for it, without reporting the helper's own faults, so the flag and the
+// argument must live in memory that outlives the worker's stack.
+int pp_jit_guard_start(struct pp_jit_env *env, pp_jit_thread_function function, void *argument,
+                       volatile long *stop);
 
 // The handle of a helper thread, for SuspendThread and its kind; valid until the check ends.
 void *pp_jit_guard_handle(int slot);
@@ -108,9 +123,12 @@ void *pp_jit_guard_handle(int slot);
 bool pp_jit_guard_join(struct pp_jit_env *env, int slot, unsigned long milliseconds,
                        unsigned long *exit_code);
 
-// Waits until ready(context) returns true, for at most milliseconds, reading the clock every
-// 256 tries and yielding the processor after 100000. Returns whether ready came true.
-bool pp_jit_wait(bool (*ready)(void *context), void *context, unsigned long milliseconds);
+// Waits until ready(context) returns true, for at most milliseconds, yielding the processor after
+// every try from the 64th on and reading the clock every 64 tries. When thread is not NULL, the
+// wait also ends when that thread has ended, which it checks when it reads the clock. Returns
+// whether ready came true.
+bool pp_jit_wait(bool (*ready)(void *context), void *context, unsigned long milliseconds,
+                 void *thread);
 
 // The memory at an address that a context or an exception record gives as a number.
 void *pp_jit_pointer(uint64_t address);

@@ -163,8 +163,10 @@ static void run_patch(struct pp_jit_env *env, const struct patch_plan *plan) {
     if (emitted(env, &emitter, "function")) {
         const unary_function function = unary_at(code);
         uint32_t current = plan->first;
+        pp_jit_guard_stage("the warm-up");
         bool passed = warm_up(env, function, current, PATCH_WARM_CALLS);
         for (unsigned round = 1U; passed && round <= plan->rounds; round++) {
+            pp_jit_guard_stage("round %u", round);
             const uint32_t next = plan->first + (round * PATCH_STEP);
             memcpy(code + immediate, &next, sizeof next);
             passed = ((!plan->flush || flush(env, code, round)) &&
@@ -230,11 +232,13 @@ static void check_protect_cycle(struct pp_jit_env *env) {
     const size_t immediate = write_add_function(&emitter, PROTECT_FIRST);
     const unary_function function = unary_at(code);
     uint32_t current = PROTECT_FIRST;
+    pp_jit_guard_stage("the warm-up");
     bool passed = (emitted(env, &emitter, "function") &&
                    protect(env, code, PAGE_EXECUTE_READ, PAGE_READWRITE, 0U) &&
                    reports_execute_read(env, code) &&
                    warm_up(env, function, current, PROTECT_WARM_CALLS)) != 0;
     for (unsigned round = 1U; passed && round <= PROTECT_ROUNDS; round++) {
+        pp_jit_guard_stage("round %u", round);
         const uint32_t next = PROTECT_FIRST + (round * PATCH_STEP);
         passed = protect(env, code, PAGE_READWRITE, PAGE_EXECUTE_READ, round);
         if (passed) {
@@ -313,6 +317,7 @@ static uint32_t target_value(size_t target) {
 }
 
 static bool run_call_form(struct pp_jit_env *env, uint8_t *code, const struct call_form *form) {
+    pp_jit_guard_stage("the %s, warm-up", form->name);
     form->point(code, CALL_TARGET_A);
     const nullary_function function = nullary_at(code + form->caller);
     for (unsigned call = 0U; call < CALL_WARM_CALLS; call++) {
@@ -325,6 +330,7 @@ static bool run_call_form(struct pp_jit_env *env, uint8_t *code, const struct ca
     }
     size_t old = CALL_TARGET_A;
     for (unsigned round = 1U; round <= CALL_ROUNDS; round++) {
+        pp_jit_guard_stage("the %s, round %u", form->name, round);
         const size_t target = (round % 2U) != 0U ? CALL_TARGET_B : CALL_TARGET_A;
         form->point(code, target);
         for (unsigned call = 0U; call < CALL_CALLS; call++) {
@@ -444,10 +450,12 @@ static void check_page_span(struct pp_jit_env *env) {
     }
     pp_jit_guard_add_range(env->name, region, PP_JIT_GRANULE);
     const wide_function function = wide_at(region + SPAN_START);
+    pp_jit_guard_stage("the warm-up");
     bool passed = (allocate(env, region, PP_JIT_PAGE, MEM_COMMIT, PAGE_EXECUTE_READWRITE,
                             "the first page") != NULL &&
                    write_span(env, region) && span_calls(env, function, 0U, SPAN_WARM_CALLS)) != 0;
     for (unsigned round = 1U; passed && round <= SPAN_ROUNDS; round++) {
+        pp_jit_guard_stage("round %u", round);
         const uint64_t value = span_value(round);
         memcpy(region + PP_JIT_PAGE, (const uint8_t *)&value + 2, 6U);
         passed = span_calls(env, function, round, SPAN_CALLS + 1U);
@@ -482,6 +490,11 @@ static LONG fetch_hook(void *exception, void *context) {
     const uintptr_t address = (uintptr_t)record->ExceptionAddress;
     if (record->ExceptionCode != EXCEPTION_ACCESS_VIOLATION || address < watch->low ||
         address >= watch->high) {
+        return EXCEPTION_CONTINUE_SEARCH;
+    }
+    if (watch->seen != 0) {
+        // The simulated return did not take: the guard ends the check with this note.
+        pp_jit_guard_note("the fault came again after the handler's simulated return");
         return EXCEPTION_CONTINUE_SEARCH;
     }
     CONTEXT *registers = pointers->ContextRecord;
@@ -562,6 +575,7 @@ static void run_fetch(struct pp_jit_env *env, const struct fetch_plan *plan) {
     watch.low = plan->start;
     watch.high = plan->high;
     const nullary_function function = nullary_at(pp_jit_pointer(plan->start));
+    pp_jit_guard_stage("%s", plan->what);
     pp_jit_guard_set_hook(fetch_hook, &watch);
     const uint32_t result = function();
     pp_jit_guard_clear_hook();
@@ -603,6 +617,7 @@ static void fetch_pages(struct pp_jit_env *env, uint8_t *readwrite, uint8_t *noa
                     (unsigned long)GetLastError());
         return;
     }
+    pp_jit_guard_stage("the read-write page made PAGE_EXECUTE_READ");
     const uint32_t result = nullary_at(readwrite)();
     if (result != 1U) {
         pp_jit_fail(env, "the read-write page, made PAGE_EXECUTE_READ, returned 0x%x, not 1",
@@ -657,9 +672,19 @@ static void check_span_fault(struct pp_jit_env *env) {
 #define CROSS_LIMIT ((uint64_t)1U << 20U)
 #define CROSS_PATCHED 0x1003U
 #define CROSS_IMMEDIATE 0x1004U
+#define CROSS_BLOCK 0x8000U
 #define CROSS_EXHAUSTED 0xFFFFFFFFU
 
-// The block that R reads and writes at +0, +8 and +12, and the handshake of the two threads.
+// How the runner ended a round.
+enum cross_end {
+    CROSS_SAW_VALUE = 1,
+    CROSS_STALE,
+    CROSS_GAVE_UP,
+};
+
+// The block that R reads and writes at +0, +8 and +12, and the handshake of the two threads. It
+// lies in the check's own memory, at CROSS_BLOCK, which outlives the worker when the guard ends
+// it, so that the runner never works on a stack that is gone.
 struct cross_block {
     volatile LONG wanted;
     LONG unused;
@@ -671,6 +696,7 @@ struct cross_block {
     volatile LONG entered;
     volatile LONG done;
     volatile LONG result;
+    volatile LONG end;
     volatile LONG patched;
     volatile LONG stop;
 };
@@ -708,7 +734,7 @@ static bool write_cross_code(struct pp_jit_env *env, uint8_t *code) {
     return emitted(env, &emitter, "loop and patched function");
 }
 
-static bool runner_gone(const struct cross_block *block) {
+static bool runner_ended(const struct cross_block *block) {
     return WaitForSingleObject(block->runner_thread, 0U) == WAIT_OBJECT_0;
 }
 
@@ -719,49 +745,49 @@ static bool cross_round_ready(void *context) {
 
 static bool cross_looping(void *context) {
     const struct cross_block *block = context;
-    return ((block->entered == block->round && block->counter >= CROSS_LOOPS_BEFORE) ||
-            runner_gone(block)) != 0;
+    return (block->entered == block->round && block->counter >= CROSS_LOOPS_BEFORE) != 0;
 }
 
 static bool cross_finished(void *context) {
     const struct cross_block *block = context;
-    return (block->done == block->round || runner_gone(block)) != 0;
+    return block->done == block->round;
 }
 
-// The runner's round: calls R until it sees the wanted value, or until the writer stops it, the
-// writer has not patched within the handshake bound, or the patch has stood for the staleness
-// bound. Returns what R saw last.
+// The runner's round: calls R until it sees the wanted value. The writer stores the patch before
+// it sets patched, so a call of R that began after the runner read patched as 1 must see the new
+// value at its first call of P; if instead it runs through all of its 2^20 loops on the old
+// value, the round is stale. Before the patch the runner yields between calls, and it gives up
+// when the writer stops it or has not patched within the handshake bound. Returns what R saw
+// last, and stores how the round ended.
 static uint32_t cross_run_round(struct cross_block *block) {
     const ULONGLONG entered_at = GetTickCount64();
-    ULONGLONG patched_at = 0U;
     for (;;) {
+        const bool after_patch = block->patched != 0;
         const uint32_t value = block->runner(block, CROSS_LIMIT);
         if (value != CROSS_EXHAUSTED) {
+            block->end = CROSS_SAW_VALUE;
             return value;
         }
-        const ULONGLONG now = GetTickCount64();
-        if (block->stop != 0) {
+        if (after_patch) {
+            block->end = CROSS_STALE;
             return (uint32_t)block->last;
         }
-        if (block->patched == 0) {
-            if (now - entered_at > PP_JIT_HANDSHAKE_MS) {
-                return (uint32_t)block->last;
-            }
-        } else if (patched_at == 0U) {
-            patched_at = now;
-        } else if (now - patched_at > PP_JIT_STALE_MS) {
+        if (block->stop != 0 || GetTickCount64() - entered_at > PP_JIT_HANDSHAKE_MS) {
+            block->end = CROSS_GAVE_UP;
             return (uint32_t)block->last;
         }
+        (void)SwitchToThread();
     }
 }
 
 static unsigned long cross_runner(void *argument) {
     struct cross_block *block = argument;
     while (block->done < (LONG)CROSS_ROUNDS) {
-        if (!pp_jit_wait(cross_round_ready, block, PP_JIT_HANDSHAKE_MS) || block->stop != 0) {
+        if (!pp_jit_wait(cross_round_ready, block, PP_JIT_HANDSHAKE_MS, NULL) || block->stop != 0) {
             return 1U;
         }
         const LONG round = block->round;
+        pp_jit_guard_stage("the runner's round %ld", (long)round);
         block->counter = 0;
         InterlockedExchange(&block->entered, round);
         block->result = (LONG)cross_run_round(block);
@@ -770,15 +796,29 @@ static unsigned long cross_runner(void *argument) {
     return 0U;
 }
 
+// "the value before the patch, 0x<v>" or "0x<v>".
+static void describe_cross(char *buffer, size_t size, uint32_t seen, unsigned round) {
+    if (seen == cross_value(round - 1U)) {
+        pp_jit_format(buffer, size, "the value before the patch, 0x%x", seen);
+    } else {
+        pp_jit_format(buffer, size, "0x%x", seen);
+    }
+}
+
 static bool cross_round(struct pp_jit_env *env, struct cross_block *block, uint8_t *code,
                         unsigned round, bool with_flush) {
+    pp_jit_guard_stage("round %u", round);
     const uint32_t value = cross_value(round);
     InterlockedExchange(&block->patched, 0);
     InterlockedExchange(&block->wanted, (LONG)value);
     InterlockedExchange(&block->round, (LONG)round);
-    if (!pp_jit_wait(cross_looping, block, PP_JIT_HANDSHAKE_MS) || block->entered != (LONG)round) {
-        pp_jit_fail(env, "round %u: the runner did not loop in the generated code within 30 s",
-                    round);
+    if (!pp_jit_wait(cross_looping, block, PP_JIT_HANDSHAKE_MS, block->runner_thread) ||
+        block->entered != (LONG)round) {
+        const char *what = "did not loop in the generated code within 30 s";
+        if (runner_ended(block)) {
+            what = "ended before it looped in the generated code";
+        }
+        pp_jit_fail(env, "round %u: the runner %s", round, what);
         return false;
     }
     InterlockedExchange((volatile LONG *)(code + CROSS_IMMEDIATE), (LONG)value);
@@ -786,46 +826,53 @@ static bool cross_round(struct pp_jit_env *env, struct cross_block *block, uint8
         return false;
     }
     InterlockedExchange(&block->patched, 1);
-    if (!pp_jit_wait(cross_finished, block, PP_JIT_HANDSHAKE_MS + PP_JIT_STALE_MS) ||
+    if (!pp_jit_wait(cross_finished, block, PP_JIT_HANDSHAKE_MS, block->runner_thread) ||
         block->done != (LONG)round) {
-        pp_jit_fail(env, "round %u: the runner did not finish the round within 40 s", round);
+        const char *what = "did not finish the round within 30 s";
+        if (runner_ended(block)) {
+            what = "ended before it finished the round";
+        }
+        pp_jit_fail(env, "round %u: the runner %s", round, what);
         return false;
     }
     const uint32_t seen = (uint32_t)block->result;
-    if (seen != value) {
+    if (seen != value || block->end != CROSS_SAW_VALUE) {
         char text[64];
-        if (seen == cross_value(round - 1U)) {
-            pp_jit_format(text, sizeof text, "the value before the patch, 0x%x", seen);
+        describe_cross(text, sizeof text, seen, round);
+        if (block->end == CROSS_STALE) {
+            pp_jit_fail(env,
+                        "round %u: a run of the loop that began after the patch still saw %s in "
+                        "all of its 2^20 calls",
+                        round, text);
         } else {
-            pp_jit_format(text, sizeof text, "0x%x", seen);
+            pp_jit_fail(env, "round %u: the runner gave up before it saw the patch, at %s", round,
+                        text);
         }
-        pp_jit_fail(env, "round %u: the runner kept seeing %s for more than 10 s after the patch",
-                    round, text);
         return false;
     }
     return true;
 }
 
 static void run_cross(struct pp_jit_env *env, uint8_t *code, bool with_flush) {
-    struct cross_block block;
-    memset(&block, 0, sizeof block);
-    block.runner = loop_at(code);
-    const int slot = pp_jit_guard_start(env, cross_runner, &block);
+    void *place = code + CROSS_BLOCK;
+    struct cross_block *block = place;
+    block->runner = loop_at(code);
+    const int slot = pp_jit_guard_start(env, cross_runner, block, &block->stop);
     if (slot < 0) {
         return;
     }
-    block.runner_thread = pp_jit_guard_handle(slot);
+    block->runner_thread = pp_jit_guard_handle(slot);
     bool passed = true;
     for (unsigned round = 1U; passed && round <= CROSS_ROUNDS; round++) {
-        passed = cross_round(env, &block, code, round, with_flush);
+        passed = cross_round(env, block, code, round, with_flush);
     }
     if (!passed) {
-        InterlockedExchange(&block.stop, 1);
+        InterlockedExchange(&block->stop, 1);
     }
     unsigned long exit_code = 0U;
-    if (!pp_jit_guard_join(env, slot, PP_JIT_HANDSHAKE_MS + PP_JIT_STALE_MS, &exit_code)) {
+    if (!pp_jit_guard_join(env, slot, PP_JIT_HANDSHAKE_MS, &exit_code)) {
         // The memory stays: the runner may still run in it until the guard ends the thread.
-        pp_jit_fail(env, "the runner did not end within 40 s");
+        pp_jit_fail(env, "the runner did not end within 30 s");
         return;
     }
     if (passed && exit_code != 0U) {
@@ -991,6 +1038,11 @@ static LONG fault_hook(void *exception, void *context) {
     for (size_t index = 0U; index < 2U; index++) {
         if (address == watch->function + watch->offset[index] &&
             pointers->ExceptionRecord->ExceptionCode == watch->code[index]) {
+            if (watch->record[index].seen != 0) {
+                // The continuation did not take the new Rip: the guard ends the check.
+                pp_jit_guard_note("the fault came again after the handler moved Rip past it");
+                return EXCEPTION_CONTINUE_SEARCH;
+            }
             record_fault(&watch->record[index], pointers);
             pointers->ContextRecord->Rip = address + watch->length[index];
             return EXCEPTION_CONTINUE_EXECUTION;
@@ -1112,6 +1164,7 @@ static void check_fault_context(struct pp_jit_env *env) {
             watch.code[1] = EXCEPTION_INT_DIVIDE_BY_ZERO;
             struct fault_block block;
             memset(&block, 0, sizeof block);
+            pp_jit_guard_stage("run %u", run);
             pp_jit_guard_set_hook(fault_hook, &watch);
             const uint32_t result = function(&block);
             pp_jit_guard_clear_hook();
@@ -1129,14 +1182,17 @@ static void check_fault_context(struct pp_jit_env *env) {
 #define SUSPEND_P2 0x5E5E1313B2B2B2B2ULL
 #define SUSPEND_EXIT 0x5E1EC7EDU
 #define SUSPEND_STILL_MS 20U
+#define SUSPEND_BLOCK 0x8000U
 
-// The block in RCX: L's counter at +0, the stop flag at +8 and its stack pointer at +16.
+// The block in RCX: L's counter at +0, the stop flag at +8 and its stack pointer at +16. It lies
+// in the check's own memory, at SUSPEND_BLOCK, which outlives the worker when the guard ends it.
 struct suspend_block {
     volatile LONG64 counter;
     volatile LONG stop;
     LONG unused;
     volatile uint64_t rsp;
     block_function loop;
+    HANDLE thread;
 };
 
 _Static_assert(offsetof(struct suspend_block, counter) == 0U, "L counts at [rcx]");
@@ -1197,7 +1253,7 @@ static bool counter_moved(void *context) {
 static bool wait_for_counter(struct pp_jit_env *env, const struct suspend_block *block,
                              unsigned round) {
     struct counter_wait wait = {block, block->counter};
-    if (!pp_jit_wait(counter_moved, &wait, PP_JIT_HANDSHAKE_MS)) {
+    if (!pp_jit_wait(counter_moved, &wait, PP_JIT_HANDSHAKE_MS, block->thread)) {
         pp_jit_fail(env, "round %u: the loop's counter did not move within 30 s", round);
         return false;
     }
@@ -1263,6 +1319,7 @@ static bool suspend_rounds(struct pp_jit_env *env, HANDLE thread, struct suspend
                            const struct suspend_layout *layout, bool *suspended) {
     CONTEXT context;
     for (unsigned round = 1U; round <= SUSPEND_ROUNDS; round++) {
+        pp_jit_guard_stage("round %u", round);
         if (!suspend_and_read(env, thread, &context, round, suspended) ||
             !judge_suspended(env, &context, block, layout, round)) {
             return false;
@@ -1279,6 +1336,7 @@ static bool suspend_rounds(struct pp_jit_env *env, HANDLE thread, struct suspend
 static bool suspend_exit(struct pp_jit_env *env, HANDLE thread, struct suspend_block *block,
                          const struct suspend_layout *layout, bool *suspended) {
     const unsigned round = SUSPEND_ROUNDS + 1U;
+    pp_jit_guard_stage("the last round, with the new Rip");
     CONTEXT context;
     if (!suspend_and_read(env, thread, &context, round, suspended) ||
         !judge_suspended(env, &context, block, layout, round)) {
@@ -1299,30 +1357,57 @@ static bool suspend_exit(struct pp_jit_env *env, HANDLE thread, struct suspend_b
     return resume(env, thread, round);
 }
 
+// After a SetThreadContext that succeeded: waits for the thread to leave through the exit stub.
+// If it does not, the stop flag tells a thread that stayed in the loop, because the new Rip was
+// not applied, from one that is stuck. Returns whether the thread ended, with its exit code.
+static bool join_after_exit(struct pp_jit_env *env, int slot, struct suspend_block *block,
+                            unsigned long *exit_code) {
+    if (pp_jit_guard_join(env, slot, PP_JIT_HANDSHAKE_MS, exit_code)) {
+        return true;
+    }
+    InterlockedExchange(&block->stop, 1);
+    if (pp_jit_guard_join(env, slot, PP_JIT_HANDSHAKE_MS, exit_code)) {
+        pp_jit_fail(env,
+                    "the thread did not take the new Rip: it stayed in the loop for 30 s and "
+                    "ended with 0x%lx only when the loop was told to stop",
+                    *exit_code);
+    } else {
+        pp_jit_fail(env, "the thread did not end within 30 s, nor within 30 s after the loop "
+                         "was told to stop");
+    }
+    return false;
+}
+
 static void run_suspend(struct pp_jit_env *env, uint8_t *code,
                         const struct suspend_layout *layout) {
-    struct suspend_block block;
-    memset(&block, 0, sizeof block);
-    block.loop = block_at(code);
-    const int slot = pp_jit_guard_start(env, suspend_body, &block);
+    void *place = code + SUSPEND_BLOCK;
+    struct suspend_block *block = place;
+    block->loop = block_at(code);
+    const int slot = pp_jit_guard_start(env, suspend_body, block, &block->stop);
     if (slot < 0) {
         return;
     }
     HANDLE thread = pp_jit_guard_handle(slot);
+    block->thread = thread;
     bool suspended = false;
-    const bool passed = (wait_for_counter(env, &block, 0U) &&
-                         suspend_rounds(env, thread, &block, layout, &suspended) &&
-                         suspend_exit(env, thread, &block, layout, &suspended)) != 0;
-    if (!passed) {
-        InterlockedExchange(&block.stop, 1);
+    pp_jit_guard_stage("the start of the loop");
+    const bool passed = (wait_for_counter(env, block, 0U) &&
+                         suspend_rounds(env, thread, block, layout, &suspended) &&
+                         suspend_exit(env, thread, block, layout, &suspended)) != 0;
+    unsigned long exit_code = 0U;
+    if (passed) {
+        if (!join_after_exit(env, slot, block, &exit_code)) {
+            return;
+        }
+    } else {
+        InterlockedExchange(&block->stop, 1);
         if (suspended) {
             (void)ResumeThread(thread);
         }
-    }
-    unsigned long exit_code = 0U;
-    if (!pp_jit_guard_join(env, slot, PP_JIT_HANDSHAKE_MS, &exit_code)) {
-        pp_jit_fail(env, "the thread did not end within 30 s");
-        return;
+        if (!pp_jit_guard_join(env, slot, PP_JIT_HANDSHAKE_MS, &exit_code)) {
+            pp_jit_fail(env, "the thread did not end within 30 s after the loop was told to stop");
+            return;
+        }
     }
     if (passed && exit_code != SUSPEND_EXIT) {
         pp_jit_fail(env, "the thread ended with 0x%lx, not the exit stub's 0x%x", exit_code,
@@ -1361,6 +1446,7 @@ static void check_suspend_context(struct pp_jit_env *env) {
 
 struct commit_watch {
     uint8_t *base;
+    uint8_t *last_page;
     LONG commits;
 };
 
@@ -1378,6 +1464,12 @@ static LONG commit_hook(void *exception, void *context) {
         return EXCEPTION_CONTINUE_SEARCH;
     }
     uint8_t *page = watch->base + (offset & ~(uintptr_t)(PP_JIT_PAGE - 1U));
+    if (page == watch->last_page) {
+        // The commit did not make the page writable: the guard ends the check.
+        pp_jit_guard_note("a write faulted again on the page that the handler had just committed");
+        return EXCEPTION_CONTINUE_SEARCH;
+    }
+    watch->last_page = page;
     if (VirtualAlloc(page, PP_JIT_PAGE, MEM_COMMIT, PAGE_EXECUTE_READWRITE) == NULL) {
         return EXCEPTION_CONTINUE_SEARCH;
     }
@@ -1390,6 +1482,7 @@ static bool write_reserved(struct pp_jit_env *env, struct commit_watch *watch, s
                            uint32_t value) {
     struct pp_jit_emitter emitter;
     pp_jit_emitter_init(&emitter, watch->base + (index * RESERVE_STRIDE) + RESERVE_OFFSET, 16U);
+    pp_jit_guard_stage("the write of function %u", (unsigned)index);
     pp_jit_guard_set_hook(commit_hook, watch);
     (void)pp_jit_mov_r32_imm32(&emitter, PP_JIT_RAX, value);
     pp_jit_ret(&emitter);
@@ -1399,6 +1492,7 @@ static bool write_reserved(struct pp_jit_env *env, struct commit_watch *watch, s
 
 static bool call_reserved(struct pp_jit_env *env, const struct commit_watch *watch, size_t index,
                           uint32_t value) {
+    pp_jit_guard_stage("the call of function %u", (unsigned)index);
     const uint32_t got = nullary_at(watch->base + (index * RESERVE_STRIDE) + RESERVE_OFFSET)();
     if (got != value) {
         pp_jit_fail(env, "function %u returned 0x%x, not 0x%x (%ld commits)", (unsigned)index, got,
@@ -1539,6 +1633,7 @@ static void call_near(struct pp_jit_env *env, uint8_t *code) {
     const unary_function call = unary_at(code);
     const unary_function tail = unary_at(code + NEAR_TAIL);
     for (uint32_t round = 1U; round <= NEAR_ROUNDS; round++) {
+        pp_jit_guard_stage("round %u", round);
         const uint32_t want = (round * 3U) + 1U;
         const uint32_t called = call(round);
         const uint32_t jumped = tail(round);

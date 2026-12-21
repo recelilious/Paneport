@@ -354,7 +354,7 @@ public sealed class HostFeedTests
 
         // The first drain's only batch throws; the event after it in the same drain still arrives.
         Assert.Throws<InvalidOperationException>(queue.RunOne);
-        Assert.Equal(HostFeed.DrainLimit - 1, delivered.Count - 1);
+        Assert.Equal(HostFeed.DrainLimit, delivered.Count);
         Assert.Equal("event:3", delivered[^1]);
         Assert.Equal(1, queue.Pending);
 

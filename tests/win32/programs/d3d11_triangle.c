@@ -41,8 +41,8 @@
 // same on every frame; the flag only decides which frames the third line of frame rates leaves
 // out. A frame is hidden when the program was inactive at its start or at its end, when the flag
 // changed while the messages of the frame were pumped, or when it is the first frame after a
-// return to active; every other frame is timed "while active". A frame of 1 s or more that was counted as
-// active is moved to the hidden frames when the next pump brings a change of the flag.
+// return to active; every other frame is timed "while active". A frame of 1 s or more that was
+// counted as active is moved to the hidden frames when the next pump brings a change of the flag.
 //
 // The lines that say what the program did, such as "self-check = passed", are the same on every
 // run of the same arguments. The lines that start with "info: " (the window size, heartbeats,

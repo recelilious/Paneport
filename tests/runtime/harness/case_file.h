@@ -79,6 +79,15 @@
 //                      the app starts a game, with its folder as program_folder of
 //                      pp_process_config_t, which maps it as D: and makes it the working
 //                      directory, instead of by its path on C:
+//   "case_sensitive_volume"
+//                      optional, for a program: true makes the harness mount a case-sensitive
+//                      volume at C:\paneport-tests\volume for each run, a disk image that hdiutil
+//                      makes and the harness detaches and deletes after the run (volume.h,
+//                      S6.6.1). Wine on the default volume of a Mac finds a name of another letter
+//                      case through the host and never scans a folder, as it does on iOS; on this
+//                      volume it scans. The program takes the folder as an argument. The harness
+//                      fails the run when the mounted volume is not case-sensitive. It goes with
+//                      every mode and needs no session
 //   "memory"           optional, for a program: the memory that the harness's memory stub
 //                      reports from before the session starts (pp_test_set_memory_stub), as an
 //                      object of the integers available_mib, from 1 to 65536, and footprint_mib,
@@ -283,6 +292,9 @@ typedef struct pp_case_t {
     pp_case_tier_t memory_tier;
     // Whether the program starts with its folder as program_folder.
     bool program_folder;
+    // Whether the harness mounts a case-sensitive volume at C:\paneport-tests\volume for each
+    // run (volume.h).
+    bool case_sensitive_volume;
     // Whether the host's count of presents is compared with the program's count of frames.
     bool present_count;
     // The frame rate cap, in frames per second, whose interval the harness reports next to the

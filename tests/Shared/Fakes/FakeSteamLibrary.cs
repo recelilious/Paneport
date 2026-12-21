@@ -98,11 +98,20 @@ internal sealed class FakeSteamLibrary : ISteamLibrary
     public Task<IAsyncDisposable> HoldAsync(string reason, CancellationToken cancellationToken) =>
         OnHold?.Invoke(reason, cancellationToken) ?? throw new NotSupportedException("The pages never hold the downloads.");
 
-    public void AddSignOutStep(Func<CancellationToken, Task> signOutStep)
-    {
-    }
+    // The steps that were registered, which SignOutAsync runs in order, as the real library does.
+    public List<Func<CancellationToken, Task>> SignOutSteps { get; } = [];
 
-    public Task SignOutAsync(CancellationToken cancellationToken) => Record("sign out");
+    public void AddSignOutStep(Func<CancellationToken, Task> signOutStep) => SignOutSteps.Add(signOutStep);
+
+    public async Task SignOutAsync(CancellationToken cancellationToken)
+    {
+        foreach (var step in SignOutSteps)
+        {
+            await step(cancellationToken);
+        }
+
+        await Record("sign out");
+    }
 
     public bool KeptRunning { get; set; }
 

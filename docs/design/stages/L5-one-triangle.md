@@ -15,7 +15,7 @@ Back to the [development plan](../development-plan.md).
 | M5.2 | DXMT on the runtime | Medium | Done | [#66](https://github.com/recelilious/Paneport/pull/66) | 2026-12-04 |
 | S5.0.1 | W^X region scanner and the 10-minute and background checks | Small | Done | [#91](https://github.com/recelilious/Paneport/pull/91) | 2026-12-13 |
 | S5.0.2 | Diagnostics export for evidence | Small | Done | [#91](https://github.com/recelilious/Paneport/pull/91) | 2026-12-13 |
-| S5.0.3 | Verified iOS build entry for the phase 1 gate | Small | In progress | `docs/evidence-l4-l5-sitting` | 2026-12-20 |
+| S5.0.3 | Verified iOS build entry for the phase 1 gate | Small | Done | [#190](https://github.com/recelilious/Paneport/pull/190) | 2026-12-21 |
 | S5.1.1 | Driver skeleton and registration | Small | Done | [#63](https://github.com/recelilious/Paneport/pull/63) | 2026-12-03 |
 | S5.1.2 | Virtual monitor and display modes | Small | Done | [#63](https://github.com/recelilious/Paneport/pull/63) | 2026-12-03 |
 | S5.1.3 | Window to layer mapping | Small | Done | [#63](https://github.com/recelilious/Paneport/pull/63) | 2026-12-03 |
@@ -122,6 +122,7 @@ The record and its attachments never contain personal data or secrets: no UDID, 
   - **Left.** recelilious's acceptance of L4 and then of L5, which keeps L5 In progress until then; S5.0.3 is Done once this branch is merged.
 - **2026-12-21 (UTC), the gate's record accepted, by the coordinating session.** Pull request: [#201](https://github.com/recelilious/Paneport/pull/201).
   - **The decision.** At about 13:01 UTC recelilious accepted L4 and the phase 1 gate in one answer ([L4 brief](L4-first-windows-program.md), entry of 2026-12-21). The [record](../../evidence/2026-12-20-l5-one-triangle.md) with its six deviations is accepted as it stands, so the gate One triangle counts: its verdict is Pass and no longer provisional, and the iOS 27.4 (24D5036h) entry of `compat/ios-builds.json` stays. Nothing is waived, and no criterion, number or deviation of the record changed.
+  - **Done.** S5.0.3 is Done: its branch merged as [#190](https://github.com/recelilious/Paneport/pull/190) on 2026-12-21, which the entry of 2026-12-20 named as its only condition.
   - **Not covered.** The answer does not accept L5 as a stage. L5 stays In progress.
   - **Left.** L5's own acceptance, which the coordinating session asks recelilious for later. Also open: pull request [#191](https://github.com/recelilious/Paneport/pull/191), the display activation on detach, and a device sitting after it merges.
 

@@ -12,8 +12,8 @@ namespace Paneport.Core.Dock;
 /// pins half a build (C-0007 section 6). The refused rules are: a schema other than 1; an update
 /// server that is not an absolute https address, or that carries a query, a fragment or user
 /// information; a build id or file name that is empty, longer than 128 characters, made only of
-/// dots, or holds a character outside letters, digits, dot, underscore and hyphen; a build id
-/// that appears twice, or a file name twice in one build; a size below 1 or above
+/// dots, ends in <c>.partial</c> in any case, or holds a character outside letters, digits, dot, underscore and hyphen; a build id
+/// that appears twice, or a file name twice in one build, compared without regard to case; a size below 1 or above
 /// <see cref="MaxPackageSize"/>; a SHA-256 that is not 64 lowercase hex digits; a property that
 /// the format does not define, one that appears twice or one of the wrong type; a comment or a
 /// trailing comma; and text after the JSON value.
@@ -53,7 +53,7 @@ public static class ClientPinReader
 
     /// <summary>Checks whether a build id or file name is allowed.</summary>
     /// <param name="name">The text.</param>
-    /// <returns>True when it is 1 to 128 characters of letters, digits, dot, underscore and hyphen and not only dots.</returns>
+    /// <returns>True when it is 1 to 128 characters of letters, digits, dot, underscore and hyphen, not only dots and not ending in <c>.partial</c> in any case.</returns>
     public static bool IsSafeName(string? name)
     {
         if (string.IsNullOrEmpty(name) || name.Length > MaxNameLength)
@@ -73,7 +73,7 @@ public static class ClientPinReader
             onlyDots &= c == '.';
         }
 
-        return !onlyDots;
+        return !onlyDots && !name.EndsWith(".partial", StringComparison.OrdinalIgnoreCase);
     }
 
     private static ClientPinReadResult ReadTable(ReadOnlySpan<byte> json)
@@ -201,7 +201,7 @@ public static class ClientPinReader
     private static List<ClientBuildPin>? ReadBuilds(ref Utf8JsonReader reader, out string? problem)
     {
         var builds = new List<ClientBuildPin>();
-        var ids = new HashSet<string>(StringComparer.Ordinal);
+        var ids = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         while (reader.Read() && reader.TokenType != JsonTokenType.EndArray)
         {
             if (reader.TokenType != JsonTokenType.StartObject)
@@ -283,7 +283,7 @@ public static class ClientPinReader
     private static List<ClientPackagePin>? ReadPackages(ref Utf8JsonReader reader, out string? problem)
     {
         var packages = new List<ClientPackagePin>();
-        var files = new HashSet<string>(StringComparer.Ordinal);
+        var files = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         while (reader.Read() && reader.TokenType != JsonTokenType.EndArray)
         {
             if (reader.TokenType != JsonTokenType.StartObject)

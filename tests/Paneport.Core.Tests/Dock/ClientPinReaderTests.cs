@@ -112,6 +112,23 @@ public sealed class ClientPinReaderTests
         $$"""{"schema":1,"updateServer":"https://example.com/","builds":[{"id":"a","packages":[{"file":"f","size":1,"sha256":"{{Hash}}"}]},{"id":"b","packages":[{"file":"f","size":1,"sha256":"{{Hash}}"}]}]}""").IsLoaded);
 
     [Theory]
+    [InlineData("\"a.partial\"")]
+    [InlineData("\"a.PARTIAL\"")]
+    [InlineData("\"a.Partial\"")]
+    public void FileNameEndingInPartialRefusesTheTable(string file) => AssertRefused(Table(file: file));
+
+    [Fact]
+    public void BuildIdEndingInPartialRefusesTheTable() => AssertRefused(Table(id: "\"b.partial\""));
+
+    [Fact]
+    public void BuildIdsThatDifferOnlyInCaseRefuseTheTable() => AssertRefused(
+        """{"schema":1,"updateServer":"https://example.com/","builds":[{"id":"Build","packages":[]},{"id":"build","packages":[]}]}""");
+
+    [Fact]
+    public void FileNamesThatDifferOnlyInCaseRefuseTheTable() => AssertRefused(
+        $$"""{"schema":1,"updateServer":"https://example.com/","builds":[{"id":"b","packages":[{"file":"File.vz","size":1,"sha256":"{{Hash}}"},{"file":"file.VZ","size":2,"sha256":"{{Hash}}"}]}]}""");
+
+    [Theory]
     [InlineData("0")]
     [InlineData("-1")]
     [InlineData("1073741825")]

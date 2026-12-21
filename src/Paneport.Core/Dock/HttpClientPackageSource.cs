@@ -9,7 +9,10 @@ namespace Paneport.Core.Dock;
 /// Fetches packages with an <see cref="HttpClient"/> that the app head creates, as it does for
 /// Steam's content (the iOS default handler cannot be used, so the head passes a client over
 /// <c>SocketsHttpHandler</c>). Only https is accepted, also after a redirect: a response whose
-/// final address is not https is refused before its body is read.
+/// final address is not https is refused before its body is read. That check runs after the
+/// request was sent, so the head's client must not follow a redirect from https to http; the stock
+/// <c>SocketsHttpHandler</c> already refuses one. The source sets no time-out for a body that
+/// stalls: the caller's cancellation bounds the transfer.
 /// </summary>
 /// <param name="client">The client; the source never disposes it.</param>
 public sealed class HttpClientPackageSource(HttpClient client) : IClientPackageSource

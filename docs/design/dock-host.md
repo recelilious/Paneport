@@ -102,8 +102,8 @@ The pins cover each file exactly as the server sends it. For a `.vz` file that i
 
 - a schema number that is missing or not 1;
 - an `updateServer` that is not an absolute https address, that does not end in a slash, or that carries a query, a fragment or user information;
-- a build id or file name that is empty, longer than 128 characters, made only of dots, or holds a character outside `[A-Za-z0-9._-]`;
-- a build id that appears twice, or a file name that appears twice in one build;
+- a build id or file name that is empty, longer than 128 characters, made only of dots, ends in `.partial` in any case (it could collide with the partial file of another package), or holds a character outside `[A-Za-z0-9._-]`;
+- a build id that appears twice, or a file name that appears twice in one build, compared without regard to case (a case-insensitive file system would map both to one path);
 - a size below 1 or above 1 GiB (the cap is `ClientPinReader.MaxPackageSize`);
 - a `sha256` that is not exactly 64 lowercase hex digits;
 - a property that the format does not define, one that appears twice, one that is missing, or one of the wrong type;
@@ -118,7 +118,7 @@ Packages go to `runtime/steam-client/<build id>/<file>` under the app container 
 `ClientPackageDownloader` does this for each package of a pinned build, one after the other, and stops at the first refusal:
 
 1. A final file that exists and verifies is skipped, with no request. One that exists and does not verify is deleted and fetched again.
-2. The address is `updateServer` plus the validated file name, and https only. `HttpClientPackageSource` also refuses a response whose final address is not https.
+2. The address is `updateServer` plus the validated file name, and https only. `HttpClientPackageSource` also refuses a response whose final address is not https. That check runs after the request was sent, so the head's `HttpClient` must not follow a redirect from https to http; the stock `SocketsHttpHandler` already refuses one. There is no timeout for a body that stalls: the caller's cancellation bounds the transfer.
 3. The bytes stream into `<file>.partial`, and the SHA-256 is computed as they arrive. The download stops as soon as more bytes arrive than the pinned size.
 4. At the end the size and the hash are compared. On a match the partial file is renamed to the final name in one step. On a mismatch, a failure or a cancellation the partial file is deleted, and the refusal says why.
 

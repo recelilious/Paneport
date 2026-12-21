@@ -1,0 +1,1 @@
+{"program": "proc_leftovers.exe", "arguments": ["relaunch"], "modes": ["multi"], "timeout_seconds": 300, "exit_code": 0, "expected": "relaunch_slots.txt"}

@@ -708,7 +708,11 @@ static void files_step_duplicate(unsigned base, unsigned iteration) {
 typedef void (*files_step_function)(unsigned base, unsigned iteration);
 
 static const files_step_function k_files_steps[PP_LEFTOVERS_CHILD_THREADS] = {
-    files_step_read, files_step_write, files_step_reopen, files_step_duplicate};
+    files_step_read,
+    files_step_write,
+    files_step_reopen,
+    files_step_duplicate,
+};
 
 static const unsigned k_files_threads[PP_LEFTOVERS_CHILD_THREADS] = {0U, 1U, 2U, 3U};
 
@@ -999,7 +1003,8 @@ static void lock_step_heap(unsigned iteration) {
 typedef void (*lock_step_function)(unsigned iteration);
 
 static const lock_step_function k_lock_steps[PP_LEFTOVERS_LOCK_THREADS] = {
-    lock_step_window, lock_step_display, lock_step_map, lock_step_file, lock_step_heap};
+    lock_step_window, lock_step_display, lock_step_map, lock_step_file, lock_step_heap,
+};
 
 static const unsigned k_lock_slots[PP_LEFTOVERS_LOCK_THREADS] = {0U, 1U, 2U, 3U, 4U};
 

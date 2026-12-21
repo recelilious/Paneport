@@ -1,0 +1,4 @@
+= create_process: attempt 1: failed with error 8
+= create_process: attempt 2: failed with error 8
+= create_process: went on after the attempts
+= result: pass

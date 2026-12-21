@@ -1,0 +1,1 @@
+{"program": "procs.exe", "arguments": ["suspended"], "modes": ["multi"], "timeout_seconds": 120, "exit_code": 0, "expected": "child_suspended.txt"}

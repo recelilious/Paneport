@@ -1,0 +1,1 @@
+{"program": "create_process.exe", "modes": ["single", "pool"], "trap_expected": ["fork from ntdll.so!spawn_process"], "timeout_seconds": 120, "exit_code": 0, "expected": "create_process_refused.txt"}

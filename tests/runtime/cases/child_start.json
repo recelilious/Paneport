@@ -1,0 +1,1 @@
+{"program": "procs.exe", "arguments": ["start"], "modes": ["multi"], "timeout_seconds": 120, "exit_code": 0, "expected": "child_start.txt"}

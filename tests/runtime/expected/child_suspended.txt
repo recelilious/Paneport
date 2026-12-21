@@ -1,0 +1,4 @@
+= procs: suspended child has not run
+= procs: resumed child ran
+= procs: child exited with 0
+= result: pass

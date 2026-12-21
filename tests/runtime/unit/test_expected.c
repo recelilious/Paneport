@@ -151,6 +151,22 @@ static void unhandled_reported(void) {
     PP_CHECK(pp_wine_reported_unhandled(debugger, strlen(debugger), line, sizeof line));
 }
 
+// An error output holds a string when it occurs anywhere in it, and an empty string is in none.
+static void errors_contain(void) {
+    const char *errors = "0024:fixme:ntdll:x\n[winemetal] _NSArray_object raised the exception "
+                         "NSRangeException: index 102 beyond bounds [0 .. 1]\n";
+    size_t length = strlen(errors);
+    PP_CHECK(pp_errors_contain(
+        errors, length, "[winemetal] _NSArray_object raised the exception NSRangeException: "));
+    PP_CHECK(pp_errors_contain(errors, length, "0024:fixme"));
+    PP_CHECK(pp_errors_contain(errors, length, "bounds [0 .. 1]\n"));
+    PP_CHECK(!pp_errors_contain(errors, length, "_NSArray_count raised"));
+    PP_CHECK(!pp_errors_contain(errors, length, ""));
+    // The match stops at the length: a string that starts in the output and ends past it is not in.
+    PP_CHECK(!pp_errors_contain(errors, length - 1U, "bounds [0 .. 1]\n"));
+    PP_CHECK(!pp_errors_contain("", 0U, "a"));
+}
+
 static void graphics_error_reported(void) {
     char line[256] = "";
     const char *quiet =
@@ -179,6 +195,7 @@ int main(int argc, char **argv) {
         {"crossed_parentheses_refused", crossed_parentheses_refused},
         {"unhandled_reported", unhandled_reported},
         {"info_lines_ignored", info_lines_ignored},
+        {"errors_contain", errors_contain},
         {"graphics_error_reported", graphics_error_reported},
     };
     return pp_run_case(argc, argv, cases, PP_CASE_COUNT(cases));

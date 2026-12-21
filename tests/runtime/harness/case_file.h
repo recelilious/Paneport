@@ -8,7 +8,8 @@
 //   "environment"      optional: an object whose members are environment variables, each
 //                      with its value as a string, which every run of the program gets on top
 //                      of the harness's own environment. A name is capital letters, digits and
-//                      underscores, does not start with a digit, and is not WINEPREFIX
+//                      underscores, does not start with a digit, and is not WINEPREFIX or
+//                      DXMT_LOG_PATH, which the harness sets for a case with "frame_rate_cap"
 //   "runs"             optional: how many times the program runs, from 1 to 100, 1 when it is
 //                      left out. The case passes only when every run passes, and its runs stop
 //                      at the first that fails
@@ -74,7 +75,13 @@
 //                      the mean interval of the presents, after the first few, next to the cap's
 //                      interval (S6.6.3). It fails the case when that mean is more than twice the
 //                      cap's, and not when it is less, because the runner's layer does not honor
-//                      DXMT's least time between presents: the cap's effect is a device check
+//                      DXMT's least time between presents: the cap's effect is a device check.
+//                      The harness also sets DXMT_LOG_PATH to a folder of the prefix, which the
+//                      case may not set itself, and fails the case when DXMT's log there, after
+//                      the run, holds no line "Found config env: " with a DXMT_CONFIG value whose
+//                      last d3d11.preferredMaxFrameRate entry is the cap (dxmt_log.h), which shows
+//                      that the cap reached DXMT. The check runs after the session has stopped,
+//                      when DXMT's log file is closed
 //   "program_folder"   optional, for a program: true makes the harness start the program the way
 //                      the app starts a game, with its folder as program_folder of
 //                      pp_process_config_t, which maps it as D: and makes it the working
@@ -125,6 +132,13 @@
 //                      a fresh copy of the template. With "captured" the child's standard error
 //                      stays the pipe that the harness reads; with "dev_null" it is /dev/null, and
 //                      the child's own lines go to a copy of the pipe that it made before
+//   "error_contains"   optional, for a program: an array of 1 to 4 strings, each of which the
+//                      error output of the run must hold, as a stretch of text that may start
+//                      anywhere in a line. It is for what a layer below the program says on the
+//                      standard error of the process and the program cannot see, such as the
+//                      line that the guard of DXMT's Unix side prints for an Objective-C exception
+//                      (winemetal_guard.exe). Each run of the case is checked. It does not go
+//                      with device_like "dev_null", whose error output is /dev/null
 //
 // A case with a display, a memory stub, program_folder, audio or input needs a session, so multi
 // mode skips it. A case with pool_mib, pool_check or memory_tier runs in pool mode only; the other
@@ -141,6 +155,7 @@
 #include <stddef.h>
 
 #define PP_CASE_MAX_ARGUMENTS 16U
+#define PP_CASE_MAX_ERROR_STRINGS 4U
 #define PP_CASE_MAX_VARIABLES 16U
 #define PP_CASE_MAX_RUNS 100
 #define PP_CASE_MAX_FRAME_RATE_CAP 240
@@ -258,6 +273,9 @@ typedef struct pp_case_t {
     char *program;
     char *arguments[PP_CASE_MAX_ARGUMENTS];
     size_t argument_count;
+    // The strings that the error output of each run must hold ("error_contains").
+    char *error_contains[PP_CASE_MAX_ERROR_STRINGS];
+    size_t error_contains_count;
     // The environment's variables, each as "NAME=value".
     char *variables[PP_CASE_MAX_VARIABLES];
     size_t variable_count;

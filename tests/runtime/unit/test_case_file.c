@@ -169,6 +169,7 @@ static void environment_and_runs_refused(void) {
     refused_with("{\"A-B\": \"0\"}", "1", "capital letters");
     refused_with("{\"\": \"0\"}", "1", "capital letters");
     refused_with("{\"WINEPREFIX\": \"/tmp\"}", "1", "WINEPREFIX");
+    refused_with("{\"DXMT_LOG_PATH\": \"C:\\\\logs\"}", "1", "DXMT_LOG_PATH");
     refused_with("{\"A\": \"0\", \"A\": \"1\"}", "1", "twice");
     refused_with("{\"A\": 0}", "1", "string");
     refused_with("[\"A=0\"]", "1", "object");
@@ -958,6 +959,52 @@ static void error_names_the_line(void) {
     PP_CHECK(strncmp(error, "line 3:", 7U) == 0);
 }
 
+// "error_contains" lists the strings that the error output must hold: one to four, none empty,
+// for a program case, and not with the device-like start whose error output is /dev/null.
+static void error_contains_member(void) {
+    pp_case_t result;
+    char error[256] = "";
+    PP_CHECK(parse("{\"program\": \"a.exe\", \"error_contains\": [\"[lib] call raised: \", \"b\"], "
+                   "\"timeout_seconds\": 5, \"exit_code\": 0, \"expected\": \"a.txt\"}",
+                   &result, error, sizeof error));
+    PP_CHECK_EQUAL(result.error_contains_count, 2);
+    PP_CHECK_TEXT(result.error_contains[0], "[lib] call raised: ");
+    PP_CHECK_TEXT(result.error_contains[1], "b");
+    pp_case_free(&result);
+    PP_CHECK_EQUAL(result.error_contains_count, 0);
+    PP_CHECK(parse("{\"program\": \"a.exe\", \"timeout_seconds\": 5, \"exit_code\": 0, "
+                   "\"expected\": \"a.txt\"}",
+                   &result, error, sizeof error));
+    PP_CHECK_EQUAL(result.error_contains_count, 0);
+    pp_case_free(&result);
+    PP_CHECK(parse("{\"program\": \"a.exe\", \"error_contains\": [\"1\", \"2\", \"3\", \"4\"], "
+                   "\"timeout_seconds\": 5, \"exit_code\": 0, \"expected\": \"a.txt\"}",
+                   &result, error, sizeof error));
+    PP_CHECK_EQUAL(result.error_contains_count, 4);
+    pp_case_free(&result);
+
+    refused("{\"program\": \"a.exe\", \"error_contains\": [\"1\", \"2\", \"3\", \"4\", \"5\"], "
+            "\"timeout_seconds\": 5, \"exit_code\": 0, \"expected\": \"a.txt\"}",
+            "at most 4");
+    refused("{\"program\": \"a.exe\", \"error_contains\": [], \"timeout_seconds\": 5, "
+            "\"exit_code\": 0, \"expected\": \"a.txt\"}",
+            "expected a string");
+    refused("{\"program\": \"a.exe\", \"error_contains\": [\"\"], \"timeout_seconds\": 5, "
+            "\"exit_code\": 0, \"expected\": \"a.txt\"}",
+            "must not be empty");
+    refused("{\"program\": \"a.exe\", \"error_contains\": \"a\", \"timeout_seconds\": 5, "
+            "\"exit_code\": 0, \"expected\": \"a.txt\"}",
+            "array of strings");
+    refused("{\"program\": \"a.exe\", \"error_contains\": [\"a\"], \"error_contains\": [\"b\"], "
+            "\"timeout_seconds\": 5, \"exit_code\": 0, \"expected\": \"a.txt\"}",
+            "twice");
+    refused("{\"session\": \"start_stop\", \"error_contains\": [\"a\"], \"timeout_seconds\": 5}",
+            "error_contains");
+    refused(PP_DEVICE_HEAD "\"device_like\": \"dev_null\", \"pool_mib\": 512, \"runs\": 2, "
+                           "\"error_contains\": [\"a\"], " PP_DEVICE_TAIL,
+            "/dev/null");
+}
+
 int main(int argc, char **argv) {
     static const pp_test_case_t cases[] = {
         {"valid_case", valid_case},
@@ -968,6 +1015,7 @@ int main(int argc, char **argv) {
         {"session_cases", session_cases},
         {"session_cases_refused", session_cases_refused},
         {"arguments_are_optional", arguments_are_optional},
+        {"error_contains_member", error_contains_member},
         {"missing_or_repeated_member", missing_or_repeated_member},
         {"unknown_member", unknown_member},
         {"wrong_type_or_range", wrong_type_or_range},

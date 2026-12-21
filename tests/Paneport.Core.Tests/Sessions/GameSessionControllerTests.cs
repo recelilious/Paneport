@@ -311,6 +311,65 @@ public sealed class GameSessionControllerTests : IDisposable
     }
 
     [Fact]
+    public async Task ATitleThatNeedsALargerPoolThanTheMappedOneIsRefusedBeforeAnythingStarts()
+    {
+        var id = await PlayableAsync();
+        await _workspace.Device.UpdateAsync(id, entry => entry! with { JitPoolMiB = 896 }, Token);
+
+        // JIT was enabled at the default size, before this title was chosen.
+        _host.JitStatus = new JitStatus { State = JitState.Ready, RequestedMiB = JitPool.DefaultMiB, PoolMiB = 512 };
+
+        await _controller.LaunchAsync(id, Token);
+
+        Assert.Equal(GameLaunchPhase.Refused, _controller.Phase);
+        Assert.Contains("smaller code pool than this game needs", _controller.Message, StringComparison.Ordinal);
+        Assert.Contains("enable JIT from this game's page", _controller.Message, StringComparison.Ordinal);
+        Assert.Empty(_prefixes.Installed);
+        Assert.Empty(_session.Calls);
+        Assert.False(_controller.SessionUsed);
+    }
+
+    [Fact]
+    public async Task APoolAskedForAtTheTitlesSizeStartsEvenWhenTheHostGrantedLess()
+    {
+        var id = await PlayableAsync();
+        await _workspace.Device.UpdateAsync(id, entry => entry! with { JitPoolMiB = 640 }, Token);
+
+        // JIT was enabled from this game's page and the host granted less, by its limits at the
+        // time: a restart would ask for the same size again, so a refusal could never be cleared.
+        _host.JitStatus = new JitStatus { State = JitState.Ready, RequestedMiB = 640, PoolMiB = 576 };
+
+        await _controller.LaunchAsync(id, Token);
+
+        Assert.Equal(GameLaunchPhase.Running, _controller.Phase);
+        Assert.Equal(["Show", "Start", "Launch"], _session.Calls);
+    }
+
+    [Theory]
+    [InlineData(512, 512)]
+    [InlineData(300, 512)]
+    [InlineData(null, 512)]
+    [InlineData(null, 768)]
+
+    // The limit allows 768 MiB, so the title's 896 is brought down to the pool that is mapped.
+    [InlineData(896, 768)]
+    public async Task ATitleThatTheMappedPoolServesStartsWithIt(int? jitOverride, int mapped)
+    {
+        var id = await PlayableAsync();
+        if (jitOverride is { } size)
+        {
+            await _workspace.Device.UpdateAsync(id, entry => entry! with { JitPoolMiB = size }, Token);
+        }
+
+        _host.JitStatus = new JitStatus { State = JitState.Ready, PoolMiB = (uint)mapped };
+
+        await _controller.LaunchAsync(id, Token);
+
+        Assert.Equal(GameLaunchPhase.Running, _controller.Phase);
+        Assert.Equal(["Show", "Start", "Launch"], _session.Calls);
+    }
+
+    [Fact]
     public async Task ARefusalByTheMemoryCheckStopsTheLaunch()
     {
         var id = await PlayableAsync();
@@ -361,6 +420,54 @@ public sealed class GameSessionControllerTests : IDisposable
         Assert.Equal(GameLaunchPhase.Ended, _controller.Phase);
         Assert.Equal(["Show", "Start", "Launch", "Stop", "Hide"], _session.Calls);
         Assert.Contains("SystemFailure", _controller.Message, StringComparison.Ordinal);
+    }
+
+    // The session ends while the program starts, and then the launch call throws: one stop, with the
+    // message of the first cause.
+    [Fact]
+    public async Task ASessionThatEndsDuringTheLaunchAndThenAFailedLaunchStopOnce()
+    {
+        var id = await PlayableAsync();
+        var finished = 0;
+        _controller.Finished += (_, _) => finished++;
+        _session.DuringLaunch = () =>
+        {
+            _host.Raise(new HostEventInfo(SessionEvents.SessionEnded, 0, 0, 0));
+            throw new NativeHostException("SystemFailure", "The test fails the call.", null);
+        };
+
+        await _controller.LaunchAsync(id, Token);
+        Assert.Equal(GameLaunchPhase.Stopping, _controller.Phase);
+        _dispatcher.RunPending();
+
+        Assert.Equal(GameLaunchPhase.Ended, _controller.Phase);
+        Assert.Equal("The Windows session ended.", _controller.Message);
+        Assert.Equal(["Show", "Start", "Launch", "Stop", "Hide"], _session.Calls);
+        Assert.Equal(1, finished);
+        Assert.Equal(0, _dispatcher.Pending);
+    }
+
+    // The same, when the stop already ran before the launch call threw.
+    [Fact]
+    public async Task AFailedLaunchAfterTheStopHasRunDoesNotStopAgain()
+    {
+        var id = await PlayableAsync();
+        var finished = 0;
+        _controller.Finished += (_, _) => finished++;
+        _session.DuringLaunch = () =>
+        {
+            _host.Raise(new HostEventInfo(SessionEvents.SessionEnded, 5, 0, 0));
+            _dispatcher.RunPending();
+            throw new InvalidOperationException("The test fails the call.");
+        };
+
+        await _controller.LaunchAsync(id, Token);
+        _dispatcher.RunPending();
+
+        Assert.Equal(GameLaunchPhase.Ended, _controller.Phase);
+        Assert.Equal("The Windows session ended with status 5.", _controller.Message);
+        Assert.Equal(["Show", "Start", "Launch", "Stop", "Hide"], _session.Calls);
+        Assert.Equal(1, finished);
     }
 
     [Fact]

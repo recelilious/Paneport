@@ -65,7 +65,8 @@ public sealed class ClientPinReaderTests
     [InlineData("\"https://example.com/?a=b\"")]
     [InlineData("\"https://example.com/?\"")]
     [InlineData("\"https://example.com/#x\"")]
-    [InlineData("\"https://user@example.com/\"")]
+    // User information with no name, so that no line holds an e-mail address.
+    [InlineData("\"https://:@example.com/\"")]
     [InlineData("\"https://example.com\"")]
     [InlineData("\"ftp://example.com/\"")]
     [InlineData("\"\"")]

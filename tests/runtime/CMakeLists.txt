@@ -112,7 +112,8 @@ if(PANEPORT_TESTS)
         latency_summary)
     target_compile_definitions(test_input_script PRIVATE
         "PP_REPOSITORY_ROOT=\"${PANEPORT_REPOSITORY_ROOT}\"")
-    paneport_harness_test(test_files CASES cases_are_valid expected_outputs_are_valid)
+    paneport_harness_test(test_files CASES cases_are_valid expected_outputs_are_valid
+        uncached_cases_pair_with_cached)
     target_compile_definitions(test_files PRIVATE
         "PP_REPOSITORY_ROOT=\"${PANEPORT_REPOSITORY_ROOT}\"")
     paneport_harness_test(test_prefix CASES

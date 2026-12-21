@@ -8,7 +8,8 @@
 //   "environment"      optional: an object whose members are environment variables, each
 //                      with its value as a string, which every run of the program gets on top
 //                      of the harness's own environment. A name is capital letters, digits and
-//                      underscores, does not start with a digit, and is not WINEPREFIX
+//                      underscores, does not start with a digit, and is not WINEPREFIX or
+//                      DXMT_LOG_PATH, which the harness sets for a case with "frame_rate_cap"
 //   "runs"             optional: how many times the program runs, from 1 to 100, 1 when it is
 //                      left out. The case passes only when every run passes, and its runs stop
 //                      at the first that fails
@@ -74,11 +75,26 @@
 //                      the mean interval of the presents, after the first few, next to the cap's
 //                      interval (S6.6.3). It fails the case when that mean is more than twice the
 //                      cap's, and not when it is less, because the runner's layer does not honor
-//                      DXMT's least time between presents: the cap's effect is a device check
+//                      DXMT's least time between presents: the cap's effect is a device check.
+//                      The harness also sets DXMT_LOG_PATH to a folder of the prefix, which the
+//                      case may not set itself, and fails the case when DXMT's log there, after
+//                      the run, holds no line "Found config env: " with a DXMT_CONFIG value whose
+//                      last d3d11.preferredMaxFrameRate entry is the cap (dxmt_log.h), which shows
+//                      that the cap reached DXMT. The check runs after the session has stopped,
+//                      when DXMT's log file is closed
 //   "program_folder"   optional, for a program: true makes the harness start the program the way
 //                      the app starts a game, with its folder as program_folder of
 //                      pp_process_config_t, which maps it as D: and makes it the working
 //                      directory, instead of by its path on C:
+//   "case_sensitive_volume"
+//                      optional, for a program: true makes the harness mount a case-sensitive
+//                      volume at C:\paneport-tests\volume for each run, a disk image that hdiutil
+//                      makes and the harness detaches and deletes after the run (volume.h,
+//                      S6.6.1). Wine on the default volume of a Mac finds a name of another letter
+//                      case through the host and never scans a folder, as it does on iOS; on this
+//                      volume it scans. The program takes the folder as an argument. The harness
+//                      fails the run when the mounted volume is not case-sensitive. It goes with
+//                      every mode and needs no session
 //   "memory"           optional, for a program: the memory that the harness's memory stub
 //                      reports from before the session starts (pp_test_set_memory_stub), as an
 //                      object of the integers available_mib, from 1 to 65536, and footprint_mib,
@@ -294,6 +310,9 @@ typedef struct pp_case_t {
     pp_case_tier_t memory_tier;
     // Whether the program starts with its folder as program_folder.
     bool program_folder;
+    // Whether the harness mounts a case-sensitive volume at C:\paneport-tests\volume for each
+    // run (volume.h).
+    bool case_sensitive_volume;
     // Whether the host's count of presents is compared with the program's count of frames.
     bool present_count;
     // The frame rate cap, in frames per second, whose interval the harness reports next to the

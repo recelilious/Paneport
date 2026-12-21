@@ -4,6 +4,7 @@
 #include "case_file.h"
 
 #include "audio_capture.h"
+#include "dxmt_log.h"
 
 #include <ctype.h>
 #include <errno.h>
@@ -220,11 +221,11 @@ static bool read_error_contains(reader_t *reader, pp_case_t *result) {
 }
 
 // The name of an environment variable that a case may set: capital letters, digits and
-// underscores, not starting with a digit. WINEPREFIX is the harness's own.
+// underscores, not starting with a digit. WINEPREFIX and DXMT_LOG_PATH are the harness's own.
 static bool is_variable_name(const char *name) {
     size_t length = strlen(name);
     if (length == 0U || length > PP_CASE_VARIABLE_MAX || isdigit((unsigned char)name[0]) != 0 ||
-        strcmp(name, "WINEPREFIX") == 0) {
+        strcmp(name, "WINEPREFIX") == 0 || strcmp(name, PP_DXMT_LOG_VARIABLE) == 0) {
         return false;
     }
     for (size_t index = 0; index < length; index++) {
@@ -268,7 +269,7 @@ static bool read_variable(reader_t *reader, pp_case_t *result) {
     bool read = false;
     if (!is_variable_name(name)) {
         fail_at(reader, "a variable's name is capital letters, digits and underscores, does not "
-                        "start with a digit, and is not WINEPREFIX");
+                        "start with a digit, and is not WINEPREFIX or DXMT_LOG_PATH");
     } else if (has_variable(result, name)) {
         fail_at(reader, "a variable appears twice");
     } else if (take(reader, ':', "expected : after a variable's name")) {
@@ -353,6 +354,7 @@ typedef struct seen_t {
     bool memory;
     bool memory_tier;
     bool program_folder;
+    bool case_sensitive_volume;
     bool present_count;
     bool frame_rate_cap;
     bool audio;
@@ -733,10 +735,9 @@ static void read_device_like(reader_t *reader, pp_case_t *result) {
     free(value);
 }
 
-// Reads a member that describes the program, when name is one: program, arguments,
-// error_contains, exit_code, expected, program_folder, audio, input or device_like. Returns
-// whether it was one; a failure shows in reader->failed.
-static bool read_program_member(reader_t *reader, const char *name, pp_case_t *result,
+// Reads a member that says what runs, when name is one: program, arguments, error_contains,
+// exit_code or expected. Returns whether it was one; a failure shows in reader->failed.
+static bool read_command_member(reader_t *reader, const char *name, pp_case_t *result,
                                 seen_t *seen) {
     long number = 0;
     if (strcmp(name, "program") == 0) {
@@ -760,9 +761,27 @@ static bool read_program_member(reader_t *reader, const char *name, pp_case_t *r
         if (first_time(reader, &seen->expected)) {
             result->expected = read_string(reader);
         }
-    } else if (strcmp(name, "program_folder") == 0) {
+    } else {
+        return false;
+    }
+    return true;
+}
+
+// Reads a member that describes the program, when name is one: program, arguments, exit_code,
+// expected, program_folder, case_sensitive_volume, audio, input or device_like. Returns whether it
+// was one; a failure shows in reader->failed.
+static bool read_program_member(reader_t *reader, const char *name, pp_case_t *result,
+                                seen_t *seen) {
+    if (read_command_member(reader, name, result, seen)) {
+        return true;
+    }
+    if (strcmp(name, "program_folder") == 0) {
         if (first_time(reader, &seen->program_folder)) {
             (void)read_boolean(reader, &result->program_folder);
+        }
+    } else if (strcmp(name, "case_sensitive_volume") == 0) {
+        if (first_time(reader, &seen->case_sensitive_volume)) {
+            (void)read_boolean(reader, &result->case_sensitive_volume);
         }
     } else if (strcmp(name, "audio") == 0) {
         if (first_time(reader, &seen->audio)) {
@@ -861,11 +880,12 @@ static void read_member(reader_t *reader, pp_case_t *result, seen_t *seen) {
         !read_run_member(reader, name, result, seen) &&
         !read_pool_member(reader, name, result, seen) &&
         !read_display_member(reader, name, result, seen)) {
-        fail_at(reader, "unknown member; a case has program, arguments, error_contains, "
-                        "environment, runs, timeout_seconds, exit_code, expected, session, "
-                        "pool_mib, pool_check, pool_image_regions, display, resize, image, "
-                        "shader_cache, present_count, frame_rate_cap, program_folder, memory, "
-                        "memory_tier, audio and input");
+        fail_at(reader,
+                "unknown member; a case has program, arguments, error_contains, environment, runs, "
+                "timeout_seconds, exit_code, expected, session, pool_mib, pool_check, "
+                "pool_image_regions, display, resize, image, shader_cache, "
+                "present_count, frame_rate_cap, program_folder, case_sensitive_volume, memory, "
+                "memory_tier, audio and input");
     }
     free(name);
 }
@@ -1051,13 +1071,15 @@ static void check_complete(reader_t *reader, const pp_case_t *result, const seen
         if (seen->program || seen->arguments || seen->error_contains || seen->exit_code ||
             seen->expected || seen->pool_check || seen->pool_image_regions || seen->display ||
             seen->resize || seen->image || seen->shader_cache || seen->present_count ||
-            seen->frame_rate_cap || seen->program_folder || seen->memory || seen->memory_tier ||
-            seen->audio || seen->input || seen->device_like) {
-            fail_at(reader, "a session case runs no program, so it has no program, arguments, "
-                            "error_contains, exit_code, expected, pool_check, "
-                            "pool_image_regions, display, resize, image, shader_cache, "
-                            "present_count, frame_rate_cap, "
-                            "program_folder, memory, memory_tier, audio, input or device_like");
+            seen->frame_rate_cap || seen->program_folder || seen->case_sensitive_volume ||
+            seen->memory || seen->memory_tier || seen->audio || seen->input || seen->device_like) {
+            fail_at(
+                reader,
+                "a session case runs no program, so it has no program, arguments, error_contains, "
+                "exit_code, expected, pool_check, pool_image_regions, display, "
+                "resize, image, shader_cache, present_count, frame_rate_cap, "
+                "program_folder, case_sensitive_volume, memory, memory_tier, audio, input or "
+                "device_like");
         } else if (!seen->timeout) {
             fail_at(reader, "a session case needs timeout_seconds");
         }

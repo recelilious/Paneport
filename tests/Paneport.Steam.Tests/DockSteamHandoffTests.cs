@@ -103,12 +103,36 @@ public sealed class DockSteamHandoffTests : IDisposable
 
         await cancel.CancelAsync();
 
+        // The cancel came before the log-off was confirmed: the failure path waits for the session to
+        // settle, and only then resumes.
+        Assert.False(lease.IsCompleted);
+        Assert.Equal(1, _kit.Connection.Count(FakeConnection.Connect));
+        _kit.Connection.Listener.OnLoggedOff(SteamResult.OK);
+        _kit.Connection.Listener.OnDisconnected(userInitiated: true);
         await Assert.ThrowsAnyAsync<OperationCanceledException>(() => lease);
         Assert.Equal(1, _releases);
         Assert.False(_kit.Service.IsSignedOffForDock);
-        await SteamTestKit.Until(() => _kit.Store.Calls.Contains("read"), "the resume that undoes the sign-off");
+        await PlayTheResumeAsync(connections: 2);
+        Assert.Equal((_kit.Samples.AccountName, _kit.Samples.RefreshToken), _kit.Connection.LastLogOn);
         Assert.DoesNotContain("delete", _kit.Store.Calls);
-        await using var next = await SignOffAfterFailureAsync();
+
+        // The hand-off is free again.
+        await using var next = await SignOffAgainAsync();
+    }
+
+    [Fact]
+    public async Task AResumeThatFailsAtDisposeIsLoggedByTypeAndDoesNotThrow()
+    {
+        var lease = await SignOffAsync();
+        var gate = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        gate.SetException(new InvalidOperationException("synthetic"));
+        _kit.Store.ReadGate = gate;
+
+        await lease.DisposeAsync();
+
+        await _kit.UntilLogged("Resuming after the Dock session failed with InvalidOperationException.");
+        Assert.Equal(1, _releases);
+        Assert.DoesNotContain(_kit.AppLog.Lines, line => line.Message.Contains("synthetic", StringComparison.Ordinal));
     }
 
     [Fact]
@@ -243,24 +267,6 @@ public sealed class DockSteamHandoffTests : IDisposable
         _kit.Connection.Listener.OnLoggedOff(SteamResult.OK);
         _kit.Connection.Listener.OnDisconnected(userInitiated: true);
         return await lease.WaitAsync(SteamTestKit.Patience, Token);
-    }
-
-    // After a failed lease the hand-off is free again: the second call is not refused. It waits for the
-    // sign-off of a session that is still on its way, so it is only started and abandoned.
-    private async Task<IAsyncDisposable> SignOffAfterFailureAsync()
-    {
-        var next = _handoff.SignOffForDockAsync(Token);
-        await SteamTestKit.Until(() => _holds >= 2, "the second hold");
-        return new Abandoned(next);
-    }
-
-    private sealed class Abandoned(Task<IAsyncDisposable> lease) : IAsyncDisposable
-    {
-        public ValueTask DisposeAsync()
-        {
-            _ = lease.ContinueWith(static _ => { }, TaskScheduler.Default);
-            return ValueTask.CompletedTask;
-        }
     }
 
     private sealed class Hold(DockSteamHandoffTests owner) : IAsyncDisposable

@@ -18,11 +18,13 @@ namespace Paneport.Steam;
 /// stopped, and then signs the session off. It returns the lease only once the session is logged
 /// off and disconnected. If either step fails or is cancelled after the sign-off was requested, the
 /// session may be signed off all the same, so the hand-off undoes it: a resume is started, the hold
-/// is released, and the failure is thrown.
+/// is released, and the failure is thrown. The resume waits until the sign-off has settled, which the
+/// session's own log-off timeout bounds, because a resume that began under a sign-off on its way would never reconnect.
 /// </para>
 /// <para>
-/// Disposing the lease ends the sign-off block, starts a resume (which logs on with the saved
-/// sign-in, or finds nothing saved when the user signed out meanwhile) and releases the hold right
+/// Disposing the lease resumes whenever a sign-in is saved, also when the session was not logged on
+/// before the lease: the saved sign-in's goal is to be logged on. It ends the sign-off block,
+/// starts a resume (which logs on with the saved sign-in, or finds nothing saved when the user signed out meanwhile) and releases the hold right
 /// after the resume has started, without waiting for the logon. The queue starts no download while
 /// the session is not logged on, so the hold would protect nothing during the logon, and it would keep
 /// saying that a game uses Steam, and wait as long as the reconnect policy does, when the game has
@@ -93,6 +95,7 @@ public sealed class DockSteamHandoff : IDockSteamHandoff
         catch (Exception exception)
         {
             _log.Write(LogLevel.Warning, LogSource, $"Signing off for the Dock session failed with {exception.GetType().Name}, so the session is resumed.");
+            await SettleSignOffAsync().ConfigureAwait(false);
             _service.EndDockSignOff();
             _ = StartResume();
             await ReleaseAsync(hold).ConfigureAwait(false);
@@ -102,6 +105,22 @@ public sealed class DockSteamHandoff : IDockSteamHandoff
 
         _log.Write(LogLevel.Information, LogSource, "The session is signed off for the Dock session; the saved sign-in stays.");
         return new Lease(this, hold);
+    }
+
+    // A sign-off that was cancelled may still be on its way: the log-off is not confirmed yet. A resume
+    // that began then would restart the connection under the sign-off, whose disconnection would not
+    // reconnect. So the failure path waits for the session to settle first, bounded by the session's own
+    // log-off timeout, by asking for the sign-off again, which joins the pending one.
+    private async Task SettleSignOffAsync()
+    {
+        try
+        {
+            await _service.SignOffKeepingSignInAsync(CancellationToken.None).ConfigureAwait(false);
+        }
+        catch (Exception exception)
+        {
+            _log.Write(LogLevel.Warning, LogSource, $"Settling the sign-off failed with {exception.GetType().Name}.");
+        }
     }
 
     private void End()

@@ -45,8 +45,11 @@ public sealed record ValveCacheEntry(string Name, bool NameIsPrefix, ValveCacheR
 /// <para>
 /// A call never throws. A file that cannot be deleted is counted and the rest goes on. The log holds
 /// counts and exception types only, never a path or a file name: a Wine user folder's name can be a
-/// person's name. The check of a link and the deletion are two steps, as in the save export; the
-/// prefix is Paneport's own folder, and no session runs while a cleanup does.
+/// person's name. The sign-out step can run while a Dock session runs, since S8.2.6 lets the user sign
+/// out then: a file that the client holds open counts as failed, and the cleanups at the end of the
+/// session and at the next launch cover the gap. The check of a link and the deletion are two steps, as
+/// in the save export; the prefix is Paneport's own folder, so that only Valve's client could put a link
+/// there in between.
 /// </para>
 /// </remarks>
 public sealed class ValveClientCache : IValveClientCacheCleaner
@@ -153,6 +156,12 @@ public sealed class ValveClientCache : IValveClientCacheCleaner
     public ValveCacheCleanResult CleanPrefix(string prefixFolder)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(prefixFolder);
+        if (!IsPrefixOfThisCache(prefixFolder))
+        {
+            _log.Write(LogLevel.Warning, LogSource, "A folder that is no prefix under the prefixes folder was left alone.");
+            return new ValveCacheCleanResult(0, 1, 0);
+        }
+
         ValveCacheCleanResult result;
         lock (_lock)
         {
@@ -161,6 +170,18 @@ public sealed class ValveClientCache : IValveClientCacheCleaner
 
         Report("in one prefix", result);
         return result;
+    }
+
+    // The argument of CleanPrefix is trusted no further than the folder listing is: its parent must be the
+    // prefixes folder and its name must be a prefix's.
+    private bool IsPrefixOfThisCache(string prefixFolder)
+    {
+        var comparison = OperatingSystem.IsWindows() ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal;
+        var full = Path.TrimEndingDirectorySeparator(Path.GetFullPath(prefixFolder));
+        var parent = Path.GetDirectoryName(full);
+        return parent is not null
+            && string.Equals(parent, Path.TrimEndingDirectorySeparator(Path.GetFullPath(_prefixesRoot)), comparison)
+            && IsPrefixFolder(full);
     }
 
     // A prefix's folder name is made of the characters that the prefix installer allows, which leaves out a
@@ -245,7 +266,12 @@ public sealed class ValveClientCache : IValveClientCacheCleaner
                     continue;
                 }
 
-                var attributes = File.GetAttributes(path);
+                if (!TryGetAttributes(path, out var attributes))
+                {
+                    failed++;
+                    continue;
+                }
+
                 if ((attributes & FileAttributes.ReparsePoint) != 0)
                 {
                     skipped++;
@@ -284,7 +310,12 @@ public sealed class ValveClientCache : IValveClientCacheCleaner
                     continue;
                 }
 
-                var attributes = File.GetAttributes(path);
+                if (!TryGetAttributes(path, out var attributes))
+                {
+                    failed++;
+                    continue;
+                }
+
                 if ((attributes & (FileAttributes.ReparsePoint | FileAttributes.Directory)) != 0)
                 {
                     skipped++;
@@ -307,6 +338,22 @@ public sealed class ValveClientCache : IValveClientCacheCleaner
         {
             failed++;
             _log.Write(LogLevel.Warning, LogSource, $"Reading a folder of cached login files failed with {exception.GetType().Name}.");
+        }
+    }
+
+    // An entry that vanished since the listing, or that cannot be read, counts as failed for itself and
+    // does not end the walk of its folder.
+    private static bool TryGetAttributes(string path, out FileAttributes attributes)
+    {
+        try
+        {
+            attributes = File.GetAttributes(path);
+            return true;
+        }
+        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
+        {
+            attributes = 0;
+            return false;
         }
     }
 

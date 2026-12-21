@@ -251,7 +251,9 @@ public sealed class ValveClientCacheTests : IDisposable
     [Fact]
     public void AFileThatCannotBeDeletedIsCountedTheOthersGoAndTheLogHoldsNoPath()
     {
-        var prefix = Plant("alice-private", ["ssfn1", "ssfn2", "local.vdf"], ["AppData/Local/Steam/local.vdf"]);
+        // The file that fails is alone in its folder, so that the counts are the same where a read-only
+        // folder is what makes it fail.
+        var prefix = Plant("alice-private", ["ssfn1", "ssfn2", "config/loginusers.vdf", "local.vdf"], ["AppData/Local/Steam/local.vdf"]);
         using var holder = HoldFile(prefix);
         if (holder is null)
         {
@@ -262,7 +264,7 @@ public sealed class ValveClientCacheTests : IDisposable
         var result = _cache.CleanAllPrefixes();
 
         Assert.Equal(1, result.Failed);
-        Assert.Equal(4, result.Deleted);
+        Assert.Equal(5, result.Deleted);
         Assert.NotEmpty(_log.Lines);
         foreach (var line in _log.Lines)
         {
@@ -272,8 +274,30 @@ public sealed class ValveClientCacheTests : IDisposable
             Assert.DoesNotContain("vdf", line.Message, StringComparison.OrdinalIgnoreCase);
         }
 
-        Assert.Contains(_log.Lines, line => line.Message.Contains("deleted 4, skipped 0, failed 1", StringComparison.Ordinal));
+        Assert.Contains(_log.Lines, line => line.Message.Contains("deleted 5, skipped 0, failed 1", StringComparison.Ordinal));
         Assert.Contains(_log.Lines, line => line.Level == LogLevel.Warning && line.Message.Contains("failed with", StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public void AFolderThatIsNoPrefixUnderThePrefixesFolderIsLeftAlone()
+    {
+        var elsewhere = Path.Combine(_root, "elsewhere");
+        Directory.CreateDirectory(Path.Combine(elsewhere, Client));
+        File.WriteAllText(Path.Combine(elsewhere, Client, "ssfn1"), "synthetic");
+        var badName = Plant("not.a.prefix", ["ssfn1"], []);
+        var deeper = Plant("shared", ["ssfn1"], []);
+        var nested = Path.Combine(deeper, "drive_c");
+
+        foreach (var folder in new[] { elsewhere, badName, nested, PrefixesRoot })
+        {
+            Assert.Equal(new ValveCacheCleanResult(0, 1, 0), _cache.CleanPrefix(folder));
+        }
+
+        Assert.True(File.Exists(Path.Combine(elsewhere, Client, "ssfn1")));
+        Assert.True(File.Exists(Path.Combine(badName, Client, "ssfn1")));
+        Assert.True(File.Exists(Path.Combine(deeper, Client, "ssfn1")));
+        Assert.Equal(new ValveCacheCleanResult(1, 0, 0), _cache.CleanPrefix(deeper + Path.DirectorySeparatorChar));
+        Assert.All(_log.Lines.Where(line => line.Level == LogLevel.Warning), line => Assert.DoesNotContain(_root, line.Message, StringComparison.Ordinal));
     }
 
     [Fact]
@@ -370,7 +394,7 @@ public sealed class ValveClientCacheTests : IDisposable
     // folder that cannot be written to. Returns null where neither can be made.
     private static IDisposable? HoldFile(string prefix)
     {
-        var file = Path.Combine(prefix, Client, "ssfn2");
+        var file = Path.Combine(prefix, Client, "config", "loginusers.vdf");
         if (OperatingSystem.IsWindows())
         {
             return new FileStream(file, FileMode.Open, FileAccess.Read, FileShare.None);

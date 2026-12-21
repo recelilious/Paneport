@@ -1,0 +1,5 @@
+= fixed_pair: the holder runs at its base
+= fixed_pair: a second instance beside the holder exited with 0
+= fixed_pair: the holder exited with 0
+= fixed_pair: an instance after the holder's end exited with 0
+= result: pass

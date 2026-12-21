@@ -8,7 +8,7 @@ Back to the [design index](README.md).
 
 This document is the design of M8.2's Dock host (see the [L8 brief](stages/L8-dock-alpha.md#m82-dock-host)), the headless host that lets games which need a running Steam client start while Valve's own code performs every ownership and DRM check (C-0007 sections 3, 5 and 6). Where this document and a contract differ, the [contracts](../contracts/README.md) win.
 
-It grows with the stages of M8.2. S8.2.5 wrote the first section that exists, on Valve's cached state. S8.2.1 adds the interface records and the reading statement of C-0007 section 6 later; no section here says anything about them yet.
+It grows with the stages of M8.2. S8.2.5 wrote section 1, on Valve's cached state, and S8.2.2 wrote section 2, on the client packages and their pins. S8.2.1 adds the interface records and the reading statement of C-0007 section 6 later; no section here says anything about them yet.
 
 ## 1. Valve's cached state
 
@@ -75,3 +75,93 @@ Nothing in this section comes from the code of any other product; the sources ar
 ### 1.7 What is not verified
 
 The tests run on fake prefixes of synthetic files. Whether Valve's client under Wine writes these files, in these places, whether it writes others that hold login state, and whether the cleanup leaves a state from which Valve's client signs in without the token are checked only on the device (L8 brief, step 8 of the acceptance steps).
+
+## 2. Client packages and pins
+
+S8.2.2 wrote this section. The Dock host runs Valve's own client code, which the app never ships (C-0007 section 6): the packages are downloaded on the device from Valve's client update server, and each build that the app supports is pinned by size and SHA-256. Nothing calls the code of this section yet; S8.0.1 and S8.2.3 call it later.
+
+### 2.1 The file
+
+`src/guest/dockhost/client-pins.json` ships in the app as an embedded resource of `Paneport.Core` with the fixed name `Paneport.ClientPins.json` (the project file links it from its place under `src/guest/`). So the file needs no bundle file and no rule in `eng/release/bundle-components.json`, and the app never downloads pins. A JSON file cannot hold a comment, so the license metadata comes from `REUSE.toml`, which covers every `*.json` file.
+
+```json
+{
+  "schema": 1,
+  "updateServer": "https://client-update.steamstatic.com/",
+  "builds": [
+    { "id": "<text>", "packages": [ { "file": "<served file name>", "size": 123, "sha256": "<64 lowercase hex>" } ] }
+  ]
+}
+```
+
+The pins cover each file exactly as the server sends it. For a `.vz` file that is the value that Valve's manifest calls `sha2vz`. The unpacked content is not pinned yet (section 2.5).
+
+### 2.2 Fail closed
+
+`ClientPinReader` reads the file strictly and without reflection. Any one of these refuses the whole table, with a plain reason, and the app then behaves as if no build were supported:
+
+- a schema number that is missing or not 1;
+- an `updateServer` that is not an absolute https address, that does not end in a slash, or that carries a query, a fragment or user information;
+- a build id or file name that is empty, longer than 128 characters, made only of dots, or holds a character outside `[A-Za-z0-9._-]`;
+- a build id that appears twice, or a file name that appears twice in one build;
+- a size below 1 or above 1 GiB (the cap is `ClientPinReader.MaxPackageSize`);
+- a `sha256` that is not exactly 64 lowercase hex digits;
+- a property that the format does not define, one that appears twice, one that is missing, or one of the wrong type;
+- a comment, a trailing comma, a byte order mark, or text after the JSON object.
+
+`ClientPackageVerifier` accepts a package only when the build is pinned, the file is pinned in that build, and both its size and its SHA-256 match. A refusal is one of: no supported build (the table holds none), unknown build, unknown file, size mismatch or hash mismatch. A sixth outcome, that a package could not be fetched or stored, is a refusal too, because nothing was verified. An unknown build and an unknown file are refused before any request is made. Both names must have passed the reader's rules to be pinned at all, so a name such as `../x` never reaches a path or an address.
+
+### 2.3 Where packages go and how they are fetched
+
+Packages go to `runtime/steam-client/<build id>/<file>` under the app container (`Library/Application Support/Paneport/runtime/`, C-0004 section 4). That folder is excluded from backups, and the storage bootstrap already marks it; nothing below it needs a mark of its own.
+
+`ClientPackageDownloader` does this for each package of a pinned build, one after the other, and stops at the first refusal:
+
+1. A final file that exists and verifies is skipped, with no request. One that exists and does not verify is deleted and fetched again.
+2. The address is `updateServer` plus the validated file name, and https only. `HttpClientPackageSource` also refuses a response whose final address is not https.
+3. The bytes stream into `<file>.partial`, and the SHA-256 is computed as they arrive. The download stops as soon as more bytes arrive than the pinned size.
+4. At the end the size and the hash are compared. On a match the partial file is renamed to the final name in one step. On a mismatch, a failure or a cancellation the partial file is deleted, and the refusal says why.
+
+There is no resume: a package that failed is fetched again whole. A package is small enough for that, and a half-verified file would be one more state that the rules would have to cover.
+
+The logs carry the build id, the file name, sizes and reasons, never a local path. The ports are `IClientPackageSource` (the network) and `IClientPackageFiles` (stream files, which `IFileSystem` does not offer); `HttpClientPackageSource` and `PhysicalClientPackageFiles` implement them in `Paneport.Core`. An `HttpClient` is plain .NET and not a platform API (C-0004 section 2), but the iOS default handler cannot be used, so the head passes in a client that it built over `SocketsHttpHandler`, as it does for Steam's content.
+
+### 2.4 What is known and what is not
+
+The notes behind this section are public write-ups only. No request was sent to any Valve server, and no Valve file was downloaded.
+
+| Fact | Source | Status |
+|---|---|---|
+| Default host `client-update.steamstatic.com`; mirror `client-update.akamai.steamstatic.com` | A troubleshooting account of the Linux client (MOONGATE, "Steam Does Nothing When You Click It: Tracing Two Layered Faults", 2026-11-01), and search summaries of a downgrade guide | Public write-ups only; unconfirmed for the Windows client. It is data in one place, `updateServer` of the pin file |
+| A manifest is fetched as host root plus manifest name; the Linux names are `steam_client_ubuntu12` and `steam_client_steamrt64` | The same account | Linux only |
+| The Windows manifest name is `steam_client_win64` (current) and `steam_client_win32` (discontinued) | Search summaries of the downgrade guide (lightwo's blog and a Steam Community guide; the pages refused automated reads) | Unconfirmed |
+| Per package: `file`, `size` and `sha2` describe the uncompressed zip; `zipvz` and `sha2vz` describe the compressed `.vz` file that is downloaded; entries without `zipvz` are checked with `size` and `sha2` | The same account | Linux client, November 2026 |
+| A package file name is the name, `.zip.vz.`, 40 hex characters, `_` and the `.vz` byte size | The same account | Linux client; the meaning of the hex part is not stated |
+| The `.vz` compression format | None | Unknown, so unpacking is out of S8.2.2 |
+| The manifest version is the Unix time when the build was finalized | Search summaries of the downgrade guide | Unconfirmed |
+| Whether old package files stay downloadable after a new release | None | Unknown. This is a risk: a pinned build may become unfetchable (section 2.6) |
+| The 64-bit Windows package names | None | Unknown |
+
+The account of the Linux client itself warns that package names, the manifest structure and hosts change between releases. The two sources are weaker for Windows than the table suggests.
+
+**The research note's line 49 is not a source.** Line 49 of `docs/research/steam_launch_single_process.md` came from the source code of a reference-only product, which C-0007 section 6 and C-0001 section 6 forbid as a source. It is not used here, and no fact of this section rests on it.
+
+**Reading Valve's public manifest** would confirm the names, the host and the Windows package list. That awaits recelilious's decision, which was asked on 2026-12-21. Until then no request is sent to a Valve server.
+
+### 2.5 Later
+
+Unpacking `.vz` needs its format, which no permitted source gives yet. Pinning the unpacked `steamclient64.dll` comes with S8.2.1 and S8.2.3, once the format is known from a permitted source. Until then the pins cover the files as downloaded.
+
+### 2.6 Risks
+
+- **Old packages may vanish.** If Valve stops serving the files of a pinned build, the build cannot be fetched, and the app refuses to run it (there is no fallback, C-0007 section 6). Pinning a build soon after its evidence record reduces the window; a newer build then needs its own review.
+- **The host may be wrong.** `updateServer` is unconfirmed for the Windows client. A wrong host makes every request fail, which fails closed.
+- **A refused download costs the whole package.** There is no resume (section 2.3).
+
+### 2.7 The table starts empty
+
+The shipped table lists no build. A real pin enters only with S8.2.1's interface record and an evidence record of a Dock launch on that build (C-0007 section 6, C-0012). Adding a build is a reviewed change to `client-pins.json`. Until then every download is refused as having no supported build, before any request, and the tests show this against the shipped file.
+
+### 2.8 What is not verified
+
+Everything runs on fake packages of random bytes over fake sources and files. A real download from Valve's servers, and a real pin, are not verified; both wait for recelilious's decision on reading the manifest and for the device run.

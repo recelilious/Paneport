@@ -28,12 +28,24 @@
 // The stress form of the syscall loop: how often its thread is suspended.
 #define PP_THREADS_STRESS_ROUNDS 10000U
 
-// The clocks must advance across a sleep of 100 ms by 50 ms to 10 s: Sleep may wake a tick
-// early, and a loaded runner late. The interrupt time counts in units of 100 ns.
+// The clocks are written by one thread of the runtime, the wineserver's loop, at least every
+// 16 ms, and a loaded machine can hold that thread back for longer than a sleep lasts. So the
+// check judges the clocks against the performance counter, read around each of its readings,
+// and gives a late writer time to catch up (up to PP_THREADS_WAIT_MS) instead of judging a
+// fixed window. Sleep(100) separates the readings. The interrupt time counts in units of
+// 100 ns, and the performance counter in units of its frequency; both convert to milliseconds
+// by integer arithmetic.
 #define PP_THREADS_CLOCK_SLEEP_MS 100U
-#define PP_THREADS_CLOCK_MIN_MS 50U
-#define PP_THREADS_CLOCK_MAX_MS 10000U
+// One writer period of the wineserver, 16 ms: the time that can pass between the moment it
+// samples its counter and the moment it stores the value, which includes its once-per-second
+// time-zone block, so a stored value can be that much older than its store.
+#define PP_THREADS_CLOCK_STORE_MS 16U
+// The tick counts truncate to whole milliseconds, which lets the difference of two readings
+// come out 1 ms short or long.
+#define PP_THREADS_CLOCK_ROUNDING_MS 1U
 #define PP_THREADS_INTERRUPT_UNITS_PER_MS 10000U
+#define PP_THREADS_INTERRUPT_UNITS_PER_SECOND 10000000U
+#define PP_THREADS_MS_PER_SECOND 1000U
 
 // The misaligned access: its rounds, and its place in a 16-byte-aligned buffer, so that it
 // crosses 16 bytes, with 8 bytes on x86-64 and 4 on i686.
@@ -362,35 +374,305 @@ static bool check_events(struct pp_test_run *run, const char *area, bool detaile
     return passed;
 }
 
-// Whether a clock advanced by about the time slept, in one comparison: below the minimum, the
-// unsigned difference wraps around and exceeds the range.
-static bool advanced(ULONGLONG milliseconds) {
-    return milliseconds - PP_THREADS_CLOCK_MIN_MS <=
-           PP_THREADS_CLOCK_MAX_MS - PP_THREADS_CLOCK_MIN_MS;
+enum clock_index { CLOCK_TICK, CLOCK_TICK64, CLOCK_UNBIASED, CLOCK_COUNT };
+
+// The three clocks, read between two readings of the performance counter, in its counts.
+struct clock_reading {
+    ULONGLONG before;
+    ULONGLONG after;
+    ULONGLONG unbiased;
+    ULONGLONG tick64;
+    DWORD tick;
+};
+
+// What the check found out about one clock, in milliseconds: its advance since the start
+// reading, the reference's advance at the reading that decided, the bound that makes, and
+// whether the clock reached the target at all.
+struct clock_verdict {
+    const char *name;
+    ULONGLONG advance;
+    ULONGLONG reference;
+    ULONGLONG bound;
+    bool caught_up;
+};
+
+// A series of readings: the one before the start, the start, the one after the sleep and the
+// last one. The start is the first reading in which each clock differs from the previous one,
+// so that the writer wrote each of them after the previous reading. The clocks must then
+// advance by the target, which the reference gives for the sleep, and at most by the bound,
+// which the reference gives from the previous to the deciding reading.
+struct clock_series {
+    ULONGLONG frequency;
+    struct clock_reading previous;
+    struct clock_reading start;
+    struct clock_reading resumed;
+    struct clock_reading last;
+    ULONGLONG target;
+    ULONGLONG slept;
+    bool started;
+    bool counter_ok;
+    bool unbiased_ok;
+    struct clock_verdict verdicts[CLOCK_COUNT];
+};
+
+// Converts counts of the performance counter to a unit that is `units` per second, without
+// overflowing for a counter that has run for days.
+static ULONGLONG counts_to_units(const struct clock_series *series, ULONGLONG counts,
+                                 ULONGLONG units) {
+    return ((counts / series->frequency) * units) +
+           (((counts % series->frequency) * units) / series->frequency);
+}
+
+// The milliseconds from one reading of the performance counter to another.
+static ULONGLONG counter_span_ms(const struct clock_series *series, ULONGLONG from, ULONGLONG to) {
+    if (to <= from) {
+        return 0;
+    }
+    return counts_to_units(series, to - from, PP_THREADS_MS_PER_SECOND);
+}
+
+// The longest the check waits for something that must happen, in counts.
+static ULONGLONG wait_counts(const struct clock_series *series) {
+    return series->frequency / PP_THREADS_MS_PER_SECOND * PP_THREADS_WAIT_MS;
+}
+
+static ULONGLONG clock_ms(const struct clock_reading *reading, size_t index) {
+    switch (index) {
+    case CLOCK_TICK:
+        return reading->tick;
+    case CLOCK_TICK64:
+        return reading->tick64;
+    default:
+        return reading->unbiased / PP_THREADS_INTERRUPT_UNITS_PER_MS;
+    }
+}
+
+// How far a clock advanced; GetTickCount wraps at 32 bits.
+static ULONGLONG clock_advance(size_t index, ULONGLONG now, ULONGLONG then) {
+    ULONGLONG difference = now - then;
+    if (index == CLOCK_TICK) {
+        return (DWORD)difference;
+    }
+    return difference;
+}
+
+// Reads the performance counter, the three clocks and the counter again, and notes in the
+// series which call failed.
+static bool read_clocks(struct clock_series *series, struct clock_reading *reading) {
+    LARGE_INTEGER before;
+    LARGE_INTEGER after;
+    before.QuadPart = 0;
+    after.QuadPart = 0;
+    if (QueryPerformanceCounter(&before) == FALSE) {
+        series->counter_ok = false;
+        return false;
+    }
+    reading->tick = GetTickCount();
+    reading->tick64 = GetTickCount64();
+    if (QueryUnbiasedInterruptTime(&reading->unbiased) == FALSE) {
+        series->unbiased_ok = false;
+        return false;
+    }
+    if (QueryPerformanceCounter(&after) == FALSE) {
+        series->counter_ok = false;
+        return false;
+    }
+    reading->before = (ULONGLONG)before.QuadPart;
+    reading->after = (ULONGLONG)after.QuadPart;
+    return true;
+}
+
+static bool clocks_changed(const struct clock_reading *older, const struct clock_reading *newer) {
+    for (size_t index = 0; index < CLOCK_COUNT; index++) {
+        if (clock_ms(older, index) == clock_ms(newer, index)) {
+            return false;
+        }
+    }
+    return true;
+}
+
+// Reads until each clock differs from the previous reading, for at most the wait limit.
+static bool wait_for_start(struct clock_series *series) {
+    ULONGLONG limit = series->previous.after + wait_counts(series);
+    while (read_clocks(series, &series->start)) {
+        if (clocks_changed(&series->previous, &series->start)) {
+            return true;
+        }
+        if (series->start.after > limit) {
+            return false;
+        }
+        Sleep(1);
+    }
+    return false;
+}
+
+// Holds the reading against each clock that has not reached the target yet.
+static void judge_reading(struct clock_series *series, const struct clock_reading *reading) {
+    ULONGLONG reference = counter_span_ms(series, series->previous.before, reading->after);
+    for (size_t index = 0; index < CLOCK_COUNT; index++) {
+        struct clock_verdict *verdict = &series->verdicts[index];
+        if (verdict->caught_up) {
+            continue;
+        }
+        verdict->advance =
+            clock_advance(index, clock_ms(reading, index), clock_ms(&series->start, index));
+        verdict->reference = reference;
+        verdict->bound = reference + PP_THREADS_CLOCK_ROUNDING_MS + PP_THREADS_CLOCK_STORE_MS;
+        verdict->caught_up = verdict->advance >= series->target;
+    }
+}
+
+// Whether a clock reached its target and did not run past the bound.
+static bool verdict_passes(const struct clock_verdict *verdict) {
+    if (!verdict->caught_up) {
+        return false;
+    }
+    return verdict->advance <= verdict->bound;
+}
+
+static bool all_caught_up(const struct clock_series *series) {
+    for (size_t index = 0; index < CLOCK_COUNT; index++) {
+        if (!series->verdicts[index].caught_up) {
+            return false;
+        }
+    }
+    return true;
+}
+
+// Reads on after the sleep until each clock has advanced as far as the reference did between
+// the start and the first reading after the sleep, which a correct clock does at the writer's
+// next write after that reading, however late that is; for at most the wait limit.
+static void catch_up(struct clock_series *series) {
+    ULONGLONG slept = counter_span_ms(series, series->start.after, series->resumed.before);
+    series->target =
+        slept > PP_THREADS_CLOCK_ROUNDING_MS ? slept - PP_THREADS_CLOCK_ROUNDING_MS : 0;
+    ULONGLONG limit = series->resumed.before + wait_counts(series);
+    series->last = series->resumed;
+    judge_reading(series, &series->last);
+    while (!all_caught_up(series) && series->last.after <= limit) {
+        Sleep(1);
+        if (!read_clocks(series, &series->last)) {
+            return;
+        }
+        judge_reading(series, &series->last);
+    }
+}
+
+// When a clock never changed within the wait limit, holds the last reading against the
+// previous one: the clocks that changed pass, and the others show their advance of 0.
+static void judge_unchanged(struct clock_series *series) {
+    struct clock_reading seen = series->start;
+    series->start = series->previous;
+    series->target = 1;
+    judge_reading(series, &seen);
+    series->start = seen;
+    series->last = seen;
+}
+
+static void run_series(struct clock_series *series) {
+    if (!read_clocks(series, &series->previous)) {
+        return;
+    }
+    if (!wait_for_start(series)) {
+        if (series->counter_ok && series->unbiased_ok) {
+            judge_unchanged(series);
+        }
+        return;
+    }
+    series->started = true;
+    Sleep(PP_THREADS_CLOCK_SLEEP_MS);
+    if (read_clocks(series, &series->resumed)) {
+        catch_up(series);
+    }
+}
+
+// How far the interrupt time lags behind the performance counter at a reading, in units of
+// 100 ns. Only the runtime's own pair of clocks share a base, so this is a diagnostic.
+static long long interrupt_lag(const struct clock_series *series,
+                               const struct clock_reading *reading) {
+    ULONGLONG counter =
+        counts_to_units(series, reading->before, PP_THREADS_INTERRUPT_UNITS_PER_SECOND);
+    return (long long)(counter - reading->unbiased);
+}
+
+static const char *yes_no(bool value) {
+    if (value) {
+        return "yes";
+    }
+    return "no";
+}
+
+// What the series measured, one line for the counter and one for each clock, since a check
+// prints only its name.
+static void report_clocks(struct pp_test_run *run, const char *area,
+                          const struct clock_series *series) {
+    // The wait began at the reading after the sleep, or at the previous one if the clocks never
+    // changed.
+    const struct clock_reading *since = &series->previous;
+    if (series->started) {
+        since = &series->resumed;
+    }
+    pp_test_line(
+        run,
+        "%s: clocks: counter frequency %llu Hz, counts: previous from %llu, start to %llu, "
+        "after the sleep from %llu, last to %llu; started: %s; waited %llu ms for the "
+        "clocks; interrupt time lag in 100 ns: start %lld, after the sleep %lld, last %lld",
+        area, (unsigned long long)series->frequency, (unsigned long long)series->previous.before,
+        (unsigned long long)series->start.after, (unsigned long long)series->resumed.before,
+        (unsigned long long)series->last.after, yes_no(series->started),
+        (unsigned long long)counter_span_ms(series, since->before, series->last.after),
+        interrupt_lag(series, &series->start), interrupt_lag(series, &series->resumed),
+        interrupt_lag(series, &series->last));
+    for (size_t index = 0; index < CLOCK_COUNT; index++) {
+        const struct clock_verdict *verdict = &series->verdicts[index];
+        pp_test_line(run,
+                     "%s: clocks: %s: advance %llu ms, to be at least %llu and at most %llu; the "
+                     "counter advanced %llu ms from the previous reading; reached: %s",
+                     area, verdict->name, (unsigned long long)verdict->advance,
+                     (unsigned long long)series->target, (unsigned long long)verdict->bound,
+                     (unsigned long long)verdict->reference, yes_no(verdict->caught_up));
+    }
 }
 
 // GetTickCount, GetTickCount64 and QueryUnbiasedInterruptTime read the shared user data in
 // kernel32 and ntdll. Wine on Apple silicon places that data where macOS chooses, since its
 // fixed address lies in the page zero, so these clocks show whether the ARM64EC side follows it.
+// The wineserver's loop writes that data, at least every 16 ms, and on a loaded machine it can
+// come late, so the check waits for it and judges the clocks only by bounds that the
+// performance counter measured in the same run.
 static bool check_clocks(struct pp_test_run *run, const char *area, bool detailed) {
     unsigned failures = run->failures;
-    ULONGLONG unbiased = 0;
-    ULONGLONG unbiased_after = 0;
-    DWORD tick = GetTickCount();
-    ULONGLONG tick64 = GetTickCount64();
-    pp_test_check(run, QueryUnbiasedInterruptTime(&unbiased) != FALSE,
-                  "QueryUnbiasedInterruptTime reads the interrupt time");
-    Sleep(PP_THREADS_CLOCK_SLEEP_MS);
-    DWORD ticks = GetTickCount() - tick;
-    ULONGLONG ticks64 = GetTickCount64() - tick64;
-    pp_test_check(run, QueryUnbiasedInterruptTime(&unbiased_after) != FALSE,
-                  "QueryUnbiasedInterruptTime reads the interrupt time again");
-    pp_test_check(run, advanced(ticks), "GetTickCount advances by about the time slept");
-    pp_test_check(run, advanced(ticks64), "GetTickCount64 advances by about the time slept");
-    pp_test_check(run, unbiased_after >= unbiased, "QueryUnbiasedInterruptTime does not go back");
-    pp_test_check(run, advanced((unbiased_after - unbiased) / PP_THREADS_INTERRUPT_UNITS_PER_MS),
-                  "QueryUnbiasedInterruptTime advances by about the time slept");
+    LARGE_INTEGER frequency;
+    frequency.QuadPart = 0;
+    bool usable = false;
+    if (QueryPerformanceFrequency(&frequency) != FALSE) {
+        usable = frequency.QuadPart > 0;
+    }
+    if (!pp_test_check(run, usable, "QueryPerformanceFrequency gives the counter's frequency")) {
+        return false;
+    }
+    struct clock_series series;
+    memset(&series, 0, sizeof series);
+    series.frequency = (ULONGLONG)frequency.QuadPart;
+    series.counter_ok = true;
+    series.unbiased_ok = true;
+    series.verdicts[CLOCK_TICK].name = "GetTickCount advances by about the time slept";
+    series.verdicts[CLOCK_TICK64].name = "GetTickCount64 advances by about the time slept";
+    series.verdicts[CLOCK_UNBIASED].name =
+        "QueryUnbiasedInterruptTime advances by about the time slept";
+    run_series(&series);
+    pp_test_check(run, series.counter_ok, "QueryPerformanceCounter reads the counter");
+    pp_test_check(run, series.unbiased_ok, "QueryUnbiasedInterruptTime reads the interrupt time");
+    for (size_t index = 0; index < CLOCK_COUNT; index++) {
+        const struct clock_verdict *verdict = &series.verdicts[index];
+        pp_test_check(run, verdict_passes(verdict), verdict->name);
+    }
+    pp_test_check(run, series.last.unbiased >= series.start.unbiased,
+                  "QueryUnbiasedInterruptTime does not go back");
     bool passed = run->failures == failures;
+    if (!passed) {
+        report_clocks(run, area, &series);
+    }
     if (detailed) {
         pp_test_line(run,
                      "%s: clocks: GetTickCount, GetTickCount64 and QueryUnbiasedInterruptTime "

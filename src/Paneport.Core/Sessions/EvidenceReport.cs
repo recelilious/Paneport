@@ -135,6 +135,7 @@ public static partial class EvidenceReport
         long? final = null;
         string? timing = null;
         string? shortTiming = null;
+        string? activeTiming = null;
         foreach (var line in evidence.Console)
         {
             if (Heartbeat().Match(line) is { Success: true } beat)
@@ -150,6 +151,10 @@ public static partial class EvidenceReport
             else if (BelowOneSecond().Match(line) is { Success: true } below)
             {
                 shortTiming = below.Groups["text"].Value;
+            }
+            else if (WhileActive().Match(line) is { Success: true } active)
+            {
+                activeTiming = active.Groups["text"].Value;
             }
             else if (Timing().Match(line) is { Success: true } timed)
             {
@@ -181,6 +186,7 @@ public static partial class EvidenceReport
         text.Append("Frames at the end: ").Append(final is { } frames ? frames.ToString(CultureInfo.InvariantCulture) : "not reported").Append('\n');
         text.Append("Timing: ").Append(timing ?? "not reported").Append('\n');
         text.Append("Timing below 1 s: ").Append(shortTiming ?? "not reported").Append('\n');
+        text.Append("Timing while active: ").Append(activeTiming ?? "not reported").Append('\n');
     }
 
     private static void AppendScans(StringBuilder text, RunEvidence evidence)
@@ -370,6 +376,11 @@ public static partial class EvidenceReport
     // The second 1% low, over the frames of less than a second, with the frames it leaves out.
     [GeneratedRegex(@"info: below 1 s: (?<text>.+?)\s*$")]
     private static partial Regex BelowOneSecond();
+
+    // The third line, over the frames that the program was active for, with the frames it leaves out.
+    // Its text starts with "no frame timed" when every frame was hidden.
+    [GeneratedRegex(@"info: while active, (?<text>.+?)\s*$")]
+    private static partial Regex WhileActive();
 
     [GeneratedRegex(@"info: median (?<median>\d+(?:\.\d+)?) fps, 1% low (?<low>\d+(?:\.\d+)?) fps, (?<frames>\d+) frames timed")]
     private static partial Regex Timing();

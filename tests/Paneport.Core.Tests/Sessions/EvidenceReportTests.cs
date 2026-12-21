@@ -239,6 +239,63 @@ public sealed class EvidenceReportTests
     }
 
     [Fact]
+    public void TheWhileActiveLineWithHiddenFramesIsReadWhole()
+    {
+        var lines = Build(Evidence(WithWhileActive(
+            "[00:30.36] info: while active, median 60.0 fps, 1% low 58.9 fps, 1700 frames timed; 100 frames and 12.5 s hidden in 2 inactive periods"))).Split('\n');
+
+        Assert.Contains("Timing: median 60.0 fps, 1% low 58.7 fps, 1800 frames timed", lines);
+        Assert.Contains("Timing below 1 s: 1% low 59.1 fps, 1798 frames timed, 2 of 1 s or more left out, 137.0 s", lines);
+        Assert.Contains("Timing while active: median 60.0 fps, 1% low 58.9 fps, 1700 frames timed; 100 frames and 12.5 s hidden in 2 inactive periods", lines);
+    }
+
+    [Fact]
+    public void TheWhileActiveLineWithoutHiddenFramesIsReadWhole()
+    {
+        var lines = Build(Evidence(WithWhileActive(
+            "[00:30.36] info: while active, median 60.0 fps, 1% low 58.7 fps, 1800 frames timed; 0 frames and 0.0 s hidden in 0 inactive periods"))).Split('\n');
+
+        Assert.Contains("Timing while active: median 60.0 fps, 1% low 58.7 fps, 1800 frames timed; 0 frames and 0.0 s hidden in 0 inactive periods", lines);
+    }
+
+    [Fact]
+    public void TheWhileActiveLineOfARunWithNoTimedFrameIsReadWhole()
+    {
+        var lines = Build(Evidence(WithWhileActive(
+            "[00:30.36] info: while active, no frame timed; 1800 frames and 30.0 s hidden in 1 inactive periods"))).Split('\n');
+
+        Assert.Contains("Timing while active: no frame timed; 1800 frames and 30.0 s hidden in 1 inactive periods", lines);
+    }
+
+    [Fact]
+    public void AnExportWithoutTheWhileActiveLineSaysSoAndKeepsTheOtherRows()
+    {
+        var lines = Build(Evidence(s_realLines)).Split('\n');
+
+        Assert.Contains("Timing: median 60.0 fps, 1% low 58.7 fps, 1800 frames timed", lines);
+        Assert.Contains("Timing below 1 s: 1% low 59.1 fps, 1798 frames timed, 2 of 1 s or more left out, 137.0 s", lines);
+        Assert.Contains("Timing while active: not reported", lines);
+    }
+
+    [Fact]
+    public void TheWhileActiveLineIsNotTakenForTheAllFramesLine()
+    {
+        // Only the new line is in the export: the all-frames row stays empty.
+        string[] only = [.. s_realLines.Where(line => !line.Contains("info: median", StringComparison.Ordinal)),
+            "[00:30.36] info: while active, median 60.0 fps, 1% low 58.9 fps, 1700 frames timed; 100 frames and 12.5 s hidden in 2 inactive periods"];
+
+        var lines = Build(Evidence(only)).Split('\n');
+
+        Assert.Contains("Timing: not reported", lines);
+        Assert.Contains("Timing while active: median 60.0 fps, 1% low 58.9 fps, 1700 frames timed; 100 frames and 12.5 s hidden in 2 inactive periods", lines);
+    }
+
+    private static string[] WithWhileActive(string line) =>
+    [
+        .. s_realLines.SelectMany(entry => entry.Contains("info: below 1 s:", StringComparison.Ordinal) ? new[] { entry, line } : new[] { entry }),
+    ];
+
+    [Fact]
     public void WithoutTheProgramsLinesTheReportSaysSo()
     {
         var text = Build(Evidence(["[00:01.0] console: Session started."]));

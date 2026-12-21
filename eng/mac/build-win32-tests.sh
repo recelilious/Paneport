@@ -8,8 +8,8 @@
 #
 #   eng/mac/build-win32-tests.sh <target>
 #
-#   <target>  x86_64 or i686. The i686 build leaves out pool.exe, shared_data.exe, seh.exe and
-#             console.exe, and the structured exception handling check (S7.3.1).
+#   <target>  x86_64 or i686. The i686 build leaves out pool.exe, shared_data.exe, jit.exe,
+#             seh.exe and console.exe, and the structured exception handling check (S7.3.1).
 #
 # The programs go to $PANEPORT_BUILD_DIR/win32/<target>/, by default build/win32/<target>/ in
 # the repository, with a linker map beside each one and a compile_commands.json that
@@ -50,12 +50,13 @@ esac
 # Why a program or a check, named without its extension, has no build for the target, or nothing
 # when it has one (S7.3.1).
 #
-# i686, pool.exe and shared_data.exe: their checks are for 64-bit programs. pool.exe generates
-# x86-64 code and asks for memory for ARM64EC code, which FEX's WoW64 module, the translator of
-# i686 programs, does not use. shared_data.exe's thunks are those of the x64 ntdll, and the
-# thunks of the i386 ntdll have another form. The checks of both are still compiled into every
-# program, with an i686 branch that fails and names M7.3, so that all programs link the same
-# objects.
+# i686, pool.exe, shared_data.exe and jit.exe: their checks are for 64-bit programs. pool.exe
+# generates x86-64 code and asks for memory for ARM64EC code, which FEX's WoW64 module, the
+# translator of i686 programs, does not use. shared_data.exe's thunks are those of the x64
+# ntdll, and the thunks of the i386 ntdll have another form. jit.exe generates x86-64 code and
+# registers x64 unwind data, which 32-bit programs do not have. The checks of all three are still
+# compiled into every program, with an i686 branch that fails and names M7.3, so that all
+# programs link the same objects.
 #
 # i686, seh_check.c, seh.exe and console.exe: seh_check.c uses __try, __except and __finally, and
 # clang's backend stops on them for i686-w64-mingw32 with "assembler label
@@ -65,7 +66,7 @@ esac
 # is for M7.3 to decide (S7.3.3 or S7.3.4); this stage does not work around the error.
 skip_reason() {
     case "$target:$1" in
-        i686:pool | i686:shared_data)
+        i686:pool | i686:shared_data | i686:jit)
             echo "its checks are for 64-bit programs."
             ;;
         i686:seh_check)
@@ -171,12 +172,14 @@ first=true
 for source in "${checks[@]}" "${programs[@]}"; do
     relative=${source#"$repo"/}
     object="$out/objects/$(printf '%s' "$relative" | tr '/' '_' | sed 's/\.c$/.o/')"
-    # -fms-extensions gives __try, __except and __finally to tests/win32/checks/seh_check.c,
-    # the only file that needs them. With it, clang-tidy's readability-duplicate-include
-    # reports includes that are not repeated, so no other file gets it.
+    # -fms-extensions gives __try, __except and __finally to tests/win32/checks/seh_check.c and
+    # tests/win32/checks/jit_unwind_check.c, the only files that need them. With it,
+    # clang-tidy's readability-duplicate-include reports includes that are not repeated, so no
+    # other file gets it. jit_unwind_check.c uses __try only in its x86-64 branch, so its i686
+    # build meets no error of LLVM bug 25379.
     flags=("${cflags[@]}")
     case "$source" in
-        */seh_check.c) flags+=(-fms-extensions) ;;
+        */seh_check.c | */jit_unwind_check.c) flags+=(-fms-extensions) ;;
     esac
     if [ "$first" = true ]; then
         first=false

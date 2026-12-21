@@ -1,0 +1,5 @@
+= procs: child exited with 3
+= procs: environment unchanged
+= procs: current directory unchanged
+= procs: file handle still works
+= result: pass

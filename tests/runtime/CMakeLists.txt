@@ -86,7 +86,8 @@ if(PANEPORT_TESTS)
         displays images_and_shader_cache images_and_shader_cache_refused program_folder present_count
         frame_rate_cap frame_rate_cap_follows_dxmt_config memory_members memory_members_refused
         case_sensitive_volume audio_member input_member image_regions_member device_like
-        error_contains_member missing_or_repeated_member unknown_member
+        error_contains_member modes_member modes_refused trap_expected_member trap_expected_refused
+        missing_or_repeated_member unknown_member
         wrong_type_or_range file_names_only malformed error_names_the_line)
     paneport_harness_test(test_dxmt_log CASES
         names_and_entry folder_is_made_clean line_is_found line_is_missing log_is_missing)
@@ -129,7 +130,8 @@ if(PANEPORT_TESTS)
         look_finds_a_volume_of_its_own)
     paneport_harness_test(test_run_result CASES
         round_trip exit_codes texts_stay_on_their_lines failed_write_changes_nothing
-        exit_code_compared_whole missing_file_named malformed_files_refused)
+        exit_code_compared_whole missing_file_named malformed_files_refused
+        trap_matches_expected)
 
     # The parent role of single mode, main.c, end to end: the harness built with a fake of its
     # child role, which needs neither the host nor Wine and reports the exit code that its

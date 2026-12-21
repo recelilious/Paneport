@@ -1,0 +1,1 @@
+{"program": "procs.exe", "arguments": ["stress", "25"], "modes": ["multi"], "timeout_seconds": 300, "exit_code": 0, "expected": "children_stress.txt"}

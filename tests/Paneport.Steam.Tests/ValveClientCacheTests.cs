@@ -53,9 +53,18 @@ public sealed class ValveClientCacheTests : IDisposable
     public void Dispose()
     {
         // A junction or a link is removed before the tree, so that nothing outside is touched.
+        // A link to a folder reads as a folder, and Directory.Delete removes only the link; a link
+        // to a file is no folder, and Directory.Delete would throw for it, so File.Delete takes it.
         foreach (var path in LinksUnder(_root))
         {
-            Directory.Delete(path);
+            if (Directory.Exists(path))
+            {
+                Directory.Delete(path);
+            }
+            else
+            {
+                File.Delete(path);
+            }
         }
 
         Directory.Delete(_root, true);
@@ -204,30 +213,47 @@ public sealed class ValveClientCacheTests : IDisposable
     }
 
     [Fact]
-    public void AUsersFolderLinkAndALinkedLocalFileAreNotFollowed()
+    public void AUsersFolderLinkIsNotFollowed()
     {
         var prefix = Plant("shared", [], []);
         var outside = Path.Combine(_root, "outside");
         Directory.CreateDirectory(Path.Combine(outside, "AppData", "Local", "Steam"));
         File.WriteAllText(Path.Combine(outside, "AppData", "Local", "Steam", "local.vdf"), "synthetic");
-        File.WriteAllText(Path.Combine(outside, "target.vdf"), "synthetic");
         var users = Path.Combine(prefix, "drive_c", "users");
         Directory.CreateDirectory(users);
         if (!LinkSupport.TryCreateFolderLink(Path.Combine(users, "linked"), outside))
         {
-            Assert.Skip("This system does not let the test create links.");
+            Assert.Skip("This system does not let the test create a link to a folder.");
             return;
         }
 
+        var result = _cache.CleanPrefix(prefix);
+
+        Assert.Equal(new ValveCacheCleanResult(0, 1, 0), result);
+        Assert.True(File.Exists(Path.Combine(outside, "AppData", "Local", "Steam", "local.vdf")));
+    }
+
+    [Fact]
+    public void ALinkedLocalFileIsNotFollowed()
+    {
+        var prefix = Plant("shared", [], []);
+        var outside = Path.Combine(_root, "outside");
+        Directory.CreateDirectory(outside);
+        File.WriteAllText(Path.Combine(outside, "target.vdf"), "synthetic");
         var clientFolder = Path.Combine(prefix, Client);
         Directory.CreateDirectory(clientFolder);
-        var fileLinked = LinkSupport.TryCreateFileLink(Path.Combine(clientFolder, "local.vdf"), Path.Combine(outside, "target.vdf"));
+        if (!LinkSupport.TryCreateFileLink(Path.Combine(clientFolder, "local.vdf"), Path.Combine(outside, "target.vdf")))
+        {
+            // Windows without developer mode or administrator rights makes no link to a file.
+            Assert.Skip("This system does not let the test create a link to a file.");
+            return;
+        }
 
         var result = _cache.CleanPrefix(prefix);
 
-        Assert.Equal(new ValveCacheCleanResult(0, fileLinked ? 2 : 1, 0), result);
-        Assert.True(File.Exists(Path.Combine(outside, "AppData", "Local", "Steam", "local.vdf")));
+        Assert.Equal(new ValveCacheCleanResult(0, 1, 0), result);
         Assert.True(File.Exists(Path.Combine(outside, "target.vdf")));
+        Assert.True((File.GetAttributes(Path.Combine(clientFolder, "local.vdf")) & FileAttributes.ReparsePoint) != 0);
     }
 
     [Fact]

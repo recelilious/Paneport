@@ -365,8 +365,8 @@ static void detach_note_keeps_the_first_words(void) {
 }
 
 // The real look says mounted for a volume of its own: /dev is a mount of its own on macOS and on
-// Linux. It also says mounted for a folder that cannot be looked at, and gone for one whose path
-// runs through a file.
+// Linux. It says gone for a folder whose path runs through a file. That it says mounted for a
+// folder that cannot be looked at is not tested here: a run as root can look at every folder.
 static void look_finds_a_volume_of_its_own(void) {
     PP_CHECK(pp_volume_is_mounted("/dev"));
     sandbox_t sandbox;

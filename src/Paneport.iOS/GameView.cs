@@ -13,7 +13,7 @@ namespace Paneport.IOS;
 // scale and the events for a changed size; it never touches the layer's drawables. The hosted layer has
 // no delegate and is not the view's backing layer: the Wine fork's display driver changes it from
 // guest threads, and a managed delegate or a managed view behind it would attach those threads to
-// Mono (C-0005 section 4).
+// the app's runtime (C-0005 section 4).
 internal sealed class GameView : UIView
 {
     private readonly CAMetalLayer _hosted = new();
@@ -28,7 +28,7 @@ internal sealed class GameView : UIView
         Layer.Opaque = true;
 
         // A stock layer with no delegate. UIKit makes a view the delegate of its backing layer, and a
-        // managed view is a registered type that a thread from the guest would attach to Mono.
+        // managed view is a registered type that a thread from the guest would attach to the runtime.
         _hosted.Opaque = true;
         Layer.AddSublayer(_hosted);
         MultipleTouchEnabled = true;

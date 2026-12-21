@@ -39,7 +39,7 @@ Building it needs what the head needs: a Mac with the pinned Xcode and the iOS w
 dotnet build tests/device/Paneport.DeviceTest.csproj -c Release
 ```
 
-The `ios` job also walks its pages in the iOS simulator, with a build of its own. On a Mac, after building the preset `ios-simulator-test` in `src/native`:
+The `ios` job also walks its pages in the iOS simulator, with a build of its own. On a Mac, after building the preset `ios-simulator-test` in `src/native` (add `--attempts 1` when other simulators run on the Mac: before a second attempt the script ends the simulator service):
 
 ```bash
 dotnet build tests/device/Paneport.DeviceTest.csproj -c Release -p:PaneportSimulator=true

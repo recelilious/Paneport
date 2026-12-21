@@ -422,6 +422,54 @@ public sealed class GameSessionControllerTests : IDisposable
         Assert.Contains("SystemFailure", _controller.Message, StringComparison.Ordinal);
     }
 
+    // The session ends while the program starts, and then the launch call throws: one stop, with the
+    // message of the first cause.
+    [Fact]
+    public async Task ASessionThatEndsDuringTheLaunchAndThenAFailedLaunchStopOnce()
+    {
+        var id = await PlayableAsync();
+        var finished = 0;
+        _controller.Finished += (_, _) => finished++;
+        _session.DuringLaunch = () =>
+        {
+            _host.Raise(new HostEventInfo(SessionEvents.SessionEnded, 0, 0, 0));
+            throw new NativeHostException("SystemFailure", "The test fails the call.", null);
+        };
+
+        await _controller.LaunchAsync(id, Token);
+        Assert.Equal(GameLaunchPhase.Stopping, _controller.Phase);
+        _dispatcher.RunPending();
+
+        Assert.Equal(GameLaunchPhase.Ended, _controller.Phase);
+        Assert.Equal("The Windows session ended.", _controller.Message);
+        Assert.Equal(["Show", "Start", "Launch", "Stop", "Hide"], _session.Calls);
+        Assert.Equal(1, finished);
+        Assert.Equal(0, _dispatcher.Pending);
+    }
+
+    // The same, when the stop already ran before the launch call threw.
+    [Fact]
+    public async Task AFailedLaunchAfterTheStopHasRunDoesNotStopAgain()
+    {
+        var id = await PlayableAsync();
+        var finished = 0;
+        _controller.Finished += (_, _) => finished++;
+        _session.DuringLaunch = () =>
+        {
+            _host.Raise(new HostEventInfo(SessionEvents.SessionEnded, 5, 0, 0));
+            _dispatcher.RunPending();
+            throw new InvalidOperationException("The test fails the call.");
+        };
+
+        await _controller.LaunchAsync(id, Token);
+        _dispatcher.RunPending();
+
+        Assert.Equal(GameLaunchPhase.Ended, _controller.Phase);
+        Assert.Equal("The Windows session ended with status 5.", _controller.Message);
+        Assert.Equal(["Show", "Start", "Launch", "Stop", "Hide"], _session.Calls);
+        Assert.Equal(1, finished);
+    }
+
     [Fact]
     public async Task ABuildWithoutAPrefixTemplateStartsNothing()
     {

@@ -1,0 +1,275 @@
+// SPDX-FileCopyrightText: 2026 recelilious and the Paneport contributors
+// SPDX-License-Identifier: MIT
+
+using Paneport.Core.Steam;
+using Paneport.Steam.Tests.Fakes;
+using Paneport.Tests.Fakes;
+using Xunit;
+
+namespace Paneport.Steam.Tests;
+
+// S8.2.6: before the Dock host signs in, the downloads stop and the session signs off with its saved
+// sign-in kept; the end of the lease logs on again (steam-service.md section 4, C-0007 section 4).
+public sealed class DockSteamHandoffTests : IDisposable
+{
+    private static CancellationToken Token => TestContext.Current.CancellationToken;
+
+    private readonly SteamTestKit _kit = new();
+    private readonly FakeSteamLibrary _library = new();
+    private readonly List<string> _events = [];
+    private readonly DockSteamHandoff _handoff;
+    private int _holds;
+    private int _releases;
+
+    public DockSteamHandoffTests()
+    {
+        _handoff = new DockSteamHandoff(_library, _kit.Service, _kit.AppLog);
+        _library.OnHold = (reason, token) =>
+        {
+            _events.Add($"hold: {reason}; log offs so far {_kit.Connection.Count(FakeConnection.LogOff)}");
+            _holds++;
+            return Task.FromResult<IAsyncDisposable>(new Hold(this));
+        };
+    }
+
+    public void Dispose() => _kit.Dispose();
+
+    [Fact]
+    public async Task TheHoldIsTakenBeforeTheSignOffAndTheLeaseComesAfterIt()
+    {
+        await LogOnWithASavedSignInAsync();
+        var gate = new TaskCompletionSource<IAsyncDisposable>(TaskCreationOptions.RunContinuationsAsynchronously);
+        _library.OnHold = (reason, token) =>
+        {
+            _events.Add("hold requested: " + reason);
+            return gate.Task.WaitAsync(token);
+        };
+
+        var lease = _handoff.SignOffForDockAsync(Token);
+
+        Assert.Equal(["hold requested: " + DockSteamHandoff.HoldReason], _events);
+        Assert.Equal(0, _kit.Connection.Count(FakeConnection.LogOff));
+        gate.SetResult(new Hold(this));
+        await _kit.UntilRequested(FakeConnection.LogOff, 1);
+        Assert.False(lease.IsCompleted);
+        _kit.Connection.Listener.OnLoggedOff(SteamResult.OK);
+        Assert.False(lease.IsCompleted);
+        _kit.Connection.Listener.OnDisconnected(userInitiated: true);
+        await using var held = await lease.WaitAsync(SteamTestKit.Patience, Token);
+
+        Assert.Equal(SteamSessionState.SignedOut, _kit.Service.Status.State);
+        Assert.Equal("A game is using Steam.", DockSteamHandoff.HoldReason);
+        Assert.Equal(0, _releases);
+        Assert.DoesNotContain("delete", _kit.Store.Calls);
+        Assert.NotNull(_kit.Store.SignIn);
+        Assert.True(_kit.Service.IsSignedOffForDock);
+    }
+
+    [Fact]
+    public async Task DisposingResumesWithTheSavedSignInAndReleasesTheHold()
+    {
+        var lease = await SignOffAsync();
+        var reads = _kit.Store.Calls.Count(call => call == "read");
+
+        await lease.DisposeAsync();
+
+        // The resume was started before the hold went: it read the saved sign-in at once, and the
+        // release does not wait for the logon.
+        Assert.Equal(1, _releases);
+        Assert.Equal(reads + 1, _kit.Store.Calls.Count(call => call == "read"));
+        Assert.Equal(["hold: A game is using Steam.; log offs so far 0", "release; reads " + (reads + 1)], _events[^2..]);
+        await _kit.UntilRequested(FakeConnection.Connect, 2);
+        _kit.Connection.Listener.OnConnected();
+        await _kit.UntilRequested(FakeConnection.LogOn, 2);
+        Assert.Equal((_kit.Samples.AccountName, _kit.Samples.RefreshToken), _kit.Connection.LastLogOn);
+        _kit.Connection.Listener.OnLoggedOn(SteamResult.OK);
+        await SteamTestKit.Until(() => _kit.Service.Status.State == SteamSessionState.LoggedOn, "the logon");
+        Assert.False(_kit.Service.IsSignedOffForDock);
+        Assert.DoesNotContain("delete", _kit.Store.Calls);
+
+        await lease.DisposeAsync();
+
+        Assert.Equal(1, _releases);
+        Assert.Equal(reads + 1, _kit.Store.Calls.Count(call => call == "read"));
+    }
+
+    [Fact]
+    public async Task ASignOffThatFailsReleasesTheHoldRethrowsAndResumes()
+    {
+        await LogOnWithASavedSignInAsync();
+        using var cancel = new CancellationTokenSource();
+        var lease = _handoff.SignOffForDockAsync(cancel.Token);
+        await _kit.UntilRequested(FakeConnection.LogOff, 1);
+
+        await cancel.CancelAsync();
+
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => lease);
+        Assert.Equal(1, _releases);
+        Assert.False(_kit.Service.IsSignedOffForDock);
+        await SteamTestKit.Until(() => _kit.Store.Calls.Contains("read"), "the resume that undoes the sign-off");
+        Assert.DoesNotContain("delete", _kit.Store.Calls);
+        await using var next = await SignOffAfterFailureAsync();
+    }
+
+    [Fact]
+    public async Task ACancelWhileWaitingForTheHoldLeavesNothingHeldAndNothingSignedOff()
+    {
+        await LogOnWithASavedSignInAsync();
+        _library.OnHold = (reason, token) => new TaskCompletionSource<IAsyncDisposable>().Task.WaitAsync(token);
+        using var cancel = new CancellationTokenSource();
+        var lease = _handoff.SignOffForDockAsync(cancel.Token);
+
+        await cancel.CancelAsync();
+
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => lease);
+        Assert.Equal(0, _releases);
+        Assert.Equal(0, _kit.Connection.Count(FakeConnection.LogOff));
+        Assert.Equal(SteamSessionState.LoggedOn, _kit.Service.Status.State);
+        Assert.False(_kit.Service.IsSignedOffForDock);
+        Assert.DoesNotContain("read", _kit.Store.Calls);
+    }
+
+    [Fact]
+    public async Task ASignOutByTheUserDuringTheLeaseWinsOverTheResume()
+    {
+        var lease = await SignOffAsync();
+        await _kit.Service.SignOutAsync(Token);
+        Assert.Null(_kit.Store.SignIn);
+
+        await lease.DisposeAsync();
+
+        await _kit.UntilLogged("Resuming after the Dock session ended with NothingSaved.");
+        Assert.Equal(1, _releases);
+        Assert.Equal(1, _kit.Connection.Count(FakeConnection.Connect));
+        Assert.Equal(1, _kit.Connection.Count(FakeConnection.LogOn));
+        Assert.Equal(SteamSessionState.SignedOut, _kit.Service.Status.State);
+    }
+
+    [Fact]
+    public async Task ResumingDuringTheLeaseLogsOnToNothing()
+    {
+        await using var lease = await SignOffAsync();
+        var requests = _kit.Connection.Requests.Count;
+        var reads = _kit.Store.Calls.Count(call => call == "read");
+
+        var result = await _kit.Service.ResumeAsync(Token);
+
+        Assert.Equal(SignInOutcome.NothingSaved, result.Outcome);
+        Assert.Equal(requests, _kit.Connection.Requests.Count);
+        Assert.Equal(reads, _kit.Store.Calls.Count(call => call == "read"));
+        Assert.NotNull(_kit.Store.SignIn);
+    }
+
+    [Fact]
+    public async Task AForegroundReturnDuringTheLeaseDoesNothing()
+    {
+        await using var lease = await SignOffAsync();
+        var requests = _kit.Connection.Requests.Count;
+
+        _kit.Service.NotifyForegroundReturned();
+        await _kit.Session.SignOffAsync(Token);
+
+        Assert.Equal(requests, _kit.Connection.Requests.Count);
+        Assert.Equal(SteamSessionState.SignedOut, _kit.Service.Status.State);
+    }
+
+    [Fact]
+    public async Task ASecondLeaseIsRefusedWhileOneIsActiveAndAllowedAfterIt()
+    {
+        var first = await SignOffAsync();
+
+        await Assert.ThrowsAsync<InvalidOperationException>(() => _handoff.SignOffForDockAsync(Token));
+        Assert.Equal(1, _holds);
+
+        await first.DisposeAsync();
+        await PlayTheResumeAsync(connections: 2);
+        var second = await SignOffAgainAsync();
+
+        Assert.Equal(2, _holds);
+        await second.DisposeAsync();
+    }
+
+    [Fact]
+    public async Task NothingSecretReachesTheLog()
+    {
+        var lease = await SignOffAsync();
+        await lease.DisposeAsync();
+        await PlayTheResumeAsync(connections: 2);
+        await _kit.UntilLogged("Resuming after the Dock session ended with LoggedOn.");
+
+        Assert.NotEmpty(_kit.AppLog.Lines);
+        foreach (var line in _kit.AppLog.Lines)
+        {
+            foreach (var forbidden in _kit.Samples.Forbidden)
+            {
+                Assert.DoesNotContain(forbidden, line.Message, StringComparison.Ordinal);
+            }
+        }
+    }
+
+    // A session that is logged on, with its sign-in saved, as after a resume at launch.
+    private async Task LogOnWithASavedSignInAsync()
+    {
+        _kit.Store.SignIn = _kit.SampleSignIn();
+        await _kit.LogOnAsync();
+    }
+
+    // Takes a lease, playing Steam's part of the sign-off.
+    private async Task<IAsyncDisposable> SignOffAsync()
+    {
+        await LogOnWithASavedSignInAsync();
+        var lease = _handoff.SignOffForDockAsync(Token);
+        await _kit.UntilRequested(FakeConnection.LogOff, 1);
+        _kit.Connection.Listener.OnLoggedOff(SteamResult.OK);
+        _kit.Connection.Listener.OnDisconnected(userInitiated: true);
+        return await lease.WaitAsync(SteamTestKit.Patience, Token);
+    }
+
+    // Plays Steam's part of the resume that a disposed lease starts: the connection and the logon.
+    private async Task PlayTheResumeAsync(int connections)
+    {
+        await _kit.UntilRequested(FakeConnection.Connect, connections);
+        _kit.Connection.Listener.OnConnected();
+        await _kit.UntilRequested(FakeConnection.LogOn, connections);
+        _kit.Connection.Listener.OnLoggedOn(SteamResult.OK);
+        await SteamTestKit.Until(() => _kit.Service.Status.State == SteamSessionState.LoggedOn, "the logon");
+    }
+
+    // A second lease over the session that the resume logged on again.
+    private async Task<IAsyncDisposable> SignOffAgainAsync()
+    {
+        var lease = _handoff.SignOffForDockAsync(Token);
+        await _kit.UntilRequested(FakeConnection.LogOff, 1);
+        _kit.Connection.Listener.OnLoggedOff(SteamResult.OK);
+        _kit.Connection.Listener.OnDisconnected(userInitiated: true);
+        return await lease.WaitAsync(SteamTestKit.Patience, Token);
+    }
+
+    // After a failed lease the hand-off is free again: the second call is not refused. It waits for the
+    // sign-off of a session that is still on its way, so it is only started and abandoned.
+    private async Task<IAsyncDisposable> SignOffAfterFailureAsync()
+    {
+        var next = _handoff.SignOffForDockAsync(Token);
+        await SteamTestKit.Until(() => _holds >= 2, "the second hold");
+        return new Abandoned(next);
+    }
+
+    private sealed class Abandoned(Task<IAsyncDisposable> lease) : IAsyncDisposable
+    {
+        public ValueTask DisposeAsync()
+        {
+            _ = lease.ContinueWith(static _ => { }, TaskScheduler.Default);
+            return ValueTask.CompletedTask;
+        }
+    }
+
+    private sealed class Hold(DockSteamHandoffTests owner) : IAsyncDisposable
+    {
+        public ValueTask DisposeAsync()
+        {
+            owner._releases++;
+            owner._events.Add($"release; reads {owner._kit.Store.Calls.Count(call => call == "read")}");
+            return ValueTask.CompletedTask;
+        }
+    }
+}

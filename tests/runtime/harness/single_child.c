@@ -30,6 +30,7 @@
 #include "case_file.h"
 #include "input_script.h"
 #include "layer_host.h"
+#include "main_loop.h"
 #include "paneport/audio.h"
 #include "paneport/display.h"
 #include "paneport/frames.h"
@@ -42,8 +43,8 @@
 #include "trap.h"
 #include "wine_session.h"
 
-// How long the interrupted case sleeps between two readings of the capture file, in
-// nanoseconds: 100 ms.
+// How long the cases with audio wait between two readings of the capture file, or of what the
+// driver said, in nanoseconds: 100 ms.
 #define PP_CHILD_CAPTURE_STEP_NANOSECONDS 100000000L
 
 // How a line of the runtime's log starts that says that an audio output did not start
@@ -60,10 +61,16 @@
 // The longest line that the child writes for a log line, with its prefix and its line feed.
 #define PP_CHILD_LINE_SIZE 1024U
 
-// How long a wait for an event sleeps between its checks of the deadline and of the parent.
-#define PP_CHILD_WAIT_STEP_SECONDS 1
+// How long a wait for something that the host's event thread notes runs the main loop between two
+// looks at it, in nanoseconds: 10 ms. The main thread looks at what arrived, at the deadline and at
+// the parent between its runs of the main run loop (run_main_loop), which serve the display
+// driver's jobs meanwhile, instead of sleeping on a condition variable.
+#define PP_CHILD_WAIT_STEP_NANOSECONDS 10000000L
 
-// How long a wait for a JIT state sleeps between two readings, in nanoseconds: 10 ms.
+// One millisecond, in nanoseconds.
+#define PP_CHILD_MILLISECOND 1000000L
+
+// How long a wait for a JIT state waits between two readings, in nanoseconds: 10 ms.
 #define PP_CHILD_JIT_STEP_NANOSECONDS 10000000L
 
 // The memory limit that pool mode plants, in bytes: one eighth of 8 GiB leaves room for the
@@ -129,13 +136,22 @@
 #define PP_CHILD_CAP_FASTER_PERCENT 75.0
 #define PP_CHILD_CAP_SLOW_FACTOR 2.0
 
-// How long a display case waits for an image to arrive, in seconds, and how long it sleeps between
+// How long a display case waits for an image to arrive, in seconds, and how long it waits between
 // two readings, in nanoseconds: 20 ms.
 #define PP_CHILD_IMAGE_SECONDS 10
 #define PP_CHILD_IMAGE_STEP_NANOSECONDS 20000000L
 
 // The step between two counts of the presents while they settle, in nanoseconds: 50 ms.
 #define PP_CHILD_SETTLE_NANOSECONDS 50000000L
+
+// How many frames more than presents a case with present_count allows. A swapchain's frames get no
+// drawable until the main thread has given the layer the swapchain's properties, in a job that the
+// driver posts to the main dispatch queue, and DXMT presents nothing for such a frame, which the
+// program counts as drawn and the host does not count (docs/design/display-driver.md section 6).
+// Each costs the program 16 ms, so the number follows how long the main thread took to run the
+// job: about one frame while the child waits in the main loop, more when the swapchain starts while
+// the main thread is inside a call into the host.
+#define PP_CHILD_SKIPPED_FRAMES 30U
 
 // How many presents the layer must have got before the harness ends a program that paints without a
 // pause. The window's creation and its first image make fewer.
@@ -171,11 +187,11 @@
 // One MiB, the unit of a case's memory stub.
 #define PP_CHILD_MIB (UINT64_C(1024) * 1024U)
 
-// // What the host's event thread hands to the child's main thread: the events so far, and the
-// counters of the JIT code pool once the runtime logged them.
+// What the host's event thread hands to the child's main thread, which looks at it between its runs
+// of the main run loop: the events so far, and the counters of the JIT code pool once the runtime
+// logged them.
 typedef struct child_t {
     pthread_mutex_t mutex;
-    pthread_cond_t changed;
     pp_event_t events[PP_CHILD_EVENTS];
     uint32_t event_count;
     bool events_lost;
@@ -243,6 +259,8 @@ typedef struct run_t {
     uint64_t blocked;
     // The capture file of a case with audio.
     char capture[PATH_MAX];
+    // The harness's layer while a display case has it, whose sentinel the waits mark, or NULL.
+    pp_layer_host_t *layer;
 } run_t;
 
 // Where the child's own lines go: its standard error, unless a device-like case with "dev_null"
@@ -415,7 +433,6 @@ static void on_event(const pp_event_t *event, void *user_data) {
     } else {
         child->events_lost = true;
     }
-    (void)pthread_cond_broadcast(&child->changed);
     (void)pthread_mutex_unlock(&child->mutex);
 }
 
@@ -443,7 +460,6 @@ static void note_painted(child_t *child, const char *text) {
     child->painted = (uint32_t)values[0];
     child->painted_color =
         (pp_layer_color_t){(uint8_t)values[1], (uint8_t)values[2], (uint8_t)values[3], 255U};
-    (void)pthread_cond_broadcast(&child->changed);
     (void)pthread_mutex_unlock(&child->mutex);
 }
 
@@ -454,7 +470,6 @@ static void note_holding(child_t *child, const char *text) {
     }
     (void)pthread_mutex_lock(&child->mutex);
     child->holding = true;
-    (void)pthread_cond_broadcast(&child->changed);
     (void)pthread_mutex_unlock(&child->mutex);
 }
 
@@ -533,7 +548,6 @@ static void note_tier(child_t *child, const char *text) {
         child->tier_freed_refused = refused;
         child->tier_freed_punch_failures = punch_failures;
     }
-    (void)pthread_cond_broadcast(&child->changed);
     (void)pthread_mutex_unlock(&child->mutex);
 }
 
@@ -607,6 +621,20 @@ static bool past(const struct timespec *deadline) {
     return now.tv_nsec >= deadline->tv_nsec;
 }
 
+// Waits on the main thread by running the main run loop for nanoseconds (main_loop.h), so that the
+// display driver's jobs on the main dispatch queue run meanwhile, as the app's main thread runs
+// them, then marks the sentinel of a display case's layer again (layer_host.h). Every wait of the
+// main thread from the host's start to its shutdown goes through it, except the join of a
+// device-like launch, whose case has no display, and the calls into the host, inside which the
+// main thread runs nothing else, as in the app: pp_session_stop and pp_display_detach among them,
+// which the driver must allow for.
+static void run_main_loop(const run_t *run, long nanoseconds) {
+    pp_main_loop_wait(nanoseconds);
+    if (run->layer != NULL) {
+        pp_layer_host_mark(run->layer);
+    }
+}
+
 // Looks for an event of the kind among those so far. The caller holds the mutex.
 static bool find_event(const child_t *child, uint32_t kind, pp_event_t *found) {
     for (uint32_t index = 0U; index < child->event_count; index++) {
@@ -624,19 +652,16 @@ static bool wait_for_event(run_t *run, uint32_t kind, const char *name, pp_event
     child_t *child = run->child;
     bool arrived = false;
     bool orphaned = false;
-    (void)pthread_mutex_lock(&child->mutex);
     for (;;) {
+        (void)pthread_mutex_lock(&child->mutex);
         arrived = find_event(child, kind, found);
+        (void)pthread_mutex_unlock(&child->mutex);
         orphaned = getppid() != run->parent;
         if (arrived || orphaned || past(&run->deadline)) {
             break;
         }
-        struct timespec until;
-        (void)clock_gettime(CLOCK_REALTIME, &until);
-        until.tv_sec += PP_CHILD_WAIT_STEP_SECONDS;
-        (void)pthread_cond_timedwait(&child->changed, &child->mutex, &until);
+        run_main_loop(run, PP_CHILD_WAIT_STEP_NANOSECONDS);
     }
-    (void)pthread_mutex_unlock(&child->mutex);
     if (arrived) {
         return true;
     }
@@ -724,8 +749,7 @@ static bool wait_for_jit_state(run_t *run, pp_jit_state_t wanted, const char *na
                  run->test->timeout_seconds);
             return false;
         }
-        const struct timespec step = {0, PP_CHILD_JIT_STEP_NANOSECONDS};
-        (void)nanosleep(&step, NULL);
+        run_main_loop(run, PP_CHILD_JIT_STEP_NANOSECONDS);
     }
 }
 
@@ -1075,18 +1099,17 @@ static bool wait_for_painted(run_t *run, uint32_t number, pp_layer_color_t *colo
     child_t *child = run->child;
     pp_event_t exited;
     bool arrived = false;
-    bool ended = false;
-    (void)pthread_mutex_lock(&child->mutex);
-    while (!arrived && !ended && getppid() == run->parent && !past(&run->deadline)) {
-        struct timespec until;
-        (void)clock_gettime(CLOCK_REALTIME, &until);
-        until.tv_sec += PP_CHILD_WAIT_STEP_SECONDS;
-        (void)pthread_cond_timedwait(&child->changed, &child->mutex, &until);
+    for (;;) {
+        (void)pthread_mutex_lock(&child->mutex);
         arrived = child->painted >= number;
-        ended = find_event(child, PP_EVENT_PROCESS_EXITED, &exited);
+        const bool ended = find_event(child, PP_EVENT_PROCESS_EXITED, &exited);
+        *color = child->painted_color;
+        (void)pthread_mutex_unlock(&child->mutex);
+        if (arrived || ended || getppid() != run->parent || past(&run->deadline)) {
+            break;
+        }
+        run_main_loop(run, PP_CHILD_WAIT_STEP_NANOSECONDS);
     }
-    *color = child->painted_color;
-    (void)pthread_mutex_unlock(&child->mutex);
     if (!arrived) {
         fail(run, "the program painted no image %u", number);
     }
@@ -1112,7 +1135,10 @@ static bool shows(const pp_layer_image_t *image, uint32_t width, uint32_t height
 }
 
 // Waits for the program's image of the given number and its arrival in the layer as a present after
-// the given count of them, and fails the run with what the layer shows instead.
+// the given count of them, and fails the run with what the layer shows instead. After an attach or
+// a resize the driver presents only once the main thread has given the layer the image's
+// properties, in a job of the main dispatch queue, so the image comes after at least one run of
+// the main loop, which these waits make.
 static bool expect_image(run_t *run, pp_layer_host_t *layer, uint32_t number,
                          const pp_case_display_t *display, uint32_t after) {
     pp_layer_color_t color;
@@ -1127,8 +1153,7 @@ static bool expect_image(run_t *run, pp_layer_host_t *layer, uint32_t number,
     pp_layer_image_t image;
     pp_layer_host_read(layer, &image);
     while ((image.count <= after || !shows(&image, width, height, &color)) && !past(&deadline)) {
-        const struct timespec step = {0, PP_CHILD_IMAGE_STEP_NANOSECONDS};
-        (void)nanosleep(&step, NULL);
+        run_main_loop(run, PP_CHILD_IMAGE_STEP_NANOSECONDS);
         pp_layer_host_read(layer, &image);
     }
     const pp_layer_color_t *read = image.colors;
@@ -1273,14 +1298,13 @@ static void make_mark(run_t *run, const char *name) {
 
 // Waits until no presented handler has added an image for a while, for five seconds at most, and
 // returns how many images the layer got.
-static uint32_t settled_count(pp_layer_host_t *layer) {
+static uint32_t settled_count(const run_t *run, pp_layer_host_t *layer) {
     pp_layer_image_t image;
     pp_layer_host_read(layer, &image);
     uint32_t count = image.count;
     uint32_t same = 0U;
     for (uint32_t reads = 0U; reads < 100U && same < 10U; reads++) {
-        const struct timespec step = {0, PP_CHILD_SETTLE_NANOSECONDS};
-        (void)nanosleep(&step, NULL);
+        run_main_loop(run, PP_CHILD_SETTLE_NANOSECONDS);
         pp_layer_host_read(layer, &image);
         same = image.count == count ? same + 1U : 0U;
         count = image.count;
@@ -1295,7 +1319,7 @@ static void reattach_display(run_t *run, pp_layer_host_t *layer) {
     if (!expect(run, "pp_display_detach before another attach", pp_display_detach(), PP_OK)) {
         return;
     }
-    const uint32_t before = settled_count(layer);
+    const uint32_t before = settled_count(run, layer);
     const pp_display_size_t size = display_size(&run->test->resize);
     if (expect(run, "pp_display_attach after a detach",
                pp_display_attach(pp_layer_host_layer(layer), &size), PP_OK)) {
@@ -1345,7 +1369,7 @@ static const char *image_mismatch(const pp_layer_image_t *image, const pp_case_i
 // differs from the case's colors by more than 2. The presents are asynchronous, so it waits for
 // the images to stop coming, then reads for up to PP_CHILD_IMAGE_SECONDS until the image matches.
 static void check_image(run_t *run, pp_layer_host_t *layer) {
-    (void)settled_count(layer);
+    (void)settled_count(run, layer);
     struct timespec deadline;
     (void)clock_gettime(CLOCK_MONOTONIC, &deadline);
     deadline.tv_sec += PP_CHILD_IMAGE_SECONDS;
@@ -1355,8 +1379,7 @@ static void check_image(run_t *run, pp_layer_host_t *layer) {
     pp_layer_host_read(layer, &image);
     const char *wrong = image_mismatch(&image, &run->test->image, &point, &expected);
     while ((image.count == 0U || wrong != NULL) && !past(&deadline)) {
-        const struct timespec step = {0, PP_CHILD_IMAGE_STEP_NANOSECONDS};
-        (void)nanosleep(&step, NULL);
+        run_main_loop(run, PP_CHILD_IMAGE_STEP_NANOSECONDS);
         pp_layer_host_read(layer, &image);
         wrong = image_mismatch(&image, &run->test->image, &point, &expected);
     }
@@ -1376,17 +1399,16 @@ static bool wait_for_hold(run_t *run) {
     child_t *child = run->child;
     pp_event_t exited;
     bool holding = false;
-    bool ended = false;
-    (void)pthread_mutex_lock(&child->mutex);
-    while (!holding && !ended && getppid() == run->parent && !past(&run->deadline)) {
-        struct timespec until;
-        (void)clock_gettime(CLOCK_REALTIME, &until);
-        until.tv_sec += PP_CHILD_WAIT_STEP_SECONDS;
-        (void)pthread_cond_timedwait(&child->changed, &child->mutex, &until);
+    for (;;) {
+        (void)pthread_mutex_lock(&child->mutex);
         holding = child->holding;
-        ended = find_event(child, PP_EVENT_PROCESS_EXITED, &exited);
+        const bool ended = find_event(child, PP_EVENT_PROCESS_EXITED, &exited);
+        (void)pthread_mutex_unlock(&child->mutex);
+        if (holding || ended || getppid() != run->parent || past(&run->deadline)) {
+            break;
+        }
+        run_main_loop(run, PP_CHILD_WAIT_STEP_NANOSECONDS);
     }
-    (void)pthread_mutex_unlock(&child->mutex);
     if (!holding) {
         fail(run, "the program did not keep its last frame");
     }
@@ -1419,14 +1441,90 @@ static void follow_display(run_t *run, pp_layer_host_t *layer) {
     }
     (void)expect(run, "pp_display_detach", pp_display_detach(), PP_OK);
     // The program paints its third image without a display: none of it may reach the layer.
-    const uint32_t detached = settled_count(layer);
+    const uint32_t detached = settled_count(run, layer);
     make_mark(run, PP_CHILD_DETACHED_FILE);
     pp_layer_color_t color;
     if (wait_for_painted(run, 3U, &color)) {
-        const uint32_t after = settled_count(layer);
+        const uint32_t after = settled_count(run, layer);
         if (after != detached) {
             fail(run, "the driver presented %u images after pp_display_detach", after - detached);
         }
+    }
+}
+
+// The plural ending of a count.
+static const char *plural(uint64_t count) { return count == 1U ? "" : "s"; }
+
+// Writes the changes of the layer whose count is above 0 into text, as "setDevice: 2 times,
+// setPixelFormat: 1 time", or "none", cut to size.
+static void describe_changes(const uint64_t counts[PP_LAYER_CHANGES], char *text, size_t size) {
+    size_t used = 0U;
+    text[0] = '\0';
+    for (uint32_t index = 0U; index < PP_LAYER_CHANGES && used < size; index++) {
+        if (counts[index] == 0U) {
+            continue;
+        }
+        const int written = snprintf(text + used, size - used, "%s%s %llu time%s",
+                                     used == 0U ? "" : ", ", pp_layer_change_name(index),
+                                     (unsigned long long)counts[index], plural(counts[index]));
+        if (written < 0) {
+            return;
+        }
+        used += (size_t)written;
+    }
+    if (used == 0U) {
+        (void)snprintf(text, size, "none");
+    }
+}
+
+// A display case, once its session has stopped: where the harness's layer was changed, gave out its
+// drawables and laid out its sentinel (layer_host.h). The display driver changes the layer and
+// commits its transactions only on the main thread, and takes drawables only on the threads that
+// present (docs/design/display-driver.md section 6). So the case fails when a change ran on another
+// thread, when nextDrawable ran on the main thread, and when the sentinel was laid out on another
+// thread, which a commit there does. The sentinel judges only when the system lays it out at all:
+// a count of 0 on the main thread, whose own commits find it marked, means that it does not, and
+// the error output then says that the layout check judged nothing. The sums go into the run's
+// result, and the changes on the main thread, which include the harness's own, to the error output.
+static void check_layer_threads(run_t *run, const pp_layer_host_t *layer) {
+    pp_layer_threads_t threads;
+    pp_layer_host_threads(layer, &threads);
+    uint64_t changes_main = 0U;
+    uint64_t changes_other = 0U;
+    for (uint32_t index = 0U; index < PP_LAYER_CHANGES; index++) {
+        changes_main += threads.changes_main[index];
+        changes_other += threads.changes_other[index];
+    }
+    char numbers[PP_RESULT_TEXT_SIZE];
+    (void)snprintf(numbers, sizeof numbers,
+                   "changes_main %llu changes_other %llu next_drawable_main %llu "
+                   "next_drawable_other %llu layouts_main %llu layouts_other %llu",
+                   (unsigned long long)changes_main, (unsigned long long)changes_other,
+                   (unsigned long long)threads.next_drawable_main,
+                   (unsigned long long)threads.next_drawable_other,
+                   (unsigned long long)threads.layouts_main,
+                   (unsigned long long)threads.layouts_other);
+    pp_run_result_set_threads(run->result, numbers);
+    write_line(s_diagnostics, "paneport_harness: layer threads: ", numbers);
+    char changes[PP_RESULT_TEXT_SIZE];
+    describe_changes(threads.changes_main, changes, sizeof changes);
+    write_line(s_diagnostics, "paneport_harness: layer changes on the main thread: ", changes);
+    if (threads.layouts_main == 0U) {
+        write_line(s_diagnostics, "paneport_harness: layer threads: ",
+                   "the sentinel was never laid out: the layout check judged nothing");
+    }
+    if (changes_other > 0U) {
+        describe_changes(threads.changes_other, changes, sizeof changes);
+        fail(run, "the layer was changed on a thread that is not the main thread: %s", changes);
+    }
+    if (threads.next_drawable_main > 0U) {
+        fail(run, "nextDrawable ran %llu time%s on the main thread",
+             (unsigned long long)threads.next_drawable_main, plural(threads.next_drawable_main));
+    }
+    if (threads.layouts_other > 0U) {
+        fail(run,
+             "the sentinel layer was laid out %llu time%s on a thread that is not the main thread",
+             (unsigned long long)threads.layouts_other, plural(threads.layouts_other));
     }
 }
 
@@ -1444,11 +1542,16 @@ static bool input_cancelled(void *context) {
     return past(&run->deadline);
 }
 
+// What a wait for the program's lines does between two looks at them: it runs the main loop.
+static void input_idle(void *context, long nanoseconds) {
+    const run_t *run = context;
+    run_main_loop(run, nanoseconds);
+}
+
 // Writes the program's lines from line number first on to the error output, after the time in which
 // late ones arrive, and returns how many lines there are in all.
 static size_t show_input_lines(run_t *run, size_t first) {
-    const struct timespec settle = {0, (long)PP_INPUT_SETTLE_MILLISECONDS * 1000000L};
-    (void)nanosleep(&settle, NULL);
+    run_main_loop(run, (long)PP_INPUT_SETTLE_MILLISECONDS * PP_CHILD_MILLISECOND);
     pp_input_log_t *log = &run->child->input_log;
     const size_t count = pp_input_log_count(log);
     for (size_t index = first; index < count; index++) {
@@ -1487,8 +1590,8 @@ static void play_script(run_t *run) {
     char message[PP_RESULT_TEXT_SIZE];
     const char *const ready[] = {PP_INPUT_READY_LINE};
     unsigned wait_ms = run->test->timeout_seconds * 1000U;
-    if (pp_input_log_wait(log, 0U, ready, 1U, wait_ms, input_cancelled, run, NULL, message,
-                          sizeof message) != PP_INPUT_WAIT_OK) {
+    if (pp_input_log_wait(log, 0U, ready, 1U, wait_ms, input_cancelled, input_idle, run, NULL,
+                          message, sizeof message) != PP_INPUT_WAIT_OK) {
         fail(run, "the program did not get ready: %s", message);
         return;
     }
@@ -1513,8 +1616,8 @@ static void play_script(run_t *run) {
         }
         uint64_t first = sent;
         const unsigned limit = PP_INPUT_STEP_SECONDS * 1000U;
-        if (pp_input_log_wait(log, next, step->lines, lines, limit, input_cancelled, run, &first,
-                              message, sizeof message) != PP_INPUT_WAIT_OK) {
+        if (pp_input_log_wait(log, next, step->lines, lines, limit, input_cancelled, input_idle,
+                              run, &first, message, sizeof message) != PP_INPUT_WAIT_OK) {
             fail(run, "step \"%s\" (%zu of %zu): %s", step->name, index + 1U, step_count, message);
             if (input_cancelled(run)) {
                 return;
@@ -1587,8 +1690,9 @@ static uint64_t presents_counted(run_t *run) {
 }
 
 // A case with present_count: the presents counted since before the launch are the frames that the
-// program says it drew, within 1. The host delivers the program's lines before the event of its
-// end, so after that event the line has arrived.
+// program says it drew, at most 1 more, and at most PP_CHILD_SKIPPED_FRAMES fewer. The host
+// delivers the program's lines before the event of its end, so after that event the line has
+// arrived.
 static void check_present_count(run_t *run, uint64_t before) {
     if (!run->test->present_count) {
         return;
@@ -1607,7 +1711,7 @@ static void check_present_count(run_t *run, uint64_t before) {
     (void)snprintf(summary, sizeof summary, "presents counted %llu, frames drawn %llu",
                    (unsigned long long)counted, (unsigned long long)drawn);
     write_line(s_diagnostics, "paneport harness: ", summary);
-    if (counted > drawn + 1U || drawn > counted + 1U) {
+    if (counted > drawn + 1U || drawn > counted + PP_CHILD_SKIPPED_FRAMES) {
         fail(run, "the host counted %llu presents for %llu frames", (unsigned long long)counted,
              (unsigned long long)drawn);
     }
@@ -1723,8 +1827,7 @@ static void allow_late_output(run_t *run) {
             fail(run, "the driver never said that its output did not start");
             return;
         }
-        const struct timespec step = {0, PP_CHILD_CAPTURE_STEP_NANOSECONDS};
-        (void)nanosleep(&step, NULL);
+        run_main_loop(run, PP_CHILD_CAPTURE_STEP_NANOSECONDS);
     }
     char folder[PATH_MAX];
     (void)snprintf(folder, sizeof folder, "%s/%s", run->paths->logs, PP_AUDIO_LATE_FOLDER);
@@ -1768,8 +1871,7 @@ static bool wait_for_sound(run_t *run) {
             fail(run, "the capture never held half a second of sound: %s", error);
             return false;
         }
-        const struct timespec step = {0, PP_CHILD_CAPTURE_STEP_NANOSECONDS};
-        (void)nanosleep(&step, NULL);
+        run_main_loop(run, PP_CHILD_CAPTURE_STEP_NANOSECONDS);
     }
 }
 
@@ -1780,15 +1882,13 @@ static void interrupt_audio(run_t *run) {
         return;
     }
     (void)expect(run, "pp_audio_set_active(0)", pp_audio_set_active(0U), PP_OK);
-    const struct timespec interruption = {PP_AUDIO_INTERRUPTION_MS / 1000U, 0};
-    (void)nanosleep(&interruption, NULL);
+    run_main_loop(run, (long)PP_AUDIO_INTERRUPTION_MS * PP_CHILD_MILLISECOND);
     (void)expect(run, "pp_audio_set_active(1)", pp_audio_set_active(1U), PP_OK);
 }
 
 // How many pulls the capture holds after the harness waited, or 0 with the run failed.
 static size_t pulls_after_wait(run_t *run) {
-    const struct timespec wait = {0, (long)PP_AUDIO_LEFT_WAIT_MS * 1000000L};
-    (void)nanosleep(&wait, NULL);
+    run_main_loop(run, (long)PP_AUDIO_LEFT_WAIT_MS * PP_CHILD_MILLISECOND);
     pp_audio_signal_t signal;
     char error[PP_RESULT_TEXT_SIZE] = "";
     if (!read_capture(run, true, &signal, error, sizeof error)) {
@@ -1940,12 +2040,14 @@ static void run_program(run_t *run) {
             close_tier(run);
             return;
         }
+        run->layer = layer;
     }
     pp_status_t status = start_session(run);
     if (!expect(run, "pp_session_start", status, PP_OK)) {
         free(arguments);
         if (layer != NULL) {
             (void)pp_display_detach();
+            run->layer = NULL;
             pp_layer_host_free(layer);
         }
         close_tier(run);
@@ -2001,6 +2103,8 @@ static void run_program(run_t *run) {
         if (process == 0U) {
             (void)pp_display_detach();
         }
+        check_layer_threads(run, layer);
+        run->layer = NULL;
         pp_layer_host_free(layer);
     }
 }
@@ -2252,6 +2356,7 @@ int pp_single_child_run(const pp_single_child_t *paths) {
         .child = &child,
         .result = &result,
         .blocked = 0U,
+        .layer = NULL,
     };
     char result_path[PATH_MAX];
     const int length =
@@ -2271,8 +2376,7 @@ int pp_single_child_run(const pp_single_child_t *paths) {
         run.deadline.tv_sec += (time_t)test.timeout_seconds;
         if (failed) {
             fail(&run, "out of memory");
-        } else if (pthread_mutex_init(&child.mutex, NULL) != 0 ||
-                   pthread_cond_init(&child.changed, NULL) != 0) {
+        } else if (pthread_mutex_init(&child.mutex, NULL) != 0) {
             fail(&run, "cannot make the lock of the run's events");
         } else {
             child.input_wanted = test.input != PP_CASE_INPUT_NONE;
@@ -2283,7 +2387,6 @@ int pp_single_child_run(const pp_single_child_t *paths) {
             } else {
                 fail(&run, "cannot make the lock of the program's lines");
             }
-            (void)pthread_cond_destroy(&child.changed);
             (void)pthread_mutex_destroy(&child.mutex);
         }
         free(environment);

@@ -5,11 +5,22 @@
 # Walks the pages of the device test flavor in the iOS simulator (C-0011 section 4,
 # docs/design/ios-app-head.md section 10):
 #
-#   eng/mac/walk-pages.sh [--limit <seconds>] [--budget <seconds>] <app>
+#   eng/mac/walk-pages.sh [--limit <seconds>] [--budget <seconds>] [--attempts <1|2>] <app>
 #
-#   <app>     the simulator build of tests/device, Paneport.DeviceTest.app
-#   --limit   how long the walk may take from its launch to its final line, 420 seconds by default
-#   --budget  how long the whole run may take, 1620 seconds (27 minutes) by default
+#   <app>       the simulator build of tests/device, Paneport.DeviceTest.app
+#   --limit     how long the walk may take from its launch to its final line, 420 seconds by default
+#   --budget    how long one attempt may take, 1620 seconds (27 minutes) by default
+#   --attempts  2 by default: an attempt that ends with the verdict that the simulator or the runner
+#               stopped answering (status 75) is followed by one more, on a fresh simulator service;
+#               1 turns that off
+#
+# Its status is 0 when every page opened, 75 when the simulator or the runner stopped answering (in
+# the last attempt), and 1 for everything else: a page that failed, a planted page that did not fail
+# as it must, a budget that ran out, a tool that failed, and a launch that the budget ended with no
+# line, no heartbeat and no host process of the app (a simulator that stopped answering, which the budget
+# of a whole attempt ended before any verdict of a call: a gap that is kept, because a status 75 must
+# never come from a guess; the three flakes seen on 2026-12-19 end by the verdicts that have 75), and
+# the app that ended at once after the simulator was recovered (a kill by code signing looks the same).
 #
 # It makes a simulated iPhone of its own from a runtime that the selected Xcode already has and
 # deletes it at the end. It never downloads a runtime. The app opens the pages itself, when its
@@ -29,11 +40,34 @@
 # Before the walk it launches the app with planted pages, each of which must fail in its own way
 # and be named, so that a walk that can no longer fail is found. Bash 3.2 (C-0010 section 1).
 #
+# THE SUPERVISOR AND THE ATTEMPTS. The script that is started only supervises: it runs the walk as a
+# child process, an attempt, and when the first attempt ends with status 75 it ends what is left of the
+# simulator (the simulated iPhone's host processes and the simulator service, 50 s at most) and runs
+# the walk a second and last time with a fresh budget. Every other status is final at once, so a page
+# that failed and a planted page that did not fail as it must are never tried again. Everything below
+# describes one attempt; "the run" and "the script" in it are the attempt. See "The supervisor" in the
+# code for the rule and its self-check.
+#
+# The self-check runs before everything else of the run (and a second part, on fixed samples of the
+# pure helpers, before the first planted launch). It proves, in about 5 s, with no simulator, that
+# bounded ends a command that ignores TERM, that capped cuts a bound to what the budget has left, that
+# run_bounded ends a command that outlives its bound and passes a quick one through with its status,
+# that hard_capped gives the smaller of its bound and what the budget has left and never less than
+# 5 s, that the budget outcome is reached and reported (over_budget runs in a subshell whose fail only
+# prints and exits 42, so the real fail and clean_up do not run), and that never_started and
+# simctl_only answer fixed samples right. A check that breaks fails the walk with a line that names it.
+# find_lines has no check: it needs the simulator.
+#
 # Nothing in the script may block without a bound. Every call of simctl, and the calls of xcrun
 # (the SDK version), plutil and codesign, runs through bounded(), which ends it with TERM and then
 # KILL when its bound passes (60 s for the three that are not simctl, each codesign call too). A call
 # that its bound ends takes up to 12 s more (a poll of 1 s, a grace of 5 s after TERM, up to 5 s after
-# KILL, a poll of 1 s), and that is counted below. A simulator that stopped answering (a launch that
+# KILL, a poll of 1 s), and that is counted below. Those seconds are the shell's own: the polls and the
+# graces wait with a builtin (pause, a read -t on a FIFO), the time in a line comes from SECONDS (clock),
+# the helpers for the budget print nothing that a command substitution would have to fork for, and the
+# pkill that signals a call's children is started in the background and never waited for, because on
+# a wedged simulator the start of a process takes seconds or hangs (job 155685620929: the 17 s of the
+# end of a call took 366 s). A simulator that stopped answering (a launch that
 # never started the app and left no line, no heartbeat and no crash report, or an install that its
 # bound of 300 s ended) is shut down, booted again and given the app again, once per run, and the launch
 # is made once more, if the budget allows (best effort: at most 640 s for the recovery, and a launch of at most 220 s,
@@ -53,18 +87,26 @@
 # first one's main thread and a few lines of the machine (top, vm_stat, sysctl, df), and then ends
 # every one of those processes that the terminate left with KILL. The capture has a deadline of its
 # own of 91 s of the clock, and a step of it starts only if its worst case fits in what is left of
-# that and of the budget after what follows the capture (203 s), and is skipped with a line that says
+# that and of the budget after what follows the capture (217 s), and is skipped with a line that says
 # so if not; the checks start no process. The calls of clean_up have fixed
 # bounds (40 s each for shutdown and delete, and 10 s to find the device's host processes, which it
 # ends with KILL when one of the two timed out). Worst case in the reserve, each call that is ended
 # counted with its 12 s: the capture 91 s (bounds 5, 12, 8, 4, 4 and 4 s, with a grace of 2 s that
 # makes each overrun 9 s), terminate 32, the end of the launch's simctl 17, the kill of the app 1, the
-# report of over_budget 26 (the container 17, the crash report wait 7, the rest 2), clean_up 127 (52,
-# 52, 22 and the kills 1): 294 s, and 306 s with the overrun of the call that the budget cut. That is
-# inside the reserve of 330 s. The capture takes about 12 s in the usual case. When the budget runs
+# report of over_budget 40 (the container 17, the crash report wait 7, the listing of the simctl
+# processes, a ps with a bound of 5 s and a grace of 2, 14, the rest 2), clean_up 127 (52, 52, 22 and
+# the kills 1): 308 s, and 320 s with the overrun of the call that the budget cut. That is inside the
+# reserve of 330 s. The capture takes about 12 s in the usual case. When the budget runs
 # out the script fails on its own, names what it was doing, prints what it has and the simctl
 # processes that still run, and exits, so that clean_up runs. Bounds count the clock, not the passes
 # of a loop.
+#
+# WHAT ELSE STARTS A PROCESS, and why it is not bounded. The calls that ask the simulator or list the
+# machine's processes can hang, and each has a bound: simctl, pgrep, ps, sample, top and the other
+# calls of the capture. The rest read or write regular files only (grep, sed, tail, head, cat, awk,
+# cut, wc, stat, find in the crash reports' folder, jq on a file, touch, rm, basename), so they cannot
+# wait on a stuck process; they can only start late on a starved runner, which no bound of the script
+# can help and the watchdog below covers. id, hostname, mktemp, mkfifo and date run once, at the start.
 #
 # A launch that never started the app is ended early. Each launch looks once, when 90 s of it have
 # passed (start_check), whether the walk wrote a line, the app a heartbeat and a bounded pgrep (5 s, 17
@@ -82,7 +124,8 @@
 #
 # WHAT IS GUARANTEED AND WHAT IS BEST EFFORT. Guaranteed: the verdict before the step's limit (the
 # watchdog below), that a launch that started (a line, a heartbeat or a crash report) is never made
-# again, and that no real failure is hidden behind the recovery. Best effort: the recovery. Whether it
+# again, and that no real failure is hidden behind the recovery or the second attempt. Best effort:
+# the recovery and the second attempt. Whether it
 # fits in the budget cannot be promised: the time before the first planted launch varies (boot about
 # 84 s, install 72 to 160 s, and the script's own checks, so about 160 to 250 s are spent when the first
 # launch starts), and a recovery early in the run may leave too little for the rest of the walk. That
@@ -126,16 +169,20 @@
 # A runner that is starved can take minutes to start one process (PR #167, 2026-12-19: calls with
 # bounds of 5, 12 and 8 s were reported 7, 8 and 6 minutes apart, and the step ended at its timeout
 # with no verdict), so the script may see a bound pass late, whatever it counts. A watchdog, a loop of
-# the shell's own started at the beginning, therefore sends USR1 to the script when the budget and 90 s
+# the shell's own started at the beginning, therefore sends USR1 to the attempt when the budget and 90 s
 # have passed (1710 s): the handler prints the verdict with builtins only, as the simulator or the
-# runner stopped answering and in what the script was doing, and exits, which runs clean_up with
-# bounds of 15 s; and the watchdog ends the script with KILL at the budget and 360 s (1980 s), 3 minutes
-# before the 36 minutes of the step.
+# runner stopped answering and in what the script was doing, and exits with status 75, which runs
+# clean_up with bounds of 15 s; and the watchdog ends the attempt with KILL at the budget and 360 s
+# (1980 s, up to 7 s more: the loop polls every 5 s and waits 2 s before the KILL, so the USR1 can be up
+# to 5 s late and the KILL 7 s, 1987 s), which the supervisor counts as the same verdict. The watchdog
+# waits with the builtin too.
 #
-# THE DEFAULT BUDGET MUST STAY AT LEAST 8 MINUTES BELOW THE timeout-minutes OF THE STEP THAT RUNS THIS
-# SCRIPT (.github/workflows/ci.yml, now 36 minutes, with --budget 1620 given there). A step that the
-# runner has to kill leaves the runner stuck in its post steps and the job's log is lost (PR #140,
-# 2026-12-18, at 30 minutes), whereas a script that fails on its own leaves the log.
+# THE WORST END OF BOTH ATTEMPTS MUST STAY AT LEAST 8 MINUTES BELOW THE timeout-minutes OF THE STEP
+# THAT RUNS THIS SCRIPT (.github/workflows/ci.yml, now 76 minutes, with --budget 1620 given there):
+# 2 * (budget + 360 + 7) + 50 s, the watchdog's KILL of each attempt (with its 7 s of poll) and the end
+# of the simulator between them, which is 4024 s, and 76 minutes are 4560 s, 536 s more. A step that the runner has to kill
+# leaves the runner stuck in its post steps and the job's log is lost (PR #140, 2026-12-18, at 30
+# minutes), whereas a script that fails on its own leaves the log.
 
 set -euo pipefail
 
@@ -143,17 +190,40 @@ say() {
     printf 'walk-pages: %s\n' "$*"
 }
 
-fail() {
+# An annotation of GitHub Actions: annotate <error|warning> <text>. Builtins only.
+annotate() {
     if [ "${GITHUB_ACTIONS:-}" = true ]; then
-        printf '::error title=Simulator walk::%s\n' "$*"
+        printf '::%s title=Simulator walk::%s\n' "$1" "$2"
     fi
+}
+
+fail() {
+    annotate error "$*"
     printf 'walk-pages: %s\n' "$*" >&2
     exit 1
 }
 
-usage="usage: eng/mac/walk-pages.sh [--limit <seconds>] [--budget <seconds>] <app>"
+# The verdict that the simulator or the runner stopped answering, and only that one, ends an attempt
+# with status 75 (EX_TEMPFAIL of sysexits.h), which the supervisor below takes for the one case that a
+# fresh simulator service may cure. It is a warning and not an error when another attempt follows, so
+# that a run that passes at its second attempt still shows what happened to its first. Builtins only,
+# because the watchdog's handler calls it.
+wedged_status=75
+attempt=${PANEPORT_WALK_ATTEMPT:-}
+fail_wedged() {
+    if [ -n "$attempt" ] && [ "$attempt" -lt "$attempts" ]; then
+        annotate warning "$* (Attempt $attempt of $attempts; the walk is made once more with a fresh simulator service.)"
+    else
+        annotate error "$*"
+    fi
+    printf 'walk-pages: %s\n' "$*" >&2
+    exit "$wedged_status"
+}
+
+usage="usage: eng/mac/walk-pages.sh [--limit <seconds>] [--budget <seconds>] [--attempts <1|2>] <app>"
 limit=420
 budget=1620
+attempts=2
 # What clean_up and the report need after the budget, in seconds. A call gets no more than what is
 # left of the budget less this.
 reserve=330
@@ -168,6 +238,11 @@ while [ $# -gt 0 ]; do
         --budget)
             [ $# -ge 2 ] || fail "$usage"
             budget=$2
+            shift 2
+            ;;
+        --attempts)
+            [ $# -ge 2 ] || fail "$usage"
+            attempts=$2
             shift 2
             ;;
         -*) fail "unknown option $1; $usage" ;;
@@ -185,6 +260,15 @@ esac
 case "$budget" in
     '' | *[!0-9]*) fail "--budget must be a number of seconds, not $budget." ;;
 esac
+# One attempt, or two: the limits of the step and the job in ci.yml are counted for two.
+case "$attempts" in
+    1 | 2) ;;
+    *) fail "--attempts must be 1 or 2, not $attempts." ;;
+esac
+case "$attempt" in
+    '' | 1 | 2) ;;
+    *) fail "PANEPORT_WALK_ATTEMPT must be 1 or 2, not $attempt; only the script itself sets it." ;;
+esac
 # Nine digits at most, so that the arithmetic below cannot overflow.
 case ${#limit} in
     [1-9]) ;;
@@ -201,44 +285,134 @@ budget=$((10#$budget))
 budget_start=$SECONDS
 [ -f "$app/Info.plist" ] || fail "$app is not an app bundle."
 
-# --- The watchdog -------------------------------------------------------------------------------
+# --- The shell's own wait and clock -------------------------------------------------------------
 
-# The bounds below are checked by the clock, but a runner that is starved enough takes minutes to start
-# one process (PR #167, run 50429388438: calls whose bounds were 5, 12 and 8 s were reported 7, 8 and 6
-# minutes apart), so the script may be late to see that a bound has passed, and the step's timeout
-# would end it without a verdict. A background loop checks the clock from outside: after the budget
-# and 90 s it sends USR1 to the script, whose handler prints the verdict with builtins only (it starts
-# no process) and exits, which runs clean_up with short bounds; after the budget and 360 s it ends the
-# script with KILL, 3 minutes before the 36 minutes of the step. The loop sleeps 5 s at a time, so that
-# clean_up can end it at its very end: the loop keeps running while clean_up runs, so that the KILL still
-# comes, and it leaves when the script is gone.
-watchdog_fired() {
-    trap '' USR1
-    hurried=1
-    fail "The simulator or the runner stopped answering: the run was still going $((SECONDS - budget_start)) s after its start, past its budget of $budget s and 90 s more, while $phase. The machine did not run the script fast enough for its bounds; this says nothing of a page of the app."
+# A simulator that is wedged makes the start of a process slow (PR #169's run: about 10 s for each) or
+# hangs it, and a bound that is timed with "sleep 1" or stamped with "date" is then as late as those
+# are: on 2026-12-19 (job 155685620929) the end of a simctl install that its bound of 300 s had ended,
+# which is counted at 17 s at most, took 366 s, and that alone kept the recovery from fitting. So the
+# waits and the clock of every bound are the shell's own, and start no process:
+#
+# - pause <seconds> waits with "read -t" on a FIFO that the script keeps open for reading and writing
+#   on descriptor 9 and that nobody writes to, so that the read can only time out. The FIFO is made
+#   once, here, in the script's work folder, which clean_up removes. Bash 3.2 takes whole seconds only.
+#   When the FIFO cannot be made or opened, or when pause_check finds that the read does not wait,
+#   pause falls back to sleep, and a line says so.
+# - clock sets stamp to the UTC time and epoch to its seconds from the one reading of date below and
+#   SECONDS, with arithmetic (stamp_of, the days-to-date rule of the proleptic Gregorian calendar).
+#   It is within a second of date, and bash 3.2 has no time format of its own for printf.
+#
+# mktemp, mkfifo and date are three process starts before the watchdog, which waits with pause, can
+# start; the budget counts from before them (budget_start), so the watchdog's times do not move.
+work=$(mktemp -d)
+pause_builtin=
+if mkfifo "$work/pause" 2> /dev/null && { exec 9<> "$work/pause"; } 2> /dev/null; then
+    pause_builtin=1
+else
+    say "no FIFO for the shell's own wait could be made; the waits use sleep."
+fi
+pause() {
+    local unused
+    if [ -n "$pause_builtin" ]; then
+        read -r -t "$1" -u 9 unused || true
+    else
+        sleep "$1"
+    fi
 }
-trap watchdog_fired USR1
-main_pid=$$
-watchdog_at=$((budget_start + budget + 90))
-watchdog_kill=$((budget_start + budget + 360))
-(
-    while [ "$SECONDS" -lt "$watchdog_at" ]; do kill -0 "$main_pid" 2> /dev/null || exit 0; sleep 5; done
-    kill -USR1 "$main_pid" 2> /dev/null || exit 0
-    while [ "$SECONDS" -lt "$watchdog_kill" ]; do kill -0 "$main_pid" 2> /dev/null || exit 0; sleep 5; done
-    pkill -KILL -P "$main_pid" 2> /dev/null || true
-    kill -KILL "$main_pid" 2> /dev/null || true
-) > /dev/null 2>&1 &
-watchdog_pid=$!
+
+# Whether pause really waits: three waits of 1 s must take 2 s of SECONDS or more (3, less the second
+# that was already running at the start). A read that returns at once would turn every poll loop into
+# a spin and every grace into nothing, so pause then falls back to sleep, with a line that says so.
+pause_check() {
+    local begun=$SECONDS
+    local took
+    local with="the shell's own read -t"
+    [ -n "$pause_builtin" ] || with=sleep
+    pause 1
+    pause 1
+    pause 1
+    took=$((SECONDS - begun))
+    if [ "$took" -ge 2 ]; then
+        say "three waits of 1 s with $with took $took s."
+    elif [ -n "$pause_builtin" ]; then
+        say "three waits of 1 s with $with took $took s, so it does not wait here; the waits use sleep."
+        pause_builtin=
+    else
+        fail "Three waits of 1 s with sleep took $took s, so the script cannot time its bounds."
+    fi
+}
+
+clock_base=$(date -u +%s)
+case "$clock_base" in
+    '' | *[!0-9]*) fail "date gave no time in seconds: $clock_base" ;;
+esac
+clock_at=$SECONDS
+stamp=
+epoch=0
+# Sets stamp to "YYYY-MM-DD HH:MM:SS" for <seconds since 1970>, in UTC. The year starts in March for
+# the count, so that the leap day is its last day: 719468 days lie between 0000-03-01 and 1970-01-01,
+# 146097 days are 400 years, and a month of that year starts (153 * month + 2) / 5 days into it.
+stamp_of() {
+    local days=$(($1 / 86400 + 719468))
+    local rest=$(($1 % 86400))
+    local era=$((days / 146097))
+    local day_of_era=$((days - era * 146097))
+    local year_of_era=$(((day_of_era - day_of_era / 1460 + day_of_era / 36524 - day_of_era / 146096) / 365))
+    local day_of_year=$((day_of_era - (365 * year_of_era + year_of_era / 4 - year_of_era / 100)))
+    local month=$(((5 * day_of_year + 2) / 153))
+    local day=$((day_of_year - (153 * month + 2) / 5 + 1))
+    local year=$((year_of_era + era * 400))
+    if [ "$month" -lt 10 ]; then
+        month=$((month + 3))
+    else
+        month=$((month - 9))
+        year=$((year + 1))
+    fi
+    printf -v stamp '%04d-%02d-%02d %02d:%02d:%02d' "$year" "$month" "$day" \
+        $((rest / 3600)) $((rest % 3600 / 60)) $((rest % 60))
+}
+clock() {
+    epoch=$((clock_base + SECONDS - clock_at))
+    stamp_of "$epoch"
+}
+# The rule above against five known times, among them both sides of two leap days and a year's last
+# second.
+clock_check() {
+    local pair
+    for pair in "0|1970-01-01 00:00:00" "951782399|2000-02-28 23:59:59" "951782400|2000-02-29 00:00:00" \
+        "1709251200|2024-03-01 00:00:00" "1798761599|2026-12-31 23:59:59"; do
+        stamp_of "${pair%%|*}"
+        [ "$stamp" = "${pair#*|}" ] || fail "The script's clock gave $stamp for ${pair%%|*} s, not ${pair#*|}."
+    done
+}
+clock_check
 
 # --- The bounds ---------------------------------------------------------------------------------
 
-now() {
-    date -u '+%Y-%m-%d %H:%M:%S'
+# TERM or KILL to the direct children of a process: signal_children <TERM|KILL> <pid>. pkill lists the
+# processes of the machine, which can take long or hang when one of them is stuck, so it is started in
+# the background and never waited for: it costs the script no time, and one that hangs is left behind
+# (the runner is discarded after the job). The process itself is signalled and checked with the
+# builtin kill, by the callers.
+signal_children() {
+    pkill "-$1" -P "$2" > /dev/null 2>&1 &
 }
 
 # Ends a process that was started in the background: TERM to it and to its children, then KILL after
 # a grace of <seconds>, then reaps it. Waits at most 5 s more after the KILL, so that a process that
-# the kernel will not end cannot block the script. Returns 1 when it is still there.
+# the kernel will not end cannot block the script. Returns 1 when it is still there. It starts no
+# process that it waits for: the waits are pause, the checks the builtin kill -0, and the pkill of the
+# children runs in the background (signal_children).
+#
+# The children are signalled first and the process after them, because a process that dies before
+# pkill has listed it leaves its children to the init process, where nothing signals them any more
+# (reproduced in WSL: a "bash -c 'sleep 77'" that was ended at once left its sleep in 5 of 5 runs). So
+# at each of the two stages the script waits for the pkill it started, with the builtin clock and
+# pause, for at most 2 s (at most half of the grace, rounded down, so the target keeps most of it; none
+# with a grace of 1), and then signals the process, whether the pkill is done or hangs. That wait
+# belongs to the stage's own time (the grace counts from before it, the 5 s after the KILL too), so the
+# whole takes the grace, 5 s and a second of each of its two loops at most (12 s with the grace of 5,
+# 9 s with 2, 17 s with 10), by the shell's own clock, whatever the machine needs to start a process.
 #
 # It signals the process and its direct children only (pkill -P), which is enough: xcrun execs simctl
 # and a backgrounded subshell is the command itself, so the process that was started is the one that
@@ -248,23 +422,36 @@ stop_process() {
     local pid=$1
     local grace=$2
     local begun=$SECONDS
-    pkill -TERM -P "$pid" 2> /dev/null || true
+    local listed
+    listed=$((grace / 2))
+    [ "$listed" -le 2 ] || listed=2
+    signal_children TERM "$pid"
+    await_listing $! "$begun" "$listed"
     kill -TERM "$pid" 2> /dev/null || true
     while kill -0 "$pid" 2> /dev/null && [ $((SECONDS - begun)) -lt "$grace" ]; do
-        sleep 1
+        pause 1
     done
     if kill -0 "$pid" 2> /dev/null; then
-        pkill -KILL -P "$pid" 2> /dev/null || true
-        kill -KILL "$pid" 2> /dev/null || true
         begun=$SECONDS
+        signal_children KILL "$pid"
+        await_listing $! "$begun" 2
+        kill -KILL "$pid" 2> /dev/null || true
         while kill -0 "$pid" 2> /dev/null && [ $((SECONDS - begun)) -lt 5 ]; do
-            sleep 1
+            pause 1
         done
     fi
     if kill -0 "$pid" 2> /dev/null; then
         return 1
     fi
     wait "$pid" 2> /dev/null || true
+}
+
+# Waits until the background pkill <pid> is done or <seconds> have passed since <begun>, by the
+# builtin kill -0 and pause.
+await_listing() {
+    while kill -0 "$1" 2> /dev/null && [ $((SECONDS - $2)) -lt "$3" ]; do
+        pause 1
+    done
 }
 
 # The seconds that TERM has to end a command before KILL. The self-check shortens it.
@@ -274,15 +461,15 @@ kill_grace=5
 unended=
 # What the script is doing, for the watchdog's verdict and the recovery's.
 phase="starting"
-# The simulator is recovered (shut down, booted and the app installed again) once per run at most.
-recovered=0
-# Set when the watchdog fired, so that clean_up takes short bounds.
-hurried=
 
 # Runs a command with a bound in seconds: bounded <what> <seconds> <stdout file> <stderr file> <command...>.
 # A file "-" leaves that stream as it is, and the stderr file "=" means the stdout file. It checks the command each second and, when the bound
 # passes, ends it (stop_process), says in one line which call timed out and after how long, and
 # returns 124. Otherwise it returns the command's status. No "timeout" command exists on macOS.
+# The command is the only process that it starts: the poll waits with pause, and the time in the line
+# is the script's own clock. bounded_pid is the command while it runs, so that clean_up can end a call
+# that the watchdog's verdict cut short.
+bounded_pid=
 bounded() {
     local what=$1
     local seconds=$2
@@ -300,40 +487,319 @@ bounded() {
         *) "$@" > "$out" 2> "$err" & ;;
     esac
     pid=$!
+    bounded_pid=$pid
     while kill -0 "$pid" 2> /dev/null; do
         if [ $((SECONDS - begun)) -ge "$seconds" ]; then
-            say "$(now) UTC: $what timed out after $seconds s; ending it."
+            clock
+            say "$stamp UTC: $what timed out after $seconds s; ending it."
             if ! stop_process "$pid" "$kill_grace"; then
                 say "$what could not be ended."
                 unended=1
             fi
+            bounded_pid=
             return 124
         fi
-        sleep 1
+        pause 1
     done
+    bounded_pid=
     wait "$pid" || status=$?
     return "$status"
 }
 
-# What is left of the budget for a call, less the reserve, in seconds. Zero or less: none.
+# --- The supervisor -----------------------------------------------------------------------------
+
+# The script as it is started (no PANEPORT_WALK_ATTEMPT in its environment) only supervises: it runs
+# the walk, all of what follows this section, as a child process of its own, an attempt, and looks at
+# nothing but the attempt's status.
+#
+# - 75 (fail_wedged: the simulator or the runner stopped answering, which says nothing of a page) from
+#   the first attempt of two: it ends what is left of the simulator (end_simulator), says so in one
+#   line, and runs the walk a second and last time, with a new simulated iPhone and a fresh budget.
+#   The status of the second attempt is final, 75 included.
+# - Any other status is final at once: 0, and 1 for a page that failed, a planted page that did not
+#   fail as it must and every other failure, so no retry can hide one of those. A wedge is not hidden
+#   either: the first attempt's verdict and evidence stay in the log, and it is a warning annotation.
+# - An attempt that its own watchdog had to end with KILL has printed no verdict; the watchdog leaves
+#   a file that says so, and the supervisor then says the verdict in its place and counts it as 75.
+#   A KILL from anywhere else (status 137 without the file) is final.
+#
+# Three of about ten runs of the ios job on 2026-12-19 failed on a simulator that was wedged
+# (jobs 155685620929, 155706136272 and 155695098168), each rerun on a fresh runner passed, and the
+# recovery inside an attempt did not fit in what the budget had left in any of them.
+#
+# Each attempt has its own budget and its own watchdog, which signals the attempt's process ($$ of the
+# child) and never the supervisor. The supervisor has no budget of its own and needs none: it waits
+# for an attempt with the builtin wait, and an attempt ends at its budget and 360 s at the latest (the
+# watchdog's KILL); end_simulator is bounded (50 s). So with two attempts the script ends at
+# 2 * (budget + 360 + 7) + 50 s at the latest (the 7 s are the watchdog's poll of 5 s and its pause
+# of 2 s), 4024 s with the budget of 1620, which the step's
+# timeout-minutes in ci.yml must cover with 8 minutes to spare. --attempts 1 turns the retry off; use
+# it on a Mac whose other simulators must survive, because end_simulator ends the simulator service.
+attempt_pid=
+run_attempt=start_attempt
+restart=end_simulator
+
+# Runs the walk as a child and returns its status: start_attempt <number>.
+attempt_script=$0
+start_attempt() {
+    PANEPORT_WALK_ATTEMPT=$1 PANEPORT_WALK_STATE=$work "$BASH" "$attempt_script" \
+        --limit "$limit" --budget "$budget" --attempts "$attempts" "$app" &
+    attempt_pid=$!
+    wait "$attempt_pid"
+}
+
+# kill -9 to every process that the file names, one pid a line. Sets ended to how many it reached.
+ended=0
+kill_listed() {
+    local pid
+    ended=0
+    while IFS= read -r pid; do
+        case "$pid" in
+            '' | *[!0-9]*) continue ;;
+        esac
+        kill -9 "$pid" 2> /dev/null && ended=$((ended + 1))
+    done < "$1"
+    return 0
+}
+
+# Ends what attempt <number> left of the simulator: the host processes of its simulated iPhone, whose
+# identifier the attempt wrote to the supervisor's folder when it made the device, and the simulator
+# service, com.apple.CoreSimulator.CoreSimulatorService, which launchd starts again for the next
+# simctl call. Both are found with a bounded pgrep -f (10 s, and the grace of 2 s makes a call that is
+# ended 9 s longer) and ended with the builtin kill -9; nothing here asks the simulator service for
+# anything, because it may answer nothing (the shutdown and the delete of job 155685620929's clean_up
+# both timed out). A pgrep that times out or finds nothing is said, and the second attempt runs anyway.
+# Worst case: pause_check 4, the two pgrep calls 19 + 19, the kills 1, and 5 s for launchd to see the
+# service gone: 48 s, counted as 50.
+end_simulator() {
+    local device=
+    local devices=0
+    local saved_grace=$kill_grace
+    kill_grace=2
+    pause_check
+    if [ -f "$work/device-$1" ]; then
+        IFS= read -r device < "$work/device-$1" || true
+    fi
+    case "$device" in
+        *[!0-9A-Fa-f-]*) device= ;;
+    esac
+    if [ -n "$device" ]; then
+        : > "$work/pids.txt"
+        bounded "pgrep the device's processes" 10 "$work/pids.txt" /dev/null \
+            pgrep -f "CoreSimulator/Devices/$device" || true
+        kill_listed "$work/pids.txt"
+        devices=$ended
+    fi
+    : > "$work/pids.txt"
+    bounded "pgrep the simulator service" 10 "$work/pids.txt" /dev/null \
+        pgrep -f 'com\.apple\.CoreSimulator\.CoreSimulatorService' || true
+    kill_listed "$work/pids.txt"
+    kill_grace=$saved_grace
+    if [ "$ended" -eq 0 ]; then
+        say "no process of the simulator service was found to end; the next attempt runs anyway."
+    fi
+    say "ended $devices host processes of the simulated iPhone and $ended of the simulator service with kill -9."
+    pause 5
+}
+
+# Runs the attempts and returns the final status. Its callers test its status, so "set -e" does not
+# hold in it, and every status is taken explicitly.
+supervise() {
+    local number=1
+    local status
+    while :; do
+        status=0
+        "$run_attempt" "$number" || status=$?
+        attempt_pid=
+        if [ "$status" -eq 137 ] && [ -s "$work/watchdog-kill-$number" ]; then
+            say "attempt $number of $attempts printed no verdict: its own watchdog had to end it with KILL, $((budget + 360)) s after its start. The simulator or the runner stopped answering; this says nothing of a page of the app."
+            status=$wedged_status
+            if [ "$number" -ge "$attempts" ]; then
+                annotate error "The simulator or the runner stopped answering: the walk's watchdog had to end attempt $number of $attempts with KILL, $((budget + 360)) s after its start."
+            fi
+        fi
+        if [ "$status" -ne "$wedged_status" ] || [ "$number" -ge "$attempts" ]; then
+            [ "$number" -eq 1 ] || say "attempt $number of $attempts ended with status $status, which is final."
+            return "$status"
+        fi
+        clock
+        say "$stamp UTC: attempt $number of $attempts ended with status $status (the simulator or the runner stopped answering, which says nothing of a page); ending what is left of the simulator and walking once more, with a fresh simulator service, a new simulated iPhone and a fresh budget of $budget s."
+        "$restart" "$number"
+        number=$((number + 1))
+    done
+}
+
+# The supervisor's rule, tried with attempts that only return a status: stub_attempt takes the next of
+# stub_statuses (a "k" after 137 leaves the watchdog's file), and stub_restart counts. Each case is
+# "<attempts>|<statuses>|<final status>|<attempts run>|<restarts>". It starts a few processes (sleep, rm and a stub script) and
+# takes no time, so it runs before every walk.
+stub_statuses=
+stub_runs=0
+stub_restarts=0
+stub_attempt() {
+    local status=${stub_statuses%% *}
+    stub_statuses=${stub_statuses#* }
+    stub_runs=$((stub_runs + 1))
+    case "$status" in
+        *k)
+            echo killed > "$work/watchdog-kill-$1"
+            status=${status%k}
+            ;;
+    esac
+    return "$status"
+}
+stub_restart() {
+    stub_restarts=$((stub_restarts + 1))
+}
+supervisor_check() {
+    local saved_attempts=$attempts
+    local tried
+    local fields
+    local status
+    local count=0
+    run_attempt=stub_attempt
+    restart=stub_restart
+    for tried in "2|75 0|0|2|1" "2|75 75|75|2|1" "2|75 1|1|2|1" "2|1 0|1|1|0" "2|0 0|0|1|0" \
+        "1|75 0|75|1|0" "1|1 0|1|1|0" "1|0 0|0|1|0" "2|137k 0|0|2|1" "2|137 0|137|1|0" \
+        "2|75 137k|75|2|1" "1|137k 0|75|1|0" "2|124 0|124|1|0" "2|143 0|143|1|0"; do
+        IFS='|' read -r attempts stub_statuses fields <<< "$tried"
+        stub_statuses="$stub_statuses "
+        stub_runs=0
+        stub_restarts=0
+        status=0
+        : > "$work/watchdog-kill-1"
+        : > "$work/watchdog-kill-2"
+        supervise > /dev/null 2>&1 || status=$?
+        if [ "$status|$stub_runs|$stub_restarts" != "$fields" ]; then
+            attempts=$saved_attempts
+            fail "The supervisor's self-check failed for $tried: status, attempts and restarts were $status|$stub_runs|$stub_restarts."
+        fi
+        count=$((count + 1))
+    done
+    : > "$work/watchdog-kill-1"
+    : > "$work/watchdog-kill-2"
+    attempts=$saved_attempts
+    run_attempt=start_attempt
+    restart=end_simulator
+    # The real helpers, once each: kill_listed on a file that names a sleeping process (it ends it and
+    # counts 1; a name that is no number is skipped), and start_attempt on a one-line script that ends
+    # with the status of a wedge, which it must return.
+    local sleeper
+    sleep 60 &
+    sleeper=$!
+    printf '%s\nnot-a-pid\n' "$sleeper" > "$work/listed.txt"
+    kill_listed "$work/listed.txt"
+    wait "$sleeper" 2> /dev/null || true
+    if [ "$ended" -ne 1 ] || kill -0 "$sleeper" 2> /dev/null; then
+        fail "The supervisor's self-check failed: kill_listed reached $ended processes and the sleeper is $(kill -0 "$sleeper" 2> /dev/null && echo there || echo gone), not 1 and gone."
+    fi
+    printf 'exit %s\n' "$wedged_status" > "$work/stub-attempt.sh"
+    attempt_script=$work/stub-attempt.sh
+    status=0
+    start_attempt 1 || status=$?
+    attempt_script=$0
+    attempt_pid=
+    if [ "$status" -ne "$wedged_status" ]; then
+        fail "The supervisor's self-check failed: start_attempt returned $status for an attempt that ends with $wedged_status."
+    fi
+    say "the supervisor's self-check passed ($count cases: only a first attempt that ends with status $wedged_status, or that its watchdog ended, is followed by a second, and --attempts 1 by none)."
+}
+
+if [ -z "$attempt" ]; then
+    # A signal to the supervisor (the step was cancelled) goes on to the attempt, whose clean_up
+    # runs; the supervisor waits for it and leaves with the signal's status.
+    supervisor_signalled() {
+        trap '' TERM INT HUP
+        say "the supervisor got $1; ending the attempt."
+        if [ -n "$attempt_pid" ]; then
+            kill -TERM "$attempt_pid" 2> /dev/null || true
+            wait "$attempt_pid" 2> /dev/null || true
+        fi
+        exit $((128 + $2))
+    }
+    trap 'rm -rf "$work"' EXIT
+    trap 'supervisor_signalled TERM 15' TERM
+    trap 'supervisor_signalled INT 2' INT
+    trap 'supervisor_signalled HUP 1' HUP
+    supervisor_check
+    status=0
+    supervise || status=$?
+    exit "$status"
+fi
+
+# --- One attempt: the watchdog --------------------------------------------------------------------
+
+# From here on the script is one attempt of the walk, a child of the supervisor.
+#
+# The bounds below are checked by the clock, but a runner that is starved enough takes minutes to start
+# one process (PR #167, run 50429388438: calls whose bounds were 5, 12 and 8 s were reported 7, 8 and 6
+# minutes apart), so the script may be late to see that a bound has passed, and the step's timeout
+# would end it without a verdict. A background loop checks the clock from outside: after the budget
+# and 90 s it sends USR1 to the attempt, whose handler prints the verdict with builtins only (it starts
+# no process) and exits with status 75, which runs clean_up with short bounds; after the budget and
+# 360 s it ends the attempt with KILL. The loop waits 5 s at a time with pause, so it starts no process
+# either and clean_up can end it at its very end: the loop keeps running while clean_up runs, so that
+# the KILL still comes, and it leaves when the attempt is gone. $$ is the attempt's own process, so the
+# watchdog never signals the supervisor.
+#
+# At the KILL the loop first leaves the file that tells the supervisor who ended the attempt (a
+# redirection, no process), then sends TERM to the attempt's children with a pkill that it does not
+# wait for, and 2 s later KILL to the attempt. The children get TERM and not KILL because the loop is
+# one of them: it ignores TERM, and a KILL to them all would end the loop before it ends the attempt.
+#
+# pause_check runs first, because the loop keeps the way to wait that it starts with: a read that
+# does not wait would make it spin for the whole attempt.
+pause_check
+launch_pid=
+device=
+# Set when the watchdog fired, so that clean_up takes short bounds.
+hurried=
+watchdog_fired() {
+    trap '' USR1
+    hurried=1
+    fail_wedged "The simulator or the runner stopped answering: the run was still going $((SECONDS - budget_start)) s after its start, past its budget of $budget s and 90 s more, while $phase. The machine did not run the script fast enough for its bounds; this says nothing of a page of the app."
+}
+trap watchdog_fired USR1
+main_pid=$$
+watchdog_at=$((budget_start + budget + 90))
+watchdog_kill=$((budget_start + budget + 360))
+(
+    trap '' TERM
+    while [ "$SECONDS" -lt "$watchdog_at" ]; do kill -0 "$main_pid" 2> /dev/null || exit 0; pause 5; done
+    kill -USR1 "$main_pid" 2> /dev/null || exit 0
+    while [ "$SECONDS" -lt "$watchdog_kill" ]; do kill -0 "$main_pid" 2> /dev/null || exit 0; pause 5; done
+    [ -z "${PANEPORT_WALK_STATE:-}" ] || echo killed > "$PANEPORT_WALK_STATE/watchdog-kill-$attempt"
+    signal_children TERM "$main_pid"
+    pause 2
+    kill -KILL "$main_pid" 2> /dev/null || true
+) > /dev/null 2>&1 &
+watchdog_pid=$!
+
+# The simulator is recovered (shut down, booted and the app installed again) once per attempt at most.
+recovered=0
+
+# What is left of the budget for a call, less the reserve, in seconds, in remaining. Zero or less:
+# none. This and the two below set a variable and print nothing, so that no caller needs a command
+# substitution, which is a fork that a starved runner may be slow to make.
+remaining=0
 budget_left() {
-    echo $((budget - reserve - (SECONDS - budget_start)))
+    remaining=$((budget - reserve - (SECONDS - budget_start)))
 }
 
-# <seconds>, or what budget_left has if that is less. Zero or less when the budget is spent.
+# Sets remaining to <seconds>, or to what budget_left has if that is less. Zero or less when the
+# budget is spent.
 capped() {
-    local left
-    left=$(budget_left)
-    if [ "$left" -lt "$1" ]; then echo "$left"; else echo "$1"; fi
+    budget_left
+    [ "$remaining" -lt "$1" ] || remaining=$1
 }
 
-# For the calls that run after a launch's outcome is known and may use the reserve: <seconds>, or
-# what is left of the whole budget, reserve included, if that is less, but not less than 5 s.
-# Nothing that runs after the budget may wait for its full bound.
+# For the calls that run after a launch's outcome is known and may use the reserve: sets remaining to
+# <seconds>, or to what is left of the whole budget, reserve included, if that is less, but not less
+# than 5 s. Nothing that runs after the budget may wait for its full bound.
 hard_capped() {
-    local left=$((budget - (SECONDS - budget_start)))
-    [ "$left" -ge 5 ] || left=5
-    if [ "$left" -lt "$1" ]; then echo "$left"; else echo "$1"; fi
+    remaining=$((budget - (SECONDS - budget_start)))
+    [ "$remaining" -ge 5 ] || remaining=5
+    [ "$remaining" -lt "$1" ] || remaining=$1
 }
 
 # The launch whose diagnostics over_budget prints, set while one is in progress, and how long
@@ -341,20 +807,24 @@ hard_capped() {
 launching=
 # Whether the evidence of the launch was printed already (explain prints it once per launch).
 explained=
-launch_pid=
 crash_wait=60
 
 # The budget ran out: says what the script was doing, prints what it has and the simctl processes
-# that still run, and fails, which runs clean_up.
+# that still run, and fails, which runs clean_up. The listing reads the arguments of every process,
+# which can hang on one that is stuck, so ps has a bound of 5 s (14 s with the overrun of a call that
+# is ended with a grace of 2 s) and writes to a file that grep reads.
 over_budget() {
     local doing=$1
-    say "$(now) UTC: the budget of $budget s ran out while $doing."
+    clock
+    say "$stamp UTC: the budget of $budget s ran out while $doing."
     if [ -n "$launching" ]; then
         crash_wait=5
         explain
     fi
     say "the simctl processes that still run:"
-    ps -axo pid,etime,command | grep -i '[s]imctl' | head -n 20 || true
+    : > "$work/ps.txt"
+    kill_grace=2 bounded "ps" 5 "$work/ps.txt" /dev/null ps -axo pid,etime,command || true
+    grep -i 'simctl' "$work/ps.txt" | head -n 20 || true
     fail "The run's budget of $budget s ran out while $doing."
 }
 
@@ -365,7 +835,8 @@ run_bounded() {
     local seconds=$2
     local left
     local status=0
-    left=$(capped "$seconds")
+    capped "$seconds"
+    left=$remaining
     [ "$left" -gt 0 ] || over_budget "waiting to start $what"
     bounded "$what" "$left" "$3" "$4" "${@:5}" || status=$?
     if [ "$status" -eq 124 ] && [ "$left" -lt "$seconds" ]; then
@@ -373,9 +844,6 @@ run_bounded() {
     fi
     return "$status"
 }
-
-work=$(mktemp -d)
-device=
 
 # A device that would not shut down or be deleted leaves its processes, which thrash the runner's post
 # steps (PR #143: 16 and 18 minutes): every host process with the device's path in its command line is
@@ -402,6 +870,10 @@ clean_up() {
     trap '' USR1
     # After the watchdog fired the step has a few minutes left: short bounds.
     [ -z "$hurried" ] || bound=15
+    # A call that the exit cut short (the watchdog's verdict comes in the middle of one) is ended at
+    # once with the builtin kill: left alone it would keep the step's output open.
+    [ -z "$bounded_pid" ] || kill -KILL "$bounded_pid" 2> /dev/null || true
+    bounded_pid=
     if [ -n "$launch_pid" ] && kill -0 "$launch_pid" 2> /dev/null; then
         stop_process "$launch_pid" "$((bound / 4 + 1))" || true
     fi
@@ -416,13 +888,16 @@ clean_up() {
             end_device_processes
         fi
     fi
+    # The work folder holds the FIFO of pause, which stays open on descriptor 9 after this, here and
+    # in the watchdog. The watchdog ignores TERM, so it is ended with KILL.
     rm -rf "$work"
-    [ -z "$watchdog_pid" ] || kill "$watchdog_pid" 2> /dev/null || true
+    [ -z "$watchdog_pid" ] || kill -KILL "$watchdog_pid" 2> /dev/null || true
 }
 trap clean_up EXIT
 
 # A short run of the helper on this machine, which proves that it ends a command, and one that
-# ignores TERM, within seconds. A helper that cannot would leave the bounds below worth nothing.
+# ignores TERM, within seconds; pause_check above showed that the wait that times it really waits.
+# A helper that cannot would leave the bounds below worth nothing.
 self_check() {
     local begun=$SECONDS
     local status=0
@@ -439,7 +914,8 @@ self_check() {
     local cap
     budget=$((reserve + 3))
     budget_start=$SECONDS
-    cap=$(capped 60)
+    capped 60
+    cap=$remaining
     status=0
     begun=$SECONDS
     bounded "the capped self-check" "$cap" /dev/null /dev/null sleep 30 || status=$?
@@ -449,6 +925,85 @@ self_check() {
         fail "The budget did not cap a wait (cap $cap s, status $status, $((SECONDS - begun)) s)."
     fi
     say "a bound of 60 s was capped to $cap s by the budget and ended a sleep of 30 s in $((SECONDS - begun)) s."
+    self_check_bounds
+}
+
+# What the check of the helpers that wrap bounded proves, in a few seconds (about 5), with no
+# simulator and no process but sleep and bash: which check broke is named in the failure line. Each
+# part that changes the budget does it in a subshell, so that the real budget is never touched and
+# the real fail, whose exit would run clean_up, is replaced there by one that prints and exits 42.
+self_check_bounds() {
+    local first=$SECONDS
+    local begun=$SECONDS
+    local status=0
+    local out
+    local got
+    # run_bounded ends a command that outlives its bound (TERM, then KILL, reaped) and says so.
+    begun=$SECONDS
+    run_bounded "the run_bounded self-check" 1 /dev/null /dev/null sleep 30 > "$work/sc-timeout.txt" || status=$?
+    if [ "$status" -ne 124 ] || [ $((SECONDS - begun)) -ge 15 ] || [ -n "$unended" ] ||
+        ! grep -q 'the run_bounded self-check timed out after 1 s' "$work/sc-timeout.txt"; then
+        fail "Self-check run_bounded (timeout) broke: status $status, $((SECONDS - begun)) s, unended '$unended'; it must end a sleep of 30 s at its bound of 1 s with status 124 and the timed-out line."
+    fi
+    # run_bounded passes a quick command through with its status and its output, and says nothing.
+    status=0
+    run_bounded "the run_bounded quick self-check" 5 "$work/sc-quick.txt" - bash -c 'echo quick; exit 3' > "$work/sc-quiet.txt" || status=$?
+    if [ "$status" -ne 3 ] || [ "$(cat "$work/sc-quick.txt")" != quick ] || [ -s "$work/sc-quiet.txt" ]; then
+        fail "Self-check run_bounded (quick command) broke: status $status, output '$(cat "$work/sc-quick.txt")'; it must return the command's status 3 with its output and no timed-out line."
+    fi
+    # hard_capped: the smaller of its bound and what the whole budget has left, not below its floor of 5.
+    # It sets remaining and prints nothing, so each case reads the variable inside its subshell.
+    got=$( (budget=1000; budget_start=$SECONDS; hard_capped 100; echo "$remaining") )
+    [ "$got" = 100 ] || fail "Self-check hard_capped (room) broke: it gave $got for a bound of 100 s with about 1000 s left."
+    # A stalled runner may let a few seconds pass inside the subshell, so 25 to 30 is accepted.
+    got=$( (budget=30; budget_start=$SECONDS; hard_capped 100; echo "$remaining") )
+    case "$got" in
+        25 | 26 | 27 | 28 | 29 | 30) ;;
+        *) fail "Self-check hard_capped (cut) broke: it gave $got for a bound of 100 s with about 30 s left." ;;
+    esac
+    got=$( (budget=30; budget_start=$((SECONDS - 100)); hard_capped 100; echo "$remaining") )
+    [ "$got" = 5 ] || fail "Self-check hard_capped (floor) broke: it gave $got for a bound of 100 s with the budget spent; the floor is 5 s."
+    # The budget outcome: a wait that the budget cuts, and one that cannot start, reach over_budget,
+    # which reports what the script was doing and fails (the replaced fail exits with 42 and also
+    # prints unended, which bounded sets inside the subshell only). The budget leaves 5 s for the wait,
+    # so that a stall of a few seconds before it starts does not turn it into one that cannot start.
+    begun=$SECONDS
+    status=0
+    out=$(
+        fail() { printf 'FAILED: %s\nunended=[%s]\n' "$*" "$unended"; exit 42; }
+        ps() { :; }
+        launching=
+        unended=
+        budget=$((reserve + 5))
+        budget_start=$SECONDS
+        run_bounded "the budget self-check" 60 /dev/null /dev/null sleep 30
+    ) || status=$?
+    case "$out" in
+        *"FAILED: The run's budget of $((reserve + 5)) s ran out while the budget self-check."*) ;;
+        *) status=99 ;;
+    esac
+    case "$out" in
+        *"unended=[]"*) ;;
+        *) status=98 ;;
+    esac
+    if [ "$status" -ne 42 ] || [ $((SECONDS - begun)) -ge 15 ]; then
+        fail "Self-check budget outcome (a wait cut by the budget) broke: status $status after $((SECONDS - begun)) s, output '$out'; it must end the sleep and fail with the budget's line."
+    fi
+    status=0
+    out=$(
+        fail() { printf 'FAILED: %s\n' "$*"; exit 42; }
+        ps() { :; }
+        launching=
+        budget=$reserve
+        budget_start=$SECONDS
+        run_bounded "the unstarted self-check" 60 /dev/null /dev/null sleep 30
+    ) || status=$?
+    case "$out" in
+        *"FAILED: The run's budget of $reserve s ran out while waiting to start the unstarted self-check."*) ;;
+        *) status=99 ;;
+    esac
+    [ "$status" -eq 42 ] || fail "Self-check budget outcome (no budget to start) broke: status $status, output '$out'; it must fail with the budget's line before any wait starts."
+    say "run_bounded ended a sleep and passed a quick command, hard_capped cut and floored a bound, and the budget outcome was reported, in $((SECONDS - first)) s."
 }
 self_check
 
@@ -519,7 +1074,8 @@ recover_simulator() {
     local begun=$SECONDS
     phase="recovering the simulator"
     recover_reason=
-    say "$(now) UTC: the simulator stopped answering; shutting it down, booting it again and installing the app again (at most $recovery_worst s)."
+    clock
+    say "$stamp UTC: the simulator stopped answering; shutting it down, booting it again and installing the app again (at most $recovery_worst s)."
     run_bounded "simctl shutdown (recovery)" 40 /dev/null /dev/null xcrun simctl shutdown "$device" || status=$?
     # Another status than 124 usually says that the device was not booted, which is no failure here.
     [ "$status" -ne 124 ] || end_device_processes
@@ -552,6 +1108,10 @@ run_bounded "xcrun show-sdk-version" 60 "$work/sdk.txt" - xcrun --sdk iphonesimu
 sdk=$(cat "$work/sdk.txt")
 status=0
 run_bounded "simctl list runtimes" 60 "$work/runtimes.json" - xcrun simctl list -j runtimes || status=$?
+# A simctl call that its own bound ended before the app is on the device (the list, the create, the boot)
+# is a simulator service that stopped answering, and gets that verdict and its status; any other
+# status of such a call fails as before.
+[ "$status" -ne 124 ] || fail_wedged "The installed simulator runtimes could not be listed: simctl list did not end in 60 s (status 124), so the simulator stopped answering before the app was on it."
 [ "$status" -eq 0 ] || fail "The installed simulator runtimes could not be listed (status $status)."
 choice=$(jq -r --arg sdk "$sdk" '
     def number: split(".") | map(tonumber);
@@ -575,13 +1135,17 @@ status=0
 phase="making the simulated iPhone"
 run_bounded "simctl create" 120 "$work/device.txt" - xcrun simctl create "Paneport page walk" "$type" "$runtime" ||
     status=$?
+[ "$status" -ne 124 ] || fail_wedged "The simulated iPhone could not be created: simctl create did not end in 120 s (status 124), so the simulator stopped answering before the app was on it."
 [ "$status" -eq 0 ] || fail "The simulated iPhone could not be created (status $status)."
 device=$(cat "$work/device.txt")
+# For the supervisor, which ends the device's host processes before a second attempt (end_simulator).
+[ -z "${PANEPORT_WALK_STATE:-}" ] || printf '%s\n' "$device" > "$PANEPORT_WALK_STATE/device-$attempt"
 status=0
 phase="booting the simulated iPhone"
 run_bounded "simctl bootstatus" 600 "$work/boot.txt" = xcrun simctl bootstatus "$device" -b || status=$?
 if [ "$status" -ne 0 ]; then
     tail -n 20 "$work/boot.txt" | scrub
+    [ "$status" -ne 124 ] || fail_wedged "The simulated iPhone did not boot: simctl bootstatus did not end in 600 s (status 124), so the simulator stopped answering before the app was on it."
     fail "The simulated iPhone did not boot (status $status)."
 fi
 say "the simulated iPhone booted in $((SECONDS - started)) s."
@@ -593,11 +1157,12 @@ phase="installing the app"
 run_bounded "simctl install" 300 - - xcrun simctl install "$device" "$app" || status=$?
 if [ "$status" -eq 124 ]; then
     reason="The app could not be installed: simctl install did not end in 300 s (status 124), and the simulator stopped answering"
-    if [ "$(budget_left)" -lt "$recovery_worst" ]; then
-        fail "$reason; the budget has $(budget_left) s left and a recovery needs up to $recovery_worst s, so it was not recovered."
+    budget_left
+    if [ "$remaining" -lt "$recovery_worst" ]; then
+        fail_wedged "$reason; the budget has $remaining s left and a recovery needs up to $recovery_worst s, so it was not recovered."
     fi
     recovered=1
-    recover_simulator || fail "$reason; its recovery failed: $recover_reason"
+    recover_simulator || fail_wedged "$reason; its recovery failed: $recover_reason"
     status=0
 fi
 [ "$status" -eq 0 ] || fail "The app could not be installed (status $status)."
@@ -623,7 +1188,8 @@ find_lines() {
     local status=0
     if [ -z "$container" ]; then
         [ -z "$cap" ] || [ "$cap" -ge "$seconds" ] || seconds=$cap
-        left=$(budget_left)
+        budget_left
+        left=$remaining
         [ "$left" -ge "$seconds" ] || seconds=$left
         [ "$seconds" -ge 5 ] || seconds=5
         bounded "simctl get_app_container" "$seconds" "$work/container.txt" /dev/null \
@@ -659,8 +1225,8 @@ stuck_pids=
 capture_budget=91
 capture_overrun=9
 # What follows the capture and must still fit in the budget: the terminate 32, the end of the launch's
-# simctl 17, the kill of the app 1, the report of over_budget 26 and clean_up 127.
-after_capture=203
+# simctl 17, the kill of the app 1, the report of over_budget 40 and clean_up 127.
+after_capture=217
 capture_end=0
 cap_bound=0
 # Whether a step of the capture whose bound is <seconds> may start. Sets cap_bound to it. No command
@@ -685,7 +1251,8 @@ capture_stuck() {
     if [ "${GITHUB_ACTIONS:-}" = true ]; then
         echo "::group::The app that did not finish, and the machine"
     fi
-    say "$(now) UTC: the launch of $launching ended with the app still running and no final line ($outcome); what it and the machine are doing:"
+    clock
+    say "$stamp UTC: the launch of $launching ended with the app still running and no final line ($outcome); what it and the machine are doing:"
     # The simulator app is a host process of the Mac, whose path holds the device and the executable.
     rm -f "$work/stuck-pid.txt"
     if capture_step 5; then
@@ -826,7 +1393,8 @@ launch_once() {
         rm -f "$heartbeat"
     fi
     touch "$work/launched"
-    launched_at=$(now)
+    clock
+    launched_at=$stamp
     launching=$argument
     xcrun simctl launch --console --terminate-running-process "$device" "$bundle" "$argument" \
         > "$output" 2>&1 &
@@ -872,10 +1440,13 @@ launch_once() {
             outcome=late
             seconds="$seconds s"
         else
-            sleep 1
+            pause 1
         fi
     done
-    launch_ended_at=$(date +%s)
+    # The script's own clock, which is within a second of date: heartbeat_clause compares it with the
+    # heartbeat file's time and a threshold of 5 s.
+    clock
+    launch_ended_at=$epoch
     # The app is still running without a final line: what it and the machine do is lost at the
     # terminate, so it is captured first.
     stuck_pids=
@@ -884,9 +1455,11 @@ launch_once() {
     esac
     # None of this may block: the terminate has 20 s, and simctl, which can ignore TERM while it
     # waits on CoreSimulator, 10 s, and then KILL. The reserve of the budget pays for it.
-    bounded "simctl terminate" "$(hard_capped 20)" /dev/null /dev/null xcrun simctl terminate "$device" "$bundle" || true
+    hard_capped 20
+    bounded "simctl terminate" "$remaining" /dev/null /dev/null xcrun simctl terminate "$device" "$bundle" || true
     phase="the end of the launch of $argument"
-    if ! stop_process "$simctl" "$(hard_capped 10)"; then
+    hard_capped 10
+    if ! stop_process "$simctl" "$remaining"; then
         say "the launch's simctl could not be ended."
         unended=1
     fi
@@ -901,7 +1474,7 @@ launch_once() {
         fi
     done
     if [ -n "$left_over" ]; then
-        sleep 1
+        pause 1
         say "the app's host processes$left_over were still there after the terminate; ended them with kill -9."
     fi
     if [ "$outcome" = budget ]; then
@@ -982,6 +1555,53 @@ simctl_only() {
     return 0
 }
 
+# The pure helpers on fixed samples, with no simulator and no process: a verdict that took the wrong
+# one of "never started" and "the app ran" would recover a simulator for an app that crashed, or
+# report a wedged simulator as a page that failed. Runs once, before the first planted launch, and
+# names the sample that broke.
+self_check_samples() {
+    local file="$work/sc-samples.txt"
+    local sample
+    local expected
+    local want
+    # A sample of the launch's output, whether simctl_only calls it simctl's alone (0) or not (1).
+    simctl_sample() {
+        printf '%b' "$2" > "$file"
+        if simctl_only "$file"; then want=0; else want=1; fi
+        [ "$want" = "$3" ] || fail "Self-check simctl_only broke on the sample '$1': it answered $want, not $3."
+    }
+    rm -f "$file"
+    [ "$(simctl_only "$file" && echo 0)" = 0 ] || fail "Self-check simctl_only broke on the sample 'a missing file': it must count as no output of the app."
+    simctl_sample "empty output" '' 0
+    simctl_sample "blank lines only" '\n  \n' 0
+    simctl_sample "a multi-line simctl error with unindented detail" \
+        'An error was encountered processing the command (domain=FBSOpenApplicationServiceErrorDomain, code=1):\nSimulator device failed to launch com.example.app.\nThe request was denied by service delegate (SBMainWorkspace).\n' 0
+    simctl_sample "an error after blank lines" '\n\nxcrun: error: unable to find utility "simctl"\ndetail\n' 0
+    simctl_sample "a header without a final newline" 'Unable to launch com.example.app' 0
+    simctl_sample "a CoreSimulator domain line" 'Domain=com.apple.CoreSimulator.SimError\nCode=405\n' 0
+    simctl_sample "app output first" 'page-walk: open Developer\nAn error was encountered\n' 1
+    simctl_sample "an app error that looks like one" 'Failed to load the store\n' 1
+    simctl_sample "app output after blank lines" '\nInvalid argument\n' 1
+    # The outcomes that never_started takes for a launch that did not start the app (0), and those of
+    # the planted pages and of a walk, which it must not (1).
+    for sample in \
+        "no final line after 300 s; the walk did not start|0" \
+        "no line, no heartbeat and no host process of the app after 90 s; the walk did not start|0" \
+        "the app ended before the walk started|0" \
+        "failed pages: Planted load-error: load error: x|1" \
+        "the app ended before the final line; the last page opened: Planted early-end|1" \
+        "no final line after 15 s with an open page; the last page opened: Planted hang|1" \
+        "the app could not write the walk's lines: x|1" \
+        "passed|1" \
+        "|1"; do
+        expected=${sample##*|}
+        sample=${sample%|*}
+        if never_started "$sample"; then want=0; else want=1; fi
+        [ "$want" = "$expected" ] || fail "Self-check never_started broke on the outcome '$sample': it answered $want, not $expected."
+    done
+    say "never_started and simctl_only answered their fixed samples right."
+}
+
 # The crash reports of the app that the simulator wrote since the last launch began, without a wait.
 crash_reports() {
     find "$HOME/Library/Logs/DiagnosticReports" -name "$executable-*.ips" \
@@ -1018,7 +1638,8 @@ launch() {
     esac
     [ -z "$unended" ] || wedged=1
     [ -n "$wedged" ] || return 0
-    say "$(now) UTC: the launch of $1 never started the app ($outcome); its evidence follows."
+    clock
+    say "$stamp UTC: the launch of $1 never started the app ($outcome); its evidence follows."
     # A launch that never started the app has nothing that only an app that started leaves: its lookups
     # have 5 s (lookup_cap) and the data container's logs are skipped; the crash report is waited for
     # only when the app may have ended at once, for 20 s, since a report can come some seconds after the
@@ -1045,7 +1666,8 @@ launch() {
         cut=$retry_limit
         retry_limit=$relaunch_limit
     fi
-    left=$(budget_left)
+    budget_left
+    left=$remaining
     need=$((recovery_worst + retry_limit + relaunch_overrun + recovery_margin))
     if [ "$left" -lt "$need" ]; then
         outcome="$reason; the budget has $left s left and a recovery with a new launch needs up to $need s, so the simulator was not recovered"
@@ -1060,7 +1682,7 @@ launch() {
     if never_started "$outcome"; then
         case "$outcome" in
             "the app ended before the walk started"*)
-                outcome="$reason; after the recovery the app ended at once again ($outcome), so the app itself may end at start-up (a kill by code signing, for example) as much as the simulator may be at fault"
+                outcome="the app ended at once after the simulator was recovered ($outcome); before that, $reason. The app itself may end at start-up (a kill by code signing, for example) as much as the simulator may be at fault, so this has the status of a failure, 1, and no second attempt"
                 ;;
             *)
                 outcome="$reason; after the recovery the launch never started the app either ($outcome)"
@@ -1087,13 +1709,14 @@ show_crash_reports() {
     local written
     # The wait counts the clock, not the passes of the loop: a pass on a starved runner takes longer
     # than the second that it sleeps.
-    give_up=$((SECONDS + $(hard_capped "$crash_wait")))
+    hard_capped "$crash_wait"
+    give_up=$((SECONDS + remaining))
     while :; do
         reports=$(crash_reports)
         if [ -n "$reports" ] || [ "$SECONDS" -ge "$give_up" ]; then
             break
         fi
-        sleep 1
+        pause 1
     done
     if [ -z "$reports" ]; then
         say "the simulator recorded no crash report."
@@ -1259,7 +1882,7 @@ planted() {
             ;;
         "the simulator stopped answering"*)
             explain
-            fail "The planted page $plant could not be tried: $outcome"
+            fail_wedged "The planted page $plant could not be tried: $outcome"
             ;;
         *)
             explain
@@ -1268,6 +1891,7 @@ planted() {
     esac
 }
 
+self_check_samples
 started=$SECONDS
 planted load-error 480 "failed pages: Planted load-error: load error: "
 planted creation-error 300 "failed pages: Developer > Planted creation-error: FAIL: System.InvalidOperationException"
@@ -1291,4 +1915,9 @@ if [ "$outcome" = passed ]; then
 fi
 
 explain
+# Only the outcome that launch() gives a launch that never started the app and left no line, no
+# heartbeat and no crash report has the status of a simulator that stopped answering.
+case "$outcome" in
+    "the simulator stopped answering"*) fail_wedged "$outcome" ;;
+esac
 fail "$outcome"

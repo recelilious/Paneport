@@ -579,6 +579,21 @@ for name in "${names[@]}"; do
             printf '| %s | %s |\n' "$name" "$address_numbers" >> "$address_rows"
         fi
     fi
+    # A display case's result holds where the harness's layer was changed, gave out its drawables
+    # and laid out its sentinel, which the case's line judges; the counts show what it judged.
+    if [ "$mode" != multi ] && [ -f "$logs/$name/run-result.txt" ]; then
+        thread_counts=$(sed -n 's/^threads //p' "$logs/$name/run-result.txt")
+        if [ -n "$thread_counts" ]; then
+            printf '    threads: %s\n' "$thread_counts"
+            # The main thread's own commits find the sentinel marked, so a count of 0 there means
+            # that the system does not lay it out, and the layout count judged nothing.
+            case "$thread_counts " in
+                *"layouts_main 0 "*)
+                    printf '    threads: the sentinel was never laid out: the layout check judged nothing\n'
+                    ;;
+            esac
+        fi
+    fi
     # A session case has no session to run in multi mode, so it neither passes nor fails there.
     case "$line" in
         "PASS "*)

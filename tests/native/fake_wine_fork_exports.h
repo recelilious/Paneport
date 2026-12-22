@@ -78,7 +78,8 @@ int fake_fork_read_memory(pp_wine_memory_t *memory);
 // off, tier_map refuses as off and tier_unmap succeeds; else 0.
 int fake_fork_memory_argument_checks(void);
 
-// Reports count presents through the bridge. 0 when no session passed the bridge.
+// Waits for the turn of count presents and reports each, through the bridge, as the display driver
+// does. 0 when no session passed the bridge.
 int fake_fork_report_presents(int count);
 
 // Registers the fake's display handler through the bridge's set_display_handler, and returns its

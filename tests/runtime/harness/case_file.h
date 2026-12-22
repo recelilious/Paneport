@@ -54,7 +54,9 @@
 //                      lines "window: app deactivated" and "window: app activated" after each
 //                      step that went well (single_child.c). Without it the harness
 //                      ends the program after its first image, with exit_code as its exit code, and
-//                      then detaches the display
+//                      then detaches the display. A case with "frame_rate_cap" runs
+//                      d3d11_triangle.exe with --until-ended instead: the harness ends it between
+//                      two presents, and the detach may take 1.5 seconds (single_child.c)
 //   "image"            optional, with "display" and without "resize": what the harness reads from
 //                      the last image of its layer while the program keeps its last frame (--hold
 //                      of d3d11_triangle.exe): an object with "center" and "corners", each
@@ -100,7 +102,9 @@
 //                      the run, holds no line "Found config env: " with a DXMT_CONFIG value whose
 //                      last d3d11.preferredMaxFrameRate entry is the cap (dxmt_log.h), which shows
 //                      that the cap reached DXMT. The check runs after the session has stopped,
-//                      when DXMT's log file is closed
+//                      when DXMT's log file is closed. A program that the harness ends leaves
+//                      that file unwritten, so there only the times of the presents count.
+//                      The comparison of the output ignores the lines that start with "info: "
 //   "program_folder"   optional, for a program: true makes the harness start the program the way
 //                      the app starts a game, with its folder as program_folder of
 //                      pp_process_config_t, which maps it as D: and makes it the working

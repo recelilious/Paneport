@@ -321,7 +321,7 @@ static void compare_output(const pp_case_t *test, const pp_expected_t *expected,
                            const pp_child_result_t *run, char *reasons) {
     pp_comparison_t comparison;
     const char *output = run->output == NULL ? "" : run->output;
-    if (test->has_image) {
+    if (test->has_image || test->frame_rate_cap != 0U) {
         // The program's lines of varying values are not in the expected output.
         pp_expected_compare_ignoring(expected, output, run->output_length, PP_CASE_IGNORED_PREFIX,
                                      &comparison);

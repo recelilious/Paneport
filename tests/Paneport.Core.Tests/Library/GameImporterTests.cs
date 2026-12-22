@@ -119,6 +119,61 @@ public sealed class GameImporterTests : IDisposable
         Assert.True(File.Exists(Path.Combine(source, "game.exe")));
     }
 
+    [Theory]
+    [InlineData("done")]
+    [InlineData("cancelled")]
+    [InlineData("failed")]
+    public async Task ACopyIsHeldFromItsFirstByteToItsEndHoweverItEnds(string how)
+    {
+        var candidate = await _workspace.Importer.InspectAsync(_workspace.Outside("Lantern", "clean"), Token);
+        Assert.Equal(0, _workspace.Hold.Taken);
+        using var cancel = new CancellationTokenSource();
+        var heldWhileCopying = 0;
+        var import = _workspace.Importer.ImportAsync(
+            candidate,
+            "game.exe",
+            "Lantern",
+            new InlineProgress(_ =>
+            {
+                heldWhileCopying = _workspace.Hold.Held;
+                switch (how)
+                {
+                    case "cancelled":
+                        cancel.Cancel();
+                        break;
+                    case "failed":
+                        throw new IOException("The disk is full.");
+                }
+            }),
+            cancel.Token);
+
+        switch (how)
+        {
+            case "cancelled":
+                await Assert.ThrowsAnyAsync<OperationCanceledException>(() => import);
+                break;
+            case "failed":
+                await Assert.ThrowsAsync<ImportException>(() => import);
+                break;
+            default:
+                await import;
+                break;
+        }
+
+        Assert.Equal(1, heldWhileCopying);
+        Assert.Equal((1, 0), (_workspace.Hold.Taken, _workspace.Hold.Held));
+        Assert.Equal(how == "done" ? 1 : 0, _workspace.Installed().Length);
+        Assert.Empty(_workspace.Staging());
+    }
+
+    [Fact]
+    public async Task AMoveTakesNoHold()
+    {
+        await _workspace.ImportAsync("Orchard", "clean");
+
+        Assert.Equal(0, _workspace.Hold.Taken);
+    }
+
     [Fact]
     public async Task TooLittleSpaceStopsACopyBeforeItStartsAndNeverAMove()
     {
@@ -131,6 +186,96 @@ public sealed class GameImporterTests : IDisposable
         await Assert.ThrowsAsync<ImportException>(
             () => _workspace.Importer.ImportAsync(copy, "game.exe", "Lantern", null, Token));
         await _workspace.Importer.ImportAsync(move, "game.exe", "Orchard", null, Token);
+    }
+
+    // An app that iOS ended during a copy ran no cleanup. What it left filled the disk, and the look
+    // then found too little space for the import that would have deleted it.
+    [Fact]
+    public async Task ALookDeletesAnInterruptedCopyBeforeItMeasuresTheFreeSpace()
+    {
+        var leftover = _workspace.LeaveInterruptedCopy("lantern");
+        _workspace.FreeSpace = () => Directory.Exists(leftover) ? 10 : long.MaxValue / 2;
+
+        var candidate = await _workspace.Importer.InspectAsync(_workspace.Outside("Lantern", "clean"), Token);
+
+        Assert.False(candidate.LacksSpace);
+        Assert.Empty(_workspace.Staging());
+        var id = await _workspace.Importer.ImportAsync(candidate, "game.exe", "Lantern", null, Token);
+        Assert.Equal("local-lantern", id.ToString());
+    }
+
+    [Fact]
+    public async Task AnInterruptedCopyNeverShowsAsATitleAndTheSweepDeletesIt()
+    {
+        var kept = await _workspace.ImportAsync("Orchard", "clean");
+        _workspace.LeaveInterruptedCopy("lantern");
+        Assert.Equal(kept, Assert.Single(await _workspace.Library.GetTitlesAsync(Token)).Id);
+
+        await _workspace.Importer.SweepAsync(Token);
+
+        Assert.Empty(_workspace.Staging());
+        Assert.Equal(kept, Assert.Single(await _workspace.Library.GetTitlesAsync(Token)).Id);
+        Assert.True(File.Exists(Path.Combine(_workspace.Importer.InstallFolderOf(kept), "game.exe")));
+    }
+
+    // The app can also end after the device entry was saved and before the copy took its place. The first
+    // list of the next run does not wait for the sweep, so it leaves the entry out by itself.
+    [Fact]
+    public async Task TheSweepDeletesTheEntryOfACopyThatNeverTookItsPlace()
+    {
+        var kept = await _workspace.ImportAsync("Orchard", "clean");
+        var entry = (await _workspace.Device.LoadAsync(kept, Token)).Entry!;
+        _workspace.LeaveInterruptedCopy("lantern");
+        await _workspace.Device.SaveAsync(entry with { Id = entry.Id with { Slug = "lantern" }, Name = "Lantern" }, Token);
+        Assert.Equal(kept, Assert.Single(await _workspace.Library.GetTitlesAsync(Token)).Id);
+
+        // A folder left beside a title that has its files says nothing about the title.
+        _workspace.LeaveInterruptedCopy("orchard");
+        await _workspace.Importer.SweepAsync(Token);
+
+        Assert.Empty(_workspace.Staging());
+        Assert.Equal(TitleEntryStatus.Missing, (await _workspace.Device.LoadAsync(TitleId.Local("lantern"), Token)).Status);
+        var title = Assert.Single(await _workspace.Library.GetTitlesAsync(Token));
+        Assert.Equal((kept, InstallState.Installed), (title.Id, title.InstallState));
+    }
+
+    [Fact]
+    public async Task ALookThatIsRefusedDeletesAnInterruptedCopyToo()
+    {
+        _workspace.LeaveInterruptedCopy("lantern");
+
+        await Assert.ThrowsAsync<ImportException>(
+            () => _workspace.Importer.InspectAsync(Path.Combine(_workspace.Root, "gone"), Token));
+
+        Assert.Empty(_workspace.Staging());
+    }
+
+    // A move makes no staging folder, so its entry stays for the user to remove.
+    [Fact]
+    public async Task AnEntryWithoutFilesOrLeftoverStaysInTheLibraryUntilItIsRemoved()
+    {
+        var id = await _workspace.ImportAsync("Orchard", "clean");
+        Directory.Delete(_workspace.Importer.InstallFolderOf(id), recursive: true);
+
+        await _workspace.Importer.SweepAsync(Token);
+
+        var title = Assert.Single(await _workspace.Library.GetTitlesAsync(Token));
+        Assert.Equal((id, InstallState.NotInstalled), (title.Id, title.InstallState));
+        await _workspace.Importer.RemoveAsync(id, Token);
+        Assert.Empty(await _workspace.Library.GetTitlesAsync(Token));
+    }
+
+    [Fact]
+    public async Task TheSweepWaitsForACopyThatRuns()
+    {
+        var candidate = await _workspace.Importer.InspectAsync(_workspace.Outside("Lantern", "clean"), Token);
+        Task? sweep = null;
+        var id = await _workspace.Importer.ImportAsync(
+            candidate, "game.exe", "Lantern", new InlineProgress(_ => sweep ??= _workspace.Importer.SweepAsync(Token)), Token);
+
+        await sweep!;
+
+        Assert.True(File.Exists(Path.Combine(_workspace.Importer.InstallFolderOf(id), "game.exe")));
     }
 
     [Fact]
@@ -206,6 +351,100 @@ public sealed class GameImporterTests : IDisposable
             Convert.ToHexStringLower(SHA256.HashData(File.ReadAllBytes(program))),
             Assert.Single(entry.Id.ExeSha256!));
         Assert.Equal(LaunchDecision.Refused, await _workspace.DecisionAsync(id));
+    }
+
+    // A user who chose the launcher of a game at the import can change to the game without copying it again.
+    [Fact]
+    public async Task AChangedProgramIsClassifiedAndHashedLosesTheDeclarationAndKeepsTheFiles()
+    {
+        var id = await _workspace.ImportAsync("Orchard", "clean");
+        var file = _workspace.AddProgram(id, "bin/orchard.exe");
+        await _workspace.Importer.DeclareNoCegAsync(id, true, Token);
+        await _workspace.Device.UpdateAsync(
+            id,
+            entry => entry! with
+            {
+                MemoryEstimateMiB = 700,
+                Executable = new ExecutableSpec { Path = "game.exe", Arguments = ["-old"] },
+            },
+            Token);
+        var files = Files(id);
+        Assert.Equal(["game.exe", "bin/orchard.exe"], await _workspace.Importer.ProgramsOfAsync(id, Token));
+
+        await _workspace.Importer.ChangeProgramAsync(id, "bin/orchard.exe", Token);
+
+        var entry = (await _workspace.Device.LoadAsync(id, Token)).Entry!;
+        Assert.Equal("bin/orchard.exe", entry.Executable!.Path);
+        Assert.Null(entry.Executable.Arguments);
+        Assert.Equal(TitleArchitecture.X86, entry.Architecture);
+        Assert.Equal(Convert.ToHexStringLower(SHA256.HashData(File.ReadAllBytes(file))), Assert.Single(entry.Id.ExeSha256!));
+        Assert.Equal(CegStatus.Unknown, entry.Drm!.Ceg);
+        Assert.Equal(LaunchDecision.Refused, await _workspace.DecisionAsync(id));
+
+        // What the user set for the title itself stays, and so does every file.
+        Assert.Equal(("Orchard", 700), (entry.Name, entry.MemoryEstimateMiB));
+        Assert.Equal(files, Files(id));
+
+        await _workspace.Importer.DeclareNoCegAsync(id, true, Token);
+        Assert.Equal(LaunchDecision.Direct, await _workspace.DecisionAsync(id));
+    }
+
+    // Two files with the same bytes are still two programs: the declaration was given for one of them.
+    [Fact]
+    public async Task ADeclarationGoesWithTheProgramEvenWhenTheOtherFileIsACopyOfIt()
+    {
+        var id = await _workspace.ImportAsync("Orchard", "clean");
+        var folder = _workspace.Importer.InstallFolderOf(id);
+        File.Copy(Path.Combine(folder, "game.exe"), Path.Combine(folder, "copy.exe"));
+        await _workspace.Importer.DeclareNoCegAsync(id, true, Token);
+
+        await _workspace.Importer.ChangeProgramAsync(id, "game.exe", Token);
+        Assert.Equal(LaunchDecision.Direct, await _workspace.DecisionAsync(id));
+
+        await _workspace.Importer.ChangeProgramAsync(id, "copy.exe", Token);
+        Assert.Equal(LaunchDecision.Refused, await _workspace.DecisionAsync(id));
+    }
+
+    [Theory]
+    [InlineData("../local-meadow/game.exe")]
+    [InlineData("../../library/local-orchard/game.exe")]
+    [InlineData("linked/game.exe")]
+    [InlineData("readme.txt")]
+    [InlineData("GAME.EXE")]
+    [InlineData("gone.exe")]
+    [InlineData("")]
+    public async Task AProgramThatIsNotInTheTitlesFolderIsRefusedAndChangesNothing(string program)
+    {
+        var id = await _workspace.ImportAsync("Orchard", "clean");
+        await _workspace.ImportAsync("Meadow", "clean");
+        await _workspace.Importer.DeclareNoCegAsync(id, true, Token);
+        var folder = _workspace.Importer.InstallFolderOf(id);
+        ImportWorkspace.LinkFolder(Path.Combine(folder, "linked"), _workspace.Outside("elsewhere", "clean"));
+        await File.WriteAllTextAsync(Path.Combine(folder, "readme.txt"), "x", Token);
+
+        await Assert.ThrowsAsync<ImportException>(() => _workspace.Importer.ChangeProgramAsync(id, program, Token));
+        await Assert.ThrowsAsync<ImportException>(
+            () => _workspace.Importer.ChangeProgramAsync(id, Path.Combine(folder, "game.exe"), Token));
+
+        Assert.Equal("game.exe", (await _workspace.Device.LoadAsync(id, Token)).Entry!.Executable!.Path);
+        Assert.Equal(LaunchDecision.Direct, await _workspace.DecisionAsync(id));
+    }
+
+    // A title whose main program is gone cannot be classified again, but another program can take its place.
+    [Fact]
+    public async Task AnotherProgramCanTakeThePlaceOfOneThatIsGone()
+    {
+        var id = await _workspace.ImportAsync("Orchard", "clean");
+        _workspace.AddProgram(id, "orchard.exe");
+        File.Delete(Path.Combine(_workspace.Importer.InstallFolderOf(id), "game.exe"));
+        await Assert.ThrowsAsync<ImportException>(() => _workspace.Importer.RefreshAsync(id, Token));
+
+        await _workspace.Importer.ChangeProgramAsync(id, "orchard.exe", Token);
+
+        await _workspace.Importer.RefreshAsync(id, Token);
+        await _workspace.Importer.RemoveAsync(id, Token);
+        Assert.Empty(await _workspace.Importer.ProgramsOfAsync(id, Token));
+        await Assert.ThrowsAsync<ImportException>(() => _workspace.Importer.ChangeProgramAsync(id, "orchard.exe", Token));
     }
 
     [Theory]
@@ -303,6 +542,11 @@ public sealed class GameImporterTests : IDisposable
             Assert.DoesNotContain(_workspace.Root, line.Message, StringComparison.Ordinal);
         });
     }
+
+    private string[] Files(TitleId id) =>
+        [.. Directory.GetFiles(_workspace.Importer.InstallFolderOf(id), "*", SearchOption.AllDirectories)
+            .Order(StringComparer.Ordinal)
+            .Select(file => file + " " + Convert.ToHexStringLower(SHA256.HashData(File.ReadAllBytes(file))))];
 
     private sealed class InlineProgress(Action<ImportProgress> report) : IProgress<ImportProgress>
     {

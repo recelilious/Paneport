@@ -15,9 +15,9 @@
 
 #include "platform.h"
 
-// The roles that have a class. The Wine fork gives the host no way to tell its render or its
-// translator threads from other guest threads, so they share the guest row until a fork names
-// them; naming a role is one value here and one row in thread_qos.c.
+// The roles that have a class. The host cannot tell the render threads from other guest threads,
+// so they start with the guest row's class, and the Wine fork gives them the highest one when they
+// raise their Windows priority (docs/design/native-host.md section 13).
 typedef enum pp_qos_role_t {
     // The threads that start_thread makes for the runtime. The fork starts two: wine.server runs
     // the wineserver, whose answer every Win32 call of every guest thread waits for, and

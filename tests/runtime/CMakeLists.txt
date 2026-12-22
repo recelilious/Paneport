@@ -93,6 +93,7 @@ if(PANEPORT_TESTS)
         program_folder present_count
         frame_rate_cap frame_rate_cap_follows_dxmt_config memory_members memory_members_refused
         case_sensitive_volume audio_member input_member image_regions_member device_like
+        steam_token_member
         error_contains_member modes_member modes_refused trap_expected_member trap_expected_refused
         dead_names_member dead_names_refused
         companions_member companions_refused second_process_member second_process_refused
@@ -116,6 +117,7 @@ if(PANEPORT_TESTS)
         odd_sized_record_kept)
     paneport_harness_test(test_input_script CASES
         script_is_well_formed pads_follow_the_program lines_match_expected_output
+        loss_drops_the_releases loss_needs_a_full_queue
         smoke_is_well_formed smoke_follows_the_program smoke_matches_expected_output
         smoke_case_matches_script
         log_waits_for_lines log_names_a_wrong_line log_times_out_and_cancels

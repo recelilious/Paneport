@@ -5,10 +5,12 @@
 // from a second thread, one worker suspended, its context changed, then resumed, and a thread
 // that loops on a syscall suspended again and again, each on a line of its own with its counts.
 // With the argument "stress" it runs only the stress form of the syscall loop instead, for the
-// case threads_stress; any other argument is the exit code of a passing run.
+// case threads_stress, and with "priorities" only the checks of thread priorities, for the case
+// thread_priorities; any other argument is the exit code of a passing run.
 
 #include <string.h>
 
+#include "priority_check.h"
 #include "test_output.h"
 #include "threads_check.h"
 
@@ -17,6 +19,11 @@ int main(int argc, char **argv) {
     if (argc == 2 && strcmp(argv[1], "stress") == 0) {
         pp_test_line(&run, "threads: an %s build", PP_TEST_ARCHITECTURE);
         pp_threads_stress(&run, "threads");
+        return pp_test_finish(&run, 0);
+    }
+    if (argc == 2 && strcmp(argv[1], "priorities") == 0) {
+        pp_test_line(&run, "threads: an %s build", PP_TEST_ARCHITECTURE);
+        pp_priority_report(&run, "threads");
         return pp_test_finish(&run, 0);
     }
     int exit_code = pp_test_exit_code_argument(&run, argc, argv);

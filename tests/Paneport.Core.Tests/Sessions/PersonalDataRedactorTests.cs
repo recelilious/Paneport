@@ -54,6 +54,27 @@ public sealed class PersonalDataRedactorTests
         }
     }
 
+    // An underscore is a word character, so a word boundary would let these pass.
+    [Theory]
+    [InlineData("", "_full.png")]
+    [InlineData("coplay_", ".vdf")]
+    [InlineData("x", "y")]
+    public void ASteamIdInAFileNameIsRemoved(string before, string after)
+    {
+        var id = "76561198" + "012345678";
+
+        Assert.Equal($"open {before}<steamid>{after} now", _redactor.Redact($"open {before}{id}{after} now"));
+        Assert.Equal($"open {before}_<steamid>_{after} now", _redactor.Redact($"open {before}_STEAM_0:1:" + $"12345_{after} now"));
+    }
+
+    [Fact]
+    public void ALongerNumberIsNoSteamId()
+    {
+        var number = "a1" + "76561198" + "0123456789";
+
+        Assert.Equal(number, _redactor.Redact(number));
+    }
+
     private static bool IsPath(string value) =>
         value.StartsWith("C:", StringComparison.Ordinal) || value[0] is '/' or '\\';
 

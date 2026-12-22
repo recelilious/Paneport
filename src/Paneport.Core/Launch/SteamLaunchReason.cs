@@ -51,6 +51,6 @@ public enum SteamLaunchReason
     /// <summary>The device names another program than the reviewed one, so the reviewed values do not count.</summary>
     OtherProgram,
 
-    /// <summary>The title needs the Dock path, which is not available yet.</summary>
+    /// <summary>The title needs the Dock path, on which Valve's own client starts it.</summary>
     NeedsDockPath,
 }

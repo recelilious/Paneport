@@ -1,0 +1,492 @@
+// SPDX-FileCopyrightText: 2026 recelilious and the Paneport contributors
+// SPDX-License-Identifier: MIT
+
+using CommunityToolkit.Mvvm.ComponentModel;
+using Paneport.Core.Compat;
+using Paneport.Core.Hosting;
+using Paneport.Core.Jit;
+using Paneport.Core.Library;
+using Paneport.Core.Logging;
+using Paneport.Core.Memory;
+using Paneport.Core.Sessions;
+using Paneport.Core.Settings;
+using Paneport.Core.ViewModels;
+
+namespace Paneport.Core.Dock;
+
+/// <summary>
+/// The first try of Valve's client library on the iPhone (<c>docs/design/dock-host.md</c> section 10): it
+/// downloads a candidate build, unpacks it into a prefix of its own and runs the test build of the Dock
+/// host once, which loads the library, gets a client object and shuts it down. Only the device test flavor
+/// makes one, for the life of the app.
+/// </summary>
+/// <remarks>
+/// No token is in the process (C-0007 section 6): nothing starts in a run of the app that ever had one, and
+/// no sign-in can begin until the try has ended. The token's channel is only cleared, and the prefix gets no
+/// library drive. Everything runs on the UI thread, where the host's events arrive.
+/// </remarks>
+public sealed partial class DockTry : ObservableObject
+{
+    /// <summary>The prefix of the try. No title's prefix has this name.</summary>
+    public const string PrefixName = "dock-try";
+
+    private const string LogSource = nameof(DockTry);
+
+    private static readonly TimeSpan s_memoryInterval = TimeSpan.FromMilliseconds(250);
+
+    private readonly DockTryParts _parts;
+    private readonly ClientPackageDownloader? _packages;
+    private readonly DockClientDownload? _download;
+    private CancellationTokenSource? _stop;
+    private bool _sessionLeft;
+
+    /// <summary>Creates the try. Nothing is fetched and nothing runs.</summary>
+    /// <param name="candidate">The candidate build, or null while none is set, which offers nothing.</param>
+    /// <param name="parts">What the try works with.</param>
+    public DockTry(DockTryCandidate? candidate, DockTryParts parts)
+    {
+        ArgumentNullException.ThrowIfNull(parts);
+        Candidate = candidate;
+        _parts = parts;
+        if (candidate is null)
+        {
+            Status = DockTryTexts.NoCandidate;
+            return;
+        }
+
+        _packages = new ClientPackageDownloader(
+            candidate.Table, parts.PackageSource, parts.PackageFiles, parts.ContainerRoot, parts.Log);
+        _download = new DockClientDownload(candidate.Table, _packages, parts.Dispatcher, parts.Time, parts.Log);
+        _download.Changed += (_, _) => ShowDownload();
+        Status = parts.Session.Unavailable ?? string.Empty;
+        StartLabel = Label();
+        parts.LaunchSession.Changed += (_, _) => ShowWhetherTheSessionIsFree();
+        ShowWhetherTheSessionIsFree();
+    }
+
+    /// <summary>Gets the candidate, or null while none is set.</summary>
+    public DockTryCandidate? Candidate { get; }
+
+    /// <summary>Gets what happens now, or how the last try ended.</summary>
+    [ObservableProperty]
+    public partial string Status { get; private set; } = string.Empty;
+
+    /// <summary>Gets what a tap does, with the size of the download; an empty text without a candidate.</summary>
+    [ObservableProperty]
+    public partial string StartLabel { get; private set; } = string.Empty;
+
+    /// <summary>Gets the lines of the last try for the evidence record, or an empty text.</summary>
+    [ObservableProperty]
+    public partial string Record { get; private set; } = string.Empty;
+
+    /// <summary>Gets whether a try is under way.</summary>
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(CanStart))]
+    public partial bool IsRunning { get; private set; }
+
+    /// <summary>Gets whether this launch's one session is used, so that another try needs a relaunch.</summary>
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(CanStart))]
+    public partial bool SessionUsed { get; private set; }
+
+    /// <summary>Gets whether a try may start.</summary>
+    public bool CanStart => Candidate is not null && _parts.Session.Unavailable is null && !IsRunning && !SessionUsed && !IsSessionTaken;
+
+    private bool IsSessionTaken => _parts.LaunchSession.IsTakenFor(SessionUser.FirstTry);
+
+    /// <summary>Runs the whole try: download, check, unpacking and the one session.</summary>
+    /// <returns>A task that completes when the try has ended, in whatever way. It never fails.</returns>
+    public async Task StartAsync()
+    {
+        if (!CanStart || Candidate is not { } candidate || !_parts.LaunchSession.TryHold(SessionUser.FirstTry))
+        {
+            return;
+        }
+
+        IsRunning = true;
+        var record = new DockTryRecord(candidate.Build);
+        using var stop = new CancellationTokenSource();
+        _stop = stop;
+        string result;
+        _parts.SignIns.HoldSignInsBack();
+        try
+        {
+            result = await RunAsync(candidate.Build, record, stop.Token);
+        }
+        catch (OperationCanceledException) when (stop.IsCancellationRequested)
+        {
+            result = DockTryTexts.Stopped;
+        }
+        catch (Exception exception)
+        {
+            _parts.Log.Write(LogLevel.Error, LogSource, $"The try failed with {exception.GetType().Name}.");
+            result = $"The try failed ({exception.GetType().Name}).";
+        }
+        finally
+        {
+            _stop = null;
+        }
+
+        // A session that did not stop may still run Valve's library, so sign-ins stay held back.
+        if (!_sessionLeft)
+        {
+            _parts.SignIns.AllowSignIns();
+        }
+
+        _parts.Log.Write(LogLevel.Information, LogSource, $"The try of {candidate.Build.Id} ended: {result.ReplaceLineEndings(" ")}");
+        Record = record.Write(result);
+        Status = SessionUsed ? result + Environment.NewLine + DockTryTexts.Relaunch : result;
+        StartLabel = Label();
+        IsRunning = false;
+
+        // Nothing happens here once the session was used.
+        _parts.LaunchSession.Release(SessionUser.FirstTry);
+    }
+
+    /// <summary>Stops the try at the next point where it can stop. Whole packages stay.</summary>
+    public void Stop()
+    {
+        _download?.Cancel();
+        _stop?.Cancel();
+    }
+
+    private async Task<string> RunAsync(ClientBuildPin build, DockTryRecord record, CancellationToken cancellationToken)
+    {
+        // Before the download, so that the tap does not end in a request for something that was missing all along.
+        if (await BlockedAsync(record, cancellationToken) is { } blocked)
+        {
+            return blocked;
+        }
+
+        var began = _parts.Time.GetTimestamp();
+        await _download!.StartAsync();
+        record.Download = _parts.Time.GetElapsedTime(began);
+        record.Packages = _download.Results;
+        cancellationToken.ThrowIfCancellationRequested();
+        if (record.Packages.Count != build.Packages.Count || !record.Packages.All(package => package.IsAccepted))
+        {
+            return record.Packages is [.., { IsAccepted: false } refused] ? refused.Reason : _download.Note;
+        }
+
+        Status = "Unpacking and checking the files.";
+        began = _parts.Time.GetTimestamp();
+        var prefix = await _parts.Prefixes.InstallAsync(PrefixName, cancellationToken);
+        if (!prefix.PrefixExists)
+        {
+            return $"The Windows files of the try could not be prepared ({prefix.Outcome}).";
+        }
+
+        var prefixFolder = _parts.Prefixes.PathOf(PrefixName);
+        var unpacking = await _parts.Unpacker.UnpackAsync(build, prefixFolder, cancellationToken);
+        record.Unpacking = _parts.Time.GetElapsedTime(began);
+        if (unpacking.Client is not { } client)
+        {
+            return unpacking.Problem;
+        }
+
+        record.Client = client;
+        cancellationToken.ThrowIfCancellationRequested();
+
+        // Again right before the session: nothing between this check and its start waits for anything.
+        return await BlockedAsync(record, cancellationToken) ?? await RunSessionAsync(client, prefixFolder, record, cancellationToken);
+    }
+
+    private async Task<string?> BlockedAsync(DockTryRecord record, CancellationToken cancellationToken)
+    {
+        // The app reads the saved sign-in in the background after its start, so the flag alone could come too
+        // late. Sign-ins are held back, so none can be saved after this read.
+        if (await _parts.SignIns.ReadAsync(cancellationToken) is not null)
+        {
+            return DockTryTexts.SignedIn;
+        }
+
+        if (_parts.SignIns.HadSecret)
+        {
+            return DockTryTexts.HadSignIn;
+        }
+
+        _parts.Jit.Refresh();
+        if (_parts.Jit.Status is not { State: JitState.Ready } jit)
+        {
+            return DockTryTexts.NeedsJit;
+        }
+
+        record.PoolMiB = jit.PoolMiB;
+        return null;
+    }
+
+    private async Task<string> RunSessionAsync(
+        DockTryClient client, string prefixFolder, DockTryRecord record, CancellationToken cancellationToken)
+    {
+        var config = Configure(client);
+        Directory.CreateDirectory(config.ShaderCacheFolder);
+
+        // Whatever a launch may have left there, this session gets no token.
+        _parts.Tokens.Clear();
+
+        var tracker = new DockSessionTracker(static _ => false);
+        var over = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        void observe(object? sender, HostEventInfo hostEvent)
+        {
+            tracker.Observe(hostEvent);
+            if (IsOver(tracker))
+            {
+                over.TrySetResult();
+            }
+        }
+
+        var peak = new Peak();
+        record.Before = ReadMemory(peak);
+        string result;
+        var stopped = false;
+        _parts.Host.EventReceived += observe;
+        try
+        {
+            Status = "Starting the Windows session.";
+            var began = _parts.Time.GetTimestamp();
+            try
+            {
+                _parts.Session.Start(config, prefixFolder);
+            }
+            catch (NativeHostException exception)
+            {
+                _parts.Log.Write(LogLevel.Warning, LogSource, $"Starting the session failed ({exception.Status}).");
+                if (GameSessionController.StatusUsesSession(exception.Status))
+                {
+                    UseSession();
+                }
+
+                return $"The Windows session could not start ({exception.Status}).";
+            }
+
+            // From here on a session runs, and only a stop that worked says otherwise: whatever fails in
+            // between, it is stopped, and sign-ins stay held back until it is.
+            _sessionLeft = true;
+            try
+            {
+                UseSession();
+                record.SessionStart = _parts.Time.GetElapsedTime(began);
+                Status = "Trying the library.";
+                began = _parts.Time.GetTimestamp();
+                await using (_parts.Time.CreateTimer(_ => ReadMemory(peak), null, s_memoryInterval, s_memoryInterval))
+                {
+                    result = await RunProgramAsync(config, tracker, over, record, cancellationToken);
+                }
+
+                record.Program = _parts.Time.GetElapsedTime(began);
+            }
+            catch (Exception exception)
+            {
+                _parts.Log.Write(LogLevel.Error, LogSource, $"The try failed during its session with {exception.GetType().Name}.");
+                result = $"The try failed ({exception.GetType().Name}).";
+            }
+            finally
+            {
+                stopped = await StopSessionAsync();
+                _sessionLeft = !stopped;
+            }
+        }
+        finally
+        {
+            _parts.Host.EventReceived -= observe;
+        }
+
+        record.After = ReadMemory(peak);
+        record.PeakBytes = peak.Bytes;
+        if (!stopped)
+        {
+            // The program may still run, so its files stay; the next launch of the app cleans the prefix.
+            return result + Environment.NewLine + DockTexts.CloseNow;
+        }
+
+        await LookAndCleanAsync(client, prefixFolder, record);
+        return result;
+    }
+
+    private async Task<string> RunProgramAsync(
+        GameSessionConfig config,
+        DockSessionTracker tracker,
+        TaskCompletionSource over,
+        DockTryRecord record,
+        CancellationToken cancellationToken)
+    {
+        try
+        {
+            // The program's end can be reported before the call returns its handle.
+            tracker.HostProcess = await _parts.Session.LaunchAsync(config);
+        }
+        catch (Exception exception)
+        {
+            var what = exception is NativeHostException native ? native.Status : exception.GetType().Name;
+            _parts.Log.Write(LogLevel.Warning, LogSource, $"Launching the program failed ({what}).");
+            return $"The program could not start ({what}).";
+        }
+
+        if (!IsOver(tracker))
+        {
+            using var stop = cancellationToken.Register(() => over.TrySetResult());
+            await over.Task;
+        }
+
+        var ending = tracker.Ending(playerStopped: false);
+        record.ExitCode = ending.HostExitCode;
+        return ending.HostExitCode is { } code ? DockTryTexts.DescribeExit(code)
+            : tracker.SessionEnded ? DockTryTexts.DescribeSessionEnd(ending.SessionStatus)
+            : DockTryTexts.Stopped;
+    }
+
+    private static bool IsOver(DockSessionTracker tracker) =>
+        tracker.SessionEnded || tracker.Ending(playerStopped: false).HostExitCode is not null;
+
+    // The stop can block the UI thread, so the page first gets a chance to say that it stops. A page that
+    // fails to say so must not keep the session from being stopped.
+    private async Task<bool> StopSessionAsync()
+    {
+        try
+        {
+            Status = "Stopping the Windows session.";
+            var drawn = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+            _parts.Dispatcher.PostBackground(() => drawn.TrySetResult());
+            await drawn.Task;
+        }
+        catch (Exception exception)
+        {
+            _parts.Log.Write(LogLevel.Warning, LogSource, $"Showing the stop failed with {exception.GetType().Name}.");
+        }
+
+        try
+        {
+            _parts.Session.Stop();
+            return true;
+        }
+        catch (Exception exception)
+        {
+            _parts.Log.Write(LogLevel.Warning, LogSource, $"Stopping the session failed with {exception.GetType().Name}.");
+            return false;
+        }
+    }
+
+    // The names first, because the cleanup deletes some of the files that they name.
+    private async Task LookAndCleanAsync(DockTryClient client, string prefixFolder, DockTryRecord record)
+    {
+        try
+        {
+            record.Leftovers = await Task.Run(() => DockTryLeftovers.Find(Path.Combine(prefixFolder, ClientInstaller.DefaultClientFolder), client.Files));
+        }
+        catch (Exception exception)
+        {
+            _parts.Log.Write(LogLevel.Warning, LogSource, $"Listing the client folder failed with {exception.GetType().Name}.");
+            record.Leftovers = [$"the folder could not be read ({exception.GetType().Name})"];
+        }
+
+        try
+        {
+            _ = _parts.ValveCache.CleanPrefix(prefixFolder);
+        }
+        catch (Exception exception)
+        {
+            _parts.Log.Write(LogLevel.Warning, LogSource, $"Cleaning Valve's cached login state failed with {exception.GetType().Name}.");
+        }
+    }
+
+    private GameSessionConfig Configure(DockTryClient client)
+    {
+        var locale = GameSessionConfig.UnixLocaleOf(AppSettings.Default.Locale);
+        return new GameSessionConfig(
+            TitleId.Local(PrefixName),
+            TitleArchitecture.X64,
+            PrefixName,
+            [new("LANG", locale), new("LC_ALL", locale)],
+            Path.Combine(_parts.ShaderCacheRoot, PrefixName),
+            _parts.HostFolder,
+            DockLaunchRequest.Program,
+            _parts.Arguments(client),
+            JitPoolMiB: null,
+            MemoryEstimateMiB: null,
+            BlockedExecutables: [],
+            GameGraphics.Default,
+            Input.PadLayout.StandardName)
+        {
+            // Whatever Valve's library prints stays out of the app's log, as in a Dock session.
+            CapturesOutput = false,
+        };
+    }
+
+    // Any thread: the timer reads too.
+    private MemoryStatus? ReadMemory(Peak peak)
+    {
+        try
+        {
+            var status = _parts.Host.GetMemoryStatus();
+            peak.Note(status.Budget.FootprintBytes);
+            return status;
+        }
+        catch (NativeHostException)
+        {
+            return null;
+        }
+    }
+
+    private void UseSession()
+    {
+        SessionUsed = true;
+        _parts.LaunchSession.MarkUsed(SessionUser.FirstTry);
+    }
+
+    // A game or the Console page can take the session, and give it back when it started none.
+    private void ShowWhetherTheSessionIsFree()
+    {
+        if (IsSessionTaken)
+        {
+            Status = DockTryTexts.SessionTaken;
+        }
+        else if (Status == DockTryTexts.SessionTaken)
+        {
+            Status = _parts.Session.Unavailable ?? string.Empty;
+        }
+
+        OnPropertyChanged(nameof(CanStart));
+    }
+
+    private void ShowDownload()
+    {
+        if (_download is { IsRunning: true } download)
+        {
+            Status = $"Downloading {LibraryText.Size(download.ReceivedBytes)} of {LibraryText.Size(download.TotalBytes)}.";
+        }
+    }
+
+    private string Label()
+    {
+        var bytes = _packages!.FindMissing(Candidate!.Build.Id).Sum(package => package.Size);
+        return bytes == 0
+            ? "Run the first try (the packages are on this iPhone)"
+            : $"Download {LibraryText.Size(bytes)} and run the first try";
+    }
+
+    private sealed class Peak
+    {
+        private readonly Lock _lock = new();
+
+        public ulong Bytes
+        {
+            get
+            {
+                lock (_lock)
+                {
+                    return field;
+                }
+            }
+
+            private set;
+        }
+
+        public void Note(ulong bytes)
+        {
+            lock (_lock)
+            {
+                Bytes = Math.Max(Bytes, bytes);
+            }
+        }
+    }
+}

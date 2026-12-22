@@ -9,6 +9,7 @@ using Paneport.Core;
 using Paneport.Core.About;
 using Paneport.Core.Compat;
 using Paneport.Core.Diagnostics;
+using Paneport.Core.Dock;
 using Paneport.Core.Downloads;
 using Paneport.Core.Hosting;
 using Paneport.Core.Input;
@@ -116,8 +117,15 @@ internal static partial class CompositionRoot
         // pp_init comes next.
         var crashChaining = CrashChainingState.Run(MonoRuntime.TurnOffCrashChaining, log);
 
+        // What a session prints to descriptor 2 goes to its record alone. The device test flavor keeps
+        // it in the log file too, for its Previous run page; never in the console log that stands in
+        // for the file, since the system may print that log to descriptor 2, and each line would then
+        // come back as a new one.
+        var logCaptured = false;
+        AskToLogCapturedLines(ref logCaptured);
         var nativeHost = new InteropNativeHost();
-        var start = HostStartup.Start(nativeHost, crashFolder, new AvaloniaUiDispatcher(), log);
+        var start = HostStartup.Start(
+            nativeHost, crashFolder, new AvaloniaUiDispatcher(), log, logCaptured && log is FileLog);
         if (start.Host is not { } host)
         {
             return AppComposition.Failed(start.FailureMessage ?? "Paneport cannot start.", log);
@@ -156,7 +164,9 @@ internal static partial class CompositionRoot
         var compat = new CompatDatabase(
             new BundledSnapshot(Path.Combine(NSBundle.MainBundle.BundlePath, "compat", "titles")),
             new DeviceLayerStore(storage.PathOf(StorageLayout.Compat)));
-        var importer = new GameImporter(root, storage, compat, DeviceFreeSpace.Of, log);
+        // A copy of a game's files keeps the screen on and asks for background time (session-flow.md section 2.2).
+        var copyHold = new CopyHold(new AvaloniaUiDispatcher(), ScreenAwake.Shared, new DeviceBackgroundTime(), log);
+        var importer = new GameImporter(root, storage, compat, DeviceFreeSpace.Of, log, copyHold);
         // The export of the games' save files to Documents/Saves, which the Files app shows (C-0004
         // section 4). It only reads the prefixes, so it needs no wait for their install.
         var saveExporter = new SaveExporter(root, new PhysicalPrefixFiles(), DeviceFreeSpace.Of, TimeProvider.System, log);
@@ -196,8 +206,16 @@ internal static partial class CompositionRoot
             }
         }
 
+        // What signs Steam off for the Dock host and back on after it (C-0007 section 4), and the Dock path
+        // of a launch around it (docs/design/dock-host.md section 4).
+        // Both use the one channel that carries the token to the host.
+        var dockTokens = new HostDockTokenChannel(log);
+        IDockSteamHandoff dockHandoff = steam is { Services: { } dockServices, Library: { } dockLibrary }
+            ? dockServices.CreateDockHandoff(dockLibrary, dockTokens)
+            : new NoDockSteamHandoff();
+        var dockPath = ComposeDock(root, tokens, dockHandoff, dockTokens, log);
         var games = ComposeGames(
-            new GameParts(host, jit, prefixes, compat, importer, settings, memoryWatch, device, diagnostics.Build, entitlements, audio, lifecycle, steamLaunch, valveCache),
+            new GameParts(host, jit, prefixes, compat, importer, settings, memoryWatch, device, diagnostics.Build, entitlements, audio, lifecycle, steamLaunch, valveCache, dockPath),
             storage.PathOf(StorageLayout.Caches),
             log,
             out var gameInput);
@@ -214,11 +232,7 @@ internal static partial class CompositionRoot
             Games = games,
             SaveExporter = saveExporter,
             ValveCache = valveCache,
-
-            // What signs Steam off for the Dock host and back on after it (C-0007 section 4).
-            DockSteam = steam is { Services: { } dockServices, Library: { } dockLibrary }
-                ? dockServices.CreateDockHandoff(dockLibrary)
-                : new NoDockSteamHandoff(),
+            DockSteam = dockHandoff,
 
             // The notices that the ios job and the release workflow put into the bundle's licenses
             // folder (release-engineering.md section 1); a build without them shows a message.
@@ -245,6 +259,7 @@ internal static partial class CompositionRoot
         // The host reads the debugger flags again on every entry into the foreground, which is how the
         // app sees StikDebug attach while it was away (C-0006 section 3 step 1).
         lifecycle.EnteredForeground += (_, _) => jit.NoteForeground();
+        lifecycle.EnteredForeground += (_, _) => copyHold.EnteredForeground();
 
         // The Steam library and service follow the app's foreground and background (ios-app-head.md section 3).
         var steamLifecycle = steam.Services is { } steamServices
@@ -265,11 +280,15 @@ internal static partial class CompositionRoot
             prefixInstall,
             audio,
             gameInput,
+            root,
+            prefixes,
+            tokens,
             steam.Services);
         Func<INavigator, PageViewModel>? developerPage = null;
         AddDeveloperMenu(context, ref developerPage);
         var shell = new ShellViewModel(services, developerPage);
-        var run = new AppStart(shell, memory, (tick, interval) => DispatcherTimer.Run(tick, interval), valveCache, log);
+        var run = new AppStart(
+            shell, memory, (tick, interval) => DispatcherTimer.Run(tick, interval), valveCache, log, dockPath.Drive, importer);
 
         // The library starts on a worker and the saved sign-in follows it; nothing here waits for either.
         _ = steamLifecycle?.StartAsync();
@@ -294,7 +313,37 @@ internal static partial class CompositionRoot
         GameAudioSession Audio,
         AppLifecycle Lifecycle,
         ISteamLaunchSource? Steam,
-        IValveClientCacheCleaner ValveCache);
+        IValveClientCacheCleaner ValveCache,
+        DockServices Dock);
+
+    // The Dock path of a launch. The bundle's dockhost folder holds the Dock host (C-0009 section 4); a
+    // build without it, or whose pin table is empty, starts no title on this path.
+    private static DockServices ComposeDock(
+        string root, ITokenStore tokens, IDockSteamHandoff handoff, IDockTokenChannel channel, ILog log)
+    {
+        var shipped = ClientPins.LoadShipped();
+        if (shipped.Problem is { } problem)
+        {
+            log.Write(LogLevel.Error, LogSource, $"The client pins were refused: {problem}");
+        }
+
+        var pins = shipped.TableOrEmpty;
+
+        // The handler that .NET for iOS uses by default cannot be used, as for Steam's content. The client
+        // lives as long as the app.
+        var packages = new ClientPackageDownloader(
+            pins, new HttpClientPackageSource(new HttpClient(new SocketsHttpHandler())), new PhysicalClientPackageFiles(), root, log);
+        return new DockServices
+        {
+            Readiness = new DockReadinessCheck(pins, packages, tokens, log),
+            Download = new DockClientDownload(pins, packages, new AvaloniaUiDispatcher(), TimeProvider.System, log),
+            Client = new DockClientPreparer(new ClientInstaller(pins, root, new BackupMarks(), log)),
+            Drive = new DockLibraryDrive(root, log),
+            Handoff = handoff,
+            Tokens = channel,
+            HostFolder = Path.Combine(NSBundle.MainBundle.BundlePath, "dockhost"),
+        };
+    }
 
     // The launch flow of this run and what goes with it (docs/design/session-flow.md). The screens
     // are reached lazily, since the root view controller does not exist yet.
@@ -323,7 +372,8 @@ internal static partial class CompositionRoot
             TimeProvider.System,
             log,
             parts.Steam,
-            parts.ValveCache);
+            parts.ValveCache,
+            parts.Dock);
         var records = new SessionRecordStore(Path.Combine(caches, "sessions"), log);
         monitor = new SessionMonitor(
             controller,
@@ -434,6 +484,9 @@ internal static partial class CompositionRoot
     // The device test flavor's developer menu (tests/device). The main app has no implementation,
     // so the call compiles to nothing there.
     static partial void AddDeveloperMenu(DeveloperContext context, ref Func<INavigator, PageViewModel>? developerPage);
+
+    // Whether the log keeps the lines of descriptor 2, which only the device test flavor asks for.
+    static partial void AskToLogCapturedLines(ref bool logCaptured);
 
     // The log file below Library/Caches/Paneport/, or the console when it cannot be opened.
     private static ILog OpenLog(string root)

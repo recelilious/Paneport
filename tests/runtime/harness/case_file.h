@@ -6,12 +6,13 @@
 //   "program"          the file name of a program in the programs folder, ending in .exe
 //   "arguments"        optional: an array of strings, the program's arguments
 //   "companions"       optional, for a program: an array of 1 to 4 distinct file names of programs
-//                      in the programs folder, each ending in .exe and none the "program", which
-//                      the harness copies into the prefix beside it, for a case whose program
-//                      starts another one by the path next to its own (fixed_pair.exe starts
-//                      fixed_hold.exe). It goes with every mode, and with program_folder, whose
-//                      folder is the one that the companions are copied into. A session case,
-//                      which runs no program, has none
+//                      and libraries in the programs folder, each ending in .exe or .dll and none
+//                      the "program", which the harness copies into the prefix beside it, for a
+//                      case whose program starts another one by the path next to its own
+//                      (fixed_pair.exe starts fixed_hold.exe) or finds a library there, as a game
+//                      finds its own xinput1_3.dll. It goes with every mode, and with
+//                      program_folder, whose folder is the one that the companions are copied into.
+//                      A session case, which runs no program, has none
 //   "second_process"   optional, for a program: a program that the harness's child starts in the
 //                      session of the case's program as well, beside it, with the launch of the
 //                      Wine fork itself, since the host starts one program in a session
@@ -67,7 +68,9 @@
 //                      lines "window: app deactivated" and "window: app activated" after each
 //                      step that went well (single_child.c). Without it the harness
 //                      ends the program after its first image, with exit_code as its exit code, and
-//                      then detaches the display
+//                      then detaches the display. A case with "frame_rate_cap" runs
+//                      d3d11_triangle.exe with --until-ended instead: the harness ends it between
+//                      two presents, and the detach may take 1.5 seconds (single_child.c)
 //   "image"            optional, with "display" and without "resize": what the harness reads from
 //                      the last image of its layer while the program keeps its last frame (--hold
 //                      of d3d11_triangle.exe): an object with "center" and "corners", each
@@ -113,7 +116,9 @@
 //                      the run, holds no line "Found config env: " with a DXMT_CONFIG value whose
 //                      last d3d11.preferredMaxFrameRate entry is the cap (dxmt_log.h), which shows
 //                      that the cap reached DXMT. The check runs after the session has stopped,
-//                      when DXMT's log file is closed
+//                      when DXMT's log file is closed. A program that the harness ends leaves
+//                      that file unwritten, so there only the times of the presents count.
+//                      The comparison of the output ignores the lines that start with "info: "
 //   "program_folder"   optional, for a program: true makes the harness start the program the way
 //                      the app starts a game, with its folder as program_folder of
 //                      pp_process_config_t, which maps it as D: and makes it the working
@@ -164,7 +169,10 @@
 //                      a fresh copy of the template. With "captured" the child's standard error
 //                      stays the pipe that the harness reads; with "dev_null" it is /dev/null, and
 //                      the child's own lines go to a copy of the pipe that it made before
-//   "error_contains"   optional, for a program: an array of 1 to 4 strings, each of which the
+//   "steam_token"      optional, for a program: true makes the harness give the host a synthetic
+//                      Steam token with pp_steam_set_token before the session starts, in the place
+//                      of the app's saved sign-in, for steam_token.exe to take (S8.2.4)
+//   "error_contains"   optional, for a program: an array of 1 to 12 strings, each of which the
 //                      error output of the run must hold, as a stretch of text that may start
 //                      anywhere in a line. It is for what a layer below the program says on the
 //                      standard error of the process and the program cannot see, such as the
@@ -199,11 +207,11 @@
 //                      guest thread's port that the fork does not give back shows as one. Multi
 //                      mode ignores it
 //
-// A case with a display, a memory stub, program_folder, audio, input or a second process needs a
-// session, so multi mode skips it. A case with pool_mib, pool_check or memory_tier runs in pool
-// mode only; the other modes skip it. pool_image_regions does not make a case one of pool mode
-// only. A case with "modes" runs in the modes that it names, and that check comes before the
-// others.
+// A case with a display, a memory stub, program_folder, audio, input, steam_token or a second
+// process needs a session, so multi mode skips it. A case with pool_mib, pool_check or memory_tier
+// runs in pool mode only; the other modes skip it. pool_image_regions does not make a case one of
+// pool mode only. A case with "modes" runs in the modes that it names, and that check comes before
+// the others.
 //
 // Any other member, a missing one or a value of another type is an error, so that a typo fails
 // the case instead of being ignored. Strings are ASCII; the reader refuses the JSON escape of a
@@ -217,7 +225,7 @@
 
 #define PP_CASE_MAX_ARGUMENTS 16U
 #define PP_CASE_MAX_COMPANIONS 4U
-#define PP_CASE_MAX_ERROR_STRINGS 4U
+#define PP_CASE_MAX_ERROR_STRINGS 12U
 #define PP_CASE_MAX_TRAP_STRINGS 4U
 #define PP_CASE_MAX_VARIABLES 16U
 #define PP_CASE_MAX_RUNS 100
@@ -357,7 +365,7 @@ typedef struct pp_case_t {
     char *program;
     char *arguments[PP_CASE_MAX_ARGUMENTS];
     size_t argument_count;
-    // The programs that the harness copies beside the program ("companions").
+    // The programs and libraries that the harness copies beside the program ("companions").
     char *companions[PP_CASE_MAX_COMPANIONS];
     size_t companion_count;
     // The process that the harness's child starts beside the program; has_second_process is false
@@ -428,6 +436,8 @@ typedef struct pp_case_t {
     unsigned dead_names_max;
     // Whether the program starts the way the app starts it on a device.
     pp_case_device_t device_like;
+    // Whether the harness gives the host a Steam token before the session.
+    bool steam_token;
 } pp_case_t;
 
 // The prefix of the program's output lines that the comparison of a case with an image ignores.
@@ -437,7 +447,7 @@ typedef struct pp_case_t {
 bool pp_case_needs_pool(const pp_case_t *test);
 
 // Whether a program case needs a session, which multi mode does not have: it has a display, a
-// memory stub, program_folder, audio, input or a second process.
+// memory stub, program_folder, audio, input, steam_token or a second process.
 bool pp_case_needs_session(const pp_case_t *test);
 
 // Whether a case's "modes" allows a run in the mode, "single", "pool" or "multi"; true for a case

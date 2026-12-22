@@ -80,6 +80,12 @@ public sealed record GameSessionConfig(
     public string? GameBuild { get; init; }
 
     /// <summary>
+    /// Gets whether the host captures what the program prints and logs it. A Dock session does not, because
+    /// Valve's library runs in the program that it launches (docs/design/dock-host.md section 4.1).
+    /// </summary>
+    public bool CapturesOutput { get; init; } = true;
+
+    /// <summary>
     /// Makes the configuration of a title that may start, or says why it cannot. The launch path is
     /// checked by the caller.
     /// </summary>
@@ -194,8 +200,8 @@ public sealed record GameSessionConfig(
         environment["LANG"] = unixLocale;
         environment["LC_ALL"] = unixLocale;
 
-        // A game can bring Microsoft's XInput in its own folder, which Wine would load first and which
-        // looks for a driver that does not exist here. Only Wine's own reads the host's gamepads.
+        // Wine would load a game's copy of XInput in place of its own when the file names another maker
+        // than Microsoft or has no version information. Only Wine's own reads the host's gamepads.
         environment["WINEDLLOVERRIDES"] = BuiltinXInput;
 
         var cache = Path.Combine(shaderCacheRoot, settings.Id.ToString());

@@ -467,6 +467,7 @@ typedef struct seen_t {
     bool input;
     bool device_like;
     bool dead_names_max;
+    bool steam_token;
 } seen_t;
 
 // The kinds of session case, by the value of their "session" member.
@@ -491,7 +492,7 @@ bool pp_case_needs_pool(const pp_case_t *test) {
 
 bool pp_case_needs_session(const pp_case_t *test) {
     if (test->has_display || test->program_folder || test->audio != PP_CASE_AUDIO_NONE ||
-        test->input != PP_CASE_INPUT_NONE || test->has_second_process) {
+        test->input != PP_CASE_INPUT_NONE || test->steam_token || test->has_second_process) {
         return true;
     }
     return test->has_memory;
@@ -999,7 +1000,7 @@ static bool read_command_member(reader_t *reader, const char *name, pp_case_t *r
 }
 
 // Reads a member that describes what the program is given or does, when name is one: audio,
-// input, device_like or second_process. Returns whether it was one; a failure shows in
+// input, device_like, steam_token or second_process. Returns whether it was one; a failure shows in
 // reader->failed.
 static bool read_environment_member(reader_t *reader, const char *name, pp_case_t *result,
                                     seen_t *seen) {
@@ -1015,6 +1016,10 @@ static bool read_environment_member(reader_t *reader, const char *name, pp_case_
         if (first_time(reader, &seen->device_like)) {
             read_device_like(reader, result);
         }
+    } else if (strcmp(name, "steam_token") == 0) {
+        if (first_time(reader, &seen->steam_token)) {
+            (void)read_boolean(reader, &result->steam_token);
+        }
     } else if (strcmp(name, "second_process") == 0) {
         if (first_time(reader, &seen->second_process)) {
             result->has_second_process = true;
@@ -1028,7 +1033,8 @@ static bool read_environment_member(reader_t *reader, const char *name, pp_case_
 
 // Reads a member that describes the program, when name is one: program, arguments,
 // error_contains, exit_code, expected, program_folder, case_sensitive_volume, audio, input,
-// device_like or second_process. Returns whether it was one; a failure shows in reader->failed.
+// device_like, steam_token or second_process. Returns whether it was one; a failure shows in
+// reader->failed.
 static bool read_program_member(reader_t *reader, const char *name, pp_case_t *result,
                                 seen_t *seen) {
     if (read_command_member(reader, name, result, seen) ||
@@ -1165,7 +1171,8 @@ static void read_member(reader_t *reader, pp_case_t *result, seen_t *seen) {
                 "timeout_seconds, exit_code, expected, session, pool_mib, pool_check, "
                 "pool_image_regions, display, resize, image, drawable, shader_cache, "
                 "present_count, frame_rate_cap, program_folder, case_sensitive_volume, memory, "
-                "memory_tier, audio, input, device_like, modes, trap_expected and dead_names_max");
+                "memory_tier, audio, input, device_like, steam_token, modes, trap_expected and "
+                "dead_names_max");
     }
     free(name);
 }
@@ -1352,7 +1359,7 @@ static bool has_program_member(const seen_t *seen) {
     if (seen->program || seen->arguments || seen->companions || seen->second_process ||
         seen->error_contains || seen->trap_expected || seen->exit_code || seen->expected ||
         seen->program_folder || seen->case_sensitive_volume || seen->audio || seen->input ||
-        seen->device_like) {
+        seen->device_like || seen->steam_token) {
         return true;
     }
     return false;
@@ -1373,11 +1380,10 @@ static void check_session(reader_t *reader, const seen_t *seen) {
     if (has_program_member(seen) || has_display_or_memory_member(seen)) {
         fail_at(reader,
                 "a session case runs no program, so it has no program, arguments, companions, "
-                "second_process, error_contains, "
-                "trap_expected, exit_code, expected, pool_check, pool_image_regions, display, "
-                "resize, image, drawable, shader_cache, present_count, frame_rate_cap, "
-                "program_folder, case_sensitive_volume, memory, memory_tier, audio, input or "
-                "device_like");
+                "second_process, error_contains, trap_expected, exit_code, expected, pool_check, "
+                "pool_image_regions, display, resize, image, drawable, shader_cache, "
+                "present_count, frame_rate_cap, program_folder, case_sensitive_volume, memory, "
+                "memory_tier, audio, input, device_like or steam_token");
     } else if (!seen->timeout) {
         fail_at(reader, "a session case needs timeout_seconds");
     }
@@ -1430,7 +1436,8 @@ static bool check_modes(reader_t *reader, const pp_case_t *result, const seen_t 
     if ((result->modes & PP_CASE_MODE_MULTI) != 0U &&
         (result->kind != PP_CASE_PROGRAM || pp_case_needs_session(result))) {
         fail_at(reader, "\"modes\" names \"multi\", which skips a session case and a case with a "
-                        "display, a memory stub, program_folder, audio, input or a second process");
+                        "display, a memory stub, program_folder, audio, input, steam_token or a "
+                        "second process");
         return false;
     }
     if ((result->modes & (PP_CASE_MODE_SINGLE | PP_CASE_MODE_MULTI)) != 0U &&
@@ -1442,13 +1449,13 @@ static bool check_modes(reader_t *reader, const pp_case_t *result, const seen_t 
     return true;
 }
 
-// Checks the file names of "companions": each is a name like the program's, none is the program,
-// and none appears twice.
+// Checks the file names of "companions": each is a name like the program's, or that of a library,
+// none is the program, and none appears twice.
 static void check_companions(reader_t *reader, const pp_case_t *result) {
     for (size_t index = 0; index < result->companion_count; index++) {
         const char *name = result->companions[index];
-        if (!is_file_name(name, ".exe")) {
-            fail_at(reader, "a name of \"companions\" must be a file name ending in .exe, "
+        if (!is_file_name(name, ".exe") && !is_file_name(name, ".dll")) {
+            fail_at(reader, "a name of \"companions\" must be a file name ending in .exe or .dll, "
                             "without a folder");
             return;
         }

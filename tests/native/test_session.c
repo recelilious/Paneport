@@ -1253,8 +1253,16 @@ static void fork_reports_presents_into_the_ring(void) {
     PP_CHECK(symbol != NULL);
     int (*report)(int) = NULL;
     memcpy((void *)&report, (const void *)&symbol, sizeof report);
+    // The fork's wait for a turn comes through the bridge too: three presents at 50 per second are
+    // two periods of 20 ms.
+    PP_CHECK_EQUAL(pp_frames_set_cap(50U), PP_OK);
+    struct timespec start;
+    PP_CHECK_EQUAL(clock_gettime(CLOCK_MONOTONIC, &start), 0);
     PP_CHECK_EQUAL(report(3), 1);
+    PP_CHECK_EQUAL(pp_frames_set_cap(0U), PP_OK);
     PP_CHECK_EQUAL(dlclose(module), 0);
+    const uint64_t start_ns =
+        ((uint64_t)start.tv_sec * UINT64_C(1000000000)) + (uint64_t)start.tv_nsec;
 
     uint64_t times[3] = {0U};
     uint64_t total = 0U;
@@ -1265,6 +1273,7 @@ static void fork_reports_presents_into_the_ring(void) {
     PP_CHECK(times[0] > 0U);
     PP_CHECK(times[1] >= times[0]);
     PP_CHECK(times[2] >= times[1]);
+    PP_CHECK(times[2] - start_ns >= UINT64_C(40000000));
     stop_host();
 }
 

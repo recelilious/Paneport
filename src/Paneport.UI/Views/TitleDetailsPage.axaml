@@ -35,6 +35,16 @@ SPDX-License-Identifier: MIT
         <TextBlock x:Name="Note" Classes="secondary" Text="{Binding Note}" TextWrapping="Wrap"
                    IsVisible="{Binding Note, Converter={x:Static StringConverters.IsNotNullOrEmpty}}" />
 
+        <StackPanel x:Name="ProgramChoice" Spacing="8" IsVisible="{Binding OffersPrograms}">
+          <TextBlock Classes="label" Text="Program to start" />
+          <ComboBox x:Name="Programs"
+                    HorizontalAlignment="Stretch"
+                    ItemsSource="{Binding Programs}"
+                    SelectedItem="{Binding SelectedProgram}"
+                    PlaceholderText="Choose the game's program" />
+          <Button x:Name="ChangeProgram" Content="Use this program" Command="{Binding ChangeProgramCommand}" />
+        </StackPanel>
+
         <StackPanel x:Name="Declaration" Spacing="8" IsVisible="{Binding CanDeclare}">
           <TextBlock Text="{Binding DeclarationText}" TextWrapping="Wrap" />
           <Button x:Name="Declare" Content="It has no Steam copy protection" Command="{Binding DeclareCommand}" />

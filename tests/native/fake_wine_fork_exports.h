@@ -84,7 +84,8 @@ int fake_fork_read_memory(pp_wine_memory_t *memory);
 // off, tier_map refuses as off and tier_unmap succeeds; else 0.
 int fake_fork_memory_argument_checks(void);
 
-// Reports count presents through the bridge. 0 when no session passed the bridge.
+// Waits for the turn of count presents and reports each, through the bridge, as the display driver
+// does. 0 when no session passed the bridge.
 int fake_fork_report_presents(int count);
 
 // Registers the fake's display handler through the bridge's set_display_handler, and returns its
@@ -120,5 +121,8 @@ int fake_fork_input_inside_status(void);
 int fake_fork_input_drain(pp_wine_input_event_t *events, uint32_t capacity, uint32_t *count,
                           uint32_t *lost);
 int fake_fork_input_gamepad(uint32_t slot, pp_wine_gamepad_t *gamepad);
+
+// Calls the bridge's take_steam_token, and returns its status.
+int fake_fork_take_steam_token(char *buffer, uint32_t capacity, uint32_t *size);
 
 #endif // PANEPORT_TESTS_FAKE_WINE_FORK_EXPORTS_H

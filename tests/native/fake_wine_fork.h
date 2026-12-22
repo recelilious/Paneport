@@ -57,4 +57,10 @@
 // The line that the process writes in the mode late_output after it reported its end.
 #define FAKE_FORK_LATE_LINE "a line after the end was reported"
 
+// What the modes refuse and crashed print to descriptor 2, and the exit code of the process of the
+// mode crashed (STATUS_ACCESS_VIOLATION).
+#define FAKE_FORK_REFUSAL_LINE "fake runtime: the reason of the refusal"
+#define FAKE_FORK_CRASH_LINE "wine: Unhandled page fault"
+#define FAKE_FORK_CRASH_EXIT_CODE 0xC0000005U
+
 #endif // PANEPORT_TESTS_FAKE_WINE_FORK_H

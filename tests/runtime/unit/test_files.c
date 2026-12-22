@@ -8,6 +8,7 @@
 
 #include <dirent.h>
 #include <stdbool.h>
+#include <stddef.h>
 #include <stdio.h>
 #include <string.h>
 #include <sys/stat.h>
@@ -49,18 +50,23 @@ static void join(char *path, const char *folder, const char *name) {
     PP_CHECK(length > 0 && (size_t)length < PP_PATH_SIZE);
 }
 
-// Checks that the case file at path names a program of tests/win32 and, unless it is planted, an
-// expected output that exists. Planted cases may name an expected output that
-// eng/mac/run-harness.sh derives from a real one.
-static void check_program(const char *path, const char *program, const char *output, bool planted) {
-    char source_path[PP_PATH_SIZE];
+// Checks that a program or library that a case names has its source in tests/win32.
+static void check_source(const char *path, const char *name) {
+    const char *folder =
+        has_suffix(name, ".dll") ? "tests/win32/libraries" : "tests/win32/programs";
     char source[256];
-    (void)snprintf(source, sizeof source, "%.*s.c", (int)(strlen(program) - 4U), program);
-    join(source_path, "tests/win32/programs", source);
-    if (!exists(source_path)) {
-        (void)fprintf(stderr, "%s names %s, but %s does not exist\n", path, program, source_path);
+    char file[PP_PATH_SIZE];
+    (void)snprintf(source, sizeof source, "%.*s.c", (int)(strlen(name) - 4U), name);
+    join(file, folder, source);
+    if (!exists(file)) {
+        (void)fprintf(stderr, "%s names %s, but %s does not exist\n", path, name, file);
         PP_CHECK(false);
     }
+}
+
+// Checks that an expected output that a case names exists, unless the case is planted. Planted
+// cases may name an expected output that eng/mac/run-harness.sh derives from a real one.
+static void check_output(const char *path, const char *output, bool planted) {
     char expected[PP_PATH_SIZE];
     join(expected, "tests/runtime/expected", output);
     if (!planted && !exists(expected)) {
@@ -69,13 +75,18 @@ static void check_program(const char *path, const char *program, const char *out
     }
 }
 
-// Checks the program of a program case, and that of its second process.
+// Checks the files that a program case names: its program, its companions and its expected output,
+// and the program and the expected output of its second process.
 static void check_program_case(const char *path, const pp_case_t *test, bool planted) {
-    check_program(path, test->program, test->expected, planted);
+    check_source(path, test->program);
+    for (size_t index = 0U; index < test->companion_count; index++) {
+        check_source(path, test->companions[index]);
+    }
+    check_output(path, test->expected, planted);
     if (test->has_second_process) {
         const pp_case_second_t *second = &test->second_process;
-        check_program(path, second->program == NULL ? test->program : second->program,
-                      second->expected, planted);
+        check_source(path, second->program == NULL ? test->program : second->program);
+        check_output(path, second->expected, planted);
     }
 }
 

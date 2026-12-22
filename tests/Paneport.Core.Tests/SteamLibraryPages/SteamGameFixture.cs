@@ -17,8 +17,10 @@ internal sealed class SteamGameFixture : IDisposable
 {
     private readonly TemporaryFolder _steamFolder = new();
 
-    public SteamGameFixture()
+    // With dock, the launch flow has the Dock path; without a pinned build it is as the app ships today.
+    public SteamGameFixture(bool dock = false, bool pinned = true)
     {
+        Dock = dock ? new FakeDock(_steamFolder.Path, Dispatcher, Fakes.Log, pinned) : null;
         Fakes.Host.JitStatus = new JitStatus { State = JitState.Ready };
         Files = new SteamCompatFiles(Workspace);
         Controller = new GameSessionController(
@@ -34,7 +36,8 @@ internal sealed class SteamGameFixture : IDisposable
             Dispatcher,
             TimeProvider.System,
             Fakes.Log,
-            Source);
+            Source,
+            dock: Dock?.Services);
         var records = new SessionRecordStore(Path.Combine(Workspace.Root, "sessions"), Fakes.Log);
         Monitor = new SessionMonitor(
             Controller,
@@ -75,6 +78,8 @@ internal sealed class SteamGameFixture : IDisposable
     public FakeUiDispatcher Dispatcher { get; } = new();
 
     public FakeSteamLaunchSource Source { get; } = new();
+
+    public FakeDock? Dock { get; }
 
     public GameSessionController Controller { get; }
 

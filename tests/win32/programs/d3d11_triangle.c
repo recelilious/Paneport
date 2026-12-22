@@ -12,6 +12,9 @@
 //                  on every machine
 //   --seconds N    draws for N seconds; the angle comes from the time. The default is 10 seconds.
 //                  Exactly one of the two options is in force.
+//   --until-ended  draws until the harness ends the process, for a minute at most, in place of
+//                  --frames and --seconds. The result line comes before the frames, once every
+//                  object is made. It goes with --clear-only and --no-vsync only.
 //   --clear-only   draws no triangle and creates no shader
 //   --self-check   reads the back buffer of the last frame, before its Present, through a staging
 //                  texture, and compares the center pixel with the triangle color (the clear
@@ -93,6 +96,9 @@
 
 // Seconds that a run lasts when no option says otherwise, and the gap between two heartbeats.
 #define DEFAULT_SECONDS 10U
+
+// How long --until-ended draws when nothing ends the program.
+#define UNTIL_ENDED_SECONDS 60U
 #define HEARTBEAT_SECONDS 10.0
 
 // A frame of this many microseconds or more is a stall, such as the time that iOS holds the
@@ -160,6 +166,7 @@ struct transform {
 struct options {
     unsigned frames;
     unsigned seconds;
+    bool until_ended;
     bool clear_only;
     bool self_check;
     bool no_vsync;
@@ -308,6 +315,8 @@ static bool parse_options(int argc, char *const *argv, struct options *options) 
             if (!parse_count_option(argc, argv, &index, options)) {
                 return false;
             }
+        } else if (strcmp(argument, "--until-ended") == 0) {
+            options->until_ended = true;
         } else if (strcmp(argument, "--clear-only") == 0) {
             options->clear_only = true;
         } else if (strcmp(argument, "--self-check") == 0) {
@@ -323,6 +332,13 @@ static bool parse_options(int argc, char *const *argv, struct options *options) 
         } else {
             return bad_argument("unknown argument", argument);
         }
+    }
+    if (options->until_ended) {
+        if (options->frames != 0U || options->seconds != 0U || options->self_check ||
+            options->hold || options->resize_width != 0U) {
+            return bad_argument("goes with --clear-only and --no-vsync only", "--until-ended");
+        }
+        options->seconds = UNTIL_ENDED_SECONDS;
     }
     if (options->frames == 0U && options->seconds == 0U) {
         options->seconds = DEFAULT_SECONDS;
@@ -1182,6 +1198,10 @@ static void run_program(struct app *app) {
     if (ready) {
         pp_test_line(app->run, "info: window %ux%u", app->width, app->height);
     }
+    if (ready && options->until_ended) {
+        // The harness ends the process from here on, so the result of the checks comes first.
+        (void)pp_test_finish(app->run, 0);
+    }
     unsigned frames_done = 0U;
     struct frame_stats stats = {0.0, 0.0, 0U, 0.0, 0U, 0U, 0.0};
     struct frame_stats active_stats = {0.0, 0.0, 0U, 0.0, 0U, 0U, 0.0};
@@ -1198,7 +1218,7 @@ static void run_program(struct app *app) {
 }
 
 int main(int argc, char **argv) {
-    struct options options = {0U, 0U, false, false, false, false, 0U, 0U};
+    struct options options = {0U, 0U, false, false, false, false, false, 0U, 0U};
     if (!parse_options(argc, argv, &options)) {
         return 2;
     }
@@ -1208,6 +1228,10 @@ int main(int argc, char **argv) {
     if (options.frames != 0U) {
         pp_test_line(&run, "d3d11_triangle: %s, %u frames, vsync %s",
                      options.clear_only ? "clear only" : "triangle", options.frames,
+                     options.no_vsync ? "off" : "on");
+    } else if (options.until_ended) {
+        pp_test_line(&run, "d3d11_triangle: %s, until the harness ends it, vsync %s",
+                     options.clear_only ? "clear only" : "triangle",
                      options.no_vsync ? "off" : "on");
     } else {
         pp_test_line(&run, "d3d11_triangle: %s, %u seconds, vsync %s",

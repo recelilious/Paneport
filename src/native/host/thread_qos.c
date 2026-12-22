@@ -16,8 +16,9 @@
 // makes, and it works in short bursts, so its class costs little energy. The guest threads get the
 // next one: the busiest of them, the one that draws the frames, needs the performance cores, and
 // the host cannot tell it from a worker thread. The highest class is for the thread that the
-// player sees respond, and that rule would put every worker of a game on it, so it waits for a
-// fork that names the render thread. Both classes are first values, to be measured on a device.
+// player sees respond, and that rule would put every worker of a game on it. So a guest thread
+// gets that class only from the Wine fork, when it raises its Windows priority. Both classes are
+// first values, to be measured on a device.
 typedef struct role_row_t {
     const char *name;
     pp_qos_class_t qos;

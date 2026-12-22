@@ -743,11 +743,13 @@ jobs:
       # their own (docs/design/pseudo-processes.md section 11). The runner makes their prefix with
       # wineboot, not from the template above, and fails a run in which no case ran. The step comes
       # last, so that it takes no time from the runs above, and has a limit of its own, because the
-      # limits of its cases add up to an hour.
+      # limits of its cases add up to an hour. After a run as long as the longest so far, 105
+      # minutes, the job's limit of 120 comes first and ends the job as cancelled; a rerun, which
+      # finds the builds of the forks in the caches, has the room.
       - name: Run the cases of multi mode (eng/mac/run-harness.sh --mode multi --cases-of-mode)
         id: multi
         if: ${{ !cancelled() && steps.cases.outcome != 'skipped' }}
-        timeout-minutes: 40
+        timeout-minutes: 20
         run: eng/mac/run-harness.sh --mode multi --cases-of-mode --no-build
 
       - name: Keep the logs of the cases of multi mode

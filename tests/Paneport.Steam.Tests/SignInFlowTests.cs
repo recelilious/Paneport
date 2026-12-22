@@ -216,6 +216,21 @@ public sealed class SignInFlowTests : IDisposable
         Assert.Equal(SignInOutcome.LoggedOn, (await LogOnAsync(second)).Outcome);
     }
 
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task ASignInThatTheStoreHoldsBackNeverReachesSteam(bool withPassword)
+    {
+        _kit.Store.AllowsSignIns = false;
+
+        var attempt = withPassword ? StartPasswordSignIn(SignInConfirmation.ApproveInSteamApp) : _kit.Service.StartQrSignIn();
+        var result = await attempt.Completion;
+
+        Assert.Equal(SignInOutcome.Failed, result.Outcome);
+        Assert.Equal("Steam sign-in is off while a test runs. Try again when the test has ended.", result.Problem);
+        Assert.Equal(0, _kit.Connection.Count(FakeConnection.Connect));
+    }
+
     private ISignInAttempt StartPasswordSignIn(SignInConfirmation confirmation) =>
         _kit.Service.StartPasswordSignIn(_kit.Samples.AccountName, _kit.Samples.Password, confirmation);
 

@@ -26,6 +26,56 @@ public sealed class SecureTokenStoreTests
         Assert.Null(await store.ReadAsync(TestContext.Current.CancellationToken));
     }
 
+    // The first try of the Dock host starts only in a run that never had a secret of a sign-in.
+    [Theory]
+    [InlineData("nothing saved", false)]
+    [InlineData("a saved sign-in", true)]
+    [InlineData("a damaged item", true)]
+    [InlineData("a write", true)]
+    [InlineData("a sign-in that began", true)]
+    public async Task ItRemembersThatThisRunHadASecret(string what, bool had)
+    {
+        var token = TestContext.Current.CancellationToken;
+        var signIn = new SavedSignIn(s_account, new Secret(s_token));
+        var items = new FakeSecureItemStore();
+        var store = new SecureTokenStore(items, new RecordingLog());
+        switch (what)
+        {
+            case "a saved sign-in":
+                await new SecureTokenStore(items, new RecordingLog()).WriteAsync(signIn, token);
+                break;
+            case "a damaged item":
+                items.Plant(SecureTokenStore.ItemKey, Encoding.UTF8.GetBytes("{}"));
+                break;
+            case "a write":
+                await store.WriteAsync(signIn, token);
+                await store.DeleteAsync(token);
+                break;
+            case "a sign-in that began":
+                Assert.True(store.TryBeginSignIn());
+                break;
+        }
+
+        await store.ReadAsync(token);
+        await store.DeleteAsync(token);
+
+        Assert.Equal(had, store.HadSecret);
+    }
+
+    [Fact]
+    public void ASignInThatIsHeldBackLeavesNoTrace()
+    {
+        var store = new SecureTokenStore(new FakeSecureItemStore(), new RecordingLog());
+
+        store.HoldSignInsBack();
+        Assert.False(store.TryBeginSignIn());
+        Assert.False(store.HadSecret);
+
+        store.AllowSignIns();
+        Assert.True(store.TryBeginSignIn());
+        Assert.True(store.HadSecret);
+    }
+
     [Fact]
     public async Task ASignInRoundTripsUnderItsOneKey()
     {

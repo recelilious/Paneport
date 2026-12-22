@@ -272,6 +272,7 @@ internal static partial class CompositionRoot
             gameInput,
             root,
             prefixes,
+            tokens,
             steam.Services);
         Func<INavigator, PageViewModel>? developerPage = null;
         AddDeveloperMenu(context, ref developerPage);

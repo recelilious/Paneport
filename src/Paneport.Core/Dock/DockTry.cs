@@ -21,8 +21,9 @@ namespace Paneport.Core.Dock;
 /// makes one, for the life of the app.
 /// </summary>
 /// <remarks>
-/// Nobody signs in. Paneport's own Steam service stays as it is, the token's channel is only cleared, and
-/// the prefix gets no library drive. Everything runs on the UI thread, where the host's events arrive.
+/// No token is in the process (C-0007 section 6): nothing starts in a run of the app that ever had one, and
+/// no sign-in can begin until the try has ended. The token's channel is only cleared, and the prefix gets no
+/// library drive. Everything runs on the UI thread, where the host's events arrive.
 /// </remarks>
 public sealed partial class DockTry : ObservableObject
 {
@@ -38,6 +39,7 @@ public sealed partial class DockTry : ObservableObject
     private readonly ClientPackageDownloader? _packages;
     private readonly DockClientDownload? _download;
     private CancellationTokenSource? _stop;
+    private bool _sessionLeft;
 
     /// <summary>Creates the try. Nothing is fetched and nothing runs.</summary>
     /// <param name="candidate">The candidate build, or null while none is set, which offers nothing.</param>
@@ -103,6 +105,7 @@ public sealed partial class DockTry : ObservableObject
         using var stop = new CancellationTokenSource();
         _stop = stop;
         string result;
+        _parts.SignIns.HoldSignInsBack();
         try
         {
             result = await RunAsync(candidate.Build, record, stop.Token);
@@ -119,6 +122,12 @@ public sealed partial class DockTry : ObservableObject
         finally
         {
             _stop = null;
+        }
+
+        // A session that did not stop may still run Valve's library, so sign-ins stay held back.
+        if (!_sessionLeft)
+        {
+            _parts.SignIns.AllowSignIns();
         }
 
         _parts.Log.Write(LogLevel.Information, LogSource, $"The try of {candidate.Build.Id} ended: {result.ReplaceLineEndings(" ")}");
@@ -138,7 +147,7 @@ public sealed partial class DockTry : ObservableObject
     private async Task<string> RunAsync(ClientBuildPin build, DockTryRecord record, CancellationToken cancellationToken)
     {
         // Before the download, so that the tap does not end in a request for something that was missing all along.
-        if (Blocked(record) is { } blocked)
+        if (await BlockedAsync(record, cancellationToken) is { } blocked)
         {
             return blocked;
         }
@@ -172,12 +181,24 @@ public sealed partial class DockTry : ObservableObject
         record.Client = client;
         cancellationToken.ThrowIfCancellationRequested();
 
-        // A game can have started meanwhile.
-        return Blocked(record) ?? await RunSessionAsync(client, prefixFolder, record, cancellationToken);
+        // Again right before the session: nothing between this check and its start waits for anything.
+        return await BlockedAsync(record, cancellationToken) ?? await RunSessionAsync(client, prefixFolder, record, cancellationToken);
     }
 
-    private string? Blocked(DockTryRecord record)
+    private async Task<string?> BlockedAsync(DockTryRecord record, CancellationToken cancellationToken)
     {
+        // The app reads the saved sign-in in the background after its start, so the flag alone could come too
+        // late. Sign-ins are held back, so none can be saved after this read.
+        if (await _parts.SignIns.ReadAsync(cancellationToken) is not null)
+        {
+            return DockTryTexts.SignedIn;
+        }
+
+        if (_parts.SignIns.HadSecret)
+        {
+            return DockTryTexts.HadSignIn;
+        }
+
         if (_parts.IsSessionTaken())
         {
             return DockTryTexts.SessionTaken;
@@ -253,6 +274,8 @@ public sealed partial class DockTry : ObservableObject
         record.PeakBytes = peak.Bytes;
         if (!stopped)
         {
+            _sessionLeft = true;
+
             // The program may still run, so its files stay; the next launch of the app cleans the prefix.
             return result + Environment.NewLine + DockTexts.CloseNow;
         }

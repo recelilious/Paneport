@@ -117,10 +117,10 @@ Back to the [development plan](../development-plan.md).
   - **Decided under the delegation of 2026-12-22, not approved by recelilious.**
     - Paneport.Core holds the flow and not the arguments `--try` and `--library`, which `tests/device` gives it; a test reads the assembly for them.
     - A try that ends before its session starts can be repeated without a relaunch.
+    - C-0007 1.5 ([#216](https://github.com/recelilious/Paneport/pull/216)) says that no token is in the process in the first round. This is taken literally, decided under the delegation of 2026-12-22: the page starts nothing in a run of the app that ever had a secret of a Steam sign-in, and no sign-in can begin during the try. `SecureTokenStore` keeps the flag.
     - The names of the files that the library left are taken before the cleanup, which deletes some of them.
   - **Open.**
     - No candidate is set, `NoDockTryUnpacker` stands in for the installer of S8.2.3, and no build has the test version of `dockhost.exe` yet.
-    - The page keeps Paneport's own Steam service signed on, whose token is then in the memory of the same process. The host gets none.
   - **Verification.** Core tests with made-up packages and a session that only records its calls. The page and its wiring compile only in CI, and the simulator walk opens the page without a candidate.
   - **Not yet verified on device.** Everything.
 

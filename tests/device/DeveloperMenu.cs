@@ -211,6 +211,7 @@ internal static partial class CompositionRoot
                 Session = new DeviceGameSession(NSBundle.MainBundle.BundlePath, context.Audio),
                 ValveCache = services.ValveCache,
                 Tokens = dock.Tokens,
+                SignIns = context.Tokens,
                 Unpacker = new NoDockTryUnpacker(),
 
                 // As for the app's own download: the default handler of .NET for iOS cannot be used.

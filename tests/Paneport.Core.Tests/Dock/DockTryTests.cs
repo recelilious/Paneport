@@ -8,6 +8,7 @@ using Paneport.Core.Hosting;
 using Paneport.Core.Jit;
 using Paneport.Core.Library;
 using Paneport.Core.Prefixes;
+using Paneport.Core.Security;
 using Paneport.Core.Sessions;
 using Paneport.Core.Steam;
 using Paneport.Core.Tests.Compat;
@@ -38,14 +39,18 @@ public sealed class DockTryTests : IDisposable, IClientPackageSource, IDockTryUn
     private readonly FakeValveClientCacheCleaner _cleaner = new();
     private readonly FakePrefixInstaller _prefixes;
     private readonly List<string> _calls = [];
+    private readonly FakeSecureItemStore _items = new();
+    private readonly SecureTokenStore _signIns;
     private readonly DockTry _try;
     private byte[] _served = s_second;
     private DockTryUnpacking? _unpacking;
     private bool _taken;
+    private Func<Task>? _duringUnpacking;
 
     public DockTryTests()
     {
         _prefixes = new FakePrefixInstaller { Root = Path.Combine(_folder.Path, "prefixes") };
+        _signIns = new SecureTokenStore(_items, _log);
         _cleaner.OnCall = () => _calls.Add("CleanCache");
         _try = Create(DockTryCandidate.Create(s_server, "1700000000", [Pin("one.zip", s_first), Pin("two.zip", s_second)]));
     }
@@ -185,6 +190,67 @@ public sealed class DockTryTests : IDisposable, IClientPackageSource, IDockTryUn
         Assert.Equal("This test build cannot unpack the packages yet.", _try.Status);
         Assert.Empty(_session.Calls);
         Assert.True(_try.CanStart);
+    }
+
+    [Fact]
+    public async Task ASavedSignInStartsNothingAndSigningOutNeedsARelaunch()
+    {
+        await SaveSignInAsync(new SecureTokenStore(_items, _log));
+
+        await FinishAsync(_try.StartAsync());
+
+        // The app itself had not read it yet: the try's own look finds it.
+        Assert.Equal(
+            "This test runs without a Steam sign-in. Sign out of Steam in Settings, close Paneport and open it again.",
+            _try.Status);
+        AssertNothingStarted();
+
+        await _signIns.DeleteAsync(TestContext.Current.CancellationToken);
+        await FinishAsync(_try.StartAsync());
+
+        Assert.Equal("Close Paneport and open it again, then start this test first.", _try.Status);
+        AssertNothingStarted();
+    }
+
+    [Fact]
+    public async Task ASignInThatOnlyBeganInThisRunNeedsARelaunch()
+    {
+        Assert.True(_signIns.TryBeginSignIn());
+
+        await FinishAsync(_try.StartAsync());
+
+        Assert.Equal("Close Paneport and open it again, then start this test first.", _try.Status);
+        AssertNothingStarted();
+    }
+
+    [Fact]
+    public async Task ATokenThatAppearsDuringTheUnpackingStopsTheTryBeforeTheSession()
+    {
+        _duringUnpacking = () => SaveSignInAsync(_signIns);
+
+        await FinishAsync(_try.StartAsync());
+
+        Assert.StartsWith("This test runs without a Steam sign-in.", _try.Status, StringComparison.Ordinal);
+        Assert.Empty(_session.Calls);
+        Assert.True(File.Exists(Path.Combine(_folder.Path, "Library", "Application Support", "Paneport", "runtime", "steam-client", "1700000000", "one.zip")));
+    }
+
+    [Theory]
+    [InlineData(null)]
+    [InlineData("System")]
+    public async Task NoSignInCanBeginUntilTheSessionHasStopped(string? stopFailure)
+    {
+        _session.StopFailure = stopFailure;
+        _session.DuringLaunch = () =>
+        {
+            Assert.False(_signIns.TryBeginSignIn());
+            Exit(81);
+        };
+
+        await FinishAsync(_try.StartAsync());
+
+        Assert.False(_signIns.HadSecret);
+        Assert.Equal(stopFailure is null, _signIns.TryBeginSignIn());
     }
 
     [Fact]
@@ -353,12 +419,17 @@ public sealed class DockTryTests : IDisposable, IClientPackageSource, IDockTryUn
         return Task.FromResult<Stream>(new MemoryStream(name == "one.zip" ? s_first : _served, writable: false));
     }
 
-    Task<DockTryUnpacking> IDockTryUnpacker.UnpackAsync(ClientBuildPin build, string prefixFolder, CancellationToken cancellationToken)
+    async Task<DockTryUnpacking> IDockTryUnpacker.UnpackAsync(ClientBuildPin build, string prefixFolder, CancellationToken cancellationToken)
     {
         _calls.Add("Unpack");
         Write("steamclient64.dll");
-        return Task.FromResult(_unpacking
-            ?? new DockTryUnpacking(new DockTryClient("two.zip", 1234, LibrarySha, ListSha, ["steamclient64.dll"])));
+        if (_duringUnpacking is { } during)
+        {
+            await during();
+        }
+
+        return _unpacking
+            ?? new DockTryUnpacking(new DockTryClient("two.zip", 1234, LibrarySha, ListSha, ["steamclient64.dll"]));
     }
 
     bool IDockTokenChannel.SetToken(ReadOnlyMemory<byte> token) => throw new InvalidOperationException("The try never sets a token.");
@@ -376,6 +447,7 @@ public sealed class DockTryTests : IDisposable, IClientPackageSource, IDockTryUn
         Session = _session,
         ValveCache = _cleaner,
         Tokens = this,
+        SignIns = _signIns,
         Unpacker = this,
         PackageSource = this,
         PackageFiles = new PhysicalClientPackageFiles(),
@@ -388,6 +460,17 @@ public sealed class DockTryTests : IDisposable, IClientPackageSource, IDockTryUn
         Time = _time,
         Log = _log,
     });
+
+    private static Task SaveSignInAsync(SecureTokenStore store) => store.WriteAsync(
+        new SavedSignIn("made-up", new Secret("made-up-token")), TestContext.Current.CancellationToken);
+
+    private void AssertNothingStarted()
+    {
+        Assert.Empty(_calls);
+        Assert.Empty(_prefixes.Installed);
+        Assert.Empty(_session.Calls);
+        Assert.False(_try.SessionUsed);
+    }
 
     private void Write(string name)
     {

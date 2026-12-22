@@ -14,7 +14,7 @@ internal sealed partial class DockTryViewModel : PageViewModel
 {
     public const string Description =
         "Loads Valve's client library once in this launch's one Windows session, gets a client object from it and shuts it down. "
-        + "Nobody signs in, and the program gets no token. One tap downloads the candidate's packages from Valve, checks and unpacks them, and runs the try.";
+        + "It runs only without a Steam sign-in, right after Paneport was opened. One tap downloads the candidate's packages from Valve, checks and unpacks them, and runs the try.";
 
     public DockTryViewModel(DockTry run, ILog log)
         : base(log)

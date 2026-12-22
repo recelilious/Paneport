@@ -3,6 +3,7 @@
 
 using Paneport.Core;
 using Paneport.Core.Prefixes;
+using Paneport.Core.Security;
 using Paneport.Steam;
 
 namespace Paneport.IOS;
@@ -12,7 +13,8 @@ namespace Paneport.IOS;
 // downloads go, the folder Library/Caches/Paneport, where the Signal gate page keeps its record and
 // DXMT its shader cache, and the shared prefix with the launch's run of its installer, which the
 // console awaits before it starts a session, and the game input stack, which the Input page turns on.
-// ContainerRoot and Prefixes are for the first try of the Dock host, which has a prefix of its own.
+// ContainerRoot, Prefixes and Tokens are for the first try of the Dock host, which has a prefix of its own
+// and starts only in a run of the app that never had a token.
 // Steam is the app's one Steam service, or null when its creation failed; the Steam gate page uses it,
 // so that no second client logs in with the same account.
 internal sealed record DeveloperContext(
@@ -26,4 +28,5 @@ internal sealed record DeveloperContext(
     DeviceGameInput Input,
     string ContainerRoot,
     IPrefixInstaller Prefixes,
+    SecureTokenStore Tokens,
     SteamServices? Steam = null);

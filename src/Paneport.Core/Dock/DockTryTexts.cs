@@ -18,6 +18,11 @@ internal static class DockTryTexts
     public const string Relaunch =
         "This launch of Paneport has used its one Windows session. For another try, close Paneport in the app switcher and open it again. The downloaded packages are kept.";
 
+    public const string SignedIn =
+        "This test runs without a Steam sign-in. Sign out of Steam in Settings, close Paneport and open it again.";
+
+    public const string HadSignIn = "Close Paneport and open it again, then start this test first.";
+
     public const string SessionTaken =
         "This launch's one Windows session belongs to a game. Close Paneport in the app switcher, open it again and start the try first.";
 

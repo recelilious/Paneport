@@ -5,6 +5,7 @@ using Paneport.Core.Hosting;
 using Paneport.Core.Jit;
 using Paneport.Core.Logging;
 using Paneport.Core.Prefixes;
+using Paneport.Core.Security;
 using Paneport.Core.Sessions;
 using Paneport.Core.Steam;
 
@@ -30,6 +31,11 @@ public sealed class DockTryParts
 
     /// <summary>Gets the token's channel, which the try only clears.</summary>
     public required IDockTokenChannel Tokens { get; init; }
+
+    /// <summary>
+    /// Gets the app's one token store, which knows whether this run ever had a token and holds sign-ins back.
+    /// </summary>
+    public required SecureTokenStore SignIns { get; init; }
 
     /// <summary>Gets what unpacks the candidate.</summary>
     public required IDockTryUnpacker Unpacker { get; init; }

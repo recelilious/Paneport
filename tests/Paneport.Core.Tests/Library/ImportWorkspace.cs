@@ -28,7 +28,7 @@ internal sealed class ImportWorkspace : IDisposable
         Storage.Run();
         Device = new DeviceLayerStore(Storage.PathOf(StorageLayout.Compat));
         Compat = new CompatDatabase(new BundledSnapshot(_bundledFolder), Device);
-        Importer = new GameImporter(Root, Storage, Compat, _ => FreeBytes, Log);
+        Importer = new GameImporter(Root, Storage, Compat, _ => FreeSpace?.Invoke() ?? FreeBytes, Log);
         Library = new ImportedLibrary(Compat, Importer, Log);
     }
 
@@ -52,6 +52,9 @@ internal sealed class ImportWorkspace : IDisposable
     public ImportedLibrary Library { get; }
 
     public long? FreeBytes { get; set; } = long.MaxValue / 2;
+
+    // What the volume says at the time of a look, in place of FreeBytes.
+    public Func<long>? FreeSpace { get; set; }
 
     // How often the library folder was marked as excluded from backup.
     public int LibraryMarks =>
@@ -83,6 +86,10 @@ internal sealed class ImportWorkspace : IDisposable
 
     // A folder of synthetic files outside the container, as the document picker gives one.
     public string Outside(string name, string kind) => Write(Path.Combine(_folder.Path, "outside", name), kind);
+
+    // What a copy leaves when the app ends in the middle of it: its staging folder with some files.
+    public string LeaveInterruptedCopy(string slug) =>
+        Write(Path.Combine(Storage.PathOf(StorageLayout.Library), ".staging-local-" + slug), "clean");
 
     public async Task<TitleId> ImportAsync(string name, string kind)
     {

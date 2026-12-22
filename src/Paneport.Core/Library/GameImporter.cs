@@ -19,8 +19,9 @@ namespace Paneport.Core.Library;
 /// <para>
 /// A folder inside the app container is moved; one from elsewhere, or one that holds a link, is
 /// copied into a staging folder of the library, which takes the game's place only once the copy and
-/// its device entry are done, so that a cancelled or failed import leaves nothing behind. A copy
-/// leaves links out: the classifier does not follow them, and Wine would.
+/// its device entry are done, so that a cancelled or failed import leaves nothing behind. What an
+/// import leaves when the app itself ends goes at the next start or look (<see cref="SweepAsync"/>).
+/// A copy leaves links out: the classifier does not follow them, and Wine would.
 /// </para>
 /// <para>
 /// Each game's files lie in the library folder under the title's identity, and its device entry holds
@@ -90,7 +91,26 @@ public sealed class GameImporter : IDisposable
                 .Order(StringComparer.OrdinalIgnoreCase)]
             : [];
 
-    /// <summary>Looks at a folder that the user chose, without changing anything.</summary>
+    /// <summary>
+    /// Deletes what an import left behind when the app ended in the middle of it. The app does this at
+    /// each start; an import that runs is waited for, and its files stay.
+    /// </summary>
+    /// <param name="cancellationToken">Cancels the sweep before it starts.</param>
+    /// <returns>A task that completes once the leftovers are gone.</returns>
+    /// <exception cref="ImportException">The library folder could not be read.</exception>
+    public Task SweepAsync(CancellationToken cancellationToken) =>
+        RunAsync(
+            async () =>
+            {
+                await SweepCoreAsync().ConfigureAwait(false);
+                return true;
+            },
+            cancellationToken);
+
+    /// <summary>
+    /// Looks at a folder that the user chose, without changing anything in it. What an interrupted
+    /// import left in the library goes first, so that it takes no room from this one.
+    /// </summary>
     /// <param name="sourceFolder">The folder's full path.</param>
     /// <param name="cancellationToken">Cancels the look.</param>
     /// <returns>What the import would do.</returns>
@@ -300,6 +320,7 @@ public sealed class GameImporter : IDisposable
             return depth != 0 ? depth : StringComparer.OrdinalIgnoreCase.Compare(left, right);
         });
 
+        await SweepCoreAsync().ConfigureAwait(false);
         var match = await MatchAsync(source, programs, cancellationToken).ConfigureAwait(false);
         var name = match?.Name ?? Path.GetFileName(Path.TrimEndingDirectorySeparator(source));
         var moves = inside && !HoldsLink(source, cancellationToken);
@@ -359,7 +380,7 @@ public sealed class GameImporter : IDisposable
         var target = InstallFolderOf(id);
         var staging = Path.Combine(_libraryFolder, StagingPrefix + id);
         Directory.CreateDirectory(_libraryFolder);
-        DeleteStaging();
+        await SweepCoreAsync().ConfigureAwait(false);
         var saved = false;
         try
         {
@@ -399,7 +420,7 @@ public sealed class GameImporter : IDisposable
                 await _compat.Device.DeleteAsync(id, CancellationToken.None).ConfigureAwait(false);
             }
 
-            DeleteStaging();
+            await SweepCoreAsync().ConfigureAwait(false);
             throw;
         }
     }
@@ -482,8 +503,10 @@ public sealed class GameImporter : IDisposable
                 != TitleEntryStatus.Missing;
     }
 
-    // A staging folder holds only a copy, so one that a stopped import left behind can go.
-    private void DeleteStaging()
+    // A staging folder holds only a copy, so one that a stopped import left behind can go. When the
+    // app ended after the title's entry was saved and before the copy took its place, the entry names
+    // a game without files, and it goes first, so that a sweep that stops in between is done again.
+    private async Task SweepCoreAsync()
     {
         if (!Directory.Exists(_libraryFolder))
         {
@@ -494,7 +517,14 @@ public sealed class GameImporter : IDisposable
         {
             try
             {
+                if (TitleId.TryParse(Path.GetFileName(folder)[StagingPrefix.Length..], out var id)
+                    && id.Source == TitleSource.Local && !Directory.Exists(InstallFolderOf(id)))
+                {
+                    await _compat.Device.DeleteAsync(id, CancellationToken.None).ConfigureAwait(false);
+                }
+
                 Directory.Delete(folder, recursive: true);
+                _log.Write(LogLevel.Information, LogSource, "Deleted the copy of an import that did not finish.");
             }
             catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
             {

@@ -269,7 +269,7 @@ internal static partial class CompositionRoot
         Func<INavigator, PageViewModel>? developerPage = null;
         AddDeveloperMenu(context, ref developerPage);
         var shell = new ShellViewModel(services, developerPage);
-        var run = new AppStart(shell, memory, (tick, interval) => DispatcherTimer.Run(tick, interval), valveCache, log);
+        var run = new AppStart(shell, memory, (tick, interval) => DispatcherTimer.Run(tick, interval), valveCache, log, importer);
 
         // The library starts on a worker and the saved sign-in follows it; nothing here waits for either.
         _ = steamLifecycle?.StartAsync();

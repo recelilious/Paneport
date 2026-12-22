@@ -133,6 +133,68 @@ public sealed class GameImporterTests : IDisposable
         await _workspace.Importer.ImportAsync(move, "game.exe", "Orchard", null, Token);
     }
 
+    // An app that iOS ended during a copy ran no cleanup. What it left filled the disk, and the look
+    // then found too little space for the import that would have deleted it.
+    [Fact]
+    public async Task ALookDeletesAnInterruptedCopyBeforeItMeasuresTheFreeSpace()
+    {
+        var leftover = _workspace.LeaveInterruptedCopy("lantern");
+        _workspace.FreeSpace = () => Directory.Exists(leftover) ? 10 : long.MaxValue / 2;
+
+        var candidate = await _workspace.Importer.InspectAsync(_workspace.Outside("Lantern", "clean"), Token);
+
+        Assert.False(candidate.LacksSpace);
+        Assert.Empty(_workspace.Staging());
+        var id = await _workspace.Importer.ImportAsync(candidate, "game.exe", "Lantern", null, Token);
+        Assert.Equal("local-lantern", id.ToString());
+    }
+
+    [Fact]
+    public async Task AnInterruptedCopyNeverShowsAsATitleAndTheSweepDeletesIt()
+    {
+        var kept = await _workspace.ImportAsync("Orchard", "clean");
+        _workspace.LeaveInterruptedCopy("lantern");
+        Assert.Equal(kept, Assert.Single(await _workspace.Library.GetTitlesAsync(Token)).Id);
+
+        await _workspace.Importer.SweepAsync(Token);
+
+        Assert.Empty(_workspace.Staging());
+        Assert.Equal(kept, Assert.Single(await _workspace.Library.GetTitlesAsync(Token)).Id);
+        Assert.True(File.Exists(Path.Combine(_workspace.Importer.InstallFolderOf(kept), "game.exe")));
+    }
+
+    // The app can also end after the device entry was saved and before the copy took its place.
+    [Fact]
+    public async Task TheSweepDeletesTheEntryOfACopyThatNeverTookItsPlace()
+    {
+        var kept = await _workspace.ImportAsync("Orchard", "clean");
+        var entry = (await _workspace.Device.LoadAsync(kept, Token)).Entry!;
+        _workspace.LeaveInterruptedCopy("lantern");
+        await _workspace.Device.SaveAsync(entry with { Id = entry.Id with { Slug = "lantern" }, Name = "Lantern" }, Token);
+        Assert.Contains(await _workspace.Library.GetTitlesAsync(Token), title => title.InstallState == InstallState.NotInstalled);
+
+        // A folder left beside a title that has its files says nothing about the title.
+        _workspace.LeaveInterruptedCopy("orchard");
+        await _workspace.Importer.SweepAsync(Token);
+
+        Assert.Empty(_workspace.Staging());
+        var title = Assert.Single(await _workspace.Library.GetTitlesAsync(Token));
+        Assert.Equal((kept, InstallState.Installed), (title.Id, title.InstallState));
+    }
+
+    [Fact]
+    public async Task TheSweepWaitsForACopyThatRuns()
+    {
+        var candidate = await _workspace.Importer.InspectAsync(_workspace.Outside("Lantern", "clean"), Token);
+        Task? sweep = null;
+        var id = await _workspace.Importer.ImportAsync(
+            candidate, "game.exe", "Lantern", new InlineProgress(_ => sweep ??= _workspace.Importer.SweepAsync(Token)), Token);
+
+        await sweep!;
+
+        Assert.True(File.Exists(Path.Combine(_workspace.Importer.InstallFolderOf(id), "game.exe")));
+    }
+
     [Fact]
     public async Task TheImportFolderItselfAndFoldersWithoutAProgramAreRefused()
     {

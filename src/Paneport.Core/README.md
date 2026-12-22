@@ -33,7 +33,7 @@ The domain model, the view models, the settings, the compatibility database read
 | `ViewModels/` | The shell, its navigation and the Library, Title details, Settings, Diagnostics, JIT setup, Console and Import pages, the in-game overlay and the relaunch prompt, made with the CommunityToolkit.Mvvm generators |
 | `SteamLibraryServices.cs` | The Steam library, the UI dispatcher, the compatibility database and the clock, which `AppServices.SteamLibrary` hands to the Steam pages. Null means no Steam pages.
 | `AppServices.cs` | The services that an app head provides to the shell |
-| `AppStart.cs` | The start of the run, once per process: the memory timeline's first sample and timer, then the shell's first load |
+| `AppStart.cs` | The start of the run, once per process: the memory timeline's first sample and timer, then the shell's first load and the sweep of what an interrupted import left |
 
 - **Depends on:** nothing else in the solution, and the CommunityToolkit.Mvvm package.
 - **Build:** a library with `IsAotCompatible`, so the trimming and AOT analyzers check it, and with an XML documentation file, so a public API without a documentation comment fails the build (C-0010 sections 2 and 5).

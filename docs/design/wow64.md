@@ -95,7 +95,7 @@ The harness's cases carry the member `architecture`, and the i686 builds of the 
 | Code that the program, a second thread or a system call writes over, and faults and suspensions in generated code | `x86_jit`, `x86_jit_multiblock_off` |
 | No room for a window | `x86_no_window` |
 | Direct3D 11 through DXMT's i386 modules, with the layer's pixels read back | `x86_d3d11_triangle` |
-| A 32-bit program that starts 32-bit programs, in multi mode until M8.1. CI has no step for multi mode yet (it comes with S8.1.7), so these run by hand only | `x86_child_start`, `x86_cross_process`, `x86_child_suspended` |
+| A 32-bit program that starts 32-bit programs, in multi mode until M8.1, whose S8.1.7 brings the CI step that runs them | `x86_child_start`, `x86_cross_process`, `x86_child_suspended` |
 | A 64-bit program at its fixed base, and with the base taken | `loader_report_fixed`, `loader_report_fixed_taken` |
 
 The device test flavor carries twelve of the i686 programs, as `x86_<name>.exe`, and its console starts them like the others.

@@ -13,7 +13,8 @@ namespace Paneport.Core.Prefixes;
 /// Wine's server reads the file section by section: a section whose key exists opens that key again,
 /// and a value that exists gets the new data. So nothing of the installed file is rewritten, and what
 /// this class does not understand in it stays as it is. The server writes the file anew, with each
-/// key once, at its next flush. The file is ASCII, with other characters escaped by the server.
+/// key once, at its next flush. The file is ASCII, with other characters escaped by the server, so
+/// the names of keys and values are compared without their escapes, and in any letter case.
 /// </remarks>
 internal sealed class RegistryAdditions
 {
@@ -47,7 +48,8 @@ internal sealed class RegistryAdditions
         Section? section = null;
         for (var index = 1; index < lines.Length; index++)
         {
-            var line = lines[index].TrimEnd('\r');
+            // The server skips white space at the start of a line.
+            var line = lines[index].Trim('\r', ' ', '\t');
             if (line.StartsWith('['))
             {
                 section = registry.Open(line);
@@ -67,9 +69,9 @@ internal sealed class RegistryAdditions
                 }
 
                 var value = text.ToString();
-                if (section is not null && EndOfName(value) is var end and > 0)
+                if (section is not null && NameOf(value) is { } name)
                 {
-                    section.Values[value[..end]] = value;
+                    section.Values[name] = value;
                 }
             }
         }
@@ -80,11 +82,7 @@ internal sealed class RegistryAdditions
     /// <summary>Whether the file holds a key or anything below it.</summary>
     /// <param name="key">The key, with single backslashes.</param>
     /// <returns>True when a section lies at or under the key.</returns>
-    public bool HasKey(string key)
-    {
-        var escaped = Escaped(key);
-        return _order.Exists(section => IsAtOrUnder(section.Key, escaped));
-    }
+    public bool HasKey(string key) => _order.Exists(section => IsAtOrUnder(section.Key, key));
 
     /// <summary>Works out what the rules add to an installed file, which this instance holds.</summary>
     /// <param name="template">The template's file.</param>
@@ -97,8 +95,7 @@ internal sealed class RegistryAdditions
         var text = new StringBuilder();
         foreach (var rule in rules)
         {
-            var key = Escaped(rule.Key);
-            foreach (var section in template._order.Where(section => IsAtOrUnder(section.Key, key)))
+            foreach (var section in template._order.Where(section => IsAtOrUnder(section.Key, rule.Key)))
             {
                 Add(text, section, rule.ReplaceExisting);
             }
@@ -116,11 +113,14 @@ internal sealed class RegistryAdditions
             return;
         }
 
-        _sections.TryGetValue(wanted.Key, out var present);
-        if (present?.IsLink == true)
+        // The server follows a link of the prefix, so a value under one would reach the key that the
+        // link names, which no rule covers.
+        if (LeadsThroughLink(wanted.Key))
         {
             return;
         }
+
+        _sections.TryGetValue(wanted.Key, out var present);
 
         var values = wanted.Values
             .Where(value => present is null
@@ -150,21 +150,28 @@ internal sealed class RegistryAdditions
         }
     }
 
+    // Whether the key or one above it is a link in this file.
+    private bool LeadsThroughLink(string key)
+    {
+        for (var end = key.Length; end > 0; end = key.LastIndexOf('\\', end - 1))
+        {
+            if (_sections.TryGetValue(key[..end], out var section) && section.IsLink)
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
     // A key's section may come twice, in a file that an update appended to: the later values count.
     private Section? Open(string line)
     {
-        var end = 1;
-        while (end < line.Length && line[end] != ']')
-        {
-            end += line[end] == '\\' ? 2 : 1;
-        }
-
-        if (end >= line.Length)
+        if (Unescaped(line, ']') is not { } key)
         {
             return null;
         }
 
-        var key = line[1..end];
         if (!_sections.TryGetValue(key, out var section))
         {
             section = new Section(key, line);
@@ -175,28 +182,77 @@ internal sealed class RegistryAdditions
         return section;
     }
 
-    // The length of a value line's name, with its quotes, or 0 when the line holds no name.
-    private static int EndOfName(string value)
+    // The name of a value line, or null when the line holds none. The default value has an empty name.
+    private static string? NameOf(string value) => value[0] == '@' ? string.Empty : Unescaped(value, '"');
+
+    // The text between a line's first character and the closing one, without its escapes: a letter
+    // for a control character, up to three octal digits, x with up to four hexadecimal digits, or the
+    // character itself. Null when the closing character is missing.
+    private static string? Unescaped(string line, char closing)
     {
-        if (value[0] == '@')
+        var text = new StringBuilder();
+        var index = 1;
+        while (index < line.Length && line[index] != closing)
         {
-            return 1;
+            var character = line[index++];
+            if (character != '\\')
+            {
+                text.Append(character);
+                continue;
+            }
+
+            if (index == line.Length)
+            {
+                return null;
+            }
+
+            character = line[index++];
+            if (character == 'x' && Digits(line, index, 4, 16) is var digits and > 0)
+            {
+                text.Append((char)Convert.ToInt32(line.Substring(index, digits), 16));
+                index += digits;
+            }
+            else if (Digits(line, index - 1, 3, 8) is var octal and > 0)
+            {
+                text.Append((char)Convert.ToInt32(line.Substring(index - 1, octal), 8));
+                index += octal - 1;
+            }
+            else
+            {
+                text.Append(character switch
+                {
+                    'a' => '\a',
+                    'b' => '\b',
+                    'e' => '\u001b',
+                    'f' => '\f',
+                    'n' => '\n',
+                    'r' => '\r',
+                    't' => '\t',
+                    'v' => '\v',
+                    _ => character,
+                });
+            }
         }
 
-        var end = 1;
-        while (end < value.Length && value[end] != '"')
-        {
-            end += value[end] == '\\' ? 2 : 1;
-        }
-
-        return end < value.Length ? end + 1 : 0;
+        return index < line.Length ? text.ToString() : null;
     }
 
-    private static string Escaped(string key) => key.Replace("\\", "\\\\", StringComparison.Ordinal);
+    // How many digits of a base stand at a place, up to a number.
+    private static int Digits(string line, int start, int most, int numberBase)
+    {
+        var count = 0;
+        while (count < most && start + count < line.Length
+            && (numberBase == 8 ? line[start + count] is >= '0' and <= '7' : char.IsAsciiHexDigit(line[start + count])))
+        {
+            count++;
+        }
+
+        return count;
+    }
 
     private static bool IsAtOrUnder(string key, string parent) =>
         key.StartsWith(parent, StringComparison.OrdinalIgnoreCase)
-        && (key.Length == parent.Length || key.AsSpan(parent.Length).StartsWith(@"\\", StringComparison.Ordinal));
+        && (key.Length == parent.Length || key[parent.Length] == '\\');
 
     private sealed class Section(string key, string headerLine)
     {

@@ -114,6 +114,24 @@ public sealed class TemplateMarkerTests
             out _));
     }
 
+    [Theory]
+    [InlineData("system.reg", @"software\\WOW6432Node", false)]
+    [InlineData("system.reg", @"Software\\Wow6432Node\\Classes", false)]
+    [InlineData("system.reg", "Software", false)]
+    [InlineData("system.reg", @"Software\\Wow6432Node2", true)]
+    [InlineData("user.reg", @"Software\\Wow6432Node", true)]
+    public void TwoRulesForOneKeyAreRefused(string file, string key, bool allowed)
+    {
+        var json =
+            $$"""
+            { "schema": 1, "version": 1, "wineRevision": "a", "replaceOnUpdate": [], "registry": [
+              { "file": "system.reg", "key": "Software\\Wow6432Node", "existing": "keep" },
+              { "file": "{{file}}", "key": "{{key}}", "existing": "keep" }] }
+            """;
+
+        Assert.Equal(allowed, Parse(json, out _));
+    }
+
     [Fact]
     public void ARegistryMemberThatIsNoListIsRefused() =>
         Assert.False(Parse("""{ "schema": 1, "version": 1, "wineRevision": "a", "replaceOnUpdate": [], "registry": {} }""", out _));

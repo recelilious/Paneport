@@ -340,11 +340,6 @@ reg_add 'HKLM\Software\Microsoft\Wow64\amd64' /ve /t REG_SZ /d "$fex_name"
 # read by dlls/wow64/syscall.c), so that the 32-bit process of wineboot finds it already.
 grep -q '^@="libwow64fex.dll"' <<< "$(grep -A 3 -F '[Software\\Microsoft\\Wow64\\x86]' "$out/system.reg")" ||
     fail "the registry of the prefix does not name libwow64fex.dll as the emulator of 32-bit programs."
-# The installer refuses to update a prefix with a template that lacks a key of the marker's registry
-# list (src/Paneport.Core/Prefixes/PrefixInstaller.cs), so each of them has to be there.
-for key in 'Software\\Microsoft\\Wow64\\' 'Software\\Wow6432Node\\' 'Software\\Classes\\Wow6432Node\\'; do
-    grep -q -F "[$key" "$out/system.reg" || fail "the registry of the prefix has no key under $key"
-done
 reg_add 'HKCU\Software\Wine\Drivers' /v Graphics /t REG_SZ /d null
 # The computer name that Wine wrote from the machine's host name, and the host name of the
 # network parameters, which Wine wrote from it as well.

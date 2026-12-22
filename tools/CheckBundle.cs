@@ -1307,6 +1307,23 @@ internal static class Checker
         {
             bad("the marker's registry is not the layout's");
         }
+
+        // The installer refuses every update with a template that lacks a key of the list.
+        foreach (var file in rule.Registry.GroupBy(item => item.File, StringComparer.Ordinal))
+        {
+            var keys = byPath.TryGetValue($"{rule.Path}/{file.Key}", out var hive) && !hive.IsDirectory && !hive.IsLink
+                ? File.ReadLines(hive.FullPath, Encoding.Latin1).Where(line => line.StartsWith('[')).ToList()
+                : [];
+            foreach (var item in file)
+            {
+                var key = "[" + item.Key?.Replace("\\", "\\\\", StringComparison.Ordinal);
+                if (!keys.Exists(line => line.StartsWith(key + "]", StringComparison.OrdinalIgnoreCase)
+                    || line.StartsWith(key + "\\\\", StringComparison.OrdinalIgnoreCase)))
+                {
+                    bad($"the template's {item.File} lacks the key {item.Key} of the registry list");
+                }
+            }
+        }
     }
 
     private static bool IsRelativeFile(string? path) =>
@@ -1817,13 +1834,13 @@ internal static class SelfTest
             app => Put(app, "wine/prefix-template/drive_c/settings.ini", Encoding.Unicode.GetBytes($"x=/home/{Secret}/a\n")),
             ("wine/prefix-template/drive_c/settings.ini", Rules.TemplateHostPath));
         addCase("a host name in the template fails", Flavor.Main,
-            app => Text(app, "wine/prefix-template/system.reg", $"\"Name\"=\"{Secret}-mac.local\"\n"),
+            app => Text(app, "wine/prefix-template/system.reg", RegistryKeys + $"\"Name\"=\"{Secret}-mac.local\"\n"),
             ("wine/prefix-template/system.reg", Rules.TemplateHostName));
         addCase("a forbidden string in the template fails", Flavor.Main,
-            app => Text(app, "wine/prefix-template/system.reg", "\"Name\"=\"zorblax-host\"\n"),
+            app => Text(app, "wine/prefix-template/system.reg", RegistryKeys + "\"Name\"=\"zorblax-host\"\n"),
             ("wine/prefix-template/system.reg", Rules.TemplateHostName));
         addCase("another computer name in the registry fails", Flavor.Main,
-            app => Text(app, "wine/prefix-template/system.reg", $"\"ComputerName\"=\"{Secret}\"\n"),
+            app => Text(app, "wine/prefix-template/system.reg", RegistryKeys + $"\"ComputerName\"=\"{Secret}\"\n"),
             ("wine/prefix-template/system.reg", Rules.TemplateHostName));
         addCase("another user name in the registry fails", Flavor.Main,
             app => Text(app, "wine/prefix-template/user.reg", $"\"Profile\"=\"C:{Doubled}users{Doubled}{Secret}{Doubled}Desktop\"\n"),
@@ -1855,6 +1872,9 @@ internal static class SelfTest
             (Marker, Rules.TemplateMarker));
         addCase("a marker that takes other registry keys fails", Flavor.Main,
             app => Text(app, Marker, MarkerText(registry: Registry.Replace("\"replace\"", "\"keep\"", StringComparison.Ordinal))),
+            (Marker, Rules.TemplateMarker));
+        addCase("a template that lacks a key of the registry list fails", Flavor.Main,
+            app => Text(app, "wine/prefix-template/system.reg", RegistryKeys.Replace("Classes", "Classes2", StringComparison.Ordinal)),
             (Marker, Rules.TemplateMarker));
         addCase("a marker that is not JSON fails", Flavor.Main,
             app => Text(app, Marker, "not json"),
@@ -1910,7 +1930,7 @@ internal static class SelfTest
         Check("the size of a template folder counts its files",
             clean.Components.Sum(component => component.Files) == 6, "the files were not counted");
 
-        Text(app, "wine/prefix-template/system.reg", $"\"ComputerName\"=\"PANEPORT\"\n\"Hostname\"=\"{names[0]}\"\n");
+        Text(app, "wine/prefix-template/system.reg", RegistryKeys + $"\"ComputerName\"=\"PANEPORT\"\n\"Hostname\"=\"{names[0]}\"\n");
         var planted = Checker.CheckTemplateFolder(folder, strict, names, wine);
         Check("a host value of the machine in a template folder fails, and the finding holds no value",
             pairs(planted).SequenceEqual([("wine/prefix-template/system.reg", Rules.TemplateHostName)])
@@ -1920,7 +1940,7 @@ internal static class SelfTest
         Check("the same file passes without that value among the forbidden ones", without.Findings.Count == 0,
             string.Join("; ", pairs(without)));
 
-        Text(app, "wine/prefix-template/system.reg", "\"ComputerName\"=\"PANEPORT\"\n");
+        Text(app, "wine/prefix-template/system.reg", RegistryKeys + "\"ComputerName\"=\"PANEPORT\"\n");
         var versionFile = Path.Combine(root, "template-version.txt");
         File.WriteAllText(versionFile, "2\n");
         var followed = new Layout
@@ -2195,6 +2215,10 @@ internal static class SelfTest
         { "file": "system.reg", "key": "Software\\Microsoft\\Wow64", "existing": "replace" }, { "file": "system.reg", "key": "Software\\Wow6432Node", "existing": "keep" }, { "file": "system.reg", "key": "Software\\Classes\\Wow6432Node", "existing": "keep" }
         """;
 
+    // A key at or under each key of that list.
+    private const string RegistryKeys =
+        "[Software\\\\Microsoft\\\\Wow64\\\\x86] 1700000000\n\n[Software\\\\Wow6432Node] 1700000000\n\n[Software\\\\Classes\\\\Wow6432Node\\\\CLSID] 1700000000\n";
+
     private static string MarkerText(int version = 1, string revision = Revision, string replace = Replaced, int schema = 1, string materialize = Materialized, string registry = Registry) =>
         $"{{ \"schema\": {schema}, \"version\": {version}, \"wineRevision\": \"{revision}\", \"replaceOnUpdate\": [{replace}], \"registry\": [{registry}], \"materialize\": [{materialize}] }}\n";
 
@@ -2202,7 +2226,7 @@ internal static class SelfTest
     private static void WriteTemplate(string app, int version = 1)
     {
         const string Template = "wine/prefix-template/";
-        Text(app, Template + "system.reg", $"\"ComputerName\"=\"PANEPORT\"\n\"Path\"=\"C:{Doubled}users{Doubled}paneport\"\n");
+        Text(app, Template + "system.reg", RegistryKeys + $"\"ComputerName\"=\"PANEPORT\"\n\"Path\"=\"C:{Doubled}users{Doubled}paneport\"\n");
         Put(app, Template + "user.reg", Encoding.Unicode.GetBytes($"\"Profile\"=\"C:{Doubled}users{Doubled}Public\"\n"));
         Text(app, Template + ".update-timestamp", "disable\n");
         Text(app, Template + "paneport-template.json", MarkerText(version));

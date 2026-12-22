@@ -123,6 +123,105 @@ public sealed class RegistryUpdateTests
         Assert.Equal(once, Read(workspace));
     }
 
+    [Theory]
+    [InlineData("system.reg", false)]
+    [InlineData(TemplateMarker.FileName, true)]
+    public async Task AnInterruptedUpdateLeavesAWholeRegistryAndTheNextOneFinishes(string interrupted, bool added)
+    {
+        using var workspace = await Installed(OldSystem);
+        var oldMarker = File.ReadAllBytes(Path.Combine(workspace.Prefix, TemplateMarker.FileName));
+        workspace.MakeRegistryTemplate(3, Files(NewSystem), Rules, PrefixWorkspace.Windows);
+        var after = Unix(OldSystem) + Unix(s_added);
+
+        var stopped = await workspace.Install(new FlakyPrefixFiles(failReplacing: interrupted));
+
+        Assert.Equal(PrefixInstallOutcome.Failed, stopped.Outcome);
+        Assert.Equal(added ? after : Unix(OldSystem), Read(workspace));
+        Assert.Equal(oldMarker, File.ReadAllBytes(Path.Combine(workspace.Prefix, TemplateMarker.FileName)));
+
+        var finished = await workspace.Install();
+
+        Assert.Equal(PrefixInstallOutcome.Updated, finished.Outcome);
+        Assert.Equal(after, Read(workspace));
+    }
+
+    [Fact]
+    public async Task NamesAreComparedAsTheServerReadsThem()
+    {
+        // The two files write the same names with other escapes, letter case and line ends.
+        const string Title =
+            """
+
+            [Software\\Wow6432Node\\a \] b\xe9] 1750000000
+              "q\"\xE9t"="its own"
+            "\e"="its own"
+
+            """;
+        const string Wanted =
+            """
+            WINE REGISTRY Version 2
+
+            [Software\\Wow6432Node\\A \x5d b\xc9] 1800000000
+            "Q\x22\xc9T"="the template's"
+            "\x1b"="the template's"
+            "q"="new"
+
+            """;
+        var installed = OldSystem.ReplaceLineEndings("\r\n") + Title.ReplaceLineEndings("\r\n");
+        using var workspace = await Installed(installed, asIs: true);
+        workspace.MakeRegistryTemplate(
+            3,
+            Files(Wanted),
+            """{ "file": "system.reg", "key": "Software\\Wow6432Node", "existing": "keep" }""",
+            PrefixWorkspace.Windows);
+
+        await workspace.Install();
+
+        const string Added =
+            """
+
+            [Software\\Wow6432Node\\A \x5d b\xc9] 1800000000
+            "q"="new"
+
+            """;
+        Assert.Equal(installed + Unix(Added), Read(workspace));
+    }
+
+    [Theory]
+    [InlineData(@"Software\\Wow6432Node\\Clients")]
+    [InlineData(@"Software\\Wow6432Node\\Clients\\Mail")]
+    public async Task NothingIsAddedThroughALinkOfThePrefix(string link)
+    {
+        // The server would follow the link and change the key that it names, which no rule covers.
+        var title =
+            $"""
+
+            [{link}] 1750000000
+            #link
+            "SymbolicLinkValue"=hex(6):5c,00
+
+            """;
+        const string Wanted =
+            """
+            WINE REGISTRY Version 2
+
+            [Software\\Wow6432Node\\Clients\\Mail] 1800000000
+            @="Native Mail Client"
+
+            """;
+        using var workspace = await Installed(OldSystem + title);
+        workspace.MakeRegistryTemplate(
+            3,
+            Files(Wanted),
+            """{ "file": "system.reg", "key": "Software\\Wow6432Node", "existing": "replace" }""",
+            PrefixWorkspace.Windows);
+
+        var result = await workspace.Install();
+
+        Assert.Equal(PrefixInstallOutcome.Updated, result.Outcome);
+        Assert.Equal(Unix(OldSystem + title), Read(workspace));
+    }
+
     [Fact]
     public async Task KeepLeavesWhatATitleWroteAndAddsWhatIsMissing()
     {
@@ -219,16 +318,16 @@ public sealed class RegistryUpdateTests
         Assert.Equal(before, PrefixWorkspace.Tree(workspace.Prefix));
     }
 
-    private static Dictionary<string, string> Files(string system) => new()
+    private static Dictionary<string, string> Files(string system, bool asIs = false) => new()
     {
         ["drive_c/windows/win.ini"] = "ini",
-        ["system.reg"] = Unix(system),
+        ["system.reg"] = asIs ? system : Unix(system),
     };
 
-    private static async Task<PrefixWorkspace> Installed(string system)
+    private static async Task<PrefixWorkspace> Installed(string system, bool asIs = false)
     {
         var workspace = new PrefixWorkspace();
-        workspace.MakeTemplate(2, Files(system), PrefixWorkspace.Windows);
+        workspace.MakeTemplate(2, Files(system, asIs), PrefixWorkspace.Windows);
         await workspace.Install();
         return workspace;
     }

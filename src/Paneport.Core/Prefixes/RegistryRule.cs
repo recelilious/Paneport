@@ -14,4 +14,14 @@ namespace Paneport.Core.Prefixes;
 /// Whether a value that the prefix has already takes the template's data. False keeps what a title or
 /// an installer wrote.
 /// </param>
-public sealed record RegistryRule(string File, string Key, bool ReplaceExisting);
+public sealed record RegistryRule(string File, string Key, bool ReplaceExisting)
+{
+    /// <summary>Whether a key of a file is this rule's, or one of the two lies below the other.</summary>
+    /// <param name="file">The registry's file.</param>
+    /// <param name="key">The key, with single backslashes.</param>
+    /// <returns>True when a rule for that key would cover keys of this one.</returns>
+    internal bool Overlaps(string file, string key) =>
+        string.Equals(file, File, StringComparison.Ordinal)
+        && ((Key + '\\').StartsWith(key + '\\', StringComparison.OrdinalIgnoreCase)
+            || (key + '\\').StartsWith(Key + '\\', StringComparison.OrdinalIgnoreCase));
+}

@@ -157,6 +157,12 @@ public sealed record TemplateMarker(
                     return "registry holds an entry that is no file, key and keep or replace";
                 }
 
+                // Two rules for one key would add it twice, and the server follows a link the second time.
+                if (rules.Exists(rule => rule.Overlaps(file, key)))
+                {
+                    return "registry names a key twice, or a key and one below it";
+                }
+
                 rules.Add(new RegistryRule(file, key, existing == "replace"));
             }
         }

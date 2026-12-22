@@ -2,7 +2,11 @@
 // SPDX-License-Identifier: MIT
 
 using System.ComponentModel;
+using Paneport.Core.Compat;
+using Paneport.Core.Hosting;
 using Paneport.Core.Input;
+using Paneport.Core.Memory;
+using Paneport.Core.Sessions;
 using Paneport.Core.ViewModels;
 using Xunit;
 
@@ -52,6 +56,114 @@ public sealed class GameOverlayViewModelTests
         overlay.ToggleGamepadCommand.Execute(null);
         Assert.False(game.Input.ShowsOnScreenGamepad);
         Assert.False(overlay.IsGamepadShown);
+    }
+
+    // S8.4.4: when the host limits the frame rate because the device is hot, the player is told once
+    // for some seconds, and the HUD names the limit for as long as it holds.
+    [Fact]
+    public async Task ALimitByHeatIsAnnouncedAndThenOnlyInTheHud()
+    {
+        using var game = new GameFixture();
+        using var overlay = new GameOverlayViewModel(game.Controller, game.Monitor, game.Input);
+        await game.Controller.LaunchAsync(await game.PlayableAsync(), CancellationToken.None);
+        game.Frames.Limit = new FrameLimit(60, 0);
+        Read(game);
+        Assert.Empty(overlay.NoticeText);
+        Assert.False(overlay.IsTopPanelShown);
+
+        game.Frames.Limit = new FrameLimit(30, 30);
+        Read(game);
+        Assert.Equal("The phone is hot. The game is limited to 30 frames per second until it cools down.", overlay.NoticeText);
+        Assert.True(overlay.IsTopPanelShown);
+
+        // The notice stays for twenty ticks of half a second, and the tick that read the limit is the first.
+        // A tighter limit brings it back.
+        Read(game, 9);
+        Assert.NotEmpty(overlay.NoticeText);
+        Read(game);
+        Assert.Empty(overlay.NoticeText);
+        overlay.ToggleHudCommand.Execute(null);
+        Assert.Contains("Limit: 30 fps, because the phone is hot", overlay.HudText, StringComparison.Ordinal);
+        game.Frames.Limit = new FrameLimit(20, 20);
+        Read(game);
+        Assert.Contains("limited to 20 frames", overlay.NoticeText, StringComparison.Ordinal);
+
+        // A limit that is relaxed, and the title's own cap, need no notice.
+        game.Frames.Limit = new FrameLimit(30, 30);
+        Read(game);
+        Assert.Empty(overlay.NoticeText);
+        game.Frames.Limit = new FrameLimit(24, 30);
+        Read(game);
+        Assert.Empty(overlay.NoticeText);
+        Assert.Contains("Limit: 24 fps\n", overlay.HudText, StringComparison.Ordinal);
+    }
+
+    // A title that holds itself to the rate of a hot phone loses nothing by the heat, so nothing blames it.
+    [Fact]
+    public async Task ATitlesOwnCapIsNotBlamedOnTheHeat()
+    {
+        using var game = new GameFixture();
+        using var overlay = new GameOverlayViewModel(game.Controller, game.Monitor, game.Input);
+        var id = await game.PlayableAsync();
+        await game.Workspace.Compat.Device.UpdateAsync(
+            id, entry => entry! with { Graphics = new GraphicsSettings { FrameRateCap = 30 } }, CancellationToken.None);
+        await game.Controller.LaunchAsync(id, CancellationToken.None);
+        overlay.ToggleHudCommand.Execute(null);
+
+        game.Frames.Limit = new FrameLimit(30, 30);
+        Read(game);
+        Assert.Empty(overlay.NoticeText);
+        Assert.Contains("Limit: 30 fps\n", overlay.HudText, StringComparison.Ordinal);
+
+        game.Frames.Limit = new FrameLimit(20, 20);
+        Read(game);
+        Assert.Contains("limited to 20 frames", overlay.NoticeText, StringComparison.Ordinal);
+        Assert.Contains("Limit: 20 fps, because the phone is hot", overlay.HudText, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task ThePlayerIsToldToSaveWhileTheMemoryIsNearlyFull()
+    {
+        using var game = new GameFixture();
+        using var overlay = new GameOverlayViewModel(game.Controller, game.Monitor, game.Input);
+        await game.Controller.LaunchAsync(await game.PlayableAsync(), CancellationToken.None);
+
+        game.Fakes.Host.Raise(new HostEventInfo(MemoryEvents.PressureChanged, (long)MemoryPressure.Warning, 0, 0));
+        Read(game);
+        Assert.Empty(overlay.NoticeText);
+
+        game.Fakes.Host.Raise(new HostEventInfo(MemoryEvents.PressureChanged, (long)MemoryPressure.Critical, 0, 0));
+        Read(game, 40);
+        Assert.Contains("Save your game now", overlay.NoticeText, StringComparison.Ordinal);
+
+        game.Fakes.Host.Raise(new HostEventInfo(MemoryEvents.PressureChanged, (long)MemoryPressure.Normal, 0, 0));
+        Read(game);
+        Assert.Empty(overlay.NoticeText);
+    }
+
+    // A host that is older than the call gives no limit, says so once in the log, and costs nothing else.
+    [Fact]
+    public async Task AnUnreadableLimitIsLoggedOnce()
+    {
+        using var game = new GameFixture();
+        using var overlay = new GameOverlayViewModel(game.Controller, game.Monitor, game.Input);
+        await game.Controller.LaunchAsync(await game.PlayableAsync(), CancellationToken.None);
+        game.Frames.LimitFailure = "Unsupported";
+
+        Read(game, 4);
+
+        Assert.Equal(default, game.Monitor.Limit);
+        Assert.Single(game.Fakes.Log.Lines, line => line.Message.Contains("frame rate limit failed", StringComparison.Ordinal));
+        Assert.Empty(overlay.NoticeText);
+    }
+
+    // The monitor reads the memory and the limit at every second tick.
+    private static void Read(GameFixture game, int times = 1)
+    {
+        for (var index = 0; index < times * 2; index++)
+        {
+            game.Monitor.Tick();
+        }
     }
 
     [Fact]

@@ -226,7 +226,7 @@ public sealed class GameSessionConfigTests
     }
 
     [Theory]
-    [InlineData("Multiblock", "0")]
+    [InlineData("SMCChecks", "0")]
     [InlineData("tsoenabled", "1")]
     [InlineData("TSOEnabled", "true")]
     [InlineData("TSOEnabled", "2")]
@@ -336,16 +336,60 @@ public sealed class GameSessionConfigTests
         Assert.Null(config.Graphics.FrameRateCap);
     }
 
-    [Fact]
-    public void TheRenderScaleAndMetalFxOfTheEntryReachTheGraphics()
+    // S8.4.1: MetalFX upscales to the screen's own pixels, whatever the render scale is, and its option
+    // stands beside the cap's.
+    [Theory]
+    [InlineData(0.75)]
+    [InlineData(1.0)]
+    public void MetalFxUpscalesToTheScreensPixels(double scale)
     {
-        var settings = Settings() with { RenderScale = 0.75, MetalFx = MetalFxMode.Spatial };
+        var settings = Settings() with { RenderScale = scale, MetalFx = MetalFxMode.Spatial };
 
-        var (config, _) = Create(settings, "en-US", refreshRate: 120);
+        var (config, _) = Create(settings, "en-US", refreshRate: 120, new ScreenPixels(2622, 1206));
 
-        Assert.Equal(0.75, config!.Graphics.RenderScale);
+        Assert.Equal(scale, config!.Graphics.RenderScale);
         Assert.Equal(MetalFxMode.Spatial, config.Graphics.MetalFx);
+        Assert.Contains(new KeyValuePair<string, string>("DXMT_METALFX_SPATIAL_SWAPCHAIN", "1"), config.Environment);
+        Assert.Contains(
+            new KeyValuePair<string, string>(
+                "DXMT_CONFIG", "d3d11.preferredMaxFrameRate=60;d3d11.metalSpatialUpscaleSize=2622x1206"),
+            config.Environment);
     }
+
+    [Theory]
+    [InlineData(0, 0)]
+    [InlineData(2622, 0)]
+    [InlineData(-1, 1206)]
+    [InlineData(16385, 1206)]
+    public void MetalFxIsLeftOutWhenTheScreensSizeIsNotKnown(int width, int height)
+    {
+        var settings = Settings() with { MetalFx = MetalFxMode.Spatial, FrameRateCap = null };
+
+        var (config, problem) = Create(settings, "en-US", refreshRate: 120, new ScreenPixels(width, height));
+
+        Assert.Null(problem);
+        Assert.Equal(MetalFxMode.Off, config!.Graphics.MetalFx);
+        Assert.DoesNotContain(config.Environment, pair => pair.Key.StartsWith("DXMT_", StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public void WithoutMetalFxDxmtIsNotToldTheScreensSize()
+    {
+        var (config, _) = Create(
+            Settings() with { FrameRateCap = null }, "en-US", refreshRate: 120, new ScreenPixels(2622, 1206));
+
+        Assert.DoesNotContain(config!.Environment, pair => pair.Key.StartsWith("DXMT_", StringComparison.Ordinal));
+    }
+
+    // The host rounds the monitor's size the same way (display.c), so that at full scale the two are equal.
+    [Theory]
+    [InlineData(874, 402, 3, 2622, 1206)]
+    [InlineData(100.5, 100.4, 1, 101, 100)]
+    [InlineData(0.1, 402, 3, 0, 0)]
+    [InlineData(double.NaN, 402, 3, 0, 0)]
+    [InlineData(20000, 402, 1, 0, 0)]
+    public void TheScreensPixelsAreItsPointsTimesItsScale(double width, double height, double scale, int across, int down) =>
+        Assert.Equal(new ScreenPixels(across, down), ScreenPixels.Of(width, height, scale));
 
     // The host takes a scale from 0.5 to 8 (display.c), and the picture is the screen's pixels times
     // the render scale.
@@ -386,8 +430,8 @@ public sealed class GameSessionConfigTests
         Assert.Equal(known, GameGraphics.RateIsKnown(refreshRate));
 
     private static (GameSessionConfig? Config, string? Problem) Create(
-        EffectiveTitleSettings settings, string locale, double refreshRate = 0) =>
-        GameSessionConfig.Create(settings, "/library/local-orchard", locale, "/caches", refreshRate);
+        EffectiveTitleSettings settings, string locale, double refreshRate = 0, ScreenPixels pixels = default) =>
+        GameSessionConfig.Create(settings, "/library/local-orchard", locale, "/caches", refreshRate, pixels);
 
     private static EffectiveTitleSettings Settings() => CompatPrecedence.Merge(s_id, null, new TitleEntry
     {

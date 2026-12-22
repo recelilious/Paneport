@@ -10,8 +10,9 @@
 
 #include "paneport/frames.h"
 
-// Records a present now. Any thread, at any time; it takes no lock and allocates nothing, so the
-// runtime's present path may call it through the Wine bridge.
+// Records a present now. Any thread, at any time; it takes no lock, never waits and allocates
+// nothing, so the runtime's present path may call it through the Wine bridge. A cap holds the
+// presenting thread earlier, in pp_frame_pacer_wait (frame_pacer.h).
 void pp_frames_record_present(void);
 
 // Records a present with a given time, for tests.

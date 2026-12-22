@@ -48,6 +48,12 @@ internal static unsafe partial class NativeMethods
     [LibraryImport(NativeHost.LibraryName, EntryPoint = "pp_frames_read")]
     internal static partial int FramesRead(ulong from, ulong* timesNs, uint capacity, uint* count, ulong* first, ulong* total);
 
+    [LibraryImport(NativeHost.LibraryName, EntryPoint = "pp_frames_set_cap")]
+    internal static partial int FramesSetCap(uint framesPerSecond);
+
+    [LibraryImport(NativeHost.LibraryName, EntryPoint = "pp_frames_get_cap")]
+    internal static partial int FramesGetCap(uint* effective, uint* thermal);
+
     [LibraryImport(NativeHost.LibraryName, EntryPoint = "pp_device_get_model")]
     internal static partial int DeviceGetModel(byte* buffer, uint bufferSize);
 
@@ -95,6 +101,9 @@ internal static unsafe partial class NativeMethods
     [LibraryImport(NativeHost.LibraryName, EntryPoint = "pp_input_submit")]
     internal static partial int InputSubmit(NativeInputEvent* events, uint count, uint* dropped);
 
+    [LibraryImport(NativeHost.LibraryName, EntryPoint = "pp_steam_set_token")]
+    internal static partial int SteamSetToken(byte* token, uint size);
+
     [LibraryImport(NativeHost.LibraryName, EntryPoint = "pp_test_get_layout_table")]
     internal static partial int TestGetLayoutTable(NativeLayoutStruct** table, uint* count);
 
@@ -121,6 +130,12 @@ internal static unsafe partial class NativeMethods
 
     [LibraryImport(NativeHost.LibraryName, EntryPoint = "pp_test_input_read_gamepad")]
     internal static partial int TestInputReadGamepad(uint slot, uint* packet, NativeInputEvent* state);
+
+    [LibraryImport(NativeHost.LibraryName, EntryPoint = "pp_test_steam_take_token")]
+    internal static partial int TestSteamTakeToken(byte* buffer, uint capacity, uint* size);
+
+    [LibraryImport(NativeHost.LibraryName, EntryPoint = "pp_test_steam_token_is_zeroed")]
+    internal static partial int TestSteamTokenIsZeroed(byte* zeroed);
 
     [LibraryImport(NativeHost.LibraryName, EntryPoint = "pp_test_jit_plant_status")]
     internal static partial int TestJitPlantStatus(uint pattern);

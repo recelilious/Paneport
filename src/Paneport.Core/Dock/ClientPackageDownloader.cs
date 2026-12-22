@@ -51,9 +51,13 @@ public sealed class ClientPackageDownloader
         _verifier = new ClientPackageVerifier(table);
         _source = source;
         _files = files;
-        _root = Path.Combine(StorageLayout.PathOf(containerRoot, StorageLayout.Runtime), "steam-client");
+        _root = FolderOf(containerRoot);
         _log = log;
     }
+
+    // The folder that holds a folder for each build.
+    internal static string FolderOf(string containerRoot) =>
+        Path.Combine(StorageLayout.PathOf(containerRoot, StorageLayout.Runtime), "steam-client");
 
     /// <summary>Fetches every package of a build, and stops at the first that is refused.</summary>
     /// <param name="buildId">The build's identifier.</param>

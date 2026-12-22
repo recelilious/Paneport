@@ -32,8 +32,10 @@
 #include "paneport/memory.h"
 #include "paneport/session.h"
 #include "paneport/testing.h"
+#include "paneport/wine_bridge.h"
 #include "region_scan.h"
 #include "signals/signals.h"
+#include "steam_token.h"
 #include "thread_role.h"
 #include "tier/tier.h"
 #include "tier/tier_canary.h"
@@ -711,5 +713,34 @@ PP_EXPORT pp_status_t pp_test_input_read_gamepad(uint32_t slot, uint32_t *packet
     state->left_trigger = pad.left_trigger;
     state->right_trigger = pad.right_trigger;
     *packet = pad.packet;
+    return PP_OK;
+}
+
+PP_EXPORT pp_status_t pp_test_steam_take_token(uint8_t *buffer, uint32_t capacity, uint32_t *size) {
+    pp_error_clear();
+    if (!pp_host_is_running()) {
+        return pp_error_set(PP_E_NOT_INITIALIZED,
+                            "pp_test_steam_take_token needs a running host: call pp_init first.");
+    }
+    if (pp_session_is_active()) {
+        return pp_error_set(PP_E_BUSY,
+                            "pp_test_steam_take_token needs no Wine session: the session's Dock "
+                            "host takes the token.");
+    }
+    if (pp_steam_token_take((char *)buffer, capacity, size) != PP_WINE_OK) {
+        return pp_error_set(PP_E_INVALID_ARGUMENT,
+                            "pp_test_steam_take_token needs a size and a buffer that the token "
+                            "fits.");
+    }
+    return PP_OK;
+}
+
+PP_EXPORT pp_status_t pp_test_steam_token_is_zeroed(uint8_t *zeroed) {
+    pp_error_clear();
+    if (zeroed == NULL) {
+        return pp_error_set(PP_E_INVALID_ARGUMENT,
+                            "pp_test_steam_token_is_zeroed needs an output.");
+    }
+    *zeroed = pp_steam_token_storage_is_zero() ? 1U : 0U;
     return PP_OK;
 }

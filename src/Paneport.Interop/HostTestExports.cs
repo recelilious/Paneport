@@ -156,6 +156,39 @@ public static unsafe class HostTestExports
     }
 
     /// <summary>
+    /// Takes the Steam token in the Dock host's place (<c>pp_test_steam_take_token</c>), which version
+    /// 1.21 added. Any thread.
+    /// </summary>
+    /// <param name="buffer">Receives the token's bytes.</param>
+    /// <returns>How many bytes the token has, 0 without one.</returns>
+    /// <exception cref="HostException">
+    /// The buffer is too small, which leaves the token in place (<see cref="HostStatus.InvalidArgument"/>),
+    /// a Wine session is active (<see cref="HostStatus.Busy"/>), or the host is not running.
+    /// </exception>
+    public static int TakeSteamToken(Span<byte> buffer)
+    {
+        uint size;
+        fixed (byte* first = buffer)
+        {
+            HostCalls.Check(NativeMethods.TestSteamTakeToken(first, (uint)buffer.Length, &size));
+        }
+
+        return (int)size;
+    }
+
+    /// <summary>
+    /// Tells whether the host's storage for the Steam token is zero in every byte
+    /// (<c>pp_test_steam_token_is_zeroed</c>), which version 1.21 added. Any thread.
+    /// </summary>
+    /// <returns>True when every byte is zero.</returns>
+    public static bool IsSteamTokenZeroed()
+    {
+        byte zeroed;
+        HostCalls.Check(NativeMethods.TestSteamTokenIsZeroed(&zeroed));
+        return zeroed != 0;
+    }
+
+    /// <summary>
     /// Makes <see cref="NativeHost.GetJitStatus"/> report one of the three planted statuses that
     /// <c>paneport/testing.h</c> lists, in which the members can be told apart, or the provider's
     /// own status again (<c>pp_test_jit_plant_status</c>, version 1.3). The JIT state does not

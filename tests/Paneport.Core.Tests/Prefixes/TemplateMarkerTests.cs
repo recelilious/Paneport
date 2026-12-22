@@ -35,6 +35,8 @@ public sealed class TemplateMarkerTests
     [InlineData("""{ "schema": 1, "version": 1, "wineRevision": "a", "replaceOnUpdate": ["../outside/"] }""")]
     [InlineData("""{ "schema": 1, "version": 1, "wineRevision": "a", "replaceOnUpdate": ["a\\b/"] }""")]
     [InlineData("""{ "schema": 1, "version": 1, "wineRevision": "a", "replaceOnUpdate": [3] }""")]
+    [InlineData("""{ "schema": 1, "version": 1, "wineRevision": "\ud800", "replaceOnUpdate": [] }""")]
+    [InlineData("""{ "schema": 1, "version": 1, "wineRevision": "a", "replaceOnUpdate": ["\udc00/"] }""")]
     public void AMarkerWithAProblemIsRefused(string json)
     {
         Assert.False(Parse(json, out var marker));

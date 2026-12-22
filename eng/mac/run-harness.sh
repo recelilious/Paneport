@@ -755,8 +755,10 @@ fi
 # S6.0.1: the cases smoke and smoke_pixel_constants run from that tree as well. Their program,
 # smoke.exe, makes a Direct3D 11 device, so their images need the same region as the two Direct3D
 # cases. So do d3d11_triangle_half and d3d11_triangle_cap (S6.6.3), which are d3d11_triangle on the
-# monitor that a render scale of 0.5 makes and with a frame rate cap, and d3d11_triangle_resize,
-# which resizes its window.
+# monitor that a render scale of 0.5 makes and with a frame rate cap, d3d11_triangle_cap_ended
+# (S8.4.2), which the harness ends while the cap holds it back, d3d11_triangle_upscaled
+# (S8.4.1), which brings the frames of that monitor back to the screen's pixels, and
+# d3d11_triangle_resize, which resizes its window.
 # The console cases console_device_captured and console_device_dev_null run from it as well, as
 # session_bundle_layout does (runtime-ios.md section 5.7).
 app="$runtime/app"
@@ -768,7 +770,9 @@ runs_from_app() {
     case $1 in
         session_bundle_layout | console_device_captured | console_device_dev_null | \
             d3d11_clear | d3d11_triangle | d3d11_triangle_half | \
-            d3d11_triangle_cap | d3d11_triangle_resize | smoke | smoke_pixel_constants) return 0 ;;
+            d3d11_triangle_cap | d3d11_triangle_cap_ended | \
+            d3d11_triangle_upscaled | d3d11_triangle_resize | \
+            smoke | smoke_pixel_constants) return 0 ;;
         *) return 1 ;;
     esac
 }

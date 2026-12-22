@@ -14,6 +14,7 @@
 #include "paneport/memory.h"
 #include "paneport/paneport.h"
 #include "paneport/session.h"
+#include "paneport/steam.h"
 #include "paneport/testing.h"
 #include "paneport/wine_bridge.h"
 

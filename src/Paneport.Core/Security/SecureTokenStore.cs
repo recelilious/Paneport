@@ -1,6 +1,7 @@
 // SPDX-FileCopyrightText: 2026 recelilious and the Paneport contributors
 // SPDX-License-Identifier: MIT
 
+using System.Security.Cryptography;
 using System.Text.Json;
 using Paneport.Core.Logging;
 
@@ -14,7 +15,8 @@ namespace Paneport.Core.Security;
 /// <remarks>
 /// An item that cannot be read as a sign-in of a known version is reported and removed, so the
 /// user signs in again. No log line holds the account name, the token or the item's bytes; a
-/// failure is logged with its exception's type only.
+/// failure is logged with its exception's type only. The bytes of an item are zeroed as soon as they
+/// were read or stored; the token's strings cannot be.
 /// </remarks>
 public sealed class SecureTokenStore : ITokenStore
 {
@@ -46,9 +48,16 @@ public sealed class SecureTokenStore : ITokenStore
             return null;
         }
 
-        if (Parse(bytes) is { } signIn)
+        try
         {
-            return signIn;
+            if (Parse(bytes) is { } signIn)
+            {
+                return signIn;
+            }
+        }
+        finally
+        {
+            CryptographicOperations.ZeroMemory(bytes);
         }
 
         _log.Write(LogLevel.Warning, LogSource, "The saved sign-in could not be read, so it was removed.");
@@ -57,7 +66,7 @@ public sealed class SecureTokenStore : ITokenStore
     }
 
     /// <inheritdoc />
-    public Task WriteAsync(SavedSignIn signIn, CancellationToken cancellationToken)
+    public async Task WriteAsync(SavedSignIn signIn, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(signIn);
         var item = new SignInItem
@@ -67,7 +76,14 @@ public sealed class SecureTokenStore : ITokenStore
             RefreshToken = signIn.RefreshToken.Reveal(),
         };
         var bytes = JsonSerializer.SerializeToUtf8Bytes(item, SecurityJsonContext.Default.SignInItem);
-        return _items.WriteAsync(ItemKey, bytes, cancellationToken);
+        try
+        {
+            await _items.WriteAsync(ItemKey, bytes, cancellationToken).ConfigureAwait(false);
+        }
+        finally
+        {
+            CryptographicOperations.ZeroMemory(bytes);
+        }
     }
 
     /// <inheritdoc />

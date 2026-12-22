@@ -40,23 +40,30 @@
 #define PP_SD_TIME_SLACK (5ULL * 10000000ULL)
 #define PP_SD_TICK_SLACK_MS 5000ULL
 
-// check_clocks_advance sleeps 100 ms, after which the page's interrupt time must have moved by at
-// least 50 ms, in its 100 ns units, and its tick count by at least one tick. Under Wine one thread
-// writes the page's clocks, the wineserver's loop, and a loaded machine can hold it back for longer
-// than that sleep, or than the slack above. So a check that compares the page with anything but the
-// page gives a late writer time to catch up, for up to PP_SD_WAIT_MS by the performance counter,
-// which needs no writer. A clock that stands still, and a wrong field, still fail at that limit.
+// check_clocks_advance sleeps 100 ms, after which the page's interrupt time and its tick count must
+// have moved by at least 50 ms. Under Wine one thread writes the page's clocks, the wineserver's
+// loop, and a loaded machine can hold it back for longer than that sleep, or than the slack above.
+// So a check that compares the page with anything but the page gives a late writer time to catch
+// up, for up to PP_SD_WAIT_MS by the performance counter, which needs no writer. An interrupt time
+// or a tick count that stands still fails at that limit. One that needed the wait must also have
+// kept up with the performance counter, less PP_SD_ADVANCE_SLACK_MS: the writer's 16 ms between
+// taking the time and storing it, and 1 ms for the rounding, as in threads_check.c.
 #define PP_SD_ADVANCE_SLEEP_MS 100U
-#define PP_SD_ADVANCE_MIN_TIME 500000ULL
+#define PP_SD_ADVANCE_MIN_MS 50LL
+#define PP_SD_ADVANCE_SLACK_MS 17LL
 #define PP_SD_WAIT_MS 30000LL
+#define PP_SD_TIME_PER_MS 10000ULL
 
 // NtDelayExecution waits 20 ms, a relative interval in 100 ns units. By the performance counter
 // each call must take at least 10 ms, and one of at most three calls no more than 10 s: an
-// interval in the wrong unit is too long every time, and a stall of the machine is not.
+// interval in the wrong unit is too long every time, and a stall of the machine is not. After a
+// call of more than 60 s, longer than a stall, there is no other one, so that the check's lines
+// come out before the case's timeout.
 #define PP_SD_DELAY_INTERVAL (-200000LL)
 #define PP_SD_DELAY_MIN_MS 10LL
 #define PP_SD_DELAY_MAX_MS 10000LL
 #define PP_SD_DELAY_CALLS 3U
+#define PP_SD_DELAY_STALL_MS 60000LL
 
 // How many times a three-part reading of a time is tried before the check gives up.
 #define PP_SD_TIME_TRIES 1000U
@@ -115,15 +122,19 @@ static void begin_catch_up(struct catch_up *wait) {
     }
 }
 
-// Sleeps for the shortest time, and returns whether the wait may still go on.
-static bool catching_up(const struct catch_up *wait) {
+// The milliseconds since the wait began, or its limit when the counter does not work.
+static LONGLONG waited_ms(const struct catch_up *wait) {
     LARGE_INTEGER now;
     if (wait->frequency.QuadPart <= 0 || QueryPerformanceCounter(&now) == FALSE) {
-        return false;
+        return PP_SD_WAIT_MS;
     }
+    return ((now.QuadPart - wait->start.QuadPart) * 1000LL) / wait->frequency.QuadPart;
+}
+
+// Sleeps for the shortest time, and returns whether the wait may still go on.
+static bool catching_up(const struct catch_up *wait) {
     Sleep(1);
-    return (now.QuadPart - wait->start.QuadPart) / wait->frequency.QuadPart <
-           PP_SD_WAIT_MS / 1000LL;
+    return waited_ms(wait) < PP_SD_WAIT_MS;
 }
 
 // Whether value lies between low and high, give or take slack, in one function so that no
@@ -143,7 +154,9 @@ static void check_delay(struct pp_test_run *run, const struct syscall_exports *e
     bool succeeded = true;
     bool long_enough = true;
     bool in_time = false;
-    for (unsigned call = 0; !in_time && call < PP_SD_DELAY_CALLS; call++) {
+    LONGLONG elapsed_ms = 0;
+    for (unsigned call = 0;
+         !in_time && call < PP_SD_DELAY_CALLS && elapsed_ms <= PP_SD_DELAY_STALL_MS; call++) {
         LARGE_INTEGER start;
         LARGE_INTEGER end;
         QueryPerformanceCounter(&start);
@@ -151,7 +164,7 @@ static void check_delay(struct pp_test_run *run, const struct syscall_exports *e
             succeeded = false;
         }
         QueryPerformanceCounter(&end);
-        LONGLONG elapsed_ms = ((end.QuadPart - start.QuadPart) * 1000LL) / frequency;
+        elapsed_ms = ((end.QuadPart - start.QuadPart) * 1000LL) / frequency;
         if (elapsed_ms < PP_SD_DELAY_MIN_MS) {
             long_enough = false;
         }
@@ -697,13 +710,16 @@ static void check_system_time(struct pp_test_run *run) {
 
 // The tick count in milliseconds is TickCount times TickCountMultiplier, shifted right by 24
 // bits; the product is split so that it cannot overflow.
+static uint64_t tick_milliseconds(uint64_t count, uint32_t multiplier) {
+    return ((count >> 24U) * multiplier) + (((count & 0xffffffU) * multiplier) >> 24U);
+}
+
 static void check_tick_count(struct pp_test_run *run) {
     ULONGLONG ticks_before = GetTickCount64();
     uint64_t count = read_time_at(PP_SD_TICK_COUNT);
     uint32_t multiplier = read_tick_multiplier();
     ULONGLONG ticks_after = GetTickCount64();
-    uint64_t milliseconds =
-        ((count >> 24U) * multiplier) + (((count & 0xffffffU) * multiplier) >> 24U);
+    uint64_t milliseconds = tick_milliseconds(count, multiplier);
     pp_test_check(run, count != 0U, "the page's tick count reads consistently");
     pp_test_check(run, multiplier != 0U, "the page's tick count multiplier is set");
     pp_test_check(run, within(milliseconds, ticks_before, ticks_after, PP_SD_TICK_SLACK_MS),
@@ -711,28 +727,45 @@ static void check_tick_count(struct pp_test_run *run) {
 }
 
 // The clocks that check_clocks_advance reads: the interrupt time by its constant address and
-// through a register, and the tick count.
-struct moving_clocks {
-    uint64_t interrupt;
-    uint64_t through_register;
-    uint64_t ticks;
-};
+// through a register, and the tick count, each in milliseconds.
+enum { MOVING_INTERRUPT, MOVING_REGISTER, MOVING_TICKS, MOVING_COUNT };
 
-static void read_moving_clocks(struct moving_clocks *clocks) {
-    clocks->interrupt = read_interrupt_time();
-    clocks->through_register = read_time_at(PP_SD_INTERRUPT_TIME);
-    clocks->ticks = read_time_at(PP_SD_TICK_COUNT);
+static void read_moving_clocks(uint64_t clocks[MOVING_COUNT]) {
+    clocks[MOVING_INTERRUPT] = read_interrupt_time() / PP_SD_TIME_PER_MS;
+    clocks[MOVING_REGISTER] = read_time_at(PP_SD_INTERRUPT_TIME) / PP_SD_TIME_PER_MS;
+    clocks[MOVING_TICKS] =
+        tick_milliseconds(read_time_at(PP_SD_TICK_COUNT), read_tick_multiplier());
 }
 
-// Whether each clock has moved far enough from one reading to another.
-static bool clocks_moved(const struct moving_clocks *from, const struct moving_clocks *to) {
-    if (to->interrupt < from->interrupt + PP_SD_ADVANCE_MIN_TIME) {
-        return false;
+// What the check found out about one clock: whether it has moved far enough since the start, and
+// whether it had then kept up with the performance counter.
+struct clock_verdict {
+    bool moved;
+    bool kept_up;
+};
+
+// Holds a reading against each clock that has not moved far enough yet. The page's writer stored
+// what such a clock shows now after the reading before this one began, which was at least `waited`
+// milliseconds after the start, so a clock that counts too slowly or in the wrong unit falls short
+// of that time however long the wait lasts. Returns whether every clock has moved far enough.
+static bool judge_clocks(struct clock_verdict verdicts[MOVING_COUNT],
+                         const uint64_t start[MOVING_COUNT], const uint64_t now[MOVING_COUNT],
+                         LONGLONG waited) {
+    bool all_moved = true;
+    for (size_t index = 0; index < MOVING_COUNT; index++) {
+        struct clock_verdict *verdict = &verdicts[index];
+        if (verdict->moved) {
+            continue;
+        }
+        const LONGLONG advance = (LONGLONG)(now[index] - start[index]);
+        if (advance >= PP_SD_ADVANCE_MIN_MS) {
+            verdict->moved = true;
+            verdict->kept_up = advance >= waited - PP_SD_ADVANCE_SLACK_MS;
+        } else {
+            all_moved = false;
+        }
     }
-    if (to->through_register < from->through_register + PP_SD_ADVANCE_MIN_TIME) {
-        return false;
-    }
-    return to->ticks > from->ticks;
+    return all_moved;
 }
 
 // The page's clocks must move. A copy of the page keeps its time, which the slack of the
@@ -740,22 +773,34 @@ static bool clocks_moved(const struct moving_clocks *from, const struct moving_c
 // translated: read_interrupt_time is not inlined, so its readings before and after the sleep
 // run the same loads, translated once, however the translator splits the code into blocks.
 static void check_clocks_advance(struct pp_test_run *run) {
-    struct moving_clocks before;
-    struct moving_clocks after;
-    read_moving_clocks(&before);
-    Sleep(PP_SD_ADVANCE_SLEEP_MS);
+    uint64_t start[MOVING_COUNT];
+    struct clock_verdict verdicts[MOVING_COUNT] = {{false, false}};
+    read_moving_clocks(start);
     struct catch_up wait;
     begin_catch_up(&wait);
+    Sleep(PP_SD_ADVANCE_SLEEP_MS);
+    LONGLONG prior = 0;
+    bool all_moved = false;
     do {
-        read_moving_clocks(&after);
-    } while (!clocks_moved(&before, &after) && catching_up(&wait));
-    pp_test_check(run, after.interrupt >= before.interrupt + PP_SD_ADVANCE_MIN_TIME,
+        const LONGLONG begun = waited_ms(&wait);
+        uint64_t now[MOVING_COUNT];
+        read_moving_clocks(now);
+        all_moved = judge_clocks(verdicts, start, now, prior);
+        prior = begun;
+    } while (!all_moved && catching_up(&wait));
+    pp_test_check(run, verdicts[MOVING_INTERRUPT].moved,
                   "the page's interrupt time moves by 50 ms after a sleep of 100 ms, given 30 s");
-    pp_test_check(run, after.through_register >= before.through_register + PP_SD_ADVANCE_MIN_TIME,
+    pp_test_check(run, verdicts[MOVING_REGISTER].moved,
                   "the interrupt time read through a register moves by 50 ms after the sleep, "
                   "given 30 s");
-    pp_test_check(run, after.ticks > before.ticks,
-                  "the page's tick count moves after the sleep, given 30 s");
+    pp_test_check(run, verdicts[MOVING_TICKS].moved,
+                  "the page's tick count moves by 50 ms after the sleep, given 30 s");
+    for (size_t index = 0; index < MOVING_COUNT; index++) {
+        if (verdicts[index].moved) {
+            pp_test_check(run, verdicts[index].kept_up,
+                          "the page's clocks keep up with the performance counter");
+        }
+    }
 }
 
 bool pp_shared_data_clocks(struct pp_test_run *run, const char *area) {

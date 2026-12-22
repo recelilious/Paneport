@@ -63,11 +63,12 @@ internal sealed record MemoryRunRecord(string Id, DateTimeOffset Started, string
         foreach (var line in lines)
         {
             var parts = line.Split(' ');
-            if (parts is ["run", var id, var started, var build])
+            // The build is the rest of the line: a local build's stamp has spaces.
+            if (parts is ["run", var id, var started, .. { Length: > 0 } build])
             {
                 if (DateTimeOffset.TryParse(started, CultureInfo.InvariantCulture, DateTimeStyles.AssumeUniversal, out var time))
                 {
-                    runs.Add(new MemoryRunRecord(id, time, build));
+                    runs.Add(new MemoryRunRecord(id, time, string.Join(' ', build)));
                 }
             }
             else if (runs.Count > 0)

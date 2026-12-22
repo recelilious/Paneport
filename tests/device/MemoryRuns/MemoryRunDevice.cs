@@ -53,7 +53,8 @@ internal sealed class MemoryRunDevice(IRuntimeHost host, string cachesFolder) : 
         _usedOfBlock = BlockMebibytes;
     }
 
-    public void Wait(TimeSpan time) => Thread.Sleep(time);
+    // In whole milliseconds, rounded up: Thread.Sleep drops the rest, and a wait of less than one would spin.
+    public void Wait(TimeSpan time) => Thread.Sleep((int)Math.Ceiling(time.TotalMilliseconds));
 
     public Task<string> RunTierCanaryAsync() => Task.Run(() =>
     {

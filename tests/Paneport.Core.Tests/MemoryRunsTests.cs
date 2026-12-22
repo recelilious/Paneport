@@ -21,6 +21,7 @@ public sealed class MemoryRunsTests : IDisposable
     private readonly ManualClock _clock = new();
     private readonly FakeDevice _device;
     private readonly MemoryRecordFile _record;
+    private bool _programRuns;
 
     public MemoryRunsTests()
     {
@@ -275,6 +276,25 @@ public sealed class MemoryRunsTests : IDisposable
     public void AReportIsNamedByItsFlags(uint value, string name) => Assert.Equal(name, MemoryRunRecord.NameOf(value));
 
     [Fact]
+    public void TheRunOfALocalBuildIsReadBack()
+    {
+        const string Stamp = "Not recorded: a local build";
+        var run = Assert.Single(MemoryRunRecord.Read([MemoryRunRecord.RunLine("watch", DateTimeOffset.UnixEpoch, Stamp)]));
+
+        Assert.Equal(Stamp, run.Build);
+    }
+
+    [Fact]
+    public void ARunThatFailsBeforeItsFirstLineLeavesTheRunBeforeItAlone()
+    {
+        _record.Begin(MemoryRunRecord.RunLine("fill-500", DateTimeOffset.UnixEpoch, "abc1234"));
+        _device.OnRead = _ => throw new InvalidOperationException();
+
+        Assert.Equal("The run ended: failed with InvalidOperationException.", Run(Plan("fill-100")));
+        Assert.Null(Assert.Single(_record.Read()).End);
+    }
+
+    [Fact]
     public void ARunAfterACutOffLineStartsOnALineOfItsOwn()
     {
         Directory.CreateDirectory(_folder);
@@ -299,7 +319,6 @@ public sealed class MemoryRunsTests : IDisposable
         Assert.Equal("Nothing runs.", page.Status);
         Assert.Contains("The app ended during this run.", page.Results, StringComparison.Ordinal);
         Assert.Equal(0, _device.Reads);
-        Assert.Contains("iOS closes the app", MemoryViewModel.ClosesTheApp, StringComparison.Ordinal);
     }
 
     [Fact]
@@ -336,9 +355,28 @@ public sealed class MemoryRunsTests : IDisposable
         await page.StartCommand.ExecuteAsync(Plan("fill-100"));
 
         Assert.Equal("The run ended: the app left the screen.", page.Status);
+
+        // The run that frees its memory goes on through a trip to the background once the memory is gone.
+        var filled = false;
+        var left = false;
+        _device.OnRead = _ =>
+        {
+            filled |= _device.Written > 0;
+            if (filled && _device.Written == 0 && !left)
+            {
+                left = true;
+                page.EnteredBackground();
+            }
+        };
+        await page.StartCommand.ExecuteAsync(Plan("fill-free"));
+
+        Assert.True(left);
+        Assert.Equal("The run ended: done.", page.Status);
+
+        var watched = _device.Reads;
         _device.OnRead = reads =>
         {
-            if (reads == 20)
+            if (reads == watched + 20)
             {
                 page.EnteredBackground();
                 page.EnteredForeground();
@@ -348,6 +386,23 @@ public sealed class MemoryRunsTests : IDisposable
 
         Assert.Equal("The run ended: done after 30 minutes.", page.Status);
         Assert.Equal(["the app entered the background", "the app came back to the foreground"], _record.Read()[^1].Notes.Select(note => note.Text));
+    }
+
+    [Fact]
+    public async Task OnlyTheWatchStartsBesideAWindowsProgram()
+    {
+        var page = Page(out var screen, out _);
+        _programRuns = true;
+
+        await page.StartCommand.ExecuteAsync(Plan("fill-100"));
+
+        Assert.StartsWith("Not started: a Windows program is running", page.Status, StringComparison.Ordinal);
+        Assert.Equal(0, _device.Reads);
+        Assert.Empty(screen);
+
+        await page.StartCommand.ExecuteAsync(Plan("watch"));
+
+        Assert.Equal("watch", Assert.Single(_record.Read()).Id);
     }
 
     private MemoryViewModel Page(out List<bool> screen, out List<string> shared)
@@ -368,6 +423,7 @@ public sealed class MemoryRunsTests : IDisposable
                 return Task.CompletedTask;
             },
             screenCalls.Add,
+            () => _programRuns,
             new RecordingLog());
     }
 

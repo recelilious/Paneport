@@ -18,6 +18,10 @@ internal sealed class MemoryRunner(IMemoryRunDevice device, MemoryRecordFile rec
     private readonly long _start = time.GetTimestamp();
     private volatile string? _stop;
     private volatile bool _began;
+    private volatile bool _freed;
+
+    // Whether the run has given back what it wrote and only reads on.
+    public bool HasFreed => _freed;
 
     // Ends the run after its current step, for the reason that the record gives. Any thread.
     public void Stop(string reason) => _stop ??= reason;
@@ -62,15 +66,33 @@ internal sealed class MemoryRunner(IMemoryRunDevice device, MemoryRecordFile rec
             device.Free();
         }
 
-        record.Append(MemoryRunRecord.EndLine(Milliseconds(), end));
+        // Without a first line of its own, an end line would end the run before it in the record.
+        if (_began)
+        {
+            record.Append(MemoryRunRecord.EndLine(Milliseconds(), end));
+        }
+
         return record.Failed ? "The run ended: its record could not be written." : $"The run ended: {end}.";
     }
 
     private string Measure(MemoryRunPlan plan, Action<MemoryRunReading> progress)
     {
+        var canary = plan.Kind == MemoryRunKind.TierCanary ? device.RunTierCanaryAsync() : null;
+        try
+        {
+            return Measure(plan, canary, progress);
+        }
+        finally
+        {
+            // The canary cannot be stopped, and the next run must not start beside it.
+            _ = canary is null ? 0 : Task.WaitAny(canary);
+        }
+    }
+
+    private string Measure(MemoryRunPlan plan, Task<string>? canary, Action<MemoryRunReading> progress)
+    {
         var course = new MemoryRunCourse(plan);
         var pace = new FillPace(plan.MebibytesPerSecond);
-        var canary = plan.Kind == MemoryRunKind.TierCanary ? device.RunTierCanaryAsync() : null;
         var written = 0L;
         var nextReading = 0.0;
         while (true)
@@ -130,6 +152,7 @@ internal sealed class MemoryRunner(IMemoryRunDevice device, MemoryRecordFile rec
         else if (phase == MemoryRunPhase.Freed)
         {
             device.Free();
+            _freed = true;
             Note("the memory is freed; the readings go on for 5 minutes");
         }
     }

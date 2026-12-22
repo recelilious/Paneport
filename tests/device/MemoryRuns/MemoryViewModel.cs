@@ -25,6 +25,7 @@ internal sealed partial class MemoryViewModel : PageViewModel
     private const string LogSource = "MemoryRuns";
     private const string NoRecord = "No run recorded yet.";
     private const string LeftTheScreen = "the app left the screen";
+    private const string ProgramRuns = "Not started: a Windows program is running, and only the watch goes beside one.";
 
     // How many runs the page shows. The file keeps them all.
     private const int ShownRuns = 8;
@@ -39,6 +40,7 @@ internal sealed partial class MemoryViewModel : PageViewModel
     private readonly IUiDispatcher _dispatcher;
     private readonly Func<string, Task> _share;
     private readonly Action<bool> _keepScreenOn;
+    private readonly Func<bool> _isProgramRunning;
     private MemoryRunner? _runner;
     private MemoryRunPlan? _plan;
 
@@ -50,17 +52,19 @@ internal sealed partial class MemoryViewModel : PageViewModel
         IUiDispatcher dispatcher,
         Func<string, Task> share,
         Action<bool> keepScreenOn,
+        Func<bool> isProgramRunning,
         ILog log)
         : base(log)
     {
         ArgumentNullException.ThrowIfNull(commit);
         _device = device;
         _record = record;
-        _build = commit.Length > 7 ? commit[..7] : commit;
+        _build = commit.Length > 7 && !commit.Contains(' ', StringComparison.Ordinal) ? commit[..7] : commit;
         _time = time;
         _dispatcher = dispatcher;
         _share = share;
         _keepScreenOn = keepScreenOn;
+        _isProgramRunning = isProgramRunning;
     }
 
     public override string Header => "Memory";
@@ -82,12 +86,13 @@ internal sealed partial class MemoryViewModel : PageViewModel
     [ObservableProperty]
     public partial string Results { get; private set; } = NoRecord;
 
-    // The app went to the background. A fill ends there, because iOS would close the suspended app for its
-    // memory and the record would not say why; the other runs only note it.
+    // The app went to the background. A run that holds its fill ends there, because iOS would close the
+    // suspended app for its memory and the record would not say why; the other runs only note it, and so
+    // does a fill that has freed its memory, whose reports after a trip to the background are asked for.
     public void EnteredBackground()
     {
         _runner?.Note("the app entered the background");
-        if (_plan is { Fills: true })
+        if (_plan is { Fills: true } && _runner is { HasFreed: false })
         {
             _runner?.Stop(LeftTheScreen);
         }
@@ -118,6 +123,12 @@ internal sealed partial class MemoryViewModel : PageViewModel
     {
         if (plan is null)
         {
+            return;
+        }
+
+        if (plan.Kind != MemoryRunKind.Watch && _isProgramRunning())
+        {
+            Status = ProgramRuns;
             return;
         }
 
@@ -159,7 +170,8 @@ internal sealed partial class MemoryViewModel : PageViewModel
         await ShowRecordAsync(CancellationToken.None);
     }
 
-    private bool CanStop() => _runner is not null;
+    // The canary ends by itself, in seconds, and cannot be stopped.
+    private bool CanStop() => _runner is not null && _plan is { Kind: not MemoryRunKind.TierCanary };
 
     [RelayCommand(CanExecute = nameof(CanStop))]
     private void Stop() => _runner?.Stop("stopped by the tester");

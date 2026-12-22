@@ -43,19 +43,6 @@ internal static partial class CompositionRoot
         // One suite object for the life of the app: the plan that Prepare chose stays for the Run that follows.
         var layoutSuite = new JitLayoutSuite(context.CachesFolder, services.Diagnostics.Build.Commit, redactor);
 
-        // One memory page for the life of the app: its run goes on while a game shows (memory.md section 11).
-        var memory = new MemoryViewModel(
-            new MemoryRunDevice(services.Host, context.CachesFolder),
-            new MemoryRecordFile(Path.Combine(context.CachesFolder, MemoryRecordFile.FileName)),
-            services.Diagnostics.Build.Commit,
-            TimeProvider.System,
-            new AvaloniaUiDispatcher(),
-            path => new DeviceFileShare(() => AppDelegate.Composition?.Screen).ShareAsync(path),
-            on => UIApplication.SharedApplication.IdleTimerDisabled = on,
-            log);
-        context.Lifecycle.EnteredBackground += (_, _) => memory.EnteredBackground();
-        context.Lifecycle.EnteredForeground += (_, _) => memory.EnteredForeground();
-
         // One signal gate page for the life of the app: a run outlives the page that started it,
         // so the page opened next shows that run, its Stop and its verdict, instead of a new page
         // that cannot reach it (signals.md section 9).
@@ -94,6 +81,20 @@ internal static partial class CompositionRoot
         var watch = new RunWatch(
             new RegionScanner(), services.Jit, detach, services.Host, services.Diagnostics.Memory, TimeProvider.System, dispatcher, log);
         NoteBackgroundTrips(watch);
+
+        // One memory page for the life of the app: its run goes on while a game shows (memory.md section 11).
+        var memory = new MemoryViewModel(
+            new MemoryRunDevice(services.Host, context.CachesFolder),
+            new MemoryRecordFile(Path.Combine(context.CachesFolder, MemoryRecordFile.FileName)),
+            services.Diagnostics.Build.Commit,
+            TimeProvider.System,
+            new AvaloniaUiDispatcher(),
+            path => new DeviceFileShare(() => AppDelegate.Composition?.Screen).ShareAsync(path),
+            on => UIApplication.SharedApplication.IdleTimerDisabled = on,
+            () => watch.IsRunning,
+            log);
+        context.Lifecycle.EnteredBackground += (_, _) => memory.EnteredBackground();
+        context.Lifecycle.EnteredForeground += (_, _) => memory.EnteredForeground();
 
         // One console for the life of the app, made at launch: it follows the host's lines from the start,
         // and its output and summary stay when the tester looks elsewhere (S4.0.3). A program that draws

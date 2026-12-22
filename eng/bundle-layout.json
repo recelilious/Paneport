@@ -130,6 +130,7 @@
       "x86_checksum.exe",
       "x86_controls.exe",
       "x86_cpu_features.exe",
+      "x86_d3d11_triangle.exe",
       "x86_file_io.exe",
       "x86_jit.exe",
       "x86_loader_report.exe",

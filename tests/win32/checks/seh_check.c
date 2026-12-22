@@ -18,13 +18,16 @@
 #define PP_SEH_FAULT_ADDRESS ((ULONG_PTR)0x10U)
 
 // The race check stops at the first wrong division. Otherwise it runs for this many rounds
-// after the first divide error and on until both outcomes have shown, but for no longer than the
-// time below: the thread that flips the divisor sometimes gets no time for a while, and a
-// million divisions by 1 take only tens of milliseconds under FEX, so a bound in rounds alone
-// would fail a correct runtime. It reads the clock once every so many rounds. And how long the
-// check waits for that thread to end.
+// after the first divide error and on until both outcomes have shown: the thread that flips the
+// divisor sometimes gets no time for a while, and a million divisions by 1 take only tens of
+// milliseconds under FEX, so a bound in rounds alone would fail a correct runtime. On a slow
+// machine it ends after the first time below once both outcomes have shown, however few rounds
+// it made. While one is missing it goes on up to the second time and yields the processor, since
+// a loaded machine can keep the other thread from running for longer than the first. It reads the
+// clock once every so many rounds. And how long the check waits for that thread to end.
 #define PP_SEH_RACE_ROUNDS 20000U
 #define PP_SEH_RACE_MS 10000U
+#define PP_SEH_RACE_LIMIT_MS 60000U
 #define PP_SEH_RACE_CLOCK_ROUNDS 256U
 #define PP_SEH_WAIT_MS 30000U
 
@@ -323,6 +326,19 @@ static DWORD WINAPI flip_divisor(void *parameter) {
     return 0;
 }
 
+// Whether the race check may go on after so many milliseconds, when it has seen both outcomes or
+// not.
+static bool race_goes_on(ULONGLONG elapsed, bool both_seen) {
+    if (elapsed < PP_SEH_RACE_MS) {
+        return true;
+    }
+    if (both_seen || elapsed >= PP_SEH_RACE_LIMIT_MS) {
+        return false;
+    }
+    (void)SwitchToThread();
+    return true;
+}
+
 // One thread flips a divisor in memory between 0 and 1 while this one divides 100 by it. x86
 // reads the divisor once, so each division either raises the divide error or gives 100 with a
 // remainder of 0; an emulator that tests one read of the divisor and divides by another can give
@@ -350,7 +366,7 @@ static bool check_divisor_race(struct pp_test_run *run, const char *area) {
         since_clock++;
         if (since_clock == PP_SEH_RACE_CLOCK_ROUNDS) {
             since_clock = 0;
-            if (GetTickCount64() - started >= PP_SEH_RACE_MS) {
+            if (!race_goes_on(GetTickCount64() - started, (raised > 0U && divided > 0U) != 0)) {
                 break;
             }
         }

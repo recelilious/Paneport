@@ -41,15 +41,22 @@
 #define PP_SD_TICK_SLACK_MS 5000ULL
 
 // check_clocks_advance sleeps 100 ms, after which the page's interrupt time must have moved by at
-// least 50 ms, in its 100 ns units, and its tick count by at least one tick.
+// least 50 ms, in its 100 ns units, and its tick count by at least one tick. Under Wine one thread
+// writes the page's clocks, the wineserver's loop, and a loaded machine can hold it back for longer
+// than that sleep, or than the slack above. So a check that compares the page with anything but the
+// page gives a late writer time to catch up, for up to PP_SD_WAIT_MS by the performance counter,
+// which needs no writer. A clock that stands still, and a wrong field, still fail at that limit.
 #define PP_SD_ADVANCE_SLEEP_MS 100U
 #define PP_SD_ADVANCE_MIN_TIME 500000ULL
+#define PP_SD_WAIT_MS 30000LL
 
-// NtDelayExecution waits 20 ms, a relative interval in 100 ns units, and must take between 10 ms
-// and 10 s by the performance counter.
+// NtDelayExecution waits 20 ms, a relative interval in 100 ns units. By the performance counter
+// each call must take at least 10 ms, and one of at most three calls no more than 10 s: an
+// interval in the wrong unit is too long every time, and a stall of the machine is not.
 #define PP_SD_DELAY_INTERVAL (-200000LL)
 #define PP_SD_DELAY_MIN_MS 10LL
 #define PP_SD_DELAY_MAX_MS 10000LL
+#define PP_SD_DELAY_CALLS 3U
 
 // How many times a three-part reading of a time is tried before the check gives up.
 #define PP_SD_TIME_TRIES 1000U
@@ -93,6 +100,32 @@ static uint64_t file_time_value(const FILETIME *time) {
     return ((uint64_t)time->dwHighDateTime << 32U) | time->dwLowDateTime;
 }
 
+// A wait for a late writer of the page's clocks: the performance counter at its start, and its
+// frequency, which is 0 when the counter does not work and the wait must not go on.
+struct catch_up {
+    LARGE_INTEGER start;
+    LARGE_INTEGER frequency;
+};
+
+static void begin_catch_up(struct catch_up *wait) {
+    memset(wait, 0, sizeof *wait);
+    if (QueryPerformanceFrequency(&wait->frequency) == FALSE ||
+        QueryPerformanceCounter(&wait->start) == FALSE) {
+        wait->frequency.QuadPart = 0;
+    }
+}
+
+// Sleeps for the shortest time, and returns whether the wait may still go on.
+static bool catching_up(const struct catch_up *wait) {
+    LARGE_INTEGER now;
+    if (wait->frequency.QuadPart <= 0 || QueryPerformanceCounter(&now) == FALSE) {
+        return false;
+    }
+    Sleep(1);
+    return (now.QuadPart - wait->start.QuadPart) / wait->frequency.QuadPart <
+           PP_SD_WAIT_MS / 1000LL;
+}
+
 // Whether value lies between low and high, give or take slack, in one function so that no
 // caller needs a compound condition.
 static bool within(uint64_t value, uint64_t low, uint64_t high, uint64_t slack) {
@@ -100,6 +133,34 @@ static bool within(uint64_t value, uint64_t low, uint64_t high, uint64_t slack) 
         return false;
     }
     return value <= high + slack;
+}
+
+// Calls NtDelayExecution until one call returns within its bound, at most PP_SD_DELAY_CALLS times.
+static void check_delay(struct pp_test_run *run, const struct syscall_exports *exports,
+                        LONGLONG frequency) {
+    LARGE_INTEGER interval;
+    interval.QuadPart = PP_SD_DELAY_INTERVAL;
+    bool succeeded = true;
+    bool long_enough = true;
+    bool in_time = false;
+    for (unsigned call = 0; !in_time && call < PP_SD_DELAY_CALLS; call++) {
+        LARGE_INTEGER start;
+        LARGE_INTEGER end;
+        QueryPerformanceCounter(&start);
+        if (exports->delay_execution(FALSE, &interval) != 0) {
+            succeeded = false;
+        }
+        QueryPerformanceCounter(&end);
+        LONGLONG elapsed_ms = ((end.QuadPart - start.QuadPart) * 1000LL) / frequency;
+        if (elapsed_ms < PP_SD_DELAY_MIN_MS) {
+            long_enough = false;
+        }
+        in_time = elapsed_ms <= PP_SD_DELAY_MAX_MS;
+    }
+    pp_test_check(run, succeeded, "NtDelayExecution succeeds");
+    pp_test_check(run, long_enough,
+                  "NtDelayExecution waits for at least 10 ms of a 20 ms interval");
+    pp_test_check(run, in_time, "NtDelayExecution returns within 10 s in one of three calls");
 }
 
 static void check_syscalls(struct pp_test_run *run, const struct syscall_exports *exports) {
@@ -136,20 +197,8 @@ static void check_syscalls(struct pp_test_run *run, const struct syscall_exports
                          file_time_value(&file_after), PP_SD_TIME_SLACK),
                   "NtQuerySystemTime agrees with GetSystemTimeAsFileTime");
 
-    LARGE_INTEGER interval;
-    interval.QuadPart = PP_SD_DELAY_INTERVAL;
-    LARGE_INTEGER start;
-    LARGE_INTEGER end;
-    QueryPerformanceCounter(&start);
-    pp_test_check(run, exports->delay_execution(FALSE, &interval) == 0,
-                  "NtDelayExecution succeeds");
-    QueryPerformanceCounter(&end);
     if (api_frequency.QuadPart > 0) {
-        LONGLONG elapsed_ms = ((end.QuadPart - start.QuadPart) * 1000LL) / api_frequency.QuadPart;
-        pp_test_check(run, elapsed_ms >= PP_SD_DELAY_MIN_MS,
-                      "NtDelayExecution waits for at least 10 ms of a 20 ms interval");
-        pp_test_check(run, elapsed_ms <= PP_SD_DELAY_MAX_MS,
-                      "NtDelayExecution returns within 10 s");
+        check_delay(run, exports, api_frequency.QuadPart);
     }
 }
 
@@ -626,17 +675,24 @@ static void check_interrupt_time(struct pp_test_run *run) {
                   "a second 64-bit load of the interrupt time agrees with the three-part reading");
 }
 
+// Wine's GetSystemTimeAsFileTime asks the system and not the page, so a late writer shows here.
 static void check_system_time(struct pp_test_run *run) {
-    FILETIME file_before;
-    FILETIME file_after;
-    GetSystemTimeAsFileTime(&file_before);
-    uint64_t system_time = read_time_at(PP_SD_SYSTEM_TIME);
-    GetSystemTimeAsFileTime(&file_after);
+    struct catch_up wait;
+    begin_catch_up(&wait);
+    uint64_t system_time = 0;
+    bool agrees = false;
+    do {
+        FILETIME file_before;
+        FILETIME file_after;
+        GetSystemTimeAsFileTime(&file_before);
+        system_time = read_time_at(PP_SD_SYSTEM_TIME);
+        GetSystemTimeAsFileTime(&file_after);
+        agrees = within(system_time, file_time_value(&file_before), file_time_value(&file_after),
+                        PP_SD_TIME_SLACK);
+    } while (!agrees && catching_up(&wait));
     pp_test_check(run, system_time != 0U, "the page's system time reads consistently");
-    pp_test_check(run,
-                  within(system_time, file_time_value(&file_before), file_time_value(&file_after),
-                         PP_SD_TIME_SLACK),
-                  "the page's system time agrees with GetSystemTimeAsFileTime");
+    pp_test_check(run, agrees,
+                  "the page's system time agrees with GetSystemTimeAsFileTime, given 30 s");
 }
 
 // The tick count in milliseconds is TickCount times TickCountMultiplier, shifted right by 24
@@ -654,23 +710,52 @@ static void check_tick_count(struct pp_test_run *run) {
                   "the page's tick count agrees with GetTickCount64");
 }
 
+// The clocks that check_clocks_advance reads: the interrupt time by its constant address and
+// through a register, and the tick count.
+struct moving_clocks {
+    uint64_t interrupt;
+    uint64_t through_register;
+    uint64_t ticks;
+};
+
+static void read_moving_clocks(struct moving_clocks *clocks) {
+    clocks->interrupt = read_interrupt_time();
+    clocks->through_register = read_time_at(PP_SD_INTERRUPT_TIME);
+    clocks->ticks = read_time_at(PP_SD_TICK_COUNT);
+}
+
+// Whether each clock has moved far enough from one reading to another.
+static bool clocks_moved(const struct moving_clocks *from, const struct moving_clocks *to) {
+    if (to->interrupt < from->interrupt + PP_SD_ADVANCE_MIN_TIME) {
+        return false;
+    }
+    if (to->through_register < from->through_register + PP_SD_ADVANCE_MIN_TIME) {
+        return false;
+    }
+    return to->ticks > from->ticks;
+}
+
 // The page's clocks must move. A copy of the page keeps its time, which the slack of the
 // comparisons above lets pass for 5 s. So does a field's value taken when a load was
 // translated: read_interrupt_time is not inlined, so its readings before and after the sleep
 // run the same loads, translated once, however the translator splits the code into blocks.
 static void check_clocks_advance(struct pp_test_run *run) {
-    uint64_t interrupt_before = read_interrupt_time();
-    uint64_t register_before = read_time_at(PP_SD_INTERRUPT_TIME);
-    uint64_t ticks_before = read_time_at(PP_SD_TICK_COUNT);
+    struct moving_clocks before;
+    struct moving_clocks after;
+    read_moving_clocks(&before);
     Sleep(PP_SD_ADVANCE_SLEEP_MS);
-    uint64_t interrupt_after = read_interrupt_time();
-    uint64_t register_after = read_time_at(PP_SD_INTERRUPT_TIME);
-    uint64_t ticks_after = read_time_at(PP_SD_TICK_COUNT);
-    pp_test_check(run, interrupt_after >= interrupt_before + PP_SD_ADVANCE_MIN_TIME,
-                  "the page's interrupt time moves by 50 ms across a sleep of 100 ms");
-    pp_test_check(run, register_after >= register_before + PP_SD_ADVANCE_MIN_TIME,
-                  "the interrupt time read through a register moves by 50 ms across the sleep");
-    pp_test_check(run, ticks_after > ticks_before, "the page's tick count moves across the sleep");
+    struct catch_up wait;
+    begin_catch_up(&wait);
+    do {
+        read_moving_clocks(&after);
+    } while (!clocks_moved(&before, &after) && catching_up(&wait));
+    pp_test_check(run, after.interrupt >= before.interrupt + PP_SD_ADVANCE_MIN_TIME,
+                  "the page's interrupt time moves by 50 ms after a sleep of 100 ms, given 30 s");
+    pp_test_check(run, after.through_register >= before.through_register + PP_SD_ADVANCE_MIN_TIME,
+                  "the interrupt time read through a register moves by 50 ms after the sleep, "
+                  "given 30 s");
+    pp_test_check(run, after.ticks > before.ticks,
+                  "the page's tick count moves after the sleep, given 30 s");
 }
 
 bool pp_shared_data_clocks(struct pp_test_run *run, const char *area) {

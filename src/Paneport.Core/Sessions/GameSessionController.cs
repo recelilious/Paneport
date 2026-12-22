@@ -91,10 +91,15 @@ public sealed partial class GameSessionController : ObservableObject
     private readonly Dictionary<ulong, long> _exitCodes = [];
     private readonly ISteamLaunchSource? _steam;
     private readonly IValveClientCacheCleaner _valveCache;
+    private readonly LaunchSession _launchSession;
     private DockRun? _dockRun;
     private string? _sessionPrefixFolder;
     private ulong? _process;
     private bool _screenShown;
+
+    // Whether the launch flow itself started a session, which it then has to stop. SessionUsed is also
+    // true when something else of the app used the launch's one session.
+    private bool _startedSession;
 
     /// <summary>Creates the flow.</summary>
     /// <param name="compat">The compatibility database.</param>
@@ -120,6 +125,10 @@ public sealed partial class GameSessionController : ObservableObject
     /// <param name="dock">
     /// The Dock path (docs/design/dock-host.md section 4); null refuses every title that needs it.
     /// </param>
+    /// <param name="launchSession">
+    /// Who has this launch's one session, shared with everything else that can start one; null where only
+    /// games do.
+    /// </param>
     public GameSessionController(
         CompatDatabase compat,
         GameImporter importer,
@@ -135,7 +144,8 @@ public sealed partial class GameSessionController : ObservableObject
         ILog log,
         ISteamLaunchSource? steam = null,
         IValveClientCacheCleaner? valveCache = null,
-        DockServices? dock = null)
+        DockServices? dock = null,
+        LaunchSession? launchSession = null)
     {
         ArgumentNullException.ThrowIfNull(compat);
         ArgumentNullException.ThrowIfNull(importer);
@@ -164,6 +174,13 @@ public sealed partial class GameSessionController : ObservableObject
         _steam = steam;
         _valveCache = valveCache ?? new NoValveClientCacheCleaner();
         Dock = dock;
+        _launchSession = launchSession ?? new LaunchSession();
+        SessionUsed = _launchSession.IsUsed;
+        _launchSession.Changed += (_, _) =>
+        {
+            SessionUsed = _launchSession.IsUsed;
+            OnPropertyChanged(nameof(CanLaunch));
+        };
         _host.EventReceived += OnHostEvent;
     }
 
@@ -201,6 +218,9 @@ public sealed partial class GameSessionController : ObservableObject
     /// <summary>Gets the Dock path, or null in a head that has none. The title page reads it here.</summary>
     public DockServices? Dock { get; }
 
+    /// <summary>Gets who has this launch's one session. Whatever else starts a session shares this object.</summary>
+    public LaunchSession LaunchSession => _launchSession;
+
     /// <summary>Gets why no game runs in this build, or null.</summary>
     public string? Unavailable => _session.Unavailable;
 
@@ -211,7 +231,7 @@ public sealed partial class GameSessionController : ObservableObject
     public double ScreenRefreshRate => _screen.RefreshRate;
 
     /// <summary>Gets whether a launch may be asked for now.</summary>
-    public bool CanLaunch => !SessionUsed && Unavailable is null && !IsBusy;
+    public bool CanLaunch => !SessionUsed && !_launchSession.IsTakenFor(SessionUser.Game) && Unavailable is null && !IsBusy;
 
     /// <summary>Gets whether a launch or a game of any title is under way.</summary>
     public bool IsBusy => Phase is GameLaunchPhase.Checking or GameLaunchPhase.Preparing
@@ -227,7 +247,7 @@ public sealed partial class GameSessionController : ObservableObject
     public async Task LaunchAsync(TitleId id, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(id);
-        if (!CanLaunch)
+        if (!CanLaunch || !_launchSession.TryHold(SessionUser.Game))
         {
             return;
         }
@@ -243,7 +263,7 @@ public sealed partial class GameSessionController : ObservableObject
 
             await StartAsync(ready.Config, ready.PrefixFolder);
         }
-        catch (OperationCanceledException)
+        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested && !_startedSession)
         {
             await LeaveDockAsync();
             Set(GameLaunchPhase.Idle, string.Empty);
@@ -258,6 +278,11 @@ public sealed partial class GameSessionController : ObservableObject
         {
             _log.Write(LogLevel.Error, LogSource, $"The launch failed with {exception.GetType().Name}.");
             await EndAfterFailureAsync($"The game could not start ({exception.GetType().Name}).");
+        }
+        finally
+        {
+            // Nothing happens here once the session was used.
+            _launchSession.Release(SessionUser.Game);
         }
     }
 
@@ -502,12 +527,11 @@ public sealed partial class GameSessionController : ObservableObject
             {
                 // The title page then offers the package that does not match again.
                 await dock.Download.DiscardMismatchesAsync(plan.BuildId, cancellationToken);
-                Set(GameLaunchPhase.Refused, DockTexts.PackagesNotSupported);
             }
-            else
-            {
-                Set(GameLaunchPhase.Failed, DockTexts.ClientNotPrepared);
-            }
+
+            Set(
+                client == DockClientOutcome.Failed ? GameLaunchPhase.Failed : GameLaunchPhase.Refused,
+                DockTexts.Describe(client));
 
             return false;
         }
@@ -529,7 +553,7 @@ public sealed partial class GameSessionController : ObservableObject
         {
             run.Lease = await dock.Handoff.SignOffForDockAsync(cancellationToken);
         }
-        catch (Exception exception) when (exception is not OperationCanceledException)
+        catch (Exception exception) when (!IsCancel(exception, cancellationToken))
         {
             return await RefuseDockAsync("Signing off for the Dock session", exception, DockTexts.SignOffFailed);
         }
@@ -540,7 +564,7 @@ public sealed partial class GameSessionController : ObservableObject
         {
             handover = await dock.Handoff.HandTokenOverAsync(cancellationToken);
         }
-        catch (Exception exception) when (exception is not OperationCanceledException)
+        catch (Exception exception) when (!IsCancel(exception, cancellationToken))
         {
             return await RefuseDockAsync("Handing over the token", exception, DockTexts.TokenNotHandedOver);
         }
@@ -565,6 +589,11 @@ public sealed partial class GameSessionController : ObservableObject
         cancellationToken.ThrowIfCancellationRequested();
         return true;
     }
+
+    // Whether an exception is the answer to a cancellation that the caller asked for. A time limit deep in
+    // the network code or in a store ends in the same exception, and is a failure like any other.
+    private static bool IsCancel(Exception exception, CancellationToken cancellationToken) =>
+        exception is OperationCanceledException && cancellationToken.IsCancellationRequested;
 
     private async Task<bool> RefuseDockAsync(string what, Exception exception, string message)
     {
@@ -646,14 +675,14 @@ public sealed partial class GameSessionController : ObservableObject
                     Set(GameLaunchPhase.NeedsJit, "JIT is not ready. Enable JIT, then start the game again.");
                     break;
                 case SessionExists:
-                    SessionUsed = true;
+                    _launchSession.MarkUsed(SessionUser.Game);
                     Set(GameLaunchPhase.Ended, "A session has already run since Paneport was opened.");
                     break;
                 case { } status when s_refusedBeforeStart.Contains(status):
                     Set(GameLaunchPhase.Failed, $"The Windows session could not start ({status}).");
                     break;
                 default:
-                    SessionUsed = true;
+                    _launchSession.MarkUsed(SessionUser.Game);
                     Set(GameLaunchPhase.Ended, $"The Windows session could not start ({exception.Status}).");
                     break;
             }
@@ -661,7 +690,8 @@ public sealed partial class GameSessionController : ObservableObject
             return;
         }
 
-        SessionUsed = true;
+        _startedSession = true;
+        _launchSession.MarkUsed(SessionUser.Game);
         Set(GameLaunchPhase.Launching, _dockRun is null ? "Starting the game." : DockTexts.PreparingGame);
         _exitedEarly.Clear();
         ulong process;
@@ -793,7 +823,7 @@ public sealed partial class GameSessionController : ObservableObject
 
     private async Task EndAfterFailureAsync(string message)
     {
-        if (SessionUsed)
+        if (_startedSession)
         {
             BeginStop(message);
         }

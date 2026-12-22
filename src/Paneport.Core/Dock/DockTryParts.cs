@@ -61,8 +61,8 @@ public sealed class DockTryParts
     /// </summary>
     public required Func<DockTryClient, IReadOnlyList<string>> Arguments { get; init; }
 
-    /// <summary>Gets whether a game uses, or used, the one session of this launch of the app.</summary>
-    public required Func<bool> IsSessionTaken { get; init; }
+    /// <summary>Gets who has the one session of this launch of the app, the launch flow's own object.</summary>
+    public required LaunchSession LaunchSession { get; init; }
 
     /// <summary>Gets what runs work on the UI thread.</summary>
     public required IUiDispatcher Dispatcher { get; init; }

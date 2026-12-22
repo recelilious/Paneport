@@ -12,9 +12,10 @@
 #       clang-format in check mode, on every such file of src/, tests/ and tools/ that git
 #       tracks or would add, or on the files given.
 #   eng/mac/check-native-style.sh tidy <build folder> ...
-#       clang-tidy on every source file of src/native, tests/native, tests/runtime and
-#       tests/win32 in the compile database of each build folder, which CMake writes when it
-#       configures a preset, and eng/mac/build-win32-tests.sh writes for the Win32 programs.
+#       clang-tidy on every source file of src/native, src/guest, tests/native, tests/runtime
+#       and tests/win32 in the compile database of each build folder, which CMake writes when it
+#       configures a preset, and eng/mac/build-win32-tests.sh and eng/mac/build-dockhost.sh write
+#       for the Win32 programs.
 #
 # Exit codes: 0 nothing to report, 1 a finding, 2 a usage error, a failing git, or an empty list of
 # files to check; the tidy mode likewise exits with 2 when a database lists no file of ours.
@@ -76,7 +77,7 @@ case "$mode" in
             while IFS= read -r file; do
                 files+=("$file")
             done < <(sed -n 's/^ *"file": "\(.*\)",\{0,1\}$/\1/p' "$database" \
-                | grep -e '/src/native/' -e '/tests/native/' -e '/tests/runtime/' -e '/tests/win32/' \
+                | grep -e '/src/native/' -e '/src/guest/' -e '/tests/native/' -e '/tests/runtime/' -e '/tests/win32/' \
                 | grep -v '/build/' | sort -u)
             [ ${#files[@]} -gt 0 ] || { echo "$database lists no source file of ours." >&2; exit 2; }
             echo "Analyzing ${#files[@]} files with $database."

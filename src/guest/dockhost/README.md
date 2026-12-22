@@ -5,10 +5,35 @@ SPDX-License-Identifier: MIT
 
 # guest/dockhost
 
-The Dock host (C-0007 section 6): the headless host that lets Valve's own client code run inside the Wine session. The host's program comes with a later stage of M8.2.
+The Dock host (C-0007 section 6): the headless host that lets Valve's own client code run inside the Wine session. The program loads the client library that the app put into the prefix, but only a build that it knows, signs it in with the player's token, asks for the license and lets it launch the title. It knows no build yet, so in the app it refuses every library. [dock-host.md](../../../docs/design/dock-host.md) section 7 describes it.
 
 | File | What it holds |
 |---|---|
+| `main.c` | The program's entry. Built three times: for `dockhost.exe`, for the device test build, and for the test build with the parts of [tests/win32/dockhost](../../../tests/win32/dockhost) |
+| `arguments.c`, `arguments.h` | The command line: `--app`, `--client` and `--prepare` |
+| `exit_codes.h` | The exit codes, the program's only report |
+| `steps.c`, `steps.h` | The steps in their order and the time limits of the program that ships |
+| `try.c`, `try.h` | The mode `--try` of the device test build: check the library against the size and hash that the app gives, load it, get a client object, shut it down, without a token. The program that ships does not hold it |
+| `watch.c`, `watch.h` | The thread that ends the program when a step takes too long |
+| `token.c`, `token.h` | The token's buffer, and the port through which the token comes: the export of the Wine fork's ntdll |
+| `library.c`, `library.h` | The check of `steamclient64.dll` and its load |
+| `records.c`, `records.h` | The table of the supported libraries. The program that ships has an empty one |
+| `client_port.h` | The functions through which the steps talk to the library. Each record names an implementation |
+| `sha256.c`, `sha256.h` | SHA-256, so that no further system library runs beside the token |
+| `observer.h` | What the test build hears of a run. The program that ships has none and prints nothing |
 | `client-pins.json` | The pins of the supported Valve client builds: for each build the served package files, with their byte size and SHA-256 hash. It ships inside `Paneport.Core` as an embedded resource, and the app never downloads it. It lists no build yet. |
+
+## Building and testing
+
+`eng/mac/build-dockhost.sh` needs `LLVM_MINGW`, the folder of the pinned llvm-mingw. It builds `dockhost.exe`, `dockhost_try.exe`, `dockhost_test.exe` and `dockhost_unit.exe` into `build/dockhost/x86_64/` and checks the program that ships; with `--product` it builds and checks that one alone, for the main app, with `--try` the variant that the device test flavor bundles in its place, and with both options the two. It runs on macOS, and on Windows in Git Bash.
+
+The `runtime` job runs the cases `tests/runtime/cases/dockhost_*.json` under Wine. On Windows they run without it:
+
+```bash
+eng/mac/build-dockhost.sh
+dotnet run tools/RunDockHostCases.cs
+```
+
+## The pins
 
 Adding a build to `client-pins.json` is a reviewed change with an evidence record (C-0007 section 6). The format, the rules that make the app refuse the whole table, and the facts that are still unconfirmed are in [dock-host.md](../../../docs/design/dock-host.md) section 2.

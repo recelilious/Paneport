@@ -1,0 +1,290 @@
+// SPDX-FileCopyrightText: 2026 recelilious and the Paneport contributors
+// SPDX-License-Identifier: MIT
+
+#include "dockhost_test.h"
+
+#include <stdbool.h>
+#include <stdio.h>
+#include <string.h>
+#include <wchar.h>
+
+#define WIN32_LEAN_AND_MEAN
+#include <windows.h>
+
+#include "library.h"
+#include "records.h"
+#include "steps.h"
+#include "stub_part.h"
+#include "stub_port.h"
+// Made by eng/mac/build-dockhost.sh after it built the stub: PP_STUB_SIZE, PP_STUB_SHA256 and the
+// same two of the incomplete stub, from the tools of the build machine and not from our SHA-256.
+#include "stub_records.h"
+#include "stub_scenario.h"
+#include "test_marker.h"
+#include "test_output.h"
+#include "try.h"
+
+PP_TEST_IMPLEMENTATION_MARKER;
+
+// The exit code of a case that could not be laid out, which no case expects.
+#define EXIT_SETUP 1
+
+// The limit of the step that a scenario lets run out, in milliseconds, with room for what the stub
+// prints before it blocks, also in translated code that runs for the first time. The other steps
+// keep the limits of the program that ships, so that a slow machine fails no case.
+#define SHORT_LIMIT 4000U
+
+// The longest --library, with the digits of 32 bits as the size, and the most arguments of a case.
+#define LIBRARY_TEXT_MAX (10U + 1U + (2U * DOCK_SHA256_SIZE) + 1U)
+#define ARGUMENTS_MAX 12
+
+// The libraries that a case puts into the client's folder travel inside the program, so that the
+// harness has one file to copy. #embed is C23, which clang accepts in C17 with this warning.
+#pragma clang diagnostic push
+#pragma clang diagnostic ignored "-Wc23-extensions"
+static const unsigned char stub_file[] = {
+#embed "dock_stub.dll"
+};
+static const unsigned char incomplete_file[] = {
+#embed "dock_stub_incomplete.dll"
+};
+static const unsigned char part_file[] = {
+#embed "dock_stub_part.dll"
+};
+#pragma clang diagnostic pop
+
+static void observe_step(const char *name) {
+    struct pp_test_run run = {"dockhost", 0U, false};
+    pp_test_line(&run, "dockhost: step %s", name);
+}
+
+static bool is_zero(const struct dock_token *token) {
+    const unsigned char *bytes = (const unsigned char *)token;
+    for (size_t index = 0; index < sizeof *token; index++) {
+        if (bytes[index] != 0U) {
+            return false;
+        }
+    }
+    return true;
+}
+
+static void observe_end(enum dock_exit code, const struct dock_token *token) {
+    struct pp_test_run run = {"dockhost", 0U, false};
+    pp_test_line(&run, "test: the token is gone at the end: %s", pp_test_verdict(is_zero(token)));
+    pp_test_line(&run, "dockhost: code %d", (int)code);
+}
+
+static enum dock_token_result take_test_token(struct dock_token *token) {
+    // A run whose output lacks this line never asked for the token.
+    struct pp_test_run run = {"test", 0U, false};
+    pp_test_line(&run, "test: the token is asked for");
+    const struct pp_stub_scenario scenario = pp_stub_scenario_read();
+    if (pp_stub_scenario_is(&scenario, "session_token")) {
+        // The way of the program that ships, with the token that the harness gave the native host.
+        return dock_token_take_from_ntdll(token);
+    }
+    if (pp_stub_scenario_is(&scenario, "no_token")) {
+        return DOCK_TOKEN_NONE;
+    }
+    // Also when the way to the token breaks, some of it may be in the buffer.
+    token->length = strlen(PP_STUB_TOKEN);
+    memcpy(token->bytes, PP_STUB_TOKEN, token->length);
+    if (pp_stub_scenario_is(&scenario, "token_failed")) {
+        return DOCK_TOKEN_FAILED;
+    }
+    return DOCK_TOKEN_TAKEN;
+}
+
+static bool is_known(const struct pp_stub_scenario *scenario) {
+    static const char *const names[] = {PP_STUB_SCENARIOS};
+    for (size_t index = 0; index < sizeof names / sizeof names[0]; index++) {
+        if (pp_stub_scenario_is(scenario, names[index])) {
+            return true;
+        }
+    }
+    return false;
+}
+
+static struct dock_limits limits_for(const struct pp_stub_scenario *scenario) {
+    struct dock_limits limits = dock_product_limits;
+    const struct {
+        const char *scenario;
+        DWORD *limit;
+    } shortened[] = {
+        {"load_blocks", &limits.library},      {"open_blocks", &limits.library},
+        {"open_blocks", &limits.try_round},    {"close_blocks", &limits.sign_off},
+        {"close_blocks", &limits.try_round},   {"sign_in_silent", &limits.sign_in},
+        {"sign_in_blocks", &limits.sign_in},   {"license_silent", &limits.license},
+        {"prepare_silent", &limits.prepare},   {"launch_silent", &limits.launch},
+        {"sign_off_blocks", &limits.sign_off},
+    };
+    for (size_t index = 0; index < sizeof shortened / sizeof shortened[0]; index++) {
+        if (pp_stub_scenario_is(scenario, shortened[index].scenario)) {
+            *shortened[index].limit = SHORT_LIMIT;
+        }
+    }
+    return limits;
+}
+
+// Writes a file into a folder.
+static bool put_file(const wchar_t *folder, const wchar_t *name, const unsigned char *bytes,
+                     size_t size) {
+    wchar_t path[MAX_PATH];
+    const size_t folder_length = wcslen(folder);
+    const size_t name_length = wcslen(name);
+    if (folder_length + name_length + 2U > MAX_PATH) {
+        return false;
+    }
+    wmemcpy(path, folder, folder_length);
+    path[folder_length] = L'\\';
+    wmemcpy(path + folder_length + 1U, name, name_length + 1U);
+    HANDLE file =
+        CreateFileW(path, GENERIC_WRITE, 0U, NULL, CREATE_ALWAYS, FILE_ATTRIBUTE_NORMAL, NULL);
+    if (file == INVALID_HANDLE_VALUE) {
+        return false;
+    }
+    DWORD written = 0;
+    if (WriteFile(file, bytes, (DWORD)size, &written, NULL) == FALSE) {
+        written = 0;
+    }
+    if (CloseHandle(file) == FALSE) {
+        return false;
+    }
+    return written == size;
+}
+
+// Puts the stub into the client's folder with its last byte changed, or with one more byte.
+// Neither change is in what the loader reads, so Windows would load either file.
+static bool put_other_stub(const wchar_t *folder, bool longer) {
+    unsigned char *bytes = HeapAlloc(GetProcessHeap(), HEAP_ZERO_MEMORY, sizeof stub_file + 1U);
+    if (bytes == NULL) {
+        return false;
+    }
+    memcpy(bytes, stub_file, sizeof stub_file);
+    size_t size = sizeof stub_file;
+    if (longer) {
+        size++;
+    } else {
+        bytes[size - 1U] ^= 1U;
+    }
+    const bool done = put_file(folder, DOCK_LIBRARY_NAME, bytes, size);
+    (void)HeapFree(GetProcessHeap(), 0U, bytes);
+    return done;
+}
+
+// The folder of this program, without the backslash at its end.
+static bool program_folder(wchar_t folder[MAX_PATH]) {
+    const DWORD length = GetModuleFileNameW(NULL, folder, MAX_PATH);
+    if (length == 0U || length >= MAX_PATH) {
+        return false;
+    }
+    wchar_t *end = wcsrchr(folder, L'\\');
+    if (end == NULL) {
+        return false;
+    }
+    *end = L'\0';
+    return true;
+}
+
+// Lays out the client's folder and the libraries beside this program.
+static bool lay_out(const struct pp_stub_scenario *scenario, const wchar_t *folder) {
+    wchar_t away[MAX_PATH];
+    if (!program_folder(away) || CreateDirectoryW(folder, NULL) == FALSE ||
+        !put_file(folder, PP_STUB_BESIDE_NAME, part_file, sizeof part_file) ||
+        !put_file(away, PP_STUB_AWAY_NAME, part_file, sizeof part_file)) {
+        return false;
+    }
+    // Without its part in its own folder the stub does not load, although the part is beside this
+    // program, where Windows looks for a program's libraries first unless it is told not to.
+    if (!put_file(pp_stub_scenario_is(scenario, "part_missing") ? away : folder, PP_STUB_PART_NAME,
+                  part_file, sizeof part_file)) {
+        return false;
+    }
+    if (pp_stub_scenario_is(scenario, "client_missing")) {
+        return true;
+    }
+    if (pp_stub_scenario_is(scenario, "client_changed")) {
+        return put_other_stub(folder, false);
+    }
+    if (pp_stub_scenario_is(scenario, "client_longer")) {
+        return put_other_stub(folder, true);
+    }
+    if (pp_stub_scenario_is(scenario, "client_incomplete")) {
+        return put_file(folder, DOCK_LIBRARY_NAME, incomplete_file, sizeof incomplete_file);
+    }
+    return put_file(folder, DOCK_LIBRARY_NAME, stub_file, sizeof stub_file);
+}
+
+// The argument behind --client, or NULL. The Dock host reads its arguments itself.
+static const wchar_t *client_folder(int argc, wchar_t *const *argv) {
+    for (int index = 1; index + 1 < argc; index++) {
+        if (wcscmp(argv[index], L"--client") == 0) {
+            return argv[index + 1];
+        }
+    }
+    return NULL;
+}
+
+// Writes the size and the hash of a stub as --library takes them.
+static void write_library(const struct dock_record *record, wchar_t text[LIBRARY_TEXT_MAX]) {
+    static const wchar_t digits[] = L"0123456789abcdef";
+    size_t used = (size_t)swprintf(text, LIBRARY_TEXT_MAX, L"%lu:", (unsigned long)record->size);
+    for (size_t index = 0; index < DOCK_SHA256_SIZE; index++) {
+        text[used] = digits[record->sha256[index] >> 4U];
+        text[used + 1U] = digits[record->sha256[index] & 15U];
+        used += 2U;
+    }
+    text[used] = L'\0';
+}
+
+enum dock_exit dock_test_run(struct dock_token *token, int argc, wchar_t *const *argv) {
+    static const struct dock_record records[] = {
+        {PP_STUB_SIZE, PP_STUB_SHA256, &pp_stub_port},
+        {PP_STUB_INCOMPLETE_SIZE, PP_STUB_INCOMPLETE_SHA256, &pp_stub_port},
+    };
+    static const struct dock_record_table table = {records, sizeof records / sizeof records[0]};
+    static const struct dock_observer observer = {observe_step, observe_end};
+
+    struct pp_test_run run = {"dockhost_test", 0U, false};
+    const struct pp_stub_scenario scenario = pp_stub_scenario_read();
+    const wchar_t *folder = client_folder(argc, argv);
+    if (!pp_test_check(&run, is_known(&scenario), "the scenario is known") ||
+        !pp_test_check(&run, folder != NULL, "the arguments name the client's folder")) {
+        return (enum dock_exit)pp_test_finish(&run, EXIT_SETUP);
+    }
+    if (folder == NULL ||
+        !pp_test_check(&run, lay_out(&scenario, folder), "the client's folder is laid out")) {
+        return (enum dock_exit)pp_test_finish(&run, EXIT_SETUP);
+    }
+
+    const struct dock_limits limits = limits_for(&scenario);
+    const struct dock_host host = {take_test_token, &table, &limits, &observer};
+    enum dock_exit code = DOCK_EXIT_INTERNAL;
+    if (dock_try_wanted(argc, argv)) {
+        // A case cannot know the hash of the stub, which this build made, so it writes
+        // "--library stub", for the file that its scenario lays out before it is changed.
+        wchar_t library[LIBRARY_TEXT_MAX];
+        write_library(&records[pp_stub_scenario_is(&scenario, "client_incomplete") ? 1 : 0],
+                      library);
+        wchar_t *arguments[ARGUMENTS_MAX] = {NULL};
+        const int count = argc < ARGUMENTS_MAX ? argc : ARGUMENTS_MAX;
+        for (int index = 0; index < count; index++) {
+            arguments[index] = argv[index];
+            if (index > 0 && wcscmp(argv[index - 1], L"--library") == 0 &&
+                wcscmp(argv[index], L"stub") == 0) {
+                arguments[index] = library;
+            }
+        }
+        code = dock_try_run(&host, &pp_stub_port, token, count, arguments);
+    } else {
+        code = dock_run(&host, token, argc, argv);
+    }
+
+    if (code == DOCK_EXIT_ARGUMENTS || code == DOCK_EXIT_NO_TOKEN ||
+        code == DOCK_EXIT_CLIENT_MISSING || code == DOCK_EXIT_CLIENT_UNKNOWN ||
+        code == DOCK_EXIT_CLIENT_LOAD) {
+        (void)pp_test_check(&run, GetModuleHandleW(DOCK_LIBRARY_NAME) == NULL,
+                            "a refused library is not loaded");
+    }
+    return (enum dock_exit)pp_test_finish(&run, (int)code);
+}

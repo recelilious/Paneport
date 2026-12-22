@@ -1,0 +1,51 @@
+// SPDX-FileCopyrightText: 2026 recelilious and the Paneport contributors
+// SPDX-License-Identifier: MIT
+
+// The steps of the Dock host, in their fixed order (docs/design/dock-host.md section 4.3).
+
+#ifndef DOCK_STEPS_H
+#define DOCK_STEPS_H
+
+#include <wchar.h>
+
+#define WIN32_LEAN_AND_MEAN
+#include <windows.h>
+
+#include "exit_codes.h"
+#include "observer.h"
+#include "records.h"
+#include "token.h"
+
+// How long each step may take, in milliseconds. The watch holds these limits.
+struct dock_limits {
+    // The check and the load of the library, and getting a client object.
+    DWORD library;
+    DWORD sign_in;
+    DWORD license;
+    DWORD prepare;
+    DWORD launch;
+    // The sign-off and the shutting down of the client object together.
+    DWORD sign_off;
+    // Getting and shutting down a client object in the mode of try.h.
+    DWORD try_round;
+};
+
+// The limits of the program that ships.
+extern const struct dock_limits dock_product_limits;
+
+// What the steps stand on. The program that ships and the test build differ only in this.
+struct dock_host {
+    dock_token_take take_token;
+    const struct dock_record_table *records;
+    const struct dock_limits *limits;
+    // NULL in the program that ships.
+    const struct dock_observer *observer;
+};
+
+// Runs the steps with the arguments of the process and returns its exit code. The token's buffer,
+// which the caller owns, is zero when it returns, and also when the watch ends the process
+// instead.
+enum dock_exit dock_run(const struct dock_host *host, struct dock_token *token, int argc,
+                        wchar_t *const *argv);
+
+#endif

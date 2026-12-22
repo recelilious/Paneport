@@ -1,0 +1,40 @@
+// SPDX-FileCopyrightText: 2026 recelilious and the Paneport contributors
+// SPDX-License-Identifier: MIT
+
+// The Steam refresh token inside the Dock host, and the port through which it comes
+// (docs/design/dock-host.md section 5). It is never written anywhere and never an argument.
+
+#ifndef DOCK_TOKEN_H
+#define DOCK_TOKEN_H
+
+#include <stddef.h>
+
+// The longest token that fits, in bytes: as much as the native host keeps.
+#define DOCK_TOKEN_CAPACITY 16384U
+
+// The one buffer that holds the token. main owns it, so that it can be overwritten on every way
+// out, also by the watch while the main thread is stuck in the client's library.
+struct dock_token {
+    char bytes[DOCK_TOKEN_CAPACITY];
+    size_t length;
+};
+
+enum dock_token_result {
+    // The token is in the buffer, and whoever held it before holds it no longer.
+    DOCK_TOKEN_TAKEN,
+    // There is none: the player is not signed in, or it was taken already.
+    DOCK_TOKEN_NONE,
+    // The way to the token is broken.
+    DOCK_TOKEN_FAILED,
+};
+
+// Takes the token once and puts it into the buffer. The bytes need no zero at their end.
+typedef enum dock_token_result (*dock_token_take)(struct dock_token *token);
+
+// Overwrites the whole buffer with zeros, through writes that a compiler may not drop.
+void dock_token_wipe(struct dock_token *token);
+
+// The port of the program that ships: the export of the Wine fork's ntdll.
+enum dock_token_result dock_token_take_from_ntdll(struct dock_token *token);
+
+#endif

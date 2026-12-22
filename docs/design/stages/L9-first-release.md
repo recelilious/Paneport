@@ -11,8 +11,8 @@ Back to the [development plan](../development-plan.md).
 | Stage | Title | Level | Status | Branch or PR | Last session |
 |---|---|---|---|---|---|
 | L9 | First release | Large | Planned |  |  |
-| S9.0.1 | Open-source licenses screen | Small | In progress | `feat/m9-0-about` | 2026-12-15 |
-| S9.0.2 | About section with version and source link | Small | In progress | `feat/m9-0-about` | 2026-12-15 |
+| S9.0.1 | Open-source licenses screen | Small | Done | [#120](https://github.com/recelilious/Paneport/pull/120) | 2026-12-15 |
+| S9.0.2 | About section with version and source link | Small | Done | [#120](https://github.com/recelilious/Paneport/pull/120) | 2026-12-15 |
 | M9.1 | Release workflow and compliance artifacts | Medium | Done | [#37](https://github.com/recelilious/Paneport/pull/37) | 2026-12-03 |
 | S9.1.1 | Notices generator | Small | Done | [#30](https://github.com/recelilious/Paneport/pull/30) | 2026-11-19 |
 | S9.1.2 | Source archiver | Small | Done | [#37](https://github.com/recelilious/Paneport/pull/37) | 2026-12-03 |
@@ -134,6 +134,8 @@ If something goes wrong:
 - **2026-12-15 (UTC), branch `feat/m9-0-about`, based on `feat/m7-1-pages` at `6a9e21c` (#96), which `main` takes before the branch is pushed.** S9.0.1 and S9.0.2, ahead of the integration session at the coordinator's request.
   - **Done.** The About section at the end of Settings and the open-source licenses screen, with their Core models, the iOS head's readers and the desktop placeholder; `release-engineering.md` section 12 describes them. The `release` workflow passes the tag as `PaneportReleaseTag`, so that a release links to its release page, and the `ios` job passes its run's page as `PaneportRunUrl`, so that its builds link to the run whose artifacts hold the source archives. A "Paneport license" button shows Paneport's own MIT text. Unit tests and headless UI tests pass; the pictures are in the coordinator's notes folder, not in the repository.
   - **Left.** recelilious answers the three questions of `release-engineering.md` section 12; then the stages go to Done in the branch's last commit. Nothing has run on a device.
+- **2026-12-22 (UTC), the statuses after the merge of [#120](https://github.com/recelilious/Paneport/pull/120).**
+  - **Statuses.** S9.0.1 and S9.0.2 are Done: the pull request was merged on 2026-12-16 with its headless UI tests passing in CI. The three questions of `release-engineering.md` section 12 have no recorded answer; the recommended answers are built. The test packages of the L4 sitting from `b164f02b` on hold both screens, but no record says that either was looked at on the device, so they are not yet verified on device.
 
 ## M9.1 Release workflow and compliance artifacts
 

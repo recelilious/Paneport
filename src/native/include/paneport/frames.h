@@ -67,6 +67,19 @@ PP_EXPORT pp_status_t pp_frames_read(uint64_t from, uint64_t *times_ns, uint32_t
  */
 PP_EXPORT pp_status_t pp_frames_set_cap(uint32_t frames_per_second);
 
+/**
+ * Tells how the host paces the session's presents now. While the device is hot, the host's governor
+ * sets a cap of its own beside the session's, and the lower of the two counts; the governor never
+ * raises the session's cap (docs/design/memory.md section 4). Version 1.20 added it.
+ *
+ * Thread rule: [any]. Memory: the caller owns the out values. It never blocks.
+ *
+ * @param effective The cap that counts now, in frames per second; 0 for none.
+ * @param thermal The governor's cap for a hot device; 0 while there is none.
+ * @return PP_OK; PP_E_INVALID_ARGUMENT for a NULL effective or thermal.
+ */
+PP_EXPORT pp_status_t pp_frames_get_cap(uint32_t *effective, uint32_t *thermal);
+
 PP_EXTERN_C_END
 
 #endif /* PP_FRAMES_H */

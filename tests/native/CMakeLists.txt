@@ -50,6 +50,9 @@ paneport_native_test(test_memory_sampler CASES
     readings_without_headroom timeline_merges_a_step timeline_keeps_the_newest)
 paneport_native_test(test_memory_pressure CASES
     levels_with_hysteresis footprint_series system_level_counts)
+paneport_native_test(test_thermal_limit CASES
+    states_have_their_caps hotter_counts_at_once cooler_counts_after_a_minute
+    hovering_keeps_the_limit relaxes_to_the_hottest_of_the_minute clock_may_start_at_zero)
 paneport_native_test(test_physical_memory CASES
     follows_the_limit jitter_changes_nothing small_and_unknown_limits
     available_follows_the_footprint)
@@ -60,7 +63,8 @@ paneport_native_test(test_memory_tier CASES
 paneport_native_test(test_governor CASES
     events_reach_the_event_thread thread_samples_by_itself thermal_and_system_events
     status_reports_the_readings timeline_follows_struct_size invalid_arguments
-    no_events_after_shutdown no_size_without_headroom)
+    no_events_after_shutdown no_size_without_headroom heat_limits_the_frame_rate
+    limit_ends_with_the_governor)
 # The present times behind the performance HUD (M6.5, docs/design/session-flow.md section 6).
 paneport_native_test(test_frames CASES
     empty_ring cursor_reads_each_present_once old_presents_are_overwritten
@@ -70,7 +74,7 @@ paneport_native_test(test_frames CASES
     older_writer_publishes_before_the_newer concurrent_writes_and_reads
     cap_refuses_too_much pacer_keeps_the_beat pacer_starts_anew_after_a_pause
     pacer_follows_a_new_cap pacer_lines_up_several_threads cap_spaces_the_presents
-    cap_is_shared_by_threads)
+    cap_is_shared_by_threads lower_of_the_two_caps_counts)
 # The input group (M6.1, docs/design/input.md section 3): validation, the queue with its producers,
 # overflow and wake-ups, and the gamepad slots under concurrent writers.
 paneport_native_test(test_input CASES

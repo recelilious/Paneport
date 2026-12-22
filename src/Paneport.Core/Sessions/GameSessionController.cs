@@ -364,7 +364,8 @@ public sealed partial class GameSessionController : ObservableObject
         _log.Write(LogLevel.Information, LogSource, $"The memory check says {memory.Verdict}.");
         if (!memory.Starts)
         {
-            Set(GameLaunchPhase.Refused, memory.Describe());
+            _log.Write(LogLevel.Information, LogSource, memory.Describe());
+            Set(GameLaunchPhase.Refused, memory.DescribeRefusal());
             return null;
         }
 

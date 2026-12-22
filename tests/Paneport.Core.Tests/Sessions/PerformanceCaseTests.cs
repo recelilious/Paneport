@@ -25,7 +25,49 @@ public sealed class PerformanceCaseTests
     [InlineData("checksum_vector_tso.json", "VectorTSOEnabled=1")]
     [InlineData("checksum_memcpy_tso.json", "MemcpySetTSOEnabled=1")]
     [InlineData("checksum_tso_all.json", "TSOEnabled=1;VectorTSOEnabled=1;MemcpySetTSOEnabled=1")]
+    [InlineData("checksum_half_barrier_off.json", "HalfBarrierTSOEnabled=0")]
+    [InlineData("checksum_multiblock_off.json", "Multiblock=0")]
     public void AChecksumCaseSetsTheVariablesThatTheAppPassesForItsOptions(string file, string options)
+    {
+        using var document = CaseOfOptions(file, options);
+
+        // The benchmark and what it must print are the default case's.
+        using var baseline = JsonDocument.Parse(File.ReadAllBytes(Runtime("cases", "checksum.json")));
+        Assert.Equal(baseline.RootElement.GetProperty("program").GetString(), document.RootElement.GetProperty("program").GetString());
+        Assert.Equal(baseline.RootElement.GetProperty("expected").GetString(), document.RootElement.GetProperty("expected").GetString());
+        Assert.Equal(baseline.RootElement.GetProperty("exit_code").GetInt32(), document.RootElement.GetProperty("exit_code").GetInt32());
+    }
+
+    // S8.4.3: the program of x87.json prints 64 bits of a significand, and with the option 53, so the
+    // two cases show that the option reaches the translator and changes what it does.
+    [Fact]
+    public void TheX87CaseSetsTheVariableThatTheAppPassesForItsOption()
+    {
+        using var reduced = CaseOfOptions("x87_reduced.json", "X87ReducedPrecision=1");
+        using var full = JsonDocument.Parse(File.ReadAllBytes(Runtime("cases", "x87.json")));
+
+        Assert.Equal(full.RootElement.GetProperty("program").GetString(), reduced.RootElement.GetProperty("program").GetString());
+        Assert.False(full.RootElement.TryGetProperty("environment", out _));
+        Assert.Contains("keeps 64 bits", File.ReadAllText(Runtime("expected", "x87.txt")), StringComparison.Ordinal);
+        Assert.Contains("keeps 53 bits", File.ReadAllText(Runtime("expected", "x87_reduced.txt")), StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void EveryTranslatorOptionHasACase()
+    {
+        var variables = Directory.GetFiles(Runtime("cases"), "*.json").SelectMany(file =>
+        {
+            using var document = JsonDocument.Parse(File.ReadAllBytes(file));
+            return document.RootElement.TryGetProperty("environment", out var environment)
+                ? environment.EnumerateObject().Select(variable => variable.Name).ToArray()
+                : [];
+        }).ToHashSet(StringComparer.Ordinal);
+
+        Assert.All(TranslatorOptions.All, option => Assert.Contains(option.Variable, variables));
+    }
+
+    // Reads a case and holds its variables to what the app makes of a title's translator options.
+    private static JsonDocument CaseOfOptions(string file, string options)
     {
         var translator = options.Split(';').Select(pair => pair.Split('=')).ToDictionary(pair => pair[0], pair => pair[1]);
         var settings = CompatPrecedence.Merge(s_id, null, new TitleEntry
@@ -36,7 +78,7 @@ public sealed class PerformanceCaseTests
             Translator = translator,
         });
         var (config, problem) = GameSessionConfig.Create(settings, "/library/local-orchard", "en-US", "/caches", 120, ScreenPixels.Unknown);
-        using var document = JsonDocument.Parse(File.ReadAllBytes(Runtime("cases", file)));
+        var document = JsonDocument.Parse(File.ReadAllBytes(Runtime("cases", file)));
         var harness = document.RootElement;
 
         Assert.Null(problem);
@@ -45,12 +87,7 @@ public sealed class PerformanceCaseTests
             harness.GetProperty("environment").EnumerateObject().Select(variable => KeyValuePair.Create(variable.Name, variable.Value.GetString()!)),
             passed);
         Assert.Equal(translator.Count, passed.Count());
-
-        // The benchmark and what it must print are the default case's.
-        using var baseline = JsonDocument.Parse(File.ReadAllBytes(Runtime("cases", "checksum.json")));
-        Assert.Equal(baseline.RootElement.GetProperty("program").GetString(), harness.GetProperty("program").GetString());
-        Assert.Equal(baseline.RootElement.GetProperty("expected").GetString(), harness.GetProperty("expected").GetString());
-        Assert.Equal(baseline.RootElement.GetProperty("exit_code").GetInt32(), harness.GetProperty("exit_code").GetInt32());
+        return document;
     }
 
     [Fact]
@@ -61,7 +98,10 @@ public sealed class PerformanceCaseTests
         var files = Directory.GetFiles(Runtime("cases"), "checksum_*.json").Select(Path.GetFileName).Order(StringComparer.Ordinal);
 
         Assert.Equal(
-            ["checksum_memcpy_tso.json", "checksum_tso_all.json", "checksum_tso_off.json", "checksum_vector_tso.json"],
+            [
+                "checksum_half_barrier_off.json", "checksum_memcpy_tso.json", "checksum_multiblock_off.json",
+                "checksum_tso_all.json", "checksum_tso_off.json", "checksum_vector_tso.json",
+            ],
             files);
     }
 

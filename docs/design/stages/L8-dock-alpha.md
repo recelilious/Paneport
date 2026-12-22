@@ -36,8 +36,8 @@ Back to the [development plan](../development-plan.md).
 | M8.4 | AAA performance and launcher-service titles | Medium | In progress | `feat/m8-4-graphics` | 2026-12-22 |
 | S8.4.1 | MetalFX spatial upscaling and render scale | Small | Done | `feat/m8-4-graphics` | 2026-12-22 |
 | S8.4.2 | Frame rate cap | Small | Done | `feat/m8-4-graphics` | 2026-12-22 |
-| S8.4.3 | Per-title translator tuning | Small | Planned | | |
-| S8.4.4 | Thermal governor and memory-limit use | Small | Planned | | |
+| S8.4.3 | Per-title translator tuning | Small | Done | `feat/m8-4-governor` | 2026-12-22 |
+| S8.4.4 | Thermal governor and memory-limit use | Small | Done | `feat/m8-4-governor` | 2026-12-22 |
 | S8.4.5 | Launcher-service session under the helper policy | Small | Planned | | |
 | S8.0.1 | Dock session launch wiring | Small | Planned | | |
 | S8.0.2 | L8 evidence template and gate update | Small | Done | `docs/s8-2-1-dock-host-design` | 2026-12-22 |
@@ -535,3 +535,10 @@ Back to the [development plan](../development-plan.md).
   - **Verification.** On the workstation: the pacer's cases under `asan-ubsan` and `tsan` flags on Linux, the unit tests of the case reader and the log reader, and the Core and UI test suites. The fork's PE side was compiled for ARM64EC. CI's `runtime` job is the first build of the fork's Unix side and of its shader, and the first run of the two cases.
   - **Not verified on a device.** How the upscaled picture looks and what it costs, how even the frames are under a cap, and what the settings save in heat.
   - **Left.** S8.4.3 and S8.4.4 follow in a pull request of their own; S8.4.5 waits for M8.1.
+- **2026-12-22 (UTC), branch `feat/m8-4-governor`, based on `feat/m8-4-graphics`: S8.4.3 and S8.4.4, the translator options and the governor.** Claude Opus 5.6 wrote the changes.
+  - **What was there.** The three memory-ordering options with their plumbing and tests (S6.6.2), and M6.3's thermal and memory events, pressure levels and launch check of the memory limit.
+  - **Decisions**, under the delegation of 2026-12-22 and not recelilious's own. Three more options, `HalfBarrierTSOEnabled`, `Multiblock` and `X87ReducedPrecision`, each for one kind of trouble ([compat-db.md](../compat-db.md) section 2). A hot phone limits a game to 30 frames per second and a very hot one to 20, at once, and the limit is relaxed after a minute at a cooler state; it never raises the title's cap ([memory.md](../memory.md) section 4). At critical memory pressure the player is told to save, since the host has nothing to take back from a game. A launch does not check the free space of the volume, because the app does not open the file-backed tier; the stage that opens it adds the check.
+  - **Done.** The policy in `thermal_limit.c` and its use in the governor, `pp_frames_get_cap` (version 1.20 of the host interface), the notices and the HUD's line in the overlay, a refusal in plain words with what the player can do, the three options in the schema and the table, `x87.exe` and the four cases `checksum_half_barrier_off`, `checksum_multiblock_off`, `x87` and `x87_reduced`.
+  - **Verification.** On the workstation: the tests of the policy, the pacer and the governor under `asan-ubsan` flags on Linux, the governor with stand-ins for its Apple parts, `x87.exe` on Windows, and the Core and UI test suites. The four cases run first in the `runtime` job of CI. One adversarial review found five errors in tests, one wrong notice (a cap of the title itself blamed on the heat) and three low findings; all are fixed.
+  - **Not verified on a device.** Whether the two rates let a hot phone cool down, what each option does for a real title, and the memory notices under real pressure.
+  - **Left.** S8.4.5, which waits for M8.1, and the measurements of the stage's titles, which wait for the Dock host.

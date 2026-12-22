@@ -18,8 +18,9 @@
 
 #define NS_PER_SECOND UINT64_C(1000000000)
 
-// The cap in frames per second, 0 for none.
+// The session's cap and the governor's, in frames per second, 0 for none.
 static _Atomic(uint32_t) s_cap;
+static _Atomic(uint32_t) s_thermal_cap;
 // When the last present was due, 0 before the first one under a cap.
 static _Atomic(uint64_t) s_due_ns;
 
@@ -58,8 +59,27 @@ static void sleep_ns(uint64_t duration_ns) {
     }
 }
 
+// The cap that counts: the lower one of those that are set.
+static uint32_t effective_cap(uint32_t cap, uint32_t thermal_cap) {
+    if (cap == 0U || (thermal_cap != 0U && thermal_cap < cap)) {
+        return thermal_cap;
+    }
+    return cap;
+}
+
+// Called when a cap changed, so that no present waits for one of the cap before.
+static void start_new_beat(void) { atomic_store_explicit(&s_due_ns, 0U, memory_order_relaxed); }
+
+void pp_frame_pacer_set_thermal_cap(uint32_t frames_per_second) {
+    if (atomic_exchange_explicit(&s_thermal_cap, frames_per_second, memory_order_relaxed) !=
+        frames_per_second) {
+        start_new_beat();
+    }
+}
+
 void pp_frame_pacer_wait(void) {
-    const uint32_t cap = atomic_load_explicit(&s_cap, memory_order_relaxed);
+    const uint32_t cap = effective_cap(atomic_load_explicit(&s_cap, memory_order_relaxed),
+                                       atomic_load_explicit(&s_thermal_cap, memory_order_relaxed));
     if (cap == 0U) {
         return;
     }
@@ -93,8 +113,18 @@ PP_EXPORT pp_status_t pp_frames_set_cap(uint32_t frames_per_second) {
     }
     if (atomic_exchange_explicit(&s_cap, frames_per_second, memory_order_relaxed) !=
         frames_per_second) {
-        // A new cap starts a new beat, so that no present waits for one of the cap before.
-        atomic_store_explicit(&s_due_ns, 0U, memory_order_relaxed);
+        start_new_beat();
     }
+    return PP_OK;
+}
+
+PP_EXPORT pp_status_t pp_frames_get_cap(uint32_t *effective, uint32_t *thermal) {
+    pp_error_clear();
+    if (effective == NULL || thermal == NULL) {
+        return pp_error_set(PP_E_INVALID_ARGUMENT,
+                            "pp_frames_get_cap needs effective and thermal.");
+    }
+    *thermal = atomic_load_explicit(&s_thermal_cap, memory_order_relaxed);
+    *effective = effective_cap(atomic_load_explicit(&s_cap, memory_order_relaxed), *thermal);
     return PP_OK;
 }

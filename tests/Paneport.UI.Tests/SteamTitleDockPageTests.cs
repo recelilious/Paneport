@@ -76,7 +76,7 @@ public sealed class SteamTitleDockPageTests : IDisposable
         await EndOfDownloadAsync(page);
         harness.Flush();
 
-        Assert.Equal(["Play"], LaunchButtons(page));
+        Assert.Equal(["Play", "Graphics settings"], LaunchButtons(page));
         Assert.Contains(DockTexts.StartsWithSteam, ShellHarness.TextsIn(page));
         Assert.Empty(warnings.Entries);
     }

@@ -31,25 +31,25 @@ public sealed partial class PrefixFileReportTests
         const string Time = "2026-12-23T08:00:00Z";
         const string Mark = "  [login state: must be gone after the cleanup]";
         Assert.StartsWith("First line.\nDuring the session: taken at ", text, StringComparison.Ordinal);
-        Assert.Contains(", 5 files and 0 links.\nAfter the cleanup: taken at ", text, StringComparison.Ordinal);
+        Assert.Contains(", 5 files and 0 links.\nAfter the session: taken at ", text, StringComparison.Ordinal);
         Assert.Contains(
             """
             Login state (dock-host.md section 1.2), which must be gone after the cleanup:
-            - client folder, ssfn*: 1 during the session, 0 after the cleanup. Gone, as it must be.
-            - client folder, config/config.vdf: 1 during the session, 1 after the cleanup. STILL THERE.
-            - client folder, config/loginusers.vdf: 0 during the session, 0 after the cleanup. Not seen.
-            - client folder, local.vdf: 0 during the session, 0 after the cleanup. Not seen.
-            - each user folder, AppData/Local/Steam/local.vdf: 1 during the session, 0 after the cleanup. Gone, as it must be.
+            - client folder, ssfn*: During the session: 1. After the session: 0. Gone, as it must be.
+            - client folder, config/config.vdf: During the session: 1. After the session: 1. STILL THERE.
+            - client folder, config/loginusers.vdf: During the session: 0. After the session: 0. Not seen.
+            - client folder, local.vdf: During the session: 0. After the session: 0. Not seen.
+            - each user folder, AppData/Local/Steam/local.vdf: During the session: 1. After the session: 0. Gone, as it must be.
 
             """.ReplaceLineEndings("\n") + "\nOnly during the session (3):\n",
             text,
             StringComparison.Ordinal);
         Assert.Contains($"\n{Time}  9 B  {Client}/ssfn<digits 1>{Mark}\n", text, StringComparison.Ordinal);
         Assert.Contains($"\n{Time}  1 B  drive_c/users/<user 1>/AppData/Local/Steam/local.vdf{Mark}\n", text, StringComparison.Ordinal);
-        Assert.Contains($"\nOnly after the cleanup (2):\n{Time}  1 B  {Client}/config/config.vdf{Mark}\n{Time}  1 B  {Client}/new\n", text, StringComparison.Ordinal);
+        Assert.Contains($"\nOnly after the session (2):\n{Time}  1 B  {Client}/config/config.vdf{Mark}\n{Time}  1 B  {Client}/new\n", text, StringComparison.Ordinal);
         Assert.Contains($"\nChanged in size or time (1):\n{Time}  5 B -> {Time}  6 B  {Client}/logs/a.txt\n", text, StringComparison.Ordinal);
         Assert.Contains("\nAll during the session (5):\n", text, StringComparison.Ordinal);
-        Assert.Contains("\nAll after the cleanup (4):\n", text, StringComparison.Ordinal);
+        Assert.Contains("\nAll after the session (4):\n", text, StringComparison.Ordinal);
         Assert.DoesNotContain("robin", text, StringComparison.OrdinalIgnoreCase);
         Assert.DoesNotContain("4711", text, StringComparison.Ordinal);
         Assert.DoesNotContain("not whole", text, StringComparison.Ordinal);
@@ -76,12 +76,98 @@ public sealed partial class PrefixFileReportTests
         var after = PrefixFileReport.OfSession([], null, list, s_redactor);
         var alone = PrefixFileReport.OfOne([], list, s_redactor);
 
-        Assert.Contains("After the cleanup: no list.", during, StringComparison.Ordinal);
-        Assert.Contains("ssfn*: 1 during the session.\n", during, StringComparison.Ordinal);
+        Assert.Contains("After the session: no list.", during, StringComparison.Ordinal);
+        Assert.Contains("ssfn*: During the session: 1. No list after it: no verdict.\n", during, StringComparison.Ordinal);
         Assert.Contains("During the session: no list.", after, StringComparison.Ordinal);
-        Assert.Contains("ssfn*: 1 after the cleanup. STILL THERE.\n", after, StringComparison.Ordinal);
+        Assert.Contains("ssfn*: After the session: 1. STILL THERE.\n", after, StringComparison.Ordinal);
         Assert.Contains("ssfn*: 1 found. STILL THERE, if no session runs.\n", alone, StringComparison.Ordinal);
         Assert.All([during, after, alone], text => Assert.DoesNotContain("Gone, as it must be", text, StringComparison.Ordinal));
+    }
+
+    // Each way in which a file can be missing from a list without being gone.
+    [Theory]
+    [InlineData("locked folder", "Not in the list, which is not whole: no verdict.")]
+    [InlineData("locked file", "Not in the list, which is not whole: no verdict.")]
+    [InlineData("limit", "Not in the list, which is not whole: no verdict.")]
+    [InlineData("no folder", "Not in the list, which is not whole: no verdict.")]
+    [InlineData("unreadable prefix", "Not in the list, which is not whole: no verdict.")]
+    [InlineData("link at the place", "Not in the list, and a link or a folder stands at its place or above it: no verdict.")]
+    [InlineData("Wine's link above", "Not in the list, and a link or a folder stands at its place or above it: no verdict.")]
+    [InlineData("link far above", "Not in the list, and a link or a folder stands at its place or above it: no verdict.")]
+    [InlineData("folder at the place", "Not in the list, and a link or a folder stands at its place or above it: no verdict.")]
+    public void AFileIsNotCalledGoneWhenTheListCouldNotHaveNamedIt(string way, string verdict)
+    {
+        const string File = Client + "/config/config.vdf";
+        var whole = new FakePrefixFolderReader().File(File).List();
+        var reader = new FakePrefixFolderReader().File("a").File("b/c");
+        var limit = PrefixFileLister.MaxEntries;
+        switch (way)
+        {
+            case "locked folder":
+                reader.File(File).LockedFolders.Add(Client + "/config");
+                break;
+            case "locked file":
+                reader.File(File).LockedEntries.Add(File);
+                break;
+            case "limit":
+                limit = 2;
+                break;
+            case "no folder":
+                reader = new FakePrefixFolderReader().Gone(string.Empty);
+                break;
+            case "unreadable prefix":
+                reader.LockedFolders.Add(string.Empty);
+                break;
+            case "link at the place":
+                reader.Link(File);
+                break;
+            case "Wine's link above":
+                reader.File(Client + "/CONFIG?");
+                break;
+            case "link far above":
+                reader.Link("drive_c");
+                break;
+            default:
+                reader.Folder(File);
+                break;
+        }
+
+        var list = reader.List(limit);
+        var pair = PrefixFileReport.OfSession([], whole, list, s_redactor);
+        var after = PrefixFileReport.OfSession([], null, list, s_redactor);
+        var alone = PrefixFileReport.OfOne([], list, s_redactor);
+
+        Assert.Contains("config/config.vdf: During the session: 1. After the session: 0. " + verdict + "\n", pair, StringComparison.Ordinal);
+        Assert.Contains("config/config.vdf: After the session: 0. " + verdict + "\n", after, StringComparison.Ordinal);
+        Assert.Contains("config/config.vdf: " + verdict + "\n", alone, StringComparison.Ordinal);
+
+        // A first list with the same gap does not let the second say that nothing was seen.
+        var unknown = PrefixFileReport.OfSession([], list, new FakePrefixFolderReader().File("a").List(), s_redactor);
+        Assert.Contains(
+            "config/config.vdf: During the session: 0. After the session: 0. Not there. Whether it was there during the session is not known.\n",
+            unknown,
+            StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void ALinkOfAUsersFolderHidesOnlyWhatLiesBelowUsers()
+    {
+        var text = PrefixFileReport.OfOne([], new FakePrefixFolderReader().Link("drive_c/users/robin").Link(Client + "/logs").List(), s_redactor);
+
+        Assert.Contains("client folder, config/config.vdf: Not there.\n", text, StringComparison.Ordinal);
+        Assert.Contains("each user folder, AppData/Local/Steam/local.vdf: Not in the list, and a link", text, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void APrefixThatCannotBeReadIsNotReportedAsMissing()
+    {
+        var reader = new FakePrefixFolderReader();
+        reader.LockedEntries.Add(string.Empty);
+
+        var text = PrefixFileReport.OfOne([], reader.List(), s_redactor);
+
+        Assert.Contains("the prefix's folder could not be read. Nothing is known about its files.", text, StringComparison.Ordinal);
+        Assert.DoesNotContain("no prefix", text, StringComparison.Ordinal);
     }
 
     [Fact]
@@ -89,7 +175,7 @@ public sealed partial class PrefixFileReportTests
     {
         var text = PrefixFileReport.OfOne([], new FakePrefixFolderReader().Link(Client + "/local.vdf").List(), s_redactor);
 
-        Assert.Contains("client folder, local.vdf: 0 found.", text, StringComparison.Ordinal);
+        Assert.Contains("client folder, local.vdf: Not in the list, and a link or a folder stands at its place or above it: no verdict.", text, StringComparison.Ordinal);
         Assert.Contains("  link  " + Client + "/local.vdf  [a name of the login state, but a link, which the cleanup leaves alone]", text, StringComparison.Ordinal);
     }
 

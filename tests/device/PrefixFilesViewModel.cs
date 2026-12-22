@@ -122,6 +122,8 @@ internal sealed partial class PrefixFilesViewModel : PageViewModel
     // The lists of the session, for the tests: it ends once the second one is written.
     internal Task Work { get; private set; } = Task.CompletedTask;
 
+    private bool RunsNow => _controller?.Phase is GameLaunchPhase.Launching or GameLaunchPhase.Running;
+
     private bool CanCancel => Armed is not null || IsListing;
 
     private bool CanListNow => !IsListing;
@@ -247,12 +249,20 @@ internal sealed partial class PrefixFilesViewModel : PageViewModel
             return;
         }
 
+        // The stop blocks the UI thread, so a time that passes during it gets here after the cleanup.
+        if (!RunsNow)
+        {
+            session.Notes.Add(string.Create(
+                CultureInfo.InvariantCulture, $"The session was ending when {session.Seconds} s had passed, so there is no list from during it."));
+            return;
+        }
+
         try
         {
             var list = await _lister.ListAsync(Path.Combine(_prefixesFolder, session.Prefix), CancellationToken.None);
             session.During = list;
             LogCounts("during the session", list);
-            if (session.Ended.IsCancellationRequested)
+            if (!RunsNow)
             {
                 session.Notes.Add("The session ended while the first list was taken, so that list can miss what the cleanup deleted.");
                 return;
@@ -268,15 +278,10 @@ internal sealed partial class PrefixFilesViewModel : PageViewModel
         }
     }
 
-    // The phase is Ended only after the cleanup, which the launch flow leaves out when the session could
-    // not be stopped.
+    // The phase is Ended only after the cleanup, if one ran.
     private async Task TakeSecondAsync(Session session)
     {
-        if (_controller!.Message.Contains(DockTexts.CloseNow, StringComparison.Ordinal))
-        {
-            session.Notes.Add("The session could not be stopped, so no cleanup ran before the second list.");
-        }
-
+        session.Cleanup = Describe(_controller!.Cleanup);
         await session.Ended.CancelAsync();
         await session.First;
         try
@@ -308,10 +313,20 @@ internal sealed partial class PrefixFilesViewModel : PageViewModel
             string.Create(
                 CultureInfo.InvariantCulture,
                 $"Session: {(session.IsDock ? "Dock path" : "not the Dock path")}, began at {session.Began.UtcDateTime:yyyy-MM-dd'T'HH:mm:ss'Z'}, first list asked for {session.Seconds} s later."),
+            session.Cleanup,
             .. session.Notes,
         ];
         return PrefixFileReport.OfSession(heading, session.During, after, _redactor);
     }
+
+    private static string Describe(SessionCleanup cleanup) => cleanup.State switch
+    {
+        SessionCleanupState.Ran => string.Create(
+            CultureInfo.InvariantCulture,
+            $"Cleanup: ran before the second list. Files deleted {cleanup.Counts.Deleted}, skipped {cleanup.Counts.Skipped}, failed {cleanup.Counts.Failed}."),
+        SessionCleanupState.Threw => "Cleanup: it failed with an exception, so what it deleted is not known.",
+        _ => "Cleanup: NONE RAN, because the session could not be stopped. A file of the login state can still be there.",
+    };
 
     // A prefix of its own has the title's name, which can be one that the player typed.
     private string[] Heading(string prefix) =>
@@ -359,7 +374,7 @@ internal sealed partial class PrefixFilesViewModel : PageViewModel
         nameof(PrefixFilesViewModel),
         string.Create(
             CultureInfo.InvariantCulture,
-            $"Listed a prefix's files {when} (found {list.Found}, entries {list.Count}, unreadable {list.Unreadable}, limit reached {list.Limit is not null})."));
+            $"Listed a prefix's files {when} (folder {list.State}, entries {list.Count}, unreadable {list.Unreadable}, limit reached {list.Limit is not null})."));
 
     private void Fail(Exception exception)
     {
@@ -387,5 +402,7 @@ internal sealed partial class PrefixFilesViewModel : PageViewModel
         public PrefixFileList? During { get; set; }
 
         public string? FirstFile { get; set; }
+
+        public string Cleanup { get; set; } = "Cleanup: not yet, the session still runs.";
     }
 }

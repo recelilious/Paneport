@@ -30,7 +30,7 @@ public sealed class PrefixFileListerTests : IDisposable
 
         var list = await new PrefixFileLister(clock).ListAsync(_folder.Path, Token);
 
-        Assert.True(list.Found);
+        Assert.Equal(PrefixFolderState.Listed, list.State);
         Assert.True(list.IsWhole);
         Assert.Equal(clock.GetUtcNow(), list.TakenAt);
         Assert.Equal(new PrefixFile("drive_c/windows/a.dll", false, 5, new DateTimeOffset(written)), Assert.Single(list.Files));
@@ -64,7 +64,7 @@ public sealed class PrefixFileListerTests : IDisposable
 
         var link = Assert.Single(list.Files);
         Assert.Equal(("dosdevices/drive", true, 0L), (link.Path, link.IsLink, link.Size));
-        Assert.False((await lister.ListAsync(Path.Combine(_folder.Path, "linked"), Token)).Found);
+        Assert.Equal(PrefixFolderState.NotAFolder, (await lister.ListAsync(Path.Combine(_folder.Path, "linked"), Token)).State);
     }
 
     [Fact]
@@ -95,7 +95,33 @@ public sealed class PrefixFileListerTests : IDisposable
     public async Task AnEntryThatIsNotThereIsNoLink()
     {
         Assert.Null(new PhysicalPrefixFolderReader().Read(Path.Combine(_folder.Path, "missing")));
-        Assert.False((await new PrefixFileLister(TimeProvider.System).ListAsync(Path.Combine(_folder.Path, "missing"), Token)).Found);
+        Assert.Equal(
+            PrefixFolderState.Missing,
+            (await new PrefixFileLister(TimeProvider.System).ListAsync(Path.Combine(_folder.Path, "missing"), Token)).State);
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void APrefixThatCannotBeReadIsNotOneThatIsMissing(bool itsNamesOnly)
+    {
+        var reader = new FakePrefixFolderReader().File("a");
+        _ = (itsNamesOnly ? reader.LockedFolders : reader.LockedEntries).Add(string.Empty);
+
+        var list = reader.List();
+
+        Assert.Equal(PrefixFolderState.Unreadable, list.State);
+        Assert.False(list.IsWhole);
+    }
+
+    [Fact]
+    public void ANameThatAFolderGivesTwiceIsListedOnce()
+    {
+        var reader = new FakePrefixFolderReader().File("drive_c/a").File("drive_c/b");
+        reader.Repeated.UnionWith(["drive_c", "drive_c/a"]);
+
+        Assert.Equal(["drive_c/a", "drive_c/b"], reader.List(3).Files.Select(file => file.Path));
+        Assert.Null(reader.List(3).Limit);
     }
 
     [Fact]
@@ -189,7 +215,7 @@ public sealed class PrefixFileListerTests : IDisposable
         {
             var list = await lister.ListAsync(_folder.Path, Token);
 
-            Assert.True(list.Found);
+            Assert.Equal(PrefixFolderState.Listed, list.State);
             Assert.Equal(20, list.Files.Count(file => file.Path.StartsWith("stays/", StringComparison.Ordinal)));
             Assert.All(list.Files, file => Assert.False(file.IsLink));
             Assert.All(list.Files, file => Assert.InRange(file.LastWrite.Year, 2000, 9999));

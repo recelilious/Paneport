@@ -25,7 +25,9 @@ public static class PrefixFileReport
     /// <summary>Writes the two lists of a session, or the one of them that there is.</summary>
     /// <param name="heading">The first lines, which must hold nothing personal.</param>
     /// <param name="during">The list from while the session ran, or null.</param>
-    /// <param name="after">The list from after the cleanup, or null.</param>
+    /// <param name="after">
+    /// The list from after the session, or null. Whether a cleanup ran before it is for the heading to say.
+    /// </param>
     /// <param name="redactor">The redactor, with the values that only the app knows.</param>
     /// <returns>The text, with a line feed after each line.</returns>
     public static string OfSession(
@@ -37,20 +39,15 @@ public static class PrefixFileReport
         var mask = new PrefixNameMask(lists, redactor);
         List<string> lines = [.. heading];
         lines.Add("During the session: " + Describe(during));
-        lines.Add("After the cleanup: " + Describe(after));
+        lines.Add("After the session: " + Describe(after));
         AddNotes(lines, lists);
-        AddTable(lines, entry => (CountOf(entry, during), CountOf(entry, after)), (during, after) switch
-        {
-            ({ Found: true }, { Found: true }) => DescribePair,
-            (_, { Found: true }) => static (_, count) => count > 0 ? $"{count} after the cleanup. STILL THERE." : "0 after the cleanup.",
-            _ => static (count, _) => $"{count} during the session.",
-        });
-        if (during is { Found: true } && after is { Found: true })
+        AddTable(lines, entry => VerdictOf(entry, during, after));
+        if (during is { State: PrefixFolderState.Listed } && after is { State: PrefixFolderState.Listed })
         {
             var before = during.Files.ToDictionary(file => file.Path, StringComparer.Ordinal);
             var later = after.Files.ToDictionary(file => file.Path, StringComparer.Ordinal);
             AddFiles(lines, "Only during the session", during.Files.Where(file => !later.ContainsKey(file.Path)), mask);
-            AddFiles(lines, "Only after the cleanup", after.Files.Where(file => !before.ContainsKey(file.Path)), mask);
+            AddFiles(lines, "Only after the session", after.Files.Where(file => !before.ContainsKey(file.Path)), mask);
             AddRows(
                 lines,
                 "Changed in size or time",
@@ -59,14 +56,14 @@ public static class PrefixFileReport
                     .Select(file => $"{Facts(file)} -> {Facts(later[file.Path])}  {mask.Mask(file)}{MarkOf(file)}")]);
         }
 
-        if (during is { Found: true })
+        if (during is { State: PrefixFolderState.Listed })
         {
             AddFiles(lines, "All during the session", during.Files, mask);
         }
 
-        if (after is { Found: true })
+        if (after is { State: PrefixFolderState.Listed })
         {
-            AddFiles(lines, "All after the cleanup", after.Files, mask);
+            AddFiles(lines, "All after the session", after.Files, mask);
         }
 
         return Text(lines);
@@ -85,11 +82,10 @@ public static class PrefixFileReport
         List<string> lines = [.. heading];
         lines.Add("The list: " + Describe(list));
         AddNotes(lines, [list]);
-        AddTable(
-            lines,
-            entry => (CountOf(entry, list), 0),
-            static (count, _) => count > 0 ? $"{count} found. STILL THERE, if no session runs." : "0 found.");
-        if (list.Found)
+        AddTable(lines, entry => CountOf(entry, list) is var count and > 0
+            ? Counted($"{count} found. STILL THERE, if no session runs.")
+            : DoubtAbout(entry, list) ?? "Not there.");
+        if (list.State == PrefixFolderState.Listed)
         {
             AddFiles(lines, "All files", list.Files, new PrefixNameMask([list], redactor));
         }
@@ -99,13 +95,7 @@ public static class PrefixFileReport
 
     // The entry of the table that names a path, or null. Names match without regard to case, as in the
     // cleanup.
-    internal static ValveCacheEntry? LoginStateOf(string path)
-    {
-        var slash = path.LastIndexOf('/');
-        var folder = path[..(slash + 1)];
-        var name = path[(slash + 1)..];
-        return ValveCacheTable.Entries.FirstOrDefault(entry => entry.NameMatches(name) && FolderMatches(entry, folder));
-    }
+    internal static ValveCacheEntry? LoginStateOf(string path) => ValveCacheTable.Entries.FirstOrDefault(entry => IsPlace(entry, path));
 
     private static bool FolderMatches(ValveCacheEntry entry, string folder)
     {
@@ -127,14 +117,69 @@ public static class PrefixFileReport
     private static int CountOf(ValveCacheEntry entry, PrefixFileList? list) =>
         list?.Files.Count(file => !file.IsLink && ReferenceEquals(LoginStateOf(file.Path), entry)) ?? 0;
 
-    private static string DescribePair(int during, int after) => string.Create(
-        CultureInfo.InvariantCulture,
-        $"{during} during the session, {after} after the cleanup. {(after > 0 ? "STILL THERE." : during > 0 ? "Gone, as it must be." : "Not seen.")}");
+    // What the two lists say of an entry of the table. A file that a list does not name is gone only when
+    // that list would have named it.
+    private static string VerdictOf(ValveCacheEntry entry, PrefixFileList? during, PrefixFileList? after)
+    {
+        var first = CountOf(entry, during);
+        var second = CountOf(entry, after);
+        var seen = during is null ? string.Empty : Counted($"During the session: {first}. ");
+        if (after is null)
+        {
+            return seen + "No list after it: no verdict.";
+        }
+
+        return seen + Counted($"After the session: {second}. ") + (
+            second > 0 ? "STILL THERE."
+            : DoubtAbout(entry, after) is { } doubt ? doubt
+            : first > 0 ? "Gone, as it must be."
+            : during is not null && DoubtAbout(entry, during) is null ? "Not seen."
+            : "Not there. Whether it was there during the session is not known.");
+    }
+
+    // Why a list that does not name a file of an entry says nothing about it, or null when it does.
+    private static string? DoubtAbout(ValveCacheEntry entry, PrefixFileList list) =>
+        !list.IsWhole ? "Not in the list, which is not whole: no verdict."
+        : IsBlocked(entry, list) ? "Not in the list, and a link or a folder stands at its place or above it: no verdict."
+        : null;
+
+    // Whether a link stands at the entry's place or on the way to it, or a folder at the place itself. The
+    // cleanup and the walk enter no link, so the file could lie behind one.
+    private static bool IsBlocked(ValveCacheEntry entry, PrefixFileList list) =>
+        list.Files.Any(file => file.IsLink && LiesOnTheWay(entry, file.Path)) || list.Folders.Any(folder => IsPlace(entry, folder));
+
+    private static bool LiesOnTheWay(ValveCacheEntry entry, string path)
+    {
+        var link = path.EndsWith(ClientFolderEntry.WineLinkSuffix) ? path[..^1] : path;
+        if (IsPlace(entry, link))
+        {
+            return true;
+        }
+
+        var parts = link.Split('/');
+        string[] place = entry.Root == ValveCacheRoot.ClientFolder
+            ? [.. ClientInstaller.DefaultClientFolder.Split('/'), .. FoldersOf(entry)]
+            : ["drive_c", "users", parts.Length > 2 ? parts[2] : string.Empty, .. FoldersOf(entry)];
+        return parts.Length <= place.Length
+            && parts.Zip(place).All(pair => string.Equals(pair.First, pair.Second, StringComparison.OrdinalIgnoreCase));
+    }
+
+    private static string[] FoldersOf(ValveCacheEntry entry) => entry.Folder.Length == 0 ? [] : entry.Folder.Split('/');
+
+    private static bool IsPlace(ValveCacheEntry entry, string path)
+    {
+        var slash = path.LastIndexOf('/');
+        return entry.NameMatches(path[(slash + 1)..]) && FolderMatches(entry, path[..(slash + 1)]);
+    }
+
+    private static string Counted(FormattableString text) => text.ToString(CultureInfo.InvariantCulture);
 
     private static string Describe(PrefixFileList? list) => list switch
     {
         null => "no list.",
-        { Found: false } => $"looked at {Time(list.TakenAt)}, and there was no prefix.",
+        { State: PrefixFolderState.Missing } => $"looked at {Time(list.TakenAt)}, and there was no prefix.",
+        { State: PrefixFolderState.NotAFolder } => $"looked at {Time(list.TakenAt)}, and a link or a file stood in the prefix's place. It was not followed.",
+        { State: PrefixFolderState.Unreadable } => $"looked at {Time(list.TakenAt)}, and the prefix's folder could not be read. Nothing is known about its files.",
         _ => string.Create(
             CultureInfo.InvariantCulture,
             $"taken at {Time(list.TakenAt)}, {list.Files.Count(file => !file.IsLink)} files and {list.Files.Count(file => file.IsLink)} links."),
@@ -158,7 +203,7 @@ public static class PrefixFileReport
             }
         }
 
-        if (lists.Any(list => !list.IsWhole))
+        if (lists.Any(list => list.State == PrefixFolderState.Listed && !list.IsWhole))
         {
             lines.Add("A list is not whole, so a file that it does not name can still have been there.");
         }
@@ -166,15 +211,13 @@ public static class PrefixFileReport
         lines.Add(MaskingNote);
     }
 
-    private static void AddTable(
-        List<string> lines, Func<ValveCacheEntry, (int First, int Second)> count, Func<int, int, string> describe)
+    private static void AddTable(List<string> lines, Func<ValveCacheEntry, string> describe)
     {
         lines.Add(string.Empty);
         lines.Add("Login state (dock-host.md section 1.2), which must be gone after the cleanup:");
         foreach (var entry in ValveCacheTable.Entries)
         {
-            var (first, second) = count(entry);
-            lines.Add($"- {PlaceOf(entry)}: {describe(first, second)}");
+            lines.Add($"- {PlaceOf(entry)}: {describe(entry)}");
         }
     }
 

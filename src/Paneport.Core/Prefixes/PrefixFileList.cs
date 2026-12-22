@@ -10,10 +10,10 @@ namespace Paneport.Core.Prefixes;
 public sealed class PrefixFileList
 {
     internal PrefixFileList(
-        DateTimeOffset takenAt, bool found, IReadOnlyList<PrefixFile> files, IReadOnlyList<string> folders, int unreadable, int? limit)
+        DateTimeOffset takenAt, PrefixFolderState state, IReadOnlyList<PrefixFile> files, IReadOnlyList<string> folders, int unreadable, int? limit)
     {
         TakenAt = takenAt;
-        Found = found;
+        State = state;
         Files = files;
         Folders = folders;
         Unreadable = unreadable;
@@ -23,8 +23,8 @@ public sealed class PrefixFileList
     /// <summary>Gets when the walk began, in UTC.</summary>
     public DateTimeOffset TakenAt { get; }
 
-    /// <summary>Gets whether the prefix's folder was there and is no link.</summary>
-    public bool Found { get; }
+    /// <summary>Gets what stood where the prefix's folder should be.</summary>
+    public PrefixFolderState State { get; }
 
     /// <summary>Gets the number of files and links.</summary>
     public int Count => Files.Count;
@@ -39,7 +39,7 @@ public sealed class PrefixFileList
     public int? Limit { get; }
 
     /// <summary>Gets whether the list holds everything that was there.</summary>
-    public bool IsWhole => Unreadable == 0 && Limit is null;
+    public bool IsWhole => State == PrefixFolderState.Listed && Unreadable == 0 && Limit is null;
 
     // In ordinal order of the paths.
     internal IReadOnlyList<PrefixFile> Files { get; }

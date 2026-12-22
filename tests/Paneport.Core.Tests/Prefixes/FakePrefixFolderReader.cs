@@ -24,6 +24,9 @@ internal sealed class FakePrefixFolderReader : IPrefixFolderReader
     // Entries whose attributes cannot be read.
     public HashSet<string> LockedEntries { get; } = [];
 
+    // Names that a folder gives twice.
+    public HashSet<string> Repeated { get; } = [];
+
     public Action<string>? OnRead { get; set; }
 
     public FakePrefixFolderReader File(string path, long size = 1) => Add(path, new(false, false, size, Written));
@@ -50,7 +53,8 @@ internal sealed class FakePrefixFolderReader : IPrefixFolderReader
         return [.. _entries.Keys
             .Where(path => path.Length > start.Length && path.StartsWith(start, StringComparison.Ordinal))
             .Select(path => path[start.Length..])
-            .Where(name => !name.Contains('/', StringComparison.Ordinal))];
+            .Where(name => !name.Contains('/', StringComparison.Ordinal))
+            .SelectMany(name => Repeated.Contains(start + name) ? new[] { name, name } : [name])];
     }
 
     public PrefixEntryFacts? Read(string path)

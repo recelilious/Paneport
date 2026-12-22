@@ -44,7 +44,7 @@ public sealed class PrefixFileLister
     /// <summary>Lists a prefix's files on a worker thread.</summary>
     /// <param name="prefixFolder">The prefix's folder.</param>
     /// <param name="cancellationToken">Stops the walk between two entries.</param>
-    /// <returns>The list. A folder that is not there, or is a link, gives an empty one that says so.</returns>
+    /// <returns>The list. A folder that is not there, is a link or cannot be read gives an empty one that says so.</returns>
     public Task<PrefixFileList> ListAsync(string prefixFolder, CancellationToken cancellationToken)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(prefixFolder);
@@ -59,11 +59,14 @@ public sealed class PrefixFileLister
         List<string> folders = [];
         var unreadable = 0;
         int? limit = null;
-        if (TryRead(root) is not { IsFolder: true })
+        var state = StateOf(root);
+        if (state != PrefixFolderState.Listed)
         {
-            return new PrefixFileList(takenAt, false, files, folders, 0, null);
+            return new PrefixFileList(takenAt, state, files, folders, 0, null);
         }
 
+        // A folder that changes while it is read can give a name twice.
+        HashSet<string> paths = new(StringComparer.Ordinal);
         var seen = 0;
         Queue<string> waiting = new([string.Empty]);
         while (limit is null && waiting.TryDequeue(out var parent))
@@ -73,6 +76,12 @@ public sealed class PrefixFileLister
                 foreach (var name in _reader.NamesIn(Path.Combine(root, parent)))
                 {
                     cancellationToken.ThrowIfCancellationRequested();
+                    var path = parent + name;
+                    if (!paths.Add(path))
+                    {
+                        continue;
+                    }
+
                     if (seen == _maxEntries)
                     {
                         limit = _maxEntries;
@@ -80,7 +89,6 @@ public sealed class PrefixFileLister
                     }
 
                     seen++;
-                    var path = parent + name;
                     if (TryRead(Path.Combine(root, path)) is not { } facts)
                     {
                         unreadable++;
@@ -103,12 +111,34 @@ public sealed class PrefixFileLister
             catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
             {
                 // The folder is locked, or it went away after its parent was read.
+                if (seen == 0)
+                {
+                    return new PrefixFileList(takenAt, PrefixFolderState.Unreadable, files, folders, 0, null);
+                }
+
                 unreadable++;
             }
         }
 
         files.Sort(static (left, right) => string.CompareOrdinal(left.Path, right.Path));
-        return new PrefixFileList(takenAt, true, files, folders, unreadable, limit);
+        return new PrefixFileList(takenAt, PrefixFolderState.Listed, files, folders, unreadable, limit);
+    }
+
+    private PrefixFolderState StateOf(string root)
+    {
+        try
+        {
+            return _reader.Read(root) switch
+            {
+                null => PrefixFolderState.Missing,
+                { IsFolder: true } => PrefixFolderState.Listed,
+                _ => PrefixFolderState.NotAFolder,
+            };
+        }
+        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
+        {
+            return PrefixFolderState.Unreadable;
+        }
     }
 
     // Null for an entry that is gone or cannot be read.

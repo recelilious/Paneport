@@ -7,7 +7,9 @@ using Paneport.Core.Hosting;
 using Paneport.Core.Jit;
 using Paneport.Core.Launch;
 using Paneport.Core.Prefixes;
+using Paneport.Core.Library;
 using Paneport.Core.Sessions;
+using Paneport.Core.Steam;
 using Paneport.Core.Tests.Compat;
 using Paneport.Core.Tests.Library;
 using Paneport.DeviceTest;
@@ -81,6 +83,7 @@ public sealed class PrefixFilesPageTests : IDisposable
     [Fact]
     public async Task AnArmedPageTakesBothListsOfASessionWithoutATap()
     {
+        _cleaner.Result = new ValveCacheCleanResult(1, 2, 3);
         _page.ArmCommand.Execute(60);
         Assert.StartsWith("Armed. The game's prefix is listed 60 s after its session began", _page.Status, StringComparison.Ordinal);
 
@@ -92,7 +95,9 @@ public sealed class PrefixFilesPageTests : IDisposable
         await WaitForAsync(() => _page.Text.Length > 0);
 
         // The first list is on the disk already, for a game that takes the app down with it.
-        Assert.Contains("After the cleanup: no list.", File.ReadAllText(Assert.Single(_store.List())), StringComparison.Ordinal);
+        var early = File.ReadAllText(Assert.Single(_store.List()));
+        Assert.Contains("After the session: no list.", early, StringComparison.Ordinal);
+        Assert.Contains("Cleanup: not yet, the session still runs.", early, StringComparison.Ordinal);
 
         EndSession();
         await _page.Work;
@@ -108,13 +113,14 @@ public sealed class PrefixFilesPageTests : IDisposable
             Build: made-up-build
             Prefix: shared
             Session: Dock path, began at 2026-12-13T12:00:00Z, first list asked for 60 s later.
+            Cleanup: ran before the second list. Files deleted 1, skipped 2, failed 3.
             During the session: taken at 2026-12-13T12:01:00Z, 2 files and 0 links.
-            After the cleanup: taken at 2026-12-13T12:01:00Z, 1 files and 0 links.
+            After the session: taken at 2026-12-13T12:01:00Z, 1 files and 0 links.
 
             """.ReplaceLineEndings("\n"),
             text,
             StringComparison.Ordinal);
-        Assert.Contains("ssfn*: 1 during the session, 0 after the cleanup. Gone, as it must be.", text, StringComparison.Ordinal);
+        Assert.Contains("ssfn*: During the session: 1. After the session: 0. Gone, as it must be.", text, StringComparison.Ordinal);
 
         // The log has counts, never a name.
         Assert.DoesNotContain(_workspace.Log.Lines, line => line.Message.Contains("ssfn", StringComparison.Ordinal));
@@ -138,22 +144,62 @@ public sealed class PrefixFilesPageTests : IDisposable
 
         Assert.Contains("The session ended before 300 s had passed, so there is no list from during it.", _page.Text, StringComparison.Ordinal);
         Assert.Contains("During the session: no list.", _page.Text, StringComparison.Ordinal);
-        Assert.Contains("ssfn*: 0 after the cleanup.", _page.Text, StringComparison.Ordinal);
+        Assert.Contains("ssfn*: After the session: 0. Not there. Whether it was there during the session is not known.", _page.Text, StringComparison.Ordinal);
     }
 
-    [Fact]
-    public async Task ASessionThatCannotBeStoppedSaysThatNoCleanupRan()
+    // Also a session that is not the Dock path, whose message says nothing of the failed stop.
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task ASessionThatCannotBeStoppedSaysThatNoCleanupRan(bool dock)
     {
         _session.StopFailure = "SystemFailure";
         _page.ArmCommand.Execute(30);
-        await _controller.LaunchAsync(TestEntries.SteamId, Token);
+        await _controller.LaunchAsync(dock ? TestEntries.SteamId : await LocalTitleAsync(), Token);
         _clock.Advance(TimeSpan.FromSeconds(30));
 
         EndSession();
         await _page.Work;
 
-        Assert.Contains("The session could not be stopped, so no cleanup ran before the second list.", _page.Text, StringComparison.Ordinal);
+        Assert.Equal(SessionCleanupState.NotRun, _controller.Cleanup.State);
+        Assert.Contains(dock ? "Session: Dock path" : "Session: not the Dock path", _page.Text, StringComparison.Ordinal);
+        Assert.Contains("Cleanup: NONE RAN, because the session could not be stopped.", _page.Text, StringComparison.Ordinal);
         Assert.Contains("STILL THERE.", _page.Text, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task ACleanerThatThrewDoesNotLookLikeOneThatFoundNothing()
+    {
+        _page.ArmCommand.Execute(30);
+        await _controller.LaunchAsync(await LocalTitleAsync(), Token);
+        _cleaner.OnCall = null;
+        _cleaner.Failure = new InvalidOperationException();
+
+        EndSession();
+        await _page.Work;
+
+        Assert.Equal(SessionCleanupState.Threw, _controller.Cleanup.State);
+        Assert.Contains("Cleanup: it failed with an exception, so what it deleted is not known.", _page.Text, StringComparison.Ordinal);
+    }
+
+    // The stop blocks the UI thread, so what waits for the time goes on after the cleanup.
+    [Fact]
+    public async Task ATimeThatPassesDuringTheStopGivesNoListFromDuringTheSession()
+    {
+        _page.ArmCommand.Execute(60);
+        await _controller.LaunchAsync(TestEntries.SteamId, Token);
+        var clean = _cleaner.OnCall!;
+        _cleaner.OnCall = () =>
+        {
+            clean();
+            _clock.Advance(TimeSpan.FromSeconds(60));
+        };
+
+        EndSession();
+        await _page.Work;
+
+        Assert.Contains("The session was ending when 60 s had passed, so there is no list from during it.", _page.Text, StringComparison.Ordinal);
+        Assert.Contains("During the session: no list.", _page.Text, StringComparison.Ordinal);
     }
 
     [Fact]
@@ -225,6 +271,13 @@ public sealed class PrefixFilesPageTests : IDisposable
         Assert.Equal(PrefixFilesViewModel.NoLaunchFlow, page.Status);
         await page.ListNowCommand.ExecuteAsync("shared");
         Assert.NotEmpty(page.Text);
+    }
+
+    private async Task<TitleId> LocalTitleAsync()
+    {
+        var id = await _workspace.ImportAsync("Orchard", "clean");
+        await _workspace.Importer.DeclareNoCegAsync(id, true, Token);
+        return id;
     }
 
     private static FakeSteamLaunchSource DockTitle()

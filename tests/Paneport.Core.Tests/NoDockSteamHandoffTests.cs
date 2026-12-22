@@ -20,4 +20,22 @@ public sealed class NoDockSteamHandoffTests
         await first.DisposeAsync();
         await second.DisposeAsync();
     }
+
+    [Fact]
+    public async Task NoTokenIsHandedOver()
+    {
+        var handoff = new NoDockSteamHandoff();
+
+        Assert.Equal(DockTokenHandover.NothingSaved, await handoff.HandTokenOverAsync(TestContext.Current.CancellationToken));
+    }
+
+    [Fact]
+    public void TheChannelOfABuildWithoutADockHostKeepsNothing()
+    {
+        var channel = new NoDockTokenChannel();
+
+        Assert.False(channel.SetToken(new byte[] { 1, 2, 3 }));
+        channel.Clear();
+        channel.Clear();
+    }
 }

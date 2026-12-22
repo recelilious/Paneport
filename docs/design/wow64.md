@@ -95,7 +95,7 @@ The harness's cases carry the member `architecture`, and the i686 builds of the 
 | A 32-bit program that starts 32-bit programs, in multi mode until M8.1. CI has no step for multi mode yet (it comes with S8.1.7), so these run by hand only | `x86_child_start`, `x86_cross_process`, `x86_child_suspended` |
 | A 64-bit program at its fixed base, and with the base taken | `loader_report_fixed`, `loader_report_fixed_taken` |
 
-The device test flavor carries nine of the i686 programs, as `x86_<name>.exe`, and its console starts them like the others.
+The device test flavor carries eleven of the i686 programs, as `x86_<name>.exe`, and its console starts them like the others.
 
 **32-bit exceptions.** clang cannot compile `__try` for `i686-w64-mingw32`, and we write no exception frames by hand. `vectored.exe` uses a vectored handler, and reaches frame-based handling through Windows' own functions: `IsBadReadPtr` and the unhandled exception filter.
 

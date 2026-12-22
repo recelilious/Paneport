@@ -122,6 +122,7 @@
       "vectored.exe",
       "window.exe",
       "x86_checksum.exe",
+      "x86_controls.exe",
       "x86_cpu_features.exe",
       "x86_file_io.exe",
       "x86_jit.exe",
@@ -129,7 +130,8 @@
       "x86_loader_report_fixed.exe",
       "x86_pool.exe",
       "x86_threads.exe",
-      "x86_vectored.exe"
+      "x86_vectored.exe",
+      "x86_window.exe"
     ]
   },
   "prefixTemplate": {

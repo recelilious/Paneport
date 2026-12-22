@@ -1,0 +1,3 @@
+= proc_end: the child whose stack overflowed ended with 0xC00000FD
+= proc_end: the next child ran and exited with 9
+= result: pass

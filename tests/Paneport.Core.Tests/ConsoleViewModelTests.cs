@@ -1090,6 +1090,8 @@ public sealed class ConsoleViewModelTests
 
         public double RefreshRate => 60;
 
+        public ScreenPixels Pixels => ScreenPixels.Unknown;
+
         public Task ShowAsync(GameGraphics graphics)
         {
             Calls.Add("Show");

@@ -36,6 +36,8 @@ internal sealed class ConsoleScreen : IGameScreen
 
     public double RefreshRate => GameDisplay.RefreshRateOf(_root());
 
+    public ScreenPixels Pixels => GameDisplay.PixelsOf(_root());
+
     public Task ShowAsync(GameGraphics graphics)
     {
         _viewModel = _status();

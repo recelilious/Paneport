@@ -500,6 +500,17 @@ public sealed partial class SteamTitleDetailsViewModel : PageViewModel
             ? _navigator.PushAsync(_jitSetup(), cancellationToken)
             : Task.CompletedTask;
 
+    /// <summary>Opens the page of the game's graphics settings, which the head must be able to start.</summary>
+    /// <param name="cancellationToken">Cancels the page's load.</param>
+    /// <returns>A task that completes when the page is shown.</returns>
+    [RelayCommand]
+    private Task OpenGraphicsAsync(CancellationToken cancellationToken) =>
+        _navigator is not null && _steam is { Games: { } games, Compat: { } compat }
+            ? _navigator.PushAsync(
+                new GameGraphicsViewModel(TitleId.Steam(_appId), Header, compat, games.Controller.ScreenRefreshRate, Log),
+                cancellationToken)
+            : Task.CompletedTask;
+
     private void OnControllerChanged(object? sender, PropertyChangedEventArgs change)
     {
         if (change.PropertyName is nameof(GameSessionController.Phase) or nameof(GameSessionController.Message))

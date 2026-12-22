@@ -178,6 +178,37 @@ static void line_is_missing(void) {
     remove_prefix(prefix);
 }
 
+// S8.4.1: what the log says last of the scaler, and nothing else of the log.
+static void scaler_is_named(void) {
+    char prefix[PATH_MAX];
+    char error[256];
+    char message[512];
+    make_prefix(prefix, sizeof prefix);
+    PP_CHECK(pp_dxmt_log_prepare(prefix, error, sizeof error));
+    PP_CHECK(!pp_dxmt_log_scaler(prefix, "d3d11_triangle.exe", message, sizeof message));
+    holds(message, "wrote no log at drive_c/paneport-tests/dxmt-log/d3d11_triangle_d3d11.log");
+    write_log(prefix, "d3d11_triangle_d3d11.log",
+              "info:  hidden content\n"
+              "info:  xMetalFX: spatial scaler, 1x1 to 2x2\n"
+              "warn:  MetalFX: d3d11.metalSpatialUpscaleSize is not a size: x\n");
+    PP_CHECK(!pp_dxmt_log_scaler(prefix, "d3d11_triangle.exe", message, sizeof message));
+    holds(message, "says nothing of a scaler");
+    lacks(message, "hidden content");
+    lacks(message, prefix);
+    write_log(prefix, "d3d11_triangle_d3d11.log",
+              "info:  hidden content\n"
+              "info:  MetalFX: spatial scaler, 1311x603 to 2622x1206\r\n"
+              "info:  more\n");
+    PP_CHECK(pp_dxmt_log_scaler(prefix, "d3d11_triangle.exe", message, sizeof message));
+    PP_CHECK_TEXT(message, "spatial scaler, 1311x603 to 2622x1206");
+    write_log(prefix, "d3d11_triangle_d3d11.log",
+              "info:  MetalFX: spatial scaler, 1x1 to 2x2\n"
+              "warn:  MetalFX: no spatial scaler, 2x2 to 4x4: no support");
+    PP_CHECK(pp_dxmt_log_scaler(prefix, "d3d11_triangle.exe", message, sizeof message));
+    PP_CHECK_TEXT(message, "no spatial scaler, 2x2 to 4x4: no support");
+    remove_prefix(prefix);
+}
+
 static void log_is_missing(void) {
     char prefix[PATH_MAX];
     char error[256];
@@ -199,7 +230,7 @@ int main(int argc, char **argv) {
     static const pp_test_case_t cases[] = {
         {"names_and_entry", names_and_entry}, {"folder_is_made_clean", folder_is_made_clean},
         {"line_is_found", line_is_found},     {"line_is_missing", line_is_missing},
-        {"log_is_missing", log_is_missing},
+        {"log_is_missing", log_is_missing},   {"scaler_is_named", scaler_is_named},
     };
     return pp_run_case(argc, argv, cases, PP_CASE_COUNT(cases));
 }

@@ -85,6 +85,17 @@ internal sealed class PrefixWorkspace : IDisposable
             $"{{ \"schema\": 1, \"version\": {version}, \"wineRevision\": \"rev{version}\", \"replaceOnUpdate\": [{replace}], \"materialize\": [{list}] }}");
     }
 
+    // Writes a template whose marker lists registry rules, as JSON objects.
+    public void MakeRegistryTemplate(int version, IReadOnlyDictionary<string, string> files, string rules, params string[] replaceOnUpdate)
+    {
+        MakeTemplate(version, files, replaceOnUpdate);
+        var replace = string.Join(",", replaceOnUpdate.Select(folder => $"\"{folder}\""));
+        Write(
+            Template,
+            TemplateMarker.FileName,
+            $"{{ \"schema\": 1, \"version\": {version}, \"wineRevision\": \"rev{version}\", \"replaceOnUpdate\": [{replace}], \"registry\": [{rules}] }}");
+    }
+
     public PrefixInstaller Installer(IPrefixFiles? files = null) =>
         new(Container, Template, files ?? new PhysicalPrefixFiles(), Marks, Log);
 

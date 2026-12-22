@@ -57,7 +57,7 @@ static bool is_filled(const uint8_t *bytes, size_t size, uint8_t seed) {
     return true;
 }
 
-// A socket on 127.0.0.1 with a port that the system chose, which the address gets.
+// A socket on the loopback address with a port that the system chose, which the address gets.
 static SOCKET open_socket(struct pp_test_run *run, int type, struct sockaddr_in *address) {
     const SOCKET opened = WSASocketW(AF_INET, type, 0, NULL, 0U, WSA_FLAG_OVERLAPPED);
     if (!succeeded(run, opened != INVALID_SOCKET, "WSASocketW")) {
@@ -469,7 +469,8 @@ int main(int argc, char **argv) {
     struct pair pair;
     memset(&pair, 0, sizeof pair);
     const bool connected = connect_pair(&run, &pair);
-    report(&run, connected, "a connection over 127.0.0.1, with the addresses of both ends");
+    report(&run, connected,
+           "a connection over the loopback address, with the addresses of both ends");
     if (connected) {
         report(&run, check_stream(&run, &pair), "64 KiB sent by a second thread");
         report(&run, check_scattered(&run, &pair), "three buffers sent, two received");

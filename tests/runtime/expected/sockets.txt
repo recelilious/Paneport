@@ -1,5 +1,5 @@
 = sockets: an x86-64 build
-= sockets: a connection over 127.0.0.1, with the addresses of both ends: pass
+= sockets: a connection over the loopback address, with the addresses of both ends: pass
 = sockets: 64 KiB sent by a second thread: pass
 = sockets: three buffers sent, two received: pass
 = sockets: select, FIONREAD and a peek: pass

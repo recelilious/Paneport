@@ -776,7 +776,8 @@ runs_from_app() {
             d3d11_triangle_cap | d3d11_triangle_cap_ended | \
             d3d11_triangle_upscaled | d3d11_triangle_resize | \
             smoke | smoke_pixel_constants | crypto | modules_unity | modules_unreal | \
-            modules_launcher | modules_unix) return 0 ;;
+            modules_launcher | modules_unix | \
+            x86_crypto | x86_modules_unity | x86_modules_unreal) return 0 ;;
         *) return 1 ;;
     esac
 }

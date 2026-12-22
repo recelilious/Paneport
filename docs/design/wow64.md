@@ -87,6 +87,7 @@ The harness's cases carry the member `architecture`, and the i686 builds of the 
 | Exceptions, with faults in the program's own memory | `x86_vectored` |
 | Generated and changed code, and no executable page outside the pool | `x86_pool_requests`, `x86_pool_evict` |
 | Winsock over the loopback address, with each kind of pointer that it passes on | `sockets`, `x86_sockets` |
+| The modules that Unity and large C++ games import, and `crypt32`'s Unix library, from the app's shape of the runtime | `x86_crypto`, `x86_modules_unity`, `x86_modules_unreal` |
 | A window on the screen, which needs `win32u` and the display driver | `x86_window` |
 | Code that the program, a second thread or a system call writes over, and faults and suspensions in generated code | `x86_jit`, `x86_jit_multiblock_off` |
 | No room for a window | `x86_no_window` |

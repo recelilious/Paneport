@@ -3,6 +3,7 @@
 
 using System.Collections.Concurrent;
 using System.Text;
+using System.Text.RegularExpressions;
 using Xunit;
 
 namespace Paneport.Interop.Tests;
@@ -72,23 +73,33 @@ public sealed class SteamBindingTests(HostFixture host)
         Assert.True(HostTestExports.IsSteamTokenZeroed());
     }
 
+    // The token repeats a short piece, so that a line with a part of it shows too, and its length is a
+    // number that no other line of the host holds.
     [Fact]
     public void NoLineAndNoErrorTellsOfTheToken()
     {
         const string End = "the end of the Steam token's lines";
-        var text = Encoding.UTF8.GetString(Token);
+        const string Piece = "s1lent-b1nding-";
+        const int Length = 13579;
+        var token = Encoding.UTF8.GetBytes(string.Concat(Enumerable.Repeat(Piece, (Length / Piece.Length) + 1)))[..Length];
+        var tooLong = new byte[HostSteam.MaxTokenBytes + 1];
+        token.CopyTo(tooLong, 0);
+
+        // A length counts as told when it is a number of its own, not a part of an address.
+        var telling = new Regex($"{Piece}|(?<![0-9A-Za-z])({Length}|{tooLong.Length})(?![0-9A-Za-z])", RegexOptions.CultureInvariant);
+        Assert.Matches(telling, $"a token of {Length} bytes");
+        Assert.DoesNotMatch(telling, $"at 0x1{Length}000");
         using var lines = new BlockingCollection<string>();
         host.Main.Run(() => NativeHost.SetLogHandler(line => lines.Add(line.Text)));
         try
         {
-            HostSteam.SetToken(Token);
-            var tooLong = new byte[HostSteam.MaxTokenBytes + 1];
-            Token.CopyTo(tooLong, 0);
+            HostSteam.SetToken(token);
             var refused = Assert.Throws<HostException>(() => HostSteam.SetToken(tooLong));
-            Assert.DoesNotContain(text, refused.ToString(), StringComparison.Ordinal);
-            Assert.DoesNotContain("16385", refused.ToString(), StringComparison.Ordinal);
-            HostTestExports.TakeSteamToken(new byte[HostSteam.MaxTokenBytes]);
-            HostSteam.SetToken(Token);
+            Assert.DoesNotMatch(telling, refused.ToString());
+            var small = Assert.Throws<HostException>(() => HostTestExports.TakeSteamToken(new byte[16]));
+            Assert.DoesNotMatch(telling, small.ToString());
+            Assert.Equal(Length, HostTestExports.TakeSteamToken(new byte[HostSteam.MaxTokenBytes]));
+            HostSteam.SetToken(token);
             HostSteam.ClearToken();
             HostTestExports.Log(HostLogLevel.Information, End);
 
@@ -97,7 +108,7 @@ public sealed class SteamBindingTests(HostFixture host)
             do
             {
                 Assert.True(lines.TryTake(out line, WaitMilliseconds, TestContext.Current.CancellationToken));
-                Assert.DoesNotContain(text, line, StringComparison.Ordinal);
+                Assert.DoesNotMatch(telling, line);
             }
             while (line != End);
         }

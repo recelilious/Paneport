@@ -14,8 +14,9 @@ The Dock host (C-0007 section 6): the headless host that lets Valve's own client
 | `exit_codes.h` | The exit codes, the program's only report |
 | `steps.c`, `steps.h` | The steps in their order and the time limits of the program that ships |
 | `try.c`, `try.h` | The mode `--try` of the device test build: check the library against the size and hash that the app gives, load it, get a client object, shut it down, without a token. The program that ships does not hold it |
-| `watch.c`, `watch.h` | The thread that ends the program when a step takes too long |
-| `token.c`, `token.h` | The token's buffer, and the port through which the token comes: the export of the Wine fork's ntdll |
+| `watch.c`, `watch.h` | The end of the program through `TerminateProcess`: by a thread of its own when a step takes too long, and by the main thread after the last step |
+| `guard.c`, `guard.h` | The program's one token buffer, and the callbacks that overwrite it when the library ends the process by a fault or through `ExitProcess` |
+| `token.c`, `token.h` | What the token's buffer looks like, and the port through which the token comes: the export of the Wine fork's ntdll |
 | `library.c`, `library.h` | The check of `steamclient64.dll` and its load |
 | `records.c`, `records.h` | The table of the supported libraries. The program that ships has an empty one |
 | `client_port.h` | The functions through which the steps talk to the library. Each record names an implementation |

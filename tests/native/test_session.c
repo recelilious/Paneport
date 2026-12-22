@@ -6,7 +6,7 @@
 // it loads the fork. The fake receives the bridge, the events arrive on the host event thread in
 // their order, a program's output arrives line by line before its exit event however it is
 // chunked, and the session's rules hold: the JIT state, one session per launch, the check of the
-// signal dispatcher, one process per session, termination and the stop.
+// signal dispatcher, one launched program per session, termination and the stop.
 
 #include <dlfcn.h>
 #include <errno.h>

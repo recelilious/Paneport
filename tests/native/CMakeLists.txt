@@ -248,6 +248,20 @@ paneport_native_test(test_session CASES
     wrong_thread)
 target_compile_definitions(test_session PRIVATE "FAKE_FORK_PATH=\"$<TARGET_FILE:fake_wine_fork>\"")
 add_dependencies(test_session fake_wine_fork)
+# A session whose programs start other programs (S8.1.4), against the same fake.
+paneport_native_test(test_processes CASES
+    child_has_a_handle_and_a_parent child_that_never_starts needless_reports_change_nothing
+    state_of_a_child_asks_the_fork terminate_reaches_a_child full_table_refuses
+    launched_program_stays_known
+    launcher_waits_for_a_starting_child launcher_waits_for_a_failing_child
+    launcher_ends_before_its_child first_child_after_the_launchers_end stop_ends_every_process
+    stop_counts_unreported_ends own_end_waits_for_nothing left_behind_processes_are_counted
+    no_process_once_the_stop_began policy_reaches_the_fork older_structs_have_no_policy
+    policy_is_checked empty_lists_need_no_folder guest_calls_hold_off_interruptions
+    child_start_is_not_checked many_threads_start_processes)
+target_compile_definitions(test_processes PRIVATE
+    "FAKE_FORK_PATH=\"$<TARGET_FILE:fake_wine_fork>\"")
+add_dependencies(test_processes fake_wine_fork)
 # The display group (M5.1, S5.1.5): the first two cases run against the fake fork above, which
 # receives the bridge at the session's start, and the others call the bridge's two display
 # functions directly.

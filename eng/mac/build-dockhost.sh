@@ -100,6 +100,7 @@ expected_link_warning="ld.lld: warning: /align specified without /driver; image 
 # - it imports only kernel32 and the C runtime, and no function with which it could write text,
 #   set a variable that a game reads, or start a program, none of which it does (C-0007
 #   section 5, docs/design/dock-host.md sections 3 and 6);
+# - it has a TLS directory, without which Windows never makes the calls of guard.c;
 # - it holds no path of this machine (C-0009 section 6).
 check_product() {
     local file=$1 variant=${2:-product} name headers imports libraries searched base status=0 local_path forbidden
@@ -127,6 +128,10 @@ check_product() {
         echo "build-dockhost: $name cannot be moved from its image base." >&2
         status=1
     fi
+    if ! grep -q 'TLSTableSize: 0x[0-9A-F]*[1-9A-F][0-9A-F]*$' <<< "$headers"; then
+        echo "build-dockhost: $name has no TLS directory, so nothing calls its guard." >&2
+        status=1
+    fi
     imports=$("$readobj" --coff-imports "$file" | tr -d '\r') || return 1
     libraries=$(awk '$1 == "Name:" { print tolower($2) }' <<< "$imports" | sort -u)
     grep -q -x 'kernel32.dll' <<< "$libraries" || {
@@ -145,8 +150,17 @@ check_product() {
         printf 'build-dockhost: %s imports what it must not use: %s\n' "$name" "$forbidden" >&2
         status=1
     fi
-    searched=$(mktemp)
-    LC_ALL=C tr -d '\000' < "$file" | LC_ALL=C tr '\\' '/' > "$searched"
+    # Callers use this function in conditions, where bash ends nothing at a command that fails, and
+    # a search in an empty file finds nothing. So each of these steps has to end the check itself.
+    searched=$(mktemp) || {
+        echo "build-dockhost: could not make a file to search $name in." >&2
+        return 1
+    }
+    if ! LC_ALL=C tr -d '\000' < "$file" | LC_ALL=C tr '\\' '/' > "$searched" || [ ! -s "$searched" ]; then
+        echo "build-dockhost: could not read the text of $name." >&2
+        rm -f "$searched"
+        return 1
+    fi
     # Without its zero bytes, a UTF-16 string of an argument reads as ASCII.
     if LC_ALL=C grep -q -a -F -- --try "$searched"; then
         if [ "$variant" != try ]; then
@@ -333,6 +347,14 @@ expect_refusal "$out/x86_64/dockhost_unit.exe" "which belongs to the game"
 expect_refusal "$out/x86_64/dockhost_try.exe" "has the mode --try"
 if check_product "$out/x86_64/dockhost.exe" try > /dev/null 2>&1; then
     fail "the check of the device test build passes the program that ships, so it proves nothing."
+fi
+# A tool that fails has to fail the check too, on a program that passes otherwise. Each function
+# stands in for the tool in a subshell; the second fails only where the text is made.
+if (mktemp() { return 1; }; check_product "$out/x86_64/dockhost.exe") > /dev/null 2>&1; then
+    fail "the check of what ships passes without a file to search in."
+fi
+if (tr() { [ "$1" != '\\' ] && command tr "$@"; }; check_product "$out/x86_64/dockhost.exe") > /dev/null 2>&1; then
+    fail "the check of what ships passes without the program's text."
 fi
 if check_objects_are_silent "$out/objects/test_output.o" 2> /dev/null; then
     fail "the check for text output passes test_output.o, so it proves nothing."

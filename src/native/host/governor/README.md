@@ -11,7 +11,7 @@ The memory and thermal governor of the host (C-0004 section 2): the limit sample
 |---|---|
 | `governor.h`, `governor.c` | The thread that reads at the sampler's cadence, the events, the physical memory size of the session, and the two exports |
 | `memory_sampler.h`, `memory_sampler.c` | The sampler: latest reading, peak, highest limit, cadence and timeline. No lock and no system call |
-| `pressure.h`, `pressure.c` | The pressure levels from the headroom, with hysteresis, and from the system's reports |
+| `pressure.h`, `pressure.c` | The pressure levels from the headroom, with hysteresis, and from the system's reports, and the rule that keeps iOS's warning about the app's own limit out of them |
 | `physical_memory.h`, `physical_memory.c` | The formula of the physical memory size |
 | `thermal_limit.h`, `thermal_limit.c` | The frame rate that a thermal state leaves to a session, and the wait before it rises again |
 | `governor_platform.h` | The seam to the system: the thermal state and its reports of memory pressure |

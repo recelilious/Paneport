@@ -77,6 +77,18 @@
         "MemcpySetTSOEnabled": {
           "description": "With TSOEnabled 1, whether REP MOVS and REP STOS keep the ordering too. FEX's default is 0.",
           "enum": ["0", "1"]
+        },
+        "HalfBarrierTSOEnabled": {
+          "description": "With TSOEnabled 1, whether FEX rewrites a load or store that turned out to be unaligned into a faster form with half barriers. FEX's default is 1, and FEX warns that aligned accesses of the same code are then no longer atomic; 0 is slower and exact, for a title that shows such faults.",
+          "enum": ["0", "1"]
+        },
+        "Multiblock": {
+          "description": "Whether FEX compiles several blocks of a function at once. FEX's default is 1, which gives faster code; 0 shortens each compilation, for a title that stutters when new code runs.",
+          "enum": ["0", "1"]
+        },
+        "X87ReducedPrecision": {
+          "description": "Whether FEX computes x87 instructions with 64-bit doubles instead of the unit's 80 bits. FEX's default is 0; 1 is much faster for old titles that use the x87 unit, and FEX warns of less exact results that may show as rendering faults.",
+          "enum": ["0", "1"]
         }
       },
       "additionalProperties": false,

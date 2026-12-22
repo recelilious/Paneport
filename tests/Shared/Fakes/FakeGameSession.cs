@@ -38,6 +38,9 @@ internal sealed class FakeGameSession : IGameSession, IGameScreen, IAppExit
     // The refresh rate that the screen reports, which a frame rate cap must divide.
     public double RefreshRate { get; set; } = 60;
 
+    // The size of the screen in its own pixels, which MetalFX upscales to.
+    public ScreenPixels Pixels { get; set; } = new(2622, 1206);
+
     // The graphics settings that the game screen was shown with, or null before it was shown.
     public GameGraphics? ShownWith { get; private set; }
 

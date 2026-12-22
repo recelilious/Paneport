@@ -190,6 +190,17 @@ public sealed partial class TitleDetailsViewModel : PageViewModel
             ? _navigator.PushAsync(_jitSetup(), cancellationToken)
             : Task.CompletedTask;
 
+    /// <summary>Opens the page of the game's graphics settings.</summary>
+    /// <param name="cancellationToken">Cancels the page's load.</param>
+    /// <returns>A task that completes when the page is shown.</returns>
+    [RelayCommand]
+    private Task OpenGraphicsAsync(CancellationToken cancellationToken) =>
+        _navigator is not null && _games is not null
+            ? _navigator.PushAsync(
+                new GameGraphicsViewModel(Title.Title.Id, Title.Name, _games.Compat, _games.Controller.ScreenRefreshRate, Log),
+                cancellationToken)
+            : Task.CompletedTask;
+
     private async Task SetDeclarationAsync(bool declared, CancellationToken cancellationToken)
     {
         if (_games is null || IsRemoved || IsLaunchLive)

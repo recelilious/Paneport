@@ -27,6 +27,7 @@ public static class DirectLaunchRequest
     /// The highest refresh rate of the screen, in Hz, or 0 when it is not known
     /// (<see cref="GameSessionConfig.Create"/>).
     /// </param>
+    /// <param name="pixels">The size of the game screen in the screen's own pixels, for <see cref="GameSessionConfig.Create"/>.</param>
     /// <returns>The configuration, or the reason, for the user, why there is none.</returns>
     /// <exception cref="ArgumentException">
     /// The title is not a Steam title, or the installation belongs to another app ID.
@@ -37,7 +38,8 @@ public static class DirectLaunchRequest
         SteamInstall install,
         string locale,
         string shaderCacheRoot,
-        double refreshRate)
+        double refreshRate,
+        ScreenPixels pixels)
     {
         ArgumentNullException.ThrowIfNull(decision);
         ArgumentNullException.ThrowIfNull(title);
@@ -81,7 +83,7 @@ public static class DirectLaunchRequest
         }
 
         var (config, problem) = GameSessionConfig.Create(
-            title.Effective, install.InstallFolder, locale, shaderCacheRoot, refreshRate);
+            title.Effective, install.InstallFolder, locale, shaderCacheRoot, refreshRate, pixels);
         if (config is null)
         {
             return (null, problem);

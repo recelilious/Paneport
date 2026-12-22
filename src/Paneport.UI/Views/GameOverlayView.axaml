@@ -32,12 +32,20 @@ of the gamepad (docs/design/input.md section 8). The code behind moves both clea
             CornerRadius="4"
             Background="#B0000000"
             IsHitTestVisible="False"
-            IsVisible="{Binding IsHudShown}">
-      <TextBlock x:Name="HudText"
-                 Classes="timeline"
-                 Foreground="White"
-                 Text="{Binding HudText}"
-                 TextWrapping="Wrap" />
+            IsVisible="{Binding IsTopPanelShown}">
+      <StackPanel Spacing="4">
+        <TextBlock x:Name="Notice"
+                   Foreground="White"
+                   Text="{Binding NoticeText}"
+                   TextWrapping="Wrap"
+                   IsVisible="{Binding NoticeText, Converter={x:Static StringConverters.IsNotNullOrEmpty}}" />
+        <TextBlock x:Name="HudText"
+                   Classes="timeline"
+                   Foreground="White"
+                   Text="{Binding HudText}"
+                   TextWrapping="Wrap"
+                   IsVisible="{Binding HudText, Converter={x:Static StringConverters.IsNotNullOrEmpty}}" />
+      </StackPanel>
     </Border>
 
     <Border HorizontalAlignment="Center"

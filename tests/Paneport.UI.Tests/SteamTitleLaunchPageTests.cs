@@ -104,7 +104,7 @@ public sealed class SteamTitleLaunchPageTests : IDisposable
         using var _ = harness;
 
         Assert.Contains(SteamTitleDetailsViewModel.StartsDirectly, ShellHarness.TextsIn(page));
-        Assert.Equal(["Play"], LaunchButtons(page));
+        Assert.Equal(["Play", "Graphics settings"], LaunchButtons(page));
         Assert.True(SteamPageKit.Button(page, "Play").Bounds.Height >= 44);
 
         SteamPageKit.Tap(harness, SteamPageKit.Button(page, "Play"));

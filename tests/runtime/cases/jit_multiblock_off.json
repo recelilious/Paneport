@@ -1,0 +1,1 @@
+{"program": "jit.exe", "arguments": ["--only", "patch-flush,patch-noflush,cross-thread-flush,cross-thread-noflush,suspend-context,fault-context"], "environment": {"FEX_MULTIBLOCK": "0"}, "runs": 3, "timeout_seconds": 300, "exit_code": 0, "expected": "jit_multiblock_off.txt"}

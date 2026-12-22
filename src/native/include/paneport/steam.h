@@ -3,7 +3,7 @@
 
 /**
  * @file
- * The Steam group of the host interface (C-0005 section 2), which version 1.19 added: the app
+ * The Steam group of the host interface (C-0005 section 2), which version 1.21 added: the app
  * hands the host the Steam refresh token, which the Dock host takes once through the bridge
  * (paneport/wine_bridge.h, take_steam_token). The token stays in memory. It is a secret, so no
  * call here writes it, or its length, to the log or to pp_last_error().

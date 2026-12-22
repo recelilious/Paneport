@@ -35,6 +35,7 @@ public static class DockLaunchRequest
     /// <param name="locale">The locale of the app's settings.</param>
     /// <param name="shaderCacheRoot">The folder that holds every title's shader cache.</param>
     /// <param name="refreshRate">The screen's highest refresh rate, or 0 (<see cref="GameSessionConfig.Create"/>).</param>
+    /// <param name="pixels">The size of the game screen in the screen's own pixels, or <see cref="ScreenPixels.Unknown"/>.</param>
     /// <returns>The configuration, or the reason for the player.</returns>
     /// <exception cref="ArgumentException">The installation belongs to another title.</exception>
     public static (GameSessionConfig? Config, string? Problem) Create(
@@ -43,7 +44,8 @@ public static class DockLaunchRequest
         string hostFolder,
         string locale,
         string shaderCacheRoot,
-        double refreshRate)
+        double refreshRate,
+        ScreenPixels pixels)
     {
         ArgumentNullException.ThrowIfNull(title);
         ArgumentNullException.ThrowIfNull(install);
@@ -75,7 +77,8 @@ public static class DockLaunchRequest
             hostFolder,
             locale,
             shaderCacheRoot,
-            refreshRate);
+            refreshRate,
+            pixels);
         if (config is null)
         {
             return (null, problem);

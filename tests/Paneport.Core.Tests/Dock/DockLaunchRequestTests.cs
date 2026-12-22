@@ -52,6 +52,14 @@ public sealed class DockLaunchRequestTests : IDisposable
     }
 
     [Fact]
+    public void TheTitlesUpscalingAppliesToADockSessionToo()
+    {
+        var config = Create(Title(entry => entry with { Graphics = new GraphicsSettings { MetalFx = MetalFxMode.Spatial } })).Config!;
+
+        Assert.Contains(config.Environment, pair => pair.Value.Contains("2622x1206", StringComparison.Ordinal));
+    }
+
+    [Fact]
     public void ATitleWithoutAKnownProgramStartsToo() => Assert.NotNull(Create(Title(entry => entry)).Config);
 
     [Theory]
@@ -72,7 +80,7 @@ public sealed class DockLaunchRequestTests : IDisposable
 
     [Fact]
     public void AnInstallOfAnotherTitleIsAFault() => Assert.Throws<ArgumentException>(() => DockLaunchRequest.Create(
-        Title(entry => entry), new SteamInstall(481, _folder.FileOf("game"), "content"), _folder.Path, "en", _folder.FileOf("shaders"), 60));
+        Title(entry => entry), new SteamInstall(481, _folder.FileOf("game"), "content"), _folder.Path, "en", _folder.FileOf("shaders"), 60, ScreenPixels.Unknown));
 
     private (GameSessionConfig? Config, string? Problem) Create(CompatTitle title) => DockLaunchRequest.Create(
         title,
@@ -80,7 +88,8 @@ public sealed class DockLaunchRequestTests : IDisposable
         _folder.Path,
         "en",
         _folder.FileOf("shaders"),
-        60);
+        60,
+        new ScreenPixels(2622, 1206));
 
     private static CompatTitle Title(Func<TitleEntry, TitleEntry> change)
     {

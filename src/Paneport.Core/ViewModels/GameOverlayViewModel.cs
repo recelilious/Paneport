@@ -8,6 +8,7 @@ using CommunityToolkit.Mvvm.Input;
 using Paneport.Core.Diagnostics;
 using Paneport.Core.Display;
 using Paneport.Core.Input;
+using Paneport.Core.Memory;
 using Paneport.Core.Sessions;
 
 namespace Paneport.Core.ViewModels;
@@ -19,9 +20,14 @@ namespace Paneport.Core.ViewModels;
 /// </summary>
 public sealed partial class GameOverlayViewModel : ObservableObject, IDisposable
 {
+    // How many readings of the monitor the notice of a limit by heat stays: about ten seconds.
+    private const int HeatNoticeReadings = 20;
+
     private readonly GameSessionController _controller;
     private readonly SessionMonitor _monitor;
     private readonly IGameInput _input;
+    private int _heatLimit;
+    private int _heatNoticeLeft;
 
     /// <summary>Creates the overlay of one session screen.</summary>
     /// <param name="controller">The launch flow.</param>
@@ -72,7 +78,20 @@ public sealed partial class GameOverlayViewModel : ObservableObject, IDisposable
 
     /// <summary>Gets the lines of the performance HUD.</summary>
     [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(IsTopPanelShown))]
     public partial string HudText { get; private set; } = string.Empty;
+
+    /// <summary>
+    /// Gets what the player should know about the device while they play, or an empty text: that the
+    /// memory is nearly full, for as long as it is, or that the heat limits the frame rate, for some
+    /// seconds after a limit began (docs/design/memory.md section 7).
+    /// </summary>
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(IsTopPanelShown))]
+    public partial string NoticeText { get; private set; } = string.Empty;
+
+    /// <summary>Gets whether the panel at the top has a notice or the HUD to show.</summary>
+    public bool IsTopPanelShown => HudText.Length > 0 || NoticeText.Length > 0;
 
     /// <summary>Gets the label of the measurement's button.</summary>
     [ObservableProperty]
@@ -188,7 +207,42 @@ public sealed partial class GameOverlayViewModel : ObservableObject, IDisposable
         }
     }
 
-    private void OnMonitorUpdated(object? sender, EventArgs e) => ShowReadings();
+    private void OnMonitorUpdated(object? sender, EventArgs e)
+    {
+        ShowNotice();
+        ShowReadings();
+    }
+
+    private void ShowNotice()
+    {
+        var limit = _monitor.Limit.IsThermal ? _monitor.Limit.FramesPerSecond : 0;
+        if (limit != _heatLimit)
+        {
+            // A limit that is relaxed needs no notice; one that begins or tightens does.
+            _heatNoticeLeft = limit != 0 && (_heatLimit == 0 || limit < _heatLimit) ? HeatNoticeReadings : 0;
+            _heatLimit = limit;
+        }
+
+        if (!_monitor.IsRunning)
+        {
+            NoticeText = string.Empty;
+        }
+        else if (_monitor.Memory is { Pressure: MemoryPressure.Critical })
+        {
+            NoticeText = "Memory is nearly full. Save your game now: iOS may close Paneport.";
+        }
+        else if (_heatNoticeLeft > 0)
+        {
+            _heatNoticeLeft--;
+            NoticeText = string.Create(
+                CultureInfo.InvariantCulture,
+                $"The phone is hot. The game is limited to {limit} frames per second until it cools down.");
+        }
+        else
+        {
+            NoticeText = string.Empty;
+        }
+    }
 
     // The controller sets its Config in StartAsync, just before the Starting phase, and until then it
     // holds the previous launch's value, or none. The game screen, and with it this view model, is made
@@ -231,6 +285,13 @@ public sealed partial class GameOverlayViewModel : ObservableObject, IDisposable
         {
             var length = _monitor.IsMeasuring ? "so far " : "over ";
             lines.Add($"Measured {length}{Clock(_monitor.MeasurementElapsed)}: {Rates(measured)}");
+        }
+
+        if (_monitor.Limit is { FramesPerSecond: > 0 } limit)
+        {
+            lines.Add(string.Create(
+                CultureInfo.InvariantCulture,
+                $"Limit: {limit.FramesPerSecond} fps{(limit.IsThermal ? ", because the phone is hot" : string.Empty)}"));
         }
 
         if (_monitor.Memory is { } memory)

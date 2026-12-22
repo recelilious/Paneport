@@ -13,8 +13,8 @@ namespace Paneport.IOS;
 // device.
 internal sealed class HostDockTokenChannel(ILog log) : IDockTokenChannel
 {
-    // The Steam group is in interface 1.19 (paneport/steam.h).
-    private static readonly HostAbiVersion s_addedIn = new(1, 19);
+    // The Steam group is in interface 1.21 (paneport/steam.h).
+    private static readonly HostAbiVersion s_addedIn = new(1, 21);
 
     public bool SetToken(ReadOnlyMemory<byte> token)
     {

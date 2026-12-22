@@ -91,6 +91,20 @@ pe_check_sha256=22cb98cb633109352e152e002c94fd3aa3530550431ed0e8497cfc69e9da1598
     || fail "eng/mac/check-pe-modules.sh has changed: write its new SHA-256 into pe_check_sha256 \
 in this script and in eng/mac/build-fex.sh, so that the caches of the fork builds follow it."
 
+# S8.1.2: in single-process mode several Windows processes share the locks of the Unix libraries,
+# which therefore take each one through a helper that counts it (docs/design/pseudo-processes.md
+# section 10.1). The check reads the sources, before anything is built. Its self-test runs here too
+# and not in a step of the job. Its outcome changes only with the script, whose SHA-256 below
+# changes Wine's cache key, and with the runner's image, whose pin the key holds, so a build that
+# comes from the cache has passed both.
+lock_check="$repo/eng/mac/check-unix-locks.sh"
+lock_check_sha256=1fb472096ae7f90ec143c93129a212ccf0eaea486b4931a8bcc0030d920bf9c8
+[ "$(shasum -a 256 "$lock_check" | cut -d ' ' -f 1)" = "$lock_check_sha256" ] \
+    || fail "eng/mac/check-unix-locks.sh has changed: write its new SHA-256 into lock_check_sha256 \
+in this script, so that the cache of the Wine build follows it."
+"$lock_check" --self-test || fail "the check of the locks misses a planted fault; see above."
+"$lock_check" "$source" || fail "a Unix library takes a lock that no helper counts; see above."
+
 stage="$build_dir/wine/stage"
 rm -rf "$work" "$install" "$stage"
 mkdir -p "$work"

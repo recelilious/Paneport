@@ -71,6 +71,25 @@
       "note": "FEX's ARM64EC module, the emulator of x86-64 code, which Wine loads by name. It comes before the rule for the folder, since the first rule that matches a file attributes it. It carries the third-party code that C-0003 section 6 registers for FEX-Emu (fmt, xxHash, range-v3, unordered_dense, rpmalloc, cpp-optparse, tiny-json, VIXL's utilities, SoftFloat, Cephes and the musl code), each with the notices that its texts hold; a notice too many is the accepted way to err, as in the main executable's rule. The texts of the submodules come from the folders that the ios job fetches. The public-domain and CC0 parts (LoadConfig.S, SplitMix64) need no notice. The LLVM runtime libraries that llvm-mingw links into it are a component too. No object of the mingw-w64 runtime is in it, which eng/mac/build-fex.sh checks on the linker map."
     },
     {
+      "path": "wine/aarch64-windows/libwow64fex.dll",
+      "components": [
+        "FEX-Emu",
+        "fmt 12.2.1",
+        "xxHash",
+        "range-v3",
+        "unordered_dense",
+        "rpmalloc",
+        "cpp-optparse",
+        "tiny-json",
+        "VIXL's utilities",
+        "SoftFloat 3e",
+        "Cephes (FEX-Emu's copy)",
+        "musl's libm and C library code",
+        "LLVM runtime libraries (compiler-rt, libunwind, libc++, libc++abi)"
+      ],
+      "note": "FEX's WoW64 module, the emulator of 32-bit x86 programs, which Wine's WoW64 layer loads by name (S7.3.2). It is built from the same sources as libarm64ecfex.dll and carries the same third-party code, so its components are those of that module's rule. No object of the mingw-w64 runtime is in it, which eng/mac/build-fex.sh checks on the linker map."
+    },
+    {
       "path": "wine/aarch64-windows/d3d10core.dll",
       "components": [
         "DXMT",
@@ -152,6 +171,33 @@
         "zlib"
       ],
       "note": "Wine's PE modules, the ARM64 and ARM64X files of its build, which the runtime job tested (C-0009 section 4). They carry the code of the libraries that Wine builds for its PE side, the components of C-0003 section 6 that its rows put in Wine's libs folders, each with the notices that its texts hold; a module holds some of them, and a notice too many is the accepted way to err, as in the main executable's rule. SQLite is public domain, and its blessing asks for no notice. The modules are linked against Wine's own winecrt0 and compiler-rt and none of the mingw-w64 runtime (docs/design/forks.md section 10)."
+    },
+    {
+      "path": "wine/i386-windows/**",
+      "components": [
+        "Wine",
+        "Capstone",
+        "FAudio",
+        "FFmpeg 8.1.1",
+        "FluidSynth",
+        "GSM",
+        "ICU",
+        "jxrlib",
+        "libjpeg",
+        "libpng",
+        "libtiff",
+        "libxml2",
+        "libxslt",
+        "Little CMS",
+        "LLVM's libc++, libc++abi, libunwind and compiler-rt as Wine bundles them",
+        "mpg123",
+        "musl's libm and C library code",
+        "OpenLDAP",
+        "SymCrypt",
+        "vkd3d",
+        "zlib"
+      ],
+      "note": "Wine's i386 PE modules, which 32-bit programs load (S7.3.6), from the same build as the ARM64 ones and with the same libraries of Wine's libs folders, so the components are those of the rule above."
     },
     {
       "path": "wine/nls/**",

@@ -68,6 +68,7 @@
         "wineios.drv",
         "ucrtbase.dll",
         "libarm64ecfex.dll",
+        "libwow64fex.dll",
         "d3d10core.dll",
         "d3d11.dll",
         "dxgi.dll",
@@ -78,8 +79,15 @@
     {
       "path": "wine/i386-windows",
       "machines": ["0x014C"],
-      "required": false,
-      "requiredModules": []
+      "required": true,
+      "requiredModules": [
+        "ntdll.dll",
+        "kernel32.dll",
+        "kernelbase.dll",
+        "win32u.dll",
+        "ws2_32.dll",
+        "ucrtbase.dll"
+      ]
     }
   ],
   "requiredFiles": [

@@ -321,7 +321,8 @@ jobs:
         if: ${{ !cancelled() && steps.tag.outcome == 'success' && steps.toolchain.outcome == 'success' }}
         run: |
           eng/mac/package-wine-frameworks.sh --unix build/wine-ios/unix \
-            --pe build/wine/install/lib/wine/aarch64-windows --nls build/wine/install/share/wine/nls \
+            --pe build/wine/install/lib/wine/aarch64-windows \
+            --pe32 build/wine/install/lib/wine/i386-windows --nls build/wine/install/share/wine/nls \
             --fex build/fex/install/libarm64ecfex.dll --dxmt build/dxmt/install/aarch64-windows \
             --dxmt-unix build/dxmt-ios/unix --identifier io.github.recelilious.paneport \
             --strip "$LLVM_MINGW/bin/llvm-strip" --template build/prefix-template --out build/wine-bundle

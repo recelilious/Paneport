@@ -172,17 +172,20 @@ for module in $wine_modules; do
         problem "the executable links wine_$module, which the app loads with dlopen."
     fi
 done
-# The PE modules and NLS files that the session starts from, and FEX's module among the PE ones.
+# The PE modules and NLS files that the session starts from, and FEX's modules among the PE ones. The i386
+# modules are those of 32-bit programs (S7.3.6).
 for file in wine/aarch64-windows/ntdll.dll wine/aarch64-windows/kernel32.dll \
     wine/aarch64-windows/kernelbase.dll wine/aarch64-windows/win32u.dll \
     wine/aarch64-windows/ws2_32.dll wine/aarch64-windows/wineios.drv \
-    wine/aarch64-windows/libarm64ecfex.dll \
+    wine/aarch64-windows/libarm64ecfex.dll wine/aarch64-windows/libwow64fex.dll \
+    wine/i386-windows/ntdll.dll wine/i386-windows/kernel32.dll \
+    wine/i386-windows/kernelbase.dll wine/i386-windows/win32u.dll \
     wine/aarch64-windows/d3d11.dll wine/aarch64-windows/dxgi.dll \
     wine/aarch64-windows/d3d10core.dll wine/aarch64-windows/winemetal.dll \
     wine/nls/locale.nls wine/nls/l_intl.nls wine/nls/sortdefault.nls; do
     [ -f "$app/$file" ] || problem "the bundle has no $file."
 done
-echo "Wine runtime: $(find "$app/wine/aarch64-windows" -type f 2> /dev/null | wc -l | tr -d ' ') PE modules, $(find "$app/wine/nls" -type f 2> /dev/null | wc -l | tr -d ' ') NLS files."
+echo "Wine runtime: $(find "$app/wine/aarch64-windows" -type f 2> /dev/null | wc -l | tr -d ' ') ARM64 and $(find "$app/wine/i386-windows" -type f 2> /dev/null | wc -l | tr -d ' ') i386 PE modules, $(find "$app/wine/nls" -type f 2> /dev/null | wc -l | tr -d ' ') NLS files."
 
 [ ! -e "$app/embedded.mobileprovision" ] || problem "the bundle holds a provisioning profile."
 

@@ -1316,7 +1316,19 @@
       "reason": "The home folder of the user of a GitHub-hosted macOS runner, in source paths of llvm-mingw's prebuilt C++ runtime libraries, which are linked into FEX's module and which llvm-mingw's own release build compiles on such a runner. eng/mac/build-fex.sh maps our own sources and prints the paths that are left, and its log confirmed this; the build-path rule checks every folder of this job that a build uses (docs/design/release-engineering.md section 9.5). It names no person."
     },
     {
+      "file": "wine/aarch64-windows/libwow64fex.dll",
+      "rule": "local-path",
+      "sha256": "9a09ac3910170055d9de7a25ac97f23402295686d31cd3e6f70765fe40872b4d",
+      "reason": "The home folder of the user of a GitHub-hosted macOS runner, in source paths of llvm-mingw's prebuilt C++ runtime libraries, which are linked into FEX's modules and which llvm-mingw's own release build compiles on such a runner. eng/mac/build-fex.sh maps our own sources and prints the paths that are left, and its log confirmed this; the build-path rule checks every folder of this job that a build uses (docs/design/release-engineering.md section 9.5). It names no person."
+    },
+    {
       "file": "wine/aarch64-windows/runas.exe",
+      "rule": "email",
+      "sha256": "f7ee5ec7312165148b69fcca1d29075b14b8aef0b5048a332b18b88d09069fb7",
+      "reason": "The example of a user name that runas prints as its syntax, in programs/runas/runas.c of Wine. It names no person."
+    },
+    {
+      "file": "wine/i386-windows/runas.exe",
       "rule": "email",
       "sha256": "f7ee5ec7312165148b69fcca1d29075b14b8aef0b5048a332b18b88d09069fb7",
       "reason": "The example of a user name that runas prints as its syntax, in programs/runas/runas.c of Wine. It names no person."
@@ -1328,7 +1340,19 @@
       "reason": "Not an address: a chance match of 15 characters among the binary bytes of dlls/shell32/resources/video.ico of Wine, which the module holds as a resource."
     },
     {
+      "file": "wine/i386-windows/shell32.dll",
+      "rule": "email",
+      "sha256": "686189ac49a716b47bb65689f020829f6471a53cbacbd5502da80337fbc26c67",
+      "reason": "Not an address: a chance match of 15 characters among the binary bytes of dlls/shell32/resources/video.ico of Wine, which the module holds as a resource."
+    },
+    {
       "file": "wine/aarch64-windows/taskmgr.exe",
+      "rule": "email",
+      "sha256": "964f6d7e8187851173eb7784ed2a8910dc2913acdf21d43e5b98bb2003991a2f",
+      "reason": "The address of Task Manager's original author, in the copyright text of its About box, in programs/taskmgr/about.c of Wine, kept as upstream wrote it (C-0003 section 5)."
+    },
+    {
+      "file": "wine/i386-windows/taskmgr.exe",
       "rule": "email",
       "sha256": "964f6d7e8187851173eb7784ed2a8910dc2913acdf21d43e5b98bb2003991a2f",
       "reason": "The address of Task Manager's original author, in the copyright text of its About box, in programs/taskmgr/about.c of Wine, kept as upstream wrote it (C-0003 section 5)."

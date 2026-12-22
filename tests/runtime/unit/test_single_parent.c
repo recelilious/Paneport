@@ -7,7 +7,8 @@
 // low 8 bits. No Win32 test program can exit with more than 255, so no case of tests/runtime can
 // show a code whose low 8 bits are the expected ones. The parent also turns on the lock check of
 // the Wine fork, and fails a run in which the check found something or in which the fork did not
-// say that it checks, neither of which a correct build of the fork shows.
+// say that it checks, neither of which a correct build of the fork shows. For a case with a second
+// process it copies that one's program too and tells the child where the expected outputs are.
 
 #include <fcntl.h>
 #include <limits.h>
@@ -76,9 +77,13 @@ static void make_folders(folders_t *folders) {
     make_folder(folders->programs);
     path_of(path, sizeof path, folders->programs, "fake.exe");
     write_text(path, "MZ");
+    path_of(path, sizeof path, folders->programs, "second.exe");
+    write_text(path, "MZ");
     make_folder(folders->expected);
     path_of(path, sizeof path, folders->expected, "fake.txt");
     write_text(path, "= fake: the program's only line\n");
+    path_of(path, sizeof path, folders->expected, "second.txt");
+    write_text(path, "= second: a line\n");
     make_folder(folders->cases);
 }
 
@@ -210,10 +215,46 @@ static void lock_check_judged(void) {
     PP_CHECK(pp_prefix_remove(folders.root, error, sizeof error));
 }
 
+// Runs the harness in mode on a case whose second process is second, the JSON object.
+static void check_second(const folders_t *folders, const char *mode, const char *name,
+                         const char *second, int status, const char *line) {
+    char text[512];
+    const int length = snprintf(text, sizeof text,
+                                "{\"program\": \"fake.exe\", \"arguments\": [\"0\"], "
+                                "\"timeout_seconds\": 60, \"exit_code\": 0, \"expected\": "
+                                "\"fake.txt\", \"second_process\": %s}\n",
+                                second);
+    PP_CHECK(length > 0 && (size_t)length < sizeof text);
+    check_case(folders, mode, name, text, status, line, strlen(line));
+}
+
+// The parent copies the program of the second process into the prefix, unless it is the case's own,
+// and gives the child the folder of the expected outputs; the fake child looks for both. A program
+// that is not there fails the preparation, and multi mode, which has no session, skips the case.
+static void second_process_prepared(void) {
+    folders_t folders;
+    make_folders(&folders);
+    static const char other[] =
+        "{\"program\": \"second.exe\", \"exit_code\": 0, \"expected\": \"second.txt\"}";
+    check_second(&folders, "single", "other_program", other, 0, "PASS other_program (");
+    check_second(&folders, "pool", "other_in_pool_mode", other, 0, "PASS other_in_pool_mode (");
+    check_second(&folders, "single", "same_program",
+                 "{\"exit_code\": 0, \"expected\": \"second.txt\"}", 0, "PASS same_program (");
+    check_second(&folders, "single", "no_program",
+                 "{\"program\": \"no.exe\", \"exit_code\": 0, \"expected\": \"second.txt\"}", 2,
+                 "ERROR no_program: cannot copy the second program no.exe into the prefix\n");
+    check_second(&folders, "multi", "in_multi_mode", other, 3,
+                 "SKIP in_multi_mode: it has a display, a memory stub, program_folder, audio or a "
+                 "second process, which needs a session of single or pool mode\n");
+    char error[512] = "";
+    PP_CHECK(pp_prefix_remove(folders.root, error, sizeof error));
+}
+
 int main(int argc, char **argv) {
     static const pp_test_case_t cases[] = {
         {"whole_exit_code_judged", whole_exit_code_judged},
         {"lock_check_judged", lock_check_judged},
+        {"second_process_prepared", second_process_prepared},
     };
     return pp_run_case(argc, argv, cases, PP_CASE_COUNT(cases));
 }

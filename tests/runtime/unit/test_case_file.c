@@ -1307,6 +1307,94 @@ static void companions_refused(void) {
             "companions");
 }
 
+// The second process of a case: its program, which may be the case's own, its arguments, exit code
+// and expected output, and how often it is started. It needs a session, so it rules multi mode out.
+static void second_process_member(void) {
+    pp_case_t result;
+    char error[256] = "";
+    PP_CHECK(parse(PP_MODES_HEAD "\"second_process\": {\"program\": \"b.exe\", "
+                                 "\"arguments\": [\"--one\", \"two\"], \"exit_code\": 3, "
+                                 "\"expected\": \"b.txt\", \"launches\": 200}" PP_MODES_TAIL,
+                   &result, error, sizeof error));
+    PP_CHECK(result.has_second_process);
+    PP_CHECK_TEXT(result.program, "a.exe");
+    PP_CHECK_EQUAL(result.argument_count, 0);
+    PP_CHECK_TEXT(result.second_process.program, "b.exe");
+    PP_CHECK_EQUAL(result.second_process.argument_count, 2);
+    PP_CHECK_TEXT(result.second_process.arguments[0], "--one");
+    PP_CHECK_TEXT(result.second_process.arguments[1], "two");
+    PP_CHECK_EQUAL(result.second_process.exit_code, 3);
+    PP_CHECK_TEXT(result.second_process.expected, "b.txt");
+    PP_CHECK_EQUAL(result.second_process.launches, 200);
+    PP_CHECK(pp_case_needs_session(&result));
+    PP_CHECK(!pp_case_needs_pool(&result));
+    pp_case_free(&result);
+    PP_CHECK(!result.has_second_process && result.second_process.program == NULL);
+
+    PP_CHECK(parse(PP_MODES_HEAD "\"program_folder\": false, \"companions\": [\"b.exe\"], "
+                                 "\"modes\": [\"single\", \"pool\"], \"second_process\": "
+                                 "{\"exit_code\": 0, \"expected\": \"b.txt\"}" PP_MODES_TAIL,
+                   &result, error, sizeof error));
+    PP_CHECK(result.second_process.program == NULL);
+    PP_CHECK_EQUAL(result.second_process.argument_count, 0);
+    PP_CHECK_EQUAL(result.second_process.launches, 1);
+    pp_case_free(&result);
+
+    PP_CHECK(parse(PP_MODES_HEAD "\"runs\": 1" PP_MODES_TAIL, &result, error, sizeof error));
+    PP_CHECK(!result.has_second_process);
+    PP_CHECK(!pp_case_needs_session(&result));
+    pp_case_free(&result);
+}
+
+// A case with this value of "second_process" is refused with a message that holds part.
+static void second_refused(const char *value, const char *part) {
+    char text[512];
+    const int length =
+        snprintf(text, sizeof text, PP_MODES_HEAD "\"second_process\": %s" PP_MODES_TAIL, value);
+    PP_CHECK(length > 0 && (size_t)length < sizeof text);
+    refused(text, part);
+}
+
+#define PP_SECOND_MEMBER "\"second_process\": {\"exit_code\": 0, \"expected\": \"b.txt\"}"
+
+static void second_process_refused(void) {
+    second_refused("\"b.exe\"", "is an object");
+    second_refused("{}", "expected a string");
+    second_refused("{\"exit_code\": 0}", "needs exit_code and expected");
+    second_refused("{\"expected\": \"b.txt\"}", "needs exit_code and expected");
+    second_refused("{\"exit_code\": 256, \"expected\": \"b.txt\"}", "from 0 to 255");
+    second_refused("{\"exit_code\": 0, \"expected\": \"b.txt\", \"launches\": 0}", "from 1 to 200");
+    second_refused("{\"exit_code\": 0, \"expected\": \"b.txt\", \"launches\": 201}",
+                   "from 1 to 200");
+    second_refused("{\"exit_code\": 0, \"exit_code\": 0}", "twice");
+    second_refused("{\"exit_code\": 0, \"expected\": \"b.txt\", \"runs\": 2}",
+                   "arguments, exit_code, expected and launches");
+    second_refused("{\"exit_code\": 0, \"expected\": \"dir/b.txt\"}", "ending in .txt");
+    second_refused("{\"exit_code\": 0, \"expected\": \"b.txt\", \"program\": \"b.dll\"}",
+                   "ending in .exe");
+    second_refused("{\"exit_code\": 0, \"expected\": \"b.txt\", \"arguments\": [\"a\", \"\"]}",
+                   "must not be empty");
+    second_refused("{\"exit_code\": 0, \"expected\": \"b.txt\"}, " PP_SECOND_MEMBER, "twice");
+
+    // The members whose checks are made for one program in the session.
+    second_refused("{\"exit_code\": 0, \"expected\": \"b.txt\"}, \"program_folder\": true",
+                   "does not go with");
+    second_refused("{\"exit_code\": 0, \"expected\": \"b.txt\"}, \"input\": \"pads\"",
+                   "does not go with");
+    second_refused("{\"exit_code\": 0, \"expected\": \"b.txt\"}, \"audio\": \"tone\"",
+                   "does not go with");
+    second_refused("{\"exit_code\": 0, \"expected\": \"b.txt\"}, \"memory_tier\": \"on\"",
+                   "does not go with");
+    second_refused("{\"exit_code\": 0, \"expected\": \"b.txt\"}, \"display\": {\"width\": 8, "
+                   "\"height\": 8, \"scale\": 1, \"refresh_rate\": 60}",
+                   "does not go with");
+    second_refused("{\"exit_code\": 0, \"expected\": \"b.txt\"}, \"modes\": [\"multi\"]",
+                   "a second process");
+    // A session case runs no program, so nothing is there for a second one to run beside.
+    refused("{\"session\": \"start_stop\", " PP_SECOND_MEMBER ", \"timeout_seconds\": 5}",
+            "second_process");
+}
+
 int main(int argc, char **argv) {
     static const pp_test_case_t cases[] = {
         {"valid_case", valid_case},
@@ -1345,6 +1433,8 @@ int main(int argc, char **argv) {
         {"dead_names_refused", dead_names_refused},
         {"companions_member", companions_member},
         {"companions_refused", companions_refused},
+        {"second_process_member", second_process_member},
+        {"second_process_refused", second_process_refused},
         {"malformed", malformed},
         {"error_names_the_line", error_names_the_line},
     };

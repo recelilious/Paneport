@@ -35,6 +35,7 @@
 //
 //   paneport_harness --run-single <case file> --prefix <folder> --runtime <folder> --logs <folder>
 //                    [--jit pool] [--address-map small|small-unbounded] [--shader-cache <folder>]
+//                    [--expected <folder>]
 
 #include <errno.h>
 #include <fcntl.h>
@@ -259,8 +260,8 @@ static bool stage_file(const options_t *options, const char *folder, const char 
     return true;
 }
 
-// Puts the program and its companions into the prefix and returns their folder there, the working
-// folder of the run.
+// Puts the program, its companions and another program for the second process into the prefix and
+// returns their folder there, the working folder of the run.
 static bool stage_program(const options_t *options, const pp_case_t *test, char *folder,
                           size_t folder_size, char *error) {
     char drive[PATH_MAX];
@@ -287,6 +288,10 @@ static bool stage_program(const options_t *options, const pp_case_t *test, char 
         if (!stage_file(options, folder, test->companions[index], "the companion ", error)) {
             return false;
         }
+    }
+    if (test->second_process.program != NULL) {
+        return stage_file(options, folder, test->second_process.program, "the second program ",
+                          error);
     }
     return true;
 }
@@ -650,8 +655,8 @@ static int skip(const options_t *options, const char *name, const pp_case_t *tes
             name);
     } else if (pp_case_needs_session(test)) {
         (void)snprintf(summary, sizeof summary,
-                       "SKIP %s: it has a display, a memory stub, program_folder or audio, which "
-                       "needs a session of single or pool mode\n",
+                       "SKIP %s: it has a display, a memory stub, program_folder, audio or a "
+                       "second process, which needs a session of single or pool mode\n",
                        name);
     } else {
         (void)snprintf(summary, sizeof summary,
@@ -701,13 +706,13 @@ static bool prepare_single(const options_t *options, const char *name, single_t 
                            char *error) {
     const char *const paths[] = {
         options->case_path, options->prefix, options->template_folder,
-        options->loader,    options->logs,
+        options->loader,    options->logs,   options->expected,
     };
     for (size_t index = 0; index < sizeof paths / sizeof paths[0]; index++) {
         if (paths[index] == NULL || paths[index][0] != '/') {
             (void)snprintf(error, PP_HARNESS_ERROR_SIZE,
                            "single mode needs --template, and absolute paths for --case, "
-                           "--prefix, --template, --loader and --logs");
+                           "--prefix, --template, --loader, --logs and --expected");
             return false;
         }
     }
@@ -813,7 +818,8 @@ static bool run_single_once(const options_t *options, const single_t *single, co
         return false;
     }
     // In pool mode the child takes its code memory from the JIT code pool; "--jit pool" says so,
-    // and "--address-map" goes on to the child as it came.
+    // and "--address-map" goes on to the child as it came. The child judges the second process of a
+    // case itself, so it gets the folder of the expected outputs for one.
     char *arguments[] = {
         (char *)single->self,
         "--run-single",
@@ -824,6 +830,8 @@ static bool run_single_once(const options_t *options, const single_t *single, co
         (char *)single->runtime,
         "--logs",
         (char *)single->logs,
+        NULL,
+        NULL,
         NULL,
         NULL,
         NULL,
@@ -844,6 +852,10 @@ static bool run_single_once(const options_t *options, const single_t *single, co
     if (single->shader_cache[0] != '\0') {
         arguments[next++] = "--shader-cache";
         arguments[next++] = (char *)single->shader_cache;
+    }
+    if (test->has_second_process) {
+        arguments[next++] = "--expected";
+        arguments[next++] = (char *)options->expected;
     }
     if (device && !set_program_folder_writable(test, folder, false, error)) {
         return false;
@@ -1028,6 +1040,7 @@ int main(int argc, char **argv) {
             .pool = options.jit != NULL,
             .address_map = address_map,
             .shader_cache = options.shader_cache,
+            .expected = options.expected,
         };
         return pp_single_child_run(&child);
     }

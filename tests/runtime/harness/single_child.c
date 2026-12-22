@@ -3,6 +3,7 @@
 
 #include "single_child.h"
 
+#include <dlfcn.h>
 #include <errno.h>
 #include <fcntl.h>
 #include <inttypes.h>
@@ -29,6 +30,7 @@
 #include "audio_capture.h"
 #include "case_file.h"
 #include "dxmt_log.h"
+#include "expected.h"
 #include "input_script.h"
 #include "layer_host.h"
 #include "main_loop.h"
@@ -42,6 +44,7 @@
 #include "paneport/testing.h"
 #include "port_names.h"
 #include "run_result.h"
+#include "second_process.h"
 #include "trap.h"
 #include "wine_session.h"
 
@@ -275,6 +278,9 @@ typedef struct run_t {
     char capture[PATH_MAX];
     // The harness's layer while a display case has it, whose sentinel the waits mark, or NULL.
     pp_layer_host_t *layer;
+    // The runtime's entry points for the second process of a case, once the child found them.
+    bool has_second_calls;
+    pp_second_calls_t second_calls;
 } run_t;
 
 // Where the child's own lines go: its standard error, unless a device-like case with "dev_null"
@@ -2149,8 +2155,114 @@ static pp_status_t launch_program(run_t *run, const pp_process_config_t *config,
     return launch.status;
 }
 
+// Copies an entry point of the Wine runtime into *entry, a function pointer of size bytes, as the
+// host does for its own calls (session.c).
+static bool find_entry(run_t *run, void *library, const char *name, void *entry, size_t size) {
+    void *symbol = dlsym(library, name);
+    if (symbol == NULL) {
+        fail(run, "the Wine runtime has no entry point %s", name);
+        return false;
+    }
+    memcpy(entry, (const void *)&symbol, size);
+    return true;
+}
+
+// One step of the wait for the second process (pp_second_calls_t). The main run loop runs
+// meanwhile, as in the child's other waits.
+static const char *wait_for_second(void *context) {
+    const run_t *run = context;
+    if (getppid() != run->parent) {
+        return "the harness's parent went away";
+    }
+    if (past(&run->deadline)) {
+        return "the case's time was over";
+    }
+    run_main_loop(run, PP_CHILD_WAIT_STEP_NANOSECONDS);
+    return NULL;
+}
+
+// Finds the entry points for a second process in the runtime that the session loaded. The host
+// keeps it loaded until the process ends.
+static bool find_second_calls(run_t *run) {
+    pp_second_calls_t *calls = &run->second_calls;
+    pp_wine_runtime_t runtime;
+    void *library = NULL;
+    if (pp_wine_find_runtime(run->paths->runtime, &runtime)) {
+        library = dlopen(runtime.library, RTLD_NOW | RTLD_NOLOAD);
+    }
+    if (library == NULL) {
+        fail(run, "the session did not load the Wine runtime of the runtime folder");
+        return false;
+    }
+    calls->wait = wait_for_second;
+    calls->context = run;
+    if (find_entry(run, library, WINE_PANEPORT_PROCESS_LAUNCH, (void *)&calls->launch,
+                   sizeof calls->launch)) {
+        run->has_second_calls = find_entry(run, library, WINE_PANEPORT_PROCESS_QUERY,
+                                           (void *)&calls->query, sizeof calls->query);
+    }
+    (void)dlclose(library);
+    return run->has_second_calls;
+}
+
+// Runs the second process of a case with "second_process" as often as the case says, while the
+// case's program runs, and judges each of them. launched is what the launch of the program
+// returned: one that failed is the run's failure already, and leaves nothing to run beside.
+static void run_second_process(run_t *run, pp_status_t launched) {
+    const pp_case_second_t *second = &run->test->second_process;
+    if (!run->test->has_second_process || launched != PP_OK || !find_second_calls(run)) {
+        return;
+    }
+    char error[PP_SECOND_PROCESS_ERROR_SIZE] = "";
+    char expected_path[PATH_MAX];
+    (void)snprintf(expected_path, sizeof expected_path, "%s/%s",
+                   run->paths->expected == NULL ? "" : run->paths->expected, second->expected);
+    pp_expected_t expected;
+    if (!pp_expected_read(expected_path, &expected, error, sizeof error)) {
+        fail(run, "the expected output of the second process: %s", error);
+        return;
+    }
+    bool failed = false;
+    char *arguments = make_block(second->arguments, second->argument_count, &failed);
+    if (failed) {
+        fail(run, "out of memory");
+        pp_expected_free(&expected);
+        return;
+    }
+    char program[PATH_MAX];
+    (void)snprintf(program, sizeof program, "C:\\paneport-tests\\%s",
+                   second->program == NULL ? run->test->program : second->program);
+    char output_path[PATH_MAX];
+    (void)snprintf(output_path, sizeof output_path, "%s/%s", run->paths->logs,
+                   PP_SECOND_PROCESS_OUTPUT);
+    const pp_second_process_t process = {
+        .program = program,
+        .arguments = arguments,
+        .output_path = output_path,
+        .error_output = s_diagnostics,
+        .exit_code = second->exit_code,
+        .expected = &expected,
+        .launches = second->launches,
+    };
+    if (!pp_second_process_run(&process, &run->second_calls, error, sizeof error)) {
+        fail(run, "%s", error);
+    }
+    free(arguments);
+    pp_expected_free(&expected);
+}
+
+// Checks, for a case with a second process, that the runtime's query says of the case's program
+// what the runtime reported to the host: that it has ended, and its exit code.
+static void check_program_query(run_t *run, uint64_t process, uint32_t exit_code) {
+    char error[PP_SECOND_PROCESS_ERROR_SIZE] = "";
+    if (run->has_second_calls &&
+        !pp_second_process_check_end(&run->second_calls, process, exit_code, error, sizeof error)) {
+        fail(run, "%s", error);
+    }
+}
+
 // A program case: the session starts, the program runs in it with its output captured, and the
-// session ends after the program's end, as it does after its one process.
+// session ends after the end of the program and of a second process.
 static void run_program(run_t *run) {
     const pp_case_t *test = run->test;
     for (size_t index = 0; index < test->argument_count; index++) {
@@ -2220,6 +2332,7 @@ static void run_program(run_t *run) {
     // may come before the program fails to load its DLLs, and its exit code then says why, which
     // the comparison of exit codes names; the order of the two events says nothing about the run.
     if (process != 0U) {
+        run_second_process(run, status);
         accompany_program(run, layer, process);
         allow_late_output(run);
         interrupt_audio(run);
@@ -2231,6 +2344,7 @@ static void run_program(run_t *run) {
             check_tier(run);
             check_present_count(run, presents_before);
             check_frame_rate_cap(run, presents_before);
+            check_program_query(run, process, run->result->exit_code);
         }
         if (is_attached_at_the_end(test)) {
             (void)expect(run, "pp_display_detach", pp_display_detach(), PP_OK);
@@ -2557,6 +2671,7 @@ int pp_single_child_run(const pp_single_child_t *paths) {
         .result = &result,
         .blocked = 0U,
         .layer = NULL,
+        .has_second_calls = false,
     };
     char result_path[PATH_MAX];
     const int length =

@@ -248,6 +248,17 @@ In single and pool mode the harness's child counts the dead names of its own tas
 
 The case `thread_churn` runs `thread_churn.exe`, which starts 512 threads, 8 at a time, and waits for each batch, with a bound of 64: a fork that leaves one dead name for each ended thread is far above it. `test_port_names` checks on macOS that the counter sees 8 rights that threads took and kept, and not 8 that they gave back.
 
+### 5.10 A second process in the session
+
+Since S8.1.2 the Wine fork runs several Windows processes in one session ([pseudo-processes.md](pseudo-processes.md) section 4), while the native host starts one program in a session and refuses another ([native-host.md](native-host.md) section 1). So the harness's child starts the second process of a case with the member `second_process` itself, through the fork's own launch, beside the program that `pp_process_launch` started (`harness/second_process.c`).
+
+- **The start.** Right after the launch of the case's program the child takes `__wine_paneport_process_launch` and `__wine_paneport_process_query` from the `ntdll.so` that the session loaded. It asks `dlopen` for that library with `RTLD_NOLOAD`, so that a library that the session did not load fails the run. The structures come from the fork's `include/wine/paneport.h`. The first launch has the handle 1000 and each later one the next number, so none is a handle of the host, whose own count from 1. The host has one line in its log for the start and one for the end of such a process. The output goes to the file `second-stdout.txt` in the case's log folder, which each launch empties, and the error output to the child's own.
+- **The verdict.** The child asks the query until the process has ended, runs the main run loop meanwhile as in its other waits, and gives up when the case's time is over. It then compares the exit code and the output with those of the member itself, for which it gets the folder of the expected outputs as `--expected`: its parent sees the case's program alone. A failure reads `the second process: it exited with 5, not 0`, and names the launch when the case has several.
+- **Slots.** The fork's table has 64 slots, one of them for the session itself, and a slot keeps the exit code of its process until a later process needs the slot. After more than 62 launches beside the case's program the query must therefore no longer know the first of them, or no slot was given out again. A larger table in the fork fails that check until `PP_SECOND_PROCESS_SLOTS` follows it.
+- **The case's program.** After its process-exited event the query must say of it, too, that it has ended, with the same exit code.
+
+A session ends with its last process, so the case's program must still run whenever a launch is due, which is why the programs of such a case wait for each other. The member does not go with the members whose steps are written for the one process of a session (`display`, `input`, `audio`, `memory_tier`, `device_like`) or with `program_folder`, since every process of a session has the same one. `test_second_process` runs the module against a stand-in for the fork, `test_case_file` holds the rules of the member, and `test_single_parent` what the parent prepares for the child.
+
 ## 6. The runner
 
 `eng/mac/run-harness.sh` prepares everything and runs the cases:

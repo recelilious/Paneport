@@ -49,24 +49,33 @@ static void join(char *path, const char *folder, const char *name) {
     PP_CHECK(length > 0 && (size_t)length < PP_PATH_SIZE);
 }
 
-// Checks that a program case names a program of tests/win32 and, unless it is planted, an
+// Checks that the case file at path names a program of tests/win32 and, unless it is planted, an
 // expected output that exists. Planted cases may name an expected output that
 // eng/mac/run-harness.sh derives from a real one.
-static void check_program_case(const char *path, const pp_case_t *test, bool planted) {
-    char program[PP_PATH_SIZE];
+static void check_program(const char *path, const char *program, const char *output, bool planted) {
+    char source_path[PP_PATH_SIZE];
     char source[256];
-    (void)snprintf(source, sizeof source, "%.*s.c", (int)(strlen(test->program) - 4U),
-                   test->program);
-    join(program, "tests/win32/programs", source);
-    if (!exists(program)) {
-        (void)fprintf(stderr, "%s names %s, but %s does not exist\n", path, test->program, program);
+    (void)snprintf(source, sizeof source, "%.*s.c", (int)(strlen(program) - 4U), program);
+    join(source_path, "tests/win32/programs", source);
+    if (!exists(source_path)) {
+        (void)fprintf(stderr, "%s names %s, but %s does not exist\n", path, program, source_path);
         PP_CHECK(false);
     }
     char expected[PP_PATH_SIZE];
-    join(expected, "tests/runtime/expected", test->expected);
+    join(expected, "tests/runtime/expected", output);
     if (!planted && !exists(expected)) {
-        (void)fprintf(stderr, "%s names %s, which does not exist\n", path, test->expected);
+        (void)fprintf(stderr, "%s names %s, which does not exist\n", path, output);
         PP_CHECK(false);
+    }
+}
+
+// Checks the program of a program case, and that of its second process.
+static void check_program_case(const char *path, const pp_case_t *test, bool planted) {
+    check_program(path, test->program, test->expected, planted);
+    if (test->has_second_process) {
+        const pp_case_second_t *second = &test->second_process;
+        check_program(path, second->program == NULL ? test->program : second->program,
+                      second->expected, planted);
     }
 }
 

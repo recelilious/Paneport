@@ -12,6 +12,18 @@
 //                      fixed_hold.exe). It goes with every mode, and with program_folder, whose
 //                      folder is the one that the companions are copied into. A session case,
 //                      which runs no program, has none
+//   "second_process"   optional, for a program: a program that the harness's child starts in the
+//                      session of the case's program as well, beside it, with the launch of the
+//                      Wine fork itself, since the host starts one program in a session
+//                      (second_process.h, S8.1.2). An object with "exit_code" and "expected", which
+//                      are for the second process what the case's own are for its program, and
+//                      three optional members: "program", the file name of another program of the
+//                      programs folder, the case's own when it is left out; "arguments", as the
+//                      case's, but none of them empty; and "launches", how many times it is
+//                      started, each time once the last one has ended, from 1 to 200, 1 when it is
+//                      left out. The run passes only when each of them ended with that code and
+//                      printed that output. It does not go with "display", "input", "audio",
+//                      "memory_tier", "device_like" or "program_folder"
 //   "environment"      optional: an object whose members are environment variables, each
 //                      with its value as a string, which every run of the program gets on top
 //                      of the harness's own environment. A name is capital letters, digits and
@@ -187,10 +199,11 @@
 //                      guest thread's port that the fork does not give back shows as one. Multi
 //                      mode ignores it
 //
-// A case with a display, a memory stub, program_folder, audio or input needs a session, so multi
-// mode skips it. A case with pool_mib, pool_check or memory_tier runs in pool mode only; the other
-// modes skip it. pool_image_regions does not make a case one of pool mode only. A case with "modes"
-// runs in the modes that it names, and that check comes before the others.
+// A case with a display, a memory stub, program_folder, audio, input or a second process needs a
+// session, so multi mode skips it. A case with pool_mib, pool_check or memory_tier runs in pool
+// mode only; the other modes skip it. pool_image_regions does not make a case one of pool mode
+// only. A case with "modes" runs in the modes that it names, and that check comes before the
+// others.
 //
 // Any other member, a missing one or a value of another type is an error, so that a typo fails
 // the case instead of being ignored. Strings are ASCII; the reader refuses the JSON escape of a
@@ -208,6 +221,7 @@
 #define PP_CASE_MAX_TRAP_STRINGS 4U
 #define PP_CASE_MAX_VARIABLES 16U
 #define PP_CASE_MAX_RUNS 100
+#define PP_CASE_MAX_LAUNCHES 200
 #define PP_CASE_MAX_FRAME_RATE_CAP 240
 #define PP_CASE_MAX_DRAWABLE 16384
 // The largest bound of "dead_names_max".
@@ -324,6 +338,18 @@ typedef struct pp_case_image_t {
     unsigned corners[3];
 } pp_case_image_t;
 
+// The second process of a case ("second_process").
+typedef struct pp_case_second_t {
+    // The program's file name, or NULL for the case's own program.
+    char *program;
+    char *arguments[PP_CASE_MAX_ARGUMENTS];
+    size_t argument_count;
+    int exit_code;
+    char *expected;
+    // How many times it is started, one after another.
+    unsigned launches;
+} pp_case_second_t;
+
 // One case. The strings are owned by the case and freed by pp_case_free. A session case has no
 // program and no expected output, so both are NULL.
 typedef struct pp_case_t {
@@ -334,6 +360,10 @@ typedef struct pp_case_t {
     // The programs that the harness copies beside the program ("companions").
     char *companions[PP_CASE_MAX_COMPANIONS];
     size_t companion_count;
+    // The process that the harness's child starts beside the program; has_second_process is false
+    // for a case without one.
+    bool has_second_process;
+    pp_case_second_t second_process;
     // The strings that the error output of each run must hold ("error_contains").
     char *error_contains[PP_CASE_MAX_ERROR_STRINGS];
     size_t error_contains_count;
@@ -407,7 +437,7 @@ typedef struct pp_case_t {
 bool pp_case_needs_pool(const pp_case_t *test);
 
 // Whether a program case needs a session, which multi mode does not have: it has a display, a
-// memory stub, program_folder, audio or input.
+// memory stub, program_folder, audio, input or a second process.
 bool pp_case_needs_session(const pp_case_t *test);
 
 // Whether a case's "modes" allows a run in the mode, "single", "pool" or "multi"; true for a case

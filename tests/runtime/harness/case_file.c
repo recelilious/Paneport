@@ -161,7 +161,8 @@ static bool read_integer(reader_t *reader, long *value) {
     return true;
 }
 
-static bool read_arguments(reader_t *reader, pp_case_t *result) {
+// Reads the value of "arguments" into arguments, which the case frees; count counts them.
+static bool read_arguments(reader_t *reader, char **arguments, size_t *count) {
     if (!take(reader, '[', "\"arguments\" must be an array of strings")) {
         return false;
     }
@@ -170,16 +171,16 @@ static bool read_arguments(reader_t *reader, pp_case_t *result) {
         return true;
     }
     for (;;) {
-        if (result->argument_count == PP_CASE_MAX_ARGUMENTS) {
-            fail_at(reader, "a case has at most 16 arguments");
+        if (*count == PP_CASE_MAX_ARGUMENTS) {
+            fail_at(reader, "a program has at most 16 arguments");
             return false;
         }
         char *argument = read_string(reader);
         if (argument == NULL) {
             return false;
         }
-        result->arguments[result->argument_count] = argument;
-        result->argument_count++;
+        arguments[*count] = argument;
+        (*count)++;
         if (at(reader, ']')) {
             reader->position++;
             return true;
@@ -438,6 +439,7 @@ typedef struct seen_t {
     bool program;
     bool arguments;
     bool companions;
+    bool second_process;
     bool error_contains;
     bool trap_expected;
     bool modes;
@@ -489,7 +491,7 @@ bool pp_case_needs_pool(const pp_case_t *test) {
 
 bool pp_case_needs_session(const pp_case_t *test) {
     if (test->has_display || test->program_folder || test->audio != PP_CASE_AUDIO_NONE ||
-        test->input != PP_CASE_INPUT_NONE) {
+        test->input != PP_CASE_INPUT_NONE || test->has_second_process) {
         return true;
     }
     return test->has_memory;
@@ -885,6 +887,78 @@ static void read_device_like(reader_t *reader, pp_case_t *result) {
     free(value);
 }
 
+// The members that a "second_process" has seen.
+typedef struct second_seen_t {
+    bool program;
+    bool arguments;
+    bool exit_code;
+    bool expected;
+    bool launches;
+} second_seen_t;
+
+// Reads one member of "second_process", whose name has been read; a failure shows in
+// reader->failed.
+static void read_second_member(reader_t *reader, const char *name, pp_case_second_t *second,
+                               second_seen_t *seen) {
+    long number = 0;
+    if (strcmp(name, "program") == 0) {
+        if (first_time(reader, &seen->program)) {
+            second->program = read_string(reader);
+        }
+    } else if (strcmp(name, "arguments") == 0) {
+        if (first_time(reader, &seen->arguments)) {
+            (void)read_arguments(reader, second->arguments, &second->argument_count);
+        }
+    } else if (strcmp(name, "exit_code") == 0) {
+        if (first_time(reader, &seen->exit_code)) {
+            read_bounded(reader, 0, 255, &number, "\"exit_code\" must be from 0 to 255");
+            second->exit_code = (int)number;
+        }
+    } else if (strcmp(name, "expected") == 0) {
+        if (first_time(reader, &seen->expected)) {
+            second->expected = read_string(reader);
+        }
+    } else if (strcmp(name, "launches") == 0) {
+        if (first_time(reader, &seen->launches)) {
+            read_bounded(reader, 1, PP_CASE_MAX_LAUNCHES, &number,
+                         "\"launches\" must be from 1 to 200");
+            second->launches = (unsigned)number;
+        }
+    } else {
+        fail_at(reader, "\"second_process\" has program, arguments, exit_code, expected and "
+                        "launches");
+    }
+}
+
+// Reads the value of "second_process": an object with exit_code and expected at least.
+static void read_second_process(reader_t *reader, pp_case_second_t *second) {
+    second_seen_t seen = {false, false, false, false, false};
+    second->launches = 1U;
+    if (!take(reader, '{', "\"second_process\" is an object with exit_code and expected")) {
+        return;
+    }
+    while (!reader->failed) {
+        char *name = read_string(reader);
+        if (name == NULL || !take(reader, ':', "expected : after a member's name")) {
+            free(name);
+            return;
+        }
+        read_second_member(reader, name, second, &seen);
+        free(name);
+        if (reader->failed) {
+            return;
+        }
+        if (at(reader, '}')) {
+            reader->position++;
+            if (!seen.exit_code || !seen.expected) {
+                fail_at(reader, "\"second_process\" needs exit_code and expected");
+            }
+            return;
+        }
+        (void)take(reader, ',', "expected , or } after a member of \"second_process\"");
+    }
+}
+
 // Reads a member that says what runs, when name is one: program, arguments, companions,
 // error_contains, exit_code or expected. Returns whether it was one; a failure shows in
 // reader->failed.
@@ -897,7 +971,7 @@ static bool read_command_member(reader_t *reader, const char *name, pp_case_t *r
         }
     } else if (strcmp(name, "arguments") == 0) {
         if (first_time(reader, &seen->arguments)) {
-            (void)read_arguments(reader, result);
+            (void)read_arguments(reader, result->arguments, &result->argument_count);
         }
     } else if (strcmp(name, "companions") == 0) {
         if (first_time(reader, &seen->companions)) {
@@ -925,7 +999,8 @@ static bool read_command_member(reader_t *reader, const char *name, pp_case_t *r
 }
 
 // Reads a member that describes what the program is given or does, when name is one: audio,
-// input or device_like. Returns whether it was one; a failure shows in reader->failed.
+// input, device_like or second_process. Returns whether it was one; a failure shows in
+// reader->failed.
 static bool read_environment_member(reader_t *reader, const char *name, pp_case_t *result,
                                     seen_t *seen) {
     if (strcmp(name, "audio") == 0) {
@@ -940,6 +1015,11 @@ static bool read_environment_member(reader_t *reader, const char *name, pp_case_
         if (first_time(reader, &seen->device_like)) {
             read_device_like(reader, result);
         }
+    } else if (strcmp(name, "second_process") == 0) {
+        if (first_time(reader, &seen->second_process)) {
+            result->has_second_process = true;
+            read_second_process(reader, &result->second_process);
+        }
     } else {
         return false;
     }
@@ -947,8 +1027,8 @@ static bool read_environment_member(reader_t *reader, const char *name, pp_case_
 }
 
 // Reads a member that describes the program, when name is one: program, arguments,
-// error_contains, exit_code, expected, program_folder, case_sensitive_volume, audio, input or
-// device_like. Returns whether it was one; a failure shows in reader->failed.
+// error_contains, exit_code, expected, program_folder, case_sensitive_volume, audio, input,
+// device_like or second_process. Returns whether it was one; a failure shows in reader->failed.
 static bool read_program_member(reader_t *reader, const char *name, pp_case_t *result,
                                 seen_t *seen) {
     if (read_command_member(reader, name, result, seen) ||
@@ -1080,8 +1160,8 @@ static void read_member(reader_t *reader, pp_case_t *result, seen_t *seen) {
         !read_place_member(reader, name, result, seen) &&
         !read_display_member(reader, name, result, seen)) {
         fail_at(reader,
-                "unknown member; a case has program, arguments, companions, error_contains, "
-                "environment, runs, "
+                "unknown member; a case has program, arguments, companions, second_process, "
+                "error_contains, environment, runs, "
                 "timeout_seconds, exit_code, expected, session, pool_mib, pool_check, "
                 "pool_image_regions, display, resize, image, drawable, shader_cache, "
                 "present_count, frame_rate_cap, program_folder, case_sensitive_volume, memory, "
@@ -1269,9 +1349,10 @@ static bool check_device_like(reader_t *reader, const pp_case_t *result, const s
 // Whether a session case, which runs no program, has a member that describes one: the members
 // of the command and of the program's environment.
 static bool has_program_member(const seen_t *seen) {
-    if (seen->program || seen->arguments || seen->companions || seen->error_contains ||
-        seen->trap_expected || seen->exit_code || seen->expected || seen->program_folder ||
-        seen->case_sensitive_volume || seen->audio || seen->input || seen->device_like) {
+    if (seen->program || seen->arguments || seen->companions || seen->second_process ||
+        seen->error_contains || seen->trap_expected || seen->exit_code || seen->expected ||
+        seen->program_folder || seen->case_sensitive_volume || seen->audio || seen->input ||
+        seen->device_like) {
         return true;
     }
     return false;
@@ -1292,7 +1373,7 @@ static void check_session(reader_t *reader, const seen_t *seen) {
     if (has_program_member(seen) || has_display_or_memory_member(seen)) {
         fail_at(reader,
                 "a session case runs no program, so it has no program, arguments, companions, "
-                "error_contains, "
+                "second_process, error_contains, "
                 "trap_expected, exit_code, expected, pool_check, pool_image_regions, display, "
                 "resize, image, drawable, shader_cache, present_count, frame_rate_cap, "
                 "program_folder, case_sensitive_volume, memory, memory_tier, audio, input or "
@@ -1349,7 +1430,7 @@ static bool check_modes(reader_t *reader, const pp_case_t *result, const seen_t 
     if ((result->modes & PP_CASE_MODE_MULTI) != 0U &&
         (result->kind != PP_CASE_PROGRAM || pp_case_needs_session(result))) {
         fail_at(reader, "\"modes\" names \"multi\", which skips a session case and a case with a "
-                        "display, a memory stub, program_folder, audio or input");
+                        "display, a memory stub, program_folder, audio, input or a second process");
         return false;
     }
     if ((result->modes & (PP_CASE_MODE_SINGLE | PP_CASE_MODE_MULTI)) != 0U &&
@@ -1384,6 +1465,40 @@ static void check_companions(reader_t *reader, const pp_case_t *result) {
     }
 }
 
+// Checks "second_process": its file names, its arguments, of which none may be empty, because an
+// empty string ends the list that the launch takes, and that the case has no member whose checks
+// are made for one program in the session. Returns whether it is fine.
+static bool check_second_process(reader_t *reader, const pp_case_t *result, const seen_t *seen) {
+    const pp_case_second_t *second = &result->second_process;
+    if (!seen->second_process) {
+        return true;
+    }
+    // A case with "device_like" has "program_folder" too.
+    if (seen->display || seen->input || seen->audio || seen->memory_tier ||
+        result->program_folder) {
+        fail_at(reader, "\"second_process\" does not go with \"display\", \"input\", \"audio\", "
+                        "\"memory_tier\", \"device_like\" or \"program_folder\"");
+        return false;
+    }
+    if (second->program != NULL && !is_file_name(second->program, ".exe")) {
+        fail_at(reader, "the \"program\" of \"second_process\" must be a file name ending in "
+                        ".exe, without a folder");
+        return false;
+    }
+    if (!is_file_name(second->expected, ".txt")) {
+        fail_at(reader, "the \"expected\" of \"second_process\" must be a file name ending in "
+                        ".txt, without a folder");
+        return false;
+    }
+    for (size_t index = 0; index < second->argument_count; index++) {
+        if (second->arguments[index][0] == '\0') {
+            fail_at(reader, "an argument of \"second_process\" must not be empty");
+            return false;
+        }
+    }
+    return true;
+}
+
 static void check_complete(reader_t *reader, const pp_case_t *result, const seen_t *seen) {
     if (seen->session) {
         check_session(reader, seen);
@@ -1403,7 +1518,8 @@ static void check_complete(reader_t *reader, const pp_case_t *result, const seen
         fail_at(reader, "\"image\" and \"resize\" do not go together");
         return;
     }
-    if (!check_input(reader, result, seen) || !check_device_like(reader, result, seen)) {
+    if (!check_input(reader, result, seen) || !check_device_like(reader, result, seen) ||
+        !check_second_process(reader, result, seen)) {
         return;
     }
     // Two image regions leave at least one region of generated code, so the pool has three.
@@ -1638,6 +1754,11 @@ void pp_case_free(pp_case_t *value) {
     for (size_t index = 0; index < value->companion_count; index++) {
         free(value->companions[index]);
     }
+    free(value->second_process.program);
+    for (size_t index = 0; index < value->second_process.argument_count; index++) {
+        free(value->second_process.arguments[index]);
+    }
+    free(value->second_process.expected);
     for (size_t index = 0; index < value->error_contains_count; index++) {
         free(value->error_contains[index]);
     }

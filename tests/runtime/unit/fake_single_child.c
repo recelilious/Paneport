@@ -10,9 +10,10 @@
 // fork's line that says so into its error output, for every case but "jit_not_ready", whose
 // session never reaches the fork. A second argument changes that: with "lock" the program is one
 // whose system call leaves a lock held, which the fake then reports as the fork does, and with
-// "unchecked" the fork ignored the variable and says nothing. The fake writes its result as the
-// real child does (run_result.h), with no refused call, and exits with 0, or with 1 when the
-// result names a failure.
+// "unchecked" the fork ignored the variable and says nothing. For a case with a second process the
+// fake checks what the parent prepares for one: its program beside the case's, and the folder that
+// holds its expected output. The fake writes its result as the real child does (run_result.h),
+// with no refused call, and exits with 0, or with 1 when the result names a failure.
 
 #include <errno.h>
 #include <limits.h>
@@ -104,6 +105,37 @@ static void run_program(const pp_case_t *test, pp_run_result_t *result) {
     result->has_exit_code = true;
 }
 
+// Checks that a file is there which the parent prepares for the second process of a case.
+static void expect_file(const char *folder, const char *name, pp_run_result_t *result) {
+    char path[PATH_MAX];
+    const int length = snprintf(path, sizeof path, "%s/%s", folder, name);
+    if (length <= 0 || (size_t)length >= sizeof path || access(path, R_OK) != 0) {
+        pp_run_result_add_failure(result, "the fake child does not find %s", name);
+    }
+}
+
+// Checks what the parent prepares for the second process of a case, as the child needs it.
+static void check_second_process(const pp_single_child_t *paths, const pp_case_t *test,
+                                 pp_run_result_t *result) {
+    if (!test->has_second_process) {
+        if (paths->expected != NULL) {
+            pp_run_result_add_failure(result, "the parent named the expected outputs to the child "
+                                              "of a case without a second process");
+        }
+        return;
+    }
+    if (paths->expected == NULL) {
+        pp_run_result_add_failure(result, "the parent did not name the expected outputs");
+        return;
+    }
+    expect_file(paths->expected, test->second_process.expected, result);
+    char folder[PATH_MAX];
+    (void)snprintf(folder, sizeof folder, "%s/drive_c/paneport-tests", paths->prefix);
+    expect_file(folder,
+                test->second_process.program == NULL ? test->program : test->second_process.program,
+                result);
+}
+
 int pp_single_child_run(const pp_single_child_t *paths) {
     pp_run_result_t result;
     pp_run_result_init(&result);
@@ -114,6 +146,7 @@ int pp_single_child_run(const pp_single_child_t *paths) {
         if (test.kind == PP_CASE_PROGRAM) {
             run_program(&test, &result);
         }
+        check_second_process(paths, &test, &result);
         pp_case_free(&test);
     } else {
         pp_run_result_add_failure(&result, "the fake child cannot read the case: %s", error);

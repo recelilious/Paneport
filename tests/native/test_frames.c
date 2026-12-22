@@ -461,11 +461,10 @@ static void thread_may_end_in_the_wait(void) {
     // It ended in the wait, which lasts half a second, and not after it.
     PP_CHECK(clock_ns() - start < UINT64_C(300000000));
 
-    PP_CHECK_EQUAL(pp_frames_set_cap(100U), PP_OK);
-    const uint64_t next = clock_ns();
+    // The turn that the thread had taken is lost, and the next one comes a period after it: about
+    // 900 ms from here, and not later.
     present_once();
-    present_once();
-    PP_CHECK(clock_ns() - next >= UINT64_C(10000000));
+    PP_CHECK(clock_ns() - start < UINT64_C(1400000000));
     PP_CHECK_EQUAL(pp_frames_set_cap(0U), PP_OK);
 }
 

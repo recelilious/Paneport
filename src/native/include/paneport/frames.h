@@ -51,11 +51,12 @@ PP_EXPORT pp_status_t pp_frames_read(uint64_t from, uint64_t *times_ns, uint32_t
                                      uint32_t *count, uint64_t *first, uint64_t *total);
 
 /**
- * Sets the frame rate cap of the session. From the next present on, the host holds each present
- * that a guest's swapchain reports until one period of the cap has passed since the one before,
- * so that the program draws no more frames than the cap allows, with any graphics API. A present
- * that is late by less than a period does not move the ones after it. The times that
- * pp_frames_read() gives are those at which the presents went out. Version 1.19 added it.
+ * Sets the frame rate cap of the session. From the next present on, the host holds the thread of a
+ * guest's swapchain, before it takes the image that it presents into, until one period of the cap
+ * has passed since the turn before, so that the program draws no more frames than the cap allows,
+ * with any graphics API. A present that is late by less than a period does not move the ones after
+ * it. The times that pp_frames_read() gives are those at which the presents went out. Version 1.19
+ * added it.
  *
  * The app chooses a cap that divides the refresh rate of the screen, which the host does not
  * check (docs/design/graphics-dxmt.md section 5). A cap holds until the next call, across sessions.

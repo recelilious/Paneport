@@ -130,8 +130,8 @@
 // presents itself, they came every 13.64 ms in single mode and every 12.32 ms in pool mode,
 // against the cap's 33.33 ms. The host holds each present until its time and keeps the beat, so
 // only what the first present that counts was late makes the span of the rest shorter: less than
-// one interval before it reached the host, and what its thread woke late, which the second interval
-// here allows for.
+// one interval before it asked for its turn, and what its thread woke late or waited for the
+// layer's drawable after its turn, which the second interval here allows for.
 //
 // A mean interval of more than this many times the cap's means that something slowed the program
 // below the cap. The program of the case draws far faster than its cap on the runner, so a mean
@@ -1447,6 +1447,19 @@ static void wait_for_present(run_t *run, uint64_t number) {
 static void end_capped_program(run_t *run, uint64_t process) {
     wait_for_present(run, presents_counted(run) + PP_CHILD_CAPPED_PRESENTS);
     run_main_loop(run, 500L * PP_CHILD_MILLISECOND / (long)run->test->frame_rate_cap);
+    // How far into the period the end comes, so that a slow detach can be judged: an end near the
+    // next turn can meet the thread with a drawable.
+    uint64_t last_ns = 0U;
+    uint32_t count = 0U;
+    uint64_t first = 0U;
+    uint64_t total = 0U;
+    (void)expect(run, "pp_frames_read",
+                 pp_frames_read(presents_counted(run) - 1U, &last_ns, 1U, &count, &first, &total),
+                 PP_OK);
+    struct timespec now;
+    (void)clock_gettime(CLOCK_MONOTONIC, &now);
+    const double into_ms =
+        (((double)now.tv_sec * 1.0e9) + (double)now.tv_nsec - (double)last_ns) / 1.0e6;
     (void)expect(run, "pp_process_terminate",
                  pp_process_terminate(process, (uint32_t)run->test->exit_code), PP_OK);
     pp_event_t exited;
@@ -1460,7 +1473,9 @@ static void end_capped_program(run_t *run, uint64_t process) {
                            ((double)(after.tv_nsec - before.tv_nsec) / 1.0e6);
     char summary[PP_RESULT_TEXT_SIZE];
     (void)snprintf(summary, sizeof summary,
-                   "the detach after the end of a program with a cap took %.1f ms", took_ms);
+                   "the program with a cap was ended %.1f ms after a present, and the detach took "
+                   "%.1f ms",
+                   into_ms, took_ms);
     write_line(s_diagnostics, "paneport harness: ", summary);
     if (took_ms > PP_CHILD_CAPPED_DETACH_MS) {
         fail(run,

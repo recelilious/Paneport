@@ -451,6 +451,18 @@ static bool names_the_process(uint64_t process) {
     return process == s_session.process.handle;
 }
 
+// Whether the host launched the process that the runtime reports. The runtime also reports one that
+// somebody launched through its own entry point, as the test harness does with a second program
+// (tests/runtime/README.md). The host keeps no record of such a process and posts no event about
+// it: its start and its end are a line of the log each. The ownership check of the test builds
+// belongs to the start of the process that the host launched (C-0005 section 4).
+static bool launched_by_the_host(uint64_t process) {
+    (void)pthread_mutex_lock(&s_session.mutex);
+    const bool launched = names_the_process(process);
+    (void)pthread_mutex_unlock(&s_session.mutex);
+    return launched;
+}
+
 // Runs the ownership check of the test builds (C-0005 section 4) and returns whether it passed;
 // replaced receives the first comparison that failed, a signal number or one of the
 // PP_TEST_OWNERSHIP_ values, or 0. Always true in the shipped builds.
@@ -492,6 +504,14 @@ static void bridge_process_started(uint64_t process) {
     (void)sigaddset(&interruption, SIGUSR2);
     (void)pthread_sigmask(SIG_BLOCK, &interruption, &previous);
 
+    if (!launched_by_the_host(process)) {
+        (void)pp_log(PP_LOG_INFO,
+                     "A Windows process that the host did not launch started; its handle is %llu.",
+                     (unsigned long long)process);
+        (void)pthread_sigmask(SIG_SETMASK, &previous, NULL);
+        return;
+    }
+
     // In single mode ntdll sets up Wine's signal handling on the process's first thread, so test
     // builds check the dispatcher again here (C-0005 section 4). A failure is recorded before the
     // start is reported, while the process cannot have ended, so that the session's end carries
@@ -502,7 +522,7 @@ static void bridge_process_started(uint64_t process) {
     bool end_here = false;
     (void)pthread_mutex_lock(&s_session.mutex);
     const wine_paneport_process_terminate_t terminate = s_session.terminate;
-    if (names_the_process(process) && s_session.process.state == PP_PROCESS_STARTING) {
+    if (s_session.process.state == PP_PROCESS_STARTING) {
         if (!kept) {
             s_session.failure = PP_E_SYSTEM;
             s_session.process.start_check_failed = true;
@@ -525,13 +545,20 @@ static void bridge_process_started(uint64_t process) {
 }
 
 static void bridge_process_exited(uint64_t process, uint32_t exit_code) {
+    // A failure shows in the diagnostics export even when its log is full.
+    const int32_t level = exit_code == 0U ? PP_LOG_INFO : PP_LOG_WARNING;
+    if (!launched_by_the_host(process)) {
+        (void)pp_log(level,
+                     "A Windows process that the host did not launch ended with exit code %u; its "
+                     "handle is %llu.",
+                     (unsigned)exit_code, (unsigned long long)process);
+        return;
+    }
     (void)pthread_mutex_lock(&s_session.mutex);
-    if (names_the_process(process) && s_session.process.state != PP_PROCESS_EXITED) {
+    if (s_session.process.state != PP_PROCESS_EXITED) {
         // How long the process lived tells a guest that was aborted at once from one that ran.
         // The line is queued before the exit event, which report_exit_when_ready posts.
         const uint64_t now = monotonic_milliseconds();
-        // A failure shows in the diagnostics export even when its log is full.
-        const int32_t level = exit_code == 0U ? PP_LOG_INFO : PP_LOG_WARNING;
         if (s_session.process.started && now >= s_session.process.started_at) {
             (void)pp_log(level,
                          "The Windows process ended with exit code %u, %llu ms after the runtime "

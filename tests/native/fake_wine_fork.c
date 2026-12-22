@@ -56,7 +56,8 @@
 // fake_fork_server_stack_kib the stack of the server's thread, fake_fork_server_qos and
 // fake_fork_guest_qos the classes of service that the system reports for the server's thread and
 // for the process's first thread, which marked itself (S6.6.4), fake_fork_launches how often the
-// host called its launch, and fake_fork_late_thread_status what the bridge's start_thread
+// host called its launch, fake_fork_other_process plays a second process, which the host did not
+// launch (S8.1.2), and fake_fork_late_thread_status what the bridge's start_thread
 // returned during the stop of the mode late_thread, 1 until then. fake_fork_reached_gate waits up
 // to a minute until the fake waits at its gate, and fake_fork_open_gate opens the gate. Its
 // terminate refuses a process that is not running.
@@ -614,6 +615,32 @@ FAKE_EXPORT int fake_fork_launches(void) {
     const int launches = s_fake.launches;
     (void)pthread_mutex_unlock(&s_fake.mutex);
     return launches;
+}
+
+// The process that the host did not launch: it changes nothing of the fake's own process, whose
+// state the query reports. argument is a bool that receives whether the report of its start left
+// SIGUSR2 as it was.
+static void *run_other_process(void *argument) {
+    bool *unblocked = argument;
+    const pp_wine_bridge_t *bridge = s_fake.bridge;
+    (void)bridge->mark_thread(PP_THREAD_MARK_GUEST);
+    bridge->process_started(FAKE_FORK_OTHER_PROCESS);
+    sigset_t blocked;
+    (void)pthread_sigmask(SIG_SETMASK, NULL, &blocked);
+    *unblocked = sigismember(&blocked, SIGUSR2) == 0;
+    (void)bridge->unmark_thread();
+    bridge->process_exited(FAKE_FORK_OTHER_PROCESS, FAKE_FORK_OTHER_EXIT_CODE);
+    return NULL;
+}
+
+FAKE_EXPORT int fake_fork_other_process(void) {
+    pthread_t thread;
+    bool unblocked = false;
+    if (pthread_create(&thread, NULL, run_other_process, &unblocked) != 0) {
+        return 0;
+    }
+    (void)pthread_join(thread, NULL);
+    return unblocked ? 1 : 0;
 }
 
 FAKE_EXPORT int fake_fork_late_thread_status(void) {

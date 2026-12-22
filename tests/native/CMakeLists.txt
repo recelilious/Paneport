@@ -226,7 +226,8 @@ paneport_native_test(test_session CASES
     shutdown_refused_while_a_launch_runs stop_waits_for_a_launch_in_the_runtime
     quick_program_still_started a_flood_of_lines_loses_none exit_waits_for_the_last_line
     four_threads_at_most stopping_session_gets_no_thread unfinished_start_fails_the_launch
-    late_start_check_ends_the_process start_accepts_the_providers_ready_state
+    late_start_check_ends_the_process other_process_changes_nothing
+    start_accepts_the_providers_ready_state
     session_fixes_the_memory_it_reports fork_reads_the_memory_it_reports
     fork_reports_presents_into_the_ring
     fork_receives_the_pools_regions fork_receives_no_region_without_a_pool

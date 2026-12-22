@@ -20,7 +20,7 @@ Back to the [development plan](../development-plan.md).
 | S8.1.6 | Helper policy | Small | Planned | | |
 | S8.1.7 | Multi-process test programs | Small | Planned | | |
 | M8.2 | Dock host | Medium | In progress | `feat/s8-2-6-dock-steam-handoff` | 2026-12-21 |
-| S8.2.1 | Design document and interface records | Small | Planned | | |
+| S8.2.1 | Design document and interface records | Small | In progress: the design is written; the interface records wait for recelilious's decision on sources | `docs/s8-2-1-dock-host-design` | 2026-12-22 |
 | S8.2.2 | Package downloader and pin verifier | Small | Done | `feat/s8-2-2-client-pins` | 2026-12-21 |
 | S8.2.3 | Dock host core | Small | Planned | | |
 | S8.2.4 | Token channel | Small | Planned | | |
@@ -253,6 +253,12 @@ _No sessions yet._
   - **Sources and open facts.** Public write-ups only, listed with their status in dock-host.md section 2.4. The update host and the Windows package names are unconfirmed, the `.vz` format is unknown (so unpacking and pinning the unpacked `steamclient64.dll` come later), and it is unknown whether old packages stay downloadable. Line 49 of `docs/research/steam_launch_single_process.md` is not used as a source, because it came from a reference-only product's source code. Reading Valve's public manifest awaits recelilious's decision, asked on 2026-12-21. No request was sent to a Valve server and nothing was downloaded.
   - **Verification.** Locally, on Windows: the Paneport.Core.Tests project passes, over fake packages of random bytes with pins computed in the test, with no network and no clock wait. The new tests cover each rule of the reader, the verifier's five refusals, a matching package, a shorter and a longer stream (the longer one cut off early), a changed byte, an unknown build and file refused before any request, the partial file after a failed transfer, a failed move and a cancellation, a verified file skipped and a corrupt one fetched again, the URL, the shipped table loading empty and failing closed, and the `HttpClient` adapter over a fake handler.
   - **Not yet verified on device.** A real download from Valve's servers, and a real pin. The table stays empty until S8.2.1's interface record and an evidence record bring the first build (C-0007 section 6).
+
+- **2026-12-22 (UTC), branch `docs/s8-2-1-dock-host-design`, stacked on `feat/s8-2-2-client-pins`: S8.2.1, the design without interface records.**
+  - **Done.** `dock-host.md` sections 3 to 10: who does what, a Dock session from start to end with its time limits, where things are inside Windows, the token's path, the exit codes with the messages for the player, the parts and which stage builds them, CEG, what an interface record holds, what the permitted sources give, the reading statement, and what only the iPhone shows. Section 2.4 now rests on Valve's public manifest, read once in memory on 2026-12-22 at 06:33 UTC with a generic client name; no package was requested and no copy kept.
+  - **Decided under the delegation of 2026-12-22, not approved by recelilious.** The coordinator allowed the one read of the manifest. The stage chose: pins name the plain zip, never the `.vz` form; a build pins `steamclient64.dll` as well as its packages; `dockhost.exe` reports only by its exit code; its record table is compiled in and starts empty; the game library is the drive `L:`, a link that the app makes for each Dock session.
+  - **Open.** The permitted sources give no position or signature of the client's own interfaces (`dock-host.md` section 9.3), so S8.2.1 has no interface record and the Dock path refuses every start. Whether the sources get wider is recelilious's decision and a change of C-0007 section 6 first.
+  - **Not yet verified on device.** Everything in `dock-host.md` section 10.
 
 ## M8.3 Compatibility checks and reports
 

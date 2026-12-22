@@ -23,7 +23,7 @@ _exit                     wineserver.so    open_master_socket: the program only
 abort                     ntdll.so         paneport_fatal: a fatal error ends the app by design; paneport_interrupt_entry, append_output: a broken state
 abort                     wineserver.so    paneport_fatal_error: a fatal error ends the app by design; do_sigsegv: the program only
 alarm                     wineserver.so    start_watchdog, stop_watchdog: only ptrace.c calls them, which this build leaves out
-chdir                     ntdll.so         NtQueryDirectoryFile: until S8.1.3; setup_config_dir, server_connect, server_init_process_done: not in single-process mode
+chdir                     ntdll.so         setup_config_dir, server_connect, server_init_process_done: not in single-process mode
 chdir                     wineserver.so    create_server_dir: the program only
 chroot                    -                no library may
 daemon                    -                no library may
@@ -38,7 +38,7 @@ execve                    -                no library may
 execvp                    ntdll.so         __wine_unix_spawnvp: in the forked child
 exit                      ntdll.so         fatal errors: paneport_fatal comes before it in single-process mode; exit_process: abort_process comes before it there; the rest: not in single-process mode
 exit                      wineserver.so    fatal_error: paneport_fatal_error comes before it; close_socket_timeout: returns before it; the rest: the program only
-fchdir                    ntdll.so         NtQueryDirectoryFile: until S8.1.3; spawn_process, fork_and_exec: in the forked child; server_connect: not in single-process mode
+fchdir                    ntdll.so         spawn_process, fork_and_exec: in the forked child; server_connect: not in single-process mode
 fork                      ntdll.so         spawn_process: until S8.1.4 starts a process without it; fork_and_exec, __wine_unix_spawnvp: start a Unix program
 fork                      wineserver.so    open_master_socket: the program only
 kill                      wineserver.so    process_sigkill: its timer never starts in single-process mode; kill_lock_owner: the program only
@@ -54,7 +54,7 @@ setitimer                 -                no library may
 setlocale                 ntdll.so         init_unix_codepage, init_locale: once, at the session's start
 setpgid                   -                no library may
 setpriority               -                no library may
-setprogname               ntdll.so         set_process_name: until S8.1.3 leaves it out in single-process mode
+setprogname               ntdll.so         set_process_name: returns before it in single-process mode
 setrlimit                 ntdll.so         set_max_limit: once, at the session's start
 setrlimit                 wineserver.so    init_limits: the program only
 setsid                    ntdll.so         spawn_process, fork_and_exec: in the forked child

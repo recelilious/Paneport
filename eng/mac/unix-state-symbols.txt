@@ -130,13 +130,13 @@ ntdll.so         mem_areas                                         1  shared    
 ntdll.so         mem_areas_count                                   1  shared       A.2 virtual.c
 ntdll.so         mnt_mutex                                         1  shared       A.2 file.c
 ntdll.so         monotonic_counter.timebase                        1  shared       A.2 sync.c
-ntdll.so         native_machine                                    1  needs-change A.1 server.c: each process's start writes it again
+ntdll.so         native_machine                                    1  shared       A.1 server.c
 ntdll.so         nb_debug_options                                  1  shared       A.1 debug.c
 ntdll.so         next_free_view                                    1  shared       A.2 virtual.c
 ntdll.so         nfc_table                                         1  shared       A.1 env.c
 ntdll.so         nls_folder                                        1  shared       A.1 loader.c
-ntdll.so         nt_build_dir                                      1  needs-change A.1 env.c: each process's start writes it again
-ntdll.so         nt_data_dir                                       1  needs-change A.1 env.c: each process's start writes it again
+ntdll.so         nt_build_dir                                      1  shared       A.1 env.c
+ntdll.so         nt_data_dir                                       1  shared       A.1 env.c
 ntdll.so         ntdll_dir                                         1  shared       A.1 loader.c
 ntdll.so         ntdll_unmount_device.diskutil                     1  shared       A.2 file.c
 ntdll.so         ntdll_unmount_device.unmount                      1  shared       A.2 file.c

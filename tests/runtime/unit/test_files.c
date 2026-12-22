@@ -124,8 +124,7 @@ static void cases_are_valid(void) {
     PP_CHECK_EQUAL(kinds, 1U << (unsigned)PP_CASE_PROGRAM);
 }
 
-// Every program ends with its result line, but two kinds of runs of the Dock host: the program that
-// ships prints nothing at all, and a run that its watch ends has the exit code on its last line.
+// Every program but one ends with its result line. The Dock host that ships prints nothing at all.
 static void check_last_line(const char *name, const pp_expected_t *expected) {
     if (strcmp(name, "dockhost_silent.txt") == 0) {
         PP_CHECK_EQUAL(expected->count, 0);
@@ -133,9 +132,6 @@ static void check_last_line(const char *name, const pp_expected_t *expected) {
     }
     PP_CHECK(expected->count >= 2U);
     const char *last = expected->lines[expected->count - 1U].text;
-    if (strncmp(name, "dockhost_", 9U) == 0 && strncmp(last, "dockhost: code ", 15U) == 0) {
-        return;
-    }
     PP_CHECK_TEXT(last, "result: pass");
 }
 

@@ -8,3 +8,4 @@
 = stub: sign-in with the token of the test
 = test: the token is gone at the end: pass
 = dockhost: code 71
+= result: pass

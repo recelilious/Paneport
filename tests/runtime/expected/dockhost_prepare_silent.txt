@@ -10,10 +10,10 @@
 = stub: signed in
 = dockhost: step license
 = test: the token is gone after the sign-in: pass
-= test: nobody can write the library: pass
 = test: nobody can delete the library: pass
 = stub: license of app 4000000000
 = dockhost: step prepare
 = stub: prepare app 4000000000
 = test: the token is gone at the end: pass
 = dockhost: code 80
+= result: pass

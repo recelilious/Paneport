@@ -1,0 +1,9 @@
+= dockhost: step arguments
+= dockhost: step token
+= test: the token is asked for
+= dockhost: step library
+= stub: loaded
+= stub: open
+= test: the token is gone at the end: pass
+= dockhost: code 69
+= result: pass

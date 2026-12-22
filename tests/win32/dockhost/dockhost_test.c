@@ -68,11 +68,77 @@ static bool is_zero(const struct dock_token *token) {
     return true;
 }
 
+// The last that a run prints, whichever thread ends it. pp_test_line writes each line with
+// WriteFile and keeps no buffer, so the TerminateProcess that follows loses nothing.
 static void observe_end(enum dock_exit code, const struct dock_token *token) {
-    struct pp_test_run run = {"dockhost", 0U, false};
+    struct pp_test_run run = {"dockhost_test", 0U, false};
     pp_test_line(&run, "test: the token is gone at the end: %s", pp_test_verdict(is_zero(token)));
     pp_test_line(&run, "dockhost: code %d", (int)code);
+    if (code == DOCK_EXIT_ARGUMENTS || code == DOCK_EXIT_NO_TOKEN ||
+        code == DOCK_EXIT_CLIENT_MISSING || code == DOCK_EXIT_CLIENT_UNKNOWN ||
+        code == DOCK_EXIT_CLIENT_LOAD) {
+        (void)pp_test_check(&run, GetModuleHandleW(DOCK_LIBRARY_NAME) == NULL,
+                            "a refused library is not loaded");
+    }
+    (void)pp_test_finish(&run, (int)code);
 }
+
+// The buffer, for what follows, and the filter that the guard installed.
+static struct dock_token *guarded;
+static LPTOP_LEVEL_EXCEPTION_FILTER guard_filter;
+
+// Stands in front of the guard's filter and looks at what that one did. It overwrites nothing.
+static LONG WINAPI watch_filter(EXCEPTION_POINTERS *exception) {
+    struct pp_test_run run = {"test", 0U, false};
+    pp_test_line(&run, "test: the token is there when a fault arrives: %s",
+                 is_zero(guarded) ? "fail" : "pass");
+    LONG answer = EXCEPTION_EXECUTE_HANDLER;
+    if (guard_filter != NULL) {
+        answer = guard_filter(exception);
+    }
+    bool done = false;
+    if (answer == EXCEPTION_CONTINUE_SEARCH) {
+        done = is_zero(guarded);
+    }
+    pp_test_line(&run, "test: the guard overwrites it and passes the fault on: %s",
+                 pp_test_verdict(done));
+    return answer;
+}
+
+// The loader's callbacks of this program right before and right after the guard's (guard.c). At the
+// end of a process that Windows runs, the guard's slot has overwritten the token by then, so the
+// first one puts some of it back, and what the second one sees is the work of the guard's callback
+// alone. Wine calls none of them at the end, so no case of the harness plays this scenario.
+static bool plays_late_exit(DWORD reason) {
+    if (reason != DLL_PROCESS_DETACH || guarded == NULL) {
+        return false;
+    }
+    const struct pp_stub_scenario scenario = pp_stub_scenario_read();
+    return pp_stub_scenario_is(&scenario, "sign_in_exits_late");
+}
+
+static void NTAPI before_guard(void *image, DWORD reason, void *reserved) {
+    (void)image;
+    (void)reserved;
+    if (plays_late_exit(reason)) {
+        memcpy(guarded->bytes, PP_STUB_TOKEN, strlen(PP_STUB_TOKEN));
+    }
+}
+
+static void NTAPI after_guard(void *image, DWORD reason, void *reserved) {
+    (void)image;
+    (void)reserved;
+    if (plays_late_exit(reason)) {
+        struct pp_test_run run = {"test", 0U, false};
+        pp_test_line(&run, "test: the loader's last call overwrites the token: %s",
+                     pp_test_verdict(is_zero(guarded)));
+    }
+}
+
+__attribute__((section(".CRT$XLE"),
+               used)) static void(NTAPI *const before_entry)(void *, DWORD, void *) = before_guard;
+__attribute__((section(".CRT$XLG"),
+               used)) static void(NTAPI *const after_entry)(void *, DWORD, void *) = after_guard;
 
 static enum dock_token_result take_test_token(struct dock_token *token) {
     // A run whose output lacks this line never asked for the token.
@@ -245,6 +311,8 @@ enum dock_exit dock_test_run(struct dock_token *token, int argc, wchar_t *const 
     static const struct dock_record_table table = {records, sizeof records / sizeof records[0]};
     static const struct dock_observer observer = {observe_step, observe_end};
 
+    guarded = token;
+    guard_filter = SetUnhandledExceptionFilter(watch_filter);
     struct pp_test_run run = {"dockhost_test", 0U, false};
     const struct pp_stub_scenario scenario = pp_stub_scenario_read();
     const wchar_t *folder = client_folder(argc, argv);
@@ -259,7 +327,7 @@ enum dock_exit dock_test_run(struct dock_token *token, int argc, wchar_t *const 
 
     const struct dock_limits limits = limits_for(&scenario);
     const struct dock_host host = {take_test_token, &table, &limits, &observer};
-    enum dock_exit code = DOCK_EXIT_INTERNAL;
+    // Either comes back only when no library was loaded, after observe_end.
     if (dock_try_wanted(argc, argv)) {
         // A case cannot know the hash of the stub, which this build made, so it writes
         // "--library stub", for the file that its scenario lays out before it is changed.
@@ -275,16 +343,7 @@ enum dock_exit dock_test_run(struct dock_token *token, int argc, wchar_t *const 
                 arguments[index] = library;
             }
         }
-        code = dock_try_run(&host, &pp_stub_port, token, count, arguments);
-    } else {
-        code = dock_run(&host, token, argc, argv);
+        return dock_try_run(&host, &pp_stub_port, token, count, arguments);
     }
-
-    if (code == DOCK_EXIT_ARGUMENTS || code == DOCK_EXIT_NO_TOKEN ||
-        code == DOCK_EXIT_CLIENT_MISSING || code == DOCK_EXIT_CLIENT_UNKNOWN ||
-        code == DOCK_EXIT_CLIENT_LOAD) {
-        (void)pp_test_check(&run, GetModuleHandleW(DOCK_LIBRARY_NAME) == NULL,
-                            "a refused library is not loaded");
-    }
-    return (enum dock_exit)pp_test_finish(&run, (int)code);
+    return dock_run(&host, token, argc, argv);
 }

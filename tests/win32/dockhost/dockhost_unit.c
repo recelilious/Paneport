@@ -295,6 +295,17 @@ static void check_limits(struct pp_test_run *run) {
                  limits->try_round / 1000U);
 }
 
+// Whether a file can be opened with an access right, by somebody who shares everything.
+static bool opens_with(const wchar_t *path, DWORD access) {
+    HANDLE file = CreateFileW(path, access, FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE,
+                              NULL, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, NULL);
+    if (file == INVALID_HANDLE_VALUE) {
+        return false;
+    }
+    (void)CloseHandle(file);
+    return true;
+}
+
 // The program that ships refuses every library: here this program itself, under the library's name.
 static void check_product_table(struct pp_test_run *run) {
     const unsigned before = run->failures;
@@ -324,7 +335,14 @@ static void check_product_table(struct pp_test_run *run) {
         run, dock_library_open(folder, &dock_product_records, &library) == DOCK_EXIT_CLIENT_UNKNOWN,
         "the product knows no library");
     (void)pp_test_check(run, library.module == NULL, "the unknown library is not loaded");
+    // Nothing is loaded, so these are refused because of how the Dock host opened the file.
+    (void)pp_test_check(run, is_false(opens_with(path, GENERIC_WRITE)),
+                        "nobody can write the file that is checked");
+    (void)pp_test_check(run, is_false(opens_with(path, DELETE)),
+                        "nobody can delete the file that is checked");
     dock_library_close(&library);
+    (void)pp_test_check(run, opens_with(path, GENERIC_WRITE), "a closed file can be written");
+    (void)pp_test_check(run, opens_with(path, DELETE), "a closed file can be deleted");
     pp_test_line(run, "dockhost_unit: the product's table: %s",
                  pp_test_verdict(run->failures == before));
 }
@@ -338,7 +356,7 @@ static void check_token_port(struct pp_test_run *run) {
     (void)pp_test_check(run, dock_token_take_from_ntdll(&token) != DOCK_TOKEN_TAKEN,
                         "no token without a host that has one");
     bool zero = token.length == 0U;
-    for (size_t index = 0; index < DOCK_TOKEN_CAPACITY; index++) {
+    for (size_t index = 0; index < sizeof token.bytes; index++) {
         if (token.bytes[index] != '\0') {
             zero = false;
         }

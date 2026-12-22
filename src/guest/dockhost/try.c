@@ -158,9 +158,9 @@ enum dock_exit dock_try_run(const struct dock_host *host, const struct dock_clie
         memcpy(record.sha256, arguments.sha256, sizeof record.sha256);
         const struct dock_record_table table = {&record, candidate != NULL ? 1U : 0U};
         code = go_through(host, &table, &watch, arguments.client_folder, &library);
-        dock_watch_stop(&watch);
+        // The library stays loaded and its file open until the process is gone.
+        dock_watch_finish(&watch, code);
     }
-    dock_library_close(&library);
     if (host->observer != NULL) {
         host->observer->end(code, token);
     }

@@ -5,3 +5,4 @@
 = stub: open
 = test: the token is gone at the end: pass
 = dockhost: code 82
+= result: pass

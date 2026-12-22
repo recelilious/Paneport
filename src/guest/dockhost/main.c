@@ -11,6 +11,7 @@
 #define WIN32_LEAN_AND_MEAN
 #include <windows.h>
 
+#include "guard.h"
 #include "steps.h"
 #include "token.h"
 
@@ -47,13 +48,11 @@ static enum dock_exit run(struct dock_token *token, int argc, wchar_t *const *ar
 int wmain(int argc, wchar_t **argv) {
     // The program is headless: an error of the loader is an exit code and never a window.
     (void)SetErrorMode(SEM_FAILCRITICALERRORS | SEM_NOGPFAULTERRORBOX | SEM_NOOPENFILEERRORBOX);
-    struct dock_token token;
-    dock_token_wipe(&token);
+    struct dock_token *token = dock_guard_start();
+    // These come back only when no library was loaded. Otherwise the process has ended inside.
 #ifdef PANEPORT_DOCKHOST_TEST
-    const enum dock_exit code = dock_test_run(&token, argc, argv);
+    return (int)dock_test_run(token, argc, argv);
 #else
-    const enum dock_exit code = run(&token, argc, argv);
+    return (int)run(token, argc, argv);
 #endif
-    dock_token_wipe(&token);
-    return (int)code;
 }

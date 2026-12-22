@@ -19,8 +19,8 @@
 #define DOCK_LIBRARY_NAME L"steamclient64.dll"
 
 struct dock_library {
-    // The checked file, which stays open, so that nobody can write, replace or delete it while
-    // the library is in use.
+    // The checked file. It stays open until the process ends, so that nobody can write, replace
+    // or delete it between the check and the load or while the library is in use.
     HANDLE file;
     HMODULE module;
     const struct dock_record *record;
@@ -33,12 +33,12 @@ bool dock_library_limit_search(void);
 
 // Checks the library in folder against the table and loads it. Nothing of a file that matches no
 // record runs. Returns DOCK_EXIT_OK, DOCK_EXIT_CLIENT_MISSING, DOCK_EXIT_CLIENT_UNKNOWN or
-// DOCK_EXIT_CLIENT_LOAD. The caller calls dock_library_close whatever the answer.
+// DOCK_EXIT_CLIENT_LOAD. The file stays open whatever the answer.
 enum dock_exit dock_library_open(const wchar_t *folder, const struct dock_record_table *table,
                                  struct dock_library *library);
 
-// Closes the file. The library stays loaded until the process ends, because its threads may
-// still run.
+// Closes the file, for a caller that goes on after a refusal. A library that was loaded stays
+// loaded.
 void dock_library_close(struct dock_library *library);
 
 #endif

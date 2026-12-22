@@ -13,8 +13,9 @@
 struct dock_observer {
     // A step begins. Called from the main thread.
     void (*step)(const char *name);
-    // The run ends with this code, and the token was overwritten. Called from the main thread, or
-    // from the watch right before it ends the process.
+    // The run ends with this code, and the token was overwritten. Called once, from the main thread
+    // or from the watch, and mostly right before TerminateProcess, so nothing that it writes may
+    // wait in a buffer.
     void (*end)(enum dock_exit code, const struct dock_token *token);
 };
 

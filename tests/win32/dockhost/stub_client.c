@@ -67,7 +67,8 @@ struct pp_stub *pp_stub_open(void) {
     if (pp_stub_scenario_is(&scenario, "open_blocks")) {
         block();
     }
-    if (pp_stub_scenario_is(&scenario, "open_refused")) {
+    if (pp_stub_scenario_is(&scenario, "open_refused") ||
+        pp_stub_scenario_is(&scenario, "open_refused_detach_blocks")) {
         return NULL;
     }
     struct pp_stub *stub = calloc(1U, sizeof *stub);
@@ -91,7 +92,40 @@ static bool is_session_token(const char *token, size_t length) {
     return true;
 }
 
+// The caller's token, not a copy, so that the end of the process can show whether it was
+// overwritten.
+static const char *callers_token;
+static size_t callers_length;
+
+static DWORD WINAPI end_in_thread(void *parameter) {
+    (void)parameter;
+    ExitProcess(PP_STUB_OWN_CODE);
+}
+
+static DWORD WINAPI fault_in_thread(void *parameter) {
+    (void)parameter;
+    RaiseException(EXCEPTION_ACCESS_VIOLATION, 0U, 0U, NULL);
+    return 0U;
+}
+
+// Ends the process inside the sign-in call, while the caller's buffer still holds the token.
+static void end_during_sign_in(const struct pp_stub *stub) {
+    if (plays(stub, "sign_in_exits") || plays(stub, "sign_in_exits_late")) {
+        (void)end_in_thread(NULL);
+    }
+    if (plays(stub, "sign_in_faults")) {
+        (void)fault_in_thread(NULL);
+    }
+    const bool exits = plays(stub, "sign_in_exits_in_thread");
+    if (exits || plays(stub, "sign_in_faults_in_thread")) {
+        (void)CreateThread(NULL, 0U, exits ? end_in_thread : fault_in_thread, NULL, 0U, NULL);
+        block();
+    }
+}
+
 int pp_stub_sign_in(struct pp_stub *stub, const char *token, size_t length) {
+    callers_token = token;
+    callers_length = length;
     if (length == strlen(PP_STUB_TOKEN) && memcmp(token, PP_STUB_TOKEN, length) == 0) {
         say("sign-in with the token of the test");
     } else if (is_session_token(token, length)) {
@@ -102,6 +136,7 @@ int pp_stub_sign_in(struct pp_stub *stub, const char *token, size_t length) {
     if (plays(stub, "sign_in_blocks")) {
         block();
     }
+    end_during_sign_in(stub);
     if (plays(stub, "sign_in_not_taken")) {
         return PP_STUB_NO;
     }
@@ -224,6 +259,30 @@ int pp_stub_close(struct pp_stub *stub) {
     return answer;
 }
 
+// What the library sees of the end. A run that the Dock host ends lets it see nothing at all.
+static void detach(DWORD reason) {
+    const struct pp_stub_scenario scenario = pp_stub_scenario_read();
+    if (pp_stub_scenario_is(&scenario, "detach_blocks") ||
+        pp_stub_scenario_is(&scenario, "open_refused_detach_blocks")) {
+        block();
+    }
+    if (pp_stub_scenario_is(&scenario, "detach_changes_code")) {
+        (void)TerminateProcess(GetCurrentProcess(), PP_STUB_OWN_CODE);
+    }
+    if (reason == DLL_PROCESS_DETACH && callers_token != NULL) {
+        bool gone = true;
+        for (size_t index = 0; index < callers_length; index++) {
+            if (callers_token[index] != '\0') {
+                gone = false;
+            }
+        }
+        struct pp_test_run run = {"stub", 0U, false};
+        pp_test_line(&run, "stub: the token is gone when the process ends: %s",
+                     pp_test_verdict(gone));
+        (void)pp_test_finish(&run, 0);
+    }
+}
+
 // The C runtime calls it by name.
 // NOLINTNEXTLINE(misc-use-internal-linkage)
 BOOL WINAPI DllMain(HINSTANCE instance, DWORD reason, LPVOID reserved) {
@@ -237,6 +296,8 @@ BOOL WINAPI DllMain(HINSTANCE instance, DWORD reason, LPVOID reserved) {
             // Under the loader's lock, where only TerminateProcess ends the process.
             block();
         }
+    } else if (reason != DLL_THREAD_ATTACH) {
+        detach(reason);
     }
     return TRUE;
 }

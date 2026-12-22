@@ -227,13 +227,15 @@ enum dock_exit dock_run(const struct dock_host *host, struct dock_token *token, 
         code = DOCK_EXIT_ARGUMENTS;
     } else if (limited && dock_watch_start(&run.watch, token, host->observer)) {
         code = run_steps(&run);
+        // Before the library gets to run again.
+        dock_token_wipe(token);
         if (run.opened) {
             leave(&run, code);
         }
-        dock_watch_stop(&run.watch);
+        // The library stays loaded and its file open until the process is gone.
+        dock_watch_finish(&run.watch, code);
     }
-    dock_library_close(&run.library);
-    dock_token_wipe(token);
+    // No library was touched, and the token was not taken.
     if (host->observer != NULL) {
         host->observer->end(code, token);
     }

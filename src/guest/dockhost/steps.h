@@ -42,9 +42,10 @@ struct dock_host {
     const struct dock_observer *observer;
 };
 
-// Runs the steps with the arguments of the process and returns its exit code. The token's buffer,
-// which the caller owns, is zero when it returns, and also when the watch ends the process
-// instead.
+// Runs the steps with the arguments of the process and ends the process with the exit code
+// (dock_watch_finish). It returns the code only when the arguments are wrong or Windows refuses
+// what comes before the first step; no library was loaded then, and the token was not asked for.
+// The token's buffer is zero in either case.
 enum dock_exit dock_run(const struct dock_host *host, struct dock_token *token, int argc,
                         wchar_t *const *argv);
 

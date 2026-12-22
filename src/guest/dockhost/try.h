@@ -40,10 +40,11 @@ struct dock_try_arguments {
 // --app and --prepare are unknown here.
 bool dock_try_read(int argc, wchar_t *const *argv, struct dock_try_arguments *arguments);
 
-// Runs the mode and returns its exit code, DOCK_EXIT_TRY_DONE when everything went through. Of
-// the host it uses the limits and the observer. candidate is the port that is tried, NULL when
-// there is none, and then every library is refused before it is loaded. The token's buffer, which
-// stays empty, is only what the watch overwrites when it ends the process.
+// Runs the mode and ends the process as dock_run does, with DOCK_EXIT_TRY_DONE when everything
+// went through. It returns the code in the same cases as dock_run. Of the host it uses the limits
+// and the observer. candidate is the port that is tried, NULL when there is none, and then every
+// library is refused before it is loaded. The token's buffer, which stays empty, is only what the
+// watch overwrites at the end.
 enum dock_exit dock_try_run(const struct dock_host *host, const struct dock_client_port *candidate,
                             struct dock_token *token, int argc, wchar_t *const *argv);
 

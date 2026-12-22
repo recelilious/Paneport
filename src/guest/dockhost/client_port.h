@@ -60,7 +60,7 @@ struct dock_client_port {
     // Gets a client object from the library, once, before anything else is asked of it. False when
     // the library gives none.
     bool (*open)(struct dock_client *client);
-    // Hands over the token, which is not terminated and is overwritten right after the call.
+    // Hands over the token, which is overwritten right after the call. A zero follows it.
     // DOCK_ANSWER_PENDING when the library took it, and then sign_in_answer is asked.
     enum dock_answer (*sign_in)(struct dock_client *client, const char *token, size_t length);
     enum dock_answer (*sign_in_answer)(struct dock_client *client);

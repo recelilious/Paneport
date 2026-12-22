@@ -17,8 +17,7 @@
 #include "observer.h"
 #include "token.h"
 
-// The caller owns the watch and keeps it, the token and the observer until dock_watch_stop has
-// returned.
+// The caller owns the watch and keeps it, the token and the observer until the process ends.
 struct dock_watch {
     SRWLOCK lock;
     CONDITION_VARIABLE changed;
@@ -31,7 +30,6 @@ struct dock_watch {
     enum dock_exit code;
     bool running;
     bool armed;
-    bool stopping;
 };
 
 // Starts the thread, unarmed, and waits until it runs: a new thread needs the loader's lock before
@@ -40,14 +38,19 @@ struct dock_watch {
 bool dock_watch_start(struct dock_watch *watch, struct dock_token *token,
                       const struct dock_observer *observer);
 
-// Ends the process with code when neither this function nor dock_watch_disarm is called within
-// milliseconds. The token is overwritten first. The process ends through TerminateProcess, since
-// ExitProcess can wait for the loader's lock, which the stuck thread may hold.
+// Ends the process with code when neither this function, dock_watch_disarm nor dock_watch_finish is
+// called within milliseconds. The token is overwritten first. The process ends through
+// TerminateProcess, since ExitProcess can wait for the loader's lock, which the stuck thread may
+// hold.
 void dock_watch_arm(struct dock_watch *watch, DWORD milliseconds, enum dock_exit code);
 
 void dock_watch_disarm(struct dock_watch *watch);
 
-// Ends the thread and waits for it.
-void dock_watch_stop(struct dock_watch *watch);
+// Ends the process with code from the calling thread, as the watch does when a limit is over: the
+// token is overwritten, the observer hears of the end, and TerminateProcess follows. It is the only
+// way out once a library may have been loaded. Ending the watch's thread, or returning to the C
+// runtime, would run the library's code for the end of a thread or of the process, which can block
+// for ever or end the process with a code of its own. The two threads cannot both report an end.
+_Noreturn void dock_watch_finish(struct dock_watch *watch, enum dock_exit code);
 
 #endif

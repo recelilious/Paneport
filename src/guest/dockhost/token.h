@@ -12,10 +12,11 @@
 // The longest token that fits, in bytes: as much as the native host keeps.
 #define DOCK_TOKEN_CAPACITY 16384U
 
-// The one buffer that holds the token. main owns it, so that it can be overwritten on every way
-// out, also by the watch while the main thread is stuck in the client's library.
+// The buffer that holds the token. A program has one, the static one of guard.c, so that every way
+// out can overwrite it, also while the main thread is stuck in the client's library.
 struct dock_token {
-    char bytes[DOCK_TOKEN_CAPACITY];
+    // One byte more than the longest token, so that a zero always follows the token.
+    char bytes[DOCK_TOKEN_CAPACITY + 1U];
     size_t length;
 };
 
@@ -28,7 +29,7 @@ enum dock_token_result {
     DOCK_TOKEN_FAILED,
 };
 
-// Takes the token once and puts it into the buffer. The bytes need no zero at their end.
+// Takes the token once and puts it into the buffer, whose other bytes stay zero.
 typedef enum dock_token_result (*dock_token_take)(struct dock_token *token);
 
 // Overwrites the whole buffer with zeros, through writes that a compiler may not drop.

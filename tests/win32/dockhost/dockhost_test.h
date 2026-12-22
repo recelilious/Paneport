@@ -13,8 +13,8 @@
 #include "token.h"
 
 // Lays out the client's folder that --client names for the case's scenario, runs the Dock host
-// with the arguments, checks what it left behind and returns its exit code. The token's buffer is
-// main's.
+// with the arguments and checks what it leaves behind. It returns when dock_run and dock_try_run
+// do. token is the guard's buffer.
 enum dock_exit dock_test_run(struct dock_token *token, int argc, wchar_t *const *argv);
 
 #endif

@@ -19,25 +19,30 @@ static DWORD remaining(const struct dock_watch *watch) {
     return (DWORD)left;
 }
 
-// The lock is held from the decision to the end, so the main thread cannot pass it in between.
+// Called with the lock held, which is never given back: whichever thread comes first decides, and
+// the other one waits for the lock until the process is gone.
+_Noreturn static void end_process(struct dock_watch *watch, enum dock_exit code) {
+    dock_token_wipe(watch->token);
+    if (watch->observer != NULL) {
+        watch->observer->end(code, watch->token);
+    }
+    for (;;) {
+        (void)TerminateProcess(GetCurrentProcess(), (UINT)code);
+    }
+}
+
 static DWORD WINAPI run_watch(void *parameter) {
     struct dock_watch *watch = parameter;
     AcquireSRWLockExclusive(&watch->lock);
     watch->running = true;
     WakeAllConditionVariable(&watch->changed);
-    while (!watch->stopping) {
+    for (;;) {
         const DWORD left = remaining(watch);
         if (left == 0U) {
-            dock_token_wipe(watch->token);
-            if (watch->observer != NULL) {
-                watch->observer->end(watch->code, watch->token);
-            }
-            (void)TerminateProcess(GetCurrentProcess(), (UINT)watch->code);
+            end_process(watch, watch->code);
         }
         (void)SleepConditionVariableSRW(&watch->changed, &watch->lock, left, 0U);
     }
-    ReleaseSRWLockExclusive(&watch->lock);
-    return 0U;
 }
 
 bool dock_watch_start(struct dock_watch *watch, struct dock_token *token,
@@ -72,15 +77,7 @@ void dock_watch_disarm(struct dock_watch *watch) {
     ReleaseSRWLockExclusive(&watch->lock);
 }
 
-void dock_watch_stop(struct dock_watch *watch) {
-    if (watch->thread == NULL) {
-        return;
-    }
+void dock_watch_finish(struct dock_watch *watch, enum dock_exit code) {
     AcquireSRWLockExclusive(&watch->lock);
-    watch->stopping = true;
-    ReleaseSRWLockExclusive(&watch->lock);
-    WakeConditionVariable(&watch->changed);
-    (void)WaitForSingleObject(watch->thread, INFINITE);
-    (void)CloseHandle(watch->thread);
-    watch->thread = NULL;
+    end_process(watch, code);
 }

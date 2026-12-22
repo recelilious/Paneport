@@ -92,7 +92,7 @@ static enum dock_answer stub_sign_in_answer(struct dock_client *client) {
 // Whether the whole buffer of the token holds only zeros.
 static bool token_is_gone(const struct dock_client *client) {
     const char *bytes = client->note;
-    for (size_t index = 0; index < DOCK_TOKEN_CAPACITY; index++) {
+    for (size_t index = 0; index < sizeof((struct dock_token *)NULL)->bytes; index++) {
         if (bytes[index] != '\0') {
             return false;
         }
@@ -100,14 +100,14 @@ static bool token_is_gone(const struct dock_client *client) {
     return true;
 }
 
-// Whether the file of the loaded library refuses to be opened with an access right.
-static bool file_refuses(HMODULE library, DWORD access) {
+// Whether the file of the loaded library refuses to be opened for its deletion.
+static bool nobody_can_delete(HMODULE library) {
     wchar_t path[MAX_PATH];
     const DWORD length = GetModuleFileNameW(library, path, MAX_PATH);
     if (length == 0U || length >= MAX_PATH) {
         return false;
     }
-    HANDLE file = CreateFileW(path, access, FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE,
+    HANDLE file = CreateFileW(path, DELETE, FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE,
                               NULL, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, NULL);
     if (file != INVALID_HANDLE_VALUE) {
         (void)CloseHandle(file);
@@ -121,10 +121,9 @@ static enum dock_answer stub_license(struct dock_client *client, uint32_t app) {
         struct pp_test_run run = {"test", 0U, false};
         pp_test_line(&run, "test: the token is gone after the sign-in: %s",
                      pp_test_verdict(token_is_gone(client)));
-        pp_test_line(&run, "test: nobody can write the library: %s",
-                     pp_test_verdict(file_refuses(client->library, GENERIC_WRITE)));
+        // Windows itself refuses writers to a loaded library, so dockhost_unit looks at those.
         pp_test_line(&run, "test: nobody can delete the library: %s",
-                     pp_test_verdict(file_refuses(client->library, DELETE)));
+                     pp_test_verdict(nobody_can_delete(client->library)));
         client->note = NULL;
     }
     return translate(STUB_CALL(client, STUB_LICENSE, pp_stub_app_function)(client->object, app));

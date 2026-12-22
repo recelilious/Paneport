@@ -5,8 +5,8 @@
 // Runs the Dock host's cases of tests/runtime/cases (dockhost*.json) natively on Windows, without
 // Wine, over the programs that eng/mac/build-dockhost.sh built, and compares their output and exit
 // codes as the harness of tests/runtime does. It adds what the harness cannot say: that no output
-// holds the token of the tests, that the program that ships writes nothing to either stream, and
-// how a run ends when the client's library crashes. src/guest/dockhost/README.md describes it.
+// holds the token of the tests, that the program that ships writes nothing to either stream, how a
+// run ends when the client's library faults, and what overwrites the token then. src/guest/dockhost/README.md describes it.
 //
 //   dotnet run tools/RunDockHostCases.cs                    every case
 //   dotnet run tools/RunDockHostCases.cs -- <case> ...      the cases with these names
@@ -137,14 +137,39 @@ if (ran > 1)
     report("native: the device test build refuses a library without asking for the token", tried,
         tried is { ExitCode: 67, Output.Length: 0, Errors.Length: 0 } ? [] : [$"code {tried.ExitCode}, or it wrote text"]);
 
-    var crash = runProgram("dockhost_test.exe", ["--app", "4000000000", "--client", HarnessFolder + @"\client"],
-        new() { ["PANEPORT_DOCK_SCENARIO"] = "license_crashes" }, 120);
-    report("native: a crash of the library keeps its status as the exit code", crash,
-        crash.ExitCode == unchecked((int)0xC0000005) ? [] : [$"the exit code is {crash.ExitCode}"]);
+    const int Fault = unchecked((int)0xC0000005);
+    string[] overwritten =
+    [
+        "test: the token is there when a fault arrives: pass",
+        "test: the guard overwrites it and passes the fault on: pass",
+    ];
+    playNatively("a fault in the sign-in call", "sign_in_faults", Fault, overwritten);
+    playNatively("a fault in another thread during the sign-in call", "sign_in_faults_in_thread", Fault, overwritten);
+    playNatively("a fault after the sign-in", "license_crashes", Fault, overwritten[1..]);
+    playNatively("the loader's last call after an ExitProcess in the sign-in call", "sign_in_exits_late", 9,
+        ["test: the loader's last call overwrites the token: pass"]);
 }
 
 Console.WriteLine($"{ran - failures} of {ran} cases passed, {skipped} skipped.");
 return failures == 0 ? 0 : 1;
+
+// Plays a scenario that no case of the harness can: a fault's status does not fit into its exit
+// codes, and Wine does not make the loader's last call. The run has to end with these lines.
+void playNatively(string what, string scenario, int code, string[] last)
+{
+    var run = runProgram("dockhost_test.exe", ["--app", "4000000000", "--client", HarnessFolder + @"\client"],
+        new() { ["PANEPORT_DOCK_SCENARIO"] = scenario }, 120);
+    var problems = new List<string>();
+    if (run.ExitCode != code)
+    {
+        problems.Add($"the exit code is {run.ExitCode}");
+    }
+    if (!linesOf(run.Output).TakeLast(last.Length).SequenceEqual(last, StringComparer.Ordinal))
+    {
+        problems.Add("the last lines differ");
+    }
+    report("native: " + what, run, problems);
+}
 
 void report(string name, Result run, List<string> problems)
 {

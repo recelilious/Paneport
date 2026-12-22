@@ -21,10 +21,11 @@
 #define PP_SAMPLER_NORMAL_INTERVAL_MS 2000U
 #define PP_SAMPLER_NEAR_INTERVAL_MS 250U
 
-// The headroom below which a reading counts as near the limit, about 1.2 GB
-// (process_and_memory_model.md Q7), and the headroom from which it no longer does.
-#define PP_SAMPLER_NEAR_ENTER_BYTES (UINT64_C(1229) * PP_MIB)
-#define PP_SAMPLER_NEAR_LEAVE_BYTES (UINT64_C(1357) * PP_MIB)
+// The headroom below which a reading counts as near the limit: 20 % of 8,192 MiB, where the kernel
+// warns an app with the Game Mode limit (docs/design/memory.md section 2 has the calculation), and
+// the headroom from which it no longer does.
+#define PP_SAMPLER_NEAR_ENTER_BYTES (UINT64_C(1639) * PP_MIB)
+#define PP_SAMPLER_NEAR_LEAVE_BYTES (UINT64_C(1767) * PP_MIB)
 
 // The timeline: one entry covers the readings of this many milliseconds, so that the fast
 // cadence does not fill it, and it keeps the newest entries, one hour of them.

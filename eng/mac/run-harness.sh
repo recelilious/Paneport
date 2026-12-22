@@ -901,15 +901,20 @@ for name in "${names[@]}"; do
         end_case_server
         trap - EXIT INT TERM
     fi
-    chmod -R u+w "$prefix" 2> /dev/null || true
-    rm -rf "$prefix"
     # The harness prints a note of its own as a line that starts with four spaces, before the case's
-    # line: a volume that was detached although the tool reported a failure. It goes under the line.
+    # line: a volume that was detached although the tool reported a failure, or a try to make or
+    # mount a volume that failed and was repeated. It goes under the line.
     notes=$(printf '%s\n' "$line" | sed -n '/^    /p')
     line=$(printf '%s\n' "$line" | sed '/^    /d')
     printf '%s\n' "$line"
     if [ -n "$notes" ]; then
         printf '%s\n' "$notes"
+    fi
+    # The prefix goes after the line, and a failure to remove it does not end the run: a volume that
+    # stays mounted in it would otherwise take the reason of its case and every later case along.
+    chmod -R u+w "$prefix" 2> /dev/null || true
+    if ! rm -rf "$prefix"; then
+        printf '    prefix: %s could not be removed; a volume may still be mounted in it\n' "$prefix"
     fi
     # In pool mode the result of a program's last run holds the counters of the JIT code pool.
     if [ "$mode" = pool ] && [ -f "$logs/$name/run-result.txt" ]; then

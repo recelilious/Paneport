@@ -56,8 +56,9 @@ typedef struct pp_crash_info_t {
     uint32_t thread_role;     // A PP_THREAD_ROLE_ value.
     uint8_t is_test;          // 1 for a record that a test wrote.
     // A short UTF-8 text, or NULL. The dispatcher's fixed texts name the kind of fault. For an
-    // abort it is the last error line that bridge_log kept, with the directories of its paths
-    // taken out, when the abort comes on the thread that logged it within 10 seconds, and
+    // abort it is the last error line that bridge_log kept, or the name of an Objective-C
+    // exception that the host's handler noted (signals.md section 16), with the directories of its
+    // paths taken out, when the abort comes on the thread that logged it within 10 seconds, and
     // "..." with the last 60 bytes of a longer text; otherwise it is the fixed text of an abort
     // (signals/signal_handler.c).
     const char *message;

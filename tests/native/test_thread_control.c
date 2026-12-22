@@ -7,14 +7,10 @@
 // request is destroyed unanswered, as a port's death destroys one; a thread cannot suspend
 // itself (docs/design/signals.md sections 8 and 10).
 
-#include <crt_externs.h>
-#include <errno.h>
 #include <mach/mach.h>
 #include <mach/mig_errors.h>
 #include <pthread.h>
 #include <sched.h>
-#include <signal.h>
-#include <spawn.h>
 #include <stdatomic.h>
 #include <stdbool.h>
 #include <stddef.h>
@@ -22,11 +18,10 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
-#include <sys/types.h>
-#include <sys/wait.h>
 #include <time.h>
 #include <unistd.h>
 
+#include "mach_test_support.h"
 #include "paneport/host.h"
 #include "pp_check.h"
 #include "signals/thread_control.h"
@@ -36,13 +31,6 @@
 
 // The threads that ended_thread_fails ends, one after another.
 #define ENDING_ROUNDS 500U
-
-// The message ID of the request that stops a destroying server. MIG's requests of thread_act
-// have the IDs 3600 and up.
-#define STOP_REQUEST_ID 0x53544F50
-
-// The setting with which CI says that its machine has System Integrity Protection disabled.
-#define SIP_DISABLED_SETTING "PANEPORT_EXPECT_SIP_DISABLED=1"
 
 // The helpers that send a request on a thread's port, in the order that the cases call them.
 enum { CALL_SUSPEND, CALL_GET_STATE, CALL_SET_STATE, CALL_RESUME, CALL_COUNT };
@@ -182,13 +170,6 @@ static void check_ended_by(const char *call, pp_status_t status, long long expec
     PP_CHECK_EQUAL(result, expected);
 }
 
-static int64_t elapsed_milliseconds(const struct timespec *start) {
-    struct timespec now;
-    PP_CHECK_EQUAL(clock_gettime(CLOCK_MONOTONIC, &now), 0);
-    return (((int64_t)now.tv_sec - (int64_t)start->tv_sec) * 1000) +
-           (((int64_t)now.tv_nsec - (int64_t)start->tv_nsec) / 1000000);
-}
-
 // Whether the port behind the name has been destroyed, which leaves a dead name.
 static bool port_died(uint32_t port) {
     mach_port_type_t type = 0U;
@@ -242,7 +223,7 @@ static void call_until_port_dies(uint32_t port, uint32_t round, ending_counts_t 
     struct timespec start;
     PP_CHECK_EQUAL(clock_gettime(CLOCK_MONOTONIC, &start), 0);
     while (!port_died(port)) {
-        PP_CHECK(elapsed_milliseconds(&start) < 60000);
+        PP_CHECK(pp_elapsed_milliseconds(&start) < 60000);
         const pp_status_t suspended = pp_thread_control_suspend(port);
         if (suspended == PP_OK) {
             counts[CALL_SUSPEND].running++;
@@ -294,197 +275,21 @@ static void ended_thread_fails(void) {
     }
 }
 
-// A port of the test's own stands in for a thread's port that dies while a request is on its
-// way. Its server destroys each request it receives, unanswered, and the request's reply right
-// goes with it, so the kernel sends the caller's reply port a send-once notification, as it
-// does when a request finds its port dead; MIG's stub then reports MIG_SERVER_DIED. The server
-// counts the requests, and ends at the stop request.
-typedef struct destroying_server_t {
-    mach_port_t port;
-    _Atomic(uint32_t) destroyed;
-} destroying_server_t;
-
-typedef struct received_request_t {
-    mach_msg_header_t header;
-    uint8_t rest[1024];
-} received_request_t;
-
-static void *destroy_requests(void *argument) {
-    destroying_server_t *server = argument;
-    // A receive gives up after a minute, so that a call that never returns, or a stop request
-    // that never comes, fails the test instead of leaving it to CTest's timeout.
-    const mach_msg_option_t options =
-        (mach_msg_option_t)((unsigned)MACH_RCV_MSG | (unsigned)MACH_RCV_TIMEOUT);
-    for (;;) {
-        received_request_t request;
-        memset(&request, 0, sizeof request);
-        PP_CHECK_EQUAL(mach_msg(&request.header, options, 0U, (mach_msg_size_t)sizeof request,
-                                server->port, 60000U, MACH_PORT_NULL),
-                       MACH_MSG_SUCCESS);
-        if (request.header.msgh_id == STOP_REQUEST_ID) {
-            return NULL;
-        }
-        // Counted first: destroying the request answers the call, so a call that has returned
-        // has been counted.
-        (void)atomic_fetch_add(&server->destroyed, 1U);
-        mach_msg_destroy(&request.header);
-    }
-}
-
-// Starts a destroying server on a new port.
-static pthread_t start_server(destroying_server_t *server) {
-    const mach_port_t task = mach_task_self();
-    memset(server, 0, sizeof *server);
-    PP_CHECK_EQUAL(mach_port_allocate(task, MACH_PORT_RIGHT_RECEIVE, &server->port), KERN_SUCCESS);
-    PP_CHECK_EQUAL(
-        mach_port_insert_right(task, server->port, server->port, MACH_MSG_TYPE_MAKE_SEND),
-        KERN_SUCCESS);
-    return pp_start_thread(destroy_requests, server);
-}
-
-// Sends the server its stop request, a plain message, waits for it to end and frees its port.
-static void stop_server(destroying_server_t *server, pthread_t thread) {
-    mach_msg_header_t stop;
-    memset(&stop, 0, sizeof stop);
-    stop.msgh_bits = (mach_msg_bits_t)MACH_MSG_TYPE_COPY_SEND;
-    stop.msgh_size = (mach_msg_size_t)sizeof stop;
-    stop.msgh_remote_port = server->port;
-    stop.msgh_id = STOP_REQUEST_ID;
-    PP_CHECK_EQUAL(mach_msg(&stop, MACH_SEND_MSG, (mach_msg_size_t)sizeof stop, 0U, MACH_PORT_NULL,
-                            MACH_MSG_TIMEOUT_NONE, MACH_PORT_NULL),
-                   MACH_MSG_SUCCESS);
-    pp_join_thread(thread);
-    const mach_port_t task = mach_task_self();
-    // Destroying the receive right leaves the send right as a dead name.
-    PP_CHECK_EQUAL(mach_port_mod_refs(task, server->port, MACH_PORT_RIGHT_RECEIVE, -1),
-                   KERN_SUCCESS);
-    PP_CHECK_EQUAL(mach_port_deallocate(task, server->port), KERN_SUCCESS);
-}
-
-// Checks that the server has destroyed the expected number of requests so far, one for each
-// call made.
-static void check_destroyed(const destroying_server_t *server, const char *call,
-                            uint32_t expected) {
-    const uint32_t destroyed = atomic_load(&server->destroyed);
-    if (destroyed != expected) {
-        (void)fprintf(stderr, "After %s, %u requests had been destroyed, not %u.\n", call,
-                      destroyed, expected);
-    }
-    PP_CHECK_EQUAL(destroyed, expected);
-}
-
-// Runs "<program> child <case>" and returns its wait status, with what it printed in output,
-// cut to its size. The child's output stays out of the case's own, whose first line may have
-// to be a skip.
-static int run_child(const char *child_case, char *output, size_t size) {
-    int pipe_ends[2] = {-1, -1};
-    PP_CHECK_EQUAL(pipe(pipe_ends), 0);
-    posix_spawn_file_actions_t actions;
-    PP_CHECK_EQUAL(posix_spawn_file_actions_init(&actions), 0);
-    PP_CHECK_EQUAL(posix_spawn_file_actions_adddup2(&actions, pipe_ends[1], STDOUT_FILENO), 0);
-    PP_CHECK_EQUAL(posix_spawn_file_actions_adddup2(&actions, pipe_ends[1], STDERR_FILENO), 0);
-    PP_CHECK_EQUAL(posix_spawn_file_actions_addclose(&actions, pipe_ends[0]), 0);
-    PP_CHECK_EQUAL(posix_spawn_file_actions_addclose(&actions, pipe_ends[1]), 0);
-    char *arguments[] = {(char *)s_program, (char *)"child", (char *)child_case, NULL};
-    pid_t child = 0;
-    // Apple declares environ for programs only through _NSGetEnviron.
-    PP_CHECK_EQUAL(posix_spawn(&child, s_program, &actions, NULL, arguments, *_NSGetEnviron()), 0);
-    PP_CHECK_EQUAL(posix_spawn_file_actions_destroy(&actions), 0);
-    PP_CHECK_EQUAL(close(pipe_ends[1]), 0);
-    size_t used = 0U;
-    for (;;) {
-        char chunk[512];
-        const ssize_t got = read(pipe_ends[0], chunk, sizeof chunk);
-        if (got == 0) {
-            break;
-        }
-        if (got < 0) {
-            PP_CHECK_EQUAL(errno, EINTR);
-        } else {
-            const size_t room = size - 1U - used;
-            const size_t kept = (size_t)got < room ? (size_t)got : room;
-            memcpy(output + used, chunk, kept);
-            used += kept;
-        }
-    }
-    output[used] = '\0';
-    PP_CHECK_EQUAL(close(pipe_ends[0]), 0);
-    int status = 0;
-    PP_CHECK_EQUAL(waitpid(child, &status, 0), child);
-    return status;
-}
-
-// The child of kernel_takes_calls_to_own_port: one call of thread_suspend itself, not of the
-// helper, on a port of the child's own whose server destroys the request.
-static void child_calls_own_port(void) {
-    destroying_server_t server;
-    const pthread_t thread = start_server(&server);
-    const kern_return_t result = thread_suspend((thread_act_t)server.port);
-    stop_server(&server, thread);
-    const uint32_t destroyed = atomic_load(&server.destroyed);
-    if (destroyed != 1U) {
-        (void)fprintf(stderr, "thread_suspend returned %d, and %u requests were destroyed.\n",
-                      (int)result, destroyed);
-    }
-    PP_CHECK_EQUAL(destroyed, 1U);
-}
-
-// Whether the environment says that the machine has System Integrity Protection disabled. The
-// case reads the environment itself before it starts a thread, because POSIX does not require
-// getenv to be thread-safe, and clang-tidy's concurrency-mt-unsafe refuses it.
-static bool sip_said_disabled(void) {
-    for (char **entry = *_NSGetEnviron(); *entry != NULL; entry++) {
-        if (strcmp(*entry, SIP_DISABLED_SETTING) == 0) {
-            return true;
-        }
-    }
-    return false;
-}
-
-// Whether the kernel takes the helpers' calls to a port of the test's own. MIG's stubs of these
-// calls send their requests as kernel-object calls (MACH64_SEND_KOBJECT_CALL), and XNU lets one
-// reach a port that is not a kernel object only while System Integrity Protection is disabled;
-// elsewhere, and always on iOS, a fatal guard exception ends the caller by SIGKILL
-// (docs/design/signals.md section 10). A child makes one such call first. Where the kernel
-// ends it, the case is skipped, with the reason as the first line of its output, unless
-// PANEPORT_EXPECT_SIP_DISABLED is 1, as the native job of CI sets it because its images have
-// SIP disabled: the case then fails, so that an image with SIP enabled is noticed.
-static bool kernel_takes_calls_to_own_port(void) {
-    const bool sip_disabled = sip_said_disabled();
-    char output[4096];
-    const int status = run_child("calls_own_port", output, sizeof output);
-    if (WIFEXITED(status) && WEXITSTATUS(status) == EXIT_SUCCESS) {
-        return true;
-    }
-    if (!WIFSIGNALED(status) || WTERMSIG(status) != SIGKILL) {
-        (void)fprintf(stderr, "The child ended with the wait status %d, after this output:\n%s",
-                      status, output);
-        pp_check_failed(__FILE__, __LINE__, "the child ended by SIGKILL");
-    }
-    if (sip_disabled) {
-        (void)fprintf(stderr, "The kernel ended the child at its call, as it does with SIP "
-                              "enabled, but the environment sets " SIP_DISABLED_SETTING ".\n");
-        pp_check_failed(__FILE__, __LINE__, "a kernel that takes the call with SIP disabled");
-    }
-    (void)puts("Skipped: the kernel takes calls to a port of the test's own only with System "
-               "Integrity Protection disabled.");
-    return false;
-}
-
 // Each call that sends a request reports a request destroyed unanswered as an ended thread,
 // and sends exactly one: set_state sends only its read, which fails.
 static void destroyed_request_fails_as_ended(void) {
-    if (!kernel_takes_calls_to_own_port()) {
+    if (!pp_kernel_takes_calls_to_own_port(s_program)) {
         return;
     }
-    destroying_server_t server;
-    const pthread_t thread = start_server(&server);
+    pp_destroying_server_t server;
+    const pthread_t thread = pp_start_destroying_server(&server);
     const uint32_t port = (uint32_t)server.port;
     for (uint32_t call = 0U; call < CALL_COUNT; call++) {
         check_ended_by(call_name(call), make_call(call, port), MIG_SERVER_DIED);
-        check_destroyed(&server, call_name(call), call + 1U);
+        pp_check_destroyed(&server, call_name(call), call + 1U);
     }
-    stop_server(&server, thread);
+    pp_stop_destroying_server(&server, thread);
+    PP_CHECK_EQUAL(mach_port_deallocate(mach_task_self(), server.port), KERN_SUCCESS);
 }
 
 static void suspending_itself_refused(void) {
@@ -499,8 +304,7 @@ static void suspending_itself_refused(void) {
 
 int main(int argc, char **argv) {
     s_program = argv[0];
-    if (argc == 3 && strcmp(argv[1], "child") == 0 && strcmp(argv[2], "calls_own_port") == 0) {
-        child_calls_own_port();
+    if (pp_mach_child_main(argc, argv)) {
         return EXIT_SUCCESS;
     }
     static const pp_test_case_t cases[] = {

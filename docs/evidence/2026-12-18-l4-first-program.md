@@ -4,6 +4,7 @@
 |---|---|---|
 | Template | Claude (Anthropic), for the Paneport project | 2026-12-03T12:32Z |
 | Results | Claude (Anthropic), from the reports of the sitting | 2026-12-20T16:25Z |
+| Acceptance | Claude (Anthropic), from recelilious's answer (time of the edit) | 2026-12-21T13:18Z |
 
 Back to the [evidence index](README.md).
 
@@ -244,6 +245,6 @@ L4 is not a C-0012 gate, so the verdict is that of its steps, and the acceptance
 
 | Field | Value |
 |---|---|
-| Verdict | Pass by the steps, with the six deviations above. Every step that the brief requires passed: 1 to 5 on `951c943c`, 6 to 10 on `32871ac8` after four failed attempts of step 6 and the fix of [#156](https://github.com/recelilious/Paneport/pull/156), and 13 and 14 on `a4778c95` and `0af1b805`. The optional steps 11 and 12 were not run. recelilious's acceptance of L4 is still to come |
+| Verdict | Pass by the steps, with the six deviations above. Every step that the brief requires passed: 1 to 5 on `951c943c`, 6 to 10 on `32871ac8` after four failed attempts of step 6 and the fix of [#156](https://github.com/recelilious/Paneport/pull/156), and 13 and 14 on `a4778c95` and `0af1b805`. The optional steps 11 and 12 were not run. On 2026-12-21, at about 13:01 UTC, recelilious accepted L4, with this record and its six deviations as they stand; until then the acceptance was still to come |
 | Tester | `recelilious` |
 | Date (UTC) | 2026-12-18 for steps 6 to 10; 2026-12-17 or 2026-12-18 for steps 1 to 5; 2026-12-20 for steps 13 and 14 |

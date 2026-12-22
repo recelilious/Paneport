@@ -11,6 +11,7 @@
 #define PANEPORT_HOST_SIGNAL_PORTS_H
 
 #include <stdbool.h>
+#include <stdint.h>
 
 #include "paneport/common.h"
 
@@ -33,9 +34,19 @@ pp_status_t pp_signal_ports_record(void);
 void pp_signal_ports_forget(void);
 
 // Compares the ports now with the recorded ones: the port of the recorded thread, which counts
-// as unchanged once that thread has ended, and the task's. Returns PP_PORTS_SAME, also without a
-// record, or the first difference. Any thread.
-int pp_signal_ports_compare(void);
+// as unchanged once that thread has ended, at whichever step of its end the read meets it, and
+// the task's. Returns PP_PORTS_SAME, also without a record, or the first difference.
+// mach_result receives the Mach result of the read that failed for PP_PORTS_THREAD_UNREADABLE
+// and PP_PORTS_TASK_UNREADABLE, and KERN_SUCCESS otherwise. Any thread.
+int pp_signal_ports_compare(int32_t *mach_result);
+
+// Test seam: makes the comparison read the port named thread in place of the recorded thread's,
+// and returns the name that it read before, which a second call puts back. The record neither
+// takes nor gives back a right with the name: the caller holds a send right to the name it
+// passes until it has put the recorded one back. A test calls it between pp_init and
+// pp_shutdown on the thread that runs the checks, so that test_signal_ownership.c can stand a
+// port whose requests die unanswered in for a thread's port that dies during a read.
+uint32_t pp_signal_ports_swap_thread(uint32_t thread);
 
 // Whether the recorded thread had an exception port for EXC_MASK_BAD_ACCESS when it was
 // recorded, which the main thread has under CoreCLR (coreclr-signals.md section 5).

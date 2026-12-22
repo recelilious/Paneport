@@ -1,6 +1,7 @@
 // SPDX-FileCopyrightText: 2026 recelilious and the Paneport contributors
 // SPDX-License-Identifier: MIT
 
+using Paneport.Core.Logging;
 using Paneport.Core.ViewModels;
 using Paneport.Tests.Fakes;
 using Xunit;
@@ -50,6 +51,52 @@ public sealed class AppStartTests
         Assert.False(timer.Stopped);
         Assert.Equal(1, fakes.Memory.SampleCount);
         Assert.Same(firstLoad, shell.StartCommand.ExecutionTask);
+    }
+
+    // C-0007 section 3: Valve's cached login state goes at launch, before any session can start.
+    [Fact]
+    public void TheLaunchCleansEveryPrefixBeforeTheTimerAndTheShellStart()
+    {
+        var fakes = new FakeServices();
+        var shell = new ShellViewModel(fakes.ToAppServices());
+        var cleaner = new FakeValveClientCacheCleaner();
+        var timers = new List<FakeTimer>();
+        var timersWhenCleaned = -1;
+        var shellStartedWhenCleaned = true;
+        cleaner.OnCall = () =>
+        {
+            timersWhenCleaned = timers.Count;
+            shellStartedWhenCleaned = shell.StartCommand.ExecutionTask is not null;
+        };
+        var start = new AppStart(shell, fakes.Memory, (tick, interval) => Add(timers, new FakeTimer(tick, interval)), cleaner);
+
+        start.TryStart();
+        start.TryStart();
+
+        Assert.Equal(["all"], cleaner.Calls);
+        Assert.Equal(0, timersWhenCleaned);
+        Assert.False(shellStartedWhenCleaned);
+    }
+
+    [Fact]
+    public void ACleanupThatFailsIsLoggedByTypeAndDoesNotStopTheLaunch()
+    {
+        var fakes = new FakeServices();
+        var shell = new ShellViewModel(fakes.ToAppServices());
+        var cleaner = new FakeValveClientCacheCleaner { Failure = new InvalidOperationException("C:/private/path") };
+        var log = new RecordingLog();
+        var timers = new List<FakeTimer>();
+        var start = new AppStart(shell, fakes.Memory, (tick, interval) => Add(timers, new FakeTimer(tick, interval)), cleaner, log);
+
+        Assert.True(start.TryStart());
+
+        Assert.True(start.Started);
+        Assert.Single(timers);
+        Assert.NotNull(shell.StartCommand.ExecutionTask);
+        var line = Assert.Single(log.Lines);
+        Assert.Equal(LogLevel.Warning, line.Level);
+        Assert.Contains(nameof(InvalidOperationException), line.Message, StringComparison.Ordinal);
+        Assert.DoesNotContain("private", line.Message, StringComparison.Ordinal);
     }
 
     private static FakeTimer Add(List<FakeTimer> timers, FakeTimer timer)

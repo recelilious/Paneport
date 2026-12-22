@@ -95,6 +95,20 @@ public sealed class AppServices
     public SteamLibraryServices? SteamLibrary { get; init; }
 
     /// <summary>
+    /// Gets what signs the Steam session off before the Dock host signs in and logs on again after
+    /// the game session (C-0007 section 4), for the launch wiring of the Dock host; by default
+    /// <see cref="NoDockSteamHandoff"/>.
+    /// </summary>
+    public IDockSteamHandoff DockSteam { get; init; } = new NoDockSteamHandoff();
+
+    /// <summary>
+    /// Gets what deletes the login state that Valve's client may cache inside the prefixes (C-0007
+    /// section 3): at the app's launch, after a session and at sign-out. By default
+    /// <see cref="NoValveClientCacheCleaner"/>.
+    /// </summary>
+    public IValveClientCacheCleaner ValveCache { get; init; } = new NoValveClientCacheCleaner();
+
+    /// <summary>
     /// Gets what the About section and the open-source licenses screen read; by default a version
     /// that is not known and no notices.
     /// </summary>

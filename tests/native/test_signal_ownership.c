@@ -13,18 +13,24 @@
 #include <TargetConditionals.h>
 #include <mach/mach.h>
 #include <pthread.h>
+#include <sched.h>
 #include <signal.h>
 #include <stdbool.h>
 #include <stdint.h>
+#include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 #include <sys/wait.h>
+#include <time.h>
 #include <unistd.h>
 
 #include "event_thread.h"
+#include "mach_test_support.h"
 #include "paneport/host.h"
 #include "paneport/testing.h"
 #include "pp_check.h"
 #include "signal_test_support.h"
+#include "signals/signal_ports.h"
 #include "signals/signal_state.h"
 #include "signals/signals.h"
 #include "test_support.h"
@@ -62,9 +68,17 @@ static void check_fails_at(int32_t expected, const char *name) {
     PP_CHECK(strstr(pp_last_error(), name) != NULL);
 }
 
+// Checks that the ownership check passes; when it does not, prints the comparison that failed
+// and the check's message, which names the comparison and, for a port that could not be read,
+// the Mach result.
 static void check_passes(void) {
     int32_t comparison = -1;
-    PP_CHECK_EQUAL(pp_test_signals_check_ownership(&comparison), PP_OK);
+    const pp_status_t status = pp_test_signals_check_ownership(&comparison);
+    if (status != PP_OK) {
+        (void)fprintf(stderr, "The ownership check returned %d at comparison %d: %s\n", (int)status,
+                      (int)comparison, pp_last_error());
+    }
+    PP_CHECK_EQUAL(status, PP_OK);
     PP_CHECK_EQUAL(comparison, 0);
     PP_CHECK_EQUAL(pp_test_signals_check_ownership(NULL), PP_OK);
 }
@@ -391,15 +405,82 @@ static void thread_port_found_by_init_is_kept(void) {
 }
 
 // A thread that ends leaves nothing to compare, so the check still passes when the thread that
-// called pp_init is gone.
+// called pp_init is gone. The thread hands over a send right to its own port, which keeps the
+// name valid until the kernel destroys the port and leaves a dead name.
 static void *init_and_end(void *argument) {
-    (void)argument;
     pp_start_host(NULL);
+    *(mach_port_t *)argument = mach_thread_self();
     return NULL;
 }
 
+// The longest wait for the port of an ended thread to die, which leaves room for slow sanitizer
+// runs.
+#define PP_PORT_DEATH_LIMIT_MILLISECONDS 60000
+
+static mach_port_type_t port_type(mach_port_t port) {
+    mach_port_type_t type = 0U;
+    PP_CHECK_EQUAL(mach_port_type(mach_task_self(), port, &type), KERN_SUCCESS);
+    return type;
+}
+
+// pthread_join can return before the kernel has ended the thread, and the kernel destroys the
+// thread's port only when it frees the thread (docs/design/signals.md section 8), so a check
+// right after the join can meet any step of the thread's end, the port's death in the middle of
+// a read among them. The check therefore runs again and again from the join until the port is a
+// dead name, and once more on the dead name, and must pass each time. The loop gives each step
+// a chance and cannot force one: it meets the port's death in the middle of a read only in a
+// few runs out of a hundred, which port_death_during_a_read_counts_as_ended covers every time.
+// Each round yields, so that the thread that frees the ended thread gets to run.
 static void ended_init_thread_leaves_nothing_to_compare(void) {
-    pp_run_on_thread(init_and_end, NULL);
+    mach_port_t port = MACH_PORT_NULL;
+    pp_run_on_thread(init_and_end, &port);
+    PP_CHECK(MACH_PORT_VALID(port));
+    struct timespec start;
+    PP_CHECK_EQUAL(clock_gettime(CLOCK_MONOTONIC, &start), 0);
+    uint32_t checks = 0U;
+    mach_port_type_t type = port_type(port);
+    while ((type & MACH_PORT_TYPE_DEAD_NAME) == 0U) {
+        const int64_t elapsed = pp_elapsed_milliseconds(&start);
+        if (elapsed >= PP_PORT_DEATH_LIMIT_MILLISECONDS) {
+            (void)fprintf(stderr,
+                          "The port of the ended thread was not dead after %lld ms and %u checks "
+                          "(port type 0x%x).\n",
+                          (long long)elapsed, (unsigned)checks, (unsigned)type);
+            pp_check_failed(__FILE__, __LINE__, "the port of the ended thread dies in time");
+        }
+        check_passes();
+        checks++;
+        (void)sched_yield();
+        type = port_type(port);
+    }
+    check_passes();
+    (void)printf("%u checks passed between the join and the port's death.\n", (unsigned)checks);
+    PP_CHECK_EQUAL(mach_port_deallocate(mach_task_self(), port), KERN_SUCCESS);
+}
+
+// The port's death in the middle of a read, the step that the loop above meets only now and
+// then, counts as an ended thread every time. A port of the test's own whose server destroys
+// each request unanswered stands in for the recorded thread's port, so that MIG's stub reports
+// MIG_SERVER_DIED for each read of it, as for a request that finds its port dead
+// (docs/design/signals.md section 8): the check passes, and the server counts one read for
+// each check. Once the server has ended, the name is a dead name, the last step of a thread's
+// end, and the check passes on it too. The recorded port, put back, passes as before.
+static void port_death_during_a_read_counts_as_ended(void) {
+    if (!pp_kernel_takes_calls_to_own_port(s_program)) {
+        return;
+    }
+    pp_start_host(NULL);
+    check_passes();
+    pp_destroying_server_t server;
+    const pthread_t thread = pp_start_destroying_server(&server);
+    const uint32_t recorded = pp_signal_ports_swap_thread((uint32_t)server.port);
+    // check_passes runs the check twice.
+    check_passes();
+    pp_check_destroyed(&server, "two ownership checks", 2U);
+    pp_stop_destroying_server(&server, thread);
+    check_passes();
+    PP_CHECK_EQUAL(pp_signal_ports_swap_thread(recorded), (uint32_t)server.port);
+    PP_CHECK_EQUAL(mach_port_deallocate(mach_task_self(), server.port), KERN_SUCCESS);
     check_passes();
 }
 
@@ -466,6 +547,9 @@ static void log_callback_off_the_event_thread_ends_the_app(void) {
 
 int main(int argc, char **argv) {
     s_program = argv[0];
+    if (pp_mach_child_main(argc, argv)) {
+        return EXIT_SUCCESS;
+    }
     static const pp_test_case_t cases[] = {
         {"fails_before_init", fails_before_init},
         {"passes_after_init", passes_after_init},
@@ -490,6 +574,10 @@ int main(int argc, char **argv) {
         {
             "ended_init_thread_leaves_nothing_to_compare",
             ended_init_thread_leaves_nothing_to_compare,
+        },
+        {
+            "port_death_during_a_read_counts_as_ended",
+            port_death_during_a_read_counts_as_ended,
         },
         {
             "event_callback_off_the_event_thread_ends_the_app",

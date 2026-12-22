@@ -13,6 +13,7 @@ using Paneport.Core.Library;
 using Paneport.Core.Logging;
 using Paneport.Core.Memory;
 using Paneport.Core.Sessions;
+using Paneport.Core.Steam;
 using Paneport.Core.Storage;
 using Paneport.Core.ViewModels;
 using Paneport.Desktop.Fakes;
@@ -89,6 +90,9 @@ internal static class CompositionRoot
             SteamLibrary = library is null
                 ? null
                 : new SteamLibraryServices(library.Library, new AvaloniaUiDispatcher(), library.Compat, TimeProvider.System),
+
+            // What signs Steam off for the Dock host and back on after it (C-0007 section 4).
+            DockSteam = library is null ? new NoDockSteamHandoff() : steam.CreateDockHandoff(library.Library),
         };
         var lifecycle = library is null ? null : new SteamAppLifecycle(library.Library, steam.Service, steam.Service.NotifyForegroundReturned, log);
 

@@ -31,6 +31,7 @@ public sealed class SteamService : ISteamService, IDisposable
     private readonly RedactingLog _log;
     private readonly Lock _lock = new();
     private SignInFlow? _current;
+    private volatile bool _dockSignedOff;
 
     internal SteamService(
         ISteamConnection connection,
@@ -72,7 +73,20 @@ public sealed class SteamService : ISteamService, IDisposable
 
     internal SteamSession Session => _session;
 
+    /// <summary>Gets whether the session is signed off for a Dock session (<see cref="SignOffKeepingSignInAsync"/>).</summary>
+    internal bool IsSignedOffForDock => _dockSignedOff;
+
     /// <inheritdoc />
+    /// <remarks>
+    /// While the session is signed off for a Dock session it logs on to nothing, because a logon
+    /// would take the account's session from Valve's client (LoggedInElsewhere), and answers
+    /// <see cref="SignInOutcome.NothingSaved"/>: "nothing to resume now". That is the one outcome that
+    /// every consumer already takes as no event (the Steam gate page records no result for it, and
+    /// the library's start takes it as a start without a sign-in), where a new value or
+    /// <see cref="SignInOutcome.Failed"/> would show a problem that is none. The saved sign-in is
+    /// untouched and the lease's end resumes it. A sign-in that the user starts explicitly is not
+    /// blocked.
+    /// </remarks>
     public async Task<SignInResult> ResumeAsync(CancellationToken cancellationToken)
     {
         if (_session.IsLoggedOn)
@@ -80,10 +94,22 @@ public sealed class SteamService : ISteamService, IDisposable
             return new SignInResult(SignInOutcome.LoggedOn, TimeSpan.Zero, TimeSpan.Zero, Problem: null);
         }
 
+        if (_dockSignedOff)
+        {
+            return SignInResult.NothingSaved;
+        }
+
         var started = _time.GetTimestamp();
         var saved = await _tokens.ReadAsync(cancellationToken).ConfigureAwait(false);
         _session.SetSignInSaved(saved is not null);
         if (saved is null)
+        {
+            return SignInResult.NothingSaved;
+        }
+
+        // A sign-off for a Dock session that began while the sign-in was read stops this logon too.
+        // The window between this check and the session's queue is as short as a queue post.
+        if (_dockSignedOff)
         {
             return SignInResult.NothingSaved;
         }
@@ -143,6 +169,28 @@ public sealed class SteamService : ISteamService, IDisposable
         await _session.SignOffAsync(cancellationToken).ConfigureAwait(false);
         failure?.Throw();
     }
+
+    /// <summary>
+    /// Signs off for a Dock session (C-0007 section 4): ends a running sign-in, logs off and
+    /// disconnects, and keeps the saved sign-in. Until <see cref="EndDockSignOff"/>,
+    /// <see cref="ResumeAsync"/> logs on to nothing. Unlike <see cref="SignOutAsync"/> it never
+    /// deletes the token.
+    /// </summary>
+    /// <param name="cancellationToken">Stops waiting; the session may be signed off all the same.</param>
+    /// <returns>A task that completes when the session is logged off and disconnected.</returns>
+    internal async Task SignOffKeepingSignInAsync(CancellationToken cancellationToken)
+    {
+        _dockSignedOff = true;
+        if (Replace(null) is { } previous)
+        {
+            await previous.Completion.WaitAsync(cancellationToken).ConfigureAwait(false);
+        }
+
+        await _session.SignOffAsync(cancellationToken).ConfigureAwait(false);
+    }
+
+    /// <summary>Lets <see cref="ResumeAsync"/> log on again, after the Dock session ended.</summary>
+    internal void EndDockSignOff() => _dockSignedOff = false;
 
     /// <summary>
     /// Tells the service that the app returned to the foreground. A session that should be logged

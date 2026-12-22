@@ -21,6 +21,8 @@ internal sealed class FakeGameSession : IGameSession, IGameScreen, IAppExit
 
     public string? LaunchFailure { get; set; }
 
+    public string? StopFailure { get; set; }
+
     public ulong Process { get; set; } = 7;
 
     // Runs inside LaunchAsync before it returns, such as to raise the process's exit first.
@@ -54,7 +56,11 @@ internal sealed class FakeGameSession : IGameSession, IGameScreen, IAppExit
 
     public void Terminate(ulong process) => _calls.Add($"Terminate({process})");
 
-    public void Stop() => _calls.Add("Stop");
+    public void Stop()
+    {
+        _calls.Add("Stop");
+        Fail(StopFailure);
+    }
 
     public Task ShowAsync(GameGraphics graphics)
     {

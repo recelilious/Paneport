@@ -3,6 +3,7 @@
 
 using System.Net;
 using Paneport.Core.Downloads;
+using Paneport.Core.Library;
 using Paneport.Core.Logging;
 using Paneport.Core.Steam;
 using Paneport.Steam.Content;
@@ -37,10 +38,12 @@ public sealed class SteamServices : IDisposable
     private readonly SteamKitContent _content;
     private readonly DepotContentSource _depotContent;
     private readonly Action<string, string>? _debugListener;
+    private readonly RedactingLog _log;
 
     private SteamServices(SteamServiceOptions options)
     {
         var log = new RedactingLog(options.Log);
+        _log = log;
         var machine = options.MachineIdentity is { } identity ? new InstallIdentityMachineInfo(identity) : null;
         var configuration = SteamConfiguration.Create(builder =>
         {
@@ -111,6 +114,19 @@ public sealed class SteamServices : IDisposable
         ArgumentException.ThrowIfNullOrWhiteSpace(options.DeviceName);
         ArgumentException.ThrowIfNullOrWhiteSpace(options.DownloadsFolder);
         return new SteamServices(options);
+    }
+
+    /// <summary>
+    /// Creates the hand-off that signs the session off for a Dock session and logs on again after it
+    /// (C-0007 section 4). It holds the downloads of the library, which the head creates over
+    /// <see cref="Service"/>, so the head passes it in.
+    /// </summary>
+    /// <param name="library">The library whose downloads stop.</param>
+    /// <returns>The hand-off, for the launch wiring of the Dock host.</returns>
+    public IDockSteamHandoff CreateDockHandoff(ISteamLibrary library)
+    {
+        ArgumentNullException.ThrowIfNull(library);
+        return new DockSteamHandoff(library, Service, _log);
     }
 
     /// <summary>Ends the connection and stops SteamKit2's callback thread.</summary>

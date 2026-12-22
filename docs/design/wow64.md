@@ -49,6 +49,8 @@ FEX's 32-bit mode computes an address in 32 bits and used it as a host address. 
 
 The memory of the generated code comes from Wine with the attribute `MEM_EXTENDED_PARAMETER_EC_CODE`, as that of the ARM64EC module does: from the JIT code pool in a session with one, else from `MAP_JIT`. The fork accepts the attribute in a 32-bit process on ARM64 only for a request that names no address and no limit. The program's own requests always name one, so they fail with `ERROR_INVALID_PARAMETER`, and no program gets memory that it cannot reach.
 
+**Code that the program changes.** The WoW64 module watches the program's code as the ARM64EC module does ([runtime-macos-harness.md](runtime-macos-harness.md) sections 2.1 and 3.1): Wine takes the write permission from the 16 KB host page that holds translated code. A write by the program faults, and FEX drops the translations of the page and lets the write run again. A write by a system call, such as a `ReadFile` into code, ends the watch in Wine. FEX then drops the translations when the call returns, and also when 32-bit code runs inside the call, as a completion routine, a window procedure or an exception handler does. The watch works with host addresses, so FEX moves them out of the window before it looks for its translations. The case `x86_jit` checks writes by the program, a write by a system call (`syscall-write`) and a completion routine that runs code which arrived inside its own call (`apc-write`). FEX also looks for ended watches each time it enters its compiler: with that look alone `apc-write` still passes, and with neither it fails. No case checks a window procedure or an exception handler there.
+
 ## 5. Programs without relocations
 
 A program that was linked without relocations runs only at its preferred base.
@@ -78,6 +80,7 @@ The harness's cases carry the member `architecture`, and the i686 builds of the 
 | Memory across the program's addresses, also above 2 GiB | `x86_loader_report`, `x86_loader_report_fixed` |
 | Exceptions, with faults in the program's own memory | `x86_vectored` |
 | Generated and changed code, and no executable page outside the pool | `x86_pool_requests`, `x86_pool_evict` |
+| Code that the program, a second thread or a system call writes over, and faults and suspensions in generated code | `x86_jit`, `x86_jit_multiblock_off` |
 | No room for a window | `x86_no_window` |
 | A 32-bit program that starts 32-bit programs, in multi mode until M8.1 | `x86_child_start`, `x86_cross_process`, `x86_child_suspended` |
 | A 64-bit program at its fixed base, and with the base taken | `loader_report_fixed`, `loader_report_fixed_taken` |

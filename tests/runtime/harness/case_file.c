@@ -1433,13 +1433,13 @@ static bool check_modes(reader_t *reader, const pp_case_t *result, const seen_t 
     return true;
 }
 
-// Checks the file names of "companions": each is a name like the program's, none is the program,
-// and none appears twice.
+// Checks the file names of "companions": each is a name like the program's, or that of a library,
+// none is the program, and none appears twice.
 static void check_companions(reader_t *reader, const pp_case_t *result) {
     for (size_t index = 0; index < result->companion_count; index++) {
         const char *name = result->companions[index];
-        if (!is_file_name(name, ".exe")) {
-            fail_at(reader, "a name of \"companions\" must be a file name ending in .exe, "
+        if (!is_file_name(name, ".exe") && !is_file_name(name, ".dll")) {
+            fail_at(reader, "a name of \"companions\" must be a file name ending in .exe or .dll, "
                             "without a folder");
             return;
         }

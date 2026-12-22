@@ -36,6 +36,24 @@ public sealed class SignedOutSteamService : ISteamService
         }
     }
 
+    /// <inheritdoc />
+    event EventHandler? ISteamService.AllowsSignInChanged
+    {
+        add
+        {
+        }
+
+        remove
+        {
+        }
+    }
+
+    /// <inheritdoc />
+    public bool AllowsSignIn => true;
+
+    /// <inheritdoc />
+    public bool TryBeginPasswordInput() => true;
+
     /// <summary>Gets <see cref="SteamSignInState.SignedOut"/>, always.</summary>
     public SteamSignInState SignInState => SteamSignInState.SignedOut;
 

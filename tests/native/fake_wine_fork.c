@@ -11,7 +11,10 @@
 //   normal         the process starts, writes its output and ends with exit code 3, and the
 //                  server thread ends after it, which ends the session
 //   wait           the process starts and waits until it is terminated or the session stops
-//   refuse         the session start fails
+//   refuse         the session start fails, and prints FAKE_FORK_REFUSAL_LINE to descriptor 2
+//   crashed        as normal, but the process prints FAKE_FORK_CRASH_LINE to descriptor 2 before
+//                  its end and ends with exit code FAKE_FORK_CRASH_EXIT_CODE, as Wine ends a
+//                  process whose exception nothing handled
 //   sigsegv        the session start installs a SIGSEGV handler of its own
 //   sigusr1        the session start installs a SIGUSR1 handler of its own, which only the
 //                  ownership check of section 4 of C-0005 sees
@@ -321,6 +324,9 @@ static void write_output(const pp_wine_bridge_t *bridge) {
     }
 }
 
+// Prints to descriptor 2, as Wine's debug channels do.
+static void print_line(const char *text) { (void)write(STDERR_FILENO, text, strlen(text)); }
+
 static void close_handles(void) {
     if (s_fake.output_fd >= 0) {
         (void)close(s_fake.output_fd);
@@ -379,6 +385,10 @@ static void *run_process(void *argument) {
         } else {
             write_output(bridge);
         }
+        if (mode_is("crashed")) {
+            print_line(FAKE_FORK_CRASH_LINE "\n");
+            exit_code = FAKE_FORK_CRASH_EXIT_CODE;
+        }
     }
     if (mode_is("kept_output") && s_fake.output_fd >= 0) {
         // The copy stays open for the rest of the process.
@@ -431,6 +441,7 @@ FAKE_EXPORT int32_t __wine_paneport_session_start(const pp_wine_bridge_t *bridge
         bridge->get_jit_pool(s_fake.pool, FAKE_FORK_POOL_CAPACITY, &s_fake.pool_count);
     if (mode_is("refuse")) {
         bridge->log(PP_WINE_LOG_ERROR, "fake runtime: refusing the session");
+        print_line(FAKE_FORK_REFUSAL_LINE "\n");
         return PP_WINE_E_SYSTEM;
     }
     if (mode_is("sigsegv")) {

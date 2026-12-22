@@ -76,6 +76,8 @@ enum {
     USAGE_SPACE = 0x2c,
     USAGE_F2 = 0x3b,
     USAGE_F5 = 0x3e,
+    USAGE_F6 = 0x3f,
+    USAGE_F9 = 0x42,
     USAGE_F11 = 0x44,
     USAGE_F12 = 0x45,
     USAGE_HOME = 0x4a,
@@ -715,6 +717,59 @@ static const pp_input_step_t k_script[] = {
                 BUTTON_LINE("middle", "up", "0", "0"),
             },
     },
+
+    // --- A loss. F5 and the left button go down and stay down, and F9 makes the program stop
+    // reading (input.exe --stall), so nobody drains the host's queue from here on. One batch, so
+    // that F9 follows F5 at once: the server repeats only the key that went down last, and the
+    // release of F9 ends that, so F5 makes no repeats. The release of F9 is at the server or in the
+    // host's queue when the program stops, and shows after the pause in both cases.
+    {
+        .name = "a key and a button are held while the program stops reading",
+        .kind = PP_INPUT_STEP_DEVICE,
+        .events = {KEY_DOWN(USAGE_F5), BUTTON_DOWN(PP_MOUSE_LEFT), KEY_TAP(USAGE_F9)},
+        .lines =
+            {
+                PRESS("74", "03f"),
+                RAW_BUTTONS("0001", "0"),
+                BUTTON_LINE("left", "down", "0", "0"),
+                PRESS("78", "043"),
+                "input: stops reading",
+            },
+    },
+    // F6 waits in the middle of the full queue, and the releases of F5, F6 and the button are lost.
+    // The pad ends the pause. The host reports the loss behind everything that the queue held, and
+    // the driver then lets go of what it holds, the keys in the order of their usages and then the
+    // button. Without that the three would stay down, and with a report before F6 it would.
+    {
+        .name = "the releases are lost in a full queue",
+        .kind = PP_INPUT_STEP_LOSS,
+        .events =
+            {
+                KEY_DOWN(USAGE_F6),
+                KEY_UP(USAGE_F5),
+                KEY_UP(USAGE_F6),
+                BUTTON_UP(PP_MOUSE_LEFT),
+                PAD(0, 1U, 0x0000, 0, 0, 0, 0, 0, 0),
+            },
+        .lines =
+            {
+                "input: pad 0 connected",
+                "input: reads again",
+                RELEASE("78", "043"),
+                PRESS("75", "040"),
+                RELEASE("74", "03f"),
+                RELEASE("75", "040"),
+                RAW_BUTTONS("0002", "0"),
+                BUTTON_LINE("left", "up", "0", "0"),
+            },
+    },
+    // Input goes on after the loss.
+    {
+        .name = "key a after the loss",
+        .kind = PP_INPUT_STEP_DEVICE,
+        .events = {KEY_TAP(USAGE_A)},
+        .lines = {TAP_CHAR("41", "01e", "0061")},
+    },
 };
 
 // --- The smoke script ----------------------------------------------------------------------
@@ -793,6 +848,77 @@ size_t pp_input_step_line_count(const pp_input_step_t *step) {
         count++;
     }
     return count;
+}
+
+// --- The loss ------------------------------------------------------------------------------
+
+// The events that fill the queue are taps of a usage that HID page 7 reserves: the host takes any
+// usage, and the driver has no key for this one, so it sends nothing for it.
+#define FILLER_USAGE 0xe8U
+#define FILLER_BATCH 128U
+
+// Submits batches of filler until the host dropped an event of one, or until events went out.
+// Returns false when a submit failed; full says whether the host dropped any.
+static bool fill_queue(pp_input_submit_batch_t submit, void *context, uint32_t events, bool *full) {
+    pp_input_event_t filler[FILLER_BATCH];
+    for (uint32_t index = 0U; index < FILLER_BATCH; index++) {
+        filler[index] = (pp_input_event_t)KEY_DOWN(FILLER_USAGE);
+        filler[index].state = 1U - (index % 2U);
+    }
+    *full = false;
+    for (uint32_t sent = 0U; sent < events && !*full; sent += FILLER_BATCH) {
+        uint32_t dropped = 0U;
+        if (!submit(context, filler, FILLER_BATCH, &dropped)) {
+            return false;
+        }
+        *full = dropped != 0U;
+    }
+    return true;
+}
+
+// Whether the step wants the event lost: a release is, a press and a gamepad state are not.
+static bool is_release(const pp_input_event_t *event) {
+    if (event->kind == (uint32_t)PP_INPUT_GAMEPAD) {
+        return false;
+    }
+    return event->state == 0U;
+}
+
+bool pp_input_play_loss(const pp_input_step_t *step, pp_input_submit_batch_t submit, void *context,
+                        char *message, size_t message_size) {
+    const char *const failed = "pp_input_submit failed";
+    bool full = false;
+    if (!fill_queue(submit, context, PP_INPUT_QUEUE_CAPACITY / 2U, &full)) {
+        (void)snprintf(message, message_size, "%s", failed);
+        return false;
+    }
+    const size_t count = pp_input_step_event_count(step);
+    for (size_t index = 0U; index < count; index++) {
+        const pp_input_event_t *event = &step->events[index];
+        if (is_release(event) && !full) {
+            if (!fill_queue(submit, context, 2U * PP_INPUT_QUEUE_CAPACITY, &full)) {
+                (void)snprintf(message, message_size, "%s", failed);
+                return false;
+            }
+            if (!full) {
+                (void)snprintf(message, message_size,
+                               "the host dropped none of %u events, so something still reads them",
+                               2U * PP_INPUT_QUEUE_CAPACITY);
+                return false;
+            }
+        }
+        uint32_t dropped = 0U;
+        if (!submit(context, event, 1U, &dropped)) {
+            (void)snprintf(message, message_size, "%s", failed);
+            return false;
+        }
+        if (dropped != (is_release(event) ? 1U : 0U)) {
+            (void)snprintf(message, message_size, "the host %s event %zu of the step",
+                           dropped != 0U ? "dropped" : "did not drop", index + 1U);
+            return false;
+        }
+    }
+    return true;
 }
 
 // --- The program's lines -------------------------------------------------------------------

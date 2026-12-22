@@ -6,6 +6,7 @@ using System.Globalization;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
 using Paneport.Core.Compat;
+using Paneport.Core.Dock;
 using Paneport.Core.Launch;
 using Paneport.Core.Library;
 using Paneport.Core.Logging;
@@ -36,8 +37,11 @@ public sealed partial class SteamTitleDetailsViewModel : PageViewModel
     /// <summary>What the page says of a title that the launch decision lets start (steam-classification.md section 11).</summary>
     public const string StartsDirectly = "Starts directly.";
 
-    /// <summary>What the page says of a title that needs the Dock path.</summary>
-    public const string NeedsDock = "Needs the Dock path, which this version does not have yet.";
+    /// <summary>
+    /// What the page says of a title that needs the Dock path where that path is missing: the head has
+    /// none, or this version pins no build of Valve's client (docs/design/dock-host.md section 4.1).
+    /// </summary>
+    public const string NeedsDock = DockTexts.NoSupportedBuild;
 
     /// <summary>What the page says of a title whose files are not classified.</summary>
     public const string NotClassifiedYet = "Not classified yet.";
@@ -90,6 +94,9 @@ public sealed partial class SteamTitleDetailsViewModel : PageViewModel
     private bool _updatable;
     private SteamLaunchVerdict? _launchVerdict;
     private Action? _cancelCheck;
+    private DockReadiness? _dockReadiness;
+    private CompatTitle? _dockReadFor;
+    private int _dockGeneration;
 
     /// <summary>Creates the page.</summary>
     /// <param name="appId">The title's app ID.</param>
@@ -166,8 +173,8 @@ public sealed partial class SteamTitleDetailsViewModel : PageViewModel
     public partial string LaunchStatus { get; private set; } = string.Empty;
 
     /// <summary>
-    /// Gets whether the Play button shows: the decision is Direct and the head starts Steam games. It
-    /// stays while a launch or a scan runs, disabled, so that the buttons keep their places.
+    /// Gets whether the Play button shows: the head starts Steam games, and the decision is Direct, or it
+    /// is Dock and nothing that the Dock path needs is missing. It stays while a launch or a scan runs, disabled, so that the buttons keep their places.
     /// </summary>
     [ObservableProperty]
     public partial bool ShowsPlay { get; private set; }
@@ -193,6 +200,39 @@ public sealed partial class SteamTitleDetailsViewModel : PageViewModel
     /// <summary>Gets whether the launch flow waits for JIT, and the Set up JIT button shows.</summary>
     [ObservableProperty]
     public partial bool NeedsJit { get; private set; }
+
+    /// <summary>
+    /// Gets whether the button that downloads Valve's client packages shows: the title needs the Dock
+    /// path and packages are missing. It stays while the download runs, disabled, so that the second tap
+    /// of a double tap does not cancel it.
+    /// </summary>
+    [ObservableProperty]
+    public partial bool ShowsDockDownload { get; private set; }
+
+    /// <summary>Gets whether that button can be tapped: no download and no game runs.</summary>
+    [ObservableProperty]
+    [NotifyCanExecuteChangedFor(nameof(DownloadDockCommand))]
+    public partial bool CanDownloadDock { get; private set; }
+
+    /// <summary>Gets that button's text, which names the size.</summary>
+    [ObservableProperty]
+    public partial string DockDownloadText { get; private set; } = string.Empty;
+
+    /// <summary>Gets whether the packages download, which their progress and the Cancel button show.</summary>
+    [ObservableProperty]
+    public partial bool IsDownloadingDock { get; private set; }
+
+    /// <summary>Gets how much of the packages arrived, from 0 to 1.</summary>
+    [ObservableProperty]
+    public partial double DockProgressValue { get; private set; }
+
+    /// <summary>Gets how much of the packages arrived, in words.</summary>
+    [ObservableProperty]
+    public partial string DockProgressText { get; private set; } = string.Empty;
+
+    /// <summary>Gets why the last download of the packages ended without them, or an empty text.</summary>
+    [ObservableProperty]
+    public partial string DockNote { get; private set; } = string.Empty;
 
     /// <summary>Gets whether the Launch path row shows; not for a title that is not installed or waits for an update.</summary>
     [ObservableProperty]
@@ -335,6 +375,10 @@ public sealed partial class SteamTitleDetailsViewModel : PageViewModel
         if (_steam.Games is { } games)
         {
             games.Controller.PropertyChanged += OnControllerChanged;
+            if (games.Controller.Dock is { } dock)
+            {
+                dock.Download.Changed += OnDockDownloadChanged;
+            }
         }
 
         // A scan may have ended while the page was hidden: until the entries are read again, the page
@@ -360,6 +404,10 @@ public sealed partial class SteamTitleDetailsViewModel : PageViewModel
         if (_steam.Games is { } games)
         {
             games.Controller.PropertyChanged -= OnControllerChanged;
+            if (games.Controller.Dock is { } dock)
+            {
+                dock.Download.Changed -= OnDockDownloadChanged;
+            }
         }
 
         // A check that the user left does not keep the classifier busy.
@@ -445,6 +493,24 @@ public sealed partial class SteamTitleDetailsViewModel : PageViewModel
         ShowLaunch();
     }
 
+    // Nothing is fetched without this tap (docs/design/dock-host.md section 4.1). The download is the
+    // app's, so it goes on when the page is left.
+    [RelayCommand(CanExecute = nameof(CanDownloadDock))]
+    private Task DownloadDockAsync()
+    {
+        if (_steam.Games?.Controller.Dock is not { } dock || !CanDownloadDock)
+        {
+            return Task.CompletedTask;
+        }
+
+        // The outcome of an earlier launch no longer heads the place.
+        _launchVerdict = null;
+        return dock.Download.StartAsync();
+    }
+
+    [RelayCommand]
+    private void CancelDockDownload() => _steam.Games?.Controller.Dock?.Download.Cancel();
+
     [RelayCommand(CanExecute = nameof(CanCheckAgain))]
     private async Task CheckAgainAsync()
     {
@@ -513,9 +579,56 @@ public sealed partial class SteamTitleDetailsViewModel : PageViewModel
 
     private void OnControllerChanged(object? sender, PropertyChangedEventArgs change)
     {
-        if (change.PropertyName is nameof(GameSessionController.Phase) or nameof(GameSessionController.Message))
+        if (change.PropertyName is nameof(GameSessionController.Phase) or nameof(GameSessionController.Message)
+            or nameof(GameSessionController.CanLaunch))
         {
+            if (change.PropertyName == nameof(GameSessionController.Phase) && _steam.Games?.Controller.IsBusy == false)
+            {
+                // A launch can find that a package is unusable or that the user signed out.
+                ForgetDockReadiness();
+            }
+
             ShowLaunch();
+        }
+    }
+
+    private void OnDockDownloadChanged(object? sender, EventArgs e)
+    {
+        if (_steam.Games?.Controller.Dock?.Download.IsRunning != true)
+        {
+            // It ended, also one that ran when the page was opened: what is missing is read again.
+            ForgetDockReadiness();
+        }
+
+        ShowLaunch();
+    }
+
+    // The last answer goes too, and so does a read that is under way: either would show once more what was
+    // true before, such as the offer of packages that have just arrived.
+    private void ForgetDockReadiness()
+    {
+        _dockReadFor = null;
+        _dockReadiness = null;
+        _dockGeneration++;
+    }
+
+    // Reads what the Dock path of this title lacks, once for each read of its entries and again after a
+    // launch or a download. Where nothing has to be waited for, the answer is there when this returns, so
+    // that ShowLaunch shows it at once.
+    private async Task ReadDockAsync(DockServices dock, CompatTitle title)
+    {
+        _dockReadFor = title;
+        var generation = ++_dockGeneration;
+        var read = dock.Readiness.CheckAsync(title.Effective, CancellationToken.None);
+        var waits = !read.IsCompleted;
+        var readiness = await read;
+        if (generation == _dockGeneration)
+        {
+            _dockReadiness = readiness;
+            if (waits)
+            {
+                ShowLaunch();
+            }
         }
     }
 
@@ -533,6 +646,7 @@ public sealed partial class SteamTitleDetailsViewModel : PageViewModel
         var lines = new List<string>();
         var showsPlay = false;
         var showsCheckAgain = false;
+        DockReadiness? dockReadiness = null;
         if (_compat is null)
         {
             Decision = null;
@@ -569,6 +683,21 @@ public sealed partial class SteamTitleDetailsViewModel : PageViewModel
                     break;
                 case SteamLaunchVerdict.Dock:
                     LaunchPathText = "Dock";
+                    if (_steam.Games?.Controller.Dock is { } dock)
+                    {
+                        if (!ReferenceEquals(_dockReadFor, _compat))
+                        {
+                            _ = ReadDockAsync(dock, _compat);
+                        }
+
+                        dockReadiness = _dockReadiness;
+                    }
+                    else
+                    {
+                        dockReadiness = DockReadiness.NotSupported;
+                    }
+
+                    showsPlay = starts && dockReadiness is { CanStart: true };
                     lines.AddRange(TextsOf(decision, SteamLaunchReason.NeedsDockPath));
                     break;
                 case SteamLaunchVerdict.NotClassified:
@@ -587,7 +716,7 @@ public sealed partial class SteamTitleDetailsViewModel : PageViewModel
             {
                 SteamLaunchVerdict.Direct or SteamLaunchVerdict.Dock or SteamLaunchVerdict.NotClassified when scanning => Checking,
                 SteamLaunchVerdict.Direct => StartsDirectly,
-                SteamLaunchVerdict.Dock => NeedsDock,
+                SteamLaunchVerdict.Dock => dockReadiness?.Text ?? Checking,
                 SteamLaunchVerdict.NotClassified => NotClassifiedYet,
 
                 // Not installed or waiting for an update: the install controls and the update line speak.
@@ -606,7 +735,30 @@ public sealed partial class SteamTitleDetailsViewModel : PageViewModel
         ShowsPlay = showsPlay;
         ShowsCheckAgain = showsCheckAgain;
         CanCheckAgain = showsCheckAgain && !scanning;
+        ShowDockDownload(scanning ? null : dockReadiness);
         ShowController(scanning, lines);
+    }
+
+    // The offer of the client packages, and the progress of their download.
+    private void ShowDockDownload(DockReadiness? readiness)
+    {
+        var download = _steam.Games?.Controller.Dock?.Download;
+        var offers = download is not null && readiness is { Refusal: DockRefusal.PackagesMissing };
+        ShowsDockDownload = offers;
+        IsDownloadingDock = offers && download!.IsRunning;
+        CanDownloadDock = offers && !download!.IsRunning && _steam.Games!.Controller is { IsBusy: false, Unavailable: null };
+        DockDownloadText = offers ? $"Download ({LibraryText.Size(readiness!.MissingBytes)})" : string.Empty;
+        DockNote = offers ? download!.Note : string.Empty;
+        DockProgressValue = IsDownloadingDock && download!.TotalBytes > 0
+            ? Math.Clamp((double)download.ReceivedBytes / download.TotalBytes, 0, 1)
+            : 0;
+        DockProgressText = IsDownloadingDock
+            ? $"{LibraryText.Size(download!.ReceivedBytes)} of {LibraryText.Size(download.TotalBytes)}"
+            : string.Empty;
+        if (IsDownloadingDock)
+        {
+            LaunchText = DockTexts.Downloading;
+        }
     }
 
     // What the launch flow allows and says, and the controls that a launch of this title locks.
@@ -658,7 +810,7 @@ public sealed partial class SteamTitleDetailsViewModel : PageViewModel
             LaunchText = controller.Message.Length > 0 ? controller.Message : LaunchText;
             LaunchStatus = string.Empty;
         }
-        else if (ShowsPlay && controller.Unavailable is { } unavailable)
+        else if ((ShowsPlay || ShowsDockDownload) && controller.Unavailable is { } unavailable)
         {
             LaunchStatus = unavailable;
         }

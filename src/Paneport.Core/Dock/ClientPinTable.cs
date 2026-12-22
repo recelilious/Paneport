@@ -49,6 +49,12 @@ public sealed class ClientPinTable
     /// <summary>Gets the supported builds, in file order.</summary>
     public IReadOnlyList<ClientBuildPin> Builds { get; }
 
+    /// <summary>
+    /// Gets the build that this app version uses, or null when the table pins none. It is the last one of
+    /// the file, where a reviewed change adds a build.
+    /// </summary>
+    public ClientBuildPin? Current => Builds is [.., var last] ? last : null;
+
     /// <summary>Finds a pinned build.</summary>
     /// <param name="buildId">The build's identifier; it is compared exactly.</param>
     /// <returns>The build, or null when it is not pinned.</returns>

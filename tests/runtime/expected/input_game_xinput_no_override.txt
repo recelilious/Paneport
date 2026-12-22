@@ -1,0 +1,4 @@
+= input: ready
+= input: pad 0 connected
+= input: pad 0 buttons=0c00 lt=1 rt=2 lx=3 ly=4 rx=5 ry=6
+= result: pass

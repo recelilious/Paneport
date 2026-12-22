@@ -21,16 +21,17 @@ internal interface ISteamApps
     // left out. Never logged.
     Task<IReadOnlyDictionary<uint, ulong>> GetAppAccessTokensAsync(IReadOnlyList<uint> appIds, CancellationToken cancellationToken);
 
-    // The app's information as a key-value tree, or null when Steam returns none for the app.
+    // The app's information as a key-value tree, or null when Steam returns none for the app. Throws
+    // SteamStepException when Steam gave only an address and the fetch from it failed.
     Task<KeyValueNode?> GetAppInfoAsync(uint appId, ulong accessToken, CancellationToken cancellationToken);
 
     // The apps and depots of a batch of packages, each requested with the license's access token.
     // A package that Steam leaves out is left out here.
     Task<IReadOnlyList<PackageContent>> GetPackageContentsAsync(IReadOnlyList<ProductRequest> packages, CancellationToken cancellationToken);
 
-    // The information of a batch of apps, by app ID, from every answer that Steam sent. An app that
-    // Steam leaves out, or gives only as an address to fetch it from, is left out.
-    Task<IReadOnlyDictionary<uint, KeyValueNode>> GetAppInfosAsync(IReadOnlyList<ProductRequest> apps, CancellationToken cancellationToken);
+    // The information of a batch of apps, from every answer that Steam sent. Information that Steam
+    // gives as an address is fetched from it, and an app whose fetch failed is named.
+    Task<AppInfoBatch> GetAppInfosAsync(IReadOnlyList<ProductRequest> apps, CancellationToken cancellationToken);
 
     Task<DepotKeyResult> GetDepotKeyAsync(uint depotId, uint appId, CancellationToken cancellationToken);
 }

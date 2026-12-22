@@ -61,6 +61,33 @@ public sealed class SignInPageTests
     }
 
     [AvaloniaFact]
+    public void WhileSignInsAreHeldBackThePasswordBoxIsOffAndEmptyAndSaysWhy()
+    {
+        using var warnings = AvaloniaWarnings.Record();
+        var (fakes, harness, page, model) = Open();
+        using var _ = harness;
+        var password = SteamPageKit.Named<TextBox>(page, "Password");
+        Assert.True(password.IsEffectivelyEnabled);
+        Assert.False(SteamPageKit.IsShown(page, "SignInOff"));
+
+        // The page has not heard of the hold yet, so what is typed first is dropped, from the box too.
+        fakes.Steam.AllowsSignIn = false;
+        password.Text = "p";
+        harness.Flush();
+
+        Assert.Empty(model.Password);
+        Assert.True(string.IsNullOrEmpty(password.Text));
+        Assert.False(password.IsEffectivelyEnabled);
+        Assert.True(SteamPageKit.IsShown(page, "SignInOff"));
+        Assert.Contains("Steam sign-in is off while a test runs. Try again when the test has ended.", ShellHarness.TextsIn(page));
+
+        fakes.Steam.AllowsSignIn = true;
+        harness.Flush();
+        Assert.True(password.IsEffectivelyEnabled);
+        Assert.Empty(warnings.Entries);
+    }
+
+    [AvaloniaFact]
     public void ABlankFormAsksForBothAndStartsNothing()
     {
         using var warnings = AvaloniaWarnings.Record();

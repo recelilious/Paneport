@@ -8,6 +8,7 @@
 
 #include <dirent.h>
 #include <stdbool.h>
+#include <stddef.h>
 #include <stdio.h>
 #include <string.h>
 #include <sys/stat.h>
@@ -49,19 +50,28 @@ static void join(char *path, const char *folder, const char *name) {
     PP_CHECK(length > 0 && (size_t)length < PP_PATH_SIZE);
 }
 
-// Checks that a program case names a program of tests/win32 and, unless it is planted, an
-// expected output that exists. The program of a case with taken addresses does not start, so that
-// case has no expected output. Planted cases may name an expected output that
+// Checks that a program or library that a case names has its source in tests/win32.
+static void check_source(const char *path, const char *name) {
+    const char *folder =
+        has_suffix(name, ".dll") ? "tests/win32/libraries" : "tests/win32/programs";
+    char source[256];
+    char file[PP_PATH_SIZE];
+    (void)snprintf(source, sizeof source, "%.*s.c", (int)(strlen(name) - 4U), name);
+    join(file, folder, source);
+    if (!exists(file)) {
+        (void)fprintf(stderr, "%s names %s, but %s does not exist\n", path, name, file);
+        PP_CHECK(false);
+    }
+}
+
+// Checks that a program case names a program and companions of tests/win32 and, unless it is
+// planted, an expected output that exists. The program of a case with taken addresses does not
+// start, so that case has no expected output. Planted cases may name an expected output that
 // eng/mac/run-harness.sh derives from a real one.
 static void check_program_case(const char *path, const pp_case_t *test, bool planted) {
-    char program[PP_PATH_SIZE];
-    char source[256];
-    (void)snprintf(source, sizeof source, "%.*s.c", (int)(strlen(test->program) - 4U),
-                   test->program);
-    join(program, "tests/win32/programs", source);
-    if (!exists(program)) {
-        (void)fprintf(stderr, "%s names %s, but %s does not exist\n", path, test->program, program);
-        PP_CHECK(false);
+    check_source(path, test->program);
+    for (size_t index = 0U; index < test->companion_count; index++) {
+        check_source(path, test->companions[index]);
     }
     if (test->taken != PP_CASE_TAKEN_NONE) {
         PP_CHECK(test->expected == NULL);

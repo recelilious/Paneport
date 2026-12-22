@@ -12,15 +12,16 @@
 #             and console.exe, the structured exception handling check and the check of function
 #             tables (S7.3.1).
 #
-# The programs go to $PANEPORT_BUILD_DIR/win32/<target>/, by default build/win32/<target>/ in
-# the repository, with a linker map beside each one and a compile_commands.json that
-# eng/mac/check-native-style.sh tidy reads. LLVM_MINGW names llvm-mingw's folder, as
-# eng/mac/bootstrap.sh --forks hands it on. The script also runs on Linux and in Git Bash on
-# Windows, with llvm-mingw for that system, because it needs nothing of macOS. It prints the
-# SHA-256 value of each program, so that a build on another system can be compared with that of a
-# CI log (check 5 of M7.3). A compile or a link that fails does not stop the script: it goes on
-# and fails after the last program, so that one run lists every problem, which matters for a
-# target whose code paths had no build before (S7.3.1). Bash 3.2 (C-0010 section 1).
+# The programs of tests/win32/programs, and the libraries of tests/win32/libraries that some
+# cases put beside their program, go to $PANEPORT_BUILD_DIR/win32/<target>/, by default
+# build/win32/<target>/ in the repository, with a linker map beside each one and a
+# compile_commands.json that eng/mac/check-native-style.sh tidy reads. LLVM_MINGW names
+# llvm-mingw's folder, as eng/mac/bootstrap.sh --forks hands it on. The script also runs on Linux
+# and in Git Bash on Windows, with llvm-mingw for that system, because it needs nothing of macOS.
+# It prints the SHA-256 value of each program, so that a build on another system can be compared
+# with that of a CI log (check 5 of M7.3). A compile or a link that fails does not stop the
+# script: it goes on and fails after the last program, so that one run lists every problem, which
+# matters for a target whose code paths had no build before (S7.3.1). Bash 3.2 (C-0010 section 1).
 
 set -euo pipefail
 
@@ -174,6 +175,8 @@ for source in "$repo"/tests/win32/programs/*.c; do
     programs+=("$source")
 done
 
+libraries=("$repo"/tests/win32/libraries/*.c)
+
 # A JSON string: backslashes and double quotes escaped, as the folders of a checkout may hold them.
 json_string() {
     local value=$1
@@ -188,7 +191,7 @@ json_string() {
 database="$out/compile_commands.json"
 printf '[\n' > "$database"
 first=true
-for source in "${checks[@]}" "${programs[@]}"; do
+for source in "${checks[@]}" "${programs[@]}" "${libraries[@]}"; do
     relative=${source#"$repo"/}
     object="$out/objects/$(printf '%s' "$relative" | tr '/' '_' | sed 's/\.c$/.o/')"
     # -fms-extensions gives __try, __except and __finally to tests/win32/checks/seh_check.c and
@@ -266,8 +269,19 @@ hash_of() {
 # print them again.
 failed_log=""
 failed_name=""
-for source in "${programs[@]}"; do
+for source in "${programs[@]}" "${libraries[@]}"; do
     name=$(basename "$source" .c)
+    # A library is linked from its own object alone, without the checks and their output, and is
+    # otherwise held to what a program is held to. --kill-at leaves the i686 calling convention's
+    # "@8" out of its exported names, as Windows' own libraries do.
+    image="$name.exe"
+    objects=("${shared_objects[@]}")
+    case "$source" in
+        */tests/win32/libraries/*)
+            image="$name.dll"
+            objects=()
+            ;;
+    esac
     relative=${source#"$repo"/}
     object="$out/objects/$(printf '%s' "$relative" | tr '/' '_' | sed 's/\.c$/.o/')"
     link_log="$out/$name.link.txt"
@@ -300,6 +314,7 @@ for source in "${programs[@]}"; do
     kind=ordinary
     program_ldflags=()
     case "$name" in
+        xinput1_3) program_ldflags=(-shared -Wl,--kill-at) ;;
         loader_report)
             kind=relocatable
             program_ldflags=(-Wl,--disable-dynamicbase -Wl,--disable-high-entropy-va)
@@ -320,40 +335,40 @@ for source in "${programs[@]}"; do
         program_ldflags+=(-Wl,--large-address-aware)
     fi
     if ! "$compiler" "${ldflags[@]}" ${program_ldflags[@]+"${program_ldflags[@]}"} \
-        "-Wl,-Map=$out/$name.map" -o "$out/$name.exe" \
-        "$object" "${shared_objects[@]}" ${program_libraries[@]+"${program_libraries[@]}"} \
+        "-Wl,-Map=$out/$name.map" -o "$out/$image" \
+        "$object" ${objects[@]+"${objects[@]}"} ${program_libraries[@]+"${program_libraries[@]}"} \
         2> "$link_log"; then
         if [ -n "$failed_log" ] && cmp -s "$link_log" "$failed_log"; then
-            problem "the link of $name.exe failed with the errors of $failed_name.exe."
+            problem "the link of $image failed with the errors of $failed_name."
         else
             cat "$link_log" >&2
-            problem "the link of $name.exe failed."
+            problem "the link of $image failed."
             failed_log=$link_log
-            failed_name=$name
+            failed_name=$image
         fi
         continue
     fi
     unexpected=$(grep -v -x -F -- "$expected_link_warning" "$link_log" || true)
     if [ -n "$unexpected" ]; then
         printf '%s\n' "$unexpected" >&2
-        problem "the link of $name.exe printed more than the expected warning about /align."
+        problem "the link of $image printed more than the expected warning about /align."
         continue
     fi
     # The searches read the image with its NUL bytes removed and its backslashes turned into
     # slashes, so that they also find a path in a UTF-16LE string, and a __FILE__, which clang
     # writes with backslashes for this target once a prefix map is given.
     searched="$out/$name.searched"
-    LC_ALL=C tr -d '\000' < "$out/$name.exe" | LC_ALL=C tr '\\' '/' > "$searched"
+    LC_ALL=C tr -d '\000' < "$out/$image" | LC_ALL=C tr '\\' '/' > "$searched"
     holds_path=false
     for local_path in "${local_paths[@]}"; do
         if LC_ALL=C grep -q -a -F -- "$local_path" "$searched"; then
-            problem "$name.exe holds the path $local_path of this machine."
+            problem "$image holds the path $local_path of this machine."
             holds_path=true
         fi
     done
     if LC_ALL=C grep -q -a -E -- "/(Users|home|private/var|private/tmp|var/folders|tmp)/" \
         "$searched"; then
-        problem "$name.exe holds the path of a home or temporary folder."
+        problem "$image holds the path of a home or temporary folder."
         holds_path=true
     fi
     rm -f "$searched"
@@ -361,8 +376,8 @@ for source in "${programs[@]}"; do
     # The machine type and the section alignment, read back from the program's headers; for a
     # loader program also what its link asked for (S7.3.1): the image base, whether it has base
     # relocations, and the flags of the file and DLL characteristics that follow from the options.
-    if ! headers=$("$readobj" --file-headers "$out/$name.exe"); then
-        problem "llvm-readobj failed to read the headers of $name.exe."
+    if ! headers=$("$readobj" --file-headers "$out/$image"); then
+        problem "llvm-readobj failed to read the headers of $image."
         continue
     fi
     # A field that the headers do not give reads as an empty string, which the arithmetic below
@@ -371,7 +386,7 @@ for source in "${programs[@]}"; do
     unreadable=false
     for field in Machine SectionAlignment; do
         if [ -z "$(header_value "$field")" ]; then
-            problem "$name.exe: could not read $field from the headers."
+            problem "$image: could not read $field from the headers."
             unreadable=true
         fi
     done
@@ -393,11 +408,11 @@ for source in "${programs[@]}"; do
     summary="$machine, sections aligned to $alignment bytes"
     program_ok=true
     if [ "$machine" != "$expected_machine" ]; then
-        problem "$name.exe has the machine type $machine, not $expected_machine."
+        problem "$image has the machine type $machine, not $expected_machine."
         program_ok=false
     fi
     if [ "$alignment" != 16384 ]; then
-        problem "$name.exe has the section alignment $alignment, not 16384."
+        problem "$image has the section alignment $alignment, not 16384."
         program_ok=false
     fi
     if [ "$kind" != ordinary ]; then
@@ -446,13 +461,13 @@ for source in "${programs[@]}"; do
             fi
         fi
     fi
-    if ! hash=$(hash_of "$out/$name.exe"); then
-        problem "the SHA-256 value of $name.exe could not be computed."
+    if ! hash=$(hash_of "$out/$image"); then
+        problem "the SHA-256 value of $image could not be computed."
         program_ok=false
     fi
     if [ "$program_ok" = true ]; then
-        echo "build-win32-tests: $name.exe ($summary)"
-        echo "build-win32-tests: sha256 $hash $target/$name.exe"
+        echo "build-win32-tests: $image ($summary)"
+        echo "build-win32-tests: sha256 $hash $target/$image"
     fi
 done
 

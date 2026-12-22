@@ -1,0 +1,1 @@
+{"program": "input.exe", "arguments": ["--xinput", "xinput9_1_0.dll", "--pads-only", "--seconds", "120"], "input": "pads", "timeout_seconds": 300, "exit_code": 0, "expected": "input_pads.txt"}

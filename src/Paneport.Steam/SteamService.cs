@@ -24,9 +24,6 @@ namespace Paneport.Steam;
 /// </remarks>
 public sealed class SteamService : ISteamService, IDisposable
 {
-    /// <summary>The problem of a sign-in that <see cref="ITokenStore.TryBeginSignIn"/> refused.</summary>
-    internal const string SignInHeldBack = "Steam sign-in is off while a test runs. Try again when the test has ended.";
-
     private readonly SteamSession _session;
     private readonly ISteamAuthenticator _authenticator;
     private readonly ITokenStore _store;
@@ -127,13 +124,26 @@ public sealed class SteamService : ISteamService, IDisposable
     }
 
     /// <inheritdoc />
+    public event EventHandler? AllowsSignInChanged
+    {
+        add => _store.AllowsSignInsChanged += value;
+        remove => _store.AllowsSignInsChanged -= value;
+    }
+
+    /// <inheritdoc />
+    public bool AllowsSignIn => _store.AllowsSignIns;
+
+    /// <inheritdoc />
+    public bool TryBeginPasswordInput() => _store.TryBeginSignIn();
+
+    /// <inheritdoc />
     public ISignInAttempt StartPasswordSignIn(string accountName, string password, SignInConfirmation confirmation)
     {
         ArgumentException.ThrowIfNullOrEmpty(accountName);
         ArgumentException.ThrowIfNullOrEmpty(password);
         if (!_store.TryBeginSignIn())
         {
-            return new EndedSignInAttempt(SignInHeldBack);
+            return new EndedSignInAttempt(EndedSignInAttempt.HeldBack);
         }
 
         // The attempt registers both values with the log filter before it starts, and takes them
@@ -148,7 +158,7 @@ public sealed class SteamService : ISteamService, IDisposable
     {
         if (!_store.TryBeginSignIn())
         {
-            return new EndedSignInAttempt(SignInHeldBack);
+            return new EndedSignInAttempt(EndedSignInAttempt.HeldBack);
         }
 
         var flow = SignInFlow.StartWithQrCode(_session, _authenticator, _tokens, _time, _log);

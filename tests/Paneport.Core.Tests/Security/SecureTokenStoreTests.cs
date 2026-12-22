@@ -67,7 +67,11 @@ public sealed class SecureTokenStoreTests
     {
         var store = new SecureTokenStore(new FakeSecureItemStore(), new RecordingLog());
 
+        var changes = new List<bool>();
+        store.AllowsSignInsChanged += (_, _) => changes.Add(store.AllowsSignIns);
         store.HoldSignInsBack();
+        store.HoldSignInsBack();
+        Assert.Equal([false], changes);
         Assert.False(store.TryBeginSignIn());
         Assert.False(store.HadSecret);
 

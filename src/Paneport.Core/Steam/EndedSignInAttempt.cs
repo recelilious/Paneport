@@ -9,6 +9,9 @@ namespace Paneport.Core.Steam;
 /// </summary>
 public sealed class EndedSignInAttempt : ISignInAttempt
 {
+    /// <summary>Why no sign-in can start while a test needs a process without a secret.</summary>
+    public const string HeldBack = "Steam sign-in is off while a test runs. Try again when the test has ended.";
+
     /// <summary>Creates the failed attempt.</summary>
     /// <param name="problem">Why it failed, in plain words.</param>
     public EndedSignInAttempt(string problem)

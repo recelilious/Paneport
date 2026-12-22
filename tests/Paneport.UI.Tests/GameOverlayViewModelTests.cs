@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: MIT
 
 using System.ComponentModel;
+using Paneport.Core.Compat;
 using Paneport.Core.Hosting;
 using Paneport.Core.Input;
 using Paneport.Core.Memory;
@@ -75,8 +76,11 @@ public sealed class GameOverlayViewModelTests
         Assert.Equal("The phone is hot. The game is limited to 30 frames per second until it cools down.", overlay.NoticeText);
         Assert.True(overlay.IsTopPanelShown);
 
-        // Ten seconds later the notice is gone, and a tighter limit brings it back.
-        Read(game, 20);
+        // The notice stays for twenty ticks of half a second, and the tick that read the limit is the first.
+        // A tighter limit brings it back.
+        Read(game, 9);
+        Assert.NotEmpty(overlay.NoticeText);
+        Read(game);
         Assert.Empty(overlay.NoticeText);
         overlay.ToggleHudCommand.Execute(null);
         Assert.Contains("Limit: 30 fps, because the phone is hot", overlay.HudText, StringComparison.Ordinal);
@@ -92,6 +96,29 @@ public sealed class GameOverlayViewModelTests
         Read(game);
         Assert.Empty(overlay.NoticeText);
         Assert.Contains("Limit: 24 fps\n", overlay.HudText, StringComparison.Ordinal);
+    }
+
+    // A title that holds itself to the rate of a hot phone loses nothing by the heat, so nothing blames it.
+    [Fact]
+    public async Task ATitlesOwnCapIsNotBlamedOnTheHeat()
+    {
+        using var game = new GameFixture();
+        using var overlay = new GameOverlayViewModel(game.Controller, game.Monitor, game.Input);
+        var id = await game.PlayableAsync();
+        await game.Workspace.Compat.Device.UpdateAsync(
+            id, entry => entry! with { Graphics = new GraphicsSettings { FrameRateCap = 30 } }, CancellationToken.None);
+        await game.Controller.LaunchAsync(id, CancellationToken.None);
+        overlay.ToggleHudCommand.Execute(null);
+
+        game.Frames.Limit = new FrameLimit(30, 30);
+        Read(game);
+        Assert.Empty(overlay.NoticeText);
+        Assert.Contains("Limit: 30 fps\n", overlay.HudText, StringComparison.Ordinal);
+
+        game.Frames.Limit = new FrameLimit(20, 20);
+        Read(game);
+        Assert.Contains("limited to 20 frames", overlay.NoticeText, StringComparison.Ordinal);
+        Assert.Contains("Limit: 20 fps, because the phone is hot", overlay.HudText, StringComparison.Ordinal);
     }
 
     [Fact]

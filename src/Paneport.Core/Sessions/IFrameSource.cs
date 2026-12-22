@@ -30,8 +30,19 @@ public interface IFrameSource
 /// </param>
 public readonly record struct FrameLimit(int FramesPerSecond, int ThermalFramesPerSecond)
 {
-    /// <summary>Gets whether the heat of the device, and not the title's own cap, sets the limit.</summary>
-    public bool IsThermal => ThermalFramesPerSecond > 0 && FramesPerSecond == ThermalFramesPerSecond;
+    /// <summary>
+    /// Gets the title's own cap, or 0 for none. The host does not report it; <see cref="SessionMonitor"/>
+    /// adds it from the session's config.
+    /// </summary>
+    public int TitleFramesPerSecond { get; init; }
+
+    /// <summary>
+    /// Gets whether the heat of the device, and not the title's own cap, sets the limit. A title that holds
+    /// itself to the same rate is not limited by the heat.
+    /// </summary>
+    public bool IsThermal => ThermalFramesPerSecond > 0
+        && FramesPerSecond == ThermalFramesPerSecond
+        && (TitleFramesPerSecond == 0 || TitleFramesPerSecond > ThermalFramesPerSecond);
 }
 
 /// <summary>What a read of present times gave.</summary>

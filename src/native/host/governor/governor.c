@@ -200,6 +200,12 @@ void pp_governor_stop(void) {
     (void)pthread_mutex_unlock(&s_governor.mutex);
     (void)pthread_join(s_governor.thread, NULL);
     s_governor.running = false;
+    // Nothing reads the thermal state from here on, so no limit may outlast the governor.
+    (void)pthread_mutex_lock(&s_governor.mutex);
+    s_governor.thermal_limit = (pp_thermal_limit_t){0};
+    s_governor.thermal_cap = 0U;
+    pp_frame_pacer_set_thermal_cap(0U);
+    (void)pthread_mutex_unlock(&s_governor.mutex);
 }
 
 void pp_governor_fix_physical_memory(void) {

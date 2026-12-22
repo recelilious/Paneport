@@ -32,6 +32,9 @@ static void states_have_their_caps(void) {
         {PP_THERMAL_STATE_SERIOUS, 0U, 30U},
         {PP_THERMAL_STATE_CRITICAL, 0U, 20U},
         {PP_THERMAL_STATE_SERIOUS, 59U, 30U},
+        {PP_THERMAL_STATE_SERIOUS, 165U, 30U},
+        {PP_THERMAL_STATE_CRITICAL, 50U, 20U},
+        {PP_THERMAL_STATE_CRITICAL, 90U, 18U},
         {PP_THERMAL_STATE_CRITICAL, 1U, 20U},
         // A state that this build does not know is hotter than those it does.
         {PP_THERMAL_STATE_CRITICAL + 1U, 60U, 20U},

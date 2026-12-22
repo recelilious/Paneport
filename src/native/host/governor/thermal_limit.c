@@ -43,6 +43,6 @@ uint32_t pp_thermal_limit_cap(uint32_t thermal_state, uint32_t refresh_rate) {
         cap--;
     }
     // A screen whose rate has no divisor near the limit gets the limit itself: an uneven pace is
-    // better than a rate that no game can be played at.
-    return cap * 2U >= most ? cap : most;
+    // better than one that is much slower than the heat asks for.
+    return cap * 3U >= most * 2U ? cap : most;
 }

@@ -399,7 +399,7 @@ static void heat_limits_the_frame_rate(void) {
     PP_CHECK_EQUAL(pp_frames_set_cap(15U), PP_OK);
     check_caps(15U, 20U);
 
-    // The cap divides the rate of the screen that is attached, here 50 Hz. The limit still answers
+    // The cap divides the rate of the screen that is attached, here 90 Hz. The limit still answers
     // the critical state.
     int layer = 0;
     const pp_display_size_t size = {
@@ -407,27 +407,26 @@ static void heat_limits_the_frame_rate(void) {
         .width = 874.0,
         .height = 402.0,
         .scale = 3.0,
-        .refresh_rate = 50.0,
+        .refresh_rate = 90.0,
     };
     PP_CHECK_EQUAL(pp_display_attach(&layer, &size), PP_OK);
     set_thermal(PP_THERMAL_STATE_SERIOUS);
-    check_caps(15U, 10U);
+    check_caps(15U, 18U);
     PP_CHECK_EQUAL(pp_display_detach(), PP_OK);
     PP_CHECK_EQUAL(pp_frames_set_cap(0U), PP_OK);
     PP_CHECK_EQUAL(pp_shutdown(), PP_OK);
 }
 
-// A host that starts again has no limit of the one before.
-static void start_begins_without_a_limit(void) {
+// The limit ends with the governor, which no longer reads the thermal state, and the session's cap
+// stays. A process starts its host only once, so the test ends it with the host.
+static void limit_ends_with_the_governor(void) {
     pp_start_host(NULL);
+    PP_CHECK_EQUAL(pp_frames_set_cap(60U), PP_OK);
     set_thermal(PP_THERMAL_STATE_CRITICAL);
     check_caps(20U, 20U);
     PP_CHECK_EQUAL(pp_shutdown(), PP_OK);
-    PP_CHECK_EQUAL(pp_test_set_thermal_stub(PP_THERMAL_STATE_NOMINAL), PP_OK);
-    pp_start_host(NULL);
-    (void)read_status();
-    check_caps(0U, 0U);
-    PP_CHECK_EQUAL(pp_shutdown(), PP_OK);
+    check_caps(60U, 0U);
+    PP_CHECK_EQUAL(pp_frames_set_cap(0U), PP_OK);
 }
 
 int main(int argc, char **argv) {
@@ -441,7 +440,7 @@ int main(int argc, char **argv) {
         {"no_events_after_shutdown", no_events_after_shutdown},
         {"no_size_without_headroom", no_size_without_headroom},
         {"heat_limits_the_frame_rate", heat_limits_the_frame_rate},
-        {"start_begins_without_a_limit", start_begins_without_a_limit},
+        {"limit_ends_with_the_governor", limit_ends_with_the_governor},
     };
     return pp_run_case(argc, argv, cases, PP_CASE_COUNT(cases));
 }

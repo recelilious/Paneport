@@ -59,6 +59,7 @@ public sealed class SessionMonitor : IDisposable
     private long _startedAt;
     private long _measurementStartedAt;
     private int _ticks;
+    private int _titleCap;
     private bool _framesFailed;
     private bool _limitFailed;
     private SessionRecorder? _recorder;
@@ -250,6 +251,7 @@ public sealed class SessionMonitor : IDisposable
         _framesFailed = false;
         _limitFailed = false;
         Limit = default;
+        _titleCap = config.Graphics.FrameRateCap ?? 0;
         Recent = GameFrameRates.None;
         Measurement = null;
         IsMeasuring = false;
@@ -398,7 +400,7 @@ public sealed class SessionMonitor : IDisposable
 
         try
         {
-            Limit = _frames.ReadLimit();
+            Limit = _frames.ReadLimit() with { TitleFramesPerSecond = _titleCap };
         }
         catch (NativeHostException exception)
         {

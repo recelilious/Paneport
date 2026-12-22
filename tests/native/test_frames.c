@@ -383,7 +383,8 @@ static void lower_of_the_two_caps_counts(void) {
         uint32_t thermal;
         uint32_t effective;
     } k_expected[] = {
-        {0U, 0U, 0U}, {60U, 0U, 60U}, {0U, 30U, 30U}, {60U, 30U, 30U}, {24U, 30U, 24U}};
+        {0U, 0U, 0U}, {60U, 0U, 60U}, {0U, 30U, 30U}, {60U, 30U, 30U}, {24U, 30U, 24U},
+    };
     uint32_t effective = 99U;
     uint32_t thermal = 99U;
     for (size_t i = 0U; i < sizeof k_expected / sizeof k_expected[0]; i++) {

@@ -49,7 +49,7 @@ int main(int argc, char **argv) {
 
     const double tiny = ldexp(1.0, -60);
     const double survived = small_part_that_survives(1.0, tiny);
-    pp_test_check(&run, survived == tiny || survived == 0.0,
+    pp_test_check(&run, (survived == tiny || survived == 0.0) != 0,
                   "1 + 2^-60 - 1 is 2^-60 or 0 on the x87 unit");
     pp_test_line(&run, "x87: the unit keeps %s of a significand",
                  survived == tiny ? "64 bits" : "53 bits");

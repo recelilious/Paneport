@@ -269,6 +269,8 @@ The texts are English, as on M7.1's pages. A headless UI test shows that a Dock 
 | The title page with a real launch flow over fakes: Play only for Direct and an idle flow, disabled during a scan or a launch; moves out of Direct (a failed scan, Dock, an update, a download); refusals and JIT; Remove and Update locked during a launch; entries read again when shown, or unreadable; `IsScanning` | `SteamTitleLaunchFlowTests.cs` |
 | A Dock title shows no Play button, one item per reason; Play and Check again at touch size; the desktop case; Play stays in place, disabled, during a launch | `tests/Paneport.UI.Tests/SteamTitleLaunchPageTests.cs`, `SteamTitleLaunchFlowPageTests.cs` |
 | `IsScanning` and `ScanningChanged` around a scan, and before `Classified` | `SteamTitleClassifierTests.cs` |
+| The parts joined as the iOS head joins them, with the real library manager, classifier, launch source, launch flow and title page over a fake Steam and a fake host (`SteamFlow.cs`, `SteamFlowRun.cs`): from the sync to the launch request, a pending update, an update that adds the Steam API, a restart during a download, restarts between an update and its scan and after a new review, and a removal with a new install | `SteamFlowTests.cs` |
+| The same parts under the real pages: install, update and Play by touch | `tests/Paneport.UI.Tests/SteamFlowPageTests.cs` |
 
 The synthetic folders come from `SyntheticFolder` in `tools/Shared/SyntheticImage.cs`, which gains the kinds `steam-api-nested`, `steam-api-delay-upper`, `odd-program-name` and `unparseable-program`, and a builder of a Steam install with its app manifest for the classifier's tests.
 

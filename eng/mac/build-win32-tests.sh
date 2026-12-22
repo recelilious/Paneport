@@ -264,7 +264,8 @@ for source in "${programs[@]}"; do
     link_log="$out/$name.link.txt"
     # The compile of this program failed and was reported.
     [ -f "$object" ] || continue
-    # proc_d3d11.exe (S8.1.7) imports Direct3D 11 and the interface IDs of dxguid. Of the rest:
+    # Of the end programs of S8.1.7, proc_d3d11.exe imports Direct3D 11 and the interface IDs of
+    # dxguid, and proc_audio.exe imports COM for the enumerator of the audio endpoints. Of the rest:
     #
     # Only d3d11_triangle.exe and smoke.exe import Direct3D 11, DXGI and the shader compiler;
     # dxguid holds the interface IDs they ask for. tone.exe and smoke.exe import COM, with which
@@ -274,6 +275,7 @@ for source in "${programs[@]}"; do
     program_libraries=()
     case "$name" in
         proc_d3d11) program_libraries=(-ld3d11 -ldxguid) ;;
+        proc_audio) program_libraries=(-lole32) ;;
         d3d11_triangle) program_libraries=(-ld3d11 -ldxgi -ld3dcompiler_47 -ldxguid) ;;
         tone) program_libraries=(-lole32) ;;
         smoke) program_libraries=(-ld3d11 -ldxgi -ld3dcompiler_47 -ldxguid -lole32) ;;

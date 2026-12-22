@@ -13,6 +13,7 @@ using Paneport.Core.Logging;
 using Paneport.Core.Memory;
 using Paneport.Core.Prefixes;
 using Paneport.Core.Settings;
+using Paneport.Core.Steam;
 
 namespace Paneport.Core.Sessions;
 
@@ -88,6 +89,8 @@ public sealed partial class GameSessionController : ObservableObject
     private readonly HashSet<ulong> _exitedEarly = [];
     private readonly Dictionary<ulong, long> _exitCodes = [];
     private readonly ISteamLaunchSource? _steam;
+    private readonly IValveClientCacheCleaner _valveCache;
+    private string? _sessionPrefixFolder;
     private ulong? _process;
     private bool _screenShown;
 
@@ -108,6 +111,10 @@ public sealed partial class GameSessionController : ObservableObject
     /// The Steam side of a launch, the classification and decision of a Steam title; null where the
     /// app has no Steam library, which refuses every Steam title.
     /// </param>
+    /// <param name="valveCache">
+    /// Deletes the login state that Valve's client may have cached in the session's prefix once the
+    /// session has stopped (C-0007 section 3); null where there is none to delete.
+    /// </param>
     public GameSessionController(
         CompatDatabase compat,
         GameImporter importer,
@@ -121,7 +128,8 @@ public sealed partial class GameSessionController : ObservableObject
         IUiDispatcher dispatcher,
         TimeProvider time,
         ILog log,
-        ISteamLaunchSource? steam = null)
+        ISteamLaunchSource? steam = null,
+        IValveClientCacheCleaner? valveCache = null)
     {
         ArgumentNullException.ThrowIfNull(compat);
         ArgumentNullException.ThrowIfNull(importer);
@@ -148,6 +156,7 @@ public sealed partial class GameSessionController : ObservableObject
         _time = time;
         _log = log;
         _steam = steam;
+        _valveCache = valveCache ?? new NoValveClientCacheCleaner();
         _host.EventReceived += OnHostEvent;
     }
 
@@ -410,6 +419,7 @@ public sealed partial class GameSessionController : ObservableObject
     {
         Config = config;
         ExitCode = null;
+        _sessionPrefixFolder = prefixFolder;
         Set(GameLaunchPhase.Starting, "Starting the Windows session.");
         _screenShown = true;
         await _screen.ShowAsync(config.Graphics);
@@ -535,19 +545,47 @@ public sealed partial class GameSessionController : ObservableObject
 
     private void FinishStop(string message)
     {
+        var stopped = false;
         try
         {
             _session.Stop();
+            stopped = true;
         }
         catch (NativeHostException exception)
         {
             _log.Write(LogLevel.Warning, LogSource, $"Stopping the session failed ({exception.Status}).");
         }
 
+        if (stopped)
+        {
+            CleanValveCache();
+        }
+
         _process = null;
         HideScreen();
         Set(GameLaunchPhase.Ended, message);
         Finished?.Invoke(this, EventArgs.Empty);
+    }
+
+    // C-0007 section 3: Valve's cached login state in the session's prefix goes once the session has
+    // stopped, never while it runs; a session whose stop failed may still run, so the next launch of the
+    // app cleans it. This runs after every session, a Direct one too, where it finds nothing. A failure
+    // never changes how the session ends.
+    private void CleanValveCache()
+    {
+        if (_sessionPrefixFolder is not { } prefixFolder)
+        {
+            return;
+        }
+
+        try
+        {
+            _ = _valveCache.CleanPrefix(prefixFolder);
+        }
+        catch (Exception exception)
+        {
+            _log.Write(LogLevel.Warning, LogSource, $"Cleaning Valve's cached login state failed with {exception.GetType().Name}.");
+        }
     }
 
     private void HideScreen()

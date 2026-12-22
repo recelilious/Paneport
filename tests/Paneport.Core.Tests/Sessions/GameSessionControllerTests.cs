@@ -29,6 +29,7 @@ public sealed class GameSessionControllerTests : IDisposable
     private readonly FakeSettingsStore _settings = new();
     private readonly FakeUiDispatcher _dispatcher = new();
     private readonly FakeSteamLaunchSource _steam = new();
+    private readonly FakeValveClientCacheCleaner _valveCache = new();
     private readonly TemporaryFolder _steamFolder = new();
     private readonly GameSessionController _controller;
     private readonly JitFlow _jit;
@@ -50,7 +51,8 @@ public sealed class GameSessionControllerTests : IDisposable
             _dispatcher,
             TimeProvider.System,
             _workspace.Log,
-            _steam);
+            _steam,
+            _valveCache);
     }
 
     private static CancellationToken Token => TestContext.Current.CancellationToken;
@@ -90,6 +92,74 @@ public sealed class GameSessionControllerTests : IDisposable
         // No game starts in this run any more.
         await _controller.LaunchAsync(id, Token);
         Assert.Equal(5, _session.Calls.Count);
+    }
+
+    // C-0007 section 3: Valve's cached login state in the session's prefix goes once the session has
+    // stopped, never while it runs.
+    [Fact]
+    public async Task TheSessionsPrefixIsCleanedOnceAfterTheSessionStopped()
+    {
+        var id = await PlayableAsync();
+        var stoppedWhenCleaned = false;
+        _valveCache.OnCall = () => stoppedWhenCleaned = _session.Calls.Contains("Stop");
+
+        await _controller.LaunchAsync(id, Token);
+        Assert.Empty(_valveCache.Calls);
+        _host.Raise(new HostEventInfo(SessionEvents.ProcessExited, 3, 7, 0));
+        Assert.Empty(_valveCache.Calls);
+        _dispatcher.RunPending();
+
+        Assert.Equal(["prefix " + _session.PrefixFolder], _valveCache.Calls);
+        Assert.Equal(Path.Combine("/prefixes", "shared"), _session.PrefixFolder);
+        Assert.True(stoppedWhenCleaned);
+        Assert.Equal(GameLaunchPhase.Ended, _controller.Phase);
+    }
+
+    [Fact]
+    public async Task ASessionThatCouldNotBeStoppedMayStillRunSoItsPrefixIsLeftToTheNextLaunch()
+    {
+        var id = await PlayableAsync();
+        _session.StopFailure = "SystemFailure";
+
+        await _controller.LaunchAsync(id, Token);
+        _host.Raise(new HostEventInfo(SessionEvents.ProcessExited, 3, 7, 0));
+        _dispatcher.RunPending();
+
+        Assert.Equal(GameLaunchPhase.Ended, _controller.Phase);
+        Assert.Empty(_valveCache.Calls);
+    }
+
+    [Fact]
+    public async Task ACleanupThatFailsDoesNotChangeHowTheSessionEnds()
+    {
+        var id = await PlayableAsync();
+        _valveCache.Failure = new InvalidOperationException("C:/private/path");
+        var finished = 0;
+        _controller.Finished += (_, _) => finished++;
+
+        await _controller.LaunchAsync(id, Token);
+        _host.Raise(new HostEventInfo(SessionEvents.ProcessExited, 3, 7, 0));
+        _dispatcher.RunPending();
+
+        Assert.Equal(GameLaunchPhase.Ended, _controller.Phase);
+        Assert.Equal("The game ended with exit code 3.", _controller.Message);
+        Assert.Equal(1, finished);
+        Assert.Equal(["Show", "Start", "Launch", "Stop", "Hide"], _session.Calls);
+        Assert.Single(_valveCache.Calls);
+        var line = Assert.Single(_workspace.Log.Lines, line => line.Message.Contains(nameof(InvalidOperationException), StringComparison.Ordinal));
+        Assert.DoesNotContain("private", line.Message, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task ALaunchThatNeverStartedASessionCleansNothing()
+    {
+        _session.StartFailure = "InvalidArgument";
+        var id = await PlayableAsync();
+
+        await _controller.LaunchAsync(id, Token);
+        _dispatcher.RunPending();
+
+        Assert.Empty(_valveCache.Calls);
     }
 
     // S6.6.6: the on-screen layout that the entry names reaches the session's configuration.

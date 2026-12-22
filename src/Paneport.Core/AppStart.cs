@@ -2,6 +2,8 @@
 // SPDX-License-Identifier: MIT
 
 using Paneport.Core.Diagnostics;
+using Paneport.Core.Logging;
+using Paneport.Core.Steam;
 using Paneport.Core.ViewModels;
 
 namespace Paneport.Core;
@@ -21,6 +23,8 @@ public sealed class AppStart
     private readonly ShellViewModel _shell;
     private readonly MemoryMonitor _memory;
     private readonly Func<Func<bool>, TimeSpan, IDisposable> _runTimer;
+    private readonly IValveClientCacheCleaner _valveCache;
+    private readonly ILog? _log;
     private IDisposable? _timer;
 
     /// <summary>Prepares the start of a run.</summary>
@@ -30,7 +34,18 @@ public sealed class AppStart
     /// Starts a timer on the UI thread that calls a function at an interval for as long as it returns
     /// true, as Avalonia's <c>DispatcherTimer.Run</c> does, and returns what stops the timer.
     /// </param>
-    public AppStart(ShellViewModel shell, MemoryMonitor memory, Func<Func<bool>, TimeSpan, IDisposable> runTimer)
+    /// <param name="valveCache">
+    /// Deletes the login state that Valve's client may have cached in a prefix. It runs first in
+    /// <see cref="TryStart"/>, before the shell starts and so before any session can; null where the
+    /// head has no prefixes.
+    /// </param>
+    /// <param name="log">The log of a failed cleanup, or null.</param>
+    public AppStart(
+        ShellViewModel shell,
+        MemoryMonitor memory,
+        Func<Func<bool>, TimeSpan, IDisposable> runTimer,
+        IValveClientCacheCleaner? valveCache = null,
+        ILog? log = null)
     {
         ArgumentNullException.ThrowIfNull(shell);
         ArgumentNullException.ThrowIfNull(memory);
@@ -38,6 +53,8 @@ public sealed class AppStart
         _shell = shell;
         _memory = memory;
         _runTimer = runTimer;
+        _valveCache = valveCache ?? new NoValveClientCacheCleaner();
+        _log = log;
     }
 
     /// <summary>Gets a value indicating whether the run has started.</summary>
@@ -52,10 +69,25 @@ public sealed class AppStart
             return false;
         }
 
+        CleanValveCache();
         _memory.Sample();
         _timer = _runTimer(SampleMemory, MemoryMonitor.Interval);
         _shell.StartCommand.Execute(null);
         return true;
+    }
+
+    // C-0007 section 3: Valve's cached login state goes at every launch, before any session can start. A
+    // failure never stops the launch; the cleaner counts what it cannot delete and does not throw.
+    private void CleanValveCache()
+    {
+        try
+        {
+            _ = _valveCache.CleanAllPrefixes();
+        }
+        catch (Exception exception)
+        {
+            _log?.Write(LogLevel.Warning, nameof(AppStart), $"Cleaning Valve's cached login state at launch failed with {exception.GetType().Name}.");
+        }
     }
 
     private bool SampleMemory()

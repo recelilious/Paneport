@@ -1431,7 +1431,7 @@ static bool has_drawable_size(const pp_case_t *test, const pp_layer_image_t *ima
     if (test->drawable_width == 0U) {
         return true;
     }
-    return image->width == test->drawable_width && image->height == test->drawable_height;
+    return (image->width == test->drawable_width && image->height == test->drawable_height) != 0;
 }
 
 // Reads the last image that reached the layer and fails the run when one of its five points
@@ -1864,7 +1864,7 @@ static void check_frame_rate_cap(run_t *run, uint64_t before) {
 
 // Whether the harness reads DXMT's log after the run: for the line of the cap or of the scaler.
 static bool reads_dxmt_log(const pp_case_t *test) {
-    return test->frame_rate_cap != 0U || test->drawable_width != 0U;
+    return (test->frame_rate_cap != 0U || test->drawable_width != 0U) != 0;
 }
 
 // Makes the folder that DXMT_LOG_PATH names in the run's prefix, where DXMT writes its log

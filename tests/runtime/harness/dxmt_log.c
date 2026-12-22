@@ -195,27 +195,34 @@ static bool is_the_line(const char *text, size_t length, unsigned cap) {
 // with a line end or with the file. A longer line is never one of the lines looked for, since
 // DXMT's are short.
 typedef struct log_reader_t {
-    FILE *file;
     char line[512];
     // Whether the last read ended in the middle of a line.
     bool inside;
+    // Whether the last read found the end of the file, after which nothing may be read.
+    bool at_end;
 } log_reader_t;
 
-// Reads the next whole line, without its line end, into the reader. Returns false at the end.
-static bool next_line(log_reader_t *reader) {
-    while (fgets(reader->line, sizeof reader->line, reader->file) != NULL) {
-        const bool at_start = !reader->inside;
-        bool whole = strchr(reader->line, '\n') != NULL;
-        reader->inside = !whole;
-        if (!whole) {
-            const int next = fgetc(reader->file);
-            whole = next == EOF;
-            if (!whole) {
-                (void)ungetc(next, reader->file);
+// Reads the file's next whole line, without its line end, into the reader. Returns false at the
+// end.
+static bool next_line(FILE *file, log_reader_t *reader) {
+    while (!reader->at_end && fgets(reader->line, sizeof reader->line, file) != NULL) {
+        const bool began_inside = reader->inside;
+        bool is_cut = strchr(reader->line, '\n') == NULL;
+        reader->inside = is_cut;
+        if (is_cut) {
+            const int next = fgetc(file);
+            is_cut = next != EOF;
+            if (is_cut) {
+                (void)ungetc(next, file);
+            } else {
+                reader->at_end = true;
             }
         }
-        if (at_start && whole) {
-            reader->line[strcspn(reader->line, "\r\n")] = '\0';
+        if (!began_inside && !is_cut) {
+            char *line_end = strpbrk(reader->line, "\r\n");
+            if (line_end != NULL) {
+                *line_end = '\0';
+            }
             return true;
         }
     }
@@ -224,8 +231,8 @@ static bool next_line(log_reader_t *reader) {
 
 // Whether one of the file's lines is the line of the cap.
 static bool holds_line(FILE *file, unsigned cap) {
-    log_reader_t reader = {.file = file};
-    while (next_line(&reader)) {
+    log_reader_t reader = {0};
+    while (next_line(file, &reader)) {
         if (is_the_line(reader.line, strlen(reader.line), cap)) {
             return true;
         }
@@ -332,21 +339,22 @@ bool pp_dxmt_log_scaler(const char *prefix, const char *program, char *message,
         (void)snprintf(message, message_size, "the name of DXMT's log is too long");
         return false;
     }
-    log_reader_t reader = {.file = fopen(path, "rb")};
-    if (reader.file == NULL) {
+    FILE *file = fopen(path, "rb");
+    if (file == NULL) {
         (void)snprintf(message, message_size, "DXMT wrote no log at %s/%s below the prefix",
                        PP_DXMT_LOG_PREFIX_FOLDER, name);
         return false;
     }
+    log_reader_t reader = {0};
     bool found = false;
-    while (next_line(&reader)) {
+    while (next_line(file, &reader)) {
         const char *text = scaler_text(reader.line);
         if (text != NULL) {
             (void)snprintf(message, message_size, "%s", text);
             found = true;
         }
     }
-    (void)fclose(reader.file);
+    (void)fclose(file);
     if (!found) {
         (void)snprintf(message, message_size,
                        "the log of DXMT at %s/%s below the prefix says nothing of a scaler, so it "

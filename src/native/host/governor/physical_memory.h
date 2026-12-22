@@ -13,8 +13,8 @@
 // The limit is rounded to the nearest multiple of this, so that the few MiB by which two
 // readings of one limit differ do not change the reported value.
 #define PP_PHYSICAL_MEMORY_STEP_BYTES (UINT64_C(256) * 1024U * 1024U)
-// The part of the limit that is not reported: the safety margin of process_and_memory_model.md
-// Q7, 300 to 500 MB, taken from its upper end.
+// The part of the limit that is not reported: a choice without a measured basis yet
+// (docs/design/memory.md section 11).
 #define PP_PHYSICAL_MEMORY_RESERVE_BYTES (UINT64_C(512) * 1024U * 1024U)
 // The smallest value that is reported while the limit allows it.
 #define PP_PHYSICAL_MEMORY_MINIMUM_BYTES (UINT64_C(1024) * 1024U * 1024U)

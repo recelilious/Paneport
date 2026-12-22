@@ -35,8 +35,9 @@ internal sealed partial class PrefixNameMask
     private const string User = "user";
     private const string Name = "name";
 
-    // A shorter run of digits is a version or a size, unless the lists hold it as an account number.
-    private const int ShortestNumber = 4;
+    // A run of this many digits is masked whatever stands beside it. A shorter one is a year, a version or
+    // most app IDs and stays, unless the lists hold it as an account number.
+    private const int ShortestNumber = 6;
 
     // A shorter word is looked for only as a whole word, or it would mask half of all names.
     private const int ShortestInside = 3;

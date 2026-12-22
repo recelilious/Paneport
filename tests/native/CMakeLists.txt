@@ -249,6 +249,16 @@ paneport_native_test(test_audio CASES
     refused_calls_change_nothing removing_the_handler_waits)
 target_compile_definitions(test_audio PRIVATE "FAKE_FORK_PATH=\"$<TARGET_FILE:fake_wine_fork>\"")
 add_dependencies(test_audio fake_wine_fork)
+# The Steam token on its way to the Dock host (S8.2.4): taken once, and zeroed whenever the host is
+# done with it. The session cases run against the fake fork.
+paneport_native_test(test_steam_token CASES
+    taken_once replace_and_clear_wipe bounds small_buffer_leaves_the_token shutdown_wipes
+    test_export_takes set_and_take_race fork_takes_the_token stop_wipes own_end_wipes
+    failed_start_wipes refused_start_wipes token_set_again_after_a_refused_start
+    running_session_clears_but_takes_none set_and_start_race nothing_tells_of_the_token)
+target_compile_definitions(test_steam_token PRIVATE
+    "FAKE_FORK_PATH=\"$<TARGET_FILE:fake_wine_fork>\"")
+add_dependencies(test_steam_token fake_wine_fork)
 # The host's hold on the uncaught-exception handler (L4, C-0005 section 4 as accepted for 1.6): a
 # thread without a mark reaches the handler that the host found, once, whether or not it calls the
 # host's back; a guest or translator thread never does, loses its mark and ends the app by abort()

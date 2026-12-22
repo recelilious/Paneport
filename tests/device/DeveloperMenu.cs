@@ -88,6 +88,8 @@ internal static partial class CompositionRoot
         NoteBackgroundTrips(watch);
 
         // One memory page for the life of the app: its run goes on while a game shows (memory.md section 11).
+        // Its hold on the screen is one of several (ScreenAwake), so its end leaves a game's or a copy's alone.
+        IDisposable? memoryAwake = null;
         var memory = new MemoryViewModel(
             new MemoryRunDevice(services.Host, context.CachesFolder),
             new MemoryRecordFile(Path.Combine(context.CachesFolder, MemoryRecordFile.FileName)),
@@ -95,7 +97,11 @@ internal static partial class CompositionRoot
             TimeProvider.System,
             new AvaloniaUiDispatcher(),
             path => new DeviceFileShare(() => AppDelegate.Composition?.Screen).ShareAsync(path),
-            on => UIApplication.SharedApplication.IdleTimerDisabled = on,
+            on =>
+            {
+                memoryAwake?.Dispose();
+                memoryAwake = on ? ScreenAwake.Shared.Hold() : null;
+            },
             () => watch.IsRunning,
             log);
         context.Lifecycle.EnteredBackground += (_, _) => memory.EnteredBackground();

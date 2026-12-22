@@ -17,4 +17,4 @@ Paneport's own source code. Everything here is original and released under the M
 | [Paneport.Desktop](Paneport.Desktop/README.md) | The Avalonia desktop head, for working on the UI from Windows. Never shipped. | Shows the shell over a fake host and fictional sample titles (M0.3). |
 | [native](native/README.md) | The native host, in C17: its public headers in `include/paneport/` and its code in `host/` | The life cycle, diagnostics and memory groups, the event thread, the log pipeline and the crash record writer, built as `paneport_host.framework` (M1.2); the signal dispatcher (M2.2); the JIT group and its provider (M3.1). |
 
-The other folder of the C-0004 layout, `guest`, holds the pin table of the Dock host so far ([guest/dockhost](guest/dockhost/README.md), S8.2.2); the stage that writes the Dock host's program adds its code.
+The other folder of the C-0004 layout, `guest`, holds the Dock host, a Windows program, and its pin table ([guest/dockhost](guest/dockhost/README.md), S8.2.2 and S8.2.3).

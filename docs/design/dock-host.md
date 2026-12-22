@@ -2,13 +2,13 @@
 
 | Author | Timestamp (UTC) |
 |---|---|
-| Claude (Anthropic), for the Paneport project | 2026-12-22T11:49Z |
+| Claude (Anthropic), for the Paneport project | 2026-12-22T22:09Z |
 
 Back to the [design index](README.md).
 
 This document is the design of M8.2's Dock host (see the [L8 brief](stages/L8-dock-alpha.md#m82-dock-host)), the headless host that lets games which need a running Steam client start while Valve's own code performs every ownership and DRM check (C-0007 sections 3, 5 and 6). Where this document and a contract differ, the [contracts](../contracts/README.md) win.
 
-It grows with the stages of M8.2. S8.2.5 wrote section 1, on Valve's cached state, S8.2.2 wrote section 2, on the client packages and their pins, and S8.2.1 wrote sections 3 to 10 and the facts of section 2.4. S8.0.1 built the app's side of sections 4 and 6 and corrected them where the code showed it. S8.0.2 added section 1.8. **No interface record exists yet** (section 9), so no build of Valve's client is supported and the Dock path refuses every start.
+It grows with the stages of M8.2. S8.2.5 wrote section 1, on Valve's cached state, S8.2.2 wrote section 2, on the client packages and their pins, and S8.2.1 wrote sections 3 to 10 and the facts of section 2.4. S8.0.1 built the app's side of sections 4 and 6 and corrected them where the code showed it. S8.0.2 added section 1.8. The interface record, [dock-interfaces.md](dock-interfaces.md), holds **only candidates that no device run has confirmed yet** (section 9), so no build of Valve's client is supported and the Dock path refuses every start.
 
 ## 1. Valve's cached state
 
@@ -213,11 +213,11 @@ No build was listed when these members came, so the schema number stays 1.
 
 ### 2.7 The table starts empty
 
-The shipped table lists no build. A real pin enters only with S8.2.1's interface record and an evidence record of a Dock launch on that build (C-0007 section 6, C-0012). The interface record waits for the reader's record of candidates and for its confirmation on the device (section 9). Adding a build is a reviewed change to `client-pins.json`. Until then every download is refused as having no supported build, before any request, and the tests show this against the shipped file.
+The shipped table lists no build. A real pin enters only with S8.2.1's interface record and an evidence record of a Dock launch on that build (C-0007 section 6, C-0012). The record so far, [dock-interfaces.md](dock-interfaces.md), is tied to no build and holds only candidates, which wait for their confirmation on the device (section 9) in the rounds of section 10. Adding a build is a reviewed change to `client-pins.json`. Until then every download is refused as having no supported build, before any request, and the tests show this against the shipped file.
 
 ### 2.8 What is not verified
 
-Everything runs on fake packages of random bytes over fake sources and files. A real download from Valve's servers, and a real pin, are not verified; both wait for an interface record and for the device run.
+Everything runs on fake packages of random bytes over fake sources and files. A real download from Valve's servers, and a real pin, are not verified; both wait for the device run, which also has to confirm the interface record.
 
 ## 3. Which process does what
 
@@ -250,7 +250,7 @@ S8.2.1 wrote sections 3 to 10. The model is M8.1's ([pseudo-processes.md](pseudo
 5. **JIT and memory,** as for every launch. The Dock session holds the Dock host with Valve's library beside the game, so the memory check adds an allowance for them. Its size is not known before the first device run, and until then the check uses 512 MiB, a guess that `DockLaunchRequest.MemoryAllowanceMiB` holds. A title whose entry has no estimate gets no check, as on the Direct path, so the allowance changes nothing for it.
 6. **The prefix, the client and the library drive.** First the prefix is made or brought up to date: a folder that exists without the installer's marker is taken as somebody else's and left alone for good, so nothing may be put there before. Only then are the client's files checked against their list and unpacked if needed (section 7.2), Valve's cached state is deleted (section 1), and the library drive is set (section 4.2).
 7. **Sign-off and token.** `IDockSteamHandoff` pauses the downloads and signs Paneport's Steam service off ([steam-service.md](steam-service.md) section 4). Then the saved token goes to the host (section 5). From here on every way out clears the host's token and ends the lease, which signs the service on again, also when the session never starts.
-8. **Session and Dock host.** The host starts the session and launches `dockhost.exe` with the arguments of section 7.1, without captured output, so that nothing that Valve's library prints reaches the app's log.
+8. **Session and Dock host.** The host starts the session and launches `dockhost.exe` with the arguments of section 7.1, without captured output, so that nothing that Valve's library prints reaches the app's log. Wine's own lines on descriptor 2 are still captured, as in every session, the sign-in included: they go into the session's record and its redacted export ([session-flow.md](session-flow.md) section 8). Such a line can hold what a program passed to a Windows function, a path for example, so section 10 checks a record.
 
 ### 4.2 Where things are inside Windows
 
@@ -316,7 +316,7 @@ If the host's stop call fails, the session may still run with Valve's client sig
 
 ## 5. The token's path
 
-The refresh token is the only secret (C-0007 section 3). This is its whole way:
+The refresh token is the only secret that Paneport keeps (C-0007 section 3). The account's name goes with it on this way, and the two are handled as one secret, which this section calls the token. This is its whole way:
 
 ```mermaid
 flowchart LR
@@ -327,6 +327,9 @@ flowchart LR
   D --> V["Valve's library"]
 ```
 
+- **Its form.** Two lengths of 32 bits come first, little-endian: that of the name, then that of the refresh token, in bytes. The name in UTF-8 follows, a zero byte, the refresh token, and a zero byte. The whole is 10 bytes longer than the two texts. Only `DockSteamHandoff` of `Paneport.Steam` builds it, and only `payload.c` of the Dock host takes it apart. The native host, the bridge and the fork carry opaque bytes, so neither interface changed. Both sides test the same bytes, from `tests/win32/dockhost/payload_vectors.h`.
+- **What is refused.** An empty text, a length that does not fit the whole or overflows, a zero inside a text, a missing zero after one, more than 16,384 bytes together, and a name of more than 256 bytes: a Steam account name has at most 64 characters, as is generally known, and a character of UTF-8 at most 4 bytes. The app never builds such a payload and reports a failure before a session starts. It also refuses a text that cannot be written as valid UTF-8; the Dock host does not look at that, since the app alone builds the payload. The Dock host ends with code 77 before it loads any library, because both sides are Paneport's and a damaged payload can only be a fault of Paneport.
+- **No copy.** The Dock host uses both texts where they lie in its one buffer, so overwriting that buffer overwrites both. Neither text, nor a length, is ever in a log, an argument, a file or a line of output.
 - **One take.** The bridge gives the token once, and the host's copy is zero afterwards. Any process of the session could make the call, so the order protects the token: the Dock host is the session's first process and takes the token before it loads Valve's library or lets anything else start. A game that calls later finds nothing.
 - **No leftover.** A start can fail after the token was set and before a session exists. So the host also overwrites the token when `pp_session_start` fails and at the session's end, and the app clears it on every way out (section 4.1, step 7). A Direct game of the same run never finds one.
 - **What runs before the take.** Wine's own modules and the C runtime load before the first line of the Dock host. They come from the app's bundle and from the prefix, and an earlier game of the same prefix could have changed a file in the prefix. What Wine does with a changed system library was not checked; this is a risk that every program in a shared prefix has.
@@ -338,7 +341,7 @@ S8.2.4 builds the path and describes its functions in [native-host.md](native-ho
 
 ## 6. How it can end, and what the player reads
 
-`dockhost.exe` reports its result by its exit code and by nothing else. It writes no text, so neither an account name nor a path can leak through it, and the code names the step for the app's log. The app maps the code to a message.
+The `dockhost.exe` that ships reports its result by its exit code and by nothing else. It writes no text, so neither an account name nor a path can leak through it, and the code names the step for the app's log. Only the device test build also writes the report of section 7.5. The app maps the code to a message.
 
 **Which code counts.** Once a process of the title has run, the message comes from the exit of the title's last process, as on the Direct path, and the Dock host's own code, which the fork sets when it ends it, means nothing. Before that the Dock host's code counts, unless the player stopped the session. The codes are values of our own from 64 on. A crash leaves a Windows status code, which no value of the table can equal.
 
@@ -349,7 +352,7 @@ S8.2.4 builds the path and describes its functions in [native-host.md](native-ho
 | 66 | `DOCK_EXIT_CLIENT_MISSING` | `steamclient64.dll` is not there or cannot be read | "Steam's files are damaged. Paneport will restore them when you start the game again." |
 | 67 | `DOCK_EXIT_CLIENT_UNKNOWN` | The library matches no record | "This version of Paneport does not support the Steam files on this iPhone. An update of Paneport may be needed." |
 | 68 | `DOCK_EXIT_CLIENT_LOAD` | Windows' loader refused it | "Steam's files could not be loaded." |
-| 69 | `DOCK_EXIT_CLIENT_INTERFACE` | The library lacks something that its record names | As for 67 |
+| 69 | `DOCK_EXIT_CLIENT_INTERFACE` | The library lacks something that its record names, or the client object is not what the record takes it for (section 7.5) | As for 67 |
 | 70 | `DOCK_EXIT_SIGN_IN` | Valve refused the sign-in | "Steam did not accept the saved sign-in. Sign out and sign in again. If this happens again, this game cannot start yet." |
 | 71 | `DOCK_EXIT_SIGN_IN_TIMEOUT` | No answer in time | "Steam did not answer. Check your connection." |
 | 72 | `DOCK_EXIT_NO_LICENSE` | Valve says that the account may not run the title | "Steam says that this account cannot play this game." |
@@ -357,10 +360,12 @@ S8.2.4 builds the path and describes its functions in [native-host.md](native-ho
 | 74 | `DOCK_EXIT_PREPARE` | The CEG preparation failed | "Steam could not prepare this game for this device." |
 | 75 | `DOCK_EXIT_LAUNCH` | Valve's library refused the launch | "Steam could not start this game." |
 | 76 | `DOCK_EXIT_LAUNCH_TIMEOUT` | No process of the title appeared | As for 75 |
-| 77 | `DOCK_EXIT_INTERNAL` | Anything else | As for 64 |
+| 77 | `DOCK_EXIT_INTERNAL` | Anything else, among it a damaged payload (section 5) and a record whose port lacks a function (section 7.1) | As for 64 |
 | 78 | `DOCK_EXIT_CLIENT_LOAD_TIMEOUT` | Loading did not end in time | As for 68 |
 | 79 | `DOCK_EXIT_LICENSE_TIMEOUT` | The library did not learn the account's licenses in time | As for 71 |
 | 80 | `DOCK_EXIT_PREPARE_TIMEOUT` | The preparation did not end in time | As for 74 |
+| 81 | `DOCK_EXIT_TRY_DONE` | Device test build only: the first round went through, whatever the client answered (section 7.5) | Nothing: no build for players has the mode |
+| 82 | `DOCK_EXIT_TRY_TIMEOUT` | Device test build only: getting or shutting down a client object, or the wait after it, did not end in time | As for 81 |
 | 0, or any other | | A crash, or an end that should not happen before a title ran | "Steam's part of this game stopped unexpectedly", with the code |
 
 Every message of this table comes after the app's one session, so the app adds its usual request to close Paneport and open it again before the next try (session-flow.md section 3.3).
@@ -403,15 +408,17 @@ A console program in C17 for x86-64, built with llvm-mingw, in `src/guest/dockho
 
 **Its base address.** It is linked at a base other than `0x140000000` and can be relocated. The linker's default is the base that many games need, and the Dock host starts before the game, so it would take it (pseudo-processes.md section 5.2). A check of the built file makes sure of that.
 
-**Arguments:** `--app <id>`, a decimal app ID above 0; `--client <folder>`, an absolute Windows path; and `--prepare` for step 6. Anything else, or a repeated one, is refused. None of them is secret or personal.
+**Arguments:** `--app <id>`, a decimal app ID above 0; `--client <folder>`, an absolute Windows path with a drive letter, of at most 200 characters and without `.` or `..` as a part; and `--prepare` for step 6. Anything else, or a repeated one, is refused. None of them is secret or personal. Only the device test build also takes `--try`, for the first round of section 10, together with `--client` and `--library <size>:<hash>`, the library's size in bytes and its SHA-256 as 64 lowercase hexadecimal digits. Without either, with a malformed value, or with `--app` or `--prepare` beside it, the arguments are wrong. In the program that ships `--try` is an unknown argument like any other, and a check of the built file makes sure that the mode is not in it.
 
-**The record table.** A record describes one build of `steamclient64.dll`: its size and SHA-256, and the functions through which the Dock host talks to it. The table is compiled into the program, because the way to call the library depends on exactly that file. The pin file names the same size and hash (section 2.5), and a test compares the two. The program that ships holds **no record**, so it refuses every library with code 67 until an interface record exists.
+**The record table.** A record describes one build of `steamclient64.dll`: its size and SHA-256, and the functions through which the Dock host talks to it. The table is compiled into the program, because the way to call the library depends on exactly that file. The pin file names the same size and hash (section 2.5), and a test compares the two. The program that ships holds **no record**, so it refuses every library with code 67 until the device has confirmed what a start needs. The mode `--try` alone does not use the table: nobody knows the library's hash before the phone has unpacked the verified packages, so the app gives it from the verified package in `--library`, and the program checks the file against that value exactly as against a record. It then uses the candidate port of section 7.5, which is tied to no hash. The normal way of every build keeps the table with its sizes and hashes.
 
-**Checking and loading.** The Dock host opens the file without letting others write or delete it, checks size and SHA-256, keeps the file open, and loads it by its full path. For the whole process the search order holds only the library's own folder and `system32`, also for what the library loads later. So the file that was checked is the file that is loaded, and no library of the game's folder or the current folder can take the place of one that Valve's library needs. The library's own folder is kept clean by section 7.2.
+**Checking and loading.** The Dock host opens the file without letting others write or delete it, checks size and SHA-256, keeps the file open, and loads it by its full path. For the whole process the search order holds only the library's own folder and `system32`, also for what the library loads later: `system32` from the start, and the library's folder from the moment the check has passed. So the file that was checked is the file that is loaded, and no library of the game's folder or the current folder can take the place of one that Valve's library needs. The library's own folder is kept clean by section 7.2.
 
-**The client port.** The steps of section 4.3 call the library only through a small table of functions of ours: sign in, answer of the sign-in, license, prepare, launch, running, pump callbacks, sign off. Sign-off runs when the Dock host leaves by itself after a sign-in; section 4.4 says when it cannot. An interface record will supply one implementation for its build. The test build supplies another, over a stub DLL that we write, which exports test entry points with names of our own and copies nothing of Valve's interface. The shipped program is built without the test implementation, and a check in CI makes sure that it holds none.
+**The client port.** The steps of section 4.3 call the library only through a small table of functions of ours: open, which gets a client object after the load, sign in, answer of the sign-in, license, prepare, launch, running, pump callbacks, sign off, and close, which shuts the client object down as the last call. Sign-off runs when the Dock host leaves by itself after a sign-in; section 4.4 says when it cannot. A confirmed interface record will supply one implementation for its build. Before `dock_run` opens a library it looks at every record of the table: a port that lacks a function ends the run with 77, so the candidate port could serve no session even if somebody put it into the table. The test build supplies another, over a stub DLL that we write, which exports test entry points with names of our own and copies nothing of Valve's interface. The shipped program is built without the test implementation, and a check in CI makes sure that it holds none.
 
-**The token in it.** It lies in one buffer that is overwritten on every way out of step 4, and also before every exit.
+**The token in it.** It lies in the one static buffer of the program, one byte longer than the longest token, so that a zero always follows it. The buffer is overwritten right after the sign-in call, on every other way out of the steps before the library is called again, and when a time limit ends the program. If the library itself ends the process during the sign-in call, by a fault or through `ExitProcess`, callbacks of the program overwrite it as a best effort; section 7.4 names the ends that they do not catch.
+
+**How it ends.** Once the steps may have loaded a library, the program ends only through `TerminateProcess`, with the code that was decided. It never returns to the C runtime then and never ends a thread, because either would run the library's code for the detach, which could block without a limit or replace the code.
 
 ### 7.2 Unpacking the client
 
@@ -495,10 +502,99 @@ The log holds the build's id, counts and reasons, never a path. After a change t
 | S8.2.7, first part | Step 6 and its request through the port, tested over the stub | S8.2.3, first part |
 | S8.0.1, first part | Sections 4.1, 4.2 and 4.4 and the messages of section 6 in the app, in `src/Paneport.Core/Dock` and the launch flow. The unpacking of section 7.2 is behind `IDockClientPreparer` | The above |
 | S8.0.1, page for the first tries | The page of section 10 in the device test flavor | The above, the test build of `dockhost.exe`, a candidate |
-| S8.2.3 and S8.2.7, second part | A record for one build of Valve's client | The reader's record of candidates and its confirmation on the device (section 9) |
+| S8.2.3 and S8.2.7, second part | A record for one build of Valve's client | The confirmation of the candidates in [dock-interfaces.md](dock-interfaces.md) on the device (sections 9 and 10) |
 | S8.0.1, second part | A real launch, in which Valve's library creates the game's process | M8.1's S8.1.4 and S8.1.5, a record, a pin |
 
 **What this design asks of M8.1:** the parent's handle in process events (planned in S8.1.4), a short bounded wait before the Dock host is ended (section 4.4, S8.1.4), and the install folder's Windows path for the helper policy (section 4.2, S8.1.6).
+
+### 7.4 What the first part does and how it is tested
+
+**What is there.** The whole program of section 7.1: arguments, token, library, sign-in, license, preparation, launch and serving, each through the client port, with the exit codes in `exit_codes.h`. Its record table is empty, so in the app it refuses every library. The source files are listed in [src/guest/dockhost/README.md](../../src/guest/dockhost/README.md).
+
+**The time limits.** A second thread, the watch, holds the limit of the step that runs. When a limit is over it overwrites the token's buffer and ends the process with `TerminateProcess` and the step's code, so a call that never returns, the library's own load among them, cannot hold the session. Nothing signs off then. The main thread ends the process in the same way after the last step, under the watch's lock, so only one of the two threads decides the code and reports it. The library is never unloaded and gets no call for the end of a thread or of the process: one that would block there, or end the process with another code, does not get to run. Getting a client object falls under the 60 s of the library. Sign-off and close after any other end have 10 s together, a limit that this stage added, and the code that was already decided stands if it runs out. A new thread needs the loader's lock before its first line, and a library that blocks while it is loaded holds that lock; the program therefore waits until the watch runs before it goes on. The limits come from a structure that only the test build can shorten, and no argument changes them.
+
+**What the program does not do.** It writes no text to any stream, sets no environment variable, writes no file, starts no process itself and opens no file of the title. It hashes with a SHA-256 of its own, so that no further system library runs between the taking of the token and the check. It is linked at the base `0x200000000`, with relocations, so that the game keeps `0x140000000`.
+
+**The first round.** With `--try --client <folder> --library <size>:<hash>` the device test build makes the first round, which section 7.5 describes with its report. It never calls the export for the token. What proves that is a missing line: the test build prints one whenever the token is asked for, and no output of this mode has it. The line that the token is gone at the end says nothing here, because the buffer was never filled. The device test flavor bundles this variant as `dockhost/dockhost.exe` in place of the program that ships, the main app bundles the program that ships, and `tools/CheckBundle.cs` fails an app that holds the other one's.
+
+**Three builds of one source.** `eng/mac/build-dockhost.sh` compiles every file once and only `main.c` three times; the mode, its report and the candidate port are linked into the second and the third alone. `dockhost.exe` has the port to ntdll's export and the empty table. The device test build has the same two, and beside them the mode `--try` with the candidate port and the names of the record. `dockhost_test.exe` has a token of its own, a record for the stub client `dock_stub.dll`, and lines that name each step. The stub's exports have names of our own. The script checks the program that ships: a TLS directory, without which Windows would never call the callback that overwrites the token; no marker of the test implementation, no mode `--try`, no name of the record and no mark of the report, a base outside the game's range with relocations, imports of `kernel32` and the C runtime only, none that writes text, sets a variable or starts a process, and no local path; and that none of its own objects uses the C runtime's output, which the imports cannot show, because the start-up code of the mingw-w64 runtime imports it too. It then runs the same checks on the device test build and the test programs, where they must fail. The device test build may import `WriteFile`, which its report alone uses.
+
+**The cases.** The `runtime` job runs 63 cases, `tests/runtime/cases/dockhost_*.json`: the whole way with and without `--prepare`, with the order of the calls; each refusal and each time limit; a library that blocks at its detach or ends the process there with another code, which changes nothing; a library that calls `ExitProcess` during the sign-in call, on the calling thread and on another; a library with one changed byte, a longer one and a missing one, where nothing of the library runs; the mode `--try` with each of its ends, where the test build would print a line if it asked for the token: a missing export, no object, an object that cannot be read, a table outside the library, a table whose entry 0, 24 or 49 leads elsewhere, an answer of 0 and of 1, and calls that block; a damaged payload; a record with the candidate port; and `dockhost_unit.exe`, which checks the arguments, the hash, the record table, the payloads that the app's tests build too, and that nobody can write or delete a file that the Dock host has opened but not loaded. Three cases take the token's real way, from the native host through ntdll's export: `dockhost_product_token`, in which the program that ships gets past the token and ends with 66 for want of a library; `dockhost_product_no_token`, in which the host has none and it ends with 65; and `dockhost_session_token`, in which the test build carries the host's token through the whole way. `dotnet run tools/RunDockHostCases.cs` runs all but these three on Windows without Wine, and adds that no output holds the token, that the program that ships is silent, that the device test build refuses an unknown library without asking for the token, that a fault of the library during the sign-in call, on the calling thread and on another, overwrites the token and keeps its status as the exit code, that the lines of the report are there when the last call of the round crashes, that an output which nobody reads does not keep the process alive, and that the loader's last call overwrites the token too. The harness cannot play these: its exit codes end at 255, it always reads the output, and Wine does not make that last call. The runner also checks each line of every report against the expression of section 7.5.
+
+**What stays unproven.**
+
+- Everything about Valve's library: whether its interface fits the functions of the port, whether it loads under these search rules, and how it ends. The test of section 7.1 that compares the pins with the records comes with the first record.
+- The token when the library ends the process during the sign-in call. An exception filter overwrites the buffer when nobody handles a fault, and passes the fault on. A value in fiber-local storage, whose callback runs in the thread that calls `ExitProcess`, and a TLS callback of the program at the process's detach overwrite it when the library calls `ExitProcess`. Our Wine needs the storage: as its loader's source shows, it calls a program's TLS callbacks for new threads but not at the end of the process. Not caught are a fail-fast, a `TerminateProcess` by the library, and a library that sets an exception filter of its own. The library's own copy of the token is out of reach in every case. The end of a Windows process does not end the app, so such memory may stay readable inside it until the player closes Paneport, which the app asks for after every session (section 6).
+- The same callbacks under Wine and FEX for a fault. Only Windows has shown them.
+- An end that the library makes itself. When it calls `ExitProcess` and its own code for the detach then blocks, nothing in the program ends the process, in a normal run and with `--try` alike: Windows has ended every other thread by then, both watches among them. A run on Windows showed it. The program does not call `TerminateProcess` from its callback in such an end, because that would replace the library's exit code. Stopping the session ends the process.
+- How long the steps take in translated code on the iPhone.
+
+### 7.5 The first round and its report
+
+The mode `--try` of the device test build makes the first round of the interface record ([dock-interfaces.md](dock-interfaces.md) sections 6 and 14.2). X1 to X3, N1 and C1 are that record's IDs. The candidate port, `candidate.c`, is linked into this build alone. It holds bind, open and close and nothing else, and `dock_run` refuses a record whose port lacks a function before it touches a library, so no normal start can reach it. The names of the round lie in `candidate_names.c`; the test program links names of our own instead, which our stub exports.
+
+| Step | What happens | Limit | Refusal |
+|---|---|---|---|
+| `arguments` | The arguments are read | 60 s, then 78 | 64 |
+| `library` | The threads are counted; the size and hash are checked, and the library is loaded | 60 s, then 78 | 66, 67, 68 |
+| `exports` | X1, X2 and X3 are looked up. X2 and X3 are never called | the same 60 s | 69 if one is missing |
+| `object` | The failure code is set to 0, and X1 is called with N1 | 60 s, then 82 | 69 if there is no object |
+| `close` | The guard, then C1 once, with 0 as the three arguments after the object | 60 s, then 82 | 69 if the guard refuses |
+| `wait` | 5 seconds pass, to see whether the process lives on | 65 s, then 82 | |
+
+After that, and also after a refusal of step `exports`, `object` or `close`, or by Windows' loader (68), the threads are counted again and the loaded modules are listed. These two have 10 s and cannot change the code. The process then ends through `TerminateProcess`. The whole round is code 81, whatever C1 answered. Nothing unloads the library, opens a pipe or makes a user, and no token is asked for.
+
+**An output that nobody reads.** A line can hang when the output is full, and the library may be what fills it. The end does not depend on the report: when the end begins, the program waits for at most a second until a line that is being written is through, and drops the last lines if it is not. A second watch, which writes nothing, ends the process 3 s after the end began, also when a write hangs. Threads and modules are asked for between the decision and the end and have 10 s, so the process is gone at most 13 s after the code was decided. The token's buffer is overwritten before the report's last lines. Only Windows has shown this end; Wine and the iPhone have not.
+
+**What the watches do not reach.** If the library itself calls `ExitProcess` and then blocks in its code for the detach, both watches are gone and nothing in the program ends the process (section 7.4). Stopping the session does.
+
+**A watch that does not start.** Both start before the first line. If the second watch, the one that writes nothing, does not start, the program writes nothing at all and ends with 77. If only the watch of the steps does not start, the report holds its first line, every fact as `unknown` and `exit 77`.
+
+**The guard.** Before C1 the program checks that the object is what the record takes it for: its first 8 bytes must be the address of a table inside the loaded library, and the entries 0 to 49 of that table must be addresses inside it too. The library's bounds come from the header of its image. Before the object, the table or that header is read, `VirtualQuery` has to say that the memory is readable, so a wrong object ends the step and does not crash it. The guard compares addresses and reads no code. If it refuses, C1 is not called and the code is 69.
+
+**The report.** The device test build writes what it finds out to its standard output, one `WriteFile` for each line, so that a crash or a time limit leaves the lines before it. Valve's library may print on the same output, and it could end a line without a line feed. The app therefore takes only whole lines of exactly the forms below, and nothing else. The program that ships writes nothing: `eng/mac/build-dockhost.sh` checks that it holds neither the report's mark nor a name of the record nor an import that writes, and that none of its objects uses one.
+
+- A line is ASCII, begins with `dock-try: ` and ends with one line feed (0x0A) without a carriage return. With both it has at most **128 bytes**. A report has at most **160 lines**.
+- Between the words of a line stands exactly one space. Numbers are decimal and without a sign or a leading zero.
+- The first line is `dock-try: version 1`. Another number is another grammar, and the app then takes nothing.
+- The last line is `dock-try: exit <code>`. It is missing when the library ended the process, or when nobody took the last lines: then the exit code of the process says how, and the facts that are missing were not reported.
+- Each fact stands at most once, and exactly once in a report that has its last line: what the run did not learn is `unknown` there. The order of the facts is not fixed.
+
+| After `dock-try: ` | Values | Meaning |
+|---|---|---|
+| `version 1` | | The first line |
+| `step <name>` | `arguments`, `library`, `exports`, `object`, `close`, `wait` | The step begins. The last one that a report names is the one in which it ended |
+| `library-size <n>` | 64 bits, or `unknown` | The size of the file in bytes, also of one that is refused |
+| `library-sha256 <hash>` | 64 lowercase hexadecimal digits, or `unknown` | The SHA-256 of the file, also of one that is refused |
+| `export-x1 <w>`, `export-x2 <w>`, `export-x3 <w>` | `found`, `missing`, `unknown` | Whether the library exports the name |
+| `object <w>` | `given`, `none`, `unknown` | What X1 answered |
+| `failure-code <n>` | 32 bits without a sign, or `unknown` | The failure code after X1, which was 0 before. It means something only when there was no object |
+| `guard <w>` | `passed`, `object`, `table`, `entry-<0 to 49>`, `unknown` | What the guard refused: an object that cannot be read, a table that is not in the library, or the first entry that leads elsewhere |
+| `close-byte <n>` | 0 to 255, or `unknown` | The lowest byte of C1's answer |
+| `time-library <n>`, `time-exports <n>`, `time-object <n>`, `time-close <n>`, `time-wait <n>` | 64 bits, or `unknown` | How long the step took, in milliseconds |
+| `threads-before <n>`, `threads-after <n>` | 64 bits, or `unknown` | The threads of the process before the check of the library, and after the last step |
+| `modules <n>` | 64 bits, or `unknown` | How many modules are loaded after the last step |
+| `module <name>` | 1 to 64 of the characters `A-Z a-z 0-9 . _ + -` | The base name of one of them, for the first 100 at most. A name of another form is `unknown` |
+| `exit <code>` | 0 to 255 | The last line |
+
+As one regular expression for each line, without its line feed:
+
+```text
+^dock-try: (version 1|step (arguments|library|exports|object|close|wait)|library-size ([0-9]{1,20}|unknown)|library-sha256 ([0-9a-f]{64}|unknown)|export-x[123] (found|missing|unknown)|object (given|none|unknown)|failure-code ([0-9]{1,10}|unknown)|guard (passed|object|table|entry-[0-9]{1,2}|unknown)|close-byte ([0-9]{1,3}|unknown)|time-(library|exports|object|close|wait) ([0-9]{1,20}|unknown)|threads-(before|after) ([0-9]{1,20}|unknown)|modules ([0-9]{1,20}|unknown)|module [A-Za-z0-9._+-]{1,64}|exit [0-9]{1,3})$
+```
+
+No line holds a path, an address, a name of the record or a name of a person.
+
+**Who records what.** Section 14.1 of the record names what each step of a round writes down.
+
+| What | Who records it |
+|---|---|
+| The client's build, the new files in the prefix, the memory before, at its peak and after | The app |
+| The exit code and the time of the whole run | The app; the report has the code and the time of each step too |
+| The size and hash of the library, the threads, the loaded libraries | The report |
+| New registry values and open connections | **Nobody.** The program does not look at them, and the app cannot. The evidence of the first round says so |
+
+The page of section 10 does not read the report yet; that is the app's side of this section.
 
 ## 8. CEG
 
@@ -511,11 +607,11 @@ CEG is Valve's scheme in which a title's program is built for one user and one c
 
 ## 9. Interface records
 
-**There is none.** C-0007 section 6 asks this document to record, for each client build, every interface slot and signature and how it was established, from permitted sources only. This section says what a record must hold, what the permitted sources can give, and where the rest comes from.
+**None is confirmed.** [dock-interfaces.md](dock-interfaces.md) holds the candidates, and it is tied to no build yet. C-0007 section 6 asks this document to record, for each client build, every interface slot and signature and how it was established, from permitted sources only. This section says what a record must hold, what the permitted sources can give, and where the rest comes from.
 
-**Decided on 2026-12-22.** recelilious chose where the missing facts come from, and C-0007 1.5, with C-0001 1.2 and C-0003 1.14, says so (section 6 of C-0007). One separate session, the reader, may open source files of OpenSteamClient/OpenSteamworks, for facts only, in the folders `OpenSteamworks` and `OpenSteamworks.Data` only, at one commit that this document names once it is known. It writes `docs/design/dock-interfaces.md`, a file of its own that does not exist yet, and it writes neither the Dock host nor this document. Whoever writes one of these works from that record and never opens the project.
+**Decided on 2026-12-22.** recelilious chose where the missing facts come from, and C-0007 1.5, with C-0001 1.2 and C-0003 1.14, says so (section 6 of C-0007). One separate session, the reader, may open source files of OpenSteamClient/OpenSteamworks, for facts only, in the folders `OpenSteamworks` and `OpenSteamworks.Data` only, at one commit: `d0abbe85f4b8314607836e1c588bb48813f642a4`. It wrote [dock-interfaces.md](dock-interfaces.md), a file of its own, and it writes neither the Dock host nor this document. Whoever writes one of these works from that record and never opens the project.
 
-That record is a list of candidates. A fact counts as established only when a test build on the iPhone has confirmed it on the pinned client. The first round makes three calls and no others: load the library, get a client object, shut it down. Nobody signs in for it, and no token is in the process. A test that needs the account waits for recelilious's yes.
+That record is a list of candidates. A fact counts as established only when a test build on the iPhone has confirmed it on the pinned client. Section 10 names the rounds in which that happens. Nobody signs in for the first one, and no token is in the process. A test that needs the account waits for recelilious's yes.
 
 ### 9.1 What a record holds
 
@@ -545,9 +641,9 @@ For one `steamclient64.dll`, named by build, size and SHA-256: every exported fu
 | The Steam helper of Valve's Proton | Forbidden (C-0007 section 6) | | |
 | Articles by people who watched the client run | C-0007 section 6 does not name them; read as public documentation | Files, registry values, and the order in which things start | Interfaces, as a rule. Many repeat what a forbidden project found, so each would need its own check |
 | The library's own export table, read by a program of ours on the player's device | In part by the first round of C-0007 section 6: loading the library and asking it for an exported name that the reader's record gives. Reading the whole list of names stays open: no contract names it, and it touches the reverse-engineering risk of C-0007 section 8 | Item 1 in part: whether a name is exported | Signatures, and everything behind an object |
-| Calling the library on the device and watching what it does | The first round of C-0007 section 6 for its three calls. Every further call that needs no account stays open, and one that needs the account waits for recelilious's yes | Whether a candidate holds, and with it items 1 and 8 in part | Positions and signatures from nothing: it can confirm a candidate, not find one |
+| Calling the library on the device and watching what it does | The first round of C-0007 section 6 for its three calls; the second round, without an account, after it (section 10); one that needs the account waits for recelilious's yes | Whether a candidate holds, and with it items 1 and 8 in part | Positions and signatures from nothing: it can confirm a candidate, not find one |
 
-**The gap.** Apart from the reader's source, the permitted sources give the outer shape and no position or signature of the client's own interfaces. A wrong position in a table of functions calls some other function of Valve's client, and later with a signed-in account, so this document does not guess. How the gap closes is decided: by the reader's record of candidates and by the device's confirmation of each of them (the start of section 9). Until both are there for the facts that a start needs, the Dock path refuses every start, and everything around the record can be built and tested.
+**The gap.** Apart from the reader's source, the permitted sources give the outer shape and no position or signature of the client's own interfaces. A wrong position in a table of functions calls some other function of Valve's client, and later with a signed-in account, so this document does not guess. The reader's record closes it with candidates, and the device has to confirm each of them (the start of section 9). Until it has done so for the facts that a start needs, the Dock path refuses every start, and everything around the record can be built and tested.
 
 ### 9.4 The reading statement
 
@@ -569,7 +665,9 @@ C-0007 section 6 says that nobody who writes the Dock host or this document read
 | The memory allowance of 512 MiB (section 4.1) | None: a guess, which the device run replaces. The note has the same number for another quantity, a JIT pool |
 | The question whether the library expects Valve's Windows service (section 10) | General knowledge that Steam installs a service on a PC. It is a question, and only the device answers it |
 
-Sections 3 to 8 name no function of Valve's client and no position.
+Sections 3 to 8 name no function of Valve's client. Section 7.5 states one position, that of C1, and refers to the entries of [dock-interfaces.md](dock-interfaces.md) by their IDs.
+
+**The session that wrote the first round,** section 7.5 and the candidate port, worked from sections 1, 3.3, 6, 14.1 and 14.2 of the interface record alone. It opened neither the project that the record was made from nor any other source that C-0007 section 6 closes, and no line marked `[product source]`.
 
 **From now on.** The lines of the research notes that summarize source files of existing products are marked `[product source]` since 2026-12-22 ([#212](https://github.com/recelilious/Paneport/pull/212)). Whoever writes the Dock host, its design or a record skips every marked line. They are not a source. Whoever writes a record states what they read, as here, and the reader's record names for each fact the file that it comes from.
 
@@ -588,19 +686,21 @@ This document contains no disassembly and no decompiled code.
 
 ## 10. What only the iPhone shows
 
-Everything below needs an interface record, a pin and M8.1. It is confirmed in the phase 4 run of the [L8 brief](stages/L8-dock-alpha.md) and recorded in the L8 evidence.
+The rounds below need a candidate build and a page of the device test flavor. Everything in the list at the end of this section needs a confirmed interface record, a pin and M8.1 as well. It is confirmed in the phase 4 run of the [L8 brief](stages/L8-dock-alpha.md) and recorded in the L8 evidence.
 
-**The first pin.** A pin that ships needs a record and the evidence of a Dock launch on that build (section 2.7), and that launch needs the pin. So a candidate pin with its candidate record goes into a build that only the owner's test device gets, from a branch that is not merged. The run gives the evidence, and the same pin and record are then merged with it. Without a record the program refuses every library before it loads it, so not even the loading can be tried earlier. Only the download needs no record: a device build with a candidate pin alone can show whether Valve's server gives the packages.
+**The first pin.** A pin that ships needs a record and the evidence of a Dock launch on that build (section 2.7), and that launch needs the pin. So a candidate pin with its candidate record goes into a build that only the owner's test device gets, from a branch that is not merged. The run gives the evidence, and the same pin and record are then merged with it. The rounds come before that and need neither: the device test flavor holds the candidate build in a file of its own, and the test build of the Dock host has the candidate port and takes the library's size and hash from the app. So the download, the load and the harmless calls can be tried before there is a confirmed record, while the program that ships refuses every library.
 
-**The order of the first tries.** Whatever sources a record comes from, its first use on the phone goes from the harmless to the risky, in a test build, and each step runs only when the one before it did what the record says:
+**The three rounds.** The candidates of the record are tried on the phone from the harmless to the risky, in a test build only, and a round runs only when the one before it did what the record says. The second round's place was decided under the delegation of 2026-12-22.
 
-1. Load the library, and unload it or end the process.
-2. Get a client object from it, then shut it down.
-3. Only then sign in, and after that the license, the launch and the preparation of a CEG title.
+| Round | What it does ([dock-interfaces.md](dock-interfaces.md) section 14) | When it may run | State |
+|---|---|---|---|
+| 1. The harmless calls | Loads the library, gets a client object, shuts it down and ends the process. No pipe, no user, no token | Once the page below reads the report, which comes with the pull request after this one, and has a candidate build | Built (section 7.5), not run |
+| 2. A session without an account | The calls that need a session and no sign-in. Nobody signs in and no token is in the process, but Valve's client may contact Valve's servers by itself | After round 1 has passed. recelilious decides about that contact by running the round | Not built |
+| 3. With the account | The sign-in, and after it the license, the launch and the preparation of a CEG title | Only after recelilious's explicit yes | Not built |
 
-In steps 1 and 2 no token is in the process, as C-0007 section 6 asks. That is taken literally: Wine and the app share one process, so Paneport's own Steam service must not have one either. The try runs only in a run of the app that never had a token in memory, and the test build of the Dock host stops before it would ask for one. A wrong position in the record then calls some function of a client that knows no account. Steps 1 and 2 also give the first numbers for memory and the JIT pool. Such tries confirm the candidates of the reader's record, and a fact counts as established only then (section 9). Steps 1 and 2 are the first round of C-0007 section 6. Step 3 needs the account, so it waits for recelilious's yes.
+In the first two rounds no token is in the process. C-0007 section 6 asks for that in the first round; for the second it is a rule of this design. It is taken literally: Wine and the app share one process, so Paneport's own Steam service must not have one either. The try runs only in a run of the app that never had a token in memory, and the test build of the Dock host stops before it would ask for one. Its mode `--try` (section 7.5) makes round 1 and nothing else. A wrong position in the record then calls some function of a client that knows no account. Round 1 also gives the first numbers for memory and the JIT pool. It is the first round of C-0007 section 6. The rounds confirm the candidates of the reader's record, and a fact counts as established only then (section 9). That the call of round 1 returns does not show yet that it was the right one: a harmless neighbor would return too.
 
-**The page for the first tries.** The developer menu of the device test flavor has the page "Dock first try" (S8.0.1). It covers steps 1 and 2 in one sitting, and the shipped app has neither the page nor its arguments. The candidate, a version and its plain zips with name, size and SHA-256, stands in `tests/device/DockTryBuild.cs` and never in `client-pins.json`. While it is empty, the page says that no candidate is set and offers nothing else. Otherwise one tap, on a button that names the size of the download, downloads the zips, checks each against the candidate, unpacks them into the prefix `dock-try`, which no title uses, and runs `dockhost.exe --try --client <folder> --library <size>:<SHA-256>` as the one session of this launch of the app. The size and SHA-256 are those of `steamclient64.dll` as it was unpacked. A zip that does not match stops the try before anything is unpacked. The page starts nothing, not even the download, unless this run of the app never had a secret of a Steam sign-in: no sign-in is saved, none was read, saved or begun since the app was opened, and no password was typed, not even one that was never sent. Signing out is not enough, because the strings of a token stay in memory until the process ends, so the page then asks for a relaunch. `SecureTokenStore` keeps that one flag, because every token and every start of a sign-in passes it, and nothing clears it. The page looks again right before the session starts, and until the session has stopped no sign-in can begin: the password boxes are off and say so. A session whose stop failed keeps them off. The page needs JIT. The try, the Console page and the games share one `LaunchSession`: each takes the launch's one session before it downloads or prepares anything, gives it back when it started none, and offers nothing while another has it. It only clears the token channel, makes no drive `L:`, and deletes the cached state of section 1 after the session. Then it shows lines to copy for the evidence record: the version, what the check said of each zip, the package that held the library, the size and SHA-256 of the library, the SHA-256 of the list of unpacked files, the exit code with one sentence, the times, the memory limit, the footprint before, at its peak and after, and the granted size of the JIT pool, because the host does not report how much of the pool is used. The peak comes from four readings a second, so a shorter spike can be missed. The lines also name the files in the client folder that were not unpacked, taken before the cleanup and relative to that folder, with the names masked as section 1.8 says. Once a session has started, another try needs a relaunch; the downloaded packages stay. The logic is `DockTry` in `src/Paneport.Core/Dock`. `DockTryUnpacker` unpacks and checks the candidate with one `ClientInstaller` (section 7.2), which also states the values of the library and of the list.
+**The page for the first tries.** The developer menu of the device test flavor has the page "Dock first try" (S8.0.1). It makes round 1, and the shipped app has neither the page nor its arguments. The candidate, a version and its plain zips with name, size and SHA-256, stands in `tests/device/DockTryBuild.cs` and never in `client-pins.json`. While it is empty, the page says that no candidate is set and offers nothing else. Otherwise one tap, on a button that names the size of the download, downloads the zips, checks each against the candidate, unpacks them into the prefix `dock-try`, which no title uses, and runs `dockhost.exe --try --client <folder> --library <size>:<SHA-256>` as the one session of this launch of the app. The size and SHA-256 are those of `steamclient64.dll` as it was unpacked. A zip that does not match stops the try before anything is unpacked. The page starts nothing, not even the download, unless this run of the app never had a secret of a Steam sign-in: no sign-in is saved, none was read, saved or begun since the app was opened, and no password was typed, not even one that was never sent. Signing out is not enough, because the strings of a token stay in memory until the process ends, so the page then asks for a relaunch. `SecureTokenStore` keeps that one flag, because every token and every start of a sign-in passes it, and nothing clears it. The page looks again right before the session starts, and until the session has stopped no sign-in can begin: the password boxes are off and say so. A session whose stop failed keeps them off. The page needs JIT. The try, the Console page and the games share one `LaunchSession`: each takes the launch's one session before it downloads or prepares anything, gives it back when it started none, and offers nothing while another has it. It only clears the token channel, makes no drive `L:`, and deletes the cached state of section 1 after the session. Then it shows lines to copy for the evidence record: the version, what the check said of each zip, the package that held the library, the size and SHA-256 of the library, the SHA-256 of the list of unpacked files, the exit code with one sentence, the times, the memory limit, the footprint before, at its peak and after, and the granted size of the JIT pool, because the host does not report how much of the pool is used. The peak comes from four readings a second, so a shorter spike can be missed. The lines also name the files in the client folder that were not unpacked, taken before the cleanup and relative to that folder, with the names masked as section 1.8 says. Once a session has started, another try needs a relaunch; the downloaded packages stay. The logic is `DockTry` in `src/Paneport.Core/Dock`. `DockTryUnpacker` unpacks and checks the candidate with one `ClientInstaller` (section 7.2), which also states the values of the library and of the list.
 
 - That Valve's server gives the pinned packages to the app, as plain zips (section 2.4).
 - That the library loads and runs under FEX and Wine on iOS, how much memory it takes, and how much of the JIT pool.
@@ -610,4 +710,5 @@ In steps 1 and 2 no token is in the process, as C-0007 section 6 asks. That is t
 - How soon after a game's end Steam accepts the next sign-in (section 4.4).
 - Whether both clients could stay signed in at the same time (C-0007 section 4). The app pauses and signs off until a test and a change of the contract say otherwise.
 - The list of files that Valve's client writes, and that those of section 1 are gone after the session and after sign-out. The page of section 1.8 takes the lists.
+- That the record of a Dock session with a sign-in, as it is on the device and as it is exported, holds no token, and that its export holds no account name and no other personal data (section 4.1, step 8).
 - Whether Valve's library expects its Windows service, and what happens without it. Today no service runs in a session, and the planned helper policy refuses `services.exe` (pseudo-processes.md section 10.2).

@@ -1,0 +1,1 @@
+{"program": "dockhost_test.exe", "arguments": ["--app", "4000000000", "--client", "C:\\paneport-tests\\client"], "environment": {"PANEPORT_DOCK_SCENARIO": "part_missing"}, "modes": ["single"], "timeout_seconds": 120, "exit_code": 68, "expected": "dockhost_part_missing.txt"}

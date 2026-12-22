@@ -36,6 +36,15 @@ SPDX-License-Identifier: MIT
     <PaneportTestProgramsDir>$(MSBuildThisFileDirectory)obj/no-test-programs</PaneportTestProgramsDir>
   </PropertyGroup>
 
+  <!--
+  The Dock host with the mode for the first tries of an interface record (docs/design/dock-host.md
+  section 10), in place of the one that ships. eng/mac/build-dockhost.sh builds it when it is asked
+  for this variant, and tools/CheckBundle.cs tells the two apart.
+  -->
+  <PropertyGroup>
+    <PaneportDockHost>$(MSBuildThisFileDirectory)../../build/dockhost/try/dockhost.exe</PaneportDockHost>
+  </PropertyGroup>
+
   <Import Project="../../src/Paneport.iOS/AppHead.props" />
 
   <PropertyGroup Condition="'$(PaneportSimulator)' == 'true'">

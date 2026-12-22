@@ -60,7 +60,7 @@ A number whose width is not given has 32 bits, also when it is a result. "Yes or
 | Folders | `OpenSteamworks` and `OpenSteamworks.Data`. Each holds a license file with the MIT license, both with the same text |
 | Read on | 2026-12-22 |
 
-The commit was fixed before the first file was opened. C-0007 section 6 wants the design document to name it. The reader may not edit `dock-host.md`, so that line is still to be added there by whoever writes it next.
+The commit was fixed before the first file was opened. C-0007 section 6 wants the design document to name it, and dock-host.md section 9 does.
 
 ### 2.2 What was not read
 

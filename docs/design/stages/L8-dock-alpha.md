@@ -33,9 +33,9 @@ Back to the [development plan](../development-plan.md).
 | S8.3.3 | Rating computation | Small | Done | [#44](https://github.com/recelilious/Paneport/pull/44) | 2026-11-27 |
 | S8.3.4 | Failing fixtures | Small | Done | [#44](https://github.com/recelilious/Paneport/pull/44) | 2026-11-27 |
 | S8.3.5 | First entries | Small | Done: no title has been tested on the device yet, so there is no entry; M6.6 and S7.0.3 add the first ones | [#44](https://github.com/recelilious/Paneport/pull/44) | 2026-11-24 |
-| M8.4 | AAA performance and launcher-service titles | Medium | Planned | | |
-| S8.4.1 | MetalFX spatial upscaling and render scale | Small | Planned | | |
-| S8.4.2 | Frame rate cap | Small | Planned | | |
+| M8.4 | AAA performance and launcher-service titles | Medium | In progress | `feat/m8-4-graphics` | 2026-12-22 |
+| S8.4.1 | MetalFX spatial upscaling and render scale | Small | Done | `feat/m8-4-graphics` | 2026-12-22 |
+| S8.4.2 | Frame rate cap | Small | Done | `feat/m8-4-graphics` | 2026-12-22 |
 | S8.4.3 | Per-title translator tuning | Small | Planned | | |
 | S8.4.4 | Thermal governor and memory-limit use | Small | Planned | | |
 | S8.4.5 | Launcher-service session under the helper policy | Small | Planned | | |
@@ -499,4 +499,11 @@ _No sessions yet._
 
 **Session log.**
 
-_No sessions yet._
+- **2026-12-22 (UTC), branch `feat/m8-4-graphics`, based on `main` at `0a6c690d`: S8.4.1 and S8.4.2, the graphics settings.** Claude Opus 5.6 wrote the changes.
+  - **Why before M8.1 and M8.2.** This stage depends on both, but only through S8.4.5, which runs a launcher and a game as pseudo-processes, and through the measurements of a title that runs through the Dock host. S8.4.1 to S8.4.4 touch the present, the host's pacing, the title's settings and the governor, which one process has as well as several, so they can be built and checked first. S8.4.5 waits for M8.1.
+  - **What was there.** M6.6 (S6.6.2 and S6.6.3) had the render scale as the monitor's size, the cap as DXMT's option when it divides the screen's rate, and three translator options with their harness cases. M6.3 had the thermal and memory events of the host and the launch check of the memory limit. `metalFx` was read by nothing, and the runner's layer ignored the cap.
+  - **Decisions**, under the delegation of 2026-12-22 and not recelilious's own. DXMT upscales at the present, to the screen's own pixels, so that the game sees the small monitor only and a low resolution that the game chose itself is upscaled too ([graphics-dxmt.md](../graphics-dxmt.md) section 5). Without MetalFX, DXMT stretches the frame to the same size, and the launch is never refused for it. The host paces the presents to the cap, because Metal's least time is only a hint and only DXMT gives it ([display-driver.md](../display-driver.md) section 6). The player changes the resolution, the upscaling and the frame rate limit on a plain page of the title, which writes the device layer and offers only limits that divide the screen's rate ([session-flow.md](../session-flow.md) section 4).
+  - **Done.** The DXMT fork at `eae459f5` on `paneport/M8.4`: `d3d11.metalSpatialUpscaleSize`, the choice of the scaler while the program runs, the linear stretch and a log line for each. `pp_frames_set_cap` and the pacer, version 1.19 of the host interface. The harness member `drawable`, the case `d3d11_triangle_upscaled`, and a cap case that now fails when the presents come too fast. MetalFX and the host's cap in the session, and the page of the graphics settings.
+  - **Verification.** On the workstation: the pacer's cases under `asan-ubsan` and `tsan` flags on Linux, the unit tests of the case reader and the log reader, and the Core and UI test suites. The fork's PE side was compiled for ARM64EC. CI's `runtime` job is the first build of the fork's Unix side and of its shader, and the first run of the two cases.
+  - **Not verified on a device.** How the upscaled picture looks and what it costs, how even the frames are under a cap, and what the settings save in heat.
+  - **Left.** S8.4.3 and S8.4.4 follow in a pull request of their own; S8.4.5 waits for M8.1.

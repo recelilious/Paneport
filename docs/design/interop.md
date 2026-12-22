@@ -48,6 +48,7 @@ Every binding imports one name, `NativeHost.LibraryName`, which is `@rpath/panep
 | `NativeHost.GetMemoryBudget()` | `pp_memory_get_budget` | Any |
 | `NativeHost.GetMemoryStatus()`, `NativeHost.GetMemoryTimeline()` | `pp_memory_get_status` and `pp_memory_get_timeline`, which version 1.10 added, as the records `HostMemoryStatus` and `HostMemorySample` with the enums `HostMemoryPressure` and `HostThermalState`; `HostMemory` holds the event kinds ([memory.md](memory.md)) | Any |
 | `NativeHost.ReadFrames(from, timesNs)` | `pp_frames_read`, which version 1.12 added, as the record `HostFrameRead` with the sequence number to read from next ([session-flow.md](session-flow.md) section 6) | Any |
+| `NativeHost.SetFrameRateCap(framesPerSecond)` | `pp_frames_set_cap`, which version 1.19 added; 0 is no cap ([display-driver.md](display-driver.md) section 6) | Any |
 | `NativeHost.ReadDeviceModel()` | `pp_device_get_model`, which version 1.1 added, with a buffer of 64 bytes on the stack | Any |
 | `NativeHost.GetJitStatus()` | `pp_jit_get_state`, which version 1.3 added, as the record `HostJitStatus` with the enums `HostJitState` and `HostJitFailure` ([jit.md](jit.md) section 8) | Any |
 | `NativeHost.SetJitEnablerOpened(bool)`, `NativeHost.NoteJitForeground()`, `NativeHost.RequestJitPool(uint)` | `pp_jit_set_enabler_opened`, `pp_jit_note_foreground` and `pp_jit_request_pool` of version 1.3; `HostJit` holds the event kind, the pool sizes and the timeouts | Main |

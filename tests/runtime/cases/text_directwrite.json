@@ -1,0 +1,1 @@
+{"program": "text.exe", "arguments": ["directwrite"], "timeout_seconds": 120, "exit_code": 0, "expected": "text_directwrite.txt"}

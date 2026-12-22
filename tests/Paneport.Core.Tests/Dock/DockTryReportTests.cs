@@ -177,7 +177,6 @@ public sealed class DockTryReportTests
         Lines(Version);
         var piece = new string('x', 511);
         Add(piece);
-        _reader.Read();
         var before = GC.GetAllocatedBytesForCurrentThread();
         for (var index = 0; index < 100_000; index++)
         {
@@ -185,7 +184,7 @@ public sealed class DockTryReportTests
         }
 
         Assert.InRange(GC.GetAllocatedBytesForCurrentThread() - before, 0, 10_000);
-        Assert.Equal((1, 2UL), (_reader.Read().Lines, _reader.Read().OtherLines));
+        Assert.Equal((1, 1UL), (_reader.Read().Lines, _reader.Read().OtherLines));
     }
 
     [Theory]
@@ -298,11 +297,12 @@ public sealed class DockTryReportTests
     {
         Lines(Version);
         _reader.Add(new HostLogEntry(LogLevel.Information, 1, Mark + "object given", HostLineSource.GuestErrors, 7));
+        _reader.Add(new HostLogEntry(LogLevel.Information, 1, new string('x', 511), HostLineSource.GuestErrors, 7));
         _reader.Add(new HostLogEntry(LogLevel.Information, 1, Mark + "guard passed", HostLineSource.GuestErrors, 7, true));
 
         var report = _reader.Read();
 
-        Assert.Equal((1, 1UL), (report.Lines, report.OtherLines));
+        Assert.Equal((1, 2UL), (report.Lines, report.OtherLines));
         Assert.Empty(report.Facts);
     }
 

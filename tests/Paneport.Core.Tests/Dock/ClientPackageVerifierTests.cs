@@ -13,7 +13,7 @@ public sealed class ClientPackageVerifierTests
     private const string Hash = "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef";
 
     private static ClientPackageVerifier Verifier() => new(ClientPinReader.Read(Encoding.UTF8.GetBytes(
-        $$"""{"schema":1,"updateServer":"https://example.com/","builds":[{"id":"b","packages":[{"file":"f","size":10,"sha256":"{{Hash}}"}]}]}""")).Table!);
+        $$"""{"schema":1,"updateServer":"https://example.com/","builds":[{"id":"b","packages":[{"file":"f","size":10,"sha256":"{{Hash}}"}],"library":{"file":"steamclient64.dll","size":1,"sha256":"{{Hash}}"},"unpackedListSha256":"{{Hash}}"}]}""")).Table!);
 
     [Fact]
     public void PinnedPackageWithMatchingSizeAndHashIsAccepted() =>

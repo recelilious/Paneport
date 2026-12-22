@@ -34,7 +34,7 @@ The current verdict of each gate of C-0012 section 3, with its latest record: **
 | 2 | A 2D game | Not run | [2026-12-22-l6-2d-game.md](2026-12-22-l6-2d-game.md) (template) |
 | 3 | Steam download | Not run | [2026-12-22-l7-steam.md](2026-12-22-l7-steam.md) (template) |
 | 4 | Alpha with Dock | Not run | [2026-12-22-l8-dock-alpha.md](2026-12-22-l8-dock-alpha.md) (template) |
-| Before 2027-05-11 | Runtime migration | Not run | |
+| Before 2027-05-11 | Runtime migration | Not run | [2026-12-22-l10-coreclr.md](2026-12-22-l10-coreclr.md) (template) |
 
 ## Records
 
@@ -55,6 +55,7 @@ Every record has a row here. The commit that fills in a record gives its row the
 | [2026-12-22-l6-2d-game.md](2026-12-22-l6-2d-game.md) | L6 2D game | A 2D game | Template; the gate has not run |
 | [2026-12-22-l7-steam.md](2026-12-22-l7-steam.md) | L7 Steam library and downloads | Steam download | Template; the gate has not run |
 | [2026-12-22-l8-dock-alpha.md](2026-12-22-l8-dock-alpha.md) | L8 Dock alpha | Alpha with Dock | Template; the gate has not run |
+| [2026-12-22-l10-coreclr.md](2026-12-22-l10-coreclr.md) | L10 Runtime migration to CoreCLR | Runtime migration; Signal dispatcher on CoreCLR | Template; the gate has not run |
 
 ## Record template
 

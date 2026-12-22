@@ -14,7 +14,9 @@ namespace Paneport.Core.Dock;
 /// information; a build id or file name that is empty, longer than 128 characters, made only of
 /// dots, ends in <c>.partial</c> in any case, or holds a character outside letters, digits, dot, underscore and hyphen; a build id
 /// that appears twice, or a file name twice in one build, compared without regard to case; a size below 1 or above
-/// <see cref="MaxPackageSize"/>; a SHA-256 that is not 64 lowercase hex digits; a property that
+/// <see cref="MaxPackageSize"/>; a SHA-256 that is not 64 lowercase hex digits; a build without the
+/// pin of its library or without the SHA-256 of its unpacked list, or one whose library is not
+/// <see cref="ClientLibraryPin.RequiredFile"/>; a property that
 /// the format does not define, one that appears twice or one of the wrong type; a comment or a
 /// trailing comma; and text after the JSON value.
 /// </summary>
@@ -173,6 +175,9 @@ public static class ClientPinReader
             : ClientPinReadResult.Loaded(new ClientPinTable(server, builds));
     }
 
+    // The rules of an update server's address, for one that does not come from the file.
+    internal static bool IsServer(Uri server) => ReadServer(server.OriginalString, out _) is not null;
+
     private static Uri? ReadServer(string? text, out string? problem)
     {
         problem = "The update server is not an absolute https address with no query or fragment.";
@@ -212,6 +217,8 @@ public static class ClientPinReader
 
             string? id = null;
             List<ClientPackagePin>? packages = null;
+            ClientLibraryPin? library = null;
+            string? list = null;
             while (reader.Read() && reader.TokenType == JsonTokenType.PropertyName)
             {
                 var name = reader.GetString();
@@ -246,7 +253,37 @@ public static class ClientPinReader
                         }
 
                         break;
-                    case "id" or "packages":
+                    case "library" when library is null:
+                        if (reader.TokenType != JsonTokenType.StartObject)
+                        {
+                            problem = "The library of a build must be an object.";
+                            return null;
+                        }
+
+                        if (ReadFilePin(ref reader, "library", out problem) is not { } pin)
+                        {
+                            return null;
+                        }
+
+                        // The Dock host loads exactly this name, so another one, also in another case, is a mistake.
+                        if (pin.File != ClientLibraryPin.RequiredFile)
+                        {
+                            problem = $"The library of a build must be {ClientLibraryPin.RequiredFile}.";
+                            return null;
+                        }
+
+                        library = new ClientLibraryPin(pin.File, pin.Size, pin.Sha256);
+                        break;
+                    case "unpackedListSha256" when list is null:
+                        if (reader.TokenType != JsonTokenType.String || !IsLowerHex64(reader.GetString()))
+                        {
+                            problem = "The SHA-256 of a build's unpacked list must be 64 lowercase hex digits.";
+                            return null;
+                        }
+
+                        list = reader.GetString();
+                        break;
+                    case "id" or "packages" or "library" or "unpackedListSha256":
                         problem = $"A build states \"{name}\" twice.";
                         return null;
                     default:
@@ -255,9 +292,9 @@ public static class ClientPinReader
                 }
             }
 
-            if (reader.TokenType != JsonTokenType.EndObject || id is null || packages is null)
+            if (reader.TokenType != JsonTokenType.EndObject || id is null || packages is null || library is null || list is null)
             {
-                problem = "A build needs an id and a list of packages.";
+                problem = "A build needs an id, a list of packages, the pin of its library and the SHA-256 of its unpacked list.";
                 return null;
             }
 
@@ -267,7 +304,7 @@ public static class ClientPinReader
                 return null;
             }
 
-            builds.Add(new ClientBuildPin(id, packages));
+            builds.Add(new ClientBuildPin(id, packages, library, list));
         }
 
         if (reader.TokenType != JsonTokenType.EndArray)
@@ -292,69 +329,18 @@ public static class ClientPinReader
                 return null;
             }
 
-            string? file = null;
-            long? size = null;
-            string? hash = null;
-            while (reader.Read() && reader.TokenType == JsonTokenType.PropertyName)
+            if (ReadFilePin(ref reader, "package", out problem) is not { } pin)
             {
-                var name = reader.GetString();
-                if (!reader.Read())
-                {
-                    problem = "The pin table ends early.";
-                    return null;
-                }
-
-                switch (name)
-                {
-                    case "file" when file is null:
-                        if (reader.TokenType != JsonTokenType.String || !IsSafeName(reader.GetString()))
-                        {
-                            problem = "A package file name is empty, too long, only dots, or holds a character outside letters, digits, dot, underscore and hyphen.";
-                            return null;
-                        }
-
-                        file = reader.GetString();
-                        break;
-                    case "size" when size is null:
-                        if (reader.TokenType != JsonTokenType.Number || !reader.TryGetInt64(out var number) || number < 1 || number > MaxPackageSize)
-                        {
-                            problem = "A package size must be a whole number of bytes from 1 to 1 GiB.";
-                            return null;
-                        }
-
-                        size = number;
-                        break;
-                    case "sha256" when hash is null:
-                        if (reader.TokenType != JsonTokenType.String || !IsLowerHex64(reader.GetString()))
-                        {
-                            problem = "A package SHA-256 must be 64 lowercase hex digits.";
-                            return null;
-                        }
-
-                        hash = reader.GetString();
-                        break;
-                    case "file" or "size" or "sha256":
-                        problem = $"A package states \"{name}\" twice.";
-                        return null;
-                    default:
-                        problem = "A package holds a property that the format does not define.";
-                        return null;
-                }
-            }
-
-            if (reader.TokenType != JsonTokenType.EndObject || file is null || size is null || hash is null)
-            {
-                problem = "A package needs a file name, a size and a SHA-256.";
                 return null;
             }
 
-            if (!files.Add(file))
+            if (!files.Add(pin.File))
             {
                 problem = "A package file name appears twice in one build.";
                 return null;
             }
 
-            packages.Add(new ClientPackagePin(file, size.Value, hash));
+            packages.Add(pin);
         }
 
         if (reader.TokenType != JsonTokenType.EndArray)
@@ -365,6 +351,69 @@ public static class ClientPinReader
 
         problem = null;
         return packages;
+    }
+
+    // Reads the members of an object that pins one file, a package or the library, up to its end.
+    private static ClientPackagePin? ReadFilePin(ref Utf8JsonReader reader, string what, out string? problem)
+    {
+        string? file = null;
+        long? size = null;
+        string? hash = null;
+        while (reader.Read() && reader.TokenType == JsonTokenType.PropertyName)
+        {
+            var name = reader.GetString();
+            if (!reader.Read())
+            {
+                problem = "The pin table ends early.";
+                return null;
+            }
+
+            switch (name)
+            {
+                case "file" when file is null:
+                    if (reader.TokenType != JsonTokenType.String || !IsSafeName(reader.GetString()))
+                    {
+                        problem = $"A {what} file name is empty, too long, only dots, or holds a character outside letters, digits, dot, underscore and hyphen.";
+                        return null;
+                    }
+
+                    file = reader.GetString();
+                    break;
+                case "size" when size is null:
+                    if (reader.TokenType != JsonTokenType.Number || !reader.TryGetInt64(out var number) || number < 1 || number > MaxPackageSize)
+                    {
+                        problem = $"A {what} size must be a whole number of bytes from 1 to 1 GiB.";
+                        return null;
+                    }
+
+                    size = number;
+                    break;
+                case "sha256" when hash is null:
+                    if (reader.TokenType != JsonTokenType.String || !IsLowerHex64(reader.GetString()))
+                    {
+                        problem = $"A {what} SHA-256 must be 64 lowercase hex digits.";
+                        return null;
+                    }
+
+                    hash = reader.GetString();
+                    break;
+                case "file" or "size" or "sha256":
+                    problem = $"A {what} states \"{name}\" twice.";
+                    return null;
+                default:
+                    problem = $"A {what} holds a property that the format does not define.";
+                    return null;
+            }
+        }
+
+        if (reader.TokenType != JsonTokenType.EndObject || file is null || size is null || hash is null)
+        {
+            problem = $"A {what} needs a file name, a size and a SHA-256.";
+            return null;
+        }
+
+        problem = null;
+        return new ClientPackagePin(file, size.Value, hash);
     }
 
     internal static bool IsLowerHex64(string? text)

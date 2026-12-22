@@ -78,7 +78,7 @@ The tests run on fake prefixes of synthetic files. Whether Valve's client under 
 
 ## 2. Client packages and pins
 
-S8.2.2 wrote this section. The Dock host runs Valve's own client code, which the app never ships (C-0007 section 6): the packages are downloaded on the device from Valve's client update server, and each build that the app supports is pinned by size and SHA-256. Nothing calls the code of this section yet; S8.0.1 and S8.2.3 call it later.
+S8.2.2 wrote this section. The Dock host runs Valve's own client code, which the app never ships (C-0007 section 6): the packages are downloaded on the device from Valve's client update server, and each build that the app supports is pinned by size and SHA-256. The launch flow and the title page call it since S8.0.1, and no build is pinned yet, so nothing is downloaded.
 
 ### 2.1 The file
 
@@ -89,12 +89,17 @@ S8.2.2 wrote this section. The Dock host runs Valve's own client code, which the
   "schema": 1,
   "updateServer": "https://client-update.steamstatic.com/",
   "builds": [
-    { "id": "<text>", "packages": [ { "file": "<served file name>", "size": 123, "sha256": "<64 lowercase hex>" } ] }
+    {
+      "id": "<text>",
+      "packages": [ { "file": "<served file name>", "size": 123, "sha256": "<64 lowercase hex>" } ],
+      "library": { "file": "steamclient64.dll", "size": 123, "sha256": "<64 lowercase hex>" },
+      "unpackedListSha256": "<64 lowercase hex>"
+    }
   ]
 }
 ```
 
-The pins cover each file exactly as the server sends it, which is the plain zip (section 2.4). Of the unpacked content only the library is pinned (section 2.5).
+The pins in `packages` cover each file exactly as the server sends it, which is the plain zip (section 2.4). The pin in `library` covers one unpacked file, the library that the Dock host loads, and `unpackedListSha256` covers the list of every unpacked file with its size and hash (section 2.5).
 
 ### 2.2 Fail closed
 
@@ -106,6 +111,8 @@ The pins cover each file exactly as the server sends it, which is the plain zip 
 - a build id that appears twice, or a file name that appears twice in one build, compared without regard to case (a case-insensitive file system would map both to one path);
 - a size below 1 or above 1 GiB (the cap is `ClientPinReader.MaxPackageSize`);
 - a `sha256` that is not exactly 64 lowercase hex digits;
+- a build without a `library`, or one whose `file` is not exactly `steamclient64.dll`; its size and hash follow the rules above;
+- a build without an `unpackedListSha256`, or one that is not exactly 64 lowercase hex digits;
 - a property that the format does not define, one that appears twice, one that is missing, or one of the wrong type;
 - a comment, a trailing comma, a byte order mark, or text after the JSON object.
 
@@ -150,9 +157,24 @@ The other packages of the 64-bit client, by name and zip size in bytes: `bins_mi
 
 **A passage of the research note is not a source.** Line 49 of `docs/research/steam_launch_single_process.md` came from the source code of a reference-only product. The facts of this section come from Valve's manifest and the public accounts that the table names; section 9.4 lists where they agree with that line.
 
-### 2.5 The library is pinned too
+### 2.5 The library and the list of files are pinned too
 
-The pins of section 2.1 cover the packages as downloaded. The file that the Dock host loads is `steamclient64.dll`, which lies inside one of them, and its interface depends on that one file. So a build also pins the library by size and SHA-256, and the Dock host checks it again just before it loads it (section 7.1). S8.2.3 adds the member to the format; no build is listed yet, so the schema number stays 1.
+The pins of section 2.1 cover the packages as downloaded. The file that the Dock host loads is `steamclient64.dll`, which lies inside one of them, and its interface depends on that one file. So a build also pins the library by size and SHA-256, and the Dock host checks it again just before it loads it (section 7.1). S8.2.3 added the member `library` to the format (section 2.1). It is required, and `ClientBuildPin.Library` holds it. The name is fixed, because the Dock host loads exactly that file from the top of the client folder; it is stated in the file all the same, so that a pin says what it covers. The unpacker refuses a build whose unpacked library does not match (section 7.2).
+
+The check before each session compares the unpacked programs with a list that the unpacker keeps on storage (section 7.2). A Windows program can reach that list through Wine's Unix paths, so its content needs an anchor inside the app. A build therefore also pins the SHA-256 of the list, as `unpackedListSha256`. The same packages always give the same list, because its form is fixed. It is UTF-8 text without a byte order mark, one space stands between two fields, and every line ends in one line feed:
+
+```text
+paneport-unpacked-files 1
+build <build id>
+package <SHA-256> <file name>
+file <SHA-256> <size in bytes> <program|data> <package file name> <path in the client folder>
+```
+
+There is one `package` line for each package, in the order of the pins, and then one `file` line for each file that is unpacked, sorted by the UTF-16 code units of the path (`StringComparer.Ordinal`). A file is a `program` when it starts with the letters `MZ`. Folders and the entries that are left out have no line. The path comes last, because only it can hold a space, and `/` stands between its names. A form of our own and not JSON, so that no change in how a JSON writer escapes a character ever changes a pinned value.
+
+**How the values of a pin are made.** The packages' names, sizes and hashes come from Valve's manifest (section 2.4). The size and the hash of the library and the hash of the list come from an unpacking of exactly these packages: the result of `InstallAsync` states them (`Observed`), and a candidate build (section 7.2) lets it run before they are known. `ClientPinMaker` in the tests makes the whole entry of a build from its packages without the app's code, and the tests compare the two.
+
+No build was listed when these members came, so the schema number stays 1.
 
 ### 2.6 Risks
 
@@ -162,7 +184,7 @@ The pins of section 2.1 cover the packages as downloaded. The file that the Dock
 
 ### 2.7 The table starts empty
 
-The shipped table lists no build. A real pin enters only with S8.2.1's interface record and an evidence record of a Dock launch on that build (C-0007 section 6, C-0012). Adding a build is a reviewed change to `client-pins.json`. Until then every download is refused as having no supported build, before any request, and the tests show this against the shipped file.
+The shipped table lists no build. A real pin enters only with S8.2.1's interface record and an evidence record of a Dock launch on that build (C-0007 section 6, C-0012). The interface record waits for the reader's record of candidates and for its confirmation on the device (section 9). Adding a build is a reviewed change to `client-pins.json`. Until then every download is refused as having no supported build, before any request, and the tests show this against the shipped file.
 
 ### 2.8 What is not verified
 
@@ -215,7 +237,7 @@ S8.2.1 wrote sections 3 to 10. The model is M8.1's ([pseudo-processes.md](pseudo
 
 **No update by Valve's client.** C-0007 section 4 says that the Dock host never downloads game content. Paneport refuses a title with a pending update before this path, and the copied manifest says that the title is fully installed. Whether Valve's client still tries to update, check or remove the title, and how it is told not to, must be known before a record ships (section 9.2, item 6).
 
-Valve's client learns of a library folder from a file of its own, `libraryfolders.vdf`. Whether the app must write one, and with which fields, is open too (item 6). It would be a setting of the client and holds no check, so writing it changes no program file and skips nothing.
+Whether Valve's client needs a file that tells it of this library folder, and that file's name and place, are open until the device or a permitted source shows them (item 6). An earlier version of this design named `libraryfolders.vdf`. That name has no basis of its own (section 9.4), so nothing is built on it.
 
 **The helper policy** compares a title's `blockedExecutables` with the install folder "which the session maps as `D:`" (pseudo-processes.md section 10.2). On the Dock path the game lies under `L:\steamapps\common\`, so no entry would match. S8.1.6 has to take the install folder's Windows path from the session's configuration.
 
@@ -362,15 +384,76 @@ A console program in C17 for x86-64, built with llvm-mingw, in `src/guest/dockho
 
 ### 7.2 Unpacking the client
 
-`Paneport.Core` unpacks the verified packages of the pinned build into the client folder of the prefix, with .NET's zip reader. The prefix must exist and be the installer's own (section 4.1, step 6), or nothing is written.
+`ClientInstaller` in `Paneport.Core` unpacks the verified packages of the pinned build into the client folder of a prefix, with .NET's zip reader. It has three calls: `GetStateAsync` says whether a build is ready and changes nothing, `InstallAsync` unpacks a build that is not ready, with progress and a cancel, and `CheckAsync` is due before each Dock session. Each gives a value with a reason, never an exception for a refusal. One call runs at a time. `DockClientPreparer` calls it for the launch flow, in step 6 of section 4.1: after the prefix was made or updated, and while no Windows program runs. It calls `InstallAsync`, which does nothing when the build is ready, and then `CheckAsync`. A fault of the packages themselves gives the message that they are not supported, and any other refusal the message that Steam's files could not be prepared (section 6).
 
-- **What is refused.** Every package is checked against its pin again right before it is unpacked. An entry whose name is absolute, holds `..`, a drive letter or a stream name, is one that Windows would change or reserves, or would leave the folder refuses the package. So do an entry that is a link, two entries whose names are equal without regard to case, and a total size above a limit.
-- **Links in the prefix.** Every folder that exists on the way from the prefix to a target is checked for a link before it is entered, by the rule of section 1.5. A link refuses the unpacking.
-- **The order.** Files go into a staging folder first. Then the marker file with the build's id is removed, the files that the old list names are deleted, each staged file is moved into place, the new list is written, and the marker is written last. The client folder is never replaced or deleted as a whole, because `userdata/` in it holds saves (section 1.2). A client folder without the right marker is unpacked again.
-- **The list** of the unpacked files with size and SHA-256 is kept in `runtime/steam-client/<build>/`, outside the prefix. Before each Dock session every `.dll` and `.exe` of the list must match it; one that does not is unpacked again. A Windows program can write into the client folder, so this keeps a changed library from the next session.
-- **Program files that are not on the list.** The library's own folder is searched first (section 7.1), so a program file that somebody added there could be loaded beside the token. Before each Dock session every file that starts with the mark of a Windows program and is not on the list is deleted, whatever its name, outside `userdata/` and `steamapps/`. If Valve's client writes program files of its own, the record of its build names them.
-- **`steam.exe` and the web helper** are not expected in the pinned packages, judging by the packages' names. If a pinned package holds one, that entry is left out.
-- Every other file that the client wrote itself stays, except those of section 1.
+**The prefix must exist and be managed.** The folder must lie directly under the prefixes folder, and it must hold a valid marker of the prefix installer. The prefix installer leaves a folder without its marker alone for good, so unpacking first would keep the shared prefix from ever being made. Without the marker the call is refused with a reason of its own, and nothing is created. So the caller, S8.0.1, makes or updates the prefix first (section 4.1, step 6).
+
+**The packages.** Each package is opened once, checked against its pin, and then unpacked from the same open file, so the bytes that were checked are the bytes that are unpacked. All entries of a package are checked before the first of them is written. One of these refuses the build:
+
+| What | Rule |
+|---|---|
+| A name | More than 32 names in the path; absolute, or with an empty, `.` or `..` part, a drive letter, a colon, any backslash, a control character or one of `<>"\|?*`; a part that ends in a dot or a space, or that Windows reserves (`CON`, `NUL`, `COM1` and the like, with any extension); a part above 255 bytes or a path above 1,024 characters; the name of the marker |
+| Two entries | The same path twice, or two paths that differ only in case, in one package or in two of the same build; a path that is a file in one entry and a folder in another. Only a folder may come more than once, in one spelling |
+| A kind | A link, a device or another special file, by the Unix file type or the DOS reparse attribute in the entry's external attributes; an encrypted entry |
+| The data | Another size or CRC-32 than the header states. .NET 10's zip reader cuts an entry that is larger than its header says without a word, so the unpacker computes the checksum itself |
+| The limits | More than 20,000 entries, or more than 1 GiB unpacked, in all packages of the build together. The number that the zip's end record states counts, and then the headers that are there, both before .NET's zip reader makes an object for each of them. The stated sizes count before anything of the package is written |
+| The list | A kept list above 16 MiB. This is known before the client folder changes |
+
+Entries that are left out, and only counted: `steam.exe` and `steamwebhelper.exe`, wherever they lie and in any case, and everything under `userdata/` and `steamapps/`, which are the client's own. The two programs are not expected in the pinned packages, judging by the names; which package holds what is not known (section 2.4).
+
+**The library.** The unpacked `steamclient64.dll`, at the top of the client folder, must match the pin of section 2.5, or the build is refused.
+
+**What is kept.** `runtime/steam-client/<build>/~unpacked-files.txt` is the list of section 2.5: every unpacked file with its size, its SHA-256, its package and whether it is a program. It lies outside the prefix, and no pinned package can have its name. A list that does not match the build's pin is not used, and a build whose packages give another list is refused before the client folder changes. The marker, `paneport-client.json` in the client folder, names the build and the SHA-256 of that list. A build is ready only when the marker, the list and the pins of the packages, of the library and of the list all agree.
+
+**A candidate build.** Nobody can know the hashes of the library and of the list before the packages of a build were unpacked once, and the first unpacking is to happen on the iPhone. `ClientBuildPin.CreateCandidate` makes a build whose packages are pinned and whose two other values are missing. Only code can make one, `ClientPinReader` never does, and nothing in the shipped app calls it. For a candidate `InstallAsync` skips the comparison with the two missing values and nothing else, asks for exactly one `steamclient64.dll` in all packages, and states what it saw: the two values, the library's package and the path of every file that it put into the client folder. `CheckAsync` compares with what an unpacking by the same `ClientInstaller` saw, and refuses when there was none.
+
+**How a build gets into its place.** The client folder is never replaced or deleted as a whole, because it also holds what the client wrote. Everything that can refuse is looked at first. Then, in this order:
+
+1. The new list is written, so that from here on no file lies in the client folder that no list names.
+2. The marker is removed.
+3. What has to go is deleted: every link, as a link; the files that the old lists name, and the folders of these files that are empty then; and what lies in the way of the new build, a folder with its content where a file belongs, or a file where a folder belongs. The marker that would say which build was there may be gone after a run that was cut short, so the kept lists of all builds count.
+4. Each file is moved from the staging folder, `Steam.paneport-staging` beside the client folder, into its place, one by one.
+5. The marker is written.
+
+Every other file stays, and nothing under `userdata/` and `steamapps/` is read, written or deleted at any step. These two are left alone also when they are links. A file that a package brings replaces one of the same name.
+
+The list of a build that this version of the app no longer pins has no pin to match, and neither has that of a candidate of an earlier run. Such a list still says which files the old build left, and it is used for nothing but deleting them in step 3. A program that changed it could delete files of the client folder that are outside the two folders above, which it can do without the list as well.
+
+**An interruption** needs no repair step of its own, because the next call of `InstallAsync` starts again from the packages:
+
+| The app ends | What it leaves | What the next call does |
+|---|---|---|
+| While a package is checked or unpacked | The old build, whole and ready, and a staging folder | Deletes the staging folder unread and unpacks again |
+| Between steps 1 and 2 | The old build, whole and ready, and the new list | The same, then goes through the five steps |
+| Between steps 2 and 5 | No marker, so no build is ready and no session starts. The client's own files are untouched | The same. Files of either build are found by the lists, also when the next call unpacks a third one |
+| After step 5 | The new build, ready, and perhaps an empty staging folder | Deletes the staging folder |
+
+A cancel is taken up to step 1 and leaves the client folder as it was. From there on the run goes to its end, because only moves are left. The old lists must outlive the packages of their build: a later cleanup that removes old packages keeps `~unpacked-files.txt`, or the files of that build would pass for the client's own.
+
+**The check before each session.** `CheckAsync` reads the whole client folder except `userdata/` and `steamapps/`, where games may lie and where nothing looks for the client's libraries:
+
+- Every listed file that is a program by the list, whose name ends in `.dll` or `.exe`, or that starts with the letters `MZ` now is compared with the list. One that differs or is missing is unpacked again from its package, which is checked against its pin first.
+- A file that the list does not name and that starts with `MZ` is deleted, whatever its name. The library's own folder comes first in the order in which Windows looks for a library, and Windows loads a library under any name, so such a file could run inside the Dock host while it holds the token. A file with a program's name that does not start with `MZ` cannot be loaded and stays.
+- Any link in the folder refuses the session, whatever its name, because what is behind it is not checked: a link to a folder gives every program in that folder a path here.
+- A folder in the place of a program, or a file on the way to one, refuses the session.
+
+In the last two cases the check deletes nothing of what it found. It removes the marker, so that the build is not ready any more, and the next `InstallAsync` clears the place by step 3 above and unpacks the build again. Without this a planted folder would block the Dock path for good.
+
+A session may start only when the result says so (`MayStart`). When the answer is that the build is not unpacked, the caller calls `InstallAsync` and checks again, once and never in a loop; when a package is missing, it offers the download. Listed data files are not compared, since the client may change them.
+
+**Links.** The rule is that of section 1.5: every existing folder on the way is looked at before it is entered, from the prefix down to the target, the client folder and the staging folder included, and so are the folders of the packages. A symbolic link, a junction or another reparse point there, or in the place of a package or of the kept list, refuses the call. In the client folder links are removed by `InstallAsync` and refuse a session. None is followed, and nothing is deleted through one. The look and the use are two steps, so the caller makes these calls only while no Windows program runs.
+
+Wine keeps the links that Windows programs make in a form of its own: a file or an empty folder whose name is that of the link with a question mark at its end. The device's file system shows an ordinary file, and a Windows program finds the link. So every name that ends in `?` counts as a link, in the client folder and on the way to it. No other name in a prefix ends so, because Windows allows none.
+
+**Drive `C:`.** Windows programs find the client folder through `dosdevices/c:` of the prefix. When it exists, it must be a link to `../drive_c`, or every call is refused: a check of one folder says nothing when the session sees another. A prefix without it is fine, because the session's start makes it ([single-process-wine.md](single-process-wine.md) section 9).
+
+**Names in another case.** The device's file system tells names apart that differ in case, and Windows programs do not. A folder on the way to the client folder is found in any case, and when two entries match, the call is refused, because Wine might take the one that was not checked. In the client folder a name is found exactly first and then in any case, so that no second folder comes beside the first. A second program whose name differs from a listed one only in case is not on the list and is deleted.
+
+**What these checks do not do.** A Windows program reaches every file of the app's container through Wine's Unix paths, not only its prefix, and it runs in the app's own process ([pseudo-processes.md](pseudo-processes.md) section 2). So a hostile program could change more than the client folder, or the app's memory. The checks narrow the risk that a file that some program left behind is loaded into the Dock host while it holds the token. They do not end it.
+
+The log holds the build's id, counts and reasons, never a path. After a change the prefixes and runtime folders are marked as excluded from backup again.
+
+**What is not verified:** everything ran on zip files of our own. How Valve's packages name their entries is not known: one that uses backslashes, or that spells one folder in two ways, would be refused, and the rule would have to be looked at again. Whether the client writes programs of its own into its folder, which the check would delete, is for the device run; the record of its build would then name them, and the check would need a way to know them.
 
 ### 7.3 What each stage builds
 
@@ -379,9 +462,9 @@ A console program in C17 for x86-64, built with llvm-mingw, in `src/guest/dockho
 | S8.2.4 | The token's path (section 5) | Nothing |
 | S8.2.3, first part | `dockhost.exe` with its steps, checks, codes and the client port, tested over the stub; the unpacking; the pin of the library | S8.2.2, S8.2.4 |
 | S8.2.7, first part | Step 6 and its request through the port, tested over the stub | S8.2.3, first part |
-| S8.0.1, first part | Sections 4.1, 4.2 and 4.4 and the messages of section 6 in the app, in `src/Paneport.Core/Dock` and the launch flow. The unpacking is behind the port `IDockClientPreparer`, whose stand-in lets no session start until S8.2.3 replaces it | The above |
-| S8.0.1, page for the first tries | The page of section 10 in the device test flavor, with a stand-in for the unpacking of a candidate | S8.2.3, the test build of `dockhost.exe`, a candidate |
-| S8.2.3 and S8.2.7, second part | A record for one build of Valve's client | The owner's decision on sources (section 9) |
+| S8.0.1, first part | Sections 4.1, 4.2 and 4.4 and the messages of section 6 in the app, in `src/Paneport.Core/Dock` and the launch flow. The unpacking of section 7.2 is behind `IDockClientPreparer` | The above |
+| S8.0.1, page for the first tries | The page of section 10 in the device test flavor | The above, the test build of `dockhost.exe`, a candidate |
+| S8.2.3 and S8.2.7, second part | A record for one build of Valve's client | The reader's record of candidates and its confirmation on the device (section 9) |
 | S8.0.1, second part | A real launch, in which Valve's library creates the game's process | M8.1's S8.1.4 and S8.1.5, a record, a pin |
 
 **What this design asks of M8.1:** the parent's handle in process events (planned in S8.1.4), a short bounded wait before the Dock host is ended (section 4.4, S8.1.4), and the install folder's Windows path for the helper policy (section 4.2, S8.1.6).
@@ -397,7 +480,11 @@ CEG is Valve's scheme in which a title's program is built for one user and one c
 
 ## 9. Interface records
 
-**There is none.** C-0007 section 6 asks this document to record, for each client build, every interface slot and signature and how it was established, from permitted sources only. This section says what a record must hold, what the permitted sources can give, and what is missing.
+**There is none.** C-0007 section 6 asks this document to record, for each client build, every interface slot and signature and how it was established, from permitted sources only. This section says what a record must hold, what the permitted sources can give, and where the rest comes from.
+
+**Decided on 2026-12-22.** recelilious chose where the missing facts come from, and C-0007 1.5, with C-0001 1.2 and C-0003 1.14, says so (section 6 of C-0007). One separate session, the reader, may open source files of OpenSteamClient/OpenSteamworks, for facts only, in the folders `OpenSteamworks` and `OpenSteamworks.Data` only, at one commit that this document names once it is known. It writes `docs/design/dock-interfaces.md`, a file of its own that does not exist yet, and it writes neither the Dock host nor this document. Whoever writes one of these works from that record and never opens the project.
+
+That record is a list of candidates. A fact counts as established only when a test build on the iPhone has confirmed it on the pinned client. The first round makes three calls and no others: load the library, get a client object, shut it down. Nobody signs in for it, and no token is in the process. A test that needs the account waits for recelilious's yes.
 
 ### 9.1 What a record holds
 
@@ -410,7 +497,7 @@ For one `steamclient64.dll`, named by build, size and SHA-256: every exported fu
 3. How a refresh token is given to it, whether the account's name or ID must go with it, and how the answer arrives.
 4. How to ask whether the account may run an app, and when the answer is final.
 5. How to ask for the preparation of CEG files, and how its progress and result arrive.
-6. How the library is told of a library folder that is not its own, what it expects in an app manifest, and how it is kept from updating, checking or removing a title there (C-0007 section 4).
+6. How the library is told of a library folder that is not its own, and whether that takes a file, with which name and in which place; what the library expects in an app manifest, and how it is kept from updating, checking or removing a title there (C-0007 section 4).
 7. How to launch an app's default option, how a running title is recognized, and what the client itself announces so that the title's Steam API finds it, within the bound of section 3.
 8. How to sign off and shut down.
 
@@ -421,22 +508,21 @@ For one `steamclient64.dll`, named by build, size and SHA-256: every exported fu
 | Valve's public web documentation of Steamworks, without an account | C-0007 section 6, "public documentation" | How a game sees a running client; that a client must run and own the title; the public interfaces by name, and the public results and callbacks in words | Items 2 to 6 and 8, and the launch of item 7: the interfaces that Valve's own client programs use are not in it |
 | The Steamworks SDK's headers | Forbidden (C-0003 section 5) | | |
 | The READMEs and public documents of the reference-only projects | C-0007 section 6 | That this way works at all, the order of the steps, and some names | Positions, signatures and layouts. Names from there are hints, not a basis |
-| Those projects' source, and SteamRE/open-steamworks | Forbidden (C-0007 section 6) | | |
+| Those projects' source, and SteamRE/open-steamworks with its forks | Forbidden (C-0007 section 6) | | |
+| OpenSteamClient/OpenSteamworks, in its folders `OpenSteamworks` and `OpenSteamworks.Data` | C-0007 section 6, for the reader only | Candidates for items 1 to 8: names, positions, parameters, results and numbers | Anything certain. Its facts are of about April 2025 and probably from the client of another platform, so none counts without the device's confirmation |
 | SteamKit2, which the app uses already | C-0003 section 6 | The network protocol between a client and Steam: the kinds of tokens, results and messages | Nothing about the library's functions |
-| Valve's own `steam_helper` in the public Proton repository | No contract names it. This session has not opened it; the research note [steam_integration.md](../research/steam_integration.md) summarizes it | What a client leaves in the registry, in `libraryfolders.vdf` and as named events, so parts of items 6 and 7 | The client's interfaces. It also answers a game's DRM wrapper, which the Dock host must not do (section 3), so it is no model for item 7 |
+| The Steam helper of Valve's Proton | Forbidden (C-0007 section 6) | | |
 | Articles by people who watched the client run | C-0007 section 6 does not name them; read as public documentation | Files, registry values, and the order in which things start | Interfaces, as a rule. Many repeat what a forbidden project found, so each would need its own check |
-| The library's own export table, read by a program of ours on the player's device | No contract names it. C-0007 section 6 forbids disassembly and decompiled code, and a list of exported names is neither, but it touches the reverse-engineering risk of C-0007 section 8 | Item 1 in part: the names that the library exports | Signatures, and everything behind an object |
-| Calling the library on the device and watching what it does | No contract names it, and it touches the same risk | Whether an assumption holds, and with it perhaps items 1 to 3 | Positions and signatures from nothing: it can confirm a candidate, not find one |
+| The library's own export table, read by a program of ours on the player's device | In part by the first round of C-0007 section 6: loading the library and asking it for an exported name that the reader's record gives. Reading the whole list of names stays open: no contract names it, and it touches the reverse-engineering risk of C-0007 section 8 | Item 1 in part: whether a name is exported | Signatures, and everything behind an object |
+| Calling the library on the device and watching what it does | The first round of C-0007 section 6 for its three calls. Every further call that needs no account stays open, and one that needs the account waits for recelilious's yes | Whether a candidate holds, and with it items 1 and 8 in part | Positions and signatures from nothing: it can confirm a candidate, not find one |
 
-**The gap.** The permitted sources give the outer shape and no position or signature of the client's own interfaces. As the contracts stand, items 2 to 5 and 8 have no permitted basis and items 6 and 7 have parts of one, and this document says so instead of guessing: a wrong position in a table of functions calls some other function of Valve's client with a signed-in account.
-
-Whether the permitted sources get wider, and whether the kinds that no contract names may be used, is recelilious's decision, and a change of C-0007 section 6 first. Until then the Dock path refuses every start, and everything around the record can be built and tested.
+**The gap.** Apart from the reader's source, the permitted sources give the outer shape and no position or signature of the client's own interfaces. A wrong position in a table of functions calls some other function of Valve's client, and later with a signed-in account, so this document does not guess. How the gap closes is decided: by the reader's record of candidates and by the device's confirmation of each of them (the start of section 9). Until both are there for the facts that a start needs, the Dock path refuses every start, and everything around the record can be built and tested.
 
 ### 9.4 The reading statement
 
-C-0007 section 6 says that nobody who writes the Dock host or this document reads the source code of madeira-dock, Madeira or their forks, SteamRE/open-steamworks, or the headers of the Steamworks SDK.
+C-0007 section 6 says that nobody who writes the Dock host or this document reads the source code of madeira-dock, Madeira or their forks, SteamRE/open-steamworks or its forks, OpenSteamClient/OpenSteamworks, the Steam helper of Valve's Proton, or the headers of the Steamworks SDK.
 
-**What was read.** The Claude session that wrote sections 1 to 10 opened none of them. It did read lines 40 to 58 of this project's own research note `docs/research/steam_launch_single_process.md`, on 2026-12-21 and again on 2026-12-22, and the session that reviewed this design read them too. Those lines summarize Madeira's documents, madeira-dock's repository page, and also source files of these products, which goes further than C-0007 section 6 meant. Between them they name an update server, package names, the unpack folder, a pin of the unpacked library, registry values, functions of Valve's client, one position in an interface, waiting times, the size of a JIT pool, a refusal while the account plays elsewhere, Valve's Windows service, and the search order for loading the library. Three other notes hold more lines of this kind: `process_and_memory_model.md`, `avalonia_ui_layer.md` and `wine_on_ios.md`. This session opened none of the three.
+**What was read.** The Claude session that wrote sections 1 to 10 opened none of them. On 2026-12-22 it did read lines 108 to 132 of this project's own research note `docs/research/steam_integration.md`, which summarize `steam_helper/steam.cpp` of Valve's Proton. No contract named that project then: the lines were read before the contract closed that source. The name `libraryfolders.vdf` in earlier versions of sections 4.2 and 9 came from there and from nowhere else. The session also read lines 40 to 58 of this project's own research note `docs/research/steam_launch_single_process.md`, on 2026-12-21 and again on 2026-12-22, and the session that reviewed this design read them too. Those lines summarize Madeira's documents, madeira-dock's repository page, and also source files of these products, which goes further than C-0007 section 6 meant. Between them they name an update server, package names, the unpack folder, a pin of the unpacked library, registry values, functions of Valve's client, one position in an interface, waiting times, the size of a JIT pool, a refusal while the account plays elsewhere, Valve's Windows service, and the search order for loading the library. Three other notes hold more lines of this kind: `process_and_memory_model.md`, `avalonia_ui_layer.md` and `wine_on_ios.md`. This session opened none of the three.
 
 **What agrees.** These parts of the design agree with something in those lines. Each has the basis named here, or has none yet and says so:
 
@@ -454,14 +540,17 @@ C-0007 section 6 says that nobody who writes the Dock host or this document read
 
 Sections 3 to 8 name no function of Valve's client and no position.
 
-**From now on.** The lines from "Madeira (willfaust" to the end of the block "madeira-dock submodule internals" are closed to everyone who writes the Dock host, this document or an interface record, until the lines that summarize source files are marked in the notes; after that, the marked lines are closed. They are not a source. Whoever writes an interface record states what they read, as here.
+**From now on.** The lines of the research notes that summarize source files of existing products are marked `[product source]` since 2026-12-22 ([#212](https://github.com/recelilious/Paneport/pull/212)). Whoever writes the Dock host, its design or a record skips every marked line. They are not a source. Whoever writes a record states what they read, as here, and the reader's record names for each fact the file that it comes from.
+
+**The unpacker of section 7.2** was written by another session, which opened no file under `docs/research/` and none of the projects above.
 
 This document contains no disassembly and no decompiled code.
 
 ### 9.5 Sources of sections 3 to 8
 
 - Valve, "Steamworks API Overview", <https://partner.steamgames.com/doc/sdk/api>, and "Steam DRM", <https://partner.steamgames.com/doc/features/drm>, as quoted in [steam_integration.md](../research/steam_integration.md) (section 3).
-- `libraryfolders.vdf` as a file of the client: the same note, from Valve's public Proton repository (section 4.2).
+- `libraryfolders.vdf` has no source here. Whether the client needs such a file, its name and its place are open (section 4.2).
+- How Wine keeps a link that a Windows program makes: Wine's `server/fd.c` and `dlls/ntdll/unix/file.c`, from the review of 2026-12-22 (section 7.2).
 - Microsoft, "Dynamic-link library security" and "SetDefaultDllDirectories function", <https://learn.microsoft.com/en-us/windows/win32/dlls/dynamic-link-library-security> (section 7.1). Known from general knowledge and not read again for this document.
 - What CEG is: C-0007 section 5 and general knowledge of Valve's announcements. No page was read for it, and the design rests only on the contract.
 - Everything else is this project's own design and the contracts.
@@ -478,9 +567,9 @@ Everything below needs an interface record, a pin and M8.1. It is confirmed in t
 2. Get a client object from it, then shut it down.
 3. Only then sign in, and after that the license, the launch and the preparation of a CEG title.
 
-In steps 1 and 2 no token is in the process, as C-0007 section 6 asks. That is taken literally: Wine and the app share one process, so Paneport's own Steam service must not have one either. The try runs only in a run of the app that never had a token in memory, and the test build of the Dock host stops before it would ask for one. A wrong position in the record then calls some function of a client that knows no account. Steps 1 and 2 also give the first numbers for memory and the JIT pool. Whether such tries may be used to learn something, and not only to confirm it, is part of recelilious's decision (section 9.3).
+In steps 1 and 2 no token is in the process, as C-0007 section 6 asks. That is taken literally: Wine and the app share one process, so Paneport's own Steam service must not have one either. The try runs only in a run of the app that never had a token in memory, and the test build of the Dock host stops before it would ask for one. A wrong position in the record then calls some function of a client that knows no account. Steps 1 and 2 also give the first numbers for memory and the JIT pool. Such tries confirm the candidates of the reader's record, and a fact counts as established only then (section 9). Steps 1 and 2 are the first round of C-0007 section 6. Step 3 needs the account, so it waits for recelilious's yes.
 
-**The page for the first tries.** The developer menu of the device test flavor has the page "Dock first try" (S8.0.1). It covers steps 1 and 2 in one sitting, and the shipped app has neither the page nor its arguments. The candidate, a version and its plain zips with name, size and SHA-256, stands in `tests/device/DockTryBuild.cs` and never in `client-pins.json`. While it is empty, the page says that no candidate is set and offers nothing else. Otherwise one tap, on a button that names the size of the download, downloads the zips, checks each against the candidate, unpacks them into the prefix `dock-try`, which no title uses, and runs `dockhost.exe --try --client <folder> --library <size>:<SHA-256>` as the one session of this launch of the app. The size and SHA-256 are those of `steamclient64.dll` as it was unpacked. A zip that does not match stops the try before anything is unpacked. The page starts nothing, not even the download, unless this run of the app never had a secret of a Steam sign-in: no sign-in is saved, and none was read, saved or begun since the app was opened. Signing out is not enough, because the strings of a token stay in memory until the process ends, so the page then asks for a relaunch. `SecureTokenStore` keeps that one flag, because every token and every start of a sign-in passes it, and nothing clears it. The page looks again right before the session starts, and until the session has stopped no sign-in can begin. The page needs JIT, and it refuses when a game has the session. It only clears the token channel, makes no drive `L:`, and deletes the cached state of section 1 after the session. Then it shows lines to copy for the evidence record: the version, what the check said of each zip, the package that held the library, the size and SHA-256 of the library, the SHA-256 of the list of unpacked files, the exit code with one sentence, the times, the memory limit, the footprint before, at its peak and after, and the granted size of the JIT pool, because the host does not report how much of the pool is used. The peak comes from four readings a second, so a shorter spike can be missed. The lines also name the files in the client folder that were not unpacked, taken before the cleanup and relative to that folder, with `<digits>` for each run of digits in an `ssfn` name and `<id>` for each folder name below `userdata`. Once a session has started, another try needs a relaunch; the downloaded packages stay. The logic is `DockTry` in `src/Paneport.Core/Dock`. The unpacking is behind `IDockTryUnpacker`, whose stand-in unpacks nothing until S8.2.3 is merged.
+**The page for the first tries.** The developer menu of the device test flavor has the page "Dock first try" (S8.0.1). It covers steps 1 and 2 in one sitting, and the shipped app has neither the page nor its arguments. The candidate, a version and its plain zips with name, size and SHA-256, stands in `tests/device/DockTryBuild.cs` and never in `client-pins.json`. While it is empty, the page says that no candidate is set and offers nothing else. Otherwise one tap, on a button that names the size of the download, downloads the zips, checks each against the candidate, unpacks them into the prefix `dock-try`, which no title uses, and runs `dockhost.exe --try --client <folder> --library <size>:<SHA-256>` as the one session of this launch of the app. The size and SHA-256 are those of `steamclient64.dll` as it was unpacked. A zip that does not match stops the try before anything is unpacked. The page starts nothing, not even the download, unless this run of the app never had a secret of a Steam sign-in: no sign-in is saved, and none was read, saved or begun since the app was opened. Signing out is not enough, because the strings of a token stay in memory until the process ends, so the page then asks for a relaunch. `SecureTokenStore` keeps that one flag, because every token and every start of a sign-in passes it, and nothing clears it. The page looks again right before the session starts, and until the session has stopped no sign-in can begin. The page needs JIT, and it refuses when a game has the session. It only clears the token channel, makes no drive `L:`, and deletes the cached state of section 1 after the session. Then it shows lines to copy for the evidence record: the version, what the check said of each zip, the package that held the library, the size and SHA-256 of the library, the SHA-256 of the list of unpacked files, the exit code with one sentence, the times, the memory limit, the footprint before, at its peak and after, and the granted size of the JIT pool, because the host does not report how much of the pool is used. The peak comes from four readings a second, so a shorter spike can be missed. The lines also name the files in the client folder that were not unpacked, taken before the cleanup and relative to that folder, with `<digits>` for each run of digits in an `ssfn` name and `<id>` for each folder name below `userdata`. Once a session has started, another try needs a relaunch; the downloaded packages stay. The logic is `DockTry` in `src/Paneport.Core/Dock`. `DockTryUnpacker` unpacks and checks the candidate with one `ClientInstaller` (section 7.2), which also states the values of the library and of the list.
 
 - That Valve's server gives the pinned packages to the app, as plain zips (section 2.4).
 - That the library loads and runs under FEX and Wine on iOS, how much memory it takes, and how much of the JIT pool.

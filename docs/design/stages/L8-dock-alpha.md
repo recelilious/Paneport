@@ -20,9 +20,9 @@ Back to the [development plan](../development-plan.md).
 | S8.1.6 | Helper policy | Small | Planned | | |
 | S8.1.7 | Multi-process test programs | Small | Planned | | |
 | M8.2 | Dock host | Medium | In progress | `feat/s8-2-6-dock-steam-handoff` | 2026-12-21 |
-| S8.2.1 | Design document and interface records | Small | In progress: the design is written; the interface records wait for recelilious's decision on sources | `docs/s8-2-1-dock-host-design` | 2026-12-22 |
+| S8.2.1 | Design document and interface records | Small | In progress: the design is written; the interface records wait for the reader's record of candidates (C-0007 section 6) and its confirmation on the device | `docs/s8-2-1-dock-host-design` | 2026-12-22 |
 | S8.2.2 | Package downloader and pin verifier | Small | Done | `feat/s8-2-2-client-pins` | 2026-12-21 |
-| S8.2.3 | Dock host core | Small | Planned | | |
+| S8.2.3 | Dock host core | Small | In progress | `feat/s8-2-3-client-unpack` | 2026-12-22 |
 | S8.2.4 | Token channel | Small | Done | `feat/s8-2-4-token-channel` | 2026-12-22 |
 | S8.2.5 | Cache cleanup | Small | Done | `feat/s8-2-5-valve-cache-cleanup` | 2026-12-21 |
 | S8.2.6 | Steam service coordination | Small | Done | `feat/s8-2-6-dock-steam-handoff` | 2026-12-21 |
@@ -106,7 +106,6 @@ Back to the [development plan](../development-plan.md).
     - Messages for failures that the design had none for (dock-host.md section 6).
   - **Corrected in the design.** The downloads do not go on after a Dock session: `GameDownloadHold` holds them until the app closes, as after every game.
   - **Open.**
-    - The stand-in `NoDockClientPreparer` lets no Dock session start. S8.2.3 replaces it.
     - `DockServices.IsTitleProcess` answers no until S8.1.4 reports the parent of a process.
     - The second part: a real launch, which needs S8.1.4, S8.1.5, an interface record and a pin.
   - **Verification.** Core, UI and Steam tests on Windows, where the drive's tests use junctions and another link name; only CI's Linux run uses the name `l:`. The iOS head compiles only in CI.
@@ -120,8 +119,14 @@ Back to the [development plan](../development-plan.md).
     - C-0007 1.5 ([#216](https://github.com/recelilious/Paneport/pull/216)) says that no token is in the process in the first round. This is taken literally, decided under the delegation of 2026-12-22: the page starts nothing in a run of the app that ever had a secret of a Steam sign-in, and no sign-in can begin during the try. `SecureTokenStore` keeps the flag.
     - The names of the files that the library left are taken before the cleanup, which deletes some of them.
   - **Open.**
-    - No candidate is set, `NoDockTryUnpacker` stands in for the installer of S8.2.3, and no build has the test version of `dockhost.exe` yet.
+    - No candidate is set, and no build has the test version of `dockhost.exe` yet.
   - **Verification.** Core tests with made-up packages and a session that only records its calls. The page and its wiring compile only in CI, and the simulator walk opens the page without a candidate.
+  - **Not yet verified on device.** Everything.
+
+- **2026-12-22 (UTC), branch `feat/s8-0-1-dock-launch`: S8.0.1, the unpacking joined.**
+  - **Done.** The unpacking of S8.2.3 is merged in. `DockClientPreparer` makes the client ready before each Dock session, and `DockTryUnpacker` does the same for the candidate of the first tries, both over `ClientInstaller` ([dock-host.md](../dock-host.md) section 7.2). They replace the two stand-ins.
+  - **Joined by meaning.** The size of the screen, which MetalFX needs since S8.4.1, goes into a Dock launch too.
+  - **Verification.** Core tests over zip files made in the tests. The wiring in the iOS head and in the test flavor compiles only in CI.
   - **Not yet verified on device.** Everything.
 
 ## M8.1 Multiple pseudo-processes
@@ -227,7 +232,7 @@ Back to the [development plan](../development-plan.md).
 - C-0003 section 5 (vendor SDK headers and decompiled code forbidden), section 7 (reference-only products, including madeira-dock, Madeira and SteamRE/open-steamworks) and section 8 (Valve client components downloaded at run time, never committed).
 - C-0001 section 6 (originality) and section 7 (compliance red lines).
 - C-0009 section 4 (the `dockhost/` folder in the app bundle).
-- Research: `docs/research/steam_integration.md`, and `docs/research/steam_launch_single_process.md` without the lines from "Madeira (willfaust" to the end of the block "madeira-dock submodule internals". Those lines summarize source files of reference-only products, and nobody who writes the Dock host, its design or an interface record reads them (C-0007 section 6; [dock-host.md](../dock-host.md) section 9.4). `process_and_memory_model.md`, `avalonia_ui_layer.md` and `wine_on_ios.md` hold such lines too, so an M8.2 session leaves them closed until the lines are marked `[product source]`, and then skips the marked ones.
+- Research: `docs/research/steam_integration.md` and `docs/research/steam_launch_single_process.md`, without the lines marked `[product source]`. Those lines summarize source files of existing products, in these two notes and in others, and whoever writes the Dock host, its design or an interface record skips every one of them (C-0007 section 6; [dock-host.md](../dock-host.md) section 9.4).
 - Design document: `docs/design/dock-host.md`, written in this stage.
 
 **Deliverables.**
@@ -301,6 +306,14 @@ Back to the [development plan](../development-plan.md).
   - **Done.** `pp_steam_set_token` in `paneport/steam.h` (interface 1.21) and `take_steam_token` (bridge version 9), both over `steam_token.c` ([native-host.md](../native-host.md) section 7.3); `__wine_paneport_take_steam_token` in ntdll, on the Wine fork's branch `paneport/S8.2.4` at `f8a2be69`, which holds L6's `16aba4d` too ([single-process-wine.md](../single-process-wine.md) section 7.1), with the entry header still at version 4; `HostSteam.SetToken` and `HostSteam.ClearToken`; and `IDockTokenChannel` with `IDockSteamHandoff.HandTokenOverAsync`, which hands the saved token over while a Dock lease is active ([steam-service.md](../steam-service.md) section 5). Nothing calls the hand-over yet: the launch wiring of S8.0.1 does, after it took the lease and before it starts the session.
   - **Verification.** Locally: the Steam tests and the stubs' tests pass on Windows. The 17 cases of `test_steam_token.c` pass on Linux against stand-ins for the host's Apple parts, also with the address, undefined behavior and thread sanitizers. The fork's PE file compiles for ARM64, ARM64EC and x86-64, and its Unix file for Linux, where a driver of its own checked the answers and the zeroed buffer. `steam_token.exe` builds with the pinned llvm-mingw. Only CI builds the host, the binding tests, the fork and the iOS head, and only the `runtime` job runs the harness case `steam_token`, in which an x86-64 program takes the token.
   - **Not yet verified on device.** The whole way on an iPhone, and that Valve's client accepts the token.
+
+- **2026-12-22 (UTC), branch `feat/s8-2-3-client-unpack`, on top of the design branch: S8.2.3, the unpacking of the client.** The other part of the stage, `dockhost.exe`, is built on a branch of its own.
+  - **Done.** `ClientInstaller` in `Paneport.Core/Dock` unpacks the verified packages of a pinned build into a prefix through a staging folder, writes the marker last, keeps the client's own files, and checks the unpacked programs before each session ([dock-host.md](../dock-host.md) section 7.2). A build in `client-pins.json` now also pins its library (`library`) and the SHA-256 of the list of its unpacked files (`unpackedListSha256`, section 2.5). The file still lists no build, and nothing calls the installer yet; S8.0.1 does.
+  - **The review.** It found four high, four medium and five low problems, and all are fixed. The check had let pass a link in the form in which Wine keeps one, a link without a program's name, a second folder on the way that differs only in case, and a forged list. A blocked client folder had no way out, programs under other names were not repaired, a folder could not become a file, and a changed prefix marker threw. The rest were the order of the list and the moves, limits, missing tests, and folders that the tests left behind: on Windows a recursive delete fails on a folder that holds a junction.
+  - **Decided under the delegation of 2026-12-22, not approved by recelilious.** The coordinator chose the pin of the list and the refusal of every link. The stage chose: the list is text of its own form; the client's `userdata/` and `steamapps/` are left alone also when they are links; the list of a build that is no longer pinned still names files to delete, and nothing else; a prefix whose `dosdevices/c:` leads elsewhere is refused.
+  - **For the first round on the iPhone.** A candidate build, which only code can make, is unpacked without the two values that nobody knows yet, and the result states them.
+  - **Verification.** Locally, on Windows, over zip files made in the tests: a stop and a cancel at every step, damaged zip files, every refusal, and the client tests once more in a folder that tells names apart by case. Tests with a link to a file and with a real `dosdevices/c:` are skipped here, because this machine cannot make either.
+  - **Not yet verified.** The two kinds of skipped tests, until a system runs them that can make such links. On the device: how Valve's packages name their entries, and whether the client writes programs of its own into its folder, which the check would delete.
 
 ## M8.3 Compatibility checks and reports
 

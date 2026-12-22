@@ -164,7 +164,8 @@ internal sealed class FakeDock : IDockClientPreparer, IDockLibraryDrive, IDockSt
         var hash = Convert.ToHexStringLower(SHA256.HashData(s_package));
         var json = $$"""
             {"schema":1,"updateServer":"https://updates.example.com/","builds":[{"id":"{{Build}}","packages":[
-              {"file":"{{Package}}","size":{{s_package.Length}},"sha256":"{{hash}}"}]}]}
+              {"file":"{{Package}}","size":{{s_package.Length}},"sha256":"{{hash}}"}],
+              "library":{"file":"{{ClientLibraryPin.RequiredFile}}","size":1,"sha256":"{{hash}}"},"unpackedListSha256":"{{hash}}"}]}
             """;
         return ClientPinReader.Read(Encoding.UTF8.GetBytes(json)).Table
             ?? throw new InvalidOperationException("The test's pins were refused.");

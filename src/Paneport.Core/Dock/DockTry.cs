@@ -31,7 +31,6 @@ public sealed partial class DockTry : ObservableObject
     public const string PrefixName = "dock-try";
 
     private const string LogSource = nameof(DockTry);
-    private const string ClientFolder = "drive_c/Program Files (x86)/Steam";
 
     private static readonly TimeSpan s_memoryInterval = TimeSpan.FromMilliseconds(250);
 
@@ -343,7 +342,7 @@ public sealed partial class DockTry : ObservableObject
     {
         try
         {
-            record.Leftovers = await Task.Run(() => DockTryLeftovers.Find(Path.Combine(prefixFolder, ClientFolder), client.Files));
+            record.Leftovers = await Task.Run(() => DockTryLeftovers.Find(Path.Combine(prefixFolder, ClientInstaller.DefaultClientFolder), client.Files));
         }
         catch (Exception exception)
         {

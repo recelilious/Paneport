@@ -224,6 +224,29 @@ static int base_priority_of(pthread_t thread) {
     return info.pth_priority;
 }
 
+// The least that the highest class gives. A system that holds the whole process to a lower class,
+// as the hosted runners do with their jobs (priority 20), gives every thread less than that.
+enum { UNLIMITED_PRIORITY = 37 };
+
+static void *take_the_highest_class(void *argument) {
+    PP_CHECK(pp_platform_set_thread_qos(PP_QOS_USER_INTERACTIVE));
+    *(int *)argument = base_priority_of(pthread_self());
+    return NULL;
+}
+
+// The highest base priority that a thread of this process gets.
+static int priority_limit(void) {
+    int priority = 0;
+    pp_join_thread(pp_start_thread(take_the_highest_class, &priority));
+    return priority;
+}
+
+// The base priority that a thread with this one gets here.
+static int limited(int priority) {
+    const int limit = priority_limit();
+    return limit < UNLIMITED_PRIORITY && limit < priority ? limit : priority;
+}
+
 // Sets the importance of a thread of this process, as the wineserver does for a thread whose
 // priority another one changes.
 static void set_importance(pthread_t thread, int importance) {
@@ -266,6 +289,14 @@ static bool class_gave(const class_importance_t *row, int priority) {
 // base priority, so a thread runs alike whichever way it got its priority. The highest class is
 // the exception above.
 static void an_importance_stands_for_its_class(void) {
+    const int limit = priority_limit();
+    if (limit < UNLIMITED_PRIORITY) {
+        (void)printf(
+            "Skipped: the system holds this process to priority %d, so its classes and its "
+            "importances cannot be told apart\n",
+            limit);
+        return;
+    }
     for (size_t index = 0U; index < (size_t)IMPORTANCE_COUNT; index++) {
         const class_importance_t *row = &k_importances[index];
         changed_thread_t thread = {.first = row->qos};
@@ -286,7 +317,7 @@ static void a_policy_takes_the_class_away(void) {
     changed_thread_t thread = {.first = PP_QOS_USER_INITIATED};
     const pthread_t id = pp_start_thread(take_a_class_twice, &thread);
     pp_wait_for_flag(&thread.has_class);
-    PP_CHECK_EQUAL(base_priority_of(id), 37);
+    PP_CHECK_EQUAL(base_priority_of(id), limited(37));
     set_importance(id, -11);
     PP_CHECK_EQUAL(base_priority_of(id), 20);
     atomic_store(&thread.changed, true);
@@ -304,7 +335,9 @@ static void a_thread_can_change_its_class(void) {
     atomic_store(&thread.changed, true);
     pp_join_thread(id);
     PP_CHECK(thread.class_again);
-    PP_CHECK(class_gave(&k_importances[0], thread.last_priority));
+    if (priority_limit() >= UNLIMITED_PRIORITY) {
+        PP_CHECK(class_gave(&k_importances[0], thread.last_priority));
+    }
 }
 
 int main(int argc, char **argv) {

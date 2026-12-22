@@ -1,0 +1,704 @@
+// SPDX-FileCopyrightText: 2026 recelilious and the Paneport contributors
+// SPDX-License-Identifier: MIT
+
+using System.Globalization;
+using System.Security.Cryptography;
+using Paneport.Core.Downloads;
+using Paneport.Core.Logging;
+using Paneport.Core.Prefixes;
+using Paneport.Core.Storage;
+
+namespace Paneport.Core.Dock;
+
+/// <summary>
+/// Unpacks the verified packages of a pinned Valve client build into a prefix, and checks the unpacked
+/// programs before each Dock session (<c>docs/design/dock-host.md</c> section 7.2).
+/// </summary>
+/// <remarks>
+/// <para>
+/// Everything is unpacked and checked in a staging folder beside the client folder first. Then the
+/// marker goes, the files that an earlier build put there go, each staged file is moved into place, the
+/// list of files is written beside the packages, and the marker comes last. A run that stops at any
+/// point leaves no marker, or the state from before, and the next call starts again from the packages.
+/// The client folder is never replaced as a whole, so the files that the client wrote stay, and nothing
+/// under its <c>userdata</c> and <c>steamapps</c> folders is ever read, written or deleted.
+/// </para>
+/// <para>
+/// No link is followed. The check of a link and the use of a path are two steps, as in the save export;
+/// no Windows program runs while the app calls this, so nothing changes the prefix in between. The
+/// caller keeps it so. The log holds build ids, counts and reasons, never a path.
+/// </para>
+/// </remarks>
+public sealed class ClientInstaller : IDisposable
+{
+    /// <summary>The folder of Valve's client inside a prefix, with <c>/</c> between names.</summary>
+    public const string DefaultClientFolder = "drive_c/Program Files (x86)/Steam";
+
+    /// <summary>The most entries that the packages of one build may hold together.</summary>
+    public const int MaxEntries = 20_000;
+
+    /// <summary>The most bytes that the packages of one build may give when they are unpacked, 1 GiB.</summary>
+    public const long MaxUnpackedBytes = 1024L * 1024 * 1024;
+
+    private const string LogSource = "ClientInstaller";
+    private const string StagingSuffix = ".paneport-staging";
+    private const string TemporarySuffix = ".new";
+
+    private readonly ClientPinTable _table;
+    private readonly ClientPackageVerifier _verifier;
+    private readonly string _prefixesRoot;
+    private readonly string _runtimeRoot;
+    private readonly string _clientsRoot;
+    private readonly string[] _clientFolder;
+    private readonly IBackupMarks _marks;
+    private readonly ILog _log;
+    private readonly IClientFolderFiles _files;
+    private readonly SemaphoreSlim _gate = new(1, 1);
+
+    /// <summary>Creates the installer for an app container.</summary>
+    /// <param name="table">The pin table.</param>
+    /// <param name="containerRoot">The app container's root folder.</param>
+    /// <param name="marks">The backup marks, renewed on the prefixes and runtime folders after files in them changed.</param>
+    /// <param name="log">The log. No path is written to it.</param>
+    /// <param name="clientFolder">The client folder inside a prefix, relative, with <c>/</c> between names.</param>
+    /// <exception cref="ArgumentException">The client folder is not a relative path of at least two plain names, or names <c>userdata</c> or <c>steamapps</c>.</exception>
+    public ClientInstaller(
+        ClientPinTable table,
+        string containerRoot,
+        IBackupMarks marks,
+        ILog log,
+        string clientFolder = DefaultClientFolder)
+        : this(table, containerRoot, marks, log, clientFolder, new PhysicalClientFolderFiles())
+    {
+    }
+
+    internal ClientInstaller(
+        ClientPinTable table,
+        string containerRoot,
+        IBackupMarks marks,
+        ILog log,
+        string clientFolder,
+        IClientFolderFiles files)
+    {
+        ArgumentNullException.ThrowIfNull(table);
+        ArgumentException.ThrowIfNullOrWhiteSpace(containerRoot);
+        ArgumentNullException.ThrowIfNull(marks);
+        ArgumentNullException.ThrowIfNull(log);
+        ArgumentException.ThrowIfNullOrWhiteSpace(clientFolder);
+        _clientFolder = clientFolder.Split('/');
+        if (_clientFolder.Length < 2
+            || !_clientFolder.All(name => InstallPath.IsFolderName(name) && !ClientFolderView.IsOwnPath(name)))
+        {
+            throw new ArgumentException("The client folder must be a relative path of plain names.", nameof(clientFolder));
+        }
+
+        _table = table;
+        _verifier = new ClientPackageVerifier(table);
+        _prefixesRoot = StorageLayout.PathOf(containerRoot, StorageLayout.Prefixes);
+        _runtimeRoot = StorageLayout.PathOf(containerRoot, StorageLayout.Runtime);
+        _clientsRoot = ClientPackageDownloader.FolderOf(containerRoot);
+        _marks = marks;
+        _log = log;
+        _files = files;
+    }
+
+    /// <summary>
+    /// Says whether a build is unpacked in a prefix, and changes nothing. It looks at the marker and the
+    /// kept list only; <see cref="CheckAsync"/> compares the programs.
+    /// </summary>
+    /// <param name="buildId">The build's identifier.</param>
+    /// <param name="prefixFolder">The prefix's full path, directly under the prefixes folder.</param>
+    /// <param name="cancellationToken">Cancels the wait for a run that is going on.</param>
+    /// <returns>A result that is ready, or the reason that it is not.</returns>
+    /// <exception cref="OperationCanceledException">The token was cancelled.</exception>
+    public Task<ClientInstallResult> GetStateAsync(string buildId, string prefixFolder, CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(buildId);
+        ArgumentException.ThrowIfNullOrWhiteSpace(prefixFolder);
+        return RunAsync(
+            buildId,
+            () =>
+            {
+                var build = FindBuild(buildId);
+                var target = Locate(prefixFolder);
+                return ReadReadyList(build, target) is null
+                    ? Refused(ClientInstallRefusal.NotUnpacked)
+                    : new ClientInstallResult(null, false, 0, 0, "The Steam client build is unpacked.");
+            },
+            Refused,
+            cancellationToken);
+    }
+
+    /// <summary>
+    /// Unpacks a build into a prefix, unless it is ready there. The packages must be on storage; each is
+    /// checked against its pin again.
+    /// </summary>
+    /// <param name="buildId">The build's identifier.</param>
+    /// <param name="prefixFolder">The prefix's full path, directly under the prefixes folder. The prefix installer must have made it.</param>
+    /// <param name="progress">Receives how far the unpacking is, or null.</param>
+    /// <param name="cancellationToken">Cancels the unpacking, up to the moment when the first file of the client folder changes.</param>
+    /// <returns>A result that is ready, or the reason that it is not.</returns>
+    /// <exception cref="OperationCanceledException">The token was cancelled; the client folder is as it was.</exception>
+    public Task<ClientInstallResult> InstallAsync(
+        string buildId,
+        string prefixFolder,
+        IProgress<ClientInstallProgress>? progress,
+        CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(buildId);
+        ArgumentException.ThrowIfNullOrWhiteSpace(prefixFolder);
+        return RunAsync(buildId, () => Install(buildId, prefixFolder, progress, cancellationToken), Refused, cancellationToken);
+    }
+
+    /// <summary>
+    /// Compares the client folder's programs with the kept list, which is due before each Dock session.
+    /// A listed program that changed or is missing is unpacked again from its verified package. A program
+    /// that the list does not name is deleted, whatever its name: Windows looks for libraries in the
+    /// client folder first. A file counts as a program when its name ends in <c>.dll</c> or <c>.exe</c>
+    /// or it starts with the letters <c>MZ</c>; only the letters count for one that is deleted.
+    /// </summary>
+    /// <param name="buildId">The build's identifier.</param>
+    /// <param name="prefixFolder">The prefix's full path, directly under the prefixes folder.</param>
+    /// <param name="cancellationToken">Cancels the check; the next one starts again.</param>
+    /// <returns>Whether the session may start, with the counts; it may not when a link has a program's name.</returns>
+    /// <exception cref="OperationCanceledException">The token was cancelled.</exception>
+    public Task<ClientCheckResult> CheckAsync(string buildId, string prefixFolder, CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(buildId);
+        ArgumentException.ThrowIfNullOrWhiteSpace(prefixFolder);
+        return RunAsync(
+            buildId,
+            () => Check(buildId, prefixFolder, cancellationToken),
+            refusal => new ClientCheckResult(refusal, 0, 0, 0, 0, ClientInstallTexts.Describe(refusal)),
+            cancellationToken);
+    }
+
+    /// <summary>Releases the lock that serializes the runs.</summary>
+    public void Dispose() => _gate.Dispose();
+
+    private static ClientInstallResult Refused(ClientInstallRefusal refusal) =>
+        new(refusal, false, 0, 0, ClientInstallTexts.Describe(refusal));
+
+    // Runs one piece of work on a worker thread, one at a time, and turns a refusal or a failure of the
+    // file system into a result.
+    private async Task<T> RunAsync<T>(
+        string buildId, Func<T> work, Func<ClientInstallRefusal, T> refuse, CancellationToken cancellationToken)
+    {
+        await _gate.WaitAsync(cancellationToken).ConfigureAwait(false);
+        try
+        {
+            return await Task.Run(work, cancellationToken).ConfigureAwait(false);
+        }
+        catch (OperationCanceledException)
+        {
+            Log(LogLevel.Information, buildId, "Cancelled; the next call starts again.");
+            throw;
+        }
+        catch (ClientInstallRefusedException exception)
+        {
+            var level = exception.Refusal == ClientInstallRefusal.NotUnpacked ? LogLevel.Information : LogLevel.Warning;
+            Log(level, buildId, $"Not ready: {exception.Message}");
+            return refuse(exception.Refusal);
+        }
+        catch (InvalidDataException)
+        {
+            Log(LogLevel.Error, buildId, "A package is no zip file that can be read.");
+            return refuse(ClientInstallRefusal.PackageUnreadable);
+        }
+        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
+        {
+            // The message can name a local path, so only the type is logged.
+            Log(LogLevel.Error, buildId, $"Reading or writing a file failed with {exception.GetType().Name}.");
+            return refuse(ClientInstallRefusal.StorageFailed);
+        }
+        finally
+        {
+            _gate.Release();
+        }
+    }
+
+    private ClientInstallResult Install(
+        string buildId, string prefixFolder, IProgress<ClientInstallProgress>? progress, CancellationToken cancellationToken)
+    {
+        var build = FindBuild(buildId);
+        var target = Locate(prefixFolder);
+        if (ReadReadyList(build, target) is not null)
+        {
+            // A run that ended between the marker and its cleanup left the staging folder.
+            DeleteStagingQuietly(target, buildId);
+            return new ClientInstallResult(null, false, 0, 0, "The Steam client build was unpacked already.");
+        }
+
+        var tally = new ClientInstallTally(build.Packages.Sum(package => 2 * package.Size), progress);
+        PrepareStaging(target);
+        try
+        {
+            var content = UnpackAll(build, target.Staging, tally, cancellationToken);
+            var library = content.Files.FirstOrDefault(file => ClientFileList.IsLibrary(file, build))
+                ?? throw new ClientInstallRefusedException(ClientInstallRefusal.LibraryMissing);
+            if (library.Size != build.Library.Size || library.Sha256 != build.Library.Sha256)
+            {
+                throw new ClientInstallRefusedException(ClientInstallRefusal.LibraryMismatch);
+            }
+
+            // From the first change of the client folder on the run goes to its end: what is left is
+            // moves, which take little time, and a stop there would cost a whole new run.
+            cancellationToken.ThrowIfCancellationRequested();
+            PutInPlace(build, target, content);
+            Log(
+                LogLevel.Information,
+                buildId,
+                string.Create(CultureInfo.InvariantCulture, $"Unpacked (files {content.Files.Count}, bytes {content.Bytes}, left out {content.LeftOut})."));
+            return new ClientInstallResult(null, true, content.Files.Count, content.LeftOut, "The Steam client build was unpacked.");
+        }
+        finally
+        {
+            DeleteStagingQuietly(target, buildId);
+        }
+    }
+
+    // Unpacks every package into the staging folder. All entries of a package are checked before the
+    // first of them is written.
+    private Content UnpackAll(ClientBuildPin build, string staging, ClientInstallTally tally, CancellationToken cancellationToken)
+    {
+        var claims = new ClientPathClaims();
+        var files = new List<ClientFile>();
+        var folders = new List<string>();
+        var entryCount = 0;
+        var bytes = 0L;
+        var leftOut = 0;
+        var end = 0L;
+        foreach (var pin in build.Packages)
+        {
+            using var package = OpenPackage(build, pin, tally, cancellationToken);
+            var plan = package.ReadPlan(claims, entryCount, bytes);
+            entryCount += plan.EntryCount;
+            bytes = plan.BytesSoFar;
+            leftOut += plan.LeftOut;
+            foreach (var (entry, path, isFolder) in plan.Entries)
+            {
+                cancellationToken.ThrowIfCancellationRequested();
+                var destination = InstallPath.Combine(staging, path);
+                if (isFolder)
+                {
+                    _files.CreateFolder(destination);
+                    folders.Add(path);
+                    continue;
+                }
+
+                _files.CreateFolder(Path.GetDirectoryName(destination)!);
+                var hash = package.Unpack(entry, destination, cancellationToken);
+                files.Add(new ClientFile(path, entry.Length, hash, pin.File));
+                tally.Add(entry.CompressedLength);
+            }
+
+            end += 2 * pin.Size;
+            tally.MoveTo(end);
+        }
+
+        return new Content(files, folders, bytes, leftOut);
+    }
+
+    // Replaces the build in the client folder. Everything that can refuse comes before the first change.
+    private void PutInPlace(ClientBuildPin build, Target target, Content content)
+    {
+        var view = ClientFolderView.Read(_files, target.Folder);
+
+        // What a build put here goes. The marker that names the build may be gone, after a run that was
+        // cut short, so the files of every kept list count.
+        var old = new List<ClientFolderView.Node>();
+        foreach (var file in KeptLists().SelectMany(list => list.Files))
+        {
+            switch (view.TryFind(file.Path, out var place))
+            {
+                case ClientInstallRefusal.LinkInTheWay:
+                    throw new ClientInstallRefusedException(ClientInstallRefusal.LinkInTheWay);
+                case null when place is { Kind: ClientFolderKind.File, Node: { } node }:
+                    old.Add(node);
+                    node.Remove();
+                    break;
+            }
+        }
+
+        var moves = new List<(string Source, string Destination)>();
+        foreach (var file in content.Files)
+        {
+            var place = view.Find(file.Path);
+            if (place.Kind == ClientFolderKind.Folder)
+            {
+                throw new ClientInstallRefusedException(ClientInstallRefusal.PlaceTaken);
+            }
+
+            moves.Add((InstallPath.Combine(target.Staging, file.Path), place.FullPath));
+        }
+
+        var folders = new List<string>();
+        foreach (var folder in content.Folders)
+        {
+            var place = view.Find(folder);
+            if (place.Kind == ClientFolderKind.File)
+            {
+                throw new ClientInstallRefusedException(ClientInstallRefusal.PlaceTaken);
+            }
+
+            folders.Add(place.FullPath);
+        }
+
+        var marker = Path.Combine(target.Folder, ClientMarker.FileName);
+        RequireFilePlace(marker);
+        RequireFilePlace(ListPathOf(build.Id));
+
+        _files.DeleteFile(marker);
+        foreach (var node in old)
+        {
+            _files.DeleteFile(node.FullPath);
+        }
+
+        _files.CreateFolder(target.Folder);
+        foreach (var (source, destination) in moves)
+        {
+            _files.CreateFolder(Path.GetDirectoryName(destination)!);
+            _files.MoveFile(source, destination);
+        }
+
+        foreach (var folder in folders)
+        {
+            _files.CreateFolder(folder);
+        }
+
+        var list = new ClientFileList(build.Id, [.. build.Packages.Select(package => package.Sha256)], content.Files).Write();
+        ReplaceFile(ListPathOf(build.Id), ListPathOf(build.Id) + TemporarySuffix, list);
+        ReplaceFile(
+            marker,
+            Path.Combine(target.Staging, ClientMarker.FileName),
+            ClientMarker.Write(build.Id, Convert.ToHexStringLower(SHA256.HashData(list))));
+        MarkFolders(build.Id);
+    }
+
+    private ClientCheckResult Check(string buildId, string prefixFolder, CancellationToken cancellationToken)
+    {
+        var build = FindBuild(buildId);
+        var target = Locate(prefixFolder);
+        var list = ReadReadyList(build, target) ?? throw new ClientInstallRefusedException(ClientInstallRefusal.NotUnpacked);
+        var view = ClientFolderView.Read(_files, target.Folder);
+        var links = view.Leaves().Where(node => node.Entry.Kind == ClientFolderKind.Link).ToList();
+        if (links.Any(link => HasProgramName(link.Entry.Name)))
+        {
+            Log(LogLevel.Warning, buildId, $"A link with a program's name lies in the client folder (links {links.Count}).");
+            return new ClientCheckResult(
+                ClientInstallRefusal.LinkInTheWay, 0, 0, 0, links.Count, ClientInstallTexts.Describe(ClientInstallRefusal.LinkInTheWay));
+        }
+
+        var listed = new HashSet<ClientFolderView.Node>();
+        var broken = new List<(ClientFile File, string Destination)>();
+        var compared = 0;
+        foreach (var file in list.Files)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            var isProgram = HasProgramName(file.Path);
+            if (!isProgram && view.TryFind(file.Path, out _) is not null)
+            {
+                // A data file behind a link is not read; the link is in the count.
+                continue;
+            }
+
+            var place = view.Find(file.Path);
+            if (place is { Kind: ClientFolderKind.File, Node: { } node })
+            {
+                listed.Add(node);
+                isProgram = isProgram || StartsAsProgram(node.FullPath);
+            }
+
+            if (!isProgram)
+            {
+                continue;
+            }
+
+            compared++;
+            if (place.Kind == ClientFolderKind.Folder)
+            {
+                throw new ClientInstallRefusedException(ClientInstallRefusal.PlaceTaken);
+            }
+
+            if (place.Node is null || !IsUnchanged(place.Node, file, cancellationToken))
+            {
+                broken.Add((file, place.FullPath));
+            }
+        }
+
+        var extras = view.Leaves()
+            .Where(node => node.Entry.Kind == ClientFolderKind.File && !listed.Contains(node) && StartsAsProgram(node.FullPath))
+            .ToList();
+        foreach (var extra in extras)
+        {
+            _files.DeleteFile(extra.FullPath);
+        }
+
+        if (broken.Count > 0)
+        {
+            Repair(build, target, broken, cancellationToken);
+            MarkFolders(buildId);
+        }
+
+        Log(
+            extras.Count + broken.Count + links.Count > 0 ? LogLevel.Warning : LogLevel.Information,
+            buildId,
+            $"Checked the programs (compared {compared}, unpacked again {broken.Count}, deleted {extras.Count}, links skipped {links.Count}).");
+        return new ClientCheckResult(null, compared, broken.Count, extras.Count, links.Count, "The Steam client's programs match the kept list.");
+    }
+
+    // Unpacks single files again. Each is whole in the staging folder before it takes its place, and a
+    // run that stops leaves files that the next check finds.
+    private void Repair(
+        ClientBuildPin build, Target target, List<(ClientFile File, string Destination)> broken, CancellationToken cancellationToken)
+    {
+        PrepareStaging(target);
+        try
+        {
+            var moves = new List<(string Source, string Destination)>();
+            foreach (var pin in build.Packages)
+            {
+                var wanted = broken.Where(item => item.File.Package == pin.File).ToList();
+                if (wanted.Count == 0)
+                {
+                    continue;
+                }
+
+                using var package = OpenPackage(build, pin, null, cancellationToken);
+                foreach (var (file, destination) in wanted)
+                {
+                    var staged = Path.Combine(target.Staging, moves.Count.ToString(CultureInfo.InvariantCulture));
+                    if (package.Find(file.Path) is not { } entry
+                        || entry.Length != file.Size
+                        || package.Unpack(entry, staged, cancellationToken) != file.Sha256)
+                    {
+                        // The package is verified, so the list is wrong. Without it the build is not
+                        // ready, and the next unpacking writes a new one.
+                        _files.DeleteFile(ListPathOf(build.Id));
+                        throw new ClientInstallRefusedException(ClientInstallRefusal.NotUnpacked);
+                    }
+
+                    moves.Add((staged, destination));
+                }
+            }
+
+            foreach (var (source, destination) in moves)
+            {
+                _files.CreateFolder(Path.GetDirectoryName(destination)!);
+                _files.MoveFile(source, destination);
+            }
+        }
+        finally
+        {
+            DeleteStagingQuietly(target, build.Id);
+        }
+    }
+
+    private ClientBuildPin FindBuild(string buildId) =>
+        _table.Builds.Count == 0 ? throw new ClientInstallRefusedException(ClientInstallRefusal.NoSupportedBuild)
+        : _table.FindBuild(buildId) ?? throw new ClientInstallRefusedException(ClientInstallRefusal.UnknownBuild);
+
+    // Finds the client folder of a prefix, one name at a time from the prefix down, and refuses a link
+    // on the way. The part of it that does not exist is not made here.
+    private Target Locate(string prefixFolder)
+    {
+        var prefix = Path.TrimEndingDirectorySeparator(Path.GetFullPath(prefixFolder));
+        var comparison = OperatingSystem.IsWindows() ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal;
+        var root = Path.TrimEndingDirectorySeparator(Path.GetFullPath(_prefixesRoot));
+        if (!string.Equals(Path.GetDirectoryName(prefix), root, comparison)
+            || !Path.GetFileName(prefix).All(character => char.IsAsciiLetterOrDigit(character) || character == '-'))
+        {
+            throw new ClientInstallRefusedException(ClientInstallRefusal.NotAPrefix);
+        }
+
+        // The prefix installer leaves a folder without its marker alone for good, so unpacking into a
+        // prefix that it has not made yet would keep it from ever making one.
+        RequireNoLink(prefix);
+        var marker = Path.Combine(prefix, TemplateMarker.FileName);
+        RequireNoLink(marker);
+        if (_files.KindOf(marker) != ClientFolderKind.File || !TemplateMarker.TryParse(ReadSmallFile(marker, ClientFileList.MaxBytes), out _, out _))
+        {
+            throw new ClientInstallRefusedException(ClientInstallRefusal.PrefixNotManaged);
+        }
+
+        var parent = prefix;
+        var current = prefix;
+        var exists = true;
+        foreach (var name in _clientFolder)
+        {
+            parent = current;
+            var entry = exists ? ClientFolderView.Pick(_files.List(current), found => found.Name, name) : null;
+            exists = entry is not null;
+            current = Path.Combine(current, entry?.Name ?? name);
+            switch (entry?.Kind)
+            {
+                case ClientFolderKind.Link:
+                    throw new ClientInstallRefusedException(ClientInstallRefusal.LinkInTheWay);
+                case ClientFolderKind.File:
+                    throw new ClientInstallRefusedException(ClientInstallRefusal.PlaceTaken);
+            }
+        }
+
+        var staging = Path.Combine(parent, _clientFolder[^1] + StagingSuffix);
+        RequireNoLink(staging);
+        return new Target(current, staging, exists);
+    }
+
+    // The kept list, when the client folder holds exactly the pinned build, and null when it does not.
+    private ClientFileList? ReadReadyList(ClientBuildPin build, Target target)
+    {
+        var listPath = ListPathOf(build.Id);
+        RequireNoLink(_clientsRoot);
+        RequireNoLink(Path.GetDirectoryName(listPath)!);
+        RequireNoLink(listPath);
+        var marker = Path.Combine(target.Folder, ClientMarker.FileName);
+        if (!target.Exists || _files.KindOf(marker) != ClientFolderKind.File || _files.KindOf(listPath) != ClientFolderKind.File)
+        {
+            return null;
+        }
+
+        var bytes = ReadSmallFile(listPath, ClientFileList.MaxBytes);
+        return ClientMarker.Matches(ReadSmallFile(marker, ClientMarker.MaxBytes), build.Id, Convert.ToHexStringLower(SHA256.HashData(bytes)))
+            && ClientFileList.TryParse(bytes) is { } list
+            && list.Matches(build)
+            ? list
+            : null;
+    }
+
+    // The valid lists of every build that was ever unpacked and whose folder is still there.
+    private List<ClientFileList> KeptLists()
+    {
+        var lists = new List<ClientFileList>();
+        foreach (var folder in _files.List(_clientsRoot).Where(entry => entry.Kind == ClientFolderKind.Folder))
+        {
+            var path = ListPathOf(folder.Name);
+            if (_files.KindOf(path) == ClientFolderKind.File
+                && ClientFileList.TryParse(ReadSmallFile(path, ClientFileList.MaxBytes)) is { } list)
+            {
+                lists.Add(list);
+            }
+        }
+
+        return lists;
+    }
+
+    private string ListPathOf(string buildId) => Path.Combine(_clientsRoot, buildId, ClientFileList.FileName);
+
+    private ClientPackageReader OpenPackage(
+        ClientBuildPin build, ClientPackagePin pin, ClientInstallTally? tally, CancellationToken cancellationToken) =>
+        ClientPackageReader.Open(
+            _files, _verifier, build.Id, pin, Path.Combine(_clientsRoot, build.Id, pin.File), tally, cancellationToken);
+
+    // Reads a whole file; one that is larger than it can be when the app wrote it reads as empty.
+    private byte[] ReadSmallFile(string path, int maxBytes)
+    {
+        using var stream = _files.OpenRead(path);
+        if (stream.Length > maxBytes)
+        {
+            return [];
+        }
+
+        var bytes = new byte[stream.Length];
+        stream.ReadExactly(bytes);
+        return bytes;
+    }
+
+    private bool IsUnchanged(ClientFolderView.Node node, ClientFile file, CancellationToken cancellationToken)
+    {
+        if (node.Entry.Length != file.Size)
+        {
+            return false;
+        }
+
+        using var stream = _files.OpenRead(node.FullPath);
+        return ClientPackageReader.HashOf(stream, null, cancellationToken) == (file.Size, file.Sha256);
+    }
+
+    private static bool HasProgramName(string path) =>
+        path.EndsWith(".dll", StringComparison.OrdinalIgnoreCase) || path.EndsWith(".exe", StringComparison.OrdinalIgnoreCase);
+
+    // Every program and library that Windows loads starts with these two letters, whatever its name.
+    private bool StartsAsProgram(string path)
+    {
+        using var stream = _files.OpenRead(path);
+        Span<byte> start = stackalloc byte[2];
+        return stream.ReadAtLeast(start, start.Length, throwOnEndOfStream: false) == start.Length && start.SequenceEqual("MZ"u8);
+    }
+
+    private void RequireNoLink(string path)
+    {
+        if (_files.KindOf(path) == ClientFolderKind.Link)
+        {
+            throw new ClientInstallRefusedException(ClientInstallRefusal.LinkInTheWay);
+        }
+    }
+
+    private void RequireFilePlace(string path)
+    {
+        RequireNoLink(path);
+        if (_files.KindOf(path) == ClientFolderKind.Folder)
+        {
+            throw new ClientInstallRefusedException(ClientInstallRefusal.PlaceTaken);
+        }
+    }
+
+    private void ReplaceFile(string path, string temporary, byte[] bytes)
+    {
+        _files.DeleteFile(temporary);
+        using (var stream = _files.CreateFile(temporary))
+        {
+            stream.Write(bytes);
+            stream.Flush();
+        }
+
+        _files.MoveFile(temporary, path);
+    }
+
+    // What an earlier run left in the staging folder is never used. The folder holds copies of package
+    // files only, so it can go whole.
+    private void PrepareStaging(Target target)
+    {
+        _files.DeleteTree(target.Staging);
+        _files.CreateFolder(target.Staging);
+    }
+
+    // A staging folder that stays only costs space until the next run. This runs after a failure too,
+    // where its own failure must not replace the first one.
+    private void DeleteStagingQuietly(Target target, string buildId)
+    {
+        try
+        {
+            _files.DeleteTree(target.Staging);
+        }
+        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
+        {
+            Log(LogLevel.Warning, buildId, $"The staging folder stays: {exception.GetType().Name}.");
+        }
+    }
+
+    // Files were replaced in both folders, which are to stay out of the backups (C-0004 section 4).
+    private void MarkFolders(string buildId)
+    {
+        foreach (var folder in new[] { _prefixesRoot, _runtimeRoot })
+        {
+            try
+            {
+                _marks.SetExcluded(folder);
+            }
+            catch (Exception exception)
+            {
+                Log(LogLevel.Error, buildId, $"Marking a folder as excluded from backup failed with {exception.GetType().Name}.");
+            }
+        }
+    }
+
+    // A build id that the caller passed may not have passed the reader's rules, so it is cut.
+    private void Log(LogLevel level, string buildId, string message) =>
+        _log.Write(level, LogSource, $"Build {(ClientPinReader.IsSafeName(buildId) ? buildId : "(not a valid name)")}: {message}");
+
+    // The client folder and the staging folder beside it, and whether the client folder exists.
+    private sealed record Target(string Folder, string Staging, bool Exists);
+
+    // What the packages gave.
+    private sealed record Content(IReadOnlyList<ClientFile> Files, IReadOnlyList<string> Folders, long Bytes, int LeftOut);
+}

@@ -316,13 +316,61 @@ A console program in C17 for x86-64, built with llvm-mingw, in `src/guest/dockho
 
 ### 7.2 Unpacking the client
 
-`Paneport.Core` unpacks the verified packages of the pinned build into the client folder of the prefix, with .NET's zip reader.
+`ClientInstaller` in `Paneport.Core` unpacks the verified packages of the pinned build into the client folder of a prefix, with .NET's zip reader. It has three calls: `GetStateAsync` says whether a build is ready and changes nothing, `InstallAsync` unpacks a build that is not ready, with progress and a cancel, and `CheckAsync` is due before each Dock session. Each gives a value with a reason, never an exception for a refusal. One call runs at a time. Nothing calls it yet; S8.0.1 does.
 
-- Every package is checked against its pin again right before it is unpacked. An entry whose name is absolute, holds `..`, a drive letter or a stream name, or would leave the folder is refused, and with it the package. So are an entry that is a link and a total size above a limit.
-- Files go into a staging folder beside the client folder first. A marker file with the build's id is written last, and a client folder without the right marker is unpacked again.
-- A list of the unpacked files with size and SHA-256 is kept in `runtime/steam-client/<build>/`, outside the prefix. Before each Dock session every `.dll` and `.exe` in the client folder must match the list; one that does not is unpacked again. A Windows program can write into the client folder, so this keeps a changed library from the next session.
-- `steam.exe` and the web helper are not in the pinned packages. If a pinned package holds one, that entry is left out.
-- Files that the client wrote itself stay, except those of section 1.
+**The prefix must exist and be managed.** The folder must lie directly under the prefixes folder, and it must hold a valid marker of the prefix installer. The prefix installer leaves a folder without its marker alone for good, so unpacking first would keep the shared prefix from ever being made. Without the marker the call is refused with a reason of its own, and nothing is created. So the caller, S8.0.1, makes or updates the prefix before it unpacks the client.
+
+**The packages.** Each package is opened once, checked against its pin, and then unpacked from the same open file, so the bytes that were checked are the bytes that are unpacked. All entries of a package are checked before the first of them is written. One of these refuses the build:
+
+| What | Rule |
+|---|---|
+| A name | Absolute, or with an empty, `.` or `..` part, a drive letter, a colon, any backslash, a control character or one of `<>"\|?*`; a part that ends in a dot or a space, or that Windows reserves (`CON`, `NUL`, `COM1` and the like, with any extension); a part above 255 bytes or a path above 1,024 characters; the name of the marker |
+| Two entries | The same path twice, or two paths that differ only in case, in one package or in two of the same build; a path that is a file in one entry and a folder in another. Only a folder may come more than once, in one spelling |
+| A kind | A link, a device or another special file, by the Unix file type or the DOS reparse attribute in the entry's external attributes |
+| The data | Another size or CRC-32 than the header states. .NET 10's zip reader cuts an entry that is larger than its header says without a word, so the unpacker computes the checksum itself |
+| The limits | More than 20,000 entries, or more than 1 GiB unpacked, in all packages of the build together. The stated sizes count, before anything of the package is written |
+
+Entries that are left out, and only counted: `steam.exe` and `steamwebhelper.exe`, wherever they lie and in any case, and everything under `userdata/` and `steamapps/`, which are the client's own. The two programs are not expected in the pinned packages, judging by the names; which package holds what is not known (section 2.4).
+
+**The library.** The unpacked `steamclient64.dll`, at the top of the client folder, must match the pin of section 2.5, or the build is refused.
+
+**What is kept.** `runtime/steam-client/<build>/~unpacked-files.json` lists every unpacked file with its size, its SHA-256 and its package. It lies outside the prefix, and no pinned package can have its name. The marker, `paneport-client.json` in the client folder, names the build and the SHA-256 of that list. A build is ready only when the marker, the list and the pins of the packages and of the library all agree.
+
+**How a build gets into its place.** The client folder is never replaced or deleted as a whole, because it also holds what the client wrote. Everything that can refuse is looked at first. Then, in this order:
+
+1. The marker is removed.
+2. The files that the old list names are deleted. The marker that would say which build was there may be gone after a run that was cut short, so the kept lists of all builds count.
+3. Each file is moved from the staging folder, `Steam.paneport-staging` beside the client folder, into its place, one by one.
+4. The new list is written.
+5. The marker is written.
+
+The files that no list names stay, and nothing under `userdata/` and `steamapps/` is read, written or deleted at any step. A file that a package brings replaces one of the same name. If a folder of the client's lies where a file belongs, or the other way round, the call is refused and changes nothing.
+
+**An interruption** needs no repair step of its own, because the next call of `InstallAsync` starts again from the packages:
+
+| The app ends | What it leaves | What the next call does |
+|---|---|---|
+| While a package is checked or unpacked | The old build, whole and ready, and a staging folder | Deletes the staging folder unread and unpacks again |
+| Between steps 1 and 5 | No marker, so no build is ready and no session starts. The client's own files are untouched | The same, then goes through the five steps. Files of the old build are found by the old lists, and those of the new one are replaced |
+| After step 5 | The new build, ready, and perhaps an empty staging folder | Deletes the staging folder |
+
+A cancel is taken up to step 1 and leaves the client folder as it was. From there on the run goes to its end, because only moves are left. The old lists must outlive the packages of their build: a later cleanup that removes old packages keeps `~unpacked-files.json`, or the files of that build would pass for the client's own.
+
+**The check before each session.** `CheckAsync` reads the whole client folder except `userdata/` and `steamapps/`, where games may lie and where nothing looks for the client's libraries:
+
+- Every listed file whose name ends in `.dll` or `.exe`, or that starts with the letters `MZ`, is compared with the list. One that differs or is missing is unpacked again from its package, which is checked against its pin first.
+- A file that the list does not name and that starts with `MZ` is deleted, whatever its name. The library's own folder comes first in the order in which Windows looks for a library, and Windows loads a library under any name, so such a file could run inside the Dock host while it holds the token. A file with a program's name that does not start with `MZ` cannot be loaded and stays.
+- Links are skipped and counted. A link whose name ends in `.dll` or `.exe`, and a link on the way to a listed program, refuse the session, because what is behind it is not checked.
+
+A session may start only when the result says so (`MayStart`). When the answer is that the build is not unpacked, the caller calls `InstallAsync` and checks again; when a package is missing, it offers the download. Listed data files are not compared, since the client may change them.
+
+**Links.** The rule is that of section 1.5: every existing folder on the way is looked at before it is entered, from the prefix down to the target, the client folder and the staging folder included, and so are the folders of the packages. A symbolic link, a junction or another reparse point there, or in the place of a file, refuses the call. It is not followed, and nothing is deleted through it. The look and the use are two steps, so the caller makes these calls only while no Windows program runs.
+
+**Names in another case.** The device's file system tells names apart that differ in case, and Windows programs do not. The client folder and what is in it are found by the exact name first and then in any case, so that no second folder comes beside the first. A second program whose name differs from a listed one only in case is not on the list and is deleted.
+
+The log holds the build's id, counts and reasons, never a path. After a change the prefixes and runtime folders are marked as excluded from backup again.
+
+**What is not verified:** everything ran on zip files of our own. How Valve's packages name their entries is not known: one that uses backslashes, or that spells one folder in two ways, would be refused, and the rule would have to be looked at again. Whether the client writes programs of its own into its folder, which the check would delete, is for the device run.
 
 ### 7.3 What each stage builds
 

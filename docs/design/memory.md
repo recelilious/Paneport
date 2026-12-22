@@ -19,6 +19,7 @@ This document describes the memory and thermal governor of the host (C-0004 sect
 | Pressure levels in the host, launch check in Paneport.Core | S6.3.4 | Built |
 | Pressure and thermal events, and the data of the HUD | S6.3.5 | Built |
 | Memory developer screen with the tier canary | M6.3 | Built; the canary is not yet verified on device (section 9) |
+| The frame rate limit of a hot device, the player's notices and the refusal in plain words | S8.4.4 | Built (sections 4, 6 and 7) |
 
 Nothing here is verified on a device yet (section 11). The fork's part is in the Wine fork's `dlls/ntdll/unix/` (`paneport.c`, `virtual.c` and `system.c`), through the bridge of [single-process-wine.md](single-process-wine.md).
 
@@ -86,6 +87,20 @@ The status carries the value (`physical_memory_bytes`), and the host logs it wit
 - **Changes before the app listens** are not repeated. The app reads `pp_memory_get_status` once instead.
 - **Thermal state.** The host reads `NSProcessInfo`'s `thermalState` with each reading, so a change is reported within 2 s. Its values are nominal, fair, serious and critical (`ios_platform_constraints.md` section 8).
 
+**What the governor does when the device is hot** (S8.4.4, `thermal_limit.c`). It limits the frame rate, the one lever that works for every game while it runs: fewer frames are less work for the GPU and, in most games, for the CPU and the translator too. The resolution is not touched, because a game reads its monitor when it starts and many do not follow a change.
+
+| Thermal state | The most frames per second |
+|---|---|
+| Nominal, fair | The title's own cap, or none |
+| Serious | 30 |
+| Critical | 20 |
+
+- **Why 30 and 20.** Both divide 120 and 60 Hz. The app reports 120 Hz for a ProMotion screen, and a hot phone may run that screen at 60 Hz without telling the app ([game-view-and-overlay.md](game-view-and-overlay.md) section 4), where 40 frames per second would be uneven. A title that already holds itself to 30 gets no relief in the serious state, so the critical state goes lower. On a screen of another rate the limit is the largest divisor of its rate that is not above the number, and the number itself when that divisor is less than half of it.
+- **A lower limit at once, a higher one after a minute.** A hotter state counts at the next reading. A cooler one counts when the device has stayed cooler for 60 s, and the limit then answers the hottest state of that minute, so that the rate does not go up and down with a device that hovers between two states.
+- **It never raises a cap.** The governor's cap stands beside the session's (`pp_frames_set_cap`), and the pacer takes the lower one ([display-driver.md](display-driver.md) section 6). `pp_frames_get_cap`, version 1.20, gives the cap that counts and the governor's. The host logs each change of its cap, so the session's record holds it.
+- **What it does about memory.** iOS ends an app that passes its limit, and the host cannot take memory back from a game. The pool and the game's own memory are not caches. So the governor warns: the event reaches the shell, which asks the caches to let go and tells the player to save (section 7).
+- The two rates, the minute and the choice of the lever are choices of this stage, not measurements. A device run with a heavy title shows whether 30 holds the phone out of the critical state (section 11).
+
 ## 5. The platform seam
 
 `governor_platform.h` is all that the governor asks of the system besides the memory budget: the thermal state, and the system's reports of pressure. `governor_platform_ios.m` reads iOS. `governor_platform_stub.c`, of the macOS builds, holds what `pp_test_set_thermal_stub` and `pp_test_report_system_pressure` set, so that no test depends on the state of the machine that runs it.
@@ -104,7 +119,8 @@ The interface additions raise the minor ABI version to 10: `pp_memory_get_status
 | The game | The title's `memoryEstimateMiB` (C-0008 section 2) |
 | Safety margin | 384 MiB, inside the 300 to 500 MB of `process_and_memory_model.md` Q7 |
 
-- The message of a refusal gives every number and the limit.
+- The message of a refusal is for the player (S8.4.4): what the game needs and what iOS allows, in GB, and what they can do. When the game would fit at the Game Mode level, that is to turn Game Mode on; when the limit is far below the expected one, it is to look at Diagnostics; otherwise it says that closing other apps does not help. The need is rounded up and the limit down, so that the two never read as the same number. The log gets every part of the sum.
+- **Free space** is not checked at a launch. The file-backed tier needs free space (section 9), but the app does not open it, so a full volume takes nothing from a game today. The stage that opens the tier adds the check.
 - A title with no estimate starts, and the governor watches it. So does every title when the limit is unknown (no available memory).
 - **Game Mode.** When a title does not fit but would at 8,192 MiB, the check reads again every 500 ms for up to 10 s. It does not wait when the level is reached already, or when the limit is below 5,632 MiB (`MemoryLimitCheck`), which points to a missing entitlement.
 - The start-up cost is a placeholder. The brief asks this document to give a measured value, which needs a session on a device; M6.6 measures it and corrects the constant.
@@ -114,6 +130,8 @@ M6.5's launch flow calls the check; connecting it is for M6.5 or M6.6.
 ## 7. The shell's reaction and the HUD's data
 
 `MemoryWatch` in Paneport.Core follows the two events. Its first reading gives the level and the thermal state; after that they come from the events only, and a refresh updates the numbers. It keeps the level, the thermal state and the latest `MemoryStatus` (limit, available memory, footprint, peak, highest limit, JIT pool, reported physical memory, Game Mode flag), which is the data that the performance HUD of M6.5 shows. It logs each change and raises `ReleaseRequested` when the pressure rises.
+
+**What the player sees while they play** (S8.4.4). `GameOverlayViewModel.NoticeText` is a line at the top of the game, above the HUD's lines and shown with or without the HUD. While the memory pressure is critical it says that memory is nearly full and to save the game now, because iOS may close Paneport. When the governor begins or tightens a limit for heat, it says so for about ten seconds, and the HUD names the limit and its reason for as long as it holds. `SessionMonitor.Limit` reads the limit once a second (`IFrameSource.ReadLimit`); with a host older than interface 1.20 it stays empty, with one warning in the log.
 
 Paneport.Core owns no cache yet that is large enough to matter, so nothing subscribes to `ReleaseRequested`. A stage that adds one subscribes there. The research's target for the shell while a game runs is 150 MB or less (roadmap, risk 4), which M6.6 measures.
 
@@ -127,6 +145,10 @@ The timeline is bound in Paneport.Interop (`NativeHost.GetMemoryTimeline`) but n
 |---|---|
 | `test_memory_sampler` | Fake clock and readings: the cadence switches to 250 ms and back, the Game Mode flag only at the level, the peak, readings without headroom, merged and dropped timeline entries |
 | `test_memory_pressure` | The thresholds with hysteresis, a footprint series under a limit, the higher of headroom and system |
+| `test_thermal_limit` | The cap of each thermal state on screens of several rates; a hotter state at once, a cooler one after a minute, a device that hovers, and the hottest state of the minute, with injected readings and times (S8.4.4) |
+| `test_governor.heat_limits_the_frame_rate`, `start_begins_without_a_limit` | An injected thermal state sets the pacer's cap at the next reading, beside the session's cap, and a new start of the host has none |
+| `test_frames.lower_of_the_two_caps_counts` | The lower of the two caps paces the presents, and neither replaces the other |
+| `GameOverlayViewModelTests` in `Paneport.UI.Tests` | The notices for heat and for critical memory, from injected events, and the HUD's line |
 | `test_physical_memory` | The formula, jitter, small, unknown and huge limits |
 | `test_memory_tier` | The unlinked file, commits that read back and free, split commits, freed blocks, a released page's fault on the guest path, refusals and commits from many threads. The punched blocks are checked on the macOS volume of CI, not on iOS |
 | `test_governor` | Events from readings of many threads and from the governor's own thread arrive on the event thread; thermal and system changes; the status and the timeline with smaller and larger `struct_size`; invalid arguments; the fast cadence after another caller reads near the limit; no event or platform report after `pp_shutdown`; no memory size from a reading without available memory. Runs under `asan-ubsan` and `tsan` |
@@ -179,6 +201,7 @@ The fork's side is in `paneport/wine_bridge.h`, version 4: `get_memory` with `pp
 - The fork's report and its hook on a device. Both run in the harness on macOS only; how games size their pools from the reported memory is M6.6's question.
 - On a device: the readings under real pressure, when Game Mode raises the limit, the values of the libdispatch memory pressure source, the thermal state, and the start-up cost of a session.
 - The pressure thresholds, the margin and the reserve are choices from the research, not from measurements of Paneport.
+- The governor's limit on a device: whether 30 and 20 frames per second let a hot phone cool down, whether a minute is long enough, and how the change feels in a game.
 
 ## 12. Sources
 

@@ -72,26 +72,87 @@ public sealed class SteamLibrarySyncTests
     }
 
     [Theory]
-    [InlineData(1, "Steam's information for 1 app could not be fetched, so a game may be missing.")]
-    [InlineData(12, "Steam's information for 12 apps could not be fetched, so games may be missing.")]
+    [InlineData(1, "Steam's information for 1 app could not be fetched, so a game may be missing or out of date.")]
+    [InlineData(12, "Steam's information for 12 apps could not be fetched, so games may be missing or out of date.")]
     public async Task ASyncThatCouldNotFetchEveryAppKeepsTheRestAndSaysHowManyAreMissing(int missing, string text)
     {
         await using var workspace = new LibraryWorkspace();
         OfferTwo(workspace);
-        (workspace.Source.Unreadable, workspace.Source.NotFetched) = (missing + 5, missing);
+        (workspace.Source.Unreadable, workspace.Source.NotFetched) = (missing + 5, [.. Enumerable.Range(1, missing).Select(index => OtherAppId + (uint)index)]);
         workspace.LogOn();
         var library = await workspace.StartAsync();
         using var watcher = new StateWatcher(library);
 
         await watcher.WhenAsync(state => state.SyncedAt is not null && !state.IsSyncing);
-        Assert.Equal(text, library.State.SyncProblem);
+        Assert.Equal(text, library.State.SyncGap);
+        Assert.Null(library.State.SyncProblem);
         Assert.Equal(2, library.State.Titles.Count);
 
-        workspace.Source.NotFetched = 0;
+        workspace.Source.NotFetched = [];
         await library.SyncAsync(Token);
 
-        // Apps without any information are on every account, so they are no problem to show.
-        Assert.Null(library.State.SyncProblem);
+        // Apps without any information are on every account, so there is nothing to show.
+        Assert.Null(library.State.SyncGap);
+    }
+
+    [Fact]
+    public async Task AnAppThatCannotBeFetchedAnyMoreStaysInTheListAndInItsCache()
+    {
+        await using var workspace = new LibraryWorkspace();
+        OfferTwo(workspace);
+        workspace.LogOn();
+        var first = await workspace.StartAsync();
+        await first.SyncAsync(Token);
+        var known = first.State.TitleOf(OtherAppId);
+
+        workspace.Source.NotFetched = [OtherAppId];
+        await first.SyncAsync(Token);
+
+        Assert.NotNull(first.State.SyncGap);
+        Assert.Equal(known, first.State.TitleOf(OtherAppId));
+
+        await first.AbandonAsync();
+        workspace.SetSession(SteamSessionState.Offline);
+        var second = await workspace.StartAsync();
+        Assert.Equal([AppId, OtherAppId], second.State.Titles.Select(title => title.AppId).Order());
+
+        // Once Steam no longer names the app at all, it leaves the list.
+        workspace.Source.NotFetched = [];
+        workspace.Source.Apps = [.. workspace.Source.Apps.Where(app => app.AppId != OtherAppId)];
+        workspace.LogOn();
+        await second.SyncAsync(Token);
+        Assert.Equal([AppId], second.State.Titles.Select(title => title.AppId));
+    }
+
+    // The kept list can be older than the installed files: an install reads the app again, and the
+    // cache still has what the sync before it read.
+    [Fact]
+    public async Task AnAppThatCannotBeFetchedGivesNoUpdateFromItsOlderEntry()
+    {
+        await using var workspace = new LibraryWorkspace();
+        workspace.Offer(Game(manifestId: 1));
+        workspace.LogOn();
+        var first = await workspace.StartAsync();
+        using (var watcher = new StateWatcher(first))
+        {
+            await first.SyncAsync(Token);
+            workspace.Offer(Game(manifestId: 2));
+            await first.InstallAsync(AppId, CancellationToken.None);
+            await watcher.WhenAsync(state => state.IsFinished(AppId));
+        }
+
+        await first.AbandonAsync();
+        workspace.Source.NotFetched = [AppId];
+        var second = await workspace.StartAsync();
+        await second.SyncAsync(Token);
+
+        Assert.NotNull(second.State.SyncGap);
+        Assert.False(second.State.TitleOf(AppId)!.IsUpdatePending);
+
+        workspace.Source.NotFetched = [];
+        workspace.Offer(Game(manifestId: 3));
+        await second.SyncAsync(Token);
+        Assert.True(second.State.TitleOf(AppId)!.IsUpdatePending);
     }
 
     [Fact]

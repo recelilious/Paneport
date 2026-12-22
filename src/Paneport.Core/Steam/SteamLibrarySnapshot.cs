@@ -9,8 +9,8 @@ namespace Paneport.Core.Steam;
 public sealed record SteamLibrarySnapshot(IReadOnlyList<SteamOwnedApp> Apps, int Unreadable)
 {
     /// <summary>
-    /// Gets how many of the unreadable apps Steam does have information for, which this sync could not
-    /// fetch. A later sync may find them, so the page says that games may be missing.
+    /// Gets the IDs of those unreadable apps that Steam does have information for, which this sync could
+    /// not fetch. The library keeps what it knew of them, and a later sync may read them again.
     /// </summary>
-    public int NotFetched { get; init; }
+    public IReadOnlyList<uint> NotFetched { get; init; } = [];
 }

@@ -62,7 +62,7 @@ internal sealed class SteamLibrarySource : ISteamLibrarySource
             _log.Write(
                 LogLevel.Information,
                 LogSource,
-                Invariant($"Read the library: {owned.Apps.Count} owned apps, {apps.Count} with Windows depots, {unreadable} unreadable, {notFetched} of them not fetched."));
+                Invariant($"Read the library: {owned.Apps.Count} owned apps, {apps.Count} with Windows depots, {unreadable} unreadable, {notFetched.Count} of them not fetched."));
             return new SteamLibrarySnapshot(apps, unreadable) { NotFetched = notFetched };
         }
         catch (Exception exception) when (Translate(exception, cancellationToken) is { } failure)
@@ -82,7 +82,7 @@ internal sealed class SteamLibrarySource : ISteamLibrarySource
             }
 
             var (apps, _, notFetched) = await ReadAppsAsync([appId], owned, cancellationToken).ConfigureAwait(false);
-            if (notFetched > 0)
+            if (notFetched.Count > 0)
             {
                 throw new SteamStepException(AppInfoBatch.NotFetchedMessage);
             }
@@ -165,15 +165,15 @@ internal sealed class SteamLibrarySource : ISteamLibrarySource
     }
 
     // The apps of the IDs that have at least one owned Windows depot, how many gave no information
-    // that could be read, and for how many of these the information could not be fetched.
-    private async Task<(List<SteamOwnedApp> Apps, int Unreadable, int NotFetched)> ReadAppsAsync(
+    // that could be read, and those of them whose information could not be fetched.
+    private async Task<(List<SteamOwnedApp> Apps, int Unreadable, List<uint> NotFetched)> ReadAppsAsync(
         IReadOnlyList<uint> appIds,
         OwnedSets owned,
         CancellationToken cancellationToken)
     {
         var read = new List<LibraryAppInfo>();
         var unreadable = 0;
-        var notFetched = 0;
+        var notFetched = new List<uint>();
         foreach (var batch in appIds.Chunk(ISteamApps.MaxBatch))
         {
             cancellationToken.ThrowIfCancellationRequested();
@@ -184,7 +184,11 @@ internal sealed class SteamLibrarySource : ISteamLibrarySource
                 if (!infos.Infos.TryGetValue(appId, out var tree) || AppInfoReader.ReadLibraryApp(appId, tree) is not { } app)
                 {
                     unreadable++;
-                    notFetched += infos.NotFetched.Contains(appId) ? 1 : 0;
+                    if (infos.NotFetched.Contains(appId))
+                    {
+                        notFetched.Add(appId);
+                    }
+
                     continue;
                 }
 
@@ -198,8 +202,13 @@ internal sealed class SteamLibrarySource : ISteamLibrarySource
         // An app with a depot of another app whose information could not be fetched is left out as well:
         // without the manifest it would look like a title that has nothing to install.
         var (taken, missing) = await ReadTakenManifestsAsync(read, cancellationToken).ConfigureAwait(false);
-        var incomplete = read.RemoveAll(app => app.Depots.Any(depot => IsInstallable(depot, owned) && TakenFrom(depot) is { } other && missing.Contains(other)));
-        return ([.. read.Select(app => Build(app, owned, taken))], unreadable + incomplete, notFetched + incomplete);
+        var incomplete = read
+            .Where(app => app.Depots.Any(depot => IsInstallable(depot, owned) && TakenFrom(depot) is { } other && missing.Contains(other)))
+            .Select(app => app.AppId)
+            .ToHashSet();
+        notFetched.AddRange(incomplete);
+        var apps = read.Where(app => !incomplete.Contains(app.AppId)).Select(app => Build(app, owned, taken)).ToList();
+        return (apps, unreadable + incomplete.Count, notFetched);
     }
 
     // The information of a batch of apps, with their access tokens.

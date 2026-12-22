@@ -38,7 +38,8 @@ internal sealed class FakeLibrarySource : ISteamLibrarySource
 
     public int Unreadable { get; set; }
 
-    public int NotFetched { get; set; }
+    // The apps that a sync cannot fetch; it leaves them out of the list and names them.
+    public IReadOnlyList<uint> NotFetched { get; set; } = [];
 
     // A sync that is stopped on this task waits for it, and honors its cancellation.
     public TaskCompletionSource? SyncGate { get; set; }
@@ -95,7 +96,8 @@ internal sealed class FakeLibrarySource : ISteamLibrarySource
                 throw failure;
             }
 
-            return new SteamLibrarySnapshot(Apps, Unreadable) { NotFetched = NotFetched };
+            var notFetched = NotFetched;
+            return new SteamLibrarySnapshot([.. Apps.Where(app => !notFetched.Contains(app.AppId))], Unreadable) { NotFetched = notFetched };
         }
         finally
         {

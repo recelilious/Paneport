@@ -27,10 +27,11 @@ internal static class LibraryTexts
     // system has other texts, which can hold a path.
     internal static bool IsOfSignOut(string text) => text is SignInNotDeleted or ListNotDeleted;
 
-    // Apps and not games: nothing says what an app is while its information is missing.
+    // Apps and not games: nothing says what an app is while its information is missing. An app that an
+    // earlier sync read stays in the list as it was, so it may be old and not missing.
     internal static string NotFetched(int count) => count == 1
-        ? "Steam's information for 1 app could not be fetched, so a game may be missing."
-        : string.Create(CultureInfo.InvariantCulture, $"Steam's information for {count} apps could not be fetched, so games may be missing.");
+        ? "Steam's information for 1 app could not be fetched, so a game may be missing or out of date."
+        : string.Create(CultureInfo.InvariantCulture, $"Steam's information for {count} apps could not be fetched, so games may be missing or out of date.");
 
     internal static string Of(DepotChoiceProblem problem) => problem switch
     {

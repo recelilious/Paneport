@@ -189,6 +189,15 @@ public sealed class SteamService : ISteamService, IDisposable
         await _session.SignOffAsync(cancellationToken).ConfigureAwait(false);
     }
 
+    /// <summary>
+    /// Reads the saved sign-in for the Dock host, through the one way to the token store. The caller
+    /// keeps the token out of every message.
+    /// </summary>
+    /// <param name="cancellationToken">Stops the read.</param>
+    /// <returns>The sign-in, or null when none is saved.</returns>
+    internal Task<SavedSignIn?> ReadSavedSignInAsync(CancellationToken cancellationToken) =>
+        _tokens.ReadAsync(cancellationToken);
+
     /// <summary>Lets <see cref="ResumeAsync"/> log on again, after the Dock session ended.</summary>
     internal void EndDockSignOff() => _dockSignedOff = false;
 

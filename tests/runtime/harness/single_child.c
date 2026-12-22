@@ -39,6 +39,7 @@
 #include "paneport/input.h"
 #include "paneport/jit.h"
 #include "paneport/session.h"
+#include "paneport/steam.h"
 #include "paneport/testing.h"
 #include "run_result.h"
 #include "trap.h"
@@ -130,8 +131,8 @@
 // presents itself, they came every 13.64 ms in single mode and every 12.32 ms in pool mode,
 // against the cap's 33.33 ms. The host holds each present until its time and keeps the beat, so
 // only what the first present that counts was late makes the span of the rest shorter: less than
-// one interval before it reached the host, and what its thread woke late, which the second interval
-// here allows for.
+// one interval before it asked for its turn, and what its thread woke late or waited for the
+// layer's drawable after its turn, which the second interval here allows for.
 //
 // A mean interval of more than this many times the cap's means that something slowed the program
 // below the cap. The program of the case draws far faster than its cap on the runner, so a mean
@@ -164,6 +165,14 @@
 
 // How long pp_display_detach may take, in seconds, after the program that painted has ended.
 #define PP_CHILD_DETACH_SECONDS 5
+
+// A program with a frame rate cap that the harness ends (S8.4.2): it ends the program this many
+// presents after it began to look, in the middle of the cap's period, when the program's thread
+// waits for its turn. The detach may then take this many milliseconds. A thread that ends while it
+// has a drawable makes the detach wait the driver's two seconds for it (display-driver.md section
+// 6).
+#define PP_CHILD_CAPPED_PRESENTS 45U
+#define PP_CHILD_CAPPED_DETACH_MS 1500.0
 
 // The file that a display case makes once it detached the display, at the program's drive C:
 // (tests/win32/programs/window.c). The program polls for it.
@@ -1405,6 +1414,78 @@ static void end_painting(run_t *run, pp_layer_host_t *layer, uint64_t process) {
     }
 }
 
+// How many presents the host has counted since the process started.
+static uint64_t presents_counted(run_t *run) {
+    uint32_t count = 0U;
+    uint64_t first = 0U;
+    uint64_t total = 0U;
+    (void)expect(run, "pp_frames_read", pp_frames_read(0U, NULL, 0U, &count, &first, &total),
+                 PP_OK);
+    return total;
+}
+
+// Waits until the host has counted a present with this number, and fails the run when the process
+// ended, or the run's deadline passed, before that. It looks every millisecond, so that it returns
+// early in the period of the present's cap.
+static void wait_for_present(run_t *run, uint64_t number) {
+    child_t *child = run->child;
+    while (presents_counted(run) < number) {
+        pp_event_t exited;
+        (void)pthread_mutex_lock(&child->mutex);
+        const bool ended = find_event(child, PP_EVENT_PROCESS_EXITED, &exited);
+        (void)pthread_mutex_unlock(&child->mutex);
+        if (ended || getppid() != run->parent || past(&run->deadline)) {
+            fail(run, "the program made too few presents before its end");
+            return;
+        }
+        run_main_loop(run, PP_CHILD_MILLISECOND);
+    }
+}
+
+// A case with a frame rate cap and without an image: the program presents until the harness ends
+// it, half a period after a present, when the thread that presents waits for the next turn. The
+// detach must not wait for a drawable of that thread. The time is that of the detach alone.
+static void end_capped_program(run_t *run, uint64_t process) {
+    wait_for_present(run, presents_counted(run) + PP_CHILD_CAPPED_PRESENTS);
+    run_main_loop(run, 500L * PP_CHILD_MILLISECOND / (long)run->test->frame_rate_cap);
+    // How far into the period the end comes, so that a slow detach can be judged: an end near the
+    // next turn can meet the thread with a drawable.
+    uint64_t last_ns = 0U;
+    uint32_t count = 0U;
+    uint64_t first = 0U;
+    uint64_t total = 0U;
+    (void)expect(run, "pp_frames_read",
+                 pp_frames_read(presents_counted(run) - 1U, &last_ns, 1U, &count, &first, &total),
+                 PP_OK);
+    struct timespec now;
+    (void)clock_gettime(CLOCK_MONOTONIC, &now);
+    const double into_ms =
+        (((double)now.tv_sec * 1.0e9) + (double)now.tv_nsec - (double)last_ns) / 1.0e6;
+    (void)expect(run, "pp_process_terminate",
+                 pp_process_terminate(process, (uint32_t)run->test->exit_code), PP_OK);
+    pp_event_t exited;
+    (void)wait_for_event(run, PP_EVENT_PROCESS_EXITED, "process-exited", &exited);
+    struct timespec before;
+    struct timespec after;
+    (void)clock_gettime(CLOCK_MONOTONIC, &before);
+    (void)expect(run, "pp_display_detach", pp_display_detach(), PP_OK);
+    (void)clock_gettime(CLOCK_MONOTONIC, &after);
+    const double took_ms = ((double)(after.tv_sec - before.tv_sec) * 1.0e3) +
+                           ((double)(after.tv_nsec - before.tv_nsec) / 1.0e6);
+    char summary[PP_RESULT_TEXT_SIZE];
+    (void)snprintf(summary, sizeof summary,
+                   "the program with a cap was ended %.1f ms after a present, and the detach took "
+                   "%.1f ms",
+                   into_ms, took_ms);
+    write_line(s_diagnostics, "paneport harness: ", summary);
+    if (took_ms > PP_CHILD_CAPPED_DETACH_MS) {
+        fail(run,
+             "pp_display_detach took %.0f ms after the end of a program with a cap, not %.0f "
+             "at most",
+             took_ms, PP_CHILD_CAPPED_DETACH_MS);
+    }
+}
+
 // The first point of the last image whose color is not within 2 of the case's, as the name of the
 // point, or NULL when all five are. A case's image says one color for the center and one for the
 // four corners.
@@ -1754,19 +1835,11 @@ static void accompany_program(run_t *run, pp_layer_host_t *layer, uint64_t proce
         follow_display(run, layer);
     } else if (run->test->has_image) {
         check_held_image(run, layer);
+    } else if (run->test->frame_rate_cap != 0U) {
+        end_capped_program(run, process);
     } else {
         end_painting(run, layer, process);
     }
-}
-
-// How many presents the host has counted since the process started.
-static uint64_t presents_counted(run_t *run) {
-    uint32_t count = 0U;
-    uint64_t first = 0U;
-    uint64_t total = 0U;
-    (void)expect(run, "pp_frames_read", pp_frames_read(0U, NULL, 0U, &count, &first, &total),
-                 PP_OK);
-    return total;
 }
 
 // A case with present_count: the presents counted since before the launch are the frames that the
@@ -1902,9 +1975,12 @@ static void report_scaler(run_t *run) {
 // session's end, and that the file is complete by then is shown only by the runtime job. The
 // message names the file below the prefix and the line and holds none of the log's content, which
 // can name the graphics device and paths, and which no log of the case receives.
+//
+// DXMT flushes the file only when the program ends by itself, so a program that the harness ended
+// has no line to look for.
 static void check_dxmt_log(run_t *run) {
     const unsigned cap = run->test->frame_rate_cap;
-    if (cap == 0U) {
+    if (cap == 0U || (!run->test->has_image && !run->test->has_resize)) {
         return;
     }
     char message[PP_RESULT_TEXT_SIZE];
@@ -2143,6 +2219,23 @@ static pp_status_t launch_program(run_t *run, const pp_process_config_t *config,
     return launch.status;
 }
 
+// The synthetic token of a case with steam_token: its size, and the letters that repeat in it.
+// steam_token.exe (tests/win32/programs/steam_token.c) computes the same bytes.
+enum { PP_CHILD_TOKEN_SIZE = 1234, PP_CHILD_TOKEN_LETTERS = 26, PP_CHILD_TOKEN_STEP = 7 };
+
+// Gives the host the synthetic token before the session, as the app gives it the saved one.
+static bool set_steam_token(run_t *run) {
+    if (!run->test->steam_token) {
+        return true;
+    }
+    uint8_t token[PP_CHILD_TOKEN_SIZE];
+    for (size_t index = 0U; index < sizeof token; index++) {
+        token[index] = (uint8_t)('A' + ((index * PP_CHILD_TOKEN_STEP) % PP_CHILD_TOKEN_LETTERS));
+    }
+    return expect(run, "pp_steam_set_token", pp_steam_set_token(token, (uint32_t)sizeof token),
+                  PP_OK);
+}
+
 // A program case: the session starts, the program runs in it with its output captured, and the
 // session ends after the program's end, as it does after its one process.
 static void run_program(run_t *run) {
@@ -2160,7 +2253,8 @@ static void run_program(run_t *run) {
         fail(run, "out of memory");
         return;
     }
-    if (!prepare_jit(run) || !plant_memory(run) || !open_tier(run) || !prepare_dxmt_log(run)) {
+    if (!prepare_jit(run) || !plant_memory(run) || !open_tier(run) || !prepare_dxmt_log(run) ||
+        !set_steam_token(run)) {
         free(arguments);
         close_tier(run);
         return;

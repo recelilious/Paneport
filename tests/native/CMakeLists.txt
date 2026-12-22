@@ -74,6 +74,7 @@ paneport_native_test(test_frames CASES
     older_writer_publishes_before_the_newer concurrent_writes_and_reads
     cap_refuses_too_much pacer_keeps_the_beat pacer_starts_anew_after_a_pause
     pacer_follows_a_new_cap pacer_lines_up_several_threads cap_spaces_the_presents
+    report_does_not_wait_for_the_cap thread_may_end_in_the_wait
     cap_is_shared_by_threads lower_of_the_two_caps_counts)
 # The input group (M6.1, docs/design/input.md section 3): validation, the queue with its producers,
 # overflow and wake-ups, and the gamepad slots under concurrent writers.
@@ -256,6 +257,17 @@ paneport_native_test(test_audio CASES
     refused_calls_change_nothing removing_the_handler_waits)
 target_compile_definitions(test_audio PRIVATE "FAKE_FORK_PATH=\"$<TARGET_FILE:fake_wine_fork>\"")
 add_dependencies(test_audio fake_wine_fork)
+# The Steam token on its way to the Dock host (S8.2.4): taken once, and zeroed whenever the host is
+# done with it. The session cases run against the fake fork.
+paneport_native_test(test_steam_token CASES
+    taken_once replace_and_clear_wipe bounds small_buffer_leaves_the_token shutdown_wipes
+    test_export_takes set_and_take_race fork_takes_the_token stop_wipes own_end_wipes
+    failed_start_wipes refused_start_wipes refused_start_leaves_a_begun_session_its_token
+    token_set_again_after_a_refused_start
+    running_session_clears_but_takes_none set_and_start_race nothing_tells_of_the_token)
+target_compile_definitions(test_steam_token PRIVATE
+    "FAKE_FORK_PATH=\"$<TARGET_FILE:fake_wine_fork>\"")
+add_dependencies(test_steam_token fake_wine_fork)
 # The host's hold on the uncaught-exception handler (L4, C-0005 section 4 as accepted for 1.6): a
 # thread without a mark reaches the handler that the host found, once, whether or not it calls the
 # host's back; a guest or translator thread never does, loses its mark and ends the app by abort()
@@ -297,10 +309,12 @@ paneport_native_test(test_stderr_capture CASES
 
 # The classes of service of the host's thread roles (M6.6, S6.6.4): the table, the class that a
 # thread gets, and the one line that each role logs. The session test's last case checks the
-# wiring against the fake fork.
+# wiring against the fake fork. The last three cases show what a Mach policy does to a class, which
+# the Wine fork relies on.
 paneport_native_test(test_thread_qos CASES
     table_gives_each_role_its_class apply_gives_the_calling_thread_its_class
-    apply_logs_each_role_once apply_says_a_refused_line_again)
+    apply_logs_each_role_once apply_says_a_refused_line_again
+    an_importance_stands_for_its_class a_policy_takes_the_class_away a_thread_can_change_its_class)
 
 # The main-thread rule of the shipped builds, on the host that src/native/CMakeLists.txt builds
 # without the test exports and without PANEPORT_TEST_BUILD.

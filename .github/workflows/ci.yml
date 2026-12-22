@@ -499,13 +499,13 @@ jobs:
           PATH="$LLVM_MINGW/bin:$PATH" dotnet run tools/CheckToolchain.cs -- --llvm
           PATH="$LLVM_MINGW/bin:$PATH" eng/mac/check-native-style.sh tidy build/win32/x86_64
 
-      # S7.3.1: the same programs for i686, but pool.exe and shared_data.exe, whose checks are for
-      # 64-bit programs, and seh.exe and console.exe, which run a check that clang cannot compile
-      # for i686-w64-mingw32 (its __try blocks stop the backend); the script says why for each. The
-      # two loader programs, built for both targets, are linked with the options that M7.3 needs:
-      # without dynamicbase, and loader_report_fixed.exe without base relocations. No case runs an
-      # i686 program before S7.3.2 and S7.3.3 have made the runtime load one, so no step below
-      # depends on this one.
+      # S7.3.1: the same programs for i686, but pool.exe, shared_data.exe and jit.exe, whose checks
+      # are for 64-bit programs, and seh.exe and console.exe, which run a check that clang cannot
+      # compile for i686-w64-mingw32 (its __try blocks stop the backend); the script says why for
+      # each. The two loader programs, built for both targets, are linked with the options that
+      # M7.3 needs: without dynamicbase, and loader_report_fixed.exe without base relocations. No
+      # case runs an i686 program before S7.3.2 and S7.3.3 have made the runtime load one, so no
+      # step below depends on this one.
       - name: Build the i686 Win32 test programs (eng/mac/build-win32-tests.sh)
         id: win32-i686
         if: ${{ !cancelled() && steps.tools.outcome == 'success' }}

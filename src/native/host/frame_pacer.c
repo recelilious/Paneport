@@ -1,10 +1,11 @@
 // SPDX-FileCopyrightText: 2026 recelilious and the Paneport contributors
 // SPDX-License-Identifier: MIT
 
-// The frame rate cap of the session (docs/design/graphics-dxmt.md section 5). The runtime reports
-// each present of a swapchain before it commits the command buffer that shows it, and the host
-// holds that report until the present is due. The program is slowed through the queue of frames
-// behind it, whatever graphics API it draws with, and it works no faster than the cap needs.
+// The frame rate cap of the session (docs/design/graphics-dxmt.md section 5). The display driver
+// asks for a turn before it takes a drawable for a swapchain's next present, and the host holds
+// the thread there until the present is due (docs/design/display-driver.md section 6). The program
+// is slowed through the queue of frames behind it, whatever graphics API it draws with, and it
+// works no faster than the cap needs.
 
 #include "frame_pacer.h"
 

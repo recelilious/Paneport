@@ -142,7 +142,7 @@
 //                      a fresh copy of the template. With "captured" the child's standard error
 //                      stays the pipe that the harness reads; with "dev_null" it is /dev/null, and
 //                      the child's own lines go to a copy of the pipe that it made before
-//   "error_contains"   optional, for a program: an array of 1 to 4 strings, each of which the
+//   "error_contains"   optional, for a program: an array of 1 to 12 strings, each of which the
 //                      error output of the run must hold, as a stretch of text that may start
 //                      anywhere in a line. It is for what a layer below the program says on the
 //                      standard error of the process and the program cannot see, such as the
@@ -187,7 +187,7 @@
 
 #define PP_CASE_MAX_ARGUMENTS 16U
 #define PP_CASE_MAX_COMPANIONS 4U
-#define PP_CASE_MAX_ERROR_STRINGS 4U
+#define PP_CASE_MAX_ERROR_STRINGS 12U
 #define PP_CASE_MAX_TRAP_STRINGS 4U
 #define PP_CASE_MAX_VARIABLES 16U
 #define PP_CASE_MAX_RUNS 100

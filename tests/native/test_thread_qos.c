@@ -3,7 +3,11 @@
 
 // S6.6.4: the classes of service of the host's thread roles (src/native/host/thread_qos.c). The
 // session test checks that the host applies them to the threads that the fork starts and marks.
+// The last three cases show how the system combines a class with a Mach policy, which the Wine
+// fork relies on when a program changes a thread's priority (docs/design/native-host.md section
+// 13): no code of the host does that.
 
+#include <mach/mach.h>
 #include <pthread.h>
 #include <stdatomic.h>
 #include <stdbool.h>
@@ -185,12 +189,133 @@ static void apply_says_a_refused_line_again(void) {
     PP_CHECK_EQUAL(pp_shutdown(), PP_OK);
 }
 
+// The importance that the Wine fork takes for each class (wine_paneport_importance in its
+// include/wine/server_paneport.h), the base priority that it gives, and the least that the class
+// gives. The two are the same but for the highest class: the system holds a process that is no
+// app, such as this test, to the priority of user-initiated there, gives 46 in other apps and 47
+// in the one in front, and does not limit an importance.
+typedef struct class_importance_t {
+    pp_qos_class_t qos;
+    int importance;
+    int importance_priority;
+    int class_priority;
+} class_importance_t;
+
+static const class_importance_t k_importances[] = {
+    {PP_QOS_USER_INTERACTIVE, 15, 46, 37},
+    {PP_QOS_USER_INITIATED, 6, 37, 37},
+    {PP_QOS_DEFAULT, 0, 31, 31},
+    {PP_QOS_UTILITY, -11, 20, 20},
+};
+
+// The highest base priority that the highest class can give.
+enum { TOP_PRIORITY = 47 };
+
+enum { IMPORTANCE_COUNT = sizeof k_importances / sizeof k_importances[0] };
+
+// The base priority that the system gives a thread of this process.
+static int base_priority_of(pthread_t thread) {
+    thread_extended_info_data_t info;
+    memset(&info, 0, sizeof info);
+    mach_msg_type_number_t count = THREAD_EXTENDED_INFO_COUNT;
+    PP_CHECK_EQUAL(thread_info(pthread_mach_thread_np(thread), THREAD_EXTENDED_INFO,
+                               (thread_info_t)&info, &count),
+                   KERN_SUCCESS);
+    return info.pth_priority;
+}
+
+// Sets the importance of a thread of this process, as the wineserver does for a thread whose
+// priority another one changes.
+static void set_importance(pthread_t thread, int importance) {
+    thread_precedence_policy_data_t policy = {.importance = importance};
+    PP_CHECK_EQUAL(thread_policy_set(pthread_mach_thread_np(thread), THREAD_PRECEDENCE_POLICY,
+                                     (thread_policy_t)&policy, THREAD_PRECEDENCE_POLICY_COUNT),
+                   KERN_SUCCESS);
+}
+
+// A thread that takes a class and says so, waits until the test has changed it, and then asks for
+// the highest class.
+typedef struct changed_thread_t {
+    pp_qos_class_t first;
+    _Atomic(bool) has_class;
+    _Atomic(bool) changed;
+    bool class_again;
+    int last_priority;
+} changed_thread_t;
+
+static void *take_a_class_twice(void *argument) {
+    changed_thread_t *thread = argument;
+    PP_CHECK(pp_platform_set_thread_qos(thread->first));
+    atomic_store(&thread->has_class, true);
+    pp_wait_for_flag(&thread->changed);
+    thread->class_again = pp_platform_set_thread_qos(PP_QOS_USER_INTERACTIVE);
+    thread->last_priority = base_priority_of(pthread_self());
+    return NULL;
+}
+
+// Whether a class gave a thread the base priority that it should: exactly that of the row, or for
+// the highest class from the row's up to TOP_PRIORITY.
+static bool class_gave(const class_importance_t *row, int priority) {
+    if (row->qos == PP_QOS_USER_INTERACTIVE) {
+        return (priority >= row->class_priority && priority <= TOP_PRIORITY) != 0;
+    }
+    return priority == row->class_priority;
+}
+
+// The classes that a guest thread can have, and the importance that stands for each, give the same
+// base priority, so a thread runs alike whichever way it got its priority. The highest class is
+// the exception above.
+static void an_importance_stands_for_its_class(void) {
+    for (size_t index = 0U; index < (size_t)IMPORTANCE_COUNT; index++) {
+        const class_importance_t *row = &k_importances[index];
+        changed_thread_t thread = {.first = row->qos};
+        const pthread_t id = pp_start_thread(take_a_class_twice, &thread);
+        pp_wait_for_flag(&thread.has_class);
+        PP_CHECK(class_gave(row, base_priority_of(id)));
+        set_importance(id, row->importance);
+        PP_CHECK_EQUAL(base_priority_of(id), row->importance_priority);
+        atomic_store(&thread.changed, true);
+        pp_join_thread(id);
+    }
+}
+
+// A policy that another thread sets takes the class away: the priority follows the policy, and the
+// system refuses the thread a class from then on. So the wineserver must not set one on a thread
+// that has the class it needs, and has to set the importances of a thread that lost its class.
+static void a_policy_takes_the_class_away(void) {
+    changed_thread_t thread = {.first = PP_QOS_USER_INITIATED};
+    const pthread_t id = pp_start_thread(take_a_class_twice, &thread);
+    pp_wait_for_flag(&thread.has_class);
+    PP_CHECK_EQUAL(base_priority_of(id), 37);
+    set_importance(id, -11);
+    PP_CHECK_EQUAL(base_priority_of(id), 20);
+    atomic_store(&thread.changed, true);
+    pp_join_thread(id);
+    PP_CHECK(!thread.class_again);
+    PP_CHECK_EQUAL(thread.last_priority, 20);
+}
+
+// A thread that nobody changed takes a second class as it took the first.
+static void a_thread_can_change_its_class(void) {
+    changed_thread_t thread = {.first = PP_QOS_UTILITY};
+    const pthread_t id = pp_start_thread(take_a_class_twice, &thread);
+    pp_wait_for_flag(&thread.has_class);
+    PP_CHECK_EQUAL(base_priority_of(id), 20);
+    atomic_store(&thread.changed, true);
+    pp_join_thread(id);
+    PP_CHECK(thread.class_again);
+    PP_CHECK(class_gave(&k_importances[0], thread.last_priority));
+}
+
 int main(int argc, char **argv) {
     static const pp_test_case_t cases[] = {
         {"table_gives_each_role_its_class", table_gives_each_role_its_class},
         {"apply_gives_the_calling_thread_its_class", apply_gives_the_calling_thread_its_class},
         {"apply_logs_each_role_once", apply_logs_each_role_once},
         {"apply_says_a_refused_line_again", apply_says_a_refused_line_again},
+        {"an_importance_stands_for_its_class", an_importance_stands_for_its_class},
+        {"a_policy_takes_the_class_away", a_policy_takes_the_class_away},
+        {"a_thread_can_change_its_class", a_thread_can_change_its_class},
     };
     return pp_run_case(argc, argv, cases, PP_CASE_COUNT(cases));
 }

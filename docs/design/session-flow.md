@@ -22,7 +22,7 @@ This document describes how a game gets into the app, how it starts, what the ap
 | Session record, export and summary tool | S6.5.8 | Built |
 | Connections to M6.1, M6.2 and M6.3 | M6.5 | M6.3's launch check and memory readout are used; M6.1's input and M6.2's audio session are connected on the device (section 11) |
 | Translator options, the frame rate cap and the render scale from the entry | S6.6.2, S6.6.3 | Built (section 4); the harness cases run in CI's `runtime` job, where the layer ignored the cap in the first run, so the case reports the times of the presents and does not check them; the stretch of the smaller picture and the cap on the phone are device checks |
-| Thread classes of service | S6.6.4 | Built in the host ([native-host.md](native-host.md) section 13); the harness checks that the host logs them; not measured on a device |
+| Thread classes of service | S6.6.4 | Built in the host and in the Wine fork, which follows the threads' Windows priorities ([native-host.md](native-host.md) section 13); the harness checks the log lines of both; not measured on a device |
 
 **Nothing here is verified on a device yet.** The iOS code of section 11 is compiled only by CI. The device check is steps 5 to 18 of L6's acceptance.
 

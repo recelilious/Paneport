@@ -817,6 +817,7 @@ Files in `dlls/ntdll/unix/` of the Wine fork. The table of `unix_private.h` list
 | logged | 365 | Shared | once |  | Local static: once-only warning in paneport_available_memory |
 | paneport_boundary_timeouts | 504 | Shared | shared |  | Atomic counter. Written paneport_interrupt_thread:864. Read server_process_ended:552-554 |
 | paneport_threads | 595 | Shared | table | yes | Keyed by Unix tid; 4096 slots for all processes together. See section 4 |
+| logged (`paneport_set_thread_class`) | 1231 | Shared | once |  | At `1667b66` (S6.6.4). Local static: which classes a line of the log has named, for all processes together |
 
 **debug.c**
 
@@ -1522,6 +1523,7 @@ Paths of the Wine fork (`dlls/`, `server/`), of the FEX fork (`Source/`, `FEXCor
 | listening | 113 | Shared | shared |  | see master_socket_timeout |
 | registry_saved | 114 | Shared | once |  | registry flushed at end |
 | control_mutex, control_state, control_write_fd | 117-119 | Shared | shared, lock |  | terminate takes one process id (357-366): per process kill already exists |
+| logged (server/thread.c:253, `apply_paneport_priority`) | 253 | Shared | once |  | At `1667b66` (S6.6.4). Local static: which importances a line of the log has named, for all processes together |
 | master_socket_timeout (server/main.c:47, set paneport.c:265 to 0) | 265 | Needs change | shared |  | a launcher that ends before the next process connects ends the whole session; |
 
 **Source/Windows/ARM64EC/Module.cpp**

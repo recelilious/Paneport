@@ -6,7 +6,7 @@
 # (C-0009 section 3): libarm64ecfex.dll, the ARM64EC module, which Wine loads as its x86-64
 # emulator (S4.2.3, docs/design/runtime-macos-harness.md), and libwow64fex.dll, the WoW64 module,
 # an ARM64 image which Wine's WoW64 layer loads as its emulator of 32-bit x86 programs (S7.3.2,
-# docs/design/wow64.md). Both are Windows modules, so the harness and the iOS app use the same
+# docs/design/runtime-macos-harness.md section 3). Both are Windows modules, so the harness and the iOS app use the same
 # files.
 #
 #   eng/mac/build-fex.sh [--jobs <n>]
@@ -159,8 +159,8 @@ check_headers() {
 # Checks the input files of a module's link against the runtime review of docs/design/forks.md
 # section 9. lld's map names an archive member without its archive, but mingw-w64 names the
 # members of its runtime after their library, as in lib64_libmingwex_a-strtod.o, so those show
-# which runtime objects the link took. The review found none in these modules, so any one fails
-# the build until the review covers its file.
+# which runtime objects the link took. The maps of these modules named none when they were
+# first built, so any one fails the build until the review covers its file.
 check_link() {
     local name=$1 map="$install/$1.map" inputs runtime
     [ -r "$map" ] || fail "the link wrote no readable map at $map."
@@ -180,47 +180,59 @@ check_link() {
     say "$name: no object of mingw-w64's runtime"
 }
 
-build_module libarm64ecfex arm64ec-w64-mingw32 arm64ecfex
-build_module libwow64fex aarch64-w64-mingw32 wow64fex
+# S4.4.5: a module's code does not name x18 and the module has no TLS directory, since iOS
+# zeroes x18 and FEX takes the TEB from the thread's TSD and from its own thread state
+# (docs/design/runtime-ios.md section 6). The two functions that are allowed belong to the
+# libc++abi that llvm-mingw ships built: they hold the state of a thrown C++ exception in a
+# thread_local variable, and run only when code throws. The module gives that variable no TLS
+# directory on any system, so a throw ends the process with or without x18. The symbols named
+# after the module's name are allowed for that module too.
+check_code() {
+    local name=$1 symbol
+    shift
+    local allowed=(--allow "$name.dll:__cxa_get_globals" --allow "$name.dll:__cxa_get_globals_fast")
+    for symbol in "$@"; do
+        allowed+=(--allow "$name.dll:$symbol")
+    done
+    "$pe_check" "${allowed[@]}" "$install/$name.dll" \
+        || fail "$name.dll failed the checks of eng/mac/check-pe-modules.sh; see above."
+}
 
+# --- The ARM64EC module -----------------------------------------------------------------------
+
+# Each module is checked before the next is built, so that a failed build leaves no module that
+# no check has seen.
+build_module libarm64ecfex arm64ec-w64-mingw32 arm64ecfex
 # llvm-readobj reports an ARM64EC module as IMAGE_FILE_MACHINE_ARM64EC, and the CHPE metadata
 # of its load configuration describes its ARM64EC code.
 check_headers libarm64ecfex IMAGE_FILE_MACHINE_ARM64EC
 load_config=$("$readobj" --coff-load-config "$install/libarm64ecfex.dll")
 [[ $load_config =~ CHPEMetadata(Pointer)?:\ 0x0*[1-9A-Fa-f] ]] \
     || fail "libarm64ecfex.dll has no CHPE metadata, so it is not an ARM64EC module."
+check_link libarm64ecfex
+check_code libarm64ecfex
+
+# --- The WoW64 module -------------------------------------------------------------------------
+
+build_module libwow64fex aarch64-w64-mingw32 wow64fex
 check_headers libwow64fex IMAGE_FILE_MACHINE_ARM64
 
-# The functions that Wine's WoW64 layer calls in its emulator (process_init in dlls/wow64/syscall.c
-# of the Wine fork). It calls those of the first line without a check, so a missing one would be a
-# call through a null pointer; a missing one of the others would leave the module without a notice
+# The functions that Wine's WoW64 layer calls in its emulator (dlls/wow64/syscall.c of the Wine
+# fork). It calls those of the first line without a check, so a missing one would be a call
+# through a null pointer; a missing one of the others would leave the module without a notice
 # that it needs, such as that code changed.
-wow64_exports="BTCpuGetBopCode BTCpuGetContext BTCpuProcessInit BTCpuSetContext BTCpuSimulate BTCpuThreadInit __wine_get_unix_opcode
+wow64_exports="BTCpuGetBopCode BTCpuGetContext BTCpuProcessInit BTCpuResetToConsistentState BTCpuSetContext BTCpuSimulate __wine_get_unix_opcode
 BTCpuFlushInstructionCache2 BTCpuFlushInstructionCacheHeavy BTCpuIsProcessorFeaturePresent BTCpuNotifyMapViewOfSection
 BTCpuNotifyMemoryAlloc BTCpuNotifyMemoryDirty BTCpuNotifyMemoryFree BTCpuNotifyMemoryProtect BTCpuNotifyProcessExecuteFlagsChange
-BTCpuNotifyReadFile BTCpuNotifyUnmapViewOfSection BTCpuProcessTerm BTCpuResetToConsistentState BTCpuThreadTerm
+BTCpuNotifyReadFile BTCpuNotifyUnmapViewOfSection BTCpuProcessTerm BTCpuThreadInit BTCpuThreadTerm
 BTCpuUpdateProcessorInformation"
 exports=$("$readobj" --coff-exports "$install/libwow64fex.dll" | sed -n 's/^ *Name: //p')
 for name in $wow64_exports; do
     grep -qxF -- "$name" <<< "$exports" || fail "libwow64fex.dll does not export $name, which Wine's WoW64 layer calls."
 done
 say "libwow64fex.dll exports the $(wc -w <<< "$wow64_exports" | tr -d ' ') functions that Wine's WoW64 layer calls"
-
-check_link libarm64ecfex
 check_link libwow64fex
-
-# S4.4.5: a module's code does not name x18 and the module has no TLS directory, since iOS
-# zeroes x18 and FEX takes the TEB from the thread's TSD and from its own thread state
-# (docs/design/runtime-ios.md section 6). The two functions that are allowed belong to the
-# libc++abi that llvm-mingw ships built: they hold the state of a thrown C++ exception in a
-# thread_local variable, and run only when code throws. The module gives that variable no TLS
-# directory on any system, so a throw ends the process with or without x18. In the ARM64 module,
-# libunwind's unw_getcontext also stores x18 with every other register, and nothing reads it back.
-"$pe_check" --allow 'libarm64ecfex.dll:__cxa_get_globals' \
-    --allow 'libarm64ecfex.dll:__cxa_get_globals_fast' "$install/libarm64ecfex.dll" \
-    || fail "libarm64ecfex.dll failed the checks of eng/mac/check-pe-modules.sh; see above."
-"$pe_check" --allow 'libwow64fex.dll:__cxa_get_globals' \
-    --allow 'libwow64fex.dll:__cxa_get_globals_fast' --allow 'libwow64fex.dll:unw_getcontext' \
-    "$install/libwow64fex.dll" \
-    || fail "libwow64fex.dll failed the checks of eng/mac/check-pe-modules.sh; see above."
+# In the ARM64 module, libunwind's unw_getcontext stores x18 with every other register, and
+# nothing reads it back.
+check_code libwow64fex unw_getcontext
 say "ready"

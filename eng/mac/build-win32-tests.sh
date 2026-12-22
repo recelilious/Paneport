@@ -57,8 +57,7 @@ esac
 # when it has one (S7.3.1).
 #
 # i686, pool.exe and shared_data.exe: their checks are for 64-bit programs. pool.exe generates
-# x86-64 code and asks for memory for ARM64EC code, which FEX's WoW64 module, the translator of
-# i686 programs, does not use. shared_data.exe's thunks are those of the x64 ntdll, and the
+# x86-64 code and asks for memory for ARM64EC code, which no 32-bit program has. shared_data.exe's thunks are those of the x64 ntdll, and the
 # thunks of the i386 ntdll have another form. The checks of both are still compiled into every
 # program, with an i686 branch that fails and names M7.3, so that all programs link the same
 # objects.

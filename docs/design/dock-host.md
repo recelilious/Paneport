@@ -8,7 +8,7 @@ Back to the [design index](README.md).
 
 This document is the design of M8.2's Dock host (see the [L8 brief](stages/L8-dock-alpha.md#m82-dock-host)), the headless host that lets games which need a running Steam client start while Valve's own code performs every ownership and DRM check (C-0007 sections 3, 5 and 6). Where this document and a contract differ, the [contracts](../contracts/README.md) win.
 
-It grows with the stages of M8.2. S8.2.5 wrote section 1, on Valve's cached state, S8.2.2 wrote section 2, on the client packages and their pins, and S8.2.1 wrote sections 3 to 10 and the facts of section 2.4. S8.0.1 built the app's side of sections 4 and 6 and corrected them where the code showed it. **No interface record exists yet** (section 9), so no build of Valve's client is supported and the Dock path refuses every start.
+It grows with the stages of M8.2. S8.2.5 wrote section 1, on Valve's cached state, S8.2.2 wrote section 2, on the client packages and their pins, and S8.2.1 wrote sections 3 to 10 and the facts of section 2.4. S8.0.1 built the app's side of sections 4 and 6 and corrected them where the code showed it. The interface record, [dock-interfaces.md](dock-interfaces.md), holds **only candidates that no device run has confirmed yet** (section 9), so no build of Valve's client is supported and the Dock path refuses every start.
 
 ## 1. Valve's cached state
 
@@ -184,11 +184,11 @@ No build was listed when these members came, so the schema number stays 1.
 
 ### 2.7 The table starts empty
 
-The shipped table lists no build. A real pin enters only with S8.2.1's interface record and an evidence record of a Dock launch on that build (C-0007 section 6, C-0012). The interface record waits for the reader's record of candidates and for its confirmation on the device (section 9). Adding a build is a reviewed change to `client-pins.json`. Until then every download is refused as having no supported build, before any request, and the tests show this against the shipped file.
+The shipped table lists no build. A real pin enters only with S8.2.1's interface record and an evidence record of a Dock launch on that build (C-0007 section 6, C-0012). The record so far, [dock-interfaces.md](dock-interfaces.md), is tied to no build and holds only candidates, which wait for their confirmation on the device (section 9). Adding a build is a reviewed change to `client-pins.json`. Until then every download is refused as having no supported build, before any request, and the tests show this against the shipped file.
 
 ### 2.8 What is not verified
 
-Everything runs on fake packages of random bytes over fake sources and files. A real download from Valve's servers, and a real pin, are not verified; both wait for an interface record and for the device run.
+Everything runs on fake packages of random bytes over fake sources and files. A real download from Valve's servers, and a real pin, are not verified; both wait for the device run, which also has to confirm the interface record.
 
 ## 3. Which process does what
 
@@ -466,7 +466,7 @@ The log holds the build's id, counts and reasons, never a path. After a change t
 | S8.2.7, first part | Step 6 and its request through the port, tested over the stub | S8.2.3, first part |
 | S8.0.1, first part | Sections 4.1, 4.2 and 4.4 and the messages of section 6 in the app, in `src/Paneport.Core/Dock` and the launch flow. The unpacking of section 7.2 is behind `IDockClientPreparer` | The above |
 | S8.0.1, page for the first tries | The page of section 10 in the device test flavor | The above, the test build of `dockhost.exe`, a candidate |
-| S8.2.3 and S8.2.7, second part | A record for one build of Valve's client | The reader's record of candidates and its confirmation on the device (section 9) |
+| S8.2.3 and S8.2.7, second part | A record for one build of Valve's client | The confirmation of the candidates in [dock-interfaces.md](dock-interfaces.md) on the device (section 9) |
 | S8.0.1, second part | A real launch, in which Valve's library creates the game's process | M8.1's S8.1.4 and S8.1.5, a record, a pin |
 
 **What this design asks of M8.1:** the parent's handle in process events (planned in S8.1.4), a short bounded wait before the Dock host is ended (section 4.4, S8.1.4), and the install folder's Windows path for the helper policy (section 4.2, S8.1.6).
@@ -482,9 +482,9 @@ CEG is Valve's scheme in which a title's program is built for one user and one c
 
 ## 9. Interface records
 
-**There is none.** C-0007 section 6 asks this document to record, for each client build, every interface slot and signature and how it was established, from permitted sources only. This section says what a record must hold, what the permitted sources can give, and where the rest comes from.
+**None is confirmed.** [dock-interfaces.md](dock-interfaces.md) holds the candidates, and it is tied to no build yet. C-0007 section 6 asks this document to record, for each client build, every interface slot and signature and how it was established, from permitted sources only. This section says what a record must hold, what the permitted sources can give, and where the rest comes from.
 
-**Decided on 2026-12-22.** recelilious chose where the missing facts come from, and C-0007 1.5, with C-0001 1.2 and C-0003 1.14, says so (section 6 of C-0007). One separate session, the reader, may open source files of OpenSteamClient/OpenSteamworks, for facts only, in the folders `OpenSteamworks` and `OpenSteamworks.Data` only, at one commit that this document names once it is known. It writes `docs/design/dock-interfaces.md`, a file of its own that does not exist yet, and it writes neither the Dock host nor this document. Whoever writes one of these works from that record and never opens the project.
+**Decided on 2026-12-22.** recelilious chose where the missing facts come from, and C-0007 1.5, with C-0001 1.2 and C-0003 1.14, says so (section 6 of C-0007). One separate session, the reader, may open source files of OpenSteamClient/OpenSteamworks, for facts only, in the folders `OpenSteamworks` and `OpenSteamworks.Data` only, at one commit: `d0abbe85f4b8314607836e1c588bb48813f642a4`. It wrote [dock-interfaces.md](dock-interfaces.md), a file of its own, and it writes neither the Dock host nor this document. Whoever writes one of these works from that record and never opens the project.
 
 That record is a list of candidates. A fact counts as established only when a test build on the iPhone has confirmed it on the pinned client. The first round makes three calls and no others: load the library, get a client object, shut it down. Nobody signs in for it, and no token is in the process. A test that needs the account waits for recelilious's yes.
 

@@ -159,7 +159,7 @@ M6.1 added the **Input** page ([input.md](input.md) section 11): while it is sho
 
 S8.0.1 added the **Dock first try** page, which tries a candidate build of Valve's client without a sign-in ([dock-host.md](dock-host.md) section 10). Without a candidate it only says so.
 
-S8.0.2 added the **Prefix files** page, which lists which files lie in a prefix while a game's session runs and after its cleanup, by place and name only ([dock-host.md](dock-host.md) section 1.8). It is armed before the game, because no page can be opened while one runs. Nothing of this has run on a device: **not yet verified on device**.
+S8.0.2 added the **Prefix files** page, which lists which files lie in a prefix while a game's session runs and after it, by place and name with personal names masked ([dock-host.md](dock-host.md) section 1.8). It is armed before the game, because no page can be opened while one runs. Nothing of this has run on a device: **not yet verified on device**.
 
 ### The simulator walk
 

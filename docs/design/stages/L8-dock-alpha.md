@@ -139,8 +139,12 @@ Back to the [development plan](../development-plan.md).
     - No page can be reached while a game runs or after it, so the page is armed before the game and takes both lists by itself: the first a chosen number of seconds after the session began, the second once the launch flow's phase is Ended.
     - A masked name is a kind and a number that holds for one text, and never a hash.
     - The first try's list shows each file with its number, such as `ssfn<digits 1>`, where it showed `ssfn<digits> (2 files)`.
+  - **Changed after a review (2026-12-22).** Eleven points in three groups.
+    - The text says "Gone" only when the list could have named the file, tells an unreadable prefix from a missing one, and prints what became of the cleanup, which `GameSessionController` now keeps for every session.
+    - The mask got the saved account's name and more forms of names, numbers and keys. `SecureTokenStore` got a method that gives the account's name alone and does not count as a secret of a sign-in.
+    - A login file's own name stays readable in any place and is marked there, and names of the prefix template stay readable in theirs. For the second the page opens one file, Paneport's own list of the template's files.
   - **Open.**
-    - The list after the sign-out follows a relaunch, which cleans too, so it cannot tell which cleanup deleted a file.
+    - The list after the sign-out follows a relaunch, which cleans too, so it cannot tell which cleanup deleted a file. The account's name is not known then and is not masked, which the text says at its top.
   - **Verification.** Core tests on made-up prefixes, one of which lists while files are written and deleted, and with the launch flow over fakes; a headless test of the page's view; a test that compares the table of section 1.2 with the code's. None of them can be skipped. The page's entry in the developer menu compiles only in CI.
   - **Not yet verified on device.** Everything: how long a list takes there beside a running game, and whether the ten seconds after the game are enough.
 

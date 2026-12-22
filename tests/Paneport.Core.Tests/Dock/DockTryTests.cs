@@ -101,7 +101,7 @@ public sealed class DockTryTests : IDisposable, IClientPackageSource, IDockTryUn
         Assert.Equal(["dock-try"], _prefixes.Installed);
         Assert.True(_try.SessionUsed);
         Assert.False(_try.CanStart);
-        Assert.StartsWith("The library loaded, gave a client object and shut it down.", _try.Status, StringComparison.Ordinal);
+        Assert.StartsWith("The library loaded and gave a client object, and the call that ends the client came back. The report has its answer (close-byte).", _try.Status, StringComparison.Ordinal);
         Assert.EndsWith("The downloaded packages are kept.", _try.Status, StringComparison.Ordinal);
         Assert.Equal(
             $"""
@@ -111,7 +111,7 @@ public sealed class DockTryTests : IDisposable, IClientPackageSource, IDockTryUn
             Library: from two.zip, 1234 bytes
             Library SHA-256: {LibrarySha}
             SHA-256 of the list of unpacked files: {ListSha}
-            Result: The library loaded, gave a client object and shut it down.
+            Result: The library loaded and gave a client object, and the call that ends the client came back. The report has its answer (close-byte).
             Exit code: 81
             Exit code in the report: 81, the same as that of the process.
             Times: download 0.0 s, unpacking 0.0 s, session start 0.0 s, program 2.0 s
@@ -467,7 +467,7 @@ public sealed class DockTryTests : IDisposable, IClientPackageSource, IDockTryUn
     [InlineData(66, "The library is not in the client folder, or it cannot be read.")]
     [InlineData(67, "The library is not the file that was unpacked, or no record fits it.")]
     [InlineData(68, "Windows' loader refused the library.")]
-    [InlineData(69, "The library lacks something that its record names.")]
+    [InlineData(69, "The library lacks a name, gave no client object, or gave one that does not look as the record says. No call was made on an object. The report says which (export-x1 to export-x3, object, guard).")]
     [InlineData(78, "Loading the library did not end in time.")]
     [InlineData(0, "The program stopped unexpectedly (exit code 0).")]
     [InlineData(-1073741819, "The program stopped unexpectedly (exit code 0xC0000005).")]

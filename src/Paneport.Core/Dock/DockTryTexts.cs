@@ -32,13 +32,13 @@ internal static class DockTryTexts
 
     public static string DescribeExit(long code) => code switch
     {
-        Done => "The library loaded, gave a client object and shut it down.",
+        Done => "The library loaded and gave a client object, and the call that ends the client came back. The report has its answer (close-byte).",
         Timeout => "The library did not finish the steps of the try in time.",
         (long)DockExitCode.Arguments => "The program did not accept its arguments. This build may hold the shipped dockhost.exe instead of the test one.",
         (long)DockExitCode.ClientMissing => "The library is not in the client folder, or it cannot be read.",
         (long)DockExitCode.ClientUnknown => "The library is not the file that was unpacked, or no record fits it.",
         (long)DockExitCode.ClientLoad => "Windows' loader refused the library.",
-        (long)DockExitCode.ClientInterface => "The library lacks something that its record names.",
+        (long)DockExitCode.ClientInterface => "The library lacks a name, gave no client object, or gave one that does not look as the record says. No call was made on an object. The report says which (export-x1 to export-x3, object, guard).",
         (long)DockExitCode.ClientLoadTimeout => "Loading the library did not end in time.",
         (long)DockExitCode.Internal => "The program noticed a fault of its own.",
         _ => $"The program stopped unexpectedly (exit code {DockTexts.CodeOf(code)}).",

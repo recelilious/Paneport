@@ -30,11 +30,45 @@ The host's code is in [src/native/host/governor/](../../src/native/host/governor
 
 - **A reading** is the budget of [native-host.md](native-host.md) section 7: the footprint, the available memory, their sum as the limit, and the Game Mode flag (a limit of at least 7,936 MiB). No private call is used.
 - **Who reads.** The thread `paneport.governor`, from `pp_init` to `pp_shutdown`, and every call of `pp_memory_get_budget` or `pp_memory_get_status` from any thread. All of them are recorded, and each is taken and recorded under the mutex, so their order is the order in which they were taken. `pp_memory_get_budget` still returns a reading made during the call.
-- **Cadence.** The thread reads every 2 s. Below 1,229 MiB of headroom (about 1.2 GB, `process_and_memory_model.md` Q7) it reads every 250 ms, until the headroom is 1,357 MiB or more again. A reading by another caller that switches to the fast cadence wakes the thread.
+- **Cadence.** The thread reads every 2 s. Below 1,639 MiB of headroom it reads every 250 ms, until the headroom is 1,767 MiB or more again ("The basis of the cadence" below). A reading by another caller that switches to the fast cadence wakes the thread.
 - **Peak and highest limit.** The largest footprint and the largest limit of any reading.
 - **Timeline.** One entry covers the readings of 2 s, so the fast cadence does not fill it: the largest footprint, the smallest available memory, the last limit, the highest pressure level and thermal state, and the Game Mode flag of any of them. The newest 1,800 entries are kept, which is one hour.
 - **Readings without headroom.** `os_proc_available_memory` returns 0 for a process that is not an app, as in the simulator (`process_and_memory_model.md` Q5), and for an app that is already over its limit. Such a reading counts towards the peak only, and changes no level. An app over its limit is about to be ended, and the readings before it have raised the level.
 - **The JIT pool** is part of the footprint once it is authorized (C-0006 section 4). The status shows its size separately: the sum of the regions of the pool registry once the JIT state is ready.
+
+**The basis of the cadence.** The first version of this section read every 250 ms below 1,229 MiB. Both numbers came from Q7 of the research note, and that line was read when the section was written. Since 2026-12-22 the note marks it as resting on source files of an existing product, so it is no basis for a design (C-0001 section 6). The numbers were therefore worked out again on 2026-12-22, from Apple's documentation, Apple's open source and our own records (section 12).
+
+What Apple says:
+
+- `os_proc_available_memory` returns the current limit less the footprint at the time of the call. The limit can change while the app runs, the value is not to be cached, and it is 0 once the app is over its limit. So the value has to be read again and again, and a reading over the limit comes too late.
+- An app that exceeds its limit is terminated.
+- In XNU the limit is a limit on the task's `phys_footprint` ledger. A process over a hard limit is killed at once, on the thread whose new page crossed it. No cadence can come between a fast allocation and the kill; the sampler only shows an approach that lasts longer than one wait.
+- XNU warns a process when its footprint reaches 80 % of the limit, so when 20 % of the limit is left.
+
+What our runs on the iPhone show:
+
+- The limit is 6,144 MB before Game Mode and 8,192 MB with it, and it was 8,192 MB while the programs of L5 ran in front ([L1](../evidence/2026-11-30-l1-app-on-iphone.md), [L4](../evidence/2026-12-18-l4-first-program.md), [L5](../evidence/2026-12-20-l5-one-triangle.md)).
+- The largest rise with both ends on record is a session's start in L4 (launch 3 of `951c943c`): 178 MiB before it and a peak of 711 MB in that launch, so 533 MiB. The record does not say how long the rise took.
+- No run came near the limit. The largest footprint on record is 865 MB (L5), and no record has a memory warning or a kill.
+
+The threshold follows from two conditions:
+
+| Condition | Calculation | Headroom |
+|---|---|---|
+| The fast cadence is on when the kernel itself calls the app close to its limit | 20 % of 8,192 MiB, the largest limit on record (at 6,144 MiB it is 1,228.8 MiB) | 1,638.4 MiB |
+| The largest rise on record, if it fell into one slow wait of 2 s, does not pass the warning level of section 4 unseen | 1,024 + 533 MiB | 1,557 MiB |
+
+The larger one, rounded up, is 1,639 MiB. It meets both conditions at either limit. The old 1,229 MiB met the first only at 6,144 MiB, and never the second: 1,229 - 533 = 696 MiB, which is below the warning level. The fast cadence ends 128 MiB higher, at 1,767 MiB, so that a footprint that moves around the threshold does not switch it each time. The 128 MiB are a choice.
+
+**What has no basis yet.** No record has the rate at which a footprint grows near the limit. The three numbers below are therefore choices, and this is the growth up to which each of them holds:
+
+| Number | Holds up to | Calculation |
+|---|---|---|
+| 2 s between slow readings | 307 MiB/s: a slow wait that starts at the threshold ends above the warning level | (1,639 - 1,024) / 2 |
+| 250 ms between fast readings | 2,048 MiB/s: at least one reading falls between the critical level and the limit | 512 / 0.25 |
+| The levels of section 4 | Not known | The time that a release of caches takes was not measured |
+
+The 250 ms stay because nothing measured supports another value, not because something supports them. The rise of 533 MiB does not settle it: spread over 2 s it is 267 MiB/s, but within the 219 ms of that launch's run it would be 2,434 MiB/s, which is too fast for 250 ms. Section 11 names the measurement that would settle all three.
 
 ## 3. The physical memory size for Windows
 
@@ -82,6 +116,7 @@ The status carries the value (`physical_memory_bytes`), and the host logs it wit
 | Critical | 512 MiB | 768 MiB |
 
 - **iOS's own warnings are used too.** `governor_platform_ios.m` listens to a libdispatch memory pressure source (`DISPATCH_SOURCE_TYPE_MEMORYPRESSURE`), and the level is the higher of the headroom's and the system's. The system can be short of memory while the app is far from its own limit, because RAM is shared (`process_and_memory_model.md` Q6). Which values a device sends, and when, is not yet verified on device.
+- **The kernel's warning at 80 % of the limit may arrive as critical.** XNU sends that warning, on iOS, to a source that asked for critical reports as a critical report, and our source asks for them. By that reading the level becomes critical at 1,638 MiB of headroom under a limit of 8,192 MiB, before the table's warning level. XNU sends a normal report only when the pressure of the whole system ends, so the level may then stay critical after the footprint has fallen. This comes from the kernel's source alone; libdispatch's was not read, and nothing here was changed for it. Section 11 has the measurement.
 - **Events.** `PP_EVENT_MEMORY_PRESSURE` (kind 5) carries the new level, and `PP_EVENT_THERMAL_STATE_CHANGED` (kind 6) the new state. Both go through the event queue, so they reach the callback on the host event thread only. An event is posted only for a change from the last one that the queue took; the first reports a departure from normal or nominal. When the queue is full, the next reading tries again.
 - **Changes before the app listens** are not repeated. The app reads `pp_memory_get_status` once instead.
 - **Thermal state.** The host reads `NSProcessInfo`'s `thermalState` with each reading, so a change is reported within 2 s. Its values are nominal, fair, serious and critical (`ios_platform_constraints.md` section 8).
@@ -141,7 +176,17 @@ The timeline is bound in Paneport.Interop (`NativeHost.GetMemoryTimeline`) but n
 
 ## 9. The file-backed tier
 
-`host/tier/` puts large writable guest commits into a shared mapping of a file. iOS is reported to write the dirty pages of such a mapping back to the file and not to charge them to `phys_footprint` (`process_and_memory_model.md` Q6). That is not yet verified on device, so **nothing in the app opens the tier**: it is off by default. The runtime harness opens it for its tier cases, and the memory developer screen's canary opens one of its own and closes it again.
+`host/tier/` puts large writable guest commits into a shared mapping of a file. By XNU's public source, the pages of such a mapping do not count towards `phys_footprint`, the figure that the limit applies to ("The basis of the tier" below). That is not yet verified on device, so **nothing in the app opens the tier**: it is off by default. The runtime harness opens it for its tier cases, and the memory developer screen's canary opens one of its own and closes it again.
+
+**The basis of the tier.** The first version of this section took the accounting from Q6 of the research note. Those lines were read when the section was written, and the note now marks lines on it as resting on source files of an existing product. The tier needs a basis of its own, which is Apple's, checked on 2026-12-22 at XNU's tag `xnu-12377.121.6`:
+
+- **What the footprint is.** `osfmk/kern/task.c` defines it as the sum of the task's anonymous memory, resident or compressed, its IOKit mappings, its non-volatile purgeable memory and its page tables. File-backed pages are not in the sum.
+- **How a page is counted.** `osfmk/arm64/sptm/pmap/pmap.c` credits a new mapping of a page to `phys_footprint` only when the page's object is internal, which means anonymous. The page of a file goes to a ledger of its own, `external`, which has no part in the footprint.
+- **Apple tests it.** The case `phys_footprint_file` of `tests/vm_phys_footprint.c` maps a file readable, writable and shared, writes half of it, and expects the footprint to grow by nothing but the page tables. That is the tier's use.
+- **Purgeable memory is no alternative.** The case `phys_footprint_purgeable` expects non-volatile purgeable memory to count like any anonymous memory. It stops counting only as volatile memory, which the system may discard, and a guest's data must not be lost.
+- **What it costs.** A dirty page of a file must be written to the file before its memory can be used again (`doc/vm/pageout_scan.md`), so the tier trades memory for writes to the storage. Apple documents that heavy scattered use of mapped files can end apps for `fc-thrashing`, whatever their footprint. Nothing of ours has measured either.
+
+The source is that of iOS 26's kernel, and the iPhone runs iOS 27. Apple documents the footprint only as memory that must stay in RAM or its equivalent, and promises nothing about mapped files. So the source is a good reason to build the tier and test it, and no reason to turn it on.
 
 - **Backing file.** `pp_tier_open` creates a file in the directory it is given, `Library/Caches/Paneport/` in the app (C-0004 section 4, version 1.4), and unlinks it at once, so that nothing remains after the process ends. The file is sparse. Its offsets are never used twice, so a new commit reads zeros whether or not the blocks of an old one could be freed.
 - **Which commits.** The fork decides (below). The tier takes those of at least 1 MiB, aligned to the host's page (16 KiB on the iPhone), and maps them readable and writable.
@@ -161,7 +206,7 @@ The timeline is bound in Paneport.Interop (`NativeHost.GetMemoryTimeline`) but n
 
 A view with pages in the tier is marked, and gives the tier its whole host pages back through `tier_unmap` before Wine decommits, frees or unmaps them itself, so that the tier's records always match the address space. When the tier is off or refuses the commit, the commit stays the ordinary memory that Wine had already mapped. When the system refused the tier's mapping, the fork maps ordinary memory over the range again, and ends the session if it cannot. At the end of a process the fork logs how many commits went to the tier, their bytes, and how many the tier refused or found off.
 
-**When it is turned on.** Only after the device check has passed (L6 brief, M6.3: a canary writes 512 MiB through the tier and the footprint grows by less than 64 MiB) and recelilious has decided to switch the default on. Until then nothing in the app opens the tier; the stage that turns it on opens it at session start.
+**When it is turned on.** Only after the device check has passed (L6 brief, M6.3: a canary writes 512 MiB through the tier and the footprint grows by less than 64 MiB). By the basis above the growth should be the page tables alone, 32,768 entries of 8 bytes or 256 KiB, and by ordinary accounting it would be 512 MiB; 64 MiB tells the two apart and leaves room for what the app allocates meanwhile. The tier also needs recelilious's decision to switch the default on. Until then nothing in the app opens the tier; the stage that turns it on opens it at session start.
 
 **The canary.** The device test flavor's developer page Memory shows the governor's status (limit, available memory, footprint, peak, highest limit, Game Mode flag, thermal state, pressure, JIT pool and the size reported to Windows) and runs `pp_test_memory_tier_canary` with 512 MiB in `Library/Caches/Paneport/tier-canary/`. The canary opens the tier there, reserves a range, commits it through the tier in pieces of at most 64 MiB, writes every word, reads every page back, gives every page back and closes the tier, and reports the footprint before, filled and after, what the file took on the volume, the pages that did not read back and what the tier still backed. The page says PASS when the footprint was read before and with every byte written, it grew by less than an eighth of what was written, every page read back and nothing stayed in the tier. A footprint that the system did not report reads as 0 and fails the canary.
 
@@ -178,14 +223,22 @@ The fork's side is in `paneport/wine_bridge.h`, version 4: `get_memory` with `pp
 - The file-backed tier on a device: how its pages are charged, whether `F_PUNCHHOLE` frees blocks there, and how it performs. The canary of section 9 answers the first.
 - The fork's report and its hook on a device. Both run in the harness on macOS only; how games size their pools from the reported memory is M6.6's question.
 - On a device: the readings under real pressure, when Game Mode raises the limit, the values of the libdispatch memory pressure source, the thermal state, and the start-up cost of a session.
-- The pressure thresholds, the margin and the reserve are choices from the research, not from measurements of Paneport.
+- **The growth near the limit, and the time from the warning to the kill.** No record has either (section 2). The measurement: on the iPhone with Game Mode, a test page writes fresh anonymous memory at set rates, for example 100, 500 and 2,000 MiB/s, until iOS ends the app. It writes each reading, each pressure report with its value, and the time that one reading takes to a file at once, because the app does not live to report them. The record then gives the times at which the headroom passed 1,639, 1,024 and 512 MiB, the last reading before the kill, and which value the kernel's warning at 80 % arrives as and whether a normal report follows once memory is freed (section 4). A second run logs the largest growth between two readings in a game. Together they settle the 2 s, the 250 ms, 1,639 MiB and the levels of section 4. No page does this yet.
+- The pressure thresholds and the reserve are choices, not measurements of Paneport.
+- The 512 MiB left out in section 3 and the margin of 384 MiB in section 6 name a range in Q7 of the research note, and the note now marks that line too. They have no basis of their own yet. M6.6 sets both from the peak of the test title against its estimate and from the footprint outside the guest during play.
 
 ## 12. Sources
 
-- Research note [process_and_memory_model.md](../research/process_and_memory_model.md), Q5 (processes that are not apps), Q6 (limits, Game Mode, the file-backed tier) and Q7 (sampling near the limit, the safety margin, the memory to report to Windows).
+- Research note [process_and_memory_model.md](../research/process_and_memory_model.md), Q5 (processes that are not apps), Q6 (limits, Game Mode) and Q7 (the safety margin, the memory to report to Windows). Its lines on the sampling near the limit (Q7) and on the file-backed tier (Q6) were read for the first version of this document. They are marked as resting on source files of an existing product and are no longer a basis here (sections 2 and 9).
 - Research note [ios_platform_constraints.md](../research/ios_platform_constraints.md), sections 4 and 8 (the memory entitlement, the thermal state).
 - The names of Apple's APIs come from those notes and from Apple's SDK: `os_proc_available_memory`, `task_info` with `TASK_VM_INFO`, `NSProcessInfo`'s `thermalState` and libdispatch's memory pressure source. Their behaviour on a device was not checked in this stage.
-
+- Apple's documentation, read on 2026-12-22: [os_proc_available_memory](https://developer.apple.com/documentation/os/os_proc_available_memory) (what the value is, 0 over the limit, limits that change), [Reducing your app's memory use](https://developer.apple.com/documentation/xcode/reducing-your-app-s-memory-use) (an app over its limit is terminated) and [Identifying high-memory use with jetsam event reports](https://developer.apple.com/documentation/xcode/identifying-high-memory-use-with-jetsam-event-reports) (`per-process-limit`, `fc-thrashing`).
+- Apple's open-source XNU, tag `xnu-12377.121.6`, read on 2026-12-22 at <https://github.com/apple-oss-distributions/xnu/tree/xnu-12377.121.6>, for facts only, with no code taken:
+  - `osfmk/kern/task.c`: the sum that makes `phys_footprint`, the warning level of 80 % (`PHYS_FOOTPRINT_WARNING_LEVEL`) and what happens at the limit.
+  - `bsd/kern/kern_memorystatus.c`: the available memory as the limit less the footprint, and the kill of a process over a hard limit. `doc/vm/memorystatus_kills.md`: that the kill is immediate and on the thread that went over.
+  - `bsd/kern/kern_memorystatus_notify.c` and `doc/vm/memorystatus_notify.md`: the warning at 80 % and the value it is sent as on iOS.
+  - `osfmk/arm64/sptm/pmap/pmap.c`, `osfmk/vm/vm_fault.c`, `tests/vm_phys_footprint.c` and `doc/vm/pageout_scan.md`: how file-backed and purgeable pages are counted and written back.
+- Our evidence records of [L1](../evidence/2026-11-30-l1-app-on-iphone.md), [L4](../evidence/2026-12-18-l4-first-program.md) and [L5](../evidence/2026-12-20-l5-one-triangle.md), for the limits and the footprints of section 2.
 - `F_PUNCHHOLE` and `fpunchhole_t`: the `fcntl(2)` manual page of macOS, read in a mirror of it (<https://leancrew.com/all-this/man/man2/fcntl.html>, dated 2021), because Apple's own copy could not be loaded. It says that offset and length are multiples of the file system's block size, that the region reads zeros afterwards and that the file keeps its length. The 16 KiB pages of the tier satisfy the alignment.
 
-No code of any other product was read or used for the governor (C-0001 section 6).
+No code of any other product was opened or used for the governor (C-0001 section 6). The research note's lines named above, which rest on such code, were read.

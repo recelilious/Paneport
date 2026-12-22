@@ -34,10 +34,10 @@ static void cadence_follows_the_headroom(void) {
         uint64_t available_mib;
         uint32_t interval_ms;
     } k_steps[] = {
-        {3000U, PP_SAMPLER_NORMAL_INTERVAL_MS}, {1229U, PP_SAMPLER_NORMAL_INTERVAL_MS},
-        {1228U, PP_SAMPLER_NEAR_INTERVAL_MS},   {1300U, PP_SAMPLER_NEAR_INTERVAL_MS},
-        {1356U, PP_SAMPLER_NEAR_INTERVAL_MS},   {1357U, PP_SAMPLER_NORMAL_INTERVAL_MS},
-        {1300U, PP_SAMPLER_NORMAL_INTERVAL_MS},
+        {3000U, PP_SAMPLER_NORMAL_INTERVAL_MS}, {1639U, PP_SAMPLER_NORMAL_INTERVAL_MS},
+        {1638U, PP_SAMPLER_NEAR_INTERVAL_MS},   {1700U, PP_SAMPLER_NEAR_INTERVAL_MS},
+        {1766U, PP_SAMPLER_NEAR_INTERVAL_MS},   {1767U, PP_SAMPLER_NORMAL_INTERVAL_MS},
+        {1700U, PP_SAMPLER_NORMAL_INTERVAL_MS},
     };
     pp_memory_sampler_t *sampler = new_sampler();
     PP_CHECK_EQUAL(pp_memory_sampler_interval_ms(sampler), PP_SAMPLER_NORMAL_INTERVAL_MS);

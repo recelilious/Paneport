@@ -433,21 +433,21 @@ Out:
 | Branch | `feat/m6-3-memory-governor` |
 | Design documents | Writes `docs/design/memory.md`. Reads `docs/design/signals.md` (M2.2), `docs/design/jit.md` (M3.1) and the design document of M4.4. |
 
-**Goal.** Keep a session inside the iOS memory limit. The host measures the limit and the footprint all the time, reports a physical memory size to Windows that fits the limit, refuses titles that cannot fit, and raises pressure and thermal events. It also offers a file-backed tier for large guest allocations, whose pages the research says do not count against the limit.
+**Goal.** Keep a session inside the iOS memory limit. The host measures the limit and the footprint all the time, reports a physical memory size to Windows that fits the limit, refuses titles that cannot fit, and raises pressure and thermal events. It also offers a file-backed tier for large guest allocations, whose pages do not count against the limit by Apple's public kernel source ([memory.md](../memory.md) section 9).
 
 **Scope.**
 
 In:
 
 - The limit sampler. The memory limit is `os_proc_available_memory()` plus the current `phys_footprint`, sampled again over time, and Game Mode is reported when the limit reaches about 8,192 MB. Private calls such as `memorystatus_control` are not used (C-0005 section 2).
-  - It samples every few seconds normally, and every 250 ms near the limit. Another project switches to 250 ms within about 1.2 GB of the limit (process_and_memory_model.md Q7).
+  - It samples every few seconds normally, and faster near the limit. [memory.md](../memory.md) section 2 has the two intervals, the headroom at which they switch and the basis of each.
   - It keeps the peak footprint and a timeline for the HUD and the evidence.
   - It backs `pp_memory_get_budget` (C-0005 section 2), and replaces any single reading that an earlier stage put behind that function.
   - On the macOS harness the reading comes from a fake source set by the harness. Apple documents that `os_proc_available_memory()` returns 0 for a process that is not an app (process_and_memory_model.md Q5), and the harness needs repeatable values anyway.
 - The JIT pool counts against the limit once it is authorized (C-0006 section 4). The sampler sees it in the footprint, and the readout shows its size separately.
 - The physical memory size reported to Windows. The host derives it from the memory limit when the session starts (C-0005 section 2), and the Wine fork reads it through the bridge (C-0005 section 3). The fork reports it through every Windows call that reports physical memory. The research names `GlobalMemoryStatusEx`, `MmNumberOfPhysicalPages` and `NtQuerySystemInformation`, and warns never to report the device's installed RAM (`hw.memsize`), because engines size their pools from this value (process_and_memory_model.md Q7). The design document gives the formula. It also decides whether the host waits a few seconds for Game Mode before it fixes the value.
 - The file-backed tier:
-  - Large writable, non-executable guest commits are backed by a shared mapping of a file. The research reports that iOS writes dirty pages of a `MAP_SHARED` file mapping back to the file and does not charge them to `phys_footprint` (process_and_memory_model.md Q6). This is to be confirmed on the device in this stage.
+  - Large writable, non-executable guest commits are backed by a shared mapping of a file. By XNU's public source, such pages do not count towards `phys_footprint` ([memory.md](../memory.md) section 9). This is to be confirmed on the device in this stage.
   - The host owns the backing file and its accounting. The Wine fork's virtual memory code calls the tier through the bridge for eligible commits, aligned to the 16 KB host page.
   - Releasing memory frees the file's blocks. The research names `F_PUNCHHOLE` for this; to be confirmed against Apple's documentation in this stage.
   - Tier mappings that hold guest memory are registered as guest reservations, so the dispatcher routes their faults to the guest path (C-0005 sections 3 and 4).
@@ -502,14 +502,14 @@ Out:
 - `runtime` job: the memory report case (exact match) and the tier case (data intact, counters back to zero, no fault) pass.
 - `ios` and `checks` jobs pass.
 - Scripts this stage creates: the memory report program, the tier allocation program and their harness cases.
-- Device check (recelilious; required before the tier is turned on by default): on the memory developer screen, the canary writes 512 MiB through the tier. Pass: the footprint grows by less than 64 MiB. Another project saw 2 MB for the same amount (process_and_memory_model.md Q6). The same screen shows whether Game Mode raises the limit a few seconds after the app comes to the front.
+- Device check (recelilious; required before the tier is turned on by default): on the memory developer screen, the canary writes 512 MiB through the tier. Pass: the footprint grows by less than 64 MiB. [memory.md](../memory.md) section 9 says what growth to expect and why the bound is 64 MiB. The same screen shows whether Game Mode raises the limit a few seconds after the app comes to the front.
 
 **Done when.** The automated checks pass. `docs/design/memory.md` records the derivation, the thresholds, the pressure levels, the rule for which commits use the tier, the backing file's place (with any contract change already accepted), and the canary result or "not yet verified on device".
 
 **Risks and fallbacks.**
 
-- The accounting that the tier relies on is undocumented, and Apple could change it (process_and_memory_model.md Q7). If the canary fails, the tier stays off. L6 does not depend on it, because the 2D test title should fit without it.
-- The tier trades memory for flash writes and can stutter when pages come back in (process_and_memory_model.md Q7). The governor uses it only for eligible large commits.
+- The accounting that the tier relies on is in XNU's public source but not in Apple's documentation, and Apple could change it ([memory.md](../memory.md) section 9). If the canary fails, the tier stays off. L6 does not depend on it, because the 2D test title should fit without it.
+- The tier trades memory for writes to the storage ([memory.md](../memory.md) section 9), and reading pages back may stutter, which is not measured. The governor uses it only for eligible large commits.
 - If Game Mode does not engage, the limit stays near 6,144 MB (C-0009 section 4). The launch check and the reported memory follow the lower value.
 - A reported size that is too high makes games allocate too much. One that is too low makes some games refuse to run or lower their settings. M6.6 tunes the formula with the test title.
 

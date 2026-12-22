@@ -34,6 +34,10 @@
 # does need one: a library that has any gets a row for _OBJC_PROTOCOL_$_*, which is shared because
 # the runtime keeps one record of a name for the app.
 #
+# At -O3 the compiler joins the statics of a file into one variable, _MergedGlobals, in which a new
+# one would not show. eng/mac/build-dxmt.sh turns that off for DXMT's own files. LLVM is built with
+# it, so the _MergedGlobals of winemetal.so are LLVM's, and get one row with their number.
+#
 # After a change of a fork the check prints the rows that this list needs, with a ? for each class,
 # and eng/mac/check-unix-state.sh --new-list <library>... prints the whole new list.
 

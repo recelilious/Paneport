@@ -67,7 +67,10 @@ paneport_native_test(test_frames CASES
     recorded_presents_take_the_clock invalid_arguments full_width_times_read_back
     lapped_writer_does_not_clobber writer_lapped_twice_does_not_clobber
     unpublished_present_is_skipped_once_lapped pending_present_waits_for_its_writer
-    older_writer_publishes_before_the_newer concurrent_writes_and_reads)
+    older_writer_publishes_before_the_newer concurrent_writes_and_reads
+    cap_refuses_too_much pacer_keeps_the_beat pacer_starts_anew_after_a_pause
+    pacer_follows_a_new_cap pacer_lines_up_several_threads cap_spaces_the_presents
+    cap_is_shared_by_threads)
 # The input group (M6.1, docs/design/input.md section 3): validation, the queue with its producers,
 # overflow and wake-ups, and the gamepad slots under concurrent writers.
 paneport_native_test(test_input CASES

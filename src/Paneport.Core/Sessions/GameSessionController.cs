@@ -194,6 +194,12 @@ public sealed partial class GameSessionController : ObservableObject
     /// <summary>Gets why no game runs in this build, or null.</summary>
     public string? Unavailable => _session.Unavailable;
 
+    /// <summary>
+    /// Gets the highest refresh rate of the screen that games show on, in Hz, or 0 when it is not known
+    /// (<see cref="IGameScreen.RefreshRate"/>). A page offers the frame rate caps that divide it.
+    /// </summary>
+    public double ScreenRefreshRate => _screen.RefreshRate;
+
     /// <summary>Gets whether a launch may be asked for now.</summary>
     public bool CanLaunch => !SessionUsed && Unavailable is null && !IsBusy;
 
@@ -272,6 +278,7 @@ public sealed partial class GameSessionController : ObservableObject
         // Read once, so that the check of the cap and the warning that says why a cap was left out
         // look at the same rate.
         var refreshRate = _screen.RefreshRate;
+        var pixels = _screen.Pixels;
         CompatTitle title;
         GameSessionConfig? config;
         string? problem;
@@ -288,7 +295,7 @@ public sealed partial class GameSessionController : ObservableObject
             }
 
             (config, problem) = DirectLaunchRequest.Create(
-                prepared.Decision, title, prepared.Install, locale, _shaderCacheRoot, refreshRate);
+                prepared.Decision, title, prepared.Install, locale, _shaderCacheRoot, refreshRate, pixels);
         }
         else
         {
@@ -312,7 +319,7 @@ public sealed partial class GameSessionController : ObservableObject
             }
 
             (config, problem) = GameSessionConfig.Create(
-                title.Effective, _importer.InstallFolderOf(id), locale, _shaderCacheRoot, refreshRate);
+                title.Effective, _importer.InstallFolderOf(id), locale, _shaderCacheRoot, refreshRate, pixels);
         }
 
         if (config is null)
@@ -332,6 +339,14 @@ public sealed partial class GameSessionController : ObservableObject
                 GameGraphics.RateIsKnown(refreshRate)
                     ? "The title's frame rate cap does not divide the screen's refresh rate, so it is not applied."
                     : "The screen's refresh rate is not known, so the title's frame rate cap is not applied.");
+        }
+
+        if (title.Effective.MetalFx != config.Graphics.MetalFx)
+        {
+            _log.Write(
+                LogLevel.Warning,
+                LogSource,
+                "The screen's size is not known, so MetalFX does not upscale the title's frames.");
         }
 
         // A name that this build does not ship shows the standard layout (docs/design/input.md section

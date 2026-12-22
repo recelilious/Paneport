@@ -10,6 +10,7 @@
 #include <stdint.h>
 #include <time.h>
 
+#include "frame_pacer.h"
 #include "frames.h"
 #include "paneport/frames.h"
 #include "paneport/host.h"
@@ -299,6 +300,109 @@ static void concurrent_writes_and_reads(void) {
     PP_CHECK_EQUAL(next, (uint64_t)WRITERS * PRESENTS_PER_WRITER);
 }
 
+// ---- The frame rate cap (S8.4.2) ------------------------------------------------------------
+
+#define PERIOD UINT64_C(100)
+
+static void cap_refuses_too_much(void) {
+    PP_CHECK_EQUAL(pp_frames_set_cap(PP_FRAMES_MAX_CAP + 1U), PP_E_INVALID_ARGUMENT);
+    PP_CHECK_EQUAL(pp_frames_set_cap(PP_FRAMES_MAX_CAP), PP_OK);
+    PP_CHECK_EQUAL(pp_frames_set_cap(0U), PP_OK);
+}
+
+// Presents that are ready early go out one period apart, and one that is late by less than a
+// period does not move the ones after it.
+static void pacer_keeps_the_beat(void) {
+    uint64_t due = 0U;
+    PP_CHECK_EQUAL(pp_frame_pacer_next(0U, PERIOD, 1000U, &due), 1000U);
+    PP_CHECK_EQUAL(due, 1000U);
+    PP_CHECK_EQUAL(pp_frame_pacer_next(due, PERIOD, 1010U, &due), 1100U);
+    PP_CHECK_EQUAL(due, 1100U);
+    PP_CHECK_EQUAL(pp_frame_pacer_next(due, PERIOD, 1100U, &due), 1200U);
+    // Ready at 1340 for the beat at 1300: it goes out at once, and the next one is due at 1400.
+    PP_CHECK_EQUAL(pp_frame_pacer_next(due, PERIOD, 1340U, &due), 1340U);
+    PP_CHECK_EQUAL(due, 1300U);
+    PP_CHECK_EQUAL(pp_frame_pacer_next(due, PERIOD, 1350U, &due), 1400U);
+    // Ready exactly on the beat.
+    PP_CHECK_EQUAL(pp_frame_pacer_next(due, PERIOD, 1500U, &due), 1500U);
+    PP_CHECK_EQUAL(due, 1500U);
+}
+
+// After a pause the presents do not come in a burst to make up for it.
+static void pacer_starts_anew_after_a_pause(void) {
+    uint64_t due = 0U;
+    PP_CHECK_EQUAL(pp_frame_pacer_next(1000U, PERIOD, 5000U, &due), 5000U);
+    PP_CHECK_EQUAL(due, 5000U);
+    PP_CHECK_EQUAL(pp_frame_pacer_next(due, PERIOD, 5001U, &due), 5100U);
+}
+
+// A due time that a much lower cap left far ahead does not hold a present under the new one.
+static void pacer_follows_a_new_cap(void) {
+    uint64_t due = 0U;
+    PP_CHECK_EQUAL(pp_frame_pacer_next(9000U, PERIOD, 5000U, &due), 5000U);
+    PP_CHECK_EQUAL(due, 5000U);
+    PP_CHECK_EQUAL(pp_frame_pacer_next(due, PERIOD / 2U, 5010U, &due), 5050U);
+}
+
+// Threads that are ready at the same time take turns one period apart, however many wait.
+static void pacer_lines_up_several_threads(void) {
+    uint64_t due = 1000U;
+    for (uint32_t i = 1U; i <= PP_FRAME_PACER_THREADS + 1U; i++) {
+        PP_CHECK_EQUAL(pp_frame_pacer_next(due, PERIOD, 1000U, &due), 1000U + (i * PERIOD));
+    }
+}
+
+static uint64_t clock_ns(void) {
+    struct timespec now;
+    PP_CHECK_EQUAL(clock_gettime(CLOCK_MONOTONIC, &now), 0);
+    return ((uint64_t)now.tv_sec * UINT64_C(1000000000)) + (uint64_t)now.tv_nsec;
+}
+
+// The presents of a program that is always ready come no faster than the cap. The sum over many
+// presents is checked and not each interval: a thread that wakes late goes out late.
+static void cap_spaces_the_presents(void) {
+    PP_CHECK_EQUAL(pp_frames_set_cap(100U), PP_OK);
+    const uint64_t start = clock_ns();
+    for (uint32_t i = 0U; i < 21U; i++) {
+        pp_frames_record_present();
+    }
+    PP_CHECK_EQUAL(pp_frames_set_cap(0U), PP_OK);
+    uint64_t times[21] = {0};
+    const read_result_t result = read_from(0U, times, 21U);
+    PP_CHECK_EQUAL(result.count, 21U);
+    // The first present is due after start and the last one twenty periods of 10 ms after that,
+    // however late a thread wakes.
+    PP_CHECK(times[20] - start >= UINT64_C(200000000));
+}
+
+static void *present_ten_times(void *argument) {
+    (void)argument;
+    for (uint32_t i = 0U; i < 10U; i++) {
+        pp_frames_record_present();
+    }
+    return NULL;
+}
+
+static void cap_is_shared_by_threads(void) {
+    PP_CHECK_EQUAL(pp_frames_set_cap(100U), PP_OK);
+    struct timespec before;
+    struct timespec after;
+    (void)clock_gettime(CLOCK_MONOTONIC, &before);
+    pthread_t threads[2];
+    for (size_t i = 0U; i < 2U; i++) {
+        PP_CHECK_EQUAL(pthread_create(&threads[i], NULL, present_ten_times, NULL), 0);
+    }
+    for (size_t i = 0U; i < 2U; i++) {
+        PP_CHECK_EQUAL(pthread_join(threads[i], NULL), 0);
+    }
+    (void)clock_gettime(CLOCK_MONOTONIC, &after);
+    PP_CHECK_EQUAL(pp_frames_set_cap(0U), PP_OK);
+    const int64_t elapsed_ns = ((int64_t)(after.tv_sec - before.tv_sec) * INT64_C(1000000000)) +
+                               (after.tv_nsec - before.tv_nsec);
+    // Twenty presents are nineteen periods of 10 ms.
+    PP_CHECK(elapsed_ns >= INT64_C(180000000));
+}
+
 int main(int argc, char **argv) {
     static const pp_test_case_t cases[] = {
         {"empty_ring", empty_ring},
@@ -313,6 +417,13 @@ int main(int argc, char **argv) {
         {"pending_present_waits_for_its_writer", pending_present_waits_for_its_writer},
         {"older_writer_publishes_before_the_newer", older_writer_publishes_before_the_newer},
         {"concurrent_writes_and_reads", concurrent_writes_and_reads},
+        {"cap_refuses_too_much", cap_refuses_too_much},
+        {"pacer_keeps_the_beat", pacer_keeps_the_beat},
+        {"pacer_starts_anew_after_a_pause", pacer_starts_anew_after_a_pause},
+        {"pacer_follows_a_new_cap", pacer_follows_a_new_cap},
+        {"pacer_lines_up_several_threads", pacer_lines_up_several_threads},
+        {"cap_spaces_the_presents", cap_spaces_the_presents},
+        {"cap_is_shared_by_threads", cap_is_shared_by_threads},
     };
     return pp_run_case(argc, argv, cases, PP_CASE_COUNT(cases));
 }

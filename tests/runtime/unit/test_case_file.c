@@ -390,6 +390,45 @@ static void images_and_shader_cache(void) {
     "\"display\": {\"width\": 8, \"height\": 8, \"scale\": 1, \"refresh_rate\": 60}, "             \
     "\"timeout_seconds\": 60, \"exit_code\": 0, \"expected\": \"a.txt\"}"
 
+#define PP_IMAGE_MEMBER "\"image\": {\"center\": [1, 2, 3], \"corners\": [1, 2, 3]}, "
+
+// S8.4.1: the size in pixels of the image that reaches the layer, for a case that upscales.
+static void drawable_member(void) {
+    pp_case_t result;
+    char error[256] = "";
+    PP_CHECK(parse("{\"program\": \"a.exe\", \"drawable\": {\"width\": 2622, \"height\": "
+                   "1206}, " PP_IMAGE_MEMBER PP_TAIL_DISPLAY,
+                   &result, error, sizeof error));
+    PP_CHECK_EQUAL(result.drawable_width, 2622U);
+    PP_CHECK_EQUAL(result.drawable_height, 1206U);
+    pp_case_free(&result);
+    PP_CHECK(parse("{\"program\": \"a.exe\", " PP_IMAGE_MEMBER PP_TAIL_DISPLAY, &result, error,
+                   sizeof error));
+    PP_CHECK_EQUAL(result.drawable_width, 0U);
+    PP_CHECK_EQUAL(result.drawable_height, 0U);
+    pp_case_free(&result);
+    refused(
+        "{\"program\": \"a.exe\", \"drawable\": {\"width\": 8, \"height\": 8}, " PP_TAIL_DISPLAY,
+        "needs \"image\"");
+    refused(
+        "{\"program\": \"a.exe\", \"drawable\": {\"width\": 8}, " PP_IMAGE_MEMBER PP_TAIL_DISPLAY,
+        "needs width and height");
+    refused("{\"program\": \"a.exe\", \"drawable\": {\"width\": 8, \"width\": 8}, " PP_IMAGE_MEMBER
+                PP_TAIL_DISPLAY,
+            "twice");
+    refused("{\"program\": \"a.exe\", \"drawable\": {\"width\": 8, \"height\": 8, \"scale\": "
+            "1}, " PP_IMAGE_MEMBER PP_TAIL_DISPLAY,
+            "has width and height");
+    refused("{\"program\": \"a.exe\", \"drawable\": {\"width\": 0, \"height\": 8}, " PP_IMAGE_MEMBER
+                PP_TAIL_DISPLAY,
+            "from 1 to 16384");
+    refused("{\"program\": \"a.exe\", \"drawable\": [8, 8], " PP_IMAGE_MEMBER PP_TAIL_DISPLAY,
+            "is an object");
+    refused("{\"session\": \"start_stop\", \"timeout_seconds\": 5, "
+            "\"drawable\": {\"width\": 8, \"height\": 8}}",
+            "runs no program");
+}
+
 static void images_and_shader_cache_refused(void) {
     refused("{\"program\": \"a.exe\", \"image\": {\"center\": [1, 2, 3], \"corners\": [1, 2, 3]}, "
             "\"timeout_seconds\": 60, \"exit_code\": 0, \"expected\": \"a.txt\"}",
@@ -1236,6 +1275,7 @@ int main(int argc, char **argv) {
         {"displays", displays},
         {"images_and_shader_cache", images_and_shader_cache},
         {"images_and_shader_cache_refused", images_and_shader_cache_refused},
+        {"drawable_member", drawable_member},
         {"memory_members", memory_members},
         {"memory_members_refused", memory_members_refused},
         {"program_folder", program_folder},

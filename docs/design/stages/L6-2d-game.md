@@ -1084,6 +1084,8 @@ Out:
     - `crypt32` in the list of the app's Unix libraries, in the bundle's layout and in the texts that name them.
     - `crypto.exe` and `modules.exe`, and the cases `crypto`, `modules_unity`, `modules_unreal`, `modules_launcher` and `modules_unix`, which run in single and pool mode with the phone's Unix libraries only.
     - [runtime-ios.md](../runtime-ios.md) section 2: the library, the root certificates that the phone lacks, and why each module left out is missing; [pseudo-processes.md](../pseudo-processes.md): the one row of the library's state.
+    - The FEX fork, `221e245` on `paneport/L6`: a thread that ends no longer takes the mark of the lookup cache from a thread that starts, which hung about one of eight runs of M8.1's `thread_churn.exe` ([runtime-macos-harness.md](../runtime-macos-harness.md) section 3.1). It is here because this pull request is the last of its group that moves a pin.
+
   - **Found.** Without the library (run [51112338292](https://github.com/recelilious/Paneport/actions/runs/51112338292)), `crypto.exe` ended with 0xC0000142 before its first line, and `crypt32` was the only module that a group of games or launchers names and that failed for a reason of its own: `cryptnet`, `cryptui`, `wintrust` and `msi` failed because they import it. Of the modules of Wine with a Unix library, six are not in the build and three more refuse to load; [runtime-ios.md](../runtime-ios.md) section 2 names them.
   - **Decided under the delegation of 2026-12-22.**
     - No list of root certificates ships. It would be a component of its own with a row in C-0003, and no title is known to need it.

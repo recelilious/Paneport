@@ -18,6 +18,11 @@ public sealed class ClientPackageDownloaderTests
     private const string Build = "build-1";
     private const string Package = "pkg.zip.vz.abc_100";
     private const string Server = "https://updates.example.com/";
+    private const string Library =
+        """
+        "library":{"file":"steamclient64.dll","size":1,"sha256":"0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"},
+        "unpackedListSha256":"0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"
+        """;
 
     private static readonly string s_folder =
         Path.Combine(StorageLayout.PathOf(Root, StorageLayout.Runtime), "steam-client", Build);
@@ -38,7 +43,7 @@ public sealed class ClientPackageDownloaderTests
     {
         var json = $$"""
             {"schema":1,"updateServer":"{{Server}}","builds":[{"id":"{{Build}}","packages":[
-              {"file":"{{Package}}","size":{{bytes.Length}},"sha256":"{{HashOf(bytes)}}"}]}]}
+              {"file":"{{Package}}","size":{{bytes.Length}},"sha256":"{{HashOf(bytes)}}"}],{{Library}}}]}
             """;
         return ClientPinReader.Read(Encoding.UTF8.GetBytes(json)).Table!;
     }
@@ -256,7 +261,7 @@ public sealed class ClientPackageDownloaderTests
         var json = $$"""
             {"schema":1,"updateServer":"{{Server}}","builds":[{"id":"{{Build}}","packages":[
               {"file":"a.vz","size":100,"sha256":"{{HashOf(one)}}"},
-              {"file":"b.vz","size":200,"sha256":"{{HashOf(two)}}"}]}]}
+              {"file":"b.vz","size":200,"sha256":"{{HashOf(two)}}"}],{{Library}}}]}
             """;
         var table = ClientPinReader.Read(Encoding.UTF8.GetBytes(json)).Table!;
         _source.Serve(new Uri(Server + "a.vz"), one);

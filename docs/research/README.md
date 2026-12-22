@@ -7,6 +7,7 @@ This folder holds the research behind Paneport: an implementation roadmap and el
 - **Start with the roadmap.** It turns the notes into one plan and is the shortest way in.
 - **The notes are raw research.** They were written for the agent that compiled the roadmap, so some of them contain remarks addressed to "the report writer".
 - **Check before relying on a claim.** Every claim carries a date and a source link, and facts about iOS, emulators and Steam change quickly.
+- **Heed the tag [product source].** Since 2026-12-22 it marks lines that rest on a source or configuration file of an existing product; they are no basis for code, for a design or for an interface record, and the notice at the top of each affected note says who may not read them.
 - **What changed before publishing.** References to the project owner were made neutral and an author and timestamp header was added. Nothing else in the notes was edited.
 
 ## Files

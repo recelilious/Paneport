@@ -1,0 +1,4 @@
+= proc_leftovers: the parent's files held their content and size
+= proc_leftovers: files made after each end worked
+= proc_leftovers: every temporary file was deleted
+= result: pass

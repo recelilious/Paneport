@@ -1206,9 +1206,10 @@ PP_EXPORT pp_status_t pp_session_start(const pp_session_config_t *config) {
     }
     // Whatever the reason of a failure, no token waits for a session that did not come: a later
     // session of this process may be another game's. The app sets the token again when it tries
-    // again. A start refused because a session is running leaves that session its token.
-    if (status != PP_OK && !pp_session_is_active()) {
-        pp_steam_token_clear();
+    // again. A session that has begun keeps its token when another start is refused, and
+    // mark_session_ended has zeroed the token of one that began and failed.
+    if (status != PP_OK) {
+        pp_steam_token_start_failed();
     }
     return status;
 }

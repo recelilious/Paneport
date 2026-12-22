@@ -20,6 +20,12 @@ int32_t pp_steam_token_take(char *buffer, uint32_t capacity, uint32_t *size);
 // Zeroes the token. Whether pp_steam_set_token may set another does not change. Any thread.
 void pp_steam_token_clear(void);
 
+// A start of a session failed: zeroes the token, unless a session has begun. A start that is
+// refused while another thread's begins would otherwise wipe the token of that session, so one lock
+// covers the question and the wipe. A session that began and failed or ended has had its token
+// zeroed by pp_steam_token_end. Any thread.
+void pp_steam_token_start_failed(void);
+
 // The launch's session begins: the token that is there waits for the Dock host, and
 // pp_steam_set_token refuses another. Any thread. This and pp_steam_token_end take only their own
 // lock, inside which no other lock is taken, so the caller may hold the session's.

@@ -188,30 +188,44 @@ static void test_export_takes(void) {
 
 enum { RACE_ROUNDS = 3000, RACE_LETTERS = 26, RACE_STEP = 600 };
 
-// The tokens of the races: token n is one letter, over and over, and the letter fixes its size, so
-// a take that mixed two tokens, or got a part of one, shows.
-static uint32_t race_size(char letter) { return ((uint32_t)(letter - 'a') + 1U) * RACE_STEP; }
+// The token of a round starts with the round's number, so that a take knows which one it got, and
+// goes on with one letter, over and over. The round fixes the letter and the size, so a take that
+// mixed two tokens, or got a part of one, shows.
+static char race_letter(uint32_t round) {
+    return (char)('a' + (int)(round % (uint32_t)RACE_LETTERS));
+}
 
-static void check_whole(const char *token, uint32_t size) {
-    PP_CHECK(size > 0U && token[0] >= 'a' && token[0] <= 'z');
-    PP_CHECK_EQUAL(size, race_size(token[0]));
-    for (uint32_t index = 1U; index < size; index++) {
-        PP_CHECK_EQUAL(token[index], token[0]);
+static uint32_t race_size(uint32_t round) {
+    return ((round % (uint32_t)RACE_LETTERS) + 1U) * (uint32_t)RACE_STEP;
+}
+
+// Checks that the token is whole, and returns its round.
+static uint32_t check_whole(const char *token, uint32_t size) {
+    uint32_t round = UINT32_MAX;
+    PP_CHECK(size > sizeof round);
+    memcpy(&round, token, sizeof round);
+    PP_CHECK(round < (uint32_t)RACE_ROUNDS);
+    PP_CHECK_EQUAL(size, race_size(round));
+    for (uint32_t index = (uint32_t)sizeof round; index < size; index++) {
+        PP_CHECK_EQUAL(token[index], race_letter(round));
     }
+    return round;
 }
 
 typedef struct race_t {
     _Atomic(bool) set_done;
     _Atomic(uint64_t) taken;
+    // Whether a take got the token of the round.
+    _Atomic(bool) rounds[RACE_ROUNDS];
 } race_t;
 
 static void *set_many(void *argument) {
     race_t *race = argument;
     uint8_t token[RACE_LETTERS * RACE_STEP];
     for (uint32_t round = 0U; round < (uint32_t)RACE_ROUNDS; round++) {
-        const char letter = (char)('a' + (int)(round % (uint32_t)RACE_LETTERS));
-        const uint32_t size = race_size(letter);
-        memset(token, letter, size);
+        const uint32_t size = race_size(round);
+        memset(token, race_letter(round), size);
+        memcpy(token, &round, sizeof round);
         PP_CHECK_EQUAL(pp_steam_set_token(token, size), PP_OK);
     }
     atomic_store(&race->set_done, true);
@@ -228,7 +242,9 @@ static void *take_many(void *argument) {
         uint32_t size = 0U;
         PP_CHECK_EQUAL(pp_steam_token_take(buffer, (uint32_t)sizeof buffer, &size), PP_WINE_OK);
         if (size > 0U) {
-            check_whole(buffer, size);
+            const uint32_t round = check_whole(buffer, size);
+            // No take before this one, of either thread, got the same token.
+            PP_CHECK(!atomic_exchange(&race->rounds[round], true));
             (void)atomic_fetch_add(&race->taken, 1U);
         }
     }
@@ -247,7 +263,6 @@ static void set_and_take_race(void) {
     pp_join_thread(first);
     pp_join_thread(second);
     PP_CHECK(atomic_load(&race.taken) >= 1U);
-    PP_CHECK(atomic_load(&race.taken) <= (uint64_t)RACE_ROUNDS);
     PP_CHECK(storage_is_zero());
     PP_CHECK_EQUAL(pp_shutdown(), PP_OK);
 }
@@ -385,8 +400,10 @@ static void note_session_end(const pp_event_t *event, void *user_data) {
     }
 }
 
-// A session that ends by itself, with its last program, has zeroed the token by the time that the
-// app hears of its end.
+// A session that ends by itself, with its last program, leaves no token: the storage is zero when
+// the event callback runs for the session's end. The event thread delivers that event later than
+// the host posts it, so this does not show that the host zeroes the token before it posts the
+// event.
 static void own_end_wipes(void) {
     fixture_t fixture;
     make_fixture(&fixture);
@@ -456,6 +473,21 @@ static void refused_start_wipes(void) {
     PP_CHECK_EQUAL(take_in_fake(&fixture, buffer, TOKEN_SIZE, &size), PP_WINE_OK);
     PP_CHECK_EQUAL(size, 0U);
     PP_CHECK_EQUAL(pp_session_stop(), PP_OK);
+    PP_CHECK_EQUAL(pp_shutdown(), PP_OK);
+}
+
+// A start that is refused after another thread's session has begun leaves that session its token.
+// The case puts the refused start where the race would: the channel is closed, as session.c closes
+// it when a session begins, and no session is there yet to ask about.
+static void refused_start_leaves_a_begun_session_its_token(void) {
+    pp_start_host(NULL);
+    PP_CHECK_EQUAL(set_text(TOKEN), PP_OK);
+    pp_steam_token_close();
+    PP_CHECK(!pp_session_is_active());
+    pp_join_thread(pp_start_thread(start_off_main, NULL));
+    PP_CHECK(!storage_is_zero());
+    PP_CHECK_EQUAL(pp_session_start(NULL), PP_E_JIT_NOT_READY);
+    check_taken(TOKEN);
     PP_CHECK_EQUAL(pp_shutdown(), PP_OK);
 }
 
@@ -533,7 +565,10 @@ static bool holds_number(const char *text, const char *number) {
 }
 
 static bool tells_of_the_token(const char *text) {
-    return strstr(text, SILENT_PIECE) != NULL || holds_number(text, SILENT_SIZE_TEXT);
+    if (strstr(text, SILENT_PIECE) != NULL) {
+        return true;
+    }
+    return holds_number(text, SILENT_SIZE_TEXT);
 }
 
 typedef struct lines_seen_t {
@@ -606,6 +641,10 @@ int main(int argc, char **argv) {
         {"own_end_wipes", own_end_wipes},
         {"failed_start_wipes", failed_start_wipes},
         {"refused_start_wipes", refused_start_wipes},
+        {
+            "refused_start_leaves_a_begun_session_its_token",
+            refused_start_leaves_a_begun_session_its_token,
+        },
         {"token_set_again_after_a_refused_start", token_set_again_after_a_refused_start},
         {"running_session_clears_but_takes_none", running_session_clears_but_takes_none},
         {"set_and_start_race", set_and_start_race},

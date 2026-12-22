@@ -105,6 +105,14 @@ void pp_steam_token_clear(void) {
     (void)pthread_mutex_unlock(&s_token.mutex);
 }
 
+void pp_steam_token_start_failed(void) {
+    (void)pthread_mutex_lock(&s_token.mutex);
+    if (!s_token.closed) {
+        wipe();
+    }
+    (void)pthread_mutex_unlock(&s_token.mutex);
+}
+
 void pp_steam_token_close(void) {
     (void)pthread_mutex_lock(&s_token.mutex);
     s_token.closed = true;

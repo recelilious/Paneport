@@ -254,7 +254,8 @@ add_dependencies(test_audio fake_wine_fork)
 paneport_native_test(test_steam_token CASES
     taken_once replace_and_clear_wipe bounds small_buffer_leaves_the_token shutdown_wipes
     test_export_takes set_and_take_race fork_takes_the_token stop_wipes own_end_wipes
-    failed_start_wipes refused_start_wipes token_set_again_after_a_refused_start
+    failed_start_wipes refused_start_wipes refused_start_leaves_a_begun_session_its_token
+    token_set_again_after_a_refused_start
     running_session_clears_but_takes_none set_and_start_race nothing_tells_of_the_token)
 target_compile_definitions(test_steam_token PRIVATE
     "FAKE_FORK_PATH=\"$<TARGET_FILE:fake_wine_fork>\"")

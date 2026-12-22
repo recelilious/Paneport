@@ -159,7 +159,7 @@ internal sealed class ClientWorkspace : IDisposable
     [
         "config/DialogConfig.vdf=config",
         "steamapps/common/Game/game.exe=MZ game",
-        "steamapps/libraryfolders.vdf=folders",
+        "steamapps/folders.txt=folders",
         "userdata/1/remote/save.dat=save",
         "userdata/1/remote/tool.dll=MZ tool",
         "written.log=log",

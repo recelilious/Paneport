@@ -343,14 +343,16 @@ public sealed class ClientInstallerTests
     [InlineData("../other", ClientInstallRefusal.DriveElsewhere)]
     public async Task ARealLinkOfDriveCIsReadWithoutFollowingIt(string leadsTo, ClientInstallRefusal? refusal)
     {
-        if (OperatingSystem.IsWindows())
-        {
-            Assert.Skip("Windows allows no file with the name of a drive.");
-        }
-
         using var workspace = ClientWorkspace.WithStandardBuild();
         var drives = Path.Combine(workspace.Prefix, "dosdevices");
         Directory.CreateDirectory(drives);
+        if (OperatingSystem.IsWindows())
+        {
+            // Windows allows no entry with the name of a drive, so there is nothing to read here.
+            Assert.ThrowsAny<IOException>(() => Directory.CreateDirectory(drives + "/c:"));
+            return;
+        }
+
         Directory.CreateSymbolicLink(Path.Combine(drives, "c:"), leadsTo);
 
         Assert.Equal(refusal, (await workspace.InstallAsync(token: Token)).Refusal);

@@ -152,19 +152,20 @@ public sealed class ClientCheckTests
             workspace.ClientTree());
     }
 
+    // Where the file system tells the two names apart, as the device's does, the twin is a second file,
+    // which no list names. Elsewhere it is the program itself, which changed.
     [Fact]
-    public async Task ATwinOfAProgramInAnotherCaseIsDeleted()
+    public async Task ATwinOfAProgramInAnotherCaseDoesNotStay()
     {
         using var workspace = await InstalledAsync();
         var twin = workspace.InClient("SteamClient64.dll");
-        if (File.Exists(twin))
-        {
-            Assert.Skip("This file system does not tell names apart that differ in case only.");
-        }
-
+        var isTheProgram = File.Exists(twin);
         await File.WriteAllTextAsync(twin, "MZ twin", Token);
 
-        Assert.Equal(1, (await workspace.CheckAsync(token: Token)).Deleted);
+        var result = await workspace.CheckAsync(token: Token);
+
+        Assert.True(result.MayStart);
+        Assert.Equal(isTheProgram ? (0, 1) : (1, 0), (result.Deleted, result.Repaired));
         Assert.Equal(ClientWorkspace.StandardTree, workspace.ClientTree());
     }
 

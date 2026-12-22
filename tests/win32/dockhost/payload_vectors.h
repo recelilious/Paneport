@@ -5,9 +5,13 @@
 // (tests/Paneport.Steam.Tests/DockSteamHandoffTests.cs, which reads this file) and dockhost_unit.c,
 // which takes them apart. All names and tokens are made up.
 //
-// PAYLOAD(what, name, token, bytes) is one that the app builds from the name and the token, and
-// DAMAGED(what, bytes) one that dockhost.exe refuses. The bytes are hexadecimal digits, each entry
-// is on a line of its own, and no text holds an escape but \xNN.
+// LIMITS(name, payload) are the longest name and the longest whole payload, in bytes. Each side
+// checks its own constants against them, so that neither can change alone. PAYLOAD(what, name,
+// token, bytes) is one that the app builds from the name and the token, and DAMAGED(what, bytes)
+// one that dockhost.exe refuses. The bytes are hexadecimal digits, each entry is on a line of its
+// own, and no text holds an escape but \xNN.
+
+LIMITS(256, 16384)
 
 PAYLOAD("a name and a token", "player_1", "a.b-c", "0800000005000000706c617965725f3100612e622d6300")
 PAYLOAD("the shortest texts", "a", "b", "010000000100000061006200")

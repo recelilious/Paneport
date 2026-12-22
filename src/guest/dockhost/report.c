@@ -46,6 +46,7 @@ struct line {
 // The main thread reports, and the watch writes the end when a limit is over.
 static SRWLOCK lock = SRWLOCK_INIT;
 static bool reported[DOCK_FACTS];
+static bool has_version;
 
 static void add(struct line *line, const char *text) {
     // One byte stays free for the line feed.
@@ -99,9 +100,16 @@ static void write_fact(enum dock_fact fact, const char *value) {
     }
 }
 
+static void write_version(void) {
+    if (!has_version) {
+        has_version = true;
+        write_words(VERSION_LINE, NULL);
+    }
+}
+
 void dock_report_begin(void) {
     AcquireSRWLockExclusive(&lock);
-    write_words(VERSION_LINE, NULL);
+    write_version();
     ReleaseSRWLockExclusive(&lock);
 }
 
@@ -188,6 +196,8 @@ void dock_report_end(enum dock_exit code) {
     if (!take_lock_in_time()) {
         return;
     }
+    // A run whose first watch does not start ends before it reported anything.
+    write_version();
     for (size_t fact = 0; fact < DOCK_FACTS; fact++) {
         write_fact((enum dock_fact)fact, "unknown");
     }

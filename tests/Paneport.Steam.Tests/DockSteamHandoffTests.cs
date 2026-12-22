@@ -370,6 +370,10 @@ public sealed class DockSteamHandoffTests : IDisposable
         AssertTheBufferIsZeroed(payload.Length / 2);
     }
 
+    [Fact]
+    public void TheLimitsAreThoseOfTheDockHost() =>
+        Assert.Equal(DockPayload.Limits(), (DockSteamHandoff.MaxNameBytes, DockSteamHandoff.MaxPayloadBytes));
+
     [Theory]
     [InlineData(DockSteamHandoff.MaxNameBytes, 1)]
     [InlineData(1, DockSteamHandoff.MaxPayloadBytes - 11)]

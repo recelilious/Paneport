@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: MIT
 
 using System.Buffers.Binary;
+using System.Globalization;
 using System.Text;
 using System.Text.RegularExpressions;
 using Xunit;
@@ -33,6 +34,16 @@ internal static partial class DockPayload
         return data;
     }
 
+    // The entry LIMITS(name, payload) of the same header.
+    public static (int Name, int Payload) Limits()
+    {
+        var match = LimitsEntry().Match(File.ReadAllText(PathOf("tests/win32/dockhost/payload_vectors.h")));
+        Assert.True(match.Success, "The header holds no limits.");
+        return (
+            int.Parse(match.Groups["name"].Value, CultureInfo.InvariantCulture),
+            int.Parse(match.Groups["payload"].Value, CultureInfo.InvariantCulture));
+    }
+
     // A C string whose escapes are bytes of UTF-8.
     private static string TextOf(string literal) =>
         Encoding.UTF8.GetString(Encoding.Latin1.GetBytes(
@@ -53,6 +64,9 @@ internal static partial class DockPayload
 
     [GeneratedRegex("""^PAYLOAD\("[^"]*", "(?<name>[^"]+)", "(?<token>[^"]+)",\s+"(?<bytes>[0-9a-f]+)"\)""", RegexOptions.Multiline | RegexOptions.CultureInvariant)]
     private static partial Regex Entry();
+
+    [GeneratedRegex(@"^LIMITS\((?<name>[0-9]+), (?<payload>[0-9]+)\)", RegexOptions.Multiline | RegexOptions.CultureInvariant)]
+    private static partial Regex LimitsEntry();
 
     [GeneratedRegex(@"\\x([0-9a-f]{2})", RegexOptions.CultureInvariant)]
     private static partial Regex Escape();

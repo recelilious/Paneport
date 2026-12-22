@@ -14,6 +14,7 @@
 #include "library.h"
 #include "payload.h"
 #include "records.h"
+#include "report.h"
 #include "sha256.h"
 #include "steps.h"
 #include "test_output.h"
@@ -391,6 +392,16 @@ static void make_payload(struct dock_token *payload, size_t name, size_t token) 
 
 // The bytes that the app's tests build too (payload_vectors.h), and the limits.
 static void check_payload(struct pp_test_run *run) {
+#define LIMITS(name, payload) name, payload
+#define PAYLOAD(what, name, token, bytes)
+#define DAMAGED(what, bytes)
+    static const size_t limits[] = {
+#include "payload_vectors.h"
+    };
+#undef LIMITS
+#undef PAYLOAD
+#undef DAMAGED
+#define LIMITS(name, payload)
 #define PAYLOAD(what, name, token, bytes) {what, name, token, bytes},
 #define DAMAGED(what, bytes) {what, NULL, NULL, bytes},
     static const struct {
@@ -401,9 +412,12 @@ static void check_payload(struct pp_test_run *run) {
     } cases[] = {
 #include "payload_vectors.h"
     };
+#undef LIMITS
 #undef PAYLOAD
 #undef DAMAGED
     const unsigned before = run->failures;
+    (void)pp_test_check(run, limits[0] == DOCK_PAYLOAD_NAME_MAX, "the limit of the name");
+    (void)pp_test_check(run, limits[1] == DOCK_TOKEN_CAPACITY, "the limit of the payload");
     static struct dock_token payload;
     struct dock_sign_in texts;
     for (size_t index = 0; index < sizeof cases / sizeof cases[0]; index++) {
@@ -433,6 +447,10 @@ static void check_payload(struct pp_test_run *run) {
                  pp_test_verdict(run->failures == before));
 }
 
+// A run whose first watch does not start ends before dock_report_begin. Its report has to be whole
+// all the same: the expected output holds every line. Nothing can be reported after it.
+static void check_report_without_begin(void) { dock_report_end(DOCK_EXIT_INTERNAL); }
+
 int main(void) {
     struct pp_test_run run = {"dockhost_unit", 0U, false};
     check_sha256(&run);
@@ -442,5 +460,6 @@ int main(void) {
     check_product_table(&run);
     check_token_port(&run);
     check_payload(&run);
+    check_report_without_begin();
     return pp_test_finish(&run, 0);
 }

@@ -37,6 +37,7 @@ public sealed class FrameBindingTests(HostFixture host)
         try
         {
             NativeHost.SetFrameRateCap(60);
+            Assert.Equal((60, 0), NativeHost.ReadFrameRateCap());
             NativeHost.SetFrameRateCap(1000);
             Assert.Throws<HostException>(() => NativeHost.SetFrameRateCap(1001));
             Assert.Throws<ArgumentOutOfRangeException>(() => NativeHost.SetFrameRateCap(-1));
@@ -45,5 +46,7 @@ public sealed class FrameBindingTests(HostFixture host)
         {
             NativeHost.SetFrameRateCap(0);
         }
+
+        Assert.Equal((0, 0), NativeHost.ReadFrameRateCap());
     }
 }

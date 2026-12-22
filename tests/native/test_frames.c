@@ -359,6 +359,40 @@ static void cap_spaces_the_presents(void) {
     PP_CHECK(times[20] - times[0] >= UINT64_C(190000000));
 }
 
+// The governor's cap for a hot device counts beside the session's: the lower one wins, and neither
+// replaces the other.
+static void lower_of_the_two_caps_counts(void) {
+    static const struct {
+        uint32_t cap;
+        uint32_t thermal;
+        uint32_t effective;
+    } k_expected[] = {
+        {0U, 0U, 0U}, {60U, 0U, 60U}, {0U, 30U, 30U}, {60U, 30U, 30U}, {24U, 30U, 24U}};
+    uint32_t effective = 99U;
+    uint32_t thermal = 99U;
+    for (size_t i = 0U; i < sizeof k_expected / sizeof k_expected[0]; i++) {
+        PP_CHECK_EQUAL(pp_frames_set_cap(k_expected[i].cap), PP_OK);
+        pp_frame_pacer_set_thermal_cap(k_expected[i].thermal);
+        PP_CHECK_EQUAL(pp_frames_get_cap(&effective, &thermal), PP_OK);
+        PP_CHECK_EQUAL(effective, k_expected[i].effective);
+        PP_CHECK_EQUAL(thermal, k_expected[i].thermal);
+    }
+    PP_CHECK_EQUAL(pp_frames_get_cap(NULL, &thermal), PP_E_INVALID_ARGUMENT);
+    PP_CHECK_EQUAL(pp_frames_get_cap(&effective, NULL), PP_E_INVALID_ARGUMENT);
+
+    // The presents follow the governor's cap when the session has a higher one.
+    PP_CHECK_EQUAL(pp_frames_set_cap(1000U), PP_OK);
+    pp_frame_pacer_set_thermal_cap(100U);
+    for (uint32_t i = 0U; i < 11U; i++) {
+        pp_frames_record_present();
+    }
+    pp_frame_pacer_set_thermal_cap(0U);
+    PP_CHECK_EQUAL(pp_frames_set_cap(0U), PP_OK);
+    uint64_t times[11] = {0};
+    PP_CHECK_EQUAL(read_from(0U, times, 11U).count, 11U);
+    PP_CHECK(times[10] - times[0] >= UINT64_C(90000000));
+}
+
 static void *present_ten_times(void *argument) {
     (void)argument;
     for (uint32_t i = 0U; i < 10U; i++) {
@@ -407,6 +441,7 @@ int main(int argc, char **argv) {
         {"pacer_follows_a_new_cap", pacer_follows_a_new_cap},
         {"cap_spaces_the_presents", cap_spaces_the_presents},
         {"cap_is_shared_by_threads", cap_is_shared_by_threads},
+        {"lower_of_the_two_caps_counts", lower_of_the_two_caps_counts},
     };
     return pp_run_case(argc, argv, cases, PP_CASE_COUNT(cases));
 }

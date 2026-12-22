@@ -10,8 +10,10 @@
 #include <string.h>
 #include <time.h>
 
+#include "display_state.h"
 #include "error.h"
 #include "event_thread.h"
+#include "frame_pacer.h"
 #include "governor_platform.h"
 #include "jit/jit_machine.h"
 #include "jit/jit_provider.h"
@@ -22,6 +24,7 @@
 #include "physical_memory.h"
 #include "platform.h"
 #include "pressure.h"
+#include "thermal_limit.h"
 
 // The governor: a process-wide singleton (C-0010 section 3). The mutex guards every member but
 // thread and running, which only the main thread uses. A reading is taken and recorded while the
@@ -37,6 +40,9 @@ static struct {
     pp_memory_sampler_t sampler;
     pp_pressure_t pressure;
     uint32_t thermal_state;
+    pp_thermal_limit_t thermal_limit;
+    // The cap that the pacer has from the limit, 0 for none.
+    uint32_t thermal_cap;
     // The level and the state of the last event that the queue took. Both start at 0, normal and
     // nominal, so that the first event reports a departure from them.
     uint32_t posted_pressure;
@@ -77,19 +83,41 @@ static void post_changes(void) {
                 &s_governor.posted_thermal);
 }
 
+// Limits the frame rate while the device is hot (S8.4.4). The caller holds the mutex.
+static void follow_heat(uint64_t now_ms) {
+    const uint32_t state =
+        pp_thermal_limit_update(&s_governor.thermal_limit, s_governor.thermal_state, now_ms);
+    const uint32_t cap = pp_thermal_limit_cap(state, pp_display_refresh_rate());
+    if (cap == s_governor.thermal_cap) {
+        return;
+    }
+    s_governor.thermal_cap = cap;
+    pp_frame_pacer_set_thermal_cap(cap);
+    if (cap == 0U) {
+        (void)pp_log(PP_LOG_INFO,
+                     "The device has cooled down, so the host no longer limits the frame rate.");
+        return;
+    }
+    (void)pp_log(PP_LOG_WARNING,
+                 "The device is hot (thermal state %u), so the host limits the frame rate to %u.",
+                 (unsigned)state, (unsigned)cap);
+}
+
 // Reads, records and reports. The caller holds the mutex.
 static pp_status_t sample_locked(pp_memory_budget_t *budget) {
     const pp_status_t status = pp_memory_read_budget(budget);
     if (status != PP_OK) {
         return status;
     }
+    const uint64_t now_ms = monotonic_milliseconds();
     s_governor.thermal_state = pp_governor_platform_thermal_state();
+    follow_heat(now_ms);
     if (budget->available_bytes != 0U) {
         s_governor.pressure.headroom_level =
             pp_pressure_from_headroom(s_governor.pressure.headroom_level, budget->available_bytes);
     }
     const uint32_t interval = pp_memory_sampler_interval_ms(&s_governor.sampler);
-    (void)pp_memory_sampler_add(&s_governor.sampler, monotonic_milliseconds(), budget,
+    (void)pp_memory_sampler_add(&s_governor.sampler, now_ms, budget,
                                 pp_pressure_level(&s_governor.pressure), s_governor.thermal_state);
     if (pp_memory_sampler_interval_ms(&s_governor.sampler) < interval) {
         // The thread may be inside a longer wait than the reading now asks for.
@@ -147,6 +175,10 @@ pp_status_t pp_governor_start(void) {
     // A pp_init that failed before may have left values of a thread that has ended.
     s_governor.posted_pressure = PP_MEMORY_PRESSURE_NORMAL;
     s_governor.posted_thermal = PP_THERMAL_STATE_NOMINAL;
+    // The first reading limits the frame rate again if the device is still hot.
+    s_governor.thermal_limit = (pp_thermal_limit_t){0};
+    s_governor.thermal_cap = 0U;
+    pp_frame_pacer_set_thermal_cap(0U);
     (void)pthread_mutex_unlock(&s_governor.mutex);
 
     if (pthread_create(&s_governor.thread, NULL, governor_main, NULL) != 0) {

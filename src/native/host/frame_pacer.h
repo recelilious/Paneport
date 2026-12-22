@@ -19,9 +19,12 @@
 uint64_t pp_frame_pacer_next(uint64_t last_due_ns, uint64_t period_ns, uint64_t now_ns,
                              uint64_t *due_ns);
 
-// Holds the calling thread until the present that it is about to submit may go out under the cap
-// that is set, and returns at once without a cap. Any thread; it takes no lock and allocates
+// Holds the calling thread until the present that it is about to submit may go out under the lower
+// of the two caps, and returns at once without a cap. Any thread; it takes no lock and allocates
 // nothing. Two threads that present at once share the cap.
 void pp_frame_pacer_wait(void);
+
+// Sets the governor's cap for a hot device, in frames per second; 0 for none. Any thread.
+void pp_frame_pacer_set_thermal_cap(uint32_t frames_per_second);
 
 #endif // PANEPORT_HOST_FRAME_PACER_H

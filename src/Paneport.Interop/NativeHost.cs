@@ -262,6 +262,20 @@ public static unsafe class NativeHost
     }
 
     /// <summary>
+    /// Reads how the host paces the presents now, which version 1.20 of the interface added
+    /// (<c>pp_frames_get_cap</c>). Any thread.
+    /// </summary>
+    /// <returns>The cap that counts and the governor's cap for a hot device, each 0 for none.</returns>
+    /// <exception cref="HostException">The host refused the call.</exception>
+    public static (int Effective, int Thermal) ReadFrameRateCap()
+    {
+        uint effective = 0;
+        uint thermal = 0;
+        HostCalls.Check(NativeMethods.FramesGetCap(&effective, &thermal));
+        return ((int)effective, (int)thermal);
+    }
+
+    /// <summary>
     /// Reads the device's model identifier, such as <c>iPhone18,1</c>, which version 1.1 of the
     /// interface added (<c>pp_device_get_model</c>). Any thread.
     /// </summary>

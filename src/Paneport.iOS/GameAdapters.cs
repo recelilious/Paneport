@@ -214,6 +214,20 @@ internal sealed class DeviceGameScreen : IGameScreen
 internal sealed class DeviceFrameSource : IFrameSource
 {
     private static readonly HostAbiVersion s_addedIn = new(1, 12);
+    private static readonly HostAbiVersion s_limitAddedIn = new(1, 20);
+
+    public FrameLimit ReadLimit() => HostExports.Call(s_limitAddedIn, () =>
+    {
+        try
+        {
+            var (effective, thermal) = NativeHost.ReadFrameRateCap();
+            return new FrameLimit(effective, thermal);
+        }
+        catch (HostException exception)
+        {
+            throw new NativeHostException(exception.Status.ToString(), exception.Message, exception);
+        }
+    });
 
     public FrameRead Read(ulong from, ulong[] timesNs) => HostExports.Call(s_addedIn, () =>
     {

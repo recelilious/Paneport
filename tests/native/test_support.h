@@ -38,6 +38,14 @@ static inline void pp_sleep_milliseconds(long milliseconds) {
     (void)nanosleep(&duration, NULL);
 }
 
+// The milliseconds since start, a reading of CLOCK_MONOTONIC.
+static inline int64_t pp_elapsed_milliseconds(const struct timespec *start) {
+    struct timespec now;
+    PP_CHECK_EQUAL(clock_gettime(CLOCK_MONOTONIC, &now), 0);
+    return (((int64_t)now.tv_sec - (int64_t)start->tv_sec) * 1000) +
+           (((int64_t)now.tv_nsec - (int64_t)start->tv_nsec) / 1000000);
+}
+
 // Waits up to a minute for a counter to reach a value, which leaves room for slow sanitizer
 // runs, and fails the test when it does not.
 static inline void pp_wait_for_count(_Atomic(uint64_t) *counter, uint64_t expected) {

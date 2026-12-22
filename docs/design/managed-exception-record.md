@@ -2,7 +2,7 @@
 
 | Author | Timestamp (UTC) |
 |---|---|
-| Claude (Anthropic), for the Paneport project | 2026-11-26T14:45Z, revised 2026-11-26T20:55Z after review round 1, and 2026-11-27T15:13Z after recelilious's answers |
+| Claude (Anthropic), for the Paneport project | 2026-11-26T14:45Z, revised 2026-11-26T20:55Z after review round 1, and 2026-11-27T15:13Z after recelilious's answers, and 2026-12-21T07:10Z for the host's uncaught-exception handler |
 
 Back to the [design index](README.md).
 
@@ -70,6 +70,8 @@ The table follows an exception that the app's own code does not catch. In the fi
    - From a callout of libdispatch, or on a thread with no catch, nothing catches it. The uncaught-exception handler of .NET for iOS takes the managed exception back from the handle, raises `AppDomain.UnhandledException` with it, and calls `abort()`.
 
 So on the main thread, `AppDomain.UnhandledException` fires after `MarshalManagedException`, with the same object, and the record-once rule skips it (section 4).
+
+**Who holds the handler** (L4, C-0005 1.6). .NET for iOS sets the process's uncaught-exception handler, and since L4 the host's own handler stands in front of it: the end of a `pp_init` that succeeds keeps the runtime's handler as the one that the host found, and the host's handler calls it on every thread without a mark, so the paths above, on the main thread, a run-loop callback or a thread of libdispatch, end as they did (a found handler that never returns leaves a limit, signals.md section 16). It never calls the runtime's handler on a guest or translator thread, whose exception the runtime's handler would otherwise throw into managed code and so attach the thread to Mono: there the host notes the exception's name, takes the thread's mark away and calls `abort()`, and the app ends with the host's crash record of section 7, whose message is that name and which the managed side never writes ([signals.md](signals.md) section 16). A managed exception record is therefore never written for an Objective-C exception on such a thread; the next launch's pairing (section 8) finds the host's record alone. Whether .NET for iOS sets its handler before `pp_init`, and once, is reasoned and stays for a device to show.
 
 **The round trip of an Objective-C exception** (reasoned). A UIKit call that managed code makes can throw an Objective-C exception, N. .NET for iOS turns it into a managed `ObjCRuntime.ObjCException`, E1. When E1 goes unhandled, the native boundary sees E1, takes N out of it and throws N again, now without a handle to a managed exception. Then:
 

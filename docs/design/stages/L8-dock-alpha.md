@@ -40,7 +40,7 @@ Back to the [development plan](../development-plan.md).
 | S8.4.4 | Thermal governor and memory-limit use | Small | Planned | | |
 | S8.4.5 | Launcher-service session under the helper policy | Small | Planned | | |
 | S8.0.1 | Dock session launch wiring | Small | Planned | | |
-| S8.0.2 | L8 evidence template and gate update | Small | Planned | | |
+| S8.0.2 | L8 evidence template and gate update | Small | Done | `docs/s8-2-1-dock-host-design` | 2026-12-22 |
 
 ## L8 Dock alpha
 
@@ -86,7 +86,15 @@ Back to the [development plan](../development-plan.md).
 
 **Session log.**
 
-_No sessions yet._
+- **2026-12-22 (UTC), branch `docs/s8-2-1-dock-host-design`: S8.0.2, L8 evidence template and gate update.**
+  - **Order.** The stage belongs to the integration session, after M8.1 to M8.4. It was written ahead, since it needs no code. The integration session checks the template's steps against the package before the run.
+  - **Done.** The template [2026-12-22-l8-dock-alpha.md](../../evidence/2026-12-22-l8-dock-alpha.md), with every field of C-0012 section 4, the "never record" list, a part for each of the nine acceptance steps, a verdict for each of the four criteria, the metrics, and the table of the files that Valve's client wrote, with what to do when a file appears that the design does not list. In the [evidence index](../../evidence/README.md), the phase 4 row links the template and stays at "Not run", and the template has its row under Records.
+  - **Left for the integration session.**
+    - A way to list the prefix's files on the phone, by place and name and never by content. No page of Paneport does so yet, and the log holds counts only. Step 8 needs a list while the session runs, because a list from after the session cannot show what the cleanup deleted.
+    - Step 8 expects the files to match the design document, whose table ([dock-host.md](../dock-host.md) section 1.2) holds login state only. The template lists every file and marks which are in that table; only those must be gone.
+    - The brief gives no length for the "sustained run" of step 5 and does not say whether 720p is the game's setting or the size after upscaling. The template uses the 10-minute measurement and records the game's resolution, the render scale and the MetalFX setting.
+  - **Verification.** Read against the check of S8.0.2: the fields and forbidden items of C-0012 section 4, and the phase 4 row. The personal-data scan passes, with `git diff --check` and the link check.
+  - **Not yet verified on device.** Everything: the gate has not run.
 
 ## M8.1 Multiple pseudo-processes
 
@@ -256,8 +264,8 @@ _No sessions yet._
 
 - **2026-12-22 (UTC), branch `docs/s8-2-1-dock-host-design`, stacked on `feat/s8-2-2-client-pins`: S8.2.1, the design without interface records.**
   - **Done.** `dock-host.md` sections 3 to 10: who does what, a Dock session from start to end with its time limits, where things are inside Windows, the token's path, the exit codes with the messages for the player, the parts and which stage builds them, CEG, what an interface record holds, what the permitted sources give, the reading statement, and what only the iPhone shows. Section 2.4 now rests on Valve's public manifest, read once in memory on 2026-12-22 at 06:33 UTC with a generic client name; no package was requested and no copy kept.
-  - **Decided under the delegation of 2026-12-22, not approved by recelilious.** The coordinator allowed the one read of the manifest. The stage chose: pins name the plain zip, never the `.vz` form; a build pins `steamclient64.dll` as well as its packages; `dockhost.exe` reports only by its exit code; its record table is compiled in and starts empty; the game library is the drive `L:`, a link that the app makes for each Dock session.
-  - **Open.** The permitted sources give no position or signature of the client's own interfaces (`dock-host.md` section 9.3), so S8.2.1 has no interface record and the Dock path refuses every start. Whether the sources get wider is recelilious's decision and a change of C-0007 section 6 first.
+  - **Decided under the delegation of 2026-12-22, not approved by recelilious.** The coordinator allowed the one read of the manifest. The stage chose: pins name the plain zip, never the `.vz` form; a build pins `steamclient64.dll` as well as its packages; `dockhost.exe` reports only by its exit code; its record table is compiled in and starts empty; the drive `L:` is a library folder that the app makes for each Dock session and that shows this title only; a title whose `ceg` is unknown is launched without a CEG preparation, as C-0007 section 5 is worded; the end of the session, not of the launched program, ends a Dock launch in the app.
+  - **Open.** The permitted sources give no position or signature of the client's own interfaces (`dock-host.md` section 9.3), so S8.2.1 has no interface record and the Dock path refuses every start. Whether the sources get wider is recelilious's decision and a change of C-0007 section 6 first. The design asks three things of M8.1 (`dock-host.md` section 7.3): the parent's handle in process events, a short bounded wait before the Dock host is ended, and the install folder's Windows path for the helper policy.
   - **Not yet verified on device.** Everything in `dock-host.md` section 10.
 
 ## M8.3 Compatibility checks and reports

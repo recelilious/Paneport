@@ -8,13 +8,13 @@
 # runs once per process, and CTest names it <program>.<case>. A program links the test build
 # of the host, or the host that LIBRARY names. A case that cannot run in one of the builds
 # says so in the first line of its output, which starts with "Skipped: ", and CTest reports it
-# as skipped rather than passed.
+# as skipped rather than passed. SOURCES names more sources of a program, such as an Objective-C file.
 function(paneport_native_test name)
-    cmake_parse_arguments(PARSE_ARGV 1 TEST "" "LIBRARY" "CASES")
+    cmake_parse_arguments(PARSE_ARGV 1 TEST "" "LIBRARY" "CASES;SOURCES")
     if(NOT TEST_LIBRARY)
         set(TEST_LIBRARY paneport_host)
     endif()
-    add_executable(${name} ${name}.c)
+    add_executable(${name} ${name}.c ${TEST_SOURCES})
     target_link_libraries(${name} PRIVATE ${TEST_LIBRARY})
     target_include_directories(${name} PRIVATE
         "${CMAKE_CURRENT_SOURCE_DIR}"
@@ -133,6 +133,7 @@ paneport_native_test(test_signal_ownership CASES
     sigpipe_may_stay_default_on_mono sigint_and_sigquit_are_compared_on_ios_only
     facts_show_the_start fails_when_the_thread_port_changes fails_when_a_task_port_changes
     thread_port_found_by_init_is_kept ended_init_thread_leaves_nothing_to_compare
+    port_death_during_a_read_counts_as_ended
     event_callback_off_the_event_thread_ends_the_app
     log_callback_off_the_event_thread_ends_the_app)
 paneport_native_test(test_signal_runtime CASES
@@ -248,6 +249,23 @@ paneport_native_test(test_audio CASES
     refused_calls_change_nothing removing_the_handler_waits)
 target_compile_definitions(test_audio PRIVATE "FAKE_FORK_PATH=\"$<TARGET_FILE:fake_wine_fork>\"")
 add_dependencies(test_audio fake_wine_fork)
+# The host's hold on the uncaught-exception handler (L4, C-0005 section 4 as accepted for 1.6): a
+# thread without a mark reaches the handler that the host found, once, whether or not it calls the
+# host's back; a guest or translator thread never does, loses its mark and ends the app by abort()
+# with the exception's name as the record's message; and pp_session_start sets the host's handler
+# again after another replaced it. An exception that nothing catches ends the process, so each
+# case runs the raising part in a child process, as the signal tests do; the Objective-C side is
+# uncaught_guard_support.m, compiled with ARC. The session cases run against the fake fork.
+paneport_native_test(test_uncaught_guard SOURCES uncaught_guard_support.m CASES
+    unmarked_thread_reaches_the_found_handler no_found_handler_returns_at_once
+    calling_back_handler_runs_once guest_thread_ends_the_app translator_thread_ends_the_app
+    long_name_is_cut overlong_name_is_cut session_start_repairs_a_replaced_handler
+    session_start_leaves_its_handler_alone current_mark_follows_the_mark
+    init_sets_the_hosts_handler)
+set_source_files_properties(uncaught_guard_support.m PROPERTIES COMPILE_OPTIONS "-fobjc-arc")
+target_compile_definitions(test_uncaught_guard PRIVATE
+    "FAKE_FORK_PATH=\"$<TARGET_FILE:fake_wine_fork>\"")
+add_dependencies(test_uncaught_guard fake_wine_fork)
 paneport_native_test(test_guest_output CASES
     every_chunking_gives_the_same_lines piece_ends_at_a_character carriage_returns
     empty_lines_and_the_end wake_ends_a_reader_whose_pipes_stay_open

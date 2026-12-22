@@ -109,6 +109,15 @@ if(CMAKE_SYSTEM_NAME STREQUAL "iOS")
 else()
     list(APPEND PANEPORT_HOST_SOURCES host/governor/governor_platform_stub.c)
 endif()
+# The host's uncaught-exception handler (C-0005 section 4): Foundation's on Apple platforms,
+# compiled with ARC, and a part that does nothing on other systems, which this project refuses to
+# configure for but whose C parts are checked without Apple's headers.
+if(APPLE)
+    list(APPEND PANEPORT_HOST_SOURCES host/uncaught_guard.m)
+    set_source_files_properties(host/uncaught_guard.m PROPERTIES COMPILE_OPTIONS "-fobjc-arc")
+else()
+    list(APPEND PANEPORT_HOST_SOURCES host/uncaught_guard_stub.c)
+endif()
 set(PANEPORT_HOST_TEST_SOURCES
     host/fault_report.c host/fault_text.c host/jit/jit_layout_probe.c
     host/jit/jit_layout_suite.c host/jit/jit_pool_report.c host/jit/jit_self_test.c
@@ -190,7 +199,7 @@ elseif(PANEPORT_HOST_FORM STREQUAL "shared")
         INSTALL_NAME_DIR "@rpath"
         BUILD_WITH_INSTALL_NAME_DIR TRUE
         LIBRARY_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}")
-    target_link_libraries(paneport_host PRIVATE Threads::Threads)
+    target_link_libraries(paneport_host PRIVATE Threads::Threads "-framework Foundation")
 elseif(PANEPORT_HOST_FORM STREQUAL "static")
     add_library(paneport_host STATIC $<TARGET_OBJECTS:paneport_host_objects>)
     target_include_directories(paneport_host
@@ -199,7 +208,7 @@ elseif(PANEPORT_HOST_FORM STREQUAL "static")
     if(PANEPORT_TEST_BUILD)
         target_compile_definitions(paneport_host INTERFACE PANEPORT_TEST_BUILD=1)
     endif()
-    target_link_libraries(paneport_host PUBLIC Threads::Threads)
+    target_link_libraries(paneport_host PUBLIC Threads::Threads "-framework Foundation")
 else()
     message(FATAL_ERROR "PANEPORT_HOST_FORM must be framework, shared or static, not ${PANEPORT_HOST_FORM}.")
 endif()
@@ -217,7 +226,7 @@ if(PANEPORT_TESTS)
         PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/host")
     target_include_directories(paneport_host_shipped SYSTEM PRIVATE
         "${PANEPORT_WINE_ENTRY_INCLUDE}")
-    target_link_libraries(paneport_host_shipped PUBLIC Threads::Threads)
+    target_link_libraries(paneport_host_shipped PUBLIC Threads::Threads "-framework Foundation")
 
     # The host as the device's test flavor compiles it, with the capture of descriptor 2 that the
     # static form leaves out (host/stderr_capture.h), for test_session_stderr, which checks that the
@@ -232,7 +241,7 @@ if(PANEPORT_TESTS)
         "${PANEPORT_WINE_ENTRY_INCLUDE}")
     target_compile_definitions(paneport_host_capturing PUBLIC PANEPORT_TEST_BUILD=1
                                PRIVATE PANEPORT_STDERR_CAPTURE=1)
-    target_link_libraries(paneport_host_capturing PUBLIC Threads::Threads)
+    target_link_libraries(paneport_host_capturing PUBLIC Threads::Threads "-framework Foundation")
 
     enable_testing()
     add_subdirectory("${PANEPORT_REPOSITORY_ROOT}/tests/native" "${CMAKE_BINARY_DIR}/tests")

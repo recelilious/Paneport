@@ -2,7 +2,7 @@
 
 | Author | Timestamp (UTC) |
 |---|---|
-| Claude (Anthropic), for the Paneport project | 2026-12-22T06:37Z |
+| Claude (Anthropic), for the Paneport project | 2026-12-22T06:46Z |
 
 Back to the [design index](README.md).
 
@@ -98,7 +98,7 @@ S8.2.2 wrote this section. The Dock host runs Valve's own client code, which the
 }
 ```
 
-The pins in `packages` cover each file exactly as the server sends it. For a `.vz` file that is the value that Valve's manifest calls `sha2vz`. The pin in `library` covers one unpacked file, the library that the Dock host loads (section 2.5). The rest of the unpacked content has no pin of its own: it follows from the packages.
+The pins in `packages` cover each file exactly as the server sends it, which is the plain zip (section 2.4). The pin in `library` covers one unpacked file, the library that the Dock host loads (section 2.5). The rest of the unpacked content has no pin of its own: it follows from the packages.
 
 ### 2.2 Fail closed
 
@@ -185,21 +185,24 @@ S8.2.1 wrote sections 3 to 10. The model is M8.1's ([pseudo-processes.md](pseudo
 
 `dockhost.exe` stays for the whole session, because the game's Steam API talks to the client library inside it. It does not keep the session alive: the session ends when the last process ends that is neither a helper nor the Dock host, once such a process has run (pseudo-processes.md section 7.4). If no such process ever ran, it ends when the Dock host ends.
 
-**What the game needs from the client** beyond a loaded library is how its Steam API finds it. Valve's public documentation says only that a running Steam client is required. On a PC the client's own programs announce it, and which part of that `steamclient64.dll` does without `steam.exe` is part of the interface record (section 9.2, item 7).
+**What the game needs from the client** beyond a loaded library is how its Steam API finds it. Valve's public documentation says that a running Steam client is required, under the same user, with a known app ID and a license, and that the calls go through a pipe between the processes. How the client makes itself known, and which part of that `steamclient64.dll` does without `steam.exe`, is part of the interface record (section 9.2, item 7).
+
+**The bound of that.** The Dock host announces only what is true: a client that is loaded and signed in. It sets no `SteamAppId`, `SteamGameId` or other launch variable itself, writes no `steam_appid.txt`, does not pose as `steam.exe`, and answers no request of a game or of a DRM wrapper; Valve's library does that or nobody does (C-0007 section 5). If a title turns out to need more, it does not start.
 
 ## 4. A Dock session from start to end
 
 ### 4.1 Before the session
 
-`GameSessionController` runs these steps in this order (S8.0.1). Any refusal before step 6 leaves the app's one session unused, so the player can try again without a relaunch.
+`GameSessionController` runs these steps in this order (S8.0.1). Any refusal before step 8 leaves the app's one session unused, so the player can try again without a relaunch.
 
 1. **The title.** The classification and the launch decision run as for every Steam title ([steam-classification.md](steam-classification.md) section 8). A verdict of Dock takes this path.
-2. **The game's architecture.** The machine type in the main program's file header is read. A 32-bit program is refused when the title uses the Steam API, which C-0007 section 6 does not support yet. A program that is neither x86-64 nor 32-bit x86 is refused as on the Direct path.
-3. **The client.** The build that this app version supports is looked up in the pins. No build means a refusal. Packages that are missing are offered as a download, with their total size, and nothing is fetched without the player's tap. Verified packages are unpacked into the prefix if needed (section 7.2).
-4. **JIT and memory,** as for every launch. The Dock session holds the Dock host with Valve's library beside the game, so the memory check adds an allowance for them. Its size is not known before the first device run, and until then the check uses 512 MiB, a guess that S8.0.1 keeps in one constant.
-5. **The prefix and its cleanup.** The prefix is made or brought up to date. Valve's cached state is deleted (section 1). The library drive is set (section 4.2).
-6. **Sign-off and token.** `IDockSteamHandoff` pauses the downloads and signs Paneport's Steam service off ([steam-service.md](steam-service.md) section 4). Then the saved token goes to the host (section 5). From here on every way out ends the lease, which signs the service on again.
-7. **Session and Dock host.** The host starts the session and launches `dockhost.exe` with the arguments of section 7.1.
+2. **The game's architecture.** It is the `architecture` of the merged entry, which the classifier reads from the main program's header where it knows the main program. Known 32-bit x86 is refused, with a message of its own when the title uses the Steam API, which C-0007 section 6 does not support yet. Many titles have no known main program, and Valve's default launch option may start another one, so an unknown architecture goes on. If the program that Valve's library then starts is one that the session cannot run, its start fails and reads as a failed launch (section 6).
+3. **The sign-in.** Without a saved sign-in the launch is refused.
+4. **The packages.** The build that this app version supports is looked up in the pins. No build means a refusal. Packages that are missing are offered as a download, with their total size, and nothing is fetched without the player's tap. Nothing is written into the prefix yet.
+5. **JIT and memory,** as for every launch. The Dock session holds the Dock host with Valve's library beside the game, so the memory check adds an allowance for them. Its size is not known before the first device run, and until then the check uses 512 MiB, a guess that S8.0.1 keeps in one constant.
+6. **The prefix, the client and the library drive.** First the prefix is made or brought up to date: a folder that exists without the installer's marker is taken as somebody else's and left alone for good, so nothing may be put there before. Only then are the client's files checked against their list and unpacked if needed (section 7.2), Valve's cached state is deleted (section 1), and the library drive is set (section 4.2).
+7. **Sign-off and token.** `IDockSteamHandoff` pauses the downloads and signs Paneport's Steam service off ([steam-service.md](steam-service.md) section 4). Then the saved token goes to the host (section 5). From here on every way out clears the host's token and ends the lease, which signs the service on again, also when the session never starts.
+8. **Session and Dock host.** The host starts the session and launches `dockhost.exe` with the arguments of section 7.1, without captured output, so that nothing that Valve's library prints reaches the app's log.
 
 ### 4.2 Where things are inside Windows
 
@@ -207,41 +210,55 @@ S8.2.1 wrote sections 3 to 10. The model is M8.1's ([pseudo-processes.md](pseudo
 |---|---|---|
 | `C:\Program Files (x86)\Steam` | Valve's client, the folder where its installer puts it on a PC. It is the client folder of section 1.2 | Unpacked by the app |
 | `D:\` | The app's `dockhost/` folder with `dockhost.exe` | The program folder of the launch, as for every program ([single-process-wine.md](single-process-wine.md) section 9) |
-| `L:\` | The app's library folder, which has the layout of a Steam library with `steamapps/` ([library-and-downloads.md](library-and-downloads.md) section 6) | A link `l:` that the app makes in the prefix's `dosdevices` before each Dock session. The session's start publishes every letter that it finds there, so no interface changes |
+| `L:\` | The session's own library folder, with the layout of a Steam library and this title only | A link `l:` that the app makes in the prefix's `dosdevices`. The session's start publishes every letter that it finds there, so no interface changes |
 
-The link is made again each time, because the app's container can move when the app is updated, and it is removed after the session, so that a Direct game never sees the whole library. The save export never follows it, since it reads only the user folder and follows no link.
+**The session's library folder** is `runtime/steam-library/` in the app container. The app makes it anew before each Dock session: `steamapps/appmanifest_<app id>.acf`, a copy of the title's app manifest, and `steamapps/common/<installdir>`, a link to the title's install folder. It holds nothing else, so neither the game nor Valve's client is shown other titles, imported games, their manifests or `.paneport/` ([steam-classification.md](steam-classification.md) section 10). What Valve's client writes into the manifest, which may include the account's ID, stays in the copy and goes with it.
 
-Valve's client learns of a library folder from a file of its own, `steamapps/libraryfolders.vdf` or `config/libraryfolders.vdf` in its folder. Whether the app must write one, and with which fields, is open (section 9.2, item 6). It would be a setting of the client and holds no check, so writing it changes no program file and skips nothing.
+**The link `l:`** is made for a Dock session only. The app removes it at every app launch and before every session, a Direct one included, and after a Dock session, so that a killed app leaves none behind. It is made again each time also because the app's container can move with an update. The app creates `dosdevices/` when the prefix has none. This decides what is shown and is no barrier: Wine can reach any file of the app through its Unix paths. The save export never follows the link, since it reads only the user folder and follows no link.
+
+**No update by Valve's client.** C-0007 section 4 says that the Dock host never downloads game content. Paneport refuses a title with a pending update before this path, and the copied manifest says that the title is fully installed. Whether Valve's client still tries to update, check or remove the title, and how it is told not to, must be known before a record ships (section 9.2, item 6).
+
+Valve's client learns of a library folder from a file of its own, `libraryfolders.vdf`. Whether the app must write one, and with which fields, is open too (item 6). It would be a setting of the client and holds no check, so writing it changes no program file and skips nothing.
+
+**The helper policy** compares a title's `blockedExecutables` with the install folder "which the session maps as `D:`" (pseudo-processes.md section 10.2). On the Dock path the game lies under `L:\steamapps\common\`, so no entry would match. S8.1.6 has to take the install folder's Windows path from the session's configuration.
 
 ### 4.3 In the session
 
-`dockhost.exe` goes through fixed steps and never back. Each has a time limit, and each failure has its own exit code (section 6).
+`dockhost.exe` goes through fixed steps and never back. A failure of a step has its own exit code, and so has the end of a limit (section 6).
 
 | Step | What happens | Limit |
 |---|---|---|
-| 1. Arguments | Reads and checks its arguments | |
-| 2. Token | Takes the token from the host. This comes before any foreign code is loaded and before any other process exists | |
+| 1. Arguments | Reads and checks its arguments | None: no call that can wait |
+| 2. Token | Takes the token from the host. This comes before the Dock host loads any foreign code and before any other process exists | None: one call that never waits |
 | 3. Library | Checks `steamclient64.dll` against its own record table and loads it (section 7.1) | 60 s |
 | 4. Sign-in | Gives the token to Valve's library and waits for its answer. The Dock host's own copy of the token is overwritten as soon as the library has taken it, whatever the answer | 90 s |
 | 5. License | Asks the library whether the account may run the title, and waits until the library knows | 90 s |
-| 6. CEG | Only for a title whose `ceg` is `yes` or `unknown`: asks the library to prepare the user's executables (section 8) | 10 min |
+| 6. CEG | Only for a title whose `ceg` is `yes`: asks the library to prepare the user's executables (section 8) | 10 min |
 | 7. Launch | Asks the library to launch the title's default option and waits until a process of the title runs | 180 s |
-| 8. Running | Serves the library's callbacks until the session ends | |
+| 8. Running | Serves the library's callbacks until the session ends | None |
 
-The limits are first values. Translated code is slower at its first run than on a PC, so the device run sets them.
+The limits are first values of ours. Translated code is slower at its first run than on a PC, so the device run sets them. A watchdog thread keeps them, because a call into the library may hang: at a limit it overwrites the token buffer and ends the process with `TerminateProcess`, since `ExitProcess` can wait for a lock that the hanging call holds.
 
-**A title whose `ceg` is unknown** gets step 6 too. Valve's library decides whether there is anything to prepare. If a record shows that the library answers "nothing to do" with a failure, the step has to tell the two apart, and until then such a title could not start; that is a point of the interface record.
+There is no progress report from inside the session. The app shows one text, "Steam is preparing the game", with a button that stops the session, until a process of the title runs.
+
+**A title whose `ceg` is unknown** does not get step 6, because C-0007 section 5 has the Dock host ask only for CEG titles. The app writes `unknown` for nearly every Steam title. Such a title goes to step 7, and if it has CEG after all, Valve's code refuses it there or its program does not run. The player reads that the launch failed, and the title's entry then gets `ceg: yes` by the usual review. Asking for unknown titles too would need a change of the contract, which a record that shows the library's answer for a title without CEG could justify.
 
 ### 4.4 After the session
 
-The end is the same whether the game quit, the Dock host refused or something crashed:
+**When it ends.** On the Direct path the end of the launched program ends the session. On the Dock path the launched program is the Dock host, so the app waits for the end of the session, which follows the last process of the title (section 3).
 
-1. The session ends, and the host overwrites a token that nobody took.
-2. The app deletes Valve's cached state in the session's prefix (section 1.4) and removes the link `l:`.
+- **The title quit.** The fork then ends the Dock host as `TerminateProcess` does, so the library gets no chance to sign off, and its connection just closes. Whether Valve's servers count the account as playing for a while after that, and refuse the next start with "in use", shows on the device. A short bounded wait in which the Dock host may sign off is asked of S8.1.4.
+- **The Dock host ended first,** by a crash or otherwise, while the title runs. The game goes on, so that the player can save. It has lost its client, as when Steam closes on a PC, and the app says so when the session ends.
+- **The Dock host ended before any process of the title ran.** That ends the session, and the exit code says why.
+
+**What follows** is the same in every case:
+
+1. The host overwrites a token that nobody took.
+2. The app deletes Valve's cached state in the session's prefix (section 1.4), and removes the link `l:` and the session's library folder. It removes the link in that folder, never what the link points to.
 3. The lease ends: Paneport's Steam service signs on again, and the downloads go on.
-4. The app shows how it ended (section 6) and asks for the relaunch, as after every session (session-flow.md section 3.3).
+4. The app shows how it ended (section 6) and asks for the relaunch, as after every session ([session-flow.md](session-flow.md) section 3.3).
 
-If iOS ends the app in between, the next launch of the app deletes the cached state before anything else and signs on as usual.
+If the host's stop call fails, the session may still run with Valve's client signed in. Then steps 2 and 3 do not happen: the lease stays until the app closes, and the app asks the player to close it. The next app launch deletes the cached state, the link and the folder before anything else and signs on as usual, which also covers an app that iOS ended in between.
 
 ## 5. The token's path
 
@@ -257,44 +274,58 @@ flowchart LR
 ```
 
 - **One take.** The bridge gives the token once, and the host's copy is zero afterwards. Any process of the session could make the call, so the order protects the token: the Dock host is the session's first process and takes the token before it loads Valve's library or lets anything else start. A game that calls later finds nothing.
+- **No leftover.** A start can fail after the token was set and before a session exists. So the host also overwrites the token when `pp_session_start` fails and at the session's end, and the app clears it on every way out (section 4.1, step 7). A Direct game of the same run never finds one.
+- **What runs before the take.** Wine's own modules and the C runtime load before the first line of the Dock host. They come from the app's bundle and from the prefix, and an earlier game of the same prefix could have changed a file in the prefix. What Wine does with a changed system library was not checked; this is a risk that every program in a shared prefix has.
 - **No other place.** The token is never an argument, an environment variable, a registry value, a file or a log line (C-0005 section 2). Copies that the managed runtime makes of a string cannot be cleared, which steam-service.md section 5 explains.
 - **After that** the token is in the hands of Valve's library, in the memory of the same iOS process. What it writes to disk is section 1.
 - **Is it accepted?** Paneport asks for a token of the platform type that Valve's client uses. Whether Valve's library accepts one that another client obtained shows only on the device.
 
-S8.2.4 builds the path; [native-host.md](native-host.md) and [interop.md](interop.md) describe the functions.
+S8.2.4 builds the path and describes its functions in [native-host.md](native-host.md) and [interop.md](interop.md).
 
 ## 6. How it can end, and what the player reads
 
-`dockhost.exe` reports its result by its exit code and by nothing else: no text, so no account name and no path can leak through it. Its log lines hold the step and the code. The app maps the code to a message. The codes start at 64, which a program that ends normally or crashes does not use by custom; an unknown code reads as an internal error with the number.
+`dockhost.exe` reports its result by its exit code and by nothing else. It writes no text, so neither an account name nor a path can leak through it, and the code names the step for the app's log. The app maps the code to a message.
+
+**Which code counts.** Once a process of the title has run, the message comes from the exit of the title's last process, as on the Direct path, and the Dock host's own code, which the fork sets when it ends it, means nothing. Before that the Dock host's code counts, unless the player stopped the session. The codes are values of our own from 64 on. A crash leaves a Windows status code, which no value of the table can equal.
 
 | Code | Name | When | What the player reads |
 |---|---|---|---|
-| 0 | `DOCK_EXIT_OK` | The title ran and ended | The usual end of a game |
 | 64 | `DOCK_EXIT_ARGUMENTS` | An argument is missing or malformed | "Paneport could not start Steam's part of this game. This is a fault in Paneport." |
-| 65 | `DOCK_EXIT_NO_TOKEN` | The host had no token | "You are not signed in to Steam. Sign in and try again." |
-| 66 | `DOCK_EXIT_CLIENT_MISSING` | `steamclient64.dll` is not there or cannot be read | "Steam's files are missing. Paneport will download them again." |
-| 67 | `DOCK_EXIT_CLIENT_UNKNOWN` | The library matches no record | "This version of Paneport does not support the Steam files on this iPhone. Update Paneport." |
+| 65 | `DOCK_EXIT_NO_TOKEN` | The host had no token, although the app had checked the sign-in | As for 64 |
+| 66 | `DOCK_EXIT_CLIENT_MISSING` | `steamclient64.dll` is not there or cannot be read | "Steam's files are damaged. Paneport will restore them when you start the game again." |
+| 67 | `DOCK_EXIT_CLIENT_UNKNOWN` | The library matches no record | "This version of Paneport does not support the Steam files on this iPhone. An update of Paneport may be needed." |
 | 68 | `DOCK_EXIT_CLIENT_LOAD` | Windows' loader refused it | "Steam's files could not be loaded." |
 | 69 | `DOCK_EXIT_CLIENT_INTERFACE` | The library lacks something that its record names | As for 67 |
-| 70 | `DOCK_EXIT_SIGN_IN` | Valve refused the sign-in | "Steam did not accept the saved sign-in. Sign out, sign in again and retry." |
-| 71 | `DOCK_EXIT_SIGN_IN_TIMEOUT` | No answer in time | "Steam did not answer. Check your connection and try again." |
+| 70 | `DOCK_EXIT_SIGN_IN` | Valve refused the sign-in | "Steam did not accept the saved sign-in. Sign out and sign in again. If this happens again, this game cannot start yet." |
+| 71 | `DOCK_EXIT_SIGN_IN_TIMEOUT` | No answer in time | "Steam did not answer. Check your connection." |
 | 72 | `DOCK_EXIT_NO_LICENSE` | Valve says that the account may not run the title | "Steam says that this account cannot play this game." |
-| 73 | `DOCK_EXIT_IN_USE` | Valve says that the account plays elsewhere | "This Steam account is playing on another device. Close that game first." |
-| 74 | `DOCK_EXIT_PREPARE` | The CEG preparation failed or took too long | "Steam could not prepare this game for this device." |
+| 73 | `DOCK_EXIT_IN_USE` | Valve says that the account plays elsewhere | "Steam says that this account is playing somewhere else. Close that game first, or wait a few minutes." |
+| 74 | `DOCK_EXIT_PREPARE` | The CEG preparation failed | "Steam could not prepare this game for this device." |
 | 75 | `DOCK_EXIT_LAUNCH` | Valve's library refused the launch | "Steam could not start this game." |
 | 76 | `DOCK_EXIT_LAUNCH_TIMEOUT` | No process of the title appeared | As for 75 |
 | 77 | `DOCK_EXIT_INTERNAL` | Anything else | As for 64 |
+| 78 | `DOCK_EXIT_CLIENT_LOAD_TIMEOUT` | Loading did not end in time | As for 68 |
+| 79 | `DOCK_EXIT_LICENSE_TIMEOUT` | The library did not learn the account's licenses in time | As for 71 |
+| 80 | `DOCK_EXIT_PREPARE_TIMEOUT` | The preparation did not end in time | As for 74 |
+| 0, or any other | | A crash, or an end that should not happen before a title ran | "Steam's part of this game stopped unexpectedly", with the code |
+
+Every message of this table comes after the app's one session, so the app adds its usual request to close Paneport and open it again before the next try (session-flow.md section 3.3).
+
+| While the title runs | What the player reads |
+|---|---|
+| The Dock host ended before the title did | After the game: "Steam's part of this game stopped while you played. Achievements and online features may be missing from this session." |
+| Valve ends the sign-in, for example because the account signs in elsewhere | Nothing from Paneport: Valve's library tells the game, as on a PC. Whether it shows anything without its own interface is seen on the device |
 
 The refusals that come before the session (section 4.1) have messages of their own on the title page:
 
 | Refusal | What the player reads |
 |---|---|
+| A 32-bit title that uses the Steam API | "This is a 32-bit game that needs Steam. Paneport cannot run these yet." |
+| Not signed in | "Sign in to Steam to play this game." |
 | No build is pinned | "This game needs Steam's own software to run, and this version of Paneport does not support it yet." |
 | The packages are missing | "This game needs Steam's own software. Download it (size)?" |
 | A package fails its check | "The Steam files that were downloaded are not the ones this version of Paneport supports. Nothing was installed." |
-| The server no longer has the build | "Steam no longer offers the version that this version of Paneport supports. Update Paneport." |
-| Not signed in | "Sign in to Steam to play this game." |
-| A 32-bit title that uses the Steam API | "This is a 32-bit game that needs Steam. Paneport cannot run these yet." |
+| The server no longer has the build | "Steam no longer offers the files that this version of Paneport supports. An update of Paneport may be needed." |
 
 There is no way around any of them, by design: on an unknown build the Dock host refuses, and there is no fallback (C-0007 section 6).
 
@@ -304,13 +335,15 @@ There is no way around any of them, by design: on an unknown build the Dock host
 
 A console program in C17 for x86-64, built with llvm-mingw, in `src/guest/dockhost/`. It uses the C runtime, `kernel32` and the fork's `ntdll` export for the token, and has no interface of its own.
 
+**Its base address.** It is linked at a base other than `0x140000000` and can be relocated. The linker's default is the base that many games need, and the Dock host starts before the game, so it would take it (pseudo-processes.md section 5.2). A check of the built file makes sure of that.
+
 **Arguments:** `--app <id>`, a decimal app ID above 0; `--client <folder>`, an absolute Windows path; and `--prepare` for step 6. Anything else, or a repeated one, is refused. None of them is secret or personal.
 
 **The record table.** A record describes one build of `steamclient64.dll`: its size and SHA-256, and the functions through which the Dock host talks to it. The table is compiled into the program, because the way to call the library depends on exactly that file. The pin file names the same size and hash (section 2.5), and a test compares the two. The program that ships holds **no record**, so it refuses every library with code 67 until an interface record exists.
 
-**Checking and loading.** The Dock host opens the file without letting others write or delete it, checks size and SHA-256, keeps the file open, and loads it by its full path with a search order that holds only the library's own folder and `system32`. So the file that was checked is the file that is loaded, and no library of the game's folder can take the place of one that Valve's library needs.
+**Checking and loading.** The Dock host opens the file without letting others write or delete it, checks size and SHA-256, keeps the file open, and loads it by its full path. For the whole process the search order holds only the library's own folder and `system32`, also for what the library loads later. So the file that was checked is the file that is loaded, and no library of the game's folder or the current folder can take the place of one that Valve's library needs. The library's own folder is kept clean by section 7.2.
 
-**The client port.** The steps of section 4.3 call the library only through a small table of functions of ours: sign in, answer of the sign-in, license, prepare, launch, running, pump callbacks, sign off. An interface record will supply one implementation for its build. The test build supplies another, over a stub DLL that we write, which exports test entry points with names of our own and copies nothing of Valve's interface. The shipped program is built without the test implementation, and a check in CI makes sure that it holds none.
+**The client port.** The steps of section 4.3 call the library only through a small table of functions of ours: sign in, answer of the sign-in, license, prepare, launch, running, pump callbacks, sign off. Sign-off runs when the Dock host leaves by itself after a sign-in; section 4.4 says when it cannot. An interface record will supply one implementation for its build. The test build supplies another, over a stub DLL that we write, which exports test entry points with names of our own and copies nothing of Valve's interface. The shipped program is built without the test implementation, and a check in CI makes sure that it holds none.
 
 **The token in it.** It lies in one buffer that is overwritten on every way out of step 4, and also before every exit.
 
@@ -318,7 +351,7 @@ A console program in C17 for x86-64, built with llvm-mingw, in `src/guest/dockho
 
 `ClientInstaller` in `Paneport.Core` unpacks the verified packages of the pinned build into the client folder of a prefix, with .NET's zip reader. It has three calls: `GetStateAsync` says whether a build is ready and changes nothing, `InstallAsync` unpacks a build that is not ready, with progress and a cancel, and `CheckAsync` is due before each Dock session. Each gives a value with a reason, never an exception for a refusal. One call runs at a time. Nothing calls it yet; S8.0.1 does.
 
-**The prefix must exist and be managed.** The folder must lie directly under the prefixes folder, and it must hold a valid marker of the prefix installer. The prefix installer leaves a folder without its marker alone for good, so unpacking first would keep the shared prefix from ever being made. Without the marker the call is refused with a reason of its own, and nothing is created. So the caller, S8.0.1, makes or updates the prefix before it unpacks the client.
+**The prefix must exist and be managed.** The folder must lie directly under the prefixes folder, and it must hold a valid marker of the prefix installer. The prefix installer leaves a folder without its marker alone for good, so unpacking first would keep the shared prefix from ever being made. Without the marker the call is refused with a reason of its own, and nothing is created. So the caller, S8.0.1, makes or updates the prefix first (section 4.1, step 6).
 
 **The packages.** Each package is opened once, checked against its pin, and then unpacked from the same open file, so the bytes that were checked are the bytes that are unpacked. All entries of a package are checked before the first of them is written. One of these refuses the build:
 
@@ -370,7 +403,7 @@ A session may start only when the result says so (`MayStart`). When the answer i
 
 The log holds the build's id, counts and reasons, never a path. After a change the prefixes and runtime folders are marked as excluded from backup again.
 
-**What is not verified:** everything ran on zip files of our own. How Valve's packages name their entries is not known: one that uses backslashes, or that spells one folder in two ways, would be refused, and the rule would have to be looked at again. Whether the client writes programs of its own into its folder, which the check would delete, is for the device run.
+**What is not verified:** everything ran on zip files of our own. How Valve's packages name their entries is not known: one that uses backslashes, or that spells one folder in two ways, would be refused, and the rule would have to be looked at again. Whether the client writes programs of its own into its folder, which the check would delete, is for the device run; the record of its build would then name them, and the check would need a way to know them.
 
 ### 7.3 What each stage builds
 
@@ -383,13 +416,15 @@ The log holds the build's id, counts and reasons, never a path. After a change t
 | S8.2.3 and S8.2.7, second part | A record for one build of Valve's client | The owner's decision on sources (section 9) |
 | S8.0.1, second part | A real launch, in which Valve's library creates the game's process | M8.1's S8.1.4 and S8.1.5, a record, a pin |
 
+**What this design asks of M8.1:** the parent's handle in process events (planned in S8.1.4), a short bounded wait before the Dock host is ended (section 4.4, S8.1.4), and the install folder's Windows path for the helper policy (section 4.2, S8.1.6).
+
 ## 8. CEG
 
 CEG is Valve's scheme in which a title's program is built for one user and one computer. C-0007 section 5 allows exactly one way to handle it: Valve's own client prepares the files, as on a PC.
 
 - The Dock host makes the request through the client port and waits. It never reads, writes or compares the title's files, before or after.
-- Whether a title has CEG cannot be told from its files. It is a value of the title's compatibility entry, set by hand (C-0007 section 5).
-- Valve's client will write into the title's install folder. That is Valve's code acting as on a PC. The app's own file check does not know such a file: after a preparation its hash differs from the depot's manifest. So a check of an installed CEG title reports those files as changed, and an update replaces them, after which step 6 prepares them again. Whether the library manager needs to know of them is settled with the first real CEG title.
+- Whether a title has CEG cannot be told from its files. It is a value of the title's compatibility entry, set by hand (C-0007 section 5), and only `yes` asks for a preparation (section 4.3).
+- Valve's client will write into the title's install folder. That is Valve's code acting as on a PC. A prepared file no longer has the hash that the depot's manifest names. Paneport has no check of installed files today, and one that is added has to know of these files. An update replaces a prepared file only when its content changed in the depot (library-and-downloads.md section 11); otherwise it stays as prepared, and step 6 asks again before each launch, so Valve's client decides what is out of date.
 - What the preparation takes from "the computer" under Wine on an iPhone, and whether Valve's servers accept it, shows only on the device.
 
 ## 9. Interface records
@@ -398,7 +433,7 @@ CEG is Valve's scheme in which a title's program is built for one user and one c
 
 ### 9.1 What a record holds
 
-For one `steamclient64.dll`, named by build, size and SHA-256: every exported function that the Dock host calls, with its signature; every interface it asks for, with the name it asks by; every method it calls, with its position and signature; every callback it reads, with its number and layout; the order of the calls; and for each of these its source and the date on which it was read. A record also names who wrote it and carries the statement of section 9.4.
+For one `steamclient64.dll`, named by build, size and SHA-256: every exported function that the Dock host calls, with its signature; every interface it asks for, with the name it asks by; every method it calls, with its position and signature; every callback it reads, with its number and layout; the order of the calls; the program files that the client writes itself; and for each of these its source and the date on which it was read. A record also names who wrote it and carries the statement of section 9.4.
 
 ### 9.2 What has to be known
 
@@ -407,44 +442,66 @@ For one `steamclient64.dll`, named by build, size and SHA-256: every exported fu
 3. How a refresh token is given to it, whether the account's name or ID must go with it, and how the answer arrives.
 4. How to ask whether the account may run an app, and when the answer is final.
 5. How to ask for the preparation of CEG files, and how its progress and result arrive.
-6. How the library is told of a library folder that is not its own, and what it expects in an app manifest.
-7. How to launch an app's default option, how a running title is recognized, and what must be announced so that the title's Steam API finds the client.
+6. How the library is told of a library folder that is not its own, what it expects in an app manifest, and how it is kept from updating, checking or removing a title there (C-0007 section 4).
+7. How to launch an app's default option, how a running title is recognized, and what the client itself announces so that the title's Steam API finds it, within the bound of section 3.
 8. How to sign off and shut down.
 
 ### 9.3 What the permitted sources give
 
 | Kind of source | Allowed by | What it can give | What it cannot |
 |---|---|---|---|
-| Valve's public web documentation of Steamworks, without an account | C-0007 section 6, "public documentation" | How a game sees a running client; that a client must run and own the title; the public interfaces by name, and the public results and callbacks in words | Items 2 to 7: the interfaces that Valve's own client programs use are not in it |
+| Valve's public web documentation of Steamworks, without an account | C-0007 section 6, "public documentation" | How a game sees a running client; that a client must run and own the title; the public interfaces by name, and the public results and callbacks in words | Items 2 to 6 and 8, and the launch of item 7: the interfaces that Valve's own client programs use are not in it |
 | The Steamworks SDK's headers | Forbidden (C-0003 section 5) | | |
 | The READMEs and public documents of the reference-only projects | C-0007 section 6 | That this way works at all, the order of the steps, and some names | Positions, signatures and layouts. Names from there are hints, not a basis |
 | Those projects' source, and SteamRE/open-steamworks | Forbidden (C-0007 section 6) | | |
 | SteamKit2, which the app uses already | C-0003 section 6 | The network protocol between a client and Steam: the kinds of tokens, results and messages | Nothing about the library's functions |
+| Valve's own `steam_helper` in the public Proton repository | No contract names it. This session has not opened it; the research note [steam_integration.md](../research/steam_integration.md) summarizes it | What a client leaves in the registry, in `libraryfolders.vdf` and as named events, so parts of items 6 and 7 | The client's interfaces. It also answers a game's DRM wrapper, which the Dock host must not do (section 3), so it is no model for item 7 |
 | Articles by people who watched the client run | C-0007 section 6 does not name them; read as public documentation | Files, registry values, and the order in which things start | Interfaces, as a rule. Many repeat what a forbidden project found, so each would need its own check |
-| The library's own export table, read by a program of ours on the player's device | C-0007 section 6 forbids disassembly and decompiled code; a list of exported names is neither | Item 1 in part: the names that the library exports | Signatures, and everything behind an object |
-| Calling the library on the device and watching what it does | Not named by any contract | Whether an assumption holds, and with it perhaps items 1 to 3 | Positions and signatures from nothing: it can confirm a candidate, not find one |
+| The library's own export table, read by a program of ours on the player's device | No contract names it. C-0007 section 6 forbids disassembly and decompiled code, and a list of exported names is neither, but it touches the reverse-engineering risk of C-0007 section 8 | Item 1 in part: the names that the library exports | Signatures, and everything behind an object |
+| Calling the library on the device and watching what it does | No contract names it, and it touches the same risk | Whether an assumption holds, and with it perhaps items 1 to 3 | Positions and signatures from nothing: it can confirm a candidate, not find one |
 
-**The gap.** The permitted sources give the outer shape and no position or signature of the client's own interfaces. As the contracts stand, items 2 to 7 have no permitted basis, and this document says so instead of guessing: a wrong position in a table of functions calls some other function of Valve's client with a signed-in account.
+**The gap.** The permitted sources give the outer shape and no position or signature of the client's own interfaces. As the contracts stand, items 2 to 5 and 8 have no permitted basis and items 6 and 7 have parts of one, and this document says so instead of guessing: a wrong position in a table of functions calls some other function of Valve's client with a signed-in account.
 
-Whether the permitted sources get wider is recelilious's decision, and a change of C-0007 section 6 first. Until then the Dock path refuses every start, and everything around the record can be built and tested.
+Whether the permitted sources get wider, and whether the kinds that no contract names may be used, is recelilious's decision, and a change of C-0007 section 6 first. Until then the Dock path refuses every start, and everything around the record can be built and tested.
 
 ### 9.4 The reading statement
 
 C-0007 section 6 says that nobody who writes the Dock host or this document reads the source code of madeira-dock, Madeira or their forks, SteamRE/open-steamworks, or the headers of the Steamworks SDK.
 
-The Claude session that wrote sections 1 to 10 opened none of them. It did read the project's own research note `docs/research/steam_launch_single_process.md`, and some lines of that note summarize files of Madeira's source, not only READMEs: they name an update server, package names, a few functions of Valve's client and one position. Nothing of that is used here: the facts of section 2.4 come from Valve's manifest and the public account named there, and sections 3 to 8 name no function of Valve's client. Whoever writes an interface record states the same, and does not take those lines of the note as a source.
+The Claude session that wrote sections 1 to 10 opened none of them. It did read the project's own research note `docs/research/steam_launch_single_process.md`, and some lines of that note summarize files of Madeira's source, not only READMEs and documents. Those lines name an update server, three package names, the unpack folder in the prefix, the rule that the unpacked library must match a pinned hash, and registry values that are written; lines beside them, from Madeira's documents and madeira-dock's repository page, name functions of Valve's client, one position in an interface, waiting times and the search order for loading the library.
+
+Three choices of this design agree with something in those lines, and each has a basis of its own:
+
+| Choice | Basis |
+|---|---|
+| The client folder `C:\Program Files (x86)\Steam` (section 4.2) | The well-known default folder of Valve's installer on a PC, a matter of general knowledge |
+| The pin of the unpacked library (section 2.5) | C-0007 section 6 pins every supported build by hash and size, and the interface depends on that one file |
+| A search order of the library's folder and `system32` (section 7.1) | Microsoft's public guidance on loading libraries safely |
+
+The waiting times of section 4.3 are guesses of ours that the device run replaces; the 90 s for the license happen to equal a time in Madeira's document. Nothing else of those lines is used: the facts of section 2.4 come from Valve's manifest and the public account named there, and sections 3 to 8 name no function of Valve's client. Whoever writes an interface record states the same, and does not take those lines of the note as a source.
 
 This document contains no disassembly and no decompiled code.
 
+### 9.5 Sources of sections 3 to 8
+
+- Valve, "Steamworks API Overview", <https://partner.steamgames.com/doc/sdk/api>, and "Steam DRM", <https://partner.steamgames.com/doc/features/drm>, as quoted in [steam_integration.md](../research/steam_integration.md) (section 3).
+- `libraryfolders.vdf` as a file of the client: the same note, from Valve's public Proton repository (section 4.2).
+- Microsoft, "Dynamic-link library security" and "SetDefaultDllDirectories function", <https://learn.microsoft.com/en-us/windows/win32/dlls/dynamic-link-library-security> (section 7.1). Known from general knowledge and not read again for this document.
+- What CEG is: C-0007 section 5 and general knowledge of Valve's announcements. No page was read for it, and the design rests only on the contract.
+- Everything else is this project's own design and the contracts.
+
 ## 10. What only the iPhone shows
 
-Everything below needs an interface record, a pin and M8.1, except where it says otherwise. It is confirmed in the phase 4 run of the [L8 brief](stages/L8-dock-alpha.md) and recorded in the L8 evidence.
+Everything below needs an interface record, a pin and M8.1. It is confirmed in the phase 4 run of the [L8 brief](stages/L8-dock-alpha.md) and recorded in the L8 evidence.
 
-- That Valve's server gives the pinned packages to the app, as plain zips (section 2.4). This needs only a pin.
-- That the library loads and runs under FEX and Wine on iOS, how much memory it takes, and how much of the JIT pool. This needs only a pin.
+**The first pin.** A pin that ships needs a record and the evidence of a Dock launch on that build (section 2.7), and that launch needs the pin. So a candidate pin with its candidate record goes into a build that only the owner's test device gets, from a branch that is not merged. The run gives the evidence, and the same pin and record are then merged with it. Without a record the program refuses every library before it loads it, so not even the loading can be tried earlier. Only the download needs no record: a device build with a candidate pin alone can show whether Valve's server gives the packages.
+
+- That Valve's server gives the pinned packages to the app, as plain zips (section 2.4).
+- That the library loads and runs under FEX and Wine on iOS, how much memory it takes, and how much of the JIT pool.
 - That Valve's servers accept the token (section 5) and the build.
-- That Valve's library recognizes the installed title in the library folder, and with it the app manifest that the library manager writes.
+- That Valve's library recognizes the installed title in the session's library folder, through the link to its install folder and with the app manifest that the library manager writes, and leaves its files alone.
 - That a SteamStub title and a CEG title start with Valve's code doing every check.
+- How soon after a game's end Steam accepts the next sign-in (section 4.4).
 - Whether both clients could stay signed in at the same time (C-0007 section 4). The app pauses and signs off until a test and a change of the contract say otherwise.
 - The list of files that Valve's client writes, and that those of section 1 are gone after the session and after sign-out.
-- Whether Valve's library expects its Windows service, and what happens without it. The helper policy refuses `services.exe` today (pseudo-processes.md section 10.2).
+- Whether Valve's library expects its Windows service, and what happens without it. Today no service runs in a session, and the planned helper policy refuses `services.exe` (pseudo-processes.md section 10.2).

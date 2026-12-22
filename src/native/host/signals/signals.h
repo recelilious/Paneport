@@ -141,6 +141,12 @@ pp_status_t pp_signals_mark_thread(uint32_t mark);
 // pp_signals_mark_thread set. Returns PP_OK.
 pp_status_t pp_signals_unmark_thread(void);
 
+// Returns the calling thread's mark (PP_THREAD_MARK_), or PP_THREAD_MARK_NONE for a thread without
+// one. It reads the table of marked threads without a lock and calls nothing but pthread_self, as
+// the dispatcher does. Any thread; the uncaught-exception handler of the host reads it
+// (uncaught_guard.h).
+uint32_t pp_signals_current_mark(void);
+
 // Registers a range of the JIT code pool, from start for size bytes, and returns its handle.
 // Returns PP_OK; PP_E_INVALID_ARGUMENT for a NULL handle, a start of 0, a size of 0 or a range
 // past the end of the address space; PP_E_OUT_OF_MEMORY when the table is full.
@@ -183,7 +189,8 @@ void pp_signals_read_counters(pp_signal_counters_t *counters);
 void pp_signals_read_fault_trail(pp_fault_trail_snapshot_t *snapshot);
 #endif
 
-// Keeps one line of a log text of level error for the crash record of an abort that follows it:
+// Keeps one line of a log text of level error, or the name of an Objective-C exception that the
+// host's handler noted, for the crash record of an abort that follows it:
 // the Wine fork logs why it ends the app and then calls abort(), and the abort's record would
 // otherwise carry only a fixed text. The directories of paths are taken out (redact.h), and a
 // text longer than the record's message keeps its last 60 bytes after "...". The newest line

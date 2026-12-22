@@ -53,6 +53,7 @@
 #endif
 #include "thread_qos.h"
 #include "tier/tier.h"
+#include "uncaught_guard.h"
 #include "wine/paneport.h"
 
 // The bridge's values are those of the host interface, which its header cannot include.
@@ -1150,6 +1151,10 @@ PP_EXPORT pp_status_t pp_session_start(const pp_session_config_t *config) {
         .unix_folder = runtime.framework_layout ? runtime.unix_folder : NULL,
         .nls_folder = runtime.framework_layout ? runtime.nls_folder : NULL,
     };
+    // The host's uncaught-exception handler is set again here if another replaced it since
+    // pp_init, after the runtime's library and its initializers have loaded and before the fork
+    // starts the threads that it marks (C-0005 section 4). It is the only repair.
+    pp_uncaught_guard_refresh();
     const int32_t started = start(&k_bridge, &session);
     if (started != PP_WINE_OK) {
         return fail_started_session(pp_error_set(

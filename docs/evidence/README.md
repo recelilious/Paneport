@@ -23,17 +23,17 @@ A record and its attachments never contain personal data or secrets: no UDID, EC
 
 ## Gates
 
-The current verdict of each gate of C-0012 section 3, with its latest record: **Pass**, **Fail** or **Waived** once a record decides it, and **Not run** until then. Only recelilious can waive a gate, through a new record that states the reason. The commit that fills in a gate's record sets the gate's verdict here and links the record. `tools/ReleaseVersion.cs` reads this table when it composes a release, so keep its header, its four columns and the names of its gates.
+The current verdict of each gate of C-0012 section 3, with its latest record: **Pass**, **Fail** or **Waived** once a record decides it, and **Not run** until then. Only recelilious can waive a gate, through a new record that states the reason. The commit that fills in a gate's record sets the gate's verdict here and links the record. A gate that has not run may link the template of its record, marked as one. `tools/ReleaseVersion.cs` reads this table when it composes a release, so keep its header, its four columns and the names of its gates.
 
 | Phase | Gate | Verdict | Latest record |
 |---|---|---|---|
 | 0 | Transparent overlay | Pass | [2026-12-05-l2-overlay.md](2026-12-05-l2-overlay.md) |
 | 0 | Signal dispatcher | Pass | [2026-12-05-l2-signal-dispatcher.md](2026-12-05-l2-signal-dispatcher.md) |
 | 0 | SteamKit2 on the device | Waived | [2026-12-06-l2-steamkit2-waiver.md](2026-12-06-l2-steamkit2-waiver.md) |
-| 1 | One triangle | Pass (provisional: counts once recelilious accepts L4, the record and its deviations) | [2026-12-20-l5-one-triangle.md](2026-12-20-l5-one-triangle.md) |
+| 1 | One triangle | Pass | [2026-12-20-l5-one-triangle.md](2026-12-20-l5-one-triangle.md) |
 | 2 | A 2D game | Not run | |
 | 3 | Steam download | Not run | |
-| 4 | Alpha with Dock | Not run | |
+| 4 | Alpha with Dock | Not run | [2026-12-22-l8-dock-alpha.md](2026-12-22-l8-dock-alpha.md) (template) |
 | Before 2027-05-11 | Runtime migration | Not run | |
 
 ## Records
@@ -50,8 +50,9 @@ Every record has a row here. The commit that fills in a record gives its row the
 | [2026-12-06-l2-steamkit2-waiver.md](2026-12-06-l2-steamkit2-waiver.md) | L2 Phase 0 gates | SteamKit2 on the device | Waived |
 | [2026-12-06-l3-jit.md](2026-12-06-l3-jit.md) | L3 JIT on the iPhone | None | Pass, with two deviations that the record states, and the times, the peak footprint and the thermal state not recorded; recelilious accepted L3 on 2026-12-06 |
 | [2026-12-09-l4-pool-diagnostics.md](2026-12-09-l4-pool-diagnostics.md) | L4 First Windows program on the iPhone (the diagnostic sitting for the JIT pool layout) | None | Pass for the diagnostic, no acceptance of L4: the layout suite answered, and layout D2 follows; the sample program's first run failed with `c0000017` |
-| [2026-12-18-l4-first-program.md](2026-12-18-l4-first-program.md) | L4 First Windows program on the iPhone | None | Pass by its steps, with six deviations that the record states: the sample program failed four times before the fix of #156, and the steps ran on five packages between 2026-12-17 and 2026-12-20; recelilious's acceptance is still to come |
-| [2026-12-20-l5-one-triangle.md](2026-12-20-l5-one-triangle.md) | L5 One triangle | One triangle | Pass by the gate's criteria, provisionally, with six deviations that the record states: the triangle failed on three packages before it passed, and recelilious gave words and no picture; recelilious's acceptance of L4 and of this record is still to come |
+| [2026-12-18-l4-first-program.md](2026-12-18-l4-first-program.md) | L4 First Windows program on the iPhone | None | Pass by its steps, with six deviations that the record states: the sample program failed four times before the fix of #156, and the steps ran on five packages between 2026-12-17 and 2026-12-20; recelilious accepted L4 on 2026-12-21 |
+| [2026-12-20-l5-one-triangle.md](2026-12-20-l5-one-triangle.md) | L5 One triangle | One triangle | Pass by the gate's criteria, with six deviations that the record states: the triangle failed on three packages before it passed, and recelilious gave words and no picture; recelilious accepted this record and its deviations on 2026-12-21, so the gate counts; L5's own acceptance is still to come |
+| [2026-12-22-l8-dock-alpha.md](2026-12-22-l8-dock-alpha.md) | L8 Dock alpha | Alpha with Dock | Template; the gate has not run |
 
 ## Record template
 

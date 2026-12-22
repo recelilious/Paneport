@@ -89,12 +89,16 @@ S8.2.2 wrote this section. The Dock host runs Valve's own client code, which the
   "schema": 1,
   "updateServer": "https://client-update.steamstatic.com/",
   "builds": [
-    { "id": "<text>", "packages": [ { "file": "<served file name>", "size": 123, "sha256": "<64 lowercase hex>" } ] }
+    {
+      "id": "<text>",
+      "packages": [ { "file": "<served file name>", "size": 123, "sha256": "<64 lowercase hex>" } ],
+      "library": { "file": "steamclient64.dll", "size": 123, "sha256": "<64 lowercase hex>" }
+    }
   ]
 }
 ```
 
-The pins cover each file exactly as the server sends it. For a `.vz` file that is the value that Valve's manifest calls `sha2vz`. The unpacked content is not pinned yet (section 2.5).
+The pins in `packages` cover each file exactly as the server sends it. For a `.vz` file that is the value that Valve's manifest calls `sha2vz`. The pin in `library` covers one unpacked file, the library that the Dock host loads (section 2.5). The rest of the unpacked content has no pin of its own: it follows from the packages.
 
 ### 2.2 Fail closed
 
@@ -106,6 +110,7 @@ The pins cover each file exactly as the server sends it. For a `.vz` file that i
 - a build id that appears twice, or a file name that appears twice in one build, compared without regard to case (a case-insensitive file system would map both to one path);
 - a size below 1 or above 1 GiB (the cap is `ClientPinReader.MaxPackageSize`);
 - a `sha256` that is not exactly 64 lowercase hex digits;
+- a build without a `library`, or one whose `file` is not exactly `steamclient64.dll`; its size and hash follow the rules above;
 - a property that the format does not define, one that appears twice, one that is missing, or one of the wrong type;
 - a comment, a trailing comma, a byte order mark, or text after the JSON object.
 
@@ -150,7 +155,7 @@ The other packages of the 64-bit client, by name and zip size in bytes: `bins_mi
 
 ### 2.5 The library is pinned too
 
-The pins of section 2.1 cover the packages as downloaded. The file that the Dock host loads is `steamclient64.dll`, which lies inside one of them, and its interface depends on that one file. So a build also pins the library by size and SHA-256, and the Dock host checks it again just before it loads it (section 7.1). S8.2.3 adds the member to the format; no build is listed yet, so the schema number stays 1.
+The pins of section 2.1 cover the packages as downloaded. The file that the Dock host loads is `steamclient64.dll`, which lies inside one of them, and its interface depends on that one file. So a build also pins the library by size and SHA-256, and the Dock host checks it again just before it loads it (section 7.1). S8.2.3 added the member `library` to the format (section 2.1). It is required, and `ClientBuildPin.Library` holds it. The name is fixed, because the Dock host loads exactly that file from the top of the client folder; it is stated in the file all the same, so that a pin says what it covers. The unpacker refuses a build whose unpacked library does not match (section 7.2). No build was listed when the member came, so the schema number stays 1.
 
 ### 2.6 Risks
 

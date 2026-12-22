@@ -26,8 +26,8 @@ struct dock_record_table {
     size_t count;
 };
 
-// The table of the program that ships. It is empty until an interface record exists, so every
-// library is refused.
+// The table of the program that ships. It is empty until the iPhone has confirmed an interface
+// record, so every library is refused.
 extern const struct dock_record_table dock_product_records;
 
 // The record of the file with this size and digest, or NULL.

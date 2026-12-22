@@ -5,15 +5,19 @@ SPDX-License-Identifier: MIT
 
 # guest/dockhost
 
-The Dock host (C-0007 section 6): the headless host that lets Valve's own client code run inside the Wine session. The program loads the client library that the app put into the prefix, but only a build that it knows, signs it in with the player's token, asks for the license and lets it launch the title. It knows no build yet, so in the app it refuses every library. [dock-host.md](../../../docs/design/dock-host.md) section 7 describes it.
+The Dock host (C-0007 section 6): the headless host that lets Valve's own client code run inside the Wine session. The program loads the client library that the app put into the prefix, but only a build that it knows, signs it in with the player's token, asks for the license and lets it launch the title. The table of the builds that it knows is empty until the iPhone has confirmed an interface record, so in the app it refuses every library. [dock-host.md](../../../docs/design/dock-host.md) section 7 describes it.
 
 | File | What it holds |
 |---|---|
 | `main.c` | The program's entry. Built three times: for `dockhost.exe`, for the device test build, and for the test build with the parts of [tests/win32/dockhost](../../../tests/win32/dockhost) |
 | `arguments.c`, `arguments.h` | The command line: `--app`, `--client` and `--prepare` |
-| `exit_codes.h` | The exit codes, the program's only report |
+| `exit_codes.h` | The exit codes, the only report of the program that ships |
 | `steps.c`, `steps.h` | The steps in their order and the time limits of the program that ships |
-| `try.c`, `try.h` | The mode `--try` of the device test build: check the library against the size and hash that the app gives, load it, get a client object, shut it down, without a token. The program that ships does not hold it |
+| `payload.c`, `payload.h` | Takes the token's payload apart: the account's name and the refresh token, where they lie |
+| `try.c`, `try.h` | The mode `--try` of the device test build, the first round of [dock-host.md](../../../docs/design/dock-host.md) section 7.5, without a token. The program that ships holds neither it nor the next three |
+| `candidate.c`, `candidate.h` | The candidate port of that round: find three exports, get the client object, check its table, shut it down |
+| `candidate_names.c` | The names that the round asks for, from the interface record. The device test build alone links it; the test program has names of our own |
+| `report.c`, `report.h` | The lines that the round writes, whose form section 7.5 defines |
 | `watch.c`, `watch.h` | The end of the program through `TerminateProcess`: by a thread of its own when a step takes too long, and by the main thread after the last step |
 | `guard.c`, `guard.h` | The program's one token buffer, and the callbacks that overwrite it when the library ends the process by a fault or through `ExitProcess` |
 | `token.c`, `token.h` | What the token's buffer looks like, and the port through which the token comes: the export of the Wine fork's ntdll |

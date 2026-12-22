@@ -144,9 +144,11 @@ static void expected_outputs_are_valid(void) {
             (void)fprintf(stderr, "%s: %s\n", path, error);
             PP_CHECK(false);
         }
-        // Every program ends with its result line.
-        PP_CHECK(expected.count >= 2U);
-        PP_CHECK_TEXT(expected.lines[expected.count - 1U].text, "result: pass");
+        // Every program ends with its result line. In the case whose child outlives the program,
+        // the child's one line follows it.
+        const size_t after = strcmp(entry->d_name, "launcher_exit_event_single.txt") == 0 ? 1U : 0U;
+        PP_CHECK(expected.count >= 2U + after);
+        PP_CHECK_TEXT(expected.lines[expected.count - 1U - after].text, "result: pass");
         pp_expected_free(&expected);
         count++;
     }

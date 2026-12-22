@@ -1,0 +1,1 @@
+{"program": "proc_leftovers.exe", "arguments": ["exceptions", "20"], "modes": ["single", "pool"], "children": {"started": 20, "ended": 20}, "timeout_seconds": 240, "exit_code": 0, "expected": "kill_in_exception.txt"}

@@ -1,0 +1,1 @@
+{"program": "create_process.exe", "program_folder": true, "blocked_programs": ["CREATE_PROCESS.exe"], "timeout_seconds": 120, "exit_code": 0, "expected": "create_process_blocked.txt"}

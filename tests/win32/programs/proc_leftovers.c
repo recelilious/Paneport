@@ -53,8 +53,8 @@
 // and line, the count of open descriptors and the counter that only the reaper closed the
 // process's descriptors (fd_reuse), pool_pe_slot_bytes and the variant with a live D3D device
 // (relaunch_slots), and the audio thread in buffer calls under the stream lock (exit_under_lock).
-// The cases run in multi mode only, until S8.1.4 gives single mode a CreateProcess path; their
-// outputs hold in both modes, so they then need only their "modes" member changed.
+// The outputs hold in every mode. Single and pool mode run exceptions and files with fewer rounds,
+// in the cases kill_in_exception_short and fd_reuse_short.
 
 #include <stdarg.h>
 #include <stdbool.h>

@@ -4,18 +4,15 @@
 // create_process.exe: a program that tries to start a second program, twice, and goes on.
 //
 // Why it exists: a title may call CreateProcess (a launcher, a crash reporter, a program that
-// starts its own updater), and today a session cannot start a second process. L6 wants to know
-// that such a title survives the refusal: the call must fail with an error code, not end the
-// program, and everything after it must work. This program shows that, and with it that a
-// failed call leaves the process able to start a thread and to wait for it.
+// starts its own updater), and a session refuses some programs. Such a title must survive the
+// refusal: the call must fail with an error code, not end the program, and everything after it
+// must work. This program shows that, and with it that a failed call leaves the process able to
+// start a thread and to wait for it.
 //
-// In single mode the attempt fails with error 8, ERROR_NOT_ENOUGH_MEMORY. Wine's
-// NtCreateUserProcess reaches spawn_process in dlls/ntdll/unix/process.c, whose fork the
-// harness's trap refuses with EPERM, as iOS refuses it; spawn_process then returns
-// STATUS_NO_MEMORY, which CreateProcessW turns into ERROR_NOT_ENOUGH_MEMORY, 8. The case
-// create_process_refused expects that and lists the trapped fork. On Windows, and once S8.1.4
-// gives single mode a CreateProcess path, the attempt starts the child, so that either outcome
-// passes and each prints its own line.
+// The case create_process_blocked puts the program itself on the list of programs that the session
+// refuses to start, as a title's entry can name one (C-0008 section 2). Both attempts then fail
+// with error 5, ERROR_ACCESS_DENIED. Without such a list the attempt starts the child, so that
+// either outcome passes and each prints its own line.
 //
 // With the single argument "child" it exits with 7 and prints nothing: a child's standard output
 // may be the parent's, and its lines would mix into the parent's. With no argument it makes two

@@ -49,7 +49,11 @@ paneport_native_test(test_memory_sampler CASES
     cadence_follows_the_headroom game_mode_at_the_level peak_is_the_largest
     readings_without_headroom timeline_merges_a_step timeline_keeps_the_newest)
 paneport_native_test(test_memory_pressure CASES
-    levels_with_hysteresis footprint_series system_level_counts)
+    levels_with_hysteresis footprint_series system_level_counts own_warning_changes_nothing
+    warning_comes_after_the_reading each_passing_is_warned_of
+    late_warning_leaves_the_next_expected second_report_is_the_systems
+    limit_drops_in_the_background system_reports_count system_report_lapses
+    unknown_headroom_is_safe)
 paneport_native_test(test_thermal_limit CASES
     states_have_their_caps hotter_counts_at_once cooler_counts_after_a_minute
     hovering_keeps_the_limit relaxes_to_the_hottest_of_the_minute clock_may_start_at_zero)
@@ -62,6 +66,7 @@ paneport_native_test(test_memory_tier CASES
     exports_open_read_and_close canary_reads_back canary_refusals)
 paneport_native_test(test_governor CASES
     events_reach_the_event_thread thread_samples_by_itself thermal_and_system_events
+    own_limit_raises_no_event reports_and_readings_in_any_order
     status_reports_the_readings timeline_follows_struct_size invalid_arguments
     no_events_after_shutdown no_size_without_headroom heat_limits_the_frame_rate
     limit_ends_with_the_governor)
@@ -309,10 +314,12 @@ paneport_native_test(test_stderr_capture CASES
 
 # The classes of service of the host's thread roles (M6.6, S6.6.4): the table, the class that a
 # thread gets, and the one line that each role logs. The session test's last case checks the
-# wiring against the fake fork.
+# wiring against the fake fork. The last three cases show what a Mach policy does to a class, which
+# the Wine fork relies on.
 paneport_native_test(test_thread_qos CASES
     table_gives_each_role_its_class apply_gives_the_calling_thread_its_class
-    apply_logs_each_role_once apply_says_a_refused_line_again)
+    apply_logs_each_role_once apply_says_a_refused_line_again
+    an_importance_stands_for_its_class a_policy_takes_the_class_away a_thread_can_change_its_class)
 
 # The main-thread rule of the shipped builds, on the host that src/native/CMakeLists.txt builds
 # without the test exports and without PANEPORT_TEST_BUILD.

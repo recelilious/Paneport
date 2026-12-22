@@ -1092,7 +1092,7 @@ static void error_names_the_line(void) {
     PP_CHECK(strncmp(error, "line 3:", 7U) == 0);
 }
 
-// "error_contains" lists the strings that the error output must hold: one to four, none empty,
+// "error_contains" lists the strings that the error output must hold: one to twelve, none empty,
 // for a program case, and not with the device-like start whose error output is /dev/null.
 static void error_contains_member(void) {
     pp_case_t result;
@@ -1110,15 +1110,18 @@ static void error_contains_member(void) {
                    &result, error, sizeof error));
     PP_CHECK_EQUAL(result.error_contains_count, 0);
     pp_case_free(&result);
-    PP_CHECK(parse("{\"program\": \"a.exe\", \"error_contains\": [\"1\", \"2\", \"3\", \"4\"], "
+    PP_CHECK(parse("{\"program\": \"a.exe\", \"error_contains\": [\"1\", \"2\", \"3\", \"4\", "
+                   "\"5\", \"6\", \"7\", \"8\", \"9\", \"10\", \"11\", \"12\"], "
                    "\"timeout_seconds\": 5, \"exit_code\": 0, \"expected\": \"a.txt\"}",
                    &result, error, sizeof error));
-    PP_CHECK_EQUAL(result.error_contains_count, 4);
+    PP_CHECK_EQUAL(result.error_contains_count, 12);
+    PP_CHECK_TEXT(result.error_contains[11], "12");
     pp_case_free(&result);
 
-    refused("{\"program\": \"a.exe\", \"error_contains\": [\"1\", \"2\", \"3\", \"4\", \"5\"], "
+    refused("{\"program\": \"a.exe\", \"error_contains\": [\"1\", \"2\", \"3\", \"4\", \"5\", "
+            "\"6\", \"7\", \"8\", \"9\", \"10\", \"11\", \"12\", \"13\"], "
             "\"timeout_seconds\": 5, \"exit_code\": 0, \"expected\": \"a.txt\"}",
-            "at most 4");
+            "at most 12");
     refused("{\"program\": \"a.exe\", \"error_contains\": [], \"timeout_seconds\": 5, "
             "\"exit_code\": 0, \"expected\": \"a.txt\"}",
             "expected a string");

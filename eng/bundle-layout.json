@@ -39,6 +39,11 @@
       "note": "The Unix side of Wine's opengl32, which wined3d imports (L4 step 8, docs/design/runtime-ios.md section 2)."
     },
     {
+      "name": "wine_crypt32.framework",
+      "required": true,
+      "note": "The Unix side of Wine's crypt32, without which the module does not load (L6, docs/design/runtime-ios.md section 2)."
+    },
+    {
       "name": "wine_winemetal.framework",
       "required": true,
       "note": "The Unix side of DXMT (docs/design/graphics-dxmt.md)."

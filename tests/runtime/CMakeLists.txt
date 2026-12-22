@@ -132,7 +132,9 @@ if(PANEPORT_TESTS)
         detach_keeps_the_image_when_it_fails detach_done_when_the_volume_is_gone
         detach_tries_again_while_mounted look_finds_no_volume_in_a_plain_folder detach_without_attach
         probe_tells_names_apart_by_case detach_note_keeps_the_first_words
-        look_finds_a_volume_of_its_own)
+        look_finds_a_volume_of_its_own failed_make_is_tried_again
+        failed_attach_that_mounted_is_detached last_failed_attach_that_mounted_is_detached
+        failed_attach_that_stays_mounted_keeps_the_image)
     paneport_harness_test(test_run_result CASES
         round_trip exit_codes texts_stay_on_their_lines failed_write_changes_nothing
         exit_code_compared_whole missing_file_named malformed_files_refused

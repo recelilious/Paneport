@@ -2152,7 +2152,7 @@ internal static class SelfTest
             // What the repository's layout file requires of the runtime that M4.4 brings: the
             // Unix libraries as frameworks, the 64-bit PE modules with FEX's and DXMT's, the i386 PE
             // modules (S7.3.6), and the NLS files.
-            foreach (var module in new[] { "ntdll", "wineserver", "win32u", "ws2_32", "wineios", "winecoreaudio", "opengl32", "winemetal" })
+            foreach (var module in new[] { "ntdll", "wineserver", "win32u", "ws2_32", "wineios", "winecoreaudio", "opengl32", "crypt32", "winemetal" })
             {
                 Put(app, $"Frameworks/wine_{module}.framework/wine_{module}", MachO(Images.CpuArm64, BuildVersion(2)));
             }

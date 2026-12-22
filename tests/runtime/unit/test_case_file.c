@@ -1236,6 +1236,69 @@ static void trap_expected_refused(void) {
             "trap_expected");
 }
 
+static void children_member(void) {
+    pp_case_t result;
+    char error[256] = "";
+    PP_CHECK(parse(PP_MODES_HEAD "\"children\": {\"started\": 24, \"ended\": 25, "
+                                 "\"outlives_program\": true}" PP_MODES_TAIL,
+                   &result, error, sizeof error));
+    PP_CHECK_EQUAL(result.children.ended, 25);
+    PP_CHECK(result.children.has_started);
+    PP_CHECK_EQUAL(result.children.started, 24);
+    PP_CHECK(result.children.outlives_program);
+    pp_case_free(&result);
+    // The two optional members, and a case that names multi mode beside others.
+    PP_CHECK(parse(PP_MODES_HEAD "\"children\": {\"ended\": 2000}, \"modes\": [\"multi\", "
+                                 "\"single\"]" PP_MODES_TAIL,
+                   &result, error, sizeof error));
+    PP_CHECK_EQUAL(result.children.ended, 2000);
+    PP_CHECK(!result.children.has_started);
+    PP_CHECK(!result.children.outlives_program);
+    pp_case_free(&result);
+    PP_CHECK(parse(PP_MODES_HEAD "\"runs\": 1" PP_MODES_TAIL, &result, error, sizeof error));
+    PP_CHECK_EQUAL(result.children.ended, 0);
+    pp_case_free(&result);
+}
+
+static void children_refused(void) {
+    refused(PP_MODES_HEAD "\"children\": 1" PP_MODES_TAIL, "is an object");
+    refused(PP_MODES_HEAD "\"children\": {\"started\": 1}" PP_MODES_TAIL, "needs ended");
+    refused(PP_MODES_HEAD "\"children\": {\"ended\": 0}" PP_MODES_TAIL, "from 1 to 2000");
+    refused(PP_MODES_HEAD "\"children\": {\"ended\": 2001}" PP_MODES_TAIL, "from 1 to 2000");
+    refused(PP_MODES_HEAD "\"children\": {\"ended\": 1, \"started\": 2}" PP_MODES_TAIL,
+            "is not above it");
+    refused(PP_MODES_HEAD "\"children\": {\"ended\": 1, \"ended\": 1}" PP_MODES_TAIL, "twice");
+    refused(PP_MODES_HEAD "\"children\": {\"ended\": 1, \"other\": 1}" PP_MODES_TAIL,
+            "has ended, started and outlives_program");
+    refused(PP_MODES_HEAD "\"children\": {\"ended\": 1, \"outlives_program\": 1}" PP_MODES_TAIL,
+            "true or false");
+    refused(PP_MODES_HEAD
+            "\"children\": {\"ended\": 1}, \"children\": {\"ended\": 1}" PP_MODES_TAIL,
+            "twice");
+    refused(PP_MODES_HEAD "\"children\": {\"ended\": 1}, \"modes\": [\"multi\"]" PP_MODES_TAIL,
+            "names \"multi\" alone");
+    refused("{\"session\": \"start_stop\", \"children\": {\"ended\": 1}, \"timeout_seconds\": 5}",
+            "runs no program");
+}
+
+static void blocked_programs_member(void) {
+    pp_case_t result;
+    char error[256] = "";
+    PP_CHECK(parse(PP_MODES_HEAD "\"blocked_programs\": [\"a.exe\", \"tools/b.exe\"], "
+                                 "\"program_folder\": true" PP_MODES_TAIL,
+                   &result, error, sizeof error));
+    PP_CHECK_EQUAL(result.blocked_program_count, 2);
+    PP_CHECK_TEXT(result.blocked_programs[1], "tools/b.exe");
+    PP_CHECK(pp_case_needs_session(&result));
+    pp_case_free(&result);
+    PP_CHECK(result.blocked_programs[0] == NULL);
+    refused(PP_MODES_HEAD "\"blocked_programs\": [\"a.exe\"]" PP_MODES_TAIL, "program_folder");
+    refused(PP_MODES_HEAD "\"blocked_programs\": [\"\"], \"program_folder\": true" PP_MODES_TAIL,
+            "must not be empty");
+    refused("{\"session\": \"start_stop\", \"blocked_programs\": [\"a\"], \"timeout_seconds\": 5}",
+            "runs no program");
+}
+
 static void companions_member(void) {
     pp_case_t result;
     char error[256] = "";
@@ -1332,6 +1395,9 @@ int main(int argc, char **argv) {
         {"modes_refused", modes_refused},
         {"trap_expected_member", trap_expected_member},
         {"trap_expected_refused", trap_expected_refused},
+        {"children_member", children_member},
+        {"children_refused", children_refused},
+        {"blocked_programs_member", blocked_programs_member},
         {"companions_member", companions_member},
         {"companions_refused", companions_refused},
         {"malformed", malformed},

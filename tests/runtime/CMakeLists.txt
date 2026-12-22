@@ -20,6 +20,7 @@ add_library(paneport_harness_core STATIC
     harness/child.c
     harness/crash_copy.c
     harness/dxmt_log.c
+    harness/event_log.c
     harness/expected.c
     harness/input_script.c
     harness/prefix.c
@@ -89,12 +90,16 @@ if(PANEPORT_TESTS)
         case_sensitive_volume audio_member input_member image_regions_member device_like
         steam_token_member
         error_contains_member modes_member modes_refused trap_expected_member trap_expected_refused
+        children_member children_refused blocked_programs_member
         companions_member companions_refused
         missing_or_repeated_member unknown_member
         wrong_type_or_range file_names_only malformed error_names_the_line)
     paneport_harness_test(test_dxmt_log CASES
         names_and_entry folder_is_made_clean line_is_found line_is_missing log_is_missing
         scaler_is_named)
+    paneport_harness_test(test_event_log CASES
+        whole_run_passes run_without_children wrong_processes_refused wrong_session_end_refused
+        wrong_counts_refused)
     paneport_harness_test(test_expected CASES
         literal_and_pattern_lines carriage_returns pattern_matches_whole_line
         literal_is_not_a_pattern first_difference_named missing_lines extra_lines

@@ -166,16 +166,28 @@
 //                      line that the guard of DXMT's Unix side prints for an Objective-C exception
 //                      (winemetal_guard.exe). Each run of the case is checked. It does not go
 //                      with device_like "dev_null", whose error output is /dev/null
+//   "children"         optional, for a program: what single and pool mode expect of the processes
+//                      that the program and its children start (event_log.h), as an object:
+//                      "ended", an integer from 1 to 2000, how many they are, each of which reports
+//                      its end once; "started", optional, from 0 to "ended", how many of them
+//                      report their start, left out where a child may be ended before that; and
+//                      "outlives_program", optional: true says that a child ends, and that a line
+//                      of the program's output arrives, after the program's own end. A case without
+//                      the member has no child, and fails in those modes when it has one. Multi
+//                      mode does not see the processes, so the member does not go with "modes" that
+//                      names "multi" alone
+//   "blocked_programs" optional, for a program with "program_folder": true: an array of 1 to 4
+//   paths
+//                      below the program's folder, which the session refuses to start
+//                      (blocked_programs of pp_session_config_t, with D:\ as install_folder)
 //   "modes"            optional: an array of 1 to 3 distinct strings, each "single", "pool" or
 //                      "multi", the harness's modes (--mode of main.c). The case runs only in the
 //                      modes that it names; any other mode skips it, as it skips a session case in
-//                      multi mode. It is for the multi-process cases of M8.1, which are listed for
-//                      multi mode only until single mode has a CreateProcess path (S8.1.4), so that
-//                      the single and pool runs do not fail on them, and for the case of the
-//                      CreateProcess failure, which runs in single and pool mode only. The reader
-//                      refuses a list that names a mode which the other members rule out: "multi"
-//                      for a session case or a case that needs a session, "single" or "multi" for
-//                      a case that runs in pool mode only
+//                      multi mode. It is for the multi-process cases of M8.1 that behave
+//                      differently in the modes or that take too long for the runner in single and
+//                      pool mode. The reader refuses a list that names a mode which the other
+//                      members rule out: "multi" for a session case or a case that needs a session,
+//                      "single" or "multi" for a case that runs in pool mode only
 //   "trap_expected"    optional, for a program, with "modes", which must not name "multi", since
 //                      multi mode has no trap: an array of 1 to 4 non-empty strings, each the start
 //                      of a report of the fork and exec trap (trap.h), such as "fork from
@@ -207,6 +219,8 @@
 #define PP_CASE_MAX_COMPANIONS 4U
 #define PP_CASE_MAX_ERROR_STRINGS 12U
 #define PP_CASE_MAX_TRAP_STRINGS 4U
+#define PP_CASE_MAX_BLOCKED 4U
+#define PP_CASE_MAX_CHILDREN 2000
 #define PP_CASE_MAX_VARIABLES 16U
 #define PP_CASE_MAX_RUNS 100
 #define PP_CASE_MAX_FRAME_RATE_CAP 240
@@ -323,6 +337,17 @@ typedef struct pp_case_image_t {
     unsigned corners[3];
 } pp_case_image_t;
 
+// What a case says of the processes that its program and their children start ("children").
+typedef struct pp_case_children_t {
+    // How many they are, 0 for a case without the member.
+    unsigned ended;
+    // How many of them report their start; has_started is false when the case does not say it.
+    bool has_started;
+    unsigned started;
+    // Whether a child ends, and a line of the program's output arrives, after the program's end.
+    bool outlives_program;
+} pp_case_children_t;
+
 // One case. The strings are owned by the case and freed by pp_case_free. A session case has no
 // program and no expected output, so both are NULL.
 typedef struct pp_case_t {
@@ -339,6 +364,11 @@ typedef struct pp_case_t {
     // The starts of the reports that the trap may give ("trap_expected").
     char *trap_expected[PP_CASE_MAX_TRAP_STRINGS];
     size_t trap_expected_count;
+    // What the case expects of the processes that its program starts.
+    pp_case_children_t children;
+    // The programs that the session refuses to start ("blocked_programs").
+    char *blocked_programs[PP_CASE_MAX_BLOCKED];
+    size_t blocked_program_count;
     // The modes that the case runs in, as PP_CASE_MODE_ bits, or 0 for a case without "modes",
     // which the other rules place.
     unsigned modes;

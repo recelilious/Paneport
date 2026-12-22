@@ -436,6 +436,8 @@ typedef struct seen_t {
     bool companions;
     bool error_contains;
     bool trap_expected;
+    bool children;
+    bool blocked_programs;
     bool modes;
     bool environment;
     bool runs;
@@ -788,6 +790,49 @@ static bool read_boolean(reader_t *reader, bool *value) {
     return true;
 }
 
+// Reads the value of "children": an object with ended and, optionally, started and
+// outlives_program.
+static void read_children(reader_t *reader, pp_case_children_t *children) {
+    bool ended = false;
+    bool outlives = false;
+    if (!take(reader, '{', "\"children\" is an object of ended, started and outlives_program")) {
+        return;
+    }
+    while (!reader->failed) {
+        char *name = read_string(reader);
+        if (name == NULL || !take(reader, ':', "expected : after a member's name")) {
+            free(name);
+            return;
+        }
+        long number = 0;
+        if (strcmp(name, "ended") == 0 && first_time(reader, &ended)) {
+            read_bounded(reader, 1, PP_CASE_MAX_CHILDREN, &number,
+                         "\"ended\" must be from 1 to 2000");
+            children->ended = (unsigned)number;
+        } else if (strcmp(name, "started") == 0 && first_time(reader, &children->has_started)) {
+            read_bounded(reader, 0, PP_CASE_MAX_CHILDREN, &number,
+                         "\"started\" must be from 0 to 2000");
+            children->started = (unsigned)number;
+        } else if (strcmp(name, "outlives_program") == 0 && first_time(reader, &outlives)) {
+            (void)read_boolean(reader, &children->outlives_program);
+        } else if (!reader->failed) {
+            fail_at(reader, "\"children\" has ended, started and outlives_program");
+        }
+        free(name);
+        if (reader->failed) {
+            return;
+        }
+        if (at(reader, '}')) {
+            reader->position++;
+            if (!ended || children->started > children->ended) {
+                fail_at(reader, "\"children\" needs ended, and started is not above it");
+            }
+            return;
+        }
+        (void)take(reader, ',', "expected , or } after a member of \"children\"");
+    }
+}
+
 // Reads a member of pool mode or of memory, when name is one: pool_mib, pool_check,
 // pool_image_regions, memory or memory_tier. Returns whether it was one; a failure shows in
 // reader->failed.
@@ -997,8 +1042,9 @@ static bool read_run_member(reader_t *reader, const char *name, pp_case_t *resul
     return true;
 }
 
-// Reads a member that says where the case runs and what its trap may report, when name is one:
-// modes or trap_expected. Returns whether it was one; a failure shows in reader->failed.
+// Reads a member that says where the case runs, what its trap may report and what it expects of
+// the session's processes, when name is one: modes, trap_expected, children or blocked_programs.
+// Returns whether it was one; a failure shows in reader->failed.
 static bool read_place_member(reader_t *reader, const char *name, pp_case_t *result, seen_t *seen) {
     if (strcmp(name, "modes") == 0) {
         if (first_time(reader, &seen->modes)) {
@@ -1008,6 +1054,15 @@ static bool read_place_member(reader_t *reader, const char *name, pp_case_t *res
         if (first_time(reader, &seen->trap_expected)) {
             (void)read_text_list(reader, "trap_expected", result->trap_expected,
                                  &result->trap_expected_count, PP_CASE_MAX_TRAP_STRINGS);
+        }
+    } else if (strcmp(name, "children") == 0) {
+        if (first_time(reader, &seen->children)) {
+            read_children(reader, &result->children);
+        }
+    } else if (strcmp(name, "blocked_programs") == 0) {
+        if (first_time(reader, &seen->blocked_programs)) {
+            (void)read_text_list(reader, "blocked_programs", result->blocked_programs,
+                                 &result->blocked_program_count, PP_CASE_MAX_BLOCKED);
         }
     } else {
         return false;
@@ -1078,7 +1133,8 @@ static void read_member(reader_t *reader, pp_case_t *result, seen_t *seen) {
                 "timeout_seconds, exit_code, expected, session, pool_mib, pool_check, "
                 "pool_image_regions, display, resize, image, drawable, shader_cache, "
                 "present_count, frame_rate_cap, program_folder, case_sensitive_volume, memory, "
-                "memory_tier, audio, input, device_like, steam_token, modes and trap_expected");
+                "memory_tier, audio, input, device_like, steam_token, children, "
+                "blocked_programs, modes and trap_expected");
     }
     free(name);
 }
@@ -1265,7 +1321,7 @@ static bool has_program_member(const seen_t *seen) {
     if (seen->program || seen->arguments || seen->companions || seen->error_contains ||
         seen->trap_expected || seen->exit_code || seen->expected || seen->program_folder ||
         seen->case_sensitive_volume || seen->audio || seen->input || seen->device_like ||
-        seen->steam_token) {
+        seen->steam_token || seen->children || seen->blocked_programs) {
         return true;
     }
     return false;
@@ -1289,7 +1345,8 @@ static void check_session(reader_t *reader, const seen_t *seen) {
                 "error_contains, trap_expected, exit_code, expected, pool_check, "
                 "pool_image_regions, display, resize, image, drawable, shader_cache, "
                 "present_count, frame_rate_cap, program_folder, case_sensitive_volume, memory, "
-                "memory_tier, audio, input, device_like or steam_token");
+                "memory_tier, audio, input, device_like, steam_token, children or "
+                "blocked_programs");
     } else if (!seen->timeout) {
         fail_at(reader, "a session case needs timeout_seconds");
     }
@@ -1305,6 +1362,16 @@ static bool check_needs(reader_t *reader, const pp_case_t *result, const seen_t 
     if (seen->error_contains && result->device_like == PP_CASE_DEVICE_DEV_NULL) {
         fail_at(reader, "\"error_contains\" does not go with \"device_like\" as \"dev_null\", "
                         "whose error output is /dev/null");
+        return false;
+    }
+    if (seen->children && result->modes == PP_CASE_MODE_MULTI) {
+        fail_at(reader, "\"children\" does not go with \"modes\" that names \"multi\" alone, which "
+                        "does not see the session's processes");
+        return false;
+    }
+    if (seen->blocked_programs && !result->program_folder) {
+        fail_at(reader, "\"blocked_programs\" needs \"program_folder\": true, the folder that its "
+                        "paths start from");
         return false;
     }
     if ((seen->image || seen->shader_cache) && !seen->display) {
@@ -1618,6 +1685,9 @@ void pp_case_free(pp_case_t *value) {
     }
     for (size_t index = 0; index < value->trap_expected_count; index++) {
         free(value->trap_expected[index]);
+    }
+    for (size_t index = 0; index < value->blocked_program_count; index++) {
+        free(value->blocked_programs[index]);
     }
     for (size_t index = 0; index < value->variable_count; index++) {
         free(value->variables[index]);

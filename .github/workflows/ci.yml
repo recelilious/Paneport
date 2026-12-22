@@ -298,9 +298,11 @@ jobs:
     concurrency:
       group: runtime-${{ github.event.pull_request.number || github.sha }}
       cancel-in-progress: false
-    # The list of SHA-256 hashes of the test programs that this job ran, for the ios job.
+    # The lists of SHA-256 hashes of the test programs and of the two Dock hosts that this job ran, for
+    # the ios job.
     outputs:
       test-programs: ${{ steps.program-hashes.outputs.sums }}
+      dockhost: ${{ steps.dockhost-hashes.outputs.sums }}
     steps:
       - name: Check out
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -625,6 +627,20 @@ jobs:
           {
             echo 'sums<<PANEPORT_SUMS'
             cat build/test-programs/SHA256SUMS
+            echo 'PANEPORT_SUMS'
+          } >> "$GITHUB_OUTPUT"
+
+      # S8.2.3: the same for the two variants of the Dock host, which the cases ran from
+      # build/dockhost/x86_64 and which the ios job builds again for the two apps.
+      - name: List the SHA-256 hashes of the Dock hosts that the cases ran
+        id: dockhost-hashes
+        if: ${{ !cancelled() && steps.cases.outcome == 'success' }}
+        run: |
+          cd build/dockhost/x86_64
+          sums=$(shasum -a 256 dockhost.exe dockhost_try.exe)
+          {
+            echo 'sums<<PANEPORT_SUMS'
+            printf '%s\n' "$sums"
             echo 'PANEPORT_SUMS'
           } >> "$GITHUB_OUTPUT"
 
@@ -1331,6 +1347,29 @@ jobs:
       - name: Build the Dock host for both apps (eng/mac/build-dockhost.sh --product --try)
         if: ${{ !cancelled() }}
         run: eng/mac/build-dockhost.sh --product --try
+
+      # S8.2.3: as for the test programs, the two files that the apps bundle are the ones that the
+      # runtime job ran.
+      - name: Check that the Dock hosts are the files that the runtime job ran
+        if: ${{ !cancelled() }}
+        env:
+          RUNTIME_SUMS: ${{ needs.runtime.outputs.dockhost }}
+        run: |
+          if [ -z "$RUNTIME_SUMS" ]; then
+            echo "::error title=Dock host::The runtime job passed no list of hashes."
+            exit 1
+          fi
+          printf '%s\n' "$RUNTIME_SUMS" > "$RUNNER_TEMP/dockhost-runtime-sums"
+          # Under the names that the runtime job ran them by.
+          mkdir "$RUNNER_TEMP/dockhost"
+          cp build/dockhost/product/dockhost.exe "$RUNNER_TEMP/dockhost/dockhost.exe"
+          cp build/dockhost/try/dockhost.exe "$RUNNER_TEMP/dockhost/dockhost_try.exe"
+          (cd "$RUNNER_TEMP/dockhost" && shasum -a 256 dockhost.exe dockhost_try.exe) > "$RUNNER_TEMP/dockhost-sums"
+          if ! diff -u "$RUNNER_TEMP/dockhost-runtime-sums" "$RUNNER_TEMP/dockhost-sums"; then
+            echo "::error title=Dock host::The bundled Dock hosts are not the files that the runtime job ran."
+            exit 1
+          fi
+          cat "$RUNNER_TEMP/dockhost-sums"
 
       # Release with full ahead-of-time compilation and the interpreter off (C-0009 section 3),
       # without signing. The build stamp gets the pull request's head commit, because the job

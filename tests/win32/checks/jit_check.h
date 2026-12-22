@@ -20,8 +20,8 @@
 // the comma-separated list and "--skip <names>" all others, and each check that is not run prints
 // "<area>: <name>: skipped". Anything else fails a check. Each check runs on a worker thread of
 // its own under the guard of jit_guard.h and prints one line. Returns true when a check hung, that
-// is made no progress for 120 s, after which the program must end through pp_jit_end_process once
-// it has printed its result line, because the thread that was ended may hold a lock of the process.
+// is made no progress for 75 s: its thread still runs, beside the checks that followed it, so the
+// program must end through pp_jit_end_process once it has printed its result line.
 bool pp_jit_run(struct pp_test_run *run, const char *area, int argc, char *const *argv);
 
 // Ends the process at once with the exit code, through TerminateProcess.

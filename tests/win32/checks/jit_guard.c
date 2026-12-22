@@ -13,10 +13,17 @@
 
 #ifdef __x86_64__
 
-// How many threads the guard watches at once, the worker and its helpers, and how many ranges of
-// generated code a check can name.
-#define GUARD_THREADS 4
+// How many threads the guard can hold, and how many ranges of generated code a check can name. A
+// check has a worker and at most one helper, and the threads of a check that hangs keep their
+// slots, so each of the 16 checks may leave two behind.
+#define GUARD_THREADS 32
 #define GUARD_RANGES 8
+
+// How often the main thread looks at a worker, how long it waits for a hung thread to stop so that
+// its Rip can be read, and how long for the helpers of a hung check, in milliseconds.
+#define GUARD_POLL_MS 1000U
+#define GUARD_PROBE_MS 10000U
+#define GUARD_STOP_MS 10000U
 
 // The bytes between the safe stack pointer of a guarded thread and the frame of its entry
 // function, which the thread never returns to once the guard has sent it to the bail-out.
@@ -44,12 +51,30 @@ struct guard_fault {
     uint64_t information[2];
 };
 
+// The check of a worker, with the worker's own copy of its environment, and whether it returned.
+struct worker_call {
+    pp_jit_check_function check;
+    struct pp_jit_env env;
+    volatile LONG finished;
+};
+
+// Where a hung thread was: seen is set once rip holds its instruction pointer.
+struct guard_probe {
+    volatile LONG seen;
+    uint64_t rip;
+};
+
 // A guarded thread. used is set by the thread that starts it, id by the thread itself before it
-// runs its function, so that the handler knows it from its first instruction on. The stage and
-// the note are written by the thread itself and read by the main thread after the thread ended
-// or while it is suspended.
+// runs its function, so that the handler knows it from its first instruction on, and cleared by it
+// at its end, because Windows gives the number to a later thread. abandoned is set by the main
+// thread when the thread did not end within its bound, and for every thread of a check whose worker
+// hung: it may run on and use the handles of the others, its slot is never used again and keeps its
+// handle, and nothing that it does counts any longer. The stage and the note are written by
+// the thread itself and read by the main thread after the thread ended or hung; the hook belongs
+// to the thread that set it.
 struct guard_thread {
     volatile LONG used;
+    volatile LONG abandoned;
     volatile LONG id;
     uintptr_t safe_stack;
     HANDLE handle;
@@ -58,7 +83,11 @@ struct guard_thread {
     volatile long *stop;
     const char *note;
     char stage[GUARD_STAGE];
+    pp_jit_fault_hook hook;
+    void *hook_context;
     struct guard_fault fault;
+    struct worker_call call;
+    struct guard_probe probe;
 };
 
 struct guard_range {
@@ -73,8 +102,6 @@ struct jit_guard {
     struct guard_range modules[GUARD_MODULES];
     volatile LONG range_count;
     volatile LONG progress;
-    pp_jit_fault_hook hook;
-    void *hook_context;
     void *handler;
     LPTOP_LEVEL_EXCEPTION_FILTER previous_filter;
 };
@@ -82,7 +109,8 @@ struct jit_guard {
 // The guard's state. It is the only mutable global of the jit checks, because a vectored handler
 // and an unhandled-exception filter get no context pointer, as for shared_data_check.c's
 // g_write_report. The main thread sets it up before the first check and clears each check's part
-// after the check; a check's worker sets its hook and ranges; the handler reads them.
+// after the check; a check's worker sets its hook and ranges; the handler reads them. A thread that
+// hung keeps using its slot, which is why the slot also holds what the main thread gave it.
 static struct jit_guard g_jit_guard;
 
 // The hardware exceptions that the guard turns into failures, with the names of the lines.
@@ -125,6 +153,24 @@ void pp_jit_format(char *buffer, size_t size, const char *format, ...) {
     }
 }
 
+// The guarded thread that is running, or NULL.
+static struct guard_thread *current_thread(void) {
+    const LONG id = (LONG)GetCurrentThreadId();
+    for (int index = 0; index < GUARD_THREADS; index++) {
+        struct guard_thread *thread = &g_jit_guard.threads[index];
+        if (thread->used != 0 && thread->id == id) {
+            return thread;
+        }
+    }
+    return NULL;
+}
+
+// Whether the running thread belongs to a check whose verdict is out.
+static bool current_abandoned(void) {
+    const struct guard_thread *thread = current_thread();
+    return (thread != NULL && thread->abandoned != 0) != 0;
+}
+
 void pp_jit_fail(struct pp_jit_env *env, const char *format, ...) {
     char detail[PP_TEST_LINE_MAX];
     va_list arguments;
@@ -137,7 +183,9 @@ void pp_jit_fail(struct pp_jit_env *env, const char *format, ...) {
     }
     char line[PP_TEST_LINE_MAX];
     pp_jit_format(line, sizeof line, "%s: %s", env->name, detail);
-    pp_test_check(env->run, false, line);
+    if (!current_abandoned()) {
+        pp_test_check(env->run, false, line);
+    }
 }
 
 bool pp_jit_env_passed(const struct pp_jit_env *env) { return env->run->failures == env->failures; }
@@ -164,19 +212,16 @@ void pp_jit_function(void *function, size_t size, const uint8_t *code) {
     }
 }
 
-// The guarded thread that is running, or NULL.
-static struct guard_thread *current_thread(void) {
-    const LONG id = (LONG)GetCurrentThreadId();
-    for (int index = 0; index < GUARD_THREADS; index++) {
-        struct guard_thread *thread = &g_jit_guard.threads[index];
-        if (thread->used != 0 && thread->id == id) {
-            return thread;
-        }
+// Ends the running thread. Its number is free from here on.
+__attribute__((noreturn)) static void end_thread(void) {
+    struct guard_thread *thread = current_thread();
+    if (thread != NULL) {
+        InterlockedExchange(&thread->id, 0);
     }
-    return NULL;
+    ExitThread(PP_JIT_GUARD_EXIT);
 }
 
-__attribute__((noreturn)) static void guard_bailout(void) { ExitThread(PP_JIT_GUARD_EXIT); }
+__attribute__((noreturn)) static void guard_bailout(void) { end_thread(); }
 
 static void record_fault(struct guard_thread *thread, const EXCEPTION_RECORD *record,
                          enum guard_kind kind) {
@@ -206,7 +251,7 @@ static void bail_out(struct guard_thread *thread, EXCEPTION_POINTERS *pointers,
 __attribute__((noreturn)) static void end_noncontinuable(struct guard_thread *thread,
                                                          const EXCEPTION_RECORD *record) {
     record_fault(thread, record, GUARD_NONCONTINUABLE);
-    ExitThread(PP_JIT_GUARD_EXIT);
+    end_thread();
 }
 
 static bool noncontinuable(const EXCEPTION_RECORD *record) {
@@ -218,8 +263,8 @@ static LONG CALLBACK guard_vectored(EXCEPTION_POINTERS *pointers) {
     if (thread == NULL) {
         return EXCEPTION_CONTINUE_SEARCH;
     }
-    const pp_jit_fault_hook hook = g_jit_guard.hook;
-    if (hook != NULL && hook(pointers, g_jit_guard.hook_context) == EXCEPTION_CONTINUE_EXECUTION) {
+    if (thread->hook != NULL &&
+        thread->hook(pointers, thread->hook_context) == EXCEPTION_CONTINUE_EXECUTION) {
         return EXCEPTION_CONTINUE_EXECUTION;
     }
     if (noncontinuable(pointers->ExceptionRecord)) {
@@ -284,6 +329,9 @@ void pp_jit_guard_remove(void) {
 
 void pp_jit_guard_stage(const char *format, ...) {
     struct guard_thread *thread = current_thread();
+    if (thread != NULL && thread->abandoned != 0) {
+        return;
+    }
     if (thread != NULL) {
         va_list arguments;
         va_start(arguments, format);
@@ -304,18 +352,18 @@ void pp_jit_guard_note(const char *note) {
 }
 
 void pp_jit_guard_set_hook(pp_jit_fault_hook hook, void *context) {
-    g_jit_guard.hook_context = context;
-    g_jit_guard.hook = hook;
+    struct guard_thread *thread = current_thread();
+    if (thread != NULL) {
+        thread->hook_context = context;
+        thread->hook = hook;
+    }
 }
 
-void pp_jit_guard_clear_hook(void) {
-    g_jit_guard.hook = NULL;
-    g_jit_guard.hook_context = NULL;
-}
+void pp_jit_guard_clear_hook(void) { pp_jit_guard_set_hook(NULL, NULL); }
 
 void pp_jit_guard_add_range(const char *label, const void *base, size_t size) {
     const LONG index = g_jit_guard.range_count;
-    if (index >= GUARD_RANGES) {
+    if (index >= GUARD_RANGES || current_abandoned()) {
         return;
     }
     g_jit_guard.ranges[index].label = label;
@@ -414,36 +462,43 @@ static DWORD WINAPI guard_thread_entry(LPVOID argument) {
     const uintptr_t top = (uintptr_t)&marker;
     thread->safe_stack = ((top - GUARD_STACK_GAP) & ~(uintptr_t)15U) - 8U;
     InterlockedExchange(&thread->id, (LONG)GetCurrentThreadId());
-    return (DWORD)thread->function(thread->argument);
+    const DWORD code = (DWORD)thread->function(thread->argument);
+    InterlockedExchange(&thread->id, 0);
+    return code;
 }
 
-// Starts a guarded thread in a free slot. Returns the slot, or -1.
-static int start_thread(pp_jit_thread_function function, void *argument, volatile long *stop) {
+// Takes a free slot, which clear_check left empty. Returns its index, or -1.
+static int take_slot(void) {
     for (int index = 0; index < GUARD_THREADS; index++) {
-        struct guard_thread *thread = &g_jit_guard.threads[index];
-        if (InterlockedCompareExchange(&thread->used, 1, 0) != 0) {
-            continue;
+        if (InterlockedCompareExchange(&g_jit_guard.threads[index].used, 1, 0) == 0) {
+            return index;
         }
-        thread->id = 0;
-        thread->function = function;
-        thread->argument = argument;
-        thread->stop = stop;
-        thread->note = NULL;
-        thread->stage[0] = '\0';
-        memset(&thread->fault, 0, sizeof thread->fault);
-        thread->handle = CreateThread(NULL, 0U, guard_thread_entry, thread, 0U, NULL);
-        if (thread->handle == NULL) {
-            InterlockedExchange(&thread->used, 0);
-            return -1;
-        }
-        return index;
     }
     return -1;
 }
 
+// Starts a guarded thread in a slot that was just taken. Returns false, with the slot free again,
+// when no thread could be made.
+static bool start_thread(int slot, pp_jit_thread_function function, void *argument,
+                         volatile long *stop) {
+    struct guard_thread *thread = &g_jit_guard.threads[slot];
+    thread->function = function;
+    thread->argument = argument;
+    thread->stop = stop;
+    thread->handle = CreateThread(NULL, 0U, guard_thread_entry, thread, 0U, NULL);
+    if (thread->handle == NULL) {
+        InterlockedExchange(&thread->used, 0);
+        return false;
+    }
+    return true;
+}
+
 int pp_jit_guard_start(struct pp_jit_env *env, pp_jit_thread_function function, void *argument,
                        volatile long *stop) {
-    const int slot = start_thread(function, argument, stop);
+    int slot = take_slot();
+    if (slot >= 0 && !start_thread(slot, function, argument, stop)) {
+        slot = -1;
+    }
     if (slot < 0) {
         pp_jit_fail(env, "a guarded thread could not be started (error %lu)",
                     (unsigned long)GetLastError());
@@ -499,16 +554,9 @@ bool pp_jit_wait(bool (*ready)(void *context), void *context, unsigned long mill
     }
 }
 
-// What the worker runs: the check, with its environment, and whether the check returned.
-struct worker_call {
-    pp_jit_check_function check;
-    struct pp_jit_env *env;
-    volatile LONG finished;
-};
-
 static unsigned long worker_main(void *argument) {
     struct worker_call *call = argument;
-    call->check(call->env);
+    call->check(&call->env);
     InterlockedExchange(&call->finished, 1);
     return 0U;
 }
@@ -527,13 +575,15 @@ static void stop_helper(struct guard_thread *thread) {
     } while (count != (DWORD)-1 && count > 1U);
 }
 
-// After the worker: waits for each helper that still runs, ends one that passes the handshake
-// bound, and reports a helper's fault that its owner did not report. When the worker did not
-// finish, each helper is told to stop first.
-static void finish_helpers(struct pp_jit_env *env, int worker, bool finished) {
+// After a worker that ended: waits for each helper of this check that still runs, abandons one that
+// passes the handshake bound, and reports a helper's fault that its owner did not report. When the
+// worker did not finish, each helper is told to stop first. Returns false when it abandoned one.
+static bool finish_helpers(struct pp_jit_env *env, int worker, bool finished) {
+    bool ended = true;
     for (int index = 0; index < GUARD_THREADS; index++) {
         struct guard_thread *thread = &g_jit_guard.threads[index];
-        if (index == worker || thread->used == 0 || thread->handle == NULL) {
+        if (index == worker || thread->used == 0 || thread->abandoned != 0 ||
+            thread->handle == NULL) {
             continue;
         }
         if (!finished) {
@@ -542,109 +592,147 @@ static void finish_helpers(struct pp_jit_env *env, int worker, bool finished) {
         unsigned long code = 0U;
         if (!pp_jit_guard_join(env, index, PP_JIT_HANDSHAKE_MS, &code)) {
             pp_jit_fail(env, "a helper thread did not end within 30 s after the check");
-            (void)TerminateThread(thread->handle, 1U);
+            InterlockedExchange(&thread->abandoned, 1);
+            ended = false;
         }
     }
+    return ended;
 }
 
-// Ends every guarded thread; only after a hang.
-static void terminate_threads(void) {
+// After a worker that hung: tells each helper of this check to stop, so that it does not take the
+// time of the next checks, and abandons it whether it ends or not, because the worker may come back
+// to its handle.
+static void abandon_helpers(int worker) {
     for (int index = 0; index < GUARD_THREADS; index++) {
         struct guard_thread *thread = &g_jit_guard.threads[index];
-        if (thread->used != 0 && thread->handle != NULL) {
-            (void)TerminateThread(thread->handle, 1U);
+        if (index == worker || thread->used == 0 || thread->abandoned != 0 ||
+            thread->handle == NULL) {
+            continue;
         }
+        InterlockedExchange(&thread->abandoned, 1);
+        stop_helper(thread);
+        (void)WaitForSingleObject(thread->handle, GUARD_STOP_MS);
     }
 }
 
-// Closes the handles and frees the slots, the hook and the ranges of a check that has ended.
+// Closes the handles and empties the slots of a check that has ended, and its ranges. The slots of
+// abandoned threads stay as they are.
 static void clear_check(void) {
     for (int index = 0; index < GUARD_THREADS; index++) {
         struct guard_thread *thread = &g_jit_guard.threads[index];
+        if (thread->abandoned != 0) {
+            continue;
+        }
         if (thread->handle != NULL) {
             (void)CloseHandle(thread->handle);
         }
         memset(thread, 0, sizeof *thread);
     }
-    pp_jit_guard_clear_hook();
     g_jit_guard.range_count = 0;
 }
 
-// Reports a hung worker: its stage, and where its Rip lies once it is suspended.
-static void report_hang(struct pp_jit_env *env, struct guard_thread *thread) {
-    char stage[PP_TEST_LINE_MAX / 2U];
-    char place[128];
-    describe_stage(stage, sizeof stage, thread);
-    pp_jit_format(place, sizeof place, "an unknown place");
+// Reads the instruction pointer of a hung thread, on a thread of its own, because a runtime that
+// cannot stop the hung thread may not come back from SuspendThread or GetThreadContext either.
+static DWORD WINAPI probe_entry(LPVOID argument) {
+    struct guard_thread *thread = argument;
     CONTEXT context;
     memset(&context, 0, sizeof context);
     context.ContextFlags = CONTEXT_FULL;
-    if (SuspendThread(thread->handle) != (DWORD)-1 &&
-        GetThreadContext(thread->handle, &context) != FALSE) {
-        describe_place(place, sizeof place, context.Rip);
+    if (SuspendThread(thread->handle) == (DWORD)-1) {
+        return 1U;
     }
-    pp_jit_fail(env, "made no progress for 120 s%s; its thread was at %s", stage, place);
+    if (GetThreadContext(thread->handle, &context) != FALSE) {
+        thread->probe.rip = context.Rip;
+        InterlockedExchange(&thread->probe.seen, 1);
+    }
+    (void)ResumeThread(thread->handle);
+    return 0U;
+}
+
+// Reports a hung worker: its stage, and where its Rip lies.
+static void report_hang(struct pp_jit_env *env, struct guard_thread *thread) {
+    char stage[PP_TEST_LINE_MAX / 2U];
+    char place[160];
+    describe_stage(stage, sizeof stage, thread);
+    HANDLE prober = CreateThread(NULL, 0U, probe_entry, thread, 0U, NULL);
+    if (prober != NULL) {
+        (void)WaitForSingleObject(prober, GUARD_PROBE_MS);
+        (void)CloseHandle(prober);
+    }
+    if (thread->probe.seen != 0) {
+        char where[128];
+        describe_place(where, sizeof where, thread->probe.rip);
+        pp_jit_format(place, sizeof place, "its thread was at %s", where);
+    } else {
+        pp_jit_format(place, sizeof place, "its thread could not be suspended and read in 10 s");
+    }
+    pp_jit_fail(env, "made no progress for 75 s%s; %s", stage, place);
 }
 
 // Waits for the worker while it makes progress. It hangs when PP_JIT_CHECK_MS pass without a new
 // stage of any guarded thread.
 static bool worker_ended(const struct guard_thread *thread) {
     LONG progress = g_jit_guard.progress;
-    for (;;) {
-        if (WaitForSingleObject(thread->handle, PP_JIT_CHECK_MS) == WAIT_OBJECT_0) {
-            return true;
-        }
+    ULONGLONG since = GetTickCount64();
+    while (WaitForSingleObject(thread->handle, GUARD_POLL_MS) != WAIT_OBJECT_0) {
         const LONG now = g_jit_guard.progress;
-        if (now == progress) {
+        if (now != progress) {
+            progress = now;
+            since = GetTickCount64();
+        } else if (GetTickCount64() - since >= PP_JIT_CHECK_MS) {
             return false;
         }
-        progress = now;
     }
+    return true;
 }
 
-// Runs the started worker to its end, or until it hangs.
-static enum pp_jit_outcome await_worker(struct pp_jit_env *env, int worker,
-                                        const struct worker_call *call) {
+// Runs the started worker to its end, or until it hangs. Returns false when it left a thread
+// running.
+static bool await_worker(struct pp_jit_env *env, int worker) {
     struct guard_thread *thread = &g_jit_guard.threads[worker];
     if (!worker_ended(thread)) {
         report_hang(env, thread);
-        terminate_threads();
-        return PP_JIT_HUNG;
+        InterlockedExchange(&thread->abandoned, 1);
+        abandon_helpers(worker);
+        return false;
     }
     DWORD code = 0U;
     (void)GetExitCodeThread(thread->handle, &code);
-    enum pp_jit_outcome outcome = PP_JIT_FINISHED;
+    bool finished = true;
     if (code == PP_JIT_GUARD_EXIT && thread->fault.seen != 0) {
         report_fault(env, thread);
-        outcome = PP_JIT_BAILED_OUT;
-    } else if (call->finished == 0) {
+        finished = false;
+    } else if (thread->call.finished == 0) {
         char stage[PP_TEST_LINE_MAX / 2U];
         describe_stage(stage, sizeof stage, thread);
         pp_jit_fail(env,
                     "the check's thread ended with exit code 0x%lx before the check finished%s",
                     (unsigned long)code, stage);
-        outcome = PP_JIT_BAILED_OUT;
+        finished = false;
     }
-    finish_helpers(env, worker, outcome == PP_JIT_FINISHED);
-    return outcome;
+    return finish_helpers(env, worker, finished);
 }
 
-enum pp_jit_outcome pp_jit_guard_run(struct pp_jit_env *env, pp_jit_check_function check,
-                                     const char *description) {
+bool pp_jit_guard_run(struct pp_jit_env *env, pp_jit_check_function check,
+                      const char *description) {
     env->failures = env->run->failures;
-    struct worker_call call = {check, env, 0};
-    enum pp_jit_outcome outcome = PP_JIT_FINISHED;
-    const int worker = start_thread(worker_main, &call, NULL);
-    if (worker < 0) {
+    bool ended = true;
+    const int worker = take_slot();
+    struct worker_call *call = worker < 0 ? NULL : &g_jit_guard.threads[worker].call;
+    if (call != NULL) {
+        call->check = check;
+        call->env = *env;
+    }
+    if (call == NULL || !start_thread(worker, worker_main, call, NULL)) {
         pp_jit_fail(env, "the worker thread could not be started (error %lu)",
                     (unsigned long)GetLastError());
     } else {
-        outcome = await_worker(env, worker, &call);
+        ended = await_worker(env, worker);
     }
     clear_check();
     pp_test_line(env->run, "%s: %s: %s: %s", env->area, env->name, description,
                  pp_test_verdict(pp_jit_env_passed(env)));
-    return outcome;
+    return ended;
 }
 
 #endif

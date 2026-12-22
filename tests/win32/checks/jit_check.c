@@ -182,8 +182,10 @@ static void check_patch_flush(struct pp_jit_env *env) {
     run_patch(env, &plan);
 }
 
+// More rounds than the 1024 trapped writes after which FEX stops watching a host page and has the
+// code check itself instead, so that both ways run, and the switch between them.
 static void check_patch_noflush(struct pp_jit_env *env) {
-    const struct patch_plan plan = {0x2000U, 1000U, 10U, false};
+    const struct patch_plan plan = {0x2000U, 3000U, 10U, false};
     run_patch(env, &plan);
 }
 
@@ -667,7 +669,9 @@ static void check_span_fault(struct pp_jit_env *env) {
 // ---------------------------------------------------------------------------------------------
 // cross-thread-flush and cross-thread-noflush: a runner loops on P while the writer patches it.
 
-#define CROSS_ROUNDS 1000U
+// The rounds pass FEX's switch from watching a page to code that checks itself, as those of
+// patch-noflush do.
+#define CROSS_ROUNDS 3000U
 #define CROSS_LOOPS_BEFORE 1000
 #define CROSS_LIMIT ((uint64_t)1U << 20U)
 #define CROSS_PATCHED 0x1003U
@@ -871,7 +875,7 @@ static void run_cross(struct pp_jit_env *env, uint8_t *code, bool with_flush) {
     }
     unsigned long exit_code = 0U;
     if (!pp_jit_guard_join(env, slot, PP_JIT_HANDSHAKE_MS, &exit_code)) {
-        // The memory stays: the runner may still run in it until the guard ends the thread.
+        // The memory stays: the runner may still run in it as long as the program lives.
         pp_jit_fail(env, "the runner did not end within 30 s");
         return;
     }
@@ -1695,7 +1699,7 @@ static const struct jit_check k_checks[JIT_CHECKS] = {
         "patch-noflush",
         check_patch_noflush,
         "an immediate patched after 10000 calls takes effect at the next call without a flush, "
-        "1000 rounds",
+        "3000 rounds",
     },
     {
         "patch-call",
@@ -1727,12 +1731,12 @@ static const struct jit_check k_checks[JIT_CHECKS] = {
         "cross-thread-flush",
         check_cross_thread_flush,
         "an immediate patched by one aligned store and a flush while another thread loops on it, "
-        "1000 rounds",
+        "3000 rounds",
     },
     {
         "cross-thread-noflush",
         check_cross_thread_noflush,
-        "an immediate patched by one aligned store while another thread loops on it, 1000 rounds",
+        "an immediate patched by one aligned store while another thread loops on it, 3000 rounds",
     },
     {
         "fault-context",
@@ -1841,12 +1845,8 @@ bool pp_jit_run(struct pp_test_run *run, const char *area, int argc, char *const
         struct pp_jit_env env = {run, area, check->name, 0U};
         if (!selected[index]) {
             pp_test_line(run, "%s: %s: skipped", area, check->name);
-        } else if (hung) {
-            // A thread that was ended may hold the heap or the loader lock, so nothing more runs.
-            run->failures++;
-            pp_test_line(run, "%s: %s: not run after a hang: fail", area, check->name);
-        } else {
-            hung = pp_jit_guard_run(&env, check->function, check->description) == PP_JIT_HUNG;
+        } else if (!pp_jit_guard_run(&env, check->function, check->description)) {
+            hung = true;
         }
     }
     if (!hung) {

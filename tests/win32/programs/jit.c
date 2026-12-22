@@ -15,8 +15,8 @@ int main(int argc, char **argv) {
     const bool hung = pp_jit_run(&run, "jit", argc, argv);
     const int exit_code = pp_test_finish(&run, 0);
     if (hung) {
-        // A check that passed its bound was ended with TerminateThread, which may have left a
-        // lock of the process held that the C runtime's exit would wait for.
+        // The thread of a check that hung still runs and may hold a lock of the process that the C
+        // runtime's exit would wait for.
         pp_jit_end_process(exit_code);
     }
     return exit_code;

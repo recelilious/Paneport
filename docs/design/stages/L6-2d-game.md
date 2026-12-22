@@ -1048,3 +1048,14 @@ Out:
   - **Left.**
     - The fast-forward of the fork's `paneport/integration` branch to `5689fac3`, which recelilious decides once this pull request has merged ([forks.md](../forks.md)).
     - recelilious's questions: the scan of `read_directory_data_readdir` for a no-wildcard `FindFirstFileW`, the test switch in the product's library, the 8 MiB budget, the handshake mode, and a limit for `create_us`.
+
+- **2026-12-22 (UTC), branch `fix/l6-crypt32-on-ios`, and the Wine fork's branch `paneport/L6-crypt32` on `16aba4d` of [#206](https://github.com/recelilious/Paneport/pull/206): the modules that a game imports, [#225](https://github.com/recelilious/Paneport/pull/225).** The reading of a Unity 2023 player's import table showed `CRYPT32.dll`, whose `DllMain` in Wine refuses to load without its Unix library, and the phone had none, so no such game could start.
+  - **Plan edit.** None.
+  - **Done.**
+    - The fork, `0fa4fa2`: `dlls/crypt32/unixlib.c` builds for iOS without the Mac's trust settings.
+    - `crypt32` in the list of the app's Unix libraries, in the bundle's layout and in the texts that name them.
+    - `crypto.exe` and `modules.exe`, and the cases `crypto`, `modules_unity`, `modules_unreal`, `modules_launcher` and `modules_unix`, which run in single and pool mode with the phone's Unix libraries only.
+    - [runtime-ios.md](../runtime-ios.md) section 2: the library, the root certificates that the phone lacks, and why each module left out is missing; [pseudo-processes.md](../pseudo-processes.md): the one row of the library's state.
+  - **Decided under the delegation of 2026-12-22.**
+    - No list of root certificates ships. It would be a component of its own with a row in C-0003, and no title is known to need it.
+    - The modules of the group `unix` that do not load stay as they are, because no game imports them.

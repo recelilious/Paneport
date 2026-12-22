@@ -4,10 +4,10 @@
 
 # Cross-builds the Unix side of the Wine fork in external/Paneport-wine for iOS devices
 # (S4.4.1): the libraries that eng/mac/ios-unix-libraries.txt lists for it (ntdll.so,
-# wineserver.so, win32u.so, ws2_32.so, wineios.so, winecoreaudio.so and opengl32.so), with
-# Xcode's iPhoneOS SDK and the target arm64-apple-ios26.0. Nothing else of Wine is built for
-# iOS: the PE modules and FEX's module are the macOS job's files, and the loader has no use in
-# an app (docs/design/runtime-ios.md section 2).
+# wineserver.so, win32u.so, ws2_32.so, wineios.so, winecoreaudio.so, opengl32.so and
+# crypt32.so), with Xcode's iPhoneOS SDK and the target arm64-apple-ios26.0. Nothing else of Wine
+# is built for iOS: the PE modules and FEX's module are the macOS job's files, and the loader has
+# no use in an app (docs/design/runtime-ios.md section 2).
 #
 #   eng/mac/build-wine-ios.sh --tools <macOS Wine build tree> [--jobs <n>]
 #

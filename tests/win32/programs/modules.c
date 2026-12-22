@@ -70,21 +70,53 @@ static const char *const k_unity[] = {
 };
 
 static const char *const k_unreal[] = {
-    "vcruntime140.dll", "vcruntime140_1.dll", "msvcp140.dll",
-    "concrt140.dll",    "d3d11.dll",          "d3d12.dll",
-    "dxgi.dll",         "d3dcompiler_47.dll", "d3dcompiler_43.dll",
-    "d3dx11_43.dll",    "d3d9.dll",           "d3dx9_43.dll",
-    "opengl32.dll",     "vulkan-1.dll",       "xinput1_3.dll",
-    "dinput8.dll",      "xaudio2_9.dll",      "xaudio2_7.dll",
-    "x3daudio1_7.dll",  "xapofx1_5.dll",      "dsound.dll",
-    "mmdevapi.dll",     "avrt.dll",           "mf.dll",
-    "mfplat.dll",       "mfplay.dll",         "mfreadwrite.dll",
-    "propsys.dll",      "dbghelp.dll",        "powrprof.dll",
-    "wtsapi32.dll",     "netapi32.dll",       "secur32.dll",
-    "rpcrt4.dll",       "wldap32.dll",        "winhttp.dll",
-    "wininet.dll",      "crypt32.dll",        "wintrust.dll",
-    "normaliz.dll",     "shcore.dll",         "cfgmgr32.dll",
-    "dwrite.dll",       "rstrtmgr.dll",       NULL,
+    "vcruntime140.dll",
+#ifdef __x86_64__
+    "vcruntime140_1.dll", // No 32-bit program has it.
+#endif
+    "msvcp140.dll",
+    "concrt140.dll",
+    "d3d11.dll",
+    "d3d12.dll",
+    "dxgi.dll",
+    "d3dcompiler_47.dll",
+    "d3dcompiler_43.dll",
+    "d3dx11_43.dll",
+    "d3d9.dll",
+    "d3dx9_43.dll",
+    "opengl32.dll",
+    "vulkan-1.dll",
+    "xinput1_3.dll",
+    "dinput8.dll",
+    "xaudio2_9.dll",
+    "xaudio2_7.dll",
+    "x3daudio1_7.dll",
+    "xapofx1_5.dll",
+    "dsound.dll",
+    "mmdevapi.dll",
+    "avrt.dll",
+    "mf.dll",
+    "mfplat.dll",
+    "mfplay.dll",
+    "mfreadwrite.dll",
+    "propsys.dll",
+    "dbghelp.dll",
+    "powrprof.dll",
+    "wtsapi32.dll",
+    "netapi32.dll",
+    "secur32.dll",
+    "rpcrt4.dll",
+    "wldap32.dll",
+    "winhttp.dll",
+    "wininet.dll",
+    "crypt32.dll",
+    "wintrust.dll",
+    "normaliz.dll",
+    "shcore.dll",
+    "cfgmgr32.dll",
+    "dwrite.dll",
+    "rstrtmgr.dll",
+    NULL,
 };
 
 static const char *const k_launcher[] = {
@@ -185,7 +217,9 @@ int main(int argc, char **argv) {
     struct pp_test_run run = {"modules", 0U, false};
     pp_test_line(&run, "modules: an %s build", PP_TEST_ARCHITECTURE);
     const struct module_group *group = argc == 2 ? group_named(argv[1]) : NULL;
-    if (pp_test_check(&run, group != NULL, "modules: the argument names no group")) {
+    if (group == NULL) {
+        (void)pp_test_check(&run, false, "modules: the argument names no group");
+    } else {
         load_group(&run, group);
     }
     return pp_test_finish(&run, 0);

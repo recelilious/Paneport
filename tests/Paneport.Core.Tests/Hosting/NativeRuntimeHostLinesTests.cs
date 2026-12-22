@@ -72,4 +72,31 @@ public sealed class NativeRuntimeHostLinesTests
         Assert.Equal(LogLevel.Warning, line.Level);
         Assert.Equal("to the log", line.Message);
     }
+
+    // What a session prints to descriptor 2 can hold paths and names, so it goes to the session's
+    // record, which its export redacts, and to no other file.
+    [Fact]
+    public void ALineOfDescriptor2GoesToTheUiThreadAndNotToTheLog()
+    {
+        _native.LogHandler!(new HostLogEntry(LogLevel.Warning, 5, "stderr: 0024:err:module:loader_init failed", HostLineSource.Runtime));
+        _native.LogHandler!(new HostLogEntry(LogLevel.Warning, 5, "stderr: a program's own words", HostLineSource.GuestErrors, 3));
+        _dispatcher.RunPending();
+
+        Assert.Equal(
+            ["line:Runtime:stderr: 0024:err:module:loader_init failed", "line:GuestErrors:stderr: a program's own words"],
+            _seen);
+        Assert.Equal("stderr: a program's own words", Assert.Single(_log.Lines).Message);
+    }
+
+    [Fact]
+    public void TheDeviceTestFlavorKeepsTheLinesOfDescriptor2InTheLog()
+    {
+        var native = new FakeNativeHost();
+        var log = new RecordingLog();
+        new NativeRuntimeHost(native, new HostAbiVersion(1, 4), _dispatcher, log, logCaptured: true).Attach();
+
+        native.LogHandler!(new HostLogEntry(LogLevel.Warning, 5, "stderr: kept", HostLineSource.Runtime));
+
+        Assert.Equal("stderr: kept", Assert.Single(log.Lines).Message);
+    }
 }

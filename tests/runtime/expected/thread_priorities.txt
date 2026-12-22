@@ -1,0 +1,5 @@
+= threads: an x86-64 build
+= threads: own priority: 8 changes: pass
+= threads: priority from another thread: 3 changes, then one of its own: pass
+= threads: priority set before the start: pass
+= result: pass

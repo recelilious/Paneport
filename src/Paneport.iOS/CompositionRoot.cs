@@ -117,8 +117,15 @@ internal static partial class CompositionRoot
         // pp_init comes next.
         var crashChaining = CrashChainingState.Run(MonoRuntime.TurnOffCrashChaining, log);
 
+        // What a session prints to descriptor 2 goes to its record alone. The device test flavor keeps
+        // it in the log file too, for its Previous run page; never in the console log that stands in
+        // for the file, since the system may print that log to descriptor 2, and each line would then
+        // come back as a new one.
+        var logCaptured = false;
+        AskToLogCapturedLines(ref logCaptured);
         var nativeHost = new InteropNativeHost();
-        var start = HostStartup.Start(nativeHost, crashFolder, new AvaloniaUiDispatcher(), log);
+        var start = HostStartup.Start(
+            nativeHost, crashFolder, new AvaloniaUiDispatcher(), log, logCaptured && log is FileLog);
         if (start.Host is not { } host)
         {
             return AppComposition.Failed(start.FailureMessage ?? "Paneport cannot start.", log);
@@ -157,7 +164,9 @@ internal static partial class CompositionRoot
         var compat = new CompatDatabase(
             new BundledSnapshot(Path.Combine(NSBundle.MainBundle.BundlePath, "compat", "titles")),
             new DeviceLayerStore(storage.PathOf(StorageLayout.Compat)));
-        var importer = new GameImporter(root, storage, compat, DeviceFreeSpace.Of, log);
+        // A copy of a game's files keeps the screen on and asks for background time (session-flow.md section 2.2).
+        var copyHold = new CopyHold(new AvaloniaUiDispatcher(), ScreenAwake.Shared, new DeviceBackgroundTime(), log);
+        var importer = new GameImporter(root, storage, compat, DeviceFreeSpace.Of, log, copyHold);
         // The export of the games' save files to Documents/Saves, which the Files app shows (C-0004
         // section 4). It only reads the prefixes, so it needs no wait for their install.
         var saveExporter = new SaveExporter(root, new PhysicalPrefixFiles(), DeviceFreeSpace.Of, TimeProvider.System, log);
@@ -250,6 +259,7 @@ internal static partial class CompositionRoot
         // The host reads the debugger flags again on every entry into the foreground, which is how the
         // app sees StikDebug attach while it was away (C-0006 section 3 step 1).
         lifecycle.EnteredForeground += (_, _) => jit.NoteForeground();
+        lifecycle.EnteredForeground += (_, _) => copyHold.EnteredForeground();
 
         // The Steam library and service follow the app's foreground and background (ios-app-head.md section 3).
         var steamLifecycle = steam.Services is { } steamServices
@@ -277,7 +287,8 @@ internal static partial class CompositionRoot
         Func<INavigator, PageViewModel>? developerPage = null;
         AddDeveloperMenu(context, ref developerPage);
         var shell = new ShellViewModel(services, developerPage);
-        var run = new AppStart(shell, memory, (tick, interval) => DispatcherTimer.Run(tick, interval), valveCache, log, dockPath.Drive);
+        var run = new AppStart(
+            shell, memory, (tick, interval) => DispatcherTimer.Run(tick, interval), valveCache, log, dockPath.Drive, importer);
 
         // The library starts on a worker and the saved sign-in follows it; nothing here waits for either.
         _ = steamLifecycle?.StartAsync();
@@ -473,6 +484,9 @@ internal static partial class CompositionRoot
     // The device test flavor's developer menu (tests/device). The main app has no implementation,
     // so the call compiles to nothing there.
     static partial void AddDeveloperMenu(DeveloperContext context, ref Func<INavigator, PageViewModel>? developerPage);
+
+    // Whether the log keeps the lines of descriptor 2, which only the device test flavor asks for.
+    static partial void AskToLogCapturedLines(ref bool logCaptured);
 
     // The log file below Library/Caches/Paneport/, or the console when it cannot be opened.
     private static ILog OpenLog(string root)

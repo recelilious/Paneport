@@ -16,12 +16,15 @@ public sealed class OwnedAppsTests
         var owned = new OwnedApps();
         var app = FakeLibrarySource.App(LibraryWorkspace.AppId, "Lantern Test App", "Lantern", 1, LibraryWorkspace.Game());
         var epoch = owned.Epoch;
-        Assert.True(owned.Set([app], "english", null, epoch));
+        Assert.Equal([app], owned.Set([app], [], "english", null, epoch));
 
         owned.Clear();
 
-        Assert.False(owned.Set([app], "english", null, epoch));
+        Assert.Null(owned.Set([app], [], "english", null, epoch));
         owned.Refresh(app, "english");
         Assert.Empty(owned.Ids());
+
+        // Nor does the next account's list bring back an app that it could not fetch.
+        Assert.Empty(owned.Set([], [app.AppId], "english", null, owned.Epoch)!);
     }
 }

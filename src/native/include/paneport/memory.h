@@ -41,13 +41,17 @@ typedef struct pp_memory_budget_t {
     uint64_t footprint_bytes;
 } pp_memory_budget_t;
 
-/** The memory pressure levels, from the headroom between the footprint and the limit. */
+/**
+ * The memory pressure levels: the higher of what the headroom between the footprint and the
+ * limit gives and what the system reports. docs/design/memory.md section 4 says which of the
+ * system's reports count, and for how long.
+ */
 enum {
-    /** The headroom is at least 1 GiB, and the system reports no pressure. */
+    /** The headroom is at least 1 GiB, and no report of the system's pressure counts now. */
     PP_MEMORY_PRESSURE_NORMAL = 0,
-    /** The headroom is low: release the caches that can be made again. */
+    /** The headroom or the system's memory is low: release the caches that can be made again. */
     PP_MEMORY_PRESSURE_WARNING = 1,
-    /** The app is close to its limit: release everything that can be. */
+    /** The app or the system is close to its limit: release everything that can be. */
     PP_MEMORY_PRESSURE_CRITICAL = 2,
 };
 

@@ -13,7 +13,8 @@
 #include "paneport/common.h"
 
 // Receives the system's memory pressure as a PP_MEMORY_PRESSURE_ value, on a thread of the
-// platform's.
+// platform's. On iOS a critical one can also be the kernel's warning that the app's footprint has
+// passed 80 % of its own limit; pressure.h tells the two apart.
 typedef void (*pp_governor_pressure_handler_t)(uint32_t level);
 
 // Returns the device's thermal state now, a PP_THERMAL_STATE_ value. Any thread.

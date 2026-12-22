@@ -31,6 +31,7 @@ internal static class DeveloperViews
         application.DataTemplates.Add(ViewTemplates.For<InputViewModel>(InputPage));
         application.DataTemplates.Add(ViewTemplates.For<DockTryViewModel>(DockTryPage));
         application.DataTemplates.Add(ViewTemplates.For<PrefixFilesViewModel>(PrefixFilesView.Build));
+        application.DataTemplates.Add(ViewTemplates.For<MemoryViewModel>(MemoryPage));
 
         // The console's view is in Paneport.UI, but App.axaml leaves it out, so the main app has no console.
         application.DataTemplates.Add(ViewTemplates.For<ConsoleViewModel>(_ => new ConsolePage()));
@@ -256,6 +257,66 @@ internal static class DeveloperViews
             run.PropertyChanged += follow;
         };
         view.DetachedFromVisualTree += (_, _) => run.PropertyChanged -= follow;
+        return view;
+    }
+
+    // The memory page: what its runs do, and that three of them end the app, above the buttons; then the
+    // status, the governor's reading and the recorded runs. Like the signal gate's view, it follows its
+    // model only while it is attached.
+    private static ScrollViewer MemoryPage(MemoryViewModel page)
+    {
+        var status = new TextBlock { TextWrapping = TextWrapping.Wrap, Classes = { "name" } };
+        var now = new SelectableTextBlock { TextWrapping = TextWrapping.Wrap };
+        var results = new SelectableTextBlock { TextWrapping = TextWrapping.Wrap };
+        void show()
+        {
+            status.Text = page.Status;
+            now.Text = page.MemoryNow;
+            results.Text = page.Results;
+        }
+
+        PropertyChangedEventHandler follow = (_, _) => show();
+
+        var runs = new StackPanel { Spacing = 12 };
+        foreach (var plan in MemoryRunPlan.All)
+        {
+            runs.Children.Add(new Button { Content = plan.Title, Command = page.StartCommand, CommandParameter = plan });
+        }
+
+        var view = new ScrollViewer
+        {
+            Content = new StackPanel
+            {
+                Margin = new Thickness(16),
+                Spacing = 16,
+                Children =
+                {
+                    new TextBlock { Text = MemoryViewModel.Description, TextWrapping = TextWrapping.Wrap, Classes = { "secondary" } },
+                    new TextBlock { Text = MemoryViewModel.ClosesTheApp, TextWrapping = TextWrapping.Wrap },
+                    new Button { Content = "Read the memory status", Command = page.ReadStatusCommand },
+                    now,
+                    runs,
+                    status,
+                    new WrapPanel
+                    {
+                        Orientation = Orientation.Horizontal,
+                        Children =
+                        {
+                            new Button { Content = "Stop", Command = page.StopCommand, Margin = new Thickness(0, 0, 12, 12) },
+                            new Button { Content = "Export the record", Command = page.ExportCommand, Margin = new Thickness(0, 0, 12, 12) },
+                            new CopyTextButton { TextToCopy = () => page.Results, Margin = new Thickness(0, 0, 12, 12) },
+                        },
+                    },
+                    results,
+                },
+            },
+        };
+        view.AttachedToVisualTree += (_, _) =>
+        {
+            show();
+            page.PropertyChanged += follow;
+        };
+        view.DetachedFromVisualTree += (_, _) => page.PropertyChanged -= follow;
         return view;
     }
 

@@ -27,6 +27,7 @@
 #include "display_state.h"
 #include "error.h"
 #include "event_thread.h"
+#include "frame_pacer.h"
 #include "frames.h"
 #include "governor/governor.h"
 #include "governor/physical_memory.h"
@@ -350,9 +351,10 @@ static void bridge_log(int32_t level, const char *text) {
     }
 }
 
-// Gives descriptor 2 back to the launch when the session ends, in test builds that capture it
+// Gives descriptor 2 back to the launch when the session ends, in the builds that capture it
 // (stderr_capture.h): what it receives afterwards is not the runtime's. A call that finds no
-// capture does nothing, so every way out of a session may call it. No lock is held.
+// capture does nothing, so every way out of a session calls it, before it reports the session's
+// end: the capture's last lines then arrive before that event. No lock is held.
 static void end_stderr_capture(void) {
 #ifdef PANEPORT_STDERR_CAPTURE
     pp_stderr_capture_stop();
@@ -373,16 +375,18 @@ static void *run_session_thread(void *argument) {
     if (s_session.threads_running == 0U &&
         (s_session.state == PP_SESSION_RUNNING || s_session.state == PP_SESSION_STOPPING)) {
         // The fork's threads ended by themselves: the session is over. A stop that is in progress
-        // ends the capture itself, in finish_session, once it has waited for the runtime's last
-        // reports, which the capture still takes in until then.
+        // ends the capture and reports the end itself, in finish_session, once it has waited for
+        // the runtime's last reports, which the capture still takes in until then.
         ended_by_itself = s_session.state == PP_SESSION_RUNNING;
         mark_session_ended();
-        report_session_ended(PP_OK);
     }
     (void)pthread_cond_broadcast(&s_session.changed);
     (void)pthread_mutex_unlock(&s_session.mutex);
     if (ended_by_itself) {
         end_stderr_capture();
+        (void)pthread_mutex_lock(&s_session.mutex);
+        report_session_ended(PP_OK);
+        (void)pthread_mutex_unlock(&s_session.mutex);
     }
     return NULL;
 }
@@ -697,6 +701,7 @@ static const pp_wine_bridge_t k_bridge = {
     .drain_input = bridge_drain_input,
     .get_gamepad = bridge_get_gamepad,
     .take_steam_token = pp_steam_token_take,
+    .wait_for_present = pp_frame_pacer_wait,
 };
 
 // --- Checks of the arguments -------------------------------------------------------------------
@@ -791,12 +796,12 @@ static pp_status_t fail_started_session(pp_status_t status) {
         (void)s_session.stop();
     }
     join_session_threads();
+    end_stderr_capture();
     (void)pthread_mutex_lock(&s_session.mutex);
     mark_session_ended();
     report_session_ended(status);
     (void)pthread_cond_broadcast(&s_session.changed);
     (void)pthread_mutex_unlock(&s_session.mutex);
-    end_stderr_capture();
     return status;
 }
 
@@ -1086,9 +1091,18 @@ static pp_status_t start_session(const pp_session_config_t *config) {
 
 #ifdef PANEPORT_STDERR_CAPTURE
     // Wine reads descriptor 2 once, when the runtime initialises, and prints the reasons for a
-    // process's end to it alone: test builds of the device capture it before the runtime loads. A
-    // failure costs the diagnostics only.
-    (void)pp_stderr_capture_start();
+    // process's end to it alone: the framework captures it before the runtime loads. A failure
+    // costs the diagnostics only. The device's test flavor takes every line, for a run with more
+    // of Wine's debug channels, and what ships keeps the first and the last.
+#ifdef PANEPORT_STDERR_UNBOUNDED
+    (void)pp_stderr_capture_start(NULL);
+#else
+    static const pp_stderr_bound_t k_bound = {
+        .first_lines = PP_STDERR_FIRST_LINES,
+        .last_lines = PP_STDERR_LAST_LINES,
+    };
+    (void)pp_stderr_capture_start(&k_bound);
+#endif
 #endif
 
     // The runtime stays loaded until the process ends: its threads and state outlive the session.
@@ -1270,6 +1284,7 @@ static void finish_session(pp_guest_output_t *output) {
         pp_guest_output_wake(output);
     }
     pp_guest_output_join(output);
+    end_stderr_capture();
 
     (void)pthread_mutex_lock(&s_session.mutex);
     if (process->handle != 0U && !process->exit_posted) {
@@ -1287,7 +1302,6 @@ static void finish_session(pp_guest_output_t *output) {
     report_session_ended(PP_OK);
     (void)pthread_cond_broadcast(&s_session.changed);
     (void)pthread_mutex_unlock(&s_session.mutex);
-    end_stderr_capture();
 }
 
 PP_EXPORT pp_status_t pp_session_stop(void) {

@@ -110,6 +110,7 @@ if(PANEPORT_TESTS)
         odd_sized_record_kept)
     paneport_harness_test(test_input_script CASES
         script_is_well_formed pads_follow_the_program lines_match_expected_output
+        loss_drops_the_releases loss_needs_a_full_queue
         smoke_is_well_formed smoke_follows_the_program smoke_matches_expected_output
         smoke_case_matches_script
         log_waits_for_lines log_names_a_wrong_line log_times_out_and_cancels
@@ -131,7 +132,9 @@ if(PANEPORT_TESTS)
         detach_keeps_the_image_when_it_fails detach_done_when_the_volume_is_gone
         detach_tries_again_while_mounted look_finds_no_volume_in_a_plain_folder detach_without_attach
         probe_tells_names_apart_by_case detach_note_keeps_the_first_words
-        look_finds_a_volume_of_its_own)
+        look_finds_a_volume_of_its_own failed_make_is_tried_again
+        failed_attach_that_mounted_is_detached last_failed_attach_that_mounted_is_detached
+        failed_attach_that_stays_mounted_keeps_the_image)
     paneport_harness_test(test_run_result CASES
         round_trip exit_codes texts_stay_on_their_lines failed_write_changes_nothing
         exit_code_compared_whole missing_file_named malformed_files_refused

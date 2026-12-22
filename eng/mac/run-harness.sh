@@ -749,7 +749,8 @@ fi
 # S6.0.1: the cases smoke and smoke_pixel_constants run from that tree as well. Their program,
 # smoke.exe, makes a Direct3D 11 device, so their images need the same region as the two Direct3D
 # cases. So do d3d11_triangle_half and d3d11_triangle_cap (S6.6.3), which are d3d11_triangle on the
-# monitor that a render scale of 0.5 makes and with a frame rate cap, d3d11_triangle_upscaled
+# monitor that a render scale of 0.5 makes and with a frame rate cap, d3d11_triangle_cap_ended
+# (S8.4.2), which the harness ends while the cap holds it back, d3d11_triangle_upscaled
 # (S8.4.1), which brings the frames of that monitor back to the screen's pixels, and
 # d3d11_triangle_resize, which resizes its window.
 # The console cases console_device_captured and console_device_dev_null run from it as well, as
@@ -763,7 +764,8 @@ runs_from_app() {
     case $1 in
         session_bundle_layout | console_device_captured | console_device_dev_null | \
             d3d11_clear | d3d11_triangle | d3d11_triangle_half | \
-            d3d11_triangle_cap | d3d11_triangle_upscaled | d3d11_triangle_resize | \
+            d3d11_triangle_cap | d3d11_triangle_cap_ended | \
+            d3d11_triangle_upscaled | d3d11_triangle_resize | \
             smoke | smoke_pixel_constants) return 0 ;;
         *) return 1 ;;
     esac
@@ -892,15 +894,20 @@ for name in "${names[@]}"; do
         end_case_server
         trap - EXIT INT TERM
     fi
-    chmod -R u+w "$prefix" 2> /dev/null || true
-    rm -rf "$prefix"
     # The harness prints a note of its own as a line that starts with four spaces, before the case's
-    # line: a volume that was detached although the tool reported a failure. It goes under the line.
+    # line: a volume that was detached although the tool reported a failure, or a try to make or
+    # mount a volume that failed and was repeated. It goes under the line.
     notes=$(printf '%s\n' "$line" | sed -n '/^    /p')
     line=$(printf '%s\n' "$line" | sed '/^    /d')
     printf '%s\n' "$line"
     if [ -n "$notes" ]; then
         printf '%s\n' "$notes"
+    fi
+    # The prefix goes after the line, and a failure to remove it does not end the run: a volume that
+    # stays mounted in it would otherwise take the reason of its case and every later case along.
+    chmod -R u+w "$prefix" 2> /dev/null || true
+    if ! rm -rf "$prefix"; then
+        printf '    prefix: %s could not be removed; a volume may still be mounted in it\n' "$prefix"
     fi
     # In pool mode the result of a program's last run holds the counters of the JIT code pool.
     if [ "$mode" = pool ] && [ -f "$logs/$name/run-result.txt" ]; then

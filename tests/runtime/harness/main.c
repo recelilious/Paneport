@@ -301,14 +301,18 @@ static void print_volume_note(const pp_volume_t *volume) {
 }
 
 // Mounts the case-sensitive volume of a case with "case_sensitive_volume" at the folder below the
-// program's folder in the prefix, where the program finds it as C:\paneport-tests\volume.
+// program's folder in the prefix, where the program finds it as C:\paneport-tests\volume. The
+// failed tries that were repeated are printed, as the note of a detach is.
 static bool attach_volume(const char *program_folder, pp_volume_t *volume, char *error) {
     char mount_point[PATH_MAX];
     if (!join(mount_point, sizeof mount_point, program_folder, PP_VOLUME_FOLDER)) {
         (void)snprintf(error, PP_HARNESS_ERROR_SIZE, "a path is too long");
         return false;
     }
-    return pp_volume_attach(volume, PP_VOLUME_TOOL, mount_point, error, PP_HARNESS_ERROR_SIZE);
+    const bool attached =
+        pp_volume_attach(volume, PP_VOLUME_TOOL, mount_point, error, PP_HARNESS_ERROR_SIZE);
+    (void)fputs(volume->retries, stdout);
+    return attached;
 }
 
 // --- Judging a run ---------------------------------------------------------------------------
@@ -317,7 +321,7 @@ static void compare_output(const pp_case_t *test, const pp_expected_t *expected,
                            const pp_child_result_t *run, char *reasons) {
     pp_comparison_t comparison;
     const char *output = run->output == NULL ? "" : run->output;
-    if (test->has_image) {
+    if (test->has_image || test->frame_rate_cap != 0U) {
         // The program's lines of varying values are not in the expected output.
         pp_expected_compare_ignoring(expected, output, run->output_length, PP_CASE_IGNORED_PREFIX,
                                      &comparison);

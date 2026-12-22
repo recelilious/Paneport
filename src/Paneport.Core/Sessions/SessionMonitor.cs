@@ -472,8 +472,17 @@ public sealed class SessionMonitor : IDisposable
         }
     }
 
-    private void OnLines(object? sender, IReadOnlyList<HostLogEntry> entries) =>
+    private void OnLines(object? sender, IReadOnlyList<HostLogEntry> entries)
+    {
         _recorder?.Log(_recordEnd?.Seconds ?? Seconds(), entries);
+
+        // These lines can say why the whole app is about to die, which the next tick may not live to
+        // write. The captured ones are in no other file, and what ships bounds how many come.
+        if (entries.Any(entry => entry.IsCaptured || entry.Level >= LogLevel.Error))
+        {
+            _recorder?.Flush();
+        }
+    }
 
     private double Seconds() => _time.GetElapsedTime(_startedAt).TotalSeconds;
 

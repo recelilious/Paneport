@@ -11,7 +11,7 @@ namespace Paneport.Core.Sessions;
 /// <summary>
 /// The records of the game sessions, one JSON Lines file each, and their exports
 /// (docs/design/session-flow.md section 8). A record is written while its session runs, so it is
-/// there after the relaunch, and after a crash up to the last tick. It stays on the device; only an
+/// there after the relaunch, and after a crash up to the last flush. It stays on the device; only an
 /// export, which is redacted, is meant to leave it.
 /// </summary>
 public sealed class SessionRecordStore

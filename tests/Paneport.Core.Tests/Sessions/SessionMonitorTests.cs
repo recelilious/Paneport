@@ -304,6 +304,22 @@ public sealed class SessionMonitorTests : IDisposable
         Assert.Equal(_controller.Message, (await ReadReportAsync()).EndReason);
     }
 
+    // The app can die right after such a line, as in the third attempt of the L5 record, so the line
+    // does not wait for a tick.
+    [Fact]
+    public async Task ACapturedLineAndAnErrorReachTheFileWithoutATick()
+    {
+        await RunAsync();
+
+        _host.RaiseLines(
+            new HostLogEntry(LogLevel.Information, 1, "d3d11_triangle: triangle, 720 seconds, vsync on", HostLineSource.GuestOutput, 7),
+            Captured("*** Terminating app due to uncaught exception 'NSInvalidArgumentException'"));
+        Assert.Contains("stderr: *** Terminating app due to uncaught exception", await ReadExportAsync(), StringComparison.Ordinal);
+
+        _host.RaiseLines(new HostLogEntry(LogLevel.Error, 1, "the host's own error"));
+        Assert.Contains("own error", await ReadExportAsync(), StringComparison.Ordinal);
+    }
+
     // The stop holds the UI thread too, and the bound of the host's capture hands over the last lines
     // of a program only then.
     [Fact]

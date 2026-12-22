@@ -2,7 +2,7 @@
 
 | Author | Timestamp (UTC) |
 |---|---|
-| Claude (Anthropic), for the Paneport project | 2026-12-22T16:55Z |
+| Claude (Anthropic), for the Paneport project | 2026-12-22T17:01Z |
 
 Back to the [design index](README.md).
 
@@ -29,7 +29,7 @@ What the first round on the iPhone needs is complete in section 6, with the test
 
 The letter of an ID names the interface: X exported functions, N names to ask by, C the client object, H its utilities, U the user, A the app manager, I app information, D the one function that holds updates back, K cloud saves, E events, B blocks of memory.
 
-"Yes or no" as a result means one byte: 0 is no, anything else is yes. Only that byte of the register counts (section 3.3).
+A number whose width is not given has 32 bits, also when it is a result. "Yes or no" as a result means one byte: 0 is no, anything else is yes. Only that byte of the register counts (section 3.3).
 
 ### 1.2 The status of an entry
 
@@ -66,7 +66,7 @@ The commit was fixed before the first file was opened. C-0007 section 6 wants th
 
 The Claude session that wrote this record is the reader of C-0007 section 6. It opened no other folder, commit or fork of the project, no project that it credits and no package that it uses. The copy was fetched in a way that brings no file of another folder or commit. The session opened none of the other sources that C-0007 section 6 closes: madeira-dock, Madeira, SteamRE/open-steamworks, their forks, the Steam helper of Valve's Proton, and the headers of the Steamworks SDK. It opened no file of `docs/research`. No other session or agent took part in the reading. The reader writes no code of the Dock host and no line of its design.
 
-Of this repository it read the contracts, `dock-host.md` with its section 9.4, and `client-pins.json`. The public pages that it used are these:
+Of this repository it read the contracts, `dock-host.md` with its section 9.4, and `client-pins.json`. An earlier version of `dock-host.md`, which it read too, named a file for library folders whose source is closed by now. This record takes nothing from it. The public pages that it used are these:
 
 - Valve's web documentation without an account: "steam_api.h", "ISteamUtils" and "ISteamUser", below <https://partner.steamgames.com/doc/api/>, for numbers and events that Valve itself publishes.
 - Microsoft, "x64 calling convention", <https://learn.microsoft.com/en-us/cpp/build/x64-calling-convention>.
@@ -86,11 +86,11 @@ Of this repository it read the contracts, `dock-host.md` with its section 9.4, a
 
 ### 3.1 Where the project's own data comes from
 
-The project does not say how its data was won. Its license names one person as the copyright holder. Its interface files say that a tool wrote them in part and that people then corrected types and names. A few files say that the tool gives nothing for their interface, and one (`OpenSteamworks.Data/Enums/ERegistrySubTree.cs`) mentions a tool for analyzing programs. So part of the data was most likely taken from Valve's client itself, by means that the project does not describe. Whether it also took over data that older projects had gathered on the same interfaces, such as those that C-0007 section 6 closes, is not said, and this session could not check it without opening them. The MIT license can cover only what the project's authors were free to give. That is why this record takes facts and nothing else. What remains is the legal risk of C-0007 section 8, which recelilious has accepted for the Dock host.
+The project does not say how its data was won. Its license names one person as the copyright holder. Its interface files say that a tool wrote them in part and that people then corrected types and names. A few files say that the tool gives nothing for their interface, and one (file 51) mentions a tool for analyzing programs. So part of the data was most likely taken from Valve's client itself, by means that the project does not describe. Whether it also took over data that older projects had gathered on the same interfaces, such as those that C-0007 section 6 closes, is not said, and this session could not check it without opening them. The MIT license can cover only what the project's authors were free to give. That is why this record takes facts and nothing else. What remains is the legal risk of C-0007 section 8, which recelilious has accepted for the Dock host.
 
 ### 3.2 Its age against today's client
 
-The project names the build of Valve's client that its numbers were made for: 1745623383 (file 11). As Valve's version numbers are the time of the build in Unix seconds (dock-host.md section 2.4), that is 2025-04-25. The version in Valve's manifest, as the M8.2 session read it on 2026-12-22, is about 600 days later.
+The project names the build of Valve's client that its numbers were made for: 1745623383 (file 11). Valve's version numbers seem to be the time of the build in Unix seconds (dock-host.md section 2.4), and then that is 2025-04-25. The version in Valve's manifest, as the M8.2 session read it on 2026-12-22, is about 600 days later.
 
 - A function that Valve added or took out since then moves every later function of the same interface. So a low position is safer than a high one.
 - Only the client object is asked for by a name with a version. The other interfaces come from it by position, and nothing announces a change in them. The project warns that with a client of another build the wrong functions get called, and it does not check (file 20).
@@ -100,11 +100,11 @@ The project names the build of Valve's client that its numbers were made for: 17
 
 ### 3.3 The Linux client and the 64-bit Windows client
 
-The Dock host loads the 64-bit Windows library. The numbers of the project seem to come from the 32-bit Linux one: several labels count an address as 4 bytes (files 5 and 7), and one function places the hidden address of a result as Linux does (`OpenSteamworks/Generated/IClientShortcuts.cs`). The project itself runs on 64-bit Windows and 64-bit Linux and treats the positions as equal on both, with the exceptions in this table.
+The Dock host loads the 64-bit Windows library. The numbers of the project seem to come from the 32-bit Linux one: several labels count an address as 4 bytes (files 5 and 7), and one function places the hidden address of a result as Linux does (file 50). The project itself runs on 64-bit Windows and 64-bit Linux and treats the positions as equal on both, with the exceptions in this table.
 
 | What differs | What it means here | Source |
 |---|---|---|
-| Functions of the same name in one class: Microsoft's compiler puts them together at the place of the first, the newest first | Such neighbors may be swapped on Windows: positions 77 and 78 of the user, 23 and 24 of the app manager. This record uses none of them, and no other position moves, because in these files they always stand side by side. A pair that the project has renamed would not be seen | LLVM |
+| Functions of the same name in one class: Microsoft's compiler puts them together at the place of the first, in reverse order | Such neighbors may be swapped on Windows: positions 77 and 78 of the user, 23 and 24 of the app manager. This record uses none of them, and no other position moves, because in these files they always stand side by side. A pair that the project has renamed would not be seen | LLVM |
 | A virtual destructor takes two places on Linux and one on Windows | In the client object they stand at 80 and 81, behind everything that is used here. The other interfaces of this record list none | LLVM, Itanium C++ ABI, file 3 |
 | A result that is an object of a class comes back through a hidden address. On Windows this is so for every such result of a class's function, even one of 8 bytes, and the object comes before the hidden address. On Linux the hidden address comes first | Functions with such a result are left out: positions 10 and 132 of the user | LLVM, Itanium C++ ABI |
 | Addresses have 8 bytes instead of 4 | The message block has 24 bytes (section 7.2) | Files 24, 2 |
@@ -116,7 +116,7 @@ The Dock host loads the 64-bit Windows library. The numbers of the project seem 
 
 | Grade | When |
 |---|---|
-| Low | The project's own code makes this call or reads this event, and the source marks nothing in it as uncertain |
+| Low | The project's own code makes this call or reads this event, and the source marks nothing in it as uncertain. For a number: Valve publishes the same one |
 | Medium | One of the two is missing |
 | High | Both are missing, or the source contradicts itself, or the meaning is this session's inference |
 
@@ -134,7 +134,7 @@ The needs are those of dock-host.md section 9.2, the steps those of its section 
 |---|---|---|---|---|
 | 1. A client object from the library | 3 | 68, 69, 78 | 6 | Candidates for all of it |
 | 2. A user session without `steam.exe` | 4 | 69 | 7 | Candidates for all of it |
-| 3. The refresh token, what goes with it, and the answer | 4 | 70, 71, 73 | 8 | Candidates for all of it. The account's name must go with the token |
+| 3. The refresh token, what goes with it, and the answer | 4 | 70, 71, 73 | 8 | Candidates for all of it. By the source, the account's name goes with the token |
 | 4. Whether the account may run an app, and when the answer is final | 5 | 72, 79 | 9 | Candidates. When it is final is partly an inference |
 | 5. The preparation of CEG files, its progress and result | 6 | 74, 80 | 10 | Two uncertain functions. Meaning of their numbers unknown |
 | 6. The library folder, the app manifest, and no update by the client | 7 | 75 | 11 | Candidates for the folder and against updates. Nothing on the manifest's fields |
@@ -146,7 +146,7 @@ Questions that cut across all of them:
 | Question | Answer |
 |---|---|
 | How do answers and events arrive? | The caller fetches them, one at a time, and frees each one (section 7.2) |
-| Which thread may call? | One thread for everything is safe. The project says that its sign-in must not be called from several threads (file 15) |
+| Which thread may call? | One thread for everything is the safest reading. The project says that its sign-in must not be called from several threads (file 15) |
 | Which calls may block? | Not in the source |
 | How is text passed? | As UTF-8 that ends in a zero byte. The project has functions that free a text after a call (file 21), but the code that uses them lies in a closed folder. So it is likely, not certain, that the library keeps no address of a text. A function that gives text returns an address of its own or fills a buffer whose size it is told |
 | What does the library expect a user interface to answer? | Not in the source (section 15) |
@@ -186,7 +186,7 @@ The first 8 bytes of an interface object are the address of its table of functio
 |---|---|---|---|---|---|---|---|---|---|
 | C1 | Ends the client if no pipe is open any more | 49 | None | Yes if it ended | 1, 3 | Candidate | R1 | Medium | T3 |
 
-**For the position:** the project calls C1 at the end of every run (file 1), and the interfaces that it takes from later positions work in its own code (58, 72). **Against it:** the project ignores the answer, so a wrong position could have gone unnoticed, and this file has no numbers. That is why the grade is not low.
+**For the position:** the project calls C1 at the end of every run (file 1), and the interfaces that it takes from later positions work in its own code (positions 58 and 72 of the client object). **Against it:** the project ignores the answer, so a wrong position could have gone unnoticed, and this file has no numbers. That is why the grade is not low.
 
 **If it is wrong by one:** position 48 takes no argument either and seems to write something out before files are checked. Position 50 gives an interface and expects a user number and a pipe number. Neither is known to touch an account.
 
@@ -217,7 +217,7 @@ The source knows two ways (files 12, 20). One joins a client that already runs. 
 | C5 | Gives the app information (I) | 17 | User number, pipe number | As C3 | 3, 12 | Candidate | R1 | Low | T4 |
 | C6 | Gives the cloud saves (K) | 24 | User number, pipe number | As C3 | 3, 12 | Candidate | R1 | Low | T4 |
 | C7 | Gives the app manager (A) | 43 | User number, pipe number | As C3 | 3, 12 | Candidate | R1 | Low | T4 |
-| C8 | Gives the interface that holds updates back (D) | 67 | User number, pipe number | As C3 | 3, 12 | Candidate | R1 | Low | T4 |
+| C8 | Gives the interface that holds updates back (D) | 67 | User number, pipe number | As C3 | 3, 12 | Candidate | R1 | Low | None, see section 11.3 |
 | C9 | Lets the client do one round of its own work | 19 | None | None | 3, 13 | Candidate | R1 | Low | T4 |
 | C10 | Do this user and this pipe belong together? | 7 | **Pipe number, user number** | Yes or no | 3 | Candidate | R1 | Medium | T4 |
 | C11 | Gives the name of a universe | 12 | Universe number, 32 bits. 1 is the public one | Address of a text | 3 | Candidate | R1 | Medium | T4 |
@@ -228,7 +228,7 @@ The source knows two ways (files 12, 20). One joins a client that already runs. 
 
 **The order of a session** in the source (files 12, 1): C2, then all interfaces, then the event loop, then the sign-in. At the end C12, C13, C1, and the library is unloaded.
 
-Only when its caller wants to act as the client's own user interface, the project also tells the client so through three of the utilities. The Dock host is no user interface, so they are left out here.
+Only when its caller wants to act as the client's own user interface does the project also tell the client so through three of the utilities. The Dock host is no user interface, so they are left out here.
 
 ### 7.2 Fetching events
 
@@ -241,7 +241,7 @@ Only when its caller wants to act as the client's own user interface, the projec
 | 8 | 64 bits | Address of the event's data |
 | 16 | 32 bits | Size of the data in bytes |
 
-Its layout has the status Candidate, the doubt Low and the test T4.
+The block ends with 4 unused bytes. Its layout has the status Candidate, the risk R1, the doubt Low and the test T4.
 
 **The loop** (file 13): C9 once, then X2. If it says yes, the data is read, and only then X3 is called, once for each message. This repeats until X2 says no, and then the project waits about 15 ms. The data most likely belongs to the library, so nothing may point at it after X3.
 
@@ -305,7 +305,7 @@ The numbers of E2, E3 and of U2 in section 8. All of them up to 108 agree with V
 | Something else has to happen first | 118 the terms must be accepted, 119 this client is no longer supported |
 | Other | 2 a failure without a reason, 22 still pending, 81 files that were sent to the CEG server are not valid |
 
-File 42 holds them. Status Candidate, doubt Low up to 108 and Medium above.
+File 42 holds them. Status Candidate, risk R1, doubt Low up to 108 and Medium above, test T6.
 
 ## 8. Signing in with the refresh token
 
@@ -318,8 +318,8 @@ File 42 holds them. Status Candidate, doubt Low up to 108 and Medium above.
 | U5 | Is the client connected to Steam? | 6 | None | Yes or no | 4, 15 | Candidate | R1 | Low | T4, T6 |
 | U6 | Is it still trying to sign in? | 9 | None | Yes or no | 4 | Candidate | R1 | Medium | T6 |
 | U7 | Must the user accept terms at the next sign-in? | 137 | None | Yes or no | 4 | Candidate | R3 | Medium | T6 |
-| U8 | Is the account locked? | 222 | None | Yes or no | 4 | Candidate | R3 | Medium | T6 |
-| U9 | Does another session of the account play? | 220 | Address of a 32-bit number that takes an account number | Yes or no | 4 | Candidate | R3 | Medium | T7 |
+| U8 | Is the account locked? | 222 | None | Yes or no | 4 | Candidate | R4 | Medium | None, see below |
+| U9 | Does another session of the account play? | 220 | Address of a 32-bit number that takes an account number | Yes or no | 4 | Candidate | R4 | Medium | None, see below |
 
 **The order in the source** (file 15):
 
@@ -332,11 +332,13 @@ File 42 holds them. Status Candidate, doubt Low up to 108 and Medium above.
 
 There is no time limit in the source, so the 90 s of dock-host.md section 4.3 stand alone.
 
-**The account's name must go with the token.** The Dock host does not have it today. A name is personal, so it cannot be an argument of `dockhost.exe` (dock-host.md section 7.1), and it has to take the token's way through the host. That touches the interface that S8.2.4 builds.
+**By the source, the account's name goes with the token.** The Dock host does not have it today. A name is personal, and no argument of `dockhost.exe` may be (dock-host.md section 7.1). So the design has to find a way for it.
 
 **The library's own copy.** The source does not say whether the library copies the token inside U1. What the project does with its own text speaks for a copy, without proving it (section 5). T6 overwrites the buffer only after the answer in its first run and right after U1 in its second.
 
-**Playing elsewhere** is not a sign-in result. It shows in U9, or as app error 35 of a launch (section 12). The results 6, 34 and 50 speak of a second sign-in, not of a game.
+**U8 and U9 stand on either side of position 221,** which ends the game that another session of the account plays (section 14.5). A shift by one place reaches it, and this record has no call with a known answer above 222 that would rule the shift out. So no test calls them, and the Dock host can do without both: a locked account shows as result 73, and a game elsewhere as app error 35.
+
+**Playing elsewhere** is not a sign-in result. It shows as app error 35 of a launch (section 12). The results 6, 34 and 50 speak of a second sign-in, not of a game.
 
 **If the position of U1 is wrong,** another function gets the token as its text and may write it to a file or a log. So T4 must have confirmed a later position of the same interface before a token is in the process (section 14.3).
 
@@ -350,7 +352,7 @@ There is no time limit in the source, so the 90 s of dock-host.md section 4.3 st
 
 **When the answer is final.** Where the project has joined a client that already runs, it reads U11 as soon as E5 says that the sign-in is complete, and waits for nothing else (file 15). So its author found the list there at that moment. E6 tells of later changes. No function is known that says whether all licenses have arrived. So this is an inference: a yes from U10 is final at once, and a no counts only after E5 is complete and a short wait has brought no E6 that changes it.
 
-**B2, the state of an app** (files 25, 5), 44 bytes without gaps:
+**B2, the state of an app** (files 25, 5), without gaps:
 
 | Offset | Width | What it holds |
 |---|---|---|
@@ -360,11 +362,11 @@ There is no time limit in the source, so the 90 s of dock-host.md section 4.3 st
 | 12 | 64 bits | ID of the owner |
 | 20 | 32 bits | Time of purchase, Unix seconds |
 | 24 | 32 bits | Number of the last change |
-| 28 to 40 | 5 numbers of 32 bits | Unknown |
+| 28 to 47 | 5 numbers of 32 bits | Unknown |
 
-Two numbers of the source disagree on its size: 36 bytes in the interface file and 44 in the block's own file. That is why A1 is graded High. A test hands over a zeroed buffer of 256 bytes, so that a longer block does no harm.
+The source contradicts itself on the size: the fields of this table add up to 48 bytes, the block's own file says 44, and the label in the interface file counts 36. So some of the unknown numbers may not exist, and an offset may be wrong too. If Valve aligns the owner's ID like a 64-bit number, it lies at 16, and everything after it moves by 4. A test hands over a zeroed buffer of 256 bytes, so that a longer block does no harm. Status Candidate, risk R3, doubt High, test T7.
 
-**Ownership flags** (file 44). Those up to 262144 agree with Valve's public list ("steam_api.h"): 1 owns a license, 2 did not pay, 4 not in this region, 16 not on this platform, 32 borrowed through family sharing, 64 free weekend, 256 a borrowed license is in use, 512 the purchase is pending, 1024 expired, 2048 permanent, 8192 canceled, 65536 a rental that is not started, 131072 a rental. Only in the project: 2097152 a trial with a time limit.
+**Ownership flags** (file 44). Those up to 262144 agree with Valve's public list ("steam_api.h"): 1 owns a license, 2 did not pay, 4 not in this region, 16 not on this platform, 32 borrowed through family sharing, 64 free weekend, 256 a borrowed license is in use, 512 the purchase is pending, 1024 expired, 2048 permanent, 8192 canceled, 65536 a rental that is not started, 131072 a rental. Only in the project: 2097152 a trial with a time limit. Status Candidate, risk R3, doubt Low up to 262144 and Medium above, test T7. The release states stand in the project only: doubt Medium, otherwise the same.
 
 ## 10. Preparing a CEG title
 
@@ -397,7 +399,7 @@ Two numbers of the source disagree on its size: 36 bytes in the interface file a
 | A10 | The install folder of an app | 5 | App ID. Address of a buffer. Its size | Length of the text | 5 | Candidate | R1 | Medium | T5 |
 | A11 | Is the client still looking for installed apps? | 17 | None | Yes or no | 5 | Candidate | R1 | Medium | T5 |
 
-**A4 may spare the app a file.** dock-host.md section 4.2 asks whether the app must write `libraryfolders.vdf`. The source does not name that file. A4 adds a folder in the running client, so T5 tries it before anything is written by hand.
+**A4 may spare the app a file.** dock-host.md section 4.2 leaves open whether the client needs a file that tells it of the folder. The source names none. A4 adds a folder in the running client, so T5 tries it before anything is written by hand.
 
 **The app manifest.** The source says nothing about its name, its place or its fields. What the client makes of the copied manifest shows only in A6 to A10: the title must appear in the folder, and its state must be "installed" and nothing else.
 
@@ -407,7 +409,7 @@ Two numbers of the source disagree on its size: 36 bytes in the interface file a
 
 **State of an update** (file 46), flags that add up: 1 running, 4 checking files, 16 reserving space, 32 downloading, 64 staging, 128 verifying, 256 committing, 512 running a script, 1024 stopping.
 
-Status Candidate, doubt Medium, tests T5 and T8.
+Status Candidate, risk R1, doubt Medium, tests T5 and T8.
 
 ### 11.3 Keeping the client from changing the title
 
@@ -417,9 +419,10 @@ Status Candidate, doubt Medium, tests T5 and T8.
 | A13 | App manager: are downloads switched on? | 40 | None | Yes or no | 5, 16 | Candidate | R1 | Low | T5 |
 | A14 | App manager: how the client updates one app | 49 to set, 48 to read | To set: app ID and a 32-bit number. To read: app ID. The numbers (file 47): 0 as usual, 1 no update, 2 this one first | To set: yes or no. To read: the number | 5 | Candidate | R2 | Medium | T5 |
 | A15 | App manager: which app is downloading? | 42 | None | App ID, 0 for none | 5, 9 | Candidate | R1 | Low | T5, T8 |
-| D1 | Holds the updates of one app back for a time | 0 | App ID. Seconds, 32 bits | None | 8 | Candidate | R2 | Medium | T5 |
+| D1 | Holds the updates of one app back for a time | 0 | App ID. Seconds, 32 bits | None | 8 | Candidate | R4 | Medium | None, see below |
 
 - **A12** fits C-0007 section 4 best, which says that the Dock host never downloads game content. Whether it holds before the sign-in, and whether it stays off through the sign-in, is not in the source. T5 sets it, and T6 reads A13 again.
+- **D1 is in no test.** Its interface comes from C8, and nothing supports the position of C8. If C8 gave another interface, D1 would call the first function of that one, and in the app manager this installs a title. A12 does what the Dock host needs.
 - **A14 with 1** may mean "only when the title is launched" and not "never". The source has only a name for it. So it is no protection until T8 has shown what a launch does.
 - **What the client does with a title that it finds out of date,** and whether it refuses the launch then, is open. App error 19 (section 12) suggests that it refuses.
 
@@ -458,7 +461,7 @@ Status Candidate, doubt Medium, tests T5 and T8.
 | 47 | The client is too old | 75 |
 | 1, and all others | No reason, or one that is not listed here | 75 |
 
-Status Candidate, doubt Medium, test T8.
+These numbers and the values of the arguments above: status Candidate, risk R4, doubt Medium, test T8.
 
 **How a running title is recognized.** Four signs, in the order in which this session would trust them: U14 with the game ID, flag 8192 of the app's state in A9 or E7, E11 with the app ID, and E10 with a process ID. A result of 0 in E9 says only that the launch was accepted. T8 writes down which of them come, and when.
 
@@ -468,10 +471,12 @@ Status Candidate, doubt Medium, test T8.
 |---|---|---|---|---|---|---|---|---|---|
 | K1 | Cloud saves: do what belongs before a launch | 80 | App ID | None | 10 | Candidate | R4 | Medium | Not planned |
 | K2 | Cloud saves: do what belongs after the end | 81 | App ID | None | 10 | Candidate | R4 | Medium | Not planned |
-| K3 | Cloud saves: is it still working on this app? | 79 | App ID | Yes or no | 10 | Candidate | R3 | Medium | T8, read only |
+| K3 | Cloud saves: is it still working on this app? | 79 | App ID | Yes or no | 10 | Candidate | R4 | Medium | Not planned |
 | U18 | User: which app's install script runs? | 99 | None | App ID, 0 for none | 4 | Candidate | R3 | Medium | T8 |
 
-**How the title's Steam API finds the client.** The source gives one fact (files 19, 20). In the registry, `HKEY_LOCAL_MACHINE\SOFTWARE\WOW6432Node\Valve\Steam` has a 32-bit number `SteamPID` with the process ID of the running client, and programs learn from it that Steam runs. According to the project, whoever makes a session of its own should set the value, and the key must be writable for that. Nothing in the two folders calls the function that sets it, so whether the library also writes it is unknown. T4 compares the registry before and after. Whether the Dock host may write it itself is a question for dock-host.md section 3 and not for this record.
+**No test calls K1 to K3.** They stand side by side, position 78 next to them synchronizes an app's saves, and nothing supports their positions. A slip could overwrite a player's saves, so even the question K3 waits until a call with a known answer above 81 is found.
+
+**How the title's Steam API finds the client.** The source gives one fact (files 19, 20). In the registry, `HKEY_LOCAL_MACHINE\SOFTWARE\WOW6432Node\Valve\Steam` has a 32-bit number `SteamPID` with the process ID of the running client, and programs learn from it that Steam runs. According to the project, whoever makes a session of its own should set the value, and the key must be writable for that. Nothing in the two folders calls the function that sets it, so whether the library also writes it is unknown. T4 compares the registry before and after. Status Candidate, risk R1 to read, doubt Medium. Whether the Dock host may write it itself is a question for dock-host.md section 3 and not for this record.
 
 The project also expects Valve's Windows service or something in its place, small programs that ask the graphics drivers, 32-bit support libraries and environment variables, without naming them (file 20). dock-host.md section 10 already asks what happens without the service.
 
@@ -492,6 +497,7 @@ While a pipe is still open, C1 should say no. T4 uses this to confirm it.
 - The order is that of dock-host.md section 10: each step runs only when the one before it did what this record says.
 - **A test confirms a candidate. It never looks for one.** If a step refutes an entry, the round stops, the entry becomes Refuted, and nobody tries the positions next to it.
 - Every step writes down: the client's build, the size and SHA-256 of the library, the exit code, the time it took, the threads before and after, the loaded libraries, the files and registry values that are new, open connections, and the memory. Nothing personal goes into the evidence.
+- **Zeros in the unused places.** Every call passes 0 for the arguments that its function does not take, up to the third after the object. On 64-bit Windows a function ignores arguments that it does not know. If the position is wrong and the neighbor expects a number or an address, it gets 0 and not a chance value. This is an idea of this session, not a fact of the source.
 - From the second round on, a test runs in a prefix made for it, which is deleted afterwards, because the client leaves settings in it.
 - A step that needs the account runs only after recelilious has agreed to it (C-0007 section 6).
 
@@ -499,14 +505,17 @@ While a pipe is still open, C1 should say no. T4 uses this to confirm it.
 
 | Step | What the test build does | Entries | What passes | What refutes |
 |---|---|---|---|---|
-| T1 | Checks size and hash, loads the library by its full path, and finds the three exported functions. R0 | X1 to X3, found | The library loads and all three are there | The loader misses a library, or a name is missing |
-| T2 | Sets the failure code to 0 and calls X1 with N1. R1 | X1, N1 | An address that is not 0 | 0. The failure code goes into the evidence |
-| T3 | Calls C1 once, writes down the lowest byte of the answer, waits a few seconds, then ends the process. R1 | C1 | The call returns, whatever it says, and the process lives until it ends itself | A crash, or no return within the limit |
+| T1 | Checks size and hash, loads the library by its full path, and finds the three exported functions. R1 to load, because the library's own start code runs then, and R0 to find | X1 to X3, found | The library loads and all three are there | The loader misses a library, a name is missing, or the load does not end within the limit |
+| T2 | Sets the failure code to 0 and calls X1 with N1. R1 | X1, N1 | An address that is not 0 | 0, and then the failure code goes into the evidence. A crash, or no return within the limit |
+| T3 | Calls C1 once, writes down the lowest byte of the answer, waits 5 seconds, then ends the process. R1 | C1 | The call returns, whatever it says, and the process lives until it ends itself | A crash, or no return within the limit |
 
-Two guards make T3 more harmless. Both are ideas of this session and not facts of the source:
+**The limit** for each step is the 60 s that dock-host.md section 4.3 gives to the library, a guess until the device shows better.
 
-- **Addresses first.** Before the call, the test build checks that the object's first 8 bytes point into the loaded library, and that the entries 0 to 49 of that table do so too. It compares addresses and reads no code. If one lies elsewhere, the object is not what this record takes it for, and the step ends without a call.
-- **Two zeros more.** The test build passes two extra arguments of 0. On 64-bit Windows a function that takes none ignores them. If position 49 were the function next to it, which takes two numbers, it would get 0 and 0 and not chance values.
+**The end.** The process ends itself with `TerminateProcess`. The usual end runs the library's own end code first, which can wait for something that never comes. A usual end is a try of its own, like unloading (section 6.4).
+
+**What a step writes down** needs a way out of the process. The Dock host has only its exit code, so `dock-host.md` has to say how the test build reports the rest.
+
+**One more guard for T3** is an idea of this session too, and dock-host.md decides whether it is wanted. Before the call, the test build checks that the object's first 8 bytes point into the loaded library, and that the entries 0 to 49 of that table do so too. It compares addresses and reads no code. If one lies elsewhere, the object is not what this record takes it for, and the step ends without a call.
 
 T3 passes also if a harmless neighbor was called, so it confirms only that the call returns. T4 confirms the meaning.
 
@@ -521,15 +530,25 @@ Proposed here, and not yet agreed: C-0007 section 6 names only loading, the clie
 | Client object | C11 (12) with 1 | A short text that names the public universe | 0 to 11 |
 | Client object | C1 (49), first with the pipe open, then after C13 | Expected: first no, then yes | 13 to 48 |
 | Utilities | H4 (0) and H5 (33) | The client folder. Expected for H5: the version of the pinned build, as Valve's manifest names it | 0 to 32, with H1 to H3 |
-| User | Position 172 sets the name of this computer (address of a text), and position 173 reads it back (address of a buffer, its size). Neither gives a result that counts. Both are in file 4, and the project uses neither. R2 | The text that was set, a fixed one of ours with nothing personal in it | 0 to 171, with every entry of the user but U8 to U11 |
-| User | Position 74, no parameters, gives the address of a text (file 4, not used by the project). R1 | Expected: a folder below the client folder. An empty text settles nothing, since nobody is signed in | 0 to 73, with U1 to U6, U12 to U14 and U19 |
+| User | U21 (172), then U22 (173) | The text that was set, a fixed one of ours with nothing personal in it | 0 to 171, with every entry of the user but U8 to U11 |
+| User | U20 (74) | Expected: a folder below the client folder. An empty text settles nothing, since nobody is signed in | 0 to 73, with U1 to U6, U12 to U14 and U19 |
 | App manager | A3 (76) with folder 0, and with the number that A4 gave | Expected for 0: the client folder. For the other: the path that was added | 0 to 75 |
 | App manager | A7 (85) with that number | The one app ID of the copied manifest | 77 to 84 |
 
+Three functions serve only these checks:
+
+| ID | Function of the user | Position | Parameters | Result | File | Status | Risk | Doubt | Test |
+|---|---|---|---|---|---|---|---|---|---|
+| U20 | Gives the folder of the user's data | 74 | None | Address of a text | 4 | Candidate | R1 | Medium | T4 |
+| U21 | Sets the name of this computer | 172 | Address of a text | None | 4 | Candidate | R2 | Medium | T4 |
+| U22 | Reads that name back | 173 | Address of a buffer. Its size, 32 bits | Not used: the source declares none, and its label counts one byte | 4 | Candidate | R1 | High | T4 |
+
+U10 and U11 lie above all of these. Nothing supports them before T7, whose own answers are known. The functions from 174 to 191 around them read settings or send requests. None of them ends a session or gives anything up, as far as their names tell.
+
 | Step | What the test build does | What passes | What refutes |
 |---|---|---|---|
-| T4 | C2, all interfaces, a few rounds of the loop, then C10, C11, H4, H5, U3 to U5, U15, U16, A2, A3, the user's positions 74, 172 and 173. Then C1 with the pipe still open, C12, C13 and C1 again. R1 and R2 | Every known answer comes. U3 says no, U4 gives 0 or 1, U15 says no, U16 gives 0 | Any other answer. Then no token enters the process |
-| T5 | As T4, with the session's library folder of dock-host.md section 4.2: A12 off, A13, A4 with `L:\`, then A11 until it says no, A6 to A10, A14, D1, A15. R2 | The title is the only app in the folder, its state is 4, its folder is right, no download starts, and no file of the title or of its manifest changes | The title is missing, has another state, or a file changes |
+| T4 | C2, C10 and C11. Then C1 with the pipe still open, before any other interface is asked for. Then C3 to C7, a few rounds of the loop, H4, H5, U3 to U5, U15, U16, U20 to U22, A2 and A3. At the end C12, C13 and C1 again. R1 and R2 | Every known answer comes. U3 says no, U4 gives 0 or 1, U15 says no, U16 gives 0. An empty text from U20 is no verdict | Any other answer. The step ends at the first one, and no token enters the process |
+| T5 | As T4, with the session's library folder of dock-host.md section 4.2: A12 off, A13, A4 with `L:\`, then A11 until it says no, A6 to A10, A14, A15. R2 | The title is the only app in the folder, its state is 4, its folder is right, no download starts, and no file of the title or of its manifest changes | The title is missing, has another state, or a file changes |
 
 Whether the client looks at library folders before anybody has signed in is not known. If it does not, T5 moves behind T6.
 
@@ -539,9 +558,9 @@ Each step needs recelilious's agreement first.
 
 | Step | What the test build does | What passes | What refutes |
 |---|---|---|---|
-| T6 | T4, then U1 and U2 with the token, the loop until E5 is complete, U3 to U8, A13, then U19 and the shutdown. R4 | E5 with bytes 6 and 8, U4 gives 4, and after U19 it gives 0 | A result number of section 7.5, or no answer in 90 s |
-| T7 | T6 up to the sign-in, then U10 for an app that the account has and for one that it has not, U11, I2 with `common/name`, A1, U9. R3 | U10 agrees with what Paneport's own Steam service knows, the count of U11 fits, and the name is right | Any other answer |
-| T8 | T7 and T5, then I1 and A16 with a title without DRM, the loop, U14 to U18, K3, E7 to E12. Then a SteamStub title. R4 | E9 with app error 0, a process of the title runs, and no file of the title changes | An app error, no process in 180 s, or a changed file |
+| T6 | T4, then U1 and U2 with the token, the loop until E5 is complete, U3 to U7, A13, then U19 and the shutdown. R4 | E5 with bytes 6 and 8, U4 gives 4, and after U19 it gives 0 | Any other result number, or no answer in 90 s, stops the round. It refutes U1 or U2 only if Paneport's own Steam service can sign in with the same token at that time and the number names no other cause, such as no connection |
+| T7 | T6 up to the sign-in, then U10 for an app that the account has and for one that it has not, U11, I2 with `common/name`, A1. R3 | U10 agrees with what Paneport's own Steam service knows, the count of U11 fits, and the name is right | Any other answer |
+| T8 | T7 and T5, then I1 and A16 with a title without DRM, the loop, U14 to U18, E7 to E12. Then a SteamStub title. R4 | E9 with app error 0, a process of the title runs, and no file of the title changes | An app error, no process in 180 s, or a changed file |
 | T9 | T7, then U12 for a title without CEG and for one with it, A16 with the CEG title, and only if that is refused U13 and U12 again. R4 | The CEG title starts, with Valve's code doing the preparation | It does not start, or U12 gives nothing that can be told apart |
 
 ### 14.5 Positions that the Dock host must never call
@@ -565,14 +584,15 @@ They destroy or change something, and a slip in a number could reach them. The D
 3. Who synchronizes cloud saves and runs install scripts (section 12).
 4. Whether the library writes `SteamPID` itself, and what else a title's Steam API looks for (section 12).
 5. Whether the library needs Valve's Windows service (dock-host.md section 10).
-6. Which fields the client expects in an app manifest, and whether it wants `libraryfolders.vdf` (section 11.1).
-7. Which program files the client writes itself.
-8. Which calls may block, and for how long.
-9. Whether every license has arrived when E5 is complete (section 9).
-10. Which launch option is the default (section 12).
-11. What the failure code of X1 and the unknown bytes of the events mean.
-12. How far the positions have moved since April 2025 (section 3.2).
-13. Whether 32-bit titles work. C-0007 section 6 does not support them yet, and nothing was looked up for them.
+6. Which fields the client expects in an app manifest, and whether it needs a file that names the library folder (section 11.1).
+7. How the client is kept from checking or removing a title by itself. The source has functions that do so on request (section 14.5), and none that forbids it.
+8. Which program files the client writes itself.
+9. Which calls may block, and for how long.
+10. Whether every license has arrived when E5 is complete (section 9).
+11. Which launch option is the default (section 12).
+12. What the failure code of X1 and the unknown bytes of the events mean.
+13. How far the positions have moved since April 2025 (section 3.2).
+14. Whether 32-bit titles work. C-0007 section 6 does not support them yet, and nothing was looked up for them.
 
 ## 16. Files read
 
@@ -629,5 +649,7 @@ All paths are those of the project at the commit of section 2.1. The list names 
 | 47 | `OpenSteamworks.Data/Enums/EAppAutoUpdateBehaviour.cs` | How an app is updated |
 | 48 | `OpenSteamworks.Data/Enums/ELaunchSource.cs` | What a launch came from |
 | 49 | `OpenSteamworks.Data/Enums/EAppError.cs` | App errors |
+| 50 | `OpenSteamworks/Generated/IClientShortcuts.cs` | A sign that the data comes from Linux (section 3.3) |
+| 51 | `OpenSteamworks.Data/Enums/ERegistrySubTree.cs` | A sign of how the data was won (section 3.1) |
 
-**Opened, and no fact taken:** in `OpenSteamworks`, the license, the project file, the other files of `Native`, `CppSourceGen` and `Attributes`, the files on creating a client, the helper for settings, two console commands, five exception types, about twenty more events, and the interface files on settings, compatibility tools, installation, processes, modules, shortcuts, the shared connection, messages and controllers. All interface files were run through a script that compared their numbering. In `OpenSteamworks.Data`, the license, the readme, the project file, a second file of types, the blocks for account IDs, update information and Valve's own list types, and about fifteen more lists of numbers.
+**Opened, and no fact taken:** in `OpenSteamworks`, the license, the project file, the other files of `Native`, `CppSourceGen` and `Attributes`, the files on creating a client, the helper for settings, two console commands, five exception types, about twenty more events, and the interface files on settings, compatibility tools, installation, processes, modules, the shared connection, messages and controllers. All interface files were run through a script that compared their numbering. In `OpenSteamworks.Data`, the license, the readme, the project file, a second file of types, the blocks for account IDs, update information and Valve's own list types, and about fifteen more lists of numbers.

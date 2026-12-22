@@ -17,6 +17,11 @@
 // slows the program down and normal output loses nothing. When the wait ends the reader drops
 // lines, counting them, and delivers one report of the count (PP_LOG_FLAG_DROPPED) in order,
 // at the place of the gap, as soon as room returns (docs/design/runtime-ios.md section 8).
+//
+// The pipes end when the last copy of their write ends is closed, and a program that the launched
+// one started can hold a copy for as long as it runs. The session therefore asks the reader for a
+// drain when the launched program has ended in such a session (pp_guest_output_drain): the reader
+// queues what the pipes hold then, says so, and reads on.
 
 #ifndef PANEPORT_HOST_GUEST_OUTPUT_H
 #define PANEPORT_HOST_GUEST_OUTPUT_H
@@ -66,22 +71,42 @@ void pp_line_splitter_init(pp_line_splitter_t *splitter);
 void pp_line_splitter_feed(pp_line_splitter_t *splitter, const char *data, size_t length,
                            pp_line_sink_t sink, void *context);
 
+// Hands what the splitter holds of the current line to sink, as far as whole characters go, unless
+// it holds nothing. The line goes on: what comes later of it is a continuation, and a line feed
+// that comes next ends it without another piece.
+void pp_line_splitter_flush(pp_line_splitter_t *splitter, pp_line_sink_t sink, void *context);
+
 // Hands what is left, a last line without a line feed, to sink, unless nothing is left.
 void pp_line_splitter_finish(pp_line_splitter_t *splitter, pp_line_sink_t sink, void *context);
 
 // The reader of one process's two pipes.
 typedef struct pp_guest_output_t pp_guest_output_t;
 
-// Receives the end of a reader: every line that it read has been queued.
-typedef void (*pp_guest_output_end_t)(uint64_t process);
+// Hears of a reader of the process's output, on the reader's thread.
+typedef void (*pp_guest_output_report_t)(uint64_t process);
+
+// What a reader reports. on_drained: a drain that pp_guest_output_drain asked for is done, and
+// what the pipes held has been queued; it may be NULL for a reader that nobody asks for one.
+// on_end: the reader ends, and every line that it read has been queued. It comes once and last.
+typedef struct pp_guest_output_reports_t {
+    pp_guest_output_report_t on_drained;
+    pp_guest_output_report_t on_end;
+} pp_guest_output_reports_t;
 
 // Starts a reader thread for the read ends of a process's output and error pipes, either of
 // which may be -1. It takes ownership of both descriptors and closes them when it ends, which it
 // does once both pipes reached their end, or once pp_guest_output_wake woke it; it then calls
-// on_end on its own thread. Returns PP_OK, PP_E_OUT_OF_MEMORY or PP_E_SYSTEM; on an error it has
-// closed both and calls nothing.
+// on_end. Returns PP_OK, PP_E_OUT_OF_MEMORY or PP_E_SYSTEM; on an error it has closed both and
+// calls nothing.
 pp_status_t pp_guest_output_start(int output_fd, int errors_fd, uint64_t process,
-                                  pp_guest_output_end_t on_end, pp_guest_output_t **reader);
+                                  const pp_guest_output_reports_t *reports,
+                                  pp_guest_output_t **reader);
+
+// Asks the reader for a drain: it takes what each pipe holds without waiting, at most 64 KiB of
+// each, queues the lines and the beginning of each stream's last line, calls on_drained, and reads
+// on. A reader that ends before it saw the request calls on_end alone. Any thread, before
+// pp_guest_output_join; nothing for NULL.
+void pp_guest_output_drain(pp_guest_output_t *reader);
 
 // Wakes the reader through a pipe of its own, so that it ends although a copy of a pipe's write
 // end stays open: it takes what each pipe holds without waiting, at most 64 KiB of each, also

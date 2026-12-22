@@ -1392,8 +1392,9 @@ static pp_status_t start_capture(uint64_t handle, int output_pipe[2], int errors
         refuse_process(handle, true);
         return pp_error_set(PP_E_SYSTEM, "The pipes for the program's output could not open.");
     }
+    static const pp_guest_output_reports_t k_reports = {.on_drained = NULL, .on_end = output_ended};
     const pp_status_t status =
-        pp_guest_output_start(output_pipe[0], errors_pipe[0], handle, output_ended, output);
+        pp_guest_output_start(output_pipe[0], errors_pipe[0], handle, &k_reports, output);
     if (status != PP_OK) {
         close_if_open(output_pipe[1]);
         close_if_open(errors_pipe[1]);

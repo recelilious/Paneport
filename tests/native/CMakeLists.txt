@@ -287,8 +287,10 @@ target_compile_definitions(test_uncaught_guard PRIVATE
 add_dependencies(test_uncaught_guard fake_wine_fork)
 paneport_native_test(test_guest_output CASES
     every_chunking_gives_the_same_lines piece_ends_at_a_character carriage_returns
-    empty_lines_and_the_end wake_ends_a_reader_whose_pipes_stay_open
-    woken_reader_takes_at_most_64_kib nul_bytes_become_replacements
+    empty_lines_and_the_end a_flush_hands_out_the_beginning_of_a_line
+    wake_ends_a_reader_whose_pipes_stay_open a_drain_takes_what_the_pipes_hold
+    a_drain_at_the_end_is_reported_first
+    woken_reader_takes_at_most_64_kib a_drain_takes_at_most_64_kib nul_bytes_become_replacements
     a_long_line_splits_into_marked_pieces long_line_pieces_reach_the_callback_marked
     a_burst_reports_the_dropped_lines normal_output_loses_nothing)
 # The fault trail of test builds: the record of the first faults that reach the guest fault handler,

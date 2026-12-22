@@ -712,8 +712,11 @@ static void check_span_fault(struct pp_jit_env *env) {
 #define CROSS_ROUNDS 3000U
 #define CROSS_LOOPS_BEFORE 1000
 #define CROSS_LIMIT ((uintptr_t)1U << 20U)
-#define CROSS_PATCHED 0x1003U
-#define CROSS_IMMEDIATE 0x1004U
+// P lies on another page than R, of 4 KiB and of 16 KiB. A translator that drops the code of the
+// whole host page of a patch then keeps its translation of R, and with it a direct branch to its
+// translation of P, which it has to undo also when R's thread makes it while P is patched.
+#define CROSS_PATCHED 0x5003U
+#define CROSS_IMMEDIATE 0x5004U
 #define CROSS_BLOCK 0x8000U
 #define CROSS_EXHAUSTED 0xFFFFFFFFU
 
@@ -750,11 +753,11 @@ _Static_assert(offsetof(struct cross_block, last) == 12U, "R keeps P's last valu
 static uint32_t cross_value(unsigned round) { return 0x5A000000U | round; }
 
 // R at 0: top: call P; mov [rcx+12], eax; inc dword [rcx+8]; cmp eax, [rcx]; je done; dec rdx;
-// jnz top; mov eax, -1; ret; done: ret. P at 0x1003: mov eax, imm32 (the immediate 4-byte
-// aligned at 0x1004); ret.
+// jnz top; mov eax, -1; ret; done: ret. P at 0x5003: mov eax, imm32 (the immediate 4-byte
+// aligned at 0x5004); ret.
 static bool write_cross_code(struct pp_jit_env *env, uint8_t *code) {
     struct pp_jit_emitter emitter;
-    pp_jit_emitter_init(&emitter, code, (size_t)2U * PP_JIT_PAGE);
+    pp_jit_emitter_init(&emitter, code, CROSS_BLOCK);
     const size_t top = pp_jit_mark(&emitter);
     (void)pp_jit_call_rel32(&emitter, address_of(code + CROSS_PATCHED)); // E8 cd
     pp_jit_store_r32(&emitter, PP_JIT_RCX, 12, PP_JIT_RAX);              // 89 41 0C

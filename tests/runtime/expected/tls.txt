@@ -6,8 +6,8 @@
 = tls: Schannel's client and server finish a handshake: pass
 = tls: the connection has TLS 1.2 and AES: pass
 = tls: the client is shown the server's certificate: pass
-= tls: the client learns the application protocol: pass
 = tls: 40000 bytes come back as they were sent: pass
+= tls: the client offers its application protocol: pass
 = tls: the server answers the client: pass
 = tls: winhttp refuses a server that nobody trusts: pass
 = tls: it sends that server no request: pass

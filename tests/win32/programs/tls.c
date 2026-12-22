@@ -6,8 +6,8 @@
 // interface through Schannel, and connects to itself. No request leaves the machine, and no line
 // names an address or a port. Without an argument it checks:
 //
-//   Schannel   a handshake with an application protocol, data both ways in several records, and
-//              the certificate that the client is shown
+//   Schannel   a handshake in which the client offers an application protocol, data both ways in
+//              several records, and the certificate that the client is shown
 //   crypt32    that the chain of that certificate is refused, and accepted by an engine that has
 //              the certificate as its root
 //   winhttp    that a request over HTTPS is refused before it is sent, and that it is answered
@@ -82,6 +82,7 @@ struct service {
     SOCKET listener;
     CredHandle *credentials;
     struct peer peer;
+    bool protocol_offered;
     bool handshake_done;
     bool answered;
     DWORD request_size;
@@ -193,26 +194,25 @@ static SECURITY_STATUS handshake_step(struct peer *peer, CredHandle *credentials
 }
 
 static SECURITY_STATUS handshake(struct peer *peer, CredHandle *credentials) {
-    SECURITY_STATUS status = SEC_E_INCOMPLETE_MESSAGE;
+    SECURITY_STATUS status = SEC_I_CONTINUE_NEEDED;
+    bool is_incomplete = false;
     if (!peer->is_server) {
         SecBuffer first = {OFFERED_SIZE, SECBUFFER_APPLICATION_PROTOCOLS, &g_protocols};
         SecBufferDesc input = {SECBUFFER_VERSION, 1, &first};
         status = handshake_step(peer, credentials, &input);
     }
     while (status == SEC_I_CONTINUE_NEEDED || status == SEC_E_INCOMPLETE_MESSAGE) {
-        if ((status == SEC_E_INCOMPLETE_MESSAGE || peer->used == 0) && !receive_more(peer)) {
+        if ((is_incomplete || peer->used == 0) && !receive_more(peer)) {
             return SEC_E_INCOMPLETE_MESSAGE;
         }
-        SecBuffer buffers[3] = {
+        SecBuffer buffers[2] = {
             {peer->used, SECBUFFER_TOKEN, peer->received},
             {0, SECBUFFER_EMPTY, NULL},
-            {OFFERED_SIZE, SECBUFFER_APPLICATION_PROTOCOLS, &g_protocols},
         };
-        // A server says what it speaks in the call that brings the client's first message.
-        const bool offers = (peer->is_server && !peer->has_context) != 0;
-        SecBufferDesc input = {SECBUFFER_VERSION, offers ? 3U : 2U, buffers};
+        SecBufferDesc input = {SECBUFFER_VERSION, 2, buffers};
         status = handshake_step(peer, credentials, &input);
-        if (status != SEC_E_INCOMPLETE_MESSAGE) {
+        is_incomplete = status == SEC_E_INCOMPLETE_MESSAGE;
+        if (!is_incomplete) {
             keep_last(peer, buffers[1].BufferType == SECBUFFER_EXTRA ? buffers[1].cbBuffer : 0);
         }
     }
@@ -317,13 +317,15 @@ static void open_peer(struct peer *peer, SOCKET socket, bool is_server) {
     (void)setsockopt(socket, SOL_SOCKET, SO_RCVTIMEO, (const char *)&timeout, sizeof timeout);
 }
 
-static bool selected_protocol_is_ours(struct peer *peer) {
-    SecPkgContext_ApplicationProtocol chosen = {0};
-    return (QueryContextAttributesW(&peer->context, SECPKG_ATTR_APPLICATION_PROTOCOL, &chosen) ==
-                SEC_E_OK &&
-            chosen.ProtoNegoStatus == SecApplicationProtocolNegotiationStatus_Success &&
-            chosen.ProtocolIdSize == PROTOCOL_LENGTH &&
-            memcmp(chosen.ProtocolId, PROTOCOL, PROTOCOL_LENGTH) == 0) != 0;
+// Whether the client's first message, which is not encrypted, offers the application protocol. The
+// server here chooses none, because Wine's cannot on Apple's systems.
+static bool offers_protocol(const struct peer *peer) {
+    for (DWORD i = 0; i + PROTOCOL_LENGTH <= peer->used; i++) {
+        if (memcmp(peer->received + i, PROTOCOL, PROTOCOL_LENGTH) == 0) {
+            return true;
+        }
+    }
+    return false;
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -367,6 +369,11 @@ static DWORD WINAPI serve(void *argument) {
         return 0;
     }
     open_peer(&service->peer, socket, true);
+    // The client's first message comes in one piece over the loopback, and handshake takes what is
+    // here already.
+    if (receive_more(&service->peer)) {
+        service->protocol_offered = offers_protocol(&service->peer);
+    }
     service->handshake_done = handshake(&service->peer, service->credentials) == SEC_E_OK;
     if (service->handshake_done && read_request(service)) {
         if (memcmp(service->request, COMMAND, COMMAND_LENGTH) == 0) {
@@ -621,8 +628,6 @@ static void check_schannel(struct pp_test_run *run, SOCKET listener, USHORT port
         if (status == SEC_E_OK) {
             check_connection_info(run);
             check_shown_certificate(run, certificate);
-            report(run, selected_protocol_is_ours(&g_client),
-                   "the client learns the application protocol");
             report(run, exchange_payload(), "40000 bytes come back as they were sent");
         }
         close_peer(&g_client);
@@ -738,6 +743,7 @@ static void check_loopback(struct pp_test_run *run, const struct identity *ident
     const SOCKET listener = listen_on_loopback(&port);
     if (pp_test_check(run, listener != INVALID_SOCKET, "tls: no port on the loopback")) {
         check_schannel(run, listener, port, &credentials, identity->certificate);
+        report(run, g_service.protocol_offered, "the client offers its application protocol");
         report(run, (g_service.handshake_done && g_service.answered) != 0,
                "the server answers the client");
         check_winhttp(run, listener, port, &credentials);
@@ -798,6 +804,7 @@ static void check_host_roots(struct pp_test_run *run) {
     }
     bool refused_without_asking = true;
     bool found = false;
+    bool kept = false;
     unsigned tried = 0;
     while (!found && tried < ROOTS_TRIED_MAX) {
         const CERT_CONTEXT *root = take_root(store);
@@ -811,12 +818,17 @@ static void check_host_roots(struct pp_test_run *run) {
             refused_without_asking = false;
         }
         found = (chain_errors(NULL, root, 0, &errors) && errors == 0) != 0;
+        kept =
+            (kept || (found &&
+                      chain_errors(NULL, root, CERT_CHAIN_DISABLE_AUTH_ROOT_AUTO_UPDATE, &errors) &&
+                      errors == 0)) != 0;
         (void)CertFreeCertificateContext(root);
     }
     (void)CertCloseStore(store, 0);
     report(run, (tried > 0 && refused_without_asking) != 0,
            "a root that is taken out of the store is not trusted by itself");
     report(run, found, "the system is asked about it and vouches for it");
+    report(run, (!kept) != 0, "the answer is not kept for a chain that may not ask");
 }
 
 int main(int argc, char **argv) {

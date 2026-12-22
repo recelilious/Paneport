@@ -5,6 +5,13 @@
 //
 //   "program"          the file name of a program in the programs folder, ending in .exe
 //   "arguments"        optional: an array of strings, the program's arguments
+//   "companions"       optional, for a program: an array of 1 to 4 distinct file names of programs
+//                      in the programs folder, each ending in .exe and none the "program", which
+//                      the harness copies into the prefix beside it, for a case whose program
+//                      starts another one by the path next to its own (fixed_pair.exe starts
+//                      fixed_hold.exe). It goes with every mode, and with program_folder, whose
+//                      folder is the one that the companions are copied into. A session case,
+//                      which runs no program, has none
 //   "environment"      optional: an object whose members are environment variables, each
 //                      with its value as a string, which every run of the program gets on top
 //                      of the harness's own environment. A name is capital letters, digits and
@@ -183,6 +190,7 @@
 #include <stddef.h>
 
 #define PP_CASE_MAX_ARGUMENTS 16U
+#define PP_CASE_MAX_COMPANIONS 4U
 #define PP_CASE_MAX_ERROR_STRINGS 4U
 #define PP_CASE_MAX_TRAP_STRINGS 4U
 #define PP_CASE_MAX_VARIABLES 16U
@@ -307,6 +315,9 @@ typedef struct pp_case_t {
     char *program;
     char *arguments[PP_CASE_MAX_ARGUMENTS];
     size_t argument_count;
+    // The programs that the harness copies beside the program ("companions").
+    char *companions[PP_CASE_MAX_COMPANIONS];
+    size_t companion_count;
     // The strings that the error output of each run must hold ("error_contains").
     char *error_contains[PP_CASE_MAX_ERROR_STRINGS];
     size_t error_contains_count;

@@ -88,6 +88,7 @@ if(PANEPORT_TESTS)
         case_sensitive_volume audio_member input_member image_regions_member device_like
         steam_token_member
         error_contains_member modes_member modes_refused trap_expected_member trap_expected_refused
+        companions_member companions_refused
         missing_or_repeated_member unknown_member
         wrong_type_or_range file_names_only malformed error_names_the_line)
     paneport_harness_test(test_dxmt_log CASES

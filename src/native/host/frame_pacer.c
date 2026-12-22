@@ -26,8 +26,9 @@ static _Atomic(uint64_t) s_due_ns;
 
 uint64_t pp_frame_pacer_next(uint64_t last_due_ns, uint64_t period_ns, uint64_t now_ns,
                              uint64_t *due_ns) {
-    // A due time more than a period ahead belongs to a cap that was lower than this one.
-    if (last_due_ns == 0U || last_due_ns > now_ns + period_ns) {
+    // Each thread that waits puts the due time a period ahead. One further ahead than the threads
+    // that may wait at once belongs to a cap that was much lower than this one.
+    if (last_due_ns == 0U || last_due_ns > now_ns + (PP_FRAME_PACER_THREADS * period_ns)) {
         *due_ns = now_ns;
         return now_ns;
     }
@@ -66,8 +67,14 @@ static uint32_t effective_cap(uint32_t cap, uint32_t thermal_cap) {
     return cap;
 }
 
+// Called when a cap changed, so that no present waits for one of the cap before.
+static void start_new_beat(void) { atomic_store_explicit(&s_due_ns, 0U, memory_order_relaxed); }
+
 void pp_frame_pacer_set_thermal_cap(uint32_t frames_per_second) {
-    atomic_store_explicit(&s_thermal_cap, frames_per_second, memory_order_relaxed);
+    if (atomic_exchange_explicit(&s_thermal_cap, frames_per_second, memory_order_relaxed) !=
+        frames_per_second) {
+        start_new_beat();
+    }
 }
 
 void pp_frame_pacer_wait(void) {
@@ -76,16 +83,19 @@ void pp_frame_pacer_wait(void) {
     if (cap == 0U) {
         return;
     }
-    const uint64_t now = monotonic_ns();
-    if (now == 0U) {
-        return;
-    }
     const uint64_t period = NS_PER_SECOND / cap;
     uint64_t last = atomic_load_explicit(&s_due_ns, memory_order_relaxed);
+    uint64_t now = 0U;
     uint64_t due = 0U;
     uint64_t at = 0U;
-    // The loop goes round again only when another thread took a turn, or spuriously.
+    // The loop goes round again only when another thread took a turn, or spuriously. The clock is
+    // read after the due time each time, so that a thread that was held up does not move the beat
+    // back.
     do {
+        now = monotonic_ns();
+        if (now == 0U) {
+            return;
+        }
         at = pp_frame_pacer_next(last, period, now, &due);
     } while (!atomic_compare_exchange_weak_explicit(&s_due_ns, &last, due, memory_order_relaxed,
                                                     memory_order_relaxed));
@@ -101,7 +111,10 @@ PP_EXPORT pp_status_t pp_frames_set_cap(uint32_t frames_per_second) {
                             "pp_frames_set_cap takes at most 1000 frames per second, or 0 for no "
                             "cap.");
     }
-    atomic_store_explicit(&s_cap, frames_per_second, memory_order_relaxed);
+    if (atomic_exchange_explicit(&s_cap, frames_per_second, memory_order_relaxed) !=
+        frames_per_second) {
+        start_new_beat();
+    }
     return PP_OK;
 }
 

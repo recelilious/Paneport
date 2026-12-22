@@ -31,6 +31,8 @@ public sealed partial class GameGraphicsViewModel : PageViewModel
     // The slowest limit that the page offers, in frames per second.
     private const int SlowestOffered = 24;
 
+    private const string SaveProblem = "The change could not be saved.";
+
     private static readonly double[] s_scales = [1, 0.9, 0.8, 0.7, 0.6, 0.5];
 
     private readonly TitleId _id;
@@ -230,7 +232,9 @@ public sealed partial class GameGraphicsViewModel : PageViewModel
             Show(await _compat.LoadAsync(_id, CancellationToken.None));
             if (saved is null)
             {
-                Problem = "The change could not be saved.";
+                Problem = SaveProblem;
+                Log.Write(LogLevel.Warning, nameof(GameGraphicsViewModel), "A title's graphics settings were not saved: it has no entry.");
+                return;
             }
 
             Log.Write(LogLevel.Information, nameof(GameGraphicsViewModel), "Saved a title's graphics settings.");
@@ -238,8 +242,23 @@ public sealed partial class GameGraphicsViewModel : PageViewModel
         catch (Exception exception)
         {
             // Only the exception type is logged; its message can hold a local path.
-            Problem = "The change could not be saved.";
             Log.Write(LogLevel.Error, nameof(GameGraphicsViewModel), $"Saving a title's graphics settings failed with {exception.GetType().Name}.");
+            await ShowStoredAsync();
+            Problem = SaveProblem;
+        }
+    }
+
+    // After a failed save the page goes back to what the next launch uses. When that cannot be read
+    // either, the choice stays, under the message that says it was not saved.
+    private async Task ShowStoredAsync()
+    {
+        try
+        {
+            Show(await _compat.LoadAsync(_id, CancellationToken.None));
+        }
+        catch (Exception exception)
+        {
+            Log.Write(LogLevel.Error, nameof(GameGraphicsViewModel), $"Reading a title's graphics settings failed with {exception.GetType().Name}.");
         }
     }
 

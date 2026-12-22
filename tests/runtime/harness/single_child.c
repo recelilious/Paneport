@@ -129,15 +129,16 @@
 // time between two presents, which the runner's layer does not honor: before the host paced the
 // presents itself, they came every 13.64 ms in single mode and every 12.32 ms in pool mode,
 // against the cap's 33.33 ms. The host holds each present until its time and keeps the beat, so
-// the first present that counts may be late by less than one interval, and the mean over the rest
-// is short by that at most, which the percentage here allows for.
+// only what the first present that counts was late makes the span of the rest shorter: less than
+// one interval before it reached the host, and what its thread woke late, which the second interval
+// here allows for.
 //
 // A mean interval of more than this many times the cap's means that something slowed the program
 // below the cap. The program of the case draws far faster than its cap on the runner, so a mean
 // that slow is a fault of the pacing and not of the runner's speed.
 #define PP_CHILD_CAP_SKIP 10U
 #define PP_CHILD_CAP_MIN_PRESENTS 40U
-#define PP_CHILD_CAP_LEAST_PERCENT 97.0
+#define PP_CHILD_CAP_LATE_INTERVALS 2.0
 #define PP_CHILD_CAP_SLOW_FACTOR 2.0
 
 // How long a display case waits for an image to arrive, in seconds, and how long it waits between
@@ -1818,8 +1819,9 @@ static bool present_time(run_t *run, uint64_t sequence, uint64_t *time_ns) {
 // before the launch came, next to the interval that the cap asks for. It takes the mean after the
 // first few presents, and not each interval, because the queue of drawables lets a few presents
 // through together. The case fails when the host does not hold the presents or their times, which
-// is a fault of the harness, and when the mean interval is less than PP_CHILD_CAP_LEAST_PERCENT of
-// the cap's or more than PP_CHILD_CAP_SLOW_FACTOR times it, which is a fault of the pacing.
+// is a fault of the harness, and when the presents span fewer intervals of the cap than there are,
+// less PP_CHILD_CAP_LATE_INTERVALS, or more than PP_CHILD_CAP_SLOW_FACTOR times as many, which is a
+// fault of the pacing.
 static void check_frame_rate_cap(run_t *run, uint64_t before) {
     const unsigned cap = run->test->frame_rate_cap;
     if (cap == 0U) {
@@ -1850,7 +1852,7 @@ static void check_frame_rate_cap(run_t *run, uint64_t before) {
                    "is %.2f ms, the cap's is %.2f ms",
                    cap, (unsigned long long)counted, intervals, mean_ms, cap_ms);
     write_line(s_diagnostics, "paneport harness: ", summary);
-    if (mean_ms < cap_ms * (PP_CHILD_CAP_LEAST_PERCENT / 100.0)) {
+    if (mean_ms * intervals < cap_ms * (intervals - PP_CHILD_CAP_LATE_INTERVALS)) {
         fail(run, "the presents came every %.2f ms, faster than the cap's %.2f ms", mean_ms,
              cap_ms);
     }

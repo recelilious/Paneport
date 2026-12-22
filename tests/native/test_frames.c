@@ -344,10 +344,25 @@ static void pacer_follows_a_new_cap(void) {
     PP_CHECK_EQUAL(pp_frame_pacer_next(due, PERIOD / 2U, 5010U, &due), 5050U);
 }
 
+// Threads that are ready at the same time take turns one period apart, however many wait.
+static void pacer_lines_up_several_threads(void) {
+    uint64_t due = 1000U;
+    for (uint32_t i = 1U; i <= PP_FRAME_PACER_THREADS + 1U; i++) {
+        PP_CHECK_EQUAL(pp_frame_pacer_next(due, PERIOD, 1000U, &due), 1000U + (i * PERIOD));
+    }
+}
+
+static uint64_t clock_ns(void) {
+    struct timespec now;
+    PP_CHECK_EQUAL(clock_gettime(CLOCK_MONOTONIC, &now), 0);
+    return ((uint64_t)now.tv_sec * UINT64_C(1000000000)) + (uint64_t)now.tv_nsec;
+}
+
 // The presents of a program that is always ready come no faster than the cap. The sum over many
 // presents is checked and not each interval: a thread that wakes late goes out late.
 static void cap_spaces_the_presents(void) {
     PP_CHECK_EQUAL(pp_frames_set_cap(100U), PP_OK);
+    const uint64_t start = clock_ns();
     for (uint32_t i = 0U; i < 21U; i++) {
         pp_frames_record_present();
     }
@@ -355,8 +370,9 @@ static void cap_spaces_the_presents(void) {
     uint64_t times[21] = {0};
     const read_result_t result = read_from(0U, times, 21U);
     PP_CHECK_EQUAL(result.count, 21U);
-    // Twenty periods of 10 ms, less the lateness of the first present within its own.
-    PP_CHECK(times[20] - times[0] >= UINT64_C(190000000));
+    // The first present is due after start and the last one twenty periods of 10 ms after that,
+    // however late a thread wakes.
+    PP_CHECK(times[20] - start >= UINT64_C(200000000));
 }
 
 // The governor's cap for a hot device counts beside the session's: the lower one wins, and neither
@@ -383,6 +399,7 @@ static void lower_of_the_two_caps_counts(void) {
     // The presents follow the governor's cap when the session has a higher one.
     PP_CHECK_EQUAL(pp_frames_set_cap(1000U), PP_OK);
     pp_frame_pacer_set_thermal_cap(100U);
+    const uint64_t start = clock_ns();
     for (uint32_t i = 0U; i < 11U; i++) {
         pp_frames_record_present();
     }
@@ -390,7 +407,7 @@ static void lower_of_the_two_caps_counts(void) {
     PP_CHECK_EQUAL(pp_frames_set_cap(0U), PP_OK);
     uint64_t times[11] = {0};
     PP_CHECK_EQUAL(read_from(0U, times, 11U).count, 11U);
-    PP_CHECK(times[10] - times[0] >= UINT64_C(90000000));
+    PP_CHECK(times[10] - start >= UINT64_C(100000000));
 }
 
 static void *present_ten_times(void *argument) {
@@ -439,6 +456,7 @@ int main(int argc, char **argv) {
         {"pacer_keeps_the_beat", pacer_keeps_the_beat},
         {"pacer_starts_anew_after_a_pause", pacer_starts_anew_after_a_pause},
         {"pacer_follows_a_new_cap", pacer_follows_a_new_cap},
+        {"pacer_lines_up_several_threads", pacer_lines_up_several_threads},
         {"cap_spaces_the_presents", cap_spaces_the_presents},
         {"cap_is_shared_by_threads", cap_is_shared_by_threads},
         {"lower_of_the_two_caps_counts", lower_of_the_two_caps_counts},

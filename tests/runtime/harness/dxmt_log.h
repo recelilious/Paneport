@@ -4,14 +4,12 @@
 // The log of DXMT in a case with "frame_rate_cap" (S6.6.3) or "drawable" (S8.4.1). DXMT writes its
 // log to a file only when DXMT_LOG_PATH names a folder, as a Windows path of the program's prefix,
 // so the harness makes a folder of its own in the prefix, names it in that variable, and reads the
-// file after the
-// run: when DXMT reads DXMT_CONFIG it logs "Found config env: " and the whole value, so the line
-// holds "d3d11.preferredMaxFrameRate=<cap>" as one of the value's entries, which shows that the
-// setting reached it. The log can name the graphics device and paths, so it stays in the prefix:
-// the harness copies none of it into the case's logs, and a failure's message names the file below
-// the prefix, the line that was expected and the names of
-// the files that the folder holds, never the file's content. Every function runs on the harness's
-// only thread.
+// file after the run: when DXMT reads DXMT_CONFIG it logs "Found config env: " and the whole value,
+// so the line holds "d3d11.preferredMaxFrameRate=<cap>" as one of the value's entries, which shows
+// that the setting reached it. The log can name the graphics device and paths, so it stays in the
+// prefix: the harness copies none of it into the case's logs, and a failure's message names the file
+// below the prefix, the line that was expected and the names of the files that the folder holds,
+// never the file's content. Every function runs on the harness's only thread.
 
 #ifndef PP_HARNESS_DXMT_LOG_H
 #define PP_HARNESS_DXMT_LOG_H

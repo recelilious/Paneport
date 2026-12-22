@@ -215,7 +215,7 @@ public sealed class GameSessionConfigTests
     }
 
     [Theory]
-    [InlineData("Multiblock", "0")]
+    [InlineData("SMCChecks", "0")]
     [InlineData("tsoenabled", "1")]
     [InlineData("TSOEnabled", "true")]
     [InlineData("TSOEnabled", "2")]

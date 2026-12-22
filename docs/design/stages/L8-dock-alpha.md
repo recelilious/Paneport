@@ -11,14 +11,14 @@ Back to the [development plan](../development-plan.md).
 | Stage | Title | Level | Status | Branch or PR | Last session |
 |---|---|---|---|---|---|
 | L8 | Dock alpha | Large | Planned | | |
-| M8.1 | Multiple pseudo-processes | Medium | In progress | [#98](https://github.com/recelilious/Paneport/pull/98), [#195](https://github.com/recelilious/Paneport/pull/195) | 2026-12-21 |
+| M8.1 | Multiple pseudo-processes | Medium | In progress | [#98](https://github.com/recelilious/Paneport/pull/98), [#195](https://github.com/recelilious/Paneport/pull/195), [#199](https://github.com/recelilious/Paneport/pull/199), [#205](https://github.com/recelilious/Paneport/pull/205), [#207](https://github.com/recelilious/Paneport/pull/207) | 2026-12-22 |
 | S8.1.1 | State inventory and design | Small | Done | [#98](https://github.com/recelilious/Paneport/pull/98) | 2026-12-15 |
 | S8.1.2 | PEB and TEB re-indexing | Small | Planned | | |
 | S8.1.3 | POSIX state emulation | Small | Planned | | |
 | S8.1.4 | CreateProcess path | Small | Planned | | |
 | S8.1.5 | Cross-process handles and waits | Small | Planned | | |
 | S8.1.6 | Helper policy | Small | Planned | | |
-| S8.1.7 | Multi-process test programs | Small | Planned | | |
+| S8.1.7 | Multi-process test programs | Small | In progress | [#199](https://github.com/recelilious/Paneport/pull/199), [#205](https://github.com/recelilious/Paneport/pull/205) | 2026-12-21 |
 | M8.2 | Dock host | Medium | In progress | `feat/s8-2-6-dock-steam-handoff` | 2026-12-21 |
 | S8.2.1 | Design document and interface records | Small | Planned | | |
 | S8.2.2 | Package downloader and pin verifier | Small | Planned | | |
@@ -97,7 +97,7 @@ _No sessions yet._
 | Depends on | M4.3 |
 | Size | XL |
 | Branch | `feat/m8-1-multiple-pseudo-processes` |
-| Decisions needed | None left of the eight questions of `docs/design/pseudo-processes.md` section 13, which recelilious answered on 2026-12-21. The text of the change of C-0007 section 6 (Q5) and each fork change still need recelilious's approval |
+| Decisions needed | None left of the eight questions of `docs/design/pseudo-processes.md` section 13, which recelilious answered on 2026-12-21. recelilious approved the fork changes of S8.1.2 to S8.1.6, the release of each thread's send right before them, and the sparse clones for them on 2026-12-22. The text of the change of C-0007 section 6 (Q5) is still under review |
 | Design documents | `docs/design/pseudo-processes.md` (written in this stage) |
 
 **Goal.** Let more than one Windows process live at once in the single iOS process, so that a title and the helper programs it starts run together as pseudo-processes (C-0004 section 1). M4.3 brought up one Windows process in single-process Wine; this stage makes `CreateProcess` build a second pseudo-process with its own wineserver connection, and makes cross-process handles, waits, pipes, shared memory and exit codes work between them. There is no crash isolation, and the stage documents that.
@@ -146,7 +146,7 @@ _No sessions yet._
 
 **Notes from earlier stages.**
 
-- M4.3 ([L4 brief](L4-first-windows-program.md), session logs of 2026-11-24 and 2026-11-25): [single-process-wine.md](../single-process-wine.md) section 11 lists the process-wide state of ntdll's Unix side, of the fork's `paneport.c`, which holds one launch, and what Wine sets in the host's process, among it the current folder, which each listing of a folder changes, and the scheduling policies of the guest's threads. `NtCreateUserProcess` still forks, which the harness's trap refuses and names, as in `fork from ntdll.so!spawn_process+0xd4`; the wineserver's own descriptors, those that it opens and those that it receives from clients, lack close-on-exec, while the copies that ntdll receives have it; each guest thread keeps a send right on its own Mach port for the life of the app; and a process runs one wineserver and one session (sections 4, 10 and 11).
+- M4.3 ([L4 brief](L4-first-windows-program.md), session logs of 2026-11-24 and 2026-11-25): [single-process-wine.md](../single-process-wine.md) section 11 lists the process-wide state of ntdll's Unix side, of the fork's `paneport.c`, which holds one launch, and what Wine sets in the host's process, among it the current folder, which each listing of a folder changes, and the scheduling policies of the guest's threads. `NtCreateUserProcess` still forks, which the harness's trap refuses and names, as in `fork from ntdll.so!spawn_process+0xd4`; the wineserver's own descriptors, those that it opens and those that it receives from clients, lack close-on-exec, while the copies that ntdll receives have it; each guest thread kept a send right on its own Mach port for the life of the app, until M8.1 ended that on 2026-12-22; and a process runs one wineserver and one session (sections 4, 10 and 11).
 - M6.1 ([L6 brief](L6-2d-game.md), session log of 2026-12-13): gamepads reach programs through XInput only, because the general path, a HID bus backend, needs `winedevice.exe` as a second process. Once this stage runs pseudo-processes, that path (Option A in `docs/design/input.md` section 5) becomes possible and would also serve DirectInput and RawInput.
 
 **Session log.**
@@ -163,6 +163,11 @@ _No sessions yet._
   - **Verification.** The personal-data scan, the check for non-ASCII text and the check of relative links passed locally.
   - **The review.** One review (Sonnet 5.5): no high finding and two medium ones, both fixed. The brief now carries Q3's mode in S8.1.7's check and in the verification, and the commitments that the answers give S8.1.4 and S8.1.6 in its scope and checks. The six low findings are fixed too: why the unit check of the Steam refusal uses a session that is not a Dock session, the decision still pending on the text of C-0007's change, the path of the notice left to S8.1.4, the leftover open references to Q4 and Q7 in section 9.4, the device records of D2 named with the regions and the run, and `interop.md` among the passages of the order rule.
   - **Left.** The change of C-0007 section 6 for Q5, for recelilious's review. S8.1.7's programs and the check of the Unix libraries' state, which need no fork change. The fork changes of S8.1.2 to S8.1.6, each after recelilious's approval.
+- **2026-12-22 (UTC), branch `fix/m8-1-thread-send-right`, based on `main`: each guest thread gives its Mach send right back ([#209](https://github.com/recelilious/Paneport/pull/209)).** Claude Opus 5.5 and 5.6 and, for the harness check, Sonnet 5.6 wrote the changes.
+  - **Decisions.** recelilious approved the sparse clones of the Wine and DXMT forks and the six fork changes of M8.1 on 2026-12-22 ("approve all"): this one, then S8.1.2, S8.1.4, S8.1.3, S8.1.5 and S8.1.6. Own choice: a slot of thread control counts its owners instead of keeping the owner's address that the design proposed, because the data of a later thread can get the address of an ended one's.
+  - **Done.** The Wine fork's commits `d6a1ae65` and `05a277f9` on `paneport/M8.1`, and the submodule pointer on the second; its record is the fork's [pull request 10](https://github.com/recelilious/Paneport-wine/pull/10). The harness's case member `dead_names_max`, which bounds how many Mach names of the process become dead names over a run, with the program `thread_churn.exe`, its case and the unit test `test_port_names`.
+  - **The review.** One review before the push: no high finding, three medium and four low ones, all fixed. The server set the priority of a thread that had ended by its old Mach name, at any later time, when a program changed the thread's priority boost; it now leaves such a thread alone. The comments and the documents named the gap below too narrowly, and four passages were out of date.
+  - **Left.** The order of the release against the server, which `pseudo-processes.md` section 10.1 keeps open for S8.1.4: between a thread's end and the server's read of its closed pipes, the server may still use the thread's name, which may by then stand for another port.
 
 ## M8.2 Dock host
 

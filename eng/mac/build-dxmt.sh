@@ -12,8 +12,9 @@
 #          in $PANEPORT_BUILD_DIR/wine/install and LLVM 15 for macOS (eng/mac/build-llvm.sh).
 #          They go to $PANEPORT_BUILD_DIR/dxmt/install/aarch64-windows and aarch64-unix.
 #   ios    only the Unix side winemetal.so, for iOS devices. Needs the Unix side of Wine for iOS
-#          in $PANEPORT_BUILD_DIR/wine-ios/unix (eng/mac/build-wine-ios.sh) and LLVM 15 for iOS.
-#          It goes to $PANEPORT_BUILD_DIR/dxmt-ios/unix.
+#          in $PANEPORT_BUILD_DIR/wine-ios/unix (eng/mac/build-wine-ios.sh), the headers of Wine's
+#          install in $PANEPORT_BUILD_DIR/wine/install, since the build for iOS installs none, and
+#          LLVM 15 for iOS. It goes to $PANEPORT_BUILD_DIR/dxmt-ios/unix.
 #
 # $PANEPORT_BUILD_DIR is build/ in the repository by default. Each run starts from an empty build
 # tree. The fork tools come from eng/mac/bootstrap.sh --forks: Meson, Ninja and Python on the
@@ -66,6 +67,7 @@ case $build_dir in
     *) fail "PANEPORT_BUILD_DIR must be an absolute path, not $build_dir." ;;
 esac
 llvm="$build_dir/llvm/install/$platform"
+wine="$build_dir/wine/install"
 [ -f "$llvm/lib/libLLVMCore.a" ] || fail "LLVM 15 is not built for $platform. Run: eng/mac/build-llvm.sh --platform $platform"
 xcrun metal --version > /dev/null 2>&1 \
     || fail "Xcode has no Metal toolchain. Install it with: xcodebuild -downloadComponent MetalToolchain"
@@ -96,7 +98,6 @@ if [ "$platform" = macos ]; then
     [ -n "${LLVM_MINGW:-}" ] || fail "LLVM_MINGW is not set. Run eng/mac/bootstrap.sh --forks and the \
 export lines it prints."
     [ -x "$LLVM_MINGW/bin/arm64ec-w64-mingw32-clang" ] || fail "LLVM_MINGW does not name an llvm-mingw folder."
-    wine="$build_dir/wine/install"
     [ -x "$wine/bin/winebuild" ] || fail "Wine is not built. Run: eng/mac/build-wine.sh"
     # As in eng/mac/build-fex.sh: the script's hash makes the cache key follow the checks below.
     [ "$(shasum -a 256 "$pe_check" | cut -d ' ' -f 1)" = "$pe_check_sha256" ] \
@@ -112,9 +113,11 @@ fork builds follow it."
 else
     wine_unix="$build_dir/wine-ios/unix"
     [ -f "$wine_unix/ntdll.so" ] || fail "the Unix side of Wine for iOS is not built. Run: eng/mac/build-wine-ios.sh"
+    [ -d "$wine/include/wine" ] || fail "Wine's headers are not installed. Run: eng/mac/build-wine.sh"
     work="$build_dir/dxmt-ios/build"
     out="$build_dir/dxmt-ios/unix"
-    set -- --cross-file "$source/build-ios.txt" "-Dwine_ios_unix_path=$wine_unix"
+    set -- --cross-file "$source/build-ios.txt" "-Dwine_ios_unix_path=$wine_unix" \
+        "-Dwine_install_path=$wine"
 fi
 
 # This checkout's folders are mapped out of what the compilers write (C-0009 section 6): the scan of

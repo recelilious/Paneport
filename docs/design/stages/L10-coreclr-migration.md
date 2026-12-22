@@ -155,7 +155,7 @@ The session also proposes to recelilious the plan updates that the migration mak
 
 **Session log.**
 
-- 2026-12-22, S10.0.2, first part: the [template](../../evidence/2026-12-22-l10-coreclr.md) of the record is written and linked in the gate table. Each field names where it is read. The run, the verdicts and the link in the Signal dispatcher row are left.
+- 2026-12-22, S10.0.2, first part: the [template](../../evidence/2026-12-22-l10-coreclr.md) of the record is written and linked in the gate table. Each field names where it is read. The run, the verdicts and the link in the Signal dispatcher row are left. So is a way to measure the saved sign-in: the app resumes it at launch, so the Steam gate page has no time to set beside the 5.5 s of L2.
 
 ## M10.1 Signals and threads on CoreCLR
 

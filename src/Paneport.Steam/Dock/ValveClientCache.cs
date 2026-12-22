@@ -7,36 +7,13 @@ using Paneport.Core.Steam;
 
 namespace Paneport.Steam.Dock;
 
-/// <summary>Where a <see cref="ValveCacheEntry"/> lies: what its folder is relative to.</summary>
-public enum ValveCacheRoot
-{
-    /// <summary>The folder of Valve's client inside the prefix.</summary>
-    ClientFolder,
-
-    /// <summary>Each Wine user folder, <c>drive_c/users/&lt;name&gt;</c>.</summary>
-    WineUserFolder,
-}
-
-/// <summary>
-/// One entry of the table of Valve's cached login state (<c>docs/design/dock-host.md</c>, "Valve's
-/// cached state"). A file enters the table only when a public source says that it can hold a
-/// credential, a token or a secret derived from one.
-/// </summary>
-/// <param name="Name">The file's name, or the start of the names, ignoring case.</param>
-/// <param name="NameIsPrefix">Whether <paramref name="Name"/> is the start of the names.</param>
-/// <param name="Root">What <paramref name="Folder"/> is relative to.</param>
-/// <param name="Folder">The folder of the file inside the root, with <c>/</c> between names, or empty.</param>
-/// <param name="Holds">What the file may hold.</param>
-public sealed record ValveCacheEntry(string Name, bool NameIsPrefix, ValveCacheRoot Root, string Folder, string Holds);
-
 /// <summary>
 /// Deletes the login state that Valve's client may cache inside a Wine prefix (C-0007 section 3). It
-/// holds the table of that state and the place of the client's folder, and it is the one place that
-/// knows both.
+/// deletes what <see cref="ValveCacheTable"/> names, below the client's folder that it is given.
 /// </summary>
 /// <remarks>
 /// <para>
-/// Only the files of <see cref="Entries"/> are deleted. Nothing under <c>userdata/</c> or
+/// Only the files of <see cref="ValveCacheTable"/> are deleted. Nothing under <c>userdata/</c> or
 /// <c>steamapps/</c> is, and no file that the table does not name. A file is deleted only when it is a
 /// regular file. A symbolic link or another reparse point at any step of the way from the prefix
 /// folder down is not followed: a linked folder or file is skipped, and a folder is never deleted.
@@ -99,20 +76,6 @@ public sealed class ValveClientCache : IValveClientCacheCleaner
             }
         }
     }
-
-    /// <summary>
-    /// Gets the table of Valve's cached login state. Unconfirmed until the L8 device run
-    /// (<c>docs/design/dock-host.md</c>), and so is the Windows location of <c>local.vdf</c> under
-    /// the user folder.
-    /// </summary>
-    public static IReadOnlyList<ValveCacheEntry> Entries { get; } =
-    [
-        new("ssfn", true, ValveCacheRoot.ClientFolder, string.Empty, "Steam Guard files, with which a logon skips Steam Guard"),
-        new("config.vdf", false, ValveCacheRoot.ClientFolder, "config", "may hold a ConnectCache field, with which the account logs on without a prompt"),
-        new("loginusers.vdf", false, ValveCacheRoot.ClientFolder, "config", "remembered accounts and their automatic logon flags"),
-        new("local.vdf", false, ValveCacheRoot.ClientFolder, string.Empty, "ConnectCache, encrypted session data"),
-        new("local.vdf", false, ValveCacheRoot.WineUserFolder, "AppData/Local/Steam", "ConnectCache, encrypted session data"),
-    ];
 
     /// <inheritdoc />
     public ValveCacheCleanResult CleanAllPrefixes()
@@ -215,7 +178,7 @@ public sealed class ValveClientCache : IValveClientCacheCleaner
 
             var clients = Descend([prefix], _clientFolder, ref skipped, ref failed);
             var users = Descend([prefix], UsersFolder.Split('/').Append(AnyName).ToArray(), ref skipped, ref failed);
-            foreach (var entry in Entries)
+            foreach (var entry in ValveCacheTable.Entries)
             {
                 var roots = entry.Root == ValveCacheRoot.ClientFolder ? clients : users;
                 var folders = entry.Folder.Length == 0 ? roots : Descend(roots, entry.Folder.Split('/'), ref skipped, ref failed);
@@ -301,11 +264,7 @@ public sealed class ValveClientCache : IValveClientCacheCleaner
         {
             foreach (var path in Directory.GetFileSystemEntries(folder))
             {
-                var name = Path.GetFileName(path);
-                var matches = entry.NameIsPrefix
-                    ? name.StartsWith(entry.Name, StringComparison.OrdinalIgnoreCase)
-                    : string.Equals(name, entry.Name, StringComparison.OrdinalIgnoreCase);
-                if (!matches)
+                if (!entry.NameMatches(Path.GetFileName(path)))
                 {
                     continue;
                 }

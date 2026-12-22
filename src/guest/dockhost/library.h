@@ -23,6 +23,11 @@ struct dock_library {
     // or delete it between the check and the load or while the library is in use.
     HANDLE file;
     HMODULE module;
+    // What was found, for a report of the mode of try.h. Each is set once it is known.
+    uint64_t size;
+    uint8_t sha256[DOCK_SHA256_SIZE];
+    bool has_size;
+    bool has_sha256;
     const struct dock_record *record;
 };
 

@@ -5,8 +5,9 @@
 // Runs the Dock host's cases of tests/runtime/cases (dockhost*.json) natively on Windows, without
 // Wine, over the programs that eng/mac/build-dockhost.sh built, and compares their output and exit
 // codes as the harness of tests/runtime does. It adds what the harness cannot say: that no output
-// holds the token of the tests, that the program that ships writes nothing to either stream, how a
-// run ends when the client's library faults, and what overwrites the token then. src/guest/dockhost/README.md describes it.
+// holds the name or the token of the tests, that the program that ships writes nothing to either stream, how a
+// run ends when the client's library faults, what overwrites the token then, and that every line of
+// the report of --try has the form of docs/design/dock-host.md section 7.5. src/guest/dockhost/README.md describes it.
 //
 //   dotnet run tools/RunDockHostCases.cs                    every case
 //   dotnet run tools/RunDockHostCases.cs -- <case> ...      the cases with these names
@@ -51,10 +52,10 @@ if (!File.Exists(Path.Combine(programs, "dockhost_test.exe")) || !Directory.Exis
 }
 
 var header = File.ReadAllText("tests/win32/dockhost/stub_scenario.h");
-var token = Regex.Match(header, "#define PP_STUB_TOKEN \"([^\"]+)\"").Groups[1].Value;
-if (token.Length == 0)
+string[] secrets = [.. Regex.Matches(header, "#define PP_STUB_(?:NAME|TOKEN) \"([^\"]+)\"").Select(match => match.Groups[1].Value)];
+if (secrets.Length != 2)
 {
-    Console.Error.WriteLine("stub_scenario.h names no token.");
+    Console.Error.WriteLine("stub_scenario.h does not name both a name and a token.");
     return 2;
 }
 
@@ -94,12 +95,12 @@ foreach (var file in Directory.EnumerateFiles(cases, "dockhost*.json").Order(Str
     var lines = linesOf(run.Output);
     if (write)
     {
-        File.WriteAllText(path, string.Concat(lines.Select(line => $"= {line}\n")));
+        File.WriteAllText(path, string.Concat(lines.Select(line => expectationOf(line) + "\n")));
     }
 
     var problems = new List<string>();
     var expected = File.Exists(path) ? File.ReadAllLines(path) : ["the expected output does not exist"];
-    if (!lines.Select(line => $"= {line}").SequenceEqual(expected, StringComparer.Ordinal))
+    if (lines.Length != expected.Length || !lines.Zip(expected).All(pair => matches(pair.First, pair.Second)))
     {
         problems.Add("the output differs");
     }
@@ -128,14 +129,33 @@ if (ran > 1)
     report("native: the program that ships ends without the token's export", silent,
         silent is { ExitCode: 77, Output.Length: 0, Errors.Length: 0 } ? [] : [$"code {silent.ExitCode}, or it wrote text"]);
 
-    // The device test build has no candidate yet, so it refuses also a library that is what --library
-    // says, and it never asks for the token: without the export it would end with 77.
+    // A file that is what --library says goes to Windows, which refuses it, since it is no library. The
+    // device test build never asks for the token: without the export it would end with 77.
     const string NoLibrary = "no library";
     var hash = Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(NoLibrary)));
-    var tried = runProgram("dockhost_try.exe",
-        ["--try", "--client", HarnessFolder + @"\client", "--library", $"{NoLibrary.Length}:{hash}"], [], 120, NoLibrary);
-    report("native: the device test build refuses a library without asking for the token", tried,
-        tried is { ExitCode: 67, Output.Length: 0, Errors.Length: 0 } ? [] : [$"code {tried.ExitCode}, or it wrote text"]);
+    var otherHash = Convert.ToHexStringLower(SHA256.HashData([]));
+    string[] seen = [$"dock-try: library-size {NoLibrary.Length}", $"dock-try: library-sha256 {hash}"];
+    tryNoLibrary("the device test build hands a checked file to Windows and names the modules", hash, 68,
+        [.. seen, "dock-try: module dockhost_try.exe", "dock-try: module ntdll.dll", "dock-try: export-x1 unknown"]);
+    tryNoLibrary("the device test build says what an unknown library is", otherHash, 67,
+        [.. seen, "dock-try: modules unknown", "dock-try: threads-after unknown"]);
+
+    void tryNoLibrary(string what, string expectedHash, int code, string[] wantedLines)
+    {
+        var tried = runProgram("dockhost_try.exe",
+            ["--try", "--client", HarnessFolder + @"\client", "--library", $"{NoLibrary.Length}:{expectedHash}"], [], 120, NoLibrary);
+        var found = linesOf(tried.Output);
+        var problems = wantedLines.Append($"dock-try: exit {code}").Where(line => !found.Contains(line)).Select(line => $"no line \"{line}\"").ToList();
+        if (tried.ExitCode != code || tried.Errors.Length > 0)
+        {
+            problems.Add($"code {tried.ExitCode}, or something on the standard error");
+        }
+        if (found.Any(line => !line.StartsWith("dock-try: ", StringComparison.Ordinal)))
+        {
+            problems.Add("a line without the mark");
+        }
+        report("native: " + what, tried, problems);
+    }
 
     const int Fault = unchecked((int)0xC0000005);
     string[] overwritten =
@@ -146,6 +166,9 @@ if (ran > 1)
     playNatively("a fault in the sign-in call", "sign_in_faults", Fault, overwritten);
     playNatively("a fault in another thread during the sign-in call", "sign_in_faults_in_thread", Fault, overwritten);
     playNatively("a fault after the sign-in", "license_crashes", Fault, overwritten[1..]);
+    playNatively("a fault in the last call of --try keeps the lines before it", "close_faults", Fault,
+        ["dock-try: step close", "dock-try: guard passed", "stub: close, on the object: pass, with zeros: pass",
+            "test: the token is there when a fault arrives: fail", overwritten[1]], "--try", "--library", "stub");
     playNatively("the loader's last call after an ExitProcess in the sign-in call", "sign_in_exits_late", 9,
         ["test: the loader's last call overwrites the token: pass"]);
 }
@@ -155,9 +178,10 @@ return failures == 0 ? 0 : 1;
 
 // Plays a scenario that no case of the harness can: a fault's status does not fit into its exit
 // codes, and Wine does not make the loader's last call. The run has to end with these lines.
-void playNatively(string what, string scenario, int code, string[] last)
+void playNatively(string what, string scenario, int code, string[] last, params string[] arguments)
 {
-    var run = runProgram("dockhost_test.exe", ["--app", "4000000000", "--client", HarnessFolder + @"\client"],
+    string[] mode = arguments.Length > 0 ? arguments : ["--app", "4000000000"];
+    var run = runProgram("dockhost_test.exe", [.. mode, "--client", HarnessFolder + @"\client"],
         new() { ["PANEPORT_DOCK_SCENARIO"] = scenario }, 120);
     var problems = new List<string>();
     if (run.ExitCode != code)
@@ -178,10 +202,11 @@ void report(string name, Result run, List<string> problems)
     {
         problems.Add("the run timed out");
     }
-    if (run.Output.Contains(token, StringComparison.Ordinal) || run.Errors.Contains(token, StringComparison.Ordinal))
+    if (secrets.Any(secret => run.Output.Contains(secret, StringComparison.Ordinal) || run.Errors.Contains(secret, StringComparison.Ordinal)))
     {
-        problems.Add("an output holds the token");
+        problems.Add("an output holds the name or the token");
     }
+    problems.AddRange(problemsOfReport(linesOf(run.Output)));
     if (problems.Count == 0)
     {
         Console.WriteLine($"PASS {name} (code {run.ExitCode}, {run.Milliseconds} ms)");
@@ -194,6 +219,68 @@ void report(string name, Result run, List<string> problems)
     {
         Console.WriteLine($"    {line}");
     }
+}
+
+// A line as an expected output holds it: values that differ from run to run or from build to build
+// become patterns of the harness.
+static string expectationOf(string line)
+{
+    var match = Regex.Match(line, "^(dock-try: (?:library-size|library-sha256|time-[a-z]+|threads-[a-z]+|modules)) [0-9a-f]+$");
+    if (!match.Success)
+    {
+        return "= " + line;
+    }
+
+    var start = match.Groups[1].Value;
+    var value = start.EndsWith("sha256", StringComparison.Ordinal) ? "[0-9a-f]{64}"
+        // The test build waits for 200 ms.
+        : start.EndsWith("time-wait", StringComparison.Ordinal) ? "[0-9]{3,}"
+        : "[0-9]+";
+    return $"~ {start} {value}";
+}
+
+static bool matches(string line, string expected) => expected.StartsWith("~ ", StringComparison.Ordinal)
+    ? Regex.IsMatch(line, $"^(?:{expected[2..]})\\z", RegexOptions.CultureInvariant)
+    : "= " + line == expected;
+
+// Checks the lines of --try against the grammar of docs/design/dock-host.md section 7.5: the form of each,
+// the limits, every fact once and in front of the exit code, which comes last.
+static List<string> problemsOfReport(string[] output)
+{
+    const string Mark = "dock-try: ";
+    const string Number = "(?:[0-9]{1,20}|unknown)";
+    string[] facts =
+    [
+        "library-size " + Number, "library-sha256 (?:[0-9a-f]{64}|unknown)",
+        "export-x1 (?:found|missing|unknown)", "export-x2 (?:found|missing|unknown)", "export-x3 (?:found|missing|unknown)",
+        "object (?:given|none|unknown)", "failure-code " + Number,
+        "guard (?:passed|object|table|entry-[0-9]{1,2}|unknown)", "close-byte " + Number,
+        "time-library " + Number, "time-exports " + Number, "time-object " + Number, "time-close " + Number, "time-wait " + Number,
+        "threads-before " + Number, "threads-after " + Number, "modules " + Number,
+    ];
+    string[] others = ["version 1", "step (?:arguments|library|exports|object|close|wait)", "module [A-Za-z0-9._+-]{1,64}", "exit [0-9]{1,3}"];
+
+    var problems = new List<string>();
+    string[] lines = [.. output.Where(line => line.StartsWith(Mark, StringComparison.Ordinal)).Select(line => line[Mark.Length..])];
+    if (lines.Length == 0)
+    {
+        return problems;
+    }
+
+    problems.AddRange(lines.Where(line => !facts.Concat(others).Any(form => Regex.IsMatch(line, $"^{form}\\z"))).Select(line => $"no form for \"{line}\""));
+    if (lines[0] != "version 1" || lines.Length > 160 || lines.Any(line => Mark.Length + line.Length + 1 > 128))
+    {
+        problems.Add("the report's first line or its limits");
+    }
+
+    // A run that the library ended has no exit code and only the facts of before.
+    var ended = lines[^1].StartsWith("exit ", StringComparison.Ordinal);
+    if (facts.Any(form => lines.Count(line => Regex.IsMatch(line, $"^{form}\\z")) is var count && (count > 1 || (ended && count == 0))))
+    {
+        problems.Add("a fact is missing or there twice");
+    }
+
+    return problems;
 }
 
 static string[] linesOf(string output) => output.ReplaceLineEndings("\n").Split('\n', StringSplitOptions.RemoveEmptyEntries);

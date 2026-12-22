@@ -3,6 +3,6 @@
 = test: the token is asked for
 = dockhost: step library
 = stub: loaded
-= test: the token is gone at the end: pass
+= test: the name and the token are gone at the end: pass
 = dockhost: code 69
 = result: pass

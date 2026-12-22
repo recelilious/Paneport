@@ -7,6 +7,9 @@
 #ifndef DOCK_OBSERVER_H
 #define DOCK_OBSERVER_H
 
+#include <stdbool.h>
+#include <wchar.h>
+
 #include "exit_codes.h"
 #include "token.h"
 
@@ -17,6 +20,9 @@ struct dock_observer {
     // or from the watch, and mostly right before TerminateProcess, so nothing that it writes may
     // wait in a buffer.
     void (*end)(enum dock_exit code, const struct dock_token *token);
+    // Whether the mode of try.h names a loaded module, so that a test can leave out those of
+    // Windows, which differ from system to system. NULL names all.
+    bool (*names_module)(const wchar_t *name);
 };
 
 #endif

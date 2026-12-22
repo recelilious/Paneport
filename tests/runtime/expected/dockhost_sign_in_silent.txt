@@ -5,8 +5,9 @@
 = stub: loaded
 = stub: open
 = dockhost: step sign-in
-= stub: sign-in with the token of the test
+= stub: sign-in with a name: the one of the test
+= stub: sign-in with a token: the one of the test
 = stub: first round of callbacks
-= test: the token is gone at the end: pass
+= test: the name and the token are gone at the end: pass
 = dockhost: code 71
 = result: pass

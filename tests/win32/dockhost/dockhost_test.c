@@ -11,7 +11,9 @@
 #define WIN32_LEAN_AND_MEAN
 #include <windows.h>
 
+#include "candidate.h"
 #include "library.h"
+#include "payload.h"
 #include "records.h"
 #include "steps.h"
 #include "stub_part.h"
@@ -33,6 +35,9 @@ PP_TEST_IMPLEMENTATION_MARKER;
 // prints before it blocks, also in translated code that runs for the first time. The other steps
 // keep the limits of the program that ships, so that a slow machine fails no case.
 #define SHORT_LIMIT 4000U
+
+// The wait of the mode --try after its last call.
+#define SHORT_WAIT 200U
 
 // The longest --library, with the digits of 32 bits as the size, and the most arguments of a case.
 #define LIBRARY_TEXT_MAX (10U + 1U + (2U * DOCK_SHA256_SIZE) + 1U)
@@ -68,11 +73,21 @@ static bool is_zero(const struct dock_token *token) {
     return true;
 }
 
+// The modules of our own that the mode --try names in a case. Those of Windows differ from system
+// to system, and only their number is in the output.
+static bool names_module(const wchar_t *name) {
+    if (wcscmp(name, DOCK_LIBRARY_NAME) == 0) {
+        return true;
+    }
+    return wcscmp(name, PP_STUB_PART_NAME) == 0;
+}
+
 // The last that a run prints, whichever thread ends it. pp_test_line writes each line with
 // WriteFile and keeps no buffer, so the TerminateProcess that follows loses nothing.
 static void observe_end(enum dock_exit code, const struct dock_token *token) {
     struct pp_test_run run = {"dockhost_test", 0U, false};
-    pp_test_line(&run, "test: the token is gone at the end: %s", pp_test_verdict(is_zero(token)));
+    pp_test_line(&run, "test: the name and the token are gone at the end: %s",
+                 pp_test_verdict(is_zero(token)));
     pp_test_line(&run, "dockhost: code %d", (int)code);
     if (code == DOCK_EXIT_ARGUMENTS || code == DOCK_EXIT_NO_TOKEN ||
         code == DOCK_EXIT_CLIENT_MISSING || code == DOCK_EXIT_CLIENT_UNKNOWN ||
@@ -140,6 +155,17 @@ __attribute__((section(".CRT$XLE"),
 __attribute__((section(".CRT$XLG"),
                used)) static void(NTAPI *const after_entry)(void *, DWORD, void *) = after_guard;
 
+// The payload of the test's name and token, as the app builds it.
+static void put_payload(struct dock_token *token) {
+    const size_t name = strlen(PP_STUB_NAME);
+    const size_t secret = strlen(PP_STUB_TOKEN);
+    token->bytes[0] = (char)name;
+    token->bytes[sizeof(uint32_t)] = (char)secret;
+    memcpy(token->bytes + DOCK_PAYLOAD_HEADER, PP_STUB_NAME, name + 1U);
+    memcpy(token->bytes + DOCK_PAYLOAD_HEADER + name + 1U, PP_STUB_TOKEN, secret + 1U);
+    token->length = DOCK_PAYLOAD_OVERHEAD + name + secret;
+}
+
 static enum dock_token_result take_test_token(struct dock_token *token) {
     // A run whose output lacks this line never asked for the token.
     struct pp_test_run run = {"test", 0U, false};
@@ -153,8 +179,10 @@ static enum dock_token_result take_test_token(struct dock_token *token) {
         return DOCK_TOKEN_NONE;
     }
     // Also when the way to the token breaks, some of it may be in the buffer.
-    token->length = strlen(PP_STUB_TOKEN);
-    memcpy(token->bytes, PP_STUB_TOKEN, token->length);
+    put_payload(token);
+    if (pp_stub_scenario_is(&scenario, "payload_damaged")) {
+        token->length--;
+    }
     if (pp_stub_scenario_is(&scenario, "token_failed")) {
         return DOCK_TOKEN_FAILED;
     }
@@ -189,6 +217,8 @@ static struct dock_limits limits_for(const struct pp_stub_scenario *scenario) {
             *shortened[index].limit = SHORT_LIMIT;
         }
     }
+    // The unit program shows the wait of the program that a phone runs.
+    limits.try_wait = SHORT_WAIT;
     return limits;
 }
 
@@ -308,8 +338,13 @@ enum dock_exit dock_test_run(struct dock_token *token, int argc, wchar_t *const 
         {PP_STUB_SIZE, PP_STUB_SHA256, &pp_stub_port},
         {PP_STUB_INCOMPLETE_SIZE, PP_STUB_INCOMPLETE_SHA256, &pp_stub_port},
     };
+    // The candidate port in a table of records, where it must never serve a session.
+    static const struct dock_record partial[] = {
+        {PP_STUB_SIZE, PP_STUB_SHA256, &dock_candidate_port},
+    };
     static const struct dock_record_table table = {records, sizeof records / sizeof records[0]};
-    static const struct dock_observer observer = {observe_step, observe_end};
+    static const struct dock_record_table partial_table = {partial, 1U};
+    static const struct dock_observer observer = {observe_step, observe_end, names_module};
 
     guarded = token;
     guard_filter = SetUnhandledExceptionFilter(watch_filter);
@@ -326,7 +361,12 @@ enum dock_exit dock_test_run(struct dock_token *token, int argc, wchar_t *const 
     }
 
     const struct dock_limits limits = limits_for(&scenario);
-    const struct dock_host host = {take_test_token, &table, &limits, &observer};
+    const struct dock_host host = {
+        take_test_token,
+        pp_stub_scenario_is(&scenario, "port_partial") ? &partial_table : &table,
+        &limits,
+        &observer,
+    };
     // Either comes back only when no library was loaded, after observe_end.
     if (dock_try_wanted(argc, argv)) {
         // A case cannot know the hash of the stub, which this build made, so it writes
@@ -343,7 +383,7 @@ enum dock_exit dock_test_run(struct dock_token *token, int argc, wchar_t *const 
                 arguments[index] = library;
             }
         }
-        return dock_try_run(&host, &pp_stub_port, token, count, arguments);
+        return dock_try_run(&host, token, count, arguments);
     }
     return dock_run(&host, token, argc, argv);
 }

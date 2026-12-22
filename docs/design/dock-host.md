@@ -475,6 +475,65 @@ The log holds the build's id, counts and reasons, never a path. After a change t
 - The same callbacks under Wine and FEX for a fault. Only Windows has shown them.
 - How long the steps take in translated code on the iPhone.
 
+### 7.5 The first round and its report
+
+The mode `--try` of the device test build makes the first round of the interface record ([dock-interfaces.md](dock-interfaces.md) sections 6 and 14.2). X1 to X3, N1 and C1 are that record's IDs. The candidate port, `candidate.c`, is linked into this build alone. It holds bind, open and close and nothing else, and `dock_run` refuses a record whose port lacks a function before it touches a library, so no normal start can reach it. The names of the round lie in `candidate_names.c`; the test program links names of our own instead, which our stub exports.
+
+| Step | What happens | Limit | Refusal |
+|---|---|---|---|
+| `arguments` | The arguments are read | | 64 |
+| `library` | The threads are counted; the size and hash are checked, and the library is loaded | 60 s, then 78 | 66, 67, 68 |
+| `exports` | X1, X2 and X3 are looked up. X2 and X3 are never called | the same 60 s | 69 if one is missing |
+| `object` | The failure code is set to 0, and X1 is called with N1 | 60 s, then 82 | 69 if there is no object |
+| `close` | The guard, then C1 once, with 0 as the three arguments after the object | 60 s, then 82 | 69 if the guard refuses |
+| `wait` | 5 seconds pass, to see whether the process lives on | 65 s, then 82 | |
+
+After that, and also after a refusal of step `exports`, `object` or `close`, or by Windows' loader (68), the threads are counted again and the loaded modules are listed. These two have 10 s and cannot change the code. The process then ends through `TerminateProcess`. The whole round is code 81, whatever C1 answered. Nothing unloads the library, opens a pipe or makes a user, and no token is asked for.
+
+**The guard.** Before C1 the program checks that the object is what the record takes it for: its first 8 bytes must be the address of a table inside the loaded library, and the entries 0 to 49 of that table must be addresses inside it too. The library's bounds come from the header of its image. Before the object, the table or that header is read, `VirtualQuery` has to say that the memory is readable, so a wrong object ends the step and does not crash it. The guard compares addresses and reads no code. If it refuses, C1 is not called and the code is 69.
+
+**The report.** The device test build writes what it finds out to its standard output, one `WriteFile` for each line, so that a crash or a time limit leaves the lines before it. Valve's library may print on the same output, and it could end a line without a line feed. The app therefore takes only whole lines of exactly the forms below, and nothing else. The program that ships writes nothing: `eng/mac/build-dockhost.sh` checks that it holds neither the report's mark nor a name of the record nor an import that writes, and that none of its objects uses one.
+
+- A line is ASCII, begins with `dock-try: ` and ends with one line feed (0x0A) without a carriage return. With both it has at most **128 bytes**. A report has at most **160 lines**.
+- Between the words of a line stands exactly one space. Numbers are decimal and without a sign or a leading zero.
+- The first line is `dock-try: version 1`. Another number is another grammar, and the app then takes nothing.
+- The last line is `dock-try: exit <code>`. It is missing when the library ended the process: then the exit code of the process says how, and the facts that are missing were not learned.
+- Each fact stands at most once, and exactly once in a report that has its last line: what the run did not learn is `unknown` there. The order of the facts is not fixed.
+
+| After `dock-try: ` | Values | Meaning |
+|---|---|---|
+| `version 1` | | The first line |
+| `step <name>` | `arguments`, `library`, `exports`, `object`, `close`, `wait` | The step begins. The last one that a report names is the one in which it ended |
+| `library-size <n>` | 64 bits, or `unknown` | The size of the file in bytes, also of one that is refused |
+| `library-sha256 <hash>` | 64 lowercase hexadecimal digits, or `unknown` | The SHA-256 of the file, also of one that is refused |
+| `export-x1 <w>`, `export-x2 <w>`, `export-x3 <w>` | `found`, `missing`, `unknown` | Whether the library exports the name |
+| `object <w>` | `given`, `none`, `unknown` | What X1 answered |
+| `failure-code <n>` | 32 bits without a sign, or `unknown` | The failure code after X1, which was 0 before. It means something only when there was no object |
+| `guard <w>` | `passed`, `object`, `table`, `entry-<0 to 49>`, `unknown` | What the guard refused: an object that cannot be read, a table that is not in the library, or the first entry that leads elsewhere |
+| `close-byte <n>` | 0 to 255, or `unknown` | The lowest byte of C1's answer |
+| `time-library <n>`, `time-exports <n>`, `time-object <n>`, `time-close <n>`, `time-wait <n>` | 64 bits, or `unknown` | How long the step took, in milliseconds |
+| `threads-before <n>`, `threads-after <n>` | 64 bits, or `unknown` | The threads of the process before the check of the library, and after the last step |
+| `modules <n>` | 64 bits, or `unknown` | How many modules are loaded after the last step |
+| `module <name>` | 1 to 64 of the characters `A-Z a-z 0-9 . _ + -` | The base name of one of them, for the first 100 at most. A name of another form is `unknown` |
+| `exit <code>` | 0 to 255 | The last line |
+
+As one regular expression for each line, without its line feed:
+
+```text
+^dock-try: (version 1|step (arguments|library|exports|object|close|wait)|library-size ([0-9]{1,20}|unknown)|library-sha256 ([0-9a-f]{64}|unknown)|export-x[123] (found|missing|unknown)|object (given|none|unknown)|failure-code ([0-9]{1,10}|unknown)|guard (passed|object|table|entry-[0-9]{1,2}|unknown)|close-byte ([0-9]{1,3}|unknown)|time-(library|exports|object|close|wait) ([0-9]{1,20}|unknown)|threads-(before|after) ([0-9]{1,20}|unknown)|modules ([0-9]{1,20}|unknown)|module [A-Za-z0-9._+-]{1,64}|exit [0-9]{1,3})$
+```
+
+No line holds a path, an address, a name of the record or a name of a person.
+
+**Who records what.** Section 14.1 of the record names what each step of a round writes down.
+
+| What | Who records it |
+|---|---|
+| The client's build, the new files in the prefix, the memory before, at its peak and after | The app |
+| The exit code and the time of the whole run | The app; the report has the code and the time of each step too |
+| The size and hash of the library, the threads, the loaded libraries | The report |
+| New registry values and open connections | **Nobody.** The program does not look at them, and the app cannot. The evidence of the first round says so |
+
 ## 8. CEG
 
 CEG is Valve's scheme in which a title's program is built for one user and one computer. C-0007 section 5 allows exactly one way to handle it: Valve's own client prepares the files, as on a PC.

@@ -5,6 +5,7 @@
 
 #include <string.h>
 
+#include "payload.h"
 #include "stub_client.h"
 #include "stub_scenario.h"
 #include "test_marker.h"
@@ -78,11 +79,12 @@ static bool stub_open(struct dock_client *client) {
     return client->object != NULL;
 }
 
-static enum dock_answer stub_sign_in(struct dock_client *client, const char *token, size_t length) {
+static enum dock_answer stub_sign_in(struct dock_client *client, const char *name,
+                                     const char *token) {
     // The buffer outlives the run, so that stub_license can look at it after the sign-in.
-    client->note = token;
+    client->note = name - DOCK_PAYLOAD_HEADER;
     return translate(
-        STUB_CALL(client, STUB_SIGN_IN, pp_stub_sign_in_function)(client->object, token, length));
+        STUB_CALL(client, STUB_SIGN_IN, pp_stub_sign_in_function)(client->object, name, token));
 }
 
 static enum dock_answer stub_sign_in_answer(struct dock_client *client) {
@@ -119,7 +121,7 @@ static bool nobody_can_delete(HMODULE library) {
 static enum dock_answer stub_license(struct dock_client *client, uint32_t app) {
     if (client->note != NULL) {
         struct pp_test_run run = {"test", 0U, false};
-        pp_test_line(&run, "test: the token is gone after the sign-in: %s",
+        pp_test_line(&run, "test: the name and the token are gone after the sign-in: %s",
                      pp_test_verdict(token_is_gone(client)));
         // Windows itself refuses writers to a loaded library, so dockhost_unit looks at those.
         pp_test_line(&run, "test: nobody can delete the library: %s",

@@ -26,16 +26,26 @@ enum pp_stub_answer {
 struct pp_stub;
 
 typedef struct pp_stub *(*pp_stub_open_function)(void);
-typedef int (*pp_stub_sign_in_function)(struct pp_stub *stub, const char *token, size_t length);
+typedef int (*pp_stub_sign_in_function)(struct pp_stub *stub, const char *name, const char *token);
 typedef int (*pp_stub_ask_function)(struct pp_stub *stub);
 typedef int (*pp_stub_app_function)(struct pp_stub *stub, uint32_t app);
 typedef void (*pp_stub_do_function)(struct pp_stub *stub);
+
+// For the mode --try the stub has three more exports. pp_stub_interface gives an object for this
+// name, and a failure code for any other. The object starts with the address of a table of
+// functions, of which the entry PP_STUB_END_ENTRY ends the client. The other two say so when they
+// are called, which they never should be.
+#define PP_STUB_OBJECT_NAME "PP_STUB_OBJECT_001"
+#define PP_STUB_ENTRIES 60
+#define PP_STUB_END_ENTRY 49
+#define PP_STUB_FAILURE_NAME 3U
+#define PP_STUB_FAILURE_NONE 7U
 
 #ifdef PP_STUB_CLIENT_BUILD
 #define PP_STUB_EXPORT __declspec(dllexport)
 
 PP_STUB_EXPORT struct pp_stub *pp_stub_open(void);
-PP_STUB_EXPORT int pp_stub_sign_in(struct pp_stub *stub, const char *token, size_t length);
+PP_STUB_EXPORT int pp_stub_sign_in(struct pp_stub *stub, const char *name, const char *token);
 PP_STUB_EXPORT int pp_stub_sign_in_answer(struct pp_stub *stub);
 PP_STUB_EXPORT int pp_stub_license(struct pp_stub *stub, uint32_t app);
 PP_STUB_EXPORT int pp_stub_prepare(struct pp_stub *stub, uint32_t app);
@@ -45,6 +55,10 @@ PP_STUB_EXPORT int pp_stub_title(struct pp_stub *stub);
 PP_STUB_EXPORT void pp_stub_serve(struct pp_stub *stub);
 PP_STUB_EXPORT void pp_stub_sign_off(struct pp_stub *stub);
 PP_STUB_EXPORT int pp_stub_close(struct pp_stub *stub);
+
+PP_STUB_EXPORT void *pp_stub_interface(const char *name, uint32_t *failure);
+PP_STUB_EXPORT void pp_stub_message(void);
+PP_STUB_EXPORT void pp_stub_message_done(void);
 #endif
 
 #endif

@@ -30,9 +30,6 @@ struct dock_record_table {
 // library is refused.
 extern const struct dock_record_table dock_product_records;
 
-// Whether some record has this size, so that no other file needs to be read.
-bool dock_records_know_size(const struct dock_record_table *table, uint64_t size);
-
 // The record of the file with this size and digest, or NULL.
 const struct dock_record *dock_records_find(const struct dock_record_table *table, uint64_t size,
                                             const uint8_t sha256[DOCK_SHA256_SIZE]);

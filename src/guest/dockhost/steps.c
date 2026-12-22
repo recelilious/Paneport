@@ -8,6 +8,7 @@
 #include "arguments.h"
 #include "client_port.h"
 #include "library.h"
+#include "payload.h"
 #include "watch.h"
 
 // The pause between two rounds of callbacks, in milliseconds.
@@ -21,6 +22,7 @@ const struct dock_limits dock_product_limits = {
     .launch = 180U * 1000U,
     .sign_off = 10U * 1000U,
     .try_round = 60U * 1000U,
+    .try_wait = 5U * 1000U,
 };
 
 struct run {
@@ -30,6 +32,8 @@ struct run {
     struct dock_watch watch;
     struct dock_library library;
     struct dock_client client;
+    // The texts in the token's buffer.
+    struct dock_sign_in texts;
     // Whether there is a client object, so that it has to be shut down.
     bool opened;
     // Whether the library took the token, so that a sign-off is due.
@@ -108,7 +112,8 @@ static enum dock_exit take_token(struct run *run) {
     begin(run, "token");
     switch (run->host->take_token(run->token)) {
     case DOCK_TOKEN_TAKEN:
-        return DOCK_EXIT_OK;
+        // The app made the payload, so a damaged one is a fault of ours, as a broken way is.
+        return dock_payload_read(run->token, &run->texts) ? DOCK_EXIT_OK : DOCK_EXIT_INTERNAL;
     case DOCK_TOKEN_NONE:
         return DOCK_EXIT_NO_TOKEN;
     case DOCK_TOKEN_FAILED:
@@ -117,11 +122,31 @@ static enum dock_exit take_token(struct run *run) {
     }
 }
 
+// Whether a port has every function that the steps call. The candidate of the mode --try has not,
+// so it can never serve a session, not even when somebody puts it into the table.
+static bool is_whole(const struct dock_client_port *port) {
+    if (port->bind == NULL || port->open == NULL || port->sign_in == NULL ||
+        port->sign_in_answer == NULL || port->license == NULL || port->prepare == NULL) {
+        return false;
+    }
+    if (port->launch == NULL || port->running == NULL || port->pump == NULL ||
+        port->sign_off == NULL || port->close == NULL) {
+        return false;
+    }
+    return true;
+}
+
 static enum dock_exit open_library(struct run *run) {
     begin(run, "library");
+    const struct dock_record_table *table = run->host->records;
+    for (size_t index = 0; index < table->count; index++) {
+        if (!is_whole(table->records[index].port)) {
+            return DOCK_EXIT_INTERNAL;
+        }
+    }
     dock_watch_arm(&run->watch, run->host->limits->library, DOCK_EXIT_CLIENT_LOAD_TIMEOUT);
     const enum dock_exit code =
-        dock_library_open(run->arguments.client_folder, run->host->records, &run->library);
+        dock_library_open(run->arguments.client_folder, table, &run->library);
     if (code != DOCK_EXIT_OK) {
         return code;
     }
@@ -140,8 +165,8 @@ static enum dock_exit sign_in(struct run *run) {
     begin(run, "sign-in");
     dock_watch_arm(&run->watch, run->host->limits->sign_in, DOCK_EXIT_SIGN_IN_TIMEOUT);
     const enum dock_answer taken =
-        port_of(run)->sign_in(&run->client, run->token->bytes, run->token->length);
-    // The library has its own copy now, or wants none.
+        port_of(run)->sign_in(&run->client, run->texts.name, run->texts.token);
+    // The library has its own copy of both now, or wants none.
     dock_token_wipe(run->token);
     if (taken != DOCK_ANSWER_PENDING && taken != DOCK_ANSWER_YES) {
         return judge(taken, DOCK_EXIT_SIGN_IN);

@@ -5,6 +5,7 @@
 = stub: loaded
 = stub: open
 = dockhost: step sign-in
-= stub: sign-in with the token of the test
-= stub: the token is gone when the process ends: pass
+= stub: sign-in with a name: the one of the test
+= stub: sign-in with a token: the one of the test
+= stub: the name and the token are gone when the process ends: pass
 = result: pass

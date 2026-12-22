@@ -53,6 +53,8 @@ struct dock_client {
     const void *note;
 };
 
+// A record needs a whole port, and dock_run refuses any other. Only the mode of try.h takes one
+// that holds no more than bind, open and close.
 struct dock_client_port {
     // Finds everything in the loaded library that the record names. False when something is
     // missing; nothing else of the port is called then.
@@ -60,9 +62,10 @@ struct dock_client_port {
     // Gets a client object from the library, once, before anything else is asked of it. False when
     // the library gives none.
     bool (*open)(struct dock_client *client);
-    // Hands over the token, which is overwritten right after the call. A zero follows it.
-    // DOCK_ANSWER_PENDING when the library took it, and then sign_in_answer is asked.
-    enum dock_answer (*sign_in)(struct dock_client *client, const char *token, size_t length);
+    // Hands over the account's name, in UTF-8, and its token. Both end with a zero, lie in one
+    // buffer and are overwritten right after the call. DOCK_ANSWER_PENDING when the library took
+    // them, and then sign_in_answer is asked.
+    enum dock_answer (*sign_in)(struct dock_client *client, const char *name, const char *token);
     enum dock_answer (*sign_in_answer)(struct dock_client *client);
     // Whether the account may run the title. The first call asks, the next ones ask again.
     enum dock_answer (*license)(struct dock_client *client, uint32_t app);

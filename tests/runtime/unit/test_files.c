@@ -124,7 +124,8 @@ static void cases_are_valid(void) {
     PP_CHECK_EQUAL(kinds, 1U << (unsigned)PP_CASE_PROGRAM);
 }
 
-// Every program but one ends with its result line. The Dock host that ships prints nothing at all.
+// Every program ends with its result line but two builds of the Dock host: the one that ships prints
+// nothing at all, and the device test build ends its report with the exit code.
 static void check_last_line(const char *name, const pp_expected_t *expected) {
     if (strcmp(name, "dockhost_silent.txt") == 0) {
         PP_CHECK_EQUAL(expected->count, 0);
@@ -132,6 +133,10 @@ static void check_last_line(const char *name, const pp_expected_t *expected) {
     }
     PP_CHECK(expected->count >= 2U);
     const char *last = expected->lines[expected->count - 1U].text;
+    if (strcmp(name, "dockhost_device_try.txt") == 0) {
+        PP_CHECK_TEXT(last, "dock-try: exit 66");
+        return;
+    }
     PP_CHECK_TEXT(last, "result: pass");
 }
 

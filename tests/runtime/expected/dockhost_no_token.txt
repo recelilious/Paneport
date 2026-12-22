@@ -1,6 +1,6 @@
 = dockhost: step arguments
 = dockhost: step token
 = test: the token is asked for
-= test: the token is gone at the end: pass
+= test: the name and the token are gone at the end: pass
 = dockhost: code 65
 = result: pass

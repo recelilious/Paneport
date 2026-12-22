@@ -47,7 +47,7 @@ static bool make_path(const wchar_t *folder, wchar_t path[MAX_PATH]) {
 
 enum dock_exit dock_library_open(const wchar_t *folder, const struct dock_record_table *table,
                                  struct dock_library *library) {
-    *library = (struct dock_library){INVALID_HANDLE_VALUE, NULL, NULL};
+    *library = (struct dock_library){.file = INVALID_HANDLE_VALUE};
     wchar_t path[MAX_PATH];
     if (!make_path(folder, path)) {
         return DOCK_EXIT_CLIENT_MISSING;
@@ -59,14 +59,13 @@ enum dock_exit dock_library_open(const wchar_t *folder, const struct dock_record
     if (library->file == INVALID_HANDLE_VALUE || GetFileSizeEx(library->file, &size) == FALSE) {
         return DOCK_EXIT_CLIENT_MISSING;
     }
-    if (!dock_records_know_size(table, (uint64_t)size.QuadPart)) {
-        return DOCK_EXIT_CLIENT_UNKNOWN;
-    }
-    uint8_t digest[DOCK_SHA256_SIZE];
-    if (!hash_file(library->file, digest)) {
+    library->size = (uint64_t)size.QuadPart;
+    library->has_size = true;
+    if (!hash_file(library->file, library->sha256)) {
         return DOCK_EXIT_CLIENT_MISSING;
     }
-    const struct dock_record *record = dock_records_find(table, (uint64_t)size.QuadPart, digest);
+    library->has_sha256 = true;
+    const struct dock_record *record = dock_records_find(table, library->size, library->sha256);
     if (record == NULL) {
         return DOCK_EXIT_CLIENT_UNKNOWN;
     }

@@ -1,1 +1,1 @@
-{"program": "dockhost_try.exe", "arguments": ["--try", "--client", "C:\\paneport-tests\\client", "--library", "4096:0000000000000000000000000000000000000000000000000000000000000000"], "modes": ["single"], "timeout_seconds": 120, "exit_code": 66, "expected": "dockhost_silent.txt"}
+{"program": "dockhost_try.exe", "arguments": ["--try", "--client", "C:\\paneport-tests\\client", "--library", "4096:0000000000000000000000000000000000000000000000000000000000000000"], "modes": ["single"], "timeout_seconds": 120, "exit_code": 66, "expected": "dockhost_device_try.txt"}

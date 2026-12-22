@@ -83,6 +83,11 @@ marker=paneport-dockhost-test-implementation
 image_base=0x200000000
 game_base=0x140000000
 game_size=0x20000000
+# What only the device test build holds: the names of the interface record's first round
+# (docs/design/dock-interfaces.md section 6), and the mark of its report
+# (docs/design/dock-host.md section 7.5).
+try_texts=(CreateInterface Steam_BGetCallback Steam_FreeLastCallback CLIENTENGINE_INTERFACE_VERSION005
+    "dock-try: ")
 
 # The flags of eng/mac/build-win32-tests.sh, which says why each is there.
 cflags=(-std=c17 -O2 -Wall -Wextra -Wpedantic -Werror -Wvla
@@ -95,15 +100,17 @@ expected_link_warning="ld.lld: warning: /align specified without /driver; image 
 
 # Checks a program that ships and prints what is wrong with it; false when something is:
 # - it holds nothing of the test implementation;
-# - it does not have the mode --try, unless the second argument is "try";
+# - it has neither the mode --try nor the candidate port and the report of that mode, or, when the
+#   second argument is "try", all of them;
 # - it is an x86-64 program that keeps off the game's image base and that Windows can move;
 # - it imports only kernel32 and the C runtime, and no function with which it could write text,
-#   set a variable that a game reads, or start a program, none of which it does (C-0007
+#   set a variable that a game reads, or start a program, none of which it does, but for the
+#   WriteFile of the report in the device test build (C-0007
 #   section 5, docs/design/dock-host.md sections 3 and 6);
 # - it has a TLS directory, without which Windows never makes the calls of guard.c;
 # - it holds no path of this machine (C-0009 section 6).
 check_product() {
-    local file=$1 variant=${2:-product} name headers imports libraries searched base status=0 local_path forbidden
+    local file=$1 variant=${2:-product} name headers imports libraries searched base status=0 local_path forbidden text
     name=$(basename "$file")
     if LC_ALL=C grep -q -a -F -- "$marker" "$file" || LC_ALL=C grep -q -a -F -- pp_stub_ "$file"; then
         echo "build-dockhost: $name holds a test implementation." >&2
@@ -146,6 +153,9 @@ check_product() {
         grep -E -e '^(WriteFile(Ex)?|WriteConsole[AW]|OutputDebugString[AW])$' \
             -e '^(SetEnvironment(Variable|Strings)[AW]|_w?putenv(_s)?)$' \
             -e '^(CreateProcess[A-Za-z]*|WinExec|_w?(exec|spawn)[a-z]*|_?w?system)$' || true)
+    if [ "$variant" = try ]; then
+        forbidden=$(grep -v -x 'WriteFile' <<< "$forbidden" || true)
+    fi
     if [ -n "$forbidden" ]; then
         printf 'build-dockhost: %s imports what it must not use: %s\n' "$name" "$forbidden" >&2
         status=1
@@ -171,6 +181,17 @@ check_product() {
         echo "build-dockhost: $name lacks the mode --try." >&2
         status=1
     fi
+    for text in "${try_texts[@]}"; do
+        if LC_ALL=C grep -q -a -F -- "$text" "$searched"; then
+            if [ "$variant" != try ]; then
+                echo "build-dockhost: $name holds \"$text\" of the device test build." >&2
+                status=1
+            fi
+        elif [ "$variant" = try ]; then
+            echo "build-dockhost: $name lacks \"$text\"." >&2
+            status=1
+        fi
+    done
     for local_path in "$repo" "$mingw"; do
         if LC_ALL=C grep -q -a -F -- "$local_path" "$searched"; then
             echo "build-dockhost: $name holds a path of this machine." >&2
@@ -254,11 +275,11 @@ link() {
     [ -z "$unexpected" ] || fail "the link of $(basename "$output") printed: $unexpected"
 }
 
-# The objects that all builds share: every source but main.c and try.c.
+# The objects that all builds share: every source but main.c and those of the mode --try.
 shared=()
 for source in "$source_dir"/*.c; do
     name=$(basename "$source" .c)
-    case $name in main | try) continue ;; esac
+    case $name in main | try | report | candidate | candidate_names) continue ;; esac
     compile "$name.o" "$source"
     shared+=("$out/objects/$name.o")
 done
@@ -269,14 +290,23 @@ if [ "$product" = true ]; then
     check_objects_are_silent "$out/objects/main.o" "${shared[@]}" || fail "dockhost.exe must not ship like this."
 fi
 if [ "$try" = true ]; then
-    # The device test build: the same program with one more mode, silent and without a record too.
-    compile try.o "$source_dir/try.c"
+    # The device test build: the same program with one more mode, without a record too. Of its objects
+    # only report.o writes, and only with WriteFile.
+    for name in try report candidate candidate_names; do
+        compile "$name.o" "$source_dir/$name.c"
+    done
+    mode=("$out/objects/try.o" "$out/objects/report.o" "$out/objects/candidate.o")
     compile main_try.o "$source_dir/main.c" -DPANEPORT_DOCK_TRY
-    link "$out/try/dockhost.exe" "${program_ldflags[@]}" "$out/objects/main_try.o" "$out/objects/try.o" \
-        "${shared[@]}"
+    link "$out/try/dockhost.exe" "${program_ldflags[@]}" "$out/objects/main_try.o" "${mode[@]}" \
+        "$out/objects/candidate_names.o" "${shared[@]}"
     check_product "$out/try/dockhost.exe" try || fail "the device test build is not right."
-    check_objects_are_silent "$out/objects/main_try.o" "$out/objects/try.o" "${shared[@]}" ||
+    check_objects_are_silent "$out/objects/main_try.o" "$out/objects/try.o" \
+        "$out/objects/candidate.o" "$out/objects/candidate_names.o" "${shared[@]}" ||
         fail "the device test build is not right."
+    if writes=$(check_objects_are_silent "$out/objects/report.o" 2>&1) ||
+        [ "$writes" != "build-dockhost: report.o writes text with WriteFile" ]; then
+        fail "report.o has to write with WriteFile and with nothing else: $writes"
+    fi
 fi
 if [ "$all" = false ]; then
     printf '\n]\n' >> "$database"
@@ -322,13 +352,14 @@ define_record() {
 compile main_test.o "$source_dir/main.c" "${test_cflags[@]}" -DPANEPORT_DOCKHOST_TEST
 compile dockhost_test.o "$test_dir/dockhost_test.c" "${test_cflags[@]}" "--embed-dir=$out/objects"
 compile stub_port.o "$test_dir/stub_port.c" "${test_cflags[@]}"
+compile stub_names.o "$test_dir/stub_names.c" "${test_cflags[@]}"
 compile dockhost_unit.o "$test_dir/dockhost_unit.c" "${test_cflags[@]}"
 printf '\n]\n' >> "$database"
 link "$out/x86_64/dockhost_test.exe" "${program_ldflags[@]}" "$out/objects/main_test.o" \
     "$out/objects/dockhost_test.o" "$out/objects/stub_port.o" "$out/objects/test_output.o" \
-    "$out/objects/try.o" "${shared[@]}"
+    "$out/objects/stub_names.o" "${mode[@]}" "${shared[@]}"
 link "$out/x86_64/dockhost_unit.exe" "$out/objects/dockhost_unit.o" "$out/objects/test_output.o" \
-    "$out/objects/try.o" "${shared[@]}"
+    "$out/objects/stub_names.o" "${mode[@]}" "${shared[@]}"
 
 # The checks of what ships have to find what they look for: each has to fail on a program that has
 # it. The test build holds the test implementation and imports WriteFile, and dockhost_unit.exe has
@@ -345,6 +376,10 @@ expect_refusal "$out/x86_64/dockhost_test.exe" "holds a test implementation"
 expect_refusal "$out/x86_64/dockhost_test.exe" "imports what it must not use: WriteFile"
 expect_refusal "$out/x86_64/dockhost_unit.exe" "which belongs to the game"
 expect_refusal "$out/x86_64/dockhost_try.exe" "has the mode --try"
+expect_refusal "$out/x86_64/dockhost_try.exe" "imports what it must not use: WriteFile"
+for text in "${try_texts[@]}"; do
+    expect_refusal "$out/x86_64/dockhost_try.exe" "holds \"$text\" of the device test build"
+done
 if check_product "$out/x86_64/dockhost.exe" try > /dev/null 2>&1; then
     fail "the check of the device test build passes the program that ships, so it proves nothing."
 fi

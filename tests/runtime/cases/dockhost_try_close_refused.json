@@ -1,1 +1,1 @@
-{"program": "dockhost_test.exe", "arguments": ["--try", "--client", "C:\\paneport-tests\\client", "--library", "stub"], "environment": {"PANEPORT_DOCK_SCENARIO": "close_refused"}, "modes": ["single"], "timeout_seconds": 120, "exit_code": 69, "expected": "dockhost_try_close_refused.txt"}
+{"program": "dockhost_test.exe", "arguments": ["--try", "--client", "C:\\paneport-tests\\client", "--library", "stub"], "environment": {"PANEPORT_DOCK_SCENARIO": "close_refused"}, "modes": ["single"], "timeout_seconds": 120, "exit_code": 81, "expected": "dockhost_try_close_refused.txt"}

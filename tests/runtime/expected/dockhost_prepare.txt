@@ -5,11 +5,12 @@
 = stub: loaded
 = stub: open
 = dockhost: step sign-in
-= stub: sign-in with the token of the test
+= stub: sign-in with a name: the one of the test
+= stub: sign-in with a token: the one of the test
 = stub: first round of callbacks
 = stub: signed in
 = dockhost: step license
-= test: the token is gone after the sign-in: pass
+= test: the name and the token are gone after the sign-in: pass
 = test: nobody can delete the library: pass
 = stub: license of app 4000000000
 = dockhost: step prepare
@@ -24,6 +25,6 @@
 = stub: the title has ended
 = stub: sign-off
 = stub: close
-= test: the token is gone at the end: pass
+= test: the name and the token are gone at the end: pass
 = dockhost: code 0
 = result: pass

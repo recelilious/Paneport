@@ -14,12 +14,15 @@
 #define WIN32_LEAN_AND_MEAN
 #include <windows.h>
 
-// The token of the tests. It belongs to nobody, and no output may hold it.
+// The name and the token of the tests. They belong to nobody, and no output may hold either.
+#define PP_STUB_NAME "paneport-test-name.nobody"
 #define PP_STUB_TOKEN "paneport-test-token.not-a-real-one.0123456789"
 
-// The token that the harness gives the native host in a case with steam_token (set_steam_token of
-// tests/runtime/harness/single_child.c): its size, and the letters that repeat in it.
-#define PP_STUB_SESSION_TOKEN_SIZE 1234U
+// The payload that the harness gives the native host in a case with steam_token (set_steam_token of
+// tests/runtime/harness/single_child.c): the lengths of its two texts, and the letters that repeat
+// in it. A letter follows from its place in the whole payload.
+#define PP_STUB_SESSION_NAME_LENGTH 24U
+#define PP_STUB_SESSION_TOKEN_LENGTH 1200U
 #define PP_STUB_SESSION_TOKEN_LETTERS 26U
 #define PP_STUB_SESSION_TOKEN_STEP 7U
 
@@ -32,7 +35,7 @@
 // Every scenario. Those of the first group are played by the test build, the others by the stub.
 #define PP_STUB_SCENARIOS                                                                          \
     "success", "no_token", "token_failed", "client_missing", "client_changed", "client_longer",    \
-        "client_incomplete", "part_missing", "session_token",                                      \
+        "client_incomplete", "part_missing", "session_token", "payload_damaged", "port_partial",   \
                                                                                                    \
         "load_blocks", "open_refused", "open_blocks", "close_refused", "close_blocks",             \
         "sign_in_not_taken", "sign_in_refused", "sign_in_silent", "sign_in_blocks",                \
@@ -41,7 +44,8 @@
         "launch_silent", "sign_off_blocks", "license_crashes", "detach_blocks",                    \
         "detach_changes_code", "open_refused_detach_blocks", "sign_in_exits",                      \
         "sign_in_exits_in_thread", "sign_in_exits_late", "sign_in_faults",                         \
-        "sign_in_faults_in_thread"
+        "sign_in_faults_in_thread", "close_faults", "object_unreadable", "table_elsewhere",        \
+        "entry_first_elsewhere", "entry_middle_elsewhere", "entry_last_elsewhere"
 
 struct pp_stub_scenario {
     char name[PP_STUB_SCENARIO_MAX];

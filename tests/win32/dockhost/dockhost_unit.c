@@ -6,11 +6,13 @@
 // the token.
 
 #include <stdint.h>
+#include <stdlib.h>
 #include <string.h>
 #include <wchar.h>
 
 #include "arguments.h"
 #include "library.h"
+#include "payload.h"
 #include "records.h"
 #include "sha256.h"
 #include "steps.h"
@@ -289,10 +291,11 @@ static void check_limits(struct pp_test_run *run) {
     const struct dock_limits *limits = &dock_product_limits;
     pp_test_line(run,
                  "dockhost_unit: limits in seconds: library %lu, sign-in %lu, license %lu, "
-                 "prepare %lu, launch %lu, sign-off %lu, first round %lu",
+                 "prepare %lu, launch %lu, sign-off %lu, first round %lu, "
+                 "wait %lu",
                  limits->library / 1000U, limits->sign_in / 1000U, limits->license / 1000U,
                  limits->prepare / 1000U, limits->launch / 1000U, limits->sign_off / 1000U,
-                 limits->try_round / 1000U);
+                 limits->try_round / 1000U, limits->try_wait / 1000U);
 }
 
 // Whether a file can be opened with an access right, by somebody who shares everything.
@@ -366,6 +369,70 @@ static void check_token_port(struct pp_test_run *run) {
                  pp_test_verdict(run->failures == before));
 }
 
+// Reads hexadecimal digits into the buffer of a token.
+static void fill_payload(struct dock_token *payload, const char *hex) {
+    dock_token_wipe(payload);
+    for (; hex[0] != '\0'; hex += 2) {
+        const char pair[] = {hex[0], hex[1], '\0'};
+        payload->bytes[payload->length] = (char)strtoul(pair, NULL, 16);
+        payload->length++;
+    }
+}
+
+// Makes a payload of a name and a token of letters with these lengths.
+static void make_payload(struct dock_token *payload, size_t name, size_t token) {
+    dock_token_wipe(payload);
+    memcpy(payload->bytes, &name, sizeof(uint32_t));
+    memcpy(payload->bytes + sizeof(uint32_t), &token, sizeof(uint32_t));
+    memset(payload->bytes + DOCK_PAYLOAD_HEADER, 'n', name);
+    memset(payload->bytes + DOCK_PAYLOAD_HEADER + name + 1U, 't', token);
+    payload->length = DOCK_PAYLOAD_OVERHEAD + name + token;
+}
+
+// The bytes that the app's tests build too (payload_vectors.h), and the limits.
+static void check_payload(struct pp_test_run *run) {
+#define PAYLOAD(what, name, token, bytes) {what, name, token, bytes},
+#define DAMAGED(what, bytes) {what, NULL, NULL, bytes},
+    static const struct {
+        const char *what;
+        const char *name;
+        const char *token;
+        const char *bytes;
+    } cases[] = {
+#include "payload_vectors.h"
+    };
+#undef PAYLOAD
+#undef DAMAGED
+    const unsigned before = run->failures;
+    static struct dock_token payload;
+    struct dock_sign_in texts;
+    for (size_t index = 0; index < sizeof cases / sizeof cases[0]; index++) {
+        fill_payload(&payload, cases[index].bytes);
+        const bool accepted = dock_payload_read(&payload, &texts);
+        if (cases[index].name == NULL) {
+            (void)pp_test_check(run, is_false(accepted), cases[index].what);
+        } else if (pp_test_check(run, accepted, cases[index].what)) {
+            (void)pp_test_check(run, strcmp(texts.name, cases[index].name) == 0, "the name");
+            (void)pp_test_check(run, strcmp(texts.token, cases[index].token) == 0, "the token");
+            (void)pp_test_check(run, texts.name == payload.bytes + DOCK_PAYLOAD_HEADER,
+                                "the name lies in the buffer");
+        }
+    }
+    const size_t name = DOCK_PAYLOAD_NAME_MAX;
+    make_payload(&payload, name, 1U);
+    (void)pp_test_check(run, dock_payload_read(&payload, &texts), "the longest name");
+    make_payload(&payload, name + 1U, 1U);
+    (void)pp_test_check(run, is_false(dock_payload_read(&payload, &texts)),
+                        "a name that is too long");
+    make_payload(&payload, 1U, DOCK_TOKEN_CAPACITY - DOCK_PAYLOAD_OVERHEAD - 1U);
+    (void)pp_test_check(run, dock_payload_read(&payload, &texts), "the longest payload");
+    payload.length++;
+    (void)pp_test_check(run, is_false(dock_payload_read(&payload, &texts)),
+                        "a payload longer than the host's");
+    pp_test_line(run, "dockhost_unit: the name and the token: %s",
+                 pp_test_verdict(run->failures == before));
+}
+
 int main(void) {
     struct pp_test_run run = {"dockhost_unit", 0U, false};
     check_sha256(&run);
@@ -374,5 +441,6 @@ int main(void) {
     check_limits(&run);
     check_product_table(&run);
     check_token_port(&run);
+    check_payload(&run);
     return pp_test_finish(&run, 0);
 }

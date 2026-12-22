@@ -30,13 +30,8 @@ static enum dock_exit run(struct dock_token *token, int argc, wchar_t *const *ar
         .observer = NULL,
     };
 #ifdef PANEPORT_DOCK_TRY
-    // The candidate that the first tries on the iPhone are to confirm. There is none yet, so the
-    // mode refuses every library. The session that writes the interface record puts its port here,
-    // from a source file that only this build links. Once it is confirmed, it moves with the size
-    // and the hash of its library into dock_product_records.
-    static const struct dock_client_port *const candidate = NULL;
     if (dock_try_wanted(argc, argv)) {
-        return dock_try_run(&host, candidate, token, argc, argv);
+        return dock_try_run(&host, token, argc, argv);
     }
 #endif
     return dock_run(&host, token, argc, argv);

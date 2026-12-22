@@ -1,0 +1,31 @@
+= dock-try: version 1
+= dock-try: step arguments
+= dock-try: step library
+~ dock-try: threads-before [0-9]+
+= stub: loaded
+~ dock-try: time-library [0-9]+
+~ dock-try: library-size [0-9]+
+~ dock-try: library-sha256 [0-9a-f]{64}
+= dock-try: step exports
+= dock-try: export-x1 found
+= dock-try: export-x2 found
+= dock-try: export-x3 found
+~ dock-try: time-exports [0-9]+
+= dock-try: step object
+= stub: open
+= dock-try: object given
+= dock-try: failure-code 0
+~ dock-try: time-object [0-9]+
+= dock-try: step close
+= dock-try: guard table
+~ dock-try: time-close [0-9]+
+~ dock-try: threads-after [0-9]+
+~ dock-try: modules [0-9]+
+= dock-try: module steamclient64.dll
+= dock-try: module dock_stub_part.dll
+= dock-try: close-byte unknown
+= dock-try: time-wait unknown
+= dock-try: exit 69
+= test: the name and the token are gone at the end: pass
+= dockhost: code 69
+= result: pass

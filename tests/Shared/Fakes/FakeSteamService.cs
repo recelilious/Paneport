@@ -17,6 +17,27 @@ internal sealed class FakeSteamService : ISteamService
 
     public event EventHandler? AccountChanged;
 
+    public event EventHandler? AllowsSignInChanged;
+
+    // False holds sign-ins back, as during the first try of the Dock host.
+    public bool AllowsSignIn
+    {
+        get;
+        set
+        {
+            field = value;
+            AllowsSignInChanged?.Invoke(this, EventArgs.Empty);
+        }
+    } = true;
+
+    public int PasswordInputs { get; private set; }
+
+    public bool TryBeginPasswordInput()
+    {
+        PasswordInputs++;
+        return AllowsSignIn;
+    }
+
     public SteamSignInState SignInState { get; set; } = SteamSignInState.SignedOut;
 
     public SteamSessionStatus Status

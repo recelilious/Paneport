@@ -21,6 +21,8 @@ internal sealed class OwnedApps
 
     internal string? Problem { get; private set; }
 
+    internal string? Gap { get; private set; }
+
     // Changes whenever a sign-out ends the account's list, so that a sync that began before it
     // cannot bring the list back.
     internal int Epoch
@@ -42,11 +44,13 @@ internal sealed class OwnedApps
         }
     }
 
-    internal SteamOwnedApp? Get(uint appId)
+    // The app as Steam gave it last, or null when the latest sync could not read it: what an earlier
+    // one read can be older than the installed files, so it says nothing of an update.
+    internal SteamOwnedApp? GetCurrent(uint appId)
     {
         lock (_lock)
         {
-            return _apps.TryGetValue(appId, out var entry) ? entry.App : null;
+            return _apps.TryGetValue(appId, out var entry) && !entry.IsKept ? entry.App : null;
         }
     }
 
@@ -67,8 +71,14 @@ internal sealed class OwnedApps
         }
     }
 
-    // Takes a list, unless a sign-out has ended the list of that epoch meanwhile. Returns whether it did.
-    internal bool Set(IReadOnlyList<SteamOwnedApp> apps, string language, DateTimeOffset? syncedAt, int epoch)
+    // Takes a list, unless a sign-out has ended the list of that epoch meanwhile. An app that could not
+    // be fetched stays as the list before had it. Returns the apps of the new list, or null without one.
+    internal IReadOnlyList<SteamOwnedApp>? Set(
+        IReadOnlyList<SteamOwnedApp> apps,
+        IReadOnlyList<uint> notFetched,
+        string language,
+        DateTimeOffset? syncedAt,
+        int epoch)
     {
         var next = new Dictionary<uint, Entry>(apps.Count);
         foreach (var app in apps)
@@ -80,12 +90,20 @@ internal sealed class OwnedApps
         {
             if (_epoch != epoch)
             {
-                return false;
+                return null;
+            }
+
+            foreach (var appId in notFetched)
+            {
+                if (!next.ContainsKey(appId) && _apps.TryGetValue(appId, out var last))
+                {
+                    next[appId] = EntryOf(last.App, language) with { IsKept = true };
+                }
             }
 
             _apps = next;
             SyncedAt = syncedAt ?? SyncedAt;
-            return true;
+            return [.. next.Values.Select(static entry => entry.App)];
         }
     }
 
@@ -111,6 +129,7 @@ internal sealed class OwnedApps
             _apps = [];
             SyncedAt = null;
             Problem = null;
+            Gap = null;
             _epoch++;
         }
     }
@@ -123,12 +142,13 @@ internal sealed class OwnedApps
         }
     }
 
-    internal void EndSync(string? problem)
+    internal void EndSync(string? problem, string? gap)
     {
         lock (_lock)
         {
             IsSyncing = false;
             Problem = problem;
+            Gap = gap;
         }
     }
 
@@ -141,5 +161,9 @@ internal sealed class OwnedApps
             choice.CanInstall ? null : LibraryTexts.Of(choice.Problem));
     }
 
-    private sealed record Entry(SteamOwnedApp App, long? Size, string? Problem);
+    private sealed record Entry(SteamOwnedApp App, long? Size, string? Problem)
+    {
+        // True while the app is one that the latest sync could not fetch.
+        public bool IsKept { get; init; }
+    }
 }

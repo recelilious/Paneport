@@ -25,6 +25,19 @@ public interface ITokenStore
     /// <returns>A task that completes when the sign-in is saved.</returns>
     Task WriteAsync(SavedSignIn signIn, CancellationToken cancellationToken);
 
+    /// <summary>
+    /// Asks whether a sign-in may start, which brings a password or a token into the process. Whoever starts
+    /// one asks first, and so does a page at the first character of a password.
+    /// </summary>
+    /// <returns>True, unless the store holds sign-ins back.</returns>
+    bool TryBeginSignIn();
+
+    /// <summary>Gets whether a sign-in may start now. Unlike <see cref="TryBeginSignIn"/> it notes nothing.</summary>
+    bool AllowsSignIns { get; }
+
+    /// <summary>Occurs when <see cref="AllowsSignIns"/> changed, on the thread that changed it.</summary>
+    event EventHandler? AllowsSignInsChanged;
+
     /// <summary>Deletes the saved sign-in, if there is one.</summary>
     /// <param name="cancellationToken">Cancels the deletion.</param>
     /// <returns>A task that completes when no sign-in is saved.</returns>

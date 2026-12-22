@@ -37,6 +37,19 @@ public interface ISteamService
     /// </summary>
     event EventHandler? AccountChanged;
 
+    /// <summary>Gets whether a sign-in may start; not while a test needs a process without a secret.</summary>
+    bool AllowsSignIn { get; }
+
+    /// <summary>Raised after <see cref="AllowsSignIn"/> changed, on the thread that changed it.</summary>
+    event EventHandler? AllowsSignInChanged;
+
+    /// <summary>
+    /// Tells the service that a password is being typed, at its first character: from then on this run of the
+    /// app may hold it in memory, whether or not it is ever sent.
+    /// </summary>
+    /// <returns>False when no sign-in may start; the page then drops what was typed.</returns>
+    bool TryBeginPasswordInput();
+
     /// <summary>
     /// Logs on with the saved sign-in, when there is one and the session is not logged on yet.
     /// </summary>

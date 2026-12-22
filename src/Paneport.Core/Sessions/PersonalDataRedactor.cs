@@ -137,7 +137,9 @@ public sealed partial class PersonalDataRedactor
     [GeneratedRegex(@"\b[0-9A-Fa-f]{40,}\b")]
     private static partial Regex LongHex();
 
-    [GeneratedRegex(@"\b7656119[0-9]{10}\b|\bSTEAM_[0-5]:[01]:[0-9]+\b|\[U:1:[0-9]+\]")]
+    // Only digits bound a number: an underscore is a word character, so \b would let one pass in a file
+    // name such as "765..._full.png".
+    [GeneratedRegex(@"(?<![0-9])7656119[0-9]{10}(?![0-9])|(?<![A-Za-z0-9])STEAM_[0-5]:[01]:[0-9]+|\[U:1:[0-9]+\]")]
     private static partial Regex SteamNumbers();
 
     // Manifest request codes and other long identifiers.

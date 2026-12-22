@@ -1738,6 +1738,41 @@ static const pp_input_step_t *script_step(const run_t *run, size_t index) {
     return pp_input_script_step(index);
 }
 
+// Submits a batch for pp_input_play_loss, whose context is the run. A status other than PP_OK fails
+// the run here, where it has a name.
+static bool submit_batch(void *context, const pp_input_event_t *events, uint32_t count,
+                         uint32_t *dropped) {
+    run_t *run = context;
+    const pp_status_t status = pp_input_submit(events, count, dropped);
+    if (status != PP_OK) {
+        fail(run, "pp_input_submit returned %s", status_name(status));
+        return false;
+    }
+    return true;
+}
+
+// Submits a step's events. The host must take every one, except in a loss, where the step says what
+// it must drop. Returns false after a failure, which ends the script.
+static bool submit_step(run_t *run, const pp_input_step_t *step) {
+    if (step->kind == PP_INPUT_STEP_LOSS) {
+        char message[PP_RESULT_TEXT_SIZE];
+        if (!pp_input_play_loss(step, submit_batch, run, message, sizeof message)) {
+            fail(run, "step \"%s\": %s", step->name, message);
+            return false;
+        }
+        return true;
+    }
+    uint32_t dropped = 0U;
+    const pp_status_t status =
+        pp_input_submit(step->events, (uint32_t)pp_input_step_event_count(step), &dropped);
+    if (status != PP_OK || dropped != 0U) {
+        fail(run, "step \"%s\": pp_input_submit returned %s and dropped %u", step->name,
+             status_name(status), (unsigned)dropped);
+        return false;
+    }
+    return true;
+}
+
 // Plays the script of input_script.h, all of it, its gamepad states alone or the smoke script:
 // waits for the program's "ready", then submits each step and waits for its lines before the next
 // (S6.1.3, S6.1.4), within PP_INPUT_SEQUENCE_SECONDS. A step whose lines are wrong fails the case
@@ -1766,13 +1801,8 @@ static void play_script(run_t *run) {
             continue;
         }
         const size_t lines = pp_input_step_line_count(step);
-        uint32_t dropped = 0U;
         const uint64_t sent = pp_input_now_nanoseconds();
-        const pp_status_t status =
-            pp_input_submit(step->events, (uint32_t)pp_input_step_event_count(step), &dropped);
-        if (status != PP_OK || dropped != 0U) {
-            fail(run, "step \"%s\": pp_input_submit returned %s and dropped %u", step->name,
-                 status_name(status), (unsigned)dropped);
+        if (!submit_step(run, step)) {
             return;
         }
         uint64_t first = sent;
@@ -1787,7 +1817,7 @@ static void play_script(run_t *run) {
         } else {
             next += lines;
         }
-        if (step->kind != PP_INPUT_STEP_BURST) {
+        if (step->kind == PP_INPUT_STEP_PAD || step->kind == PP_INPUT_STEP_DEVICE) {
             pp_input_latency_add(step->kind == PP_INPUT_STEP_PAD ? &pads : &devices,
                                  first > sent ? first - sent : 0U);
         }

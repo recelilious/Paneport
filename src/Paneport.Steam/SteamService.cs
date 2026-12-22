@@ -26,6 +26,7 @@ public sealed class SteamService : ISteamService, IDisposable
 {
     private readonly SteamSession _session;
     private readonly ISteamAuthenticator _authenticator;
+    private readonly ITokenStore _store;
     private readonly TokenKeeper _tokens;
     private readonly TimeProvider _time;
     private readonly RedactingLog _log;
@@ -52,6 +53,7 @@ public sealed class SteamService : ISteamService, IDisposable
         _authenticator = authenticator;
         _time = time;
         _log = log;
+        _store = tokens;
         _tokens = new TokenKeeper(new ProtectingTokenStore(tokens, log), log);
         _session = new SteamSession(connection, _tokens, delays, policy, log);
         _session.StatusChanged += (_, _) => StatusChanged?.Invoke(this, EventArgs.Empty);
@@ -122,10 +124,27 @@ public sealed class SteamService : ISteamService, IDisposable
     }
 
     /// <inheritdoc />
+    public event EventHandler? AllowsSignInChanged
+    {
+        add => _store.AllowsSignInsChanged += value;
+        remove => _store.AllowsSignInsChanged -= value;
+    }
+
+    /// <inheritdoc />
+    public bool AllowsSignIn => _store.AllowsSignIns;
+
+    /// <inheritdoc />
+    public bool TryBeginPasswordInput() => _store.TryBeginSignIn();
+
+    /// <inheritdoc />
     public ISignInAttempt StartPasswordSignIn(string accountName, string password, SignInConfirmation confirmation)
     {
         ArgumentException.ThrowIfNullOrEmpty(accountName);
         ArgumentException.ThrowIfNullOrEmpty(password);
+        if (!_store.TryBeginSignIn())
+        {
+            return new EndedSignInAttempt(EndedSignInAttempt.HeldBack);
+        }
 
         // The attempt registers both values with the log filter before it starts, and takes them
         // out when it drops them.
@@ -137,6 +156,11 @@ public sealed class SteamService : ISteamService, IDisposable
     /// <inheritdoc />
     public ISignInAttempt StartQrSignIn()
     {
+        if (!_store.TryBeginSignIn())
+        {
+            return new EndedSignInAttempt(EndedSignInAttempt.HeldBack);
+        }
+
         var flow = SignInFlow.StartWithQrCode(_session, _authenticator, _tokens, _time, _log);
         Replace(flow);
         return flow;

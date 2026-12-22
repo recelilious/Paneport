@@ -1,0 +1,1 @@
+{"program": "input.exe", "companions": ["xinput1_3.dll"], "arguments": ["--xinput", "xinput1_3.dll", "--pads-only", "--seconds", "1"], "program_folder": true, "modes": ["single", "pool"], "timeout_seconds": 300, "exit_code": 0, "expected": "input_game_xinput_no_override.txt"}

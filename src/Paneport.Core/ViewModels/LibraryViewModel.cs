@@ -363,7 +363,8 @@ public sealed partial class LibraryViewModel : PageViewModel
         }
         else if (state.SyncedAt is { } syncedAt)
         {
-            SteamLine = "Updated " + LibraryText.Ago(_steam!.Time.GetUtcNow() - syncedAt);
+            var updated = "Updated " + LibraryText.Ago(_steam!.Time.GetUtcNow() - syncedAt);
+            SteamLine = state.SyncGap is { Length: > 0 } gap ? $"{updated}. {gap}" : updated;
         }
         else
         {
@@ -525,7 +526,7 @@ public sealed partial class LibraryViewModel : PageViewModel
         {
             // Signed in, or about to be. Until the list was read, the line above says what goes on.
             var state = _steam.Library.State;
-            EmptyText = CanRefresh && state is { SyncedAt: not null, SyncProblem: null or "" }
+            EmptyText = CanRefresh && state is { SyncedAt: not null, SyncProblem: null or "", SyncGap: null or "" }
                 ? "Your Steam library has no games that Paneport lists."
                 : string.Empty;
         }

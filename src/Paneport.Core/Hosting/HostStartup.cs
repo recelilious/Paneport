@@ -23,8 +23,13 @@ public static class HostStartup
     /// <param name="crashRecordFolder">The absolute path of the folder for crash records, which exists.</param>
     /// <param name="dispatcher">Runs the host's events on the UI thread.</param>
     /// <param name="log">The log.</param>
+    /// <param name="logCaptured">
+    /// Whether the log receives the lines of descriptor 2 too, as the device test flavor asks
+    /// (<see cref="HostLogEntry.IsCaptured"/>).
+    /// </param>
     /// <returns>The running host, or the message to show.</returns>
-    public static HostStartResult Start(INativeHost host, string crashRecordFolder, IUiDispatcher dispatcher, ILog log)
+    public static HostStartResult Start(
+        INativeHost host, string crashRecordFolder, IUiDispatcher dispatcher, ILog log, bool logCaptured = false)
     {
         ArgumentNullException.ThrowIfNull(host);
         ArgumentException.ThrowIfNullOrWhiteSpace(crashRecordFolder);
@@ -67,7 +72,7 @@ public static class HostStartup
             return HostStartResult.Failure("Paneport cannot start: the native host did not start.");
         }
 
-        var runtimeHost = new NativeRuntimeHost(host, version, dispatcher, log);
+        var runtimeHost = new NativeRuntimeHost(host, version, dispatcher, log, logCaptured);
         try
         {
             runtimeHost.Attach();

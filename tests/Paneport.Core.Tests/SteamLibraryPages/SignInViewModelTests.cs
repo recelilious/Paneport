@@ -37,6 +37,44 @@ public sealed class SignInViewModelTests
         Assert.Equal("Your password goes only to Steam. Paneport does not keep it.", SignInViewModel.PasswordNote);
     }
 
+    // A password that is typed and never sent is in the memory of this run all the same, so the service
+    // hears of it before any sign-in starts.
+    [Fact]
+    public void TheFirstCharacterOfAPasswordIsNotedWithoutASignIn()
+    {
+        var fixture = new SteamPageFixture();
+        var page = NewPage(fixture);
+        page.NotifyShown();
+        page.AccountName = "sample-account";
+        Assert.Equal(0, fixture.Steam.PasswordInputs);
+
+        page.Password = "p";
+
+        Assert.Equal(1, fixture.Steam.PasswordInputs);
+        Assert.Equal("p", page.Password);
+        Assert.Empty(fixture.Steam.PasswordSignIns);
+    }
+
+    [Fact]
+    public void WhileSignInsAreHeldBackThePasswordCannotBeTypedAndThePageSaysWhy()
+    {
+        var fixture = new SteamPageFixture();
+        fixture.Steam.AllowsSignIn = false;
+        var page = NewPage(fixture);
+        page.NotifyShown();
+        Assert.False(page.AllowsSignIn);
+        Assert.Equal("Steam sign-in is off while a test runs. Try again when the test has ended.", page.SignInOffText);
+
+        page.Password = "p";
+        fixture.Dispatcher.RunPending();
+        Assert.Empty(page.Password);
+
+        // The page follows the end of the test while it is shown.
+        fixture.Steam.AllowsSignIn = true;
+        fixture.Dispatcher.RunPending();
+        Assert.True(page.AllowsSignIn);
+    }
+
     [Theory]
     [InlineData("", "secret")]
     [InlineData("   ", "secret")]

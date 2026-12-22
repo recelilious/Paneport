@@ -42,7 +42,9 @@ internal sealed record FrameRates(int Frames, double Median, double? LowOnePerce
 internal sealed class SessionReport
 {
     // The prefixes of the Direct3D translation layer's log lines, and what in such a line names the
-    // device that the game created (docs/design/session-flow.md section 9).
+    // device that the game created (docs/design/session-flow.md section 9). On a phone the lines come
+    // from the runtime, with the prefix that the host puts before what it takes from descriptor 2.
+    private const string CapturedPrefix = "stderr: ";
     private static readonly string[] s_translatorPrefixes = ["info:  ", "warn:  ", "err:   "];
     private static readonly string[] s_deviceWords = ["D3D11", "D3D10", "D3D_FEATURE_LEVEL", "DXGI"];
     private static readonly string[] s_thermalOrder = ["nominal", "fair", "serious", "critical"];
@@ -348,8 +350,15 @@ internal sealed class SessionReport
             WarningCount++;
         }
 
-        // The translation layer writes to the game's own output.
-        if (from is "guestOutput" or "guestErrors"
+        // The translation layer writes to the standard error of the process that runs the game: the
+        // app's descriptor 2 on a phone, and the program's own output in a Wine with processes.
+        var captured = from == "runtime" && text.StartsWith(CapturedPrefix, StringComparison.Ordinal);
+        if (captured)
+        {
+            text = text[CapturedPrefix.Length..];
+        }
+
+        if ((captured || from is "guestOutput" or "guestErrors")
             && s_translatorPrefixes.Any(prefix => text.StartsWith(prefix, StringComparison.Ordinal))
             && s_deviceWords.Any(word => text.Contains(word, StringComparison.Ordinal)))
         {

@@ -63,7 +63,10 @@ SPDX-License-Identifier: MIT
                  TextInputOptions.ContentType="Password"
                  TextInputOptions.IsSensitive="True"
                  TextInputOptions.ShowSuggestions="False"
+                 IsEnabled="{Binding AllowsSignIn}"
                  Text="{Binding Password}" />
+        <TextBlock x:Name="SignInOff" Text="{Binding SignInOffText}" TextWrapping="Wrap"
+                   IsVisible="{Binding !AllowsSignIn}" />
         <CheckBox x:Name="EnterCodeInstead"
                   Content="Enter a code instead of approving in the Steam mobile app"
                   IsChecked="{Binding EnterCodeInstead}" />

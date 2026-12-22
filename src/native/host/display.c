@@ -255,6 +255,14 @@ int32_t pp_display_bridge_get(pp_wine_display_t *display) {
     return PP_WINE_OK;
 }
 
+uint32_t pp_display_refresh_rate(void) {
+    (void)pthread_mutex_lock(&s_display.values_mutex);
+    const double rate = s_display.values.refresh_rate;
+    (void)pthread_mutex_unlock(&s_display.values_mutex);
+    // An attached rate lies in 1 to 1000, and a detached one is 0.
+    return (uint32_t)(rate + 0.5);
+}
+
 int32_t pp_display_bridge_set_handler(pp_wine_display_handler_t handler, void *user_data) {
     // Only the main thread runs the handler, and in_handler is set only while it does, so a
     // main thread that sees it set is inside the handler, which holds the lock that this call

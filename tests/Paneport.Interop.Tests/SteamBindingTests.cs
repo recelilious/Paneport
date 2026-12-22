@@ -8,7 +8,7 @@ using Xunit;
 
 namespace Paneport.Interop.Tests;
 
-// The Steam group of version 1.19 against the host test library: a synthetic token crosses as bytes,
+// The Steam group of version 1.21 against the host test library: a synthetic token crosses as bytes,
 // is taken once and leaves the host's storage zero. The host of these tests never runs a session, so
 // a test export takes the token in the Dock host's place. The CTest suite
 // (tests/native/test_steam_token.c) checks the session's part.

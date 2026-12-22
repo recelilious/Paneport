@@ -59,7 +59,9 @@ public sealed class SessionMonitor : IDisposable
     private long _startedAt;
     private long _measurementStartedAt;
     private int _ticks;
+    private int _titleCap;
     private bool _framesFailed;
+    private bool _limitFailed;
     private SessionRecorder? _recorder;
     private ITimer? _timer;
 
@@ -140,6 +142,9 @@ public sealed class SessionMonitor : IDisposable
     /// <summary>Gets the latest memory reading, or null.</summary>
     public MemoryStatus? Memory => _memory.Status;
 
+    /// <summary>Gets the frame rate limit that is in force, read as often as the memory.</summary>
+    public FrameLimit Limit { get; private set; }
+
     /// <summary>Starts a ten-minute measurement; one that runs starts over.</summary>
     public void StartMeasurement()
     {
@@ -186,6 +191,7 @@ public sealed class SessionMonitor : IDisposable
         if (_ticks % MemoryEveryTicks == 0)
         {
             RecordMemory();
+            ReadLimit();
         }
 
         if (IsMeasuring)
@@ -243,6 +249,9 @@ public sealed class SessionMonitor : IDisposable
         _last = null;
         _ticks = 0;
         _framesFailed = false;
+        _limitFailed = false;
+        Limit = default;
+        _titleCap = config.Graphics.FrameRateCap ?? 0;
         Recent = GameFrameRates.None;
         Measurement = null;
         IsMeasuring = false;
@@ -378,6 +387,26 @@ public sealed class SessionMonitor : IDisposable
         {
             _framesFailed = true;
             _log.Write(LogLevel.Warning, LogSource, $"Reading the present times failed with the status {exception.Status}.");
+        }
+    }
+
+    // An older host has no such call; the limit then stays unknown, and the log says so once.
+    private void ReadLimit()
+    {
+        if (_limitFailed)
+        {
+            return;
+        }
+
+        try
+        {
+            Limit = _frames.ReadLimit() with { TitleFramesPerSecond = _titleCap };
+        }
+        catch (NativeHostException exception)
+        {
+            _limitFailed = true;
+            Limit = default;
+            _log.Write(LogLevel.Warning, LogSource, $"Reading the frame rate limit failed with the status {exception.Status}.");
         }
     }
 

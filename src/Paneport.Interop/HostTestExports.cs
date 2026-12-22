@@ -157,7 +157,7 @@ public static unsafe class HostTestExports
 
     /// <summary>
     /// Takes the Steam token in the Dock host's place (<c>pp_test_steam_take_token</c>), which version
-    /// 1.19 added. Any thread.
+    /// 1.21 added. Any thread.
     /// </summary>
     /// <param name="buffer">Receives the token's bytes.</param>
     /// <returns>How many bytes the token has, 0 without one.</returns>
@@ -178,7 +178,7 @@ public static unsafe class HostTestExports
 
     /// <summary>
     /// Tells whether the host's storage for the Steam token is zero in every byte
-    /// (<c>pp_test_steam_token_is_zeroed</c>), which version 1.19 added. Any thread.
+    /// (<c>pp_test_steam_token_is_zeroed</c>), which version 1.21 added. Any thread.
     /// </summary>
     /// <returns>True when every byte is zero.</returns>
     public static bool IsSteamTokenZeroed()

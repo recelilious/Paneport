@@ -817,7 +817,7 @@ PP_EXPORT pp_status_t pp_test_input_read_gamepad(uint32_t slot, uint32_t *packet
 
 /**
  * Takes the Steam token in the Dock host's place, as the bridge's take_steam_token does, for the
- * binding tests, which run without a session. Version 1.19 added it.
+ * binding tests, which run without a session. Version 1.21 added it.
  *
  * Thread rule: [any]. Memory: the caller owns buffer and size.
  *
@@ -832,7 +832,7 @@ PP_EXPORT pp_status_t pp_test_steam_take_token(uint8_t *buffer, uint32_t capacit
 
 /**
  * Tells whether the host's storage for the Steam token is zero in every byte, also after
- * pp_shutdown(). Version 1.19 added it.
+ * pp_shutdown(). Version 1.21 added it.
  *
  * Thread rule: [any]. Memory: the caller owns zeroed.
  *

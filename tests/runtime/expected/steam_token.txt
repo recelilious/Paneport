@@ -1,0 +1,6 @@
+= steam_token: an x86-64 build
+= steam_token: ntdll's __wine_paneport_take_steam_token: found
+= steam_token: a buffer of 16 bytes: too small, 1234 bytes needed
+= steam_token: the next call: 1234 bytes, the expected ones: pass
+= steam_token: the call after it: 0 bytes
+= result: pass

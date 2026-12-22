@@ -604,8 +604,8 @@ static int skip(const options_t *options, const char *name, const pp_case_t *tes
             name);
     } else if (pp_case_needs_session(test)) {
         (void)snprintf(summary, sizeof summary,
-                       "SKIP %s: it has a display, a memory stub, program_folder or audio, which "
-                       "needs a session of single or pool mode\n",
+                       "SKIP %s: it has a display, a memory stub, program_folder, audio, input or "
+                       "steam_token, which needs a session of single or pool mode\n",
                        name);
     } else {
         (void)snprintf(summary, sizeof summary,

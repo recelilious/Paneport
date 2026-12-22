@@ -909,6 +909,34 @@ static void device_like(void) {
             "appears twice");
 }
 
+#define PP_TOKEN_TAIL                                                                              \
+    "\"timeout_seconds\": 60, \"exit_code\": 0, \"expected\": \"steam_token.txt\"}"
+
+// "steam_token": off when it is left out; it needs a session, so multi mode has none of it.
+static void steam_token_member(void) {
+    pp_case_t result;
+    char error[256] = "";
+    PP_CHECK(
+        parse("{\"program\": \"steam_token.exe\", " PP_TOKEN_TAIL, &result, error, sizeof error));
+    PP_CHECK(!result.steam_token && !pp_case_needs_session(&result));
+    pp_case_free(&result);
+    PP_CHECK(parse("{\"program\": \"steam_token.exe\", \"steam_token\": true, " PP_TOKEN_TAIL,
+                   &result, error, sizeof error));
+    PP_CHECK(result.steam_token && pp_case_needs_session(&result));
+    PP_CHECK(!pp_case_needs_pool(&result));
+    pp_case_free(&result);
+    refused("{\"program\": \"steam_token.exe\", \"steam_token\": 1, " PP_TOKEN_TAIL,
+            "true or false");
+    refused("{\"program\": \"steam_token.exe\", \"steam_token\": true, \"steam_token\": "
+            "true, " PP_TOKEN_TAIL,
+            "appears twice");
+    refused("{\"program\": \"steam_token.exe\", \"steam_token\": true, \"modes\": "
+            "[\"multi\"], " PP_TOKEN_TAIL,
+            "steam_token");
+    refused("{\"session\": \"start_stop\", \"timeout_seconds\": 5, \"steam_token\": true}",
+            "runs no program");
+}
+
 // "pool_image_regions": 1 when it is left out, 1 or 2 when given, and no reason for a case to run
 // in pool mode only. Two image regions need a pool of three regions at least, and a session case
 // has no images.
@@ -1195,6 +1223,7 @@ int main(int argc, char **argv) {
         {"input_member", input_member},
         {"image_regions_member", image_regions_member},
         {"device_like", device_like},
+        {"steam_token_member", steam_token_member},
         {"modes_member", modes_member},
         {"modes_refused", modes_refused},
         {"trap_expected_member", trap_expected_member},

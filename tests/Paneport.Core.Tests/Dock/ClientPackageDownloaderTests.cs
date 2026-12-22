@@ -20,7 +20,8 @@ public sealed class ClientPackageDownloaderTests
     private const string Server = "https://updates.example.com/";
     private const string Library =
         """
-        "library":{"file":"steamclient64.dll","size":1,"sha256":"0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"}
+        "library":{"file":"steamclient64.dll","size":1,"sha256":"0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"},
+        "unpackedListSha256":"0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"
         """;
 
     private static readonly string s_folder =

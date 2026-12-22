@@ -12,7 +12,7 @@ public sealed class ClientPinReaderTests
 {
     private const string Hash = "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef";
     private const string LibraryPin = $$"""{"file":"steamclient64.dll","size":7,"sha256":"{{Hash}}"}""";
-    private const string Library = $"\"library\":{LibraryPin}";
+    private const string Library = $"\"library\":{LibraryPin},\"unpackedListSha256\":\"{Hash}\"";
 
     private static ClientPinReadResult Read(string json) => ClientPinReader.Read(Encoding.UTF8.GetBytes(json));
 
@@ -23,8 +23,9 @@ public sealed class ClientPinReaderTests
         string file = "\"f.vz\"",
         string size = "10",
         string sha = $"\"{Hash}\"",
-        string library = LibraryPin) =>
-        $$"""{"schema":{{schema}},"updateServer":{{server}},"builds":[{"id":{{id}},"packages":[{"file":{{file}},"size":{{size}},"sha256":{{sha}}}],"library":{{library}}}]}""";
+        string library = LibraryPin,
+        string list = $"\"{Hash}\"") =>
+        $$"""{"schema":{{schema}},"updateServer":{{server}},"builds":[{"id":{{id}},"packages":[{"file":{{file}},"size":{{size}},"sha256":{{sha}}}],"library":{{library}},"unpackedListSha256":{{list}}}]}""";
 
     private static void AssertRefused(string json)
     {
@@ -187,7 +188,31 @@ public sealed class ClientPinReaderTests
     [Fact]
     public void LibraryPinIsRead() => Assert.Equal(
         new ClientLibraryPin("steamclient64.dll", 7, Hash),
-        Assert.Single(Read(Table()).Table!.Builds).Library);
+        Assert.Single(Read(Table()).Table!.Builds).Unpacked!.Library);
+
+    [Fact]
+    public void TheHashOfTheUnpackedListIsReadAndABuildOfTheFileIsNoCandidate()
+    {
+        var build = Assert.Single(Read(Table()).Table!.Builds);
+
+        Assert.Equal(Hash, build.Unpacked!.ListSha256);
+        Assert.False(build.IsCandidate);
+    }
+
+    [Theory]
+    [InlineData("null")]
+    [InlineData("5")]
+    [InlineData("\"\"")]
+    [InlineData("\"abc\"")]
+    [InlineData("\"0123456789ABCDEF0123456789abcdef0123456789abcdef0123456789abcdef\"")]
+    [InlineData($"\"{Hash}\",\"unpackedListSha256\":\"{Hash}\"")]
+    public void ABadHashOfTheUnpackedListRefusesTheTable(string list) => AssertRefused(Table(list: list));
+
+    [Theory]
+    [InlineData($$""" "id":"b","packages":[],"library":{{LibraryPin}} """)]
+    [InlineData($$""" "id":"b","packages":[],"unpackedListSha256":"{{Hash}}" """)]
+    public void ABuildThatLacksOneOfTheTwoUnpackedPinsRefusesTheTable(string members) => AssertRefused(
+        $$"""{"schema":1,"updateServer":"https://example.com/","builds":[{ {{members}} }]}""");
 
     [Theory]
     [InlineData("null")]

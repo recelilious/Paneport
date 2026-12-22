@@ -42,7 +42,21 @@ internal sealed class PhysicalClientFolderFiles : IClientFolderFiles
 
     public void CreateFolder(string path) => Directory.CreateDirectory(path);
 
-    public void MoveFile(string source, string destination) => File.Move(source, destination, overwrite: true);
+    public void MoveFile(string source, string destination)
+    {
+        try
+        {
+            File.Move(source, destination, overwrite: true);
+        }
+        catch (UnauthorizedAccessException) when (KindOf(destination) == ClientFolderKind.File)
+        {
+            // Windows moves nothing over a read-only file.
+            SafeTree.DeleteFile(destination);
+            File.Move(source, destination);
+        }
+    }
+
+    public string? LinkTargetOf(string path) => new FileInfo(path).LinkTarget;
 
     public void DeleteFile(string path)
     {
@@ -51,6 +65,20 @@ internal sealed class PhysicalClientFolderFiles : IClientFolderFiles
             SafeTree.DeleteFile(path);
         }
     }
+
+    public void DeleteLink(string path)
+    {
+        if (KindOf(path) == ClientFolderKind.Link)
+        {
+            SafeTree.DeleteLink(path);
+        }
+        else
+        {
+            SafeTree.DeleteTree(path);
+        }
+    }
+
+    public void DeleteFolder(string path) => Directory.Delete(path, recursive: false);
 
     public void DeleteTree(string folder) => SafeTree.DeleteTree(folder);
 

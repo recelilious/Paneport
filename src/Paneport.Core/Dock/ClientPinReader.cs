@@ -15,7 +15,8 @@ namespace Paneport.Core.Dock;
 /// dots, ends in <c>.partial</c> in any case, or holds a character outside letters, digits, dot, underscore and hyphen; a build id
 /// that appears twice, or a file name twice in one build, compared without regard to case; a size below 1 or above
 /// <see cref="MaxPackageSize"/>; a SHA-256 that is not 64 lowercase hex digits; a build without the
-/// pin of its library, or one whose library is not <see cref="ClientLibraryPin.RequiredFile"/>; a property that
+/// pin of its library or without the SHA-256 of its unpacked list, or one whose library is not
+/// <see cref="ClientLibraryPin.RequiredFile"/>; a property that
 /// the format does not define, one that appears twice or one of the wrong type; a comment or a
 /// trailing comma; and text after the JSON value.
 /// </summary>
@@ -174,6 +175,9 @@ public static class ClientPinReader
             : ClientPinReadResult.Loaded(new ClientPinTable(server, builds));
     }
 
+    // The rules of an update server's address, for one that does not come from the file.
+    internal static bool IsServer(Uri server) => ReadServer(server.OriginalString, out _) is not null;
+
     private static Uri? ReadServer(string? text, out string? problem)
     {
         problem = "The update server is not an absolute https address with no query or fragment.";
@@ -214,6 +218,7 @@ public static class ClientPinReader
             string? id = null;
             List<ClientPackagePin>? packages = null;
             ClientLibraryPin? library = null;
+            string? list = null;
             while (reader.Read() && reader.TokenType == JsonTokenType.PropertyName)
             {
                 var name = reader.GetString();
@@ -269,7 +274,16 @@ public static class ClientPinReader
 
                         library = new ClientLibraryPin(pin.File, pin.Size, pin.Sha256);
                         break;
-                    case "id" or "packages" or "library":
+                    case "unpackedListSha256" when list is null:
+                        if (reader.TokenType != JsonTokenType.String || !IsLowerHex64(reader.GetString()))
+                        {
+                            problem = "The SHA-256 of a build's unpacked list must be 64 lowercase hex digits.";
+                            return null;
+                        }
+
+                        list = reader.GetString();
+                        break;
+                    case "id" or "packages" or "library" or "unpackedListSha256":
                         problem = $"A build states \"{name}\" twice.";
                         return null;
                     default:
@@ -278,9 +292,9 @@ public static class ClientPinReader
                 }
             }
 
-            if (reader.TokenType != JsonTokenType.EndObject || id is null || packages is null || library is null)
+            if (reader.TokenType != JsonTokenType.EndObject || id is null || packages is null || library is null || list is null)
             {
-                problem = "A build needs an id, a list of packages and the pin of its library.";
+                problem = "A build needs an id, a list of packages, the pin of its library and the SHA-256 of its unpacked list.";
                 return null;
             }
 
@@ -290,7 +304,7 @@ public static class ClientPinReader
                 return null;
             }
 
-            builds.Add(new ClientBuildPin(id, packages, library));
+            builds.Add(new ClientBuildPin(id, packages, library, list));
         }
 
         if (reader.TokenType != JsonTokenType.EndArray)

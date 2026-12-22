@@ -33,13 +33,15 @@ internal sealed class ClientPackageReader : IDisposable
         _archive = archive;
     }
 
-    // Checks the package and opens it. The verifier refuses a file that does not match its pin.
+    // Checks the package and opens it. The verifier refuses a file that does not match its pin, and one
+    // with more entries than the build may still have is refused before the zip reader lists them.
     internal static ClientPackageReader Open(
         IClientFolderFiles files,
         ClientPackageVerifier verifier,
         string buildId,
         ClientPackagePin pin,
         string path,
+        int entryLimit,
         ClientInstallTally? tally,
         CancellationToken cancellationToken)
     {
@@ -65,6 +67,11 @@ internal sealed class ClientPackageReader : IDisposable
             if (verifier.Check(buildId, pin.File, size, hash) is not null)
             {
                 throw new ClientInstallRefusedException(ClientInstallRefusal.PackageMismatch);
+            }
+
+            if (ClientZipDirectory.CountEntries(stream, entryLimit) > entryLimit)
+            {
+                throw new ClientInstallRefusedException(ClientInstallRefusal.TooLarge);
             }
 
             stream.Position = 0;
@@ -129,6 +136,11 @@ internal sealed class ClientPackageReader : IDisposable
             }
 
             CheckType(entry, isFolder);
+            if (path.Count(character => character == '/') >= ClientInstaller.MaxDepth)
+            {
+                throw new ClientInstallRefusedException(ClientInstallRefusal.TooLarge);
+            }
+
             if (!claims.TryClaim(path, isFolder))
             {
                 throw new ClientInstallRefusedException(ClientInstallRefusal.NameClash);
@@ -156,8 +168,8 @@ internal sealed class ClientPackageReader : IDisposable
     // The entry of a file that an earlier plan of this package gave, or null.
     internal ZipArchiveEntry? Find(string path) => _archive.GetEntry(path);
 
-    // Unpacks one entry to a new file, and gives its SHA-256.
-    internal string Unpack(ZipArchiveEntry entry, string destination, CancellationToken cancellationToken)
+    // Unpacks one entry to a new file, and gives its SHA-256 and whether it starts as a program does.
+    internal (string Sha256, bool IsProgram) Unpack(ZipArchiveEntry entry, string destination, CancellationToken cancellationToken)
     {
         using var hasher = IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
         var checksum = new Crc32();
@@ -167,6 +179,7 @@ internal sealed class ClientPackageReader : IDisposable
             using var input = entry.Open();
             using var output = _files.CreateFile(destination);
             var size = 0L;
+            var start = (Span<byte>)stackalloc byte[ClientProgram.StartLength];
             int read;
             while ((read = input.Read(buffer, 0, BufferSize)) > 0)
             {
@@ -175,6 +188,12 @@ internal sealed class ClientPackageReader : IDisposable
                 if (size > entry.Length)
                 {
                     throw new ClientInstallRefusedException(ClientInstallRefusal.DamagedEntry);
+                }
+
+                // The zip reader may give any number of bytes at a time.
+                for (var i = 0; i < read && size - read + i < start.Length; i++)
+                {
+                    start[(int)(size - read) + i] = buffer[i];
                 }
 
                 hasher.AppendData(buffer, 0, read);
@@ -188,7 +207,7 @@ internal sealed class ClientPackageReader : IDisposable
             }
 
             output.Flush();
-            return Convert.ToHexStringLower(hasher.GetHashAndReset());
+            return (Convert.ToHexStringLower(hasher.GetHashAndReset()), ClientProgram.IsStart(start));
         }
         catch (InvalidDataException)
         {
@@ -203,9 +222,14 @@ internal sealed class ClientPackageReader : IDisposable
     public void Dispose() => _archive.Dispose();
 
     // Only a regular file and a folder may be unpacked. A zip file made on a system without Unix file
-    // types states none.
+    // types states none. An encrypted entry cannot be read, and nothing of Valve's needs one.
     private static void CheckType(ZipArchiveEntry entry, bool isFolder)
     {
+        if (entry.IsEncrypted)
+        {
+            throw new ClientInstallRefusedException(ClientInstallRefusal.PackageUnreadable);
+        }
+
         var attributes = (uint)entry.ExternalAttributes;
         var type = (attributes >> 16) & UnixTypeMask;
         var expected = isFolder ? UnixFolder : UnixRegular;

@@ -22,11 +22,21 @@ internal interface IClientFolderFiles
     // Creates a folder and those above it that do not exist yet.
     void CreateFolder(string path);
 
-    // Moves a file in one step, over one that exists.
+    // Moves a file in one step, over one that exists, also over a read-only one.
     void MoveFile(string source, string destination);
 
-    // Deletes a file or a link; one that does not exist is not an error.
+    // Where a link leads, as it is stored, or null when the path is no link.
+    string? LinkTargetOf(string path);
+
+    // Deletes a file; one that does not exist is not an error.
     void DeleteFile(string path);
+
+    // Deletes a link of the file system, to a file or to a folder, or one that Wine keeps as a file or
+    // as a folder of its own.
+    void DeleteLink(string path);
+
+    // Deletes a folder that is empty.
+    void DeleteFolder(string path);
 
     // Deletes a folder with everything in it. Links in it are deleted as links.
     void DeleteTree(string folder);

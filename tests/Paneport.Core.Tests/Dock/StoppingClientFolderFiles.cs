@@ -12,6 +12,9 @@ internal sealed class StoppingClientFolderFiles(int? stopAfter = null, Action<in
 {
     private readonly PhysicalClientFolderFiles _inner = new();
 
+    // Below this folder nothing is made, for a test of so many files that writing them would take long.
+    public string? Discard { get; init; }
+
     // Each step's operation and full path.
     public List<(string Operation, string Path)> Steps { get; } = [];
 
@@ -37,12 +40,22 @@ internal sealed class StoppingClientFolderFiles(int? stopAfter = null, Action<in
 
     public Stream CreateFile(string path)
     {
+        if (IsDiscarded(path))
+        {
+            return Stream.Null;
+        }
+
         Step("create", path);
         return new StoppingStream(this, _inner.CreateFile(path), path);
     }
 
     public void CreateFolder(string path)
     {
+        if (IsDiscarded(path))
+        {
+            return;
+        }
+
         if (_inner.KindOf(path) != ClientFolderKind.Folder)
         {
             Step("folder", path);
@@ -67,6 +80,28 @@ internal sealed class StoppingClientFolderFiles(int? stopAfter = null, Action<in
         _inner.DeleteFile(path);
     }
 
+    public string? LinkTargetOf(string path)
+    {
+        ThrowIfStopped();
+        return _inner.LinkTargetOf(path);
+    }
+
+    public void DeleteLink(string path)
+    {
+        if (_inner.KindOf(path) != ClientFolderKind.Missing)
+        {
+            Step("link", path);
+        }
+
+        _inner.DeleteLink(path);
+    }
+
+    public void DeleteFolder(string path)
+    {
+        Step("empty", path);
+        _inner.DeleteFolder(path);
+    }
+
     public void DeleteTree(string folder)
     {
         if (_inner.KindOf(folder) != ClientFolderKind.Missing)
@@ -76,6 +111,8 @@ internal sealed class StoppingClientFolderFiles(int? stopAfter = null, Action<in
 
         _inner.DeleteTree(folder);
     }
+
+    private bool IsDiscarded(string path) => Discard is not null && path.StartsWith(Discard, StringComparison.Ordinal);
 
     private void Step(string operation, string path)
     {

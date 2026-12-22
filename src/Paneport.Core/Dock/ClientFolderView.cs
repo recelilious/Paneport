@@ -34,6 +34,10 @@ internal sealed class ClientFolderView
         return IsOwnName(slash < 0 ? path : path[..slash]);
     }
 
+    // Every entry that Wine may find under a name: in any case, and as a link that Wine keeps.
+    internal static List<ClientFolderEntry> Matches(IEnumerable<ClientFolderEntry> entries, string name) =>
+        [.. entries.Where(entry => string.Equals(entry.WindowsName, name, StringComparison.OrdinalIgnoreCase))];
+
     // The entry with a name, or null: the exact one first, and else the first in ordinal order.
     internal static T? Pick<T>(IEnumerable<T> entries, Func<T, string> nameOf, string name)
         where T : class
@@ -57,15 +61,10 @@ internal sealed class ClientFolderView
         return found;
     }
 
-    // Finds the place of a relative path. A link anywhere on it, its end included, refuses, and so does
-    // a file where the path needs a folder.
-    internal Place Find(string path) =>
-        TryFind(path, out var place) is { } refusal ? throw new ClientInstallRefusedException(refusal) : place!;
-
-    // The same, with the refusal as a value: null when the place was found.
-    internal ClientInstallRefusal? TryFind(string path, out Place? place)
+    // Finds the place of a relative path. When a link lies anywhere on it, its end included, or a file
+    // where the path needs a folder, the place is that of what is in the way.
+    internal Place Find(string path)
     {
-        place = null;
         var parts = path.Split('/');
         var node = Root.Entry.Kind == ClientFolderKind.Folder ? Root : null;
         var current = Root.FullPath;
@@ -73,19 +72,13 @@ internal sealed class ClientFolderView
         {
             node = node is null ? null : Pick(node.Children, child => child.Entry.Name, parts[i]);
             current = Path.Combine(current, node?.Entry.Name ?? parts[i]);
-            if (node?.Entry.Kind == ClientFolderKind.Link)
+            if (node?.Entry.Kind == ClientFolderKind.Link || (node?.Entry.Kind == ClientFolderKind.File && i < parts.Length - 1))
             {
-                return ClientInstallRefusal.LinkInTheWay;
-            }
-
-            if (node?.Entry.Kind == ClientFolderKind.File && i < parts.Length - 1)
-            {
-                return ClientInstallRefusal.PlaceTaken;
+                return new Place(current, node, IsBlocked: true);
             }
         }
 
-        place = new Place(current, node);
-        return null;
+        return new Place(current, node, IsBlocked: false);
     }
 
     // Every file and link, at any depth.
@@ -114,7 +107,7 @@ internal sealed class ClientFolderView
     {
         foreach (var entry in files.List(folder.FullPath))
         {
-            if (isTop && IsOwnName(entry.Name))
+            if (isTop && IsOwnName(entry.WindowsName))
             {
                 continue;
             }
@@ -138,12 +131,13 @@ internal sealed class ClientFolderView
 
         internal List<Node> Children { get; } = [];
 
-        // Takes a file that is about to be deleted out of the view.
+        // Takes an entry that is about to be deleted out of the view.
         internal void Remove() => Parent?.Children.Remove(this);
     }
 
-    // Where a relative path lies on storage, and what is there, if anything.
-    internal sealed record Place(string FullPath, Node? Node)
+    // Where a relative path lies on storage, and what is there, if anything; or what is on the way to
+    // it, when that blocks the path.
+    internal sealed record Place(string FullPath, Node? Node, bool IsBlocked)
     {
         internal ClientFolderKind Kind => Node?.Entry.Kind ?? ClientFolderKind.Missing;
     }

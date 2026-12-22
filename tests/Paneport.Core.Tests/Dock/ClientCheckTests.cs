@@ -1,6 +1,7 @@
 // SPDX-FileCopyrightText: 2026 recelilious and the Paneport contributors
 // SPDX-License-Identifier: MIT
 
+using System.Security.Cryptography;
 using Paneport.Core.Dock;
 using Paneport.Core.Tests.Downloads;
 using Xunit;
@@ -29,7 +30,7 @@ public sealed class ClientCheckTests
         var result = await workspace.CheckAsync(files: files, token: Token);
 
         Assert.True(result.MayStart, result.Reason);
-        Assert.Equal((3, 0, 0, 0), (result.Checked, result.Repaired, result.Deleted, result.LinksSkipped));
+        Assert.Equal((3, 0, 0, 0), (result.Checked, result.Repaired, result.Deleted, result.Links));
         Assert.Empty(files.Steps);
     }
 
@@ -60,6 +61,56 @@ public sealed class ClientCheckTests
         Assert.Equal(ClientWorkspace.StandardTree, workspace.ClientTree());
         Assert.False(Directory.Exists(workspace.Staging));
         Assert.Equal(0, (await workspace.CheckAsync(token: Token)).Repaired);
+    }
+
+    // A library may have any name, such as that of a codec, so the package says what a program is.
+    [Fact]
+    public async Task AProgramWithAnotherNameIsUnpackedAgainToo()
+    {
+        using var workspace = new ClientWorkspace();
+        workspace.AddBuild(
+            ClientWorkspace.Build,
+            ClientWorkspace.LibraryContent,
+            new ZipBuilder().Add(ClientWorkspace.Library, ClientWorkspace.LibraryContent).Add("codec.ax", "MZ codec").Add("other.ax", "MZ other").Build());
+        Assert.True((await workspace.InstallAsync(token: Token)).IsReady);
+        var tree = workspace.ClientTree();
+        File.Delete(workspace.InClient("codec.ax"));
+        workspace.WriteInClient("other.ax", "damaged");
+
+        var result = await workspace.CheckAsync(token: Token);
+
+        Assert.True(result.MayStart, result.Reason);
+        Assert.Equal((3, 2), (result.Checked, result.Repaired));
+        Assert.Equal(tree, workspace.ClientTree());
+    }
+
+    [Fact]
+    public async Task AReadOnlyProgramIsUnpackedAgainAndAReadOnlyExtraOneIsDeleted()
+    {
+        using var workspace = await InstalledAsync();
+        workspace.WriteInClient("only-in-1.dll", "MZ changed");
+        workspace.WriteInClient("extra.dll", "MZ extra");
+        File.SetAttributes(workspace.InClient("only-in-1.dll"), FileAttributes.ReadOnly);
+        File.SetAttributes(workspace.InClient("extra.dll"), FileAttributes.ReadOnly);
+
+        var result = await workspace.CheckAsync(token: Token);
+
+        Assert.True(result.MayStart, result.Reason);
+        Assert.Equal((1, 1), (result.Repaired, result.Deleted));
+        Assert.Equal(ClientWorkspace.StandardTree, workspace.ClientTree());
+    }
+
+    [Fact]
+    public async Task ARepairMarksBothStorageFoldersAgain()
+    {
+        using var workspace = await InstalledAsync();
+        await workspace.CheckAsync(token: Token);
+        Assert.Equal([1, 1], workspace.Marks.Marks.Values);
+        File.Delete(workspace.InClient("only-in-1.dll"));
+
+        Assert.Equal(1, (await workspace.CheckAsync(token: Token)).Repaired);
+
+        Assert.Equal([2, 2], workspace.Marks.Marks.Values);
     }
 
     [Fact]
@@ -117,15 +168,47 @@ public sealed class ClientCheckTests
         Assert.Equal(ClientWorkspace.StandardTree, workspace.ClientTree());
     }
 
-    [Fact]
-    public async Task AFolderInAProgramsPlaceRefusesTheSession()
+    // The check removes nothing of what blocks it, but it makes the build not ready, so that the next
+    // unpacking runs and clears the place.
+    [Theory]
+    [InlineData("only-in-1.dll", "only-in-1.dll/deep/own.txt")]
+    [InlineData("bin/helper.dll", "bin/helper.dll/own.txt")]
+    [InlineData("bin", "bin")]
+    public async Task SomethingInAProgramsPlaceRefusesTheSessionUntilTheNextUnpacking(string removed, string planted)
     {
         using var workspace = await InstalledAsync();
-        File.Delete(workspace.InClient("bin/helper.dll"));
-        workspace.WriteInClient("bin/helper.dll/own.txt", "own");
+        workspace.WriteOwnFiles();
+        if (Directory.Exists(workspace.InClient(removed)))
+        {
+            Directory.Delete(workspace.InClient(removed), recursive: true);
+        }
+        else
+        {
+            File.Delete(workspace.InClient(removed));
+        }
+
+        workspace.WriteInClient(planted, "own");
 
         Assert.Equal(ClientInstallRefusal.PlaceTaken, (await workspace.CheckAsync(token: Token)).Refusal);
-        Assert.True(File.Exists(workspace.InClient("bin/helper.dll/own.txt")));
+        Assert.True(File.Exists(workspace.InClient(planted)));
+        Assert.Equal(ClientInstallRefusal.NotUnpacked, (await workspace.StateAsync()).Refusal);
+
+        Assert.True((await workspace.InstallAsync(token: Token)).Unpacked);
+
+        Assert.True((await workspace.CheckAsync(token: Token)).MayStart);
+        Assert.Equal(ClientWorkspace.Sorted([.. ClientWorkspace.StandardTree, .. ClientWorkspace.OwnFiles]), workspace.ClientTree());
+    }
+
+    // What takes the place of a data file does not matter to a session.
+    [Fact]
+    public async Task AFolderInADataFilesPlaceIsLeftAlone()
+    {
+        using var workspace = await InstalledAsync();
+        File.Delete(workspace.InClient("resource/text.txt"));
+        workspace.WriteInClient("resource/text.txt/own.txt", "own");
+
+        Assert.True((await workspace.CheckAsync(token: Token)).MayStart);
+        Assert.True(File.Exists(workspace.InClient("resource/text.txt/own.txt")));
     }
 
     [Theory]
@@ -151,23 +234,50 @@ public sealed class ClientCheckTests
         Assert.Equal(refusal, result.Refusal);
     }
 
-    // A list that names another content than the verified package gives, with a marker to match.
+    // Puts a changed list on storage, with a marker to match, as a program that knows the forms could.
+    private static async Task<string> ForgeListAsync(ClientWorkspace workspace, Func<ClientFileList, IReadOnlyList<ClientFile>> change)
+    {
+        var list = ClientFileList.TryParse(await File.ReadAllBytesAsync(workspace.ListOf(), Token))!;
+        var bytes = new ClientFileList(list.BuildId, list.Packages, change(list)).Write();
+        var hash = Convert.ToHexStringLower(SHA256.HashData(bytes));
+        await File.WriteAllBytesAsync(workspace.ListOf(), bytes, Token);
+        await File.WriteAllBytesAsync(workspace.Marker, ClientMarker.Write(list.BuildId, hash), Token);
+        return hash;
+    }
+
     [Fact]
-    public async Task AWrongListIsDroppedAndTheNextUnpackingWritesANewOne()
+    public async Task AForgedListThatNamesAPlantedProgramIsNotUsed()
     {
         using var workspace = await InstalledAsync();
-        var list = ClientFileList.TryParse(await File.ReadAllBytesAsync(workspace.ListOf(), Token))!;
-        var files = list.Files.Select(file => file.Path == "only-in-1.dll" ? file with { Sha256 = new string('0', 64) } : file).ToList();
-        var bytes = new ClientFileList(list.BuildId, list.Packages, files).Write();
-        await File.WriteAllBytesAsync(workspace.ListOf(), bytes, Token);
-        await File.WriteAllBytesAsync(
-            workspace.Marker,
-            ClientMarker.Write(list.BuildId, Convert.ToHexStringLower(System.Security.Cryptography.SHA256.HashData(bytes))),
-            Token);
+        workspace.WriteInClient("version.dll", "MZ planted");
+        var planted = await File.ReadAllBytesAsync(workspace.InClient("version.dll"), Token);
+        await ForgeListAsync(workspace, list =>
+        [
+            .. list.Files,
+            new ClientFile("version.dll", planted.Length, Convert.ToHexStringLower(SHA256.HashData(planted)), true, "package-0.zip"),
+        ]);
 
         Assert.Equal(ClientInstallRefusal.NotUnpacked, (await workspace.CheckAsync(token: Token)).Refusal);
         Assert.True((await workspace.InstallAsync(token: Token)).Unpacked);
-        Assert.True((await workspace.CheckAsync(token: Token)).MayStart);
+        Assert.Equal(1, (await workspace.CheckAsync(token: Token)).Deleted);
+        Assert.Equal(ClientWorkspace.StandardTree, workspace.ClientTree());
+    }
+
+    // The pin of a list that the packages do not give, which only a mistake in the pin table makes.
+    [Fact]
+    public async Task AListPinThatDoesNotBelongToThePackagesRefusesTheRepair()
+    {
+        using var workspace = await InstalledAsync();
+        var right = ClientPinMaker.ListHashOf(await File.ReadAllBytesAsync(workspace.ListOf(), Token));
+        var wrong = await ForgeListAsync(
+            workspace, list => [.. list.Files.Select(file => file.Path == "only-in-1.dll" ? file with { Sha256 = new string('0', 64) } : file)]);
+        workspace.ChangePins = pins => pins.Replace(right, wrong, StringComparison.Ordinal);
+
+        Assert.Equal(ClientInstallRefusal.ListMismatch, (await workspace.CheckAsync(token: Token)).Refusal);
+
+        File.Delete(workspace.Marker);
+        Assert.Equal(ClientInstallRefusal.ListMismatch, (await workspace.InstallAsync(token: Token)).Refusal);
+        Assert.False(File.Exists(workspace.Marker));
     }
 
     [Fact]
@@ -211,11 +321,13 @@ public sealed class ClientCheckTests
         Assert.Equal(ClientWorkspace.StandardTree, workspace.ClientTree());
     }
 
+    // Whatever its name: a link to a folder gives every program behind it a path in the client folder.
     [Theory]
-    [InlineData("planted", true)]
-    [InlineData("planted.dll", false)]
-    [InlineData("logs/planted.EXE", false)]
-    public async Task ALinkIsSkippedAndCountedAndOneWithAProgramsNameRefusesTheSession(string name, bool mayStart)
+    [InlineData("plugins")]
+    [InlineData("codec.ax")]
+    [InlineData("planted.dll")]
+    [InlineData("logs/planted.EXE")]
+    public async Task ALinkRefusesTheSessionUntilTheNextUnpackingRemovesIt(string name)
     {
         using var workspace = await InstalledAsync();
         Directory.CreateDirectory(workspace.Outside);
@@ -228,11 +340,52 @@ public sealed class ClientCheckTests
 
         var result = await workspace.CheckAsync(token: Token);
 
-        Assert.Equal(mayStart, result.MayStart);
-        Assert.Equal(mayStart ? null : ClientInstallRefusal.LinkInTheWay, result.Refusal);
-        Assert.Equal(1, result.LinksSkipped);
-        Assert.Equal(["outside.dll=MZ outside"], ClientWorkspace.TreeOf(workspace.Outside));
+        Assert.False(result.MayStart);
+        Assert.Equal(ClientInstallRefusal.LinkInTheWay, result.Refusal);
+        Assert.Equal(1, result.Links);
         Assert.True(Directory.Exists(workspace.InClient(name)));
+
+        Assert.True((await workspace.InstallAsync(token: Token)).Unpacked);
+
+        Assert.True((await workspace.CheckAsync(token: Token)).MayStart);
+        Assert.False(Directory.Exists(workspace.InClient(name)));
+        Assert.Equal(["outside.dll=MZ outside"], ClientWorkspace.TreeOf(workspace.Outside));
+    }
+
+    // Wine keeps a link as a file or an empty folder with a question mark at the end of its name.
+    [Theory]
+    [InlineData("version.dll?", nameof(ClientFolderKind.File))]
+    [InlineData("version.dll?", nameof(ClientFolderKind.Folder))]
+    [InlineData("STEAMCLIENT64.dll?", nameof(ClientFolderKind.File))]
+    [InlineData("plugins?", nameof(ClientFolderKind.Folder))]
+    public async Task ALinkThatWineKeepsRefusesTheSessionUntilTheNextUnpackingRemovesIt(string name, string kind)
+    {
+        using var workspace = await InstalledAsync();
+        var files = new ExtraClientFolderFiles(workspace.Client, (name, Enum.Parse<ClientFolderKind>(kind), null));
+
+        var result = await workspace.CheckAsync(files: files, token: Token);
+
+        Assert.Equal((ClientInstallRefusal.LinkInTheWay, 1), (result.Refusal, result.Links));
+        Assert.Empty(files.Deleted);
+        Assert.True((await workspace.InstallAsync(files: files, token: Token)).Unpacked);
+        Assert.Equal([$"link {name}"], files.Deleted);
+        Assert.True((await workspace.CheckAsync(files: files, token: Token)).MayStart);
+    }
+
+    // The client's own folders are not looked at, whatever they are.
+    [Theory]
+    [InlineData("userdata?", nameof(ClientFolderKind.Folder))]
+    [InlineData("SteamApps", nameof(ClientFolderKind.Link))]
+    public async Task ALinkInThePlaceOfTheClientsOwnFolderIsLeftAlone(string name, string kind)
+    {
+        using var workspace = await InstalledAsync();
+        var files = new ExtraClientFolderFiles(workspace.Client, (name, Enum.Parse<ClientFolderKind>(kind), "elsewhere"));
+
+        Assert.True((await workspace.CheckAsync(files: files, token: Token)).MayStart);
+        File.Delete(workspace.Marker);
+        Assert.True((await workspace.InstallAsync(files: files, token: Token)).Unpacked);
+
+        Assert.Empty(files.Deleted);
     }
 
     [Fact]
@@ -249,7 +402,7 @@ public sealed class ClientCheckTests
     }
 
     [Fact]
-    public async Task ALinkedFolderOnTheWayToADataFileIsSkipped()
+    public async Task ALinkedFolderOnTheWayToADataFileRefusesTheSession()
     {
         using var workspace = await InstalledAsync();
         Directory.Move(workspace.InClient("resource"), workspace.Outside);
@@ -260,8 +413,7 @@ public sealed class ClientCheckTests
 
         var result = await workspace.CheckAsync(token: Token);
 
-        Assert.True(result.MayStart, result.Reason);
-        Assert.Equal(1, result.LinksSkipped);
+        Assert.Equal((ClientInstallRefusal.LinkInTheWay, 1), (result.Refusal, result.Links));
     }
 
     [Fact]
@@ -275,6 +427,8 @@ public sealed class ClientCheckTests
         }
 
         Assert.Equal(ClientInstallRefusal.LinkInTheWay, (await workspace.CheckAsync(token: Token)).Refusal);
+        Assert.True((await workspace.InstallAsync(token: Token)).Unpacked);
+        Assert.False(File.Exists(workspace.InClient("planted.dll")));
         Assert.True(File.Exists(workspace.Outside));
     }
 }

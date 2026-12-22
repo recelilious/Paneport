@@ -22,6 +22,8 @@ internal sealed class ClientWorkspace : IDisposable
     private readonly TemporaryFolder _folder = new();
     private readonly List<(string Id, List<(string File, byte[] Bytes)> Packages, byte[] Library)> _builds = [];
 
+    private ClientBuildPin? _candidate;
+
     public ClientWorkspace(bool managed = true)
     {
         Container = _folder.FileOf("container");
@@ -58,7 +60,7 @@ internal sealed class ClientWorkspace : IDisposable
     public string BuildFolder(string id = Build) =>
         Path.Combine(StorageLayout.PathOf(Container, StorageLayout.Runtime), "steam-client", id);
 
-    public string ListOf(string id = Build) => Path.Combine(BuildFolder(id), "~unpacked-files.json");
+    public string ListOf(string id = Build) => Path.Combine(BuildFolder(id), "~unpacked-files.txt");
 
     // The build that most tests use: two packages, with a library, another program and a data file.
     public static ClientWorkspace WithStandardBuild()
@@ -83,27 +85,43 @@ internal sealed class ClientWorkspace : IDisposable
     ];
 
     // Puts a build's packages on storage, pinned as they are.
-    public void AddBuild(string id, string library, params byte[][] packages)
+    public void AddBuild(string id, string library, params byte[][] packages) =>
+        _builds.Add((id, Store(id, packages), Encoding.UTF8.GetBytes(library)));
+
+    // Puts the packages of a candidate on storage; the table then holds the candidate only.
+    public void AddCandidate(string id, params byte[][] packages) => _candidate = ClientBuildPin.CreateCandidate(
+        id,
+        [.. Store(id, packages).Select(package => new ClientPackagePin(package.File, package.Bytes.Length, Convert.ToHexStringLower(SHA256.HashData(package.Bytes))))]);
+
+    private List<(string File, byte[] Bytes)> Store(string id, byte[][] packages)
     {
         var named = packages.Select((bytes, index) => ($"package-{index}.zip", bytes)).ToList();
-        _builds.Add((id, named, Encoding.UTF8.GetBytes(library)));
         Directory.CreateDirectory(BuildFolder(id));
         foreach (var (file, bytes) in named)
         {
             File.WriteAllBytes(Path.Combine(BuildFolder(id), file), bytes);
         }
+
+        return named;
     }
+
+    // Takes a build out of the pin table, as a new version of the app does; its files stay on storage.
+    public void Unpin(string id) => _builds.RemoveAll(build => build.Id == id);
 
     public ClientPinTable Table()
     {
-        var builds = _builds.Select(build =>
+        if (_candidate is not null)
         {
-            var packages = build.Packages.Select(package => Pin(package.File, package.Bytes));
-            return $$"""{"id":"{{build.Id}}","packages":[{{string.Join(",", packages)}}],"library":{{Pin(Library, build.Library)}} }""";
-        });
+            return ClientPinTable.ForCandidate(new Uri("https://updates.example.com/"), _candidate);
+        }
+
+        var builds = _builds.Select(build => ChangePins(ClientPinMaker.BuildOf(build.Id, build.Packages, Library, build.Library)));
         var json = $$"""{"schema":1,"updateServer":"https://updates.example.com/","builds":[{{string.Join(",", builds)}}]}""";
         return ClientPinReader.Read(Encoding.UTF8.GetBytes(json)).Table!;
     }
+
+    // Changes the text of a build's pins before the table is read.
+    public Func<string, string> ChangePins { get; set; } = pins => pins;
 
     // Without files of its own a test runs on ones that do not wait for the storage.
     public ClientInstaller Installer(IClientFolderFiles? files = null) =>
@@ -177,7 +195,4 @@ internal sealed class ClientWorkspace : IDisposable
     ];
 
     public void Dispose() => _folder.Dispose();
-
-    private static string Pin(string file, byte[] bytes) =>
-        $$"""{"file":"{{file}}","size":{{bytes.Length}},"sha256":"{{Convert.ToHexStringLower(SHA256.HashData(bytes))}}"}""";
 }

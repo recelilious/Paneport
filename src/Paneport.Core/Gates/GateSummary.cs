@@ -20,7 +20,7 @@ public static class GateSummary
 {
     /// <summary>Gives the build as the pages show it: configuration, runtime, compilation and interpreter.</summary>
     /// <param name="build">The build stamp.</param>
-    /// <returns>Such as <c>Release, Mono, Full ahead-of-time, interpreter: Off</c>.</returns>
+    /// <returns>Such as <c>Release, CoreCLR 11.0.1, Composite ReadyToRun, interpreter: On, for code that is not precompiled</c>.</returns>
     public static string BuildText(BuildStamp build)
     {
         ArgumentNullException.ThrowIfNull(build);

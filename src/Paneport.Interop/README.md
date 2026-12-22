@@ -10,13 +10,12 @@ Source-generated bindings to the native host interface (C-0004 section 2, C-0005
 - **Depends on:** nothing else in the solution.
 - **Build:** a library with `IsAotCompatible`, `AllowUnsafeBlocks`, `DisableRuntimeMarshalling` and an XML documentation file (C-0010 sections 2 and 5).
 - **Tests:** [tests/Paneport.Interop.Tests](../../tests/Paneport.Interop.Tests/README.md), which run on macOS against the host's test library, so they stay out of `eng/ci.slnf` (C-0011 section 4).
-- **Design:** [interop.md](../../docs/design/interop.md), and [signals.md](../../docs/design/signals.md) for the signal dispatcher's bindings and the crash-chaining call.
+- **Design:** [interop.md](../../docs/design/interop.md), and [signals.md](../../docs/design/signals.md) for the signal dispatcher's bindings.
 
 | File | What it holds |
 |---|---|
 | `NativeHost.cs` | The safe API: the interface version, `Initialize` and `Shutdown`, the event and log handlers, the failure handler for exceptions in them, the memory budget, the governor's status and timeline of version 1.10 (`GetMemoryStatus`, `GetMemoryTimeline`), the device's model identifier (`ReadDeviceModel`, version 1.1), and the JIT group of version 1.3: `GetJitStatus`, `SetJitEnablerOpened`, `NoteJitForeground` and `RequestJitPool` |
 | `HostTestExports.cs` | The exports of the host's test builds: the layout table, a test crash record, the memory stub, the thermal and memory pressure stubs of version 1.10, helpers for the binding tests, among them a line with a source and a process, the JIT stand-in of the session, and the signal dispatcher's installed check and stress harness; since version 1.14 the choice of the JIT pool's layout plan and the probes of the layout suite (`SetJitLayoutPlan`, `RunJitLayoutSuiteProbe`); since version 1.16 the stand-in consumer of the input queue and the reader of a gamepad slot (`ConsumeInput`, `ReadInput`, `ReadGamepad`); since versions 1.17 and 1.18 the signal ownership check, the start-up facts, the thread control loop and the planted fault (`CheckSignalOwnership`, `ReadStartupFacts`, `StartThreadControlLoop`, `StopThreadControlLoop`, `ReadThreadControlLoop`, `PlantFault`) |
-| `MonoRuntime.cs` | The one call into Mono: `mono_set_crash_chaining(FALSE)`, imported from `__Internal` |
 | `ManagedFault.cs` | The signal gate's fault in managed code: a read through a null pointer, which the runtime turns into a `NullReferenceException` |
 | `LayoutConformance.cs` | The interface conformance test of C-0005 section 5, with `StructLayoutBuilder.cs`, `FieldAccessor.cs`, `StructLayoutRecord.cs` and `MemberLayoutRecord.cs` |
 | `HostAbi.cs`, `HostStatus.cs`, `HostException.cs`, `HostAbiMismatchException.cs` | The interface version these bindings know, the host's status codes, and the two exceptions |

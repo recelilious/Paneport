@@ -24,9 +24,9 @@ C-0009 section 2 pins every tool of the iOS build. The pins form one chain: the 
 
 | Pin | Value | Where it lives | Checked by |
 |---|---|---|---|
-| .NET SDK | 10.0.403 | `global.json` | `dotnet --version` (every run of `tools/CheckToolchain.cs`) |
-| iOS workload set | 10.0.403, which installs the iOS workload 27.1.10018 | `eng/toolchain.json`, as `ios-workload-set` | `dotnet workload --version`, and the `ios` row of `dotnet workload list` (`--ios-workload`) |
-| Xcode | 27.1 | `eng/toolchain.json`, as `xcode` | `xcodebuild -version` (`--xcode`) |
+| .NET SDK | 11.0.101 | `global.json` | `dotnet --version` (every run of `tools/CheckToolchain.cs`) |
+| iOS workload set | 11.0.101.1, which installs the iOS workload for Xcode 27.2 | `eng/toolchain.json`, as `ios-workload-set` | `dotnet workload --version`, and the `ios` row of `dotnet workload list` (`--ios-workload`) |
+| Xcode | 27.2 | `eng/toolchain.json`, as `xcode` | `xcodebuild -version` (`--xcode`) |
 | macOS runner image | `xcode-27` | `eng/toolchain.json`, as `macos-runner-image` | The `runs-on` value of every macOS job in `.github/workflows/` (every run) |
 | CMake | 4.4.5 | `eng/toolchain.json`, as `cmake`, with the SHA-256 of its macOS download | `cmake --version` (`--cmake`) |
 | clang-format and clang-tidy | LLVM 23.1.5 | `eng/toolchain.json`, as `llvm`, with the SHA-256 of its macOS download | `clang-format --version` and `clang-tidy --version` (`--llvm`) |
@@ -38,8 +38,9 @@ CMake, the LLVM release and the build tools of the forks stand apart from that c
 
 - SDK 10.0.403, released on 2026-10-25, is still the newest .NET 10 SDK ([releases.json](https://github.com/dotnet/core/blob/main/release-notes/10.0/releases.json)). Its matching workload set, 10.0.403, was published on the same day as version 10.403.0 of the package `Microsoft.NET.Workloads.10.0.400` ([NuGet](https://www.nuget.org/packages/Microsoft.NET.Workloads.10.0.400/10.403.0)). The repository that builds the workload sets pinned iOS 27.1.10018 from 2026-10-19 to 2026-10-30 ([Version.Details.xml at that time](https://github.com/dotnet/workload-versions/blob/316cdd3ba797b902bcbfbee2280ca714eb76447c/eng/Version.Details.xml)), and the `ios` job confirmed it: `dotnet workload install ios --version 10.0.403` installs manifest 27.1.10018/10.0.100.
 - That answers the open question of M0.1 ([solution-and-build.md](solution-and-build.md) section 1): a workload set of the 10.0.400 band installs the iOS manifests that Microsoft publishes only for the 10.0.100 band. A workload set names each manifest with its band, as in `27.1.10018/10.0.100`.
-- The release notes of iOS 27.1.10018 say that it requires Xcode 27.1, which requires macOS 26.6 or later ([dotnet/macios release](https://github.com/dotnet/macios/releases/tag/dotnet-10.0.1xx-xcode27.1-10018)). Its build compares the major and minor version of the selected Xcode with 27.1 and stops with error E0191 on any other ([the check](https://github.com/dotnet/macios/blob/dotnet-10.0.1xx-xcode27.1-10018/dotnet/targets/Xamarin.Shared.Sdk.targets)). The pin here is exact, so a later Xcode 27.1.x also needs a reviewed change.
-- The `macos-26` image carries Xcode 26.0.1 to 26.6 only ([its README](https://github.com/actions/runner-images/blob/main/images/macos/macos-26-arm64-Readme.md)). The `xcode-27` image runs macOS 27.0.1 on Apple silicon and carries Xcode 27.0, 27.1, which is its default, and a release candidate of 27.2. Its README, for the image of 2026-10-26, also lists SDK 10.0.403 ([its README](https://github.com/actions/runner-images/blob/main/images/macos/xcode-27-arm64-Readme.md)), so the brief's concern that the job must install the SDK itself no longer holds; the job still runs `actions/setup-dotnet`, which keeps it working when the image changes.
+- **M10.2 (2026-12-18).** The solution moves to .NET 11 and the iOS app to CoreCLR, the runtime of `net11.0-ios`. Every .NET 11 release of .NET for iOS needs Xcode 27.2, so the pins move together: SDK 11.0.101, workload set 11.0.101.1 ([NuGet](https://www.nuget.org/packages/Microsoft.NET.Workloads.11.0.100/11.101.1)) and Xcode 27.2. The workstation keeps SDK 10.0.403 beside SDK 11.0.101, and `global.json` selects the SDK per checkout. `UseMonoRuntime` gives NETSDK1242 on .NET 11, and `UseInterpreter` a warning that this repository's warnings-as-errors turns into an error, so the app head sets neither.
+- The release notes of iOS 27.1.10018 say that it requires Xcode 27.1, which requires macOS 26.6 or later ([dotnet/macios release](https://github.com/dotnet/macios/releases/tag/dotnet-10.0.1xx-xcode27.1-10018)). Its build compares the major and minor version of the selected Xcode with 27.1 and stops with error E0191 on any other ([the check](https://github.com/dotnet/macios/blob/dotnet-10.0.1xx-xcode27.1-10018/dotnet/targets/Xamarin.Shared.Sdk.targets)). The pin of M1.1 was exact, and the pin of M10.2 still is, so a later Xcode 27.2.x also needs a reviewed change.
+- The `macos-26` image carries Xcode 26.0.1 to 26.6 only ([its README](https://github.com/actions/runner-images/blob/main/images/macos/macos-26-arm64-Readme.md)). The `xcode-27` image runs macOS 27.0.1 on Apple silicon and carried Xcode 27.0, 27.1, which is its default, and only a release candidate of 27.2. By 2026-12-16 it carried 27.2 (build 27B52) as a final release beside 27.1, still the default, and a release candidate of 27.3; the `ios` job of run 50281382190 selected `/Applications/Xcode_27.2.app` on it, which `eng/mac/select-xcode.sh` accepts only for a final release, and `xcodebuild -version` printed Xcode 27.2 and build version 27B52. Its README, for the image of 2026-10-26, also lists SDK 10.0.403 ([its README](https://github.com/actions/runner-images/blob/main/images/macos/xcode-27-arm64-Readme.md)), so the brief's concern that the job must install the SDK itself no longer holds; the job still runs `actions/setup-dotnet`, which keeps it working when the image changes.
 - GitHub's changelog calls the `xcode-27` image generally available since 2026-10-15 ([changelog](https://github.blog/changelog/2026-10-15-xcode-27-runner-image-generally-available)), while the list of images still marks it as a preview ([runner-images](https://github.com/actions/runner-images)). The pins follow the changelog. If GitHub withdraws the image, the fallback is an older workload set whose Xcode a `macos-*` image carries, such as 10.0.401 with Xcode 26.6; recelilious decides, because there is no local Mac.
 
 **Why the workload set is not in `global.json`.** Version 1.0 of C-0009 put it there, and the SDK reads one key for it, `sdk.workloadVersion`. With SDK 10.0.403 and `"workloadVersion": "10.0.403"`, every build failed on the workstation, which has no workload set installed, also for projects that use no workload: `dotnet build` of Paneport.Core stopped with MSB4242, "Workload version 10.0.403, which was specified in global.json, was not found", and `dotnet run` of the tools stopped the same way. The pin would break the workstation and the `dotnet` and `checks` jobs, or make each of them install the workload set first. So the workload set is pinned in `eng/toolchain.json`, next to the Xcode version it needs, and the bootstrap installs it with `dotnet workload install ios --version`. C-0009 section 2 says so since version 1.1, which recelilious accepted on 2026-10-31.
@@ -48,17 +49,17 @@ CMake, the LLVM release and the build tools of the forks stand apart from that c
 
 1. Find the newest workload set for the SDK pin, and the iOS workload it names: its NuGet package, or the dotnet/macios release that names the workload set.
 2. Read the Xcode version that the iOS workload requires in its release notes, and find a runner image that carries it. Check that the image's folder for that version, `/Applications/Xcode_<version>.app`, holds the final release and is no link to a release candidate or a beta: the bootstrap compares only the version number, and the `ios` job's Xcode step refuses such a link.
-3. Update `eng/toolchain.json`, the `runs-on` value of the `ios` job, and the SDK pin if it moves. The lock file of Paneport.iOS names the iOS SDK version in its target framework (`net10.0-ios27.1`), so it changes with the workload: renew it as section 5 says.
+3. Update `eng/toolchain.json`, the `runs-on` value of the `ios` job, and the SDK pin if it moves. The lock file of Paneport.iOS names the iOS SDK version in its target framework (`net11.0-ios` followed by that version), so it changes with the workload: renew it as section 5 says.
 4. Register any new tool under C-0003 first.
 
-The next move is already visible: on 2026-10-30 the workload set repository took iOS 27.2.10000, for Xcode 27.2, into the next workload set.
+That move is the M10.2 note of section 2: the pins now name iOS 27.2 and Xcode 27.2.
 
 ## 3. Windows
 
-- **SDK.** The version that `global.json` pins, from <https://dotnet.microsoft.com/download/dotnet/10.0>. `dotnet --version` at the repository root prints it.
-- **IDE.** Visual Studio 2026, or Rider 2026.1 or later. Visual Studio 2022 17.14 cannot target `net10.0` (NETSDK1233, [dotnet/sdk#51678](https://github.com/dotnet/sdk/issues/51678)).
+- **SDK.** The version that `global.json` pins, from <https://dotnet.microsoft.com/download/dotnet/11.0>. `dotnet --version` at the repository root prints it.
+- **IDE.** Visual Studio 2026, or Rider 2026.1 or later. Visual Studio 2022 17.14 cannot target `net11.0` (NETSDK1233, [dotnet/sdk#51678](https://github.com/dotnet/sdk/issues/51678)).
 - **What builds here.** Everything in `eng/ci.slnf`: the libraries, the desktop head, the tests and the trimmed test app, and the tools. [solution-and-build.md](solution-and-build.md) and [CONTRIBUTING.md](../../CONTRIBUTING.md) list the commands.
-- **Paneport.iOS.** It does not build on Windows alone, because Mono's ahead-of-time compiler for iOS and Apple's linker run only on macOS ([avalonia_ui_layer.md](../research/avalonia_ui_layer.md) section 2.2). Without the iOS workload:
+- **Paneport.iOS.** It does not build on Windows alone, because the build tools of .NET for iOS and Apple's linker run only on macOS ([avalonia_ui_layer.md](../research/avalonia_ui_layer.md) section 2.2). Without the iOS workload:
   - Always name `eng/ci.slnf` in `dotnet build`, `dotnet test`, `dotnet restore` and `dotnet format`. A bare command at the repository root picks up `Paneport.slnx`, which holds Paneport.iOS, and fails with NETSDK1147.
   - Open `eng/ci.slnf` in an IDE rather than `Paneport.slnx`, which it cannot fully load.
   - Do not run the `dotnet workload restore` that the SDK then suggests: it installs workloads without regard to the pinned workload set.
@@ -68,9 +69,9 @@ The next move is already visible: on 2026-10-30 the workload set repository took
 
 ## 4. A local Mac
 
-A Mac with Apple silicon and macOS 26.6 or later, which Xcode 27.1 requires.
+A Mac with Apple silicon and macOS 26.6 or later, which Xcode 27.2 requires ([Xcode 27.2 release notes](https://developer.apple.com/documentation/xcode-release-notes/xcode-27_2-release-notes)).
 
-1. Install Xcode 27.1 and select it: `sudo xcode-select --switch /Applications/Xcode.app`, or set `DEVELOPER_DIR` for one shell. A local Mac usually holds Xcode at `/Applications/Xcode.app`; the version-named folders such as `/Applications/Xcode_27.1.app` are how GitHub's runner images keep several releases side by side. Start Xcode once to accept its license and install its components.
+1. Install Xcode 27.2 and select it: `sudo xcode-select --switch /Applications/Xcode.app`, or set `DEVELOPER_DIR` for one shell. A local Mac usually holds Xcode at `/Applications/Xcode.app`; the version-named folders such as `/Applications/Xcode_27.2.app` are how GitHub's runner images keep several releases side by side. Start Xcode once to accept its license and install its components.
 2. Install the SDK that `global.json` pins. If it lives in a folder that only an administrator can write, such as the one the official installer uses, the bootstrap cannot install the workload into it; the script then says so and prints the exact command, with `--version` and `--configfile`, for the owner to run. Once the owner has run it, the bootstrap finds the pinned workload set and the `ios` workload in place and skips the install. An SDK installed for the user, as `dotnet-install.sh` does, avoids that.
 3. From the repository root, run the bootstrap:
 
@@ -85,7 +86,7 @@ A Mac with Apple silicon and macOS 26.6 or later, which Xcode 27.1 requires.
    dotnet build src/Paneport.iOS/Paneport.iOS.csproj -c Release
    ```
 
-   The result is `src/Paneport.iOS/bin/Release/net10.0-ios/ios-arm64/Paneport.iOS.app`, unsigned; it needs the host framework of the `ios-device` preset first (step 5). `tools/GenerateNotices.cs` places its third-party notices in it before signing, once the license texts that no package ships are fetched into `build/upstream/` as the `ios` job fetches them, with `eng/release/fetch-upstream-texts.sh` ([release-engineering.md](release-engineering.md) sections 1 and 3), and `eng/mac/sign-adhoc.sh`, `eng/mac/check-app.sh` and `eng/mac/package-ipa.sh` sign, check and package it as the `ios` job does, and section 6 says how to install it. With a development profile of one's own, `-p:EnableCodeSigning=true` lets the build sign it instead (C-0009 section 5).
+   The result is `src/Paneport.iOS/bin/Release/net11.0-ios/ios-arm64/Paneport.iOS.app`, unsigned; it needs the host framework of the `ios-device` preset first (step 5). `tools/GenerateNotices.cs` places its third-party notices in it before signing, once the license texts that no package ships are fetched into `build/upstream/` as the `ios` job fetches them, with `eng/release/fetch-upstream-texts.sh` ([release-engineering.md](release-engineering.md) sections 1 and 3), and `eng/mac/sign-adhoc.sh`, `eng/mac/check-app.sh` and `eng/mac/package-ipa.sh` sign, check and package it as the `ios` job does, and section 6 says how to install it. With a development profile of one's own, `-p:EnableCodeSigning=true` lets the build sign it instead (C-0009 section 5).
 5. Build and check the native host, with the bootstrap's `export PATH=...` line run in the shell. From `src/native`, `cmake --preset <name>` and `cmake --build --preset <name>` build a preset, and `ctest --preset asan-ubsan` and `ctest --preset tsan` run the tests; [repository-checks.md](repository-checks.md) section 8 lists the format, analysis, conformance and framework checks, and [native-host.md](native-host.md) section 10 the presets.
 6. Build the first targets of the forks, with both of the bootstrap's `export` lines run in the shell: [forks.md](forks.md) section 5.2 says how to fetch the forks, and section 7 which targets the `ios` job builds; its steps in `.github/workflows/ci.yml` hold the commands.
 
@@ -159,7 +160,7 @@ An app installed over another with the same bundle identifier replaces it and ke
 
 Public material consulted (C-0001 section 6):
 
-- .NET 10 release metadata: <https://github.com/dotnet/core/blob/main/release-notes/10.0/releases.json>
+- .NET 11 release metadata: <https://github.com/dotnet/core/blob/main/release-notes/11.0/releases.json>
 - Workload sets, and `sdk.workloadVersion` in `global.json`: <https://learn.microsoft.com/en-us/dotnet/core/tools/dotnet-workload-sets>
 - `dotnet workload install`: <https://learn.microsoft.com/en-us/dotnet/core/tools/dotnet-workload-install>
 - The workload set 10.0.403: <https://www.nuget.org/packages/Microsoft.NET.Workloads.10.0.400/10.403.0>
@@ -168,13 +169,14 @@ Public material consulted (C-0001 section 6):
 - The Xcode check of .NET for iOS, error E0191: <https://github.com/dotnet/macios/blob/dotnet-10.0.1xx-xcode27.1-10018/dotnet/targets/Xamarin.Shared.Sdk.targets>
 - Build properties of .NET for iOS, among them `EnableCodeSigning`, `UseInterpreter` and `TrimMode`: <https://github.com/dotnet/macios/blob/dotnet-10.0.1xx-xcode27.1-10018/docs/building-apps/build-properties.md>
 - Xcode 27.1 release notes: <https://developer.apple.com/documentation/xcode-release-notes/xcode-27_1-release-notes>
+- Xcode 27.2 release notes, with its macOS requirement: <https://developer.apple.com/documentation/xcode-release-notes/xcode-27_2-release-notes>
 - GitHub-hosted runner images: <https://github.com/actions/runner-images>
 - The `xcode-27` image: <https://github.com/actions/runner-images/blob/main/images/macos/xcode-27-arm64-Readme.md>
 - The `macos-26` image: <https://github.com/actions/runner-images/blob/main/images/macos/macos-26-arm64-Readme.md>
 - The `xcode-27` image announced as generally available: <https://github.blog/changelog/2026-10-15-xcode-27-runner-image-generally-available>
 - Events that trigger workflows, among them `pull_request` and the merge result it checks out: <https://docs.github.com/en/actions/reference/workflows-and-actions/events-that-trigger-workflows>
 - actions/upload-artifact: <https://github.com/actions/upload-artifact>
-- Visual Studio 2022 and `net10.0`: <https://github.com/dotnet/sdk/issues/51678>
+- Visual Studio 2022 and `net11.0`: <https://github.com/dotnet/sdk/issues/51678>
 - Pair to Mac: <https://learn.microsoft.com/en-us/dotnet/maui/ios/pair-to-mac>
 - Publishing an iOS app from the command line: <https://learn.microsoft.com/en-us/dotnet/maui/ios/deployment/publish-cli>
 - Hot Restart: <https://learn.microsoft.com/en-us/dotnet/maui/ios/hot-restart>

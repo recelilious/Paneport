@@ -308,7 +308,7 @@ self_test() {
     }
 
     lock() {
-        printf '{\n  "version": 2,\n  "dependencies": {\n    "net10.0": {\n      "Sample": {\n        "type": "Transitive",\n        "resolved": "%s"\n      }\n    }\n  }\n}\n' \
+        printf '{\n  "version": 2,\n  "dependencies": {\n    "net11.0": {\n      "Sample": {\n        "type": "Transitive",\n        "resolved": "%s"\n      }\n    }\n  }\n}\n' \
             "$1" > "$tmp/packages.lock.json"
     }
 
@@ -390,7 +390,7 @@ self_test() {
         fails_naming "$tmp/out-path" "${line//lib build.props/lib missing.props}" "git archive of $up_commit failed"
     check "fails on a submodule that the tree does not record" \
         fails_naming "$tmp/out-submodule" "${line%|defs}|lib" "lib is not a submodule"
-    printf '{ "dependencies": { "net10.0": { "Sample": {\n "resolved": "1.0.1"\n } } } }\n' > "$tmp/second.lock.json"
+    printf '{ "dependencies": { "net11.0": { "Sample": {\n "resolved": "1.0.1"\n } } } }\n' > "$tmp/second.lock.json"
     locks=("$tmp/packages.lock.json" "$tmp/second.lock.json")
     check "fails when the lock files resolve two versions" \
         fails_naming "$tmp/out-versions" "$line" "not to one version"

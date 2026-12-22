@@ -13,9 +13,10 @@
 #                     run of the L10 brief is --minutes 60.
 #   --runtime MAJOR   the major version of .NET that the run must use. The script sets
 #                     DOTNET_ROLL_FORWARD=LatestMajor, so that the test application, which
-#                     targets .NET 10, runs on a newer runtime that is installed beside the
-#                     pinned SDK, and the suite fails if the runtime it got is another major
-#                     version, which also shows whether `dotnet test` passed the variable on.
+#                     targets .NET 11 like the app, also runs on a newer CoreCLR that is
+#                     installed beside the pinned SDK, and the suite fails if the runtime it
+#                     got is another major version, which also shows whether `dotnet test`
+#                     passed the variable on.
 #   --library PATH    the host test library; by default
 #                     build/native/macos-test/libpaneport_host.dylib, which `cmake --build
 #                     --preset macos-test` makes.

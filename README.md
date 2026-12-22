@@ -41,9 +41,9 @@ The shell also runs on Windows, as a desktop head with sample data and a fake na
 
 Prerequisites:
 
-- The exact .NET 10 SDK version that [global.json](global.json) names. No other SDK stands in for it, so at the repository root `dotnet --version` prints that version, or reports that it is missing.
+- The exact .NET 11 SDK version that [global.json](global.json) names. No other SDK stands in for it, so at the repository root `dotnet --version` prints that version, or reports that it is missing.
 - Git.
-- For an IDE, Visual Studio 2026 or Rider 2026.1 or later. Visual Studio 2022 cannot target .NET 10.
+- For an IDE, Visual Studio 2026 or Rider 2026.1 or later. Visual Studio 2022 cannot target .NET 11.
 
 From the root of a clone, build, test, and run the desktop head:
 

@@ -14,8 +14,9 @@ namespace Paneport.DeviceTest;
 // Wine fork's display driver changed that layer from the guest's threads until 2026-12-19, and changes
 // it only on the main thread since (display-driver.md section 6). The layer keeps the rule as a second
 // guard: it must have no managed delegate, and no managed view may sit behind it. Core Animation would
-// otherwise call the managed view on a thread that Mono does not know, if a guest thread ever commits
-// again, and attaching it aborts on the guest's stack (L4 step 8, C-0005 section 4). The check runs
+// otherwise call the managed view on a thread that the runtime does not know, if a guest thread ever
+// commits again, and the runtime would attach it, which C-0005 section 4 forbids; under Mono that
+// aborted on the guest's stack (L4 step 8). The check runs
 // on the main thread, costs well under a second and fails with the name of the check and its numbers.
 // Two lines are information only: whether a commit from another thread lays out an unrelated view
 // that needs layout, and whether it lays out the game view through its own backing layer. The first

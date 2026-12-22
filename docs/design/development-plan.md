@@ -125,7 +125,7 @@ At the end:
 
 | Need | First needed by | Notes |
 |---|---|---|
-| Windows 11 with the .NET 10 SDK and VS 2026 or Rider | L0 | C-0009 section 1. |
+| Windows 11 with the .NET 11 SDK and VS 2026 or Rider | L0 | C-0009 section 1. |
 | GitHub Actions on the public repository | L0 | Standard runners are free while the repository is public (C-0011 section 4). |
 | An Apple silicon Mac with the pinned Xcode | L1 (recommended), M4.2 (strongly recommended) | CI can build the app without a local Mac. Debugging the runtime from M4.2 on without a Mac, Xcode and Instruments is very slow. |
 | An iPhone 17 Pro, 17 Pro Max, 18 Pro or 18 Pro Max with Developer Mode | L1 | C-0001 section 2. |

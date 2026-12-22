@@ -6,6 +6,8 @@
 
 Back to the [design index](README.md).
 
+**Runtime.** M2.4 reasoned this design for Mono. Since M10.2 the app runs on CoreCLR, where an unhandled managed exception ends in the runtime's own abort path and not in Mono's SIGABRT handler ([coreclr-signals.md](coreclr-signals.md) section 8). The statements below about Mono's handling stay as the record of that reasoning; section 13 lists the check that CoreCLR still needs on the device.
+
 This document describes the managed exception record of stage M2.4 (see the [L2 brief](stages/L2-phase-0-gates.md)). It covers:
 
 - which entry points see a .NET exception that goes unhandled, and why each one is needed;

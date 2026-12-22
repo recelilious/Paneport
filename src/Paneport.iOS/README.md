@@ -5,7 +5,7 @@ SPDX-License-Identifier: MIT
 
 # Paneport.iOS
 
-The iOS app head (C-0004 section 2): .NET for iOS on Mono (C-0010 section 1), built for iPhones with arm64 and iOS 26.0 or later (C-0001 section 2). It shows the shell of Paneport.UI over an idle game view, starts the native host behind the interface of C-0005, and gives the shell the device's storage, keychain and diagnostics. [ios-app-head.md](../../docs/design/ios-app-head.md) describes it.
+The iOS app head (C-0004 section 2): .NET for iOS on CoreCLR, the runtime of `net11.0-ios`, built for iPhones with arm64 and iOS 26.0 or later (C-0001 section 2). It shows the shell of Paneport.UI over an idle game view, starts the native host behind the interface of C-0005, and gives the shell the device's storage, keychain and diagnostics. [ios-app-head.md](../../docs/design/ios-app-head.md) describes it.
 
 | File | What it is |
 |---|---|
@@ -24,7 +24,7 @@ The iOS app head (C-0004 section 2): .NET for iOS on Mono (C-0010 section 1), bu
 | `GameTouchInput.cs`, `DeviceGameInput.cs` | The game view's touches into `TouchToMouse`, dropped while the menu is open; and what runs while a game shows: the router and the capture on, the touch mode from the settings, a release when the scene deactivates, and the pointer lock's wish. Not yet verified on device. |
 | `DisplayColorSpace.cs` | The sRGB color space of both layers. |
 | `PlatformSupport.cs` | Tells the platform analyzer that the app does not run on Mac Catalyst, which iOS code otherwise counts as. |
-| `CompositionRoot.cs`, `AppComposition.cs` | The startup on the main thread and what it made: storage, log, crash records, the managed exception recorder and its entry points, Avalonia's platform, the call that turns off Mono's crash chaining, the native host, the JIT flow with the list of verified iOS builds, the Steam service and library, and the shell. |
+| `CompositionRoot.cs`, `AppComposition.cs` | The startup on the main thread and what it made: storage, log, crash records, the managed exception recorder and its entry points, Avalonia's platform, the native host, the JIT flow with the list of verified iOS builds, the Steam service and library, and the shell. |
 | `AppLifecycle.cs`, `DeveloperContext.cs` | The scene's returns to the foreground, after which the JIT flow has the host read the debugger flags and the Steam service logs on again; its trips to the background, which the Steam library follows; the scene's loss and gain of focus, which the input layer follows; and what the composition root gives the device test flavor's developer menu, the prefix's folder and the prefix installer's run among it. |
 | `GameDisplay.cs` | The app's side of the display path: it shows the game view under an overlay, hands its layer to the host while the scene is active, and in any case until the display driver has loaded (`LayerAttachment` in Paneport.Core), and takes it back ([display-driver.md](../../docs/design/display-driver.md) section 4). The game screen and the console of the device test flavor use it. Not yet verified on device. |
 | `GameAdapters.cs` | The device's side of games: the host's session calls, the game screen, the present times, the end of the app, the folder picker, the share sheet and the free space ([session-flow.md](../../docs/design/session-flow.md) section 11). Not yet verified on device. |
@@ -56,7 +56,7 @@ eng/mac/bootstrap.sh --ios
 dotnet build src/Paneport.iOS/Paneport.iOS.csproj -c Release
 ```
 
-The build makes `bin/Release/net10.0-ios/ios-arm64/Paneport.iOS.app`, unsigned; `tools/GenerateNotices.cs` places its third-party notices in it, and `eng/mac/sign-adhoc.sh`, `eng/mac/check-app.sh` and `eng/mac/package-ipa.sh` sign, check and package it as the `ios` job does. On Windows without a Mac, the `ios` job of CI builds both flavors and uploads their `.ipa` files ([dev-environment.md](../../docs/design/dev-environment.md)).
+The build makes `bin/Release/net11.0-ios/ios-arm64/Paneport.iOS.app`, unsigned; `tools/GenerateNotices.cs` places its third-party notices in it, and `eng/mac/sign-adhoc.sh`, `eng/mac/check-app.sh` and `eng/mac/package-ipa.sh` sign, check and package it as the `ios` job does. On Windows without a Mac, the `ios` job of CI builds both flavors and uploads their `.ipa` files ([dev-environment.md](../../docs/design/dev-environment.md)).
 
 - **Depends on:** Paneport.Core, Paneport.Steam, Paneport.UI and Paneport.Interop, and the Avalonia.iOS package. Nothing may depend on this project; the device test flavor compiles its sources instead.
-- **Build:** `net10.0-ios` for `ios-arm64` only. Release compiles everything ahead of time with the interpreter off (C-0009 section 3). The build signs nothing; CI signs the app ad hoc afterwards, with no Apple identity (C-0009 section 5). The bundle identifier is `io.github.recelilious.paneport` (D3). `eng/ci.slnf` leaves the project out (C-0011 section 4).
+- **Build:** `net11.0-ios` for `ios-arm64` only. Release compiles the app as one composite ReadyToRun framework and keeps the interpreter for what that does not precompile (C-0009 section 3); `eng/mac/check-app.sh` checks that the bundle carries CoreCLR's `libcoreclr.framework`. The build signs nothing; CI signs the app ad hoc afterwards, with no Apple identity (C-0009 section 5). The bundle identifier is `io.github.recelilious.paneport` (D3). `eng/ci.slnf` leaves the project out (C-0011 section 4).

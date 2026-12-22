@@ -224,9 +224,13 @@ public sealed partial class ViewTemplatesTests
     }
 
     // The negative control of the test above: with the developer page's view made by Avalonia's
-    // generic FuncDataTemplate, the same steps build it for null. The shell's page binding catches
-    // the exception and logs a binding warning, no page is shown, and a Settings view that left
-    // stays in the logical tree.
+    // generic FuncDataTemplate, the same steps build it for null (the first assertions say so, and
+    // that the drop-down looked up the null item when it was opened). What follows depends on
+    // Avalonia, and the test accepts both: 12.2 lets the template's NullReferenceException out of the
+    // property change that builds the view, where the test catches it; 12.1 caught it in the shell's
+    // page binding and logged a binding warning, so no page is shown, and a Settings view that left
+    // stays in the logical tree. Either way the generic template builds for null, and
+    // ViewTemplates.For stays the guard.
     [AvaloniaTheory]
     [InlineData(ShellSection.Library, false)]
     [InlineData(ShellSection.Library, true)]
@@ -243,11 +247,18 @@ public sealed partial class ViewTemplatesTests
 
         var walk = WalkFromSettings(template, next, dropDownOpened);
 
-        Assert.True(walk.Exception is null, walk.Exception?.ToString());
         Assert.Contains(null, builds);
         if (dropDownOpened && next != ShellSection.Settings)
         {
             Assert.NotEqual(0, walk.ItemLookupsForNull);
+        }
+
+        if (walk.Exception is not null)
+        {
+            // Avalonia 12.2 lets the template's exception out of the property change that
+            // builds the view; 12.1 caught it in the binding, as the other branch shows.
+            Assert.IsType<NullReferenceException>(walk.Exception);
+            return;
         }
 
         Assert.Contains(walk.Warnings, warning => warning.Contains("[Content, CurrentPage,", StringComparison.Ordinal));

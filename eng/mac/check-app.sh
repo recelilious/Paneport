@@ -10,8 +10,8 @@
 #   delegate, every key of C-0009 section 4 with its value, and the entry that permits the background
 #   download task (M7.1), which both flavors share.
 # - The executable: arm64 code only, linked against @rpath/paneport_host.framework/paneport_host
-#   with @executable_path/Frameworks among its run paths, and exporting Mono's
-#   mono_set_crash_chaining for the import of Paneport.Interop (S2.2.5).
+#   with @executable_path/Frameworks among its run paths, and linking the CoreCLR runtime framework,
+#   libcoreclr.framework, which the bundle carries beside one composite ReadyToRun framework.
 # - Frameworks/paneport_host.framework: present, with the bundle identifier derived from D3, and
 #   the host build of the flavor: no pp_test_ export in the main app, the test exports in the
 #   device test flavor.
@@ -93,6 +93,7 @@ echo "Version: $short_version ($build_number)"
 [[ "$build_number" =~ ^[0-9]+$ ]] || problem "CFBundleVersion is $build_number, not an integer."
 
 executable="$app/$(value "$plist" CFBundleExecutable)"
+links_coreclr=false
 [ -f "$executable" ] || problem "the bundle has no executable $executable."
 if [ -f "$executable" ]; then
     if architectures=$(lipo -archs "$executable"); then
@@ -104,11 +105,36 @@ if [ -f "$executable" ]; then
         || problem "the executable does not link @rpath/paneport_host.framework/paneport_host."
     otool -l "$executable" | awk '$1 == "path" { print $2 }' | grep -F -x -q "@executable_path/Frameworks" \
         || problem "the executable's run paths lack @executable_path/Frameworks."
-    # Paneport.Interop imports mono_set_crash_chaining from __Internal, the main program, so Mono,
-    # linked into the executable, must export it there (docs/design/signals.md section 5). awk
-    # reads the whole list, so pipefail cannot see a reader that stopped early.
-    nm -gU "$executable" | awk '$NF == "_mono_set_crash_chaining" { found = 1 } END { exit !found }' \
-        || problem "the executable does not export mono_set_crash_chaining, which Paneport.Interop imports from __Internal."
+    # CoreCLR, the runtime of net11.0-ios (C-0010 section 1): the executable links the runtime's
+    # framework, which the bundle carries, and the composite ReadyToRun code is one framework.
+    if otool -L "$executable" | grep -F -q "@rpath/libcoreclr.framework/libcoreclr"; then
+        links_coreclr=true
+    else
+        problem "the executable does not link @rpath/libcoreclr.framework/libcoreclr; the app must run on CoreCLR."
+    fi
+fi
+has_coreclr=false
+if [ -f "$app/Frameworks/libcoreclr.framework/libcoreclr" ]; then
+    has_coreclr=true
+else
+    problem "the bundle has no Frameworks/libcoreclr.framework/libcoreclr."
+fi
+# A bundle without Frameworks/ is a problem of its own, and must not end the script: find would fail
+# under set -e before the later checks report theirs.
+r2r_frameworks=""
+if [ -d "$app/Frameworks" ]; then
+    r2r_frameworks=$(find "$app/Frameworks" -maxdepth 1 -type d -name '*.r2r.framework' | sort)
+else
+    problem "the bundle has no Frameworks folder."
+fi
+r2r=0
+if [ -n "$r2r_frameworks" ]; then
+    r2r=$(printf '%s\n' "$r2r_frameworks" | wc -l | tr -d ' ')
+fi
+[ "$r2r" = 1 ] || problem "the bundle has $r2r composite ReadyToRun frameworks, not one."
+# Said only when every check above found it so.
+if [ "$links_coreclr" = true ] && [ "$has_coreclr" = true ] && [ "$r2r" = 1 ]; then
+    echo "Runtime: CoreCLR, $(basename "$r2r_frameworks")"
 fi
 
 framework="$app/Frameworks/paneport_host.framework"

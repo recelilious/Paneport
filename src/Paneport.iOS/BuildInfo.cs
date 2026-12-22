@@ -1,7 +1,6 @@
 // SPDX-FileCopyrightText: 2026 recelilious and the Paneport contributors
 // SPDX-License-Identifier: MIT
 
-using System.Runtime.CompilerServices;
 using Foundation;
 using Paneport.Core.About;
 using Paneport.Core.Diagnostics;
@@ -10,26 +9,24 @@ namespace Paneport.IOS;
 
 // The build stamp of Diagnostics (ios-app-head.md section 6): the values that AppHead.props
 // records in the runtime's configuration, the versions of the bundle's Info.plist, and the
-// compilation mode as the runtime reports it.
+// compilation mode that the SDK uses by default for the configuration.
 internal static class BuildInfo
 {
     public static BuildStamp Read()
     {
         var version = ReadVersion();
-        var interpreter = string.Equals(Value("Paneport.Interpreter"), "true", StringComparison.OrdinalIgnoreCase) ? "On" : "Off";
+        var configuration = Value("Paneport.Configuration");
 
-        // Under full ahead-of-time compilation the runtime can run no code that it did not compile
-        // in advance; the interpreter would make it able to.
-        var compilation = RuntimeFeature.IsDynamicCodeSupported
-            ? "Ahead-of-time, with the interpreter for dynamic code"
-            : "Full ahead-of-time";
+        // CoreCLR on iOS always has the interpreter on, for the code that ReadyToRun did not
+        // precompile; no setting turns it off. The compilation line is the SDK's documented default
+        // for the configuration (RuntimeDescription.CompilationFor), not a measurement of the build.
         return new BuildStamp(
             Commit: Value("Paneport.Commit"),
             Version: $"{version.Text}, {Value("Paneport.Flavor")}",
-            Configuration: Value("Paneport.Configuration"),
-            Runtime: "Mono",
-            CompilationMode: compilation,
-            Interpreter: interpreter,
+            Configuration: configuration,
+            Runtime: RuntimeDescription.Current,
+            CompilationMode: RuntimeDescription.CompilationFor(configuration),
+            Interpreter: "On, for code that is not precompiled",
             HostImport: $"Framework, the {Value("Paneport.HostPreset")} build");
     }
 

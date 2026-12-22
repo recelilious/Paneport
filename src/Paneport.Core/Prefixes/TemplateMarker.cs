@@ -18,18 +18,26 @@ namespace Paneport.Core.Prefixes;
 /// forward slashes that end in a slash, such as <c>drive_c/windows/</c>.
 /// </param>
 /// <param name="Materialized">The files that the installer materializes, or none (null).</param>
+/// <param name="Registry">The parts of the registry that an update takes from the template, or none (null).</param>
 public sealed record TemplateMarker(
     int Schema,
     int Version,
     string WineRevision,
     IReadOnlyList<string> ReplaceOnUpdate,
-    IReadOnlyList<MaterializedFile>? Materialized = null)
+    IReadOnlyList<MaterializedFile>? Materialized = null,
+    IReadOnlyList<RegistryRule>? Registry = null)
 {
     /// <summary>
     /// Gets the files that the installer copies from the bundle's wine folder into the prefix instead
     /// of the template holding them, which the marker's member <c>materialize</c> lists; never null.
     /// </summary>
     public IReadOnlyList<MaterializedFile> MaterializedFiles => Materialized ?? [];
+
+    /// <summary>
+    /// Gets the parts of the registry that an installed prefix takes from a newer template, which the
+    /// marker's member <c>registry</c> lists; never null.
+    /// </summary>
+    public IReadOnlyList<RegistryRule> RegistryRules => Registry ?? [];
 
     /// <summary>The marker's file name, at the root of a template and of an installed prefix.</summary>
     public const string FileName = "paneport-template.json";
@@ -128,7 +136,38 @@ public sealed record TemplateMarker(
             }
         }
 
-        marker = new TemplateMarker(schema, version, revision.GetString()!, folders, materialized);
+        var rules = new List<RegistryRule>();
+        if (root.TryGetProperty("registry", out var registry))
+        {
+            if (registry.ValueKind != JsonValueKind.Array)
+            {
+                return "the marker's registry is not a list";
+            }
+
+            foreach (var item in registry.EnumerateArray())
+            {
+                var file = TextOf(item, "file");
+                var key = TextOf(item, "key");
+                var existing = TextOf(item, "existing");
+                if (file is not ("system.reg" or "user.reg" or "userdef.reg")
+                    || key is null
+                    || !IsRegistryKey(key)
+                    || existing is not ("keep" or "replace"))
+                {
+                    return "registry holds an entry that is no file, key and keep or replace";
+                }
+
+                // Two rules for one key would add it twice, and the server follows a link the second time.
+                if (rules.Exists(rule => rule.Overlaps(file, key)))
+                {
+                    return "registry names a key twice, or a key and one below it";
+                }
+
+                rules.Add(new RegistryRule(file, key, existing == "replace"));
+            }
+        }
+
+        marker = new TemplateMarker(schema, version, revision.GetString()!, folders, materialized, rules);
         return null;
     }
 
@@ -154,6 +193,12 @@ public sealed record TemplateMarker(
         && !path.Contains('\\', StringComparison.Ordinal)
         && !path.Contains(':', StringComparison.Ordinal)
         && path.Split('/').All(segment => segment.Length > 0 && segment is not "." and not "..");
+
+    // A registry key: printable ASCII with single backslashes, no empty part, and none of the characters
+    // that Wine escapes in the names of its registry files.
+    private static bool IsRegistryKey(string key) =>
+        key.All(character => character is >= ' ' and <= '~' and not '[' and not ']' and not '"')
+        && key.Split('\\').All(part => part.Length > 0);
 
     // A folder inside the prefix: forward slashes, a trailing slash, and no empty, "." or ".."
     // segment, so that no entry can reach outside the prefix.

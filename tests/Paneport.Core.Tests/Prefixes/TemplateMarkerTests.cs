@@ -78,6 +78,64 @@ public sealed class TemplateMarkerTests
         Assert.False(Parse("""{ "schema": 1, "version": 1, "wineRevision": "a", "replaceOnUpdate": [], "materialize": {} }""", out _));
     }
 
+    [Fact]
+    public void TheRegistryListIsReadAndAMarkerWithoutOneHasNone()
+    {
+        Assert.True(Parse(
+            """
+            { "schema": 1, "version": 1, "wineRevision": "a", "replaceOnUpdate": [], "registry": [
+              { "file": "system.reg", "key": "Software\\Microsoft\\Wow64", "existing": "replace" },
+              { "file": "user.reg", "key": "Software", "existing": "keep" }] }
+            """,
+            out var marker));
+        Assert.Equal(
+            [new RegistryRule("system.reg", @"Software\Microsoft\Wow64", true), new RegistryRule("user.reg", "Software", false)],
+            marker!.RegistryRules);
+
+        Assert.True(Parse("""{ "schema": 1, "version": 1, "wineRevision": "a", "replaceOnUpdate": [] }""", out var plain));
+        Assert.Empty(plain!.RegistryRules);
+    }
+
+    [Theory]
+    [InlineData("""{ "file": "other.reg", "key": "Software", "existing": "keep" }""")]
+    [InlineData("""{ "file": "../system.reg", "key": "Software", "existing": "keep" }""")]
+    [InlineData("""{ "file": "system.reg", "key": "", "existing": "keep" }""")]
+    [InlineData("""{ "file": "system.reg", "key": "Software\\", "existing": "keep" }""")]
+    [InlineData("""{ "file": "system.reg", "key": "Software\\\\Wow6432Node", "existing": "keep" }""")]
+    [InlineData("""{ "file": "system.reg", "key": "Soft]ware", "existing": "keep" }""")]
+    [InlineData("""{ "file": "system.reg", "key": "Software\n", "existing": "keep" }""")]
+    [InlineData("""{ "file": "system.reg", "key": "Software", "existing": "merge" }""")]
+    [InlineData("""{ "file": "system.reg", "key": "Software" }""")]
+    [InlineData("3")]
+    public void ARegistryEntryWithAProblemIsRefused(string entry)
+    {
+        Assert.False(Parse(
+            $$"""{ "schema": 1, "version": 1, "wineRevision": "a", "replaceOnUpdate": [], "registry": [{{entry}}] }""",
+            out _));
+    }
+
+    [Theory]
+    [InlineData("system.reg", @"software\\WOW6432Node", false)]
+    [InlineData("system.reg", @"Software\\Wow6432Node\\Classes", false)]
+    [InlineData("system.reg", "Software", false)]
+    [InlineData("system.reg", @"Software\\Wow6432Node2", true)]
+    [InlineData("user.reg", @"Software\\Wow6432Node", true)]
+    public void TwoRulesForOneKeyAreRefused(string file, string key, bool allowed)
+    {
+        var json =
+            $$"""
+            { "schema": 1, "version": 1, "wineRevision": "a", "replaceOnUpdate": [], "registry": [
+              { "file": "system.reg", "key": "Software\\Wow6432Node", "existing": "keep" },
+              { "file": "{{file}}", "key": "{{key}}", "existing": "keep" }] }
+            """;
+
+        Assert.Equal(allowed, Parse(json, out _));
+    }
+
+    [Fact]
+    public void ARegistryMemberThatIsNoListIsRefused() =>
+        Assert.False(Parse("""{ "schema": 1, "version": 1, "wineRevision": "a", "replaceOnUpdate": [], "registry": {} }""", out _));
+
     private static bool Parse(string json, out TemplateMarker? marker) =>
         TemplateMarker.TryParse(Encoding.UTF8.GetBytes(json), out marker, out _);
 }

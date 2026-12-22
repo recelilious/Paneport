@@ -50,7 +50,8 @@ static void join(char *path, const char *folder, const char *name) {
 }
 
 // Checks that a program case names a program of tests/win32 and, unless it is planted, an
-// expected output that exists. Planted cases may name an expected output that
+// expected output that exists. The program of a case with taken addresses does not start, so that
+// case has no expected output. Planted cases may name an expected output that
 // eng/mac/run-harness.sh derives from a real one.
 static void check_program_case(const char *path, const pp_case_t *test, bool planted) {
     char program[PP_PATH_SIZE];
@@ -61,6 +62,10 @@ static void check_program_case(const char *path, const pp_case_t *test, bool pla
     if (!exists(program)) {
         (void)fprintf(stderr, "%s names %s, but %s does not exist\n", path, test->program, program);
         PP_CHECK(false);
+    }
+    if (test->taken != PP_CASE_TAKEN_NONE) {
+        PP_CHECK(test->expected == NULL);
+        return;
     }
     char expected[PP_PATH_SIZE];
     join(expected, "tests/runtime/expected", test->expected);

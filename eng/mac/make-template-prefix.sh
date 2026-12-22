@@ -47,7 +47,9 @@
 #    byte-identical (SHA-256) to one of them, stripped the same way, is removed and listed in the
 #    marker's materialize member, from which the app's installer copies it.
 # 4. paneport-template.json: schema 1, the version that eng/template-version.txt holds, the Wine
-#    fork's commit that this repository records, replaceOnUpdate drive_c/windows/, and
+#    fork's commit that this repository records; what an update of an installed prefix takes from
+#    a newer template: replaceOnUpdate, the folders of Wine's own files, and registry, the keys
+#    that a prefix from before 32-bit programs lacks (S7.3.6); and
 #    materialize: the files that the installer copies, each as a path in the prefix and its
 #    source relative to the bundle's wine folder.
 # 5. tools/CheckBundle.cs --template checks the result against eng/bundle-layout.json, with the
@@ -443,8 +445,14 @@ while IFS= read -r folder; do
 done < <(find "$out" -type d -empty)
 say "$empty empty folders hold a .paneport-keep file"
 
-printf '{ "schema": 1, "version": %s, "wineRevision": "%s", "replaceOnUpdate": ["drive_c/windows/"], "materialize": %s }\n' \
-    "$version" "$revision" "$materialize_json" > "$out/paneport-template.json"
+# The lists are those of eng/bundle-layout.json, which the check compares.
+registry_json='[
+  { "file": "system.reg", "key": "Software\\Microsoft\\Wow64", "existing": "replace" },
+  { "file": "system.reg", "key": "Software\\Wow6432Node", "existing": "keep" },
+  { "file": "system.reg", "key": "Software\\Classes\\Wow6432Node", "existing": "keep" }
+]'
+printf '{ "schema": 1, "version": %s, "wineRevision": "%s", "replaceOnUpdate": ["drive_c/windows/", "drive_c/Program Files (x86)/"], "registry": %s, "materialize": %s }\n' \
+    "$version" "$revision" "$registry_json" "$materialize_json" > "$out/paneport-template.json"
 
 run_check "$out"
 files=$(find "$out" -type f | wc -l | tr -d ' ')

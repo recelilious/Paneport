@@ -826,6 +826,17 @@ static bool pool_counter(run_t *run, const char *counters, const char *name, uin
     return false;
 }
 
+// Whether the run used the JIT code pool, so that its counters say something: a program ran in pool
+// mode. Wine refuses the program of a case with taken addresses before it maps an image with native
+// code and before the translator starts, so there the pool stays unused. The walk of the address
+// map (check_addresses) covers those cases like the others.
+static bool used_pool(const run_t *run) {
+    if (!run->paths->pool || run->test->taken != PP_CASE_TAKEN_NONE) {
+        return false;
+    }
+    return (run->test->kind == PP_CASE_PROGRAM && run->result->has_exit_code) != 0;
+}
+
 // In pool mode, after a program ran and the host stopped, so that every log line has arrived:
 // puts the pool's counters into the result and checks them. The translator's code came from the
 // pool, at least its dispatcher and one code buffer, no host page outside the pool became
@@ -834,7 +845,7 @@ static bool pool_counter(run_t *run, const char *counters, const char *name, uin
 // simulated regions have the maximum that lets the fork's in-place path run, as an image region's
 // does on a device), no call on the pool's memory was refused, and the case's pool check holds.
 static void check_pool(run_t *run) {
-    if (!run->paths->pool || run->test->kind != PP_CASE_PROGRAM || !run->result->has_exit_code) {
+    if (!used_pool(run)) {
         return;
     }
     char counters[PP_RESULT_TEXT_SIZE];
@@ -1085,10 +1096,14 @@ static bool prepare_address_map(run_t *run) {
 // Takes the addresses that the case's program needs, before the host can reserve them.
 static bool take_addresses(run_t *run) {
     char error[PP_RESULT_TEXT_SIZE];
-    if (run->test->taken == PP_CASE_TAKEN_IMAGE_BASE &&
-        !pp_address_map_take_image_base(error, sizeof error)) {
-        fail(run, "the image base could not be taken: %s", error);
-        return false;
+    if (run->test->taken == PP_CASE_TAKEN_IMAGE_BASE) {
+        bool was_taken = false;
+        if (!pp_address_map_take_image_base(&was_taken, error, sizeof error)) {
+            fail(run, "the image base could not be taken: %s", error);
+            return false;
+        }
+        write_line(s_diagnostics, "paneport_harness: ",
+                   was_taken ? "the image base was taken already" : "took the image base");
     }
     if (run->test->taken == PP_CASE_TAKEN_WINDOWS) {
         uint64_t pages = 0U;

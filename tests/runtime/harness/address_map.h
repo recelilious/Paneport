@@ -57,9 +57,11 @@ bool pp_address_map_kind(const char *name, pp_address_map_kind_t *kind);
 // wow64.md).
 #define PP_ADDRESS_MAP_WINDOW_SIZE UINT64_C(0x100000000)
 
-// Maps one inaccessible page at the image base. Returns false, with a message in error, when the
-// page is not free. The child's main thread, before pp_init.
-bool pp_address_map_take_image_base(char *error, size_t error_size);
+// Maps one inaccessible page at the image base. *was_taken says whether something of the process,
+// such as a heap that the system placed there, had the page already, which serves as well. Returns
+// false, with a message in error, when the system refuses the page for another reason. The child's
+// main thread, before pp_init.
+bool pp_address_map_take_image_base(bool *was_taken, char *error, size_t error_size);
 
 // Maps one inaccessible page into every free range of a window's size that starts at a multiple of
 // that size, and into every such range that something fills in part, since that may be unmapped

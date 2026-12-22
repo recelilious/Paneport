@@ -500,9 +500,9 @@ jobs:
           PATH="$LLVM_MINGW/bin:$PATH" eng/mac/check-native-style.sh tidy build/win32/x86_64
 
       # S7.3.1: the same programs for i686, but shared_data.exe, whose checks are for 64-bit
-      # programs, and seh.exe and console.exe, which run a check that clang cannot compile
-      # for i686-w64-mingw32 (its __try blocks stop the backend); the script says why for each. The
-      # two loader programs, built for both targets, are linked with the options that M7.3 needs:
+      # programs, and seh.exe and console.exe, which run a check that clang cannot compile for
+      # i686-w64-mingw32 (its __try blocks stop the backend); the script says why for each. The two
+      # loader programs, built for both targets, are linked with the options that M7.3 needs:
       # without dynamicbase, and loader_report_fixed.exe without base relocations. The x86_ cases
       # of the harness run them (S7.3.3).
       - name: Build the i686 Win32 test programs (eng/mac/build-win32-tests.sh)
@@ -599,7 +599,8 @@ jobs:
         run: eng/mac/run-harness.sh --mode single --no-build --template build/prefix-template
 
       # S4.0.3: the hashes of the programs that the cases ran, which the ios job compares with those
-      # that it bundles into the device test flavor. The harness ran the files of build/win32/x86_64.
+      # that it bundles into the device test flavor. The harness ran the files of build/win32/x86_64
+      # and, as x86_<name> in the list, some of build/win32/i686.
       - name: List the SHA-256 hashes of the test programs that the cases ran (eng/mac/stage-test-programs.sh)
         id: program-hashes
         if: ${{ !cancelled() && steps.cases.outcome == 'success' }}
@@ -1290,6 +1291,7 @@ jobs:
         if: ${{ !cancelled() }}
         run: |
           eng/mac/build-win32-tests.sh x86_64
+          eng/mac/build-win32-tests.sh i686
           eng/mac/stage-test-programs.sh
 
       # S4.0.3: the bundled programs are the files that the runtime job ran, hash by hash. Both jobs

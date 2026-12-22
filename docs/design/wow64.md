@@ -2,7 +2,7 @@
 
 | Author | Timestamp (UTC) |
 |---|---|
-| Claude (Anthropic), for the Paneport project | 2026-12-22T07:20Z |
+| Claude (Anthropic), for the Paneport project | 2026-12-22T12:15Z |
 
 Back to the [design index](README.md).
 
@@ -39,19 +39,23 @@ Wine's WoW64 layer takes a 32-bit pointer for a host address whose upper half is
 - **Handles are not pointers.** A handle is sign-extended and never moved. The places that widened a handle with `ULongToPtr` use `LongToHandle` or `UlongToHandle` now.
 - **Messages.** `dlls/wow64win/window32.c` knows which parameters of a window message and of the one- and two-parameter window calls are pointers, and moves only those.
 - **The memory manager.** In a process with a window, an address or a limit below 4 GiB that reaches the memory manager is one of the program, because the host has nothing there. That covers the image bases, which are read from files, and the limits that the graphics libraries pass.
+- **Pointers in 64-bit fields.** Winsock passes the addresses of its buffers to the Unix side in fields of 64 bits (`include/wine/afd.h`), so they go past `wow64.dll`. `socket.c` moves a value below 4 GiB, which can only come from a 32-bit program.
+- **The 64-bit PEB.** The 32-bit `ntdll` writes the addresses of the code page tables into it, for `win32u` on the Unix side, and adds `B` itself (`dlls/ntdll/locale.c`). Without that, a 32-bit process had no window station and could make no window.
 - **Shared user data.** 32-bit code reads `KUSER_SHARED_DATA` at `0x7ffe0000`. The page has a second, read-only view at `B + 0x7ffe0000`, so those reads need no help from FEX, unlike those of 64-bit programs ([runtime-macos-harness.md](runtime-macos-harness.md) section 3).
-
-- **The 64-bit PEB.** The 32-bit `ntdll.dll` writes a few pointers into the 64-bit PEB, which host code reads: the tables of the code pages and of letter cases. It writes them as host addresses. `win32u.so` reads those tables when it starts, and a wrong pointer left the process without a desktop, so that it could make no window (S7.0.4).
 - **The display driver.** `wineios.drv` has one Unix call, which takes no argument, and never calls back into the PE side. Its i386 module needs no conversion.
 - **DXMT** has its own rule for the pointers in its Unix calls ([graphics-dxmt.md](graphics-dxmt.md) section 6).
 
 A cross-process memory call of a 32-bit program uses the caller's base for the other process. One session runs one Windows process today, so this is left to M8.1.
 
+**Known limits.** The generated thunks of OpenGL and Vulkan take some numbers for pointers: OpenGL the offsets into a bound buffer, Vulkan its handles. In a window those numbers would be moved, so neither works for 32-bit programs. The app has neither of them: Wine is configured without OpenGL, and `winevulkan` is not among the modules built for iOS. A build that adds one has to change its thunks first.
+
 ## 4. Memory in FEX
 
 FEX's 32-bit mode computes an address in 32 bits and used it as a host address. With a window, one host register holds `B`, and every access to the program's memory adds it. The addresses that FEX keeps for its own use, such as the block lookup and the call stack, are the program's; those that Wine passes to it, in the memory notifications and in faults, are the host's, and the WoW64 module converts them at that border.
 
-The memory of the generated code comes from Wine with the attribute `MEM_EXTENDED_PARAMETER_EC_CODE`, as that of the ARM64EC module does: from the JIT code pool in a session with one, else from `MAP_JIT`. The fork accepts the attribute in a 32-bit process on ARM64 only for a request that names no address and no limit. The program's own requests always name one, so they fail with `ERROR_INVALID_PARAMETER`, and no program gets memory that it cannot reach.
+The memory of the generated code comes from Wine with the attribute `MEM_EXTENDED_PARAMETER_EC_CODE`, as that of the ARM64EC module does: from the JIT code pool in a session with one, else from `MAP_JIT`. The fork accepts the attribute in a 32-bit process on ARM64 only for a request that names no address and no limit, and `wow64.dll` refuses it in every request of the program, for its own process or another one, with `ERROR_INVALID_PARAMETER`. So no program gets memory that it cannot reach.
+
+**Code that the program changes.** The WoW64 module watches the program's code as the ARM64EC module does ([runtime-macos-harness.md](runtime-macos-harness.md) sections 2.1 and 3.1): Wine takes the write permission from the 16 KB host page that holds translated code. A write by the program faults, and FEX drops the translations of the page and lets the write run again. A write by a system call, such as a `ReadFile` into code, ends the watch in Wine. FEX then drops the translations when the call returns, and also when 32-bit code runs inside the call, as a completion routine, a window procedure or an exception handler does. The watch works with host addresses, so FEX moves them out of the window before it looks for its translations. The case `x86_jit` checks writes by the program, a write by a system call (`syscall-write`) and a completion routine that runs code which arrived inside its own call (`apc-write`). FEX also looks for ended watches each time it enters its compiler: with that look alone `apc-write` still passes, and with neither it fails. No case checks a window procedure or an exception handler there.
 
 ## 5. Programs without relocations
 
@@ -69,6 +73,8 @@ Every start in a session logs one line with the address of the program, the base
 
 `libwow64fex.dll` is an ARM64 module, so it lies in `wine/aarch64-windows`. `eng/bundle-layout.json` requires both folders.
 
+A prefix that an earlier version of the app installed names an emulator that the app lacks, and has no 32-bit half of the registry. The update adds both, by the marker's `registry` list ([runtime-ios.md](runtime-ios.md) section 7).
+
 ## 7. The session
 
 `pp_session_start` takes `PP_ARCHITECTURE_I686`, and the app passes it for a title whose program is 32-bit. The image decides what runs, so the value names the first program and changes nothing else in the fork. No function and no member was added, so the interface's version stays (C-0005 section 1).
@@ -82,11 +88,15 @@ The harness's cases carry the member `architecture`, and the i686 builds of the 
 | Memory across the program's addresses, also above 2 GiB | `x86_loader_report`, `x86_loader_report_fixed` |
 | Exceptions, with faults in the program's own memory | `x86_vectored` |
 | Generated and changed code, and no executable page outside the pool | `x86_pool_requests`, `x86_pool_evict` |
-| No room for a window | `x86_no_window` |
+| Winsock over the loopback address, with each kind of pointer that it passes on | `sockets`, `x86_sockets` |
 | The display driver: the monitor, its modes, a window, its messages and its image | `x86_window` |
+| Code that the program, a second thread or a system call writes over, and faults and suspensions in generated code | `x86_jit`, `x86_jit_multiblock_off` |
+| No room for a window | `x86_no_window` |
 | Direct3D 11 through DXMT's i386 modules, with the layer's pixels read back | `x86_d3d11_triangle` |
-| A 32-bit program that starts 32-bit programs, in multi mode until M8.1 | `x86_child_start`, `x86_cross_process`, `x86_child_suspended` |
+| A 32-bit program that starts 32-bit programs, in multi mode until M8.1. CI has no step for multi mode yet (it comes with S8.1.7), so these run by hand only | `x86_child_start`, `x86_cross_process`, `x86_child_suspended` |
 | A 64-bit program at its fixed base, and with the base taken | `loader_report_fixed`, `loader_report_fixed_taken` |
+
+The device test flavor carries nine of the i686 programs, as `x86_<name>.exe`, and its console starts them like the others.
 
 **32-bit exceptions.** clang cannot compile `__try` for `i686-w64-mingw32`, and we write no exception frames by hand. `vectored.exe` uses a vectored handler, and reaches frame-based handling through Windows' own functions: `IsBadReadPtr` and the unhandled exception filter.
 
@@ -94,6 +104,6 @@ The harness's cases carry the member `architecture`, and the i686 builds of the 
 
 ## 9. Sources
 
-- The Wine fork from `5689fac` to `a88ae08` and the FEX fork from `52cc730` to `eb5339b`: `dlls/wow64`, `dlls/wow64win`, `dlls/ntdll`, `server/mapping.c`; `Source/Windows/WOW64`, `FEXCore/Source/Interface/Core`.
+- The Wine fork from `5689fac` and the FEX fork from `52cc730` to the commits that the submodules name: `dlls/ntdll`, `dlls/wow64`, `dlls/wow64win`, `dlls/ntdll/unix`, `server/mapping.c`; `Source/Windows/WOW64`, `FEXCore/Source/Interface/Core`.
 - [process_and_memory_model.md](../research/process_and_memory_model.md) Q3 and Q4, [wine_on_ios.md](../research/wine_on_ios.md) KQ2, [x86_to_arm_translation.md](../research/x86_to_arm_translation.md) KQ2 and KQ5, with the public sources that they list.
 - LLVM bug 25379, for the `__try` of i686 targets.

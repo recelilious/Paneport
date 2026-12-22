@@ -66,11 +66,12 @@ static kern_return_t map_inaccessible(vm_address_t address, vm_size_t size) {
                   FALSE, VM_PROT_NONE, VM_PROT_NONE, VM_INHERIT_NONE);
 }
 
-bool pp_address_map_take_image_base(char *error, size_t error_size) {
+bool pp_address_map_take_image_base(bool *was_taken, char *error, size_t error_size) {
     const kern_return_t result =
         map_inaccessible((vm_address_t)PP_ADDRESS_MAP_IMAGE_BASE, vm_page_size);
-    if (result != KERN_SUCCESS) {
-        (void)snprintf(error, error_size, "the page at %llx is not free (%d)",
+    *was_taken = result == KERN_NO_SPACE;
+    if (result != KERN_SUCCESS && !*was_taken) {
+        (void)snprintf(error, error_size, "the page at %llx could not be mapped (%d)",
                        (unsigned long long)PP_ADDRESS_MAP_IMAGE_BASE, (int)result);
         return false;
     }

@@ -8,8 +8,8 @@
 #
 #   eng/mac/build-win32-tests.sh <target>
 #
-#   <target>  x86_64 or i686. The i686 build leaves out shared_data.exe, seh.exe and
-#             console.exe, and the structured exception handling check (S7.3.1).
+#   <target>  x86_64 or i686. The i686 build leaves out shared_data.exe, seh.exe and console.exe,
+#             the structured exception handling check and the check of function tables (S7.3.1).
 #
 # The programs go to $PANEPORT_BUILD_DIR/win32/<target>/, by default build/win32/<target>/ in
 # the repository, with a linker map beside each one and a compile_commands.json that
@@ -57,8 +57,11 @@ esac
 # when it has one (S7.3.1).
 #
 # i686, shared_data.exe: its thunks are those of the x64 ntdll, and the thunks of the i386 ntdll
-# have another form. Its checks are still compiled into every program, with an i686 branch that
-# fails and names M7.3, so that all programs link the same objects.
+# have another form. Its check is still compiled into every program, with an i686 branch that fails
+# and names M7.3, so that all programs link the same objects.
+#
+# i686, jit_unwind_check.c: the function tables of generated code, which 32-bit Windows does not
+# have. jit.exe runs its other checks for i686 (S7.3.3).
 #
 # i686, seh_check.c, seh.exe and console.exe: seh_check.c uses __try, __except and __finally, and
 # clang's backend stops on them for i686-w64-mingw32 with "assembler label
@@ -70,6 +73,9 @@ skip_reason() {
     case "$target:$1" in
         i686:shared_data)
             echo "its checks are for 64-bit programs."
+            ;;
+        i686:jit_unwind_check)
+            echo "32-bit Windows has no function tables."
             ;;
         i686:seh_check)
             echo "clang cannot compile __try, __except and __finally for i686-w64-mingw32."
@@ -181,12 +187,13 @@ first=true
 for source in "${checks[@]}" "${programs[@]}"; do
     relative=${source#"$repo"/}
     object="$out/objects/$(printf '%s' "$relative" | tr '/' '_' | sed 's/\.c$/.o/')"
-    # -fms-extensions gives __try, __except and __finally to tests/win32/checks/seh_check.c,
-    # the only file that needs them. With it, clang-tidy's readability-duplicate-include
-    # reports includes that are not repeated, so no other file gets it.
+    # -fms-extensions gives __try, __except and __finally to tests/win32/checks/seh_check.c and
+    # tests/win32/checks/jit_unwind_check.c, the only files that need them. With it,
+    # clang-tidy's readability-duplicate-include reports includes that are not repeated, so no
+    # other file gets it. Neither has an i686 build.
     flags=("${cflags[@]}")
     case "$source" in
-        */seh_check.c) flags+=(-fms-extensions) ;;
+        */seh_check.c | */jit_unwind_check.c) flags+=(-fms-extensions) ;;
     esac
     if [ "$first" = true ]; then
         first=false
@@ -265,11 +272,12 @@ for source in "${programs[@]}"; do
     # Only d3d11_triangle.exe and smoke.exe import Direct3D 11, DXGI and the shader compiler;
     # dxguid holds the interface IDs they ask for. tone.exe and smoke.exe import COM, with which
     # they create the enumerator of the audio endpoints; tone.exe loads XAudio2 itself, and
-    # smoke.exe loads XInput. The other programs link none of them. The array may be empty,
+    # smoke.exe loads XInput. sockets.exe imports Winsock. The other programs link none of them. The array may be empty,
     # which Bash 3.2 under set -u only accepts with the ${array[@]+...} form.
     program_libraries=()
     case "$name" in
         d3d11_triangle) program_libraries=(-ld3d11 -ldxgi -ld3dcompiler_47 -ldxguid) ;;
+        sockets) program_libraries=(-lws2_32) ;;
         tone) program_libraries=(-lole32) ;;
         smoke) program_libraries=(-ld3d11 -ldxgi -ld3dcompiler_47 -ldxguid -lole32) ;;
     esac

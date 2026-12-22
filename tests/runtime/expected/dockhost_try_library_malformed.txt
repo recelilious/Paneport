@@ -1,0 +1,4 @@
+= dockhost: step arguments of the first round
+= test: the token is gone at the end: pass
+= dockhost: code 64
+= result: pass

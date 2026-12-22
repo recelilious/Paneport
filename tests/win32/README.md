@@ -38,6 +38,8 @@ Small Windows console programs of our own, in C17 under MIT, that the runtime ru
 
 The other programs' checks live in [checks/](checks/), one file per area, and the programs share them: `console.exe` runs the basic form of four of them.
 
+`dockhost/` holds what the Dock host's tests add to its sources: the test build's token and limits, the stub client that stands in for Valve's library, and `dockhost_unit.exe`. `eng/mac/build-dockhost.sh` builds them, not the script below ([src/guest/dockhost](../../src/guest/dockhost/README.md)).
+
 ## Output
 
 Every line has the form `<area>: <text>`, and the last one is `result: pass` or `result: fail, <n> checks failed`. A program exits with 0, or with the code its argument gives, only when every check passed, and with 1 otherwise. A failed check also prints a line that names it, so that the log says why. Lines go to the standard output handle through `WriteFile`, one call per line, so that nothing waits in a buffer when a later check crashes the program. No line holds a path, because paths hold the user's name; only the CPU line and the throughput change from one machine to another, and the expected outputs match them with patterns.

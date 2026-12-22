@@ -49,15 +49,23 @@ static void join(char *path, const char *folder, const char *name) {
     PP_CHECK(length > 0 && (size_t)length < PP_PATH_SIZE);
 }
 
-// Checks that a program case names a program of tests/win32 and, unless it is planted, an
-// expected output that exists. Planted cases may name an expected output that
-// eng/mac/run-harness.sh derives from a real one.
+// Checks that a program case names a program of tests/win32, or of the Dock host's build
+// (eng/mac/build-dockhost.sh), and, unless it is planted, an expected output that exists. Planted
+// cases may name an expected output that eng/mac/run-harness.sh derives from a real one.
 static void check_program_case(const char *path, const pp_case_t *test, bool planted) {
     char program[PP_PATH_SIZE];
     char source[256];
     (void)snprintf(source, sizeof source, "%.*s.c", (int)(strlen(test->program) - 4U),
                    test->program);
-    join(program, "tests/win32/programs", source);
+    if (strcmp(source, "dockhost.c") == 0) {
+        join(program, "src/guest/dockhost", "main.c");
+    } else if (strcmp(source, "dockhost_try.c") == 0) {
+        join(program, "src/guest/dockhost", "try.c");
+    } else if (strncmp(source, "dockhost_", 9U) == 0) {
+        join(program, "tests/win32/dockhost", source);
+    } else {
+        join(program, "tests/win32/programs", source);
+    }
     if (!exists(program)) {
         (void)fprintf(stderr, "%s names %s, but %s does not exist\n", path, test->program, program);
         PP_CHECK(false);
@@ -116,6 +124,21 @@ static void cases_are_valid(void) {
     PP_CHECK_EQUAL(kinds, 1U << (unsigned)PP_CASE_PROGRAM);
 }
 
+// Every program ends with its result line, but two kinds of runs of the Dock host: the program that
+// ships prints nothing at all, and a run that its watch ends has the exit code on its last line.
+static void check_last_line(const char *name, const pp_expected_t *expected) {
+    if (strcmp(name, "dockhost_silent.txt") == 0) {
+        PP_CHECK_EQUAL(expected->count, 0);
+        return;
+    }
+    PP_CHECK(expected->count >= 2U);
+    const char *last = expected->lines[expected->count - 1U].text;
+    if (strncmp(name, "dockhost_", 9U) == 0 && strncmp(last, "dockhost: code ", 15U) == 0) {
+        return;
+    }
+    PP_CHECK_TEXT(last, "result: pass");
+}
+
 static void expected_outputs_are_valid(void) {
     char path[PP_PATH_SIZE];
     join(path, "tests/runtime/expected", "");
@@ -134,9 +157,7 @@ static void expected_outputs_are_valid(void) {
             (void)fprintf(stderr, "%s: %s\n", path, error);
             PP_CHECK(false);
         }
-        // Every program ends with its result line.
-        PP_CHECK(expected.count >= 2U);
-        PP_CHECK_TEXT(expected.lines[expected.count - 1U].text, "result: pass");
+        check_last_line(entry->d_name, &expected);
         pp_expected_free(&expected);
         count++;
     }

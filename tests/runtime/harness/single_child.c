@@ -837,6 +837,12 @@ static void check_pool(run_t *run) {
     if (!run->paths->pool || run->test->kind != PP_CASE_PROGRAM || !run->result->has_exit_code) {
         return;
     }
+    // Wine refuses the program of such a case before it maps an image with native code and before
+    // the translator starts, so the pool stays unused and its counters say nothing. The walk of the
+    // address map (check_addresses) covers these cases like the others.
+    if (run->test->taken != PP_CASE_TAKEN_NONE) {
+        return;
+    }
     char counters[PP_RESULT_TEXT_SIZE];
     char icache[PP_RESULT_TEXT_SIZE];
     (void)pthread_mutex_lock(&run->child->mutex);
@@ -1085,10 +1091,14 @@ static bool prepare_address_map(run_t *run) {
 // Takes the addresses that the case's program needs, before the host can reserve them.
 static bool take_addresses(run_t *run) {
     char error[PP_RESULT_TEXT_SIZE];
-    if (run->test->taken == PP_CASE_TAKEN_IMAGE_BASE &&
-        !pp_address_map_take_image_base(error, sizeof error)) {
-        fail(run, "the image base could not be taken: %s", error);
-        return false;
+    if (run->test->taken == PP_CASE_TAKEN_IMAGE_BASE) {
+        bool was_taken = false;
+        if (!pp_address_map_take_image_base(&was_taken, error, sizeof error)) {
+            fail(run, "the image base could not be taken: %s", error);
+            return false;
+        }
+        write_line(s_diagnostics, "paneport_harness: ",
+                   was_taken ? "the image base was taken already" : "took the image base");
     }
     if (run->test->taken == PP_CASE_TAKEN_WINDOWS) {
         uint64_t pages = 0U;

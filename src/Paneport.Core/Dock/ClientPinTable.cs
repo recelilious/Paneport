@@ -24,6 +24,25 @@ public sealed class ClientPinTable
     /// <summary>Gets the table that pins nothing; every package is refused as having no supported build.</summary>
     public static ClientPinTable Empty { get; } = new(new Uri("https://invalid.example/"), []);
 
+    /// <summary>Makes a table that holds one candidate and nothing else, for a test build.</summary>
+    /// <param name="updateServer">The address of the update server, by the rules of <see cref="ClientPinReader"/>.</param>
+    /// <param name="candidate">The candidate, from <see cref="ClientBuildPin.CreateCandidate"/>.</param>
+    /// <returns>The table.</returns>
+    /// <exception cref="ArgumentException">The address breaks a rule, or the build is no candidate.</exception>
+    public static ClientPinTable ForCandidate(Uri updateServer, ClientBuildPin candidate)
+    {
+        ArgumentNullException.ThrowIfNull(updateServer);
+        ArgumentNullException.ThrowIfNull(candidate);
+        if (!ClientPinReader.IsServer(updateServer))
+        {
+            throw new ArgumentException("The update server is not allowed.", nameof(updateServer));
+        }
+
+        return candidate.IsCandidate
+            ? new ClientPinTable(updateServer, [candidate])
+            : throw new ArgumentException("The build is no candidate.", nameof(candidate));
+    }
+
     /// <summary>Gets the address of the update server, an absolute https address that ends in a slash.</summary>
     public Uri UpdateServer { get; }
 

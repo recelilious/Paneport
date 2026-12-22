@@ -212,6 +212,62 @@ static void thermal_and_system_events(void) {
     }
 }
 
+// The footprint passes 80 % of a limit of 8,192 MiB, and iOS reports that as critical pressure. The
+// report takes a reading of its own, so no reading has to come first, and no event follows. The
+// next report without a new passing is the system's.
+static void own_limit_raises_no_event(void) {
+    seen_t seen;
+    start_watched_host(&seen);
+    PP_CHECK_EQUAL(pp_test_set_memory_stub(5192U * MIB, 3000U * MIB), PP_OK);
+    read_budget();
+    PP_CHECK_EQUAL(pp_test_set_memory_stub(1192U * MIB, 7000U * MIB), PP_OK);
+    report_from_a_thread(PP_MEMORY_PRESSURE_CRITICAL);
+    PP_CHECK_EQUAL(read_status().pressure_level, PP_MEMORY_PRESSURE_NORMAL);
+
+    report_from_a_thread(PP_MEMORY_PRESSURE_CRITICAL);
+    PP_CHECK_EQUAL(read_status().pressure_level, PP_MEMORY_PRESSURE_CRITICAL);
+    report_from_a_thread(PP_MEMORY_PRESSURE_NORMAL);
+    wait_for_pressure(&seen, PP_MEMORY_PRESSURE_NORMAL);
+    PP_CHECK_EQUAL(pp_shutdown(), PP_OK);
+    PP_CHECK_EQUAL(seen.count, 2U);
+    PP_CHECK_EQUAL(seen.codes[0], PP_MEMORY_PRESSURE_CRITICAL);
+    PP_CHECK_EQUAL(seen.codes[1], PP_MEMORY_PRESSURE_NORMAL);
+}
+
+// The first thread moves the footprint around the mark, the second reports each time as the kernel
+// does, and the others read.
+static void *report_around_the_mark(void *argument) {
+    const pp_thread_argument_t *thread = argument;
+    for (int round = 0; round < READINGS; round++) {
+        if (thread->number == 0U) {
+            const uint64_t moved = (uint64_t)(round % 5) * 20U * MIB;
+            PP_CHECK_EQUAL(pp_test_set_memory_stub((1680U * MIB) - moved, (6512U * MIB) + moved),
+                           PP_OK);
+        } else if (thread->number == 1U) {
+            PP_CHECK_EQUAL(pp_test_report_system_pressure(PP_MEMORY_PRESSURE_CRITICAL), PP_OK);
+        }
+        read_budget();
+    }
+    return NULL;
+}
+
+// Whatever the order of the reports and the readings of many threads, a footprint around the mark
+// raises no level.
+static void reports_and_readings_in_any_order(void) {
+    seen_t seen;
+    start_watched_host(&seen);
+    PP_CHECK_EQUAL(pp_test_set_memory_stub(1680U * MIB, 6512U * MIB), PP_OK);
+    read_budget();
+
+    pthread_t threads[THREADS];
+    pp_thread_argument_t arguments[THREADS];
+    pp_start_threads(threads, arguments, (size_t)THREADS, report_around_the_mark, NULL);
+    pp_join_threads(threads, (size_t)THREADS);
+    PP_CHECK_EQUAL(read_status().pressure_level, PP_MEMORY_PRESSURE_NORMAL);
+    PP_CHECK_EQUAL(pp_shutdown(), PP_OK);
+    PP_CHECK_EQUAL(atomic_load(&seen.total), 0U);
+}
+
 // The status holds the latest reading and what all of them reached. No pp_init: only the
 // test's own readings are recorded.
 static void status_reports_the_readings(void) {
@@ -434,6 +490,8 @@ int main(int argc, char **argv) {
         {"events_reach_the_event_thread", events_reach_the_event_thread},
         {"thread_samples_by_itself", thread_samples_by_itself},
         {"thermal_and_system_events", thermal_and_system_events},
+        {"own_limit_raises_no_event", own_limit_raises_no_event},
+        {"reports_and_readings_in_any_order", reports_and_readings_in_any_order},
         {"status_reports_the_readings", status_reports_the_readings},
         {"timeline_follows_struct_size", timeline_follows_struct_size},
         {"invalid_arguments", invalid_arguments},

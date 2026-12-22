@@ -433,31 +433,31 @@ Out:
 | Branch | `feat/m6-3-memory-governor` |
 | Design documents | Writes `docs/design/memory.md`. Reads `docs/design/signals.md` (M2.2), `docs/design/jit.md` (M3.1) and the design document of M4.4. |
 
-**Goal.** Keep a session inside the iOS memory limit. The host measures the limit and the footprint all the time, reports a physical memory size to Windows that fits the limit, refuses titles that cannot fit, and raises pressure and thermal events. It also offers a file-backed tier for large guest allocations, whose pages the research says do not count against the limit.
+**Goal.** Keep a session inside the iOS memory limit. The host measures the limit and the footprint all the time, reports a physical memory size to Windows that fits the limit, refuses titles that cannot fit, and raises pressure and thermal events. It also offers a file-backed tier for large guest allocations, whose pages do not count against the limit by Apple's public kernel source ([memory.md](../memory.md) section 9).
 
 **Scope.**
 
 In:
 
 - The limit sampler. The memory limit is `os_proc_available_memory()` plus the current `phys_footprint`, sampled again over time, and Game Mode is reported when the limit reaches about 8,192 MB. Private calls such as `memorystatus_control` are not used (C-0005 section 2).
-  - It samples every few seconds normally, and every 250 ms near the limit. Another project switches to 250 ms within about 1.2 GB of the limit (process_and_memory_model.md Q7).
+  - It samples every few seconds normally, and faster near the limit. [memory.md](../memory.md) section 2 has the two intervals, the headroom at which they switch and the basis of each.
   - It keeps the peak footprint and a timeline for the HUD and the evidence.
   - It backs `pp_memory_get_budget` (C-0005 section 2), and replaces any single reading that an earlier stage put behind that function.
   - On the macOS harness the reading comes from a fake source set by the harness. Apple documents that `os_proc_available_memory()` returns 0 for a process that is not an app (process_and_memory_model.md Q5), and the harness needs repeatable values anyway.
 - The JIT pool counts against the limit once it is authorized (C-0006 section 4). The sampler sees it in the footprint, and the readout shows its size separately.
-- The physical memory size reported to Windows. The host derives it from the memory limit when the session starts (C-0005 section 2), and the Wine fork reads it through the bridge (C-0005 section 3). The fork reports it through every Windows call that reports physical memory. The research names `GlobalMemoryStatusEx`, `MmNumberOfPhysicalPages` and `NtQuerySystemInformation`, and warns never to report the device's installed RAM (`hw.memsize`), because engines size their pools from this value (process_and_memory_model.md Q7). The design document gives the formula. It also decides whether the host waits a few seconds for Game Mode before it fixes the value.
+- The physical memory size reported to Windows. The host derives it from the memory limit when the session starts (C-0005 section 2), and the Wine fork reads it through the bridge (C-0005 section 3). The fork reports it through every Windows call that reports physical memory. It never reports the device's installed RAM (`hw.memsize`). [memory.md](../memory.md) section 3 lists the calls and gives the basis of that rule and the formula. The design document also decides whether the host waits a few seconds for Game Mode before it fixes the value.
 - The file-backed tier:
-  - Large writable, non-executable guest commits are backed by a shared mapping of a file. The research reports that iOS writes dirty pages of a `MAP_SHARED` file mapping back to the file and does not charge them to `phys_footprint` (process_and_memory_model.md Q6). This is to be confirmed on the device in this stage.
+  - Large writable, non-executable guest commits are backed by a shared mapping of a file. By XNU's public source, such pages do not count towards `phys_footprint` ([memory.md](../memory.md) section 9). This is to be confirmed on the device in this stage.
   - The host owns the backing file and its accounting. The Wine fork's virtual memory code calls the tier through the bridge for eligible commits, aligned to the 16 KB host page.
-  - Releasing memory frees the file's blocks. The research names `F_PUNCHHOLE` for this; to be confirmed against Apple's documentation in this stage.
+  - Releasing memory frees the file's blocks. The `fcntl(2)` manual page documents `F_PUNCHHOLE` for this ([memory.md](../memory.md) section 12). Whether it frees the blocks on the iPhone is not yet verified on device.
   - Tier mappings that hold guest memory are registered as guest reservations, so the dispatcher routes their faults to the guest path (C-0005 sections 3 and 4).
   - The tier stays off by default until the device check confirms the accounting. The design document says when the governor turns it on.
 - The backing file's place in the container. The design document proposes it, for example an unlinked file in `Library/Caches/Paneport/`. If that needs a change to C-0004 section 4, the change goes through the contract process before this code merges.
 - Governor policy:
-  - The launch check in Paneport.Core. A title is refused when its `memoryEstimateMiB` (C-0008 section 2), plus the footprint the session will have just before the game's first process starts, plus a safety margin, exceeds the memory limit. The check runs before JIT is set up (M6.5), so it adds the JIT pool that the launch will request (C-0006 section 4) and the session's own start-up cost, which the design document measures, to the current footprint. The message gives the numbers. The research suggests a margin of 300 to 500 MB (process_and_memory_model.md Q7). If the estimate fits only at the Game Mode level, the check waits briefly for Game Mode, as the design document says. Titles with no estimate start, and the governor watches them.
+  - The launch check in Paneport.Core. A title is refused when its `memoryEstimateMiB` (C-0008 section 2), plus the footprint the session will have just before the game's first process starts, plus a safety margin, exceeds the memory limit. The check runs before JIT is set up (M6.5), so it adds the JIT pool that the launch will request (C-0006 section 4) and the session's own start-up cost, which the design document measures, to the current footprint. The message gives the numbers. The margin is a choice without a basis yet ([memory.md](../memory.md) sections 6 and 11). If the estimate fits only at the Game Mode level, the check waits briefly for Game Mode, as the design document says. Titles with no estimate start, and the governor watches them.
   - Pressure levels derived from the headroom between the footprint and the limit, delivered as memory pressure events with a level (C-0005 section 2). Whether iOS's own memory warnings are used as well is to be confirmed in this stage.
 - Thermal state. The host reads `thermalState` of `ProcessInfo` (ios_platform_constraints.md section 8) and delivers thermal state change events (C-0005 section 2). The host is the memory and thermal governor (C-0004 section 2).
-- The shell's reaction. Paneport.Core receives pressure events through Paneport.Interop and releases the caches it owns. The research's target for the shell while a game runs is 150 MB or less (roadmap, risk 4). M6.6 measures it.
+- The shell's reaction. Paneport.Core receives pressure events through Paneport.Interop and releases the caches it owns. The target for the shell while a game runs is 150 MB or less, a choice without a basis yet ([memory.md](../memory.md) sections 7 and 11). M6.6 measures it.
 - A memory developer screen in `tests/device/` with the limit, footprint, peak, Game Mode flag, thermal state and the tier canary.
 - New functions or appended struct members raise the minor ABI version (C-0005 section 1).
 
@@ -472,7 +472,7 @@ Out:
 **Read first.**
 
 - C-0005 sections 1 to 5; C-0006 section 4; C-0008 section 2; C-0004 sections 1, 2 and 4; C-0009 section 4 (the memory entitlement and the Game Mode keys); C-0011 section 1 (device metrics); C-0012 section 3 (the phase 4 gate needs the peak footprint, the limit and the Game Mode state).
-- process_and_memory_model.md Q5, Q6 and Q7; ios_platform_constraints.md sections 4 and 8; roadmap-2026-10.md, its section on the three physical ceilings and its risk 4.
+- process_and_memory_model.md Q5, Q6 and Q7; ios_platform_constraints.md sections 4 and 8; roadmap-2026-10.md, its section on the three physical ceilings and its risk 4. Since 2026-12-22 parts of Q6, of Q7 and of both places in the roadmap carry the tag [product source]. Those parts are no basis for code or for a design (C-0001 section 6); [memory.md](../memory.md) has the basis that replaces them, or says that there is none yet.
 - `docs/design/signals.md` (guest reservations and fault routing), `docs/design/jit.md` (the pool) and the design document of M4.4.
 
 **Deliverables.**
@@ -502,14 +502,14 @@ Out:
 - `runtime` job: the memory report case (exact match) and the tier case (data intact, counters back to zero, no fault) pass.
 - `ios` and `checks` jobs pass.
 - Scripts this stage creates: the memory report program, the tier allocation program and their harness cases.
-- Device check (recelilious; required before the tier is turned on by default): on the memory developer screen, the canary writes 512 MiB through the tier. Pass: the footprint grows by less than 64 MiB. Another project saw 2 MB for the same amount (process_and_memory_model.md Q6). The same screen shows whether Game Mode raises the limit a few seconds after the app comes to the front.
+- Device check (recelilious; required before the tier is turned on by default): on the memory developer screen, the canary writes 512 MiB through the tier. Pass: the footprint grows by less than 64 MiB. [memory.md](../memory.md) section 9 says what growth to expect and why the bound is 64 MiB. The same screen shows whether Game Mode raises the limit a few seconds after the app comes to the front.
 
 **Done when.** The automated checks pass. `docs/design/memory.md` records the derivation, the thresholds, the pressure levels, the rule for which commits use the tier, the backing file's place (with any contract change already accepted), and the canary result or "not yet verified on device".
 
 **Risks and fallbacks.**
 
-- The accounting that the tier relies on is undocumented, and Apple could change it (process_and_memory_model.md Q7). If the canary fails, the tier stays off. L6 does not depend on it, because the 2D test title should fit without it.
-- The tier trades memory for flash writes and can stutter when pages come back in (process_and_memory_model.md Q7). The governor uses it only for eligible large commits.
+- The accounting that the tier relies on is in XNU's public source but not in Apple's documentation, and Apple could change it ([memory.md](../memory.md) section 9). If the canary fails, the tier stays off. L6 does not depend on it, because the 2D test title should fit without it.
+- The tier trades memory for writes to the storage ([memory.md](../memory.md) section 9), and reading pages back may stutter, which is not measured. The governor uses it only for eligible large commits.
 - If Game Mode does not engage, the limit stays near 6,144 MB (C-0009 section 4). The launch check and the reported memory follow the lower value.
 - A reported size that is too high makes games allocate too much. One that is too low makes some games refuse to run or lower their settings. M6.6 tunes the formula with the test title.
 
@@ -843,7 +843,7 @@ In:
 - A case-insensitive file lookup cache in the Wine fork. iOS uses case-sensitive APFS, and Wine scans a whole directory when an exact name is not found (precedents_and_ux_layer.md KQ5). The cache maps case-folded names to real names per directory, and is invalidated when the directory changes.
 - Thread quality of service for guest, translator, wineserver and render threads, so that the game's busiest threads can use the performance cores. The A19 Pro has two performance and four efficiency cores (roadmap). The calls are to be confirmed in this stage. S6.6.4 built the host's part: a class for the wineserver thread and one class for all guest threads. The host cannot tell the guest, translator and render threads apart (session log of 2026-12-17). The fork part gives a guest thread the class that its Windows priority asks for, and with it DXMT's render threads, which make themselves time critical, the highest one; the translator runs on the guest threads (session log of 2026-12-22).
 - Thermal behavior. The thermal state is recorded over the 10 minutes. The research reports the serious state within about 10 minutes of heavy CPU work on a 17 Pro (ios_platform_constraints.md section 8). If heat limits the run, the entry sets a frame-rate cap or a lower render scale. A dynamic thermal response is designed only if static settings are not enough.
-- The shell's cost during play: the overlay static or animated (avalonia_ui_layer.md section 4, E2), and the shell's share of the footprint against the research's target of 150 MB or less (roadmap, risk 4).
+- The shell's cost during play: the overlay static or animated (avalonia_ui_layer.md section 4, E2), and the shell's share of the footprint against the target of 150 MB or less ([memory.md](../memory.md) section 7).
 - The title's entry, `compat/titles/local-<slug>.json`, with:
   - `schemaVersion` 1, the `id` with the slug and the `exeSha256` of the main program, `name`, `executable` and `architecture` `x86_64`;
   - the settings found;

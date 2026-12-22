@@ -325,6 +325,100 @@ public sealed class GameImporterTests : IDisposable
         Assert.Equal(LaunchDecision.Refused, await _workspace.DecisionAsync(id));
     }
 
+    // A user who chose the launcher of a game at the import can change to the game without copying it again.
+    [Fact]
+    public async Task AChangedProgramIsClassifiedAndHashedLosesTheDeclarationAndKeepsTheFiles()
+    {
+        var id = await _workspace.ImportAsync("Orchard", "clean");
+        var file = _workspace.AddProgram(id, "bin/orchard.exe");
+        await _workspace.Importer.DeclareNoCegAsync(id, true, Token);
+        await _workspace.Device.UpdateAsync(
+            id,
+            entry => entry! with
+            {
+                MemoryEstimateMiB = 700,
+                Executable = new ExecutableSpec { Path = "game.exe", Arguments = ["-old"] },
+            },
+            Token);
+        var files = Files(id);
+        Assert.Equal(["game.exe", "bin/orchard.exe"], await _workspace.Importer.ProgramsOfAsync(id, Token));
+
+        await _workspace.Importer.ChangeProgramAsync(id, "bin/orchard.exe", Token);
+
+        var entry = (await _workspace.Device.LoadAsync(id, Token)).Entry!;
+        Assert.Equal("bin/orchard.exe", entry.Executable!.Path);
+        Assert.Null(entry.Executable.Arguments);
+        Assert.Equal(TitleArchitecture.X86, entry.Architecture);
+        Assert.Equal(Convert.ToHexStringLower(SHA256.HashData(File.ReadAllBytes(file))), Assert.Single(entry.Id.ExeSha256!));
+        Assert.Equal(CegStatus.Unknown, entry.Drm!.Ceg);
+        Assert.Equal(LaunchDecision.Refused, await _workspace.DecisionAsync(id));
+
+        // What the user set for the title itself stays, and so does every file.
+        Assert.Equal(("Orchard", 700), (entry.Name, entry.MemoryEstimateMiB));
+        Assert.Equal(files, Files(id));
+
+        await _workspace.Importer.DeclareNoCegAsync(id, true, Token);
+        Assert.Equal(LaunchDecision.Direct, await _workspace.DecisionAsync(id));
+    }
+
+    // Two files with the same bytes are still two programs: the declaration was given for one of them.
+    [Fact]
+    public async Task ADeclarationGoesWithTheProgramEvenWhenTheOtherFileIsACopyOfIt()
+    {
+        var id = await _workspace.ImportAsync("Orchard", "clean");
+        var folder = _workspace.Importer.InstallFolderOf(id);
+        File.Copy(Path.Combine(folder, "game.exe"), Path.Combine(folder, "copy.exe"));
+        await _workspace.Importer.DeclareNoCegAsync(id, true, Token);
+
+        await _workspace.Importer.ChangeProgramAsync(id, "game.exe", Token);
+        Assert.Equal(LaunchDecision.Direct, await _workspace.DecisionAsync(id));
+
+        await _workspace.Importer.ChangeProgramAsync(id, "copy.exe", Token);
+        Assert.Equal(LaunchDecision.Refused, await _workspace.DecisionAsync(id));
+    }
+
+    [Theory]
+    [InlineData("../local-meadow/game.exe")]
+    [InlineData("../../library/local-orchard/game.exe")]
+    [InlineData("linked/game.exe")]
+    [InlineData("readme.txt")]
+    [InlineData("GAME.EXE")]
+    [InlineData("gone.exe")]
+    [InlineData("")]
+    public async Task AProgramThatIsNotInTheTitlesFolderIsRefusedAndChangesNothing(string program)
+    {
+        var id = await _workspace.ImportAsync("Orchard", "clean");
+        await _workspace.ImportAsync("Meadow", "clean");
+        await _workspace.Importer.DeclareNoCegAsync(id, true, Token);
+        var folder = _workspace.Importer.InstallFolderOf(id);
+        ImportWorkspace.LinkFolder(Path.Combine(folder, "linked"), _workspace.Outside("elsewhere", "clean"));
+        await File.WriteAllTextAsync(Path.Combine(folder, "readme.txt"), "x", Token);
+
+        await Assert.ThrowsAsync<ImportException>(() => _workspace.Importer.ChangeProgramAsync(id, program, Token));
+        await Assert.ThrowsAsync<ImportException>(
+            () => _workspace.Importer.ChangeProgramAsync(id, Path.Combine(folder, "game.exe"), Token));
+
+        Assert.Equal("game.exe", (await _workspace.Device.LoadAsync(id, Token)).Entry!.Executable!.Path);
+        Assert.Equal(LaunchDecision.Direct, await _workspace.DecisionAsync(id));
+    }
+
+    // A title whose main program is gone cannot be classified again, but another program can take its place.
+    [Fact]
+    public async Task AnotherProgramCanTakeThePlaceOfOneThatIsGone()
+    {
+        var id = await _workspace.ImportAsync("Orchard", "clean");
+        _workspace.AddProgram(id, "orchard.exe");
+        File.Delete(Path.Combine(_workspace.Importer.InstallFolderOf(id), "game.exe"));
+        await Assert.ThrowsAsync<ImportException>(() => _workspace.Importer.RefreshAsync(id, Token));
+
+        await _workspace.Importer.ChangeProgramAsync(id, "orchard.exe", Token);
+
+        await _workspace.Importer.RefreshAsync(id, Token);
+        await _workspace.Importer.RemoveAsync(id, Token);
+        Assert.Empty(await _workspace.Importer.ProgramsOfAsync(id, Token));
+        await Assert.ThrowsAsync<ImportException>(() => _workspace.Importer.ChangeProgramAsync(id, "orchard.exe", Token));
+    }
+
     [Theory]
     [InlineData("steam-api-file")]
     [InlineData("steam-api-import")]
@@ -420,6 +514,11 @@ public sealed class GameImporterTests : IDisposable
             Assert.DoesNotContain(_workspace.Root, line.Message, StringComparison.Ordinal);
         });
     }
+
+    private string[] Files(TitleId id) =>
+        [.. Directory.GetFiles(_workspace.Importer.InstallFolderOf(id), "*", SearchOption.AllDirectories)
+            .Order(StringComparer.Ordinal)
+            .Select(file => file + " " + Convert.ToHexStringLower(SHA256.HashData(File.ReadAllBytes(file))))];
 
     private sealed class InlineProgress(Action<ImportProgress> report) : IProgress<ImportProgress>
     {

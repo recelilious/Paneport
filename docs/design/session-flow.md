@@ -59,6 +59,16 @@ A copy of a large game takes minutes, and a phone that nobody touches locks itse
 
 If iOS ends the suspended app, the copy is lost, and the next start deletes what it left (section 2). The page asks the user to keep Paneport open until the copy is done.
 
+### 2.3 Changing the program
+
+A folder can hold several programs, and the user can choose the wrong one at the import, such as a tool or an updater. The title's page lists the programs of the title's folder whenever there is one besides the main program, and `GameImporter.ChangeProgramAsync` makes the chosen one the main program:
+
+- Only a program of the title's own folder is accepted, from the same list as at the import, so no path leaves the folder and no link is followed.
+- The files stay as they are. The new program is classified and hashed as at the import, and the device entry gets its path, its SHA-256, its architecture and the computed `drm` in one save. The old program's `arguments` and `workingDirectory` go. The name and the player's settings stay.
+- The declaration of `ceg` goes, because it covers one main program (section 3.1), and the page offers it again.
+- The page locks the change while a launch of the title is live, as it does the removal and the declaration. A launch that is asked for during a change waits for it and then checks the new program.
+- The title keeps its identity. One that was imported under a name of its own therefore does not take over a reviewed entry that lists the new program; a new import does.
+
 ## 3. The launch flow
 
 `GameSessionController` runs one launch from the choice of a title to the end of its session. The app keeps one controller for its life, because a process runs one session (C-0004 section 1). Its phases:
@@ -88,7 +98,7 @@ If iOS ends the suspended app, the copy is lost, and the next start deletes what
 
 A local title starts only when `steamApi` and `steamStub` are false and `ceg` is `no` (C-0008 section 5). `LaunchRefusal` names each value that blocks it, and also an unclassified title, a missing program, and a reviewed record that belongs to another build, in which case its classification does not count ([compat-db.md](compat-db.md) section 4). Where the record belongs to another build, the title's page also says that the rating and the reviewed settings are that build's.
 
-**The user's declaration of `ceg`.** Files cannot show CEG (C-0007 section 5). recelilious decided on 2026-12-04 that the user may declare that a local game's main program has none; asked whether the user may set `ceg`, recelilious chose to allow it, which was not the recommended answer. C-0007 1.3 and C-0008 1.2, accepted on 2026-12-05, allow it. The page offers the declaration only for a local title with a program, whose `steamApi` and `steamStub` are false, whose `ceg` is `unknown`, and for which no reviewed entry sets `ceg` for the device's build. It says what the user agrees to, and the user can take it back. The device entry then holds `ceg: no`. It covers the main program only, not programs that it starts. Every launch hashes the file that `executable.path` names and classifies the files again, and the declaration stays only while that hash is the one the entry lists; a marker refuses the title without removing it, and a reviewed `ceg` for the reviewed program wins over it. No operation of the app replaces a title's files; one that is added must classify the title again ([compat-db.md](compat-db.md) sections 3 and 10).
+**The user's declaration of `ceg`.** Files cannot show CEG (C-0007 section 5). recelilious decided on 2026-12-04 that the user may declare that a local game's main program has none; asked whether the user may set `ceg`, recelilious chose to allow it, which was not the recommended answer. C-0007 1.3 and C-0008 1.2, accepted on 2026-12-05, allow it. The page offers the declaration only for a local title with a program, whose `steamApi` and `steamStub` are false, whose `ceg` is `unknown`, and for which no reviewed entry sets `ceg` for the device's build. It says what the user agrees to, and the user can take it back. The device entry then holds `ceg: no`. It covers the main program only, not programs that it starts. Every launch hashes the file that `executable.path` names and classifies the files again, and the declaration stays only while that hash is the one the entry lists; a marker refuses the title without removing it, and a reviewed `ceg` for the reviewed program wins over it. A change of the program (section 2.3) removes the declaration. No operation of the app replaces a title's files; one that is added must classify the title again ([compat-db.md](compat-db.md) sections 3 and 10).
 
 ### 3.2 JIT
 
@@ -201,10 +211,11 @@ A device line is a line of the guest's standard output or standard error that st
 | Import: progress to 100%, cancel, free space, backup mark, removal, slugs, matching a bundled entry, refusals, the declaration | `tests/Paneport.Core.Tests/Library/` |
 | What an interrupted import leaves: the look deletes it before it measures the free space, the sweep at the start, the entry without files, a copy that runs | `GameImporterTests`, `AppStartTests` |
 | The hold of a copy: taken for a copy that ends, is cancelled or fails, never for a move; the screen beside a game's hold; background time used up, refused and asked for again | `GameImporterTests`, `CopyHoldTests` |
+| Changing the program: the new hash and classification, the lost declaration, the files that stay, a program outside the folder, one that is gone, a launch that is live or follows at once | `GameImporterTests`, `TitleDetailsViewModelTests`, `GamePageTests` |
 | Launch flow against a fake host and session; the configuration; the harness case | `tests/Paneport.Core.Tests/Sessions/` |
 | Frame rates, monitor, record, export with planted personal values, summary tool | `tests/Paneport.Core.Tests/Display/` and `Sessions/` |
 | Menu combination | `tests/Paneport.Core.Tests/Input/` |
-| Import page, declaration, relaunch prompt, crash notice, menu and input blocking with a fake input sink, HUD, quit order | `tests/Paneport.UI.Tests/GamePageTests.cs` |
+| Import page, declaration, change of the program, relaunch prompt, crash notice, menu and input blocking with a fake input sink, HUD, quit order | `tests/Paneport.UI.Tests/GamePageTests.cs` |
 | The frame ring with concurrent writes and reads, and with a writer held up while the ring is lapped, under `asan-ubsan` and `tsan` | `tests/native/test_frames.c` |
 | Interop of `pp_frames_read` | `tests/Paneport.Interop.Tests/` |
 | A session configuration started as a game | `tests/runtime/cases/session_config.json` |

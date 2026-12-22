@@ -35,6 +35,8 @@ public sealed class GameImporter : IDisposable
     public const long SpaceMargin = 256L * 1024 * 1024;
 
     private const string LogSource = nameof(GameImporter);
+    private const string FilesMissing =
+        "The game's files or its record are missing. Remove it and import it again.";
     private const string StagingPrefix = ".staging-";
     private const int BufferSize = 1024 * 1024;
 
@@ -201,6 +203,61 @@ public sealed class GameImporter : IDisposable
     }
 
     /// <summary>
+    /// Lists the programs of a title's folder, as <see cref="ImportCandidate.Programs"/> does. It only
+    /// reads, so it does not wait for an operation that runs.
+    /// </summary>
+    /// <param name="id">A local title's identity.</param>
+    /// <param name="cancellationToken">Cancels the listing.</param>
+    /// <returns>The programs, or none when the title has no files.</returns>
+    /// <exception cref="ImportException">The files cannot be listed.</exception>
+    public Task<IReadOnlyList<string>> ProgramsOfAsync(TitleId id, CancellationToken cancellationToken)
+    {
+        var folder = InstallFolderOf(id);
+        return WorkAsync(
+            () => Task.FromResult<IReadOnlyList<string>>(
+                Directory.Exists(folder) ? ReadFolder(folder, cancellationToken).Programs : []),
+            cancellationToken);
+    }
+
+    /// <summary>
+    /// Makes another program of a title's folder its main program, for a user who chose the wrong one at
+    /// the import. The files stay as they are. The program is classified and hashed, and a declaration
+    /// of <c>ceg</c> goes, because it was given for the old program.
+    /// </summary>
+    /// <param name="id">A local title's identity.</param>
+    /// <param name="program">One of <see cref="ProgramsOfAsync"/>.</param>
+    /// <param name="cancellationToken">Cancels the change, which then leaves the old program.</param>
+    /// <returns>What the classifier found.</returns>
+    /// <exception cref="ImportException">
+    /// The title's files or entry cannot be read, or the program is not one of its files.
+    /// </exception>
+    public Task<ClassificationResult> ChangeProgramAsync(
+        TitleId id, string program, CancellationToken cancellationToken)
+    {
+        CheckLocal(id);
+        ArgumentNullException.ThrowIfNull(program);
+        return RunAsync(
+            async () =>
+            {
+                var loaded = await _compat.Device.LoadAsync(id, cancellationToken).ConfigureAwait(false);
+                var folder = InstallFolderOf(id);
+                if (loaded.Entry is not { } old || !Directory.Exists(folder))
+                {
+                    throw new ImportException(FilesMissing);
+                }
+
+                // The list holds no path that leaves the folder and no link.
+                if (!ReadFolder(folder, cancellationToken).Programs.Contains(program, StringComparer.Ordinal))
+                {
+                    throw new ImportException("That program is not among the game's files.");
+                }
+
+                return await ClassifyAsync(id, old, program, cancellationToken).ConfigureAwait(false);
+            },
+            cancellationToken);
+    }
+
+    /// <summary>
     /// Records or takes back the user's declaration that a local title carries no Steam CEG (C-0007
     /// section 5), for the program as it is now. It opens nothing where a marker is set.
     /// </summary>
@@ -269,11 +326,24 @@ public sealed class GameImporter : IDisposable
         return text.Length == 0 ? "game" : text;
     }
 
-    // Runs one operation at a time on a worker thread, and turns the exceptions of the file system,
-    // whose messages can hold local paths, into an ImportException that names only their type.
+    // Runs one operation at a time.
     private async Task<T> RunAsync<T>(Func<Task<T>> operation, CancellationToken cancellationToken)
     {
         await _gate.WaitAsync(cancellationToken).ConfigureAwait(false);
+        try
+        {
+            return await WorkAsync(operation, cancellationToken).ConfigureAwait(false);
+        }
+        finally
+        {
+            _gate.Release();
+        }
+    }
+
+    // Runs an operation on a worker thread, and turns the exceptions of the file system, whose messages
+    // can hold local paths, into an ImportException that names only their type.
+    private async Task<T> WorkAsync<T>(Func<Task<T>> operation, CancellationToken cancellationToken)
+    {
         try
         {
             return await Task.Run(operation, cancellationToken).ConfigureAwait(false);
@@ -282,10 +352,6 @@ public sealed class GameImporter : IDisposable
         {
             _log.Write(LogLevel.Error, LogSource, $"A file operation failed with {exception.GetType().Name}.");
             throw new ImportException($"The files could not be read or written ({exception.GetType().Name}).", exception);
-        }
-        finally
-        {
-            _gate.Release();
         }
     }
 
@@ -304,22 +370,34 @@ public sealed class GameImporter : IDisposable
             throw new ImportException("Choose the folder of one game, such as a folder inside Documents/Import.");
         }
 
+        var (programs, total) = ReadFolder(source, cancellationToken);
+        if (programs.Count == 0)
+        {
+            throw new ImportException("The folder holds no Windows program (.exe).");
+        }
+
+        await SweepCoreAsync().ConfigureAwait(false);
+        var match = await MatchAsync(source, programs, cancellationToken).ConfigureAwait(false);
+        var name = match?.Name ?? Path.GetFileName(Path.TrimEndingDirectorySeparator(source));
+        var moves = inside && !HoldsLink(source, cancellationToken);
+        return new ImportCandidate(source, name, programs, total, _freeBytes(_containerRoot), moves, match);
+    }
+
+    // The .exe files of a folder, relative with forward slashes and the shallowest first, and the size of
+    // all its files.
+    private static (List<string> Programs, long TotalBytes) ReadFolder(string folder, CancellationToken cancellationToken)
+    {
         var programs = new List<string>();
         long total = 0;
-        foreach (var file in FilesOf(source))
+        foreach (var file in FilesOf(folder))
         {
             cancellationToken.ThrowIfCancellationRequested();
             total += file.Length;
-            var relative = Relative(source, file.FullName);
+            var relative = Relative(folder, file.FullName);
             if (file.Name.EndsWith(".exe", StringComparison.OrdinalIgnoreCase) && TitleEntryRules.IsRelativePath(relative))
             {
                 programs.Add(relative);
             }
-        }
-
-        if (programs.Count == 0)
-        {
-            throw new ImportException("The folder holds no Windows program (.exe).");
         }
 
         programs.Sort((left, right) =>
@@ -327,12 +405,7 @@ public sealed class GameImporter : IDisposable
             var depth = left.Count(character => character == '/').CompareTo(right.Count(character => character == '/'));
             return depth != 0 ? depth : StringComparer.OrdinalIgnoreCase.Compare(left, right);
         });
-
-        await SweepCoreAsync().ConfigureAwait(false);
-        var match = await MatchAsync(source, programs, cancellationToken).ConfigureAwait(false);
-        var name = match?.Name ?? Path.GetFileName(Path.TrimEndingDirectorySeparator(source));
-        var moves = inside && !HoldsLink(source, cancellationToken);
-        return new ImportCandidate(source, name, programs, total, _freeBytes(_containerRoot), moves, match);
+        return (programs, total);
     }
 
     // The reviewed local title whose exeSha256 values list one of the folder's programs.
@@ -447,12 +520,21 @@ public sealed class GameImporter : IDisposable
         if (loaded.Entry is not { Executable.Path: { } program } old || !Directory.Exists(folder)
             || !File.Exists(Path.Combine(folder, program)))
         {
-            throw new ImportException("The game's files or its record are missing. Remove it and import it again.");
+            throw new ImportException(FilesMissing);
         }
 
+        return await ClassifyAsync(id, old, program, cancellationToken).ConfigureAwait(false);
+    }
+
+    // Classifies the title's files with this main program and records both. A declaration of ceg stays
+    // only when the program is the one that the old entry names, and unchanged.
+    private async Task<ClassificationResult> ClassifyAsync(
+        TitleId id, TitleEntry old, string program, CancellationToken cancellationToken)
+    {
+        var folder = InstallFolderOf(id);
         var classified = FolderClassifier.Classify(folder, program, cancellationToken);
         var hash = await HashAsync(Path.Combine(folder, program), cancellationToken).ConfigureAwait(false);
-        var same = old.Id.ExeSha256 is { Count: 1 } hashes && hashes[0] == hash;
+        var same = old.Executable?.Path == program && old.Id.ExeSha256 is { Count: 1 } hashes && hashes[0] == hash;
         var declared = same && old.Drm?.Ceg == CegStatus.No;
         var drm = classified.Drm with { Ceg = declared ? CegStatus.No : CegStatus.Unknown };
         await _compat.Device.UpdateAsync(
@@ -462,6 +544,11 @@ public sealed class GameImporter : IDisposable
                 : entry with
                 {
                     Id = entry.Id with { ExeSha256 = [hash] },
+
+                    // Arguments and a working directory belong to the program that they were set for.
+                    Executable = entry.Executable?.Path == program
+                        ? entry.Executable
+                        : new ExecutableSpec { Path = program },
                     Architecture = ArchitectureOf(classified.Machine),
                     Drm = drm,
                 },

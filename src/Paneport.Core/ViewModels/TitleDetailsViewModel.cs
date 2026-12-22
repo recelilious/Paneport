@@ -1,6 +1,7 @@
 // SPDX-FileCopyrightText: 2026 recelilious and the Paneport contributors
 // SPDX-License-Identifier: MIT
 
+using System.Collections.ObjectModel;
 using System.ComponentModel;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
@@ -13,14 +14,17 @@ namespace Paneport.Core.ViewModels;
 
 /// <summary>
 /// The page of one title. For a game that the user brought in it also launches it, shows why it
-/// does not start, takes the user's word that it carries no CEG, and removes it
-/// (docs/design/session-flow.md sections 3 and 4).
+/// does not start, takes the user's word that it carries no CEG, changes its main program, and
+/// removes it (docs/design/session-flow.md sections 2 and 3).
 /// </summary>
 public sealed partial class TitleDetailsViewModel : PageViewModel
 {
     private readonly GameServices? _games;
     private readonly INavigator? _navigator;
     private readonly Func<PageViewModel>? _jitSetup;
+
+    // The main program that the title's record names.
+    private string? _program;
 
     /// <summary>Creates the page.</summary>
     /// <param name="title">The title.</param>
@@ -72,6 +76,18 @@ public sealed partial class TitleDetailsViewModel : PageViewModel
     [ObservableProperty]
     public partial bool IsDeclared { get; private set; }
 
+    /// <summary>Gets the programs of the game's folder.</summary>
+    public ObservableCollection<string> Programs { get; } = [];
+
+    /// <summary>Gets or sets the program that the user chose, at first the main program.</summary>
+    [ObservableProperty]
+    [NotifyCanExecuteChangedFor(nameof(ChangeProgramCommand))]
+    public partial string? SelectedProgram { get; set; }
+
+    /// <summary>Gets whether the folder holds a program besides the main one.</summary>
+    [ObservableProperty]
+    public partial bool OffersPrograms { get; private set; }
+
     /// <summary>Gets whether the game may be launched now.</summary>
     [ObservableProperty]
     [NotifyCanExecuteChangedFor(nameof(LaunchCommand))]
@@ -81,12 +97,13 @@ public sealed partial class TitleDetailsViewModel : PageViewModel
     [ObservableProperty]
     public partial bool NeedsJit { get; private set; }
 
-    /// <summary>Gets whether a launch of this title is live, which locks the removal and the declaration.</summary>
+    /// <summary>Gets whether a launch of this title is live, which locks the removal, the declaration and the program.</summary>
     [ObservableProperty]
     [NotifyCanExecuteChangedFor(nameof(DeclareCommand))]
     [NotifyCanExecuteChangedFor(nameof(RevokeCommand))]
     [NotifyCanExecuteChangedFor(nameof(AskRemovalCommand))]
     [NotifyCanExecuteChangedFor(nameof(RemoveCommand))]
+    [NotifyCanExecuteChangedFor(nameof(ChangeProgramCommand))]
     public partial bool IsLaunchLive { get; private set; }
 
     /// <summary>Gets whether the removal waits for the user to confirm it.</summary>
@@ -102,7 +119,11 @@ public sealed partial class TitleDetailsViewModel : PageViewModel
         "Files cannot show Steam's copy protection (CEG). If you got this game outside Steam and its main program has no Steam copy protection, you can say so, and Paneport starts it.";
 
     /// <inheritdoc/>
-    protected override Task OnLoadAsync(CancellationToken cancellationToken) => RefreshAsync(cancellationToken);
+    protected override async Task OnLoadAsync(CancellationToken cancellationToken)
+    {
+        await RefreshAsync(cancellationToken);
+        await ListProgramsAsync(cancellationToken);
+    }
 
     /// <inheritdoc/>
     protected override void OnShown()
@@ -140,6 +161,37 @@ public sealed partial class TitleDetailsViewModel : PageViewModel
 
     [RelayCommand(CanExecute = nameof(CanChange))]
     private Task RevokeAsync(CancellationToken cancellationToken) => SetDeclarationAsync(false, cancellationToken);
+
+    [RelayCommand(CanExecute = nameof(CanChangeProgram))]
+    private async Task ChangeProgramAsync(CancellationToken cancellationToken)
+    {
+        if (!IsLocalGame || !CanChangeProgram() || SelectedProgram is not { } program)
+        {
+            return;
+        }
+
+        string result;
+        try
+        {
+            await _games!.Importer.ChangeProgramAsync(Title.Title.Id, program, cancellationToken);
+            result = "The program was changed. The game's files stay as they are.";
+        }
+        catch (ImportException exception)
+        {
+            result = exception.Message;
+        }
+
+        if (IsRemoved)
+        {
+            return;
+        }
+
+        await RefreshAsync(cancellationToken);
+        await ListProgramsAsync(cancellationToken);
+
+        // Last, because the refresh shows what an earlier launch said, which was about the old program.
+        Status = result;
+    }
 
     [RelayCommand(CanExecute = nameof(CanChange))]
     private void AskRemoval()
@@ -179,6 +231,7 @@ public sealed partial class TitleDetailsViewModel : PageViewModel
         CanLaunch = false;
         CanDeclare = false;
         IsDeclared = false;
+        OffersPrograms = false;
         Refusal = string.Empty;
         Note = string.Empty;
         Status = "The game and its files were removed.";
@@ -223,6 +276,44 @@ public sealed partial class TitleDetailsViewModel : PageViewModel
 
     private bool CanChange() => !IsLaunchLive;
 
+    private bool CanChangeProgram() =>
+        CanChange() && !IsRemoved && SelectedProgram is { } program && program != _program;
+
+    // Reads the title's folder, which the page does not wait for before it shows the rest.
+    private async Task ListProgramsAsync(CancellationToken cancellationToken)
+    {
+        if (!IsLocalGame || IsRemoved)
+        {
+            return;
+        }
+
+        IReadOnlyList<string> found;
+        try
+        {
+            found = await _games!.Importer.ProgramsOfAsync(Title.Title.Id, cancellationToken);
+        }
+        catch (ImportException)
+        {
+            // The importer logged it. The page offers no other program, and a launch says what is wrong.
+            found = [];
+        }
+
+        if (IsRemoved)
+        {
+            return;
+        }
+
+        Programs.Clear();
+        foreach (var program in found)
+        {
+            Programs.Add(program);
+        }
+
+        SelectedProgram = found.FirstOrDefault(program => program == _program);
+        OffersPrograms = found.Any(program => program != _program);
+        ChangeProgramCommand.NotifyCanExecuteChanged();
+    }
+
     private async Task RefreshAsync(CancellationToken cancellationToken)
     {
         if (!IsLocalGame || IsRemoved)
@@ -231,6 +322,7 @@ public sealed partial class TitleDetailsViewModel : PageViewModel
         }
 
         var title = await _games!.Compat.LoadAsync(Title.Title.Id, cancellationToken);
+        _program = title.Device.Entry?.Executable?.Path;
         var reasons = LaunchRefusal.Reasons(title);
         Refusal = string.Join(Environment.NewLine, reasons);
         CanDeclare = LaunchRefusal.CanDeclareNoCeg(title);

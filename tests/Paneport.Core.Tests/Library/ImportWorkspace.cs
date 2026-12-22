@@ -100,6 +100,15 @@ internal sealed class ImportWorkspace : IDisposable
         return await Importer.ImportAsync(candidate, SyntheticFolder.MainProgram, name, null, CancellationToken.None);
     }
 
+    // Adds a second clean program to an imported title, a 32-bit one, as a game's own launcher can be.
+    public string AddProgram(TitleId id, string relative)
+    {
+        var file = Path.Combine(Importer.InstallFolderOf(id), relative);
+        Directory.CreateDirectory(Path.GetDirectoryName(file)!);
+        File.WriteAllBytes(file, new SyntheticImage { Machine = 0x014C }.Build());
+        return file;
+    }
+
     public async Task<LaunchDecision> DecisionAsync(TitleId id) =>
         (await Compat.LoadAsync(id, CancellationToken.None)).Effective.Launch;
 

@@ -99,6 +99,29 @@ public sealed class AppStartTests
         Assert.DoesNotContain("private", line.Message, StringComparison.Ordinal);
     }
 
+    // docs/design/dock-host.md section 4.4: the drive that a killed Dock session left goes before the shell,
+    // after Valve's cached state.
+    [Fact]
+    public void TheLibraryDriveOfAKilledSessionGoesOnceBeforeTheShellStarts()
+    {
+        using var folder = new Compat.TemporaryFolder();
+        var fakes = new FakeServices();
+        var shell = new ShellViewModel(fakes.ToAppServices());
+        var cleaner = new FakeValveClientCacheCleaner();
+        var dock = new FakeDock(folder.Path, new FakeUiDispatcher(), new RecordingLog());
+        var timers = new List<FakeTimer>();
+        var ready = false;
+        dock.During["RemoveAll"] = () => ready = cleaner.Calls.Count == 1 && timers.Count == 0 && shell.StartCommand.ExecutionTask is null;
+        var start = new AppStart(
+            shell, fakes.Memory, (tick, interval) => Add(timers, new FakeTimer(tick, interval)), cleaner, dockDrive: dock);
+
+        start.TryStart();
+        start.TryStart();
+
+        Assert.Equal(["RemoveAll"], dock.Calls);
+        Assert.True(ready);
+    }
+
     private static FakeTimer Add(List<FakeTimer> timers, FakeTimer timer)
     {
         timers.Add(timer);

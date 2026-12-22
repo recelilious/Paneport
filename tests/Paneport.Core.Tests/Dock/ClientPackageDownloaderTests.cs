@@ -283,6 +283,70 @@ public sealed class ClientPackageDownloaderTests
         Assert.Single(broken.Requests);
     }
 
+    // S8.0.1: what the title page offers, shows and repairs.
+    [Fact]
+    public async Task APackageThatTheServerNoLongerHasIsNamedAsSuch()
+    {
+        _source.Failure = new ClientPackageNotServedException();
+
+        var result = await Downloader(TableFor(RandomBytes(10))).DownloadAsync(Build, Package, TestContext.Current.CancellationToken);
+
+        Assert.Equal(ClientPackageRefusal.NotServed, result.Refusal);
+        Assert.Empty(_files.Files);
+    }
+
+    [Fact]
+    public void MissingPackagesAreTheOnesWithoutAFinalFile()
+    {
+        var downloader = Downloader(TableFor(RandomBytes(10)));
+        _files.Files[s_partialPath] = [1];
+
+        Assert.Equal(Package, Assert.Single(downloader.FindMissing(Build)).File);
+        Assert.Empty(downloader.FindMissing("nope"));
+
+        _files.Files[s_finalPath] = [1];
+        Assert.Empty(downloader.FindMissing(Build));
+        Assert.Empty(_source.Requests);
+    }
+
+    [Fact]
+    public async Task ProgressCountsTheBytesThatArrive()
+    {
+        var bytes = RandomBytes(5000);
+        _source.Serve(s_address, bytes);
+        var progress = new Counts();
+
+        var results = await Downloader(TableFor(bytes)).DownloadBuildAsync(Build, progress, TestContext.Current.CancellationToken);
+
+        Assert.True(Assert.Single(results).IsAccepted);
+        Assert.Equal([1024L, 2048, 3072, 4096, 5000], progress.Values);
+    }
+
+    [Fact]
+    public async Task OnlyAPackageThatDoesNotMatchIsDiscarded()
+    {
+        var bytes = RandomBytes(100);
+        var downloader = Downloader(TableFor(bytes));
+        _files.Files[s_finalPath] = bytes;
+        await downloader.DiscardMismatchesAsync(Build, TestContext.Current.CancellationToken);
+        Assert.Single(_files.Files);
+
+        _files.Files[s_finalPath] = RandomBytes(100);
+        await downloader.DiscardMismatchesAsync(Build, TestContext.Current.CancellationToken);
+
+        Assert.Empty(_files.Files);
+        Assert.Empty(_source.Requests);
+        await downloader.DiscardMismatchesAsync("nope", TestContext.Current.CancellationToken);
+    }
+
+    // Progress<T> would post each value to another thread.
+    private sealed class Counts : IProgress<long>
+    {
+        public List<long> Values { get; } = [];
+
+        public void Report(long value) => Values.Add(value);
+    }
+
     [Fact]
     public async Task ShippedTableLoadsEmptyAndRefusesBeforeAnyRequest()
     {

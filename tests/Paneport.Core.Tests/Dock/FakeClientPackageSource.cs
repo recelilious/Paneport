@@ -21,12 +21,20 @@ internal sealed class FakeClientPackageSource : IClientPackageSource
 
     public bool FailAfterFirstRead { get; set; }
 
+    // What each request throws, when set.
+    public Exception? Failure { get; set; }
+
     public void Serve(Uri address, byte[] bytes) => _bytes[address.AbsoluteUri] = bytes;
 
     public Task<Stream> OpenAsync(Uri address, CancellationToken cancellationToken)
     {
         cancellationToken.ThrowIfCancellationRequested();
         Requests.Add(address);
+        if (Failure is { } failure)
+        {
+            throw failure;
+        }
+
         if (FailRequests || !_bytes.TryGetValue(address.AbsoluteUri, out var bytes))
         {
             throw new IOException("No such package.");

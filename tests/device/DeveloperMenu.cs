@@ -4,6 +4,7 @@
 using Avalonia;
 using Foundation;
 using Paneport.Core;
+using Paneport.Core.Dock;
 using Paneport.Core.Gates;
 using Paneport.Core.Jit;
 using Paneport.Core.Logging;
@@ -105,7 +106,8 @@ internal static partial class CompositionRoot
             dispatcher,
             consoleScreen,
             detach,
-            () => ExportAsync(services, redactor, evidence, new DeviceFileShare(screen), console!, watch, detach));
+            () => ExportAsync(services, redactor, evidence, new DeviceFileShare(screen), console!, watch, detach),
+            services.Games?.Controller.LaunchSession);
         watch.RunSummarized += (_, lines) =>
         {
             foreach (var line in lines)
@@ -113,6 +115,9 @@ internal static partial class CompositionRoot
                 console.AddNote(line);
             }
         };
+
+        // One try for the life of the app, made when its page first opens.
+        var dockTry = new Lazy<DockTryViewModel>(() => new DockTryViewModel(ComposeDockTry(context, dispatcher), log));
 
         developerPage = navigator =>
         {
@@ -177,6 +182,10 @@ internal static partial class CompositionRoot
                         "Signs in to Steam by approval, by code or by QR code, then reads licenses and app information, gets a depot key and a manifest request code, and downloads a manifest and verified chunks (L2 steps 16 to 28).",
                         () => steamGate.Value),
                     new DeveloperEntry(
+                        "Dock first try",
+                        "Loads Valve's client library once, without a sign-in, and shows what happened for the evidence record (M8.2). It offers nothing while this build has no candidate.",
+                        () => dockTry.Value),
+                    new DeveloperEntry(
                         "Overlay gate",
                         "Shows a moving test pattern with an Avalonia overlay over it, for the blend, touch and frame-rate checks of L2 steps 3 to 10.",
                         () => new OverlayGateViewModel(services.Diagnostics, redactor, log)),
@@ -184,6 +193,42 @@ internal static partial class CompositionRoot
                 log,
                 () => ReadBuildAndDevice(services, redactor, log));
         };
+    }
+
+    // The first try of Valve's client library (docs/design/dock-host.md section 10). It shares the launch
+    // flow's Dock host folder and token channel, and asks the launch flow whether a game has the session.
+    private static DockTry ComposeDockTry(DeveloperContext context, AvaloniaUiDispatcher dispatcher)
+    {
+        var services = context.Services;
+        var controller = services.Games?.Controller ?? throw new InvalidOperationException("This build has no launch flow.");
+        var dock = controller.Dock ?? throw new InvalidOperationException("This build has no Dock path.");
+        var candidate = DockTryBuild.Candidate(ClientPins.LoadShipped().TableOrEmpty.UpdateServer);
+        return new DockTry(
+            candidate,
+            new DockTryParts
+            {
+                Host = services.Host,
+                Jit = services.Jit,
+                Prefixes = context.Prefixes,
+                Session = new DeviceGameSession(NSBundle.MainBundle.BundlePath, context.Audio),
+                ValveCache = services.ValveCache,
+                Tokens = dock.Tokens,
+                SignIns = context.Tokens,
+                Unpacker = new DockTryUnpacker(new ClientInstaller(
+                    candidate?.Table ?? ClientPinTable.Empty, context.ContainerRoot, new BackupMarks(), services.Log)),
+
+                // As for the app's own download: the default handler of .NET for iOS cannot be used.
+                PackageSource = new HttpClientPackageSource(new HttpClient(new SocketsHttpHandler())),
+                PackageFiles = new PhysicalClientPackageFiles(),
+                ContainerRoot = context.ContainerRoot,
+                HostFolder = dock.HostFolder,
+                ShaderCacheRoot = Path.Combine(context.CachesFolder, "shaders"),
+                Arguments = DockTryBuild.Arguments,
+                LaunchSession = controller.LaunchSession,
+                Dispatcher = dispatcher,
+                Time = TimeProvider.System,
+                Log = services.Log,
+            });
     }
 
     // The menu's read of the build and the device, in two steps that a walk marks in its file (WalkTrace):

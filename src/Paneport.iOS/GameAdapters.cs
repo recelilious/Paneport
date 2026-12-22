@@ -86,6 +86,7 @@ internal sealed class DeviceGameSession : IGameSession
         ProgramFolder = config.ProgramFolder,
         Program = config.Program,
         Arguments = config.Arguments,
+        CaptureOutput = config.CapturesOutput,
     })));
 
     public void Terminate(ulong process) => Call(() =>

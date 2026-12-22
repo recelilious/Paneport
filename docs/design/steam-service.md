@@ -82,7 +82,7 @@ After the tokens arrive, the flow logs the session on with them and saves the si
 
 **Login ID.** Without a login ID, SteamKit2 sends the device's private IP address with each TCP logon, merely XORed with a fixed mask, and the same value from every WebSocket client. Each logon therefore sends a login ID: on the device a 32-bit value that HMAC-SHA256 derives from the installation's identity with the purpose "login-id", the same for every logon of the installation and never 0; on the desktop head a random value for each run. Two installations on one account then have different login IDs, which M8.2 needs for the Dock host (section 14). The operating system type stays SteamKit2's default: on iOS that is `Unknown`, which the device check records (section 6).
 
-**The saved sign-in** (C-0007 section 3, S2.3.3). `TokenKeeper` is the service's only way to the token store, M1.3's `ITokenStore`: the keychain item `steam-sign-in` on the device, memory for one run on the desktop.
+**The saved sign-in** (C-0007 section 3, S2.3.3). `TokenKeeper` is the service's only way to the token store, M1.3's `ITokenStore`: the keychain item `steam-sign-in` on the device, memory for one run on the desktop. `SecureTokenStore` also remembers whether this run of the app ever had a secret of a sign-in, and a sign-in asks the store before it starts, for the first try of the Dock host ([dock-host.md](dock-host.md) section 10).
 
 - After a sign-in's logon succeeds, it saves the account name and the refresh token as a `SavedSignIn`, and nothing else: no access token, Steam Guard data, Steam ID or password.
 - A resume reads it and logs on with it, without asking for a password (L2 step 21).

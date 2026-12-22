@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: MIT
 
 using Paneport.Core.Diagnostics;
+using Paneport.Core.Dock;
 using Paneport.Core.Logging;
 using Paneport.Core.Steam;
 using Paneport.Core.ViewModels;
@@ -24,6 +25,7 @@ public sealed class AppStart
     private readonly MemoryMonitor _memory;
     private readonly Func<Func<bool>, TimeSpan, IDisposable> _runTimer;
     private readonly IValveClientCacheCleaner _valveCache;
+    private readonly IDockLibraryDrive? _dockDrive;
     private readonly ILog? _log;
     private IDisposable? _timer;
 
@@ -40,12 +42,17 @@ public sealed class AppStart
     /// head has no prefixes.
     /// </param>
     /// <param name="log">The log of a failed cleanup, or null.</param>
+    /// <param name="dockDrive">
+    /// Removes the library drive that a Dock session of a killed run may have left, right after the
+    /// cleanup; null where the head has no prefixes.
+    /// </param>
     public AppStart(
         ShellViewModel shell,
         MemoryMonitor memory,
         Func<Func<bool>, TimeSpan, IDisposable> runTimer,
         IValveClientCacheCleaner? valveCache = null,
-        ILog? log = null)
+        ILog? log = null,
+        IDockLibraryDrive? dockDrive = null)
     {
         ArgumentNullException.ThrowIfNull(shell);
         ArgumentNullException.ThrowIfNull(memory);
@@ -55,6 +62,7 @@ public sealed class AppStart
         _runTimer = runTimer;
         _valveCache = valveCache ?? new NoValveClientCacheCleaner();
         _log = log;
+        _dockDrive = dockDrive;
     }
 
     /// <summary>Gets a value indicating whether the run has started.</summary>
@@ -70,6 +78,7 @@ public sealed class AppStart
         }
 
         CleanValveCache();
+        _dockDrive?.RemoveAll();
         _memory.Sample();
         _timer = _runTimer(SampleMemory, MemoryMonitor.Interval);
         _shell.StartCommand.Execute(null);

@@ -9,6 +9,7 @@ using Paneport.Core;
 using Paneport.Core.About;
 using Paneport.Core.Compat;
 using Paneport.Core.Diagnostics;
+using Paneport.Core.Dock;
 using Paneport.Core.Downloads;
 using Paneport.Core.Hosting;
 using Paneport.Core.Input;
@@ -196,8 +197,16 @@ internal static partial class CompositionRoot
             }
         }
 
+        // What signs Steam off for the Dock host and back on after it (C-0007 section 4), and the Dock path
+        // of a launch around it (docs/design/dock-host.md section 4).
+        // Both use the one channel that carries the token to the host.
+        var dockTokens = new HostDockTokenChannel(log);
+        IDockSteamHandoff dockHandoff = steam is { Services: { } dockServices, Library: { } dockLibrary }
+            ? dockServices.CreateDockHandoff(dockLibrary, dockTokens)
+            : new NoDockSteamHandoff();
+        var dockPath = ComposeDock(root, tokens, dockHandoff, dockTokens, log);
         var games = ComposeGames(
-            new GameParts(host, jit, prefixes, compat, importer, settings, memoryWatch, device, diagnostics.Build, entitlements, audio, lifecycle, steamLaunch, valveCache),
+            new GameParts(host, jit, prefixes, compat, importer, settings, memoryWatch, device, diagnostics.Build, entitlements, audio, lifecycle, steamLaunch, valveCache, dockPath),
             storage.PathOf(StorageLayout.Caches),
             log,
             out var gameInput);
@@ -214,11 +223,7 @@ internal static partial class CompositionRoot
             Games = games,
             SaveExporter = saveExporter,
             ValveCache = valveCache,
-
-            // What signs Steam off for the Dock host and back on after it (C-0007 section 4).
-            DockSteam = steam is { Services: { } dockServices, Library: { } dockLibrary }
-                ? dockServices.CreateDockHandoff(dockLibrary, new HostDockTokenChannel(log))
-                : new NoDockSteamHandoff(),
+            DockSteam = dockHandoff,
 
             // The notices that the ios job and the release workflow put into the bundle's licenses
             // folder (release-engineering.md section 1); a build without them shows a message.
@@ -265,11 +270,14 @@ internal static partial class CompositionRoot
             prefixInstall,
             audio,
             gameInput,
+            root,
+            prefixes,
+            tokens,
             steam.Services);
         Func<INavigator, PageViewModel>? developerPage = null;
         AddDeveloperMenu(context, ref developerPage);
         var shell = new ShellViewModel(services, developerPage);
-        var run = new AppStart(shell, memory, (tick, interval) => DispatcherTimer.Run(tick, interval), valveCache, log);
+        var run = new AppStart(shell, memory, (tick, interval) => DispatcherTimer.Run(tick, interval), valveCache, log, dockPath.Drive);
 
         // The library starts on a worker and the saved sign-in follows it; nothing here waits for either.
         _ = steamLifecycle?.StartAsync();
@@ -294,7 +302,37 @@ internal static partial class CompositionRoot
         GameAudioSession Audio,
         AppLifecycle Lifecycle,
         ISteamLaunchSource? Steam,
-        IValveClientCacheCleaner ValveCache);
+        IValveClientCacheCleaner ValveCache,
+        DockServices Dock);
+
+    // The Dock path of a launch. The bundle's dockhost folder holds the Dock host (C-0009 section 4); a
+    // build without it, or whose pin table is empty, starts no title on this path.
+    private static DockServices ComposeDock(
+        string root, ITokenStore tokens, IDockSteamHandoff handoff, IDockTokenChannel channel, ILog log)
+    {
+        var shipped = ClientPins.LoadShipped();
+        if (shipped.Problem is { } problem)
+        {
+            log.Write(LogLevel.Error, LogSource, $"The client pins were refused: {problem}");
+        }
+
+        var pins = shipped.TableOrEmpty;
+
+        // The handler that .NET for iOS uses by default cannot be used, as for Steam's content. The client
+        // lives as long as the app.
+        var packages = new ClientPackageDownloader(
+            pins, new HttpClientPackageSource(new HttpClient(new SocketsHttpHandler())), new PhysicalClientPackageFiles(), root, log);
+        return new DockServices
+        {
+            Readiness = new DockReadinessCheck(pins, packages, tokens, log),
+            Download = new DockClientDownload(pins, packages, new AvaloniaUiDispatcher(), TimeProvider.System, log),
+            Client = new DockClientPreparer(new ClientInstaller(pins, root, new BackupMarks(), log)),
+            Drive = new DockLibraryDrive(root, log),
+            Handoff = handoff,
+            Tokens = channel,
+            HostFolder = Path.Combine(NSBundle.MainBundle.BundlePath, "dockhost"),
+        };
+    }
 
     // The launch flow of this run and what goes with it (docs/design/session-flow.md). The screens
     // are reached lazily, since the root view controller does not exist yet.
@@ -323,7 +361,8 @@ internal static partial class CompositionRoot
             TimeProvider.System,
             log,
             parts.Steam,
-            parts.ValveCache);
+            parts.ValveCache,
+            parts.Dock);
         var records = new SessionRecordStore(Path.Combine(caches, "sessions"), log);
         monitor = new SessionMonitor(
             controller,

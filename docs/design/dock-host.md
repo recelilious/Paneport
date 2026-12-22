@@ -221,7 +221,7 @@ S8.2.1 wrote sections 3 to 10. The model is M8.1's ([pseudo-processes.md](pseudo
 5. **JIT and memory,** as for every launch. The Dock session holds the Dock host with Valve's library beside the game, so the memory check adds an allowance for them. Its size is not known before the first device run, and until then the check uses 512 MiB, a guess that `DockLaunchRequest.MemoryAllowanceMiB` holds. A title whose entry has no estimate gets no check, as on the Direct path, so the allowance changes nothing for it.
 6. **The prefix, the client and the library drive.** First the prefix is made or brought up to date: a folder that exists without the installer's marker is taken as somebody else's and left alone for good, so nothing may be put there before. Only then are the client's files checked against their list and unpacked if needed (section 7.2), Valve's cached state is deleted (section 1), and the library drive is set (section 4.2).
 7. **Sign-off and token.** `IDockSteamHandoff` pauses the downloads and signs Paneport's Steam service off ([steam-service.md](steam-service.md) section 4). Then the saved token goes to the host (section 5). From here on every way out clears the host's token and ends the lease, which signs the service on again, also when the session never starts.
-8. **Session and Dock host.** The host starts the session and launches `dockhost.exe` with the arguments of section 7.1, without captured output, so that nothing that Valve's library prints reaches the app's log.
+8. **Session and Dock host.** The host starts the session and launches `dockhost.exe` with the arguments of section 7.1, without captured output, so that nothing that Valve's library prints reaches the app's log. Wine's own lines on descriptor 2 are still captured, as in every session, the sign-in included: they go into the session's record and its redacted export ([session-flow.md](session-flow.md) section 8). Such a line can hold what a program passed to a Windows function, a path for example, so section 10 checks a record.
 
 ### 4.2 Where things are inside Windows
 
@@ -581,4 +581,5 @@ In steps 1 and 2 no token is in the process, as C-0007 section 6 asks. That is t
 - How soon after a game's end Steam accepts the next sign-in (section 4.4).
 - Whether both clients could stay signed in at the same time (C-0007 section 4). The app pauses and signs off until a test and a change of the contract say otherwise.
 - The list of files that Valve's client writes, and that those of section 1 are gone after the session and after sign-out.
+- That the record of a Dock session with a sign-in, as it is on the device and as it is exported, holds no token, and that its export holds no account name and no other personal data (section 4.1, step 8).
 - Whether Valve's library expects its Windows service, and what happens without it. Today no service runs in a session, and the planned helper policy refuses `services.exe` (pseudo-processes.md section 10.2).

@@ -157,7 +157,9 @@ internal static partial class CompositionRoot
         var compat = new CompatDatabase(
             new BundledSnapshot(Path.Combine(NSBundle.MainBundle.BundlePath, "compat", "titles")),
             new DeviceLayerStore(storage.PathOf(StorageLayout.Compat)));
-        var importer = new GameImporter(root, storage, compat, DeviceFreeSpace.Of, log);
+        // A copy of a game's files keeps the screen on and asks for background time (session-flow.md section 2.2).
+        var copyHold = new CopyHold(new AvaloniaUiDispatcher(), ScreenAwake.Shared, new DeviceBackgroundTime(), log);
+        var importer = new GameImporter(root, storage, compat, DeviceFreeSpace.Of, log, copyHold);
         // The export of the games' save files to Documents/Saves, which the Files app shows (C-0004
         // section 4). It only reads the prefixes, so it needs no wait for their install.
         var saveExporter = new SaveExporter(root, new PhysicalPrefixFiles(), DeviceFreeSpace.Of, TimeProvider.System, log);
@@ -250,6 +252,7 @@ internal static partial class CompositionRoot
         // The host reads the debugger flags again on every entry into the foreground, which is how the
         // app sees StikDebug attach while it was away (C-0006 section 3 step 1).
         lifecycle.EnteredForeground += (_, _) => jit.NoteForeground();
+        lifecycle.EnteredForeground += (_, _) => copyHold.EnteredForeground();
 
         // The Steam library and service follow the app's foreground and background (ios-app-head.md section 3).
         var steamLifecycle = steam.Services is { } steamServices
@@ -277,7 +280,8 @@ internal static partial class CompositionRoot
         Func<INavigator, PageViewModel>? developerPage = null;
         AddDeveloperMenu(context, ref developerPage);
         var shell = new ShellViewModel(services, developerPage);
-        var run = new AppStart(shell, memory, (tick, interval) => DispatcherTimer.Run(tick, interval), valveCache, log, dockPath.Drive);
+        var run = new AppStart(
+            shell, memory, (tick, interval) => DispatcherTimer.Run(tick, interval), valveCache, log, dockPath.Drive, importer);
 
         // The library starts on a worker and the saved sign-in follows it; nothing here waits for either.
         _ = steamLifecycle?.StartAsync();

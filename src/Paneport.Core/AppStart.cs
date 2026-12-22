@@ -3,6 +3,7 @@
 
 using Paneport.Core.Diagnostics;
 using Paneport.Core.Dock;
+using Paneport.Core.Library;
 using Paneport.Core.Logging;
 using Paneport.Core.Steam;
 using Paneport.Core.ViewModels;
@@ -11,7 +12,8 @@ namespace Paneport.Core;
 
 /// <summary>
 /// Starts the app's run once per process: the first sample of the memory timeline, the timer that
-/// samples it from then on, and the shell's first load (docs/design/ios-app-head.md section 3).
+/// samples it from then on, the shell's first load, and the sweep of what an interrupted import left
+/// (docs/design/ios-app-head.md section 3).
 /// </summary>
 /// <remarks>
 /// A head calls <see cref="TryStart"/> on the UI thread once the shell's view is on screen. A later
@@ -26,6 +28,7 @@ public sealed class AppStart
     private readonly Func<Func<bool>, TimeSpan, IDisposable> _runTimer;
     private readonly IValveClientCacheCleaner _valveCache;
     private readonly IDockLibraryDrive? _dockDrive;
+    private readonly GameImporter? _importer;
     private readonly ILog? _log;
     private IDisposable? _timer;
 
@@ -46,13 +49,18 @@ public sealed class AppStart
     /// Removes the library drive that a Dock session of a killed run may have left, right after the
     /// cleanup; null where the head has no prefixes.
     /// </param>
+    /// <param name="importer">
+    /// Deletes what an import left when the app ended in the middle of it; null where the head has no
+    /// games.
+    /// </param>
     public AppStart(
         ShellViewModel shell,
         MemoryMonitor memory,
         Func<Func<bool>, TimeSpan, IDisposable> runTimer,
         IValveClientCacheCleaner? valveCache = null,
         ILog? log = null,
-        IDockLibraryDrive? dockDrive = null)
+        IDockLibraryDrive? dockDrive = null,
+        GameImporter? importer = null)
     {
         ArgumentNullException.ThrowIfNull(shell);
         ArgumentNullException.ThrowIfNull(memory);
@@ -63,6 +71,7 @@ public sealed class AppStart
         _valveCache = valveCache ?? new NoValveClientCacheCleaner();
         _log = log;
         _dockDrive = dockDrive;
+        _importer = importer;
     }
 
     /// <summary>Gets a value indicating whether the run has started.</summary>
@@ -82,7 +91,27 @@ public sealed class AppStart
         _memory.Sample();
         _timer = _runTimer(SampleMemory, MemoryMonitor.Interval);
         _shell.StartCommand.Execute(null);
+        _ = SweepImportsAsync();
         return true;
+    }
+
+    // The leftover can hold a whole game, so it goes on a worker thread, and nothing waits for it but
+    // the importer's next operation. A look of the import page sweeps again.
+    private async Task SweepImportsAsync()
+    {
+        if (_importer is null)
+        {
+            return;
+        }
+
+        try
+        {
+            await _importer.SweepAsync(CancellationToken.None).ConfigureAwait(false);
+        }
+        catch (Exception exception)
+        {
+            _log?.Write(LogLevel.Warning, nameof(AppStart), $"Sweeping the leftovers of an import failed with {exception.GetType().Name}.");
+        }
     }
 
     // C-0007 section 3: Valve's cached login state goes at every launch, before any session can start. A

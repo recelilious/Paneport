@@ -37,6 +37,7 @@ The code is in `src/Paneport.Core/` (`Classification/`, `Library/`, `Sessions/`,
 - **Where a folder comes from.** The user picks it with `UIDocumentPickerViewController`, or puts it into `Documents/Import/` through the Files app, which the Import page lists. The storage bootstrap makes `Documents/Import/` at start (C-0004 section 4). The picked folder stays readable while its security scope is open; the page releases it when it leaves the screen, unless a copy still runs.
 - **What is refused before anything is written.** A folder with no `.exe` file; the container itself, a folder that holds it, or a folder inside the container that is not below `Documents/`, or `Documents/Import/` itself.
 - **Move or copy.** A folder inside the app container is moved, unless it is or holds a link, because a move would bring the link into the library, where the classifier does not follow it and Wine would. Such a folder, and a folder from elsewhere, is copied into a staging folder `library/.staging-<slug>`, which takes the game's place only once the copy and the device entry are done. A cancelled or failed import deletes the staging folder and the device entry, so it leaves nothing behind. Whether a move of a folder within the container keeps working on the device, as it does on the workstation's file system, is not verified there yet.
+- **An import that ends with the app.** iOS can end the app in the middle of a copy, and then no cleanup runs. What stays is the staging folder, which is never shown as a title, because the device entry is saved only once the whole copy is there. If the app ends between that save and the move, the entry stays too; the library leaves out an entry that has a staging folder and no folder of its own. `GameImporter.SweepAsync` deletes the staging folder, and with it the entry of a title that has no folder. It runs at each start of the app (`AppStart`), at each look at a folder, before anything is checked or measured, and at each import. It takes its turn like every other operation, so it never touches a copy that runs. The start does not wait for it. A move of a folder makes no staging folder. If the app ends between the save and such a move, the files stay where the user put them, and no sweep finds the entry: it shows as a title that is not installed, until the user removes it on the title's page.
 - **Free space.** An import that copies needs the folder's size and 256 MiB more. The free space comes from `NSFileManager`; when iOS does not say, the import does not refuse.
 - **Links** are neither followed nor copied: what they point at is not part of the game.
 - **Backup.** The library folder is excluded from backup (C-0004 section 4). The mark is renewed after each import (`StorageBootstrap.MarkAgain`).
@@ -49,6 +50,25 @@ One operation runs at a time. The messages of file system exceptions can hold lo
 ### 2.1 The library
 
 `ImportedLibrary` lists one title for each local entry of the device layer: installed when its folder exists, `Direct` when the compatibility database says so, and marked as refused otherwise. Steam titles come in M7.1.
+
+### 2.2 A copy on a phone that locks itself
+
+A copy of a large game takes minutes, and a phone that nobody touches locks itself and suspends the app. `GameImporter` therefore takes an `ICopyHold` from the first byte of a copy until the copy has its place in the library or is deleted again. A move takes none, because it only renames the folder. `CopyHold` does two things:
+
+- **The screen stays on.** UIKit has one switch for the whole app, and a running game needs it too. `KeepAwake` counts the holds, and the switch goes back only when the last one is released, so neither a copy nor a game ends the other's.
+- **Background time.** It asks iOS for a background task when the copy starts. When the user leaves the app or locks the phone, the copy goes on for the short time that iOS gives. When that time is used up, the task is ended at once, because iOS ends an app that does not do so, and iOS suspends the app. The copy goes on when the user comes back, and the hold then asks for a task again.
+
+If iOS ends the suspended app, the copy is lost, and the next start deletes what it left (section 2). The page asks the user to keep Paneport open until the copy is done.
+
+### 2.3 Changing the program
+
+A folder can hold several programs, and the user can choose the wrong one at the import, such as a tool or an updater. The title's page lists the programs of the title's folder whenever there is one besides the main program, and `GameImporter.ChangeProgramAsync` makes the chosen one the main program:
+
+- Only a program of the title's own folder is accepted, from the same list as at the import, so no path leaves the folder and no link is followed.
+- The files stay as they are. The new program is classified and hashed as at the import, and the device entry gets its path, its SHA-256, its architecture and the computed `drm` in one save. The old program's `arguments` and `workingDirectory` go. The name and the player's settings stay.
+- The declaration of `ceg` goes, because it covers one main program (section 3.1), and the page offers it again.
+- The page locks the change while a launch of the title is live, as it does the removal and the declaration. All three are also locked while a change runs, because the page still shows the old program. The page may have been closed and opened again meanwhile, so the importer also refuses a declaration that was given for another program than the title now has. A launch that is asked for during a change waits for it and then checks the new program.
+- The title keeps its identity. One that was imported under a name of its own therefore does not take over a reviewed entry that lists the new program; a new import does.
 
 ## 3. The launch flow
 
@@ -80,7 +100,7 @@ One operation runs at a time. The messages of file system exceptions can hold lo
 
 A local title starts only when `steamApi` and `steamStub` are false and `ceg` is `no` (C-0008 section 5). `LaunchRefusal` names each value that blocks it, and also an unclassified title, a missing program, and a reviewed record that belongs to another build, in which case its classification does not count ([compat-db.md](compat-db.md) section 4). Where the record belongs to another build, the title's page also says that the rating and the reviewed settings are that build's.
 
-**The user's declaration of `ceg`.** Files cannot show CEG (C-0007 section 5). recelilious decided on 2026-12-04 that the user may declare that a local game's main program has none; asked whether the user may set `ceg`, recelilious chose to allow it, which was not the recommended answer. C-0007 1.3 and C-0008 1.2, accepted on 2026-12-05, allow it. The page offers the declaration only for a local title with a program, whose `steamApi` and `steamStub` are false, whose `ceg` is `unknown`, and for which no reviewed entry sets `ceg` for the device's build. It says what the user agrees to, and the user can take it back. The device entry then holds `ceg: no`. It covers the main program only, not programs that it starts. Every launch hashes the file that `executable.path` names and classifies the files again, and the declaration stays only while that hash is the one the entry lists; a marker refuses the title without removing it, and a reviewed `ceg` for the reviewed program wins over it. No operation of the app replaces a title's files; one that is added must classify the title again ([compat-db.md](compat-db.md) sections 3 and 10).
+**The user's declaration of `ceg`.** Files cannot show CEG (C-0007 section 5). recelilious decided on 2026-12-04 that the user may declare that a local game's main program has none; asked whether the user may set `ceg`, recelilious chose to allow it, which was not the recommended answer. C-0007 1.3 and C-0008 1.2, accepted on 2026-12-05, allow it. The page offers the declaration only for a local title with a program, whose `steamApi` and `steamStub` are false, whose `ceg` is `unknown`, and for which no reviewed entry sets `ceg` for the device's build. It says what the user agrees to, and the user can take it back. The device entry then holds `ceg: no`. It covers the main program only, not programs that it starts. Every launch hashes the file that `executable.path` names and classifies the files again, and the declaration stays only while that hash is the one the entry lists; a marker refuses the title without removing it, and a reviewed `ceg` for the reviewed program wins over it. A change of the program (section 2.3) removes the declaration. No operation of the app replaces a title's files; one that is added must classify the title again ([compat-db.md](compat-db.md) sections 3 and 10).
 
 ### 3.2 JIT
 
@@ -203,11 +223,14 @@ A device line is a line of the guest's standard output or standard error that st
 | What | Where |
 |---|---|
 | Import: progress to 100%, cancel, free space, backup mark, removal, slugs, matching a bundled entry, refusals, the declaration | `tests/Paneport.Core.Tests/Library/` |
+| What an interrupted import leaves: the look deletes it before it measures the free space, the sweep at the start, the entry without files, a copy that runs | `GameImporterTests`, `AppStartTests` |
+| The hold of a copy: taken for a copy that ends, is cancelled or fails, never for a move; the screen beside a game's hold; background time used up, refused and asked for again | `GameImporterTests`, `CopyHoldTests` |
+| Changing the program: the new hash and classification, the lost declaration, the files that stay, a program outside the folder, one that is gone, a launch that is live or follows at once | `GameImporterTests`, `TitleDetailsViewModelTests`, `GamePageTests` |
 | Launch flow against a fake host and session; the configuration; the harness case | `tests/Paneport.Core.Tests/Sessions/` |
 | The Dock path: the order of its steps, each refusal, each way out, the drive, the messages, the offer of the packages | `DockLaunchTests` there, `tests/Paneport.Core.Tests/Dock/`, `SteamTitleDockTests` and `SteamTitleDockPageTests` |
 | Frame rates, monitor, record, export with planted personal values, summary tool | `tests/Paneport.Core.Tests/Display/` and `Sessions/` |
 | Menu combination | `tests/Paneport.Core.Tests/Input/` |
-| Import page, declaration, relaunch prompt, crash notice, menu and input blocking with a fake input sink, HUD, quit order | `tests/Paneport.UI.Tests/GamePageTests.cs` |
+| Import page, declaration, change of the program, relaunch prompt, crash notice, menu and input blocking with a fake input sink, HUD, quit order | `tests/Paneport.UI.Tests/GamePageTests.cs` |
 | The frame ring with concurrent writes and reads, and with a writer held up while the ring is lapped, under `asan-ubsan` and `tsan` | `tests/native/test_frames.c` |
 | Interop of `pp_frames_read` | `tests/Paneport.Interop.Tests/` |
 | A session configuration started as a game | `tests/runtime/cases/session_config.json` |
@@ -218,7 +241,7 @@ A device line is a line of the guest's standard output or standard error that st
 
 ## 11. The iOS side
 
-`GameAdapters.cs` implements the host's session calls over `HostSession` with the bundle's `wine/` folder (a build without it says that no game can run), the game screen (overlay, system gestures, the game view's layer through `GameDisplay`, which attaches it with `pp_display_attach`, resizes it with the view and detaches it while the scene is not active, [display-driver.md](display-driver.md) section 4), the present times, the end of the app, the document picker, the share sheet and the free space. The compatibility database reads `compat/titles` from the bundle, which the app head now bundles, and `Library/Application Support/Paneport/compat/` ([compat-db.md](compat-db.md) section 7). The desktop head has no game services: its Library keeps the sample titles.
+`GameAdapters.cs` implements the host's session calls over `HostSession` with the bundle's `wine/` folder (a build without it says that no game can run), the game screen (overlay, system gestures, the game view's layer through `GameDisplay`, which attaches it with `pp_display_attach`, resizes it with the view and detaches it while the scene is not active, [display-driver.md](display-driver.md) section 4), the present times, the end of the app, the document picker, the background time of a copy, the share sheet and the free space. `ScreenAwake.cs` holds the app's one use of the idle timer's switch (section 2.2). The compatibility database reads `compat/titles` from the bundle, which the app head now bundles, and `Library/Application Support/Paneport/compat/` ([compat-db.md](compat-db.md) section 7). The desktop head has no game services: its Library keeps the sample titles.
 
 ## 12. Open items
 
@@ -228,10 +251,12 @@ A device line is a line of the guest's standard output or standard error that st
 - MetalFX on a device: how the upscaled picture looks beside the layer's own stretch, and the GPU time that it costs.
 - The frame rate cap on a device: that the host's pacing and `DXMT_CONFIG` pace the presents of a game as they should, and whether the screen's `MaximumFramesPerSecond`, which the check divides, still names the rate that the display runs at in every power state, such as Low Power Mode. The display link asks for 80 to 120 Hz and takes what Low Power Mode, heat and accessibility settings leave it ([game-view-and-overlay.md](game-view-and-overlay.md) section 4), so a cap that divides the screen's best rate may not divide the rate that the link gets. The check reads the rate once, when the game starts.
 - The render scale on a device: how the stretched picture looks, and what the scale saves in frame time and heat.
+- A copy on a device: that the screen stays on during it, also after a game that ran meanwhile has ended; how much time iOS gives it after the phone is locked; and whether iOS suspends the copy and lets it go on later. .NET takes an advisory lock on each file that it has open, and iOS ends apps that it suspends while they hold certain file locks, so the app may be ended instead. Then the next start must delete what the copy left.
 - Everything on the device.
 
 ## 13. Sources
 
 - [C-0004](../contracts/C-0004-architecture-and-layout.md), [C-0005](../contracts/C-0005-native-host-interface.md), [C-0006](../contracts/C-0006-jit-request-protocol.md), [C-0007](../contracts/C-0007-steam-integration.md), [C-0008](../contracts/C-0008-compatibility-database.md), [C-0009](../contracts/C-0009-build-signing-release.md), [C-0012](../contracts/C-0012-acceptance-process.md).
 - Apple's documentation of `UIDocumentPickerViewController`, `UIActivityViewController`, `UIViewController.preferredScreenEdgesDeferringSystemGestures` and `prefersHomeIndicatorAutoHidden`, as the author knows it; the pages were not re-read in this stage.
+- Apple's documentation of [`beginBackgroundTask(withName:expirationHandler:)`](https://developer.apple.com/documentation/uikit/uiapplication/beginbackgroundtask(withname:expirationhandler:)), read on 2026-12-22: iOS calls the handler on the main thread, and ends an app that does not end its task there. Microsoft's documentation of the binding, [`UIApplication.BeginBackgroundTask`](https://learn.microsoft.com/en-us/dotnet/api/uikit.uiapplication.beginbackgroundtask), read on the same day.
 - [precedents_and_ux_layer.md](../research/precedents_and_ux_layer.md) KQ5 and [avalonia_ui_layer.md](../research/avalonia_ui_layer.md) sections 3.1 and 4.

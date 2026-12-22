@@ -2,7 +2,7 @@
 
 | Author | Timestamp (UTC) |
 |---|---|
-| Claude (Anthropic), for the Paneport project | 2026-12-22T16:56Z |
+| Claude (Anthropic), for the Paneport project | 2026-12-22T21:26Z |
 
 How a Windows program's text gets onto the screen: the FreeType that the Unix side of Wine links, the fonts that the app carries, how a prefix gets them, and what proves it. It belongs to stage L8 ([brief](stages/L8-dock-alpha.md)), whose launcher a player must be able to read.
 
@@ -24,13 +24,13 @@ This change brings the DirectWrite half. **GDI text still does not appear.** `wi
 
 | Part | In | Why |
 |---|---|---|
-| TrueType, CFF, Type 1 and Windows bitmap drivers, with their helpers | Yes | The formats that Windows programs ship and that Wine's own fonts have. The bitmap driver also serves `sfnt2fon`, the build tool that makes Wine's `.fon` files. |
+| TrueType, CFF, Type 1 and Windows bitmap drivers, with their helpers | Yes | The formats that Windows programs ship and that Wine's own fonts have. The bitmap driver is for the `.fon` and `.fnt` files that a program brings. |
 | The smooth and the monochrome renderer | Yes | Wine asks for both. |
 | The automatic hinter | No | Windows has none; a font is drawn by its own instructions or without any. |
 | zlib, LZW, bzip2, Brotli, PNG, HarfBuzz, SVG | No | Each adds another project's code or needs it. Compressed bitmap fonts of X11 and WOFF files are not Windows fonts. Color bitmap glyphs stay out as well. |
 | Properties from the environment | No | A variable of the host must not change how a font looks. |
 
-The library has about 0.5 MB of code (509,401 bytes in a build for Linux on x86-64; the Apple builds are not measured yet) and no writable data.
+The library has about 0.5 MB of code (503,882 bytes in a build for Linux on x86-64; the Apple builds are not measured yet) and no writable data.
 
 ## 3. dwrite.so
 

@@ -93,9 +93,10 @@ ar=$(xcrun --sdk "$sdk_name" -f ar) || fail "xcrun finds no ar for $sdk_name."
 sdk=$(xcrun --sdk "$sdk_name" --show-sdk-path) || fail "xcrun finds no SDK $sdk_name."
 
 # The components: FreeType's base layer with the parts of its interface that Wine calls or that the
-# drivers need, and the modules of eng/freetype/paneport-ftmodule.h.
+# drivers need, and the modules of eng/freetype/paneport-ftmodule.h. ftbase.c includes ftlcdfil.c, so
+# that one is not a component of its own.
 components="base/ftsystem base/ftinit base/ftdebug base/ftbase base/ftbitmap base/ftglyph
-base/ftlcdfil base/ftmm base/ftwinfnt truetype/truetype type1/type1 cff/cff psaux/psaux
+base/ftmm base/ftwinfnt truetype/truetype type1/type1 cff/cff psaux/psaux
 psnames/psnames pshinter/pshinter sfnt/sfnt smooth/smooth raster/raster winfonts/winfnt"
 
 rm -rf "$out"

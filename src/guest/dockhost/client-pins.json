@@ -1,0 +1,5 @@
+{
+  "schema": 1,
+  "updateServer": "https://client-update.steamstatic.com/",
+  "builds": []
+}

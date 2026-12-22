@@ -49,6 +49,7 @@ internal sealed record TestPrograms(IReadOnlyList<GuestProgram> Programs, string
         ("modules.exe", ["unreal"], "The same for the modules that a large C++ engine asks for.", false),
         ("modules.exe", ["launcher"], "The same for the modules that a launcher with a web view asks for.", false),
         ("modules.exe", ["unix"], "The modules of Wine that have a Unix part. Some do not load, which the program reports without failing.", false),
+        ("adapters.exe", [], "The network adapters, addresses, routes and sockets that a game asks for as it starts, and whether the answers agree. It needs a network, and it shows no address.", false),
     ];
 
     public GuestProgram? Sample => Programs.FirstOrDefault(program => program.File == SampleFile);

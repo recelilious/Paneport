@@ -44,6 +44,11 @@
       "note": "The Unix side of Wine's crypt32, without which the module does not load (L6, docs/design/runtime-ios.md section 2)."
     },
     {
+      "name": "wine_nsiproxy.framework",
+      "required": true,
+      "note": "The Unix side of Wine's nsiproxy.sys, which lists the network adapters, addresses and routes for iphlpapi (L6, docs/design/runtime-ios.md section 2)."
+    },
+    {
       "name": "wine_winemetal.framework",
       "required": true,
       "note": "The Unix side of DXMT (docs/design/graphics-dxmt.md)."

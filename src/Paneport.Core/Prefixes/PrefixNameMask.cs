@@ -6,6 +6,7 @@ using System.Text;
 using System.Text.RegularExpressions;
 using Paneport.Core.Dock;
 using Paneport.Core.Sessions;
+using Paneport.Core.Steam;
 
 namespace Paneport.Core.Prefixes;
 
@@ -26,6 +27,12 @@ namespace Paneport.Core.Prefixes;
 /// <c>users</c>, <c>home</c> or <c>Documents and Settings</c>, and a number directly below
 /// <c>userdata</c>. The app adds the saved Steam account's name and the device's names. All are masked
 /// wherever else they stand. A mask is not safe for more than one thread at a time.
+/// </para>
+/// <para>
+/// When the rules clash, the name of a file of Valve's cached login state wins, since finding such a file
+/// in any place is what the lists are for; then a person's name is masked; then a name stays readable. A
+/// name that the prefix template puts into its place is no person's there: masked, it would tell a user's
+/// name by the known names beside it.
 /// </para>
 /// </remarks>
 internal sealed partial class PrefixNameMask
@@ -105,6 +112,7 @@ internal sealed partial class PrefixNameMask
     // Names without their signs and spaces, to find them however a program joined their words.
     private readonly HashSet<string> _joinedNames = new(StringComparer.OrdinalIgnoreCase);
     private readonly HashSet<string> _joinedDevices = new(StringComparer.OrdinalIgnoreCase);
+    private readonly HashSet<string> _template = new(StringComparer.Ordinal);
     private readonly Dictionary<string, Dictionary<string, int>> _numbers = new(StringComparer.Ordinal);
     private readonly Dictionary<string, string> _masked = new(StringComparer.Ordinal);
 
@@ -132,6 +140,7 @@ internal sealed partial class PrefixNameMask
 
         foreach (var list in lists)
         {
+            _template.UnionWith(list.Template ?? new HashSet<string>());
             foreach (var folder in list.Folders)
             {
                 Learn(folder.Split('/'));
@@ -153,12 +162,20 @@ internal sealed partial class PrefixNameMask
         var masked = new string[parts.Length];
         var dataFrom = -1;
         var profileFrom = -1;
+        var end = -1;
         for (var i = 0; i < parts.Length; i++)
         {
             var name = WithoutLinkSuffix(parts[i]);
             var isFolder = i < parts.Length - 1 || isLink;
+            end += parts[i].Length + 1;
+            var isAccounts = dataFrom >= 0 && i > dataFrom;
+            var isWhole = isAccounts || (profileFrom >= 0 && i >= profileFrom && !IsProgramsOwn(parts, profileFrom, i));
             string? part;
-            if (dataFrom >= 0 && isFolder)
+            if (i == parts.Length - 1 && !(isFolder && IsUserFolder(parts, i)) && LoginNameOf(name) is { } login)
+            {
+                part = MaskLoginName(name, login, isWhole);
+            }
+            else if (dataFrom >= 0 && isFolder)
             {
                 part = Numbered(Id, name);
             }
@@ -167,13 +184,16 @@ internal sealed partial class PrefixNameMask
                 part = s_nobody.Contains(name) ? name : Numbered(User, name);
                 profileFrom = profileFrom < 0 ? i + 1 : profileFrom;
             }
-            else if (profileFrom >= 0 && i >= profileFrom && !IsProgramsOwn(parts, profileFrom, i))
+            else if (_template.Contains(i < parts.Length - 1 ? path[..(end + 1)] : path))
             {
-                part = s_profileNames.Contains(name) ? name : MaskWhole(name);
+                part = name;
             }
-            else if (dataFrom >= 0 && i > dataFrom)
+            else if (isWhole)
             {
-                part = string.Equals(name, AccountSettings, StringComparison.OrdinalIgnoreCase) ? name : MaskWhole(name);
+                var isKnown = isAccounts
+                    ? string.Equals(name, AccountSettings, StringComparison.OrdinalIgnoreCase)
+                    : s_profileNames.Contains(name);
+                part = isKnown ? name : MaskWhole(name);
             }
             else
             {
@@ -191,7 +211,10 @@ internal sealed partial class PrefixNameMask
         return string.Join('/', masked);
     }
 
-    private static string WithoutLinkSuffix(string name) =>
+    // The entry of the table that has a name, in whatever place, or null.
+    internal static ValveCacheEntry? LoginNameOf(string name) => ValveCacheTable.Entries.FirstOrDefault(entry => entry.NameMatches(name));
+
+    internal static string WithoutLinkSuffix(string name) =>
         name.EndsWith(ClientFolderEntry.WineLinkSuffix) ? name[..^1] : name;
 
     private static bool IsUserFolder(string[] parts, int index) =>
@@ -370,11 +393,24 @@ internal sealed partial class PrefixNameMask
             : Numbered(Name, name);
     }
 
+    // The table's own name stays, whoever is called like it. What follows the start of a name is masked as
+    // elsewhere, and whole where a person can have typed it.
+    private string MaskLoginName(string name, ValveCacheEntry login, bool isWhole)
+    {
+        var rest = login.NameIsPrefix ? name[login.Name.Length..] : string.Empty;
+        return rest.Length == 0
+            ? name
+            : name[..login.Name.Length] + (
+                rest.All(char.IsAsciiDigit) ? Numbered("digits", rest)
+                : isWhole ? MaskWhole(rest)
+                : MaskEncoded(Composed(rest), true));
+    }
+
     private string MaskInside(string name)
     {
         if (!_masked.TryGetValue(name, out var masked))
         {
-            _masked[name] = masked = MaskEncoded(Composed(name));
+            _masked[name] = masked = MaskEncoded(Composed(name), name.Contains("ssfn", StringComparison.OrdinalIgnoreCase));
         }
 
         return masked;
@@ -382,21 +418,21 @@ internal sealed partial class PrefixNameMask
 
     // A name in which characters are written as %XX is read in its plain form, and shown in its own form
     // only when the plain one holds nothing to mask.
-    private string MaskEncoded(string name)
+    private string MaskEncoded(string name, bool isGuardFile)
     {
         var plain = Composed(Decoded(name));
         if (plain == name)
         {
-            return MaskPlain(name);
+            return MaskPlain(name, isGuardFile);
         }
 
         _isTrying = true;
-        var holdsSomething = MaskPlain(plain) != plain;
+        var holdsSomething = MaskPlain(plain, isGuardFile) != plain;
         _isTrying = false;
-        return holdsSomething ? Numbered(Redacted, name) : MaskPlain(name);
+        return holdsSomething ? Numbered(Redacted, name) : MaskPlain(name, isGuardFile);
     }
 
-    private string MaskPlain(string name)
+    private string MaskPlain(string name, bool isGuardFile)
     {
         var joined = Joined(name);
         if (HoldsPersonalData(name) || _joinedDevices.Any(device => joined.Contains(device, StringComparison.OrdinalIgnoreCase)))
@@ -412,7 +448,6 @@ internal sealed partial class PrefixNameMask
             return Numbered(Name, name);
         }
 
-        var isGuardFile = name.Contains("ssfn", StringComparison.OrdinalIgnoreCase);
         var text = new StringBuilder();
         for (var start = 0; start < name.Length;)
         {
@@ -478,6 +513,9 @@ internal sealed partial class PrefixNameMask
     // underscores.
     private bool HoldsPersonalData(string name)
     {
+        // A date with a time has the form of an IP address. One that a further number follows can hold an
+        // address, and is left as it is.
+        name = DateAndTime().Replace(name, "date");
         var stem = Path.GetFileNameWithoutExtension(name);
         return OtherPersonalForm().IsMatch(name)
             || Redacts(name) || Redacts(stem) || Redacts(name.Replace('_', ' ')) || Redacts(stem.Replace('_', ' '));
@@ -494,6 +532,12 @@ internal sealed partial class PrefixNameMask
 
     [GeneratedRegex(@"[0-9A-Fa-f]{8,}|\d+")]
     private static partial Regex HexadecimalOrDigits();
+
+    // A year of four digits, month and day, with a time of day or without one.
+    [GeneratedRegex(
+        @"(?<!\d)(?:19|20)\d{2}[._-](?:0[1-9]|1[0-2])[._-](?:0[1-9]|[12]\d|3[01])"
+        + @"(?:[T ._-]{1,3}(?:[01]\d|2[0-3])[._-][0-5]\d(?:[._-][0-5]\d)?(?![._-]?\d))?(?!\d)")]
+    private static partial Regex DateAndTime();
 
     // With the signs that a file's name can have between their parts: an IP address, the two forms of a
     // Steam ID that are no single number, a UUID whatever stands beside it, and an e-mail address in any

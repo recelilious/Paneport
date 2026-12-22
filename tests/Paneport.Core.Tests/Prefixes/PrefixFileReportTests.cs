@@ -40,6 +40,7 @@ public sealed partial class PrefixFileReportTests
             - client folder, config/loginusers.vdf: During the session: 0. After the session: 0. Not seen.
             - client folder, local.vdf: During the session: 0. After the session: 0. Not seen.
             - each user folder, AppData/Local/Steam/local.vdf: During the session: 1. After the session: 0. Gone, as it must be.
+            The same names in another place, which the cleanup does not know: 0 in the list during the session, 0 in the list after it.
 
             """.ReplaceLineEndings("\n") + "\nOnly during the session (3):\n",
             text,
@@ -53,6 +54,35 @@ public sealed partial class PrefixFileReportTests
         Assert.DoesNotContain("robin", text, StringComparison.OrdinalIgnoreCase);
         Assert.DoesNotContain("4711", text, StringComparison.Ordinal);
         Assert.DoesNotContain("not whole", text, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void ALoginFileInAnotherPlaceIsMarkedAndCounted()
+    {
+        const string Mark = "  [a name of the login state in another place";
+        var list = new FakePrefixFolderReader()
+            .File("drive_c/users/robin/Documents/config.vdf").File("drive_c/ssfn4711").Link("drive_c/loginusers.vdf").File(Client + "/ssfn1").List();
+
+        var alone = PrefixFileReport.OfOne([], list, s_redactor, PrefixKnownNames.None);
+        var pair = PrefixFileReport.OfSession([], list, new FakePrefixFolderReader().File("a").List(), s_redactor, PrefixKnownNames.None);
+
+        Assert.Contains($"drive_c/users/<user 1>/Documents/config.vdf{Mark}]\n", alone, StringComparison.Ordinal);
+        Assert.Contains($"drive_c/ssfn<digits 2>{Mark}]\n", alone, StringComparison.Ordinal);
+        Assert.Contains($"drive_c/loginusers.vdf{Mark}, a link]\n", alone, StringComparison.Ordinal);
+        Assert.Contains("The same names in another place, which the cleanup does not know: 3 in the list.\n", alone, StringComparison.Ordinal);
+        Assert.Contains(": 3 in the list during the session, 0 in the list after it.\n", pair, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void ATextBeginsWithWhatItsReaderMustKnow()
+    {
+        var without = PrefixFileReport.OfOne(["Heading."], new FakePrefixFolderReader().List(), s_redactor, PrefixKnownNames.None);
+        var with = PrefixFileReport.OfSession(["Heading."], new FakePrefixFolderReader().Template("a").List(), null, s_redactor, PrefixKnownNames.None);
+
+        Assert.All([without, with], text => Assert.StartsWith(
+            $"Read this before you send it.\n{PrefixFileReport.MaskingLimits}\nNo Steam sign-in is saved, ", text, StringComparison.Ordinal));
+        Assert.Contains("list of the template's files is missing or damaged", without, StringComparison.Ordinal);
+        Assert.DoesNotContain("list of the template's files is missing or damaged", with, StringComparison.Ordinal);
     }
 
     [Fact]

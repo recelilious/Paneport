@@ -100,6 +100,48 @@ public sealed class PrefixFileListerTests : IDisposable
             (await new PrefixFileLister(TimeProvider.System).ListAsync(Path.Combine(_folder.Path, "missing"), Token)).State);
     }
 
+    // The one file that a walk opens.
+    [Fact]
+    public async Task OnlyTheListOfTheTemplatesFilesIsOpened()
+    {
+        var reader = new FakePrefixFolderReader().File("drive_c/a").File("other.json").Template("drive_c/", "drive_c/a");
+
+        Assert.Equal(["drive_c/", "drive_c/a"], reader.List().Template!.Order(StringComparer.Ordinal));
+        Assert.Equal([TemplateFileList.FileName], reader.Opened);
+
+        await File.WriteAllBytesAsync(Path.Combine(_folder.Path, TemplateFileList.FileName), TemplateFileList.Write(["drive_c/b"]), Token);
+        Assert.Equal(["drive_c/b"], (await new PrefixFileLister(TimeProvider.System).ListAsync(_folder.Path, Token)).Template!);
+    }
+
+    [Theory]
+    [InlineData("missing")]
+    [InlineData("damaged")]
+    [InlineData("other type")]
+    [InlineData("half a character")]
+    [InlineData("locked")]
+    [InlineData("too large")]
+    [InlineData("link")]
+    public void AListOfTheTemplatesFilesWithAProblemCountsAsNone(string problem)
+    {
+        var reader = new FakePrefixFolderReader().File("drive_c/a");
+        _ = problem switch
+        {
+            "missing" => reader,
+            "damaged" => reader.TemplateBytes("{"u8.ToArray()),
+            "other type" => reader.TemplateBytes("{\"schema\":\"1\",\"paths\":[]}"u8.ToArray()),
+            "half a character" => reader.TemplateBytes("{\"schema\":1,\"paths\":[\"\\ud800\"]}"u8.ToArray()),
+            "too large" => reader.TemplateBytes(TemplateFileList.Write(["drive_c/a"]), PrefixFileLister.MaxTemplateListSize + 1),
+            "link" => reader.Template("drive_c/a").Link(TemplateFileList.FileName),
+            _ => reader.Template("drive_c/a"),
+        };
+        reader.TemplateListIsLocked = problem == "locked";
+
+        var list = reader.List();
+
+        Assert.Null(list.Template);
+        Assert.True(list.IsWhole);
+    }
+
     [Theory]
     [InlineData(true)]
     [InlineData(false)]

@@ -3,8 +3,8 @@
 
 namespace Paneport.Core.Prefixes;
 
-// The disk. It asks for names and attributes and opens no file, so a file that a program holds open
-// without sharing it is read too.
+// The disk. It asks for names and attributes without opening a file, so a file that a program holds open
+// without sharing it is listed too.
 internal sealed class PhysicalPrefixFolderReader : IPrefixFolderReader
 {
     private static readonly EnumerationOptions s_everything = new()
@@ -17,6 +17,8 @@ internal sealed class PhysicalPrefixFolderReader : IPrefixFolderReader
 
     public IEnumerable<string> NamesIn(string folder) =>
         Directory.EnumerateFileSystemEntries(folder, "*", s_everything).Select(path => Path.GetFileName(path));
+
+    public byte[] ContentOf(string path) => File.ReadAllBytes(path);
 
     public PrefixEntryFacts? Read(string path)
     {

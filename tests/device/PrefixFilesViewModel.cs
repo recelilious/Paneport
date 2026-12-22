@@ -22,7 +22,7 @@ namespace Paneport.DeviceTest;
 internal sealed partial class PrefixFilesViewModel : PageViewModel
 {
     public const string Description =
-        "Lists which files lie in a prefix, by place, name, size and time, for step 8 of the L8 gate. No file is opened, and names that can tell a person, an account or a machine are masked. "
+        "Lists which files lie in a prefix, by place, name, size and time, for step 8 of the L8 gate. Of the files only Paneport's own list of the template's files is opened, and names that can tell a person, an account or a machine are masked. Read the text before you send it. "
         + "No page can be opened while a game runs or after it, so the two lists of a session take themselves. Choose here how many seconds after the session began the first one is taken, then start the game.";
 
     public const string NotArmed = "Not armed.";
@@ -338,7 +338,7 @@ internal sealed partial class PrefixFilesViewModel : PageViewModel
     // A prefix of its own has the title's name, which can be one that the player typed.
     private string[] Heading(string prefix) =>
     [
-        "Files of a prefix, by place and name. No file was opened.",
+        "Files of a prefix, by place and name. Only Paneport's own list of the template's files was opened.",
         $"Build: {_build}",
         $"Prefix: {(prefix is PrefixNames.Shared or DockTry.PrefixName ? prefix : "a title's own")}",
     ];

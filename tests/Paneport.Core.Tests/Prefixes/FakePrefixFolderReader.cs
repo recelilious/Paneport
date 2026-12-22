@@ -27,6 +27,13 @@ internal sealed class FakePrefixFolderReader : IPrefixFolderReader
     // Names that a folder gives twice.
     public HashSet<string> Repeated { get; } = [];
 
+    public List<string> Opened { get; } = [];
+
+    // Paneport's list of the template's files, and whether another program locks it.
+    public byte[]? TemplateList { get; private set; }
+
+    public bool TemplateListIsLocked { get; set; }
+
     public Action<string>? OnRead { get; set; }
 
     public FakePrefixFolderReader File(string path, long size = 1) => Add(path, new(false, false, size, Written));
@@ -34,6 +41,14 @@ internal sealed class FakePrefixFolderReader : IPrefixFolderReader
     public FakePrefixFolderReader Link(string path) => Add(path, new(false, true, 0, Written));
 
     public FakePrefixFolderReader Folder(string path) => Add(path, new(true, false, 0, Written));
+
+    public FakePrefixFolderReader Template(params string[] paths) => TemplateBytes(TemplateFileList.Write(paths));
+
+    public FakePrefixFolderReader TemplateBytes(byte[] content, long? size = null)
+    {
+        TemplateList = content;
+        return File(TemplateFileList.FileName, size ?? content.Length);
+    }
 
     // An entry whose name is still given and which is not there any more.
     public FakePrefixFolderReader Gone(string path) => Add(path, null);
@@ -55,6 +70,12 @@ internal sealed class FakePrefixFolderReader : IPrefixFolderReader
             .Select(path => path[start.Length..])
             .Where(name => !name.Contains('/', StringComparison.Ordinal))
             .SelectMany(name => Repeated.Contains(start + name) ? new[] { name, name } : [name])];
+    }
+
+    public byte[] ContentOf(string path)
+    {
+        Opened.Add(Relative(path));
+        return TemplateListIsLocked ? throw new IOException() : TemplateList!;
     }
 
     public PrefixEntryFacts? Read(string path)

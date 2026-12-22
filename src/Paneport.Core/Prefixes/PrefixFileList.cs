@@ -10,7 +10,13 @@ namespace Paneport.Core.Prefixes;
 public sealed class PrefixFileList
 {
     internal PrefixFileList(
-        DateTimeOffset takenAt, PrefixFolderState state, IReadOnlyList<PrefixFile> files, IReadOnlyList<string> folders, int unreadable, int? limit)
+        DateTimeOffset takenAt,
+        PrefixFolderState state,
+        IReadOnlyList<PrefixFile> files,
+        IReadOnlyList<string> folders,
+        int unreadable,
+        int? limit,
+        IReadOnlySet<string>? template = null)
     {
         TakenAt = takenAt;
         State = state;
@@ -18,6 +24,7 @@ public sealed class PrefixFileList
         Folders = folders;
         Unreadable = unreadable;
         Limit = limit;
+        Template = template;
     }
 
     /// <summary>Gets when the walk began, in UTC.</summary>
@@ -46,4 +53,8 @@ public sealed class PrefixFileList
 
     // The folders that were seen, whose names the mask needs: a Wine user's folder can be empty.
     internal IReadOnlyList<string> Folders { get; }
+
+    // The paths that the installer put into the prefix, a folder with a slash at its end, or null when the
+    // prefix has no valid list of them.
+    internal IReadOnlySet<string>? Template { get; }
 }

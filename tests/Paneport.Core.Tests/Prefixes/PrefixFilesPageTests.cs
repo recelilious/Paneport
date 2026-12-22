@@ -112,9 +112,11 @@ public sealed class PrefixFilesPageTests : IDisposable
         var text = File.ReadAllText(Assert.Single(_store.List()));
         Assert.Equal(_page.Text, text);
         Assert.StartsWith(
-            """
+            $"""
+            Read this before you send it.
+            {PrefixFileReport.MaskingLimits}
             No Steam sign-in is saved, so the name of a Steam account is not known here and is NOT masked.
-            Files of a prefix, by place and name. No file was opened.
+            Files of a prefix, by place and name. Only Paneport's own list of the template's files was opened.
             Build: made-up-build
             Prefix: shared
             Session: Dock path, began at 2026-12-13T12:00:00Z, first list asked for 60 s later.
@@ -278,7 +280,8 @@ public sealed class PrefixFilesPageTests : IDisposable
 
         await _page.ListNowCommand.ExecuteAsync("shared");
 
-        Assert.StartsWith("The name of the saved Steam account is masked.\n", _page.Text, StringComparison.Ordinal);
+        Assert.StartsWith(
+            $"{PrefixFileReport.ReadFirst}\n{PrefixFileReport.MaskingLimits}\nThe name of the saved Steam account is masked.\n", _page.Text, StringComparison.Ordinal);
         Assert.Contains(Client + "/logs/<name 1>\n", _page.Text, StringComparison.Ordinal);
         Assert.Contains(Client + "/logs/<name 2>\n", _page.Text, StringComparison.Ordinal);
         Assert.DoesNotContain("orchard", _page.Text + File.ReadAllText(_store.List()[0]), StringComparison.OrdinalIgnoreCase);
@@ -295,7 +298,7 @@ public sealed class PrefixFilesPageTests : IDisposable
         await _page.ListNowCommand.ExecuteAsync("shared");
 
         Assert.StartsWith(
-            "A Steam sign-in may be saved, but its account name could not be read. It is NOT masked.\n", _page.Text, StringComparison.Ordinal);
+            $"{PrefixFileReport.ReadFirst}\n{PrefixFileReport.MaskingLimits}\nA Steam sign-in may be saved, but its account name could not be read. It is NOT masked.\n", _page.Text, StringComparison.Ordinal);
     }
 
     [Fact]

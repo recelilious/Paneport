@@ -113,6 +113,54 @@ public sealed class PrefixNameMaskTests
         Assert.DoesNotContain("orchard", $"{known} {known.Account}", StringComparison.OrdinalIgnoreCase);
     }
 
+    // A login file in another place is what the lists are for, so its own name wins over a user of that
+    // name and over the rules for the folders that a person fills.
+    [Theory]
+    [InlineData("drive_c/users/Config/Documents/config.vdf", "drive_c/users/<user 1>/Documents/config.vdf")]
+    [InlineData("drive_c/users/Config/Documents/ssfn4711", "drive_c/users/<user 1>/Documents/ssfn<digits 1>")]
+    [InlineData("drive_c/users/Config/Documents/ssfn of Ann.txt", "drive_c/users/<user 1>/Documents/ssfn<name 1>.txt")]
+    [InlineData("userdata/42/480/loginusers.vdf", "userdata/<id 1>/<id 2>/loginusers.vdf")]
+    [InlineData("backup/SSFN4711", "backup/SSFN<digits 1>")]
+    [InlineData("backup/Local.VDF", "backup/Local.VDF")]
+    [InlineData("backup/ssfn_robin.txt", "backup/ssfn_<user 1>.txt")]
+    public void ANameOfTheLoginStateStaysReadableEverywhere(string path, string masked)
+    {
+        var mask = MaskOf(new FakePrefixFolderReader().Folder("drive_c/users/robin").Folder("drive_c/users/local").Folder("drive_c/users/ssfn").List());
+
+        Assert.Equal(masked, mask.Mask(path, false));
+    }
+
+    // Beside kernelbase.dll and ntdll.dll, "<name 1>.dll" would tell what "kern" is.
+    [Fact]
+    public void ANameThatTheTemplatePutsThereStaysReadable()
+    {
+        const string System = "drive_c/windows/system32/";
+        var reader = new FakePrefixFolderReader().Folder("drive_c/users/Ole Kern").File(System + "kernel32.dll");
+        var without = MaskOf(reader.List());
+        var with = MaskOf(reader.Template(
+            "drive_c/", "drive_c/windows/", System, System + "kernel32.dll", "drive_c/users/", "drive_c/users/Ole Kern/",
+            "drive_c/users/paneport/", "drive_c/users/paneport/kern.ini").List());
+
+        Assert.Equal(System + "<name 1>.dll", without.Mask(System + "kernel32.dll", false));
+        Assert.Equal(System + "kernel32.dll", with.Mask(System + "kernel32.dll", false));
+        Assert.Equal("drive_c/users/paneport/kern.ini", with.Mask("drive_c/users/paneport/kern.ini", false));
+
+        // Not in another place, nor another file beside it, nor the folder of a user.
+        Assert.Equal("drive_c/<name 1>.dll", with.Mask("drive_c/kernel32.dll", false));
+        Assert.Equal(System + "<user 1>.txt", with.Mask(System + "kern.txt", false));
+        Assert.Equal("drive_c/users/<user 2>/<name 2>", with.Mask("drive_c/users/Ole Kern/x", false));
+    }
+
+    [Theory]
+    [InlineData("logs/2026-12-23_08-15-30.log", "logs/2026-12-23_08-15-30.log")]
+    [InlineData("logs/game 2026.12.23 08.15.log", "logs/game 2026.12.23 08.15.log")]
+    [InlineData("logs/crash_2026-12-23T08-15-30Z.dmp", "logs/crash_2026-12-23T08-15-30Z.dmp")]
+    [InlineData("logs/1026-12-23_08-15-30.log", "logs/<redacted 1>")]
+    [InlineData("logs/2026-12-23_10-20-30-40.log", "logs/<redacted 1>")]
+    [InlineData("logs/2026-12-23_10-0-0-5.log", "logs/<redacted 1>")]
+    [InlineData("logs/10-0-0-5_2026-12-23.log", "logs/<redacted 1>")]
+    public void ADateWithATimeIsNoAddressAndHidesNone(string path, string masked) => Assert.Equal(masked, MaskOne(path));
+
     [Fact]
     public void AnEncodedNameIsReadInItsPlainForm()
     {

@@ -21,6 +21,15 @@ public static class PrefixFileReport
         "Masked: <user N> a user's or the Steam account's name, <id N> a number that can be an account's or a folder of userdata, <digits N> digits of an ssfn name, "
         + "<name N> a name that a person can have given, <key N> a key, a hash or a token, <redacted N> other personal data. Equal numbers stand for equal names in this text only.";
 
+    /// <summary>The first line of a text.</summary>
+    public const string ReadFirst = "Read this before you send it.";
+
+    /// <summary>The line that says what the mask cannot know.</summary>
+    public const string MaskingLimits =
+        "The mask knows the names of the prefix's users, this device's names and the saved account's name, and nothing else of you. "
+        + "It cannot know a nickname, a friend's name, a name in another spelling or language, or a word that you typed as a file's or a folder's name outside a user's folder. "
+        + "A masked name among names that are known can be guessed. The times say when the prefix was used.";
+
     private const string UsersFolder = "drive_c/users/";
 
     /// <summary>Writes the two lists of a session, or the one of them that there is.</summary>
@@ -44,11 +53,15 @@ public static class PrefixFileReport
         ArgumentNullException.ThrowIfNull(known);
         PrefixFileList[] lists = [.. new[] { during, after }.OfType<PrefixFileList>()];
         var mask = new PrefixNameMask(lists, redactor, known);
-        List<string> lines = [AccountNote(known.Account), .. heading];
+        List<string> lines = [ReadFirst, MaskingLimits, AccountNote(known.Account), .. heading];
         lines.Add("During the session: " + Describe(during));
         lines.Add("After the session: " + Describe(after));
         AddNotes(lines, lists);
-        AddTable(lines, entry => VerdictOf(entry, during, after));
+        AddTable(lines, entry => VerdictOf(entry, during, after), string.Join(", ", new[]
+        {
+            during is null ? null : Counted($"{CountElsewhere(during)} in the list during the session"),
+            after is null ? null : Counted($"{CountElsewhere(after)} in the list after it"),
+        }.OfType<string>()));
         if (during is { State: PrefixFolderState.Listed } && after is { State: PrefixFolderState.Listed })
         {
             var before = during.Files.ToDictionary(file => file.Path, StringComparer.Ordinal);
@@ -89,12 +102,15 @@ public static class PrefixFileReport
         ArgumentNullException.ThrowIfNull(heading);
         ArgumentNullException.ThrowIfNull(list);
         ArgumentNullException.ThrowIfNull(redactor);
-        List<string> lines = [AccountNote(known.Account), .. heading];
+        List<string> lines = [ReadFirst, MaskingLimits, AccountNote(known.Account), .. heading];
         lines.Add("The list: " + Describe(list));
         AddNotes(lines, [list]);
-        AddTable(lines, entry => CountOf(entry, list) is var count and > 0
-            ? Counted($"{count} found. STILL THERE, if no session runs.")
-            : DoubtAbout(entry, list) ?? "Not there.");
+        AddTable(
+            lines,
+            entry => CountOf(entry, list) is var count and > 0
+                ? Counted($"{count} found. STILL THERE, if no session runs.")
+                : DoubtAbout(entry, list) ?? "Not there.",
+            Counted($"{CountElsewhere(list)} in the list"));
         if (list.State == PrefixFolderState.Listed)
         {
             AddFiles(lines, "All files", list.Files, new PrefixNameMask([list], redactor, known));
@@ -134,6 +150,14 @@ public static class PrefixFileReport
     private static int CountOf(ValveCacheEntry entry, PrefixFileList? list) =>
         list?.Files.Count(file => !file.IsLink && ReferenceEquals(LoginStateOf(file.Path), entry)) ?? 0;
 
+    private static bool IsElsewhere(PrefixFile file)
+    {
+        var path = PrefixNameMask.WithoutLinkSuffix(file.Path);
+        return LoginStateOf(path) is null && PrefixNameMask.LoginNameOf(path[(path.LastIndexOf('/') + 1)..]) is not null;
+    }
+
+    private static int CountElsewhere(PrefixFileList list) => list.Files.Count(IsElsewhere);
+
     // What the two lists say of an entry of the table. A file that a list does not name is gone only when
     // that list would have named it.
     private static string VerdictOf(ValveCacheEntry entry, PrefixFileList? during, PrefixFileList? after)
@@ -167,7 +191,7 @@ public static class PrefixFileReport
 
     private static bool LiesOnTheWay(ValveCacheEntry entry, string path)
     {
-        var link = path.EndsWith(ClientFolderEntry.WineLinkSuffix) ? path[..^1] : path;
+        var link = PrefixNameMask.WithoutLinkSuffix(path);
         if (IsPlace(entry, link))
         {
             return true;
@@ -225,10 +249,15 @@ public static class PrefixFileReport
             lines.Add("A list is not whole, so a file that it does not name can still have been there.");
         }
 
+        if (lists.Any(list => list.State == PrefixFolderState.Listed && list.Template is null))
+        {
+            lines.Add("Paneport's list of the template's files is missing or damaged, so the names of system files can be masked too.");
+        }
+
         lines.Add(MaskingNote);
     }
 
-    private static void AddTable(List<string> lines, Func<ValveCacheEntry, string> describe)
+    private static void AddTable(List<string> lines, Func<ValveCacheEntry, string> describe, string elsewhere)
     {
         lines.Add(string.Empty);
         lines.Add("Login state (dock-host.md section 1.2), which must be gone after the cleanup:");
@@ -236,6 +265,8 @@ public static class PrefixFileReport
         {
             lines.Add($"- {PlaceOf(entry)}: {describe(entry)}");
         }
+
+        lines.Add($"The same names in another place, which the cleanup does not know: {(elsewhere.Length == 0 ? "no list" : elsewhere)}.");
     }
 
     private static string PlaceOf(ValveCacheEntry entry) =>
@@ -252,11 +283,11 @@ public static class PrefixFileReport
         lines.AddRange(rows);
     }
 
-    private static string MarkOf(PrefixFile file) => LoginStateOf(file.Path) is null
-        ? string.Empty
-        : file.IsLink
-            ? "  [a name of the login state, but a link, which the cleanup leaves alone]"
-            : "  [login state: must be gone after the cleanup]";
+    private static string MarkOf(PrefixFile file) =>
+        IsElsewhere(file) ? $"  [a name of the login state in another place{(file.IsLink ? ", a link" : string.Empty)}]"
+        : LoginStateOf(PrefixNameMask.WithoutLinkSuffix(file.Path)) is null ? string.Empty
+        : file.IsLink ? "  [a name of the login state, but a link, which the cleanup leaves alone]"
+        : "  [login state: must be gone after the cleanup]";
 
     private static string Facts(PrefixFile file) => string.Create(
         CultureInfo.InvariantCulture, $"{Time(file.LastWrite)}  {(file.IsLink ? "link" : $"{file.Size} B")}");

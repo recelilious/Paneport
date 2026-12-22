@@ -375,13 +375,28 @@ public static unsafe class NativeHost
         try
         {
             var handler = (Action<HostEvent>?)GCHandle.FromIntPtr((nint)userData).Target;
-            handler?.Invoke(new HostEvent(nativeEvent->Kind, nativeEvent->Code, nativeEvent->Handle, nativeEvent->Address));
+            handler?.Invoke(ReadEvent(in *nativeEvent));
         }
         catch (Exception exception)
         {
             ReportCallbackFailure(exception);
         }
     }
+
+    // Where the members that version 1.22 appended to pp_event_t end. The conformance test checks
+    // the offsets that they rest on, 32 for parent and 40 for left_behind.
+    private const uint ParentEnd = 40;
+    private const uint LeftBehindEnd = 44;
+
+    // An event as its handler gets it. A host older than version 1.22 sends a shorter one, without
+    // the parent and the count, whose members then lie past the host's struct and are not read.
+    internal static HostEvent ReadEvent(in NativeEvent nativeEvent) => new(
+        nativeEvent.Kind,
+        nativeEvent.Code,
+        nativeEvent.Handle,
+        nativeEvent.Address,
+        nativeEvent.StructSize >= ParentEnd ? nativeEvent.Parent : 0,
+        nativeEvent.StructSize >= LeftBehindEnd ? nativeEvent.LeftBehind : 0);
 
     // Where the members that version 1.4 appended to pp_log_line_t end. The conformance test
     // checks the offsets that they rest on, 24 for source and 32 for process.

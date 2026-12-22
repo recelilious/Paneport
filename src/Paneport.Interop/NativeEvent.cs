@@ -14,4 +14,7 @@ internal struct NativeEvent
     public long Code;
     public ulong Handle;
     public ulong Address;
+    public ulong Parent;
+    public uint LeftBehind;
+    public uint Reserved;
 }

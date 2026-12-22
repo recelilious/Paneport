@@ -24,6 +24,9 @@ public static class LayoutConformance
             .Member("code", (ref NativeEvent value) => ref value.Code)
             .Member("handle", (ref NativeEvent value) => ref value.Handle)
             .Member("address", (ref NativeEvent value) => ref value.Address)
+            .Member("parent", (ref NativeEvent value) => ref value.Parent)
+            .Member("left_behind", (ref NativeEvent value) => ref value.LeftBehind)
+            .Member("reserved", (ref NativeEvent value) => ref value.Reserved)
             .Build(),
         new StructLayoutBuilder<NativeLogLine>("pp_log_line_t")
             .Member("struct_size", (ref NativeLogLine value) => ref value.StructSize)
@@ -93,6 +96,9 @@ public static class LayoutConformance
             .Member("runtime_folder", (ref NativeSessionConfig value) => ref value.RuntimeFolder)
             .Member("environment", (ref NativeSessionConfig value) => ref value.Environment)
             .Member("shader_cache_folder", (ref NativeSessionConfig value) => ref value.ShaderCacheFolder)
+            .Member("install_folder", (ref NativeSessionConfig value) => ref value.InstallFolder)
+            .Member("blocked_programs", (ref NativeSessionConfig value) => ref value.BlockedPrograms)
+            .Member("helper_programs", (ref NativeSessionConfig value) => ref value.HelperPrograms)
             .Build(),
         new StructLayoutBuilder<NativeProcessConfig>("pp_process_config_t")
             .Member("struct_size", (ref NativeProcessConfig value) => ref value.StructSize)
@@ -100,6 +106,7 @@ public static class LayoutConformance
             .Member("program_folder", (ref NativeProcessConfig value) => ref value.ProgramFolder)
             .Member("program", (ref NativeProcessConfig value) => ref value.Program)
             .Member("arguments", (ref NativeProcessConfig value) => ref value.Arguments)
+            .Member("kind", (ref NativeProcessConfig value) => ref value.Kind)
             .Build(),
         new StructLayoutBuilder<NativeProcessState>("pp_process_state_t")
             .Member("struct_size", (ref NativeProcessState value) => ref value.StructSize)

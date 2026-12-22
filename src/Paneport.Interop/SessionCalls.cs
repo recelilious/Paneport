@@ -10,63 +10,52 @@ namespace Paneport.Interop;
 // public face of these calls; the pointers stay here.
 internal static unsafe class SessionCalls
 {
-    // The call that receives the configuration: pp_session_start, or a test's stand-in, which reads
-    // the configuration while the call runs.
+    // The calls that receive a configuration: pp_session_start and pp_process_launch, or a test's
+    // stand-in, which reads the configuration while the call runs.
     internal delegate int StartCall(NativeSessionConfig config);
 
+    internal delegate int LaunchCall(NativeProcessConfig config, out ulong process);
+
     // pp_session_start with UTF-8 copies of the folders, which are freed once the call returns, and
-    // an environment block, or none for an empty list. A null shader cache folder means no shader
-    // cache. Main thread only.
-    internal static void Start(
-        uint architecture,
-        string prefixFolder,
-        string runtimeFolder,
-        IReadOnlyList<KeyValuePair<string, string>>? environment = null,
-        string? shaderCacheFolder = null) =>
-        Start(
-            static config => NativeMethods.SessionStart(&config),
-            architecture,
-            prefixFolder,
-            runtimeFolder,
-            environment,
-            shaderCacheFolder);
+    // blocks of the environment and of the two lists of programs, or none for an empty list. A
+    // folder that is null crosses as a null pointer. Main thread only.
+    internal static void Start(HostSessionOptions options) =>
+        Start(static config => NativeMethods.SessionStart(&config), options);
 
     // The same with the call given, so that a test can see what crosses the interface.
-    internal static void Start(
-        StartCall call,
-        uint architecture,
-        string prefixFolder,
-        string runtimeFolder,
-        IReadOnlyList<KeyValuePair<string, string>>? environment,
-        string? shaderCacheFolder)
+    internal static void Start(StartCall call, HostSessionOptions options)
     {
-        StringBlock.RequireNoNul(prefixFolder, nameof(prefixFolder));
-        StringBlock.RequireNoNul(runtimeFolder, nameof(runtimeFolder));
-        if (shaderCacheFolder is not null)
-        {
-            StringBlock.RequireNoNul(shaderCacheFolder, nameof(shaderCacheFolder));
-        }
-
-        var block = StringBlock.Environment(environment ?? []);
+        StringBlock.RequireNoNul(options.PrefixFolder, nameof(options.PrefixFolder));
+        StringBlock.RequireNoNul(options.RuntimeFolder, nameof(options.RuntimeFolder));
+        RequireNoNulUnlessNull(options.ShaderCacheFolder, nameof(options.ShaderCacheFolder));
+        RequireNoNulUnlessNull(options.InstallFolder, nameof(options.InstallFolder));
+        var environment = StringBlock.Environment(options.Environment);
+        var blocked = StringBlock.Programs(options.BlockedPrograms, nameof(options.BlockedPrograms));
+        var helpers = StringBlock.Programs(options.HelperPrograms, nameof(options.HelperPrograms));
 
         byte* prefix = null;
         byte* runtime = null;
         byte* shaderCache = null;
+        byte* install = null;
         try
         {
-            prefix = Utf8StringMarshaller.ConvertToUnmanaged(prefixFolder);
-            runtime = Utf8StringMarshaller.ConvertToUnmanaged(runtimeFolder);
-            shaderCache = Utf8StringMarshaller.ConvertToUnmanaged(shaderCacheFolder);
-            fixed (byte* variables = block)
+            prefix = Utf8StringMarshaller.ConvertToUnmanaged(options.PrefixFolder);
+            runtime = Utf8StringMarshaller.ConvertToUnmanaged(options.RuntimeFolder);
+            shaderCache = Utf8StringMarshaller.ConvertToUnmanaged(options.ShaderCacheFolder);
+            install = Utf8StringMarshaller.ConvertToUnmanaged(options.InstallFolder);
+            fixed (byte* variables = environment, blockedPrograms = blocked, helperPrograms = helpers)
             {
                 var config = new NativeSessionConfig
                 {
                     StructSize = (uint)sizeof(NativeSessionConfig),
-                    Architecture = architecture,
+                    Architecture = (uint)options.Architecture,
                     PrefixFolder = (nint)prefix,
                     RuntimeFolder = (nint)runtime,
                     Environment = (nint)variables,
                     ShaderCacheFolder = (nint)shaderCache,
+                    InstallFolder = (nint)install,
+                    BlockedPrograms = (nint)blockedPrograms,
+                    HelperPrograms = (nint)helperPrograms,
                 };
                 HostCalls.Check(call(config));
             }
@@ -76,6 +65,7 @@ internal static unsafe class SessionCalls
             Utf8StringMarshaller.Free(prefix);
             Utf8StringMarshaller.Free(runtime);
             Utf8StringMarshaller.Free(shaderCache);
+            Utf8StringMarshaller.Free(install);
         }
     }
 
@@ -86,38 +76,41 @@ internal static unsafe class SessionCalls
     // call returns, and an arguments block, or none for an empty list. A null folder means that
     // the program is a Windows path on a drive of the prefix. When the host failed the launch after
     // it had given the process a handle, the exception carries the handle. Any thread.
-    internal static ulong Launch(
-        string? programFolder,
-        string program,
-        IReadOnlyList<string>? arguments,
-        bool captureOutput)
-    {
-        if (programFolder is not null)
+    internal static ulong Launch(HostProcessOptions options) => Launch(
+        static (NativeProcessConfig config, out ulong process) =>
         {
-            StringBlock.RequireNoNul(programFolder, nameof(programFolder));
-        }
+            ulong handle = 0;
+            var status = NativeMethods.ProcessLaunch(&config, &handle);
+            process = handle;
+            return status;
+        },
+        options);
 
-        StringBlock.RequireNoNul(program, nameof(program));
-        var block = StringBlock.Arguments(arguments ?? []);
+    // The same with the call given, so that a test can see what crosses the interface.
+    internal static ulong Launch(LaunchCall call, HostProcessOptions options)
+    {
+        RequireNoNulUnlessNull(options.ProgramFolder, nameof(options.ProgramFolder));
+        StringBlock.RequireNoNul(options.Program, nameof(options.Program));
+        var block = StringBlock.Arguments(options.Arguments);
 
         byte* folder = null;
         byte* text = null;
         try
         {
-            folder = Utf8StringMarshaller.ConvertToUnmanaged(programFolder);
-            text = Utf8StringMarshaller.ConvertToUnmanaged(program);
+            folder = Utf8StringMarshaller.ConvertToUnmanaged(options.ProgramFolder);
+            text = Utf8StringMarshaller.ConvertToUnmanaged(options.Program);
             fixed (byte* list = block)
             {
                 var config = new NativeProcessConfig
                 {
                     StructSize = (uint)sizeof(NativeProcessConfig),
-                    CaptureOutput = captureOutput ? (byte)1 : (byte)0,
+                    CaptureOutput = options.CaptureOutput ? (byte)1 : (byte)0,
                     ProgramFolder = (nint)folder,
                     Program = (nint)text,
                     Arguments = (nint)list,
+                    Kind = (uint)options.Kind,
                 };
-                ulong process = 0;
-                var status = NativeMethods.ProcessLaunch(&config, &process);
+                var status = call(config, out var process);
                 if (status != 0)
                 {
                     throw new HostException((HostStatus)status, HostCalls.Text(NativeMethods.LastError()), process);
@@ -144,4 +137,12 @@ internal static unsafe class SessionCalls
     // pp_process_terminate. Any thread.
     internal static void Terminate(ulong process, uint exitCode) =>
         HostCalls.Check(NativeMethods.ProcessTerminate(process, exitCode));
+
+    private static void RequireNoNulUnlessNull(string? value, string parameter)
+    {
+        if (value is not null)
+        {
+            StringBlock.RequireNoNul(value, parameter);
+        }
+    }
 }

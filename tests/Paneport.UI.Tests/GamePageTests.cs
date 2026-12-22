@@ -98,6 +98,34 @@ public sealed class GamePageTests
     }
 
     [AvaloniaFact]
+    public async Task AWronglyChosenProgramIsChangedOnTheTitlesPage()
+    {
+        using var warnings = AvaloniaWarnings.Record();
+        using var game = new GameFixture();
+        var id = await game.PlayableAsync();
+        game.Workspace.AddProgram(id, "bin/orchard.exe");
+        using var harness = ShellHarness.Show(game.Fakes);
+        var page = await OpenTitleAsync(harness);
+        var programs = Find<ComboBox>(page, "Programs");
+        var change = Find<Button>(page, "ChangeProgram");
+        Assert.True(Find<Control>(page, "ProgramChoice").IsVisible);
+        Assert.Equal("game.exe", programs.SelectedItem);
+        Assert.False(change.IsEffectivelyEnabled);
+
+        programs.SelectedItem = "bin/orchard.exe";
+        harness.Settle();
+        Press(change);
+        await WaitAsync(harness, () => Find<Control>(page, "Declaration").IsVisible);
+        await WaitAsync(harness, () => Find<TextBlock>(page, "LaunchStatus").Text?.StartsWith("The program was changed.", StringComparison.Ordinal) == true);
+
+        Assert.Equal("bin/orchard.exe", programs.SelectedItem);
+        Assert.False(change.IsEffectivelyEnabled);
+        Assert.False(Find<Button>(page, "Launch").IsEffectivelyEnabled);
+        Assert.Single(game.Workspace.Installed());
+        Assert.Empty(warnings.Entries);
+    }
+
+    [AvaloniaFact]
     public async Task AfterTheSessionThePromptCoversTheShellAndNothingStartsAgain()
     {
         using var warnings = AvaloniaWarnings.Record();

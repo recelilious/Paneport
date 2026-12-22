@@ -86,10 +86,12 @@ What counts as a folder that cannot be listed: an `IOException` (which includes 
 |---|---|
 | An install finishes | The title becomes installed and current: the scan runs in the background |
 | An update finishes | The same, since `IsUpdatePending` turns false only once the update is committed ([library-and-downloads.md](library-and-downloads.md) section 5) |
-| The app starts | An installed, current title whose device entry has no computed `steamApi` or `steamStub` is scanned in the background; the others keep their stored result |
+| The app starts | An installed, current title is scanned in the background when its device entry has no computed `steamApi` or `steamStub`, or when only the stored markers keep it from the Direct path (below); the others keep their stored result |
 | Before every launch | The scan runs unless this run of the app already classified the same content (below) |
 
 **"Current" content.** `SteamTitleClassifier` remembers, for this run of the app only, the content that each scan read: the build ID and the depot manifest IDs of the title's app manifest. A launch skips the scan only when the app manifest still shows the same content. Nothing of this is written to disk: since every game session ends the app (D9, [session-flow.md](session-flow.md) section 3.3), each launch is the first of its run, and in practice every launch scans. That also covers a scan after an update that iOS ended with the app before it finished. Should the scan of a large folder prove slow on the device, keeping the content of the last scan on disk comes later.
+
+**Stored markers that may be out of date.** While the Dock path cannot start a title, its page offers no start, so no launch would scan it again. Its stored markers can be older than the files, when iOS ended the app between an update and its scan, and older than the reviewed entry, when the scan ran before a new version of the app named the main program (`NoMainProgram`). So a title is scanned again at the start when its reviewed entry names the program, sets `ceg` to `no` and sets neither `steamApi` nor `steamStub` to true, and the stored result still gives the Dock path. A game that really ships the Steam API and has such an entry is scanned at every start, in the background; the review can record `steamApi` true to end that. The opposite case, a stored result that is clean although the update brought the Steam API, needs no scan at the start: the page offers Play, and the launch scans and goes by the new result: the Dock path, or a refusal while that cannot start the title.
 
 **What a scan costs.** Each scan logs its time in milliseconds, the number of files that the walk met (links included) and the bytes it read, with no path or name, for example "Classified a Steam title in 840 ms, 2113 files, 1572864 bytes read: no marker." The bytes are the sizes of the reads that the classifier makes on its files. The files are opened without a buffer of the stream's own (`bufferSize` 0), so each read is one request to the operating system. The number is the bytes the classifier asked for, not the bytes the disk delivered: the system may still read whole pages, and its own read-ahead and cache are not counted. L7's acceptance reads that line for the largest Steam title of the run (step 9).
 
@@ -151,7 +153,7 @@ The reasons of a Dock verdict, each one line on the title page:
 | `CegYes` | Effective `ceg` is `yes` |
 | `CegUnknown` | Effective `ceg` is `unknown` or missing: the reviewed entry does not say `no`, or there is no reviewed entry |
 | `OtherProgram` | `ReviewedClassification` is `OtherProgram`: the device names another program, so the reviewed values do not count |
-| `NeedsDockPath` | Always, last: "Needs the Dock path, which is not available yet" (L8) |
+| `NeedsDockPath` | Always, last: "The game needs Steam's own software to run." The page's headline says it instead, with what is missing (section 11) |
 
 After a restart, the device file holds true for both a found and an uncertain marker, and without a scan of this run the reason is given as found; the scan that every launch makes (section 6) tells the two apart again. The reasons come in the order of this table.
 
@@ -217,7 +219,9 @@ The page of a Steam title shows its launch state where a local title has its Pla
 | State | Shows | Buttons |
 |---|---|---|
 | Direct | "Starts directly." | Play |
-| Dock | "Needs the Dock path, which this version does not have yet.", and the decision's reasons | None |
+| Dock, and no build of Valve's client is supported, which is so today | "This game needs Steam's own software to run, and this version of Paneport does not support it yet.", and the decision's reasons | None |
+| Dock, and something else is missing | The refusal of [dock-host.md](dock-host.md) section 6, and the decision's reasons | For missing packages Download with their size; while they download, their progress and Cancel |
+| Dock, and nothing is missing | "Starts with Steam's own software.", and the decision's reasons | Play |
 | Not classified | "Not classified yet.", and the reasons other than "not classified" itself, such as a folder that could not be read or a device entry from another version | Check again, which calls `ClassifyAsync` |
 | A scan of the title waits or runs, a scan newer than the entries the page read has ended, or the page was shown again and reads its entries (any of the three above) | "Checking the game's files.", and no reasons, because the scan may change them | Play or Check again stay where they are, disabled |
 | The entries could not be read | "The game's classification on this device could not be read." No decision from older entries is kept | Check again, which scans and reads the entries again |
@@ -267,6 +271,8 @@ The texts are English, as on M7.1's pages. A headless UI test shows that a Dock 
 | The title page with a real launch flow over fakes: Play only for Direct and an idle flow, disabled during a scan or a launch; moves out of Direct (a failed scan, Dock, an update, a download); refusals and JIT; Remove and Update locked during a launch; entries read again when shown, or unreadable; `IsScanning` | `SteamTitleLaunchFlowTests.cs` |
 | A Dock title shows no Play button, one item per reason; Play and Check again at touch size; the desktop case; Play stays in place, disabled, during a launch | `tests/Paneport.UI.Tests/SteamTitleLaunchPageTests.cs`, `SteamTitleLaunchFlowPageTests.cs` |
 | `IsScanning` and `ScanningChanged` around a scan, and before `Classified` | `SteamTitleClassifierTests.cs` |
+| The parts joined as the iOS head joins them, with the real library manager, classifier, launch source, launch flow and title page over a fake Steam and a fake host (`SteamFlow.cs`, `SteamFlowRun.cs`): from the sync to the launch request, a pending update, an update that adds the Steam API, a restart during a download, restarts between an update and its scan and after a new review, and a removal with a new install | `SteamFlowTests.cs` |
+| The same parts under the real pages: install, update and Play by touch | `tests/Paneport.UI.Tests/SteamFlowPageTests.cs` |
 
 The synthetic folders come from `SyntheticFolder` in `tools/Shared/SyntheticImage.cs`, which gains the kinds `steam-api-nested`, `steam-api-delay-upper`, `odd-program-name` and `unparseable-program`, and a builder of a Steam install with its app manifest for the classifier's tests.
 

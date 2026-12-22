@@ -552,7 +552,9 @@ public sealed class SteamKitAdapterTests
     private static Task StartStep(string job, SteamClient client)
     {
         var token = TestContext.Current.CancellationToken;
-        var apps = new SteamKitApps(client);
+        // No step here gets an answer, so nothing is ever fetched.
+        using var download = new AppInfoDownload(TimeProvider.System, new RedactingLog(new RecordingLog()));
+        var apps = new SteamKitApps(client, download);
         var content = new SteamKitContent(client);
         Task step = job switch
         {

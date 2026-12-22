@@ -6,6 +6,7 @@ using Paneport.Core.Hosting;
 using Paneport.Core.Library;
 using Paneport.Core.Prefixes;
 using Paneport.Core.Sessions;
+using Paneport.Core.Tests.Library;
 using Paneport.Core.Tests.SteamLibraryPages;
 using Paneport.Core.ViewModels;
 using Paneport.Tests.Fakes;
@@ -35,6 +36,8 @@ public sealed class TitleDetailsViewModelTests
     {
         using var fixture = new SteamGameFixture();
         var (id, details) = await OpenAsync(fixture);
+        details.SelectedProgram = "bin/orchard.exe";
+        Assert.True(details.ChangeProgramCommand.CanExecute(null));
         details.AskRemovalCommand.Execute(null);
         Assert.True(details.ConfirmsRemoval);
         fixture.Prefixes.Gate = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
@@ -48,18 +51,20 @@ public sealed class TitleDetailsViewModelTests
         Assert.False(details.RemoveCommand.CanExecute(null));
         Assert.False(details.RevokeCommand.CanExecute(null));
         Assert.False(details.DeclareCommand.CanExecute(null));
+        Assert.False(details.ChangeProgramCommand.CanExecute(null));
 
         details.AskRemovalCommand.Execute(null);
         await details.RemoveCommand.ExecuteAsync(null);
         await details.RevokeCommand.ExecuteAsync(null);
         await details.DeclareCommand.ExecuteAsync(null);
+        await details.ChangeProgramCommand.ExecuteAsync(null);
 
         Assert.False(details.ConfirmsRemoval);
         Assert.False(details.IsRemoved);
         Assert.True(details.IsDeclared);
         Assert.True(Directory.Exists(fixture.Workspace.Importer.InstallFolderOf(id)));
         var loaded = await fixture.Workspace.Compat.LoadAsync(id, Token);
-        Assert.NotNull(loaded.Device.Entry);
+        Assert.Equal("game.exe", loaded.Device.Entry!.Executable!.Path);
         Assert.True(LaunchRefusal.IsDeclared(loaded));
 
         fixture.Prefixes.Gate.SetResult();
@@ -120,9 +125,131 @@ public sealed class TitleDetailsViewModelTests
         Assert.False(Directory.Exists(fixture.Workspace.Importer.InstallFolderOf(id)));
     }
 
+    // The refusal of an earlier launch was about the old program, so what the change says comes last.
+    [Fact]
+    public async Task AChangeOfTheProgramAsksForTheDeclarationAgainAndSaysWhatItDid()
+    {
+        using var fixture = new SteamGameFixture();
+        var (id, details) = await OpenAsync(fixture);
+        fixture.Prefixes.Outcome = PrefixInstallOutcome.Failed;
+        await details.LaunchCommand.ExecuteAsync(null);
+        Assert.Equal(GameLaunchPhase.Failed, fixture.Controller.Phase);
+        Assert.True(details.OffersPrograms);
+        Assert.Equal(["game.exe", "bin/orchard.exe"], details.Programs);
+        Assert.Equal("game.exe", details.SelectedProgram);
+        Assert.False(details.ChangeProgramCommand.CanExecute(null));
+
+        details.SelectedProgram = "bin/orchard.exe";
+        await details.ChangeProgramCommand.ExecuteAsync(null);
+
+        Assert.Equal("The program was changed. The game's files stay as they are.", details.Status);
+        Assert.Equal((false, true, false), (details.IsDeclared, details.CanDeclare, details.CanLaunch));
+        Assert.Equal("bin/orchard.exe", details.SelectedProgram);
+        Assert.False(details.ChangeProgramCommand.CanExecute(null));
+        Assert.Equal(
+            "bin/orchard.exe",
+            (await fixture.Workspace.Device.LoadAsync(id, Token)).Entry!.Executable!.Path);
+
+        details.AskRemovalCommand.Execute(null);
+        await details.RemoveCommand.ExecuteAsync(null);
+        Assert.False(details.OffersPrograms);
+    }
+
+    // A change waits for the importer's other work, which can take minutes. The page shows the old
+    // program until then, so nothing that is tapped in that time may count for the new one.
+    [Fact]
+    public async Task AChangeOfTheProgramLocksTheOtherActionsAndSaysThatItRuns()
+    {
+        using var fixture = new SteamGameFixture();
+        var (id, details) = await OpenAsync(fixture);
+        await details.RevokeCommand.ExecuteAsync(null);
+        Assert.True(details.CanDeclare);
+        details.AskRemovalCommand.Execute(null);
+        details.SelectedProgram = "bin/orchard.exe";
+        using var busy = new BusyImporter(fixture.Workspace);
+
+        var change = details.ChangeProgramCommand.ExecuteAsync(null);
+
+        Assert.True(details.IsChangingProgram);
+        Assert.Equal("Checking the program.", details.Status);
+        Assert.False(details.ConfirmsRemoval);
+        Assert.False(details.DeclareCommand.CanExecute(null));
+        Assert.False(details.RevokeCommand.CanExecute(null));
+        Assert.False(details.AskRemovalCommand.CanExecute(null));
+        Assert.False(details.RemoveCommand.CanExecute(null));
+        Assert.False(details.ChangeProgramCommand.CanExecute(null));
+
+        var declaration = details.DeclareCommand.ExecuteAsync(null);
+        details.AskRemovalCommand.Execute(null);
+        var removal = details.RemoveCommand.ExecuteAsync(null);
+        await busy.EndAsync();
+        await Task.WhenAll(change, declaration, removal);
+
+        var entry = (await fixture.Workspace.Device.LoadAsync(id, Token)).Entry!;
+        Assert.Equal(("bin/orchard.exe", CegStatus.Unknown), (entry.Executable!.Path, entry.Drm!.Ceg));
+        Assert.Equal((false, false, false), (details.IsChangingProgram, details.IsRemoved, details.CanLaunch));
+        Assert.Equal("The program was changed. The game's files stay as they are.", details.Status);
+        Assert.True(details.DeclareCommand.CanExecute(null));
+        Assert.True(details.AskRemovalCommand.CanExecute(null));
+    }
+
+    // A page that is opened again during a change knows nothing of the change.
+    [Fact]
+    public async Task ADeclarationOnAPageOpenedDuringAChangeDoesNotCoverTheNewProgram()
+    {
+        using var fixture = new SteamGameFixture();
+        var (id, details) = await OpenAsync(fixture);
+        await details.RevokeCommand.ExecuteAsync(null);
+        details.SelectedProgram = "bin/orchard.exe";
+        using var busy = new BusyImporter(fixture.Workspace);
+        var change = details.ChangeProgramCommand.ExecuteAsync(null);
+        var again = new TitleDetailsViewModel(details.Title, fixture.Fakes.Log, fixture.Games);
+        await again.LoadAsync(Token);
+
+        var declaration = again.DeclareCommand.ExecuteAsync(null);
+        await busy.EndAsync();
+        await Task.WhenAll(change, declaration);
+
+        var entry = (await fixture.Workspace.Device.LoadAsync(id, Token)).Entry!;
+        Assert.Equal(("bin/orchard.exe", CegStatus.Unknown), (entry.Executable!.Path, entry.Drm!.Ceg));
+        Assert.Equal((false, false), (again.IsDeclared, again.CanLaunch));
+        Assert.Equal("The game's program was changed in the meantime. Nothing was declared.", again.Status);
+    }
+
+    // The launch waits for a change that began before it, and then starts what the change left: the new
+    // program, which nobody has declared yet.
+    [Fact]
+    public async Task ALaunchRightAfterAChangeNeverStartsTheOldProgram()
+    {
+        using var fixture = new SteamGameFixture();
+        var (_, details) = await OpenAsync(fixture);
+        details.SelectedProgram = "bin/orchard.exe";
+
+        var change = details.ChangeProgramCommand.ExecuteAsync(null);
+        await details.LaunchCommand.ExecuteAsync(null);
+        await change;
+
+        Assert.Equal(GameLaunchPhase.Refused, fixture.Controller.Phase);
+        Assert.Empty(fixture.Session.Calls);
+    }
+
+    [Fact]
+    public async Task ATitleWithOneProgramOffersNoOther()
+    {
+        using var fixture = new SteamGameFixture();
+        var (id, details) = await OpenAsync(fixture);
+        File.Delete(Path.Combine(fixture.Workspace.Importer.InstallFolderOf(id), "bin", "orchard.exe"));
+
+        await details.LoadAsync(Token);
+
+        Assert.False(details.OffersPrograms);
+    }
+
+    // The title has a second program beside its main one.
     private static async Task<(TitleId Id, TitleDetailsViewModel Details)> OpenAsync(SteamGameFixture fixture)
     {
         var id = await fixture.Workspace.ImportAsync("Orchard", "clean");
+        fixture.Workspace.AddProgram(id, "bin/orchard.exe");
         await fixture.Workspace.Importer.DeclareNoCegAsync(id, true, Token);
         var title = new Title(id, "Orchard", InstallState.Installed, LaunchPath.Direct);
         var details = new TitleDetailsViewModel(new TitleViewModel(title), fixture.Fakes.Log, fixture.Games);
@@ -130,6 +257,35 @@ public sealed class TitleDetailsViewModelTests
         details.NotifyShown();
         Assert.True(details.CanLaunch);
         return (id, details);
+    }
+
+    // Keeps the importer at work on another folder, so that what is asked of it next waits its turn.
+    private sealed class BusyImporter : IDisposable
+    {
+        private readonly ManualResetEventSlim _end = new();
+        private readonly Task _look;
+
+        public BusyImporter(ImportWorkspace workspace)
+        {
+            workspace.FreeSpace = () =>
+            {
+                _end.Wait(TimeSpan.FromSeconds(30));
+                return long.MaxValue / 2;
+            };
+            _look = workspace.Importer.InspectAsync(workspace.Outside("Meadow", "clean"), Token);
+        }
+
+        public Task EndAsync()
+        {
+            _end.Set();
+            return _look;
+        }
+
+        public void Dispose()
+        {
+            _end.Set();
+            _end.Dispose();
+        }
     }
 
     private static async Task WaitForAsync(Func<bool> condition)

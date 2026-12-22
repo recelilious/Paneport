@@ -20,4 +20,15 @@ public readonly record struct HostLogEntry(
     HostLineSource Source = HostLineSource.Host,
     ulong Process = 0,
     bool IsContinuation = false,
-    ulong DroppedLines = 0);
+    ulong DroppedLines = 0)
+{
+    /// <summary>What the host puts before a line that it took from the app's descriptor 2 during a session.</summary>
+    public const string CapturedPrefix = "stderr: ";
+
+    /// <summary>
+    /// Gets whether the host took the line from the app's descriptor 2 (docs/design/native-host.md
+    /// section 6): what Wine, DXMT and the system printed there, which can hold paths and names.
+    /// </summary>
+    public bool IsCaptured =>
+        Source == HostLineSource.Runtime && Text.StartsWith(CapturedPrefix, StringComparison.Ordinal);
+}

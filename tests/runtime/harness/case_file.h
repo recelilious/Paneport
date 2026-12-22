@@ -6,12 +6,13 @@
 //   "program"          the file name of a program in the programs folder, ending in .exe
 //   "arguments"        optional: an array of strings, the program's arguments
 //   "companions"       optional, for a program: an array of 1 to 4 distinct file names of programs
-//                      in the programs folder, each ending in .exe and none the "program", which
-//                      the harness copies into the prefix beside it, for a case whose program
-//                      starts another one by the path next to its own (fixed_pair.exe starts
-//                      fixed_hold.exe). It goes with every mode, and with program_folder, whose
-//                      folder is the one that the companions are copied into. A session case,
-//                      which runs no program, has none
+//                      and libraries in the programs folder, each ending in .exe or .dll and none
+//                      the "program", which the harness copies into the prefix beside it, for a
+//                      case whose program starts another one by the path next to its own
+//                      (fixed_pair.exe starts fixed_hold.exe) or finds a library there, as a game
+//                      finds its own xinput1_3.dll. It goes with every mode, and with
+//                      program_folder, whose folder is the one that the companions are copied into.
+//                      A session case, which runs no program, has none
 //   "environment"      optional: an object whose members are environment variables, each
 //                      with its value as a string, which every run of the program gets on top
 //                      of the harness's own environment. A name is capital letters, digits and
@@ -158,7 +159,7 @@
 //   "steam_token"      optional, for a program: true makes the harness give the host a synthetic
 //                      Steam token with pp_steam_set_token before the session starts, in the place
 //                      of the app's saved sign-in, for steam_token.exe to take (S8.2.4)
-//   "error_contains"   optional, for a program: an array of 1 to 4 strings, each of which the
+//   "error_contains"   optional, for a program: an array of 1 to 12 strings, each of which the
 //                      error output of the run must hold, as a stretch of text that may start
 //                      anywhere in a line. It is for what a layer below the program says on the
 //                      standard error of the process and the program cannot see, such as the
@@ -204,7 +205,7 @@
 
 #define PP_CASE_MAX_ARGUMENTS 16U
 #define PP_CASE_MAX_COMPANIONS 4U
-#define PP_CASE_MAX_ERROR_STRINGS 4U
+#define PP_CASE_MAX_ERROR_STRINGS 12U
 #define PP_CASE_MAX_TRAP_STRINGS 4U
 #define PP_CASE_MAX_VARIABLES 16U
 #define PP_CASE_MAX_RUNS 100
@@ -329,7 +330,7 @@ typedef struct pp_case_t {
     char *program;
     char *arguments[PP_CASE_MAX_ARGUMENTS];
     size_t argument_count;
-    // The programs that the harness copies beside the program ("companions").
+    // The programs and libraries that the harness copies beside the program ("companions").
     char *companions[PP_CASE_MAX_COMPANIONS];
     size_t companion_count;
     // The strings that the error output of each run must hold ("error_contains").

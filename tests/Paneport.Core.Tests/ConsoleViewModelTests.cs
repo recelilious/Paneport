@@ -20,6 +20,7 @@ public sealed class ConsoleViewModelTests
     private readonly FakeGuestSession _session = new();
     private readonly FakeNavigator _navigator = new();
     private readonly FakeUiDispatcher _dispatcher = new();
+    private readonly LaunchSession _launchSession = new();
     private ConsoleViewModel? _console;
     private IGameScreen? _screen;
     private DetachClock? _clock;
@@ -352,6 +353,41 @@ public sealed class ConsoleViewModelTests
         Assert.Equal("console.exe", Row("Program"));
         Assert.Null(Console.FailureText);
         Assert.False(Console.JitOfferVisible);
+    }
+
+    // The launch's one session is shared with the games and with the first try of the Dock host.
+    [Fact]
+    public async Task NothingRunsWhileSomethingElseHasTheSession()
+    {
+        Ready();
+        _session.CompletePrefix();
+        Assert.True(Console.RunSampleCommand.CanExecute(null));
+
+        _launchSession.TryHold(SessionUser.Game);
+        Assert.False(Console.RunSampleCommand.CanExecute(null));
+        Assert.Equal(ConsoleViewModel.TakenText, Console.RelaunchMessage);
+        await Console.RunCommand.ExecuteAsync(FakeGuestSession.Pool);
+        Assert.Empty(_session.Calls);
+
+        _launchSession.Release(SessionUser.Game);
+        Assert.True(Console.RunSampleCommand.CanExecute(null));
+        Assert.Null(Console.RelaunchMessage);
+
+        _launchSession.MarkUsed(SessionUser.Game);
+        Assert.False(Console.RunSampleCommand.CanExecute(null));
+        Assert.Equal(ConsoleViewModel.RelaunchText, Console.RelaunchMessage);
+    }
+
+    [Fact]
+    public async Task ARunKeepsTheSessionAndARefusedOneGivesItBack()
+    {
+        await Console.RunSampleCommand.ExecuteAsync(null);
+        Assert.Null(_launchSession.Holder);
+
+        Ready();
+        _session.CompletePrefix();
+        await Console.RunSampleCommand.ExecuteAsync(null);
+        Assert.Equal((SessionUser.Console, true), (_launchSession.Holder, _launchSession.IsUsed));
     }
 
     // After a session ran, the host decides, whatever the JIT state looks like now.
@@ -1065,7 +1101,7 @@ public sealed class ConsoleViewModelTests
     }
 
     private ConsoleViewModel Create() =>
-        new(_session, _fakes.ToAppServices(), _navigator, _fakes.Time, _dispatcher, _screen, _clock, _export);
+        new(_session, _fakes.ToAppServices(), _navigator, _fakes.Time, _dispatcher, _screen, _clock, _export, _launchSession);
 
     // The JIT is ready, as after StikDebug's work.
     private void Ready(uint poolMiB = 512) =>

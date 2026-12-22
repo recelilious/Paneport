@@ -203,11 +203,13 @@ internal sealed class LibrarySync(
         owned.BeginSync();
         publish();
         string? problem = null;
+        string? gap = null;
         try
         {
             var snapshot = await source.GetLibraryAsync(cancellationToken).ConfigureAwait(false);
             cancellationToken.ThrowIfCancellationRequested();
             await ApplyAsync(snapshot, epoch, cancellationToken).ConfigureAwait(false);
+            gap = snapshot.NotFetched.Count > 0 && owned.Epoch == epoch ? LibraryTexts.NotFetched(snapshot.NotFetched.Count) : null;
         }
         catch (OperationCanceledException)
         {
@@ -223,7 +225,7 @@ internal sealed class LibrarySync(
             problem = LibraryTexts.SyncFailed;
         }
 
-        owned.EndSync(problem);
+        owned.EndSync(problem, gap);
         publish();
     }
 
@@ -231,7 +233,7 @@ internal sealed class LibrarySync(
     {
         var language = await InstallLanguage.LoadAsync(settings, log, cancellationToken).ConfigureAwait(false);
         var syncedAt = time.GetUtcNow();
-        if (!owned.Set(snapshot.Apps, language, syncedAt, epoch))
+        if (owned.Set(snapshot.Apps, snapshot.NotFetched, language, syncedAt, epoch) is not { } apps)
         {
             return;
         }
@@ -256,7 +258,7 @@ internal sealed class LibrarySync(
                 return;
             }
 
-            await cache.SaveAsync(snapshot, syncedAt, cancellationToken).ConfigureAwait(false);
+            await cache.SaveAsync(snapshot with { Apps = apps }, syncedAt, cancellationToken).ConfigureAwait(false);
         }
         catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
         {
@@ -268,13 +270,14 @@ internal sealed class LibrarySync(
         }
     }
 
-    // A title that the list does not hold keeps its flag. A flag is not cleared while an update of
+    // A title that the list does not hold, or that the latest sync could not fetch, keeps its flag. A
+    // flag is not cleared while an update of
     // the title is unfinished.
     private async Task ApplyFlagAsync(uint appId, CancellationToken cancellationToken)
     {
         bool? decide(AppManifest manifest)
         {
-            var needed = owned.Get(appId) is { } app ? UpdateCheck.IsNeeded(manifest, app) : null;
+            var needed = owned.GetCurrent(appId) is { } app ? UpdateCheck.IsNeeded(manifest, app) : null;
             return needed == false && queue.HasUpdate(appId) ? null : needed;
         }
 

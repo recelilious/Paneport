@@ -33,9 +33,20 @@ public sealed class HttpClientPackageSourceTests
     [Fact]
     public async Task RefusesAnErrorStatus()
     {
-        using var client = new HttpClient(new Handler(_ => new HttpResponseMessage(HttpStatusCode.NotFound)));
+        using var client = new HttpClient(new Handler(_ => new HttpResponseMessage(HttpStatusCode.ServiceUnavailable)));
 
         await Assert.ThrowsAsync<IOException>(
+            () => new HttpClientPackageSource(client).OpenAsync(s_address, TestContext.Current.CancellationToken));
+    }
+
+    [Theory]
+    [InlineData(HttpStatusCode.NotFound)]
+    [InlineData(HttpStatusCode.Gone)]
+    public async Task SaysThatTheServerDoesNotHaveThePackage(HttpStatusCode status)
+    {
+        using var client = new HttpClient(new Handler(_ => new HttpResponseMessage(status)));
+
+        await Assert.ThrowsAsync<ClientPackageNotServedException>(
             () => new HttpClientPackageSource(client).OpenAsync(s_address, TestContext.Current.CancellationToken));
     }
 

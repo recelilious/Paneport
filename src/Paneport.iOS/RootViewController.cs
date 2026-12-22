@@ -27,6 +27,7 @@ internal sealed class RootViewController : UIViewController
     private RenderLoop? _renderLoop;
     private bool _shellViewFailed;
     private bool _gameShown;
+    private IDisposable? _gameAwake;
     private bool _pointerLockWanted;
     private NSObject? _pointerLockObserver;
 
@@ -177,7 +178,16 @@ internal sealed class RootViewController : UIViewController
     {
         _gameShown = shown;
         SetNeedsUpdateOfPrefersPointerLocked();
-        UIApplication.SharedApplication.IdleTimerDisabled = shown;
+        if (shown)
+        {
+            _gameAwake ??= ScreenAwake.Shared.Hold();
+        }
+        else
+        {
+            _gameAwake?.Dispose();
+            _gameAwake = null;
+        }
+
         SetNeedsUpdateOfHomeIndicatorAutoHidden();
         SetNeedsUpdateOfScreenEdgesDeferringSystemGestures();
     }

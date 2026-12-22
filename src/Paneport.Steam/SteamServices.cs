@@ -26,7 +26,7 @@ namespace Paneport.Steam;
 /// Creating it connects to nothing. Every HTTP client that SteamKit2 asks for is built on
 /// <see cref="SocketsHttpHandler"/>, because the handler that .NET for iOS uses by default cannot
 /// upgrade a connection to WebSocket (<c>avalonia_ui_layer.md</c> sections 2.3 and 3.4), and the
-/// content downloads get clients of their own.
+/// content downloads and the fetches of app information get clients of their own.
 /// </remarks>
 public sealed class SteamServices : IDisposable
 {
@@ -36,6 +36,7 @@ public sealed class SteamServices : IDisposable
 
     private readonly SteamKitConnection _connection;
     private readonly SteamKitContent _content;
+    private readonly AppInfoDownload _appInfo;
     private readonly DepotContentSource _depotContent;
     private readonly Action<string, string>? _debugListener;
     private readonly RedactingLog _log;
@@ -75,7 +76,8 @@ public sealed class SteamServices : IDisposable
             ReconnectPolicy.Default,
             options.Time,
             log);
-        var apps = new SteamKitApps(_connection.Client);
+        _appInfo = new AppInfoDownload(options.Time, log);
+        var apps = new SteamKitApps(_connection.Client, _appInfo);
         Gate = new GateSteps(
             Service.Session,
             apps,
@@ -137,6 +139,7 @@ public sealed class SteamServices : IDisposable
         _depotContent.Dispose();
         Service.Dispose();
         _content.Dispose();
+        _appInfo.Dispose();
         _connection.Dispose();
         if (_debugListener is not null)
         {

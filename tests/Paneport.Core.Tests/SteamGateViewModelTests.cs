@@ -44,6 +44,25 @@ public sealed class SteamGateViewModelTests
     }
 
     [Fact]
+    public void ATypedPasswordIsNotedAndNoneCanBeTypedWhileSignInsAreHeldBack()
+    {
+        var page = CreatePage();
+        page.NotifyShown();
+        page.Password = "p";
+        Assert.Equal(1, _services.Steam.PasswordInputs);
+        Assert.Equal("p", page.Password);
+        page.Password = string.Empty;
+
+        _services.Steam.AllowsSignIn = false;
+        _dispatcher.RunPending();
+        Assert.False(page.AllowsSignIn);
+        page.Password = "p";
+        _dispatcher.RunPending();
+        Assert.Empty(page.Password);
+        page.NotifyHidden();
+    }
+
+    [Fact]
     public async Task ResumesWithTheSavedSignInWhenItLoads()
     {
         _services.Steam.ResumeResult = new SignInResult(SignInOutcome.LoggedOn, TimeSpan.FromSeconds(2.5), TimeSpan.Zero, null);

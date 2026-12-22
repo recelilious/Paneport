@@ -67,7 +67,7 @@ flowchart LR
 
 **The cache.** The list is kept in `Library/Caches/Paneport/steam-library.json`, so that the page has content before the connection stands and without one. It holds app IDs, names, types, sizes and manifest IDs, and no account name or Steam ID. iOS may purge it, and sign-out deletes it. A file that cannot be read counts as missing.
 
-**Problems.** An app whose information Steam does not return, or returns only as an address to fetch it from, is left out and counted in the log. A sync that fails keeps the last list, and the page says that it may be old.
+**Problems.** An app whose information Steam does not return is left out and counted in the log. The page does not show that count, because it holds IDs that never were games. Information that Steam gives as an address is fetched from it ([steam-service.md](steam-service.md) section 11). Where that fails, the rest of the list applies, and the app stays in the list and in the cache as an earlier sync read it. An app that no earlier sync read is missing until a later one reads it. After its "Updated" text, the Library page says how many apps this concerns: "Steam's information for 2 apps could not be fetched, so games may be missing or out of date." It says apps, because nothing tells what an app is while its information is missing. An installed title of these keeps its update flag, since the older entry can be older than the installed files. The next sync asks again. A sync that fails keeps the last list, and the page says that it may be old.
 
 **The compatibility entry.** A title's rating and launch path come from `CompatDatabase` ([compat-db.md](compat-db.md)). When the device runs another program than the reviewed one, the title's page says that the rating belongs to another program, as the page of a local title does.
 
@@ -286,7 +286,7 @@ The tests use a fake library source and a fake content server in `tests/Shared/F
 
 ## 17. Open items and sources
 
-**Open:** everything on the device (section 13); the app manifest and the depot order with Valve's client (M8.2); app information that Steam gives only as an address (section 3).
+**Open:** everything on the device (section 13); the app manifest and the depot order with Valve's client (M8.2); app information that Steam gives as an address, on a real account (section 3).
 
 **Public material consulted** (C-0001 section 6):
 

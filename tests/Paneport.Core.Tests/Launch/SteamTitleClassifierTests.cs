@@ -373,6 +373,51 @@ public sealed class SteamTitleClassifierTests : IDisposable
         Assert.Equal(512, (await DeviceEntryAsync())!.MemoryEstimateMiB);
     }
 
+    // The review of the title, and whether the stored markers of an earlier scan are looked at again at
+    // the start. Only a review that would let the title start directly makes that worth a scan.
+    [Theory]
+    [InlineData("reviewed-direct", 1)]
+    [InlineData("reviewed-ceg-unknown", 0)]
+    [InlineData("reviewed-steam-api", 0)]
+    [InlineData("no-program", 0)]
+    [InlineData("no-entry", 0)]
+    public async Task AtFollowTimeStoredMarkersAreCheckedAgainOnlyWhereTheyAloneCloseTheDirectPath(string review, int scans)
+    {
+        var builder = Install("clean");
+        await builder.SaveManifestAsync();
+        if (review != "no-entry")
+        {
+            var entry = new TitleEntry
+            {
+                Id = new TitleEntryId { SteamAppId = AppId, Slug = "copper-orchard-steam" },
+                Name = "Copper Orchard",
+                Executable = review == "no-program" ? null : new ExecutableSpec { Path = SyntheticFolder.MainProgram },
+                Drm = new DrmClassification
+                {
+                    Ceg = review == "reviewed-ceg-unknown" ? CegStatus.Unknown : CegStatus.No,
+                    SteamApi = review == "reviewed-steam-api" ? true : null,
+                },
+            };
+            Directory.CreateDirectory(BundledFolder);
+            await File.WriteAllBytesAsync(Path.Combine(BundledFolder, $"steam-{AppId}.json"), TitleEntryJson.Write(entry, CompatLayer.Bundled), Token);
+        }
+
+        var classifier = Classifier(builder);
+        await StoreAsync(new TitleEntry
+        {
+            Id = new TitleEntryId { SteamAppId = AppId, Slug = $"steam-{AppId}" },
+            Drm = new DrmClassification { SteamApi = false, SteamStub = true, Ceg = CegStatus.Unknown },
+        });
+        var library = new FakeSteamLibrary();
+        library.Publish(FakeSteamLibrary.Title(AppId, InstallState.Installed, installed: true));
+
+        classifier.Follow(library);
+        await classifier.WhenIdleAsync();
+
+        Assert.Equal(scans, _scans);
+        Assert.Equal(scans == 0, (await DeviceEntryAsync())!.Drm!.SteamStub);
+    }
+
     [Fact]
     public async Task ClassifyingAndEnsuringChangeNothingInTheInstallFolder()
     {

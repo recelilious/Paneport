@@ -43,7 +43,7 @@ public sealed class SteamTitleClassifier : ISteamClassification, IDisposable
     private readonly Dictionary<uint, bool> _ready = [];
 
     // The titles whose background scan waits, each with whether the scan is forced (true) or runs
-    // only for a title without a computed classification (false).
+    // only for a title that the stored result does not settle (false).
     private readonly Dictionary<uint, bool> _pending = [];
     private readonly Dictionary<uint, int> _failures = [];
     private readonly Dictionary<uint, int> _active = [];
@@ -107,7 +107,8 @@ public sealed class SteamTitleClassifier : ISteamClassification, IDisposable
 
     /// <summary>
     /// Follows the library manager: a title that becomes installed with no pending update is scanned
-    /// in the background, and so is an installed title that has no computed classification yet.
+    /// in the background, and so is an installed title that has no computed classification yet, or one
+    /// that only its stored markers keep from the Direct path.
     /// </summary>
     /// <param name="library">The library manager.</param>
     /// <exception cref="InvalidOperationException">The classifier already follows a library.</exception>
@@ -248,6 +249,14 @@ public sealed class SteamTitleClassifier : ISteamClassification, IDisposable
     private static bool IsClassified(TitleEntry? entry) =>
         entry?.Drm is { SteamApi: not null, SteamStub: not null };
 
+    // Whether a reviewed entry would let the title start directly and only a computed marker is in the
+    // way. The marker may be older than the files, when the app ended between an update and its scan, or
+    // than the entry, when the scan knew no main program. While the Dock path cannot start a title, its
+    // page offers no start, so no launch would scan it again.
+    private static bool OnlyMarkersCloseDirect(CompatTitle title) =>
+        title.Effective is { Launch: LaunchDecision.Dock, Executable: not null, ReviewedClassification: ReviewedClassificationUse.Used }
+        && title.Bundled.Entry?.Drm is { Ceg: CegStatus.No, SteamApi: not true, SteamStub: not true };
+
     private static bool IsReady(SteamTitle title) => title.IsInstalled && !title.IsUpdatePending;
 
     // The device entry with the new result. Only the computed members of drm and the architecture
@@ -292,7 +301,8 @@ public sealed class SteamTitleClassifier : ISteamClassification, IDisposable
     }
 
     // Compares each title's state with the one seen last. A title seen for the first time is scanned
-    // only when it is ready and has no computed classification; a title that turns ready is scanned.
+    // only when it is ready and the stored result does not settle it; a title that turns ready is
+    // scanned.
     private void Look(SteamLibraryState state)
     {
         foreach (var title in state.Titles)
@@ -372,8 +382,8 @@ public sealed class SteamTitleClassifier : ISteamClassification, IDisposable
             var token = _stop.Token;
             if (!force)
             {
-                var device = await _compat.Device.LoadAsync(TitleId.Steam(appId), token).ConfigureAwait(false);
-                if (IsClassified(device.Entry))
+                var stored = await _compat.LoadAsync(TitleId.Steam(appId), token).ConfigureAwait(false);
+                if (IsClassified(stored.Device.Entry) && !OnlyMarkersCloseDirect(stored))
                 {
                     return;
                 }

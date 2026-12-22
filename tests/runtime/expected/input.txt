@@ -348,4 +348,28 @@
 = input: button middle down x=0 y=0
 = input: raw buttons=0020 data=0
 = input: button middle up x=0 y=0
+= input: raw key vk=74 scan=03f down
+= input: key down vk=74 scan=03f
+= input: raw buttons=0001 data=0
+= input: button left down x=0 y=0
+= input: raw key vk=78 scan=043 down
+= input: key down vk=78 scan=043
+= input: stops reading
+= input: pad 0 connected
+= input: reads again
+= input: raw key vk=78 scan=043 up
+= input: key up vk=78 scan=043
+= input: raw key vk=75 scan=040 down
+= input: key down vk=75 scan=040
+= input: raw key vk=74 scan=03f up
+= input: key up vk=74 scan=03f
+= input: raw key vk=75 scan=040 up
+= input: key up vk=75 scan=040
+= input: raw buttons=0002 data=0
+= input: button left up x=0 y=0
+= input: raw key vk=41 scan=01e down
+= input: key down vk=41 scan=01e
+= input: char 0061
+= input: raw key vk=41 scan=01e up
+= input: key up vk=41 scan=01e
 = result: pass

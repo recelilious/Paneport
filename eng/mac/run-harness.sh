@@ -755,6 +755,8 @@ fi
 # d3d11_triangle_resize, which resizes its window.
 # The console cases console_device_captured and console_device_dev_null run from it as well, as
 # session_bundle_layout does (runtime-ios.md section 5.7).
+# text_directwrite runs from it so that DirectWrite has the Unix libraries that the phone has, and
+# the fonts of the bundle (docs/design/fonts.md).
 app="$runtime/app"
 app_template="$runtime/prefix-materialized-app"
 
@@ -766,7 +768,7 @@ runs_from_app() {
             d3d11_clear | d3d11_triangle | d3d11_triangle_half | \
             d3d11_triangle_cap | d3d11_triangle_cap_ended | \
             d3d11_triangle_upscaled | d3d11_triangle_resize | \
-            smoke | smoke_pixel_constants) return 0 ;;
+            smoke | smoke_pixel_constants | text_directwrite) return 0 ;;
         *) return 1 ;;
     esac
 }

@@ -16,8 +16,6 @@
 #include "jit_emit.h"
 // NOLINTEND(readability-duplicate-include)
 
-#ifdef __x86_64__
-
 // The region of one check: code in page 0 (G_A, G_B, C0 and the handler stub), unwind data and
 // the RUNTIME_FUNCTION array in page 1. Every RVA counts from the region's base, which is the
 // base of each registration; the registered range is the two pages.
@@ -235,23 +233,23 @@ static size_t emit_prolog(struct pp_jit_emitter *emitter, struct pp_jit_unwind_c
 }
 
 static void load_xmm6(struct pp_jit_emitter *emitter, uint64_t (*pattern)(unsigned number)) {
-    (void)pp_jit_mov_r64_imm64(emitter, PP_JIT_RAX, pattern(UNWIND_XMM_LOW)); // REX.W B8 io
-    pp_jit_movq_xmm_r64(emitter, UNWIND_XMM, PP_JIT_RAX);                     // 66 48 0F 6E F0
-    (void)pp_jit_mov_r64_imm64(emitter, PP_JIT_RAX, pattern(UNWIND_XMM_HIGH));
+    (void)pp_jit_mov_reg_imm(emitter, PP_JIT_RAX, pattern(UNWIND_XMM_LOW)); // REX.W B8 io
+    pp_jit_movq_xmm_r64(emitter, UNWIND_XMM, PP_JIT_RAX);                   // 66 48 0F 6E F0
+    (void)pp_jit_mov_reg_imm(emitter, PP_JIT_RAX, pattern(UNWIND_XMM_HIGH));
     pp_jit_movq_xmm_r64(emitter, 0U, PP_JIT_RAX); // 66 48 0F 6E C0
     pp_jit_punpcklqdq(emitter, UNWIND_XMM, 0U);   // 66 0F 6C F0
 }
 
 static void emit_body(struct pp_jit_emitter *emitter, const struct prolog_plan *prolog,
                       const struct body_plan *body) {
-    pp_jit_store_r64(emitter, PP_JIT_RCX, body->rsp_slot, PP_JIT_RSP); // REX.W 89 /r
+    pp_jit_store_reg(emitter, PP_JIT_RCX, body->rsp_slot, PP_JIT_RSP); // REX.W 89 /r
     if (body->dynamic_allocation) {
         pp_jit_sub_rsp(emitter, UNWIND_DYNAMIC);
     }
     for (size_t index = 0U; index < prolog->push_count; index++) {
         const enum pp_jit_register reg = prolog->pushes[index];
         if (!(prolog->frame && reg == PP_JIT_RBP)) {
-            (void)pp_jit_mov_r64_imm64(emitter, reg, body->pattern((unsigned)reg));
+            (void)pp_jit_mov_reg_imm(emitter, reg, body->pattern((unsigned)reg));
         }
     }
     if (prolog->save_xmm6) {
@@ -890,19 +888,3 @@ void pp_jit_table_growable(struct pp_jit_env *env) {
     }
     release_region(env, &region);
 }
-
-#else
-
-// 32-bit Windows has no function tables, and the generated code is x86-64; stage M7.3 decides
-// what a 32-bit version of the jit checks covers.
-static void needs_m7_3(struct pp_jit_env *env) {
-    pp_test_check(env->run, false, "the jit checks have no i686 version before M7.3");
-}
-
-void pp_jit_table_add(struct pp_jit_env *env) { needs_m7_3(env); }
-
-void pp_jit_table_callback(struct pp_jit_env *env) { needs_m7_3(env); }
-
-void pp_jit_table_growable(struct pp_jit_env *env) { needs_m7_3(env); }
-
-#endif

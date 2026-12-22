@@ -44,6 +44,10 @@ internal static class DockTryTexts
         _ => $"The program stopped unexpectedly (exit code {DockTexts.CodeOf(code)}).",
     };
 
+    // Whether the test build of the program ends with a code itself, as far as the code can tell.
+    public static bool IsOwnExit(long? code) =>
+        code is Done or Timeout || (code is > 0 and <= byte.MaxValue && Enum.IsDefined((DockExitCode)code));
+
     public static string DescribeSessionEnd(long status) => status == 0
         ? "The Windows session ended, and the program reported no exit code."
         : string.Create(CultureInfo.InvariantCulture, $"The Windows session ended with status {status}, and the program reported no exit code.");

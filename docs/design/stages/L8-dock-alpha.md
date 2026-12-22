@@ -147,6 +147,13 @@ Back to the [development plan](../development-plan.md).
     - The list after the sign-out follows a relaunch, which cleans too, so it cannot tell which cleanup deleted a file. The account's name is not known then and is not masked, which the text says at its top.
   - **Verification.** Core tests on made-up prefixes, one of which lists while files are written and deleted, and with the launch flow over fakes; a headless test of the page's view; a test that compares the table of section 1.2 with the code's. None of them can be skipped. The page's entry in the developer menu compiles only in CI.
   - **Not yet verified on device.** Everything: how long a list takes there beside a running game, and whether the ten seconds after the game are enough.
+- **2026-12-22 (UTC), branch `feat/s8-0-2-prefix-file-list`: S8.0.1, the report of the first try.**
+  - **Done.** The page "Dock first try" shows what the test build of `dockhost.exe` reports about its steps, in a fixed order, with the exit code of the report under that of the process. The first try captures the program's output for this; a normal Dock session still does not. `DockTryReportReader` takes only whole lines of the grammar in the Dock host design and counts the others.
+  - **Decided while building.**
+    - The host adapter writes captured lines to the app's log and hands them to the Console page and the run's record. So `IRuntimeHost.TakeProgramLines` gives them to one receiver before either, for the rest of the launch of the app, because a program that could not be stopped can still write. The native host itself writes none of them anywhere, so nothing native changed.
+    - A report that breaks a rule as a whole is not shown. One that lacks its last line is shown with its last step.
+  - **Open.** The host takes a carriage return before a line feed away and hands out an unfinished last line like a whole one, so the reader cannot refuse either.
+  - **Not yet verified on device.** Everything: no `dockhost.exe` with the report has run under this page.
 
 ## M8.1 Multiple pseudo-processes
 

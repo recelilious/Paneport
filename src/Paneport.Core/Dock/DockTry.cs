@@ -265,6 +265,12 @@ public sealed partial class DockTry : ObservableObject
             try
             {
                 UseSession();
+
+                // Before the program starts, and for the rest of this launch of the app: a program that could
+                // not be stopped can still write.
+                var output = new DockTryReportReader();
+                _parts.Host.TakeProgramLines(output.Add);
+                record.Output = output;
                 record.SessionStart = _parts.Time.GetElapsedTime(began);
                 Status = "Trying the library.";
                 began = _parts.Time.GetTimestamp();
@@ -407,8 +413,9 @@ public sealed partial class DockTry : ObservableObject
             GameGraphics.Default,
             Input.PadLayout.StandardName)
         {
-            // Whatever Valve's library prints stays out of the app's log, as in a Dock session.
-            CapturesOutput = false,
+            // The program reports to its standard output. The host hands its lines to the reader of the report
+            // alone, so that whatever Valve's library prints there stays out of the app's log.
+            CapturesOutput = true,
         };
     }
 

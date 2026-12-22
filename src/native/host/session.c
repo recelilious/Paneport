@@ -27,6 +27,7 @@
 #include "display_state.h"
 #include "error.h"
 #include "event_thread.h"
+#include "frame_pacer.h"
 #include "frames.h"
 #include "governor/governor.h"
 #include "governor/physical_memory.h"
@@ -687,6 +688,7 @@ static const pp_wine_bridge_t k_bridge = {
     .set_input_handler = bridge_set_input_handler,
     .drain_input = bridge_drain_input,
     .get_gamepad = bridge_get_gamepad,
+    .wait_for_present = pp_frame_pacer_wait,
 };
 
 // --- Checks of the arguments -------------------------------------------------------------------

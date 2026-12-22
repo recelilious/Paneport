@@ -677,6 +677,7 @@ FAKE_EXPORT int fake_fork_bridge_ok(void) {
         (const void *)bridge->set_input_handler,
         (const void *)bridge->drain_input,
         (const void *)bridge->get_gamepad,
+        (const void *)bridge->wait_for_present,
     };
     for (size_t index = 0U; index < sizeof members / sizeof members[0]; index++) {
         if (members[index] == NULL) {
@@ -733,6 +734,7 @@ FAKE_EXPORT int fake_fork_report_presents(int count) {
         return 0;
     }
     for (int index = 0; index < count; index++) {
+        bridge->wait_for_present();
         bridge->report_present();
     }
     return 1;

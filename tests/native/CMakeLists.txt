@@ -74,6 +74,7 @@ paneport_native_test(test_frames CASES
     older_writer_publishes_before_the_newer concurrent_writes_and_reads
     cap_refuses_too_much pacer_keeps_the_beat pacer_starts_anew_after_a_pause
     pacer_follows_a_new_cap pacer_lines_up_several_threads cap_spaces_the_presents
+    report_does_not_wait_for_the_cap thread_may_end_in_the_wait
     cap_is_shared_by_threads lower_of_the_two_caps_counts)
 # The input group (M6.1, docs/design/input.md section 3): validation, the queue with its producers,
 # overflow and wake-ups, and the gamepad slots under concurrent writers.

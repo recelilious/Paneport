@@ -43,9 +43,10 @@ extern "C" {
  * regions, keep the maximum protection of their views, which the fork lowers page by page as it
  * gives their memory to the images of the native machine, and the fork needs that. The host
  * decides K, which is 1 in the product, and the fork derives it (see pp_wine_jit_region_t).
- * Version 8 (M6.1) appended set_input_handler, drain_input and get_gamepad.
+ * Version 8 (M6.1) appended set_input_handler, drain_input and get_gamepad. Version 9 (M8.4)
+ * appended wait_for_present, which takes over the wait of a frame rate cap from report_present.
  */
-#define PP_WINE_BRIDGE_VERSION 8
+#define PP_WINE_BRIDGE_VERSION 9
 
 /**
  * The smallest commit that tier_map takes, in bytes. The fork offers the tier no smaller one.
@@ -588,8 +589,8 @@ typedef struct pp_wine_bridge_t {
      * monotonic clock and keeps it in the ring that pp_frames_read reads (C-0005 section 2). The
      * fork calls it once for each present of a swapchain that reaches the layer, on the thread
      * that submits the present, and not for the images that the driver composes of windows. It
-     * takes no lock and allocates nothing, so the present path may call it every frame. Version 5
-     * appended this member.
+     * takes no lock, never waits and allocates nothing, so the present path may call it every
+     * frame. Version 5 appended this member.
      */
     void (*report_present)(void);
 
@@ -669,6 +670,17 @@ typedef struct pp_wine_bridge_t {
      * struct_size smaller than the struct of version 8.
      */
     int32_t (*get_gamepad)(uint32_t slot, pp_wine_gamepad_t *gamepad);
+
+    /**
+     * Holds the calling thread until its swapchain's next present may go out under the frame rate
+     * cap of pp_frames_set_cap or the governor's for a hot device, the lower one, and returns at
+     * once without a cap. The fork calls it once for each present, before it takes a drawable of
+     * the layer, on any thread. It takes no lock and allocates nothing, so a thread may end inside
+     * it: the fork calls it with no lock held, no drawable taken and its signals open, so that a
+     * program that ends in the wait leaves nothing behind for which a detach would wait. Version 9
+     * appended this member.
+     */
+    void (*wait_for_present)(void);
 } pp_wine_bridge_t;
 
 #ifdef __cplusplus

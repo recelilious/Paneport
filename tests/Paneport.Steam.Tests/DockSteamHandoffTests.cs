@@ -1,6 +1,7 @@
 // SPDX-FileCopyrightText: 2026 recelilious and the Paneport contributors
 // SPDX-License-Identifier: MIT
 
+using Paneport.Core.Security;
 using Paneport.Core.Steam;
 using Paneport.Steam.Tests.Fakes;
 using Paneport.Tests.Fakes;
@@ -223,7 +224,9 @@ public sealed class DockSteamHandoffTests : IDisposable
         var result = await _handoff.HandTokenOverAsync(Token);
 
         Assert.Equal(DockTokenHandover.HandedOver, result);
-        Assert.Equal(_kit.Samples.RefreshToken, Assert.Single(_channel.Tokens));
+        Assert.Equal(
+            DockPayload.Of(_kit.Samples.AccountName, _kit.Samples.RefreshToken),
+            Assert.Single(_channel.Tokens));
         AssertTheBufferIsZeroed();
         Assert.DoesNotContain("delete", _kit.Store.Calls);
         Assert.NotNull(_kit.Store.SignIn);
@@ -353,6 +356,66 @@ public sealed class DockSteamHandoffTests : IDisposable
         AssertNothingSecretWasLogged();
     }
 
+    // The bytes that the Dock host's own test takes apart (tests/win32/dockhost/dockhost_unit.c).
+    [Theory]
+    [MemberData(nameof(DockPayload.Vectors), MemberType = typeof(DockPayload))]
+    public async Task ThePayloadIsTheOneThatTheDockHostReads(string name, string token, string payload)
+    {
+        await using var lease = await SignOffAsync();
+        _kit.Store.SignIn = new SavedSignIn(name, new Secret(token));
+
+        Assert.Equal(DockTokenHandover.HandedOver, await _handoff.HandTokenOverAsync(Token));
+
+        Assert.Equal(payload, Convert.ToHexStringLower(Assert.Single(_channel.Tokens)));
+        AssertTheBufferIsZeroed(payload.Length / 2);
+    }
+
+    [Theory]
+    [InlineData(DockSteamHandoff.MaxNameBytes, 1)]
+    [InlineData(1, DockSteamHandoff.MaxPayloadBytes - 11)]
+    public async Task TheLongestTextsAreHandedOver(int nameLength, int tokenLength)
+    {
+        await using var lease = await SignOffAsync();
+        _kit.Store.SignIn = new SavedSignIn(new string('n', nameLength), new Secret(new string('t', tokenLength)));
+
+        Assert.Equal(DockTokenHandover.HandedOver, await _handoff.HandTokenOverAsync(Token));
+
+        Assert.Equal(10 + nameLength + tokenLength, Assert.Single(_channel.Tokens).Length);
+    }
+
+    public static TheoryData<string, string> BadSignIns => new()
+    {
+        { "player\0_7", "tok.en-7" },
+        { "player_7", "tok.en\0-7" },
+        { "player_7\uD800", "tok.en-7" },
+        { "player_7", "tok.en-7\uD800" },
+        { new string('n', DockSteamHandoff.MaxNameBytes + 1), "tok.en-7" },
+        { "player_7", new string('t', DockSteamHandoff.MaxPayloadBytes - 10 - 8 + 1) },
+    };
+
+    [Theory]
+    [MemberData(nameof(BadSignIns), DisableDiscoveryEnumeration = true)]
+    public async Task ASignInThatMakesNoPayloadIsAFailure(string name, string token)
+    {
+        await using var lease = await SignOffAsync();
+        _kit.Store.SignIn = new SavedSignIn(name, new Secret(token));
+
+        Assert.Equal(DockTokenHandover.Failed, await _handoff.HandTokenOverAsync(Token));
+
+        Assert.Empty(_channel.Tokens);
+        Assert.DoesNotContain(
+            _kit.AppLog.Lines,
+            line => line.Message.Contains(name, StringComparison.Ordinal) || line.Message.Contains(token, StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public void ASignInWithoutANameOrATokenCannotBeMade()
+    {
+        Assert.Throws<ArgumentException>(() => new SavedSignIn(string.Empty, new Secret("token")));
+        Assert.Throws<ArgumentNullException>(() => new SavedSignIn(null!, new Secret("token")));
+        Assert.Throws<ArgumentException>(() => new Secret(string.Empty));
+    }
+
     // The hand-off writes to the app's log here, not through the redactor, so a secret would show.
     private void AssertNothingSecretWasLogged()
     {
@@ -366,10 +429,10 @@ public sealed class DockSteamHandoffTests : IDisposable
         }
     }
 
-    private void AssertTheBufferIsZeroed()
+    private void AssertTheBufferIsZeroed(int? size = null)
     {
         var buffer = _channel.LastBuffer;
-        Assert.Equal(_kit.Samples.RefreshToken.Length, buffer.Length);
+        Assert.Equal(size ?? DockPayload.Of(_kit.Samples.AccountName, _kit.Samples.RefreshToken).Length, buffer.Length);
         Assert.All(buffer.ToArray(), value => Assert.Equal(0, value));
     }
 

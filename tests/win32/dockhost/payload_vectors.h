@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: MIT
 
 // The payloads that both sides of the token's way test: the C# test that builds them
-// (tests/Paneport.Steam.Tests/DockPayloadTests.cs, which reads this file) and dockhost_unit.c,
+// (tests/Paneport.Steam.Tests/DockSteamHandoffTests.cs, which reads this file) and dockhost_unit.c,
 // which takes them apart. All names and tokens are made up.
 //
 // PAYLOAD(what, name, token, bytes) is one that the app builds from the name and the token, and

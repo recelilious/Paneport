@@ -279,7 +279,7 @@ If the host's stop call fails, the session may still run with Valve's client sig
 
 ## 5. The token's path
 
-The refresh token is the only secret (C-0007 section 3). This is its whole way:
+The refresh token is the only secret that Paneport keeps (C-0007 section 3). The account's name goes with it on this way, and the two are handled as one secret, which this section calls the token. This is its whole way:
 
 ```mermaid
 flowchart LR
@@ -290,6 +290,9 @@ flowchart LR
   D --> V["Valve's library"]
 ```
 
+- **Its form.** Two lengths of 32 bits come first, little-endian: that of the name, then that of the refresh token, in bytes. The name in UTF-8 follows, a zero byte, the refresh token, and a zero byte. The whole is 10 bytes longer than the two texts. Only `DockSteamHandoff` of `Paneport.Steam` builds it, and only `payload.c` of the Dock host takes it apart. The native host, the bridge and the fork carry opaque bytes, so neither interface changed. Both sides test the same bytes, from `tests/win32/dockhost/payload_vectors.h`.
+- **What is refused.** An empty text, a length that does not fit the whole or overflows, a zero inside a text, a missing zero after one, more than 16,384 bytes together, and a name of more than 256 bytes: a Steam account name has at most 64 characters, as is generally known, and a character of UTF-8 at most 4 bytes. The app never builds such a payload and reports a failure before a session starts. The Dock host ends with code 77 before it loads any library, because both sides are Paneport's and a damaged payload can only be a fault of Paneport.
+- **No copy.** The Dock host uses both texts where they lie in its one buffer, so overwriting that buffer overwrites both. Neither text, nor a length, is ever in a log, an argument, a file or a line of output.
 - **One take.** The bridge gives the token once, and the host's copy is zero afterwards. Any process of the session could make the call, so the order protects the token: the Dock host is the session's first process and takes the token before it loads Valve's library or lets anything else start. A game that calls later finds nothing.
 - **No leftover.** A start can fail after the token was set and before a session exists. So the host also overwrites the token when `pp_session_start` fails and at the session's end, and the app clears it on every way out (section 4.1, step 7). A Direct game of the same run never finds one.
 - **What runs before the take.** Wine's own modules and the C runtime load before the first line of the Dock host. They come from the app's bundle and from the prefix, and an earlier game of the same prefix could have changed a file in the prefix. What Wine does with a changed system library was not checked; this is a risk that every program in a shared prefix has.

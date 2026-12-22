@@ -10,7 +10,7 @@ namespace Paneport.Steam.Tests.Fakes;
 // keeps the caller's buffer, so that a test can look at what the caller left in it.
 internal sealed class FakeDockTokenChannel : IDockTokenChannel
 {
-    public List<string> Tokens { get; } = [];
+    public List<byte[]> Tokens { get; } = [];
 
     public int Clears { get; private set; }
 
@@ -28,7 +28,7 @@ internal sealed class FakeDockTokenChannel : IDockTokenChannel
             return answer(text);
         }
 
-        Tokens.Add(text);
+        Tokens.Add(token.ToArray());
         return true;
     }
 

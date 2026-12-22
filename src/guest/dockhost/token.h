@@ -1,8 +1,9 @@
 // SPDX-FileCopyrightText: 2026 recelilious and the Paneport contributors
 // SPDX-License-Identifier: MIT
 
-// The Steam refresh token inside the Dock host, and the port through which it comes
-// (docs/design/dock-host.md section 5). It is never written anywhere and never an argument.
+// The token inside the Dock host, one secret of the account's name and the refresh token, and the
+// port through which it comes (docs/design/dock-host.md section 5). payload.h takes it apart. It is
+// never written anywhere and never an argument.
 
 #ifndef DOCK_TOKEN_H
 #define DOCK_TOKEN_H

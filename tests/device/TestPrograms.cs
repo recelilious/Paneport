@@ -44,6 +44,16 @@ internal sealed record TestPrograms(IReadOnlyList<GuestProgram> Programs, string
         ("smoke.exe", ["--pixel-constants", "--seconds", "20"], "The smoke program for 20 seconds with its pixel shader reading the triangle's color from the constant buffer, a draw that the macOS harness loses. A turning triangle means that the phone draws it; at the end the console shows the check of the last frame and a scan of the whole frame.", true),
         ("loader_report.exe", [], "Where the loader mapped the program and where it was linked to load: the machine type, the image base, the relocation directory and whether it loaded at its preferred base.", false),
         ("loader_report_fixed.exe", [], "The same report for a program linked at a fixed base without relocations, which loads at its preferred base or not at all.", false),
+        ("vectored.exe", [], "Exceptions caught by vectored handlers, and by the handlers of Windows itself.", false),
+        ("x86_loader_report.exe", [], "The first 32-bit program: where the loader mapped it, and memory above 2 GiB.", false),
+        ("x86_loader_report_fixed.exe", [], "The same report for a 32-bit program without relocations, which loads at 0x400000 or not at all.", false),
+        ("x86_vectored.exe", [], "The exceptions of vectored.exe in a 32-bit program, with faults in its own memory.", false),
+        ("x86_threads.exe", [], "Threads, events, clocks, and a thread suspended again and again, in a 32-bit program.", false),
+        ("x86_checksum.exe", [], "The checksum of a fixed 64 MiB buffer in a 32-bit program, with its throughput.", false),
+        ("x86_cpu_features.exe", [], "What CPUID reports to a 32-bit program, compared with Windows.", false),
+        ("x86_file_io.exe", [], "File operations of a 32-bit program on drive C:.", false),
+        ("x86_pool.exe", ["requests"], "Executable memory of a 32-bit program: code that it writes, runs and writes again.", false),
+        ("x86_pool.exe", ["generated"], "Functions that a 32-bit program generates itself, called in two passes from the JIT code pool.", false),
     ];
 
     public GuestProgram? Sample => Programs.FirstOrDefault(program => program.File == SampleFile);

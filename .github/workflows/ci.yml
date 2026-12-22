@@ -599,7 +599,8 @@ jobs:
         run: eng/mac/run-harness.sh --mode single --no-build --template build/prefix-template
 
       # S4.0.3: the hashes of the programs that the cases ran, which the ios job compares with those
-      # that it bundles into the device test flavor. The harness ran the files of build/win32/x86_64.
+      # that it bundles into the device test flavor. The harness ran the files of build/win32/x86_64
+      # and, as x86_<name> in the list, some of build/win32/i686.
       - name: List the SHA-256 hashes of the test programs that the cases ran (eng/mac/stage-test-programs.sh)
         id: program-hashes
         if: ${{ !cancelled() && steps.cases.outcome == 'success' }}
@@ -1289,6 +1290,7 @@ jobs:
         if: ${{ !cancelled() }}
         run: |
           eng/mac/build-win32-tests.sh x86_64
+          eng/mac/build-win32-tests.sh i686
           eng/mac/stage-test-programs.sh
 
       # S4.0.3: the bundled programs are the files that the runtime job ran, hash by hash. Both jobs

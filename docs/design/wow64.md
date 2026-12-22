@@ -82,6 +82,8 @@ The harness's cases carry the member `architecture`, and the i686 builds of the 
 | A 32-bit program that starts 32-bit programs, in multi mode until M8.1 | `x86_child_start`, `x86_cross_process`, `x86_child_suspended` |
 | A 64-bit program at its fixed base, and with the base taken | `loader_report_fixed`, `loader_report_fixed_taken` |
 
+The device test flavor carries eight of the i686 programs, as `x86_<name>.exe`, and its console starts them like the others.
+
 **32-bit exceptions.** clang cannot compile `__try` for `i686-w64-mingw32`, and we write no exception frames by hand. `vectored.exe` uses a vectored handler, and reaches frame-based handling through Windows' own functions: `IsBadReadPtr` and the unhandled exception filter.
 
 **Off Apple systems**, where the low 4 GiB are usable, a 32-bit process has no window. `PANEPORT_WOW64_WINDOW=1` asks for one, so that the code can be tested on ARM64 Linux.

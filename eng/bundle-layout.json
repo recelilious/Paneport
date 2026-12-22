@@ -99,7 +99,7 @@
   "testPrograms": {
     "folder": "test-programs",
     "sums": "SHA256SUMS",
-    "machines": ["0x8664"],
+    "machines": ["0x8664", "0x014C"],
     "names": [
       "checksum.exe",
       "console.exe",
@@ -113,7 +113,16 @@
       "smoke.exe",
       "threads.exe",
       "tone.exe",
-      "window.exe"
+      "vectored.exe",
+      "window.exe",
+      "x86_checksum.exe",
+      "x86_cpu_features.exe",
+      "x86_file_io.exe",
+      "x86_loader_report.exe",
+      "x86_loader_report_fixed.exe",
+      "x86_pool.exe",
+      "x86_threads.exe",
+      "x86_vectored.exe"
     ]
   },
   "prefixTemplate": {

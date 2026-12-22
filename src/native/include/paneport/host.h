@@ -58,8 +58,8 @@ typedef struct pp_event_t {
     uint64_t parent;
     /**
      * For the session-ended event: how many processes were left behind, because one of their
-     * threads had not ended within the runtime's bounded wait at the session's end. They run no
-     * Windows code any more, but their memory stays in use until the app restarts. Version 1.22
+     * threads had not ended within the runtime's bounded wait at the session's end
+     * (paneport/session.h). Their memory stays in use until the app restarts. Version 1.22
      * appended it.
      */
     uint32_t left_behind;

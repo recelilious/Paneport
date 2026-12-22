@@ -485,8 +485,8 @@ typedef struct pp_wine_bridge_t {
 
     /**
      * Reports that a Windows process of the session ended, or failed to start, with its exit
-     * code. Its threads have ended or are ending, and none runs Windows code again. The host
-     * reports a process-exited event.
+     * code. Its threads have ended or are ending, and none runs Windows code again, except in rare
+     * cases one of a process that process_left then names. The host reports a process-exited event.
      *
      * @param process The host's handle of the process, as the launch or register_process gave it.
      * @param exit_code The process's exit code, as GetExitCodeProcess reports it.

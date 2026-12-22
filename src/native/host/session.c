@@ -623,10 +623,9 @@ static int32_t bridge_register_process(uint64_t parent, uint64_t *process) {
 }
 
 // Counts a process that the runtime left behind, once, for the session-ended event. The process may
-// have ended so long ago that another one has its record.
+// have ended so long ago that another one has its record. The call comes on a thread that the host
+// created, which nothing interrupts.
 static void bridge_process_left(uint64_t process) {
-    sigset_t previous;
-    hold_off_interruption(&previous);
     bool counts = false;
     (void)pthread_mutex_lock(&s_session.mutex);
     if (process != 0U && process <= s_session.processes.last_handle) {
@@ -644,12 +643,10 @@ static void bridge_process_left(uint64_t process) {
     (void)pthread_mutex_unlock(&s_session.mutex);
     if (counts) {
         (void)pp_log(PP_LOG_WARNING,
-                     "Windows process %llu was left behind: one of its threads did not end. It "
-                     "runs no Windows code any more, but its memory stays in use until the app "
-                     "restarts.",
+                     "Windows process %llu was left behind: one of its threads did not end, so its "
+                     "memory stays in use until the app restarts.",
                      (unsigned long long)process);
     }
-    allow_interruption(&previous);
 }
 
 // Runs the ownership check of the test builds (C-0005 section 4) and returns whether it passed;

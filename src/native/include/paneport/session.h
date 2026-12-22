@@ -11,14 +11,23 @@
  * A launch of the app runs at most one session, and a session that ended cannot start again:
  * switching games needs a relaunch (C-0004 section 1). A session runs the program that
  * pp_process_launch starts and the programs that its processes start, such as the game that a
- * launcher starts, except those that the session refuses: the title's blocked programs, and
- * those for which the runtime has no room.
+ * launcher starts. A program is not started when the session refuses it (blocked_programs) or
+ * when there is no room for it, in the JIT pool or among the session's processes: the program
+ * that asked for it gets a failure, and the session goes on.
  *
- * The session's end: unless pp_session_stop ends it or it fails, a session ends when its last
- * process that is neither a helper (helper_programs) nor the Dock host (PP_PROGRAM_DOCK_HOST) has
- * ended, once such a process has run. While none has run, it ends when the launched program ends.
- * The runtime then ends the processes that still run. It tells the Dock host first and gives it a
- * short, bounded time to end by itself.
+ * The session's end: a session begins to end when its last process that is neither a helper
+ * (helper_programs) nor the Dock host (PP_PROGRAM_DOCK_HOST) has ended, or, when none such has run,
+ * when the launched program has ended; pp_session_stop begins it as well. The processes that still
+ * run are then ended at once, except the Dock host: it is told, gets a short, bounded time to end
+ * by itself, which the runtime sets, and is ended after it. A session that fails gives it no such
+ * time. The session has ended only when all its processes have ended, the Dock host among them, or
+ * when the runtime's bounded wait for them is over. Wherever this interface says that a session
+ * ended, it means that moment (C-0005 section 2).
+ *
+ * A process was left behind when one of its threads had still not ended after that wait. For
+ * Windows the process has ended, but such a thread may still finish a call that it had started, and
+ * in rare cases it may still run code of the program. The memory of the process stays in use until
+ * the app restarts.
  *
  * Handles: each process of the session has a handle, which is never 0 and never given out twice.
  * The host keeps the record of the launched program until the app ends, and has room for the
@@ -29,10 +38,9 @@
  * handle, and in parent the process that started it, or 0 for the launched program.
  * PP_EVENT_PROCESS_EXITED carries the exit code in code. A process that another one tried to
  * start and that never started has a process-exited event alone, with exit code 1.
- * PP_EVENT_SESSION_ENDED comes once, when every process has ended or the runtime's bounded wait
- * for them is over, with 0 in code, or the negative status that ended the session, and in
- * left_behind the number of processes that were left behind. Events arrive only on the host event
- * thread.
+ * PP_EVENT_SESSION_ENDED comes once, when the session has ended, with 0 in code, or the negative
+ * status that ended the session, and in left_behind the number of processes that were left behind.
+ * Events arrive only on the host event thread.
  *
  * Output: a program launched with capture_output set writes its standard output and standard
  * error into pipes that the host reads. Each line reaches the log callback as a pp_log_line_t
@@ -173,17 +181,19 @@ typedef struct pp_session_config_t {
      * The programs that the session refuses to start (C-0008 section 2, helperPolicy), as a block
      * of paths relative to install_folder, with backslashes or forward slashes, each
      * NUL-terminated, ending with an empty string, UTF-8; or NULL for none. The runtime compares
-     * them without case, and CreateProcess fails for such a program with ERROR_ACCESS_DENIED. The
-     * host copies the block. At most 32 KiB. A caller whose struct_size ends before this member
+     * them without case, and CreateProcess fails for such a program with ERROR_ACCESS_DENIED.
+     * The list must never name a program that performs a license or DRM check (C-0005 section 2).
+     * The host copies the block. At most 32 KiB. A caller whose struct_size ends before this member
      * counts as NULL. Version 1.22 appended it.
      */
     const char *blocked_programs;
     /**
      * The programs that run as helpers, such as the installer of a runtime, in the form of
      * blocked_programs; or NULL for none. A helper does not keep the session: when only helpers
-     * are left, the session ends. Any other program that a program starts keeps it. The host
-     * copies the block. At most 32 KiB. A caller whose struct_size ends before this member counts
-     * as NULL. Version 1.22 appended it.
+     * are left, the session begins to end. Any other program that a program starts keeps it, and
+     * the launched program is never a helper, whatever the list names. The host copies the block.
+     * At most 32 KiB. A caller whose struct_size ends before this member counts as NULL. Version
+     * 1.22 appended it.
      */
     const char *helper_programs;
 } pp_session_config_t;
@@ -268,16 +278,17 @@ typedef struct pp_process_state_t {
 PP_EXPORT pp_status_t pp_session_start(const pp_session_config_t *config);
 
 /**
- * Stops the session: terminates its processes, stops its wineserver, and waits for the threads
- * that the host created for it to end. It waits up to 30 s for the runtime's report of the
- * launched program's end, for the end of that program's output and for a pp_process_launch that
- * is still inside the runtime, which holds the process-exited event while it runs, and then
- * counts every process whose end was not reported as ended with exit code 1. Once a program of the
- * session has started another one, it does not wait for the end of the output, which a process
- * that was left behind can hold open for ever: the reader queues what the pipes still hold, and
- * ends. The session-ended event follows unless the session had already ended; when a launch is
- * still inside the runtime after the wait, the events follow once it returns. Once it returns, no
- * thread of the session runs Windows code again.
+ * Stops the session: terminates its processes, the Dock host only after its time to end by itself,
+ * stops its wineserver, and waits for the threads that the host created for it to end. It waits up
+ * to 30 s for the runtime's report of the launched program's end, for the end of that program's
+ * output and for a pp_process_launch that is still inside the runtime, which holds the
+ * process-exited event while it runs, and then counts every process whose end was not reported as
+ * ended with exit code 1. Once a program of the session has started another one, it does not wait
+ * for the end of the output, which a process that was left behind can hold open for ever: the
+ * reader queues what the pipes still hold, and ends. The session-ended event follows unless the
+ * session had already ended; when a launch is still inside the runtime after the wait, the events
+ * follow once it returns. Once it returns, no thread of the session runs Windows code again, except
+ * in rare cases one of a process that was left behind.
  *
  * pp_shutdown refuses with PP_E_BUSY while a session is starting, running or stopping, and while
  * a pp_process_launch is still inside the runtime, so the caller stops the session first and

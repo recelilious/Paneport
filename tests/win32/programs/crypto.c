@@ -15,13 +15,12 @@
 
 #include "test_output.h"
 
-// The secret, the text that goes with it and the second secret that unlocks it.
-static BYTE k_secret[] = "a saved game's key";
-static BYTE k_entropy[] = "the game's own salt";
+// The text that goes with the secret.
 static const WCHAR k_description[] = L"Paneport's test secret";
 
 // Whether the store of the trusted roots opens and holds a certificate at least. How many it holds
-// depends on the system.
+// depends on the system. Wine's crypt32 adds five of its own, so a pass does not show that the
+// system's certificates arrived.
 static void check_root_store(struct pp_test_run *run) {
     HCERTSTORE store = CertOpenSystemStoreW(0, L"ROOT");
     if (!pp_test_check(run, store != NULL, "crypto: the root store did not open")) {
@@ -39,8 +38,11 @@ static void check_root_store(struct pp_test_run *run) {
 
 // Whether CryptUnprotectData gives back what CryptProtectData took, and refuses another salt.
 static void check_protected_data(struct pp_test_run *run) {
-    DATA_BLOB plain = {(DWORD)sizeof k_secret, k_secret};
-    DATA_BLOB salt = {(DWORD)sizeof k_entropy, k_entropy};
+    // The API takes both through pointers to writable bytes. The salt is what unlocks the secret.
+    BYTE secret[] = "a saved game's key";
+    BYTE entropy[] = "the game's own salt";
+    DATA_BLOB plain = {(DWORD)sizeof secret, secret};
+    DATA_BLOB salt = {(DWORD)sizeof entropy, entropy};
     DATA_BLOB sealed = {0, NULL};
     const bool was_sealed = CryptProtectData(&plain, k_description, &salt, NULL, NULL,
                                              CRYPTPROTECT_UI_FORBIDDEN, &sealed) != 0;
@@ -53,8 +55,8 @@ static void check_protected_data(struct pp_test_run *run) {
     const bool was_opened = CryptUnprotectData(&sealed, &description, &salt, NULL, NULL,
                                                CRYPTPROTECT_UI_FORBIDDEN, &opened) != 0;
     const bool same = (was_opened && opened.cbData == plain.cbData &&
-                       memcmp(opened.pbData, k_secret, sizeof k_secret) == 0 &&
-                       description != NULL && lstrcmpW(description, k_description) == 0) != 0;
+                       memcmp(opened.pbData, secret, sizeof secret) == 0 && description != NULL &&
+                       lstrcmpW(description, k_description) == 0) != 0;
     if (was_opened) {
         (void)LocalFree(opened.pbData);
         (void)LocalFree(description);

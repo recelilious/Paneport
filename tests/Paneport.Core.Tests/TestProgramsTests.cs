@@ -89,6 +89,19 @@ public sealed class TestProgramsTests : IDisposable
         }
     }
 
+    // L6: without a group modules.exe fails, so the page must offer one row for each group.
+    [Fact]
+    public void TheModuleProgramHasARowForEachGroup()
+    {
+        Put("modules.exe", "crypto.exe");
+
+        var programs = TestPrograms.Read(_folder);
+
+        Assert.Equal(
+            ["crypto.exe", "modules.exe unity", "modules.exe unreal", "modules.exe launcher", "modules.exe unix"],
+            programs.Programs.Select(program => program.Name));
+    }
+
     [Fact]
     public void AProgramTheTableDoesNotKnowDoesNotUseTheDisplay()
     {

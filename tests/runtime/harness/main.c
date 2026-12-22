@@ -455,7 +455,7 @@ static void report_child(const pp_case_t *test, const single_run_t *run, char *r
 }
 
 // Judges a run of single mode: the same comparison and reports of Wine as in multi mode, the
-// program's whole exit code, then what the harness child found.
+// program's whole exit code, the first report of the lock check, then what the harness child found.
 static void judge_single(const pp_case_t *test, const pp_expected_t *expected,
                          const single_run_t *run, char *reasons) {
     const pp_child_result_t *child = &run->child;
@@ -477,9 +477,13 @@ static void judge_single(const pp_case_t *test, const pp_expected_t *expected,
         }
     }
     report_streams(test, child, reasons);
+    const char *errors = child->errors == NULL ? "" : child->errors;
     char line[512];
-    if (test->has_image && pp_graphics_reported_error(child->errors == NULL ? "" : child->errors,
-                                                      child->errors_length, line, sizeof line)) {
+    if (pp_wine_reported_lock(errors, child->errors_length, line, sizeof line)) {
+        add_reason(reasons, line);
+    }
+    if (test->has_image &&
+        pp_graphics_reported_error(errors, child->errors_length, line, sizeof line)) {
         char reason[600];
         (void)snprintf(reason, sizeof reason, "the graphics layer reported: %s", line);
         add_reason(reasons, reason);
@@ -884,14 +888,17 @@ static int run_single(const options_t *options, const char *name, const pp_case_
         remove_shader_cache(&single);
         return 2;
     }
-    // A case with audio names the capture file to the driver in the child's environment.
+    // The session of every run checks the locks of Wine's Unix libraries. It reads its variable
+    // before it takes the case's own ones, so the variable is in the child's environment.
+    char lock_check[] = PP_LOCK_CHECK_VARIABLE "=1";
+    // A case with audio names the capture file to the driver there too.
     char capture[sizeof PP_AUDIO_CAPTURE_VARIABLE + PATH_MAX];
-    char *added = NULL;
+    char *added[] = {lock_check, NULL, NULL};
     if (test->audio != PP_CASE_AUDIO_NONE) {
         const char *folder = test->audio == PP_CASE_AUDIO_LATE ? PP_AUDIO_LATE_FOLDER "/" : "";
         (void)snprintf(capture, sizeof capture, "%s=%s/%s%s", PP_AUDIO_CAPTURE_VARIABLE,
                        single.logs, folder, PP_AUDIO_CAPTURE_FILE);
-        added = capture;
+        added[1] = capture;
     }
     char **environment = pp_case_inherited_environment(test, environ, added);
     if (environment == NULL) {

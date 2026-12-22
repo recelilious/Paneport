@@ -6,8 +6,11 @@
 // program case it prints PP_FAKE_CHILD_LINE as the program's only line and reports, as the
 // program's Windows exit code, the number that the case's one argument names, from 0 to
 // 4294967295, as the session's process-exited event would: no Win32 test program can exit with
-// more than 255. It writes its result as the real child does (run_result.h), with no refused
-// call, and exits with 0, or with 1 when the result names a failure.
+// more than 255. With a second argument, "lock", the program is one whose system call leaves a lock
+// held: the fake writes the line of the Wine fork's lock check into its error output, but only
+// when its environment turns the check on, as the fork does. It writes its result as the real
+// child does (run_result.h), with no refused call, and exits with 0, or with 1 when the result
+// names a failure.
 
 #include <errno.h>
 #include <limits.h>
@@ -18,11 +21,18 @@
 #include <unistd.h>
 
 #include "case_file.h"
+#include "expected.h"
 #include "run_result.h"
 #include "single_child.h"
 
 // The program's line that the fake prints, which test_single_parent's expected output holds.
 #define PP_FAKE_CHILD_LINE "fake: the program's only line\n"
+
+// The line of the lock check, which test_single_parent expects as the reason of the failure.
+#define PP_FAKE_LOCK_LINE                                                                          \
+    "lock check: thread 0024 holds 1 locks too many at the end of NtClose (000f)\n"
+
+extern char **environ;
 
 // Reads text as a decimal number from 0 to UINT32_MAX, with nothing after it.
 static bool read_exit_code(const char *text, uint32_t *code) {
@@ -39,15 +49,41 @@ static bool read_exit_code(const char *text, uint32_t *code) {
     return true;
 }
 
-// Does what the real child does for a program, as far as the parent can see it.
-static void run_program(const pp_case_t *test, pp_run_result_t *result) {
-    const size_t length = strlen(PP_FAKE_CHILD_LINE);
-    if (write(STDOUT_FILENO, PP_FAKE_CHILD_LINE, length) != (ssize_t)length) {
+// Whether the environment turns the lock check on. As getenv, which the fork calls, it takes the
+// first entry of the name.
+static bool checks_locks(void) {
+    static const char name[] = PP_LOCK_CHECK_VARIABLE "=";
+    const size_t length = sizeof name - 1U;
+    for (size_t index = 0; environ[index] != NULL; index++) {
+        if (strncmp(environ[index], name, length) == 0) {
+            return strcmp(environ[index] + length, "1") == 0;
+        }
+    }
+    return false;
+}
+
+static void write_text(int file, const char *text, pp_run_result_t *result) {
+    const size_t length = strlen(text);
+    if (write(file, text, length) != (ssize_t)length) {
         pp_run_result_add_failure(result, "the fake child cannot write its line");
     }
-    if (test->argument_count != 1U || !read_exit_code(test->arguments[0], &result->exit_code)) {
-        pp_run_result_add_failure(result, "the fake child needs one argument, the exit code");
+}
+
+// Does what the real child does for a program, as far as the parent can see it.
+static void run_program(const pp_case_t *test, pp_run_result_t *result) {
+    write_text(STDOUT_FILENO, PP_FAKE_CHILD_LINE, result);
+    bool leaves_lock = false;
+    if (test->argument_count == 2U && strcmp(test->arguments[1], "lock") == 0) {
+        leaves_lock = true;
+    }
+    if ((test->argument_count != 1U && !leaves_lock) ||
+        !read_exit_code(test->arguments[0], &result->exit_code)) {
+        pp_run_result_add_failure(result, "the fake child needs the exit code as its argument, "
+                                          "alone or with \"lock\"");
         return;
+    }
+    if (leaves_lock && checks_locks()) {
+        write_text(STDERR_FILENO, PP_FAKE_LOCK_LINE, result);
     }
     result->has_exit_code = true;
 }

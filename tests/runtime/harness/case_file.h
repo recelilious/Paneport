@@ -15,8 +15,9 @@
 //   "environment"      optional: an object whose members are environment variables, each
 //                      with its value as a string, which every run of the program gets on top
 //                      of the harness's own environment. A name is capital letters, digits and
-//                      underscores, does not start with a digit, and is not WINEPREFIX or
-//                      DXMT_LOG_PATH, which the harness sets for a case with "frame_rate_cap"
+//                      underscores, does not start with a digit, and is not WINEPREFIX,
+//                      DXMT_LOG_PATH, which the harness sets for a case with "frame_rate_cap", or
+//                      PANEPORT_CHECK_LOCKS, which it sets for every run of single and pool mode
 //   "runs"             optional: how many times the program runs, from 1 to 100, 1 when it is
 //                      left out. The case passes only when every run passes, and its runs stop
 //                      at the first that fails
@@ -430,10 +431,11 @@ char **pp_case_environment(const pp_case_t *test, char *const base[], const char
 // that the case sets, which reach the session through its configuration instead, so that no
 // inherited value competes with them. A device-like case also loses WINEDEBUG and
 // WINEDLLOVERRIDES, which eng/mac/run-harness.sh exports for every case and the app does not set.
-// Then added, an entry that the harness gives the child, unless it is NULL; base's entry of the
-// same name is left out. The caller frees the array; the strings stay owned by base and by the
-// caller. Returns NULL when out of memory.
-char **pp_case_inherited_environment(const pp_case_t *test, char *const base[], char *added);
+// Then the entries of added, which the harness gives the child, up to the NULL that ends them;
+// base's entries of the same names are left out. The caller frees the array; the strings stay owned
+// by base and by the caller. Returns NULL when out of memory.
+char **pp_case_inherited_environment(const pp_case_t *test, char *const base[],
+                                     char *const added[]);
 
 // Frees what pp_case_parse put in a case, and clears it.
 void pp_case_free(pp_case_t *value);

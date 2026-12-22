@@ -98,7 +98,7 @@ if(PANEPORT_TESTS)
         literal_and_pattern_lines carriage_returns pattern_matches_whole_line
         literal_is_not_a_pattern first_difference_named missing_lines extra_lines
         control_characters_quoted bad_expected_files crossed_parentheses_refused unhandled_reported
-        info_lines_ignored errors_contain graphics_error_reported)
+        lock_check_reported info_lines_ignored errors_contain graphics_error_reported)
     paneport_harness_test(test_child CASES
         output_and_exit_code input_is_empty directory_is_used timeout_ends_the_group
         signal_reported output_cut_at_the_limit errors_keep_their_tail errors_cut_on_the_last_read
@@ -139,11 +139,12 @@ if(PANEPORT_TESTS)
 
     # The parent role of single mode, main.c, end to end: the harness built with a fake of its
     # child role, which needs neither the host nor Wine and reports the exit code that its
-    # case's argument names, also one above 255, which no Win32 test program can exit with.
+    # case's argument names, also one above 255, which no Win32 test program can exit with, and a
+    # lock left held, which no correct build of the Wine fork reports.
     # test_single_parent runs it by the path that PP_FAKE_CHILD_HARNESS names.
     add_executable(paneport_harness_fake_child harness/main.c unit/fake_single_child.c)
     target_link_libraries(paneport_harness_fake_child PRIVATE paneport_harness_core)
-    paneport_harness_test(test_single_parent CASES whole_exit_code_judged)
+    paneport_harness_test(test_single_parent CASES whole_exit_code_judged lock_check_judged)
     target_compile_definitions(test_single_parent PRIVATE
         "PP_FAKE_CHILD_HARNESS=\"$<TARGET_FILE:paneport_harness_fake_child>\"")
     add_dependencies(test_single_parent paneport_harness_fake_child)

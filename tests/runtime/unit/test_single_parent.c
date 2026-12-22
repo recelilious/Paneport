@@ -5,7 +5,9 @@
 // role (fake_single_child.c) that reports the exit code that its case's argument names, judges
 // the program's whole Windows exit code, as the session reports it, where multi mode has only its
 // low 8 bits. No Win32 test program can exit with more than 255, so no case of tests/runtime can
-// show a code whose low 8 bits are the expected ones.
+// show a code whose low 8 bits are the expected ones. The parent also turns on the lock check of
+// the Wine fork and fails a run in which it found something, which no correct build of the fork
+// shows.
 
 #include <fcntl.h>
 #include <limits.h>
@@ -80,25 +82,26 @@ static void make_folders(folders_t *folders) {
     make_folder(folders->cases);
 }
 
-// Runs the harness in single mode on a case named name, whose fake program reports the exit code
-// reported while the case expects expected, and checks that the harness exits with status and
-// prints line, of which it compares the first compared bytes.
-static void check_run(const folders_t *folders, const char *name, const char *reported,
-                      int expected, int status, const char *line, size_t compared) {
+// Runs the harness in mode on a case named name, whose fake program gets arguments, JSON strings
+// that start with the exit code that it reports, while the case expects expected, and checks that
+// the harness exits with status and prints line, of which it compares the first compared bytes.
+static void check_run(const folders_t *folders, const char *mode, const char *name,
+                      const char *arguments_text, int expected, int status, const char *line,
+                      size_t compared) {
     char file_name[128];
     (void)snprintf(file_name, sizeof file_name, "%s.json", name);
     char case_file[PATH_MAX];
     path_of(case_file, sizeof case_file, folders->cases, file_name);
     char text[256];
     (void)snprintf(text, sizeof text,
-                   "{\"program\": \"fake.exe\", \"arguments\": [\"%s\"], \"timeout_seconds\": 60, "
+                   "{\"program\": \"fake.exe\", \"arguments\": [%s], \"timeout_seconds\": 60, "
                    "\"exit_code\": %d, \"expected\": \"fake.txt\"}\n",
-                   reported, expected);
+                   arguments_text, expected);
     write_text(case_file, text);
     char *arguments[] = {
         PP_FAKE_CHILD_HARNESS,
         "--mode",
-        "single",
+        (char *)mode,
         "--case",
         case_file,
         "--programs",
@@ -131,17 +134,17 @@ static void check_run(const folders_t *folders, const char *name, const char *re
 }
 
 // Checks that the harness passes the case: its line starts with "PASS <name> (", before its time.
-static void check_pass(const folders_t *folders, const char *name, const char *reported,
+static void check_pass(const folders_t *folders, const char *name, const char *arguments_text,
                        int expected) {
     char head[160];
     (void)snprintf(head, sizeof head, "PASS %s (", name);
-    check_run(folders, name, reported, expected, 0, head, strlen(head));
+    check_run(folders, "single", name, arguments_text, expected, 0, head, strlen(head));
 }
 
 // Checks that the harness fails the case with exactly the line given.
-static void check_fail(const folders_t *folders, const char *name, const char *reported,
+static void check_fail(const folders_t *folders, const char *name, const char *arguments_text,
                        int expected, const char *line) {
-    check_run(folders, name, reported, expected, 1, line, strlen(line) + 1U);
+    check_run(folders, "single", name, arguments_text, expected, 1, line, strlen(line) + 1U);
 }
 
 // A code whose low 8 bits are the expected ones fails, and is named in hexadecimal too, while a
@@ -150,16 +153,38 @@ static void check_fail(const folders_t *folders, const char *name, const char *r
 static void whole_exit_code_judged(void) {
     folders_t folders;
     make_folders(&folders);
-    check_pass(&folders, "code_0_for_0", "0", 0);
-    check_pass(&folders, "code_3_for_3", "3", 3);
-    check_fail(&folders, "code_256_for_0", "256", 0,
+    check_pass(&folders, "code_0_for_0", "\"0\"", 0);
+    check_pass(&folders, "code_3_for_3", "\"3\"", 3);
+    check_fail(&folders, "code_256_for_0", "\"256\"", 0,
                "FAIL code_256_for_0: exited with 256, not 0 (Windows exit code 0x100)\n");
-    check_fail(&folders, "code_c0000100_for_0", "3221225728", 0,
+    check_fail(&folders, "code_c0000100_for_0", "\"3221225728\"", 0,
                "FAIL code_c0000100_for_0: exited with 3221225728, not 0 (Windows exit code "
                "0xc0000100)\n");
-    check_fail(&folders, "code_259_for_3", "259", 3,
+    check_fail(&folders, "code_259_for_3", "\"259\"", 3,
                "FAIL code_259_for_3: exited with 259, not 3 (Windows exit code 0x103)\n");
-    check_fail(&folders, "code_3_for_4", "3", 4, "FAIL code_3_for_4: exited with 3, not 4\n");
+    check_fail(&folders, "code_3_for_4", "\"3\"", 4, "FAIL code_3_for_4: exited with 3, not 4\n");
+    char error[512] = "";
+    PP_CHECK(pp_prefix_remove(folders.root, error, sizeof error));
+}
+
+// A program that leaves a lock held fails the run in single and in pool mode, with the line of the
+// lock check as the reason. The fake writes the line only when the parent turned the check on in
+// its environment, so each run shows that as well.
+static void lock_check_judged(void) {
+    folders_t folders;
+    make_folders(&folders);
+    static const char *const modes[] = {"single", "pool"};
+    for (size_t index = 0; index < sizeof modes / sizeof modes[0]; index++) {
+        char name[32];
+        (void)snprintf(name, sizeof name, "lock_%s", modes[index]);
+        char line[160];
+        (void)snprintf(
+            line, sizeof line,
+            "FAIL %s: lock check: thread 0024 holds 1 locks too many at the end of NtClose "
+            "(000f)\n",
+            name);
+        check_run(&folders, modes[index], name, "\"0\", \"lock\"", 0, 1, line, strlen(line) + 1U);
+    }
     char error[512] = "";
     PP_CHECK(pp_prefix_remove(folders.root, error, sizeof error));
 }
@@ -167,6 +192,7 @@ static void whole_exit_code_judged(void) {
 int main(int argc, char **argv) {
     static const pp_test_case_t cases[] = {
         {"whole_exit_code_judged", whole_exit_code_judged},
+        {"lock_check_judged", lock_check_judged},
     };
     return pp_run_case(argc, argv, cases, PP_CASE_COUNT(cases));
 }

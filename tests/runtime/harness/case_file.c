@@ -5,6 +5,7 @@
 
 #include "audio_capture.h"
 #include "dxmt_log.h"
+#include "expected.h"
 
 #include <ctype.h>
 #include <errno.h>
@@ -317,11 +318,13 @@ const char *pp_case_modes_text(unsigned modes) {
 }
 
 // The name of an environment variable that a case may set: capital letters, digits and
-// underscores, not starting with a digit. WINEPREFIX and DXMT_LOG_PATH are the harness's own.
+// underscores, not starting with a digit. WINEPREFIX, DXMT_LOG_PATH and PANEPORT_CHECK_LOCKS are
+// the harness's own.
 static bool is_variable_name(const char *name) {
     size_t length = strlen(name);
     if (length == 0U || length > PP_CASE_VARIABLE_MAX || isdigit((unsigned char)name[0]) != 0 ||
-        strcmp(name, "WINEPREFIX") == 0 || strcmp(name, PP_DXMT_LOG_VARIABLE) == 0) {
+        strcmp(name, "WINEPREFIX") == 0 || strcmp(name, PP_DXMT_LOG_VARIABLE) == 0 ||
+        strcmp(name, PP_LOCK_CHECK_VARIABLE) == 0) {
         return false;
     }
     for (size_t index = 0; index < length; index++) {
@@ -365,7 +368,8 @@ static bool read_variable(reader_t *reader, pp_case_t *result) {
     bool read = false;
     if (!is_variable_name(name)) {
         fail_at(reader, "a variable's name is capital letters, digits and underscores, does not "
-                        "start with a digit, and is not WINEPREFIX or DXMT_LOG_PATH");
+                        "start with a digit, and is not WINEPREFIX, DXMT_LOG_PATH or "
+                        "PANEPORT_CHECK_LOCKS");
     } else if (has_variable(result, name)) {
         fail_at(reader, "a variable appears twice");
     } else if (take(reader, ':', "expected : after a variable's name")) {
@@ -1490,24 +1494,42 @@ static bool same_name(const char *entry, const char *other) {
     return entry[length] == '=';
 }
 
-char **pp_case_inherited_environment(const pp_case_t *test, char *const base[], char *added) {
+// Whether one of the entries of added, which a NULL ends, has the name of entry.
+static bool is_among(const char *entry, char *const added[]) {
+    for (size_t index = 0; added[index] != NULL; index++) {
+        if (same_name(entry, added[index])) {
+            return true;
+        }
+    }
+    return false;
+}
+
+char **pp_case_inherited_environment(const pp_case_t *test, char *const base[],
+                                     char *const added[]) {
     size_t count = 0;
     while (base[count] != NULL && count < PP_CASE_MAX_ENVIRONMENT) {
         count++;
     }
-    char **result = (char **)calloc(count + 2U, sizeof *result);
+    size_t added_count = 0;
+    while (added[added_count] != NULL) {
+        added_count++;
+    }
+    char **result = (char **)calloc(count + added_count + 1U, sizeof *result);
     if (result == NULL) {
         return NULL;
     }
     size_t used = 0;
     for (size_t index = 0; index < count; index++) {
         if (!replaced(base[index], test) && !dropped_for_device(base[index], test) &&
-            (added == NULL || !same_name(base[index], added))) {
+            !is_among(base[index], added)) {
             result[used] = base[index];
             used++;
         }
     }
-    result[used] = added;
+    for (size_t index = 0; index < added_count; index++) {
+        result[used] = added[index];
+        used++;
+    }
     return result;
 }
 

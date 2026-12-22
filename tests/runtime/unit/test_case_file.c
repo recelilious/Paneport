@@ -170,6 +170,7 @@ static void environment_and_runs_refused(void) {
     refused_with("{\"\": \"0\"}", "1", "capital letters");
     refused_with("{\"WINEPREFIX\": \"/tmp\"}", "1", "WINEPREFIX");
     refused_with("{\"DXMT_LOG_PATH\": \"C:\\\\logs\"}", "1", "DXMT_LOG_PATH");
+    refused_with("{\"PANEPORT_CHECK_LOCKS\": \"0\"}", "1", "PANEPORT_CHECK_LOCKS");
     refused_with("{\"A\": \"0\", \"A\": \"1\"}", "1", "twice");
     refused_with("{\"A\": 0}", "1", "string");
     refused_with("[\"A=0\"]", "1", "object");
@@ -227,7 +228,8 @@ static void inherited_environment(void) {
     // A capture file of the caller's would make every case use the capture back end.
     char capture[] = "PANEPORT_AUDIO_CAPTURE=/old";
     char *const base[] = {path, shorter, inherited, longer, prefix, debug, capture, NULL};
-    char **environment = pp_case_inherited_environment(&result, base, NULL);
+    char *const nothing[] = {NULL};
+    char **environment = pp_case_inherited_environment(&result, base, nothing);
     PP_CHECK(environment != NULL);
     if (environment != NULL) {
         PP_CHECK_TEXT(environment[0], "PATH=/bin");
@@ -237,14 +239,21 @@ static void inherited_environment(void) {
         PP_CHECK(environment[4] == NULL);
     }
     free((void *)environment);
-    // An entry that the harness adds takes the place of an inherited one of its name.
-    char added[] = "FEX=2";
+    // Each entry that the harness adds takes the place of an inherited one of its name, and stays
+    // when there is none.
+    char replacing[] = "FEX=2";
+    char another[] = "PANEPORT_CHECK_LOCKS=1";
+    char debugging[] = "WINEDEBUG=-all";
+    char *const added[] = {replacing, another, debugging, NULL};
     environment = pp_case_inherited_environment(&result, base, added);
     PP_CHECK(environment != NULL);
     if (environment != NULL) {
+        PP_CHECK_TEXT(environment[0], "PATH=/bin");
         PP_CHECK_TEXT(environment[1], "FEX_MULTIBLOCKS=1");
-        PP_CHECK_TEXT(environment[3], "FEX=2");
-        PP_CHECK(environment[4] == NULL);
+        PP_CHECK_TEXT(environment[2], "FEX=2");
+        PP_CHECK_TEXT(environment[3], "PANEPORT_CHECK_LOCKS=1");
+        PP_CHECK_TEXT(environment[4], "WINEDEBUG=-all");
+        PP_CHECK(environment[5] == NULL);
     }
     free((void *)environment);
     pp_case_free(&result);
@@ -858,7 +867,8 @@ static void device_like(void) {
     char overrides[] = "WINEDLLOVERRIDES=mscoree,mshtml=d";
     char similar[] = "WINEDEBUGGER=1";
     char *const base[] = {path, debug, overrides, similar, NULL};
-    char **environment = pp_case_inherited_environment(&result, base, NULL);
+    char *const added[] = {NULL};
+    char **environment = pp_case_inherited_environment(&result, base, added);
     PP_CHECK(environment != NULL);
     if (environment != NULL) {
         PP_CHECK_TEXT(environment[0], "PATH=/bin");
@@ -875,7 +885,7 @@ static void device_like(void) {
     // Another case keeps both variables.
     PP_CHECK(parse(PP_DEVICE_HEAD PP_DEVICE_TAIL, &result, error, sizeof error));
     PP_CHECK_EQUAL(result.device_like, PP_CASE_DEVICE_OFF);
-    environment = pp_case_inherited_environment(&result, base, NULL);
+    environment = pp_case_inherited_environment(&result, base, added);
     PP_CHECK(environment != NULL);
     if (environment != NULL) {
         PP_CHECK_TEXT(environment[1], "WINEDEBUG=err+all,fixme-all");

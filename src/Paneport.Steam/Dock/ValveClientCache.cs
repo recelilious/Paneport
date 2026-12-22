@@ -32,8 +32,8 @@ namespace Paneport.Steam.Dock;
 public sealed class ValveClientCache : IValveClientCacheCleaner
 {
     /// <summary>
-    /// The placeholder for the client's folder inside a prefix, which S8.2.1 and S8.2.3 choose later,
-    /// with <c>/</c> between names.
+    /// The client's folder inside a prefix, with <c>/</c> between names: where the app unpacks the client
+    /// (<c>docs/design/dock-host.md</c> section 4.2).
     /// </summary>
     public const string DefaultClientFolder = "drive_c/Program Files (x86)/Steam";
 

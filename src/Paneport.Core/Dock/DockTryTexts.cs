@@ -24,7 +24,7 @@ internal static class DockTryTexts
     public const string HadSignIn = "Close Paneport and open it again, then start this test first.";
 
     public const string SessionTaken =
-        "This launch's one Windows session belongs to a game. Close Paneport in the app switcher, open it again and start the try first.";
+        "This launch's one Windows session belongs to a game or to another test. Close Paneport in the app switcher, open it again and start the try first.";
 
     public const string NeedsJit = "Enable JIT first, then start the try again.";
 

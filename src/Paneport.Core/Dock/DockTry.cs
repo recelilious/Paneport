@@ -60,6 +60,8 @@ public sealed partial class DockTry : ObservableObject
         _download.Changed += (_, _) => ShowDownload();
         Status = parts.Session.Unavailable ?? string.Empty;
         StartLabel = Label();
+        parts.LaunchSession.Changed += (_, _) => ShowWhetherTheSessionIsFree();
+        ShowWhetherTheSessionIsFree();
     }
 
     /// <summary>Gets the candidate, or null while none is set.</summary>
@@ -88,13 +90,15 @@ public sealed partial class DockTry : ObservableObject
     public partial bool SessionUsed { get; private set; }
 
     /// <summary>Gets whether a try may start.</summary>
-    public bool CanStart => Candidate is not null && _parts.Session.Unavailable is null && !IsRunning && !SessionUsed;
+    public bool CanStart => Candidate is not null && _parts.Session.Unavailable is null && !IsRunning && !SessionUsed && !IsSessionTaken;
+
+    private bool IsSessionTaken => _parts.LaunchSession.IsTakenFor(SessionUser.FirstTry);
 
     /// <summary>Runs the whole try: download, check, unpacking and the one session.</summary>
     /// <returns>A task that completes when the try has ended, in whatever way. It never fails.</returns>
     public async Task StartAsync()
     {
-        if (!CanStart || Candidate is not { } candidate)
+        if (!CanStart || Candidate is not { } candidate || !_parts.LaunchSession.TryHold(SessionUser.FirstTry))
         {
             return;
         }
@@ -134,6 +138,9 @@ public sealed partial class DockTry : ObservableObject
         Status = SessionUsed ? result + Environment.NewLine + DockTryTexts.Relaunch : result;
         StartLabel = Label();
         IsRunning = false;
+
+        // Nothing happens here once the session was used.
+        _parts.LaunchSession.Release(SessionUser.FirstTry);
     }
 
     /// <summary>Stops the try at the next point where it can stop. Whole packages stay.</summary>
@@ -198,11 +205,6 @@ public sealed partial class DockTry : ObservableObject
             return DockTryTexts.HadSignIn;
         }
 
-        if (_parts.IsSessionTaken())
-        {
-            return DockTryTexts.SessionTaken;
-        }
-
         _parts.Jit.Refresh();
         if (_parts.Jit.Status is not { State: JitState.Ready } jit)
         {
@@ -236,6 +238,7 @@ public sealed partial class DockTry : ObservableObject
         var peak = new Peak();
         record.Before = ReadMemory(peak);
         string result;
+        var stopped = false;
         _parts.Host.EventReceived += observe;
         try
         {
@@ -248,33 +251,50 @@ public sealed partial class DockTry : ObservableObject
             catch (NativeHostException exception)
             {
                 _parts.Log.Write(LogLevel.Warning, LogSource, $"Starting the session failed ({exception.Status}).");
-                SessionUsed = GameSessionController.StatusUsesSession(exception.Status);
+                if (GameSessionController.StatusUsesSession(exception.Status))
+                {
+                    UseSession();
+                }
+
                 return $"The Windows session could not start ({exception.Status}).";
             }
 
-            SessionUsed = true;
-            record.SessionStart = _parts.Time.GetElapsedTime(began);
-            Status = "Trying the library.";
-            began = _parts.Time.GetTimestamp();
-            await using (_parts.Time.CreateTimer(_ => ReadMemory(peak), null, s_memoryInterval, s_memoryInterval))
+            // From here on a session runs, and only a stop that worked says otherwise: whatever fails in
+            // between, it is stopped, and sign-ins stay held back until it is.
+            _sessionLeft = true;
+            try
             {
-                result = await RunProgramAsync(config, tracker, over, record, cancellationToken);
-            }
+                UseSession();
+                record.SessionStart = _parts.Time.GetElapsedTime(began);
+                Status = "Trying the library.";
+                began = _parts.Time.GetTimestamp();
+                await using (_parts.Time.CreateTimer(_ => ReadMemory(peak), null, s_memoryInterval, s_memoryInterval))
+                {
+                    result = await RunProgramAsync(config, tracker, over, record, cancellationToken);
+                }
 
-            record.Program = _parts.Time.GetElapsedTime(began);
+                record.Program = _parts.Time.GetElapsedTime(began);
+            }
+            catch (Exception exception)
+            {
+                _parts.Log.Write(LogLevel.Error, LogSource, $"The try failed during its session with {exception.GetType().Name}.");
+                result = $"The try failed ({exception.GetType().Name}).";
+            }
+            finally
+            {
+                stopped = await StopSessionAsync();
+                _sessionLeft = !stopped;
+            }
         }
         finally
         {
             _parts.Host.EventReceived -= observe;
         }
 
-        var stopped = await StopSessionAsync();
         record.After = ReadMemory(peak);
         record.PeakBytes = peak.Bytes;
         if (!stopped)
         {
-            _sessionLeft = true;
-
             // The program may still run, so its files stay; the next launch of the app cleans the prefix.
             return result + Environment.NewLine + DockTexts.CloseNow;
         }
@@ -318,13 +338,22 @@ public sealed partial class DockTry : ObservableObject
     private static bool IsOver(DockSessionTracker tracker) =>
         tracker.SessionEnded || tracker.Ending(playerStopped: false).HostExitCode is not null;
 
-    // The stop can block the UI thread, so the page first gets a chance to say that it stops.
+    // The stop can block the UI thread, so the page first gets a chance to say that it stops. A page that
+    // fails to say so must not keep the session from being stopped.
     private async Task<bool> StopSessionAsync()
     {
-        Status = "Stopping the Windows session.";
-        var drawn = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
-        _parts.Dispatcher.PostBackground(() => drawn.TrySetResult());
-        await drawn.Task;
+        try
+        {
+            Status = "Stopping the Windows session.";
+            var drawn = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+            _parts.Dispatcher.PostBackground(() => drawn.TrySetResult());
+            await drawn.Task;
+        }
+        catch (Exception exception)
+        {
+            _parts.Log.Write(LogLevel.Warning, LogSource, $"Showing the stop failed with {exception.GetType().Name}.");
+        }
+
         try
         {
             _parts.Session.Stop();
@@ -396,6 +425,27 @@ public sealed partial class DockTry : ObservableObject
         {
             return null;
         }
+    }
+
+    private void UseSession()
+    {
+        SessionUsed = true;
+        _parts.LaunchSession.MarkUsed(SessionUser.FirstTry);
+    }
+
+    // A game or the Console page can take the session, and give it back when it started none.
+    private void ShowWhetherTheSessionIsFree()
+    {
+        if (IsSessionTaken)
+        {
+            Status = DockTryTexts.SessionTaken;
+        }
+        else if (Status == DockTryTexts.SessionTaken)
+        {
+            Status = _parts.Session.Unavailable ?? string.Empty;
+        }
+
+        OnPropertyChanged(nameof(CanStart));
     }
 
     private void ShowDownload()

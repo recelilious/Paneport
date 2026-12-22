@@ -216,6 +216,86 @@ public sealed class DockLaunchTests : IDisposable
         ClearedOnce();
     }
 
+    // A time limit deep in the network code ends in the same exception as a cancellation. Nobody asked for
+    // one here, so the running session is stopped like after any other fault.
+    [Fact]
+    public async Task ACancellationThatNobodyAskedForStopsTheRunningSession()
+    {
+        _session.DuringLaunch = () => throw new TaskCanceledException();
+
+        await LaunchAsync();
+        _dispatcher.RunPending();
+
+        Assert.Equal(GameLaunchPhase.Ended, _controller.Phase);
+        Assert.Contains("Stop", _session.Calls);
+        ClearedOnce();
+    }
+
+    // A session that runs is never left alone, also when the caller did cancel.
+    [Fact]
+    public async Task ACancellationAfterTheStartStopsTheSessionToo()
+    {
+        using var stop = new CancellationTokenSource();
+        _session.DuringLaunch = () =>
+        {
+            stop.Cancel();
+            stop.Token.ThrowIfCancellationRequested();
+        };
+
+        await _controller.LaunchAsync(TestEntries.SteamId, stop.Token);
+        _dispatcher.RunPending();
+
+        Assert.Equal(GameLaunchPhase.Ended, _controller.Phase);
+        Assert.Contains("Stop", _session.Calls);
+        ClearedOnce();
+    }
+
+    [Theory]
+    [InlineData("SignOff", DockTexts.SignOffFailed)]
+    [InlineData("HandOver", DockTexts.TokenNotHandedOver)]
+    public async Task ATimeLimitBeforeTheStartIsAFailureWithItsMessage(string step, string message)
+    {
+        _dock.Failures[step] = new TaskCanceledException();
+
+        await LaunchAsync();
+
+        Assert.Equal(GameLaunchPhase.Failed, _controller.Phase);
+        Assert.Equal(message, _controller.Message);
+        NothingStarted();
+        ClearedOnce();
+    }
+
+    // The first try and the Console page of the test flavor use the same one session.
+    [Fact]
+    public async Task ASessionThatSomethingElseHasStartsNoGame()
+    {
+        var shared = _controller.LaunchSession;
+        Assert.True(shared.TryHold(SessionUser.FirstTry));
+        Assert.False(_controller.CanLaunch);
+        await LaunchAsync();
+        Assert.Empty(_dock.Calls);
+        Assert.Empty(_prefixes.Installed);
+
+        shared.Release(SessionUser.FirstTry);
+        Assert.True(_controller.CanLaunch);
+        shared.MarkUsed(SessionUser.FirstTry);
+        Assert.True(_controller.SessionUsed);
+        Assert.False(_controller.CanLaunch);
+    }
+
+    [Fact]
+    public async Task AGameThatIsRefusedGivesTheSessionBackAndOneThatRunsKeepsIt()
+    {
+        _dock.Client = DockClientOutcome.Failed;
+        await LaunchAsync();
+        Assert.Null(_controller.LaunchSession.Holder);
+
+        _dock.Client = DockClientOutcome.Ready;
+        await LaunchAsync();
+        Assert.Equal((SessionUser.Game, true), (_controller.LaunchSession.Holder, _controller.LaunchSession.IsUsed));
+        Assert.False(_controller.LaunchSession.TryHold(SessionUser.Console));
+    }
+
     // A second launch must not meet the lease of the first, so the flow is busy until it has ended.
     [Fact]
     public async Task TheFlowStaysBusyUntilTheLeaseOfARefusedLaunchHasEnded()
@@ -343,6 +423,20 @@ public sealed class DockLaunchTests : IDisposable
         Assert.Equal(["RemoveDrive", "Client"], _dock.Calls);
         NothingStarted();
         Assert.True(File.Exists(_dock.PackagePath));
+    }
+
+    [Theory]
+    [InlineData(DockClientOutcome.PackageMissing, DockTexts.PackageMissing)]
+    [InlineData(DockClientOutcome.ContentNotSupported, DockTexts.ContentNotSupported)]
+    public async Task PackagesThatAreGoneOrOfNoUseHaveTheirOwnMessage(DockClientOutcome outcome, string message)
+    {
+        _dock.Client = outcome;
+
+        await LaunchAsync();
+
+        Assert.Equal(GameLaunchPhase.Refused, _controller.Phase);
+        Assert.Equal(message, _controller.Message);
+        NothingStarted();
     }
 
     // The package that does not match goes, so that the title page offers it again.

@@ -579,12 +579,13 @@ public sealed partial class SteamTitleDetailsViewModel : PageViewModel
 
     private void OnControllerChanged(object? sender, PropertyChangedEventArgs change)
     {
-        if (change.PropertyName is nameof(GameSessionController.Phase) or nameof(GameSessionController.Message))
+        if (change.PropertyName is nameof(GameSessionController.Phase) or nameof(GameSessionController.Message)
+            or nameof(GameSessionController.CanLaunch))
         {
             if (change.PropertyName == nameof(GameSessionController.Phase) && _steam.Games?.Controller.IsBusy == false)
             {
                 // A launch can find that a package is unusable or that the user signed out.
-                _dockReadFor = null;
+                ForgetDockReadiness();
             }
 
             ShowLaunch();
@@ -596,10 +597,19 @@ public sealed partial class SteamTitleDetailsViewModel : PageViewModel
         if (_steam.Games?.Controller.Dock?.Download.IsRunning != true)
         {
             // It ended, also one that ran when the page was opened: what is missing is read again.
-            _dockReadFor = null;
+            ForgetDockReadiness();
         }
 
         ShowLaunch();
+    }
+
+    // The last answer goes too, and so does a read that is under way: either would show once more what was
+    // true before, such as the offer of packages that have just arrived.
+    private void ForgetDockReadiness()
+    {
+        _dockReadFor = null;
+        _dockReadiness = null;
+        _dockGeneration++;
     }
 
     // Reads what the Dock path of this title lacks, once for each read of its entries and again after a

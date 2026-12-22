@@ -243,7 +243,7 @@ public sealed partial class TitleDetailsViewModel : PageViewModel
 
     private void OnControllerChanged(object? sender, PropertyChangedEventArgs change)
     {
-        if (change.PropertyName == nameof(GameSessionController.Phase))
+        if (change.PropertyName is nameof(GameSessionController.Phase) or nameof(GameSessionController.CanLaunch))
         {
             ShowLaunch();
         }

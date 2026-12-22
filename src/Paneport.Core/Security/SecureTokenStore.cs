@@ -44,9 +44,12 @@ public sealed class SecureTokenStore : ITokenStore
         _log = log;
     }
 
+    /// <inheritdoc />
+    public event EventHandler? AllowsSignInsChanged;
+
     /// <summary>
     /// Gets whether a token or a password of a sign-in may have been in the memory of this run of the app: an
-    /// item was read or written, or a sign-in began. It never becomes false again, because the strings stay
+    /// item was read or written, a password was typed, or a sign-in began. It never becomes false again, because the strings stay
     /// in memory after a sign-out.
     /// </summary>
     public bool HadSecret
@@ -60,23 +63,23 @@ public sealed class SecureTokenStore : ITokenStore
         }
     }
 
-    /// <summary>Makes <see cref="TryBeginSignIn"/> refuse, until <see cref="AllowSignIns"/>.</summary>
-    public void HoldSignInsBack()
+    /// <inheritdoc />
+    public bool AllowsSignIns
     {
-        lock (_lock)
+        get
         {
-            _heldBack = true;
+            lock (_lock)
+            {
+                return !_heldBack;
+            }
         }
     }
 
+    /// <summary>Makes <see cref="TryBeginSignIn"/> refuse, until <see cref="AllowSignIns"/>.</summary>
+    public void HoldSignInsBack() => SetHeldBack(true);
+
     /// <summary>Lets sign-ins start again.</summary>
-    public void AllowSignIns()
-    {
-        lock (_lock)
-        {
-            _heldBack = false;
-        }
-    }
+    public void AllowSignIns() => SetHeldBack(false);
 
     /// <inheritdoc />
     public bool TryBeginSignIn()
@@ -145,6 +148,21 @@ public sealed class SecureTokenStore : ITokenStore
 
     /// <inheritdoc />
     public Task DeleteAsync(CancellationToken cancellationToken) => _items.DeleteAsync(ItemKey, cancellationToken);
+
+    private void SetHeldBack(bool heldBack)
+    {
+        lock (_lock)
+        {
+            if (_heldBack == heldBack)
+            {
+                return;
+            }
+
+            _heldBack = heldBack;
+        }
+
+        AllowsSignInsChanged?.Invoke(this, EventArgs.Empty);
+    }
 
     private void NoteSecret()
     {

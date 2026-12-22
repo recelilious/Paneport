@@ -35,6 +35,14 @@ public static class DockTexts
     public const string PackagesNotSupported =
         "The Steam files that were downloaded are not the ones this version of Paneport supports. Nothing was installed.";
 
+    /// <summary>A package went away between the check and the unpacking.</summary>
+    public const string PackageMissing =
+        "A part of Steam's software is not on this iPhone any more. Download it again.";
+
+    /// <summary>The packages are the pinned ones, and this app version cannot use what they hold.</summary>
+    public const string ContentNotSupported =
+        "This version of Paneport cannot use Steam's files. An update of Paneport may be needed.";
+
     /// <summary>The update server does not have a pinned package any more.</summary>
     public const string NoLongerServed =
         "Steam no longer offers the files that this version of Paneport supports. An update of Paneport may be needed.";
@@ -113,6 +121,18 @@ public static class DockTexts
         ClientPackageRefusal.SizeMismatch or ClientPackageRefusal.HashMismatch => PackagesNotSupported,
         ClientPackageRefusal.NotServed => NoLongerServed,
         _ => DownloadFailed,
+    };
+
+    /// <summary>What the preparation of the client's files means for the player.</summary>
+    /// <param name="outcome">The outcome.</param>
+    /// <returns>The text; an empty one when a session may start.</returns>
+    public static string Describe(DockClientOutcome outcome) => outcome switch
+    {
+        DockClientOutcome.Ready => string.Empty,
+        DockClientOutcome.PackageMissing => PackageMissing,
+        DockClientOutcome.PackagesUnusable => PackagesNotSupported,
+        DockClientOutcome.ContentNotSupported => ContentNotSupported,
+        _ => ClientNotPrepared,
     };
 
     /// <summary>

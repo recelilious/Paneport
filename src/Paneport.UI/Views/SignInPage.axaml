@@ -30,7 +30,10 @@ SPDX-License-Identifier: MIT
                  TextInputOptions.ContentType="Password"
                  TextInputOptions.IsSensitive="True"
                  TextInputOptions.ShowSuggestions="False"
+                 IsEnabled="{Binding AllowsSignIn}"
                  Text="{Binding Password}" />
+        <TextBlock x:Name="SignInOff" Text="{Binding SignInOffText}" TextWrapping="Wrap"
+                   IsVisible="{Binding !AllowsSignIn}" />
         <TextBlock x:Name="PasswordNote" Classes="secondary" Text="{Binding PasswordText}" TextWrapping="Wrap" />
         <WrapPanel Margin="0,4,0,0">
           <Button x:Name="SignIn" Classes="touch" Content="Sign in" Command="{Binding SignInCommand}" />

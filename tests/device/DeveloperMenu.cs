@@ -107,7 +107,8 @@ internal static partial class CompositionRoot
             dispatcher,
             consoleScreen,
             detach,
-            () => ExportAsync(services, redactor, evidence, new DeviceFileShare(screen), console!, watch, detach));
+            () => ExportAsync(services, redactor, evidence, new DeviceFileShare(screen), console!, watch, detach),
+            services.Games?.Controller.LaunchSession);
         watch.RunSummarized += (_, lines) =>
         {
             foreach (var line in lines)
@@ -242,7 +243,7 @@ internal static partial class CompositionRoot
                 HostFolder = dock.HostFolder,
                 ShaderCacheRoot = Path.Combine(context.CachesFolder, "shaders"),
                 Arguments = DockTryBuild.Arguments,
-                IsSessionTaken = () => controller.SessionUsed || controller.IsBusy,
+                LaunchSession = controller.LaunchSession,
                 Dispatcher = dispatcher,
                 Time = TimeProvider.System,
                 Log = services.Log,

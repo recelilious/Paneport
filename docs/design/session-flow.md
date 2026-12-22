@@ -70,7 +70,8 @@ One operation runs at a time. The messages of file system exceptions can hold lo
 
 - `PP_E_JIT_NOT_READY` from `pp_session_start` leads back to `NeedsJit`; `PP_E_SESSION_EXISTS` leads to `Ended`, because only a relaunch helps.
 - The host refuses a start with `PP_E_INVALID_ARGUMENT`, `PP_E_NOT_INITIALIZED`, `PP_E_WRONG_THREAD` or `PP_E_UNSUPPORTED` before its session counts as having run, which leads to `Failed`. Every other failure, such as `PP_E_IO` for a runtime that cannot be loaded, comes after that point: the session is used, and the launch ends in `Ended` with the relaunch prompt.
-- Once `pp_session_start` returned, the run's one session is used, whatever happens next: a failed launch of the program stops the session and ends in `Ended`.
+- Once `pp_session_start` returned, the run's one session is used, whatever happens next: a failed launch of the program stops the session and ends in `Ended`. A cancellation after that point does the same, and one that nobody asked for, such as a time limit, counts as a failure at every point.
+- `LaunchSession` says who has the run's one session. The flow takes it before its first check and gives it back when no session started. The test flavor's Console page and first try share the object, so no two of them prepare a session at once.
 - A program that exits before `pp_process_launch` returns is remembered and handled once the call returns.
 - The process-exited event stops the session; so does a session-ended event from the host. The message names the exit code, in hexadecimal when it is above 255.
 - **Quit** from the menu calls `pp_process_terminate` with exit code 0 and then `pp_session_stop`.

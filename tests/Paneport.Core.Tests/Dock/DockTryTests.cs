@@ -44,7 +44,7 @@ public sealed class DockTryTests : IDisposable, IClientPackageSource, IDockTryUn
     private readonly DockTry _try;
     private byte[] _served = s_second;
     private DockTryUnpacking? _unpacking;
-    private bool _taken;
+    private readonly LaunchSession _launchSession = new();
     private Func<Task>? _duringUnpacking;
 
     public DockTryTests()
@@ -145,9 +145,10 @@ public sealed class DockTryTests : IDisposable, IClientPackageSource, IDockTryUn
     }
 
     [Fact]
-    public void TheShippedAppHoldsNoArgumentOfTheTry()
+    public void PaneportCoreHoldsNoArgumentOfTheTry()
     {
-        // String literals are UTF-16 in an assembly's user string heap.
+        // Of the shipped assemblies this project reaches only this one. The iOS head and the test flavor
+        // compile only in CI, and the arguments stand in tests/device. String literals are UTF-16 in an assembly's user string heap.
         var core = File.ReadAllBytes(typeof(DockTry).Assembly.Location);
 
         Assert.True(core.AsSpan().IndexOf(Encoding.Unicode.GetBytes("--client")) >= 0);
@@ -260,13 +261,64 @@ public sealed class DockTryTests : IDisposable, IClientPackageSource, IDockTryUn
         await FinishAsync(_try.StartAsync());
         Assert.Equal("Enable JIT first, then start the try again.", _try.Status);
 
-        _taken = true;
+        // The page says so as soon as the game takes the session, not only after a tap.
+        Assert.True(_launchSession.TryHold(SessionUser.Game));
+        Assert.StartsWith("This launch's one Windows session belongs to a game or to another test.", _try.Status, StringComparison.Ordinal);
+        Assert.False(_try.CanStart);
         await FinishAsync(_try.StartAsync());
-        Assert.StartsWith("This launch's one Windows session belongs to a game.", _try.Status, StringComparison.Ordinal);
 
         Assert.Empty(_calls);
         Assert.Empty(_session.Calls);
+
+        // A game that was refused gives it back.
+        _launchSession.Release(SessionUser.Game);
         Assert.True(_try.CanStart);
+        Assert.Empty(_try.Status);
+    }
+
+    [Fact]
+    public async Task TheTryHasTheSessionFromTheTapAndKeepsItOnceItStartedOne()
+    {
+        _duringUnpacking = () =>
+        {
+            Assert.Equal((SessionUser.FirstTry, false), (_launchSession.Holder, _launchSession.IsUsed));
+            throw new IOException("The test fails the unpacking.");
+        };
+        await FinishAsync(_try.StartAsync());
+        Assert.Null(_launchSession.Holder);
+
+        _duringUnpacking = null;
+        _session.DuringLaunch = () => Exit(81);
+        await FinishAsync(_try.StartAsync());
+        Assert.Equal((SessionUser.FirstTry, true), (_launchSession.Holder, _launchSession.IsUsed));
+    }
+
+    // Whatever fails once the session started, the session is stopped and cleaned, and while it may still
+    // run no sign-in can begin.
+    [Theory]
+    [InlineData("Trying the library.", null)]
+    [InlineData("Trying the library.", "System")]
+    [InlineData("Stopping the Windows session.", null)]
+    public async Task AnyFaultAfterTheStartStillStopsTheSession(string failsAt, string? stopFailure)
+    {
+        _session.StopFailure = stopFailure;
+        _session.DuringLaunch = () => Exit(81);
+        _try.PropertyChanged += (_, change) =>
+        {
+            if (change.PropertyName == nameof(DockTry.Status) && _try.Status == failsAt)
+            {
+                throw new InvalidOperationException("The test fails the page.");
+            }
+        };
+
+        await FinishAsync(_try.StartAsync());
+
+        Assert.Equal("Start", _session.Calls[0]);
+        Assert.Equal("Stop", _session.Calls[^1]);
+        Assert.True(_try.SessionUsed);
+        Assert.False(_try.IsRunning);
+        Assert.Equal(stopFailure is null, _calls.Contains("CleanCache"));
+        Assert.Equal(stopFailure is null, _signIns.TryBeginSignIn());
     }
 
     [Theory]
@@ -462,7 +514,7 @@ public sealed class DockTryTests : IDisposable, IClientPackageSource, IDockTryUn
         HostFolder = Path.Combine(_folder.Path, "bundle", "dockhost"),
         ShaderCacheRoot = Path.Combine(_folder.Path, "shaders"),
         Arguments = DockTryBuild.Arguments,
-        IsSessionTaken = () => _taken,
+        LaunchSession = _launchSession,
         Dispatcher = _dispatcher,
         Time = _time,
         Log = _log,

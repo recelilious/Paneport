@@ -49,14 +49,14 @@ public sealed class DockClientPreparer : IDockClientPreparer
         return (install, install.IsReady ? await checkAsync().ConfigureAwait(false) : null);
     }
 
-    // The faults of the packages themselves, for which the player is told that they are not supported. A
-    // refusal that this list does not know counts as another fault.
+    // The package files themselves, for which the player may need another download, stand apart from what
+    // the pinned packages hold, which stays the same however often they are fetched. A refusal that this list does not know
+    // counts as another fault.
     internal static DockClientOutcome OutcomeOf(ClientInstallRefusal? refusal) => refusal switch
     {
-        ClientInstallRefusal.PackageMissing
-            or ClientInstallRefusal.PackageMismatch
-            or ClientInstallRefusal.PackageUnreadable
-            or ClientInstallRefusal.UnsafeName
+        ClientInstallRefusal.PackageMissing => DockClientOutcome.PackageMissing,
+        ClientInstallRefusal.PackageMismatch or ClientInstallRefusal.PackageUnreadable => DockClientOutcome.PackagesUnusable,
+        ClientInstallRefusal.UnsafeName
             or ClientInstallRefusal.NameClash
             or ClientInstallRefusal.SpecialFile
             or ClientInstallRefusal.DamagedEntry
@@ -64,7 +64,7 @@ public sealed class DockClientPreparer : IDockClientPreparer
             or ClientInstallRefusal.LibraryMissing
             or ClientInstallRefusal.LibraryAmbiguous
             or ClientInstallRefusal.LibraryMismatch
-            or ClientInstallRefusal.ListMismatch => DockClientOutcome.PackagesUnusable,
+            or ClientInstallRefusal.ListMismatch => DockClientOutcome.ContentNotSupported,
         _ => DockClientOutcome.Failed,
     };
 }

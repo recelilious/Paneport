@@ -73,6 +73,10 @@ pthread_cond_timedwait_relative_np|it only where this script lists it with what 
 # wait the thread still counts as holding it, so nothing can end the thread there, and the end of
 # its process waits for it. So a wait may stand only where something ends it, and the reason says
 # what: a deadline, or a signal that the end of the process sends.
+#
+# A function may count a lock itself, where no helper fits. Its rows then name the function that
+# counts as well, so that the check fails when the count goes and the lock stays. In a file with
+# such a row, and in no other, that name counts as the names above do.
 exceptions='
 include/wine/unix_process.h|pthread_mutex_lock|1|the helper unix_mutex_lock
 include/wine/unix_process.h|pthread_mutex_trylock|1|the helper unix_mutex_trylock
@@ -82,8 +86,16 @@ include/wine/unix_process.h|os_unfair_lock_trylock|1|the helper unix_unfair_tryl
 include/wine/unix_process.h|os_unfair_lock_unlock|1|the helper unix_unfair_unlock
 dlls/ntdll/unix/unix_private.h|pthread_mutex_lock|1|the helper mutex_lock
 dlls/ntdll/unix/unix_private.h|pthread_mutex_unlock|1|the helper mutex_unlock
-dlls/ntdll/unix/virtual.c|pthread_mutex_trylock|1|lock_virtual_mutex, which counts the lock itself
+dlls/ntdll/unix/virtual.c|enter_unix_lock|1|lock_virtual_mutex, which counts the lock itself
+dlls/ntdll/unix/virtual.c|pthread_mutex_trylock|1|lock_virtual_mutex, after it counted the lock
 dlls/ntdll/unix/virtual.c|pthread_mutex_lock|1|lock_virtual_mutex, when the lock was not free
+dlls/win32u/vulkan.c|__wine_unix_lock_enter|3|before each of the three locks below
+dlls/win32u/vulkan.c|__wine_unix_lock_leave|3|after each of the three unlocks below
+dlls/win32u/vulkan.c|pthread_rwlock_init|1|the start of the lock, which takes nothing
+dlls/win32u/vulkan.c|pthread_rwlock_rdlock|1|a look for an object, counted there
+dlls/win32u/vulkan.c|pthread_rwlock_wrlock|2|an object added and one removed, counted there
+dlls/win32u/vulkan.c|pthread_rwlock_unlock|3|the end of the three
+dlls/win32u/vulkan.c|pthread_rwlock_destroy|1|the end of the lock, which takes nothing
 dlls/wineios.drv/iosdrv_main.c|pthread_cond_timedwait|1|iosdrv_wait: its deadline ends the wait
 dlls/winecoreaudio.drv/coremidi.c|pthread_cond_wait|1|unix_midi_notify_wait: the reap step STOP signals it
 '
@@ -170,7 +182,10 @@ check_tree() {
                     before = substr(line, 1, RSTART - 1)
                     line = substr(line, RSTART + RLENGTH)
                     if (word == "synchronized" && before ~ /@[ \t]*$/) word = "@synchronized"
-                    if ((instead = advice_for(word)) == "") continue
+                    if ((instead = advice_for(word)) == "") {
+                        if (!((file, word) in allowed)) continue
+                        instead = "it only as often as this script lists it"
+                    }
                     found++
                     found_file[found] = file
                     found_line[found] = number
@@ -276,6 +291,7 @@ static const char quote = '"', apostrophe = '\'', slash = '/'; /* pthread_rwlock
 #error An apostrophe that nothing closes isn't pthread_mutex_lock( &lock )
 static int my_pthread_mutex_lock, pthread_mutex_lock_count, synchronized = 6 / 2;
 void clean(void) { unix_mutex_lock( &lock ); unix_mutex_unlock( &lock ); os_unfair_lock_assert_owner( u ); }
+void counted(void) { __wine_unix_lock_enter(); work(); __wine_unix_lock_leave(); }
 EOF
 }
 
@@ -371,6 +387,17 @@ self_test() {
     cp -R "$tree" "$folder/less"
     : > "$folder/less/dlls/winecoreaudio.drv/coremidi.c"
     expect_finding "$folder/less" "coremidi.c: pthread_cond_wait: the list allows 1 in this file, which has 0"
+
+    # So are the rows of a function that counts its lock itself: a lock without its count, and a
+    # count that is not on the list.
+    cp -R "$tree" "$folder/uncounted"
+    grep -v enter_unix_lock "$tree/dlls/ntdll/unix/virtual.c" > "$folder/uncounted/dlls/ntdll/unix/virtual.c"
+    expect_finding "$folder/uncounted" "check-unix-locks: 1 finding:" \
+        "virtual.c: enter_unix_lock: the list allows 1 in this file, which has 0: correct the list"
+    cp -R "$tree" "$folder/counted"
+    printf '    __wine_unix_lock_enter();\n' >> "$folder/counted/dlls/win32u/vulkan.c"
+    expect_finding "$folder/counted" "vulkan.c:15: __wine_unix_lock_enter: use it only as often as this script" \
+        "(the list allows 3 in this file, which has 4)" "check-unix-locks: 4 findings:"
     cp -R "$tree" "$folder/missing"
     rm -r "$folder/missing/dlls/ws2_32"
     expect_finding "$folder/missing" "has no folder dlls/ws2_32"

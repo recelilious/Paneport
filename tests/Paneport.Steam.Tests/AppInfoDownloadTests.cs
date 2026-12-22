@@ -217,7 +217,7 @@ public sealed class AppInfoDownloadTests : IDisposable
 
         Assert.Empty(fetched);
         Assert.Empty(_http.Requests);
-        Assert.Equal("Fetched the information of 0 of 4 apps over HTTP: WrongHash 2, NotAsked 2.", Assert.Single(_log.Lines).Message);
+        Assert.Equal("Fetched the information of 0 of 4 apps over HTTP: NoHash 2, NotAsked 2.", Assert.Single(_log.Lines).Message);
     }
 
     [Fact]

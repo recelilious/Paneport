@@ -76,6 +76,7 @@ internal sealed class AppInfoDownload : IDisposable
         Refused,
         TooLarge,
         WrongHash,
+        NoHash,
         NotReadable,
         NotAsked,
     }
@@ -123,7 +124,7 @@ internal sealed class AppInfoDownload : IDisposable
         // Without a hash nothing says that the content is Steam's.
         if (request.Hash is not { Length: SHA1.HashSizeInBytes } hash)
         {
-            return (Outcome.WrongHash, null);
+            return (Outcome.NoHash, null);
         }
 
         if (request.Address is not { IsAbsoluteUri: true } address

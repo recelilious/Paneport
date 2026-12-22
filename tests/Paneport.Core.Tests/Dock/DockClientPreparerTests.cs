@@ -45,7 +45,7 @@ public sealed class DockClientPreparerTests : IDisposable
         Assert.Equal(DockClientOutcome.PackagesUnusable, await PrepareAsync(preparer));
 
         File.Delete(package);
-        Assert.Equal(DockClientOutcome.PackagesUnusable, await PrepareAsync(preparer));
+        Assert.Equal(DockClientOutcome.PackageMissing, await PrepareAsync(preparer));
         Assert.False(Directory.Exists(_workspace.Client));
     }
 
@@ -62,7 +62,7 @@ public sealed class DockClientPreparerTests : IDisposable
     }
 
     [Fact]
-    public void OnlyFaultsOfThePackagesAskForOtherPackages()
+    public void EachRefusalHasItsOutcome()
     {
         ClientInstallRefusal[] others =
         [
@@ -80,7 +80,12 @@ public sealed class DockClientPreparerTests : IDisposable
 
         // A refusal that is added later has to be put on one side here.
         Assert.All(Enum.GetValues<ClientInstallRefusal>(), refusal => Assert.Equal(
-            others.Contains(refusal) ? DockClientOutcome.Failed : DockClientOutcome.PackagesUnusable,
+            others.Contains(refusal) ? DockClientOutcome.Failed : refusal switch
+            {
+                ClientInstallRefusal.PackageMissing => DockClientOutcome.PackageMissing,
+                ClientInstallRefusal.PackageMismatch or ClientInstallRefusal.PackageUnreadable => DockClientOutcome.PackagesUnusable,
+                _ => DockClientOutcome.ContentNotSupported,
+            },
             DockClientPreparer.OutcomeOf(refusal)));
     }
 

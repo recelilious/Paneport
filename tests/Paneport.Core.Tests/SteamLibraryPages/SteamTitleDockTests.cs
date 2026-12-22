@@ -104,6 +104,30 @@ public sealed class SteamTitleDockTests : IDisposable
         Assert.Single(Dock.Requests);
     }
 
+    // The page reads anew what is missing, and the phone may need a moment for it. Until then nothing
+    // may offer the packages that have just arrived.
+    [Fact]
+    public async Task AfterTheDownloadTheOfferDoesNotComeBackWhileThePageReads()
+    {
+        var page = await OpenAsync();
+        Dock.PackageGate = Gate();
+        var download = page.DownloadDockCommand.ExecuteAsync(null);
+        Dock.Tokens.ReadGate = Gate();
+        Dock.PackageGate.SetResult();
+        await download.WaitAsync(TimeSpan.FromSeconds(10), Token);
+
+        Assert.False(page.ShowsDockDownload);
+        Assert.False(page.CanDownloadDock);
+        Assert.Equal(SteamTitleDetailsViewModel.Checking, page.LaunchText);
+
+        Dock.Tokens.ReadGate.SetResult();
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(10));
+        while (!page.CanLaunch)
+        {
+            await Task.Delay(5, timeout.Token);
+        }
+    }
+
     [Fact]
     public async Task ACancelBringsTheOfferBackWithoutANote()
     {

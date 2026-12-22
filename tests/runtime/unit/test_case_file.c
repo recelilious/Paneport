@@ -1253,6 +1253,13 @@ static void companions_member(void) {
     PP_CHECK_TEXT(result.companions[3], "e-1_2.exe");
     pp_case_free(&result);
 
+    // A library, for a program that finds it beside itself.
+    PP_CHECK(parse(PP_MODES_HEAD "\"companions\": [\"xinput1_3.dll\"]" PP_MODES_TAIL, &result,
+                   error, sizeof error));
+    PP_CHECK_EQUAL(result.companion_count, 1);
+    PP_CHECK_TEXT(result.companions[0], "xinput1_3.dll");
+    pp_case_free(&result);
+
     // Without the member, a case has no companion; the member goes with program_folder.
     PP_CHECK(parse(PP_MODES_HEAD "\"runs\": 1" PP_MODES_TAIL, &result, error, sizeof error));
     PP_CHECK_EQUAL(result.companion_count, 0);
@@ -1276,7 +1283,9 @@ static void companions_refused(void) {
             "twice");
     refused(PP_MODES_HEAD "\"companions\": [\"b.exe\", \"b.exe\"]" PP_MODES_TAIL, "appears twice");
     refused(PP_MODES_HEAD "\"companions\": [\"a.exe\"]" PP_MODES_TAIL, "must not be the");
-    refused(PP_MODES_HEAD "\"companions\": [\"b.dll\"]" PP_MODES_TAIL, "ending in .exe");
+    refused(PP_MODES_HEAD "\"companions\": [\"b.txt\"]" PP_MODES_TAIL, "ending in .exe or .dll");
+    refused(PP_MODES_HEAD "\"companions\": [\"dir/b.dll\"]" PP_MODES_TAIL, "ending in .exe");
+    refused(PP_MODES_HEAD "\"companions\": [\".dll\"]" PP_MODES_TAIL, "ending in .exe");
     refused(PP_MODES_HEAD "\"companions\": [\"dir/b.exe\"]" PP_MODES_TAIL, "ending in .exe");
     refused(PP_MODES_HEAD "\"companions\": [\"..\\\\b.exe\"]" PP_MODES_TAIL, "ending in .exe");
     refused(PP_MODES_HEAD "\"companions\": [\".b.exe\"]" PP_MODES_TAIL, "ending in .exe");

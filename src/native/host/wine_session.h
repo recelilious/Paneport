@@ -4,8 +4,9 @@
 // The session and process groups of paneport/session.h and the Wine bridge of
 // paneport/wine_bridge.h (C-0005 sections 2 and 3). session.c loads the Wine fork's Unix library
 // from the runtime folder, finds the entry points that the fork's header include/wine/paneport.h
-// declares, passes the fork the bridge, and keeps the state of the launch's one session and its
-// process. docs/design/single-process-wine.md section 8 describes it.
+// declares, passes the fork the bridge, and keeps the state of the launch's one session and of its
+// processes, whose records process_table.h holds. docs/design/single-process-wine.md section 8 and
+// docs/design/native-host.md section 5 describe it.
 
 #ifndef PANEPORT_HOST_WINE_SESSION_H
 #define PANEPORT_HOST_WINE_SESSION_H
@@ -40,16 +41,16 @@ typedef struct pp_wine_runtime_t {
 bool pp_wine_find_runtime(const char *runtime_folder, pp_wine_runtime_t *runtime);
 
 // Returns whether the launch's session is starting, running or stopping, or a pp_process_launch
-// is still inside the runtime, which posts the process's end once it returns, so that
+// is still inside the runtime, which posts the program's end once it returns, so that
 // pp_shutdown refuses to stop the host under either. Any thread.
 bool pp_session_is_active(void);
 
 // Collects a session that ended by itself as pp_session_stop does, unless pp_session_stop did:
-// joins the threads that the host created for it, waits up to 30 s for the runtime's report of
-// the process's end and for the reader of the process's output, stops a reader whose pipes stay
-// open, and posts the process's lines and end and the session's end that were still to come.
-// Nothing when no session ended. The main thread; the caller is pp_shutdown, before it stops the
-// event thread.
+// joins the threads that the host created for it, waits up to 30 s for the runtime's report of the
+// launched program's end and, unless a program of the session has started another one, for the
+// reader of its output, stops a reader whose pipes stay open, and posts the program's lines, the
+// ends of the processes and the session's end that were still to come. Nothing when no session
+// ended. The main thread; the caller is pp_shutdown, before it stops the event thread.
 void pp_session_collect(void);
 
 #ifdef PANEPORT_TEST_BUILD
@@ -66,9 +67,9 @@ void pp_session_set_started_hook(pp_session_hook_t hook, void *argument);
 // a test can stop the session there. Any thread, before pp_process_launch.
 void pp_session_set_launch_hook(pp_session_hook_t hook, void *argument);
 
-// Test builds only: sets how long pp_session_stop waits for the end of the session's process and
-// of the reader of its output, in milliseconds, instead of 30 s, or 30 s again for 0, so that a
-// test of a runtime that never reports them ends quickly. Any thread, before pp_session_stop.
+// Test builds only: sets how long pp_session_stop waits for the end of the launched program and of
+// the reader of its output, in milliseconds, instead of 30 s, or 30 s again for 0, so that a test
+// of a runtime that never reports them ends quickly. Any thread, before pp_session_stop.
 void pp_session_set_stop_wait(uint32_t milliseconds);
 
 // Test builds only: sets how long pp_process_launch waits for the process to finish its start,

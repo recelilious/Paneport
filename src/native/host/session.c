@@ -43,6 +43,7 @@
 #include "paneport/session.h"
 #include "paneport/wine_bridge.h"
 #include "platform.h"
+#include "process_table.h"
 #include "signals/signals.h"
 #include "steam_token.h"
 #ifdef PANEPORT_FAULT_TRAIL
@@ -104,6 +105,11 @@ _Static_assert(WINE_PANEPORT_PROCESS_STARTING == PP_PROCESS_STARTING, "A process
 _Static_assert(WINE_PANEPORT_PROCESS_RUNNING == PP_PROCESS_RUNNING, "A process state differs.");
 _Static_assert(WINE_PANEPORT_PROCESS_EXITED == PP_PROCESS_EXITED, "A process state differs.");
 
+// The kinds of a launched program are those of paneport/session.h too.
+_Static_assert(WINE_PANEPORT_PROGRAM_TITLE == PP_PROGRAM_TITLE, "A kind of program differs.");
+_Static_assert(WINE_PANEPORT_PROGRAM_DOCK_HOST == PP_PROGRAM_DOCK_HOST,
+               "A kind of program differs.");
+
 // The life of the launch's one session.
 enum {
     PP_SESSION_NONE = 0,
@@ -118,13 +124,14 @@ enum {
 #define PP_SESSION_THREADS 4U
 #define PP_SESSION_THREAD_STACK ((size_t)8U * 1024U * 1024U)
 
-// The limits of the blocks of environment variables and arguments.
+// The limits of the blocks of environment variables and arguments, and of each list of programs.
 #define PP_ENVIRONMENT_MAX ((size_t)64U * 1024U)
 #define PP_ARGUMENTS_MAX ((size_t)32U * 1024U)
+#define PP_PROGRAM_LIST_MAX ((size_t)32U * 1024U)
 
 // How long pp_process_launch waits for the process to finish its start, and pp_session_stop for
-// the runtime to report the end of the process that it terminated and for the reader of the
-// process's output to reach the end of its pipes.
+// the runtime to report the end of the launched program that it terminated and for the reader of
+// that program's output to reach the end of its pipes.
 #define PP_LAUNCH_WAIT_SECONDS 120
 #define PP_STOP_WAIT_SECONDS 30
 
@@ -137,34 +144,36 @@ typedef struct session_thread_t {
     bool joined;
 } session_thread_t;
 
-// The session's process. Its handle is 0 until pp_process_launch starts one. started says that
-// the runtime reported its start, which a quick program may follow with its end before the
-// launch looks. Its exit event waits until the reader of its output queued the last line
-// (output_done), so that the lines arrive before it (paneport/session.h), and while the runtime's
-// launch runs (launching), so that a refused launch decides its exit code. start_awaited says
-// that pp_process_launch still waits for the start, from its call into the runtime until its
-// wait ends. start_check_failed says that the ownership check of the test builds failed when the
-// runtime reported the start, and replaced_signal names the comparison that failed first: a
-// signal number or one of the PP_TEST_OWNERSHIP_ values.
-typedef struct session_process_t {
-    uint64_t handle;
-    uint32_t state;
-    uint32_t exit_code;
+// What only the launched program has. record is its record in the table, which stays its own for
+// good, and NULL until pp_process_launch starts it. output is the reader of its output, from the
+// moment before the runtime hears of the program until finish_session joins it, or NULL without
+// one.
+//
+// Its process-exited event waits for more than its end (launched_exit_is_ready): for the
+// runtime's launch, while it runs (launching), so that a refused launch decides the exit code; for
+// the last line of its output (output_done), so that the lines arrive before the event
+// (paneport/session.h), or, once a program of the session has started another one, which may hold
+// the output open, only for the drain that is asked for at the program's end (drain_requested and
+// output_drained); and for the start of a process that it started and that is still starting.
+//
+// start_awaited says that pp_process_launch still waits for the start, from its call into the
+// runtime until its wait ends. start_check_failed says that the ownership check of the test builds
+// failed when the runtime reported the start, and replaced_signal names the comparison that failed
+// first: a signal number or one of the PP_TEST_OWNERSHIP_ values.
+typedef struct launched_program_t {
+    pp_process_record_t *record;
     pp_guest_output_t *output;
     int32_t replaced_signal;
-    bool started;
     bool start_awaited;
     bool start_check_failed;
     bool launching;
+    bool drain_requested;
+    bool output_drained;
     bool output_done;
-    bool exit_posted;
-    // When the runtime reported the start, in milliseconds of the monotonic clock; meaningful
-    // while started is set.
-    uint64_t started_at;
-} session_process_t;
+} launched_program_t;
 
 // The session: a process-wide singleton (C-0010 section 3). The mutex guards every member, and
-// the condition variable announces every change of the session's or the process's state.
+// the condition variable announces every change of the state of the session or of a process.
 static struct {
     pthread_mutex_t mutex;
     pthread_cond_t changed;
@@ -182,7 +191,12 @@ static struct {
     pp_status_t end_status;
     // A failure of the running session, which its end reports instead of PP_OK.
     pp_status_t failure;
-    session_process_t process;
+    pp_process_table_t processes;
+    launched_program_t launched;
+    // Whether a process of the session has registered another one.
+    bool has_children;
+    // How many processes the runtime left behind, which the session's end reports.
+    uint32_t left_behind;
 } s_session = {
     .mutex = PTHREAD_MUTEX_INITIALIZER,
     .changed = PTHREAD_COND_INITIALIZER,
@@ -267,19 +281,30 @@ static uint64_t monotonic_milliseconds(void) {
     return ((uint64_t)now.tv_sec * 1000U) + ((uint64_t)now.tv_nsec / 1000000U);
 }
 
-static void post_event(uint32_t kind, uint64_t handle, int64_t code) {
+// Posts an event about a process.
+static void post_process_event(uint32_t kind, const pp_process_record_t *process, int64_t code) {
     const pp_event_t event = {
         .struct_size = (uint32_t)sizeof(pp_event_t),
         .kind = kind,
         .code = code,
-        .handle = handle,
-        .address = 0U,
+        .handle = process->handle,
+        .parent = process->parent,
     };
     // A full queue counts the event and the event thread reports it; nothing is left to do.
     (void)pp_event_thread_post_event(&event);
 }
 
-// Reports the end of the session once, after the process's exit event, with the failure of the
+// Returns whether the session-ended event has to wait: for the process-exited event of a process,
+// or for the last line of the launched program's output, which a process that it started may still
+// write into. The caller holds the mutex.
+static bool session_end_must_wait(void) {
+    if (s_session.launched.record != NULL && !s_session.launched.output_done) {
+        return true;
+    }
+    return pp_process_table_next_open(&s_session.processes, 0U) != NULL;
+}
+
+// Reports the end of the session once, after everything that it waits for, with the failure of the
 // running session in place of PP_OK. The caller holds the mutex.
 static void report_session_ended(pp_status_t status) {
     if (s_session.ended_reported) {
@@ -288,14 +313,20 @@ static void report_session_ended(pp_status_t status) {
     if (status == PP_OK) {
         status = s_session.failure;
     }
-    if (s_session.process.handle != 0U && !s_session.process.exit_posted) {
+    if (session_end_must_wait()) {
         s_session.end_pending = true;
         s_session.end_status = status;
         return;
     }
     s_session.ended_reported = true;
     s_session.end_pending = false;
-    post_event(PP_EVENT_SESSION_ENDED, 0U, status);
+    const pp_event_t event = {
+        .struct_size = (uint32_t)sizeof(pp_event_t),
+        .kind = PP_EVENT_SESSION_ENDED,
+        .code = status,
+        .left_behind = s_session.left_behind,
+    };
+    (void)pp_event_thread_post_event(&event);
 }
 
 // Marks the session as ended, whichever way it ended, and zeroes the Steam token first, so that no
@@ -306,18 +337,96 @@ static void mark_session_ended(void) {
     s_session.state = PP_SESSION_ENDED;
 }
 
-// Reports the process's exit once it ended, its output reader queued its last line and the
-// runtime's launch returned, then a session end that waited for it. The caller holds the mutex.
-static void report_exit_when_ready(void) {
-    session_process_t *process = &s_session.process;
-    if (process->handle == 0U || process->exit_posted || process->launching ||
-        process->state != PP_PROCESS_EXITED || !process->output_done) {
-        return;
+// Posts the process-exited event of a process that ended. The caller holds the mutex.
+static void post_exit(pp_process_record_t *process) {
+    post_process_event(PP_EVENT_PROCESS_EXITED, process, (int64_t)process->exit_code);
+    pp_process_table_note_exit_posted(&s_session.processes, process);
+}
+
+// Returns whether the launched program's process-exited event may go out now, as the comment of
+// launched_program_t says, and did not go out yet. The caller holds the mutex.
+static bool launched_exit_is_ready(void) {
+    const launched_program_t *launched = &s_session.launched;
+    if (launched->record == NULL || launched->record->state != PP_PROCESS_EXITED ||
+        launched->record->exit_place != 0U || launched->launching) {
+        return false;
     }
-    process->exit_posted = true;
-    post_event(PP_EVENT_PROCESS_EXITED, process->handle, (int64_t)process->exit_code);
+    if (pp_process_table_has_starting(&s_session.processes, launched->record->handle)) {
+        return false;
+    }
+    // A drain is asked for only once a program of the session has started another one.
+    if (launched->output_done) {
+        return true;
+    }
+    return launched->output_drained;
+}
+
+// Posts the launched program's process-exited event, and then a session-ended event that waited,
+// once nothing holds them back any more. Every change of what they wait for calls it. The caller
+// holds the mutex.
+static void report_when_ready(void) {
+    if (launched_exit_is_ready()) {
+        post_exit(s_session.launched.record);
+    }
     if (s_session.end_pending) {
         report_session_ended(s_session.end_status);
+    }
+}
+
+// Asks the reader of the launched program's output for a drain once the program has ended and a
+// program of the session has started another one, which can hold the output open for as long as it
+// runs. The caller holds the mutex.
+static void drain_output_when_needed(void) {
+    launched_program_t *launched = &s_session.launched;
+    if (launched->record == NULL || launched->record->state != PP_PROCESS_EXITED ||
+        !s_session.has_children || launched->drain_requested) {
+        return;
+    }
+    launched->drain_requested = true;
+    pp_guest_output_drain(launched->output);
+}
+
+// Records the end of a process and posts its process-exited event, which only the launched
+// program's has to wait for. The caller holds the mutex.
+static void record_end(pp_process_record_t *process, uint32_t exit_code) {
+    process->state = PP_PROCESS_EXITED;
+    process->exit_code = exit_code;
+    if (process == s_session.launched.record) {
+        drain_output_when_needed();
+    } else {
+        post_exit(process);
+    }
+    report_when_ready();
+    (void)pthread_cond_broadcast(&s_session.changed);
+}
+
+// Names a process at the beginning of a line of the log.
+static void name_process(const pp_process_record_t *process, char *text, size_t size) {
+    if (process->parent == 0U) {
+        (void)snprintf(text, size, "The Windows process");
+    } else {
+        (void)snprintf(text, size, "Windows process %llu, which process %llu started,",
+                       (unsigned long long)process->handle, (unsigned long long)process->parent);
+    }
+}
+
+// Ends the processes whose end the runtime did not report, in the order of their handles: each
+// counts as terminated with exit code 1. The caller holds the mutex, once the runtime can report
+// nothing any more.
+static void end_unreported_processes(void) {
+    pp_process_record_t *process = pp_process_table_next_open(&s_session.processes, 0U);
+    while (process != NULL) {
+        const uint64_t handle = process->handle;
+        if (process->state != PP_PROCESS_EXITED) {
+            char name[96];
+            name_process(process, name, sizeof name);
+            (void)pp_log(PP_LOG_WARNING,
+                         "%s counts as ended with exit code 1: the Wine runtime stopped without "
+                         "reporting its end.",
+                         name);
+            record_end(process, 1U);
+        }
+        process = pp_process_table_next_open(&s_session.processes, handle);
     }
 }
 
@@ -378,6 +487,13 @@ static void *run_session_thread(void *argument) {
         // reports, which the capture still takes in until then.
         ended_by_itself = s_session.state == PP_SESSION_RUNNING;
         mark_session_ended();
+        if (ended_by_itself && s_session.has_children) {
+            // The end of such a session is what the app waits for, so its event waits for nothing
+            // that may never come: not for a report that the runtime owes, nor for the end of the
+            // output, which a process that was left behind can hold open for ever.
+            end_unreported_processes();
+            pp_guest_output_wake(s_session.launched.output);
+        }
         report_session_ended(PP_OK);
     }
     (void)pthread_cond_broadcast(&s_session.changed);
@@ -453,12 +569,87 @@ static int32_t bridge_set_guest_fault_handler(pp_guest_fault_handler_t handler, 
     return pp_signals_set_guest_handler(handler, user_data);
 }
 
-// Whether a handle names the session's process. The caller holds the mutex.
-static bool names_the_process(uint64_t process) {
-    if (process == 0U) {
-        return false;
+// The fork's thread control interrupts a guest thread through SIGUSR2 and waits while the thread
+// has it blocked (docs/design/single-process-wine.md section 7). A report that the fork makes on
+// such a thread therefore blocks it for as long as it holds the mutex, posts, logs or asks the
+// runtime for something: an interruption, also the one that its own request brings, comes once the
+// thread holds no lock of the host. previous keeps the thread's mask.
+static void hold_off_interruption(sigset_t *previous) {
+    sigset_t interruption;
+    (void)sigemptyset(&interruption);
+    (void)sigaddset(&interruption, SIGUSR2);
+    (void)pthread_sigmask(SIG_BLOCK, &interruption, previous);
+}
+
+static void allow_interruption(const sigset_t *previous) {
+    (void)pthread_sigmask(SIG_SETMASK, previous, NULL);
+}
+
+// A process of the session starts another one, which gets a record and a handle.
+static int32_t bridge_register_process(uint64_t parent, uint64_t *process) {
+    if (process == NULL) {
+        return PP_WINE_E_INVALID_ARGUMENT;
     }
-    return process == s_session.process.handle;
+    *process = 0U;
+    sigset_t previous;
+    hold_off_interruption(&previous);
+    int32_t status = PP_WINE_OK;
+    (void)pthread_mutex_lock(&s_session.mutex);
+    if (s_session.state != PP_SESSION_RUNNING) {
+        // A session that stops or ended starts no more programs.
+        status = PP_WINE_E_SYSTEM;
+    } else if (pp_process_table_find(&s_session.processes, parent) == NULL) {
+        status = PP_WINE_E_INVALID_ARGUMENT;
+    } else {
+        const pp_process_record_t *record = pp_process_table_add(&s_session.processes, parent);
+        if (record == NULL) {
+            status = PP_WINE_E_BUSY;
+        } else {
+            *process = record->handle;
+            s_session.has_children = true;
+            // The launched program can register its first process on a thread that is still on its
+            // way out when the runtime has reported its end.
+            drain_output_when_needed();
+        }
+    }
+    (void)pthread_mutex_unlock(&s_session.mutex);
+    if (status == PP_WINE_E_BUSY) {
+        (void)pp_log(PP_LOG_WARNING,
+                     "Windows process %llu could not start another one: the host has room for %u.",
+                     (unsigned long long)parent, (unsigned)PP_PROCESS_TABLE_SIZE);
+    }
+    allow_interruption(&previous);
+    return status;
+}
+
+// Counts a process that the runtime left behind, once, for the session-ended event. The process may
+// have ended so long ago that another one has its record.
+static void bridge_process_left(uint64_t process) {
+    sigset_t previous;
+    hold_off_interruption(&previous);
+    bool counts = false;
+    (void)pthread_mutex_lock(&s_session.mutex);
+    if (process != 0U && process <= s_session.processes.last_handle) {
+        pp_process_record_t *record = pp_process_table_find(&s_session.processes, process);
+        if (record == NULL) {
+            counts = true;
+        } else if (!record->left_behind) {
+            record->left_behind = true;
+            counts = true;
+        }
+    }
+    if (counts) {
+        s_session.left_behind++;
+    }
+    (void)pthread_mutex_unlock(&s_session.mutex);
+    if (counts) {
+        (void)pp_log(PP_LOG_WARNING,
+                     "Windows process %llu was left behind: one of its threads did not end. It "
+                     "runs no Windows code any more, but its memory stays in use until the app "
+                     "restarts.",
+                     (unsigned long long)process);
+    }
+    allow_interruption(&previous);
 }
 
 // Runs the ownership check of the test builds (C-0005 section 4) and returns whether it passed;
@@ -490,89 +681,119 @@ static void end_unawaited_process(uint64_t process, int32_t replaced,
     }
 }
 
-static void bridge_process_started(uint64_t process) {
-    // The process's first thread reports its start here, a guest thread that the runtime's
-    // server knows. The fork's thread control interrupts such a thread through SIGUSR2 and waits
-    // while the thread has it blocked (docs/design/single-process-wine.md section 7), so the
-    // report blocks it while it holds the mutex, posts and asks the runtime to end the process:
-    // an interruption, also the one that its own request brings, comes once it holds no lock.
-    sigset_t interruption;
-    sigset_t previous;
-    (void)sigemptyset(&interruption);
-    (void)sigaddset(&interruption, SIGUSR2);
-    (void)pthread_sigmask(SIG_BLOCK, &interruption, &previous);
+// Whether a handle names the launched program. The caller holds the mutex.
+static bool names_the_launched_program(uint64_t process) {
+    if (s_session.launched.record == NULL) {
+        return false;
+    }
+    return process == s_session.launched.record->handle;
+}
 
-    // In single mode ntdll sets up Wine's signal handling on the process's first thread, so test
-    // builds check the dispatcher again here (C-0005 section 4). A failure is recorded before the
-    // start is reported, while the process cannot have ended, so that the session's end carries
-    // it. A launch that still waits for the start fails for it and ends the process; once no
-    // launch waits, the report ends the process itself.
+static void bridge_process_started(uint64_t process) {
+    // The process's first thread reports its start here, a guest thread that the runtime's server
+    // knows.
+    sigset_t previous;
+    hold_off_interruption(&previous);
+    (void)pthread_mutex_lock(&s_session.mutex);
+    const bool launched = names_the_launched_program(process);
+    (void)pthread_mutex_unlock(&s_session.mutex);
+
+    // In single mode ntdll sets up Wine's signal handling on the first thread of the launched
+    // program, and no other start sets it up again, so test builds check the dispatcher again here
+    // for that one alone (C-0005 section 4). A failure is recorded before the start is reported,
+    // while the process cannot have ended, so that the session's end carries it. A launch that
+    // still waits for the start fails for it and ends the process; once no launch waits, the
+    // report ends the process itself.
     int32_t replaced = 0;
-    const bool kept = dispatcher_kept(&replaced);
+    bool kept = true;
+    if (launched) {
+        kept = dispatcher_kept(&replaced);
+    }
     bool end_here = false;
     (void)pthread_mutex_lock(&s_session.mutex);
     const wine_paneport_process_terminate_t terminate = s_session.terminate;
-    if (names_the_process(process) && s_session.process.state == PP_PROCESS_STARTING) {
+    pp_process_record_t *record = pp_process_table_find(&s_session.processes, process);
+    if (record != NULL && record->state == PP_PROCESS_STARTING) {
         if (!kept) {
             s_session.failure = PP_E_SYSTEM;
-            s_session.process.start_check_failed = true;
-            s_session.process.replaced_signal = replaced;
-            if (!s_session.process.start_awaited) {
+            s_session.launched.start_check_failed = true;
+            s_session.launched.replaced_signal = replaced;
+            if (!s_session.launched.start_awaited) {
                 end_here = true;
             }
         }
-        s_session.process.state = PP_PROCESS_RUNNING;
-        s_session.process.started = true;
-        s_session.process.started_at = monotonic_milliseconds();
-        post_event(PP_EVENT_PROCESS_STARTED, process, 0);
+        record->state = PP_PROCESS_RUNNING;
+        record->started = true;
+        record->started_at = monotonic_milliseconds();
+        post_process_event(PP_EVENT_PROCESS_STARTED, record, 0);
+        // The process-exited event of the program that started this one may have waited for it.
+        report_when_ready();
         (void)pthread_cond_broadcast(&s_session.changed);
     }
     (void)pthread_mutex_unlock(&s_session.mutex);
     if (end_here) {
         end_unawaited_process(process, replaced, terminate);
     }
-    (void)pthread_sigmask(SIG_SETMASK, &previous, NULL);
+    allow_interruption(&previous);
 }
 
-static void bridge_process_exited(uint64_t process, uint32_t exit_code) {
-    (void)pthread_mutex_lock(&s_session.mutex);
-    if (names_the_process(process) && s_session.process.state != PP_PROCESS_EXITED) {
-        // How long the process lived tells a guest that was aborted at once from one that ran.
-        // The line is queued before the exit event, which report_exit_when_ready posts.
-        const uint64_t now = monotonic_milliseconds();
-        // A failure shows in the diagnostics export even when its log is full.
-        const int32_t level = exit_code == 0U ? PP_LOG_INFO : PP_LOG_WARNING;
-        if (s_session.process.started && now >= s_session.process.started_at) {
-            (void)pp_log(level,
-                         "The Windows process ended with exit code %u, %llu ms after the runtime "
-                         "reported its start.",
-                         (unsigned)exit_code,
-                         (unsigned long long)(now - s_session.process.started_at));
-        } else {
-            (void)pp_log(level,
-                         "The Windows process ended with exit code %u without a report of its "
-                         "start.",
-                         (unsigned)exit_code);
-        }
+// Logs the end of a process, before its process-exited event is queued. The caller holds the mutex.
+static void log_end(const pp_process_record_t *process, uint32_t exit_code) {
+    char name[96];
+    name_process(process, name, sizeof name);
+    // How long the process lived tells a guest that was aborted at once from one that ran.
+    const uint64_t now = monotonic_milliseconds();
+    // A failure shows in the diagnostics export even when its log is full.
+    const int32_t level = exit_code == 0U ? PP_LOG_INFO : PP_LOG_WARNING;
+    if (process->started && now >= process->started_at) {
+        (void)pp_log(level,
+                     "%s ended with exit code %u, %llu ms after the runtime reported its start.",
+                     name, (unsigned)exit_code, (unsigned long long)(now - process->started_at));
+    } else {
+        (void)pp_log(level, "%s ended with exit code %u without a report of its start.", name,
+                     (unsigned)exit_code);
+    }
 #ifdef PANEPORT_FAULT_TRAIL
-        // The faults that the dispatcher routed to the guest handler, which may be all that is
-        // known of why a process ended at once.
+    // The faults that the dispatcher routed to the guest handler, which may be all that is known of
+    // why a process ended at once. They are the whole session's, so the end of a program that
+    // another one started brings them only when it failed.
+    if (process == s_session.launched.record || exit_code != 0U) {
         pp_fault_report_log(level);
+    }
 #endif
-        s_session.process.state = PP_PROCESS_EXITED;
-        s_session.process.exit_code = exit_code;
-        report_exit_when_ready();
-        (void)pthread_cond_broadcast(&s_session.changed);
+}
+
+// The runtime's server reports an end on its own thread. One that comes without a start, because
+// the creation of the process failed, comes on a guest thread of the program that wanted it.
+static void bridge_process_exited(uint64_t process, uint32_t exit_code) {
+    sigset_t previous;
+    hold_off_interruption(&previous);
+    (void)pthread_mutex_lock(&s_session.mutex);
+    pp_process_record_t *record = pp_process_table_find(&s_session.processes, process);
+    if (record != NULL && record->state != PP_PROCESS_EXITED) {
+        log_end(record, exit_code);
+        record_end(record, exit_code);
+    }
+    (void)pthread_mutex_unlock(&s_session.mutex);
+    allow_interruption(&previous);
+}
+
+// The reader of the launched program's output queued what the pipes held when the program ended.
+static void output_drained(uint64_t process) {
+    (void)pthread_mutex_lock(&s_session.mutex);
+    if (names_the_launched_program(process)) {
+        s_session.launched.output_drained = true;
+        report_when_ready();
     }
     (void)pthread_mutex_unlock(&s_session.mutex);
 }
 
-// The output reader's end: every line of the process is queued.
+// That reader's end: every line of the output is queued.
 static void output_ended(uint64_t process) {
     (void)pthread_mutex_lock(&s_session.mutex);
-    if (process == s_session.process.handle) {
-        s_session.process.output_done = true;
-        report_exit_when_ready();
+    if (names_the_launched_program(process)) {
+        s_session.launched.output_done = true;
+        report_when_ready();
         (void)pthread_cond_broadcast(&s_session.changed);
     }
     (void)pthread_mutex_unlock(&s_session.mutex);
@@ -699,6 +920,8 @@ static const pp_wine_bridge_t k_bridge = {
     .get_gamepad = bridge_get_gamepad,
     .take_steam_token = pp_steam_token_take,
     .wait_for_present = pp_frame_pacer_wait,
+    .register_process = bridge_register_process,
+    .process_left = bridge_process_left,
 };
 
 // --- Checks of the arguments -------------------------------------------------------------------
@@ -979,13 +1202,18 @@ static void build_environment(const char *block, const char *shader_cache_folder
     out[length] = '\0';
 }
 
-// The shader cache folder of the caller's configuration, NULL when the caller's struct is too
-// small to hold the member.
-static const char *shader_cache_folder_of(const pp_session_config_t *config) {
-    const size_t end =
-        offsetof(pp_session_config_t, shader_cache_folder) + sizeof config->shader_cache_folder;
-    return config->struct_size >= end ? config->shader_cache_folder : NULL;
+// The text of an appended member of the caller's configuration, given by its offset, or NULL when
+// the caller's struct ends before the member's end.
+static const char *appended_text(const pp_session_config_t *config, size_t offset) {
+    const char *text = NULL;
+    if (config->struct_size >= offset + sizeof text) {
+        memcpy((void *)&text, (const char *)config + offset, sizeof text);
+    }
+    return text;
 }
+
+#define PP_APPENDED_TEXT(config, member)                                                           \
+    appended_text((config), offsetof(pp_session_config_t, member))
 
 // Checks the shader cache folder: NULL, or an absolute path shorter than PATH_MAX. The host
 // creates nothing, so the folder need not exist.
@@ -1003,6 +1231,51 @@ static pp_status_t check_shader_cache_folder(const char *path) {
                             PATH_MAX);
     }
     return PP_OK;
+}
+
+// Whether the path starts at the root of a drive, as "D:\" does.
+static bool starts_at_a_drive(const char *path) {
+    const char letter = path[0];
+    if ((letter < 'A' || letter > 'Z') && (letter < 'a' || letter > 'z')) {
+        return false;
+    }
+    return strncmp(path + 1, ":\\", 2U) == 0;
+}
+
+// Checks one of the two lists of programs, whose paths mean nothing without an install folder: a
+// list that the session could not apply would let a blocked program run.
+static pp_status_t check_programs(const char *member, const char *programs,
+                                  const char *install_folder) {
+    if (programs != NULL && programs[0] != '\0' && install_folder == NULL) {
+        return pp_error_set(PP_E_INVALID_ARGUMENT,
+                            "pp_session_start needs an install_folder for the paths in %s.",
+                            member);
+    }
+    return check_block("pp_session_start", member, programs, PP_PROGRAM_LIST_MAX, false);
+}
+
+// Checks what the session is told about the programs that its programs start: the folder of the
+// title's files, which only the runtime can look up, and the two lists.
+static pp_status_t check_policy(const pp_session_config_t *config) {
+    const char *const folder = PP_APPENDED_TEXT(config, install_folder);
+    if (folder != NULL) {
+        if (strnlen(folder, PATH_MAX) >= PATH_MAX) {
+            return pp_error_set(PP_E_INVALID_ARGUMENT,
+                                "pp_session_start needs an install_folder shorter than %d bytes.",
+                                PATH_MAX);
+        }
+        if (!starts_at_a_drive(folder) || strchr(folder, '/') != NULL) {
+            return pp_error_set(PP_E_INVALID_ARGUMENT,
+                                "pp_session_start needs an absolute Windows path with backslashes "
+                                "in install_folder.");
+        }
+    }
+    const pp_status_t status =
+        check_programs("blocked_programs", PP_APPENDED_TEXT(config, blocked_programs), folder);
+    if (status != PP_OK) {
+        return status;
+    }
+    return check_programs("helper_programs", PP_APPENDED_TEXT(config, helper_programs), folder);
 }
 
 // Checks every member of the configuration of pp_session_start.
@@ -1032,7 +1305,10 @@ static pp_status_t check_session_config(const pp_session_config_t *config) {
                              PP_ENVIRONMENT_MAX, true);
     }
     if (status == PP_OK) {
-        status = check_shader_cache_folder(shader_cache_folder_of(config));
+        status = check_shader_cache_folder(PP_APPENDED_TEXT(config, shader_cache_folder));
+    }
+    if (status == PP_OK) {
+        status = check_policy(config);
     }
     return status;
 }
@@ -1146,7 +1422,8 @@ static pp_status_t start_session(const pp_session_config_t *config) {
 #endif
     // The environment that the fork applies, valid until the call returns.
     static char environment[PP_ENVIRONMENT_BUFFER];
-    build_environment(config->environment, shader_cache_folder_of(config), environment);
+    build_environment(config->environment, PP_APPENDED_TEXT(config, shader_cache_folder),
+                      environment);
     const struct wine_paneport_session session = {
         .struct_size = (uint32_t)sizeof(struct wine_paneport_session),
         .architecture = WINE_PANEPORT_ARCH_X86_64,
@@ -1160,6 +1437,9 @@ static pp_status_t start_session(const pp_session_config_t *config) {
         .pe_folder = runtime.framework_layout ? runtime.pe_folder : NULL,
         .unix_folder = runtime.framework_layout ? runtime.unix_folder : NULL,
         .nls_folder = runtime.framework_layout ? runtime.nls_folder : NULL,
+        .install_folder = PP_APPENDED_TEXT(config, install_folder),
+        .blocked_programs = PP_APPENDED_TEXT(config, blocked_programs),
+        .helper_programs = PP_APPENDED_TEXT(config, helper_programs),
     };
     // The host's uncaught-exception handler is set again here if another replaced it since
     // pp_init, after the runtime's library and its initializers have loaded and before the fork
@@ -1219,9 +1499,9 @@ PP_EXPORT pp_status_t pp_session_start(const pp_session_config_t *config) {
 bool pp_session_is_active(void) {
     (void)pthread_mutex_lock(&s_session.mutex);
     const int state = s_session.state;
-    // A launch still inside the runtime posts the process's end and the session's once it
+    // A launch still inside the runtime posts the program's end and the session's once it
     // returns, also after the session's stop.
-    const bool launching = s_session.process.launching;
+    const bool launching = s_session.launched.launching;
     (void)pthread_mutex_unlock(&s_session.mutex);
     if (launching) {
         return true;
@@ -1236,56 +1516,67 @@ bool pp_session_is_active(void) {
     }
 }
 
+// Returns whether the end of a session has nothing of the launched program to wait for any more:
+// not the runtime's report of its end, not a launch still inside the runtime, which holds the
+// program's process-exited event, and not the end of its output, which comes once the runtime
+// closed its copies of the pipes' write ends, with the program. Once a program of the session has
+// started another one, a copy can stay open for ever, so the output is not waited for. The caller
+// holds the mutex.
+static bool launched_program_is_done(void) {
+    const launched_program_t *launched = &s_session.launched;
+    if (launched->record == NULL) {
+        return true;
+    }
+    if (launched->record->state != PP_PROCESS_EXITED || launched->launching) {
+        return false;
+    }
+    if (launched->output == NULL || s_session.has_children) {
+        return true;
+    }
+    return launched->output_done;
+}
+
 // Ends a session that its stop ended or that ended by itself: joins the threads that the host
-// created for it, waits a while for the runtime's report of the process's end, for the end of
-// the process's output and for a launch still inside the runtime, stops a reader whose pipes stay
-// open, and reports the ends that were still to come; a launch that is still inside the runtime
-// once the wait is over reports them when it returns. output is the process's reader, which the
-// caller took, or NULL. The main thread.
-static void finish_session(pp_guest_output_t *output) {
+// created for it, waits a while until the launched program is done, stops a reader whose pipes
+// stay open, and reports the ends that were still to come. A launch that is still inside the
+// runtime once the wait is over reports them when it returns. The main thread.
+static void finish_session(void) {
     join_session_threads();
 
     (void)pthread_mutex_lock(&s_session.mutex);
     mark_session_ended();
-    session_process_t *process = &s_session.process;
-    // The runtime reports the end of the process that the stop terminated, and the reader of its
-    // output ends once the runtime closed its copies of the pipes' write ends, with the process;
-    // a launch still inside the runtime holds the exit event until it returns. Wait a while for
-    // all three.
     const struct timespec until = deadline_after(stop_wait_milliseconds());
-    while (process->handle != 0U && (process->state != PP_PROCESS_EXITED || process->launching ||
-                                     (output != NULL && !process->output_done))) {
+    while (!launched_program_is_done()) {
         if (pthread_cond_timedwait(&s_session.changed, &s_session.mutex, &until) == ETIMEDOUT) {
             break;
         }
     }
+    // The reader is this thread's from here on, which joins it.
+    pp_guest_output_t *const output = s_session.launched.output;
+    s_session.launched.output = NULL;
     bool reader_waits = false;
-    if (output != NULL && !process->output_done) {
+    if (output != NULL && !s_session.launched.output_done) {
         reader_waits = true;
     }
+    const bool has_children = s_session.has_children;
     (void)pthread_mutex_unlock(&s_session.mutex);
     if (reader_waits) {
         // A copy of a write end stays open in the runtime: the reader takes what the pipes hold
         // and ends, so that the join below is bounded too.
-        (void)pp_log(PP_LOG_WARNING, "The output of the Wine runtime's process did not end with "
-                                     "the session, so its reader was stopped.");
+        if (!has_children) {
+            (void)pp_log(PP_LOG_WARNING, "The output of the Wine runtime's process did not end "
+                                         "with the session, so its reader was stopped.");
+        }
         pp_guest_output_wake(output);
     }
     pp_guest_output_join(output);
 
     (void)pthread_mutex_lock(&s_session.mutex);
-    if (process->handle != 0U && !process->exit_posted) {
-        // The reader has ended; a process that the runtime never reported as ended counts as one
-        // that the stop terminated.
-        process->output_done = true;
-        if (process->state != PP_PROCESS_EXITED) {
-            (void)pp_log(PP_LOG_WARNING, "The Wine runtime stopped without reporting the end of "
-                                         "its process.");
-            process->state = PP_PROCESS_EXITED;
-            process->exit_code = 1U;
-        }
-        report_exit_when_ready();
-    }
+    // No reader queues a line any more, and the runtime reports no end any more: a process that it
+    // never reported as ended counts as one that the stop terminated.
+    s_session.launched.output_done = true;
+    end_unreported_processes();
+    report_when_ready();
     report_session_ended(PP_OK);
     (void)pthread_cond_broadcast(&s_session.changed);
     (void)pthread_mutex_unlock(&s_session.mutex);
@@ -1304,8 +1595,6 @@ PP_EXPORT pp_status_t pp_session_stop(void) {
         s_session.state = PP_SESSION_STOPPING;
     }
     const wine_paneport_session_stop_t stop = s_session.stop;
-    pp_guest_output_t *const output = s_session.process.output;
-    s_session.process.output = NULL;
     (void)pthread_mutex_unlock(&s_session.mutex);
     if (state == PP_SESSION_NONE) {
         return pp_error_set(PP_E_NO_SESSION, "pp_session_stop needs a session that started.");
@@ -1314,7 +1603,7 @@ PP_EXPORT pp_status_t pp_session_stop(void) {
     if (state == PP_SESSION_RUNNING && stop != NULL && stop() != PP_WINE_OK) {
         (void)pp_log(PP_LOG_WARNING, "The Wine runtime reported a problem while it stopped.");
     }
-    finish_session(output);
+    finish_session();
     if (state == PP_SESSION_RUNNING) {
         (void)pp_log(PP_LOG_INFO, "The Wine session stopped.");
     }
@@ -1324,19 +1613,14 @@ PP_EXPORT pp_status_t pp_session_stop(void) {
 void pp_session_collect(void) {
     (void)pthread_mutex_lock(&s_session.mutex);
     const bool ended = s_session.state == PP_SESSION_ENDED;
-    pp_guest_output_t *output = NULL;
-    if (ended) {
-        output = s_session.process.output;
-        s_session.process.output = NULL;
-    }
     (void)pthread_mutex_unlock(&s_session.mutex);
     // After pp_session_stop, finish_session finds nothing left to do.
     if (ended) {
-        finish_session(output);
+        finish_session();
     }
 }
 
-// --- The process ------------------------------------------------------------------------------
+// --- The processes ----------------------------------------------------------------------------
 
 // Opens a pipe whose ends do not reach a program that the host starts.
 static bool open_pipe(int ends[2]) {
@@ -1357,22 +1641,23 @@ static void close_if_open(int fd) {
     }
 }
 
-// Waits until the process left its start, or until the wait ends. The caller holds the mutex.
+// Waits until the launched program left its start, or until the wait ends. The caller holds the
+// mutex.
 static void wait_for_start(void) {
     const struct timespec until = deadline_after(launch_wait_milliseconds());
-    while (s_session.process.state == PP_PROCESS_STARTING) {
+    while (s_session.launched.record->state == PP_PROCESS_STARTING) {
         if (pthread_cond_timedwait(&s_session.changed, &s_session.mutex, &until) == ETIMEDOUT) {
             break;
         }
     }
 }
 
-// Marks the process as one that never started: the runtime refused it. without_reader says that
-// no reader of its output runs, so the exit event need not wait for one.
+// Marks the launched program as one that never started: the runtime refused it. without_reader
+// says that no reader of its output runs, so the exit event need not wait for one.
 static void refuse_process(uint64_t handle, bool without_reader) {
     if (without_reader) {
         (void)pthread_mutex_lock(&s_session.mutex);
-        s_session.process.output_done = true;
+        s_session.launched.output_done = true;
         (void)pthread_mutex_unlock(&s_session.mutex);
     }
     bridge_process_exited(handle, 1U);
@@ -1392,7 +1677,10 @@ static pp_status_t start_capture(uint64_t handle, int output_pipe[2], int errors
         refuse_process(handle, true);
         return pp_error_set(PP_E_SYSTEM, "The pipes for the program's output could not open.");
     }
-    static const pp_guest_output_reports_t k_reports = {.on_drained = NULL, .on_end = output_ended};
+    static const pp_guest_output_reports_t k_reports = {
+        .on_drained = output_drained,
+        .on_end = output_ended,
+    };
     const pp_status_t status =
         pp_guest_output_start(output_pipe[0], errors_pipe[0], handle, &k_reports, output);
     if (status != PP_OK) {
@@ -1417,7 +1705,7 @@ static void run_launch_hook(void) {
 #endif
 }
 
-// Hands the launch's reader, or none, to pp_session_stop while the session still runs, and
+// Hands the launch's reader, or none, to the session while it still runs, and
 // returns whether it does. The stop may have begun while the pipes and the reader were set up,
 // and then it took no reader: the launch ends its process itself, before the runtime hears of it,
 // so that no reader outlives the stop and no program starts in a session that stopped.
@@ -1425,10 +1713,50 @@ static bool keep_reader(pp_guest_output_t *output) {
     (void)pthread_mutex_lock(&s_session.mutex);
     const bool running = s_session.state == PP_SESSION_RUNNING;
     if (running) {
-        s_session.process.output = output;
+        s_session.launched.output = output;
     }
     (void)pthread_mutex_unlock(&s_session.mutex);
     return running;
+}
+
+// What the launched program is to the session, a title's program when the caller's struct ends
+// before the member.
+static uint32_t kind_of(const pp_process_config_t *config) {
+    if (config->struct_size < offsetof(pp_process_config_t, kind) + sizeof config->kind) {
+        return PP_PROGRAM_TITLE;
+    }
+    return config->kind;
+}
+
+// Checks every member of the configuration of pp_process_launch.
+static pp_status_t check_process_config(const pp_process_config_t *config) {
+    if (config->struct_size < offsetof(pp_process_config_t, kind)) {
+        return pp_error_set(PP_E_INVALID_ARGUMENT,
+                            "pp_process_launch needs a struct_size of at least %zu, not %u.",
+                            offsetof(pp_process_config_t, kind), (unsigned)config->struct_size);
+    }
+    if (config->capture_output > 1U) {
+        return pp_error_set(PP_E_INVALID_ARGUMENT, "pp_process_launch needs 0 or 1 in "
+                                                   "capture_output.");
+    }
+    if (kind_of(config) != PP_PROGRAM_TITLE && kind_of(config) != PP_PROGRAM_DOCK_HOST) {
+        return pp_error_set(PP_E_INVALID_ARGUMENT, "pp_process_launch does not know kind %u.",
+                            (unsigned)kind_of(config));
+    }
+    if (config->program == NULL || config->program[0] == '\0' ||
+        strnlen(config->program, PATH_MAX) >= PATH_MAX) {
+        return pp_error_set(PP_E_INVALID_ARGUMENT,
+                            "pp_process_launch needs a program shorter than %d bytes.", PATH_MAX);
+    }
+    if (config->program_folder != NULL) {
+        const pp_status_t status =
+            check_folder("pp_process_launch", "program_folder", config->program_folder);
+        if (status != PP_OK) {
+            return status;
+        }
+    }
+    return check_block("pp_process_launch", "arguments", config->arguments, PP_ARGUMENTS_MAX,
+                       false);
 }
 
 // Fails a launch whose process's start failed the ownership check of the test builds, which found
@@ -1451,28 +1779,7 @@ PP_EXPORT pp_status_t pp_process_launch(const pp_process_config_t *config, uint6
         return pp_error_set(PP_E_INVALID_ARGUMENT,
                             "pp_process_launch needs a configuration and an output.");
     }
-    if (config->struct_size < sizeof(pp_process_config_t)) {
-        return pp_error_set(PP_E_INVALID_ARGUMENT,
-                            "pp_process_launch needs a struct_size of at least %zu, not %u.",
-                            sizeof(pp_process_config_t), (unsigned)config->struct_size);
-    }
-    if (config->capture_output > 1U) {
-        return pp_error_set(PP_E_INVALID_ARGUMENT, "pp_process_launch needs 0 or 1 in "
-                                                   "capture_output.");
-    }
-    if (config->program == NULL || config->program[0] == '\0' ||
-        strnlen(config->program, PATH_MAX) >= PATH_MAX) {
-        return pp_error_set(PP_E_INVALID_ARGUMENT,
-                            "pp_process_launch needs a program shorter than %d bytes.", PATH_MAX);
-    }
-    pp_status_t status = PP_OK;
-    if (config->program_folder != NULL) {
-        status = check_folder("pp_process_launch", "program_folder", config->program_folder);
-    }
-    if (status == PP_OK) {
-        status = check_block("pp_process_launch", "arguments", config->arguments, PP_ARGUMENTS_MAX,
-                             false);
-    }
+    pp_status_t status = check_process_config(config);
     if (status != PP_OK) {
         return status;
     }
@@ -1482,24 +1789,19 @@ PP_EXPORT pp_status_t pp_process_launch(const pp_process_config_t *config, uint6
         (void)pthread_mutex_unlock(&s_session.mutex);
         return pp_error_set(PP_E_NO_SESSION, "pp_process_launch needs a running session.");
     }
-    if (s_session.process.handle != 0U) {
+    if (s_session.launched.record != NULL) {
         (void)pthread_mutex_unlock(&s_session.mutex);
         return pp_error_set(PP_E_UNSUPPORTED,
-                            "A session runs one process in this version of the host.");
+                            "The host launches one program in a session, and this one has had it.");
     }
-    // The session's one process gets handle 1; a later version numbers more.
-    const uint64_t handle = 1U;
-    s_session.process.handle = handle;
-    s_session.process.state = PP_PROCESS_STARTING;
-    s_session.process.exit_code = 0U;
-    s_session.process.replaced_signal = 0;
-    s_session.process.started = false;
-    s_session.process.start_awaited = false;
-    s_session.process.start_check_failed = false;
-    s_session.process.launching = false;
-    // Without a reader there is no output to wait for before the exit event.
-    s_session.process.output_done = config->capture_output == 0U;
-    s_session.process.exit_posted = false;
+    // The session's first process, for which the empty table has room, gets handle 1.
+    pp_process_record_t *const record = pp_process_table_add(&s_session.processes, 0U);
+    const uint64_t handle = record->handle;
+    s_session.launched = (launched_program_t){
+        .record = record,
+        // Without a reader there is no output to wait for before the exit event.
+        .output_done = config->capture_output == 0U,
+    };
     const wine_paneport_process_launch_t launch = s_session.launch;
     (void)pthread_mutex_unlock(&s_session.mutex);
     *process = handle;
@@ -1533,6 +1835,7 @@ PP_EXPORT pp_status_t pp_process_launch(const pp_process_config_t *config, uint6
         .program_folder = config->program_folder,
         .program = config->program,
         .arguments = config->arguments,
+        .kind = kind_of(config),
     };
     // The exit event waits while the runtime's launch runs. A runtime that refuses the launch may
     // report an end of the process first, with an exit code of its own, as the fork's server does
@@ -1540,21 +1843,21 @@ PP_EXPORT pp_status_t pp_process_launch(const pp_process_config_t *config, uint6
     // with exit code 1 whatever it reported (paneport/session.h). From here until its wait for the
     // start ends, the launch fails for a start that fails the check.
     (void)pthread_mutex_lock(&s_session.mutex);
-    s_session.process.launching = true;
-    s_session.process.start_awaited = true;
+    s_session.launched.launching = true;
+    s_session.launched.start_awaited = true;
     (void)pthread_mutex_unlock(&s_session.mutex);
     const int32_t launched = launch(&request);
     // The runtime duplicated what it keeps; the reader sees the end once the process closes them.
     close_if_open(output_pipe[1]);
     close_if_open(errors_pipe[1]);
     (void)pthread_mutex_lock(&s_session.mutex);
-    s_session.process.launching = false;
+    s_session.launched.launching = false;
     if (launched != PP_WINE_OK) {
-        s_session.process.start_awaited = false;
-        s_session.process.state = PP_PROCESS_EXITED;
-        s_session.process.exit_code = 1U;
+        s_session.launched.start_awaited = false;
+        record->state = PP_PROCESS_EXITED;
+        record->exit_code = 1U;
     }
-    report_exit_when_ready();
+    report_when_ready();
     (void)pthread_cond_broadcast(&s_session.changed);
     (void)pthread_mutex_unlock(&s_session.mutex);
     if (launched != PP_WINE_OK) {
@@ -1568,13 +1871,13 @@ PP_EXPORT pp_status_t pp_process_launch(const pp_process_config_t *config, uint6
     (void)pthread_mutex_lock(&s_session.mutex);
     wait_for_start();
     // A start reported from now on ends its process itself when it fails the check.
-    s_session.process.start_awaited = false;
+    s_session.launched.start_awaited = false;
     const uint64_t waited = launch_wait_milliseconds();
-    const uint32_t state = s_session.process.state;
-    const bool started = s_session.process.started;
-    const uint32_t exit_code = s_session.process.exit_code;
-    const bool start_check_failed = s_session.process.start_check_failed;
-    const int32_t replaced = s_session.process.replaced_signal;
+    const uint32_t state = record->state;
+    const bool started = record->started;
+    const uint32_t exit_code = record->exit_code;
+    const bool start_check_failed = s_session.launched.start_check_failed;
+    const int32_t replaced = s_session.launched.replaced_signal;
     (void)pthread_mutex_unlock(&s_session.mutex);
     if (state == PP_PROCESS_STARTING) {
         return pp_error_set(PP_E_SYSTEM, "The program did not finish its start within %llu ms.",
@@ -1593,25 +1896,41 @@ PP_EXPORT pp_status_t pp_process_launch(const pp_process_config_t *config, uint6
     return PP_OK;
 }
 
+// Copies the record of the process that the handle names, and returns whether there is one. The
+// caller holds the mutex.
+static bool read_record(uint64_t process, pp_process_record_t *copy) {
+    const pp_process_record_t *record = pp_process_table_find(&s_session.processes, process);
+    if (record == NULL) {
+        return false;
+    }
+    *copy = *record;
+    return true;
+}
+
+static pp_status_t refuse_handle(void) {
+    return pp_error_set(PP_E_INVALID_ARGUMENT, "The handle names no process of this launch, or "
+                                               "one that ended too long ago.");
+}
+
 PP_EXPORT pp_status_t pp_process_get_state(uint64_t process, pp_process_state_t *state) {
     pp_error_clear();
     if (state == NULL || state->struct_size < 2U * sizeof(uint32_t)) {
         return pp_error_set(PP_E_INVALID_ARGUMENT,
                             "pp_process_get_state needs a state with a struct_size of at least 8.");
     }
+    pp_process_record_t record;
     (void)pthread_mutex_lock(&s_session.mutex);
-    const bool known = names_the_process(process);
-    uint32_t current = s_session.process.state;
-    uint32_t exit_code = current == PP_PROCESS_EXITED ? s_session.process.exit_code : 0U;
-    // Until the host recorded the process's end, the runtime may know more, such as an end whose
-    // report is still on its way; once the host recorded it, the record answers.
-    const wine_paneport_process_query_t query =
-        current != PP_PROCESS_EXITED ? s_session.query : NULL;
+    const bool known = read_record(process, &record);
+    const wine_paneport_process_query_t query = s_session.query;
     (void)pthread_mutex_unlock(&s_session.mutex);
     if (!known) {
-        return pp_error_set(PP_E_INVALID_ARGUMENT, "The handle names no process of this launch.");
+        return refuse_handle();
     }
-    if (query != NULL) {
+    uint32_t current = record.state;
+    uint32_t exit_code = record.exit_code;
+    // Until the host recorded the process's end, the runtime may know more, such as an end whose
+    // report is still on its way; once the host recorded it, the record answers.
+    if (current != PP_PROCESS_EXITED && query != NULL) {
         struct wine_paneport_process_state reported = {
             .struct_size = (uint32_t)sizeof(struct wine_paneport_process_state),
         };
@@ -1631,15 +1950,15 @@ PP_EXPORT pp_status_t pp_process_get_state(uint64_t process, pp_process_state_t 
 
 PP_EXPORT pp_status_t pp_process_terminate(uint64_t process, uint32_t exit_code) {
     pp_error_clear();
+    pp_process_record_t record;
     (void)pthread_mutex_lock(&s_session.mutex);
-    const bool known = names_the_process(process);
-    const bool exited = s_session.process.state == PP_PROCESS_EXITED;
+    const bool known = read_record(process, &record);
     const wine_paneport_process_terminate_t terminate = s_session.terminate;
     (void)pthread_mutex_unlock(&s_session.mutex);
     if (!known) {
-        return pp_error_set(PP_E_INVALID_ARGUMENT, "The handle names no process of this launch.");
+        return refuse_handle();
     }
-    if (exited || terminate == NULL) {
+    if (record.state == PP_PROCESS_EXITED || terminate == NULL) {
         return PP_OK;
     }
     const int32_t status = terminate(process, exit_code);

@@ -306,9 +306,10 @@ void pp_stub_message(void) { say("a function that is only looked for is called")
 // Gives the object that the scenario wants. Its table lies inside this library, but in one.
 static void *make_object(const struct pp_stub_scenario *scenario) {
     static uintptr_t *elsewhere;
-    const uintptr_t start = (uintptr_t)GetModuleHandleW(L"steamclient64.dll");
-    const IMAGE_DOS_HEADER *dos = (const IMAGE_DOS_HEADER *)start;
-    const IMAGE_NT_HEADERS64 *headers = (const IMAGE_NT_HEADERS64 *)(start + (size_t)dos->e_lfanew);
+    const char *image = (const char *)GetModuleHandleW(L"steamclient64.dll");
+    const uintptr_t start = (uintptr_t)image;
+    const IMAGE_DOS_HEADER *dos = (const IMAGE_DOS_HEADER *)image;
+    const IMAGE_NT_HEADERS64 *headers = (const IMAGE_NT_HEADERS64 *)(image + dos->e_lfanew);
     for (size_t entry = 0; entry < PP_STUB_ENTRIES; entry++) {
         table[entry] = (uintptr_t)other_entry;
     }

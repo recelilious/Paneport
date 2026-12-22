@@ -59,6 +59,16 @@ if (secrets.Length != 2)
     return 2;
 }
 
+// The grammar of the report of --try, from the one place that also the app's side is built from.
+var form = Regex.Match(File.ReadAllText("docs/design/dock-host.md"), @"^\^dock-try: .*\$(?=\r?$)", RegexOptions.Multiline).Value;
+if (form.Length == 0)
+{
+    Console.Error.WriteLine("dock-host.md section 7.5 holds no expression for the report's lines.");
+    return 2;
+}
+
+var grammar = new Regex(form[..^1] + @"\z", RegexOptions.CultureInvariant);
+
 var failures = 0;
 var ran = 0;
 var skipped = 0;
@@ -245,39 +255,37 @@ static bool matches(string line, string expected) => expected.StartsWith("~ ", S
 
 // Checks the lines of --try against the grammar of docs/design/dock-host.md section 7.5: the form of each,
 // the limits, every fact once and in front of the exit code, which comes last.
-static List<string> problemsOfReport(string[] output)
+List<string> problemsOfReport(string[] output)
 {
     const string Mark = "dock-try: ";
-    const string Number = "(?:[0-9]{1,20}|unknown)";
     string[] facts =
     [
-        "library-size " + Number, "library-sha256 (?:[0-9a-f]{64}|unknown)",
-        "export-x1 (?:found|missing|unknown)", "export-x2 (?:found|missing|unknown)", "export-x3 (?:found|missing|unknown)",
-        "object (?:given|none|unknown)", "failure-code " + Number,
-        "guard (?:passed|object|table|entry-[0-9]{1,2}|unknown)", "close-byte " + Number,
-        "time-library " + Number, "time-exports " + Number, "time-object " + Number, "time-close " + Number, "time-wait " + Number,
-        "threads-before " + Number, "threads-after " + Number, "modules " + Number,
+        "library-size", "library-sha256", "export-x1", "export-x2", "export-x3", "object", "failure-code", "guard", "close-byte",
+        "time-library", "time-exports", "time-object", "time-close", "time-wait", "threads-before", "threads-after", "modules",
     ];
-    string[] others = ["version 1", "step (?:arguments|library|exports|object|close|wait)", "module [A-Za-z0-9._+-]{1,64}", "exit [0-9]{1,3}"];
 
     var problems = new List<string>();
-    string[] lines = [.. output.Where(line => line.StartsWith(Mark, StringComparison.Ordinal)).Select(line => line[Mark.Length..])];
+    string[] lines = [.. output.Where(line => line.StartsWith(Mark, StringComparison.Ordinal))];
     if (lines.Length == 0)
     {
         return problems;
     }
 
-    problems.AddRange(lines.Where(line => !facts.Concat(others).Any(form => Regex.IsMatch(line, $"^{form}\\z"))).Select(line => $"no form for \"{line}\""));
-    if (lines[0] != "version 1" || lines.Length > 160 || lines.Any(line => Mark.Length + line.Length + 1 > 128))
+    problems.AddRange(lines.Where(line => !grammar.IsMatch(line)).Select(line => $"no form for \"{line}\""));
+    if (lines[0] != Mark + "version 1" || lines.Length > 160 || lines.Any(line => line.Length + 1 > 128))
     {
         problems.Add("the report's first line or its limits");
     }
 
     // A run that the library ended has no exit code and only the facts of before.
-    var ended = lines[^1].StartsWith("exit ", StringComparison.Ordinal);
-    if (facts.Any(form => lines.Count(line => Regex.IsMatch(line, $"^{form}\\z")) is var count && (count > 1 || (ended && count == 0))))
+    var ended = lines[^1].StartsWith(Mark + "exit ", StringComparison.Ordinal);
+    foreach (var fact in facts)
     {
-        problems.Add("a fact is missing or there twice");
+        var count = lines.Count(line => line.StartsWith($"{Mark}{fact} ", StringComparison.Ordinal));
+        if (count > 1 || (ended && count == 0))
+        {
+            problems.Add($"the fact {fact} is there {count} times");
+        }
     }
 
     return problems;

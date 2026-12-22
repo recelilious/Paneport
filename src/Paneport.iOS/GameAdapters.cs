@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: MIT
 
 using Foundation;
+using Paneport.Core.Compat;
 using Paneport.Core.Hosting;
 using Paneport.Core.Input;
 using Paneport.Core.Library;
@@ -54,6 +55,7 @@ internal sealed class DeviceGameSession : IGameSession
             {
                 HostSession.Start(new HostSessionOptions
                 {
+                    Architecture = config.Architecture == TitleArchitecture.X86 ? HostArchitecture.I686 : HostArchitecture.X8664,
                     PrefixFolder = prefixFolder,
                     RuntimeFolder = _runtimeFolder,
                     Environment = config.Environment,

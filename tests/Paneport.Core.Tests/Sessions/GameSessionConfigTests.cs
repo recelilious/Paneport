@@ -101,7 +101,6 @@ public sealed class GameSessionConfigTests
         {
             plain with { Executable = null },
             plain with { Architecture = null },
-            plain with { Architecture = TitleArchitecture.X86 },
         })
         {
             var (config, problem) = Create(settings, "en-US");
@@ -109,6 +108,18 @@ public sealed class GameSessionConfigTests
             Assert.Null(config);
             Assert.NotNull(problem);
         }
+    }
+
+    [Theory]
+    [InlineData(TitleArchitecture.X64)]
+    [InlineData(TitleArchitecture.X86)]
+    public void ATitleOfEitherArchitectureStartsAsItIs(TitleArchitecture architecture)
+    {
+        var (config, problem) = Create(Settings() with { Architecture = architecture }, "en-US");
+
+        Assert.Null(problem);
+        Assert.NotNull(config);
+        Assert.Equal(architecture, config.Architecture);
     }
 
     // Program bin/game.exe: only its own folder, or none, is a working directory (steam-classification.md section 10).

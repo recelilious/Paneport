@@ -107,11 +107,6 @@ public sealed record GameSessionConfig(
             return (null, "The program's architecture is not one that Paneport runs.");
         }
 
-        if (architecture != TitleArchitecture.X64)
-        {
-            return (null, "This is a 32-bit program, which Paneport does not run yet.");
-        }
-
         // The fork starts a process in the program's folder (single-process-wine.md section 5), and
         // the host takes no other working directory yet. A missing one means that folder, and so does
         // one that names it: "." for a program in the install folder, "bin" for bin/game.exe

@@ -23,6 +23,9 @@ internal sealed class FakeGameSession : IGameSession, IGameScreen, IAppExit
 
     public string? StopFailure { get; set; }
 
+    // What showing the game screen fails with, such as a view that cannot be made.
+    public Exception? ShowFailure { get; set; }
+
     public ulong Process { get; set; } = 7;
 
     // Runs inside LaunchAsync before it returns, such as to raise the process's exit first.
@@ -66,7 +69,7 @@ internal sealed class FakeGameSession : IGameSession, IGameScreen, IAppExit
     {
         _calls.Add("Show");
         ShownWith = graphics;
-        return Task.CompletedTask;
+        return ShowFailure is { } failure ? Task.FromException(failure) : Task.CompletedTask;
     }
 
     public void Hide() => _calls.Add("Hide");

@@ -17,6 +17,7 @@ public static class ClientPackageTexts
         ClientPackageRefusal.SizeMismatch => "The file's size differs from its pin.",
         ClientPackageRefusal.HashMismatch => "The file's SHA-256 differs from its pin.",
         ClientPackageRefusal.TransferFailed => "The file could not be fetched or stored.",
+        ClientPackageRefusal.NotServed => "The server does not have the file.",
         _ => "The file was refused.",
     };
 }

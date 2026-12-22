@@ -35,4 +35,15 @@ public interface IDockSteamHandoff
     /// </returns>
     /// <exception cref="InvalidOperationException">A lease is active already: one Wine session runs per app process.</exception>
     Task<IAsyncDisposable> SignOffForDockAsync(CancellationToken cancellationToken);
+
+    /// <summary>
+    /// Gives the saved sign-in's token to the native host (<see cref="IDockTokenChannel"/>), while a lease
+    /// is active and before the session starts. S8.2.4 implements it; until then nothing is handed over,
+    /// so no Dock session starts.
+    /// </summary>
+    /// <param name="cancellationToken">Stops reading the saved sign-in; the host then gets nothing.</param>
+    /// <returns>How it ended. Nothing in it, in an exception or in the log holds the token.</returns>
+    /// <exception cref="InvalidOperationException">No lease is active.</exception>
+    Task<DockTokenHandover> HandTokenOverAsync(CancellationToken cancellationToken) =>
+        Task.FromResult(DockTokenHandover.NoChannel);
 }

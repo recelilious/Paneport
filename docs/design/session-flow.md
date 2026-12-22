@@ -22,6 +22,7 @@ This document describes how a game gets into the app, how it starts, what the ap
 | Session record, export and summary tool | S6.5.8 | Built |
 | Connections to M6.1, M6.2 and M6.3 | M6.5 | M6.3's launch check and memory readout are used; M6.1's input and M6.2's audio session are connected on the device (section 11) |
 | Translator options, the frame rate cap and the render scale from the entry | S6.6.2, S6.6.3 | Built (section 4); the harness cases run in CI's `runtime` job, where the layer ignored the cap in the first run, so the case reports the times of the presents and does not check them; the stretch of the smaller picture and the cap on the phone are device checks |
+| The Dock path of a Steam title | S8.0.1 | Built in the app (section 3.4); no Dock session can start yet |
 | Thread classes of service | S6.6.4 | Built in the host ([native-host.md](native-host.md) section 13); the harness checks that the host logs them; not measured on a device |
 
 **Nothing here is verified on a device yet.** The iOS code of section 11 is compiled only by CI. The device check is steps 5 to 18 of L6's acceptance.
@@ -90,6 +91,18 @@ Before it asks for JIT, the controller sets the pool size to the title's `jitPoo
 Once the session has ended, whether the game quit, exited or crashed, a prompt covers the whole shell. It shows how the session ended and one button, which ends the process with `Environment.Exit(0)`, because iOS has no call for it. What the app keeps is on disk by then: each log line and each tick of the session record is written as it comes. Behind the prompt no launch is offered: `CanLaunch` is false for the rest of the run.
 
 **The crash notice.** When the previous launch left a crash record (C-0005 section 2), the host's record or the [managed exception record](managed-exception-record.md), the Library says so once. `crash-record.noticed` beside the records holds the SHA-256 of the announced records' bytes, so a later launch does not repeat it. The records stay on Diagnostics until the user dismisses them.
+
+### 3.4 The Dock path
+
+A Steam title that needs Valve's own client goes through the same phases with more steps. [dock-host.md](dock-host.md) section 4 describes them, and section 6 there holds every message. What differs from the table above:
+
+- `Checking` also asks whether the title can start on this path: its architecture, a supported build of the client, the saved sign-in and the client's packages.
+- `Preparing` also unpacks and checks the client, sets the drive `L:`, signs Paneport's Steam service off and hands the token to the host. Whatever fails here leaves the session unused.
+- `Running` begins with the Dock host, and its message is "Steam is preparing the game." until a process of the title runs.
+- The session-ended event ends the launch. The exit of the launched program, which is the Dock host, does not.
+- **Quit** calls only `pp_session_stop`.
+
+Before **every** session, a Direct one too, the flow removes the drive `L:` that an earlier Dock session may have left in the prefix, because the session's start publishes each letter that it finds. If that fails, the launch ends in `Failed`.
 
 ## 4. The session configuration
 
@@ -188,6 +201,7 @@ A device line is a line of the guest's standard output or standard error that st
 |---|---|
 | Import: progress to 100%, cancel, free space, backup mark, removal, slugs, matching a bundled entry, refusals, the declaration | `tests/Paneport.Core.Tests/Library/` |
 | Launch flow against a fake host and session; the configuration; the harness case | `tests/Paneport.Core.Tests/Sessions/` |
+| The Dock path: the order of its steps, each refusal, each way out, the drive, the messages, the offer of the packages | `DockLaunchTests` there, `tests/Paneport.Core.Tests/Dock/`, `SteamTitleDockTests` and `SteamTitleDockPageTests` |
 | Frame rates, monitor, record, export with planted personal values, summary tool | `tests/Paneport.Core.Tests/Display/` and `Sessions/` |
 | Menu combination | `tests/Paneport.Core.Tests/Input/` |
 | Import page, declaration, relaunch prompt, crash notice, menu and input blocking with a fake input sink, HUD, quit order | `tests/Paneport.UI.Tests/GamePageTests.cs` |

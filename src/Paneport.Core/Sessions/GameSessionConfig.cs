@@ -72,6 +72,12 @@ public sealed record GameSessionConfig(
     public string? GameBuild { get; init; }
 
     /// <summary>
+    /// Gets whether the host captures what the program prints and logs it. A Dock session does not, because
+    /// Valve's library runs in the program that it launches (docs/design/dock-host.md section 4.1).
+    /// </summary>
+    public bool CapturesOutput { get; init; } = true;
+
+    /// <summary>
     /// Makes the configuration of a title that may start, or says why it cannot. The launch path is
     /// checked by the caller.
     /// </summary>

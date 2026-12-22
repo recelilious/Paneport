@@ -55,12 +55,56 @@ public sealed class ClientPackageDownloader
         _log = log;
     }
 
+    /// <summary>
+    /// Finds the packages of a build that are not on storage. A file under its final name counts as there,
+    /// because it has passed its pin, and the unpacking checks it once more.
+    /// </summary>
+    /// <param name="buildId">The build's identifier.</param>
+    /// <returns>The pins of the missing packages; none when the build is not pinned.</returns>
+    public IReadOnlyList<ClientPackagePin> FindMissing(string buildId)
+    {
+        ArgumentNullException.ThrowIfNull(buildId);
+        return _table.FindBuild(buildId) is { } build
+            ? [.. build.Packages.Where(package => !_files.FileExists(Path.Combine(_root, buildId, package.File)))]
+            : [];
+    }
+
+    /// <summary>Deletes the packages of a build that are on storage and do not match their pins.</summary>
+    /// <param name="buildId">The build's identifier.</param>
+    /// <param name="cancellationToken">Cancels the check.</param>
+    /// <returns>A task that completes when every package was checked.</returns>
+    /// <exception cref="OperationCanceledException">The token was cancelled.</exception>
+    public async Task DiscardMismatchesAsync(string buildId, CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(buildId);
+        foreach (var package in _table.FindBuild(buildId)?.Packages ?? [])
+        {
+            var path = Path.Combine(_root, buildId, package.File);
+            if (_files.FileExists(path)
+                && !await IsVerifiedAsync(buildId, package.File, path, cancellationToken).ConfigureAwait(false))
+            {
+                DeleteQuietly(path);
+                Log(LogLevel.Warning, buildId, package.File, "A file that does not match its pin was discarded.");
+            }
+        }
+    }
+
     /// <summary>Fetches every package of a build, and stops at the first that is refused.</summary>
     /// <param name="buildId">The build's identifier.</param>
     /// <param name="cancellationToken">Cancels the download; no partial file is left behind.</param>
     /// <returns>One result for each package that was tried, in the build's order; or one result alone when the build is not pinned.</returns>
     /// <exception cref="OperationCanceledException">The token was cancelled.</exception>
-    public async Task<IReadOnlyList<ClientPackageResult>> DownloadBuildAsync(string buildId, CancellationToken cancellationToken)
+    public Task<IReadOnlyList<ClientPackageResult>> DownloadBuildAsync(string buildId, CancellationToken cancellationToken) =>
+        DownloadBuildAsync(buildId, null, cancellationToken);
+
+    /// <summary>Fetches every package of a build, reports its progress, and stops at the first that is refused.</summary>
+    /// <param name="buildId">The build's identifier.</param>
+    /// <param name="progress">Receives the bytes that have arrived in all, after each read, on any thread; or null.</param>
+    /// <param name="cancellationToken">Cancels the download; no partial file is left behind.</param>
+    /// <returns>One result for each package that was tried, in the build's order; or one result alone when the build is not pinned.</returns>
+    /// <exception cref="OperationCanceledException">The token was cancelled.</exception>
+    public async Task<IReadOnlyList<ClientPackageResult>> DownloadBuildAsync(
+        string buildId, IProgress<long>? progress, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(buildId);
         if (_table.Builds.Count == 0)
@@ -73,10 +117,12 @@ public sealed class ClientPackageDownloader
             return [Refuse(buildId, "-", ClientPackageRefusal.UnknownBuild)];
         }
 
+        long arrived = 0;
+        Action<int>? onRead = progress is null ? null : count => progress.Report(arrived += count);
         var results = new List<ClientPackageResult>(build.Packages.Count);
         foreach (var package in build.Packages)
         {
-            var result = await DownloadAsync(buildId, package.File, cancellationToken).ConfigureAwait(false);
+            var result = await DownloadAsync(buildId, package.File, onRead, cancellationToken).ConfigureAwait(false);
             results.Add(result);
             if (!result.IsAccepted)
             {
@@ -93,7 +139,11 @@ public sealed class ClientPackageDownloader
     /// <param name="cancellationToken">Cancels the download; no partial file is left behind.</param>
     /// <returns>The result.</returns>
     /// <exception cref="OperationCanceledException">The token was cancelled.</exception>
-    public async Task<ClientPackageResult> DownloadAsync(string buildId, string file, CancellationToken cancellationToken)
+    public Task<ClientPackageResult> DownloadAsync(string buildId, string file, CancellationToken cancellationToken) =>
+        DownloadAsync(buildId, file, null, cancellationToken);
+
+    private async Task<ClientPackageResult> DownloadAsync(
+        string buildId, string file, Action<int>? onRead, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(buildId);
         ArgumentNullException.ThrowIfNull(file);
@@ -122,7 +172,7 @@ public sealed class ClientPackageDownloader
             }
 
             var address = new Uri(_table.UpdateServer, file);
-            return await FetchAsync(buildId, pin!, address, finalPath, partialPath, cancellationToken).ConfigureAwait(false);
+            return await FetchAsync(buildId, pin!, address, finalPath, partialPath, onRead, cancellationToken).ConfigureAwait(false);
         }
         catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
         {
@@ -145,6 +195,7 @@ public sealed class ClientPackageDownloader
         Uri address,
         string finalPath,
         string partialPath,
+        Action<int>? onRead,
         CancellationToken cancellationToken)
     {
         var file = pin.File;
@@ -161,6 +212,10 @@ public sealed class ClientPackageDownloader
                 try
                 {
                     input = await _source.OpenAsync(address, cancellationToken).ConfigureAwait(false);
+                }
+                catch (ClientPackageNotServedException)
+                {
+                    return Refuse(buildId, file, ClientPackageRefusal.NotServed);
                 }
                 catch (Exception exception) when (exception is IOException or HttpRequestException or InvalidOperationException)
                 {
@@ -202,6 +257,7 @@ public sealed class ClientPackageDownloader
 
                             hasher.AppendData(buffer, 0, read);
                             await output.WriteAsync(buffer.AsMemory(0, read), cancellationToken).ConfigureAwait(false);
+                            onRead?.Invoke(read);
                         }
 
                         await output.FlushAsync(cancellationToken).ConfigureAwait(false);

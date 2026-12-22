@@ -109,6 +109,82 @@ public sealed class SecureTokenStoreTests
     }
 
     [Fact]
+    public async Task TheBytesOfAnItemAreZeroedAfterAReadAndAWrite()
+    {
+        var items = new BorrowingItemStore();
+        var store = new SecureTokenStore(items, new RecordingLog());
+
+        await store.WriteAsync(new SavedSignIn(s_account, new Secret(s_token)), TestContext.Current.CancellationToken);
+        Assert.Contains(s_token, Encoding.UTF8.GetString(items.Stored!), StringComparison.Ordinal);
+        AssertZeroed(items.Written.ToArray());
+
+        Assert.NotNull(await store.ReadAsync(TestContext.Current.CancellationToken));
+        AssertZeroed(items.Returned);
+
+        // An item that is no sign-in may hold a token all the same.
+        items.Stored = Encoding.UTF8.GetBytes($"not json: {s_token}");
+        Assert.Null(await store.ReadAsync(TestContext.Current.CancellationToken));
+        AssertZeroed(items.Returned);
+    }
+
+    [Fact]
+    public async Task TheBytesOfAnItemAreZeroedAfterAFailedWrite()
+    {
+        var items = new BorrowingItemStore { Failure = new InvalidOperationException("The write failed.") };
+        var store = new SecureTokenStore(items, new RecordingLog());
+
+        await Assert.ThrowsAsync<InvalidOperationException>(() =>
+            store.WriteAsync(new SavedSignIn(s_account, new Secret(s_token)), TestContext.Current.CancellationToken));
+
+        AssertZeroed(items.Written.ToArray());
+    }
+
+    private static void AssertZeroed(byte[]? bytes)
+    {
+        Assert.NotNull(bytes);
+        Assert.NotEmpty(bytes);
+        Assert.All(bytes, value => Assert.Equal(0, value));
+    }
+
+    // A store that remembers the memory that it was given and the array that it handed out, so that a
+    // test sees what became of them.
+    private sealed class BorrowingItemStore : ISecureItemStore
+    {
+        public byte[]? Stored { get; set; }
+
+        public ReadOnlyMemory<byte> Written { get; private set; }
+
+        public byte[]? Returned { get; private set; }
+
+        public Exception? Failure { get; init; }
+
+        public Task<byte[]?> ReadAsync(string key, CancellationToken cancellationToken)
+        {
+            Returned = Stored?.ToArray();
+            return Task.FromResult(Returned);
+        }
+
+        public async Task WriteAsync(string key, ReadOnlyMemory<byte> value, CancellationToken cancellationToken)
+        {
+            Written = value;
+
+            // The caller may not zero the bytes before the write has completed.
+            await Task.Yield();
+            Stored = value.ToArray();
+            if (Failure is not null)
+            {
+                throw Failure;
+            }
+        }
+
+        public Task DeleteAsync(string key, CancellationToken cancellationToken)
+        {
+            Stored = null;
+            return Task.CompletedTask;
+        }
+    }
+
+    [Fact]
     public void ASignInNeedsAnAccountNameAndAToken()
     {
         Assert.Throws<ArgumentException>(() => new SavedSignIn(string.Empty, new Secret(s_token)));

@@ -39,7 +39,7 @@ Back to the [development plan](../development-plan.md).
 | S8.4.3 | Per-title translator tuning | Small | Planned | | |
 | S8.4.4 | Thermal governor and memory-limit use | Small | Planned | | |
 | S8.4.5 | Launcher-service session under the helper policy | Small | Planned | | |
-| S8.0.1 | Dock session launch wiring | Small | Planned | | |
+| S8.0.1 | Dock session launch wiring | Small | In progress | `feat/s8-0-1-dock-launch` | 2026-12-22 |
 | S8.0.2 | L8 evidence template and gate update | Small | Done | `docs/s8-2-1-dock-host-design` | 2026-12-22 |
 
 ## L8 Dock alpha
@@ -95,6 +95,22 @@ Back to the [development plan](../development-plan.md).
     - The brief gives no length for the "sustained run" of step 5 and does not say whether 720p is the game's setting or the size after upscaling. The template uses the 10-minute measurement and records the game's resolution, the render scale and the MetalFX setting.
   - **Verification.** Read against the check of S8.0.2: the fields and forbidden items of C-0012 section 4, and the phase 4 row. The personal-data scan passes, with `git diff --check` and the link check.
   - **Not yet verified on device.** Everything: the gate has not run.
+
+- **2026-12-22 (UTC), branch `feat/s8-0-1-dock-launch`: S8.0.1, Dock session launch wiring, first part.**
+  - **Done.** The app's side of [dock-host.md](../dock-host.md) sections 4 and 6: the exit codes and messages, the session's library folder with the drive `L:`, the Dock path of the launch flow with every way out, the offer of the client packages on the title page, and the wiring in the iOS head. The pin table is empty, so a Dock title says that this version does not support it yet, and nothing else changes for the player. session-flow.md section 3.4 is new.
+  - **Decided under the delegation of 2026-12-22, not approved by recelilious.**
+    - An old link `l:` that cannot be removed stops every launch in that prefix, a Direct one too, because the game would be shown another title's files.
+    - The supported build is checked before the sign-in, which the design had the other way round.
+    - Any launch stops a running download of the packages.
+    - Quit on the Dock path stops the session and does not end the Dock host first.
+    - Messages for failures that the design had none for (dock-host.md section 6).
+  - **Corrected in the design.** The downloads do not go on after a Dock session: `GameDownloadHold` holds them until the app closes, as after every game.
+  - **Open.**
+    - The stand-ins `NoDockClientPreparer` (S8.2.3) and `NoDockTokenChannel` with the default of `IDockSteamHandoff.HandTokenOverAsync` (S8.2.4) let no Dock session start. Those branches replace them.
+    - `DockServices.IsTitleProcess` answers no until S8.1.4 reports the parent of a process.
+    - The second part: a real launch, which needs S8.1.4, S8.1.5, an interface record and a pin.
+  - **Verification.** Core, UI and Steam tests on Windows, where the drive's tests use junctions and another link name; only CI's Linux run uses the name `l:`. The iOS head compiles only in CI.
+  - **Not yet verified on device.** Everything.
 
 ## M8.1 Multiple pseudo-processes
 

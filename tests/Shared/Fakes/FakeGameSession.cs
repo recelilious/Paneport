@@ -109,5 +109,8 @@ internal sealed class FakePrefixInstaller : IPrefixInstaller
             Outcome, "prefixes/" + prefixName, 1, 1, Outcome == PrefixInstallOutcome.Failed ? "test" : null);
     }
 
-    public string PathOf(string prefixName) => Path.Combine("/prefixes", prefixName);
+    // The prefixes folder; a test that looks at files gives a real one.
+    public string Root { get; init; } = "/prefixes";
+
+    public string PathOf(string prefixName) => Path.Combine(Root, prefixName);
 }

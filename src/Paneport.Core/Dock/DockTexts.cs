@@ -139,7 +139,7 @@ public static class DockTexts
     };
 
     // A Windows status code reads in hexadecimal, as in the message of a Direct game's exit.
-    private static string CodeOf(long code) => code is > 255 or < 0
+    internal static string CodeOf(long code) => code is > 255 or < 0
         ? string.Create(CultureInfo.InvariantCulture, $"0x{unchecked((uint)code):X8}")
         : code.ToString(CultureInfo.InvariantCulture);
 }

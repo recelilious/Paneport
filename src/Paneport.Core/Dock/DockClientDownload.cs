@@ -60,6 +60,12 @@ public sealed class DockClientDownload
     /// <summary>Gets why the last download ended without the packages, or an empty text.</summary>
     public string Note { get; private set; } = string.Empty;
 
+    /// <summary>
+    /// Gets what the last download found for each package, in the build's order, up to the first that was
+    /// refused; none when it did not get that far.
+    /// </summary>
+    public IReadOnlyList<ClientPackageResult> Results { get; private set; } = [];
+
     /// <summary>Fetches the packages that are missing. A second call while one runs does nothing.</summary>
     /// <returns>A task that completes when the download has ended, in whatever way. It never fails.</returns>
     public async Task StartAsync()
@@ -74,6 +80,7 @@ public sealed class DockClientDownload
         Note = string.Empty;
         ReceivedBytes = 0;
         TotalBytes = 0;
+        Results = [];
         var note = string.Empty;
         try
         {
@@ -83,8 +90,8 @@ public sealed class DockClientDownload
             using var throttle = new ProgressThrottle(_time, s_progressInterval, () => _dispatcher.Post(() => Show(stop, progress.Value)));
             progress.Throttle = throttle;
             var token = stop.Token;
-            var results = await Task.Run(() => _packages.DownloadBuildAsync(build.Id, progress, token), CancellationToken.None);
-            note = results is [.., { Refusal: { } refusal }] ? DockTexts.Describe(refusal) : string.Empty;
+            Results = await Task.Run(() => _packages.DownloadBuildAsync(build.Id, progress, token), CancellationToken.None);
+            note = Results is [.., { Refusal: { } refusal }] ? DockTexts.Describe(refusal) : string.Empty;
         }
         catch (OperationCanceledException) when (stop.IsCancellationRequested)
         {

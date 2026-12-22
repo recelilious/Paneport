@@ -367,7 +367,7 @@ public static class ClientPinReader
         return packages;
     }
 
-    private static bool IsLowerHex64(string? text)
+    internal static bool IsLowerHex64(string? text)
     {
         if (text is null || text.Length != 64)
         {

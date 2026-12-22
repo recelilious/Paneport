@@ -270,6 +270,8 @@ internal static partial class CompositionRoot
             prefixInstall,
             audio,
             gameInput,
+            root,
+            prefixes,
             steam.Services);
         Func<INavigator, PageViewModel>? developerPage = null;
         AddDeveloperMenu(context, ref developerPage);

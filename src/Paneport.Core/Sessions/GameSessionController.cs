@@ -858,6 +858,10 @@ public sealed partial class GameSessionController : ObservableObject
         }
     }
 
+    // Whether a failed start of a session with this status leaves the app without one to start.
+    internal static bool StatusUsesSession(string? status) =>
+        status is null || (status != JitNotReady && !s_refusedBeforeStart.Contains(status));
+
     // Also how a Dock session's title ended.
     internal static string ExitMessage(long code) => code switch
     {

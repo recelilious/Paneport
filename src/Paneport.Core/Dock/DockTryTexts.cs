@@ -1,0 +1,45 @@
+// SPDX-FileCopyrightText: 2026 recelilious and the Paneport contributors
+// SPDX-License-Identifier: MIT
+
+using System.Globalization;
+
+namespace Paneport.Core.Dock;
+
+// What the tester reads on the page of the first try.
+internal static class DockTryTexts
+{
+    // DOCK_EXIT_TRY_DONE and DOCK_EXIT_TRY_TIMEOUT, which only the test build of dockhost.exe returns. The
+    // shipped one never does, so they are not in DockExitCode.
+    public const int Done = 81;
+    public const int Timeout = 82;
+
+    public const string NoCandidate = "No candidate build is set in this test build, so there is nothing to try.";
+
+    public const string Relaunch =
+        "This launch of Paneport has used its one Windows session. For another try, close Paneport in the app switcher and open it again. The downloaded packages are kept.";
+
+    public const string SessionTaken =
+        "This launch's one Windows session belongs to a game. Close Paneport in the app switcher, open it again and start the try first.";
+
+    public const string NeedsJit = "Enable JIT first, then start the try again.";
+
+    public const string Stopped = "The try was stopped.";
+
+    public static string DescribeExit(long code) => code switch
+    {
+        Done => "The library loaded, gave a client object and shut it down.",
+        Timeout => "The library did not finish the steps of the try in time.",
+        (long)DockExitCode.Arguments => "The program did not accept its arguments. This build may hold the shipped dockhost.exe instead of the test one.",
+        (long)DockExitCode.ClientMissing => "The library is not in the client folder, or it cannot be read.",
+        (long)DockExitCode.ClientUnknown => "The library is not the file that was unpacked, or no record fits it.",
+        (long)DockExitCode.ClientLoad => "Windows' loader refused the library.",
+        (long)DockExitCode.ClientInterface => "The library lacks something that its record names.",
+        (long)DockExitCode.ClientLoadTimeout => "Loading the library did not end in time.",
+        (long)DockExitCode.Internal => "The program noticed a fault of its own.",
+        _ => $"The program stopped unexpectedly (exit code {DockTexts.CodeOf(code)}).",
+    };
+
+    public static string DescribeSessionEnd(long status) => status == 0
+        ? "The Windows session ended, and the program reported no exit code."
+        : string.Create(CultureInfo.InvariantCulture, $"The Windows session ended with status {status}, and the program reported no exit code.");
+}

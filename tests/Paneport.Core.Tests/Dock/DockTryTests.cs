@@ -1,0 +1,421 @@
+// SPDX-FileCopyrightText: 2026 recelilious and the Paneport contributors
+// SPDX-License-Identifier: MIT
+
+using System.Security.Cryptography;
+using System.Text;
+using Paneport.Core.Dock;
+using Paneport.Core.Hosting;
+using Paneport.Core.Jit;
+using Paneport.Core.Library;
+using Paneport.Core.Prefixes;
+using Paneport.Core.Sessions;
+using Paneport.Core.Steam;
+using Paneport.Core.Tests.Compat;
+using Paneport.DeviceTest;
+using Paneport.Tests.Fakes;
+using Xunit;
+
+namespace Paneport.Core.Tests.Dock;
+
+// The first try of the device test flavor (docs/design/dock-host.md section 10), over made-up packages and
+// a session that only records its calls. No test opens a network connection.
+public sealed class DockTryTests : IDisposable, IClientPackageSource, IDockTryUnpacker, IDockTokenChannel
+{
+    private const ulong Program = 7;
+    private const string LibrarySha = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa";
+    private const string ListSha = "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb";
+
+    private static readonly Uri s_server = new("https://updates.example.com/");
+    private static readonly byte[] s_first = Encoding.ASCII.GetBytes(new string('a', 3000));
+    private static readonly byte[] s_second = Encoding.ASCII.GetBytes(new string('b', 2000));
+
+    private readonly TemporaryFolder _folder = new();
+    private readonly RecordingLog _log = new();
+    private readonly FakeUiDispatcher _dispatcher = new();
+    private readonly FakeTimeProvider _time = new();
+    private readonly FakeRuntimeHost _host = new() { JitStatus = new JitStatus { State = JitState.Ready, PoolMiB = 512 } };
+    private readonly FakeGameSession _session = new() { Process = Program };
+    private readonly FakeValveClientCacheCleaner _cleaner = new();
+    private readonly FakePrefixInstaller _prefixes;
+    private readonly List<string> _calls = [];
+    private readonly DockTry _try;
+    private byte[] _served = s_second;
+    private DockTryUnpacking? _unpacking;
+    private bool _taken;
+
+    public DockTryTests()
+    {
+        _prefixes = new FakePrefixInstaller { Root = Path.Combine(_folder.Path, "prefixes") };
+        _cleaner.OnCall = () => _calls.Add("CleanCache");
+        _try = Create(DockTryCandidate.Create(s_server, "1700000000", [Pin("one.zip", s_first), Pin("two.zip", s_second)]));
+    }
+
+    private string ClientFolder => Path.Combine(_prefixes.PathOf(DockTry.PrefixName), "drive_c", "Program Files (x86)", "Steam");
+
+    public void Dispose() => _folder.Dispose();
+
+    [Fact]
+    public async Task WithoutACandidateItSaysSoAndOffersNothing()
+    {
+        var empty = Create(DockTryBuild.Candidate(s_server));
+
+        Assert.Null(empty.Candidate);
+        Assert.Equal("No candidate build is set in this test build, so there is nothing to try.", empty.Status);
+        Assert.Empty(empty.StartLabel);
+        Assert.False(empty.CanStart);
+        await empty.StartAsync();
+
+        Assert.Empty(_calls);
+        Assert.Empty(_session.Calls);
+        Assert.Empty(empty.Record);
+    }
+
+    [Fact]
+    public async Task OneTapGoesFromTheDownloadToTheCleanupAndNamesEveryFact()
+    {
+        Assert.Equal("Download 5.0 KB and run the first try", _try.StartLabel);
+        _session.DuringLaunch = () =>
+        {
+            Assert.Equal(["get one.zip", "get two.zip", "Unpack", "ClearToken"], _calls);
+            Write("ssfn1234567890");
+            Write("userdata/12345678/config/localconfig.vdf");
+            Write("logs/bootstrap_log.txt");
+            Footprint(2_000);
+            _time.Advance(TimeSpan.FromSeconds(2));
+            Footprint(1_100);
+            Exit(81);
+        };
+
+        await FinishAsync(_try.StartAsync());
+
+        Assert.Equal(["get one.zip", "get two.zip", "Unpack", "ClearToken", "CleanCache"], _calls);
+        Assert.Equal(["Start", "Launch", "Stop"], _session.Calls);
+        Assert.Equal(["prefix " + _prefixes.PathOf("dock-try")], _cleaner.Calls);
+        Assert.Equal(["dock-try"], _prefixes.Installed);
+        Assert.True(_try.SessionUsed);
+        Assert.False(_try.CanStart);
+        Assert.StartsWith("The library loaded, gave a client object and shut it down.", _try.Status, StringComparison.Ordinal);
+        Assert.EndsWith("The downloaded packages are kept.", _try.Status, StringComparison.Ordinal);
+        Assert.Equal(
+            $"""
+            Candidate: 1700000000
+            Package one.zip: matches
+            Package two.zip: matches
+            Library: from two.zip, 1234 bytes
+            Library SHA-256: {LibrarySha}
+            SHA-256 of the list of unpacked files: {ListSha}
+            Result: The library loaded, gave a client object and shut it down.
+            Exit code: 81
+            Times: download 0.0 s, unpacking 0.0 s, session start 0.0 s, program 2.0 s
+            Footprint: 1024 MiB before, 2000 MiB at the peak of four readings a second, 1100 MiB after
+            Memory limit: 6144 MiB
+            JIT pool: 512 MiB granted; the host does not report how much of it is used
+            Files in the client folder that were not unpacked, before the cleanup:
+            - logs/bootstrap_log.txt
+            - ssfn<digits>
+            - userdata/<id>/<id>/localconfig.vdf
+
+            """.ReplaceLineEndings("\n"),
+            _try.Record);
+    }
+
+    [Fact]
+    public async Task TheProgramGetsTheTryArgumentsAndNothingElse()
+    {
+        _session.DuringLaunch = () => Exit(81);
+
+        await FinishAsync(_try.StartAsync());
+
+        var config = _session.Config!;
+        Assert.Equal("dockhost.exe", config.Program);
+        Assert.Equal(
+            ["--try", "--client", @"C:\Program Files (x86)\Steam", "--library", "1234:" + LibrarySha], config.Arguments);
+        Assert.False(config.CapturesOutput);
+        Assert.Equal(["LANG", "LC_ALL"], config.Environment.Select(pair => pair.Key));
+        Assert.Equal(_prefixes.PathOf("dock-try"), _session.PrefixFolder);
+
+        // No title can have this prefix.
+        Assert.False(TitleId.TryParse(DockTry.PrefixName, out _));
+        Assert.NotEqual(PrefixNames.Shared, DockTry.PrefixName);
+    }
+
+    [Fact]
+    public void TheShippedAppHoldsNoArgumentOfTheTry()
+    {
+        // String literals are UTF-16 in an assembly's user string heap.
+        var core = File.ReadAllBytes(typeof(DockTry).Assembly.Location);
+
+        Assert.True(core.AsSpan().IndexOf(Encoding.Unicode.GetBytes("--client")) >= 0);
+        Assert.True(core.AsSpan().IndexOf(Encoding.Unicode.GetBytes("--try")) < 0);
+        Assert.True(core.AsSpan().IndexOf(Encoding.Unicode.GetBytes("--library")) < 0);
+    }
+
+    [Fact]
+    public async Task APackageThatDoesNotMatchStopsBeforeAnythingIsUnpacked()
+    {
+        _served = Encoding.ASCII.GetBytes(new string('x', 2000));
+
+        await FinishAsync(_try.StartAsync());
+
+        Assert.Equal(["get one.zip", "get two.zip"], _calls);
+        Assert.Empty(_prefixes.Installed);
+        Assert.Empty(_session.Calls);
+        Assert.Contains("Package one.zip: matches\nPackage two.zip: ", _try.Record, StringComparison.Ordinal);
+        Assert.DoesNotContain("two.zip: matches", _try.Record, StringComparison.Ordinal);
+
+        // The session is still there, so the next tap goes on with the package that is missing.
+        Assert.True(_try.CanStart);
+        Assert.Equal("Download 2.0 KB and run the first try", _try.StartLabel);
+        _served = s_second;
+        _calls.Clear();
+        _session.DuringLaunch = () => Exit(81);
+        await FinishAsync(_try.StartAsync());
+        Assert.Equal("get two.zip", _calls[0]);
+        Assert.True(_try.SessionUsed);
+        Assert.Equal("Run the first try (the packages are on this iPhone)", _try.StartLabel);
+    }
+
+    [Fact]
+    public async Task AClientThatCannotBeUnpackedStartsNoSession()
+    {
+        _unpacking = await new NoDockTryUnpacker().UnpackAsync(_try.Candidate!.Build, "unused", TestContext.Current.CancellationToken);
+
+        await FinishAsync(_try.StartAsync());
+
+        Assert.Equal("This test build cannot unpack the packages yet.", _try.Status);
+        Assert.Empty(_session.Calls);
+        Assert.True(_try.CanStart);
+    }
+
+    [Fact]
+    public async Task WithoutJitOrWithTheSessionTakenNothingIsDownloaded()
+    {
+        _host.JitStatus = new JitStatus { State = JitState.DebuggerAttached };
+        await FinishAsync(_try.StartAsync());
+        Assert.Equal("Enable JIT first, then start the try again.", _try.Status);
+
+        _taken = true;
+        await FinishAsync(_try.StartAsync());
+        Assert.StartsWith("This launch's one Windows session belongs to a game.", _try.Status, StringComparison.Ordinal);
+
+        Assert.Empty(_calls);
+        Assert.Empty(_session.Calls);
+        Assert.True(_try.CanStart);
+    }
+
+    [Theory]
+    [InlineData("SessionExists", true)]
+    [InlineData("System", true)]
+    [InlineData("JitNotReady", false)]
+    [InlineData("InvalidArgument", false)]
+    public async Task ASessionThatDoesNotStartSaysWhetherARelaunchIsNeeded(string status, bool used)
+    {
+        _session.StartFailure = status;
+
+        await FinishAsync(_try.StartAsync());
+
+        Assert.Equal(["Start"], _session.Calls);
+        Assert.Equal(used, _try.SessionUsed);
+        Assert.StartsWith($"The Windows session could not start ({status}).", _try.Status, StringComparison.Ordinal);
+        Assert.Equal(used, _try.Status.Contains("close Paneport", StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public async Task AProgramThatDoesNotStartStillStopsAndCleansTheSession()
+    {
+        _session.LaunchFailure = "System";
+
+        await FinishAsync(_try.StartAsync());
+
+        Assert.Equal(["Start", "Launch", "Stop"], _session.Calls);
+        Assert.Equal("CleanCache", _calls[^1]);
+        Assert.Contains("Result: The program could not start (System).\nExit code: none\n", _try.Record, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task ASessionThatDoesNotStopIsNeitherListedNorCleaned()
+    {
+        _session.DuringLaunch = () => Exit(81);
+        _session.StopFailure = "System";
+
+        await FinishAsync(_try.StartAsync());
+
+        Assert.DoesNotContain("CleanCache", _calls);
+        Assert.DoesNotContain("Files in the client folder", _try.Record, StringComparison.Ordinal);
+        Assert.Contains("Close Paneport now.", _try.Status, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task StopEndsATryWhoseProgramHangs()
+    {
+        var run = _try.StartAsync();
+        await PumpUntilAsync(() => _try.Status == "Trying the library.");
+        Assert.True(_try.IsRunning);
+        Assert.False(_try.CanStart);
+
+        _try.Stop();
+        await FinishAsync(run);
+
+        Assert.Equal(["Start", "Launch", "Stop"], _session.Calls);
+        Assert.Equal("CleanCache", _calls[^1]);
+        Assert.Contains("Result: The try was stopped.\nExit code: none\n", _try.Record, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task ASessionThatEndsWithoutACodeSaysSo()
+    {
+        _session.DuringLaunch = () => _host.Raise(new HostEventInfo(SessionEvents.SessionEnded, -5, 0, 0));
+
+        await FinishAsync(_try.StartAsync());
+
+        Assert.StartsWith("The Windows session ended with status -5, and the program reported no exit code.", _try.Status, StringComparison.Ordinal);
+    }
+
+    [Theory]
+    [InlineData(82, "The library did not finish the steps of the try in time.")]
+    [InlineData(66, "The library is not in the client folder, or it cannot be read.")]
+    [InlineData(67, "The library is not the file that was unpacked, or no record fits it.")]
+    [InlineData(68, "Windows' loader refused the library.")]
+    [InlineData(69, "The library lacks something that its record names.")]
+    [InlineData(78, "Loading the library did not end in time.")]
+    [InlineData(0, "The program stopped unexpectedly (exit code 0).")]
+    [InlineData(-1073741819, "The program stopped unexpectedly (exit code 0xC0000005).")]
+    public void EachExitCodeHasOneSentence(long code, string text) => Assert.Equal(text, DockTryTexts.DescribeExit(code));
+
+    [Theory]
+    [InlineData("ssfn123a456", "ssfn<digits>a<digits>")]
+    [InlineData("SSFN99", "SSFN<digits>")]
+    [InlineData("userdata/42/7/remote/a.txt", "userdata/<id>/<id>/<id>/a.txt")]
+    [InlineData("userdata/list.txt", "userdata/list.txt")]
+    [InlineData("config/avatarcache/76561190000000000.png", "config/avatarcache/<steamid>.png")]
+    [InlineData("package/build.123", "package/build.123")]
+    public void ANameThatCouldTellAnAccountOrAMachineIsMasked(string path, string masked) =>
+        Assert.Equal(masked, DockTryLeftovers.Mask(path));
+
+    [Fact]
+    public void TheListNamesOnlyWhatWasNotUnpackedAndIsBounded()
+    {
+        var folder = Path.Combine(_folder.Path, "client");
+        Assert.Empty(DockTryLeftovers.Find(folder, []));
+        Directory.CreateDirectory(Path.Combine(folder, "bin"));
+        File.WriteAllText(Path.Combine(folder, "bin", "Known.dll"), "x");
+        File.WriteAllText(Path.Combine(folder, "ssfn1"), "x");
+        File.WriteAllText(Path.Combine(folder, "ssfn2"), "x");
+        Assert.Equal(["ssfn<digits> (2 files)"], DockTryLeftovers.Find(folder, ["bin/known.dll"]));
+
+        for (var index = 0; index < DockTryLeftovers.MaxNames; index++)
+        {
+            File.WriteAllText(Path.Combine(folder, $"f{index}"), "x");
+        }
+
+        var names = DockTryLeftovers.Find(folder, ["bin/known.dll"]);
+        Assert.Equal(DockTryLeftovers.MaxNames + 1, names.Count);
+        Assert.Equal("and 1 more", names[^1]);
+    }
+
+    [Theory]
+    [InlineData("", "one.zip", LibrarySha)]
+    [InlineData("1", "../one.zip", LibrarySha)]
+    [InlineData("1", "one.zip", "AAAA")]
+    public void ACandidateKeepsTheRulesOfThePins(string version, string file, string hash) =>
+        Assert.ThrowsAny<ArgumentException>(() => DockTryCandidate.Create(s_server, version, [new ClientPackagePin(file, 5, hash)]));
+
+    [Fact]
+    public void ACandidateNeedsPackagesWithoutADoubleName()
+    {
+        Assert.ThrowsAny<ArgumentException>(() => DockTryCandidate.Create(s_server, "1", []));
+        Assert.ThrowsAny<ArgumentException>(
+            () => DockTryCandidate.Create(s_server, "1", [Pin("one.zip", s_first), Pin("ONE.zip", s_first)]));
+    }
+
+    [Fact]
+    public async Task ThePagesButtonsFollowTheTry()
+    {
+        var page = new DockTryViewModel(_try, _log);
+        Assert.True(page.StartCommand.CanExecute(null));
+        Assert.False(page.StopCommand.CanExecute(null));
+
+        var run = page.StartCommand.ExecuteAsync(null);
+        await PumpUntilAsync(() => _try.Status == "Trying the library.");
+        Assert.False(page.StartCommand.CanExecute(null));
+        Assert.True(page.StopCommand.CanExecute(null));
+
+        page.StopCommand.Execute(null);
+        await FinishAsync(run);
+        Assert.False(page.StartCommand.CanExecute(null));
+        Assert.False(page.StopCommand.CanExecute(null));
+    }
+
+    Task<Stream> IClientPackageSource.OpenAsync(Uri address, CancellationToken cancellationToken)
+    {
+        var name = address.Segments[^1];
+        _calls.Add("get " + name);
+        return Task.FromResult<Stream>(new MemoryStream(name == "one.zip" ? s_first : _served, writable: false));
+    }
+
+    Task<DockTryUnpacking> IDockTryUnpacker.UnpackAsync(ClientBuildPin build, string prefixFolder, CancellationToken cancellationToken)
+    {
+        _calls.Add("Unpack");
+        Write("steamclient64.dll");
+        return Task.FromResult(_unpacking
+            ?? new DockTryUnpacking(new DockTryClient("two.zip", 1234, LibrarySha, ListSha, ["steamclient64.dll"])));
+    }
+
+    bool IDockTokenChannel.SetToken(ReadOnlyMemory<byte> token) => throw new InvalidOperationException("The try never sets a token.");
+
+    void IDockTokenChannel.Clear() => _calls.Add("ClearToken");
+
+    private static ClientPackagePin Pin(string file, byte[] bytes) =>
+        new(file, bytes.Length, Convert.ToHexStringLower(SHA256.HashData(bytes)));
+
+    private DockTry Create(DockTryCandidate? candidate) => new(candidate, new DockTryParts
+    {
+        Host = _host,
+        Jit = new JitFlow(_host, new FakeUrlOpener(), VerifiedIosBuilds.Empty, "test.paneport", 1, TimeProvider.System, _log),
+        Prefixes = _prefixes,
+        Session = _session,
+        ValveCache = _cleaner,
+        Tokens = this,
+        Unpacker = this,
+        PackageSource = this,
+        PackageFiles = new PhysicalClientPackageFiles(),
+        ContainerRoot = _folder.Path,
+        HostFolder = Path.Combine(_folder.Path, "bundle", "dockhost"),
+        ShaderCacheRoot = Path.Combine(_folder.Path, "shaders"),
+        Arguments = DockTryBuild.Arguments,
+        IsSessionTaken = () => _taken,
+        Dispatcher = _dispatcher,
+        Time = _time,
+        Log = _log,
+    });
+
+    private void Write(string name)
+    {
+        var path = Path.Combine(ClientFolder, name);
+        Directory.CreateDirectory(Path.GetDirectoryName(path)!);
+        File.WriteAllText(path, "made up");
+    }
+
+    private void Footprint(ulong mebibytes) => _host.Budget = new MemoryBudget(
+        _host.Budget.LimitBytes, _host.Budget.AvailableBytes, mebibytes * FakeRuntimeHost.BytesPerMegabyte, gameModeLevelReached: false);
+
+    private void Exit(long code) => _host.Raise(new HostEventInfo(SessionEvents.ProcessExited, code, Program, 0));
+
+    private async Task FinishAsync(Task run)
+    {
+        await PumpUntilAsync(() => run.IsCompleted);
+        await run;
+    }
+
+    // The try waits for posts to the UI thread, which the test runs.
+    private async Task PumpUntilAsync(Func<bool> condition)
+    {
+        using var limit = CancellationTokenSource.CreateLinkedTokenSource(TestContext.Current.CancellationToken);
+        limit.CancelAfter(TimeSpan.FromSeconds(20));
+        while (!condition())
+        {
+            _dispatcher.RunPending();
+            await Task.Delay(5, limit.Token);
+        }
+    }
+}

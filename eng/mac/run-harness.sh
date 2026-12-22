@@ -302,13 +302,12 @@ figure_text() {
 }
 
 # Judges the two runs of file_lookup_bench from their standard output logs, the cached run $1
-# FAIL (and, for a fail that is under 3 times, a line that names the switch), and create_us of both
-# runs. Returns 0 for a pass and 1 for a fail. Only the first line
-# FAIL, and create_us of both runs. Returns 0 for a pass and 1 for a fail. Only the first line
-# decides. The creates are a printed note on purpose: the figure is the time of 10,000 creates on
-# a shared runner, which varies by more than the cache's cost of one fstatat and one lock for
-# each create, so a limit would fail runs for the runner's noise. The first figures of the job
-# show whether a limit has ground.
+# and the uncached run $2. Prints the verdict on warm_us, which starts with PASS or FAIL (and, for
+# a fail that is under 3 times, a line that names the switch), and create_us of both runs. Returns
+# 0 for a pass and 1 for a fail. Only the first line decides. The creates are a printed note on
+# purpose: the figure is the time of 10,000 creates on a shared runner, which varies by more than
+# the cache's cost of one fstatat and one lock for each create, so a limit would fail runs for the
+# runner's noise. The first figures of the job show whether a limit has ground.
 judge_lookup_speed() {
     local cached_warm uncached_warm cached_create uncached_create
     cached_warm=$(lookup_figure "$1" warm_us)

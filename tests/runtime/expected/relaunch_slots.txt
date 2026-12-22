@@ -1,0 +1,3 @@
+= proc_leftovers: ten children ran a thread and a mapping and ended with their own codes
+= proc_leftovers: ten children were killed in a read of a pipe, each started after the last
+= result: pass

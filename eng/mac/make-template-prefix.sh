@@ -13,7 +13,8 @@
 #   --wine       Wine's install, build/wine/install under $PANEPORT_BUILD_DIR by default
 #   --fex        FEX's libarm64ecfex.dll, with its libwow64fex.dll beside it, build/fex/install by
 #                default
-#   --dxmt       DXMT's PE modules, build/dxmt/install/aarch64-windows by default
+#   --dxmt       DXMT's PE modules, build/dxmt/install/aarch64-windows by default, with the i386 ones
+#                in the folder i386-windows beside it
 #   --out        the folder that gets the template, build/prefix-template by default; it is
 #                removed first
 #   --logs       the folder for wineboot's log, build/runtime/logs by default
@@ -103,6 +104,7 @@ for name in wine_install fex dxmt out logs subject; do
     esac
 done
 fex_wow64="$(dirname "$fex")/libwow64fex.dll"
+dxmt_i386="$(dirname "$dxmt")/i386-windows"
 real_home=${HOME:-}
 
 scratch=$(mktemp -d "${TMPDIR:-/tmp}/paneport-template.XXXXXX")
@@ -166,10 +168,11 @@ prepare_modules() {
     [ -d "$bundle_wine/aarch64-windows" ] && return 0
     [ -f "$fex" ] || fail "FEX is not built; run eng/mac/build-fex.sh."
     [ -f "$dxmt/d3d11.dll" ] || fail "DXMT is not built; run eng/mac/build-dxmt.sh."
+    [ -f "$dxmt_i386/d3d11.dll" ] || fail "DXMT's i386 modules are not in $dxmt_i386; run eng/mac/build-dxmt.sh."
     [ -f "$fex_wow64" ] || fail "FEX's module for 32-bit programs is not beside $fex; run eng/mac/build-fex.sh."
     # DXMT's modules come last and replace Wine's modules of the same names.
     copy_modules aarch64-windows "$wine_install"/lib/wine/aarch64-windows/* "$fex" "$fex_wow64" "$dxmt"/*.dll
-    copy_modules i386-windows "$wine_install"/lib/wine/i386-windows/*
+    copy_modules i386-windows "$wine_install"/lib/wine/i386-windows/* "$dxmt_i386"/*.dll
 }
 
 # Copies PE modules into the folder $1 of $bundle_wine, without their debug sections.
@@ -274,6 +277,7 @@ fex_name=libarm64ecfex.dll
 [ -f "$fex" ] || fail "FEX is not built; run eng/mac/build-fex.sh."
 [ -f "$fex_wow64" ] || fail "FEX's module for 32-bit programs is not beside $fex; run eng/mac/build-fex.sh."
 [ -f "$dxmt/d3d11.dll" ] || fail "DXMT is not built; run eng/mac/build-dxmt.sh."
+[ -f "$dxmt_i386/d3d11.dll" ] || fail "DXMT's i386 modules are not in $dxmt_i386; run eng/mac/build-dxmt.sh."
 # Wine's ARM64EC loader reads FEX's module by name from C:\windows\system32, where wineboot
 # copies the PE modules that it finds beside Wine's own, so the install that runs wineboot is a
 # clone with FEX's modules among them, as the harness's runtime is (run-harness.sh). The clone is
@@ -283,6 +287,7 @@ cp -Rc "$wine_install" "$clone" 2> /dev/null || cp -R "$wine_install" "$clone"
 cp "$fex" "$clone/lib/wine/aarch64-windows/$fex_name"
 cp "$fex_wow64" "$clone/lib/wine/aarch64-windows/"
 cp -f "$dxmt"/*.dll "$clone/lib/wine/aarch64-windows/"
+cp -f "$dxmt_i386"/*.dll "$clone/lib/wine/i386-windows/"
 loader="$clone/bin/wine"
 server="$clone/bin/wineserver"
 mkdir -p "$logs"

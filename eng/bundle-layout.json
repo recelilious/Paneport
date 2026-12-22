@@ -86,8 +86,14 @@
         "kernelbase.dll",
         "win32u.dll",
         "ws2_32.dll",
-        "ucrtbase.dll"
-      ]
+        "wineios.drv",
+        "ucrtbase.dll",
+        "d3d10core.dll",
+        "d3d11.dll",
+        "dxgi.dll",
+        "winemetal.dll"
+      ],
+      "note": "The modules that 32-bit programs load (S7.3.6), with DXMT's i386 modules in place of Wine's (S7.0.4). The Unix libraries above serve both kinds of programs."
     }
   ],
   "requiredFiles": [

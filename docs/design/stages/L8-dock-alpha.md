@@ -23,7 +23,7 @@ Back to the [development plan](../development-plan.md).
 | S8.2.1 | Design document and interface records | Small | In progress: the design is written; the interface records wait for recelilious's decision on sources | `docs/s8-2-1-dock-host-design` | 2026-12-22 |
 | S8.2.2 | Package downloader and pin verifier | Small | Done | `feat/s8-2-2-client-pins` | 2026-12-21 |
 | S8.2.3 | Dock host core | Small | Planned | | |
-| S8.2.4 | Token channel | Small | Planned | | |
+| S8.2.4 | Token channel | Small | Done | `feat/s8-2-4-token-channel` | 2026-12-22 |
 | S8.2.5 | Cache cleanup | Small | Done | `feat/s8-2-5-valve-cache-cleanup` | 2026-12-21 |
 | S8.2.6 | Steam service coordination | Small | Done | `feat/s8-2-6-dock-steam-handoff` | 2026-12-21 |
 | S8.2.7 | CEG preparation | Small | Planned | | |
@@ -106,7 +106,7 @@ Back to the [development plan](../development-plan.md).
     - Messages for failures that the design had none for (dock-host.md section 6).
   - **Corrected in the design.** The downloads do not go on after a Dock session: `GameDownloadHold` holds them until the app closes, as after every game.
   - **Open.**
-    - The stand-ins `NoDockClientPreparer` (S8.2.3) and `NoDockTokenChannel` with the default of `IDockSteamHandoff.HandTokenOverAsync` (S8.2.4) let no Dock session start. Those branches replace them.
+    - The stand-in `NoDockClientPreparer` lets no Dock session start. S8.2.3 replaces it.
     - `DockServices.IsTitleProcess` answers no until S8.1.4 reports the parent of a process.
     - The second part: a real launch, which needs S8.1.4, S8.1.5, an interface record and a pin.
   - **Verification.** Core, UI and Steam tests on Windows, where the drive's tests use junctions and another link name; only CI's Linux run uses the name `l:`. The iOS head compiles only in CI.
@@ -215,7 +215,7 @@ Back to the [development plan](../development-plan.md).
 - C-0003 section 5 (vendor SDK headers and decompiled code forbidden), section 7 (reference-only products, including madeira-dock, Madeira and SteamRE/open-steamworks) and section 8 (Valve client components downloaded at run time, never committed).
 - C-0001 section 6 (originality) and section 7 (compliance red lines).
 - C-0009 section 4 (the `dockhost/` folder in the app bundle).
-- Research: `docs/research/steam_launch_single_process.md` and `docs/research/steam_integration.md`.
+- Research: `docs/research/steam_integration.md`, and `docs/research/steam_launch_single_process.md` without the lines from "Madeira (willfaust" to the end of the block "madeira-dock submodule internals". Those lines summarize source files of reference-only products, and nobody who writes the Dock host, its design or an interface record reads them (C-0007 section 6; [dock-host.md](../dock-host.md) section 9.4). `process_and_memory_model.md`, `avalonia_ui_layer.md` and `wine_on_ios.md` hold such lines too, so an M8.2 session leaves them closed until the lines are marked `[product source]`, and then skips the marked ones.
 - Design document: `docs/design/dock-host.md`, written in this stage.
 
 **Deliverables.**
@@ -283,6 +283,12 @@ Back to the [development plan](../development-plan.md).
   - **Decided under the delegation of 2026-12-22, not approved by recelilious.** The coordinator allowed the one read of the manifest. The stage chose: pins name the plain zip, never the `.vz` form; a build pins `steamclient64.dll` as well as its packages; `dockhost.exe` reports only by its exit code; its record table is compiled in and starts empty; the drive `L:` is a library folder that the app makes for each Dock session and that shows this title only; a title whose `ceg` is unknown is launched without a CEG preparation, as C-0007 section 5 is worded; the end of the session, not of the launched program, ends a Dock launch in the app.
   - **Open.** The permitted sources give no position or signature of the client's own interfaces (`dock-host.md` section 9.3), so S8.2.1 has no interface record and the Dock path refuses every start. Whether the sources get wider is recelilious's decision and a change of C-0007 section 6 first. The design asks three things of M8.1 (`dock-host.md` section 7.3): the parent's handle in process events, a short bounded wait before the Dock host is ended, and the install folder's Windows path for the helper policy.
   - **Not yet verified on device.** Everything in `dock-host.md` section 10.
+
+- **2026-12-22 (UTC), branch `feat/s8-2-4-token-channel`, based on `main` at `d2a74f01`: S8.2.4, Token channel.**
+  - **Decision.** The coordinator gave the design: a host copy that the Dock host takes once through the bridge, an export of the fork's ntdll, and a managed port. Its design review added that every failed `pp_session_start` zeroes the token, that a session that has begun takes no further token, and that the managed port has a clear that never throws. No contract changes.
+  - **Done.** `pp_steam_set_token` in `paneport/steam.h` (interface 1.19) and `take_steam_token` (bridge version 9), both over `steam_token.c` ([native-host.md](../native-host.md) section 7.3); `__wine_paneport_take_steam_token` in ntdll, on the Wine fork's branch `paneport/S8.2.4` at `a62b3513` ([single-process-wine.md](../single-process-wine.md) section 7.1), with the entry header still at version 4; `HostSteam.SetToken` and `HostSteam.ClearToken`; and `IDockTokenChannel` with `IDockSteamHandoff.HandTokenOverAsync`, which hands the saved token over while a Dock lease is active ([steam-service.md](../steam-service.md) section 5). Nothing calls the hand-over yet: the launch wiring of S8.0.1 does, after it took the lease and before it starts the session.
+  - **Verification.** Locally: the Steam tests and the stubs' tests pass on Windows. The 17 cases of `test_steam_token.c` pass on Linux against stand-ins for the host's Apple parts, also with the address, undefined behavior and thread sanitizers. The fork's PE file compiles for ARM64, ARM64EC and x86-64, and its Unix file for Linux, where a driver of its own checked the answers and the zeroed buffer. `steam_token.exe` builds with the pinned llvm-mingw. Only CI builds the host, the binding tests, the fork and the iOS head, and only the `runtime` job runs the harness case `steam_token`, in which an x86-64 program takes the token.
+  - **Not yet verified on device.** The whole way on an iPhone, and that Valve's client accepts the token.
 
 ## M8.3 Compatibility checks and reports
 

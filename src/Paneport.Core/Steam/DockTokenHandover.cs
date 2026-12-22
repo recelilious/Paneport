@@ -3,18 +3,18 @@
 
 namespace Paneport.Core.Steam;
 
-/// <summary>How <see cref="IDockSteamHandoff.HandTokenOverAsync"/> ended.</summary>
+/// <summary>How handing the saved Steam token to the Dock host's channel ended.</summary>
 public enum DockTokenHandover
 {
-    /// <summary>The host keeps the token for the Dock host.</summary>
+    /// <summary>The channel keeps the token for the Dock host.</summary>
     HandedOver,
 
-    /// <summary>No sign-in is saved.</summary>
+    /// <summary>No sign-in is saved, so the user has to sign in first.</summary>
     NothingSaved,
 
     /// <summary>This build has no Dock host to give a token to.</summary>
     NoChannel,
 
-    /// <summary>The saved sign-in could not be read, or the host refused the token.</summary>
+    /// <summary>The saved sign-in could not be read, or the channel refused the token; the log has the kind of failure.</summary>
     Failed,
 }

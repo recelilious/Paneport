@@ -815,6 +815,32 @@ PP_EXPORT pp_status_t pp_test_input_read(pp_input_event_t *events, uint32_t capa
 PP_EXPORT pp_status_t pp_test_input_read_gamepad(uint32_t slot, uint32_t *packet,
                                                  pp_input_event_t *state);
 
+/**
+ * Takes the Steam token in the Dock host's place, as the bridge's take_steam_token does, for the
+ * binding tests, which run without a session. Version 1.19 added it.
+ *
+ * Thread rule: [any]. Memory: the caller owns buffer and size.
+ *
+ * @param buffer Receives the token's bytes. May be NULL only when capacity is 0.
+ * @param capacity How many bytes fit.
+ * @param size Receives how many bytes the token has, also when it does not fit; 0 without one.
+ * @return PP_OK, also without a token; PP_E_INVALID_ARGUMENT for a NULL pointer or a buffer that
+ *         is too small, which leaves the token in place; PP_E_NOT_INITIALIZED; PP_E_BUSY while a
+ *         Wine session is active, because the session's Dock host takes the token then.
+ */
+PP_EXPORT pp_status_t pp_test_steam_take_token(uint8_t *buffer, uint32_t capacity, uint32_t *size);
+
+/**
+ * Tells whether the host's storage for the Steam token is zero in every byte, also after
+ * pp_shutdown(). Version 1.19 added it.
+ *
+ * Thread rule: [any]. Memory: the caller owns zeroed.
+ *
+ * @param zeroed Receives 1 when every byte is zero, else 0.
+ * @return PP_OK; PP_E_INVALID_ARGUMENT for NULL.
+ */
+PP_EXPORT pp_status_t pp_test_steam_token_is_zeroed(uint8_t *zeroed);
+
 PP_EXTERN_C_END
 
 #endif /* PP_TESTING_H */

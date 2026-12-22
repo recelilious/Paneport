@@ -148,7 +148,7 @@ The other packages of the 64-bit client, by name and zip size in bytes: `bins_mi
 
 **Pins name the plain zip.** A pin takes `file`, `size` and `sha2` of a package, never the `.vz` form, so that the app can unpack it with .NET's own zip reader (section 7.2). If Valve's server does not serve the plain zip, this has to be decided again.
 
-**A passage of the research note is not a source.** Line 49 of `docs/research/steam_launch_single_process.md` came from the source code of a reference-only product. No fact of this section rests on it (section 9.4).
+**A passage of the research note is not a source.** Line 49 of `docs/research/steam_launch_single_process.md` came from the source code of a reference-only product. The facts of this section come from Valve's manifest and the public accounts that the table names; section 9.4 lists where they agree with that line.
 
 ### 2.5 The library is pinned too
 
@@ -379,7 +379,7 @@ A console program in C17 for x86-64, built with llvm-mingw, in `src/guest/dockho
 | S8.2.4 | The token's path (section 5) | Nothing |
 | S8.2.3, first part | `dockhost.exe` with its steps, checks, codes and the client port, tested over the stub; the unpacking; the pin of the library | S8.2.2, S8.2.4 |
 | S8.2.7, first part | Step 6 and its request through the port, tested over the stub | S8.2.3, first part |
-| S8.0.1, first part | Sections 4.1, 4.2 and 4.4 and the messages of section 6 in the app, in `src/Paneport.Core/Dock` and the launch flow. Built against ports: `IDockClientPreparer` for the unpacking and `IDockTokenChannel` with `IDockSteamHandoff.HandTokenOverAsync` for the token | The above, which replace the stand-ins of the ports |
+| S8.0.1, first part | Sections 4.1, 4.2 and 4.4 and the messages of section 6 in the app, in `src/Paneport.Core/Dock` and the launch flow. The unpacking is behind the port `IDockClientPreparer`, whose stand-in lets no session start until S8.2.3 replaces it | The above |
 | S8.2.3 and S8.2.7, second part | A record for one build of Valve's client | The owner's decision on sources (section 9) |
 | S8.0.1, second part | A real launch, in which Valve's library creates the game's process | M8.1's S8.1.4 and S8.1.5, a record, a pin |
 
@@ -435,17 +435,25 @@ Whether the permitted sources get wider, and whether the kinds that no contract 
 
 C-0007 section 6 says that nobody who writes the Dock host or this document reads the source code of madeira-dock, Madeira or their forks, SteamRE/open-steamworks, or the headers of the Steamworks SDK.
 
-The Claude session that wrote sections 1 to 10 opened none of them. It did read the project's own research note `docs/research/steam_launch_single_process.md`, and some lines of that note summarize files of Madeira's source, not only READMEs and documents. Those lines name an update server, three package names, the unpack folder in the prefix, the rule that the unpacked library must match a pinned hash, and registry values that are written; lines beside them, from Madeira's documents and madeira-dock's repository page, name functions of Valve's client, one position in an interface, waiting times and the search order for loading the library.
+**What was read.** The Claude session that wrote sections 1 to 10 opened none of them. It did read lines 40 to 58 of this project's own research note `docs/research/steam_launch_single_process.md`, on 2026-12-21 and again on 2026-12-22, and the session that reviewed this design read them too. Those lines summarize Madeira's documents, madeira-dock's repository page, and also source files of these products, which goes further than C-0007 section 6 meant. Between them they name an update server, package names, the unpack folder, a pin of the unpacked library, registry values, functions of Valve's client, one position in an interface, waiting times, the size of a JIT pool, a refusal while the account plays elsewhere, Valve's Windows service, and the search order for loading the library. Three other notes hold more lines of this kind: `process_and_memory_model.md`, `avalonia_ui_layer.md` and `wine_on_ios.md`. This session opened none of the three.
 
-Three choices of this design agree with something in those lines, and each has a basis of its own:
+**What agrees.** These parts of the design agree with something in those lines. Each has the basis named here, or has none yet and says so:
 
-| Choice | Basis |
+| Part of the design | Basis of its own |
 |---|---|
 | The client folder `C:\Program Files (x86)\Steam` (section 4.2) | The well-known default folder of Valve's installer on a PC, a matter of general knowledge |
 | The pin of the unpacked library (section 2.5) | C-0007 section 6 pins every supported build by hash and size, and the interface depends on that one file |
-| A search order of the library's folder and `system32` (section 7.1) | Microsoft's public guidance on loading libraries safely |
+| The guess that `bins_win64` holds the library (section 2.4) | The package's name in Valve's own manifest. It stays a guess until the first download |
+| Pins that name the plain zip (section 2.4) | The fields of Valve's manifest, and .NET's zip reader, which reads no `.vz` |
+| A search order of the library's folder and `system32` (section 7.1) | Microsoft's public guidance on loading libraries safely. In the note it comes from the repository page, not from a source file |
+| The limits of 90 s for the license and 180 s for the launch (section 4.3) | None: guesses, which the device run replaces with measured values |
+| Code 73 and its message, that the account plays elsewhere (section 6) | General knowledge of how Steam behaves on a PC. How the library reports it has to come from an interface record |
+| The memory allowance of 512 MiB (section 4.1) | None: a guess, which the device run replaces. The note has the same number for another quantity, a JIT pool |
+| The question whether the library expects Valve's Windows service (section 10) | General knowledge that Steam installs a service on a PC. It is a question, and only the device answers it |
 
-The waiting times of section 4.3 are guesses of ours that the device run replaces; the 90 s for the license happen to equal a time in Madeira's document. Nothing else of those lines is used: the facts of section 2.4 come from Valve's manifest and the public account named there, and sections 3 to 8 name no function of Valve's client. Whoever writes an interface record states the same, and does not take those lines of the note as a source.
+Sections 3 to 8 name no function of Valve's client and no position.
+
+**From now on.** The lines from "Madeira (willfaust" to the end of the block "madeira-dock submodule internals" are closed to everyone who writes the Dock host, this document or an interface record, until the lines that summarize source files are marked in the notes; after that, the marked lines are closed. They are not a source. Whoever writes an interface record states what they read, as here.
 
 This document contains no disassembly and no decompiled code.
 
@@ -462,6 +470,14 @@ This document contains no disassembly and no decompiled code.
 Everything below needs an interface record, a pin and M8.1. It is confirmed in the phase 4 run of the [L8 brief](stages/L8-dock-alpha.md) and recorded in the L8 evidence.
 
 **The first pin.** A pin that ships needs a record and the evidence of a Dock launch on that build (section 2.7), and that launch needs the pin. So a candidate pin with its candidate record goes into a build that only the owner's test device gets, from a branch that is not merged. The run gives the evidence, and the same pin and record are then merged with it. Without a record the program refuses every library before it loads it, so not even the loading can be tried earlier. Only the download needs no record: a device build with a candidate pin alone can show whether Valve's server gives the packages.
+
+**The order of the first tries.** Whatever sources a record comes from, its first use on the phone goes from the harmless to the risky, in a test build, and each step runs only when the one before it did what the record says:
+
+1. Load the library, and unload it or end the process.
+2. Get a client object from it, then shut it down.
+3. Only then sign in, and after that the license, the launch and the preparation of a CEG title.
+
+In steps 1 and 2 no token is in the process: the app hands none to the host and keeps its own Steam service signed on, and the test build of the Dock host stops before it would ask for one. A wrong position in the record then calls some function of a client that knows no account. Steps 1 and 2 also give the first numbers for memory and the JIT pool. Whether such tries may be used to learn something, and not only to confirm it, is part of recelilious's decision (section 9.3).
 
 - That Valve's server gives the pinned packages to the app, as plain zips (section 2.4).
 - That the library loads and runs under FEX and Wine on iOS, how much memory it takes, and how much of the JIT pool.

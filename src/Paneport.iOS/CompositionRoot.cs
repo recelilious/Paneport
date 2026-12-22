@@ -199,10 +199,12 @@ internal static partial class CompositionRoot
 
         // What signs Steam off for the Dock host and back on after it (C-0007 section 4), and the Dock path
         // of a launch around it (docs/design/dock-host.md section 4).
+        // Both use the one channel that carries the token to the host.
+        var dockTokens = new HostDockTokenChannel(log);
         IDockSteamHandoff dockHandoff = steam is { Services: { } dockServices, Library: { } dockLibrary }
-            ? dockServices.CreateDockHandoff(dockLibrary)
+            ? dockServices.CreateDockHandoff(dockLibrary, dockTokens)
             : new NoDockSteamHandoff();
-        var dockPath = ComposeDock(root, tokens, dockHandoff, log);
+        var dockPath = ComposeDock(root, tokens, dockHandoff, dockTokens, log);
         var games = ComposeGames(
             new GameParts(host, jit, prefixes, compat, importer, settings, memoryWatch, device, diagnostics.Build, entitlements, audio, lifecycle, steamLaunch, valveCache, dockPath),
             storage.PathOf(StorageLayout.Caches),
@@ -302,8 +304,9 @@ internal static partial class CompositionRoot
 
     // The Dock path of a launch. The bundle's dockhost folder holds the Dock host (C-0009 section 4); a
     // build without it, or whose pin table is empty, starts no title on this path. What unpacks the client
-    // (S8.2.3) and what carries the token (S8.2.4) are still stand-ins that let no Dock session start.
-    private static DockServices ComposeDock(string root, ITokenStore tokens, IDockSteamHandoff handoff, ILog log)
+    // (S8.2.3) is still a stand-in that lets no Dock session start.
+    private static DockServices ComposeDock(
+        string root, ITokenStore tokens, IDockSteamHandoff handoff, IDockTokenChannel channel, ILog log)
     {
         var shipped = ClientPins.LoadShipped();
         if (shipped.Problem is { } problem)
@@ -324,7 +327,7 @@ internal static partial class CompositionRoot
             Client = new NoDockClientPreparer(),
             Drive = new DockLibraryDrive(root, log),
             Handoff = handoff,
-            Tokens = new NoDockTokenChannel(),
+            Tokens = channel,
             HostFolder = Path.Combine(NSBundle.MainBundle.BundlePath, "dockhost"),
         };
     }

@@ -36,8 +36,10 @@ bool pp_shared_data_version_fields(struct pp_test_run *run, const char *area);
 // register, as Go's runtime reads its clock. Two readings of the interrupt time bracket what
 // QueryUnbiasedInterruptTime returns, and GetSystemTimeAsFileTime and GetTickCount64, called
 // before and after, bracket the page's system time and tick count, each within 5 s. Then checks
-// that the interrupt time and the tick count move across a sleep of 100 ms, as a copy of the
-// page would not. Prints one line. Returns whether every check passed.
+// that the interrupt time and the tick count move after a sleep of 100 ms, as a copy of the
+// page would not. The system time and the moving clocks have up to 30 s for that, since a loaded
+// machine can hold back the thread that writes the page. Prints one line. Returns whether every
+// check passed.
 bool pp_shared_data_clocks(struct pp_test_run *run, const char *area);
 
 // Writes to the page in each of the write forms of its table, which must each raise an access

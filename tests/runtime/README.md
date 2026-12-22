@@ -40,6 +40,12 @@ A case names the program, its arguments, the environment variables of its runs, 
 {"program": "create_process.exe", "modes": ["multi"], "timeout_seconds": 120, "exit_code": 0, "expected": "create_process.txt"}
 ```
 
+`companions`, an array of 1 to 4 distinct file names of programs in the programs folder, each ending in `.exe` and none the case's own `program`, makes the harness copy those programs into the prefix beside the program, in single, pool and multi mode, for a case whose program starts another program by the path next to its own: `fixed_pair.exe` starts `fixed_hold.exe` that way. The names are checked as `program` is, a file name without a folder, and the harness stops the case with an error that names the companion when it cannot copy one. The member goes with `program_folder`, whose folder is the one that the companions are copied into, and a session case, which runs no program, has none.
+
+```json
+{"program": "fixed_pair.exe", "companions": ["fixed_hold.exe"], "modes": ["multi"], "timeout_seconds": 120, "exit_code": 0, "expected": "fixed_pair.txt"}
+```
+
 `trap_expected`, an array of 1 to 4 non-empty strings, is for a case whose program calls CreateProcess while single-process mode cannot start a second process: the armed fork and exec trap refuses Wine's `fork` with `EPERM`, CreateProcess fails and the program goes on. Each string is the start of a report of the trap, such as `fork from ntdll.so!spawn_process` (a report reads `fork from ntdll.so!spawn_process+0xd4`). The trap's part of a run then passes only when the trap refused at least one call, every refused call has its report kept, and every kept report starts with one of the strings; otherwise the run fails with one reason that says which part failed and lists the reports. Without the member any refused call fails the run. The member needs `modes`, which must not name `"multi"`, since multi mode has no trap, and a session case has none.
 
 ```json
@@ -52,6 +58,12 @@ The case holds for a build of `winemetal.dll` without assertions only. `winemeta
 
 ```json
 {"program": "console.exe", "program_folder": true, "device_like": "dev_null", "pool_mib": 512, "runs": 2, "timeout_seconds": 300, "exit_code": 0, "expected": "console.txt"}
+```
+
+`steam_token`, `true` or `false`, makes the harness give the host a synthetic Steam token with `pp_steam_set_token` before the session starts, for `steam_token.exe` to take (S8.2.4). It needs a session, so multi mode skips the case:
+
+```json
+{"program": "steam_token.exe", "steam_token": true, "timeout_seconds": 300, "exit_code": 0, "expected": "steam_token.txt"}
 ```
 
 A session case checks the session API of single mode instead of running a program ([runtime-macos-harness.md](../../docs/design/runtime-macos-harness.md) section 5.3). Its `session` member names what it checks, `start_stop`, `second_start`, `jit_not_ready` or `dispatcher_check`, and it has no `program`, `arguments`, `exit_code` or `expected`:

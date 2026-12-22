@@ -1,0 +1,2 @@
+= proc_end: the launcher started a child that keeps its standard handles
+= result: pass

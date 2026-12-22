@@ -69,6 +69,7 @@
 // and fake_fork_audio_report tells what it did.
 // fake_fork_input_register sets the fake's input handler, and fake_fork_input_drain and
 // fake_fork_input_gamepad call the bridge's drain_input and get_gamepad (M6.1).
+// fake_fork_take_steam_token calls the bridge's take_steam_token (S8.2.4).
 
 #include <limits.h>
 #include <pthread.h>
@@ -677,6 +678,7 @@ FAKE_EXPORT int fake_fork_bridge_ok(void) {
         (const void *)bridge->set_input_handler,
         (const void *)bridge->drain_input,
         (const void *)bridge->get_gamepad,
+        (const void *)bridge->take_steam_token,
     };
     for (size_t index = 0U; index < sizeof members / sizeof members[0]; index++) {
         if (members[index] == NULL) {
@@ -725,6 +727,14 @@ FAKE_EXPORT int fake_fork_read_memory(pp_wine_memory_t *memory) {
         return PP_WINE_E_SYSTEM;
     }
     return bridge->get_memory(memory);
+}
+
+FAKE_EXPORT int fake_fork_take_steam_token(char *buffer, uint32_t capacity, uint32_t *size) {
+    const pp_wine_bridge_t *bridge = s_fake.bridge;
+    if (bridge == NULL) {
+        return PP_WINE_E_SYSTEM;
+    }
+    return bridge->take_steam_token(buffer, capacity, size);
 }
 
 FAKE_EXPORT int fake_fork_report_presents(int count) {

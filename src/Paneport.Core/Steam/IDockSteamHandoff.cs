@@ -11,7 +11,8 @@ namespace Paneport.Core.Steam;
 /// <remarks>
 /// <para>
 /// The launch wiring calls <see cref="SignOffForDockAsync"/> before it starts the Dock host and
-/// disposes the lease it returns when the session has ended. Signing off keeps the saved sign-in,
+/// disposes the lease it returns when the session has ended. In between, and before it starts the
+/// session, it calls <see cref="HandTokenOverAsync"/>. Signing off keeps the saved sign-in,
 /// so that the resume needs no input from the user. Whether both clients can stay signed in at the
 /// same time is a later device test (C-0012), and not built here.
 /// </para>
@@ -37,13 +38,12 @@ public interface IDockSteamHandoff
     Task<IAsyncDisposable> SignOffForDockAsync(CancellationToken cancellationToken);
 
     /// <summary>
-    /// Gives the saved sign-in's token to the native host (<see cref="IDockTokenChannel"/>), while a lease
-    /// is active and before the session starts. S8.2.4 implements it; until then nothing is handed over,
-    /// so no Dock session starts.
+    /// Gives the saved sign-in's refresh token to the Dock host's channel
+    /// (<see cref="IDockTokenChannel"/>), while a lease is active and before the session starts. The end
+    /// of the lease drops a token that no Dock host took.
     /// </summary>
-    /// <param name="cancellationToken">Stops reading the saved sign-in; the host then gets nothing.</param>
+    /// <param name="cancellationToken">Stops reading the saved sign-in; the channel then gets nothing.</param>
     /// <returns>How it ended. Nothing in it, in an exception or in the log holds the token.</returns>
-    /// <exception cref="InvalidOperationException">No lease is active.</exception>
-    Task<DockTokenHandover> HandTokenOverAsync(CancellationToken cancellationToken) =>
-        Task.FromResult(DockTokenHandover.NoChannel);
+    /// <exception cref="InvalidOperationException">No lease is active, or it ended meanwhile.</exception>
+    Task<DockTokenHandover> HandTokenOverAsync(CancellationToken cancellationToken);
 }

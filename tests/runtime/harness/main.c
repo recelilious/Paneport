@@ -240,16 +240,32 @@ static void add_reason(char *reasons, const char *reason) {
                    reason);
 }
 
-// Puts the program into the prefix and returns its folder there, the working folder of the run.
+// Copies a program of the programs folder into the folder of the prefix. Says which one, in
+// error, when it cannot.
+static bool stage_file(const options_t *options, const char *folder, const char *name,
+                       const char *role, char *error) {
+    char source[PATH_MAX];
+    char target[PATH_MAX];
+    if (!join(source, sizeof source, options->programs, name) ||
+        !join(target, sizeof target, folder, name)) {
+        (void)snprintf(error, PP_HARNESS_ERROR_SIZE, "a path is too long");
+        return false;
+    }
+    if (!copy_file(source, target)) {
+        (void)snprintf(error, PP_HARNESS_ERROR_SIZE, "cannot copy %s%s into the prefix", role,
+                       name);
+        return false;
+    }
+    return true;
+}
+
+// Puts the program and its companions into the prefix and returns their folder there, the working
+// folder of the run.
 static bool stage_program(const options_t *options, const pp_case_t *test, char *folder,
                           size_t folder_size, char *error) {
     char drive[PATH_MAX];
-    char source[PATH_MAX];
-    char target[PATH_MAX];
     if (!join(drive, sizeof drive, options->prefix, "drive_c") ||
-        !join(folder, folder_size, drive, "paneport-tests") ||
-        !join(source, sizeof source, options->programs, test->program) ||
-        !join(target, sizeof target, folder, test->program)) {
+        !join(folder, folder_size, drive, "paneport-tests")) {
         (void)snprintf(error, PP_HARNESS_ERROR_SIZE, "a path is too long");
         return false;
     }
@@ -259,10 +275,18 @@ static bool stage_program(const options_t *options, const pp_case_t *test, char 
                        "the prefix has no drive_c; eng/mac/run-harness.sh prepares it");
         return false;
     }
-    if (!make_folder(folder) || !copy_file(source, target)) {
+    if (!make_folder(folder)) {
         (void)snprintf(error, PP_HARNESS_ERROR_SIZE, "cannot copy %s into the prefix",
                        test->program);
         return false;
+    }
+    if (!stage_file(options, folder, test->program, "", error)) {
+        return false;
+    }
+    for (size_t index = 0; index < test->companion_count; index++) {
+        if (!stage_file(options, folder, test->companions[index], "the companion ", error)) {
+            return false;
+        }
     }
     return true;
 }
@@ -604,8 +628,8 @@ static int skip(const options_t *options, const char *name, const pp_case_t *tes
             name);
     } else if (pp_case_needs_session(test)) {
         (void)snprintf(summary, sizeof summary,
-                       "SKIP %s: it has a display, a memory stub, program_folder or audio, which "
-                       "needs a session of single or pool mode\n",
+                       "SKIP %s: it has a display, a memory stub, program_folder, audio, input or "
+                       "steam_token, which needs a session of single or pool mode\n",
                        name);
     } else {
         (void)snprintf(summary, sizeof summary,

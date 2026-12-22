@@ -3,13 +3,15 @@
 
 namespace Paneport.Core.Steam;
 
-/// <summary>Stands in where no native host takes a token. It keeps nothing, so no Dock session starts.</summary>
+/// <summary>The channel of a build that runs no Dock host: it keeps nothing.</summary>
 public sealed class NoDockTokenChannel : IDockTokenChannel
 {
-    /// <inheritdoc />
+    /// <summary>Keeps nothing.</summary>
+    /// <param name="token">Not read.</param>
+    /// <returns>False.</returns>
     public bool SetToken(ReadOnlyMemory<byte> token) => false;
 
-    /// <inheritdoc />
+    /// <summary>Does nothing.</summary>
     public void Clear()
     {
     }

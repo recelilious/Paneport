@@ -15,4 +15,6 @@
 = jit: suspend-context: a thread looping in generated code, suspended 200 times, shows its Rip and registers and leaves through a new Rip: pass
 = jit: reserve-commit: a 64 MiB reservation committed page by page from a handler holds and runs code, and code written after a decommit runs: pass
 = jit: near-alloc: memory within 2 GiB of the program's image calls into it through rel32, 10 rounds: pass
+= jit: syscall-write: a function that ReadFile or ReadProcessMemory writes over runs its new code at the next call without a flush, 1500 rounds each: pass
+= jit: apc-write: a completion routine of ReadFileEx runs the code that its read wrote over, from a file and from a pipe, 200 rounds each: pass
 = result: pass

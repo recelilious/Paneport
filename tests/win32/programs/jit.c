@@ -2,9 +2,10 @@
 // SPDX-License-Identifier: MIT
 
 // jit.exe: code that the program generates, patches and faults in at run time, as games with a
-// JIT compiler do. Each of its 16 checks prints one line. "--only <names>" runs only the checks of
-// a comma-separated list and "--skip <names>" all others, so that a case can leave a check out
-// with a recorded reason; each check that does not run prints "jit: <name>: skipped".
+// JIT compiler do. Each of its 18 checks, 14 in an i686 program, prints one line. "--only <names>"
+// runs only the checks of a comma-separated list and "--skip <names>" all others, so that a case
+// can leave a check out with a recorded reason; each check that does not run prints "jit: <name>:
+// skipped".
 
 #include "jit_check.h"
 #include "test_output.h"

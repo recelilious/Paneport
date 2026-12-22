@@ -10,8 +10,8 @@
 // generated frame calls, walks through it to the C caller with the saved registers restored; and
 // an exception raised below the generated frames reaches a __try block of the C caller above
 // them, with the generated caller's registers restored on the way. This file alone with
-// seh_check.c is built with -fms-extensions. The checks have no i686 version before M7.3: 32-bit
-// Windows has no function tables.
+// seh_check.c is built with -fms-extensions. Only x86-64 programs have the checks: 32-bit Windows
+// has no function tables, and eng/mac/build-win32-tests.sh does not compile the file for i686.
 
 #ifndef PP_JIT_UNWIND_CHECK_H
 #define PP_JIT_UNWIND_CHECK_H

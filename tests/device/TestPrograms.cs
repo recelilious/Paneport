@@ -30,6 +30,7 @@ internal sealed record TestPrograms(IReadOnlyList<GuestProgram> Programs, string
         ("shared_data.exe", [], "The shared user data at its fixed address, 0x7ffe0000.", false),
         ("pool.exe", ["requests"], "Requests for executable memory that the JIT code pool serves or refuses.", false),
         ("pool.exe", ["generated"], "40000 functions that the program generates itself, called in two passes.", false),
+        ("jit.exe", [], "Code that the program generates, patches and faults in at run time, as a game's JIT compiler does: 18 checks.", false),
         ("memory.exe", [], "The physical memory that each Windows call reports, which the app derives from its memory limit.", false),
         ("tier.exe", [], "256 MiB committed, filled, read back and freed in blocks of 16 MiB.", false),
         ("window.exe", [], "A borderless window over the whole game screen, filled with one color and then another, five seconds each. The console shows the game screen for it.", true),
@@ -54,6 +55,7 @@ internal sealed record TestPrograms(IReadOnlyList<GuestProgram> Programs, string
         ("x86_file_io.exe", [], "File operations of a 32-bit program on drive C:.", false),
         ("x86_pool.exe", ["requests"], "Executable memory of a 32-bit program: code that it writes, runs and writes again.", false),
         ("x86_pool.exe", ["generated"], "Functions that a 32-bit program generates itself, called in two passes from the JIT code pool.", false),
+        ("x86_jit.exe", [], "Code that a 32-bit program generates, patches and faults in at run time: 14 checks.", false),
     ];
 
     public GuestProgram? Sample => Programs.FirstOrDefault(program => program.File == SampleFile);

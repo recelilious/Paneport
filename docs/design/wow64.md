@@ -89,6 +89,7 @@ The harness's cases carry the member `architecture`, and the i686 builds of the 
 | Winsock over the loopback address, with each kind of pointer that it passes on | `sockets`, `x86_sockets` |
 | The modules that Unity and large C++ games import, and `crypt32`'s Unix library, from the app's shape of the runtime | `x86_crypto`, `x86_modules_unity`, `x86_modules_unreal` |
 | A window on the screen, which needs `win32u` and the display driver | `x86_window` |
+| A dialog with the system's controls, whose state and window procedures are pointers that go to `win32u` as numbers | `controls`, `x86_controls` |
 | Code that the program, a second thread or a system call writes over, and faults and suspensions in generated code | `x86_jit`, `x86_jit_multiblock_off` |
 | No room for a window | `x86_no_window` |
 | A 32-bit program that starts 32-bit programs, in multi mode until M8.1. CI has no step for multi mode yet (it comes with S8.1.7), so these run by hand only | `x86_child_start`, `x86_cross_process`, `x86_child_suspended` |

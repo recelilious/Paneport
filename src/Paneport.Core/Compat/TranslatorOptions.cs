@@ -39,7 +39,7 @@ public sealed record TranslatorOption(string Key, string Variable, IReadOnlyList
 /// <para>
 /// A later stage adds an option here, to the schema and to the harness's cases in one change
 /// (C-0008 section 5): a row of the table, its property in the schema with the values it takes, and a
-/// case of <c>tests/runtime/cases/</c> that runs the checksum program under it.
+/// case of <c>tests/runtime/cases/</c> that runs a program under it.
 /// </para>
 /// </remarks>
 public static class TranslatorOptions
@@ -51,6 +51,12 @@ public static class TranslatorOptions
         Flag("TSOEnabled"),
         Flag("VectorTSOEnabled"),
         Flag("MemcpySetTSOEnabled"),
+
+        // S8.4.3: what an unaligned access of a program costs, how large the blocks are that the
+        // translator compiles at once, and how exact the x87 unit is. The defaults are 1, 1 and 0.
+        Flag("HalfBarrierTSOEnabled"),
+        Flag("Multiblock"),
+        Flag("X87ReducedPrecision"),
     ];
 
     private static readonly FrozenDictionary<string, TranslatorOption> s_byKey =

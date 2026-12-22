@@ -22,6 +22,7 @@ add_library(paneport_harness_core STATIC
     harness/dxmt_log.c
     harness/expected.c
     harness/input_script.c
+    harness/port_names.c
     harness/prefix.c
     harness/run_result.c
     harness/shader_cache.c
@@ -87,6 +88,7 @@ if(PANEPORT_TESTS)
         frame_rate_cap frame_rate_cap_follows_dxmt_config memory_members memory_members_refused
         case_sensitive_volume audio_member input_member image_regions_member device_like
         error_contains_member modes_member modes_refused trap_expected_member trap_expected_refused
+        dead_names_member dead_names_refused
         missing_or_repeated_member unknown_member
         wrong_type_or_range file_names_only malformed error_names_the_line)
     paneport_harness_test(test_dxmt_log CASES
@@ -121,6 +123,7 @@ if(PANEPORT_TESTS)
         copy_keeps_the_tree copy_ignores_the_umask copy_needs_a_folder copy_needs_a_new_target
         copy_names_what_it_cannot_read remove_takes_everything
         remove_takes_links_and_missing_folders remove_names_what_it_cannot_read)
+    paneport_harness_test(test_port_names CASES kept_rights_are_counted given_back_rights_are_not)
     paneport_harness_test(test_shader_cache CASES make_and_remove libraries_are_found changes_are_named)
     paneport_harness_test(test_volume CASES
         volume_is_made_and_removed volume_refused_when_not_case_sensitive tool_failure_is_named

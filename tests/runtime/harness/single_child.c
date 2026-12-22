@@ -40,6 +40,7 @@
 #include "paneport/jit.h"
 #include "paneport/session.h"
 #include "paneport/testing.h"
+#include "port_names.h"
 #include "run_result.h"
 #include "trap.h"
 #include "wine_session.h"
@@ -55,6 +56,11 @@
 // The lowest descriptor that the copy of a device-like child's error pipe may take, out of the way
 // of the ones that the runtime opens first.
 #define PP_CHILD_KEPT_DESCRIPTOR 10
+
+// How long a case with dead_names_max counts the dead names again, in seconds, and how long it
+// waits between two counts, in nanoseconds: 50 ms.
+#define PP_CHILD_DEAD_NAMES_SECONDS 5
+#define PP_CHILD_DEAD_NAMES_STEP_NANOSECONDS 50000000L
 
 // How many events a run keeps; a run has three at most.
 #define PP_CHILD_EVENTS 16U
@@ -2391,12 +2397,63 @@ static bool prepare_device_like(run_t *run) {
     return true;
 }
 
+// Counts the names of the child's Mach port space before the session, for a case with
+// dead_names_max. Returns whether to check after the session.
+static bool count_names_before(run_t *run, uint32_t *names, uint32_t *dead) {
+    if (!run->test->has_dead_names_max) {
+        return false;
+    }
+    if (!pp_port_names_count(names, dead)) {
+        fail(run, "cannot count the process's Mach port names before the session");
+        return false;
+    }
+    return true;
+}
+
+// The case member dead_names_max: a send right to a guest thread's port that the fork does not
+// give back is left as a dead name once the thread's port dies. What is still ending after the
+// session can still go, so a count above the bound is taken again for a while before it fails.
+static void check_dead_names(run_t *run, uint32_t names_before, uint32_t dead_before) {
+    const unsigned allowed = run->test->dead_names_max;
+    struct timespec deadline;
+    (void)clock_gettime(CLOCK_MONOTONIC, &deadline);
+    deadline.tv_sec += PP_CHILD_DEAD_NAMES_SECONDS;
+    uint32_t names = 0U;
+    uint32_t dead = 0U;
+    uint32_t grown = 0U;
+    for (;;) {
+        if (!pp_port_names_count(&names, &dead)) {
+            fail(run, "cannot count the process's Mach port names after the session");
+            return;
+        }
+        grown = dead > dead_before ? dead - dead_before : 0U;
+        if (grown <= allowed || past(&deadline)) {
+            break;
+        }
+        run_main_loop(run, PP_CHILD_DEAD_NAMES_STEP_NANOSECONDS);
+    }
+    char counts[PP_CHILD_LINE_SIZE];
+    (void)snprintf(counts, sizeof counts,
+                   "Mach names: %u dead of %u before the session, %u dead of %u after it",
+                   dead_before, names_before, dead, names);
+    write_line(s_diagnostics, "paneport_harness: ", counts);
+    if (grown > allowed) {
+        fail(run,
+             "dead Mach names grew by %u, more than the case's dead_names_max of %u (%u before, "
+             "%u after)",
+             grown, allowed, dead_before, dead);
+    }
+}
+
 // Runs the host and the session for a case that was read, stops the host, then makes the child's
 // own check.
 static void run_case(run_t *run) {
     if (!prepare_address_map(run) || !prepare_capture(run) || !prepare_device_like(run)) {
         return;
     }
+    uint32_t names_before = 0U;
+    uint32_t dead_before = 0U;
+    const bool counted = count_names_before(run, &names_before, &dead_before);
     const pp_init_config_t config = {
         .struct_size = (uint32_t)sizeof(pp_init_config_t),
         .crash_record_folder = run->paths->logs,
@@ -2445,6 +2502,9 @@ static void run_case(run_t *run) {
     }
     if (run->child->events_lost) {
         fail(run, "more than %u events arrived", PP_CHILD_EVENTS);
+    }
+    if (counted) {
+        check_dead_names(run, names_before, dead_before);
     }
     check_self(run);
 }

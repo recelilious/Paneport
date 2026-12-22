@@ -1166,6 +1166,46 @@ static void trap_expected_refused(void) {
             "trap_expected");
 }
 
+static void dead_names_member(void) {
+    pp_case_t result;
+    char error[256] = "";
+    PP_CHECK(
+        parse(PP_MODES_HEAD "\"dead_names_max\": 64" PP_MODES_TAIL, &result, error, sizeof error));
+    PP_CHECK(result.has_dead_names_max);
+    PP_CHECK_EQUAL(result.dead_names_max, 64);
+    pp_case_free(&result);
+
+    // 0 is a bound of its own, not the member left out.
+    PP_CHECK(
+        parse(PP_MODES_HEAD "\"dead_names_max\": 0" PP_MODES_TAIL, &result, error, sizeof error));
+    PP_CHECK(result.has_dead_names_max);
+    PP_CHECK_EQUAL(result.dead_names_max, 0);
+    pp_case_free(&result);
+
+    PP_CHECK(parse(PP_MODES_HEAD "\"dead_names_max\": 1000000" PP_MODES_TAIL, &result, error,
+                   sizeof error));
+    PP_CHECK_EQUAL(result.dead_names_max, 1000000);
+    pp_case_free(&result);
+
+    PP_CHECK(parse("{\"session\": \"start_stop\", \"timeout_seconds\": 5, \"dead_names_max\": 8}",
+                   &result, error, sizeof error));
+    PP_CHECK(result.has_dead_names_max);
+    pp_case_free(&result);
+
+    PP_CHECK(parse(PP_MODES_HEAD "\"runs\": 1" PP_MODES_TAIL, &result, error, sizeof error));
+    PP_CHECK(!result.has_dead_names_max);
+    pp_case_free(&result);
+}
+
+static void dead_names_refused(void) {
+    refused(PP_MODES_HEAD "\"dead_names_max\": -1" PP_MODES_TAIL, "from 0 to 1000000");
+    refused(PP_MODES_HEAD "\"dead_names_max\": 1000001" PP_MODES_TAIL, "from 0 to 1000000");
+    refused(PP_MODES_HEAD "\"dead_names_max\": 1.5" PP_MODES_TAIL, "expected , or }");
+    refused(PP_MODES_HEAD "\"dead_names_max\": \"64\"" PP_MODES_TAIL, "expected an integer");
+    refused(PP_MODES_HEAD "\"dead_names_max\": true" PP_MODES_TAIL, "expected an integer");
+    refused(PP_MODES_HEAD "\"dead_names_max\": 1, \"dead_names_max\": 2" PP_MODES_TAIL, "twice");
+}
+
 int main(int argc, char **argv) {
     static const pp_test_case_t cases[] = {
         {"valid_case", valid_case},
@@ -1199,6 +1239,8 @@ int main(int argc, char **argv) {
         {"modes_refused", modes_refused},
         {"trap_expected_member", trap_expected_member},
         {"trap_expected_refused", trap_expected_refused},
+        {"dead_names_member", dead_names_member},
+        {"dead_names_refused", dead_names_refused},
         {"malformed", malformed},
         {"error_names_the_line", error_names_the_line},
     };

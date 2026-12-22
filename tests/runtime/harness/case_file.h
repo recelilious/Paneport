@@ -163,6 +163,13 @@
 //                      strings (pp_run_result_trap_matches). Without the member, any refused call
 //                      fails the run
 //
+//   "dead_names_max"   optional: how many Mach names of the harness child's process may become
+//                      dead names over a run, an integer from 0 to 1000000. Single and pool
+//                      mode count the dead names before pp_init and again after pp_shutdown, and
+//                      fail the run when they grew by more (single_child.c): a send right to a
+//                      guest thread's port that the fork does not give back shows as one. Multi
+//                      mode ignores it
+//
 // A case with a display, a memory stub, program_folder, audio or input needs a session, so multi
 // mode skips it. A case with pool_mib, pool_check or memory_tier runs in pool mode only; the other
 // modes skip it. pool_image_regions does not make a case one of pool mode only. A case with "modes"
@@ -184,6 +191,8 @@
 #define PP_CASE_MAX_VARIABLES 16U
 #define PP_CASE_MAX_RUNS 100
 #define PP_CASE_MAX_FRAME_RATE_CAP 240
+// The largest bound of "dead_names_max".
+#define PP_CASE_MAX_DEAD_NAMES 1000000
 #define PP_CASE_MAX_SIZE ((size_t)64U * 1024U)
 #define PP_CASE_MAX_ENVIRONMENT 4096U
 // The sizes of a JIT code pool, PP_JIT_POOL_MIN_MIB and PP_JIT_POOL_MAX_MIB of paneport/jit.h.
@@ -358,6 +367,10 @@ typedef struct pp_case_t {
     pp_case_audio_t audio;
     // What the case does with input.
     pp_case_input_t input;
+    // How many dead Mach names the run may leave ("dead_names_max"); has_dead_names_max is false
+    // for a case without the member, which is not checked, since 0 is a bound of its own.
+    bool has_dead_names_max;
+    unsigned dead_names_max;
     // Whether the program starts the way the app starts it on a device.
     pp_case_device_t device_like;
 } pp_case_t;

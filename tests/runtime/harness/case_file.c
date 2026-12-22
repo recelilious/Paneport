@@ -458,6 +458,7 @@ typedef struct seen_t {
     bool audio;
     bool input;
     bool device_like;
+    bool dead_names_max;
 } seen_t;
 
 // The kinds of session case, by the value of their "session" member.
@@ -911,8 +912,8 @@ static bool read_program_member(reader_t *reader, const char *name, pp_case_t *r
     return true;
 }
 
-// Reads a member that describes the runs, when name is one: session, environment, runs or
-// timeout_seconds. Returns whether it was one; a failure shows in reader->failed.
+// Reads a member that describes the runs, when name is one: session, environment, runs,
+// timeout_seconds or dead_names_max. Returns whether it was one; a failure shows in reader->failed.
 static bool read_run_member(reader_t *reader, const char *name, pp_case_t *result, seen_t *seen) {
     long number = 0;
     if (strcmp(name, "session") == 0) {
@@ -932,6 +933,13 @@ static bool read_run_member(reader_t *reader, const char *name, pp_case_t *resul
         if (first_time(reader, &seen->timeout)) {
             read_bounded(reader, 1, 3600, &number, "\"timeout_seconds\" must be from 1 to 3600");
             result->timeout_seconds = (unsigned)number;
+        }
+    } else if (strcmp(name, "dead_names_max") == 0) {
+        if (first_time(reader, &seen->dead_names_max)) {
+            read_bounded(reader, 0, PP_CASE_MAX_DEAD_NAMES, &number,
+                         "\"dead_names_max\" must be from 0 to 1000000");
+            result->has_dead_names_max = true;
+            result->dead_names_max = (unsigned)number;
         }
     } else {
         return false;
@@ -1014,7 +1022,7 @@ static void read_member(reader_t *reader, pp_case_t *result, seen_t *seen) {
                 "timeout_seconds, exit_code, expected, session, pool_mib, pool_check, "
                 "pool_image_regions, display, resize, image, shader_cache, "
                 "present_count, frame_rate_cap, program_folder, case_sensitive_volume, memory, "
-                "memory_tier, audio, input, device_like, modes and trap_expected");
+                "memory_tier, audio, input, device_like, modes, trap_expected and dead_names_max");
     }
     free(name);
 }

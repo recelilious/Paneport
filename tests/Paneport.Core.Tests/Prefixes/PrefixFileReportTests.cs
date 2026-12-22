@@ -26,11 +26,11 @@ public sealed partial class PrefixFileReportTests
         var after = new FakePrefixFolderReader()
             .File(Client + "/config/config.vdf").File(Client + "/logs/a.txt", 6).File(Client + "/keeps").File(Client + "/new").List();
 
-        var text = PrefixFileReport.OfSession(["First line."], during, after, s_redactor);
+        var text = PrefixFileReport.OfSession(["First line."], during, after, s_redactor, PrefixKnownNames.None);
 
         const string Time = "2026-12-23T08:00:00Z";
         const string Mark = "  [login state: must be gone after the cleanup]";
-        Assert.StartsWith("First line.\nDuring the session: taken at ", text, StringComparison.Ordinal);
+        Assert.Contains("\nFirst line.\nDuring the session: taken at ", text, StringComparison.Ordinal);
         Assert.Contains(", 5 files and 0 links.\nAfter the session: taken at ", text, StringComparison.Ordinal);
         Assert.Contains(
             """
@@ -60,7 +60,7 @@ public sealed partial class PrefixFileReportTests
     {
         var reader = new FakePrefixFolderReader().File("a").Gone("b").File("c");
 
-        var text = PrefixFileReport.OfOne([], reader.List(2), s_redactor);
+        var text = PrefixFileReport.OfOne([], reader.List(2), s_redactor, PrefixKnownNames.None);
 
         Assert.Contains("misses 1 entries that could not be read", text, StringComparison.Ordinal);
         Assert.Contains("stopped at the limit of 2 entries. The prefix holds more.", text, StringComparison.Ordinal);
@@ -72,9 +72,9 @@ public sealed partial class PrefixFileReportTests
     {
         var list = new FakePrefixFolderReader().File(Client + "/ssfn1").List();
 
-        var during = PrefixFileReport.OfSession([], list, null, s_redactor);
-        var after = PrefixFileReport.OfSession([], null, list, s_redactor);
-        var alone = PrefixFileReport.OfOne([], list, s_redactor);
+        var during = PrefixFileReport.OfSession([], list, null, s_redactor, PrefixKnownNames.None);
+        var after = PrefixFileReport.OfSession([], null, list, s_redactor, PrefixKnownNames.None);
+        var alone = PrefixFileReport.OfOne([], list, s_redactor, PrefixKnownNames.None);
 
         Assert.Contains("After the session: no list.", during, StringComparison.Ordinal);
         Assert.Contains("ssfn*: During the session: 1. No list after it: no verdict.\n", during, StringComparison.Ordinal);
@@ -133,16 +133,16 @@ public sealed partial class PrefixFileReportTests
         }
 
         var list = reader.List(limit);
-        var pair = PrefixFileReport.OfSession([], whole, list, s_redactor);
-        var after = PrefixFileReport.OfSession([], null, list, s_redactor);
-        var alone = PrefixFileReport.OfOne([], list, s_redactor);
+        var pair = PrefixFileReport.OfSession([], whole, list, s_redactor, PrefixKnownNames.None);
+        var after = PrefixFileReport.OfSession([], null, list, s_redactor, PrefixKnownNames.None);
+        var alone = PrefixFileReport.OfOne([], list, s_redactor, PrefixKnownNames.None);
 
         Assert.Contains("config/config.vdf: During the session: 1. After the session: 0. " + verdict + "\n", pair, StringComparison.Ordinal);
         Assert.Contains("config/config.vdf: After the session: 0. " + verdict + "\n", after, StringComparison.Ordinal);
         Assert.Contains("config/config.vdf: " + verdict + "\n", alone, StringComparison.Ordinal);
 
         // A first list with the same gap does not let the second say that nothing was seen.
-        var unknown = PrefixFileReport.OfSession([], list, new FakePrefixFolderReader().File("a").List(), s_redactor);
+        var unknown = PrefixFileReport.OfSession([], list, new FakePrefixFolderReader().File("a").List(), s_redactor, PrefixKnownNames.None);
         Assert.Contains(
             "config/config.vdf: During the session: 0. After the session: 0. Not there. Whether it was there during the session is not known.\n",
             unknown,
@@ -152,7 +152,7 @@ public sealed partial class PrefixFileReportTests
     [Fact]
     public void ALinkOfAUsersFolderHidesOnlyWhatLiesBelowUsers()
     {
-        var text = PrefixFileReport.OfOne([], new FakePrefixFolderReader().Link("drive_c/users/robin").Link(Client + "/logs").List(), s_redactor);
+        var text = PrefixFileReport.OfOne([], new FakePrefixFolderReader().Link("drive_c/users/robin").Link(Client + "/logs").List(), s_redactor, PrefixKnownNames.None);
 
         Assert.Contains("client folder, config/config.vdf: Not there.\n", text, StringComparison.Ordinal);
         Assert.Contains("each user folder, AppData/Local/Steam/local.vdf: Not in the list, and a link", text, StringComparison.Ordinal);
@@ -164,7 +164,7 @@ public sealed partial class PrefixFileReportTests
         var reader = new FakePrefixFolderReader();
         reader.LockedEntries.Add(string.Empty);
 
-        var text = PrefixFileReport.OfOne([], reader.List(), s_redactor);
+        var text = PrefixFileReport.OfOne([], reader.List(), s_redactor, PrefixKnownNames.None);
 
         Assert.Contains("the prefix's folder could not be read. Nothing is known about its files.", text, StringComparison.Ordinal);
         Assert.DoesNotContain("no prefix", text, StringComparison.Ordinal);
@@ -173,7 +173,7 @@ public sealed partial class PrefixFileReportTests
     [Fact]
     public void ALinkOfALoginStatesNameIsMarkedAsOneThatTheCleanupLeaves()
     {
-        var text = PrefixFileReport.OfOne([], new FakePrefixFolderReader().Link(Client + "/local.vdf").List(), s_redactor);
+        var text = PrefixFileReport.OfOne([], new FakePrefixFolderReader().Link(Client + "/local.vdf").List(), s_redactor, PrefixKnownNames.None);
 
         Assert.Contains("client folder, local.vdf: Not in the list, and a link or a folder stands at its place or above it: no verdict.", text, StringComparison.Ordinal);
         Assert.Contains("  link  " + Client + "/local.vdf  [a name of the login state, but a link, which the cleanup leaves alone]", text, StringComparison.Ordinal);

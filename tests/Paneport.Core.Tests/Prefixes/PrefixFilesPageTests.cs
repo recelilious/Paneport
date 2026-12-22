@@ -8,6 +8,7 @@ using Paneport.Core.Jit;
 using Paneport.Core.Launch;
 using Paneport.Core.Prefixes;
 using Paneport.Core.Library;
+using Paneport.Core.Security;
 using Paneport.Core.Sessions;
 using Paneport.Core.Steam;
 using Paneport.Core.Tests.Compat;
@@ -32,6 +33,8 @@ public sealed class PrefixFilesPageTests : IDisposable
     private readonly FakeValveClientCacheCleaner _cleaner = new();
     private readonly ManualClock _clock = new();
     private readonly List<string> _shared = [];
+    private readonly FakeSecureItemStore _items = new();
+    private readonly SecureTokenStore _tokens;
     private readonly EvidenceStore _store;
     private readonly GameSessionController _controller;
     private readonly PrefixFilesViewModel _page;
@@ -69,6 +72,7 @@ public sealed class PrefixFilesPageTests : IDisposable
         Plant(Client + "/steam.dll");
         Directory.CreateDirectory(Path.Combine(_folder.Path, "prefixes", "shared.staging"));
         _store = new EvidenceStore(Path.Combine(_folder.Path, "caches"), _workspace.Log);
+        _tokens = new SecureTokenStore(_items, _workspace.Log);
         _page = NewPage(_controller);
     }
 
@@ -109,6 +113,7 @@ public sealed class PrefixFilesPageTests : IDisposable
         Assert.Equal(_page.Text, text);
         Assert.StartsWith(
             """
+            No Steam sign-in is saved, so the name of a Steam account is not known here and is NOT masked.
             Files of a prefix, by place and name. No file was opened.
             Build: made-up-build
             Prefix: shared
@@ -262,6 +267,37 @@ public sealed class PrefixFilesPageTests : IDisposable
         Assert.Equal(first, _page.Text);
     }
 
+    // The name is read for each text and masked. It is in no text and no log line, and the read is no
+    // secret of a sign-in, which would block the first try of the Dock host.
+    [Fact]
+    public async Task TheSavedAccountsNameIsReadForTheTextAndMasked()
+    {
+        await new SecureTokenStore(_items, _workspace.Log).WriteAsync(new SavedSignIn("orchard_fan", new Secret("made-up")), Token);
+        Plant(Client + "/logs/for_Orchard-Fan.txt");
+        Plant(Client + "/logs/orchard_fan2.txt");
+
+        await _page.ListNowCommand.ExecuteAsync("shared");
+
+        Assert.StartsWith("The name of the saved Steam account is masked.\n", _page.Text, StringComparison.Ordinal);
+        Assert.Contains(Client + "/logs/<name 1>\n", _page.Text, StringComparison.Ordinal);
+        Assert.Contains(Client + "/logs/<name 2>\n", _page.Text, StringComparison.Ordinal);
+        Assert.DoesNotContain("orchard", _page.Text + File.ReadAllText(_store.List()[0]), StringComparison.OrdinalIgnoreCase);
+        Assert.DoesNotContain(_workspace.Log.Lines, line => line.Message.Contains("orchard", StringComparison.OrdinalIgnoreCase));
+        Assert.False(_tokens.HadSecret);
+        Assert.NotNull(await _items.ReadAsync(SecureTokenStore.ItemKey, Token));
+    }
+
+    [Fact]
+    public async Task ASavedSignInWhoseNameCannotBeReadIsSaidAtTheTop()
+    {
+        _items.Plant(SecureTokenStore.ItemKey, "{}"u8.ToArray());
+
+        await _page.ListNowCommand.ExecuteAsync("shared");
+
+        Assert.StartsWith(
+            "A Steam sign-in may be saved, but its account name could not be read. It is NOT masked.\n", _page.Text, StringComparison.Ordinal);
+    }
+
     [Fact]
     public async Task ABuildWithoutALaunchFlowStillListsByHand()
     {
@@ -315,6 +351,8 @@ public sealed class PrefixFilesPageTests : IDisposable
         new PrefixFileLister(_clock),
         Path.Combine(_folder.Path, "prefixes"),
         new PersonalDataRedactor([]),
+        [],
+        _tokens.ReadAccountNameAsync,
         _store,
         path =>
         {

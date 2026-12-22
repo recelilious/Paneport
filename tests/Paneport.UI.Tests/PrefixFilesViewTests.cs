@@ -5,6 +5,7 @@ using Avalonia.Controls;
 using Avalonia.Headless.XUnit;
 using Avalonia.VisualTree;
 using Paneport.Core.Prefixes;
+using Paneport.Core.Security;
 using Paneport.Core.Sessions;
 using Paneport.Core.Tests.Compat;
 using Paneport.DeviceTest;
@@ -31,6 +32,8 @@ public sealed class PrefixFilesViewTests
             new PrefixFileLister(TimeProvider.System),
             Path.Combine(folder.Path, "prefixes"),
             new PersonalDataRedactor([]),
+            [],
+            _ => Task.FromResult(SavedAccountName.NothingSaved),
             new EvidenceStore(folder.Path, log),
             _ => Task.CompletedTask,
             "made-up-build",

@@ -402,7 +402,7 @@ public sealed class DockTryTests : IDisposable, IClientPackageSource, IDockTryUn
 
     [Theory]
     [InlineData("ssfn123a456", "ssfn<digits 1>a<digits 2>")]
-    [InlineData("userdata/42/7/list.txt", "userdata/<id 1>/<id 2>/list.txt")]
+    [InlineData("userdata/42/7/list.txt", "userdata/<id 1>/<id 2>/<name 1>.txt")]
     [InlineData("config/avatarcache/76561190000000000.png", "config/avatarcache/<id 1>.png")]
     [InlineData("config/coplay_76561190000000000.vdf", "config/coplay_<id 1>.vdf")]
     [InlineData("avatarcache/76561190000000000_full.png", "avatarcache/<id 1>_full.png")]

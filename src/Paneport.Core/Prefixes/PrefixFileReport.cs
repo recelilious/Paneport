@@ -3,6 +3,7 @@
 
 using System.Globalization;
 using Paneport.Core.Dock;
+using Paneport.Core.Security;
 using Paneport.Core.Sessions;
 using Paneport.Core.Steam;
 
@@ -17,8 +18,8 @@ public static class PrefixFileReport
 {
     /// <summary>The line that says how the names are masked.</summary>
     public const string MaskingNote =
-        "Masked: <user N> a user's name, <id N> a number that can be an account's or a folder of userdata, <digits N> digits of an ssfn name, "
-        + "<name N> a name that a person can have given, <hex N> a key or a hash, <redacted N> other personal data. Equal numbers stand for equal names in this text only.";
+        "Masked: <user N> a user's or the Steam account's name, <id N> a number that can be an account's or a folder of userdata, <digits N> digits of an ssfn name, "
+        + "<name N> a name that a person can have given, <key N> a key, a hash or a token, <redacted N> other personal data. Equal numbers stand for equal names in this text only.";
 
     private const string UsersFolder = "drive_c/users/";
 
@@ -29,15 +30,21 @@ public static class PrefixFileReport
     /// The list from after the session, or null. Whether a cleanup ran before it is for the heading to say.
     /// </param>
     /// <param name="redactor">The redactor, with the values that only the app knows.</param>
+    /// <param name="known">The names that only the app knows. None of them gets into the text.</param>
     /// <returns>The text, with a line feed after each line.</returns>
     public static string OfSession(
-        IReadOnlyList<string> heading, PrefixFileList? during, PrefixFileList? after, PersonalDataRedactor redactor)
+        IReadOnlyList<string> heading,
+        PrefixFileList? during,
+        PrefixFileList? after,
+        PersonalDataRedactor redactor,
+        PrefixKnownNames known)
     {
         ArgumentNullException.ThrowIfNull(heading);
         ArgumentNullException.ThrowIfNull(redactor);
+        ArgumentNullException.ThrowIfNull(known);
         PrefixFileList[] lists = [.. new[] { during, after }.OfType<PrefixFileList>()];
-        var mask = new PrefixNameMask(lists, redactor);
-        List<string> lines = [.. heading];
+        var mask = new PrefixNameMask(lists, redactor, known);
+        List<string> lines = [AccountNote(known.Account), .. heading];
         lines.Add("During the session: " + Describe(during));
         lines.Add("After the session: " + Describe(after));
         AddNotes(lines, lists);
@@ -73,13 +80,16 @@ public static class PrefixFileReport
     /// <param name="heading">The first lines, which must hold nothing personal.</param>
     /// <param name="list">The list.</param>
     /// <param name="redactor">The redactor, with the values that only the app knows.</param>
+    /// <param name="known">The names that only the app knows. None of them gets into the text.</param>
     /// <returns>The text, with a line feed after each line.</returns>
-    public static string OfOne(IReadOnlyList<string> heading, PrefixFileList list, PersonalDataRedactor redactor)
+    public static string OfOne(
+        IReadOnlyList<string> heading, PrefixFileList list, PersonalDataRedactor redactor, PrefixKnownNames known)
     {
+        ArgumentNullException.ThrowIfNull(known);
         ArgumentNullException.ThrowIfNull(heading);
         ArgumentNullException.ThrowIfNull(list);
         ArgumentNullException.ThrowIfNull(redactor);
-        List<string> lines = [.. heading];
+        List<string> lines = [AccountNote(known.Account), .. heading];
         lines.Add("The list: " + Describe(list));
         AddNotes(lines, [list]);
         AddTable(lines, entry => CountOf(entry, list) is var count and > 0
@@ -87,11 +97,18 @@ public static class PrefixFileReport
             : DoubtAbout(entry, list) ?? "Not there.");
         if (list.State == PrefixFolderState.Listed)
         {
-            AddFiles(lines, "All files", list.Files, new PrefixNameMask([list], redactor));
+            AddFiles(lines, "All files", list.Files, new PrefixNameMask([list], redactor, known));
         }
 
         return Text(lines);
     }
+
+    private static string AccountNote(SavedAccountName account) => account.State switch
+    {
+        SavedAccountNameState.Known => "The name of the saved Steam account is masked.",
+        SavedAccountNameState.NothingSaved => "No Steam sign-in is saved, so the name of a Steam account is not known here and is NOT masked.",
+        _ => "A Steam sign-in may be saved, but its account name could not be read. It is NOT masked.",
+    };
 
     // The entry of the table that names a path, or null. Names match without regard to case, as in the
     // cleanup.

@@ -16,7 +16,7 @@ internal static class DockTryLeftovers
     {
         var known = unpacked.ToHashSet(StringComparer.OrdinalIgnoreCase);
         var list = new PrefixFileLister(TimeProvider.System).List(clientFolder, CancellationToken.None);
-        var mask = new PrefixNameMask([list], new PersonalDataRedactor([]));
+        var mask = new PrefixNameMask([list], new PersonalDataRedactor([]), PrefixKnownNames.None);
         string[] names = [.. list.Files.Where(file => !known.Contains(file.Path)).Select(mask.Mask)];
         List<string> shown = [.. names.Take(MaxNames)];
         if (names.Length > MaxNames)
@@ -24,7 +24,7 @@ internal static class DockTryLeftovers
             shown.Add($"and {names.Length - MaxNames} more");
         }
 
-        if (!list.IsWhole)
+        if (list.State != PrefixFolderState.Missing && !list.IsWhole)
         {
             shown.Add("and files that could not be listed");
         }

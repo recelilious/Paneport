@@ -24,8 +24,8 @@ namespace Paneport.Core.Prefixes;
 /// <para>
 /// The names of users and account numbers are read from the lists themselves: a folder below
 /// <c>users</c>, <c>home</c> or <c>Documents and Settings</c>, and a number directly below
-/// <c>userdata</c>. They are then masked wherever else they stand. A mask is not safe for more than one
-/// thread at a time.
+/// <c>userdata</c>. The app adds the saved Steam account's name and the device's names. All are masked
+/// wherever else they stand. A mask is not safe for more than one thread at a time.
 /// </para>
 /// </remarks>
 internal sealed partial class PrefixNameMask
@@ -34,13 +34,24 @@ internal sealed partial class PrefixNameMask
     private const string Id = "id";
     private const string User = "user";
     private const string Name = "name";
+    private const string Key = "key";
+    private const string Redacted = "redacted";
 
     // A run of this many digits is masked whatever stands beside it. A shorter one is a year, a version or
     // most app IDs and stays, unless the lists hold it as an account number.
     private const int ShortestNumber = 6;
 
-    // A shorter word is looked for only as a whole word, or it would mask half of all names.
+    // A shorter word in a script with spaces is looked for only as a whole word or a part that a capital
+    // letter or a digit bounds, or it would mask half of all names.
     private const int ShortestInside = 3;
+
+    // From this length a word of letters and digits is a token rather than a name.
+    private const int ShortestToken = 16;
+
+    // Windows cuts a computer's name here.
+    private const int LongestComputerName = 15;
+
+    private const int MostDecodings = 3;
 
     private static readonly string[] s_userParents = ["users", "home", "Documents and Settings"];
 
@@ -52,7 +63,7 @@ internal sealed partial class PrefixNameMask
     // and not elsewhere, where the word tells nothing.
     private static readonly HashSet<string> s_everywhere = new(StringComparer.OrdinalIgnoreCase)
     {
-        "all", "app", "appdata", "application", "config", "data", "default", "desktop", "documents", "drive", "file", "files",
+        "all", "app", "appdata", "application", "c", "config", "data", "default", "desktop", "documents", "drive", "file", "files",
         "local", "program", "programs", "public", "settings", "steam", "system", "the", "user", "users", "windows", "wine",
     };
 
@@ -60,16 +71,24 @@ internal sealed partial class PrefixNameMask
     // Any other name there can be one that a person typed.
     private static readonly HashSet<string> s_profileNames = new(StringComparer.OrdinalIgnoreCase)
     {
-        "3D Objects", "AppData", "Application Data", "Contacts", "Cookies", "Desktop", "desktop.ini", "Documents", "Downloads",
-        "Favorites", "History", "INetCache", "INetCookies", "Links", "Local", "Local Settings", "LocalLow", "Microsoft", "Music",
-        "My Documents", "My Games", "My Music", "My Pictures", "My Videos", "NetHood", "NTUSER.DAT", "Pictures", "PrintHood",
-        "Programs", "Recent", "Roaming", "Saved Games", "Searches", "SendTo", "Start Menu", "StartUp", "Steam", "Temp",
-        "Templates", "Temporary Internet Files", "Videos", "Windows",
+        "3D Objects", "AppData", "Application Data", "Contacts", "Cookies", "Credentials", "Crypto", "Desktop", "desktop.ini",
+        "Documents", "Downloads", "Favorites", "History", "INetCache", "INetCookies", "Internet Explorer", "Links", "Local",
+        "Local Settings", "LocalLow", "Microsoft", "Music", "My Documents", "My Games", "My Music", "My Pictures", "My Videos",
+        "NetHood", "NTUSER.DAT", "Pictures", "PrintHood", "Programs", "Protect", "Recent", "Roaming", "Saved Games", "Searches",
+        "SendTo", "Start Menu", "StartUp", "Steam", "SystemCertificates", "Temp", "Templates", "Temporary Internet Files",
+        "Themes", "Valve", "Videos", "Windows",
     };
 
-    // Below AppData/<one of these>/<one of those> the programs name the files, not the person.
+    // Below AppData/<one of these>/Steam the client names the files, not the person.
     private static readonly string[] s_appDataFolders = ["Local", "LocalLow", "Roaming"];
-    private static readonly string[] s_knownPrograms = ["Steam", "Microsoft"];
+    private const string ClientData = "Steam";
+
+    // What stays readable in an account's folder below userdata. Any other name there can be a game's save.
+    private const string AccountSettings = "localconfig.vdf";
+
+    // What every device of a kind is called, and the fixed computer name of Paneport's sessions.
+    private static readonly HashSet<string> s_genericDevices =
+        new(StringComparer.OrdinalIgnoreCase) { "iPhone", "iPad", "iPod", "iPodtouch", "localhost", "paneport" };
 
     // Endings that may stay behind a masked name. Any other one is masked with it.
     private static readonly HashSet<string> s_endings = new(StringComparer.OrdinalIgnoreCase)
@@ -82,12 +101,35 @@ internal sealed partial class PrefixNameMask
     private readonly HashSet<string> _accounts = new(StringComparer.Ordinal);
     private readonly HashSet<string> _userNames = new(StringComparer.OrdinalIgnoreCase);
     private readonly HashSet<string> _userWords = new(StringComparer.OrdinalIgnoreCase);
+
+    // Names without their signs and spaces, to find them however a program joined their words.
+    private readonly HashSet<string> _joinedNames = new(StringComparer.OrdinalIgnoreCase);
+    private readonly HashSet<string> _joinedDevices = new(StringComparer.OrdinalIgnoreCase);
     private readonly Dictionary<string, Dictionary<string, int>> _numbers = new(StringComparer.Ordinal);
     private readonly Dictionary<string, string> _masked = new(StringComparer.Ordinal);
 
-    public PrefixNameMask(IEnumerable<PrefixFileList> lists, PersonalDataRedactor redactor)
+    // While a name is only tried, it uses up no number of the output.
+    private bool _isTrying;
+
+    public PrefixNameMask(IEnumerable<PrefixFileList> lists, PersonalDataRedactor redactor, PrefixKnownNames known)
     {
         _redactor = redactor;
+        if (known.Account.Name is { } account)
+        {
+            LearnPerson(account);
+        }
+
+        foreach (var device in known.Devices.Select(Composed))
+        {
+            foreach (var joined in new[] { Joined(device), Joined(device.Length > LongestComputerName ? device[..LongestComputerName] : device) })
+            {
+                if (joined.Length >= ShortestInside && !s_genericDevices.Contains(joined) && !s_everywhere.Contains(joined))
+                {
+                    _joinedDevices.Add(joined);
+                }
+            }
+        }
+
         foreach (var list in lists)
         {
             foreach (var folder in list.Folders)
@@ -129,10 +171,9 @@ internal sealed partial class PrefixNameMask
             {
                 part = s_profileNames.Contains(name) ? name : MaskWhole(name);
             }
-            else if (dataFrom >= 0 && i - dataFrom >= 3)
+            else if (dataFrom >= 0 && i > dataFrom)
             {
-                // A game's own files for one account, below userdata/<account>/<app>/<folder>.
-                part = MaskWhole(name);
+                part = string.Equals(name, AccountSettings, StringComparison.OrdinalIgnoreCase) ? name : MaskWhole(name);
             }
             else
             {
@@ -161,7 +202,7 @@ internal sealed partial class PrefixNameMask
         index >= profile + 3
         && string.Equals(parts[profile], "AppData", StringComparison.OrdinalIgnoreCase)
         && s_appDataFolders.Contains(parts[profile + 1], StringComparer.OrdinalIgnoreCase)
-        && s_knownPrograms.Contains(parts[profile + 2], StringComparer.OrdinalIgnoreCase);
+        && string.Equals(parts[profile + 2], ClientData, StringComparison.OrdinalIgnoreCase);
 
     private static bool IsWordPart(char character) =>
         char.IsLetterOrDigit(character) || char.IsSurrogate(character)
@@ -203,6 +244,81 @@ internal sealed partial class PrefixNameMask
         return words;
     }
 
+    private static string Joined(string text) => string.Concat(WordsOf(text));
+
+    // Whether a script writes without spaces between words, or without capital letters, so that nothing
+    // shows where a name begins inside a longer word.
+    private static bool HasNoWordBounds(string word) =>
+        word.EnumerateRunes().Any(rune => Rune.GetUnicodeCategory(rune) == UnicodeCategory.OtherLetter);
+
+    // The parts of a word that a capital letter or a change between letters and digits bounds.
+    private static List<string> PiecesOf(string word)
+    {
+        List<string> pieces = [];
+        var start = 0;
+        for (var i = 1; i <= word.Length; i++)
+        {
+            if (i == word.Length || char.IsDigit(word[i]) != char.IsDigit(word[i - 1])
+                || (char.IsUpper(word[i]) && !char.IsUpper(word[i - 1])))
+            {
+                pieces.Add(word[start..i]);
+                start = i;
+            }
+        }
+
+        return pieces;
+    }
+
+    // Whether a word is a token rather than a name: long, and of letters and digits. The size of a
+    // processor's words at its end, as in a library's name, does not count.
+    private static bool IsToken(string word)
+    {
+        if (word.Length < ShortestToken || !word.Any(char.IsLetter))
+        {
+            return false;
+        }
+
+        var end = word.EndsWith("32", StringComparison.Ordinal) || word.EndsWith("64", StringComparison.Ordinal) ? 2 : 0;
+        return word[..^end].Any(char.IsDigit);
+    }
+
+    // A name whose characters are written as %XX, in its plain form.
+    private static string Decoded(string name)
+    {
+        for (var round = 0; round < MostDecodings && name.Contains('%', StringComparison.Ordinal); round++)
+        {
+            var decoded = Uri.UnescapeDataString(name);
+            if (decoded == name)
+            {
+                break;
+            }
+
+            name = decoded;
+        }
+
+        return name;
+    }
+
+    private void LearnPerson(string raw)
+    {
+        foreach (var name in new[] { raw, Decoded(raw) }.Select(Composed).Distinct(StringComparer.Ordinal))
+        {
+            _userNames.Add(name);
+            var words = WordsOf(name);
+            foreach (var word in words.Where(word =>
+                (word.Length > 1 || words.Count == 1 || HasNoWordBounds(word)) && !s_everywhere.Contains(word)))
+            {
+                _userWords.Add(word);
+            }
+
+            var joined = Joined(name);
+            if (words.Count > 1 && joined.Length >= ShortestInside && !words.All(s_everywhere.Contains))
+            {
+                _joinedNames.Add(joined);
+            }
+        }
+    }
+
     private void Learn(string[] parts)
     {
         var last = parts.Length - 1;
@@ -221,16 +337,17 @@ internal sealed partial class PrefixNameMask
         }
         else if (IsUserFolder(parts, last) && !s_nobody.Contains(name) && name.Length > 0)
         {
-            _userNames.Add(name);
-            foreach (var word in WordsOf(name).Where(word => word.Length > 1 && !s_everywhere.Contains(word)))
-            {
-                _userWords.Add(word);
-            }
+            LearnPerson(name);
         }
     }
 
     private string Numbered(string kind, string original)
     {
+        if (_isTrying)
+        {
+            return $"<{kind}>";
+        }
+
         if (!_numbers.TryGetValue(kind, out var numbers))
         {
             _numbers[kind] = numbers = new Dictionary<string, int>(StringComparer.Ordinal);
@@ -257,21 +374,40 @@ internal sealed partial class PrefixNameMask
     {
         if (!_masked.TryGetValue(name, out var masked))
         {
-            _masked[name] = masked = MaskInsideNew(Composed(name));
+            _masked[name] = masked = MaskEncoded(Composed(name));
         }
 
         return masked;
     }
 
-    private string MaskInsideNew(string name)
+    // A name in which characters are written as %XX is read in its plain form, and shown in its own form
+    // only when the plain one holds nothing to mask.
+    private string MaskEncoded(string name)
     {
-        if (HoldsPersonalData(name))
+        var plain = Composed(Decoded(name));
+        if (plain == name)
         {
-            return Numbered("redacted", name);
+            return MaskPlain(name);
         }
 
-        // A user's name without a letter or a digit has no words to look for.
-        if (_userNames.Any(user => WordsOf(user).Count == 0 && name.Contains(user, StringComparison.OrdinalIgnoreCase)))
+        _isTrying = true;
+        var holdsSomething = MaskPlain(plain) != plain;
+        _isTrying = false;
+        return holdsSomething ? Numbered(Redacted, name) : MaskPlain(name);
+    }
+
+    private string MaskPlain(string name)
+    {
+        var joined = Joined(name);
+        if (HoldsPersonalData(name) || _joinedDevices.Any(device => joined.Contains(device, StringComparison.OrdinalIgnoreCase)))
+        {
+            return Numbered(Redacted, name);
+        }
+
+        // A user's name without a letter or a digit has no words to look for, and one of several words can
+        // stand here with other signs between them.
+        if (_userNames.Any(user => WordsOf(user).Count == 0 && name.Contains(user, StringComparison.OrdinalIgnoreCase))
+            || _joinedNames.Any(user => joined.Contains(user, StringComparison.OrdinalIgnoreCase)))
         {
             return Numbered(Name, name);
         }
@@ -315,7 +451,9 @@ internal sealed partial class PrefixNameMask
         }
 
         // The whole word goes, since "cus<user 1>er" would tell the name.
-        if (_userWords.Any(user => user.Length >= ShortestInside && word.Contains(user, StringComparison.OrdinalIgnoreCase)))
+        if (_userWords.Any(user => user.Length >= ShortestInside || HasNoWordBounds(user)
+            ? word.Contains(user, StringComparison.OrdinalIgnoreCase)
+            : PiecesOf(word).Contains(user, StringComparer.OrdinalIgnoreCase)))
         {
             return Numbered(Name, word);
         }
@@ -325,16 +463,14 @@ internal sealed partial class PrefixNameMask
             return Digits().Replace(word, match => Numbered("digits", match.Value));
         }
 
-        // Keys, hashes and the parts of a UUID, any of which can name a machine or an account.
-        if (Hexadecimal().IsMatch(word))
-        {
-            return Numbered("hex", word);
-        }
-
-        return Digits().Replace(
-            word,
-            match => match.Length >= ShortestNumber || _accounts.Contains(match.Value) ? Numbered(Id, match.Value) : match.Value);
+        // Keys and hashes, any of which can name a machine or an account.
+        return IsToken(word) ? Numbered(Key, word) : HexadecimalOrDigits().Replace(word, MaskNumber);
     }
+
+    private string MaskNumber(Match match) =>
+        match.Value.All(char.IsDigit)
+            ? match.Length >= ShortestNumber || _accounts.Contains(match.Value) ? Numbered(Id, match.Value) : match.Value
+            : match.Value.Any(char.IsDigit) ? Numbered(Key, match.Value) : match.Value;
 
     // Whether a name holds more personal data than the numbers, which are masked one by one so that the
     // rest of the name stays readable. The redactor of C-0012 section 4 is made for lines of text, where a
@@ -343,7 +479,7 @@ internal sealed partial class PrefixNameMask
     private bool HoldsPersonalData(string name)
     {
         var stem = Path.GetFileNameWithoutExtension(name);
-        return AddressOrSteamId().IsMatch(name)
+        return OtherPersonalForm().IsMatch(name)
             || Redacts(name) || Redacts(stem) || Redacts(name.Replace('_', ' ')) || Redacts(stem.Replace('_', ' '));
     }
 
@@ -356,13 +492,19 @@ internal sealed partial class PrefixNameMask
     [GeneratedRegex(@"\d+")]
     private static partial Regex Digits();
 
-    [GeneratedRegex(@"^(?=[^0-9]*[0-9])(?=[^A-Fa-f]*[A-Fa-f])[0-9A-Fa-f]{8,}\z")]
-    private static partial Regex Hexadecimal();
+    [GeneratedRegex(@"[0-9A-Fa-f]{8,}|\d+")]
+    private static partial Regex HexadecimalOrDigits();
 
-    // An IP address, and the two forms of a Steam ID that are no single number, with the signs that a
-    // file's name can have between their parts.
-    [GeneratedRegex(@"(?<!\d)\d{1,3}(?:[._-]\d{1,3}){3}(?!\d)|STEAM[ _-]\d[:_-]\d[:_-]\d|(?<![A-Z])U[:_-]1[:_-]\d", RegexOptions.IgnoreCase)]
-    private static partial Regex AddressOrSteamId();
+    // With the signs that a file's name can have between their parts: an IP address, the two forms of a
+    // Steam ID that are no single number, a UUID whatever stands beside it, and an e-mail address in any
+    // script.
+    [GeneratedRegex(
+        @"(?<!\d)\d{1,3}(?:[._-]\d{1,3}){3}(?!\d)"
+        + @"|STEAM[^A-Z0-9]?\d[^A-Z0-9]\d[^A-Z0-9]\d|(?<![A-Z])U[^A-Z0-9]1[^A-Z0-9]\d"
+        + @"|[0-9A-F]{8}[^A-Z0-9][0-9A-F]{4}[^A-Z0-9][0-9A-F]{4}[^A-Z0-9][0-9A-F]{4}[^A-Z0-9][0-9A-F]{12}"
+        + @"|[\w.%+'-]@[\w-]+\.",
+        RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]
+    private static partial Regex OtherPersonalForm();
 
     [GeneratedRegex("<(?!steamid>|number>)")]
     private static partial Regex OtherPlaceholder();

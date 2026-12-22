@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: MIT
 
 using Paneport.Core.Prefixes;
+using Paneport.Core.Security;
 using Paneport.Core.Sessions;
 using Xunit;
 
@@ -18,15 +19,17 @@ public sealed class PrefixNameMaskTests
     [InlineData("SSFN99", "SSFN<digits 1>")]
     [InlineData("old/copy of ssfn7.bak", "old/copy of ssfn<digits 1>.bak")]
     [InlineData("userdata/list.txt", "userdata/list.txt")]
-    [InlineData("userdata/42/config/settings.vdf", "userdata/<id 1>/<id 2>/settings.vdf")]
+    [InlineData("userdata/42/config/LocalConfig.vdf", "userdata/<id 1>/<id 2>/LocalConfig.vdf")]
+    [InlineData("userdata/42/480/Robin.sav", "userdata/<id 1>/<id 2>/<name 1>.sav")]
+    [InlineData("userdata/42/Robin.sav", "userdata/<id 1>/<name 1>.sav")]
     [InlineData("userdata/42/7/remote/a.txt", "userdata/<id 1>/<id 2>/<id 3>/<name 1>.txt")]
-    [InlineData(Client + "/UserData/someone/x", Client + "/UserData/<id 1>/x")]
+    [InlineData(Client + "/UserData/someone/x", Client + "/UserData/<id 1>/<name 1>")]
     public void SsfnDigitsAndTheFoldersOfUserdataAreMasked(string path, string masked) => Assert.Equal(masked, MaskOne(path));
 
     [Theory]
     [InlineData("config/avatarcache/76561190000000000.png", "config/avatarcache/<id 1>.png")]
-    [InlineData("logs/a76561190000000000z.txt", "logs/a<id 1>z.txt")]
-    [InlineData("logs/a76561190000000000.txt", "logs/<hex 1>.txt")]
+    [InlineData("logs/z76561190000000000z.txt", "logs/<key 1>.txt")]
+    [InlineData("logs/a76561190000000000.txt", "logs/<key 1>.txt")]
     [InlineData("logs/id_76561190000000000_1.txt", "logs/id_<id 1>_1.txt")]
     [InlineData("config/coplay_76561190000000000.vdf", "config/coplay_<id 1>.vdf")]
     [InlineData("avatarcache/76561190000000000_full.png", "avatarcache/<id 1>_full.png")]
@@ -48,7 +51,7 @@ public sealed class PrefixNameMaskTests
 
         Assert.Equal("logs/<id 1>.txt", mask.Mask("logs/421.txt", false));
         Assert.Equal("logs/x_<id 1>_440.txt", mask.Mask("logs/x_421_440.txt", false));
-        Assert.Equal("userdata/<id 1>/<id 2>/a", mask.Mask("userdata/421/7/a", false));
+        Assert.Equal("userdata/<id 1>/<id 2>/<name 1>", mask.Mask("userdata/421/7/a", false));
         Assert.Equal("logs/7.txt", mask.Mask("logs/7.txt", false));
     }
 
@@ -65,8 +68,9 @@ public sealed class PrefixNameMaskTests
         // The whole word goes, since the rest of it would tell the name.
         Assert.Equal("logs/<name 1>.log", mask.Mask("logs/RobinsSave2.log", false));
 
-        // A name of two letters is looked for as a whole word only.
+        // A name of two letters is looked for as a whole word, and where a capital letter or a digit bounds it.
         Assert.Equal("logs/<user 4>/client", mask.Mask("logs/li/client", false));
+        Assert.Equal("logs/<name 2>_<name 3>", mask.Mask("logs/LiSave_li2", false));
         Assert.Equal("tmp/<user 5>", mask.Mask("tmp/kim", false));
         Assert.Equal("tmp/<user 6>.sock", mask.Mask("tmp/unixer.sock", false));
         Assert.Equal("Users/<user 5>?", mask.Mask("Users/kim?", true));
@@ -82,10 +86,51 @@ public sealed class PrefixNameMaskTests
         Assert.Equal("logs/<name 1>", mask.Mask("logs/of \u2605\u2605.txt", false));
     }
 
+    // Two characters are a whole name in a script that writes without spaces, and so can one be.
+    [Fact]
+    public void ANameInAScriptWithoutSpacesIsFoundInsideALongerWord()
+    {
+        var mask = MaskOf(new FakePrefixFolderReader().Folder("drive_c/users/\u6797\u6728").Folder("drive_c/users/\u9ad8").File("a").List());
+
+        Assert.Equal("logs/<name 1>.txt", mask.Mask("logs/\u7684\u6797\u6728\u5b58\u6863.txt", false));
+        Assert.Equal("logs/<name 2>.txt", mask.Mask("logs/\u7684\u9ad8\u5b58.txt", false));
+        Assert.Equal("logs/\u5b58\u6863.txt", mask.Mask("logs/\u5b58\u6863.txt", false));
+    }
+
+    [Fact]
+    public void TheAccountsAndTheDevicesNamesAreFoundHoweverTheyAreJoined()
+    {
+        var known = new PrefixKnownNames(SavedAccountName.Of("orchard_fan"), ["Robins-MacBook-Pro", "iPhone", "localhost"]);
+        var mask = new PrefixNameMask([], new PersonalDataRedactor([]), known);
+
+        Assert.Equal("logs/<user 1>.txt", mask.Mask("logs/orchard.txt", false));
+        Assert.Equal("logs/<name 1>", mask.Mask("logs/x-OrchardFan.txt", false));
+        Assert.Equal("logs/<redacted 1>", mask.Mask("logs/Robins-MacBook-Pro.log", false));
+
+        // As Windows cuts a computer's name.
+        Assert.Equal("logs/<redacted 2>", mask.Mask("logs/ROBINS-MACBOOK-.log", false));
+        Assert.Equal("logs/iPhone.txt", mask.Mask("logs/iPhone.txt", false));
+        Assert.DoesNotContain("orchard", $"{known} {known.Account}", StringComparison.OrdinalIgnoreCase);
+    }
+
+    [Fact]
+    public void AnEncodedNameIsReadInItsPlainForm()
+    {
+        var mask = MaskOf(new FakePrefixFolderReader().Folder("drive_c/users/J%C3%B6rg").Folder("drive_c/users/robin").File("a").List());
+
+        Assert.Equal("logs/<redacted 1>", mask.Mask("logs/%72obin.txt", false));
+        Assert.Equal("logs/<redacted 2>", mask.Mask("logs/%2572obin.txt", false));
+        Assert.Equal("logs/<redacted 3>", mask.Mask("logs/robin%40example.org", false));
+        Assert.Equal("logs/<redacted 4>", mask.Mask("logs/id%31%32%33%34%35%36", false));
+        Assert.Equal("logs/<user 1>.txt", mask.Mask("logs/j\u00f6rg.txt", false));
+        Assert.Equal("logs/a%20b%.txt", mask.Mask("logs/a%20b%.txt", false));
+    }
+
     [Theory]
     [InlineData("drive_c/users/Public/Documents/a.txt", "drive_c/users/Public/Documents/<name 1>.txt")]
     [InlineData("drive_c/users/paneport/AppData/Local/Steam/htmlcache/Cookies", "drive_c/users/paneport/AppData/Local/Steam/htmlcache/Cookies")]
     [InlineData("drive_c/users/paneport/AppData/Local/Steam/76561190000000000/x", "drive_c/users/paneport/AppData/Local/Steam/<id 1>/x")]
+    [InlineData("drive_c/users/paneport/AppData/Roaming/Microsoft/Windows/Recent/Letter to Robin.lnk", "drive_c/users/paneport/AppData/Roaming/Microsoft/Windows/Recent/<name 1>.lnk")]
     [InlineData("drive_c/users/paneport/AppData/Local/Studio/Robin/slot.sav", "drive_c/users/paneport/AppData/Local/<name 1>/<name 2>/<name 3>.sav")]
     [InlineData("drive_c/users/paneport/Saved Games/Robin.robin", "drive_c/users/paneport/Saved Games/<name 1>")]
     [InlineData("drive_c/users/paneport/Documents/My Games/Robin?", "drive_c/users/paneport/Documents/My Games/<name 1>?")]
@@ -103,7 +148,15 @@ public sealed class PrefixNameMaskTests
     [InlineData("logs/[U_1_42]", "logs/<redacted 1>")]
     [InlineData("logs/file-l1-2-0.dll", "logs/file-l1-2-0.dll")]
     [InlineData("logs/menu_1_3.png", "logs/menu_1_3.png")]
-    [InlineData("tmp/0a1b2c3d4e5f.tmp", "tmp/<hex 1>.tmp")]
+    [InlineData("tmp/0a1b2c3d4e5f.tmp", "tmp/<key 1>.tmp")]
+    [InlineData("tmp/xyz0a1b2c3dxyz.tmp", "tmp/xyz<key 1>xyz.tmp")]
+    [InlineData("tmp/k3Jx9Qmz7Lp2Rt5w.tmp", "tmp/<key 1>.tmp")]
+    [InlineData("tmp/abcdefghijklm123.tmp", "tmp/<key 1>.tmp")]
+    [InlineData("bin/GameOverlayRenderer64.dll", "bin/GameOverlayRenderer64.dll")]
+    [InlineData("tmp/crash_0a1b2c3d-1111-2222-3333-0a1b2c3d4e5f_x", "tmp/<redacted 1>")]
+    [InlineData("tmp/x0a1b2c3d_1111_2222_3333_0a1b2c3d4e5fx", "tmp/<redacted 1>")]
+    [InlineData("logs/STEAM_0.1.4242.txt", "logs/<redacted 1>")]
+    [InlineData("logs/j\u00f6rg" + "@" + "b\u00fccher.example", "logs/<redacted 1>")]
     [InlineData("tmp/line\nbreak\u202e", "tmp/line\uFFFDbreak\uFFFD")]
     public void WhatTheRedactorKnowsAndWhatLooksLikeAKeyIsMasked(string path, string masked) => Assert.Equal(masked, MaskOne(path));
 
@@ -112,13 +165,13 @@ public sealed class PrefixNameMaskTests
     {
         var during = new FakePrefixFolderReader().File("ssfn11").File("ssfn22").File("userdata/42/a").List();
         var after = new FakePrefixFolderReader().File("ssfn22").File("userdata/43/a").List();
-        var mask = new PrefixNameMask([during, after], new PersonalDataRedactor([]));
+        var mask = new PrefixNameMask([during, after], new PersonalDataRedactor([]), PrefixKnownNames.None);
 
-        Assert.Equal(["ssfn<digits 1>", "ssfn<digits 2>", "userdata/<id 1>/a"], during.Files.Select(mask.Mask));
-        Assert.Equal(["ssfn<digits 2>", "userdata/<id 2>/a"], after.Files.Select(mask.Mask));
+        Assert.Equal(["ssfn<digits 1>", "ssfn<digits 2>", "userdata/<id 1>/<name 1>"], during.Files.Select(mask.Mask));
+        Assert.Equal(["ssfn<digits 2>", "userdata/<id 2>/<name 1>"], after.Files.Select(mask.Mask));
     }
 
     private static string MaskOne(string path, bool isLink = false) => MaskOf().Mask(path, isLink);
 
-    private static PrefixNameMask MaskOf(params PrefixFileList[] lists) => new(lists, new PersonalDataRedactor(["known-to-the-app"]));
+    private static PrefixNameMask MaskOf(params PrefixFileList[] lists) => new(lists, new PersonalDataRedactor(["known-to-the-app"]), PrefixKnownNames.None);
 }

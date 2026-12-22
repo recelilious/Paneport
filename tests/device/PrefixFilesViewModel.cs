@@ -8,6 +8,7 @@ using CommunityToolkit.Mvvm.Input;
 using Paneport.Core.Dock;
 using Paneport.Core.Logging;
 using Paneport.Core.Prefixes;
+using Paneport.Core.Security;
 using Paneport.Core.Sessions;
 using Paneport.Core.ViewModels;
 
@@ -38,6 +39,8 @@ internal sealed partial class PrefixFilesViewModel : PageViewModel
     private readonly PrefixFileLister _lister;
     private readonly string _prefixesFolder;
     private readonly PersonalDataRedactor _redactor;
+    private readonly IReadOnlyList<string> _devices;
+    private readonly Func<CancellationToken, Task<SavedAccountName>> _readAccount;
     private readonly EvidenceStore _store;
     private readonly Func<string, Task> _share;
     private readonly string _build;
@@ -52,6 +55,8 @@ internal sealed partial class PrefixFilesViewModel : PageViewModel
         PrefixFileLister lister,
         string prefixesFolder,
         PersonalDataRedactor redactor,
+        IReadOnlyList<string> devices,
+        Func<CancellationToken, Task<SavedAccountName>> readAccount,
         EvidenceStore store,
         Func<string, Task> share,
         string build,
@@ -63,6 +68,8 @@ internal sealed partial class PrefixFilesViewModel : PageViewModel
         _lister = lister;
         _prefixesFolder = prefixesFolder;
         _redactor = redactor;
+        _devices = devices;
+        _readAccount = readAccount;
         _store = store;
         _share = share;
         _build = build;
@@ -186,7 +193,7 @@ internal sealed partial class PrefixFilesViewModel : PageViewModel
             var list = await _lister.ListAsync(Path.Combine(_prefixesFolder, prefix), cancellation.Token);
             LogCounts("by hand", list);
             string[] heading = [.. Heading(prefix), "Taken by hand, not by the clock of a session."];
-            await WriteAsync(() => PrefixFileReport.OfOne(heading, list, _redactor));
+            await WriteAsync(known => PrefixFileReport.OfOne(heading, list, _redactor, known));
             Status = "Listed. " + (Armed is null ? NotArmed : "The lists of the next session are still armed.");
         }
         catch (OperationCanceledException)
@@ -269,7 +276,7 @@ internal sealed partial class PrefixFilesViewModel : PageViewModel
             }
 
             // Written at once, so that a crash of the game does not lose it.
-            session.FirstFile = await WriteAsync(() => ReportOf(session, null));
+            session.FirstFile = await WriteAsync(known => ReportOf(session, null, known));
         }
         catch (Exception exception)
         {
@@ -288,7 +295,7 @@ internal sealed partial class PrefixFilesViewModel : PageViewModel
         {
             var after = await _lister.ListAsync(Path.Combine(_prefixesFolder, session.Prefix), CancellationToken.None);
             LogCounts("after the session", after);
-            _ = await WriteAsync(() => ReportOf(session, after));
+            _ = await WriteAsync(known => ReportOf(session, after, known));
             if (session.FirstFile is { } first)
             {
                 File.Delete(first);
@@ -305,7 +312,7 @@ internal sealed partial class PrefixFilesViewModel : PageViewModel
         Armed = null;
     }
 
-    private string ReportOf(Session session, PrefixFileList? after)
+    private string ReportOf(Session session, PrefixFileList? after, PrefixKnownNames known)
     {
         string[] heading =
         [
@@ -316,7 +323,7 @@ internal sealed partial class PrefixFilesViewModel : PageViewModel
             session.Cleanup,
             .. session.Notes,
         ];
-        return PrefixFileReport.OfSession(heading, session.During, after, _redactor);
+        return PrefixFileReport.OfSession(heading, session.During, after, _redactor, known);
     }
 
     private static string Describe(SessionCleanup cleanup) => cleanup.State switch
@@ -337,10 +344,21 @@ internal sealed partial class PrefixFilesViewModel : PageViewModel
     ];
 
     // Writes a text to a file and shows it. The text is made on a worker thread: a prefix has thousands of
-    // files.
-    private async Task<string> WriteAsync(Func<string> make)
+    // files. The account's name is read for this text only, and nothing here keeps it.
+    private async Task<string> WriteAsync(Func<PrefixKnownNames, string> make)
     {
-        var text = await Task.Run(make);
+        SavedAccountName account;
+        try
+        {
+            account = await _readAccount(CancellationToken.None);
+        }
+        catch (Exception exception)
+        {
+            Log.Write(LogLevel.Warning, nameof(PrefixFilesViewModel), $"Reading the saved account name failed with {exception.GetType().Name}.");
+            account = SavedAccountName.Unreadable;
+        }
+
+        var text = await Task.Run(() => make(new PrefixKnownNames(account, _devices)));
         var path = await _store.WriteAsync(text, _time.GetUtcNow(), CancellationToken.None);
         SetFiles(_store.List());
         _shown = 0;

@@ -122,12 +122,16 @@ internal static partial class CompositionRoot
 
         // One page of the prefix's files for the life of the app: armed, it follows a session from behind
         // the game's screen. Its texts lie beside the diagnostics exports' folder, so that neither pushes
-        // the other's files out.
+        // the other's files out. The device's names are asked for here, on the main thread, as for the
+        // redactor.
+        string[] deviceNames = [UIDevice.CurrentDevice.Name, Environment.MachineName];
         var prefixFiles = new Lazy<PrefixFilesViewModel>(() => new PrefixFilesViewModel(
             services.Games?.Controller,
             new PrefixFileLister(TimeProvider.System),
             Path.GetDirectoryName(context.PrefixFolder)!,
             redactor,
+            deviceNames,
+            context.Tokens.ReadAccountNameAsync,
             new EvidenceStore(Path.Combine(context.CachesFolder, "prefix-files"), log),
             new DeviceFileShare(screen).ShareAsync,
             services.Diagnostics.Build.Commit,

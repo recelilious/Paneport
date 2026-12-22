@@ -112,6 +112,18 @@ Back to the [development plan](../development-plan.md).
   - **Verification.** Core, UI and Steam tests on Windows, where the drive's tests use junctions and another link name; only CI's Linux run uses the name `l:`. The iOS head compiles only in CI.
   - **Not yet verified on device.** Everything.
 
+- **2026-12-22 (UTC), branch `feat/s8-0-1-dock-launch`: S8.0.1, page for the first tries.**
+  - **Done.** The token branch of S8.2.4 is merged in, and one `HostDockTokenChannel` serves the hand-off and the launch flow. The developer menu of the device test flavor has the page "Dock first try" ([dock-host.md](../dock-host.md) section 10), over `DockTry` in Paneport.Core.
+  - **Decided under the delegation of 2026-12-22, not approved by recelilious.**
+    - Paneport.Core holds the flow and not the arguments `--try` and `--library`, which `tests/device` gives it; a test reads the assembly for them.
+    - A try that ends before its session starts can be repeated without a relaunch.
+    - The names of the files that the library left are taken before the cleanup, which deletes some of them.
+  - **Open.**
+    - No candidate is set, `NoDockTryUnpacker` stands in for the installer of S8.2.3, and no build has the test version of `dockhost.exe` yet.
+    - The page keeps Paneport's own Steam service signed on, whose token is then in the memory of the same process. The host gets none.
+  - **Verification.** Core tests with made-up packages and a session that only records its calls. The page and its wiring compile only in CI, and the simulator walk opens the page without a candidate.
+  - **Not yet verified on device.** Everything.
+
 ## M8.1 Multiple pseudo-processes
 
 | Field | Value |

@@ -2,7 +2,7 @@
 
 | Author | Timestamp (UTC) |
 |---|---|
-| Claude (Anthropic), for the Paneport project | 2026-12-22T07:12Z |
+| Claude (Anthropic), for the Paneport project | 2026-12-22T11:44Z |
 
 Back to the [design index](README.md).
 
@@ -380,6 +380,7 @@ A console program in C17 for x86-64, built with llvm-mingw, in `src/guest/dockho
 | S8.2.3, first part | `dockhost.exe` with its steps, checks, codes and the client port, tested over the stub; the unpacking; the pin of the library | S8.2.2, S8.2.4 |
 | S8.2.7, first part | Step 6 and its request through the port, tested over the stub | S8.2.3, first part |
 | S8.0.1, first part | Sections 4.1, 4.2 and 4.4 and the messages of section 6 in the app, in `src/Paneport.Core/Dock` and the launch flow. The unpacking is behind the port `IDockClientPreparer`, whose stand-in lets no session start until S8.2.3 replaces it | The above |
+| S8.0.1, page for the first tries | The page of section 10 in the device test flavor, with a stand-in for the unpacking of a candidate | S8.2.3, the test build of `dockhost.exe`, a candidate |
 | S8.2.3 and S8.2.7, second part | A record for one build of Valve's client | The owner's decision on sources (section 9) |
 | S8.0.1, second part | A real launch, in which Valve's library creates the game's process | M8.1's S8.1.4 and S8.1.5, a record, a pin |
 
@@ -478,6 +479,8 @@ Everything below needs an interface record, a pin and M8.1. It is confirmed in t
 3. Only then sign in, and after that the license, the launch and the preparation of a CEG title.
 
 In steps 1 and 2 no token is in the process: the app hands none to the host and keeps its own Steam service signed on, and the test build of the Dock host stops before it would ask for one. A wrong position in the record then calls some function of a client that knows no account. Steps 1 and 2 also give the first numbers for memory and the JIT pool. Whether such tries may be used to learn something, and not only to confirm it, is part of recelilious's decision (section 9.3).
+
+**The page for the first tries.** The developer menu of the device test flavor has the page "Dock first try" (S8.0.1). It covers steps 1 and 2 in one sitting, and the shipped app has neither the page nor its arguments. The candidate, a version and its plain zips with name, size and SHA-256, stands in `tests/device/DockTryBuild.cs` and never in `client-pins.json`. While it is empty, the page says that no candidate is set and offers nothing else. Otherwise one tap, on a button that names the size of the download, downloads the zips, checks each against the candidate, unpacks them into the prefix `dock-try`, which no title uses, and runs `dockhost.exe --try --client <folder> --library <size>:<SHA-256>` as the one session of this launch of the app. The size and SHA-256 are those of `steamclient64.dll` as it was unpacked. A zip that does not match stops the try before anything is unpacked. The page needs JIT, and it refuses when a game has the session. It does not sign Paneport's Steam service off, only clears the token channel, makes no drive `L:`, and deletes the cached state of section 1 after the session. Then it shows lines to copy for the evidence record: the version, what the check said of each zip, the package that held the library, the size and SHA-256 of the library, the SHA-256 of the list of unpacked files, the exit code with one sentence, the times, the memory limit, the footprint before, at its peak and after, and the granted size of the JIT pool, because the host does not report how much of the pool is used. The peak comes from four readings a second, so a shorter spike can be missed. The lines also name the files in the client folder that were not unpacked, taken before the cleanup and relative to that folder, with `<digits>` for each run of digits in an `ssfn` name and `<id>` for each folder name below `userdata`. Once a session has started, another try needs a relaunch; the downloaded packages stay. The logic is `DockTry` in `src/Paneport.Core/Dock`. The unpacking is behind `IDockTryUnpacker`, whose stand-in unpacks nothing until S8.2.3 is merged.
 
 - That Valve's server gives the pinned packages to the app, as plain zips (section 2.4).
 - That the library loads and runs under FEX and Wine on iOS, how much memory it takes, and how much of the JIT pool.

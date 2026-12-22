@@ -17,8 +17,8 @@ namespace Paneport.Core.Dock;
 /// <summary>
 /// The first try of Valve's client library on the iPhone (<c>docs/design/dock-host.md</c> section 10): it
 /// downloads a candidate build, unpacks it into a prefix of its own and runs the test build of the Dock
-/// host once, which loads the library, gets a client object and shuts it down. Only the device test flavor
-/// makes one, for the life of the app.
+/// host once, which loads the library, gets a client object and makes the one call that should end the
+/// client. Only the device test flavor makes one, for the life of the app.
 /// </summary>
 /// <remarks>
 /// No token is in the process (C-0007 section 6): nothing starts in a run of the app that ever had one, and

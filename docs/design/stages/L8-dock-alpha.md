@@ -153,6 +153,7 @@ Back to the [development plan](../development-plan.md).
     - The host adapter writes captured lines to the app's log and hands them to the Console page and the run's record. So `IRuntimeHost.TakeProgramLines` gives them to one receiver before either, for the rest of the launch of the app, because a program that could not be stopped can still write. The native host itself writes none of them anywhere, so nothing native changed.
     - A report that breaks a rule as a whole is not shown. One that lacks its last line is shown with its last step.
   - **Open.** The host takes a carriage return before a line feed away and hands out an unfinished last line like a whole one, so the reader cannot refuse either.
+  - **Checked against the program.** With `feat/s8-2-3-dockhost-core` merged, a test compares the reader with the expression of [dock-host.md](../dock-host.md) section 7.5 in both directions, and reads the expected output of every case of `--try` in `tests/runtime` with it. That is the output that the program is held to in CI, not a run on the phone.
   - **Not yet verified on device.** Everything: no `dockhost.exe` with the report has run under this page.
 
 ## M8.1 Multiple pseudo-processes
@@ -627,4 +628,4 @@ Back to the [development plan](../development-plan.md).
   - **Found.** An output that nobody reads could keep the process alive past every limit, because the end of a run waited for the report. A second watch that writes nothing now ends it.
   - **Verification.** On Windows without Wine: 60 of the 63 cases and ten more pass with `tools/RunDockHostCases.cs`, clang-format and clang-tidy 23 report nothing, and the test suites of the solution pass. Defects planted on purpose in the guard, the order and arguments of the calls, the wait, the payload and the end of the process each fail a case. The three cases with the host's own token, all cases under Wine and FEX, and the build of the app run only in CI.
   - **Not verified on a device.** Everything about Valve's library, and whether an iPhone ends a process that hangs in a write as Windows does.
-  - **Left.** The page of the first round has to read the report and needs a candidate build. The second round is not built. New registry values and open connections are recorded by nobody.
+  - **Left.** The page of the first round needs a candidate build. It reads the report since `feat/s8-0-2-prefix-file-list` (see the entry "the report of the first try" in the session log of S8.0.1). The second round is not built. New registry values and open connections are recorded by nobody.

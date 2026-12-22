@@ -155,6 +155,8 @@ The monitor of the display of `input` is 1024 by 512 pixels; the script's positi
 
 The case `smoke_pixel_constants` is the same with `--pixel-constants`, whose pixel shader reads the color from the constant buffer, so both stages of the draw read their argument tables under Metal's API validation ([graphics-dxmt.md](../../docs/design/graphics-dxmt.md) section 7).
 
+The case `x86_window` is `display_landscape` with the i686 build of `window.exe` and shares its expected output. It shows that a 32-bit program reaches `win32u` and the display driver.
+
 ## Expected outputs
 
 Each line of an expected file stands for one line of the program's standard output. A line that starts with `= ` must match exactly; a line that starts with `~ ` is a POSIX extended regular expression that must match the whole line, as for the CPU feature line and the throughput. No other line may appear. An output line that ends in a carriage return matches without it. The files hold no host path and no user name.

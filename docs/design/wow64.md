@@ -2,7 +2,7 @@
 
 | Author | Timestamp (UTC) |
 |---|---|
-| Claude (Anthropic), for the Paneport project | 2026-12-22T07:20Z |
+| Claude (Anthropic), for the Paneport project | 2026-12-22T12:15Z |
 
 Back to the [design index](README.md).
 
@@ -85,6 +85,7 @@ The harness's cases carry the member `architecture`, and the i686 builds of the 
 | Exceptions, with faults in the program's own memory | `x86_vectored` |
 | Generated and changed code, and no executable page outside the pool | `x86_pool_requests`, `x86_pool_evict` |
 | Winsock over the loopback address, with each kind of pointer that it passes on | `sockets`, `x86_sockets` |
+| A window on the screen, which needs `win32u` and the display driver | `x86_window` |
 | No room for a window | `x86_no_window` |
 | A 32-bit program that starts 32-bit programs, in multi mode until M8.1. CI has no step for multi mode yet (it comes with S8.1.7), so these run by hand only | `x86_child_start`, `x86_cross_process`, `x86_child_suspended` |
 | A 64-bit program at its fixed base, and with the base taken | `loader_report_fixed`, `loader_report_fixed_taken` |
@@ -97,6 +98,6 @@ The device test flavor carries eight of the i686 programs, as `x86_<name>.exe`, 
 
 ## 9. Sources
 
-- The Wine fork from `5689fac` to `dd504b1` and the FEX fork from `52cc730` to `eb5339b`: `dlls/wow64`, `dlls/wow64win`, `dlls/ntdll/unix`, `server/mapping.c`; `Source/Windows/WOW64`, `FEXCore/Source/Interface/Core`.
+- The Wine fork from `5689fac` and the FEX fork from `52cc730` to the commits that the submodules name: `dlls/ntdll`, `dlls/wow64`, `dlls/wow64win`, `dlls/ntdll/unix`, `server/mapping.c`; `Source/Windows/WOW64`, `FEXCore/Source/Interface/Core`.
 - [process_and_memory_model.md](../research/process_and_memory_model.md) Q3 and Q4, [wine_on_ios.md](../research/wine_on_ios.md) KQ2, [x86_to_arm_translation.md](../research/x86_to_arm_translation.md) KQ2 and KQ5, with the public sources that they list.
 - LLVM bug 25379, for the `__try` of i686 targets.

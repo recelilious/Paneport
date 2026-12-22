@@ -2103,8 +2103,8 @@ internal static class SelfTest
         if (today)
         {
             // What the repository's layout file requires of the runtime that M4.4 brings: the
-            // Unix libraries as frameworks, the 64-bit PE modules with FEX's and DXMT's, and the NLS files.
-            foreach (var module in new[] { "ntdll", "wineserver", "win32u", "ws2_32", "wineios", "winecoreaudio", "opengl32", "winemetal" })
+            // Unix libraries as frameworks, the 64-bit PE modules with FEX's and DXMT's, the NLS files and Wine's fonts.
+            foreach (var module in new[] { "ntdll", "wineserver", "win32u", "ws2_32", "wineios", "winecoreaudio", "opengl32", "dwrite", "winemetal" })
             {
                 Put(app, $"Frameworks/wine_{module}.framework/wine_{module}", MachO(Images.CpuArm64, BuildVersion(2)));
             }
@@ -2118,6 +2118,11 @@ internal static class SelfTest
             foreach (var file in new[] { "locale.nls", "l_intl.nls", "sortdefault.nls" })
             {
                 Put(app, $"wine/nls/{file}", "nls"u8.ToArray());
+            }
+
+            foreach (var file in new[] { "tahoma.ttf", "tahomabd.ttf" })
+            {
+                Put(app, $"wine/fonts/{file}", "font"u8.ToArray());
             }
 
             // The list of verified iOS builds, which the JIT setup screen reads.

@@ -39,6 +39,11 @@
       "note": "The Unix side of Wine's opengl32, which wined3d imports (L4 step 8, docs/design/runtime-ios.md section 2)."
     },
     {
+      "name": "wine_dwrite.framework",
+      "required": true,
+      "note": "The Unix side of Wine's DirectWrite, with FreeType linked in (docs/design/fonts.md)."
+    },
+    {
       "name": "wine_winemetal.framework",
       "required": true,
       "note": "The Unix side of DXMT (docs/design/graphics-dxmt.md)."
@@ -86,7 +91,9 @@
     "compat/ios-builds.json",
     "wine/nls/locale.nls",
     "wine/nls/l_intl.nls",
-    "wine/nls/sortdefault.nls"
+    "wine/nls/sortdefault.nls",
+    "wine/fonts/tahoma.ttf",
+    "wine/fonts/tahomabd.ttf"
   ],
   "testPrograms": {
     "folder": "test-programs",

@@ -5,9 +5,9 @@
 // line of text in Tahoma, the font of Windows' dialogs, into a bitmap in memory, and counts the
 // pixels that changed. It needs no display. Its argument says what draws:
 //
-//   directwrite  DirectWrite: the family in the system's font collection, a text layout, the
-//   glyphs'
-//                outlines, which Direct2D fills, and a glyph run on a bitmap render target
+//   directwrite  DirectWrite: the family in the system's font collection, a text layout, a
+//                layout in a family that no system has, for which another font must stand
+//                in, the outlines of the glyphs, and a glyph run on a bitmap render target
 //   gdi          GDI: a font, the extent of a text, and TextOutW into a DIB section
 //
 // Without an argument it runs both, for a run by hand. Wine without a font library draws nothing
@@ -32,6 +32,7 @@
 #include "test_output.h"
 
 #define FAMILY L"Tahoma"
+#define MISSING_FAMILY L"Paneport Missing"
 #define SAMPLE L"Paneport"
 #define SAMPLE_LENGTH 8U
 #define NARROW L"iiii"
@@ -88,7 +89,7 @@ static unsigned changed_pixels(HDC context) {
 
 // Whether the counted pixels can be the text.
 static bool check_changed(struct pp_test_run *run, const char *area, unsigned changed) {
-    const bool passed = changed >= CHANGED_MIN && changed <= CHANGED_MAX;
+    const bool passed = (changed >= CHANGED_MIN && changed <= CHANGED_MAX) != 0;
     if (!passed) {
         pp_test_line(run, "text: %s changed %u pixels, not %u to %u", area, changed, CHANGED_MIN,
                      CHANGED_MAX);
@@ -232,18 +233,20 @@ static float layout_width(struct pp_test_run *run, IDWriteFactory *factory,
     return metrics.width;
 }
 
-static bool measure_directwrite(struct pp_test_run *run, IDWriteFactory *factory) {
+// Whether a layout in the family gives wide letters more room than narrow ones.
+static bool measure_directwrite(struct pp_test_run *run, IDWriteFactory *factory,
+                                const WCHAR *family) {
     IDWriteTextFormat *format = NULL;
     if (!succeeded(run,
                    IDWriteFactory_CreateTextFormat(
-                       factory, FAMILY, NULL, DWRITE_FONT_WEIGHT_NORMAL, DWRITE_FONT_STYLE_NORMAL,
+                       factory, family, NULL, DWRITE_FONT_WEIGHT_NORMAL, DWRITE_FONT_STYLE_NORMAL,
                        DWRITE_FONT_STRETCH_NORMAL, (float)EM_SIZE, L"en-us", &format),
                    "CreateTextFormat")) {
         return false;
     }
     const float narrow = layout_width(run, factory, format, NARROW, PROBE_LENGTH);
     const float wide = layout_width(run, factory, format, WIDE, PROBE_LENGTH);
-    const bool passed = narrow > 1.0F && wide > narrow * 2.0F;
+    const bool passed = (narrow > 1.0F && wide > narrow * 2.0F) != 0;
     if (!passed) {
         pp_test_line(run, "text: iiii is %d and WWWW %d units wide", (int)narrow, (int)wide);
     }
@@ -264,7 +267,7 @@ static bool make_run(struct pp_test_run *run, IDWriteFontFace *face, UINT16 *gly
     }
     bool present = true;
     for (unsigned i = 0U; i < SAMPLE_LENGTH; i++) {
-        present = present && glyphs[i] != 0U;
+        present = (present && glyphs[i] != 0U) != 0;
     }
     memset(glyph_run, 0, sizeof(*glyph_run));
     glyph_run->fontFace = face;
@@ -284,7 +287,8 @@ static bool outline_directwrite(struct pp_test_run *run, const DWRITE_GLYPH_RUN 
         return false;
     }
     // Eight letters, five of them with an inner contour: P, a, e, p and o.
-    const bool passed = counter.figures == SAMPLE_LENGTH + 5U && counter.segments > counter.figures;
+    const bool passed =
+        (counter.figures == SAMPLE_LENGTH + 5U && counter.segments > counter.figures) != 0;
     if (!passed) {
         pp_test_line(run, "text: the outlines have %u figures and %u segments", counter.figures,
                      counter.segments);
@@ -341,6 +345,7 @@ static void check_directwrite(struct pp_test_run *run) {
         (create_factory_function)(void (*)(void))GetProcAddress(library, "DWriteCreateFactory");
     IDWriteFactory *factory = NULL;
     if (pp_test_check(run, create != NULL, "dwrite.dll exports DWriteCreateFactory") &&
+        create != NULL &&
         succeeded(run,
                   create(DWRITE_FACTORY_TYPE_ISOLATED, &IID_IDWriteFactory,
                          (IUnknown **)(void *)&factory),
@@ -348,7 +353,9 @@ static void check_directwrite(struct pp_test_run *run) {
         IDWriteFontFace *face = find_face(run, factory);
         pp_test_line(run, "directwrite: font %s", pp_test_verdict(face != NULL));
         pp_test_line(run, "directwrite: measure %s",
-                     pp_test_verdict(measure_directwrite(run, factory)));
+                     pp_test_verdict(measure_directwrite(run, factory, FAMILY)));
+        pp_test_line(run, "directwrite: fallback %s",
+                     pp_test_verdict(measure_directwrite(run, factory, MISSING_FAMILY)));
         if (face != NULL) {
             UINT16 glyphs[GLYPHS_MAX];
             DWRITE_GLYPH_RUN glyph_run;
@@ -370,7 +377,7 @@ static bool measure_gdi(struct pp_test_run *run, HDC context) {
     SIZE wide = {0, 0};
     (void)GetTextExtentPoint32W(context, NARROW, (int)PROBE_LENGTH, &narrow);
     (void)GetTextExtentPoint32W(context, WIDE, (int)PROBE_LENGTH, &wide);
-    const bool passed = narrow.cx > 1 && wide.cx > narrow.cx * 2 && wide.cy >= EM_SIZE;
+    const bool passed = (narrow.cx > 1 && wide.cx > narrow.cx * 2 && wide.cy >= EM_SIZE) != 0;
     if (!passed) {
         pp_test_line(run, "text: iiii is %ld and WWWW %ld pixels wide, %ld high", narrow.cx,
                      wide.cx, wide.cy);
@@ -393,7 +400,7 @@ static void check_gdi(struct pp_test_run *run) {
     HFONT font = CreateFontW(-EM_SIZE, 0, 0, 0, FW_NORMAL, FALSE, FALSE, FALSE, DEFAULT_CHARSET,
                              OUT_DEFAULT_PRECIS, CLIP_DEFAULT_PRECIS, ANTIALIASED_QUALITY,
                              DEFAULT_PITCH, FAMILY);
-    if (pp_test_check(run, context != NULL && bitmap != NULL && font != NULL,
+    if (pp_test_check(run, (context != NULL && bitmap != NULL && font != NULL) != 0,
                       "GDI makes a bitmap and a font")) {
         HGDIOBJ old_bitmap = SelectObject(context, bitmap);
         HGDIOBJ old_font = SelectObject(context, font);
@@ -430,10 +437,10 @@ static void check_gdi(struct pp_test_run *run) {
 int main(int argc, char **argv) {
     struct pp_test_run run = {.program = "text", .failures = 0U, .output_failed = false};
     const bool both = argc == 1;
-    const bool directwrite = both || (argc == 2 && strcmp(argv[1], "directwrite") == 0);
-    const bool gdi = both || (argc == 2 && strcmp(argv[1], "gdi") == 0);
+    const bool directwrite = (both || (argc == 2 && strcmp(argv[1], "directwrite") == 0)) != 0;
+    const bool gdi = (both || (argc == 2 && strcmp(argv[1], "gdi") == 0)) != 0;
     pp_test_line(&run, "text: an %s build", PP_TEST_ARCHITECTURE);
-    if (pp_test_check(&run, directwrite || gdi, "the argument is directwrite or gdi")) {
+    if (pp_test_check(&run, (directwrite || gdi) != 0, "the argument is directwrite or gdi")) {
         if (directwrite) {
             check_directwrite(&run);
         }

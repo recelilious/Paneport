@@ -1120,7 +1120,7 @@ jobs:
       # S4.4.1: the app embeds the PE modules and FEX's module from the entries that the runtime
       # job saved, which are the files that its cases ran, and the Unix libraries of the Wine
       # fork that this job builds for iOS: ntdll, the server, win32u, ws2_32, wineios,
-      # winecoreaudio and opengl32, by name, against the tools of the macOS build above. A missing
+      # winecoreaudio, opengl32 and dwrite, by name, against the tools of the macOS build above. A missing
       # entry fails the job: the runtime job is its predecessor, so it has saved them.
       - name: Restore Wine's build from the cache (the runtime job's)
         if: ${{ !cancelled() }}
@@ -1218,6 +1218,7 @@ jobs:
         run: |
           eng/mac/package-wine-frameworks.sh --unix build/wine-ios/unix \
             --pe build/wine/install/lib/wine/aarch64-windows --nls build/wine/install/share/wine/nls \
+            --fonts build/wine/install/share/wine/fonts \
             --fex build/fex/install/libarm64ecfex.dll --dxmt build/dxmt/install/aarch64-windows \
             --dxmt-unix build/dxmt-ios/unix --identifier io.github.recelilious.paneport \
             --strip "$LLVM_MINGW/bin/llvm-strip" --template build/prefix-template --out build/wine-bundle
@@ -1440,19 +1441,20 @@ jobs:
         if: ${{ !cancelled() }}
         run: eng/mac/make-source-archives.sh build/sources
 
-      # C-0003 section 3 (1.12, item 1): beside them, the source release of LLVM that
-      # eng/toolchain.json pins as llvm-15, unchanged, the complete source of the LLVM libraries in
-      # DXMT's winemetal.so. The script downloads it over https into build/sources/, checks its
-      # SHA-256 against the pin, and checks that eng/release/bundle-components.json names it as LLVM
-      # 15.0.7's "release", so that the notices say where it is. The self-test runs on files of its
-      # own, and covers a missing archive and one whose SHA-256 differs.
-      - name: Self-test the staging of LLVM's source (eng/mac/stage-llvm-source.sh)
+      # C-0003 section 3 (1.12, item 1): beside them, the source releases that eng/toolchain.json pins
+      # as llvm-15 and freetype, unchanged, the complete source of the LLVM libraries in DXMT's
+      # winemetal.so and of the FreeType library in the Wine fork's dwrite.so. The script downloads
+      # each over https into build/sources/, checks its SHA-256 against the pin, and checks that
+      # eng/release/bundle-components.json names it as a component's "release", so that the notices
+      # say where it is. The self-test runs on files of its own, and covers a missing archive and one
+      # whose SHA-256 differs.
+      - name: Self-test the staging of the source releases (eng/mac/stage-source-releases.sh)
         if: ${{ !cancelled() }}
-        run: eng/mac/stage-llvm-source.sh --self-test
+        run: eng/mac/stage-source-releases.sh --self-test
 
-      - name: Put LLVM's pinned source release beside the apps (eng/mac/stage-llvm-source.sh)
+      - name: Put the pinned source releases of LLVM and FreeType beside the apps (eng/mac/stage-source-releases.sh)
         if: ${{ !cancelled() }}
-        run: eng/mac/stage-llvm-source.sh build/sources
+        run: eng/mac/stage-source-releases.sh build/sources
 
       # S9.1.1: THIRD_PARTY_NOTICES.md, the license texts and their index in licenses/ at the root
       # of each bundle, before it is signed, so that the signature seals them (C-0003 section 3,
@@ -1654,9 +1656,9 @@ jobs:
       # (C-0009 section 6). Each app's THIRD_PARTY_NOTICES.md says that the archive comes with the CI
       # run that built it. It goes first: an app is uploaded only once its source archive is, so a
       # run that is cancelled or fails between the uploads never offers an app without it.
-      - name: Check LLVM's source release before the upload (eng/mac/stage-llvm-source.sh)
+      - name: Check the source releases before the upload (eng/mac/stage-source-releases.sh)
         if: ${{ success() && (steps.packages.outputs.main != '' || steps.packages.outputs.test != '') }}
-        run: eng/mac/stage-llvm-source.sh --check build/sources
+        run: eng/mac/stage-source-releases.sh --check build/sources
 
       - name: Upload the source archives of the LGPL components
         if: ${{ success() && (steps.packages.outputs.main != '' || steps.packages.outputs.test != '') }}

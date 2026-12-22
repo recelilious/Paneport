@@ -620,6 +620,10 @@ cp -Rc "$wine_install" "$wine" 2>/dev/null || cp -R "$wine_install" "$wine"
 cp "$fex_install/libarm64ecfex.dll" "$wine/lib/wine/aarch64-windows/libarm64ecfex.dll"
 cp -f "$dxmt_install"/aarch64-windows/*.dll "$wine/lib/wine/aarch64-windows/"
 cp -f "$dxmt_install"/aarch64-unix/winemetal.so "$wine/lib/wine/aarch64-unix/"
+# The template's marker names the sources of its files as the app's wine/ holds them, the fonts beside
+# the folder of the modules (docs/design/fonts.md section 4), so this runtime holds them there too.
+cp -Rc "$wine/share/wine/fonts" "$wine/lib/wine/fonts" 2> /dev/null ||
+    cp -R "$wine/share/wine/fonts" "$wine/lib/wine/fonts"
 loader="$wine/bin/wine"
 server="$wine/bin/wineserver"
 say "$("$loader" --version), with libarm64ecfex.dll $(shasum -a 256 "$fex_install/libarm64ecfex.dll" | cut -c1-12)"
@@ -632,8 +636,8 @@ unset DISPLAY
 
 # --- The template prefix --------------------------------------------------------------------
 
-# Copies the shipped template, $shipped_template, to $2 and adds the PE modules that its marker
-# lists, from the folder $1.
+# Copies the shipped template, $shipped_template, to $2 and adds the PE modules and fonts that its
+# marker lists, from the folder $1.
 materialize_template() {
     local modules=$1 out=$2 count=0 tab destination source
     rm -rf "$out"
@@ -649,7 +653,7 @@ materialize_template() {
     done < <(grep -o '"path": "[^"]*", "from": "[^"]*"' "$shipped_template/paneport-template.json" |
         sed "s/^\"path\": \"\\(.*\\)\", \"from\": \"\\(.*\\)\"\$/\\1${tab}\\2/")
     [ "$count" -gt 0 ] || fail "the template's marker lists no file to materialize."
-    say "materialized $count files of the template from the modules of $modules"
+    say "materialized $count files of the template from $modules"
 }
 
 started=$(date +%s)
@@ -698,8 +702,8 @@ else
     WINEPREFIX="$template" with_timeout 120 "$server" -w >> "$logs/prefix.log" 2>&1 || true
 fi
 if [ "$in_process" = true ]; then
-    # The shipped template does not hold the PE modules that the app holds in wine/aarch64-windows;
-    # its marker lists them in materialize, and the app's installer copies them into the prefix
+    # The shipped template does not hold the PE modules and fonts that the app holds in wine/; its
+    # marker lists them in materialize, and the app's installer copies them into the prefix
     # (runtime-ios.md section 7). The harness does the same once, into a copy of the template, from
     # the modules of the runtime that it runs, with a clone where the file system makes one, and
     # then clones that copy for each case, so that the cases run a prefix as the installer makes it.
@@ -809,6 +813,7 @@ for name in "${names[@]}"; do
         fi
         eng/mac/package-wine-frameworks.sh --platform macos --unix "$runtime/app-unix" \
             ${strip_args[@]+"${strip_args[@]}"} --pe "$wine/lib/wine/aarch64-windows" --nls "$wine/share/wine/nls" \
+            --fonts "$wine/share/wine/fonts" \
             --identifier io.github.recelilious.paneport --out "$app" > "$logs/app-shape.log" 2>&1 ||
             { tail -n 30 "$logs/app-shape.log" >&2; fail "the app's shape of the runtime could not be made."; }
         tail -n 3 "$logs/app-shape.log"

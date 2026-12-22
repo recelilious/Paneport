@@ -19,7 +19,8 @@
 # is checked here on every run, before any restore: a stale value would keep the key, and the job
 # would restore a Wine built against the old header. Both build scripts run
 # eng/mac/check-pe-modules.sh on what they built and hold its SHA-256 in the same way, so that a
-# build which passed an older check is not restored either.
+# build which passed an older check is not restored either. Both builds of Wine's Unix side make the
+# FreeType that they link, so their keys cover its pin, eng/mac/build-freetype.sh and eng/freetype/.
 #
 # The key wine_ios is the Unix side of the Wine fork for iOS (eng/mac/build-wine-ios.sh): the
 # fork's commit, the pins of the forks' builds including the Xcode that holds the iPhoneOS SDK,
@@ -73,9 +74,11 @@ digest() { shasum -a 256 | cut -c1-16; }
 tools=$({ pins cmake python llvm-mingw meson ninja bison macos-runner-image xcode; cat eng/mac/bootstrap.sh; } | digest)
 forks=$({ pins macos-runner-image xcode llvm-mingw cmake ninja python bison flex
     cat eng/mac/bootstrap.sh eng/mac/select-xcode.sh; } | digest)
-wine=$({ echo "$forks"; cat eng/mac/build-wine.sh; } | digest)
+# FreeType, which both builds of Wine's Unix side link and make themselves (docs/design/fonts.md).
+freetype=$({ pins freetype; cat eng/mac/build-freetype.sh eng/freetype/*.h; } | digest)
+wine=$({ echo "$forks $freetype"; cat eng/mac/build-wine.sh; } | digest)
 fex=$({ echo "$forks"; cat eng/mac/build-fex.sh; } | digest)
-wine_ios=$({ echo "$forks"; cat eng/mac/build-wine-ios.sh eng/mac/ios-unix-libraries.txt eng/mac/ios-unix-libraries.sh; echo "$bridge"; } | digest)
+wine_ios=$({ echo "$forks $freetype"; cat eng/mac/build-wine-ios.sh eng/mac/ios-unix-libraries.txt eng/mac/ios-unix-libraries.sh; echo "$bridge"; } | digest)
 llvm=$({ pins llvm-15 macos-runner-image xcode cmake ninja python
     cat eng/mac/build-llvm.sh eng/mac/bootstrap.sh eng/mac/select-xcode.sh; } | digest)
 wine_commit=$(git rev-parse HEAD:external/Paneport-wine)

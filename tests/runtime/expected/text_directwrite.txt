@@ -1,6 +1,7 @@
 = text: an x86-64 build
 = directwrite: font pass
 = directwrite: measure pass
+= directwrite: fallback pass
 = directwrite: outline pass
 = directwrite: draw pass
 = result: pass

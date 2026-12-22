@@ -80,7 +80,7 @@ public sealed class DockTryReportTests
     [InlineData("dock-try: step other")]
     [InlineData("dock-try: export-x4 found")]
     [InlineData("dock-try: object Given")]
-    [InlineData("dock-try: module C:\\Users\\robin")]
+    [InlineData("dock-try: module folder\\robin")]
     [InlineData("dock-try: module ")]
     [InlineData("dock-try: account robin")]
     [InlineData("dock-try:object given")]

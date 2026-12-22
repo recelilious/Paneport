@@ -18,8 +18,9 @@
 // the later ones the newest wait in memory and go out when the capture ends, behind one line,
 // "stderr: N lines left out", for those between. So a game that prints without end costs the
 // record a fixed number of lines, each no longer than a log line, and the last words before a
-// failure are among them. When the whole app dies, the lines that wait die with it. The device's
-// test flavor has no bound (PANEPORT_STDERR_UNBOUNDED in session.c).
+// failure are among them. When the whole app dies, by a crash or because the player closed it over
+// a game that hangs, the lines that wait and their count die with it. The device's test flavor has
+// no bound (PANEPORT_STDERR_UNBOUNDED in session.c).
 //
 // The write end is non-blocking, so that a write to descriptor 2 never waits for the reader: when
 // the pipe is full the write fails with EAGAIN and those bytes are lost, which no host code can

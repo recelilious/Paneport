@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: MIT
 
 // The fault trail's report in test builds of the framework (PANEPORT_FAULT_TRAIL, set with
-// PANEPORT_TEST_BUILD for the framework form only, as PANEPORT_STDERR_CAPTURE is). The first device
+// PANEPORT_TEST_BUILD for the framework form only). What ships has none of it. The first device
 // run of console.exe ended with its first thread aborted by Wine 68 ms after its start, after a
 // stack overflow built from nested exceptions, and nothing said which faults the host's signal
 // handler had routed to the guest's handler before that. The dispatcher keeps the first eight in

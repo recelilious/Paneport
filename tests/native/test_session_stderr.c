@@ -1,15 +1,17 @@
 // SPDX-FileCopyrightText: 2026 recelilious and the Paneport contributors
 // SPDX-License-Identifier: MIT
 
-// The session's end of the capture of descriptor 2 in test builds (session.c, stderr_capture.h):
-// the session calls pp_stderr_capture_stop on every way out of it, so that descriptor 2 is the
-// launch's again once the session is over. The program links the host as the framework compiles it
-// for the device's test flavor, with PANEPORT_STDERR_CAPTURE, and runs the session against the fake
-// of the Wine fork (fake_wine_fork.c). Each case runs in a forked child, which gives itself a
-// temporary file as descriptor 2 before the session, because the capture replaces descriptor 2 and
-// would swallow the runner's own messages; the child reports a failure through a pipe of its own.
-// The cases cover the three ways out: the stop (pp_session_stop), the fork's threads ending by
-// themselves, and a start that fails once the capture began.
+// The session's end of the capture of descriptor 2 (session.c, stderr_capture.h): the session calls
+// pp_stderr_capture_stop on every way out of it, so that descriptor 2 is the launch's again once
+// the session is over, and before it reports its end, so that the captured lines, the ones that the
+// bound held back among them, arrive before the session-ended event, at which the app closes the
+// session's record. The program links the host with the capture as it ships, with
+// PANEPORT_STDERR_CAPTURE, and runs the session against the fake of the Wine fork
+// (fake_wine_fork.c). Each case runs in a forked child, which gives itself a temporary file as
+// descriptor 2 before the session, because the capture replaces descriptor 2 and would swallow the
+// runner's own messages; the child reports a failure through a pipe of its own. The cases cover the
+// ways out: the stop (pp_session_stop), the fork's threads ending by themselves, also after a
+// program that crashed, and a start that fails once the capture began.
 
 #include <errno.h>
 #include <limits.h>
@@ -22,10 +24,13 @@
 #include <sys/wait.h>
 #include <unistd.h>
 
+#include "event_thread.h"
+#include "fake_wine_fork.h"
 #include "paneport/host.h"
 #include "paneport/session.h"
 #include "paneport/testing.h"
 #include "pp_check.h"
+#include "stderr_capture.h"
 #include "test_support.h"
 #include "wine_session.h"
 
@@ -109,21 +114,43 @@ static void make_fixture(fixture_t *fixture, bool loadable) {
     }
 }
 
-static void ignore_event(const pp_event_t *event, void *user_data) {
-    (void)event;
-    (void)user_data;
+// The captured lines that arrived before the session-ended event: how many, and the first and the
+// last of them; and whether the event came. The host's event thread writes it, and a case reads it
+// after pp_shutdown.
+typedef struct record_t {
+    uint32_t captured;
+    char first[PP_LOG_TEXT_SIZE];
+    char last[PP_LOG_TEXT_SIZE];
+    bool ended;
+} record_t;
+
+static void record_event(const pp_event_t *event, void *user_data) {
+    record_t *record = user_data;
+    if (event->kind == PP_EVENT_SESSION_ENDED) {
+        record->ended = true;
+    }
 }
 
-static void ignore_line(const pp_log_line_t *line, void *user_data) {
-    (void)line;
-    (void)user_data;
+static void record_line(const pp_log_line_t *line, void *user_data) {
+    record_t *record = user_data;
+    if (record->ended || line->source != PP_LOG_SOURCE_RUNTIME ||
+        strncmp(line->text, PP_STDERR_PREFIX, sizeof PP_STDERR_PREFIX - 1U) != 0) {
+        return;
+    }
+    if (record->captured == 0U) {
+        (void)snprintf(record->first, sizeof record->first, "%s", line->text);
+    }
+    (void)snprintf(record->last, sizeof record->last, "%s", line->text);
+    record->captured++;
 }
 
-// Starts the host with callbacks that keep nothing, and the session in the fake fork's mode.
-static pp_status_t start_session(const fixture_t *fixture, const char *environment) {
+// Starts the host with callbacks that fill the record, and the session in the fake fork's mode.
+static pp_status_t start_session(const fixture_t *fixture, const char *environment,
+                                 record_t *record) {
+    memset(record, 0, sizeof *record);
     pp_start_host(NULL);
-    PP_CHECK_EQUAL(pp_set_event_callback(ignore_event, NULL), PP_OK);
-    PP_CHECK_EQUAL(pp_set_log_callback(ignore_line, NULL), PP_OK);
+    PP_CHECK_EQUAL(pp_set_event_callback(record_event, record), PP_OK);
+    PP_CHECK_EQUAL(pp_set_log_callback(record_line, record), PP_OK);
     PP_CHECK_EQUAL(pp_test_jit_set_ready(1U), PP_OK);
     const pp_session_config_t config = {
         .struct_size = (uint32_t)sizeof(pp_session_config_t),
@@ -185,29 +212,60 @@ static void run_child(void (*body)(const child_t *child)) {
     PP_CHECK_EQUAL(WEXITSTATUS(status), 0);
 }
 
+// Prints a line to descriptor 2, and tries again while the capture's pipe is full.
+static void print_to_descriptor_2(const child_t *child, const char *text) {
+    const size_t length = strlen(text);
+    ssize_t written = write(STDERR_FILENO, text, length);
+    while (written < 0 && errno == EAGAIN) {
+        pp_sleep_milliseconds(1);
+        written = write(STDERR_FILENO, text, length);
+    }
+    child_check(child, written == (ssize_t)length, "a line was not written whole");
+}
+
+// How many lines more than the bound the stop's case prints.
+#define LINES_LEFT_OUT 5U
+
 static void stop_body(const child_t *child) {
     fixture_t fixture;
+    record_t record;
     make_fixture(&fixture, true);
-    child_check(child, start_session(&fixture, "FAKE_FORK_MODE=wait\0") == PP_OK,
+    child_check(child, start_session(&fixture, "FAKE_FORK_MODE=wait\0", &record) == PP_OK,
                 "the session did not start");
     child_check(child, descriptor_2_is_captured(), "descriptor 2 is not captured while it runs");
     child_check(child, launch() == PP_OK, "the launch failed");
+    const uint32_t bound = PP_STDERR_FIRST_LINES + PP_STDERR_LAST_LINES;
+    print_to_descriptor_2(child, "first words\n");
+    for (uint32_t count = 2U; count < bound + LINES_LEFT_OUT; count++) {
+        print_to_descriptor_2(child, "chatter\n");
+    }
+    print_to_descriptor_2(child, "last words\n");
     child_check(child, pp_session_stop() == PP_OK, "the stop failed");
     // pp_session_stop returns once the session is over, so the capture has ended with it, and
     // nothing but its own call after the fork's threads ended could have given descriptor 2 back.
     child_check(child, descriptor_2_is_original(child), "the stop left descriptor 2 captured");
     child_check(child, pp_shutdown() == PP_OK, "the shutdown failed");
     child_check(child, descriptor_2_is_original(child), "the shutdown changed descriptor 2");
+    child_check(child, record.ended, "the session's end was not reported");
+    child_check(child, strcmp(record.first, "stderr: first words") == 0,
+                "the first line did not arrive first");
+    // The line that counts what was left out comes on top of the bound.
+    child_check(child, record.captured == bound + 1U,
+                "the lines before the session's end are not those of the bound");
+    child_check(child, strcmp(record.last, "stderr: last words") == 0,
+                "the last line did not arrive before the session's end");
 }
 
 // The stop gives descriptor 2 back, and it does so itself, not through the fork's threads, which
-// the session's stop ends before it waits for the runtime's last reports.
+// the session's stop ends before it waits for the runtime's last reports; and a program that prints
+// more than the bound still has its first and its last line in what arrives before the end.
 static void the_stop_ends_the_capture(void) { run_child(stop_body); }
 
 static void by_itself_body(const child_t *child) {
     fixture_t fixture;
+    record_t record;
     make_fixture(&fixture, true);
-    child_check(child, start_session(&fixture, "FAKE_FORK_MODE=normal\0") == PP_OK,
+    child_check(child, start_session(&fixture, "FAKE_FORK_MODE=normal\0", &record) == PP_OK,
                 "the session did not start");
     child_check(child, launch() == PP_OK, "the launch failed");
     // The fake's process ends and its server with it: nothing calls the session's stop.
@@ -221,10 +279,49 @@ static void by_itself_body(const child_t *child) {
 // A session whose threads end by themselves gives descriptor 2 back without a stop.
 static void a_session_that_ends_by_itself_ends_the_capture(void) { run_child(by_itself_body); }
 
+static void crashed_body(const child_t *child) {
+    fixture_t fixture;
+    record_t record;
+    make_fixture(&fixture, true);
+    child_check(child, start_session(&fixture, "FAKE_FORK_MODE=crashed\0", &record) == PP_OK,
+                "the session did not start");
+    child_check(child, launch() == PP_OK, "the launch failed");
+    child_check(child, wait_for_original(child),
+                "the session of the crashed program ended with descriptor 2 still captured");
+    child_check(child, pp_shutdown() == PP_OK, "the shutdown failed");
+    child_check(child, descriptor_2_is_original(child), "the shutdown changed descriptor 2");
+    child_check(child, record.ended, "the session's end was not reported");
+    child_check(child, strcmp(record.last, "stderr: " FAKE_FORK_CRASH_LINE) == 0,
+                "the reason of the crash did not arrive before the session's end");
+}
+
+// A program whose thread crashed ends its session, which gives descriptor 2 back, and what the
+// runtime printed about the crash arrives before the session's end.
+static void a_crashed_program_tells_its_reason(void) { run_child(crashed_body); }
+
+static void refused_start_body(const child_t *child) {
+    fixture_t fixture;
+    record_t record;
+    make_fixture(&fixture, true);
+    child_check(child, start_session(&fixture, "FAKE_FORK_MODE=refuse\0", &record) == PP_E_SYSTEM,
+                "the start did not fail as expected");
+    child_check(child, descriptor_2_is_original(child),
+                "the refused start left descriptor 2 captured");
+    child_check(child, pp_shutdown() == PP_OK, "the shutdown failed");
+    child_check(child, record.ended, "the session's end was not reported");
+    child_check(child, strcmp(record.last, "stderr: " FAKE_FORK_REFUSAL_LINE) == 0,
+                "the reason of the refusal did not arrive before the session's end");
+}
+
+// A start that the runtime refuses gives descriptor 2 back, and what the runtime printed about it
+// arrives before the session's end.
+static void a_refused_start_tells_its_reason(void) { run_child(refused_start_body); }
+
 static void failed_start_body(const child_t *child) {
     fixture_t fixture;
+    record_t record;
     make_fixture(&fixture, false);
-    child_check(child, start_session(&fixture, NULL) == PP_E_IO,
+    child_check(child, start_session(&fixture, NULL, &record) == PP_E_IO,
                 "the start did not fail as expected");
     child_check(child, descriptor_2_is_original(child),
                 "the failed start left descriptor 2 captured");
@@ -243,6 +340,8 @@ int main(int argc, char **argv) {
             a_session_that_ends_by_itself_ends_the_capture,
         },
         {"a_failed_start_ends_the_capture", a_failed_start_ends_the_capture},
+        {"a_refused_start_tells_its_reason", a_refused_start_tells_its_reason},
+        {"a_crashed_program_tells_its_reason", a_crashed_program_tells_its_reason},
     };
     return pp_run_case(argc, argv, k_cases, PP_CASE_COUNT(k_cases));
 }

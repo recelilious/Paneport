@@ -4,7 +4,7 @@
 /**
  * @file
  * The frame group of the host interface: the times of the presents of the session's process
- * (C-0005 sections 2 and 3). Version 1.12 of the interface added it.
+ * (C-0005 sections 2 and 3), and the frame rate cap. Version 1.12 of the interface added it.
  *
  * The host keeps the newest PP_FRAMES_CAPACITY presents in a ring. Each present has a sequence
  * number, counted from 0 over the life of the app, and the time of the host's monotonic clock at
@@ -24,6 +24,9 @@ PP_EXTERN_C_BEGIN
 
 /** How many presents the host keeps: more than two minutes at 60 frames per second. */
 #define PP_FRAMES_CAPACITY 8192U
+
+/** The largest frame rate cap that pp_frames_set_cap() takes, in frames per second. */
+#define PP_FRAMES_MAX_CAP 1000U
 
 /**
  * Copies the times of presents, the oldest first, starting at a sequence number. A reader passes
@@ -46,6 +49,23 @@ PP_EXTERN_C_BEGIN
  */
 PP_EXPORT pp_status_t pp_frames_read(uint64_t from, uint64_t *times_ns, uint32_t capacity,
                                      uint32_t *count, uint64_t *first, uint64_t *total);
+
+/**
+ * Sets the frame rate cap of the session. From the next present on, the host holds each present
+ * that a guest's swapchain reports until one period of the cap has passed since the one before,
+ * so that the program draws no more frames than the cap allows, with any graphics API. A present
+ * that is late by less than a period does not move the ones after it. The times that
+ * pp_frames_read() gives are those at which the presents went out. Version 1.19 added it.
+ *
+ * The app chooses a cap that divides the refresh rate of the screen, which the host does not
+ * check (docs/design/graphics-dxmt.md section 5). A cap holds until the next call, across sessions.
+ *
+ * Thread rule: [any]. Memory: none.
+ *
+ * @param frames_per_second The cap, at most PP_FRAMES_MAX_CAP; or 0 for none, as at the start.
+ * @return PP_OK; PP_E_INVALID_ARGUMENT for a larger cap.
+ */
+PP_EXPORT pp_status_t pp_frames_set_cap(uint32_t frames_per_second);
 
 PP_EXTERN_C_END
 

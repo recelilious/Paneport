@@ -1,0 +1,27 @@
+// SPDX-FileCopyrightText: 2026 recelilious and the Paneport contributors
+// SPDX-License-Identifier: MIT
+
+// The pace of the presents behind pp_frames_set_cap of paneport/frames.h: when a present may go
+// out, so that a session presents no more often than its frame rate cap allows.
+
+#ifndef PANEPORT_HOST_FRAME_PACER_H
+#define PANEPORT_HOST_FRAME_PACER_H
+
+#include <stdint.h>
+
+// When a present that is ready at now_ns goes out, in the same clock, after the present that was
+// due at last_due_ns, which is 0 when there was none. period_ns is the least time between two
+// presents. The result is now_ns for a present that need not wait, and never more than two periods
+// after it, the second for a present of another thread that waits too. *due_ns receives the time to
+// pass as last_due_ns for the next present: a present that is late by less than a period keeps the
+// beat, so that small delays do not add up and lower the rate, and one that is later starts a new
+// beat, so that no burst makes up for a pause.
+uint64_t pp_frame_pacer_next(uint64_t last_due_ns, uint64_t period_ns, uint64_t now_ns,
+                             uint64_t *due_ns);
+
+// Holds the calling thread until the present that it is about to submit may go out under the cap
+// that is set, and returns at once without a cap. Any thread; it takes no lock and allocates
+// nothing. Two threads that present at once share the cap.
+void pp_frame_pacer_wait(void);
+
+#endif // PANEPORT_HOST_FRAME_PACER_H

@@ -48,6 +48,9 @@ internal static unsafe partial class NativeMethods
     [LibraryImport(NativeHost.LibraryName, EntryPoint = "pp_frames_read")]
     internal static partial int FramesRead(ulong from, ulong* timesNs, uint capacity, uint* count, ulong* first, ulong* total);
 
+    [LibraryImport(NativeHost.LibraryName, EntryPoint = "pp_frames_set_cap")]
+    internal static partial int FramesSetCap(uint framesPerSecond);
+
     [LibraryImport(NativeHost.LibraryName, EntryPoint = "pp_device_get_model")]
     internal static partial int DeviceGetModel(byte* buffer, uint bufferSize);
 

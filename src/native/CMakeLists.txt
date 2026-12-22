@@ -65,6 +65,7 @@ set(PANEPORT_HOST_SOURCES
     host/error.c
     host/event_queue.c
     host/event_thread.c
+    host/frame_pacer.c
     host/frames.c
     host/governor/governor.c
     host/governor/memory_sampler.c

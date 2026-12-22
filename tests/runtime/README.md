@@ -60,6 +60,18 @@ The case holds for a build of `winemetal.dll` without assertions only. `winemeta
 {"program": "console.exe", "program_folder": true, "device_like": "dev_null", "pool_mib": 512, "runs": 2, "timeout_seconds": 300, "exit_code": 0, "expected": "console.txt"}
 ```
 
+`architecture`, `"x86_64"` (the default) or `"x86"`, says which build of the program runs: the one from `--programs` or the 32-bit one from `--programs-x86`. Single mode hands it to the session too. The cases of 32-bit programs start with `x86_` ([wow64.md](../../docs/design/wow64.md) section 8):
+
+```json
+{"program": "checksum.exe", "architecture": "x86", "timeout_seconds": 300, "exit_code": 0, "expected": "x86_checksum.txt"}
+```
+
+`taken_addresses` makes the case's child map memory over addresses that the program needs, before the host starts, and requires that the program does not start. `"image_base"` takes `0x140000000`, the base of 64-bit programs, and `"windows"`, only with `architecture` `"x86"`, takes every place for a 4 GiB window. The expected exit code follows from the value, `STATUS_CONFLICTING_ADDRESSES` or `STATUS_NO_MEMORY`, so the case has no `exit_code` and no `expected`, and it needs a session, so multi mode skips it:
+
+```json
+{"program": "loader_report_fixed.exe", "taken_addresses": "image_base", "timeout_seconds": 120}
+```
+
 A session case checks the session API of single mode instead of running a program ([runtime-macos-harness.md](../../docs/design/runtime-macos-harness.md) section 5.3). Its `session` member names what it checks, `start_stop`, `second_start`, `jit_not_ready` or `dispatcher_check`, and it has no `program`, `arguments`, `exit_code` or `expected`:
 
 ```json

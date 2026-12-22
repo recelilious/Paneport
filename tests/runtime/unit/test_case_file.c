@@ -909,6 +909,72 @@ static void device_like(void) {
             "appears twice");
 }
 
+// "architecture": the x86-64 build unless the case asks for "x86", in every mode.
+static void architecture_member(void) {
+    static const struct {
+        const char *text;
+        pp_case_architecture_t architecture;
+    } k_cases[] = {
+        {"{\"program\": \"a.exe\", " PP_TAIL_PROGRAM, PP_CASE_X86_64},
+        {"{\"program\": \"a.exe\", \"architecture\": \"x86_64\", " PP_TAIL_PROGRAM, PP_CASE_X86_64},
+        {"{\"program\": \"a.exe\", \"architecture\": \"x86\", " PP_TAIL_PROGRAM, PP_CASE_X86},
+    };
+    for (size_t index = 0; index < sizeof k_cases / sizeof k_cases[0]; index++) {
+        pp_case_t result;
+        char error[256] = "";
+        PP_CHECK(parse(k_cases[index].text, &result, error, sizeof error));
+        PP_CHECK_EQUAL(result.architecture, k_cases[index].architecture);
+        PP_CHECK_EQUAL(result.taken, PP_CASE_TAKEN_NONE);
+        PP_CHECK(!pp_case_needs_pool(&result) && !pp_case_needs_session(&result));
+        pp_case_free(&result);
+    }
+    refused("{\"program\": \"a.exe\", \"architecture\": \"i686\", " PP_TAIL_PROGRAM,
+            "must be \"x86\" or \"x86_64\"");
+    refused("{\"program\": \"a.exe\", \"architecture\": 32, " PP_TAIL_PROGRAM, "string");
+    refused("{\"program\": \"a.exe\", \"architecture\": \"x86\", \"architecture\": "
+            "\"x86\", " PP_TAIL_PROGRAM,
+            "appears twice");
+    refused("{\"session\": \"start_stop\", \"timeout_seconds\": 5, \"architecture\": \"x86\"}",
+            "runs no program");
+}
+
+// "taken_addresses": the exit code is the status of the refused start, the case needs a session,
+// and it names no exit code and no expected output.
+static void taken_member(void) {
+    pp_case_t result;
+    char error[256] = "";
+    PP_CHECK(parse("{\"program\": \"a.exe\", \"taken_addresses\": \"image_base\", "
+                   "\"timeout_seconds\": 60}",
+                   &result, error, sizeof error));
+    PP_CHECK_EQUAL(result.taken, PP_CASE_TAKEN_IMAGE_BASE);
+    PP_CHECK_EQUAL(result.exit_code, 0xC0000018U);
+    PP_CHECK(result.expected == NULL);
+    PP_CHECK(pp_case_needs_session(&result) && !pp_case_needs_pool(&result));
+    pp_case_free(&result);
+    PP_CHECK(parse("{\"program\": \"a.exe\", \"taken_addresses\": \"windows\", "
+                   "\"architecture\": \"x86\", \"timeout_seconds\": 60}",
+                   &result, error, sizeof error));
+    PP_CHECK_EQUAL(result.taken, PP_CASE_TAKEN_WINDOWS);
+    PP_CHECK_EQUAL(result.exit_code, 0xC0000017U);
+    pp_case_free(&result);
+    refused("{\"program\": \"a.exe\", \"taken_addresses\": \"all\", \"timeout_seconds\": 60}",
+            "must be \"image_base\" or \"windows\"");
+    refused("{\"program\": \"a.exe\", \"taken_addresses\": \"image_base\", " PP_TAIL_PROGRAM,
+            "cannot start");
+    refused("{\"program\": \"a.exe\", \"taken_addresses\": \"windows\", \"timeout_seconds\": 60}",
+            "for a program of \"architecture\"");
+    refused("{\"program\": \"a.exe\", \"taken_addresses\": \"image_base\", "
+            "\"architecture\": \"x86\", \"timeout_seconds\": 60}",
+            "for a program of \"architecture\"");
+    refused("{\"program\": \"a.exe\", \"taken_addresses\": \"image_base\", "
+            "\"modes\": [\"multi\"], \"timeout_seconds\": 60}",
+            "taken_addresses");
+    refused("{\"taken_addresses\": \"image_base\", \"timeout_seconds\": 60}", "needs program");
+    refused("{\"session\": \"start_stop\", \"timeout_seconds\": 5, "
+            "\"taken_addresses\": \"image_base\"}",
+            "runs no program");
+}
+
 // "pool_image_regions": 1 when it is left out, 1 or 2 when given, and no reason for a case to run
 // in pool mode only. Two image regions need a pool of three regions at least, and a session case
 // has no images.
@@ -1247,6 +1313,8 @@ int main(int argc, char **argv) {
         {"input_member", input_member},
         {"image_regions_member", image_regions_member},
         {"device_like", device_like},
+        {"architecture_member", architecture_member},
+        {"taken_member", taken_member},
         {"modes_member", modes_member},
         {"modes_refused", modes_refused},
         {"trap_expected_member", trap_expected_member},

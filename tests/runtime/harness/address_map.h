@@ -49,6 +49,25 @@ typedef enum pp_address_map_kind_t {
 // Reads the value of "--address-map"; NULL is the full map. Returns false for an unknown name.
 bool pp_address_map_kind(const char *name, pp_address_map_kind_t *kind);
 
+// Where the default base of a 64-bit Windows program lies, which a program without relocations
+// needs.
+#define PP_ADDRESS_MAP_IMAGE_BASE UINT64_C(0x140000000)
+
+// The size and the alignment of the addresses of a 32-bit program, its window (docs/design/
+// wow64.md).
+#define PP_ADDRESS_MAP_WINDOW_SIZE UINT64_C(0x100000000)
+
+// Maps one inaccessible page at the image base. Returns false, with a message in error, when the
+// page is not free. The child's main thread, before pp_init.
+bool pp_address_map_take_image_base(char *error, size_t error_size);
+
+// Maps one inaccessible page into every free range of a window's size that starts at a multiple of
+// that size, and into every such range that something fills in part, since that may be unmapped
+// later; adds the number of pages to *pages. Returns false, with a message in error, when the
+// system does not say where the map ends or refuses a mapping. The child's main thread, before
+// pp_init.
+bool pp_address_map_take_windows(uint64_t *pages, char *error, size_t error_size);
+
 // Maps inaccessible memory over every free range from limit up to the end of the task's map,
 // and adds the bytes that it mapped to *blocked. Returns false, with a message in error, when
 // the system does not say where the map ends or refuses a mapping. The child's main thread,

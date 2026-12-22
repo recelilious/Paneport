@@ -740,7 +740,8 @@ static char *make_block(char *const strings[], size_t count, bool *failed) {
 static pp_status_t start_session(const run_t *run) {
     const pp_session_config_t config = {
         .struct_size = (uint32_t)sizeof(pp_session_config_t),
-        .architecture = PP_ARCHITECTURE_X86_64,
+        .architecture =
+            run->test->architecture == PP_CASE_X86 ? PP_ARCHITECTURE_I686 : PP_ARCHITECTURE_X86_64,
         .prefix_folder = run->paths->prefix,
         .runtime_folder = run->paths->runtime,
         .environment = run->environment,
@@ -1081,6 +1082,28 @@ static bool prepare_address_map(run_t *run) {
     return true;
 }
 
+// Takes the addresses that the case's program needs, before the host can reserve them.
+static bool take_addresses(run_t *run) {
+    char error[PP_RESULT_TEXT_SIZE];
+    if (run->test->taken == PP_CASE_TAKEN_IMAGE_BASE &&
+        !pp_address_map_take_image_base(error, sizeof error)) {
+        fail(run, "the image base could not be taken: %s", error);
+        return false;
+    }
+    if (run->test->taken == PP_CASE_TAKEN_WINDOWS) {
+        uint64_t pages = 0U;
+        if (!pp_address_map_take_windows(&pages, error, sizeof error)) {
+            fail(run, "the windows of 4 GiB could not be taken: %s", error);
+            return false;
+        }
+        char line[PP_RESULT_TEXT_SIZE];
+        (void)snprintf(line, sizeof line, "took a page in each of %llu ranges of 4 GiB",
+                       (unsigned long long)pages);
+        write_line(s_diagnostics, "paneport_harness: ", line);
+    }
+    return true;
+}
+
 // --- The display cases ------------------------------------------------------------------------
 
 // The size of a display case's display, as the host's interface takes it.
@@ -1393,8 +1416,8 @@ static bool reattach_display(run_t *run, pp_layer_host_t *layer) {
 // holds the driver's lock, and the harness ends it there. The detach must return all the same.
 static void end_painting(run_t *run, pp_layer_host_t *layer, uint64_t process) {
     (void)expect_image(run, layer, 1U, &run->test->display, PP_CHILD_REPAINTS);
-    (void)expect(run, "pp_process_terminate",
-                 pp_process_terminate(process, (uint32_t)run->test->exit_code), PP_OK);
+    (void)expect(run, "pp_process_terminate", pp_process_terminate(process, run->test->exit_code),
+                 PP_OK);
     pp_event_t exited;
     (void)wait_for_event(run, PP_EVENT_PROCESS_EXITED, "process-exited", &exited);
     struct timespec deadline;
@@ -2175,7 +2198,9 @@ static void run_program(run_t *run) {
     uint64_t process = 0U;
     const uint64_t presents_before = presents_counted(run);
     status = launch_program(run, &config, &process);
-    (void)expect(run, "pp_process_launch", status, PP_OK);
+    // A program whose addresses are taken ends before it runs, and the host says so.
+    (void)expect(run, "pp_process_launch", status,
+                 test->taken == PP_CASE_TAKEN_NONE ? PP_OK : PP_E_SYSTEM);
     free(arguments);
     bool ended = false;
     // A process that got its handle reports its end, also after a launch that failed. Its start
@@ -2394,7 +2419,8 @@ static bool prepare_device_like(run_t *run) {
 // Runs the host and the session for a case that was read, stops the host, then makes the child's
 // own check.
 static void run_case(run_t *run) {
-    if (!prepare_address_map(run) || !prepare_capture(run) || !prepare_device_like(run)) {
+    if (!prepare_address_map(run) || !take_addresses(run) || !prepare_capture(run) ||
+        !prepare_device_like(run)) {
         return;
     }
     const pp_init_config_t config = {

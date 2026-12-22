@@ -116,8 +116,15 @@ internal static partial class CompositionRoot
         // pp_init comes next.
         var crashChaining = CrashChainingState.Run(MonoRuntime.TurnOffCrashChaining, log);
 
+        // What a session prints to descriptor 2 goes to its record alone. The device test flavor keeps
+        // it in the log file too, for its Previous run page; never in the console log that stands in
+        // for the file, since the system may print that log to descriptor 2, and each line would then
+        // come back as a new one.
+        var logCaptured = false;
+        AskToLogCapturedLines(ref logCaptured);
         var nativeHost = new InteropNativeHost();
-        var start = HostStartup.Start(nativeHost, crashFolder, new AvaloniaUiDispatcher(), log);
+        var start = HostStartup.Start(
+            nativeHost, crashFolder, new AvaloniaUiDispatcher(), log, logCaptured && log is FileLog);
         if (start.Host is not { } host)
         {
             return AppComposition.Failed(start.FailureMessage ?? "Paneport cannot start.", log);
@@ -434,6 +441,9 @@ internal static partial class CompositionRoot
     // The device test flavor's developer menu (tests/device). The main app has no implementation,
     // so the call compiles to nothing there.
     static partial void AddDeveloperMenu(DeveloperContext context, ref Func<INavigator, PageViewModel>? developerPage);
+
+    // Whether the log keeps the lines of descriptor 2, which only the device test flavor asks for.
+    static partial void AskToLogCapturedLines(ref bool logCaptured);
 
     // The log file below Library/Caches/Paneport/, or the console when it cannot be opened.
     private static ILog OpenLog(string root)

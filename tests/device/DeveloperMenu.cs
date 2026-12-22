@@ -24,6 +24,9 @@ internal static partial class CompositionRoot
     // Where the gate page says the saved sign-in is kept: M1.3's keychain token store.
     private const string SteamTokenKept = "in the keychain";
 
+    // The Previous run page reads the log file for why the last run ended.
+    static partial void AskToLogCapturedLines(ref bool logCaptured) => logCaptured = true;
+
     static partial void AddDeveloperMenu(DeveloperContext context, ref Func<INavigator, PageViewModel>? developerPage)
     {
         var services = context.Services;

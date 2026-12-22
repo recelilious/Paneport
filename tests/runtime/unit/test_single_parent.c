@@ -6,8 +6,8 @@
 // the program's whole Windows exit code, as the session reports it, where multi mode has only its
 // low 8 bits. No Win32 test program can exit with more than 255, so no case of tests/runtime can
 // show a code whose low 8 bits are the expected ones. The parent also turns on the lock check of
-// the Wine fork and fails a run in which it found something, which no correct build of the fork
-// shows.
+// the Wine fork, and fails a run in which the check found something or in which the fork did not
+// say that it checks, neither of which a correct build of the fork shows.
 
 #include <fcntl.h>
 #include <limits.h>
@@ -82,21 +82,14 @@ static void make_folders(folders_t *folders) {
     make_folder(folders->cases);
 }
 
-// Runs the harness in mode on a case named name, whose fake program gets arguments, JSON strings
-// that start with the exit code that it reports, while the case expects expected, and checks that
-// the harness exits with status and prints line, of which it compares the first compared bytes.
-static void check_run(const folders_t *folders, const char *mode, const char *name,
-                      const char *arguments_text, int expected, int status, const char *line,
-                      size_t compared) {
+// Runs the harness in mode on a case named name, whose file holds text, and checks that the harness
+// exits with status and prints line, of which it compares the first compared bytes.
+static void check_case(const folders_t *folders, const char *mode, const char *name,
+                       const char *text, int status, const char *line, size_t compared) {
     char file_name[128];
     (void)snprintf(file_name, sizeof file_name, "%s.json", name);
     char case_file[PATH_MAX];
     path_of(case_file, sizeof case_file, folders->cases, file_name);
-    char text[256];
-    (void)snprintf(text, sizeof text,
-                   "{\"program\": \"fake.exe\", \"arguments\": [%s], \"timeout_seconds\": 60, "
-                   "\"exit_code\": %d, \"expected\": \"fake.txt\"}\n",
-                   arguments_text, expected);
     write_text(case_file, text);
     char *arguments[] = {
         PP_FAKE_CHILD_HARNESS,
@@ -133,6 +126,19 @@ static void check_run(const folders_t *folders, const char *mode, const char *na
     pp_child_result_free(&run);
 }
 
+// Runs the harness as check_case does on a case of the fake program, which gets arguments, JSON
+// strings that start with the exit code that it reports, while the case expects expected.
+static void check_run(const folders_t *folders, const char *mode, const char *name,
+                      const char *arguments_text, int expected, int status, const char *line,
+                      size_t compared) {
+    char text[256];
+    (void)snprintf(text, sizeof text,
+                   "{\"program\": \"fake.exe\", \"arguments\": [%s], \"timeout_seconds\": 60, "
+                   "\"exit_code\": %d, \"expected\": \"fake.txt\"}\n",
+                   arguments_text, expected);
+    check_case(folders, mode, name, text, status, line, compared);
+}
+
 // Checks that the harness passes the case: its line starts with "PASS <name> (", before its time.
 static void check_pass(const folders_t *folders, const char *name, const char *arguments_text,
                        int expected) {
@@ -167,24 +173,39 @@ static void whole_exit_code_judged(void) {
     PP_CHECK(pp_prefix_remove(folders.root, error, sizeof error));
 }
 
+// Checks what one mode makes of the lock check. The fake writes the fork's lines only when the
+// parent turned the check on in its environment, so the case that passes shows that as well.
+static void check_lock_check(const folders_t *folders, const char *mode) {
+    char name[32];
+    char line[160];
+    (void)snprintf(name, sizeof name, "checked_%s", mode);
+    (void)snprintf(line, sizeof line, "PASS %s (", name);
+    check_run(folders, mode, name, "\"0\"", 0, 0, line, strlen(line));
+
+    (void)snprintf(name, sizeof name, "lock_%s", mode);
+    (void)snprintf(line, sizeof line,
+                   "FAIL %s: lock check: thread 0024 holds 1 locks too many at the end of NtClose "
+                   "(000f)\n",
+                   name);
+    check_run(folders, mode, name, "\"0\", \"lock\"", 0, 1, line, strlen(line) + 1U);
+
+    (void)snprintf(name, sizeof name, "unchecked_%s", mode);
+    (void)snprintf(line, sizeof line, "FAIL %s: Wine did not say that it checks the locks\n", name);
+    check_run(folders, mode, name, "\"0\", \"unchecked\"", 0, 1, line, strlen(line) + 1U);
+}
+
 // A program that leaves a lock held fails the run in single and in pool mode, with the line of the
-// lock check as the reason. The fake writes the line only when the parent turned the check on in
-// its environment, so each run shows that as well.
+// lock check as the reason, and so does a fork that does not say that it checks. The session of
+// "jit_not_ready" never reaches the fork, so that case passes without the fork's line.
 static void lock_check_judged(void) {
     folders_t folders;
     make_folders(&folders);
-    static const char *const modes[] = {"single", "pool"};
-    for (size_t index = 0; index < sizeof modes / sizeof modes[0]; index++) {
-        char name[32];
-        (void)snprintf(name, sizeof name, "lock_%s", modes[index]);
-        char line[160];
-        (void)snprintf(
-            line, sizeof line,
-            "FAIL %s: lock check: thread 0024 holds 1 locks too many at the end of NtClose "
-            "(000f)\n",
-            name);
-        check_run(&folders, modes[index], name, "\"0\", \"lock\"", 0, 1, line, strlen(line) + 1U);
-    }
+    check_lock_check(&folders, "single");
+    check_lock_check(&folders, "pool");
+    static const char passes[] = "PASS no_session (";
+    check_case(&folders, "single", "no_session",
+               "{\"session\": \"jit_not_ready\", \"timeout_seconds\": 60}\n", 0, passes,
+               sizeof passes - 1U);
     char error[512] = "";
     PP_CHECK(pp_prefix_remove(folders.root, error, sizeof error));
 }

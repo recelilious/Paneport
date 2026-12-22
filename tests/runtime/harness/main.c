@@ -454,8 +454,24 @@ static void report_child(const pp_case_t *test, const single_run_t *run, char *r
     }
 }
 
+// The lock check's part of a run: its first report, or that the fork did not say that it checks.
+// The session of "jit_not_ready" never reaches the fork. A run without a result, or whose error
+// output was cut, fails for that, and the fork's line may be missing for the same reason.
+static void judge_lock_check(const pp_case_t *test, const single_run_t *run, char *reasons) {
+    const pp_child_result_t *child = &run->child;
+    const char *errors = child->errors == NULL ? "" : child->errors;
+    char line[512];
+    if (pp_wine_reported_lock(errors, child->errors_length, line, sizeof line)) {
+        add_reason(reasons, line);
+    }
+    if (test->kind != PP_CASE_JIT_NOT_READY && run->result_read && !child->errors_truncated &&
+        !pp_errors_contain(errors, child->errors_length, PP_LOCK_CHECK_LINE)) {
+        add_reason(reasons, "Wine did not say that it checks the locks");
+    }
+}
+
 // Judges a run of single mode: the same comparison and reports of Wine as in multi mode, the
-// program's whole exit code, the first report of the lock check, then what the harness child found.
+// program's whole exit code, the lock check, then what the harness child found.
 static void judge_single(const pp_case_t *test, const pp_expected_t *expected,
                          const single_run_t *run, char *reasons) {
     const pp_child_result_t *child = &run->child;
@@ -477,11 +493,9 @@ static void judge_single(const pp_case_t *test, const pp_expected_t *expected,
         }
     }
     report_streams(test, child, reasons);
+    judge_lock_check(test, run, reasons);
     const char *errors = child->errors == NULL ? "" : child->errors;
     char line[512];
-    if (pp_wine_reported_lock(errors, child->errors_length, line, sizeof line)) {
-        add_reason(reasons, line);
-    }
     if (test->has_image &&
         pp_graphics_reported_error(errors, child->errors_length, line, sizeof line)) {
         char reason[600];

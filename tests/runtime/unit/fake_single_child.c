@@ -6,11 +6,13 @@
 // program case it prints PP_FAKE_CHILD_LINE as the program's only line and reports, as the
 // program's Windows exit code, the number that the case's one argument names, from 0 to
 // 4294967295, as the session's process-exited event would: no Win32 test program can exit with
-// more than 255. With a second argument, "lock", the program is one whose system call leaves a lock
-// held: the fake writes the line of the Wine fork's lock check into its error output, but only
-// when its environment turns the check on, as the fork does. It writes its result as the real
-// child does (run_result.h), with no refused call, and exits with 0, or with 1 when the result
-// names a failure.
+// more than 255. When its environment turns the lock check of the Wine fork on, it writes the
+// fork's line that says so into its error output, for every case but "jit_not_ready", whose
+// session never reaches the fork. A second argument changes that: with "lock" the program is one
+// whose system call leaves a lock held, which the fake then reports as the fork does, and with
+// "unchecked" the fork ignored the variable and says nothing. The fake writes its result as the
+// real child does (run_result.h), with no refused call, and exits with 0, or with 1 when the
+// result names a failure.
 
 #include <errno.h>
 #include <limits.h>
@@ -69,21 +71,35 @@ static void write_text(int file, const char *text, pp_run_result_t *result) {
     }
 }
 
+// Whether the case's program has a second argument, and it is text.
+static bool has_second_argument(const pp_case_t *test, const char *text) {
+    if (test->argument_count != 2U) {
+        return false;
+    }
+    return strcmp(test->arguments[1], text) == 0;
+}
+
+// Does what the fork's lock check does in a session, as far as the parent can see it.
+static void check_locks(const pp_case_t *test, pp_run_result_t *result) {
+    if (!checks_locks() || test->kind == PP_CASE_JIT_NOT_READY ||
+        has_second_argument(test, "unchecked")) {
+        return;
+    }
+    write_text(STDERR_FILENO, PP_LOCK_CHECK_LINE "\n", result);
+    if (has_second_argument(test, "lock")) {
+        write_text(STDERR_FILENO, PP_FAKE_LOCK_LINE, result);
+    }
+}
+
 // Does what the real child does for a program, as far as the parent can see it.
 static void run_program(const pp_case_t *test, pp_run_result_t *result) {
     write_text(STDOUT_FILENO, PP_FAKE_CHILD_LINE, result);
-    bool leaves_lock = false;
-    if (test->argument_count == 2U && strcmp(test->arguments[1], "lock") == 0) {
-        leaves_lock = true;
-    }
-    if ((test->argument_count != 1U && !leaves_lock) ||
+    if ((test->argument_count != 1U && !has_second_argument(test, "lock") &&
+         !has_second_argument(test, "unchecked")) ||
         !read_exit_code(test->arguments[0], &result->exit_code)) {
         pp_run_result_add_failure(result, "the fake child needs the exit code as its argument, "
-                                          "alone or with \"lock\"");
+                                          "alone, with \"lock\" or with \"unchecked\"");
         return;
-    }
-    if (leaves_lock && checks_locks()) {
-        write_text(STDERR_FILENO, PP_FAKE_LOCK_LINE, result);
     }
     result->has_exit_code = true;
 }
@@ -94,6 +110,7 @@ int pp_single_child_run(const pp_single_child_t *paths) {
     pp_case_t test;
     char error[512];
     if (pp_case_read(paths->case_path, &test, error, sizeof error)) {
+        check_locks(&test, &result);
         if (test.kind == PP_CASE_PROGRAM) {
             run_program(&test, &result);
         }

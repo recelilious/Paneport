@@ -1,0 +1,1 @@
+{"program": "proc_list.exe", "arguments": ["beside"], "modes": ["multi"], "timeout_seconds": 300, "exit_code": 0, "expected": "list_beside.txt"}

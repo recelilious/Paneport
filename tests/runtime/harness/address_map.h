@@ -65,9 +65,10 @@ bool pp_address_map_take_image_base(bool *was_taken, char *error, size_t error_s
 
 // Maps one inaccessible page into every free range of a window's size that starts at a multiple of
 // that size, and into every such range that something fills in part, since that may be unmapped
-// later; adds the number of pages to *pages. Returns false, with a message in error, when the
-// system does not say where the map ends or refuses a mapping. The child's main thread, before
-// pp_init.
+// later; adds the number of pages to *pages. A range that starts below the map's own start, which
+// macOS moves up with the executable, counts as taken. Returns false, with a message in error, when
+// the system does not say where the map ends or refuses a mapping for another reason. The child's
+// main thread, before pp_init.
 bool pp_address_map_take_windows(uint64_t *pages, char *error, size_t error_size);
 
 // Maps inaccessible memory over every free range from limit up to the end of the task's map,

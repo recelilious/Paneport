@@ -1,0 +1,3 @@
+= d3d11_triangle: an x86-64 build
+= d3d11_triangle: triangle, until the harness ends it, vsync on
+= result: pass

@@ -16,7 +16,8 @@
 //                      with its value as a string, which every run of the program gets on top
 //                      of the harness's own environment. A name is capital letters, digits and
 //                      underscores, does not start with a digit, and is not WINEPREFIX or
-//                      DXMT_LOG_PATH, which the harness sets for a case with "frame_rate_cap"
+//                      DXMT_LOG_PATH, which the harness sets for a case with "frame_rate_cap" or
+//                      "drawable"
 //   "runs"             optional: how many times the program runs, from 1 to 100, 1 when it is
 //                      left out. The case passes only when every run passes, and its runs stop
 //                      at the first that fails
@@ -53,7 +54,9 @@
 //                      lines "window: app deactivated" and "window: app activated" after each
 //                      step that went well (single_child.c). Without it the harness
 //                      ends the program after its first image, with exit_code as its exit code, and
-//                      then detaches the display
+//                      then detaches the display. A case with "frame_rate_cap" runs
+//                      d3d11_triangle.exe with --until-ended instead: the harness ends it between
+//                      two presents, and the detach may take 1.5 seconds (single_child.c)
 //   "image"            optional, with "display" and without "resize": what the harness reads from
 //                      the last image of its layer while the program keeps its last frame (--hold
 //                      of d3d11_triangle.exe): an object with "center" and "corners", each
@@ -61,6 +64,13 @@
 //                      center and of every one of the four corners. Each must be within 2 of that
 //                      per channel. The program then ends by itself, and the comparison of its
 //                      output ignores the lines that start with "info: "
+//   "drawable"         optional, with "image": the size in pixels of that last image, as an object
+//                      of the integers width and height, from 1 to 16384. A case whose environment
+//                      makes DXMT upscale the frame to the screen's own pixels says here what must
+//                      reach the layer (S8.4.1). The harness also sets DXMT_LOG_PATH, as for
+//                      "frame_rate_cap", and says in the run's error output what DXMT's log says
+//                      of its scaler. A log without such a line fails the case; a Mac without
+//                      MetalFX does not, because the frame then reaches the size by a stretch
 //   "shader_cache"     optional, with "display": true makes the harness give every run of the
 //                      case one temporary shader cache folder (shader_cache_folder of
 //                      pp_session_config_t) and delete it afterwards. The folder must hold a
@@ -80,18 +90,21 @@
 //                      to each other, reading the variable as DXMT does (entries apart by
 //                      semicolons, the last of a name winning): a case that names a cap that its
 //                      DXMT_CONFIG does not set, or that sets one without naming it, is refused.
-//                      The harness then reads the times of the presents that the host counted
-//                      while the program ran (pp_frames_read) and says in the run's error output
-//                      the mean interval of the presents, after the first few, next to the cap's
-//                      interval (S6.6.3). It fails the case when that mean is more than twice the
-//                      cap's, and not when it is less, because the runner's layer does not honor
-//                      DXMT's least time between presents: the cap's effect is a device check.
+//                      The harness gives the host the same cap (pp_frames_set_cap), as the app
+//                      does, then reads the times of the presents that the host counted while the
+//                      program ran (pp_frames_read) and says in the run's error output the mean
+//                      interval of the presents, after the first few, next to the cap's interval
+//                      (S6.6.3). It fails the case when that mean is shorter than the cap's by more
+//                      than a small margin, since the host holds each present back (S8.4.2), or
+//                      more than twice the cap's.
 //                      The harness also sets DXMT_LOG_PATH to a folder of the prefix, which the
 //                      case may not set itself, and fails the case when DXMT's log there, after
 //                      the run, holds no line "Found config env: " with a DXMT_CONFIG value whose
 //                      last d3d11.preferredMaxFrameRate entry is the cap (dxmt_log.h), which shows
 //                      that the cap reached DXMT. The check runs after the session has stopped,
-//                      when DXMT's log file is closed
+//                      when DXMT's log file is closed. A program that the harness ends leaves
+//                      that file unwritten, so there only the times of the presents count.
+//                      The comparison of the output ignores the lines that start with "info: "
 //   "program_folder"   optional, for a program: true makes the harness start the program the way
 //                      the app starts a game, with its folder as program_folder of
 //                      pp_process_config_t, which maps it as D: and makes it the working
@@ -153,6 +166,9 @@
 //                      program must end before it runs, with the status that Wine gives, and
 //                      print nothing, so the case has no exit_code and no expected; what Wine says
 //                      of it is for error_contains. The case needs a session
+//   "steam_token"      optional, for a program: true makes the harness give the host a synthetic
+//                      Steam token with pp_steam_set_token before the session starts, in the place
+//                      of the app's saved sign-in, for steam_token.exe to take (S8.2.4)
 //   "error_contains"   optional, for a program: an array of 1 to 4 strings, each of which the
 //                      error output of the run must hold, as a stretch of text that may start
 //                      anywhere in a line. It is for what a layer below the program says on the
@@ -181,10 +197,11 @@
 //                      strings (pp_run_result_trap_matches). Without the member, any refused call
 //                      fails the run
 //
-// A case with a display, a memory stub, program_folder, audio or input needs a session, so multi
-// mode skips it. A case with pool_mib, pool_check or memory_tier runs in pool mode only; the other
-// modes skip it. pool_image_regions does not make a case one of pool mode only. A case with "modes"
-// runs in the modes that it names, and that check comes before the others.
+// A case with a display, a memory stub, program_folder, audio, input or steam_token needs a
+// session, so multi mode skips it. A case with pool_mib, pool_check or memory_tier runs in pool
+// mode only; the other modes skip it. pool_image_regions does not make a case one of pool mode
+// only. A case with "modes" runs in the modes that it names, and that check comes before the
+// others.
 //
 // Any other member, a missing one or a value of another type is an error, so that a typo fails
 // the case instead of being ignored. Strings are ASCII; the reader refuses the JSON escape of a
@@ -204,6 +221,7 @@
 #define PP_CASE_MAX_VARIABLES 16U
 #define PP_CASE_MAX_RUNS 100
 #define PP_CASE_MAX_FRAME_RATE_CAP 240
+#define PP_CASE_MAX_DRAWABLE 16384
 #define PP_CASE_MAX_SIZE ((size_t)64U * 1024U)
 #define PP_CASE_MAX_ENVIRONMENT 4096U
 // The sizes of a JIT code pool, PP_JIT_POOL_MIN_MIB and PP_JIT_POOL_MAX_MIB of paneport/jit.h.
@@ -381,6 +399,9 @@ typedef struct pp_case_t {
     // for a case without one.
     bool has_image;
     pp_case_image_t image;
+    // The size of that image in pixels; both are 0 for a case without one.
+    unsigned drawable_width;
+    unsigned drawable_height;
     // Whether the runs share a temporary shader cache folder.
     bool shader_cache;
     // The memory stub that the harness plants before the session starts, in MiB; has_memory is
@@ -410,6 +431,8 @@ typedef struct pp_case_t {
     pp_case_architecture_t architecture;
     // Which addresses the child takes, so that the program cannot start.
     pp_case_taken_t taken;
+    // Whether the harness gives the host a Steam token before the session.
+    bool steam_token;
 } pp_case_t;
 
 // The prefix of the program's output lines that the comparison of a case with an image ignores.

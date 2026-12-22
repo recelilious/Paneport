@@ -68,6 +68,20 @@ internal sealed class GameDisplay
     public static double RefreshRateOf(RootViewController? root) =>
         root?.GameView.Window?.WindowScene?.Screen is { } screen ? (double)screen.MaximumFramesPerSecond : 0;
 
+    // The size of the game view in the screen's own pixels, which is the monitor's at a render scale of 1
+    // (Size), or an unknown one when the view is in no window. The view has the app's orientation at the
+    // time; DXMT turns the size when the monitor's orientation is the other one (graphics-dxmt.md section 5).
+    public static ScreenPixels PixelsOf(RootViewController? root)
+    {
+        if (root?.GameView is not { Window: not null } view)
+        {
+            return ScreenPixels.Unknown;
+        }
+
+        root.View?.LayoutIfNeeded();
+        return ScreenPixels.Of((double)view.Bounds.Width, (double)view.Bounds.Height, (double)view.ContentScaleFactor);
+    }
+
     // Shows the overlay over the game view and attaches the layer. The render scale of the graphics
     // settings makes the monitor that the game sees smaller than the screen (Size). It throws when that
     // fails, and the caller then calls Hide, as after a run.

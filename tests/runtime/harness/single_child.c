@@ -39,6 +39,7 @@
 #include "paneport/input.h"
 #include "paneport/jit.h"
 #include "paneport/session.h"
+#include "paneport/steam.h"
 #include "paneport/testing.h"
 #include "run_result.h"
 #include "trap.h"
@@ -123,23 +124,22 @@
 #define PP_CHILD_WINESERVER_CLASS_LINE "The thread class of the wineserver is user-interactive."
 #define PP_CHILD_GUEST_CLASS_LINE "The thread class of the guest threads is user-initiated."
 
-// The report of a case with frame_rate_cap (S6.6.3). It leaves out the first presents, for the
-// shader compiles and the first frames, and needs at least this many presents in all; the
+// The check of a case with frame_rate_cap (S6.6.3, S8.4.2). It leaves out the first presents, for
+// the shader compiles and the first frames, and needs at least this many presents in all; the
 // program of the case draws more, as its arguments say. DXMT passes the cap to Metal as the least
-// time between two presents, so a layer that honors it shows a mean interval of at least the
-// cap's interval. The runner's layer does not: in the first run, with DXMT reading the cap from
-// DXMT_CONFIG, the presents came every 13.64 ms in single mode and every 12.32 ms in pool mode,
-// against the cap's 33.33 ms. The report says the mean interval next to the cap's, and calls it
-// faster than the cap asks below the percentage here of the cap's interval; it does not fail the
-// case for that, because the cap's effect on the pace of a game is a device check.
+// time between two presents, which the runner's layer does not honor: before the host paced the
+// presents itself, they came every 13.64 ms in single mode and every 12.32 ms in pool mode,
+// against the cap's 33.33 ms. The host holds each present until its time and keeps the beat, so
+// only what the first present that counts was late makes the span of the rest shorter: less than
+// one interval before it asked for its turn, and what its thread woke late or waited for the
+// layer's drawable after its turn, which the second interval here allows for.
 //
-// The other side does fail the case: a mean interval of more than this many times the cap's
-// means that something slowed the program below the cap, which a layer that ignores the cap
-// cannot do. The program of the case draws far faster than its cap on the runner, so a mean that
-// slow is a fault of the pacing and not of the runner's speed.
+// A mean interval of more than this many times the cap's means that something slowed the program
+// below the cap. The program of the case draws far faster than its cap on the runner, so a mean
+// that slow is a fault of the pacing and not of the runner's speed.
 #define PP_CHILD_CAP_SKIP 10U
 #define PP_CHILD_CAP_MIN_PRESENTS 40U
-#define PP_CHILD_CAP_FASTER_PERCENT 75.0
+#define PP_CHILD_CAP_LATE_INTERVALS 2.0
 #define PP_CHILD_CAP_SLOW_FACTOR 2.0
 
 // How long a display case waits for an image to arrive, in seconds, and how long it waits between
@@ -165,6 +165,14 @@
 
 // How long pp_display_detach may take, in seconds, after the program that painted has ended.
 #define PP_CHILD_DETACH_SECONDS 5
+
+// A program with a frame rate cap that the harness ends (S8.4.2): it ends the program this many
+// presents after it began to look, in the middle of the cap's period, when the program's thread
+// waits for its turn. The detach may then take this many milliseconds. A thread that ends while it
+// has a drawable makes the detach wait the driver's two seconds for it (display-driver.md section
+// 6).
+#define PP_CHILD_CAPPED_PRESENTS 45U
+#define PP_CHILD_CAPPED_DETACH_MS 1500.0
 
 // The file that a display case makes once it detached the display, at the program's drive C:
 // (tests/win32/programs/window.c). The program polls for it.
@@ -1444,6 +1452,78 @@ static void end_painting(run_t *run, pp_layer_host_t *layer, uint64_t process) {
     }
 }
 
+// How many presents the host has counted since the process started.
+static uint64_t presents_counted(run_t *run) {
+    uint32_t count = 0U;
+    uint64_t first = 0U;
+    uint64_t total = 0U;
+    (void)expect(run, "pp_frames_read", pp_frames_read(0U, NULL, 0U, &count, &first, &total),
+                 PP_OK);
+    return total;
+}
+
+// Waits until the host has counted a present with this number, and fails the run when the process
+// ended, or the run's deadline passed, before that. It looks every millisecond, so that it returns
+// early in the period of the present's cap.
+static void wait_for_present(run_t *run, uint64_t number) {
+    child_t *child = run->child;
+    while (presents_counted(run) < number) {
+        pp_event_t exited;
+        (void)pthread_mutex_lock(&child->mutex);
+        const bool ended = find_event(child, PP_EVENT_PROCESS_EXITED, &exited);
+        (void)pthread_mutex_unlock(&child->mutex);
+        if (ended || getppid() != run->parent || past(&run->deadline)) {
+            fail(run, "the program made too few presents before its end");
+            return;
+        }
+        run_main_loop(run, PP_CHILD_MILLISECOND);
+    }
+}
+
+// A case with a frame rate cap and without an image: the program presents until the harness ends
+// it, half a period after a present, when the thread that presents waits for the next turn. The
+// detach must not wait for a drawable of that thread. The time is that of the detach alone.
+static void end_capped_program(run_t *run, uint64_t process) {
+    wait_for_present(run, presents_counted(run) + PP_CHILD_CAPPED_PRESENTS);
+    run_main_loop(run, 500L * PP_CHILD_MILLISECOND / (long)run->test->frame_rate_cap);
+    // How far into the period the end comes, so that a slow detach can be judged: an end near the
+    // next turn can meet the thread with a drawable.
+    uint64_t last_ns = 0U;
+    uint32_t count = 0U;
+    uint64_t first = 0U;
+    uint64_t total = 0U;
+    (void)expect(run, "pp_frames_read",
+                 pp_frames_read(presents_counted(run) - 1U, &last_ns, 1U, &count, &first, &total),
+                 PP_OK);
+    struct timespec now;
+    (void)clock_gettime(CLOCK_MONOTONIC, &now);
+    const double into_ms =
+        (((double)now.tv_sec * 1.0e9) + (double)now.tv_nsec - (double)last_ns) / 1.0e6;
+    (void)expect(run, "pp_process_terminate",
+                 pp_process_terminate(process, (uint32_t)run->test->exit_code), PP_OK);
+    pp_event_t exited;
+    (void)wait_for_event(run, PP_EVENT_PROCESS_EXITED, "process-exited", &exited);
+    struct timespec before;
+    struct timespec after;
+    (void)clock_gettime(CLOCK_MONOTONIC, &before);
+    (void)expect(run, "pp_display_detach", pp_display_detach(), PP_OK);
+    (void)clock_gettime(CLOCK_MONOTONIC, &after);
+    const double took_ms = ((double)(after.tv_sec - before.tv_sec) * 1.0e3) +
+                           ((double)(after.tv_nsec - before.tv_nsec) / 1.0e6);
+    char summary[PP_RESULT_TEXT_SIZE];
+    (void)snprintf(summary, sizeof summary,
+                   "the program with a cap was ended %.1f ms after a present, and the detach took "
+                   "%.1f ms",
+                   into_ms, took_ms);
+    write_line(s_diagnostics, "paneport harness: ", summary);
+    if (took_ms > PP_CHILD_CAPPED_DETACH_MS) {
+        fail(run,
+             "pp_display_detach took %.0f ms after the end of a program with a cap, not %.0f "
+             "at most",
+             took_ms, PP_CHILD_CAPPED_DETACH_MS);
+    }
+}
+
 // The first point of the last image whose color is not within 2 of the case's, as the name of the
 // point, or NULL when all five are. A case's image says one color for the center and one for the
 // four corners.
@@ -1465,9 +1545,18 @@ static const char *image_mismatch(const pp_layer_image_t *image, const pp_case_i
     return NULL;
 }
 
+// Whether an image has the size that the case's "drawable" asks for, if there is one.
+static bool has_drawable_size(const pp_case_t *test, const pp_layer_image_t *image) {
+    if (test->drawable_width == 0U) {
+        return true;
+    }
+    return (image->width == test->drawable_width && image->height == test->drawable_height) != 0;
+}
+
 // Reads the last image that reached the layer and fails the run when one of its five points
-// differs from the case's colors by more than 2. The presents are asynchronous, so it waits for
-// the images to stop coming, then reads for up to PP_CHILD_IMAGE_SECONDS until the image matches.
+// differs from the case's colors by more than 2, or when it is not of the size that the case asks
+// for. The presents are asynchronous, so it waits for the images to stop coming, then reads for up
+// to PP_CHILD_IMAGE_SECONDS until the image matches.
 static void check_image(run_t *run, pp_layer_host_t *layer) {
     (void)settled_count(run, layer);
     struct timespec deadline;
@@ -1478,7 +1567,8 @@ static void check_image(run_t *run, pp_layer_host_t *layer) {
     const unsigned *expected = NULL;
     pp_layer_host_read(layer, &image);
     const char *wrong = image_mismatch(&image, &run->test->image, &point, &expected);
-    while ((image.count == 0U || wrong != NULL) && !past(&deadline)) {
+    while ((image.count == 0U || wrong != NULL || !has_drawable_size(run->test, &image)) &&
+           !past(&deadline)) {
         run_main_loop(run, PP_CHILD_IMAGE_STEP_NANOSECONDS);
         pp_layer_host_read(layer, &image);
         wrong = image_mismatch(&image, &run->test->image, &point, &expected);
@@ -1490,6 +1580,9 @@ static void check_image(run_t *run, pp_layer_host_t *layer) {
         fail(run, "the image's %s is %u %u %u, not %u %u %u (%u presents, %ux%u)", wrong, read->red,
              read->green, read->blue, expected[0], expected[1], expected[2], image.count,
              image.width, image.height);
+    } else if (!has_drawable_size(run->test, &image)) {
+        fail(run, "the image has %ux%u pixels, not %ux%u (%u presents)", image.width, image.height,
+             run->test->drawable_width, run->test->drawable_height, image.count);
     }
 }
 
@@ -1780,19 +1873,11 @@ static void accompany_program(run_t *run, pp_layer_host_t *layer, uint64_t proce
         follow_display(run, layer);
     } else if (run->test->has_image) {
         check_held_image(run, layer);
+    } else if (run->test->frame_rate_cap != 0U) {
+        end_capped_program(run, process);
     } else {
         end_painting(run, layer, process);
     }
-}
-
-// How many presents the host has counted since the process started.
-static uint64_t presents_counted(run_t *run) {
-    uint32_t count = 0U;
-    uint64_t first = 0U;
-    uint64_t total = 0U;
-    (void)expect(run, "pp_frames_read", pp_frames_read(0U, NULL, 0U, &count, &first, &total),
-                 PP_OK);
-    return total;
 }
 
 // A case with present_count: the presents counted since before the launch are the frames that the
@@ -1845,10 +1930,10 @@ static bool present_time(run_t *run, uint64_t sequence, uint64_t *time_ns) {
 // before the launch came, next to the interval that the cap asks for. It takes the mean after the
 // first few presents, and not each interval, because the queue of drawables lets a few presents
 // through together. The case fails when the host does not hold the presents or their times, which
-// is a fault of the harness, and when the mean interval is more than PP_CHILD_CAP_SLOW_FACTOR
-// times the cap's, which is a fault of the pacing. It does not fail when the presents come faster
-// than the cap, which a layer that ignores the cap does.
-static void report_frame_rate_cap(run_t *run, uint64_t before) {
+// is a fault of the harness, and when the presents span fewer intervals of the cap than there are,
+// less PP_CHILD_CAP_LATE_INTERVALS, or more than PP_CHILD_CAP_SLOW_FACTOR times as many, which is a
+// fault of the pacing.
+static void check_frame_rate_cap(run_t *run, uint64_t before) {
     const unsigned cap = run->test->frame_rate_cap;
     if (cap == 0U) {
         return;
@@ -1872,26 +1957,31 @@ static void report_frame_rate_cap(run_t *run, uint64_t before) {
     const double intervals = (double)(last_sequence - first_sequence);
     const double mean_ms = (double)(end_ns - start_ns) / intervals / 1.0e6;
     const double cap_ms = 1000.0 / (double)cap;
-    const char *verdict = "";
-    if (mean_ms < cap_ms * (PP_CHILD_CAP_FASTER_PERCENT / 100.0)) {
-        verdict = ", faster than the cap asks";
-    }
     char summary[PP_RESULT_TEXT_SIZE];
     (void)snprintf(summary, sizeof summary,
                    "cap of %u frames per second: %llu presents, the mean interval of the last %.0f "
-                   "is %.2f ms, the cap's is %.2f ms%s",
-                   cap, (unsigned long long)counted, intervals, mean_ms, cap_ms, verdict);
+                   "is %.2f ms, the cap's is %.2f ms",
+                   cap, (unsigned long long)counted, intervals, mean_ms, cap_ms);
     write_line(s_diagnostics, "paneport harness: ", summary);
+    if (mean_ms * intervals < cap_ms * (intervals - PP_CHILD_CAP_LATE_INTERVALS)) {
+        fail(run, "the presents came every %.2f ms, faster than the cap's %.2f ms", mean_ms,
+             cap_ms);
+    }
     if (mean_ms > cap_ms * PP_CHILD_CAP_SLOW_FACTOR) {
         fail(run, "the presents came every %.2f ms, more than %.0f times the cap's %.2f ms",
              mean_ms, PP_CHILD_CAP_SLOW_FACTOR, cap_ms);
     }
 }
 
-// A case with frame_rate_cap: makes the folder that DXMT_LOG_PATH names in the run's prefix,
-// where DXMT writes its log (dxmt_log.h). The prefix is a fresh copy for each run.
+// Whether the harness reads DXMT's log after the run: for the line of the cap or of the scaler.
+static bool reads_dxmt_log(const pp_case_t *test) {
+    return (test->frame_rate_cap != 0U || test->drawable_width != 0U) != 0;
+}
+
+// Makes the folder that DXMT_LOG_PATH names in the run's prefix, where DXMT writes its log
+// (dxmt_log.h), for a case that reads it. The prefix is a fresh copy for each run.
 static bool prepare_dxmt_log(run_t *run) {
-    if (run->test->frame_rate_cap == 0U) {
+    if (!reads_dxmt_log(run->test)) {
         return true;
     }
     char error[256];
@@ -1902,6 +1992,20 @@ static bool prepare_dxmt_log(run_t *run) {
     return true;
 }
 
+// A case with drawable: once the session has stopped, says what DXMT's log says of its scaler, so
+// that the run shows whether MetalFX made the image or the stretch that stands in for it.
+static void report_scaler(run_t *run) {
+    if (run->test->drawable_width == 0U) {
+        return;
+    }
+    char message[PP_RESULT_TEXT_SIZE];
+    if (!pp_dxmt_log_scaler(run->paths->prefix, run->test->program, message, sizeof message)) {
+        fail(run, "%s", message);
+        return;
+    }
+    write_line(s_diagnostics, "paneport harness: DXMT's upscaling: ", message);
+}
+
 // A case with frame_rate_cap: once the program has ended and the session has stopped, checks that
 // DXMT's log holds the line that it writes when it reads DXMT_CONFIG, which shows that the setting
 // reached it. DXMT's logger does not flush its file, so the line is in the file only when the
@@ -1909,9 +2013,12 @@ static bool prepare_dxmt_log(run_t *run) {
 // session's end, and that the file is complete by then is shown only by the runtime job. The
 // message names the file below the prefix and the line and holds none of the log's content, which
 // can name the graphics device and paths, and which no log of the case receives.
+//
+// DXMT flushes the file only when the program ends by itself, so a program that the harness ended
+// has no line to look for.
 static void check_dxmt_log(run_t *run) {
     const unsigned cap = run->test->frame_rate_cap;
-    if (cap == 0U) {
+    if (cap == 0U || (!run->test->has_image && !run->test->has_resize)) {
         return;
     }
     char message[PP_RESULT_TEXT_SIZE];
@@ -2150,6 +2257,23 @@ static pp_status_t launch_program(run_t *run, const pp_process_config_t *config,
     return launch.status;
 }
 
+// The synthetic token of a case with steam_token: its size, and the letters that repeat in it.
+// steam_token.exe (tests/win32/programs/steam_token.c) computes the same bytes.
+enum { PP_CHILD_TOKEN_SIZE = 1234, PP_CHILD_TOKEN_LETTERS = 26, PP_CHILD_TOKEN_STEP = 7 };
+
+// Gives the host the synthetic token before the session, as the app gives it the saved one.
+static bool set_steam_token(run_t *run) {
+    if (!run->test->steam_token) {
+        return true;
+    }
+    uint8_t token[PP_CHILD_TOKEN_SIZE];
+    for (size_t index = 0U; index < sizeof token; index++) {
+        token[index] = (uint8_t)('A' + ((index * PP_CHILD_TOKEN_STEP) % PP_CHILD_TOKEN_LETTERS));
+    }
+    return expect(run, "pp_steam_set_token", pp_steam_set_token(token, (uint32_t)sizeof token),
+                  PP_OK);
+}
+
 // A program case: the session starts, the program runs in it with its output captured, and the
 // session ends after the program's end, as it does after its one process.
 static void run_program(run_t *run) {
@@ -2167,7 +2291,8 @@ static void run_program(run_t *run) {
         fail(run, "out of memory");
         return;
     }
-    if (!prepare_jit(run) || !plant_memory(run) || !open_tier(run) || !prepare_dxmt_log(run)) {
+    if (!prepare_jit(run) || !plant_memory(run) || !open_tier(run) || !prepare_dxmt_log(run) ||
+        !set_steam_token(run)) {
         free(arguments);
         close_tier(run);
         return;
@@ -2212,6 +2337,7 @@ static void run_program(run_t *run) {
     };
     uint64_t process = 0U;
     const uint64_t presents_before = presents_counted(run);
+    (void)expect(run, "pp_frames_set_cap", pp_frames_set_cap(test->frame_rate_cap), PP_OK);
     status = launch_program(run, &config, &process);
     // A program whose addresses are taken ends before it runs, and the host says so.
     (void)expect(run, "pp_process_launch", status,
@@ -2232,7 +2358,7 @@ static void run_program(run_t *run) {
             run->result->exit_code = (uint32_t)exited.code;
             check_tier(run);
             check_present_count(run, presents_before);
-            report_frame_rate_cap(run, presents_before);
+            check_frame_rate_cap(run, presents_before);
         }
         if (is_attached_at_the_end(test)) {
             (void)expect(run, "pp_display_detach", pp_display_detach(), PP_OK);
@@ -2244,6 +2370,7 @@ static void run_program(run_t *run) {
     check_audio(run);
     if (ended) {
         check_dxmt_log(run);
+        report_scaler(run);
     }
     close_tier(run);
     if (layer != NULL) {
@@ -2518,14 +2645,14 @@ int pp_single_child_run(const pp_single_child_t *paths) {
     if (pp_case_read(paths->case_path, &test, error, sizeof error)) {
         run.test = &test;
         bool failed = false;
-        // A case with a cap also gets DXMT_LOG_PATH, which names the folder of DXMT's log.
+        // A case that reads DXMT's log also gets DXMT_LOG_PATH, which names the log's folder.
         char *variables[PP_CASE_MAX_VARIABLES + 1U];
         size_t variable_count = test.variable_count;
         char log_entry[sizeof PP_DXMT_LOG_VARIABLE + sizeof PP_DXMT_LOG_WINDOWS_FOLDER];
         for (size_t index = 0; index < variable_count; index++) {
             variables[index] = test.variables[index];
         }
-        if (test.frame_rate_cap != 0U && pp_dxmt_log_entry(log_entry, sizeof log_entry)) {
+        if (reads_dxmt_log(&test) && pp_dxmt_log_entry(log_entry, sizeof log_entry)) {
             variables[variable_count++] = log_entry;
         }
         char *environment = make_block(variables, variable_count, &failed);

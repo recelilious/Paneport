@@ -8,8 +8,9 @@
 #
 #   eng/mac/build-win32-tests.sh <target>
 #
-#   <target>  x86_64 or i686. The i686 build leaves out shared_data.exe, seh.exe and console.exe,
-#             the structured exception handling check and the check of function tables (S7.3.1).
+#   <target>  x86_64 or i686. The i686 build leaves out shared_data.exe, steam_token.exe, seh.exe
+#             and console.exe, the structured exception handling check and the check of function
+#             tables (S7.3.1).
 #
 # The programs go to $PANEPORT_BUILD_DIR/win32/<target>/, by default build/win32/<target>/ in
 # the repository, with a linker map beside each one and a compile_commands.json that
@@ -76,6 +77,9 @@ skip_reason() {
             ;;
         i686:jit_unwind_check)
             echo "32-bit Windows has no function tables."
+            ;;
+        i686:steam_token)
+            echo "it calls an export that only the 64-bit ntdll of the Wine fork has."
             ;;
         i686:seh_check)
             echo "clang cannot compile __try, __except and __finally for i686-w64-mingw32."

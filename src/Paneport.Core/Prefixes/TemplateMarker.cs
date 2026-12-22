@@ -59,8 +59,9 @@ public sealed record TemplateMarker(
             using var document = JsonDocument.ParseValue(ref reader);
             problem = Read(document.RootElement, out marker);
         }
-        catch (JsonException)
+        catch (Exception exception) when (exception is JsonException or InvalidOperationException)
         {
+            // A string that holds half of a surrogate pair is found only when it is read.
             problem = "the marker is not valid JSON";
         }
 

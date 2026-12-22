@@ -91,12 +91,18 @@ bool pp_address_map_take_windows(uint64_t *pages, char *error, size_t error_size
         next_region(address, end, &region, &size);
         if (region > address) {
             const kern_return_t result = map_inaccessible(address, vm_page_size);
-            if (result != KERN_SUCCESS) {
+            // The map does not reach to the page: macOS moves the map's start up with the
+            // executable, which leaves the first pages above 4 GiB out. Nobody can map them, so no
+            // program can have this window either.
+            const bool outside = result == KERN_INVALID_ADDRESS;
+            if (result != KERN_SUCCESS && !outside) {
                 (void)snprintf(error, error_size, "the free page at %llx could not be mapped (%d)",
                                (unsigned long long)address, (int)result);
                 return false;
             }
-            (*pages)++;
+            if (!outside) {
+                (*pages)++;
+            }
             // One page is enough for this window.
             window += (vm_address_t)PP_ADDRESS_MAP_WINDOW_SIZE;
             address = window;

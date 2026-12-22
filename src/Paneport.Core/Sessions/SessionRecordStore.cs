@@ -115,7 +115,7 @@ public sealed class SessionRecordStore
         ArgumentNullException.ThrowIfNull(redactor);
 
         var lines = new List<string>();
-        foreach (var line in await File.ReadAllLinesAsync(record, cancellationToken).ConfigureAwait(false))
+        foreach (var line in await ReadLinesAsync(record, cancellationToken).ConfigureAwait(false))
         {
             if (ParseLine(line) is { } entry)
             {
@@ -130,6 +130,20 @@ public sealed class SessionRecordStore
             folder, "paneport-session-" + Path.GetFileNameWithoutExtension(record) + Extension);
         await File.WriteAllLinesAsync(export, lines, cancellationToken).ConfigureAwait(false);
         return export;
+    }
+
+    // The recorder may still hold the file open: a session that is over waits for its last lines.
+    private static async Task<List<string>> ReadLinesAsync(string record, CancellationToken cancellationToken)
+    {
+        using var reader = new StreamReader(
+            new FileStream(record, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete));
+        var lines = new List<string>();
+        while (await reader.ReadLineAsync(cancellationToken).ConfigureAwait(false) is { } line)
+        {
+            lines.Add(line);
+        }
+
+        return lines;
     }
 
     private static JsonObject? ParseLine(string line)

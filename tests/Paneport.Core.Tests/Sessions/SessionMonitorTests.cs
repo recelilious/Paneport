@@ -159,6 +159,10 @@ public sealed class SessionMonitorTests : IDisposable
         var id = await RunAsync();
         var planted = PersonalDataRedactorTests.s_planted;
         _host.RaiseLines([.. planted.Select(value => new HostLogEntry(LogLevel.Warning, 1, "saw " + value))]);
+        _host.RaiseLines([.. planted.Select(value => Captured("0024:err:module:load_dll " + value))]);
+
+        // A line that the host cut inside a path.
+        _host.RaiseLines(Captured("[winemetal] /var/" + "mobile/Containers/Data/Application/Alex Exam..."));
         Tick();
         End(0);
 
@@ -174,6 +178,8 @@ public sealed class SessionMonitorTests : IDisposable
             Assert.DoesNotContain(value, text, StringComparison.OrdinalIgnoreCase);
             Assert.DoesNotContain(value.Replace(@"\", @"\\", StringComparison.Ordinal), text, StringComparison.OrdinalIgnoreCase);
         }
+
+        Assert.Contains("stderr: [winemetal] <path>\"", text, StringComparison.Ordinal);
 
         foreach (var line in text.Split('\n', StringSplitOptions.RemoveEmptyEntries))
         {
@@ -252,6 +258,108 @@ public sealed class SessionMonitorTests : IDisposable
         Assert.Contains("D3D_FEATURE_LEVEL_11_0", report.LogSummary(), StringComparison.Ordinal);
     }
 
+    // The start of a session holds the UI thread, so what the runtime printed about its failure
+    // reaches the app only after the launch flow has ended.
+    [Fact]
+    public async Task TheReasonOfAFailedStartReachesTheRecord()
+    {
+        _session.StartFailure = "SystemFailure";
+        var id = await _workspace.ImportAsync("Orchard", "clean");
+        await _workspace.Importer.DeclareNoCegAsync(id, true, Token);
+        await _controller.LaunchAsync(id, Token);
+        Assert.Equal(GameLaunchPhase.Ended, _controller.Phase);
+        Assert.False(_monitor.IsRunning);
+
+        _host.RaiseLines(Captured("0024:err:module:loader_init \"opengl32.dll\" failed to initialize, aborting"));
+        _host.Raise(new HostEventInfo(SessionEvents.SessionEnded, -9, 0, 0));
+        _host.RaiseLines(Captured("after the session"));
+
+        var text = await ReadExportAsync();
+        Assert.Contains("failed to initialize, aborting", text, StringComparison.Ordinal);
+        Assert.DoesNotContain("after the session", text, StringComparison.Ordinal);
+        Assert.Equal(_controller.Message, (await ReadReportAsync()).EndReason);
+    }
+
+    // The stop holds the UI thread too, and the bound of the host's capture hands over the last lines
+    // of a program only then.
+    [Fact]
+    public async Task TheLastLinesOfAStoppedSessionReachTheRecordBeforeItsEnd()
+    {
+        await RunAsync();
+        Tick();
+        _host.Raise(new HostEventInfo(SessionEvents.ProcessExited, 0xC0000005, 7, 0));
+        _dispatcher.RunPending();
+        Assert.Equal(GameLaunchPhase.Ended, _controller.Phase);
+
+        _time.Advance(TimeSpan.FromMilliseconds(100));
+        _host.RaiseLines(Captured("wine: Unhandled page fault"));
+        _host.Raise(new HostEventInfo(SessionEvents.SessionEnded, 0, 0, 0));
+
+        var lines = (await ReadExportAsync()).Split('\n', StringSplitOptions.RemoveEmptyEntries);
+        Assert.Contains("wine: Unhandled page fault", lines[^2], StringComparison.Ordinal);
+        Assert.Contains("\"type\":\"end\"", lines[^1], StringComparison.Ordinal);
+        var report = await ReadReportAsync();
+        Assert.Equal(0xC0000005, report.ExitCode);
+        Assert.Equal(SessionMonitor.TickPeriod.TotalSeconds, report.Seconds, 3);
+    }
+
+    // A session that ends by itself reports its end before the launch flow stops it.
+    [Fact]
+    public async Task ASessionWhoseEndWasReportedClosesItsRecordAtOnce()
+    {
+        await RunAsync();
+        _host.Raise(new HostEventInfo(SessionEvents.SessionEnded, 0, 0, 0));
+        _dispatcher.RunPending();
+        Assert.Equal(GameLaunchPhase.Ended, _controller.Phase);
+
+        Assert.Equal(0, _time.ActiveTimers);
+        Assert.Equal("The Windows session ended.", (await ReadReportAsync()).EndReason);
+    }
+
+    // A start that the host refuses before it begins brings no session-ended event.
+    [Fact]
+    public async Task ARecordWithoutASessionsEndClosesAfterAShortWait()
+    {
+        _session.StartFailure = "InvalidArgument";
+        var id = await _workspace.ImportAsync("Orchard", "clean");
+        await _workspace.Importer.DeclareNoCegAsync(id, true, Token);
+        await _controller.LaunchAsync(id, Token);
+        Assert.Equal(GameLaunchPhase.Failed, _controller.Phase);
+        Assert.Equal(1, _time.ActiveTimers);
+
+        // The player may share the record in that time.
+        Assert.Contains("\"type\":\"session\"", await ReadExportAsync(), StringComparison.Ordinal);
+
+        _time.Advance(SessionMonitor.LastLinesWait);
+        _dispatcher.RunPending();
+
+        Assert.Equal(_controller.Message, (await ReadReportAsync()).EndReason);
+    }
+
+    // The next launch may come before that wait is over; each session keeps its own record.
+    [Fact]
+    public async Task ALaunchRightAfterARefusedStartGetsARecordOfItsOwn()
+    {
+        _session.StartFailure = "InvalidArgument";
+        var id = await _workspace.ImportAsync("Orchard", "clean");
+        await _workspace.Importer.DeclareNoCegAsync(id, true, Token);
+        await _controller.LaunchAsync(id, Token);
+        _time.Advance(SessionMonitor.LastLinesWait);
+
+        // The wait is over, and its close still waits for the UI thread.
+        _session.StartFailure = null;
+        await _controller.LaunchAsync(id, Token);
+        _dispatcher.RunPending();
+        _host.RaiseLines(Captured("of the second session"));
+        Tick();
+        End(0);
+
+        var records = _records.List();
+        Assert.Equal(2, records.Count);
+        Assert.Contains("of the second session", await File.ReadAllTextAsync(records[0], Token), StringComparison.Ordinal);
+        Assert.DoesNotContain("of the second session", await File.ReadAllTextAsync(records[1], Token), StringComparison.Ordinal);
+    }
+
     [Fact]
     public async Task ARecordCutShortByACrashStillReads()
     {
@@ -302,6 +410,19 @@ public sealed class SessionMonitorTests : IDisposable
         return await reader.ReadToEndAsync(Token);
     }
 
+    // A line that the host took from descriptor 2.
+    private static HostLogEntry Captured(string text) =>
+        new(LogLevel.Warning, 1, HostLogEntry.CapturedPrefix + text, HostLineSource.Runtime);
+
+    private async Task<string> ReadExportAsync()
+    {
+        var export = await _records.ExportAsync(Assert.Single(_records.List()), new PersonalDataRedactor([]), Token);
+        return await File.ReadAllTextAsync(export, Token);
+    }
+
+    private async Task<SessionReport> ReadReportAsync() =>
+        SessionReport.Read((await ReadExportAsync()).Split('\n'));
+
     private async Task<TitleId> RunAsync()
     {
         var id = await _workspace.ImportAsync("Orchard", "clean");
@@ -324,5 +445,8 @@ public sealed class SessionMonitorTests : IDisposable
         _dispatcher.RunPending();
         Assert.Equal(GameLaunchPhase.Ended, _controller.Phase);
         Assert.False(_monitor.IsRunning);
+
+        // The session's stop reports its end, after its last lines.
+        _host.Raise(new HostEventInfo(SessionEvents.SessionEnded, 0, 0, 0));
     }
 }

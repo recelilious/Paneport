@@ -3,8 +3,8 @@
 | Field | Value |
 |---|---|
 | Status | Accepted |
-| Version | 1.13 |
-| Date | 2026-12-17 |
+| Version | 1.14 |
+| Date | 2026-12-22 |
 | Owner | recelilious |
 
 These are engineering rules for managing licenses, not legal advice. Before a formal public release, have a professional review them if possible. That review must cover the provenance of the AI-written code in the forks (section 10).
@@ -190,6 +190,7 @@ These projects are existing products, covered by section 6 of C-0001, projects w
 | UTM | Apache-2.0 |
 | SteamARM (LukeOkk) | MIT |
 | SteamRE/open-steamworks | No license, archived |
+| OpenSteamClient/OpenSteamworks | MIT in the folders `OpenSteamworks` and `OpenSteamworks.Data`, no license at the root. Interface facts may be read under C-0007 section 6; no code is taken |
 | Apple D3DMetal (Game Porting Toolkit) | Proprietary, non-commercial use only, macOS only |
 | GameHub | Closed source |
 | FEX-darwin (dbc-hbin) | MIT, with patches imported from Hadron (MIT) and from Arknights-MacOS-Runtime (MPL-2.0), and a companion patch to Wine's ntdll that states no license |
@@ -323,3 +324,4 @@ If an explicit patent grant becomes necessary, our own code can move to `MIT OR 
 | 1.11 | 2026-11-30 | Accepted by recelilious. Comes from stage M4.4, the first stage that ships Wine's PE modules and FEX-Emu's module in the app, and from the survey of their third-party code in `docs/design/runtime-macos-harness.md` section 10. Section 5 allows twelve more permissive licenses that ask for a notice, NCSA, TU-Berlin-2.0, Unicode-DFS-2016, ICU, IJG, OLDAP-2.8, libpng-2.0, libtiff, BSD-4.3TAHOE, X11, ISC-Veillard and MIT-Khronos-old, with the notices of range-v3 and OpenLDAP that releases reproduce, and names FEX-Emu's Cephes under its author's permission of BSD terms, which recelilious accepted on 2026-11-21. Section 4 records that FFmpeg's GPL-2.0-or-later file `libavutil/aarch64/crc.S` is left out of the build, and CI fails if its symbol appears in a module. Section 6 registers every component of the PE modules' third-party code. Section 12 adds the SPDX sources. recelilious decided on 2026-11-30 that the LGPL libraries inside the Wine fork are covered under section 3 like Wine's own LGPL code, and that the University of California's advertising clauses in libtiff's `tif_lzw.c` and OpenLDAP's `include/ldap_queue.h` are handled under the University's withdrawal of that clause, with the acknowledgments kept in the notices; BSD-4-Clause is not added to section 5. |
 | 1.12 | 2026-12-04 | Accepted by recelilious. Comes from stage M5.2, the first stage that builds and ships the DXMT fork. Section 3 has releases and the public artifacts of the `ios` CI job carry the source of LLVM 15, whose static libraries are linked into DXMT's `winemetal.so`. Section 5 allows Spencer-94 and Unicode, Inc.'s notice of 2001 to 2004, both in LLVM's Support library. Section 6 registers LLVM 15.0.7, also as a build tool, and the code of other projects that the DXMT fork carries and that ships. Section 12 adds the sources. |
 | 1.13 | 2026-12-17 | Accepted by recelilious, together with C-0011 1.8. Registers in section 6 actions/download-artifact, which the `publish` job of C-0011 section 4 uses to take the release's assets from the `release` job. |
+| 1.14 | 2026-12-22 | Accepted by recelilious, together with C-0007 1.5. Section 7 adds OpenSteamClient/OpenSteamworks, from which C-0007 section 6 lets one separate session read interface facts and from which Paneport takes no code. |

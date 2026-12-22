@@ -20,9 +20,9 @@ Back to the [development plan](../development-plan.md).
 | S8.1.6 | Helper policy | Small | Planned | | |
 | S8.1.7 | Multi-process test programs | Small | In progress | [#199](https://github.com/recelilious/Paneport/pull/199), [#205](https://github.com/recelilious/Paneport/pull/205) | 2026-12-21 |
 | M8.2 | Dock host | Medium | In progress | `feat/s8-2-6-dock-steam-handoff` | 2026-12-21 |
-| S8.2.1 | Design document and interface records | Small | Planned | | |
+| S8.2.1 | Design document and interface records | Small | In progress: the design is written; the interface records wait for the reader's record of candidates (C-0007 section 6) and its confirmation on the device | `docs/s8-2-1-dock-host-design` | 2026-12-22 |
 | S8.2.2 | Package downloader and pin verifier | Small | Done | `feat/s8-2-2-client-pins` | 2026-12-21 |
-| S8.2.3 | Dock host core | Small | Planned | | |
+| S8.2.3 | Dock host core | Small | In progress | `feat/s8-2-3-client-unpack` | 2026-12-22 |
 | S8.2.4 | Token channel | Small | Planned | | |
 | S8.2.5 | Cache cleanup | Small | Done | `feat/s8-2-5-valve-cache-cleanup` | 2026-12-21 |
 | S8.2.6 | Steam service coordination | Small | Done | `feat/s8-2-6-dock-steam-handoff` | 2026-12-21 |
@@ -33,14 +33,14 @@ Back to the [development plan](../development-plan.md).
 | S8.3.3 | Rating computation | Small | Done | [#44](https://github.com/recelilious/Paneport/pull/44) | 2026-11-27 |
 | S8.3.4 | Failing fixtures | Small | Done | [#44](https://github.com/recelilious/Paneport/pull/44) | 2026-11-27 |
 | S8.3.5 | First entries | Small | Done: no title has been tested on the device yet, so there is no entry; M6.6 and S7.0.3 add the first ones | [#44](https://github.com/recelilious/Paneport/pull/44) | 2026-11-24 |
-| M8.4 | AAA performance and launcher-service titles | Medium | Planned | | |
-| S8.4.1 | MetalFX spatial upscaling and render scale | Small | Planned | | |
-| S8.4.2 | Frame rate cap | Small | Planned | | |
-| S8.4.3 | Per-title translator tuning | Small | Planned | | |
-| S8.4.4 | Thermal governor and memory-limit use | Small | Planned | | |
+| M8.4 | AAA performance and launcher-service titles | Medium | In progress | `feat/m8-4-graphics` | 2026-12-22 |
+| S8.4.1 | MetalFX spatial upscaling and render scale | Small | Done | `feat/m8-4-graphics` | 2026-12-22 |
+| S8.4.2 | Frame rate cap | Small | Done | `feat/m8-4-graphics` | 2026-12-22 |
+| S8.4.3 | Per-title translator tuning | Small | Done | `feat/m8-4-governor` | 2026-12-22 |
+| S8.4.4 | Thermal governor and memory-limit use | Small | Done | `feat/m8-4-governor` | 2026-12-22 |
 | S8.4.5 | Launcher-service session under the helper policy | Small | Planned | | |
 | S8.0.1 | Dock session launch wiring | Small | Planned | | |
-| S8.0.2 | L8 evidence template and gate update | Small | Planned | | |
+| S8.0.2 | L8 evidence template and gate update | Small | Done | `docs/s8-2-1-dock-host-design` | 2026-12-22 |
 
 ## L8 Dock alpha
 
@@ -86,7 +86,15 @@ Back to the [development plan](../development-plan.md).
 
 **Session log.**
 
-_No sessions yet._
+- **2026-12-22 (UTC), branch `docs/s8-2-1-dock-host-design`: S8.0.2, L8 evidence template and gate update.**
+  - **Order.** The stage belongs to the integration session, after M8.1 to M8.4. It was written ahead, since it needs no code. The integration session checks the template's steps against the package before the run.
+  - **Done.** The template [2026-12-22-l8-dock-alpha.md](../../evidence/2026-12-22-l8-dock-alpha.md), with every field of C-0012 section 4, the "never record" list, a part for each of the nine acceptance steps, a verdict for each of the four criteria, the metrics, and the table of the files that Valve's client wrote, with what to do when a file appears that the design does not list. In the [evidence index](../../evidence/README.md), the phase 4 row links the template and stays at "Not run", and the template has its row under Records.
+  - **Left for the integration session.**
+    - A way to list the prefix's files on the phone, by place and name and never by content. No page of Paneport does so yet, and the log holds counts only. Step 8 needs a list while the session runs, because a list from after the session cannot show what the cleanup deleted.
+    - Step 8 expects the files to match the design document, whose table ([dock-host.md](../dock-host.md) section 1.2) holds login state only. The template lists every file and marks which are in that table; only those must be gone.
+    - The brief gives no length for the "sustained run" of step 5 and does not say whether 720p is the game's setting or the size after upscaling. The template uses the 10-minute measurement and records the game's resolution, the render scale and the MetalFX setting.
+  - **Verification.** Read against the check of S8.0.2: the fields and forbidden items of C-0012 section 4, and the phase 4 row. The personal-data scan passes, with `git diff --check` and the link check.
+  - **Not yet verified on device.** Everything: the gate has not run.
 
 ## M8.1 Multiple pseudo-processes
 
@@ -196,7 +204,7 @@ _No sessions yet._
 - C-0003 section 5 (vendor SDK headers and decompiled code forbidden), section 7 (reference-only products, including madeira-dock, Madeira and SteamRE/open-steamworks) and section 8 (Valve client components downloaded at run time, never committed).
 - C-0001 section 6 (originality) and section 7 (compliance red lines).
 - C-0009 section 4 (the `dockhost/` folder in the app bundle).
-- Research: `docs/research/steam_launch_single_process.md` and `docs/research/steam_integration.md`.
+- Research: `docs/research/steam_integration.md` and `docs/research/steam_launch_single_process.md`, without the lines marked `[product source]`. Those lines summarize source files of existing products, in these two notes and in others, and whoever writes the Dock host, its design or an interface record skips every one of them (C-0007 section 6; [dock-host.md](../dock-host.md) section 9.4).
 - Design document: `docs/design/dock-host.md`, written in this stage.
 
 **Deliverables.**
@@ -258,6 +266,20 @@ _No sessions yet._
   - **Sources and open facts.** Public write-ups only, listed with their status in dock-host.md section 2.4. The update host and the Windows package names are unconfirmed, the `.vz` format is unknown (so unpacking and pinning the unpacked `steamclient64.dll` come later), and it is unknown whether old packages stay downloadable. Line 49 of `docs/research/steam_launch_single_process.md` is not used as a source, because it came from a reference-only product's source code. Reading Valve's public manifest awaits recelilious's decision, asked on 2026-12-21. No request was sent to a Valve server and nothing was downloaded.
   - **Verification.** Locally, on Windows: the Paneport.Core.Tests project passes, over fake packages of random bytes with pins computed in the test, with no network and no clock wait. The new tests cover each rule of the reader, the verifier's five refusals, a matching package, a shorter and a longer stream (the longer one cut off early), a changed byte, an unknown build and file refused before any request, the partial file after a failed transfer, a failed move and a cancellation, a verified file skipped and a corrupt one fetched again, the URL, the shipped table loading empty and failing closed, and the `HttpClient` adapter over a fake handler.
   - **Not yet verified on device.** A real download from Valve's servers, and a real pin. The table stays empty until S8.2.1's interface record and an evidence record bring the first build (C-0007 section 6).
+
+- **2026-12-22 (UTC), branch `docs/s8-2-1-dock-host-design`, stacked on `feat/s8-2-2-client-pins`: S8.2.1, the design without interface records.**
+  - **Done.** `dock-host.md` sections 3 to 10: who does what, a Dock session from start to end with its time limits, where things are inside Windows, the token's path, the exit codes with the messages for the player, the parts and which stage builds them, CEG, what an interface record holds, what the permitted sources give, the reading statement, and what only the iPhone shows. Section 2.4 now rests on Valve's public manifest, read once in memory on 2026-12-22 at 06:33 UTC with a generic client name; no package was requested and no copy kept.
+  - **Decided under the delegation of 2026-12-22, not approved by recelilious.** The coordinator allowed the one read of the manifest. The stage chose: pins name the plain zip, never the `.vz` form; a build pins `steamclient64.dll` as well as its packages; `dockhost.exe` reports only by its exit code; its record table is compiled in and starts empty; the drive `L:` is a library folder that the app makes for each Dock session and that shows this title only; a title whose `ceg` is unknown is launched without a CEG preparation, as C-0007 section 5 is worded; the end of the session, not of the launched program, ends a Dock launch in the app.
+  - **Open.** The permitted sources give no position or signature of the client's own interfaces (`dock-host.md` section 9.3), so S8.2.1 has no interface record and the Dock path refuses every start. Whether the sources get wider is recelilious's decision and a change of C-0007 section 6 first. The design asks three things of M8.1 (`dock-host.md` section 7.3): the parent's handle in process events, a short bounded wait before the Dock host is ended, and the install folder's Windows path for the helper policy.
+  - **Not yet verified on device.** Everything in `dock-host.md` section 10.
+
+- **2026-12-22 (UTC), branch `feat/s8-2-3-client-unpack`, on top of the design branch: S8.2.3, the unpacking of the client.** The other part of the stage, `dockhost.exe`, is built on a branch of its own.
+  - **Done.** `ClientInstaller` in `Paneport.Core/Dock` unpacks the verified packages of a pinned build into a prefix through a staging folder, writes the marker last, keeps the client's own files, and checks the unpacked programs before each session ([dock-host.md](../dock-host.md) section 7.2). A build in `client-pins.json` now also pins its library (`library`) and the SHA-256 of the list of its unpacked files (`unpackedListSha256`, section 2.5). The file still lists no build, and nothing calls the installer yet; S8.0.1 does.
+  - **The review.** It found four high, four medium and five low problems, and all are fixed. The check had let pass a link in the form in which Wine keeps one, a link without a program's name, a second folder on the way that differs only in case, and a forged list. A blocked client folder had no way out, programs under other names were not repaired, a folder could not become a file, and a changed prefix marker threw. The rest were the order of the list and the moves, limits, missing tests, and folders that the tests left behind: on Windows a recursive delete fails on a folder that holds a junction.
+  - **Decided under the delegation of 2026-12-22, not approved by recelilious.** The coordinator chose the pin of the list and the refusal of every link. The stage chose: the list is text of its own form; the client's `userdata/` and `steamapps/` are left alone also when they are links; the list of a build that is no longer pinned still names files to delete, and nothing else; a prefix whose `dosdevices/c:` leads elsewhere is refused.
+  - **For the first round on the iPhone.** A candidate build, which only code can make, is unpacked without the two values that nobody knows yet, and the result states them.
+  - **Verification.** Locally, on Windows, over zip files made in the tests: a stop and a cancel at every step, damaged zip files, every refusal, and the client tests once more in a folder that tells names apart by case. Tests with a link to a file and with a real `dosdevices/c:` are skipped here, because this machine cannot make either.
+  - **Not yet verified.** The two kinds of skipped tests, until a system runs them that can make such links. On the device: how Valve's packages name their entries, and whether the client writes programs of its own into its folder, which the check would delete.
 
 ## M8.3 Compatibility checks and reports
 
@@ -510,4 +532,18 @@ _No sessions yet._
 
 **Session log.**
 
-_No sessions yet._
+- **2026-12-22 (UTC), branch `feat/m8-4-graphics`, based on `main` at `0a6c690d`: S8.4.1 and S8.4.2, the graphics settings.** Claude Opus 5.6 wrote the changes.
+  - **Why before M8.1 and M8.2.** This stage depends on both, but only through S8.4.5, which runs a launcher and a game as pseudo-processes, and through the measurements of a title that runs through the Dock host. S8.4.1 to S8.4.4 touch the present, the host's pacing, the title's settings and the governor, which one process has as well as several, so they can be built and checked first. S8.4.5 waits for M8.1.
+  - **What was there.** M6.6 (S6.6.2 and S6.6.3) had the render scale as the monitor's size, the cap as DXMT's option when it divides the screen's rate, and three translator options with their harness cases. M6.3 had the thermal and memory events of the host and the launch check of the memory limit. `metalFx` was read by nothing, and the runner's layer ignored the cap.
+  - **Decisions**, under the delegation of 2026-12-22 and not recelilious's own. DXMT upscales at the present, to the screen's own pixels, so that the game sees the small monitor only and a low resolution that the game chose itself is upscaled too ([graphics-dxmt.md](../graphics-dxmt.md) section 5). Without MetalFX, DXMT stretches the frame to the same size, and the launch is never refused for it. The host paces the presents to the cap, because Metal's least time is only a hint and only DXMT gives it ([display-driver.md](../display-driver.md) section 6). The player changes the resolution, the upscaling and the frame rate limit on a plain page of the title, which writes the device layer and offers only limits that divide the screen's rate ([session-flow.md](../session-flow.md) section 4).
+  - **Done.** The DXMT fork at `eae459f5` on `paneport/M8.4`: `d3d11.metalSpatialUpscaleSize`, the choice of the scaler while the program runs, the linear stretch and a log line for each. `pp_frames_set_cap` and the pacer, version 1.19 of the host interface. The harness member `drawable`, the case `d3d11_triangle_upscaled`, and a cap case that now fails when the presents come too fast. MetalFX and the host's cap in the session, and the page of the graphics settings.
+  - **Verification.** On the workstation: the pacer's cases under `asan-ubsan` and `tsan` flags on Linux, the unit tests of the case reader and the log reader, and the Core and UI test suites. The fork's PE side was compiled for ARM64EC. CI's `runtime` job is the first build of the fork's Unix side and of its shader, and the first run of the two cases.
+  - **Not verified on a device.** How the upscaled picture looks and what it costs, how even the frames are under a cap, and what the settings save in heat.
+  - **Left.** S8.4.3 and S8.4.4 follow in a pull request of their own; S8.4.5 waits for M8.1.
+- **2026-12-22 (UTC), branch `feat/m8-4-governor`, based on `feat/m8-4-graphics`: S8.4.3 and S8.4.4, the translator options and the governor.** Claude Opus 5.6 wrote the changes.
+  - **What was there.** The three memory-ordering options with their plumbing and tests (S6.6.2), and M6.3's thermal and memory events, pressure levels and launch check of the memory limit.
+  - **Decisions**, under the delegation of 2026-12-22 and not recelilious's own. Three more options, `HalfBarrierTSOEnabled`, `Multiblock` and `X87ReducedPrecision`, each for one kind of trouble ([compat-db.md](../compat-db.md) section 2). A hot phone limits a game to 30 frames per second and a very hot one to 20, at once, and the limit is relaxed after a minute at a cooler state; it never raises the title's cap ([memory.md](../memory.md) section 4). At critical memory pressure the player is told to save, since the host has nothing to take back from a game. A launch does not check the free space of the volume, because the app does not open the file-backed tier; the stage that opens it adds the check.
+  - **Done.** The policy in `thermal_limit.c` and its use in the governor, `pp_frames_get_cap` (version 1.20 of the host interface), the notices and the HUD's line in the overlay, a refusal in plain words with what the player can do, the three options in the schema and the table, `x87.exe` and the four cases `checksum_half_barrier_off`, `checksum_multiblock_off`, `x87` and `x87_reduced`.
+  - **Verification.** On the workstation: the tests of the policy, the pacer and the governor under `asan-ubsan` flags on Linux, the governor with stand-ins for its Apple parts, `x87.exe` on Windows, and the Core and UI test suites. The four cases run first in the `runtime` job of CI. One adversarial review found five errors in tests, one wrong notice (a cap of the title itself blamed on the heat) and three low findings; all are fixed.
+  - **Not verified on a device.** Whether the two rates let a hot phone cool down, what each option does for a real title, and the memory notices under real pressure.
+  - **Left.** S8.4.5, which waits for M8.1, and the measurements of the stage's titles, which wait for the Dock host.

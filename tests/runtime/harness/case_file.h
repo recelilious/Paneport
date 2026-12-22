@@ -16,7 +16,8 @@
 //                      with its value as a string, which every run of the program gets on top
 //                      of the harness's own environment. A name is capital letters, digits and
 //                      underscores, does not start with a digit, and is not WINEPREFIX or
-//                      DXMT_LOG_PATH, which the harness sets for a case with "frame_rate_cap"
+//                      DXMT_LOG_PATH, which the harness sets for a case with "frame_rate_cap" or
+//                      "drawable"
 //   "runs"             optional: how many times the program runs, from 1 to 100, 1 when it is
 //                      left out. The case passes only when every run passes, and its runs stop
 //                      at the first that fails
@@ -61,6 +62,13 @@
 //                      center and of every one of the four corners. Each must be within 2 of that
 //                      per channel. The program then ends by itself, and the comparison of its
 //                      output ignores the lines that start with "info: "
+//   "drawable"         optional, with "image": the size in pixels of that last image, as an object
+//                      of the integers width and height, from 1 to 16384. A case whose environment
+//                      makes DXMT upscale the frame to the screen's own pixels says here what must
+//                      reach the layer (S8.4.1). The harness also sets DXMT_LOG_PATH, as for
+//                      "frame_rate_cap", and says in the run's error output what DXMT's log says
+//                      of its scaler. A log without such a line fails the case; a Mac without
+//                      MetalFX does not, because the frame then reaches the size by a stretch
 //   "shader_cache"     optional, with "display": true makes the harness give every run of the
 //                      case one temporary shader cache folder (shader_cache_folder of
 //                      pp_session_config_t) and delete it afterwards. The folder must hold a
@@ -80,12 +88,13 @@
 //                      to each other, reading the variable as DXMT does (entries apart by
 //                      semicolons, the last of a name winning): a case that names a cap that its
 //                      DXMT_CONFIG does not set, or that sets one without naming it, is refused.
-//                      The harness then reads the times of the presents that the host counted
-//                      while the program ran (pp_frames_read) and says in the run's error output
-//                      the mean interval of the presents, after the first few, next to the cap's
-//                      interval (S6.6.3). It fails the case when that mean is more than twice the
-//                      cap's, and not when it is less, because the runner's layer does not honor
-//                      DXMT's least time between presents: the cap's effect is a device check.
+//                      The harness gives the host the same cap (pp_frames_set_cap), as the app
+//                      does, then reads the times of the presents that the host counted while the
+//                      program ran (pp_frames_read) and says in the run's error output the mean
+//                      interval of the presents, after the first few, next to the cap's interval
+//                      (S6.6.3). It fails the case when that mean is shorter than the cap's by more
+//                      than a small margin, since the host holds each present back (S8.4.2), or
+//                      more than twice the cap's.
 //                      The harness also sets DXMT_LOG_PATH to a folder of the prefix, which the
 //                      case may not set itself, and fails the case when DXMT's log there, after
 //                      the run, holds no line "Found config env: " with a DXMT_CONFIG value whose
@@ -199,6 +208,7 @@
 #define PP_CASE_MAX_VARIABLES 16U
 #define PP_CASE_MAX_RUNS 100
 #define PP_CASE_MAX_FRAME_RATE_CAP 240
+#define PP_CASE_MAX_DRAWABLE 16384
 // The largest bound of "dead_names_max".
 #define PP_CASE_MAX_DEAD_NAMES 1000000
 #define PP_CASE_MAX_SIZE ((size_t)64U * 1024U)
@@ -355,6 +365,9 @@ typedef struct pp_case_t {
     // for a case without one.
     bool has_image;
     pp_case_image_t image;
+    // The size of that image in pixels; both are 0 for a case without one.
+    unsigned drawable_width;
+    unsigned drawable_height;
     // Whether the runs share a temporary shader cache folder.
     bool shader_cache;
     // The memory stub that the harness plants before the session starts, in MiB; has_memory is

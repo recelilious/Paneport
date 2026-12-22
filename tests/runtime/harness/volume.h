@@ -45,6 +45,10 @@ typedef struct pp_volume_t {
     // Set by pp_volume_detach, or "": what the harness prints under the case, for a detach that
     // failed and still counted as done because nothing was mounted any more.
     char note[1024];
+    // Set by pp_volume_attach, or "": a whole line "    volume: ..." for each failed try to make or
+    // to mount the image that was followed by another try, which the harness prints as it is. It
+    // has room for the four lines that there can be.
+    char retries[2560];
 } pp_volume_t;
 
 // Checks that the volume at mount_point is case-sensitive: two files whose names differ in case
@@ -56,8 +60,10 @@ typedef bool (*pp_volume_probe_t)(const char *mount_point, char *error, size_t e
 
 // Makes a case-sensitive volume and mounts it at mount_point, which is made when it is missing.
 // tool is PP_VOLUME_TOOL, or a stand-in of the same command line for the tests. After the mount
-// it checks the volume: two files whose names differ in case only must both exist. On failure it
-// detaches and deletes what it made, writes a message into error and returns false.
+// it checks the volume: two files whose names differ in case only must both exist. A command that
+// fails is run up to two more times, each after a pause, and volume->retries says so, whether or
+// not the call succeeds; a volume that fails the check is not made again. On failure it detaches
+// and deletes what it made, writes a message into error and returns false.
 bool pp_volume_attach(pp_volume_t *volume, const char *tool, const char *mount_point, char *error,
                       size_t error_size);
 

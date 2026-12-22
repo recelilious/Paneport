@@ -893,7 +893,8 @@ for name in "${names[@]}"; do
     chmod -R u+w "$prefix" 2> /dev/null || true
     rm -rf "$prefix"
     # The harness prints a note of its own as a line that starts with four spaces, before the case's
-    # line: a volume that was detached although the tool reported a failure. It goes under the line.
+    # line: a volume that was detached although the tool reported a failure, or a try to make or
+    # mount a volume that failed and was repeated. It goes under the line.
     notes=$(printf '%s\n' "$line" | sed -n '/^    /p')
     line=$(printf '%s\n' "$line" | sed '/^    /d')
     printf '%s\n' "$line"

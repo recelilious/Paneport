@@ -9,6 +9,7 @@
 #include <stdlib.h>
 #include <string.h>
 #include <sys/stat.h>
+#include <time.h>
 #include <unistd.h>
 
 #include "child.h"
@@ -17,8 +18,15 @@
 #define PP_VOLUME_NAME "PaneportCaseSensitive"
 // The image's file name is this and ".sparseimage", which hdiutil adds.
 #define PP_VOLUME_IMAGE "volume"
-#define PP_VOLUME_MAKE_SECONDS 300U
 #define PP_VOLUME_MOUNT_SECONDS 120U
+// Making and mounting the image, with every try and pause, takes at most this long together, which
+// is the shortest timeout of a case with a volume.
+#define PP_VOLUME_MAKE_SECONDS 300U
+// A create or an attach that fails is tried again, because a create has failed once on a runner
+// where the same command worked before and after, with a pause of 2 and of 4 seconds before the
+// second and the third try.
+#define PP_VOLUME_MAKE_TRIES 3U
+#define PP_VOLUME_MAKE_PAUSE_SECONDS 2U
 #define PP_VOLUME_OUTPUT_LIMIT 65536U
 // A detach that fails is tried again, as long as the programs that used it are still closing
 // their files, with a pause of 1, 2, 3 and 4 seconds before the second to the fifth try. Each try
@@ -49,8 +57,9 @@ static void on_one_line(char *text) {
     }
 }
 
-// Runs the tool with the arguments after its name. A failure writes the tool's own words into
-// error, from its error output, or from its standard output when that is empty, on one line.
+// Runs the tool with the arguments after its name. A failure writes how the tool ended and its own
+// words into error, those of its error output and then those of its standard output, on one line.
+// The callers leave out -quiet, with which hdiutil closes both and a failure says nothing.
 static bool run_tool(const char *tool, char *const arguments[], unsigned timeout_seconds,
                      char *error, size_t error_size) {
     pp_child_result_t result;
@@ -62,14 +71,11 @@ static bool run_tool(const char *tool, char *const arguments[], unsigned timeout
         succeeded = true;
     }
     if (!succeeded) {
-        const char *tail = "";
-        if (result.errors != NULL && result.errors_length > 0U) {
-            tail = result.errors;
-        } else if (result.output != NULL && result.output_length > 0U) {
-            tail = result.output;
-        }
-        (void)snprintf(error, error_size, "%s %s failed: %s: %.200s", tool, arguments[1],
-                       result.message, tail);
+        const char *errors = result.errors != NULL ? result.errors : "";
+        const char *output = result.output != NULL ? result.output : "";
+        const char *between = errors[0] != '\0' && output[0] != '\0' ? "; its output: " : "";
+        (void)snprintf(error, error_size, "%s %s failed: %s: %.300s%s%.100s", tool, arguments[1],
+                       result.message, errors, between, output);
         on_one_line(error);
     }
     pp_child_result_free(&result);
@@ -135,6 +141,50 @@ static bool make_mount_point(const char *mount_point, char *error, size_t error_
     return true;
 }
 
+static time_t now_seconds(void) {
+    struct timespec now;
+    (void)clock_gettime(CLOCK_MONOTONIC, &now);
+    return now.tv_sec;
+}
+
+// The seconds until the deadline, and at least 1, so that a tool always has some time.
+static unsigned seconds_left(time_t deadline) {
+    const time_t left = deadline - now_seconds();
+    return left > 1 ? (unsigned)left : 1U;
+}
+
+// Runs the tool as run_tool does, and again after a pause when it failed, as long as tries and time
+// are left. Every failure that is followed by another try is a line of volume->retries, and the
+// last one is the error. image is what a failed try may have left and the next one would refuse to
+// write over, or NULL.
+static bool run_tool_again(pp_volume_t *volume, const char *tool, char *const arguments[],
+                           const char *image, time_t deadline, char *error, size_t error_size) {
+    char words[PP_VOLUME_WORDS_SIZE] = "";
+    for (unsigned tries = 1U;; tries++) {
+        unsigned limit = seconds_left(deadline);
+        if (image == NULL && limit > PP_VOLUME_MOUNT_SECONDS) {
+            limit = PP_VOLUME_MOUNT_SECONDS;
+        }
+        if (run_tool(tool, arguments, limit, words, sizeof words)) {
+            return true;
+        }
+        const unsigned pause = tries * PP_VOLUME_MAKE_PAUSE_SECONDS;
+        if (tries >= PP_VOLUME_MAKE_TRIES || seconds_left(deadline) <= pause) {
+            (void)snprintf(error, error_size, "%.480s (try %u of %u)", words, tries,
+                           PP_VOLUME_MAKE_TRIES);
+            return false;
+        }
+        const size_t used = strlen(volume->retries);
+        (void)snprintf(volume->retries + used, sizeof volume->retries - used,
+                       "    volume: %s (try %u of %u, the next one after %u s)\n", words, tries,
+                       PP_VOLUME_MAKE_TRIES, pause);
+        (void)sleep(pause); // NOLINT(concurrency-mt-unsafe)
+        if (image != NULL) {
+            (void)unlink(image);
+        }
+    }
+}
+
 // Makes and mounts the image: the volume's content is empty and writable by the user.
 static bool make_and_mount(pp_volume_t *volume, const char *tool, char *error, size_t error_size) {
     char image[PATH_MAX];
@@ -148,17 +198,17 @@ static bool make_and_mount(pp_volume_t *volume, const char *tool, char *error, s
     }
     (void)snprintf(size, sizeof size, "%um", PP_VOLUME_SIZE_MIB);
     char *const create[] = {
-        (char *)tool, "create",       "-size", size,     "-fs",    "Case-sensitive APFS",
-        "-volname",   PP_VOLUME_NAME, "-type", "SPARSE", "-quiet", base,
-        NULL,
+        (char *)tool, "create",       "-size", size,     "-fs", "Case-sensitive APFS",
+        "-volname",   PP_VOLUME_NAME, "-type", "SPARSE", base,  NULL,
     };
     char *const attach[] = {
         (char *)tool, "attach",    "-mountpoint", (char *)volume->mount_point,
-        "-nobrowse",  "-noverify", "-noautoopen", "-quiet",
-        image,        NULL,
+        "-nobrowse",  "-noverify", "-noautoopen", image,
+        NULL,
     };
-    if (!run_tool(tool, create, PP_VOLUME_MAKE_SECONDS, error, error_size) ||
-        !run_tool(tool, attach, PP_VOLUME_MOUNT_SECONDS, error, error_size)) {
+    const time_t deadline = now_seconds() + (time_t)PP_VOLUME_MAKE_SECONDS;
+    if (!run_tool_again(volume, tool, create, image, deadline, error, error_size) ||
+        !run_tool_again(volume, tool, attach, NULL, deadline, error, error_size)) {
         return false;
     }
     volume->attached = true;

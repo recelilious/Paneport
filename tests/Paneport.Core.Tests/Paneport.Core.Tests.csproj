@@ -46,6 +46,8 @@ SPDX-License-Identifier: MIT
     <None Include="..\runtime\cases\session_config.json" Link="Repository\tests\runtime\cases\session_config.json" CopyToOutputDirectory="PreserveNewest" />
     <None Include="..\runtime\cases\input_game_xinput.json" Link="Repository\tests\runtime\cases\input_game_xinput.json" CopyToOutputDirectory="PreserveNewest" />
     <None Include="..\runtime\cases\checksum*.json;..\runtime\cases\x87*.json;..\runtime\cases\d3d11_triangle*.json" LinkBase="Repository\tests\runtime\cases" CopyToOutputDirectory="PreserveNewest" />
+    <None Include="..\runtime\cases\dockhost*.json" LinkBase="Repository\tests\runtime\cases" CopyToOutputDirectory="PreserveNewest" />
+    <None Include="..\runtime\expected\dockhost*.txt" LinkBase="Repository\tests\runtime\expected" CopyToOutputDirectory="PreserveNewest" />
     <None Include="..\runtime\expected\session_config.txt" Link="Repository\tests\runtime\expected\session_config.txt" CopyToOutputDirectory="PreserveNewest" />
     <None Include="..\runtime\expected\d3d11_triangle*.txt;..\runtime\expected\x87*.txt" LinkBase="Repository\tests\runtime\expected" CopyToOutputDirectory="PreserveNewest" />
     <None Update="Compat\Fixtures\**\*.json" CopyToOutputDirectory="PreserveNewest" />

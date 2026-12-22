@@ -207,8 +207,8 @@ internal sealed partial class DockTryReportReader
             && parsed <= highest;
     }
 
-    // The grammar's regular expression in named parts. It also takes another version's first line, which
-    // says that nothing of the report can be read.
+    // The grammar's regular expression in named parts; DockTryGrammarTests compares the two. It also takes
+    // another version's first line, which says that nothing of the report can be read.
     [GeneratedRegex(
         @"\Adock-try: (?:(?<name>version) (?<value>[0-9]{1,20})"
         + @"|(?<name>step) (?<value>arguments|library|exports|object|close|wait)"
@@ -222,5 +222,5 @@ internal sealed partial class DockTryReportReader
         + @"|(?<name>module) (?<value>[A-Za-z0-9._+-]{1,64})"
         + @"|(?<name>exit) (?<value>[0-9]{1,3}))\z",
         RegexOptions.CultureInvariant)]
-    private static partial Regex Form();
+    internal static partial Regex Form();
 }

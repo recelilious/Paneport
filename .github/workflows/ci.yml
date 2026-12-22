@@ -687,7 +687,7 @@ jobs:
             cp -R build/runtime/logs build/runtime-logs/planted-map
           fi
 
-      # S4.2.5: each planted case has one wrong expectation, so the run must fail and name all five.
+      # S4.2.5: each planted case has one wrong expectation, so the run must fail and name all six.
       # The job's summary keeps the table of the real cases only. It runs in the mode of the cases
       # above, which name it, since the runner's default became single mode in M4.3.
       - name: Run the planted cases, which must fail and be named
@@ -709,6 +709,11 @@ jobs:
           fi
           if ! grep -qxF "FAIL wrong_exit_code: exited with 3, not 4" <<< "$output"; then
             echo "::error title=Planted cases::The run did not name wrong_exit_code and its exit code."
+            exit 1
+          fi
+          # S8.1.2: the second process of the case has another exit code than the case expects.
+          if ! grep -qxF "FAIL second_wrong_exit_code: the harness child found: the second process: it exited with 5, not 4" <<< "$output"; then
+            echo "::error title=Planted cases::The run did not name second_wrong_exit_code and the exit code of its second process."
             exit 1
           fi
           # S5.1.6: the program paints another color than its line says, which the readback finds.

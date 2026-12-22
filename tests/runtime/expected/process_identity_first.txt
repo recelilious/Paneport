@@ -1,0 +1,12 @@
+= identity: the first of two processes
+= identity: the process ids and the thread ids differ
+= identity: both processes run in one address space
+= identity: PEB, TEBs, heap, images and variables have addresses of their own
+= identity: each sets the event that the other made
+= identity: the environment is its own
+= identity: the current folder is its own
+= identity: the loaded modules are its own
+= identity: the open files are its own
+= identity: the variables and the memory are its own
+= identity: the page faults reach its own handler
+= result: pass

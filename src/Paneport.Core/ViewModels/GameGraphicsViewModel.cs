@@ -1,0 +1,264 @@
+// SPDX-FileCopyrightText: 2026 recelilious and the Paneport contributors
+// SPDX-License-Identifier: MIT
+
+using System.Globalization;
+using CommunityToolkit.Mvvm.ComponentModel;
+using CommunityToolkit.Mvvm.Input;
+using Paneport.Core.Compat;
+using Paneport.Core.Library;
+using Paneport.Core.Logging;
+using Paneport.Core.Sessions;
+
+namespace Paneport.Core.ViewModels;
+
+/// <summary>A resolution or a frame rate that the page offers.</summary>
+/// <param name="Value">The render scale, or the frames per second, where 0 is no limit.</param>
+/// <param name="Name">What the page calls it.</param>
+public sealed record GraphicsOption(double Value, string Name);
+
+/// <summary>
+/// The page of one title's graphics settings: the resolution that the game draws at, the upscaling with
+/// MetalFX and the frame rate limit (S8.4.1 and S8.4.2; docs/design/session-flow.md section 4). It shows
+/// the settings that the next launch uses and saves a change at once, as the player's own setting in the
+/// device layer (C-0008 section 1).
+/// </summary>
+/// <remarks>
+/// Each change writes only the setting that was changed, so that the reviewed value of another one stays
+/// in force when a later version of the app brings a new one.
+/// </remarks>
+public sealed partial class GameGraphicsViewModel : PageViewModel
+{
+    // The slowest limit that the page offers, in frames per second.
+    private const int SlowestOffered = 24;
+
+    private static readonly double[] s_scales = [1, 0.9, 0.8, 0.7, 0.6, 0.5];
+
+    private readonly TitleId _id;
+    private readonly CompatDatabase _compat;
+    private readonly int _refreshRate;
+    private bool _showing;
+    private string? _slug;
+    private int? _reviewedCap;
+
+    /// <summary>Creates the page.</summary>
+    /// <param name="id">The title.</param>
+    /// <param name="name">The title's name, which is the page's heading.</param>
+    /// <param name="compat">The compatibility database, whose device layer holds the player's settings.</param>
+    /// <param name="refreshRate">
+    /// The highest refresh rate of the screen in Hz, whose divisors the page offers as limits, or 0 when it
+    /// is not known.
+    /// </param>
+    /// <param name="log">The log.</param>
+    public GameGraphicsViewModel(TitleId id, string name, CompatDatabase compat, double refreshRate, ILog log)
+        : base(log)
+    {
+        ArgumentNullException.ThrowIfNull(id);
+        ArgumentException.ThrowIfNullOrWhiteSpace(name);
+        ArgumentNullException.ThrowIfNull(compat);
+        _id = id;
+        _compat = compat;
+        _refreshRate = GameGraphics.RateIsKnown(refreshRate) ? (int)Math.Round(refreshRate) : 0;
+        Header = name;
+    }
+
+    /// <inheritdoc/>
+    public override string Header { get; }
+
+    /// <summary>Gets the resolutions to choose from.</summary>
+    [ObservableProperty]
+    public partial IReadOnlyList<GraphicsOption> Resolutions { get; private set; } = [];
+
+    /// <summary>Gets or sets the chosen resolution, null until the page has loaded. Setting it saves it.</summary>
+    [ObservableProperty]
+    public partial GraphicsOption? SelectedResolution { get; set; }
+
+    /// <summary>Gets or sets whether MetalFX upscales the game's picture. Setting it saves it.</summary>
+    [ObservableProperty]
+    public partial bool Upscales { get; set; }
+
+    /// <summary>Gets the frame rate limits to choose from.</summary>
+    [ObservableProperty]
+    public partial IReadOnlyList<GraphicsOption> FrameRates { get; private set; } = [];
+
+    /// <summary>Gets or sets the chosen limit, null until the page has loaded. Setting it saves it.</summary>
+    [ObservableProperty]
+    public partial GraphicsOption? SelectedFrameRate { get; set; }
+
+    /// <summary>Gets whether the settings can be changed: they were read, and the title's record can be written.</summary>
+    [ObservableProperty]
+    [NotifyCanExecuteChangedFor(nameof(ResetCommand))]
+    public partial bool CanChange { get; private set; }
+
+    /// <summary>Gets whether the player has changed a setting, which the reset takes back.</summary>
+    [ObservableProperty]
+    [NotifyCanExecuteChangedFor(nameof(ResetCommand))]
+    public partial bool IsChanged { get; private set; }
+
+    /// <summary>Gets why the settings cannot be changed or were not saved, or an empty text.</summary>
+    [ObservableProperty]
+    public partial string Problem { get; private set; } = string.Empty;
+
+    /// <summary>
+    /// Gets the latest save, which a caller that needs the file to be written awaits. It does not fail: a
+    /// save that did shows in <see cref="Problem"/>.
+    /// </summary>
+    public Task Saved { get; private set; } = Task.CompletedTask;
+
+    /// <inheritdoc/>
+    protected override async Task OnLoadAsync(CancellationToken cancellationToken)
+    {
+        CanChange = false;
+        Show(await _compat.LoadAsync(_id, cancellationToken));
+    }
+
+    partial void OnSelectedResolutionChanged(GraphicsOption? value)
+    {
+        if (!_showing && value is not null)
+        {
+            Save(graphics => graphics with { RenderScale = value.Value });
+        }
+    }
+
+    partial void OnUpscalesChanged(bool value)
+    {
+        if (!_showing)
+        {
+            Save(graphics => graphics with { MetalFx = value ? MetalFxMode.Spatial : MetalFxMode.Off });
+        }
+    }
+
+    partial void OnSelectedFrameRateChanged(GraphicsOption? value)
+    {
+        if (!_showing && value is not null)
+        {
+            // A missing limit falls back to the reviewed one, so "no limit" over a reviewed limit is the
+            // refresh rate itself, which no game can pass.
+            var limit = (int)value.Value;
+            int? cap = limit > 0 ? limit : _reviewedCap is null || _refreshRate == 0 ? null : _refreshRate;
+            Save(graphics => graphics with { FrameRateCap = cap });
+        }
+    }
+
+    [RelayCommand(CanExecute = nameof(CanReset))]
+    private async Task ResetAsync()
+    {
+        Save(_ => new GraphicsSettings());
+        await Saved;
+    }
+
+    private bool CanReset() => CanChange && IsChanged;
+
+    private void Show(CompatTitle title)
+    {
+        // A device file that this build cannot read stays as it is: a save would lose what it holds
+        // (compat-db.md section 6). A title that the user brought in always has one.
+        var writable = title.Device.Status != TitleEntryStatus.Rejected
+            && (title.Device.Entry is not null || _id.Source == TitleSource.Steam);
+        _slug = title.Bundled.Entry?.Id.Slug;
+        _reviewedCap = title.Bundled.Entry?.Graphics?.FrameRateCap;
+        _showing = true;
+        try
+        {
+            var settings = title.Effective;
+            Resolutions = WithCurrent([.. s_scales.Select(ResolutionOf)], ResolutionOf(settings.RenderScale));
+            SelectedResolution = Resolutions.First(option => option.Value == settings.RenderScale);
+            Upscales = settings.MetalFx == MetalFxMode.Spatial;
+
+            // A limit at the refresh rate or above it holds nothing back.
+            var cap = settings.FrameRateCap is { } set && (_refreshRate == 0 || set < _refreshRate) ? set : 0;
+            FrameRates = WithCurrent([.. OfferedFrameRates().Select(FrameRateOf)], FrameRateOf(cap));
+            SelectedFrameRate = FrameRates.First(option => option.Value == cap);
+        }
+        finally
+        {
+            _showing = false;
+        }
+
+        IsChanged = title.Device.Entry?.Graphics is { } own && own != new GraphicsSettings();
+        CanChange = writable;
+        Problem = writable ? string.Empty : "The settings of this game cannot be changed, because its record on this device cannot be read.";
+    }
+
+    // The limits that divide the refresh rate, so that each frame stays for the same number of refreshes.
+    private IEnumerable<int> OfferedFrameRates()
+    {
+        yield return 0;
+        for (var cap = _refreshRate / 2; cap >= SlowestOffered; cap--)
+        {
+            if (GameGraphics.CapDivides(cap, _refreshRate))
+            {
+                yield return cap;
+            }
+        }
+    }
+
+    // The options with the one in force among them, when the settings hold a value that the page does not
+    // offer.
+    private static GraphicsOption[] WithCurrent(GraphicsOption[] offered, GraphicsOption current) =>
+        offered.Any(option => option.Value == current.Value) ? offered : [.. offered, current];
+
+    private static GraphicsOption ResolutionOf(double scale) => new(
+        scale,
+        scale == 1
+            ? "Full resolution"
+            : string.Create(CultureInfo.InvariantCulture, $"{Math.Round(scale * 100, 1)}% of the resolution"));
+
+    private GraphicsOption FrameRateOf(int cap) => new(
+        cap,
+        cap == 0
+            ? "No limit"
+            : GameGraphics.CapDivides(cap, _refreshRate)
+                ? string.Create(CultureInfo.InvariantCulture, $"{cap} frames per second")
+                : string.Create(CultureInfo.InvariantCulture, $"{cap} frames per second (does not fit this screen, not used)"));
+
+    private void Save(Func<GraphicsSettings, GraphicsSettings> change)
+    {
+        if (CanChange)
+        {
+            Saved = SaveAsync(change, Saved);
+        }
+    }
+
+    // One save follows another, so that the page shows the state after the newest one. The store writes
+    // each into the entry as it is then, and so keeps what the classifier wrote in between.
+    private async Task SaveAsync(Func<GraphicsSettings, GraphicsSettings> change, Task before)
+    {
+        await before;
+        try
+        {
+            var saved = await _compat.Device.UpdateAsync(_id, entry => Changed(entry, change), CancellationToken.None);
+            Show(await _compat.LoadAsync(_id, CancellationToken.None));
+            if (saved is null)
+            {
+                Problem = "The change could not be saved.";
+            }
+
+            Log.Write(LogLevel.Information, nameof(GameGraphicsViewModel), "Saved a title's graphics settings.");
+        }
+        catch (Exception exception)
+        {
+            // Only the exception type is logged; its message can hold a local path.
+            Problem = "The change could not be saved.";
+            Log.Write(LogLevel.Error, nameof(GameGraphicsViewModel), $"Saving a title's graphics settings failed with {exception.GetType().Name}.");
+        }
+    }
+
+    // A Steam title may have no entry of its own yet; one that the user brought in always has, and a
+    // missing one is not made up here.
+    private TitleEntry? Changed(TitleEntry? entry, Func<GraphicsSettings, GraphicsSettings> change)
+    {
+        if (entry is null)
+        {
+            if (_id is not { Source: TitleSource.Steam, SteamAppId: { } appId })
+            {
+                return null;
+            }
+
+            var slug = _slug ?? string.Create(CultureInfo.InvariantCulture, $"steam-{appId}");
+            entry = new TitleEntry { Id = new TitleEntryId { SteamAppId = appId, Slug = slug } };
+        }
+
+        var graphics = change(entry.Graphics ?? new GraphicsSettings());
+        return entry with { Graphics = graphics == new GraphicsSettings() ? null : graphics };
+    }
+}

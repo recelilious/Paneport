@@ -284,6 +284,29 @@ public sealed class GameSessionControllerTests : IDisposable
         Assert.DoesNotContain("does not divide", warning.Message, StringComparison.Ordinal);
     }
 
+    // S8.4.1: MetalFX needs the screen's size, and the launch goes on without it and says so once.
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task MetalFxReachesTheSessionWhenTheScreensSizeIsKnown(bool known)
+    {
+        var id = await PlayableAsync();
+        _session.Pixels = known ? new ScreenPixels(2622, 1206) : ScreenPixels.Unknown;
+        await _workspace.Device.UpdateAsync(
+            id, entry => entry! with { Graphics = new GraphicsSettings { RenderScale = 0.5, MetalFx = MetalFxMode.Spatial } }, Token);
+
+        await _controller.LaunchAsync(id, Token);
+
+        Assert.Equal(GameLaunchPhase.Running, _controller.Phase);
+        Assert.Equal(
+            known ? ["DXMT_CONFIG", "DXMT_METALFX_SPATIAL_SWAPCHAIN"] : [],
+            _session.Config!.Environment.Select(pair => pair.Key).Where(name => name.StartsWith("DXMT_", StringComparison.Ordinal)));
+        Assert.Equal(known ? MetalFxMode.Spatial : MetalFxMode.Off, _session.ShownWith!.MetalFx);
+        Assert.Equal(0.5, _session.ShownWith.RenderScale);
+        Assert.Equal(known ? 0 : 1, _workspace.Log.Lines.Count(line =>
+            line.Level == LogLevel.Warning && line.Message.Contains("MetalFX", StringComparison.Ordinal)));
+    }
+
     [Fact]
     public async Task ATitleWithNoCapGetsNoCapWarning()
     {

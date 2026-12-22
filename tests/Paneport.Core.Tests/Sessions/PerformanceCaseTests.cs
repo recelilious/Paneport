@@ -35,7 +35,7 @@ public sealed class PerformanceCaseTests
             Architecture = TitleArchitecture.X64,
             Translator = translator,
         });
-        var (config, problem) = GameSessionConfig.Create(settings, "/library/local-orchard", "en-US", "/caches", 120);
+        var (config, problem) = GameSessionConfig.Create(settings, "/library/local-orchard", "en-US", "/caches", 120, ScreenPixels.Unknown);
         using var document = JsonDocument.Parse(File.ReadAllBytes(Runtime("cases", file)));
         var harness = document.RootElement;
 
@@ -116,7 +116,7 @@ public sealed class PerformanceCaseTests
         });
 
         var (config, problem) = GameSessionConfig.Create(
-            settings, "/library/local-orchard", "en-US", "/caches", refreshRate);
+            settings, "/library/local-orchard", "en-US", "/caches", refreshRate, ScreenPixels.Unknown);
 
         Assert.Null(problem);
         Assert.True(GameGraphics.CapDivides(cap, refreshRate));
@@ -134,6 +134,46 @@ public sealed class PerformanceCaseTests
         Assert.Equal(
             File.ReadAllLines(Runtime("expected", "d3d11_triangle.txt")).Select(line => line.Replace("1000", frames, StringComparison.Ordinal)),
             File.ReadAllLines(Runtime("expected", "d3d11_triangle_cap.txt")));
+    }
+
+    // S8.4.1: the case d3d11_triangle_upscaled is the half size triangle with MetalFX on the screen of
+    // d3d11_triangle: the game's monitor stays small, and the picture that reaches the layer has the
+    // screen's own pixels.
+    [Fact]
+    public void TheUpscaledCaseHoldsTheVariablesThatTheAppPassesForMetalFx()
+    {
+        using var upscaled = JsonDocument.Parse(File.ReadAllBytes(Runtime("cases", "d3d11_triangle_upscaled.json")));
+        using var half = JsonDocument.Parse(File.ReadAllBytes(Runtime("cases", "d3d11_triangle_half.json")));
+        using var full = JsonDocument.Parse(File.ReadAllBytes(Runtime("cases", "d3d11_triangle.json")));
+        var harness = upscaled.RootElement;
+        var screen = full.RootElement.GetProperty("display");
+        var pixels = ScreenPixels.Of(
+            screen.GetProperty("width").GetDouble(),
+            screen.GetProperty("height").GetDouble(),
+            screen.GetProperty("scale").GetDouble());
+        var settings = CompatPrecedence.Merge(s_id, null, new TitleEntry
+        {
+            Id = new TitleEntryId { Slug = "orchard", ExeSha256 = [new string('a', 64)] },
+            Executable = new ExecutableSpec { Path = "game.exe" },
+            Architecture = TitleArchitecture.X64,
+            Graphics = new GraphicsSettings { RenderScale = 0.5, MetalFx = MetalFxMode.Spatial },
+        });
+
+        var (config, problem) = GameSessionConfig.Create(
+            settings, "/library/local-orchard", "en-US", "/caches", 120, pixels);
+
+        Assert.Null(problem);
+        Assert.Equal(
+            harness.GetProperty("environment").EnumerateObject()
+                .Select(variable => KeyValuePair.Create(variable.Name, variable.Value.GetString()!))
+                .OrderBy(variable => variable.Key, StringComparer.Ordinal),
+            config!.Environment.Where(variable => variable.Key.StartsWith("DXMT_", StringComparison.Ordinal)));
+        Assert.Equal(pixels.Width, harness.GetProperty("drawable").GetProperty("width").GetInt32());
+        Assert.Equal(pixels.Height, harness.GetProperty("drawable").GetProperty("height").GetInt32());
+        foreach (var name in new[] { "program", "arguments", "display", "image", "expected" })
+        {
+            Assert.Equal(half.RootElement.GetProperty(name).GetRawText(), harness.GetProperty(name).GetRawText());
+        }
     }
 
     private static string Runtime(params string[] parts) =>

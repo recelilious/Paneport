@@ -208,6 +208,7 @@ internal sealed class LibrarySync(
             var snapshot = await source.GetLibraryAsync(cancellationToken).ConfigureAwait(false);
             cancellationToken.ThrowIfCancellationRequested();
             await ApplyAsync(snapshot, epoch, cancellationToken).ConfigureAwait(false);
+            problem = snapshot.NotFetched > 0 && owned.Epoch == epoch ? LibraryTexts.NotFetched(snapshot.NotFetched) : null;
         }
         catch (OperationCanceledException)
         {

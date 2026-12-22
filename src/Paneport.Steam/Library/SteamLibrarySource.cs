@@ -58,12 +58,12 @@ internal sealed class SteamLibrarySource : ISteamLibrarySource
         try
         {
             var owned = await OwnedAsync(cancellationToken).ConfigureAwait(false);
-            var (apps, unreadable) = await ReadAppsAsync([.. owned.Apps.Order()], owned, cancellationToken).ConfigureAwait(false);
+            var (apps, unreadable, notFetched) = await ReadAppsAsync([.. owned.Apps.Order()], owned, cancellationToken).ConfigureAwait(false);
             _log.Write(
                 LogLevel.Information,
                 LogSource,
-                Invariant($"Read the library: {owned.Apps.Count} owned apps, {apps.Count} with Windows depots, {unreadable} unreadable."));
-            return new SteamLibrarySnapshot(apps, unreadable);
+                Invariant($"Read the library: {owned.Apps.Count} owned apps, {apps.Count} with Windows depots, {unreadable} unreadable, {notFetched} of them not fetched."));
+            return new SteamLibrarySnapshot(apps, unreadable) { NotFetched = notFetched };
         }
         catch (Exception exception) when (Translate(exception, cancellationToken) is { } failure)
         {
@@ -81,7 +81,12 @@ internal sealed class SteamLibrarySource : ISteamLibrarySource
                 return null;
             }
 
-            var (apps, _) = await ReadAppsAsync([appId], owned, cancellationToken).ConfigureAwait(false);
+            var (apps, _, notFetched) = await ReadAppsAsync([appId], owned, cancellationToken).ConfigureAwait(false);
+            if (notFetched > 0)
+            {
+                throw new SteamStepException(AppInfoBatch.NotFetchedMessage);
+            }
+
             return apps.Count == 0 ? null : apps[0];
         }
         catch (Exception exception) when (Translate(exception, cancellationToken) is { } failure)
@@ -159,15 +164,16 @@ internal sealed class SteamLibrarySource : ISteamLibrarySource
         return owned;
     }
 
-    // The apps of the IDs that have at least one owned Windows depot, and how many gave no
-    // information that could be read.
-    private async Task<(List<SteamOwnedApp> Apps, int Unreadable)> ReadAppsAsync(
+    // The apps of the IDs that have at least one owned Windows depot, how many gave no information
+    // that could be read, and for how many of these the information could not be fetched.
+    private async Task<(List<SteamOwnedApp> Apps, int Unreadable, int NotFetched)> ReadAppsAsync(
         IReadOnlyList<uint> appIds,
         OwnedSets owned,
         CancellationToken cancellationToken)
     {
         var read = new List<LibraryAppInfo>();
         var unreadable = 0;
+        var notFetched = 0;
         foreach (var batch in appIds.Chunk(ISteamApps.MaxBatch))
         {
             cancellationToken.ThrowIfCancellationRequested();
@@ -175,25 +181,29 @@ internal sealed class SteamLibrarySource : ISteamLibrarySource
             foreach (var appId in batch)
             {
                 // The tree is dropped with the batch; only the small record stays.
-                if (!infos.TryGetValue(appId, out var tree) || AppInfoReader.ReadLibraryApp(appId, tree) is not { } app)
+                if (!infos.Infos.TryGetValue(appId, out var tree) || AppInfoReader.ReadLibraryApp(appId, tree) is not { } app)
                 {
                     unreadable++;
+                    notFetched += infos.NotFetched.Contains(appId) ? 1 : 0;
                     continue;
                 }
 
-                if (app.Depots.Any(depot => depot.IsWindows && owned.Depots.Contains(depot.DepotId)))
+                if (app.Depots.Any(depot => IsInstallable(depot, owned)))
                 {
                     read.Add(app);
                 }
             }
         }
 
-        var taken = await ReadTakenManifestsAsync(read, cancellationToken).ConfigureAwait(false);
-        return ([.. read.Select(app => Build(app, owned, taken))], unreadable);
+        // An app with a depot of another app whose information could not be fetched is left out as well:
+        // without the manifest it would look like a title that has nothing to install.
+        var (taken, missing) = await ReadTakenManifestsAsync(read, cancellationToken).ConfigureAwait(false);
+        var incomplete = read.RemoveAll(app => app.Depots.Any(depot => IsInstallable(depot, owned) && TakenFrom(depot) is { } other && missing.Contains(other)));
+        return ([.. read.Select(app => Build(app, owned, taken))], unreadable + incomplete, notFetched + incomplete);
     }
 
     // The information of a batch of apps, with their access tokens.
-    private async Task<IReadOnlyDictionary<uint, KeyValueNode>> ReadInfosAsync(IReadOnlyList<uint> appIds, CancellationToken cancellationToken)
+    private async Task<AppInfoBatch> ReadInfosAsync(IReadOnlyList<uint> appIds, CancellationToken cancellationToken)
     {
         var tokens = await _apps.GetAppAccessTokensAsync(appIds, cancellationToken).ConfigureAwait(false);
         var requests = appIds.Select(id => new ProductRequest(id, tokens.TryGetValue(id, out var token) ? token : 0)).ToList();
@@ -201,15 +211,16 @@ internal sealed class SteamLibrarySource : ISteamLibrarySource
     }
 
     // The manifests of depots that an app takes from another app (depotfromapp) without sharing
-    // the install, from that other app's information, read in batches as well.
-    private async Task<Dictionary<(uint AppId, uint DepotId), (ulong? ManifestId, ulong? Size)>> ReadTakenManifestsAsync(
+    // the install, from that other app's information, read in batches as well, and the other apps whose
+    // information could not be fetched.
+    private async Task<(Dictionary<(uint AppId, uint DepotId), (ulong? ManifestId, ulong? Size)> Taken, HashSet<uint> Missing)> ReadTakenManifestsAsync(
         List<LibraryAppInfo> apps,
         CancellationToken cancellationToken)
     {
         var wanted = new Dictionary<uint, HashSet<uint>>();
         foreach (var depot in apps.SelectMany(app => app.Depots))
         {
-            if (depot.DepotFromApp is { } other && !depot.IsSharedInstall)
+            if (TakenFrom(depot) is { } other)
             {
                 if (!wanted.TryGetValue(other, out var depots))
                 {
@@ -221,13 +232,15 @@ internal sealed class SteamLibrarySource : ISteamLibrarySource
         }
 
         var taken = new Dictionary<(uint AppId, uint DepotId), (ulong? ManifestId, ulong? Size)>();
+        var missing = new HashSet<uint>();
         foreach (var batch in wanted.Keys.Order().Chunk(ISteamApps.MaxBatch))
         {
             cancellationToken.ThrowIfCancellationRequested();
             var infos = await ReadInfosAsync(batch, cancellationToken).ConfigureAwait(false);
+            missing.UnionWith(infos.NotFetched);
             foreach (var otherId in batch)
             {
-                infos.TryGetValue(otherId, out var tree);
+                infos.Infos.TryGetValue(otherId, out var tree);
                 foreach (var depotId in wanted[otherId])
                 {
                     taken[(otherId, depotId)] = AppInfoReader.ReadDepotManifest(tree, depotId);
@@ -235,8 +248,13 @@ internal sealed class SteamLibrarySource : ISteamLibrarySource
             }
         }
 
-        return taken;
+        return (taken, missing);
     }
+
+    private static bool IsInstallable(LibraryDepotInfo depot, OwnedSets owned) => depot.IsWindows && owned.Depots.Contains(depot.DepotId);
+
+    // The app that a depot's manifest comes from, when it is another one and the install is not shared.
+    private static uint? TakenFrom(LibraryDepotInfo depot) => depot.IsSharedInstall ? null : depot.DepotFromApp;
 
     private static SteamOwnedApp Build(
         LibraryAppInfo app,
@@ -249,7 +267,7 @@ internal sealed class SteamLibrarySource : ISteamLibrarySource
             var contentApp = app.AppId;
             var manifest = depot.ManifestId;
             var size = depot.Size;
-            if (depot.DepotFromApp is { } other && !depot.IsSharedInstall)
+            if (TakenFrom(depot) is { } other)
             {
                 contentApp = other;
                 (manifest, var otherSize) = taken.GetValueOrDefault((other, depot.DepotId));

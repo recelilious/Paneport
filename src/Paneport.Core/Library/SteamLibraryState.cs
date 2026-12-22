@@ -17,7 +17,7 @@ public sealed record SteamLibraryState(IReadOnlyList<SteamTitle> Titles, IReadOn
     /// <summary>Gets when the list was last read from Steam, or null when it never was.</summary>
     public DateTimeOffset? SyncedAt { get; init; }
 
-    /// <summary>Gets why the latest sync failed, in plain words, or null.</summary>
+    /// <summary>Gets why the latest sync failed, or what it could not read, in plain words, or null.</summary>
     public string? SyncProblem { get; init; }
 
     /// <summary>Gets why all downloads wait, such as a running game, or null.</summary>

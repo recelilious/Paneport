@@ -229,6 +229,48 @@ public sealed class SteamLibrarySourceTests : IDisposable
     }
 
     [Fact]
+    public async Task AppsWhoseInformationCouldNotBeFetchedAreCountedApart()
+    {
+        await OwnAsync(Package, [App, App + 1, App + 2], [Depot, Depot + 1, Depot + 2]);
+        _kit.Apps.NotFetched.Add(App);
+        _kit.Apps.Infos[App + 1] = LibrarySamples.App("Lantern Test App", depots: Depot(Depot + 1, manifest: 1));
+
+        var snapshot = await _kit.Library.GetLibraryAsync(Token);
+
+        Assert.Equal((2, 1), (snapshot.Unreadable, snapshot.NotFetched));
+        Assert.Equal([App + 1], snapshot.Apps.Select(app => app.AppId));
+        Assert.Contains(_kit.AppLog.Lines, line => line.Message.Contains("2 unreadable, 1 of them not fetched", StringComparison.Ordinal));
+    }
+
+    // Without the other app's manifest the title would look like one with nothing to install.
+    [Fact]
+    public async Task AnAppWithADepotOfAnAppThatCouldNotBeFetchedIsCountedToo()
+    {
+        await OwnAsync(Package, [App, App + 1], [Depot, Depot + 1]);
+        _kit.Apps.Infos[App] = LibrarySamples.App("Lantern Test App", depots: Depot(Depot, fromApp: App + 500));
+        _kit.Apps.Infos[App + 1] = LibrarySamples.App("Lantern Demo", depots: Depot(Depot + 1, manifest: 1));
+        _kit.Apps.NotFetched.Add(App + 500);
+
+        var snapshot = await _kit.Library.GetLibraryAsync(Token);
+
+        Assert.Equal((1, 1), (snapshot.Unreadable, snapshot.NotFetched));
+        Assert.Equal([App + 1], snapshot.Apps.Select(app => app.AppId));
+        await AssertNotFetchedAsync(App);
+    }
+
+    [Fact]
+    public async Task AskingForAnAppThatCouldNotBeFetchedSaysSoInsteadOfNotListed()
+    {
+        await OwnAsync(Package, [App], [Depot]);
+        _kit.Apps.NotFetched.Add(App);
+
+        await AssertNotFetchedAsync(App);
+
+        _kit.Apps.NotFetched.Clear();
+        Assert.Null(await _kit.Library.GetAppAsync(App, Token));
+    }
+
+    [Fact]
     public async Task OddInformationNeverThrowsAndLeavesTheAppOut()
     {
         await OwnAsync(Package, [App, App + 1, App + 2, App + 3], [Depot, Depot + 1, Depot + 2, Depot + 3]);
@@ -447,6 +489,12 @@ public sealed class SteamLibrarySourceTests : IDisposable
     private static PackageContent Package_(uint package, uint app, uint depot) => LibrarySamples.Package(package, [app], [depot]);
 
     // Logs on and sends one counting license for a package that holds the given apps and depots.
+    private async Task AssertNotFetchedAsync(uint appId)
+    {
+        var failure = await Assert.ThrowsAsync<SteamStepException>(() => _kit.Library.GetAppAsync(appId, Token));
+        Assert.Equal(AppInfoBatch.NotFetchedMessage, failure.Message);
+    }
+
     private async Task OwnAsync(uint package, uint[] apps, uint[] depots)
     {
         _kit.Apps.Packages[package] = LibrarySamples.Package(package, apps, depots);

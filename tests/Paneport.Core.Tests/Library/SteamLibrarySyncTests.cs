@@ -71,6 +71,29 @@ public sealed class SteamLibrarySyncTests
         Assert.Equal(0, workspace.Source.SyncsRunning);
     }
 
+    [Theory]
+    [InlineData(1, "Steam's information for 1 app could not be fetched, so a game may be missing.")]
+    [InlineData(12, "Steam's information for 12 apps could not be fetched, so games may be missing.")]
+    public async Task ASyncThatCouldNotFetchEveryAppKeepsTheRestAndSaysHowManyAreMissing(int missing, string text)
+    {
+        await using var workspace = new LibraryWorkspace();
+        OfferTwo(workspace);
+        (workspace.Source.Unreadable, workspace.Source.NotFetched) = (missing + 5, missing);
+        workspace.LogOn();
+        var library = await workspace.StartAsync();
+        using var watcher = new StateWatcher(library);
+
+        await watcher.WhenAsync(state => state.SyncedAt is not null && !state.IsSyncing);
+        Assert.Equal(text, library.State.SyncProblem);
+        Assert.Equal(2, library.State.Titles.Count);
+
+        workspace.Source.NotFetched = 0;
+        await library.SyncAsync(Token);
+
+        // Apps without any information are on every account, so they are no problem to show.
+        Assert.Null(library.State.SyncProblem);
+    }
+
     [Fact]
     public async Task AFailedSyncKeepsTheListAndSaysWhy()
     {

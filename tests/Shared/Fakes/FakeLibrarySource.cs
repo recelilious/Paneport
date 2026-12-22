@@ -38,6 +38,8 @@ internal sealed class FakeLibrarySource : ISteamLibrarySource
 
     public int Unreadable { get; set; }
 
+    public int NotFetched { get; set; }
+
     // A sync that is stopped on this task waits for it, and honors its cancellation.
     public TaskCompletionSource? SyncGate { get; set; }
 
@@ -93,7 +95,7 @@ internal sealed class FakeLibrarySource : ISteamLibrarySource
                 throw failure;
             }
 
-            return new SteamLibrarySnapshot(Apps, Unreadable);
+            return new SteamLibrarySnapshot(Apps, Unreadable) { NotFetched = NotFetched };
         }
         finally
         {

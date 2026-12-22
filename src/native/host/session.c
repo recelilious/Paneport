@@ -353,8 +353,9 @@ static void end_stderr_capture(void) {
 static void *run_session_thread(void *argument) {
     session_thread_t *slot = argument;
     pp_platform_name_thread(slot->name);
-    // The fork starts the wineserver here, and it answers every Win32 call of the guest's threads,
-    // so it gets its class before its body runs (thread_qos.h).
+    // The fork runs the wineserver on such a thread, and it answers every Win32 call of the
+    // guest's threads, so the thread gets its class before its body runs. The fork's other one,
+    // the reaper, gets the same class (thread_qos.h).
     (void)pp_thread_qos_apply(PP_QOS_ROLE_WINESERVER);
     slot->body(slot->argument);
 
@@ -397,7 +398,8 @@ static int32_t bridge_start_thread(const char *name, pp_wine_thread_body_t body,
         slot->joined = false;
         (void)snprintf(slot->name, sizeof slot->name, "%s", name);
         s_session.threads_running++;
-        // The wineserver runs on such a thread, which upstream runs on a process's main thread.
+        // The wineserver runs on such a thread, which upstream runs on a process's main thread, so
+        // each of them gets a main thread's stack.
         pthread_attr_t attributes;
         int created = pthread_attr_init(&attributes);
         if (created == 0) {

@@ -5,8 +5,8 @@
 // docs/design/native-host.md section 13): a table with one row for each thread role. A class tells
 // the scheduler how soon a thread's work should run, and on an iPhone it decides whether the
 // thread may use the performance cores. The host sets a class on the thread itself, as the thread
-// starts: the wineserver's in the thread that the bridge's start_thread makes, and a guest thread's
-// in the bridge's mark_thread, which each thread of the runtime calls on itself.
+// starts: the wineserver's in each thread that the bridge's start_thread makes, and a guest
+// thread's in the bridge's mark_thread, which each thread of the runtime calls on itself.
 
 #ifndef PANEPORT_HOST_THREAD_QOS_H
 #define PANEPORT_HOST_THREAD_QOS_H
@@ -19,8 +19,10 @@
 // translator threads from other guest threads, so they share the guest row until a fork names
 // them; naming a role is one value here and one row in thread_qos.c.
 typedef enum pp_qos_role_t {
-    // The thread that start_thread makes for the runtime. The fork starts one today, which runs
-    // the wineserver, whose answer every Win32 call of every guest thread waits for.
+    // The threads that start_thread makes for the runtime. The fork starts two: wine.server runs
+    // the wineserver, whose answer every Win32 call of every guest thread waits for, and
+    // wine.reaper takes away what an ended process leaves. The first gives the role its name and
+    // its class. The second sleeps until a process ends.
     PP_QOS_ROLE_WINESERVER = 0,
     // A thread that marks itself through mark_thread, whether as a guest thread or as a
     // translator thread: the threads that run the game's code.

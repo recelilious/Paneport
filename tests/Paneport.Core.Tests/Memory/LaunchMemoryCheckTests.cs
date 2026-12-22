@@ -46,6 +46,31 @@ public sealed class LaunchMemoryCheckTests
             result.Describe());
     }
 
+    // What the player reads: the two sums in GB, and what they can do about it.
+    [Theory]
+    [InlineData(6_144, 5_000, false, "it needs about 6.7 GB, and iOS lets Paneport use 6.0 GB", "turn Game Mode on")]
+    [InlineData(6_144, 7_000, false, "it needs about 8.7 GB, and iOS lets Paneport use 6.0 GB", "Closing other apps does not change this")]
+    [InlineData(8_192, 7_000, true, "it needs about 8.7 GB, and iOS lets Paneport use 8.0 GB", "Closing other apps does not change this")]
+    [InlineData(3_300, 5_000, false, "it needs about 6.6 GB, and iOS lets Paneport use 3.2 GB", "open Diagnostics")]
+    public void ARefusalTellsThePlayerWhatTheyCanDo(int limitMiB, int estimate, bool gameMode, string numbers, string advice)
+    {
+        var status = Status((ulong)limitMiB, 400);
+        status = status with
+        {
+            Budget = new MemoryBudget(status.Budget.LimitBytes, status.Budget.AvailableBytes, status.Budget.FootprintBytes, gameMode),
+        };
+
+        var message = LaunchMemoryCheck.Evaluate(status, estimate, null).DescribeRefusal();
+
+        Assert.StartsWith("This game does not fit in memory", message, StringComparison.Ordinal);
+        Assert.Contains(numbers, message, StringComparison.Ordinal);
+        Assert.Contains(advice, message, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void ATitleThatStartsHasNoRefusal() =>
+        Assert.Empty(LaunchMemoryCheck.Evaluate(Status(6_144, 400), 2_000, null).DescribeRefusal());
+
     [Fact]
     public void TheLimitItselfStillFits()
     {

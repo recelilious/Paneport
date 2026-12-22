@@ -15,7 +15,10 @@ public interface IGameSession
     /// <summary>Gets why no game can run in this build, or null when games can run.</summary>
     string? Unavailable { get; }
 
-    /// <summary>Starts the session (<c>pp_session_start</c>), on the UI thread.</summary>
+    /// <summary>
+    /// Starts the session (<c>pp_session_start</c>), on the UI thread, with the host pacing the presents to
+    /// the configuration's frame rate cap (<c>pp_frames_set_cap</c>), or to none.
+    /// </summary>
     /// <param name="config">The game's configuration.</param>
     /// <param name="prefixFolder">The full path of the game's prefix.</param>
     void Start(GameSessionConfig config, string prefixFolder);
@@ -47,6 +50,13 @@ public interface IGameScreen
     /// (<see cref="GameGraphics.CapDivides"/>), and none can be checked against 0.
     /// </summary>
     double RefreshRate { get; }
+
+    /// <summary>
+    /// Gets the size of the game screen in the screen's own pixels, which MetalFX upscales to, or
+    /// <see cref="ScreenPixels.Unknown"/> when there is no screen to ask. The game's monitor has this size
+    /// at a render scale of 1.
+    /// </summary>
+    ScreenPixels Pixels { get; }
 
     /// <summary>
     /// Shows the game screen and attaches its layer to the host, before the session starts.

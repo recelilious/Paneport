@@ -390,6 +390,45 @@ static void images_and_shader_cache(void) {
     "\"display\": {\"width\": 8, \"height\": 8, \"scale\": 1, \"refresh_rate\": 60}, "             \
     "\"timeout_seconds\": 60, \"exit_code\": 0, \"expected\": \"a.txt\"}"
 
+#define PP_IMAGE_MEMBER "\"image\": {\"center\": [1, 2, 3], \"corners\": [1, 2, 3]}, "
+
+// S8.4.1: the size in pixels of the image that reaches the layer, for a case that upscales.
+static void drawable_member(void) {
+    pp_case_t result;
+    char error[256] = "";
+    PP_CHECK(parse("{\"program\": \"a.exe\", \"drawable\": {\"width\": 2622, \"height\": "
+                   "1206}, " PP_IMAGE_MEMBER PP_TAIL_DISPLAY,
+                   &result, error, sizeof error));
+    PP_CHECK_EQUAL(result.drawable_width, 2622U);
+    PP_CHECK_EQUAL(result.drawable_height, 1206U);
+    pp_case_free(&result);
+    PP_CHECK(parse("{\"program\": \"a.exe\", " PP_IMAGE_MEMBER PP_TAIL_DISPLAY, &result, error,
+                   sizeof error));
+    PP_CHECK_EQUAL(result.drawable_width, 0U);
+    PP_CHECK_EQUAL(result.drawable_height, 0U);
+    pp_case_free(&result);
+    refused(
+        "{\"program\": \"a.exe\", \"drawable\": {\"width\": 8, \"height\": 8}, " PP_TAIL_DISPLAY,
+        "needs \"image\"");
+    refused(
+        "{\"program\": \"a.exe\", \"drawable\": {\"width\": 8}, " PP_IMAGE_MEMBER PP_TAIL_DISPLAY,
+        "needs width and height");
+    refused("{\"program\": \"a.exe\", \"drawable\": {\"width\": 8, \"width\": 8}, " PP_IMAGE_MEMBER
+                PP_TAIL_DISPLAY,
+            "twice");
+    refused("{\"program\": \"a.exe\", \"drawable\": {\"width\": 8, \"height\": 8, \"scale\": "
+            "1}, " PP_IMAGE_MEMBER PP_TAIL_DISPLAY,
+            "has width and height");
+    refused("{\"program\": \"a.exe\", \"drawable\": {\"width\": 0, \"height\": 8}, " PP_IMAGE_MEMBER
+                PP_TAIL_DISPLAY,
+            "from 1 to 16384");
+    refused("{\"program\": \"a.exe\", \"drawable\": [8, 8], " PP_IMAGE_MEMBER PP_TAIL_DISPLAY,
+            "is an object");
+    refused("{\"session\": \"start_stop\", \"timeout_seconds\": 5, "
+            "\"drawable\": {\"width\": 8, \"height\": 8}}",
+            "runs no program");
+}
+
 static void images_and_shader_cache_refused(void) {
     refused("{\"program\": \"a.exe\", \"image\": {\"center\": [1, 2, 3], \"corners\": [1, 2, 3]}, "
             "\"timeout_seconds\": 60, \"exit_code\": 0, \"expected\": \"a.txt\"}",
@@ -1166,6 +1205,58 @@ static void trap_expected_refused(void) {
             "trap_expected");
 }
 
+static void companions_member(void) {
+    pp_case_t result;
+    char error[256] = "";
+    PP_CHECK(parse(PP_MODES_HEAD
+                   "\"companions\": [\"b.exe\"], \"modes\": [\"multi\"]" PP_MODES_TAIL,
+                   &result, error, sizeof error));
+    PP_CHECK_EQUAL(result.companion_count, 1);
+    PP_CHECK_TEXT(result.companions[0], "b.exe");
+    PP_CHECK_TEXT(result.program, "a.exe");
+    pp_case_free(&result);
+    PP_CHECK_EQUAL(result.companion_count, 0);
+    PP_CHECK(result.companions[0] == NULL);
+
+    PP_CHECK(parse(PP_MODES_HEAD
+                   "\"companions\": [\"b.exe\", \"c.exe\", \"d.exe\", \"e-1_2.exe\"]" PP_MODES_TAIL,
+                   &result, error, sizeof error));
+    PP_CHECK_EQUAL(result.companion_count, 4);
+    PP_CHECK_TEXT(result.companions[3], "e-1_2.exe");
+    pp_case_free(&result);
+
+    // Without the member, a case has no companion; the member goes with program_folder.
+    PP_CHECK(parse(PP_MODES_HEAD "\"runs\": 1" PP_MODES_TAIL, &result, error, sizeof error));
+    PP_CHECK_EQUAL(result.companion_count, 0);
+    pp_case_free(&result);
+    PP_CHECK(parse(PP_MODES_HEAD
+                   "\"companions\": [\"b.exe\"], \"program_folder\": true" PP_MODES_TAIL,
+                   &result, error, sizeof error));
+    PP_CHECK_EQUAL(result.companion_count, 1);
+    pp_case_free(&result);
+}
+
+static void companions_refused(void) {
+    refused(PP_MODES_HEAD "\"companions\": []" PP_MODES_TAIL, "expected a string");
+    refused(PP_MODES_HEAD "\"companions\": [\"\"]" PP_MODES_TAIL, "must not be empty");
+    refused(PP_MODES_HEAD "\"companions\": [1]" PP_MODES_TAIL, "expected a string");
+    refused(PP_MODES_HEAD "\"companions\": \"b.exe\"" PP_MODES_TAIL, "array of strings");
+    refused(PP_MODES_HEAD "\"companions\": [\"1.exe\", \"2.exe\", \"3.exe\", \"4.exe\", "
+                          "\"5.exe\"]" PP_MODES_TAIL,
+            "at most 4");
+    refused(PP_MODES_HEAD "\"companions\": [\"b.exe\"], \"companions\": [\"c.exe\"]" PP_MODES_TAIL,
+            "twice");
+    refused(PP_MODES_HEAD "\"companions\": [\"b.exe\", \"b.exe\"]" PP_MODES_TAIL, "appears twice");
+    refused(PP_MODES_HEAD "\"companions\": [\"a.exe\"]" PP_MODES_TAIL, "must not be the");
+    refused(PP_MODES_HEAD "\"companions\": [\"b.dll\"]" PP_MODES_TAIL, "ending in .exe");
+    refused(PP_MODES_HEAD "\"companions\": [\"dir/b.exe\"]" PP_MODES_TAIL, "ending in .exe");
+    refused(PP_MODES_HEAD "\"companions\": [\"..\\\\b.exe\"]" PP_MODES_TAIL, "ending in .exe");
+    refused(PP_MODES_HEAD "\"companions\": [\".b.exe\"]" PP_MODES_TAIL, "ending in .exe");
+    // A session case runs no program, so it has no companion.
+    refused("{\"session\": \"start_stop\", \"companions\": [\"b.exe\"], \"timeout_seconds\": 5}",
+            "companions");
+}
+
 int main(int argc, char **argv) {
     static const pp_test_case_t cases[] = {
         {"valid_case", valid_case},
@@ -1184,6 +1275,7 @@ int main(int argc, char **argv) {
         {"displays", displays},
         {"images_and_shader_cache", images_and_shader_cache},
         {"images_and_shader_cache_refused", images_and_shader_cache_refused},
+        {"drawable_member", drawable_member},
         {"memory_members", memory_members},
         {"memory_members_refused", memory_members_refused},
         {"program_folder", program_folder},
@@ -1199,6 +1291,8 @@ int main(int argc, char **argv) {
         {"modes_refused", modes_refused},
         {"trap_expected_member", trap_expected_member},
         {"trap_expected_refused", trap_expected_refused},
+        {"companions_member", companions_member},
+        {"companions_refused", companions_refused},
         {"malformed", malformed},
         {"error_names_the_line", error_names_the_line},
     };

@@ -240,16 +240,32 @@ static void add_reason(char *reasons, const char *reason) {
                    reason);
 }
 
-// Puts the program into the prefix and returns its folder there, the working folder of the run.
+// Copies a program of the programs folder into the folder of the prefix. Says which one, in
+// error, when it cannot.
+static bool stage_file(const options_t *options, const char *folder, const char *name,
+                       const char *role, char *error) {
+    char source[PATH_MAX];
+    char target[PATH_MAX];
+    if (!join(source, sizeof source, options->programs, name) ||
+        !join(target, sizeof target, folder, name)) {
+        (void)snprintf(error, PP_HARNESS_ERROR_SIZE, "a path is too long");
+        return false;
+    }
+    if (!copy_file(source, target)) {
+        (void)snprintf(error, PP_HARNESS_ERROR_SIZE, "cannot copy %s%s into the prefix", role,
+                       name);
+        return false;
+    }
+    return true;
+}
+
+// Puts the program and its companions into the prefix and returns their folder there, the working
+// folder of the run.
 static bool stage_program(const options_t *options, const pp_case_t *test, char *folder,
                           size_t folder_size, char *error) {
     char drive[PATH_MAX];
-    char source[PATH_MAX];
-    char target[PATH_MAX];
     if (!join(drive, sizeof drive, options->prefix, "drive_c") ||
-        !join(folder, folder_size, drive, "paneport-tests") ||
-        !join(source, sizeof source, options->programs, test->program) ||
-        !join(target, sizeof target, folder, test->program)) {
+        !join(folder, folder_size, drive, "paneport-tests")) {
         (void)snprintf(error, PP_HARNESS_ERROR_SIZE, "a path is too long");
         return false;
     }
@@ -259,10 +275,18 @@ static bool stage_program(const options_t *options, const pp_case_t *test, char 
                        "the prefix has no drive_c; eng/mac/run-harness.sh prepares it");
         return false;
     }
-    if (!make_folder(folder) || !copy_file(source, target)) {
+    if (!make_folder(folder)) {
         (void)snprintf(error, PP_HARNESS_ERROR_SIZE, "cannot copy %s into the prefix",
                        test->program);
         return false;
+    }
+    if (!stage_file(options, folder, test->program, "", error)) {
+        return false;
+    }
+    for (size_t index = 0; index < test->companion_count; index++) {
+        if (!stage_file(options, folder, test->companions[index], "the companion ", error)) {
+            return false;
+        }
     }
     return true;
 }
@@ -277,14 +301,18 @@ static void print_volume_note(const pp_volume_t *volume) {
 }
 
 // Mounts the case-sensitive volume of a case with "case_sensitive_volume" at the folder below the
-// program's folder in the prefix, where the program finds it as C:\paneport-tests\volume.
+// program's folder in the prefix, where the program finds it as C:\paneport-tests\volume. The
+// failed tries that were repeated are printed, as the note of a detach is.
 static bool attach_volume(const char *program_folder, pp_volume_t *volume, char *error) {
     char mount_point[PATH_MAX];
     if (!join(mount_point, sizeof mount_point, program_folder, PP_VOLUME_FOLDER)) {
         (void)snprintf(error, PP_HARNESS_ERROR_SIZE, "a path is too long");
         return false;
     }
-    return pp_volume_attach(volume, PP_VOLUME_TOOL, mount_point, error, PP_HARNESS_ERROR_SIZE);
+    const bool attached =
+        pp_volume_attach(volume, PP_VOLUME_TOOL, mount_point, error, PP_HARNESS_ERROR_SIZE);
+    (void)fputs(volume->retries, stdout);
+    return attached;
 }
 
 // --- Judging a run ---------------------------------------------------------------------------

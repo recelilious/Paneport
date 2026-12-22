@@ -5,11 +5,19 @@
 //
 //   "program"          the file name of a program in the programs folder, ending in .exe
 //   "arguments"        optional: an array of strings, the program's arguments
+//   "companions"       optional, for a program: an array of 1 to 4 distinct file names of programs
+//                      in the programs folder, each ending in .exe and none the "program", which
+//                      the harness copies into the prefix beside it, for a case whose program
+//                      starts another one by the path next to its own (fixed_pair.exe starts
+//                      fixed_hold.exe). It goes with every mode, and with program_folder, whose
+//                      folder is the one that the companions are copied into. A session case,
+//                      which runs no program, has none
 //   "environment"      optional: an object whose members are environment variables, each
 //                      with its value as a string, which every run of the program gets on top
 //                      of the harness's own environment. A name is capital letters, digits and
 //                      underscores, does not start with a digit, and is not WINEPREFIX or
-//                      DXMT_LOG_PATH, which the harness sets for a case with "frame_rate_cap"
+//                      DXMT_LOG_PATH, which the harness sets for a case with "frame_rate_cap" or
+//                      "drawable"
 //   "runs"             optional: how many times the program runs, from 1 to 100, 1 when it is
 //                      left out. The case passes only when every run passes, and its runs stop
 //                      at the first that fails
@@ -54,6 +62,13 @@
 //                      center and of every one of the four corners. Each must be within 2 of that
 //                      per channel. The program then ends by itself, and the comparison of its
 //                      output ignores the lines that start with "info: "
+//   "drawable"         optional, with "image": the size in pixels of that last image, as an object
+//                      of the integers width and height, from 1 to 16384. A case whose environment
+//                      makes DXMT upscale the frame to the screen's own pixels says here what must
+//                      reach the layer (S8.4.1). The harness also sets DXMT_LOG_PATH, as for
+//                      "frame_rate_cap", and says in the run's error output what DXMT's log says
+//                      of its scaler. A log without such a line fails the case; a Mac without
+//                      MetalFX does not, because the frame then reaches the size by a stretch
 //   "shader_cache"     optional, with "display": true makes the harness give every run of the
 //                      case one temporary shader cache folder (shader_cache_folder of
 //                      pp_session_config_t) and delete it afterwards. The folder must hold a
@@ -73,12 +88,13 @@
 //                      to each other, reading the variable as DXMT does (entries apart by
 //                      semicolons, the last of a name winning): a case that names a cap that its
 //                      DXMT_CONFIG does not set, or that sets one without naming it, is refused.
-//                      The harness then reads the times of the presents that the host counted
-//                      while the program ran (pp_frames_read) and says in the run's error output
-//                      the mean interval of the presents, after the first few, next to the cap's
-//                      interval (S6.6.3). It fails the case when that mean is more than twice the
-//                      cap's, and not when it is less, because the runner's layer does not honor
-//                      DXMT's least time between presents: the cap's effect is a device check.
+//                      The harness gives the host the same cap (pp_frames_set_cap), as the app
+//                      does, then reads the times of the presents that the host counted while the
+//                      program ran (pp_frames_read) and says in the run's error output the mean
+//                      interval of the presents, after the first few, next to the cap's interval
+//                      (S6.6.3). It fails the case when that mean is shorter than the cap's by more
+//                      than a small margin, since the host holds each present back (S8.4.2), or
+//                      more than twice the cap's.
 //                      The harness also sets DXMT_LOG_PATH to a folder of the prefix, which the
 //                      case may not set itself, and fails the case when DXMT's log there, after
 //                      the run, holds no line "Found config env: " with a DXMT_CONFIG value whose
@@ -179,11 +195,13 @@
 #include <stddef.h>
 
 #define PP_CASE_MAX_ARGUMENTS 16U
+#define PP_CASE_MAX_COMPANIONS 4U
 #define PP_CASE_MAX_ERROR_STRINGS 4U
 #define PP_CASE_MAX_TRAP_STRINGS 4U
 #define PP_CASE_MAX_VARIABLES 16U
 #define PP_CASE_MAX_RUNS 100
 #define PP_CASE_MAX_FRAME_RATE_CAP 240
+#define PP_CASE_MAX_DRAWABLE 16384
 #define PP_CASE_MAX_SIZE ((size_t)64U * 1024U)
 #define PP_CASE_MAX_ENVIRONMENT 4096U
 // The sizes of a JIT code pool, PP_JIT_POOL_MIN_MIB and PP_JIT_POOL_MAX_MIB of paneport/jit.h.
@@ -303,6 +321,9 @@ typedef struct pp_case_t {
     char *program;
     char *arguments[PP_CASE_MAX_ARGUMENTS];
     size_t argument_count;
+    // The programs that the harness copies beside the program ("companions").
+    char *companions[PP_CASE_MAX_COMPANIONS];
+    size_t companion_count;
     // The strings that the error output of each run must hold ("error_contains").
     char *error_contains[PP_CASE_MAX_ERROR_STRINGS];
     size_t error_contains_count;
@@ -335,6 +356,9 @@ typedef struct pp_case_t {
     // for a case without one.
     bool has_image;
     pp_case_image_t image;
+    // The size of that image in pixels; both are 0 for a case without one.
+    unsigned drawable_width;
+    unsigned drawable_height;
     // Whether the runs share a temporary shader cache folder.
     bool shader_cache;
     // The memory stub that the harness plants before the session starts, in MiB; has_memory is

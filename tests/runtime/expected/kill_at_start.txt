@@ -1,0 +1,4 @@
+= proc_end: every child ended with the termination code
+= proc_end: a child that creates threads ended with the termination code
+= proc_end: the next child created a window and exited with 5
+= result: pass

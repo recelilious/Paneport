@@ -389,7 +389,7 @@ jobs:
           key: ${{ steps.keys.outputs.fex }}
 
       # The script fetches the submodules of FEX that the build needs.
-      - name: Build FEX's ARM64EC module (eng/mac/build-fex.sh)
+      - name: Build FEX's two modules (eng/mac/build-fex.sh)
         id: fex
         if: ${{ !cancelled() && steps.tools.outcome == 'success' && steps.fex-cache.outputs.cache-hit != 'true' }}
         run: |

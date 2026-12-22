@@ -14,12 +14,18 @@
 # The programs go to $PANEPORT_BUILD_DIR/win32/<target>/, by default build/win32/<target>/ in
 # the repository, with a linker map beside each one and a compile_commands.json that
 # eng/mac/check-native-style.sh tidy reads. LLVM_MINGW names llvm-mingw's folder, as
-# eng/mac/bootstrap.sh --forks hands it on. The script also runs on Linux with llvm-mingw for
-# Linux, because it needs nothing of macOS. A compile or a link that fails does not stop the
-# script: it goes on and fails after the last program, so that one run lists every problem, which
-# matters for a target whose code paths had no build before (S7.3.1). Bash 3.2 (C-0010 section 1).
+# eng/mac/bootstrap.sh --forks hands it on. The script also runs on Linux and in Git Bash on
+# Windows, with llvm-mingw for that system, because it needs nothing of macOS. It prints the
+# SHA-256 value of each program, so that a build on another system can be compared with that of a
+# CI log (check 5 of M7.3). A compile or a link that fails does not stop the script: it goes on
+# and fails after the last program, so that one run lists every problem, which matters for a
+# target whose code paths had no build before (S7.3.1). Bash 3.2 (C-0010 section 1).
 
 set -euo pipefail
+
+# The locale orders the files of a glob, and the checks are linked in that order, so one locale
+# for every system keeps the bytes of the programs the same.
+export LC_ALL=C
 
 repo=$(cd "$(dirname "$0")/../.." && pwd)
 
@@ -33,8 +39,8 @@ i686."
 target=$1
 # What the headers of a program must say of its target, and the image base of the two loader
 # programs (S7.3.1). loader_base is the linker's default for the target, 0x140000000 for 64-bit
-# programs and 0x400000 for 32-bit ones; loader_report_fixed.exe names it on the link, so that a
-# change of the default cannot move the fixed-base image.
+# programs and 0x400000 for 32-bit ones; loader_report_fixed.exe and fixed_hold.exe (S8.1.7) name
+# it on the link, so that a change of the default cannot move the fixed-base image.
 case "$target" in
     x86_64)
         expected_machine=IMAGE_FILE_MACHINE_AMD64
@@ -51,8 +57,7 @@ esac
 # when it has one (S7.3.1).
 #
 # i686, pool.exe and shared_data.exe: their checks are for 64-bit programs. pool.exe generates
-# x86-64 code and asks for memory for ARM64EC code, which FEX's WoW64 module, the translator of
-# i686 programs, does not use. shared_data.exe's thunks are those of the x64 ntdll, and the
+# x86-64 code and asks for memory for ARM64EC code, which no 32-bit program has. shared_data.exe's thunks are those of the x64 ntdll, and the
 # thunks of the i386 ntdll have another form. The checks of both are still compiled into every
 # program, with an i686 branch that fails and names M7.3, so that all programs link the same
 # objects.
@@ -119,6 +124,13 @@ expected_link_warning="ld.lld: warning: /align specified without /driver; image 
 local_paths=("$repo" "$LLVM_MINGW")
 if [ -n "${HOME:-}" ] && [ "${HOME:-}" != / ]; then
     local_paths+=("$HOME")
+fi
+# Git Bash hands the compiler and the linker the Windows form of a path, C:/<folder> for
+# /c/<folder>, so that is the form in which a program would hold it.
+if command -v cygpath > /dev/null 2>&1; then
+    for local_path in "${local_paths[@]}"; do
+        local_paths+=("$(cygpath -m "$local_path")")
+    done
 fi
 
 # The problems found so far. A compile or a link that fails is recorded, not fatal, and the script
@@ -231,6 +243,15 @@ count_lists() {
 # What a number in the headers looks like, in hexadecimal or in decimal, for the arithmetic below.
 number_pattern='^(0[xX][0-9A-Fa-f]+|[0-9]+)$'
 
+# macOS has shasum, and Linux and Git Bash have sha256sum.
+hash_of() {
+    if command -v shasum > /dev/null 2>&1; then
+        shasum -a 256 "$1" | cut -d ' ' -f 1
+    else
+        sha256sum "$1" | cut -d ' ' -f 1
+    fi
+}
+
 # The link of the last program that failed with errors, so that a program that fails with the
 # same errors, as every program does when a check needs a symbol that is missing, does not
 # print them again.
@@ -254,14 +275,15 @@ for source in "${programs[@]}"; do
         tone) program_libraries=(-lole32) ;;
         smoke) program_libraries=(-ld3d11 -ldxgi -ld3dcompiler_47 -ldxguid -lole32) ;;
     esac
-    # The two loader programs (S7.3.1) are linked with options of their own, and every other
-    # program with the linker's defaults. Windows moves an image that is linked to be moved, which
-    # would change the lines that loader_report.exe prints from run to run, so both turn off
-    # dynamicbase, and with it the high-entropy flag that only means something with it: the image
-    # then loads at its preferred base, as in Wine. loader_report_fixed.exe has no relocations at
-    # all (--disable-reloc-section, lld's /fixed), which sets IMAGE_FILE_RELOCS_STRIPPED in the
-    # file header, and names its base. An i686 loader program is also linked large address
-    # aware (--large-address-aware, IMAGE_FILE_LARGE_ADDRESS_AWARE), so that it may use the
+    # The two loader programs (S7.3.1) and fixed_hold.exe (S8.1.7) are linked with options of their
+    # own, and every other program with the linker's defaults. Windows moves an image that is linked
+    # to be moved, which would change the lines that loader_report.exe prints from run to run, so
+    # the two loader programs turn off dynamicbase, and with it the high-entropy flag that only
+    # means something with it: the image then loads at its preferred base, as in Wine.
+    # loader_report_fixed.exe and fixed_hold.exe have no relocations at all
+    # (--disable-reloc-section, lld's /fixed), which sets IMAGE_FILE_RELOCS_STRIPPED in the file
+    # header, and name their base. An i686 loader program or fixed_hold.exe is also linked large
+    # address aware (--large-address-aware, IMAGE_FILE_LARGE_ADDRESS_AWARE), so that it may use the
     # memory above 2 GiB; x86-64 images are marked that way by default.
     kind=ordinary
     program_ldflags=()
@@ -270,7 +292,7 @@ for source in "${programs[@]}"; do
             kind=relocatable
             program_ldflags=(-Wl,--disable-dynamicbase -Wl,--disable-high-entropy-va)
             ;;
-        loader_report_fixed)
+        loader_report_fixed | fixed_hold)
             kind=fixed
             program_ldflags=(-Wl,--disable-reloc-section -Wl,--disable-dynamicbase
                 -Wl,--disable-high-entropy-va "-Wl,--image-base=$loader_base")
@@ -406,8 +428,13 @@ for source in "${programs[@]}"; do
             fi
         fi
     fi
+    if ! hash=$(hash_of "$out/$name.exe"); then
+        problem "the SHA-256 value of $name.exe could not be computed."
+        program_ok=false
+    fi
     if [ "$program_ok" = true ]; then
         echo "build-win32-tests: $name.exe ($summary)"
+        echo "build-win32-tests: sha256 $hash $target/$name.exe"
     fi
 done
 

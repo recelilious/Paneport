@@ -18,6 +18,10 @@
 // struct_size below the struct of bridge version 3.
 int32_t pp_display_bridge_get(pp_wine_display_t *display);
 
+// Returns the refresh rate of the attached layer's screen in hertz, rounded; 0 while no layer is
+// attached. Any thread, also inside the display handler.
+uint32_t pp_display_refresh_rate(void);
+
 // The bridge's set_display_handler: sets or, with NULL, removes the handler, and returns once no
 // call of the replaced handler is running. Any thread, except inside the handler, which gets
 // PP_WINE_E_BUSY. Returns PP_WINE_OK or PP_WINE_E_BUSY.

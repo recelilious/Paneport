@@ -32,6 +32,7 @@
 #include <time.h>
 
 #include "error.h"
+#include "frame_pacer.h"
 
 #define NS_PER_SECOND UINT64_C(1000000000)
 
@@ -98,6 +99,8 @@ void pp_frames_publish(uint64_t sequence, uint64_t time_ns) {
 void pp_frames_record(uint64_t time_ns) { pp_frames_publish(pp_frames_take(), time_ns); }
 
 void pp_frames_record_present(void) {
+    // A cap holds the present first, and its time is the one at which it goes out.
+    pp_frame_pacer_wait();
     struct timespec now = {0};
     if (clock_gettime(CLOCK_MONOTONIC, &now) != 0) {
         return;

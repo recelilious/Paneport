@@ -11,7 +11,8 @@
 // order. The child submits a step, waits until the program has printed the step's lines, and only
 // then submits the next one, because a gamepad is state, not an event: a writer that is faster
 // than the program's polling would hide states. The steps of keys and the mouse wait too, except
-// that a burst is one batch of 8 to 16 events whose order the lines show.
+// that a burst is one batch of 8 to 16 events whose order the lines show. One step fills the host's
+// queue while the program reads nothing, so that the releases of what is held get lost.
 //
 // The script assumes the display of tests/runtime/cases/input.json, 512 x 256 points at scale 2,
 // which is a monitor of 1024 x 512 pixels: the driver maps an absolute position to the pixel
@@ -59,6 +60,11 @@ typedef enum pp_input_step_kind_t {
     // One batch of 8 to 16 key and mouse events whose order is the check; it takes no part in the
     // statistics of the delay.
     PP_INPUT_STEP_BURST,
+    // A loss: the program has stopped reading (input.exe --stall), and pp_input_play_loss fills the
+    // host's queue around the step's events. They are presses, then releases, which get lost, and
+    // last a gamepad state, after which the program reads again. It takes no part in the statistics
+    // of the delay.
+    PP_INPUT_STEP_LOSS,
 } pp_input_step_kind_t;
 
 // One step. The events end at the first one whose kind is 0, and the lines at the first NULL.
@@ -86,6 +92,20 @@ const pp_input_step_t *pp_input_smoke_step(size_t index);
 // How many events and lines a step has.
 size_t pp_input_step_event_count(const pp_input_step_t *step);
 size_t pp_input_step_line_count(const pp_input_step_t *step);
+
+// Submits a batch of events for pp_input_play_loss, as pp_input_submit does. Returns false when
+// that failed, and otherwise says in dropped how many events of the batch the host dropped.
+typedef bool (*pp_input_submit_batch_t)(void *context, const pp_input_event_t *events,
+                                        uint32_t count, uint32_t *dropped);
+
+// Plays a step of the kind PP_INPUT_STEP_LOSS: fills half of the host's queue with events that make
+// the program print nothing, submits the step's presses, which the queue must take, fills the queue
+// until the host drops an event, submits the releases, each of which the host must drop, and then
+// the gamepad state, which takes no place in the queue. Returns false, with a message, when a
+// submit fails, when a press is dropped or a release is not, and when the queue takes twice what it
+// holds, since something then still reads it.
+bool pp_input_play_loss(const pp_input_step_t *step, pp_input_submit_batch_t submit, void *context,
+                        char *message, size_t message_size);
 
 // --- The program's lines -------------------------------------------------------------------
 

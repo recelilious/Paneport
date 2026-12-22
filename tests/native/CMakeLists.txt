@@ -50,6 +50,9 @@ paneport_native_test(test_memory_sampler CASES
     readings_without_headroom timeline_merges_a_step timeline_keeps_the_newest)
 paneport_native_test(test_memory_pressure CASES
     levels_with_hysteresis footprint_series system_level_counts)
+paneport_native_test(test_thermal_limit CASES
+    states_have_their_caps hotter_counts_at_once cooler_counts_after_a_minute
+    hovering_keeps_the_limit relaxes_to_the_hottest_of_the_minute clock_may_start_at_zero)
 paneport_native_test(test_physical_memory CASES
     follows_the_limit jitter_changes_nothing small_and_unknown_limits
     available_follows_the_footprint)
@@ -60,14 +63,19 @@ paneport_native_test(test_memory_tier CASES
 paneport_native_test(test_governor CASES
     events_reach_the_event_thread thread_samples_by_itself thermal_and_system_events
     status_reports_the_readings timeline_follows_struct_size invalid_arguments
-    no_events_after_shutdown no_size_without_headroom)
+    no_events_after_shutdown no_size_without_headroom heat_limits_the_frame_rate
+    limit_ends_with_the_governor)
 # The present times behind the performance HUD (M6.5, docs/design/session-flow.md section 6).
 paneport_native_test(test_frames CASES
     empty_ring cursor_reads_each_present_once old_presents_are_overwritten
     recorded_presents_take_the_clock invalid_arguments full_width_times_read_back
     lapped_writer_does_not_clobber writer_lapped_twice_does_not_clobber
     unpublished_present_is_skipped_once_lapped pending_present_waits_for_its_writer
-    older_writer_publishes_before_the_newer concurrent_writes_and_reads)
+    older_writer_publishes_before_the_newer concurrent_writes_and_reads
+    cap_refuses_too_much pacer_keeps_the_beat pacer_starts_anew_after_a_pause
+    pacer_follows_a_new_cap pacer_lines_up_several_threads cap_spaces_the_presents
+    report_does_not_wait_for_the_cap thread_may_end_in_the_wait
+    cap_is_shared_by_threads lower_of_the_two_caps_counts)
 # The input group (M6.1, docs/design/input.md section 3): validation, the queue with its producers,
 # overflow and wake-ups, and the gamepad slots under concurrent writers.
 paneport_native_test(test_input CASES
@@ -249,6 +257,17 @@ paneport_native_test(test_audio CASES
     refused_calls_change_nothing removing_the_handler_waits)
 target_compile_definitions(test_audio PRIVATE "FAKE_FORK_PATH=\"$<TARGET_FILE:fake_wine_fork>\"")
 add_dependencies(test_audio fake_wine_fork)
+# The Steam token on its way to the Dock host (S8.2.4): taken once, and zeroed whenever the host is
+# done with it. The session cases run against the fake fork.
+paneport_native_test(test_steam_token CASES
+    taken_once replace_and_clear_wipe bounds small_buffer_leaves_the_token shutdown_wipes
+    test_export_takes set_and_take_race fork_takes_the_token stop_wipes own_end_wipes
+    failed_start_wipes refused_start_wipes refused_start_leaves_a_begun_session_its_token
+    token_set_again_after_a_refused_start
+    running_session_clears_but_takes_none set_and_start_race nothing_tells_of_the_token)
+target_compile_definitions(test_steam_token PRIVATE
+    "FAKE_FORK_PATH=\"$<TARGET_FILE:fake_wine_fork>\"")
+add_dependencies(test_steam_token fake_wine_fork)
 # The host's hold on the uncaught-exception handler (L4, C-0005 section 4 as accepted for 1.6): a
 # thread without a mark reaches the handler that the host found, once, whether or not it calls the
 # host's back; a guest or translator thread never does, loses its mark and ends the app by abort()

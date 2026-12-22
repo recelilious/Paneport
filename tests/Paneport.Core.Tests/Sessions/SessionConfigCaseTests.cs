@@ -25,7 +25,7 @@ public sealed class SessionConfigCaseTests
             CompatLayer.Device,
             TitleId.Local("session-config"));
         var settings = CompatPrecedence.Merge(TitleId.Local("session-config"), null, result.Entry);
-        var (config, problem) = GameSessionConfig.Create(settings, Folder, "de-DE", "/caches", 120);
+        var (config, problem) = GameSessionConfig.Create(settings, Folder, "de-DE", "/caches", 120, ScreenPixels.Unknown);
         using var document = JsonDocument.Parse(File.ReadAllBytes(Runtime("cases", "session_config.json")));
         var harness = document.RootElement;
 

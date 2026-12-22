@@ -390,6 +390,45 @@ static void images_and_shader_cache(void) {
     "\"display\": {\"width\": 8, \"height\": 8, \"scale\": 1, \"refresh_rate\": 60}, "             \
     "\"timeout_seconds\": 60, \"exit_code\": 0, \"expected\": \"a.txt\"}"
 
+#define PP_IMAGE_MEMBER "\"image\": {\"center\": [1, 2, 3], \"corners\": [1, 2, 3]}, "
+
+// S8.4.1: the size in pixels of the image that reaches the layer, for a case that upscales.
+static void drawable_member(void) {
+    pp_case_t result;
+    char error[256] = "";
+    PP_CHECK(parse("{\"program\": \"a.exe\", \"drawable\": {\"width\": 2622, \"height\": "
+                   "1206}, " PP_IMAGE_MEMBER PP_TAIL_DISPLAY,
+                   &result, error, sizeof error));
+    PP_CHECK_EQUAL(result.drawable_width, 2622U);
+    PP_CHECK_EQUAL(result.drawable_height, 1206U);
+    pp_case_free(&result);
+    PP_CHECK(parse("{\"program\": \"a.exe\", " PP_IMAGE_MEMBER PP_TAIL_DISPLAY, &result, error,
+                   sizeof error));
+    PP_CHECK_EQUAL(result.drawable_width, 0U);
+    PP_CHECK_EQUAL(result.drawable_height, 0U);
+    pp_case_free(&result);
+    refused(
+        "{\"program\": \"a.exe\", \"drawable\": {\"width\": 8, \"height\": 8}, " PP_TAIL_DISPLAY,
+        "needs \"image\"");
+    refused(
+        "{\"program\": \"a.exe\", \"drawable\": {\"width\": 8}, " PP_IMAGE_MEMBER PP_TAIL_DISPLAY,
+        "needs width and height");
+    refused("{\"program\": \"a.exe\", \"drawable\": {\"width\": 8, \"width\": 8}, " PP_IMAGE_MEMBER
+                PP_TAIL_DISPLAY,
+            "twice");
+    refused("{\"program\": \"a.exe\", \"drawable\": {\"width\": 8, \"height\": 8, \"scale\": "
+            "1}, " PP_IMAGE_MEMBER PP_TAIL_DISPLAY,
+            "has width and height");
+    refused("{\"program\": \"a.exe\", \"drawable\": {\"width\": 0, \"height\": 8}, " PP_IMAGE_MEMBER
+                PP_TAIL_DISPLAY,
+            "from 1 to 16384");
+    refused("{\"program\": \"a.exe\", \"drawable\": [8, 8], " PP_IMAGE_MEMBER PP_TAIL_DISPLAY,
+            "is an object");
+    refused("{\"session\": \"start_stop\", \"timeout_seconds\": 5, "
+            "\"drawable\": {\"width\": 8, \"height\": 8}}",
+            "runs no program");
+}
+
 static void images_and_shader_cache_refused(void) {
     refused("{\"program\": \"a.exe\", \"image\": {\"center\": [1, 2, 3], \"corners\": [1, 2, 3]}, "
             "\"timeout_seconds\": 60, \"exit_code\": 0, \"expected\": \"a.txt\"}",
@@ -909,6 +948,34 @@ static void device_like(void) {
             "appears twice");
 }
 
+#define PP_TOKEN_TAIL                                                                              \
+    "\"timeout_seconds\": 60, \"exit_code\": 0, \"expected\": \"steam_token.txt\"}"
+
+// "steam_token": off when it is left out; it needs a session, so multi mode has none of it.
+static void steam_token_member(void) {
+    pp_case_t result;
+    char error[256] = "";
+    PP_CHECK(
+        parse("{\"program\": \"steam_token.exe\", " PP_TOKEN_TAIL, &result, error, sizeof error));
+    PP_CHECK(!result.steam_token && !pp_case_needs_session(&result));
+    pp_case_free(&result);
+    PP_CHECK(parse("{\"program\": \"steam_token.exe\", \"steam_token\": true, " PP_TOKEN_TAIL,
+                   &result, error, sizeof error));
+    PP_CHECK(result.steam_token && pp_case_needs_session(&result));
+    PP_CHECK(!pp_case_needs_pool(&result));
+    pp_case_free(&result);
+    refused("{\"program\": \"steam_token.exe\", \"steam_token\": 1, " PP_TOKEN_TAIL,
+            "true or false");
+    refused("{\"program\": \"steam_token.exe\", \"steam_token\": true, \"steam_token\": "
+            "true, " PP_TOKEN_TAIL,
+            "appears twice");
+    refused("{\"program\": \"steam_token.exe\", \"steam_token\": true, \"modes\": "
+            "[\"multi\"], " PP_TOKEN_TAIL,
+            "steam_token");
+    refused("{\"session\": \"start_stop\", \"timeout_seconds\": 5, \"steam_token\": true}",
+            "runs no program");
+}
+
 // "pool_image_regions": 1 when it is left out, 1 or 2 when given, and no reason for a case to run
 // in pool mode only. Two image regions need a pool of three regions at least, and a session case
 // has no images.
@@ -1239,6 +1306,7 @@ int main(int argc, char **argv) {
         {"displays", displays},
         {"images_and_shader_cache", images_and_shader_cache},
         {"images_and_shader_cache_refused", images_and_shader_cache_refused},
+        {"drawable_member", drawable_member},
         {"memory_members", memory_members},
         {"memory_members_refused", memory_members_refused},
         {"program_folder", program_folder},
@@ -1250,6 +1318,7 @@ int main(int argc, char **argv) {
         {"input_member", input_member},
         {"image_regions_member", image_regions_member},
         {"device_like", device_like},
+        {"steam_token_member", steam_token_member},
         {"modes_member", modes_member},
         {"modes_refused", modes_refused},
         {"trap_expected_member", trap_expected_member},

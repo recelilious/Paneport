@@ -124,7 +124,7 @@ public sealed partial class TitleSchemaTests
         // entry can name a variable that the session then overwrites or that overwrites the session's.
         string[] owned =
         [
-            "LANG", "LC_ALL", "WINEDLLOVERRIDES", "DXMT_CONFIG", "DXMT_SHADER_CACHE", "DXMT_SHADER_CACHE_PATH",
+            "LANG", "LC_ALL", "WINEDLLOVERRIDES", "DXMT_CONFIG", "DXMT_METALFX_SPATIAL_SWAPCHAIN", "DXMT_SHADER_CACHE", "DXMT_SHADER_CACHE_PATH",
         ];
 
         Assert.All(owned, name => Assert.DoesNotContain(name, CompatLists.EnvironmentKeys));

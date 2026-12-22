@@ -11,6 +11,8 @@ namespace Paneport.Core.Tests.Dock;
 public sealed class ClientPinReaderTests
 {
     private const string Hash = "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef";
+    private const string LibraryPin = $$"""{"file":"steamclient64.dll","size":7,"sha256":"{{Hash}}"}""";
+    private const string Library = $"\"library\":{LibraryPin},\"unpackedListSha256\":\"{Hash}\"";
 
     private static ClientPinReadResult Read(string json) => ClientPinReader.Read(Encoding.UTF8.GetBytes(json));
 
@@ -20,8 +22,10 @@ public sealed class ClientPinReaderTests
         string id = "\"b1\"",
         string file = "\"f.vz\"",
         string size = "10",
-        string sha = $"\"{Hash}\"") =>
-        $$"""{"schema":{{schema}},"updateServer":{{server}},"builds":[{"id":{{id}},"packages":[{"file":{{file}},"size":{{size}},"sha256":{{sha}}}]}]}""";
+        string sha = $"\"{Hash}\"",
+        string library = LibraryPin,
+        string list = $"\"{Hash}\"") =>
+        $$"""{"schema":{{schema}},"updateServer":{{server}},"builds":[{"id":{{id}},"packages":[{"file":{{file}},"size":{{size}},"sha256":{{sha}}}],"library":{{library}},"unpackedListSha256":{{list}}}]}""";
 
     private static void AssertRefused(string json)
     {
@@ -90,7 +94,7 @@ public sealed class ClientPinReaderTests
 
     [Fact]
     public void DuplicateBuildIdRefusesTheTable() => AssertRefused(
-        """{"schema":1,"updateServer":"https://example.com/","builds":[{"id":"b","packages":[]},{"id":"b","packages":[]}]}""");
+        $$"""{"schema":1,"updateServer":"https://example.com/","builds":[{"id":"b","packages":[],{{Library}}},{"id":"b","packages":[],{{Library}}}]}""");
 
     [Theory]
     [InlineData("\"\"")]
@@ -106,11 +110,11 @@ public sealed class ClientPinReaderTests
 
     [Fact]
     public void DuplicateFileNameInOneBuildRefusesTheTable() => AssertRefused(
-        $$"""{"schema":1,"updateServer":"https://example.com/","builds":[{"id":"b","packages":[{"file":"f","size":1,"sha256":"{{Hash}}"},{"file":"f","size":2,"sha256":"{{Hash}}"}]}]}""");
+        $$"""{"schema":1,"updateServer":"https://example.com/","builds":[{"id":"b","packages":[{"file":"f","size":1,"sha256":"{{Hash}}"},{"file":"f","size":2,"sha256":"{{Hash}}"}],{{Library}}}]}""");
 
     [Fact]
     public void SameFileNameInTwoBuildsIsAllowed() => Assert.True(Read(
-        $$"""{"schema":1,"updateServer":"https://example.com/","builds":[{"id":"a","packages":[{"file":"f","size":1,"sha256":"{{Hash}}"}]},{"id":"b","packages":[{"file":"f","size":1,"sha256":"{{Hash}}"}]}]}""").IsLoaded);
+        $$"""{"schema":1,"updateServer":"https://example.com/","builds":[{"id":"a","packages":[{"file":"f","size":1,"sha256":"{{Hash}}"}],{{Library}}},{"id":"b","packages":[{"file":"f","size":1,"sha256":"{{Hash}}"}],{{Library}}}]}""").IsLoaded);
 
     [Theory]
     [InlineData("\"a.partial\"")]
@@ -123,11 +127,11 @@ public sealed class ClientPinReaderTests
 
     [Fact]
     public void BuildIdsThatDifferOnlyInCaseRefuseTheTable() => AssertRefused(
-        """{"schema":1,"updateServer":"https://example.com/","builds":[{"id":"Build","packages":[]},{"id":"build","packages":[]}]}""");
+        $$"""{"schema":1,"updateServer":"https://example.com/","builds":[{"id":"Build","packages":[],{{Library}}},{"id":"build","packages":[],{{Library}}}]}""");
 
     [Fact]
     public void FileNamesThatDifferOnlyInCaseRefuseTheTable() => AssertRefused(
-        $$"""{"schema":1,"updateServer":"https://example.com/","builds":[{"id":"b","packages":[{"file":"File.vz","size":1,"sha256":"{{Hash}}"},{"file":"file.VZ","size":2,"sha256":"{{Hash}}"}]}]}""");
+        $$"""{"schema":1,"updateServer":"https://example.com/","builds":[{"id":"b","packages":[{"file":"File.vz","size":1,"sha256":"{{Hash}}"},{"file":"file.VZ","size":2,"sha256":"{{Hash}}"}],{{Library}}}]}""");
 
     [Theory]
     [InlineData("0")]
@@ -156,17 +160,17 @@ public sealed class ClientPinReaderTests
 
     [Theory]
     [InlineData("""{"schema":1,"updateServer":"https://example.com/","builds":[],"extra":1}""")]
-    [InlineData("""{"schema":1,"updateServer":"https://example.com/","builds":[{"id":"b","packages":[],"note":"x"}]}""")]
+    [InlineData($$"""{"schema":1,"updateServer":"https://example.com/","builds":[{"id":"b","packages":[],{{Library}},"note":"x"}]}""")]
     [InlineData("""{"schema":1,"schema":1,"updateServer":"https://example.com/","builds":[]}""")]
     [InlineData("""{"schema":1,"updateServer":"https://example.com/","builds":[],"builds":[]}""")]
     [InlineData("""{"schema":1,"updateServer":"https://example.com/"}""")]
     [InlineData("""{"schema":1,"builds":[]}""")]
     [InlineData("""{"schema":1,"updateServer":"https://example.com/","builds":{}}""")]
-    [InlineData("""{"schema":1,"updateServer":"https://example.com/","builds":[{"id":"b"}]}""")]
-    [InlineData("""{"schema":1,"updateServer":"https://example.com/","builds":[{"packages":[]}]}""")]
+    [InlineData($$"""{"schema":1,"updateServer":"https://example.com/","builds":[{"id":"b",{{Library}}}]}""")]
+    [InlineData($$"""{"schema":1,"updateServer":"https://example.com/","builds":[{"packages":[],{{Library}}}]}""")]
     [InlineData("""{"schema":1,"updateServer":"https://example.com/","builds":[5]}""")]
-    [InlineData("""{"schema":1,"updateServer":"https://example.com/","builds":[{"id":"b","packages":[{"file":"f","size":1}]}]}""")]
-    [InlineData("""{"schema":1,"updateServer":"https://example.com/","builds":[{"id":"b","packages":[{"file":"f","size":1,"sha256":"0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef","extra":0}]}]}""")]
+    [InlineData($$"""{"schema":1,"updateServer":"https://example.com/","builds":[{"id":"b","packages":[{"file":"f","size":1}],{{Library}}}]}""")]
+    [InlineData($$"""{"schema":1,"updateServer":"https://example.com/","builds":[{"id":"b","packages":[{"file":"f","size":1,"sha256":"0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef","extra":0}],{{Library}}}]}""")]
     public void UnknownDuplicateOrMissingPropertiesRefuseTheTable(string json) => AssertRefused(json);
 
     [Theory]
@@ -180,6 +184,80 @@ public sealed class ClientPinReaderTests
     [InlineData("""{"schema":1, /* c */ "updateServer":"https://example.com/","builds":[]}""")]
     [InlineData("""{"schema":1,"updateServer":"https://example.com/","builds":[]} // c""")]
     public void BrokenJsonRefusesTheTable(string json) => AssertRefused(json);
+
+    [Fact]
+    public void LibraryPinIsRead() => Assert.Equal(
+        new ClientLibraryPin("steamclient64.dll", 7, Hash),
+        Assert.Single(Read(Table()).Table!.Builds).Unpacked!.Library);
+
+    [Fact]
+    public void TheHashOfTheUnpackedListIsReadAndABuildOfTheFileIsNoCandidate()
+    {
+        var build = Assert.Single(Read(Table()).Table!.Builds);
+
+        Assert.Equal(Hash, build.Unpacked!.ListSha256);
+        Assert.False(build.IsCandidate);
+    }
+
+    [Theory]
+    [InlineData("null")]
+    [InlineData("5")]
+    [InlineData("\"\"")]
+    [InlineData("\"abc\"")]
+    [InlineData("\"0123456789ABCDEF0123456789abcdef0123456789abcdef0123456789abcdef\"")]
+    [InlineData($"\"{Hash}\",\"unpackedListSha256\":\"{Hash}\"")]
+    public void ABadHashOfTheUnpackedListRefusesTheTable(string list) => AssertRefused(Table(list: list));
+
+    [Theory]
+    [InlineData($$""" "id":"b","packages":[],"library":{{LibraryPin}} """)]
+    [InlineData($$""" "id":"b","packages":[],"unpackedListSha256":"{{Hash}}" """)]
+    public void ABuildThatLacksOneOfTheTwoUnpackedPinsRefusesTheTable(string members) => AssertRefused(
+        $$"""{"schema":1,"updateServer":"https://example.com/","builds":[{ {{members}} }]}""");
+
+    [Theory]
+    [InlineData("null")]
+    [InlineData("5")]
+    [InlineData("[]")]
+    [InlineData("\"steamclient64.dll\"")]
+    [InlineData("{}")]
+    [InlineData($$"""{"size":7,"sha256":"{{Hash}}"}""")]
+    [InlineData($$"""{"file":"steamclient64.dll","sha256":"{{Hash}}"}""")]
+    [InlineData("""{"file":"steamclient64.dll","size":7}""")]
+    [InlineData($$"""{"file":"steamclient64.dll","size":7,"sha256":"{{Hash}}","extra":0}""")]
+    [InlineData($$"""{"file":"steamclient64.dll","size":7,"size":7,"sha256":"{{Hash}}"}""")]
+    [InlineData($$"""{"file":"steamclient64.dll","size":0,"sha256":"{{Hash}}"}""")]
+    [InlineData($$"""{"file":"steamclient64.dll","size":1073741825,"sha256":"{{Hash}}"}""")]
+    [InlineData("""{"file":"steamclient64.dll","size":7,"sha256":"abc"}""")]
+    [InlineData($$"""{"file":"steamclient.dll","size":7,"sha256":"{{Hash}}"}""")]
+    [InlineData($$"""{"file":"SteamClient64.dll","size":7,"sha256":"{{Hash}}"}""")]
+    [InlineData($$"""{"file":"bin/steamclient64.dll","size":7,"sha256":"{{Hash}}"}""")]
+    [InlineData($$"""{"file":"../steamclient64.dll","size":7,"sha256":"{{Hash}}"}""")]
+    [InlineData($$"""{"file":"","size":7,"sha256":"{{Hash}}"}""")]
+    [InlineData("""{"file":null,"size":7,"sha256":"abc"}""")]
+    public void BadLibraryPinRefusesTheTable(string library)
+    {
+        AssertRefused(Table(library: library));
+
+        Assert.Contains("library", Read(Table(library: library)).Problem, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void BuildWithoutALibraryPinRefusesTheTable()
+    {
+        const string Json = """{"schema":1,"updateServer":"https://example.com/","builds":[{"id":"b","packages":[]}]}""";
+
+        AssertRefused(Json);
+
+        Assert.Contains("library", Read(Json).Problem, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void LibraryPinnedTwiceRefusesTheTable() => AssertRefused(
+        $$"""{"schema":1,"updateServer":"https://example.com/","builds":[{"id":"b","packages":[],{{Library}},{{Library}}}]}""");
+
+    [Fact]
+    public void OneBuildWithoutALibraryPinRefusesTheOtherBuildsToo() => AssertRefused(
+        $$"""{"schema":1,"updateServer":"https://example.com/","builds":[{"id":"a","packages":[],{{Library}}},{"id":"b","packages":[]}]}""");
 
     [Fact]
     public void ByteOrderMarkRefusesTheTable()

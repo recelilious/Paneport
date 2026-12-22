@@ -449,6 +449,7 @@ typedef struct seen_t {
     bool display;
     bool resize;
     bool image;
+    bool drawable;
     bool shader_cache;
     bool memory;
     bool memory_tier;
@@ -459,6 +460,7 @@ typedef struct seen_t {
     bool audio;
     bool input;
     bool device_like;
+    bool steam_token;
 } seen_t;
 
 // The kinds of session case, by the value of their "session" member.
@@ -483,7 +485,7 @@ bool pp_case_needs_pool(const pp_case_t *test) {
 
 bool pp_case_needs_session(const pp_case_t *test) {
     if (test->has_display || test->program_folder || test->audio != PP_CASE_AUDIO_NONE ||
-        test->input != PP_CASE_INPUT_NONE) {
+        test->input != PP_CASE_INPUT_NONE || test->steam_token) {
         return true;
     }
     return test->has_memory;
@@ -607,6 +609,51 @@ static void read_display(reader_t *reader, pp_case_display_t *display) {
             return;
         }
         (void)take(reader, ',', "expected , or } after a member of a display");
+    }
+}
+
+// Reads the value of "drawable": an object with width and height.
+static void read_drawable(reader_t *reader, pp_case_t *result) {
+    if (!take(reader, '{', "\"drawable\" is an object of width and height")) {
+        return;
+    }
+    while (!reader->failed) {
+        char *name = read_string(reader);
+        if (name == NULL || !take(reader, ':', "expected : after a member's name")) {
+            free(name);
+            return;
+        }
+        unsigned *value = NULL;
+        if (strcmp(name, "width") == 0) {
+            value = &result->drawable_width;
+        } else if (strcmp(name, "height") == 0) {
+            value = &result->drawable_height;
+        }
+        free(name);
+        if (value == NULL) {
+            fail_at(reader, "\"drawable\" has width and height");
+            return;
+        }
+        // A size that was read is at least 1, so 0 means that the member is new.
+        if (*value != 0U) {
+            fail_at(reader, "a member of \"drawable\" is there twice");
+            return;
+        }
+        long number = 0;
+        read_bounded(reader, 1, PP_CASE_MAX_DRAWABLE, &number,
+                     "a size of \"drawable\" must be from 1 to 16384");
+        if (reader->failed) {
+            return;
+        }
+        *value = (unsigned)number;
+        if (at(reader, '}')) {
+            reader->position++;
+            if (result->drawable_width == 0U || result->drawable_height == 0U) {
+                fail_at(reader, "\"drawable\" needs width and height");
+            }
+            return;
+        }
+        (void)take(reader, ',', "expected , or } after a member of \"drawable\"");
     }
 }
 
@@ -874,7 +921,7 @@ static bool read_command_member(reader_t *reader, const char *name, pp_case_t *r
 }
 
 // Reads a member that describes what the program is given or does, when name is one: audio,
-// input or device_like. Returns whether it was one; a failure shows in reader->failed.
+// input, device_like or steam_token. Returns whether it was one; a failure shows in reader->failed.
 static bool read_environment_member(reader_t *reader, const char *name, pp_case_t *result,
                                     seen_t *seen) {
     if (strcmp(name, "audio") == 0) {
@@ -889,6 +936,10 @@ static bool read_environment_member(reader_t *reader, const char *name, pp_case_
         if (first_time(reader, &seen->device_like)) {
             read_device_like(reader, result);
         }
+    } else if (strcmp(name, "steam_token") == 0) {
+        if (first_time(reader, &seen->steam_token)) {
+            (void)read_boolean(reader, &result->steam_token);
+        }
     } else {
         return false;
     }
@@ -896,8 +947,8 @@ static bool read_environment_member(reader_t *reader, const char *name, pp_case_
 }
 
 // Reads a member that describes the program, when name is one: program, arguments,
-// error_contains, exit_code, expected, program_folder, case_sensitive_volume, audio, input or
-// device_like. Returns whether it was one; a failure shows in reader->failed.
+// error_contains, exit_code, expected, program_folder, case_sensitive_volume, audio, input,
+// device_like or steam_token. Returns whether it was one; a failure shows in reader->failed.
 static bool read_program_member(reader_t *reader, const char *name, pp_case_t *result,
                                 seen_t *seen) {
     if (read_command_member(reader, name, result, seen) ||
@@ -964,8 +1015,9 @@ static bool read_place_member(reader_t *reader, const char *name, pp_case_t *res
     return true;
 }
 
-// Reads a member of a display case, when name is one: display, resize, image, shader_cache,
-// present_count or frame_rate_cap. Returns whether it was one; a failure shows in reader->failed.
+// Reads a member of a display case, when name is one: display, resize, image, drawable,
+// shader_cache, present_count or frame_rate_cap. Returns whether it was one; a failure shows in
+// reader->failed.
 static bool read_display_member(reader_t *reader, const char *name, pp_case_t *result,
                                 seen_t *seen) {
     long number = 0;
@@ -983,6 +1035,10 @@ static bool read_display_member(reader_t *reader, const char *name, pp_case_t *r
         if (first_time(reader, &seen->image)) {
             result->has_image = true;
             read_image(reader, &result->image);
+        }
+    } else if (strcmp(name, "drawable") == 0) {
+        if (first_time(reader, &seen->drawable)) {
+            read_drawable(reader, result);
         }
     } else if (strcmp(name, "shader_cache") == 0) {
         if (first_time(reader, &seen->shader_cache)) {
@@ -1020,9 +1076,9 @@ static void read_member(reader_t *reader, pp_case_t *result, seen_t *seen) {
                 "unknown member; a case has program, arguments, companions, error_contains, "
                 "environment, runs, "
                 "timeout_seconds, exit_code, expected, session, pool_mib, pool_check, "
-                "pool_image_regions, display, resize, image, shader_cache, "
+                "pool_image_regions, display, resize, image, drawable, shader_cache, "
                 "present_count, frame_rate_cap, program_folder, case_sensitive_volume, memory, "
-                "memory_tier, audio, input, device_like, modes and trap_expected");
+                "memory_tier, audio, input, device_like, steam_token, modes and trap_expected");
     }
     free(name);
 }
@@ -1208,7 +1264,8 @@ static bool check_device_like(reader_t *reader, const pp_case_t *result, const s
 static bool has_program_member(const seen_t *seen) {
     if (seen->program || seen->arguments || seen->companions || seen->error_contains ||
         seen->trap_expected || seen->exit_code || seen->expected || seen->program_folder ||
-        seen->case_sensitive_volume || seen->audio || seen->input || seen->device_like) {
+        seen->case_sensitive_volume || seen->audio || seen->input || seen->device_like ||
+        seen->steam_token) {
         return true;
     }
     return false;
@@ -1217,8 +1274,8 @@ static bool has_program_member(const seen_t *seen) {
 // Whether a session case has a member that describes what a program shows or keeps in memory.
 static bool has_display_or_memory_member(const seen_t *seen) {
     if (seen->pool_check || seen->pool_image_regions || seen->display || seen->resize ||
-        seen->image || seen->shader_cache || seen->present_count || seen->frame_rate_cap ||
-        seen->memory || seen->memory_tier) {
+        seen->image || seen->drawable || seen->shader_cache || seen->present_count ||
+        seen->frame_rate_cap || seen->memory || seen->memory_tier) {
         return true;
     }
     return false;
@@ -1229,11 +1286,10 @@ static void check_session(reader_t *reader, const seen_t *seen) {
     if (has_program_member(seen) || has_display_or_memory_member(seen)) {
         fail_at(reader,
                 "a session case runs no program, so it has no program, arguments, companions, "
-                "error_contains, "
-                "trap_expected, exit_code, expected, pool_check, pool_image_regions, display, "
-                "resize, image, shader_cache, present_count, frame_rate_cap, "
-                "program_folder, case_sensitive_volume, memory, memory_tier, audio, input or "
-                "device_like");
+                "error_contains, trap_expected, exit_code, expected, pool_check, "
+                "pool_image_regions, display, resize, image, drawable, shader_cache, "
+                "present_count, frame_rate_cap, program_folder, case_sensitive_volume, memory, "
+                "memory_tier, audio, input, device_like or steam_token");
     } else if (!seen->timeout) {
         fail_at(reader, "a session case needs timeout_seconds");
     }
@@ -1253,6 +1309,10 @@ static bool check_needs(reader_t *reader, const pp_case_t *result, const seen_t 
     }
     if ((seen->image || seen->shader_cache) && !seen->display) {
         fail_at(reader, "\"image\" and \"shader_cache\" need \"display\"");
+        return false;
+    }
+    if (seen->drawable && !seen->image) {
+        fail_at(reader, "\"drawable\" needs \"image\"");
         return false;
     }
     if (seen->present_count && !seen->display) {
@@ -1282,7 +1342,7 @@ static bool check_modes(reader_t *reader, const pp_case_t *result, const seen_t 
     if ((result->modes & PP_CASE_MODE_MULTI) != 0U &&
         (result->kind != PP_CASE_PROGRAM || pp_case_needs_session(result))) {
         fail_at(reader, "\"modes\" names \"multi\", which skips a session case and a case with a "
-                        "display, a memory stub, program_folder, audio or input");
+                        "display, a memory stub, program_folder, audio, input or steam_token");
         return false;
     }
     if ((result->modes & (PP_CASE_MODE_SINGLE | PP_CASE_MODE_MULTI)) != 0U &&

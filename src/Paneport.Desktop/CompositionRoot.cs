@@ -92,7 +92,7 @@ internal static class CompositionRoot
                 : new SteamLibraryServices(library.Library, new AvaloniaUiDispatcher(), library.Compat, TimeProvider.System),
 
             // What signs Steam off for the Dock host and back on after it (C-0007 section 4).
-            DockSteam = library is null ? new NoDockSteamHandoff() : steam.CreateDockHandoff(library.Library),
+            DockSteam = library is null ? new NoDockSteamHandoff() : steam.CreateDockHandoff(library.Library, new NoDockTokenChannel()),
         };
         var lifecycle = library is null ? null : new SteamAppLifecycle(library.Library, steam.Service, steam.Service.NotifyForegroundReturned, log);
 

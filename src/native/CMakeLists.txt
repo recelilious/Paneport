@@ -65,11 +65,13 @@ set(PANEPORT_HOST_SOURCES
     host/error.c
     host/event_queue.c
     host/event_thread.c
+    host/frame_pacer.c
     host/frames.c
     host/governor/governor.c
     host/governor/memory_sampler.c
     host/governor/physical_memory.c
     host/governor/pressure.c
+    host/governor/thermal_limit.c
     host/tier/tier.c
     host/guest_output.c
     host/host.c
@@ -90,6 +92,7 @@ set(PANEPORT_HOST_SOURCES
     host/signals/signal_install.c
     host/signals/signal_registry.c
     host/signals/thread_control.c
+    host/steam_token.c
     host/thread_qos.c
     host/thread_role.c
 )

@@ -1236,8 +1236,8 @@ static void check_session(reader_t *reader, const seen_t *seen) {
         fail_at(reader,
                 "a session case runs no program, so it has no program, arguments, companions, "
                 "error_contains, trap_expected, exit_code, expected, pool_check, "
-                "pool_image_regions, display, resize, image, shader_cache, present_count, frame_rate_cap, "
-                "program_folder, case_sensitive_volume, memory, memory_tier, audio, input, "
+                "pool_image_regions, display, resize, image, shader_cache, present_count, "
+                "frame_rate_cap, program_folder, case_sensitive_volume, memory, memory_tier, audio, input, "
                 "device_like or steam_token");
     } else if (!seen->timeout) {
         fail_at(reader, "a session case needs timeout_seconds");

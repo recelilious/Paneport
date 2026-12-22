@@ -9,6 +9,9 @@
 #define WIN32_LEAN_AND_MEAN
 #include <windows.h>
 
+// How often dock_report_end looks whether the lock is free, in milliseconds.
+#define LOCK_INTERVAL 10U
+
 // The most decimal digits of a 64-bit number.
 #define DIGITS_MAX 20U
 
@@ -169,8 +172,22 @@ void dock_report_module(const wchar_t *name) {
     ReleaseSRWLockExclusive(&lock);
 }
 
+// Takes the lock unless another thread holds it for too long.
+static bool take_lock_in_time(void) {
+    const ULONGLONG began = GetTickCount64();
+    while (TryAcquireSRWLockExclusive(&lock) == FALSE) {
+        if (GetTickCount64() - began >= DOCK_REPORT_END_WAIT) {
+            return false;
+        }
+        Sleep(LOCK_INTERVAL);
+    }
+    return true;
+}
+
 void dock_report_end(enum dock_exit code) {
-    AcquireSRWLockExclusive(&lock);
+    if (!take_lock_in_time()) {
+        return;
+    }
     for (size_t fact = 0; fact < DOCK_FACTS; fact++) {
         write_fact((enum dock_fact)fact, "unknown");
     }

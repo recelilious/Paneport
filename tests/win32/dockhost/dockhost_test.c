@@ -205,11 +205,12 @@ static struct dock_limits limits_for(const struct pp_stub_scenario *scenario) {
         const char *scenario;
         DWORD *limit;
     } shortened[] = {
-        {"load_blocks", &limits.library},      {"open_blocks", &limits.library},
-        {"open_blocks", &limits.try_round},    {"close_blocks", &limits.sign_off},
-        {"close_blocks", &limits.try_round},   {"sign_in_silent", &limits.sign_in},
-        {"sign_in_blocks", &limits.sign_in},   {"license_silent", &limits.license},
-        {"prepare_silent", &limits.prepare},   {"launch_silent", &limits.launch},
+        {"load_blocks", &limits.library},           {"open_blocks", &limits.library},
+        {"open_blocks", &limits.try_round},         {"close_blocks", &limits.sign_off},
+        {"close_blocks", &limits.try_round},        {"output_filled", &limits.try_round},
+        {"output_filled_aside", &limits.try_round}, {"sign_in_silent", &limits.sign_in},
+        {"sign_in_blocks", &limits.sign_in},        {"license_silent", &limits.license},
+        {"prepare_silent", &limits.prepare},        {"launch_silent", &limits.launch},
         {"sign_off_blocks", &limits.sign_off},
     };
     for (size_t index = 0; index < sizeof shortened / sizeof shortened[0]; index++) {

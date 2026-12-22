@@ -44,8 +44,9 @@
         "launch_silent", "sign_off_blocks", "license_crashes", "detach_blocks",                    \
         "detach_changes_code", "open_refused_detach_blocks", "sign_in_exits",                      \
         "sign_in_exits_in_thread", "sign_in_exits_late", "sign_in_faults",                         \
-        "sign_in_faults_in_thread", "close_faults", "object_unreadable", "table_elsewhere",        \
-        "entry_first_elsewhere", "entry_middle_elsewhere", "entry_last_elsewhere"
+        "sign_in_faults_in_thread", "close_faults", "output_filled", "output_filled_aside",        \
+        "object_unreadable", "table_elsewhere", "entry_first_elsewhere", "entry_middle_elsewhere", \
+        "entry_last_elsewhere"
 
 struct pp_stub_scenario {
     char name[PP_STUB_SCENARIO_MAX];

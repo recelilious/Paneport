@@ -67,8 +67,13 @@ void dock_report_refused_entry(unsigned entry);
 // letters, digits, ".", "_", "+" and "-" is reported as "unknown".
 void dock_report_module(const wchar_t *name);
 
+// How long dock_report_end waits for a line that another thread is writing, in milliseconds.
+#define DOCK_REPORT_END_WAIT 1000U
+
 // Reports every fact that is still missing as "unknown", and the exit code last. No line follows:
-// another thread that wants to write one waits until the process is gone.
+// another thread that wants to write one waits until the process is gone. When another thread is
+// stuck in a line, because nobody reads the output, nothing is reported. A write of its own can get
+// stuck in the same way, so the caller has to see to it that the process ends all the same.
 void dock_report_end(enum dock_exit code);
 
 #endif

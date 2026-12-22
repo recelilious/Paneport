@@ -179,6 +179,9 @@ if (ran > 1)
     playNatively("a fault in the last call of --try keeps the lines before it", "close_faults", Fault,
         ["dock-try: step close", "dock-try: guard passed", "stub: close, on the object: pass, with zeros: pass",
             "test: the token is there when a fault arrives: fail", overwritten[1]], "--try", "--library", "stub");
+    // The harness always reads, so only here does nobody. The limit is 4 s and the end may take 3 s more.
+    playUnread("a library that hangs in a write that nobody reads", "output_filled");
+    playUnread("a report that hangs in a line that nobody reads", "output_filled_aside");
     playNatively("the loader's last call after an ExitProcess in the sign-in call", "sign_in_exits_late", 9,
         ["test: the loader's last call overwrites the token: pass"]);
 }
@@ -201,6 +204,25 @@ void playNatively(string what, string scenario, int code, string[] last, params 
     if (!linesOf(run.Output).TakeLast(last.Length).SequenceEqual(last, StringComparer.Ordinal))
     {
         problems.Add("the last lines differ");
+    }
+    report("native: " + what, run, problems);
+}
+
+// Plays a scenario of --try and reads its output only when the process is gone. The library fills the
+// output, so no line follows, and the limit has to end the process all the same.
+void playUnread(string what, string scenario)
+{
+    var run = runProgram("dockhost_test.exe", ["--try", "--library", "stub", "--client", HarnessFolder + @"\client"],
+        new() { ["PANEPORT_DOCK_SCENARIO"] = scenario }, 30, read: false);
+    var problems = new List<string>();
+    if (run.ExitCode != 82)
+    {
+        problems.Add($"the exit code is {run.ExitCode}");
+    }
+    var lines = linesOf(run.Output);
+    if (!lines.Contains("dock-try: guard passed") || !lines[^1].StartsWith("....", StringComparison.Ordinal))
+    {
+        problems.Add("the output does not hold the lines before the library filled it, or it holds later ones");
     }
     report("native: " + what, run, problems);
 }
@@ -293,7 +315,7 @@ List<string> problemsOfReport(string[] output)
 
 static string[] linesOf(string output) => output.ReplaceLineEndings("\n").Split('\n', StringSplitOptions.RemoveEmptyEntries);
 
-Result runProgram(string program, string[] arguments, Dictionary<string, string> environment, int seconds, string? library = null)
+Result runProgram(string program, string[] arguments, Dictionary<string, string> environment, int seconds, string? library = null, bool read = true)
 {
     var folder = Directory.CreateTempSubdirectory("paneport-dockhost-").FullName;
     try
@@ -327,7 +349,7 @@ Result runProgram(string program, string[] arguments, Dictionary<string, string>
 
         var watch = Stopwatch.StartNew();
         using var process = Process.Start(start)!;
-        var output = process.StandardOutput.ReadToEndAsync();
+        var output = read ? process.StandardOutput.ReadToEndAsync() : null;
         var errors = process.StandardError.ReadToEndAsync();
         var ended = process.WaitForExit(TimeSpan.FromSeconds(seconds));
         if (!ended)
@@ -335,6 +357,7 @@ Result runProgram(string program, string[] arguments, Dictionary<string, string>
             process.Kill();
         }
         process.WaitForExit();
+        output ??= process.StandardOutput.ReadToEndAsync();
         return new Result(process.ExitCode, output.Result, errors.Result, !ended, watch.ElapsedMilliseconds);
     }
     finally

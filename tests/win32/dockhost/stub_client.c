@@ -280,6 +280,21 @@ static uint64_t other_entry(void) {
     return 0U;
 }
 
+// Writes until nobody takes it any more, and then hangs in the write, which keeps every other write
+// to the same output waiting too.
+static DWORD WINAPI fill_output(void *parameter) {
+    (void)parameter;
+    static const char text[] = "................................";
+    HANDLE output = GetStdHandle(STD_OUTPUT_HANDLE);
+    DWORD written = 0;
+    while (WriteFile(output, text, sizeof text - 1U, &written, NULL) != FALSE) {
+    }
+    return 0U;
+}
+
+// How long the filling thread gets before this library answers, in milliseconds.
+#define FILL_TIME 1000U
+
 // The upper bytes of the answer are noise, as Windows allows for an answer of one byte.
 static uint64_t end_entry(const void *self, uint64_t first, uint64_t second, uint64_t third) {
     const uint64_t noise = 0xA5A5A5A5A5A5A500U;
@@ -293,6 +308,17 @@ static uint64_t end_entry(const void *self, uint64_t first, uint64_t second, uin
     }
     if (pp_stub_scenario_is(&scenario, "close_faults")) {
         RaiseException(EXCEPTION_ACCESS_VIOLATION, 0U, 0U, NULL);
+    }
+    if (pp_stub_scenario_is(&scenario, "output_filled")) {
+        (void)fill_output(NULL);
+    }
+    if (pp_stub_scenario_is(&scenario, "output_filled_aside")) {
+        // The caller goes on and gets stuck in its own next line.
+        HANDLE thread = CreateThread(NULL, 0U, fill_output, NULL, 0U, NULL);
+        Sleep(FILL_TIME);
+        if (thread != NULL) {
+            (void)CloseHandle(thread);
+        }
     }
     return pp_stub_scenario_is(&scenario, "close_refused") ? noise : noise + 1U;
 }

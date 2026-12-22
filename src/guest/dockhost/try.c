@@ -18,6 +18,10 @@
 
 #define TRY_ARGUMENT L"--try"
 
+// How long the end of a run may take once its code is decided, in milliseconds: the wait for a line
+// that is being written, and the last lines.
+#define END_LIMIT (DOCK_REPORT_END_WAIT + 2000U)
+
 bool dock_try_wanted(int argc, wchar_t *const *argv) {
     for (int index = 1; index < argc; index++) {
         if (wcscmp(argv[index], TRY_ARGUMENT) == 0) {
@@ -117,7 +121,13 @@ bool dock_try_read(int argc, wchar_t *const *argv, struct dock_try_arguments *ar
 // What the run started with, for the watch, which knows only the observer.
 static const struct dock_observer *watcher;
 
+// A second watch, which knows no observer and writes nothing. The end of a run reports, and an
+// output that nobody reads could hold up that report for ever, on the main thread as well as on the
+// first watch. This one then ends the process with the code that was decided.
+static struct dock_watch last_watch;
+
 static void end_run(enum dock_exit code, const struct dock_token *token) {
+    dock_watch_arm(&last_watch, END_LIMIT, code);
     dock_report_end(code);
     if (watcher != NULL) {
         watcher->end(code, token);
@@ -178,7 +188,8 @@ static void report_modules(const struct dock_observer *observer) {
     for (BOOL more = Module32FirstW(snapshot, &module);
          more != FALSE && named < DOCK_REPORT_MODULES_MAX;
          more = Module32NextW(snapshot, &module)) {
-        if (observer == NULL || observer->names_module == NULL || observer->names_module(module.szModule)) {
+        if (observer == NULL || observer->names_module == NULL ||
+            observer->names_module(module.szModule)) {
             dock_report_module(module.szModule);
             named++;
         }
@@ -255,11 +266,20 @@ enum dock_exit dock_try_run(const struct dock_host *host, struct dock_token *tok
     struct dock_try_arguments arguments;
     enum dock_exit code = DOCK_EXIT_INTERNAL;
     const bool limited = dock_library_limit_search();
+    // Both watches run before the first line, since that one can get stuck too.
+    if (!dock_watch_start(&last_watch, token, NULL)) {
+        return code;
+    }
+    if (!dock_watch_start(&watch, token, &observer)) {
+        end_run(code, token);
+        return code;
+    }
+    dock_watch_arm(&watch, host->limits->library, DOCK_EXIT_CLIENT_LOAD_TIMEOUT);
     dock_report_begin();
     dock_report_step("arguments");
     if (!dock_try_read(argc, argv, &arguments)) {
         code = DOCK_EXIT_ARGUMENTS;
-    } else if (limited && dock_watch_start(&watch, token, &observer)) {
+    } else if (limited) {
         dock_report_step("library");
         dock_watch_arm(&watch, host->limits->library, DOCK_EXIT_CLIENT_LOAD_TIMEOUT);
         report_threads(DOCK_FACT_THREADS_BEFORE);
@@ -275,10 +295,7 @@ enum dock_exit dock_try_run(const struct dock_host *host, struct dock_token *tok
         dock_watch_arm(&watch, host->limits->sign_off, code);
         report_threads(DOCK_FACT_THREADS_AFTER);
         report_modules(host->observer);
-        // The library stays loaded and its file open until the process is gone.
-        dock_watch_finish(&watch, code);
     }
-    // No library was touched.
-    end_run(code, token);
-    return code;
+    // A loaded library stays loaded, and its file open, until the process is gone.
+    dock_watch_finish(&watch, code);
 }

@@ -116,4 +116,7 @@ int fake_fork_input_drain(pp_wine_input_event_t *events, uint32_t capacity, uint
                           uint32_t *lost);
 int fake_fork_input_gamepad(uint32_t slot, pp_wine_gamepad_t *gamepad);
 
+// Calls the bridge's take_steam_token, and returns its status.
+int fake_fork_take_steam_token(char *buffer, uint32_t capacity, uint32_t *size);
+
 #endif // PANEPORT_TESTS_FAKE_WINE_FORK_EXPORTS_H

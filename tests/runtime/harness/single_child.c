@@ -39,6 +39,7 @@
 #include "paneport/input.h"
 #include "paneport/jit.h"
 #include "paneport/session.h"
+#include "paneport/steam.h"
 #include "paneport/testing.h"
 #include "run_result.h"
 #include "trap.h"
@@ -2218,6 +2219,23 @@ static pp_status_t launch_program(run_t *run, const pp_process_config_t *config,
     return launch.status;
 }
 
+// The synthetic token of a case with steam_token: its size, and the letters that repeat in it.
+// steam_token.exe (tests/win32/programs/steam_token.c) computes the same bytes.
+enum { PP_CHILD_TOKEN_SIZE = 1234, PP_CHILD_TOKEN_LETTERS = 26, PP_CHILD_TOKEN_STEP = 7 };
+
+// Gives the host the synthetic token before the session, as the app gives it the saved one.
+static bool set_steam_token(run_t *run) {
+    if (!run->test->steam_token) {
+        return true;
+    }
+    uint8_t token[PP_CHILD_TOKEN_SIZE];
+    for (size_t index = 0U; index < sizeof token; index++) {
+        token[index] = (uint8_t)('A' + ((index * PP_CHILD_TOKEN_STEP) % PP_CHILD_TOKEN_LETTERS));
+    }
+    return expect(run, "pp_steam_set_token", pp_steam_set_token(token, (uint32_t)sizeof token),
+                  PP_OK);
+}
+
 // A program case: the session starts, the program runs in it with its output captured, and the
 // session ends after the program's end, as it does after its one process.
 static void run_program(run_t *run) {
@@ -2235,7 +2253,8 @@ static void run_program(run_t *run) {
         fail(run, "out of memory");
         return;
     }
-    if (!prepare_jit(run) || !plant_memory(run) || !open_tier(run) || !prepare_dxmt_log(run)) {
+    if (!prepare_jit(run) || !plant_memory(run) || !open_tier(run) || !prepare_dxmt_log(run) ||
+        !set_steam_token(run)) {
         free(arguments);
         close_tier(run);
         return;

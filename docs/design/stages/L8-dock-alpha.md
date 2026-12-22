@@ -20,10 +20,10 @@ Back to the [development plan](../development-plan.md).
 | S8.1.6 | Helper policy | Small | Planned | | |
 | S8.1.7 | Multi-process test programs | Small | Planned | | |
 | M8.2 | Dock host | Medium | In progress | `feat/s8-2-6-dock-steam-handoff` | 2026-12-21 |
-| S8.2.1 | Design document and interface records | Small | Planned | | |
+| S8.2.1 | Design document and interface records | Small | In progress: the design is written; the interface records wait for recelilious's decision on sources | `docs/s8-2-1-dock-host-design` | 2026-12-22 |
 | S8.2.2 | Package downloader and pin verifier | Small | Done | `feat/s8-2-2-client-pins` | 2026-12-21 |
 | S8.2.3 | Dock host core | Small | Planned | | |
-| S8.2.4 | Token channel | Small | Planned | | |
+| S8.2.4 | Token channel | Small | Done | `feat/s8-2-4-token-channel` | 2026-12-22 |
 | S8.2.5 | Cache cleanup | Small | Done | `feat/s8-2-5-valve-cache-cleanup` | 2026-12-21 |
 | S8.2.6 | Steam service coordination | Small | Done | `feat/s8-2-6-dock-steam-handoff` | 2026-12-21 |
 | S8.2.7 | CEG preparation | Small | Planned | | |
@@ -40,7 +40,7 @@ Back to the [development plan](../development-plan.md).
 | S8.4.4 | Thermal governor and memory-limit use | Small | Done | `feat/m8-4-governor` | 2026-12-22 |
 | S8.4.5 | Launcher-service session under the helper policy | Small | Planned | | |
 | S8.0.1 | Dock session launch wiring | Small | Planned | | |
-| S8.0.2 | L8 evidence template and gate update | Small | Planned | | |
+| S8.0.2 | L8 evidence template and gate update | Small | Done | `docs/s8-2-1-dock-host-design` | 2026-12-22 |
 
 ## L8 Dock alpha
 
@@ -86,7 +86,15 @@ Back to the [development plan](../development-plan.md).
 
 **Session log.**
 
-_No sessions yet._
+- **2026-12-22 (UTC), branch `docs/s8-2-1-dock-host-design`: S8.0.2, L8 evidence template and gate update.**
+  - **Order.** The stage belongs to the integration session, after M8.1 to M8.4. It was written ahead, since it needs no code. The integration session checks the template's steps against the package before the run.
+  - **Done.** The template [2026-12-22-l8-dock-alpha.md](../../evidence/2026-12-22-l8-dock-alpha.md), with every field of C-0012 section 4, the "never record" list, a part for each of the nine acceptance steps, a verdict for each of the four criteria, the metrics, and the table of the files that Valve's client wrote, with what to do when a file appears that the design does not list. In the [evidence index](../../evidence/README.md), the phase 4 row links the template and stays at "Not run", and the template has its row under Records.
+  - **Left for the integration session.**
+    - A way to list the prefix's files on the phone, by place and name and never by content. No page of Paneport does so yet, and the log holds counts only. Step 8 needs a list while the session runs, because a list from after the session cannot show what the cleanup deleted.
+    - Step 8 expects the files to match the design document, whose table ([dock-host.md](../dock-host.md) section 1.2) holds login state only. The template lists every file and marks which are in that table; only those must be gone.
+    - The brief gives no length for the "sustained run" of step 5 and does not say whether 720p is the game's setting or the size after upscaling. The template uses the 10-minute measurement and records the game's resolution, the render scale and the MetalFX setting.
+  - **Verification.** Read against the check of S8.0.2: the fields and forbidden items of C-0012 section 4, and the phase 4 row. The personal-data scan passes, with `git diff --check` and the link check.
+  - **Not yet verified on device.** Everything: the gate has not run.
 
 ## M8.1 Multiple pseudo-processes
 
@@ -191,7 +199,7 @@ _No sessions yet._
 - C-0003 section 5 (vendor SDK headers and decompiled code forbidden), section 7 (reference-only products, including madeira-dock, Madeira and SteamRE/open-steamworks) and section 8 (Valve client components downloaded at run time, never committed).
 - C-0001 section 6 (originality) and section 7 (compliance red lines).
 - C-0009 section 4 (the `dockhost/` folder in the app bundle).
-- Research: `docs/research/steam_launch_single_process.md` and `docs/research/steam_integration.md`.
+- Research: `docs/research/steam_integration.md`, and `docs/research/steam_launch_single_process.md` without the lines from "Madeira (willfaust" to the end of the block "madeira-dock submodule internals". Those lines summarize source files of reference-only products, and nobody who writes the Dock host, its design or an interface record reads them (C-0007 section 6; [dock-host.md](../dock-host.md) section 9.4). `process_and_memory_model.md`, `avalonia_ui_layer.md` and `wine_on_ios.md` hold such lines too, so an M8.2 session leaves them closed until the lines are marked `[product source]`, and then skips the marked ones.
 - Design document: `docs/design/dock-host.md`, written in this stage.
 
 **Deliverables.**
@@ -253,6 +261,18 @@ _No sessions yet._
   - **Sources and open facts.** Public write-ups only, listed with their status in dock-host.md section 2.4. The update host and the Windows package names are unconfirmed, the `.vz` format is unknown (so unpacking and pinning the unpacked `steamclient64.dll` come later), and it is unknown whether old packages stay downloadable. Line 49 of `docs/research/steam_launch_single_process.md` is not used as a source, because it came from a reference-only product's source code. Reading Valve's public manifest awaits recelilious's decision, asked on 2026-12-21. No request was sent to a Valve server and nothing was downloaded.
   - **Verification.** Locally, on Windows: the Paneport.Core.Tests project passes, over fake packages of random bytes with pins computed in the test, with no network and no clock wait. The new tests cover each rule of the reader, the verifier's five refusals, a matching package, a shorter and a longer stream (the longer one cut off early), a changed byte, an unknown build and file refused before any request, the partial file after a failed transfer, a failed move and a cancellation, a verified file skipped and a corrupt one fetched again, the URL, the shipped table loading empty and failing closed, and the `HttpClient` adapter over a fake handler.
   - **Not yet verified on device.** A real download from Valve's servers, and a real pin. The table stays empty until S8.2.1's interface record and an evidence record bring the first build (C-0007 section 6).
+
+- **2026-12-22 (UTC), branch `docs/s8-2-1-dock-host-design`, stacked on `feat/s8-2-2-client-pins`: S8.2.1, the design without interface records.**
+  - **Done.** `dock-host.md` sections 3 to 10: who does what, a Dock session from start to end with its time limits, where things are inside Windows, the token's path, the exit codes with the messages for the player, the parts and which stage builds them, CEG, what an interface record holds, what the permitted sources give, the reading statement, and what only the iPhone shows. Section 2.4 now rests on Valve's public manifest, read once in memory on 2026-12-22 at 06:33 UTC with a generic client name; no package was requested and no copy kept.
+  - **Decided under the delegation of 2026-12-22, not approved by recelilious.** The coordinator allowed the one read of the manifest. The stage chose: pins name the plain zip, never the `.vz` form; a build pins `steamclient64.dll` as well as its packages; `dockhost.exe` reports only by its exit code; its record table is compiled in and starts empty; the drive `L:` is a library folder that the app makes for each Dock session and that shows this title only; a title whose `ceg` is unknown is launched without a CEG preparation, as C-0007 section 5 is worded; the end of the session, not of the launched program, ends a Dock launch in the app.
+  - **Open.** The permitted sources give no position or signature of the client's own interfaces (`dock-host.md` section 9.3), so S8.2.1 has no interface record and the Dock path refuses every start. Whether the sources get wider is recelilious's decision and a change of C-0007 section 6 first. The design asks three things of M8.1 (`dock-host.md` section 7.3): the parent's handle in process events, a short bounded wait before the Dock host is ended, and the install folder's Windows path for the helper policy.
+  - **Not yet verified on device.** Everything in `dock-host.md` section 10.
+
+- **2026-12-22 (UTC), branch `feat/s8-2-4-token-channel`, based on `main` at `d2a74f01`: S8.2.4, Token channel.** It holds #206 and #215, after which it merges.
+  - **Decision.** The coordinator gave the design: a host copy that the Dock host takes once through the bridge, an export of the fork's ntdll, and a managed port. Its design review added that every failed `pp_session_start` zeroes the token, that a session that has begun takes no further token, and that the managed port has a clear that never throws. No contract changes.
+  - **Done.** `pp_steam_set_token` in `paneport/steam.h` (interface 1.21) and `take_steam_token` (bridge version 9), both over `steam_token.c` ([native-host.md](../native-host.md) section 7.3); `__wine_paneport_take_steam_token` in ntdll, on the Wine fork's branch `paneport/S8.2.4` at `f8a2be69`, which holds L6's `16aba4d` too ([single-process-wine.md](../single-process-wine.md) section 7.1), with the entry header still at version 4; `HostSteam.SetToken` and `HostSteam.ClearToken`; and `IDockTokenChannel` with `IDockSteamHandoff.HandTokenOverAsync`, which hands the saved token over while a Dock lease is active ([steam-service.md](../steam-service.md) section 5). Nothing calls the hand-over yet: the launch wiring of S8.0.1 does, after it took the lease and before it starts the session.
+  - **Verification.** Locally: the Steam tests and the stubs' tests pass on Windows. The 17 cases of `test_steam_token.c` pass on Linux against stand-ins for the host's Apple parts, also with the address, undefined behavior and thread sanitizers. The fork's PE file compiles for ARM64, ARM64EC and x86-64, and its Unix file for Linux, where a driver of its own checked the answers and the zeroed buffer. `steam_token.exe` builds with the pinned llvm-mingw. Only CI builds the host, the binding tests, the fork and the iOS head, and only the `runtime` job runs the harness case `steam_token`, in which an x86-64 program takes the token.
+  - **Not yet verified on device.** The whole way on an iPhone, and that Valve's client accepts the token.
 
 ## M8.3 Compatibility checks and reports
 
@@ -522,6 +542,6 @@ _No sessions yet._
   - **Left.** S8.4.5, which waits for M8.1, and the measurements of the stage's titles, which wait for the Dock host.
 - **2026-12-22 (UTC), branch `fix/m8-4-pace-before-drawable`, based on `feat/m8-4-governor`: S8.4.2, the stall when a capped game is quit.** Claude Opus 5.6 wrote the changes.
   - **Why.** The review of the first pull request found that a game with a frame rate cap that is ended in the host's wait leaves a drawable pending, so that the detach stood still for two seconds on the main thread. It was to be fixed with M8.1's change of the bridge; the coordinating session gave it to this stage.
-  - **Done.** Bridge version 9 with `wait_for_present`; `next_drawable` of the display driver calls it before it counts a drawable, and `report_present` only records ([display-driver.md](../display-driver.md) section 6). The Wine fork at `292eaf4c` on `paneport/M8.4`, which stands on L6's two commits. `--until-ended` of `d3d11_triangle.exe` and the case `d3d11_triangle_cap_ended`, which ends a capped program in its wait and measures the detach. Neither the contract nor the host interface's version changes, because C-0005 section 3 leaves the bridge's members to its header.
-  - **Verification.** On the workstation: the pacer's cases under `asan-ubsan` and `tsan` flags on Linux, with one for a thread that ends in the wait. The driver and the case run in CI's `runtime` job only.
+  - **Done.** Bridge version 10 with `wait_for_present`; `next_drawable` of the display driver calls it before it counts a drawable, and `report_present` only records ([display-driver.md](../display-driver.md) section 6). The driver also gives a drawable back when the thread is about to end after the layer made it wait. The Wine fork at `01321217` on `paneport/M8.4`, which stands on L6's two commits and S8.2.4's. `--until-ended` of `d3d11_triangle.exe` and the case `d3d11_triangle_cap_ended`, which ends a capped program in its wait and measures the detach. Neither the contract nor the host interface's version changes, because C-0005 section 3 leaves the bridge's members to its header.
+  - **Verification.** On the workstation: the pacer's cases under `asan-ubsan` and `tsan` flags on Linux, with one for a thread that ends in the wait. The driver and the case run in CI's `runtime` job only. One adversarial review found one medium error, the drawable that a thread kept when it was ended while the layer made it wait, and six low ones; all are fixed. No case covers an end during the layer's own wait.
   - **Not verified on a device.** That "Quit game" on a capped game goes at once.

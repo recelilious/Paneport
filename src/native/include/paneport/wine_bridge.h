@@ -10,10 +10,12 @@
  * with the signal dispatcher (C-0005 section 4), reports its process events, and reads the
  * display that the app attached and hears of its changes, reads the memory that the session
  * reports to Windows, puts large guest commits into the host's file-backed memory tier,
- * reports each present of a guest's swapchain, reads whether audio is active and hears of its
- * changes, and takes the keyboard, mouse and gamepad input that the app submitted. Later stages
- * append the members they need: M4.4 appended the JIT code pool, M5.1 the display, M6.3 the
- * memory and the tier, M6.5 the report of presents, M6.2 the audio, and M6.1 the input.
+ * reports each present of a guest's swapchain and waits for its turn under a frame rate cap, reads
+ * whether audio is active and hears of its changes, takes the keyboard, mouse and gamepad input
+ * that the app submitted, and takes the Steam token for the Dock host, once. Later stages append
+ * the members they need: M4.4 appended the JIT code pool, M5.1 the display, M6.3 the memory and
+ * the tier, M6.5 the report of presents, M6.2 the audio, M6.1 the input, M8.2 the Steam token, and
+ * M8.4 the wait for a present.
  *
  * This header includes no other Paneport header, so that the Wine fork's build can add
  * src/native/include to its include path and use it alone; the header is never copied into
@@ -43,15 +45,22 @@ extern "C" {
  * regions, keep the maximum protection of their views, which the fork lowers page by page as it
  * gives their memory to the images of the native machine, and the fork needs that. The host
  * decides K, which is 1 in the product, and the fork derives it (see pp_wine_jit_region_t).
- * Version 8 (M6.1) appended set_input_handler, drain_input and get_gamepad. Version 9 (M8.4)
- * appended wait_for_present, which takes over the wait of a frame rate cap from report_present.
+ * Version 8 (M6.1) appended set_input_handler, drain_input and get_gamepad. Version 9 (M8.2)
+ * appended take_steam_token. Version 10 (M8.4) appended wait_for_present, which takes over the wait
+ * of a frame rate cap from report_present.
  */
-#define PP_WINE_BRIDGE_VERSION 9
+#define PP_WINE_BRIDGE_VERSION 10
 
 /**
  * The smallest commit that tier_map takes, in bytes. The fork offers the tier no smaller one.
  */
 #define PP_WINE_TIER_MIN_COMMIT_BYTES (UINT64_C(1) << 20U)
+
+/**
+ * The longest Steam token that the host keeps, in bytes: a buffer of this size always holds what
+ * take_steam_token gives.
+ */
+#define PP_WINE_STEAM_TOKEN_MAX_BYTES 16384
 
 /**
  * The results of the bridge's members and of the fork's entry points: 0, or a negative status.
@@ -672,13 +681,40 @@ typedef struct pp_wine_bridge_t {
     int32_t (*get_gamepad)(uint32_t slot, pp_wine_gamepad_t *gamepad);
 
     /**
+     * Takes the Steam refresh token that the app gave the host with pp_steam_set_token, for the
+     * Dock host (C-0005 sections 2 and 3). A call that succeeds zeroes the host's copy, so that
+     * the next one finds none. The fork zeroes every copy that it makes on the way, and never
+     * writes the token, or its size, to a log, a debug channel or a file. Version 9 appended this
+     * member.
+     *
+     * Lock order: the host holds a lock while it copies, inside which it takes no other. A
+     * thread that thread control can interrupt blocks its signals around the call, and buffer is
+     * memory that the write cannot fault on, because a fault that left the call would keep the
+     * lock.
+     *
+     * Memory: the host writes at most capacity bytes into the caller's buffer, without a
+     * terminating NUL.
+     *
+     * @param buffer Receives the token. May be NULL when capacity is 0.
+     * @param capacity How many bytes the buffer holds; PP_WINE_STEAM_TOKEN_MAX_BYTES is always
+     * enough.
+     * @param size Receives how many bytes the token has: 0 when there is none, because the app
+     * set none, it was taken already or the session ended.
+     * @return PP_WINE_OK, also when there is no token; PP_WINE_E_INVALID_ARGUMENT for a NULL
+     * size, for a NULL buffer with a capacity above 0, with *size 0, or for a buffer that is too
+     * small, with *size the size that the token needs and the token left in place.
+     */
+    int32_t (*take_steam_token)(char *buffer, uint32_t capacity, uint32_t *size);
+
+    /**
      * Holds the calling thread until its swapchain's next present may go out under the frame rate
      * cap of pp_frames_set_cap or the governor's for a hot device, the lower one, and returns at
-     * once without a cap. The fork calls it once for each present, before it takes a drawable of
-     * the layer, on any thread. It takes no lock and allocates nothing, so a thread may end inside
-     * it: the fork calls it with no lock held, no drawable taken and its signals open, so that a
-     * program that ends in the wait leaves nothing behind for which a detach would wait. Version 9
-     * appended this member.
+     * once without a cap. The wait is one period of the cap at most, or a few when several threads
+     * present. The fork calls it on any thread, once before each time that it asks the layer for a
+     * drawable, also when the layer then gives none. It takes no lock and allocates nothing, so a
+     * thread may end inside it: the fork calls it with no lock held, no drawable taken and its
+     * signals open, so that a program that ends in the wait leaves nothing behind for which a
+     * detach would wait. Version 10 appended this member.
      */
     void (*wait_for_present)(void);
 } pp_wine_bridge_t;

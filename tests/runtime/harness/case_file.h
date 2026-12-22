@@ -155,6 +155,9 @@
 //                      a fresh copy of the template. With "captured" the child's standard error
 //                      stays the pipe that the harness reads; with "dev_null" it is /dev/null, and
 //                      the child's own lines go to a copy of the pipe that it made before
+//   "steam_token"      optional, for a program: true makes the harness give the host a synthetic
+//                      Steam token with pp_steam_set_token before the session starts, in the place
+//                      of the app's saved sign-in, for steam_token.exe to take (S8.2.4)
 //   "error_contains"   optional, for a program: an array of 1 to 4 strings, each of which the
 //                      error output of the run must hold, as a stretch of text that may start
 //                      anywhere in a line. It is for what a layer below the program says on the
@@ -183,10 +186,11 @@
 //                      strings (pp_run_result_trap_matches). Without the member, any refused call
 //                      fails the run
 //
-// A case with a display, a memory stub, program_folder, audio or input needs a session, so multi
-// mode skips it. A case with pool_mib, pool_check or memory_tier runs in pool mode only; the other
-// modes skip it. pool_image_regions does not make a case one of pool mode only. A case with "modes"
-// runs in the modes that it names, and that check comes before the others.
+// A case with a display, a memory stub, program_folder, audio, input or steam_token needs a
+// session, so multi mode skips it. A case with pool_mib, pool_check or memory_tier runs in pool
+// mode only; the other modes skip it. pool_image_regions does not make a case one of pool mode
+// only. A case with "modes" runs in the modes that it names, and that check comes before the
+// others.
 //
 // Any other member, a missing one or a value of another type is an error, so that a typo fails
 // the case instead of being ignored. Strings are ASCII; the reader refuses the JSON escape of a
@@ -388,6 +392,8 @@ typedef struct pp_case_t {
     pp_case_input_t input;
     // Whether the program starts the way the app starts it on a device.
     pp_case_device_t device_like;
+    // Whether the harness gives the host a Steam token before the session.
+    bool steam_token;
 } pp_case_t;
 
 // The prefix of the program's output lines that the comparison of a case with an image ignores.

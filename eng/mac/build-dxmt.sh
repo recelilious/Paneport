@@ -141,8 +141,11 @@ if [ "$platform" = macos ]; then
         "-Dcpp_args=[$(cross_args cpp_args "$source/build-arm64ec.txt"), $map, $tools]" \
         "-Dbuild.c_args=[$map]" "-Dbuild.cpp_args=[$map]"
 else
-    set -- "$@" "-Dc_args=[$(cross_args c_args "$source/build-ios.txt"), $map]" \
-        "-Dcpp_args=[$(cross_args cpp_args "$source/build-ios.txt"), $map]"
+    # At -O3 the compiler joins the static variables of a file into one, _MergedGlobals, and their
+    # names are gone. eng/mac/check-unix-state.sh needs them.
+    names="'-mno-global-merge'"
+    set -- "$@" "-Dc_args=[$(cross_args c_args "$source/build-ios.txt"), $map, $names]" \
+        "-Dcpp_args=[$(cross_args cpp_args "$source/build-ios.txt"), $map, $names]"
 fi
 
 rm -rf "$work" "$out"

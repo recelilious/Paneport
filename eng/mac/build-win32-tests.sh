@@ -269,11 +269,12 @@ for source in "${programs[@]}"; do
     # Only d3d11_triangle.exe and smoke.exe import Direct3D 11, DXGI and the shader compiler;
     # dxguid holds the interface IDs they ask for. tone.exe and smoke.exe import COM, with which
     # they create the enumerator of the audio endpoints; tone.exe loads XAudio2 itself, and
-    # smoke.exe loads XInput. The other programs link none of them. The array may be empty,
+    # smoke.exe loads XInput. sockets.exe imports Winsock. The other programs link none of them. The array may be empty,
     # which Bash 3.2 under set -u only accepts with the ${array[@]+...} form.
     program_libraries=()
     case "$name" in
         d3d11_triangle) program_libraries=(-ld3d11 -ldxgi -ld3dcompiler_47 -ldxguid) ;;
+        sockets) program_libraries=(-lws2_32) ;;
         tone) program_libraries=(-lole32) ;;
         smoke) program_libraries=(-ld3d11 -ldxgi -ld3dcompiler_47 -ldxguid -lole32) ;;
     esac

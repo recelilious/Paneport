@@ -201,6 +201,11 @@ paneport_native_test(test_jit_provider CASES
     ready_refuses_another_request failed_refuses_everything enabler_taken_back_is_reported
     commands_after_shutdown nothing_kept_after_shutdown shutdown_between_commands
     shutdown_stops_the_supervisor)
+# The records of a session's processes (S8.1.4), without a host.
+paneport_native_test(test_process_table CASES
+    handles_count_up records_are_taken_again_oldest_first full_table_refuses
+    launched_program_keeps_its_record open_processes_come_in_order
+    starting_ones_count_for_their_parent)
 # The session and process groups (M4.3), against a fake of the Wine fork's Unix library that the
 # host loads from a runtime folder, as it loads the fork, and the splitter of a program's output.
 add_library(fake_wine_fork MODULE fake_wine_fork.c)

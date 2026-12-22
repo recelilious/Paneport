@@ -81,9 +81,14 @@ static SOCKET open_socket(struct pp_test_run *run, int type, struct sockaddr_in 
     return opened;
 }
 
+// A socket is a handle that the system calls take, too.
+static HANDLE socket_handle(SOCKET number) {
+    return (HANDLE)number; // NOLINT(performance-no-int-to-ptr): Winsock declares it a number.
+}
+
 static bool same_address(const struct sockaddr_in *left, const struct sockaddr_in *right) {
-    return left->sin_family == right->sin_family && left->sin_port == right->sin_port &&
-           left->sin_addr.s_addr == right->sin_addr.s_addr;
+    return (left->sin_family == right->sin_family && left->sin_port == right->sin_port &&
+            left->sin_addr.s_addr == right->sin_addr.s_addr) != 0;
 }
 
 static bool connect_pair(struct pp_test_run *run, struct pair *pair) {
@@ -91,12 +96,13 @@ static bool connect_pair(struct pp_test_run *run, struct pair *pair) {
     const SOCKET listener = open_socket(run, SOCK_STREAM, &listener_address);
     pair->near_end = open_socket(run, SOCK_STREAM, &pair->near_address);
     pair->far_end = INVALID_SOCKET;
-    bool passed = listener != INVALID_SOCKET && pair->near_end != INVALID_SOCKET;
-    passed = passed && succeeded(run, listen(listener, 1) == 0, "listen");
-    passed = passed && succeeded(run,
-                                 connect(pair->near_end, (const struct sockaddr *)&listener_address,
-                                         (int)sizeof listener_address) == 0,
-                                 "connect");
+    bool passed = (listener != INVALID_SOCKET && pair->near_end != INVALID_SOCKET) != 0;
+    passed = (passed && succeeded(run, listen(listener, 1) == 0, "listen")) != 0;
+    passed =
+        (passed && succeeded(run,
+                             connect(pair->near_end, (const struct sockaddr *)&listener_address,
+                                     (int)sizeof listener_address) == 0,
+                             "connect")) != 0;
     if (passed) {
         struct sockaddr_in caller;
         int size = (int)sizeof caller;
@@ -104,17 +110,17 @@ static bool connect_pair(struct pp_test_run *run, struct pair *pair) {
         pair->far_end = accept(listener, (struct sockaddr *)&caller, &size);
         passed = succeeded(run, pair->far_end != INVALID_SOCKET, "accept");
         passed =
-            pp_test_check(run, size == (int)sizeof caller, "accept's length of the address") &&
-            pp_test_check(run, same_address(&caller, &pair->near_address), "accept's address") &&
-            passed;
+            (pp_test_check(run, size == (int)sizeof caller, "accept's length of the address") &&
+             pp_test_check(run, same_address(&caller, &pair->near_address), "accept's address") &&
+             passed) != 0;
         size = (int)sizeof pair->far_address;
-        passed =
-            passed &&
-            succeeded(
-                run, getpeername(pair->near_end, (struct sockaddr *)&pair->far_address, &size) == 0,
-                "getpeername") &&
-            pp_test_check(run, same_address(&pair->far_address, &listener_address),
-                          "getpeername's address");
+        passed = (passed &&
+                  succeeded(run,
+                            getpeername(pair->near_end, (struct sockaddr *)&pair->far_address,
+                                        &size) == 0,
+                            "getpeername") &&
+                  pp_test_check(run, same_address(&pair->far_address, &listener_address),
+                                "getpeername's address")) != 0;
     }
     if (listener != INVALID_SOCKET) {
         (void)closesocket(listener);
@@ -153,17 +159,17 @@ static DWORD WINAPI send_stream(void *argument) {
 static bool check_stream(struct pp_test_run *run, const struct pair *pair) {
     static uint8_t bytes[STREAM_BYTES];
     SOCKET to = pair->near_end;
-    const HANDLE sender = CreateThread(NULL, 0U, send_stream, &to, 0U, NULL);
+    HANDLE sender = CreateThread(NULL, 0U, send_stream, &to, 0U, NULL);
     if (!pp_test_check(run, sender != NULL, "CreateThread")) {
         return false;
     }
     const bool passed = receive_all(run, pair->far_end, bytes, sizeof bytes);
     DWORD code = 1U;
-    const bool sent = WaitForSingleObject(sender, WAIT_MS) == WAIT_OBJECT_0 &&
-                      GetExitCodeThread(sender, &code) != FALSE && code == 0U;
+    const bool sent = (WaitForSingleObject(sender, WAIT_MS) == WAIT_OBJECT_0 &&
+                       GetExitCodeThread(sender, &code) != FALSE && code == 0U) != 0;
     (void)CloseHandle(sender);
-    return pp_test_check(run, sent, "send on a second thread") && passed &&
-           pp_test_check(run, is_filled(bytes, sizeof bytes, 1U), "the bytes of the stream");
+    return (pp_test_check(run, sent, "send on a second thread") && passed &&
+            pp_test_check(run, is_filled(bytes, sizeof bytes, 1U), "the bytes of the stream")) != 0;
 }
 
 // Waits until so many bytes have arrived. A receive may return the first part of what was sent, and
@@ -197,10 +203,10 @@ static bool check_scattered(struct pp_test_run *run, const struct pair *pair) {
         parts[part].len = PART_BYTES;
     }
     DWORD sent = 0U;
-    bool passed = succeeded(run, WSASend(pair->near_end, parts, 3U, &sent, 0U, NULL, NULL) == 0,
-                            "WSASend of three buffers") &&
-                  pp_test_check(run, sent == sizeof out, "WSASend's count");
-    passed = passed && wait_for_bytes(run, pair->far_end, sizeof out);
+    bool passed = (succeeded(run, WSASend(pair->near_end, parts, 3U, &sent, 0U, NULL, NULL) == 0,
+                             "WSASend of three buffers") &&
+                   pp_test_check(run, sent == sizeof out, "WSASend's count")) != 0;
+    passed = (passed && wait_for_bytes(run, pair->far_end, sizeof out)) != 0;
     // WSARecv also writes the flags back.
     WSABUF halves[2] = {
         {.len = (ULONG)sizeof first, .buf = (char *)first},
@@ -208,15 +214,15 @@ static bool check_scattered(struct pp_test_run *run, const struct pair *pair) {
     };
     DWORD got = 0U;
     DWORD flags = 0U;
-    passed = passed &&
-             succeeded(run, WSARecv(pair->far_end, halves, 2U, &got, &flags, NULL, NULL) == 0,
-                       "WSARecv into two buffers") &&
-             pp_test_check(run, got == sizeof out, "WSARecv's count");
-    return passed &&
-           pp_test_check(run,
-                         memcmp(first, out, sizeof first) == 0 &&
-                             memcmp(rest, out + sizeof first, sizeof out - sizeof first) == 0,
-                         "the bytes of the two buffers");
+    passed = (passed &&
+              succeeded(run, WSARecv(pair->far_end, halves, 2U, &got, &flags, NULL, NULL) == 0,
+                        "WSARecv into two buffers") &&
+              pp_test_check(run, got == sizeof out, "WSARecv's count")) != 0;
+    return (passed &&
+            pp_test_check(run,
+                          (memcmp(first, out, sizeof first) == 0 &&
+                           memcmp(rest, out + sizeof first, sizeof out - sizeof first) == 0) != 0,
+                          "the bytes of the two buffers")) != 0;
 }
 
 static bool check_peek(struct pp_test_run *run, const struct pair *pair) {
@@ -229,15 +235,16 @@ static bool check_peek(struct pp_test_run *run, const struct pair *pair) {
     readable.fd_count = 1U;
     readable.fd_array[0] = pair->far_end;
     const struct timeval limit = {30, 0};
-    return succeeded(run, send(pair->near_end, "ping", 4, 0) == 4, "send of four bytes") &&
-           succeeded(run, select(0, &readable, NULL, NULL, &limit) == 1, "select") &&
-           succeeded(run, ioctlsocket(pair->far_end, (long)FIONREAD, &waiting) == 0,
-                     "ioctlsocket with FIONREAD") &&
-           pp_test_check(run, waiting == 4U, "the number of bytes that wait") &&
-           succeeded(run, recv(pair->far_end, peeked, 4, MSG_PEEK) == 4, "recv with MSG_PEEK") &&
-           succeeded(run, recv(pair->far_end, taken, 4, 0) == 4, "recv after the peek") &&
-           pp_test_check(run, memcmp(peeked, "ping", 4U) == 0 && memcmp(taken, "ping", 4U) == 0,
-                         "the peeked and the taken bytes");
+    return (succeeded(run, send(pair->near_end, "ping", 4, 0) == 4, "send of four bytes") &&
+            succeeded(run, select(0, &readable, NULL, NULL, &limit) == 1, "select") &&
+            succeeded(run, ioctlsocket(pair->far_end, (long)FIONREAD, &waiting) == 0,
+                      "ioctlsocket with FIONREAD") &&
+            pp_test_check(run, waiting == 4U, "the number of bytes that wait") &&
+            succeeded(run, recv(pair->far_end, peeked, 4, MSG_PEEK) == 4, "recv with MSG_PEEK") &&
+            succeeded(run, recv(pair->far_end, taken, 4, 0) == 4, "recv after the peek") &&
+            pp_test_check(run,
+                          (memcmp(peeked, "ping", 4U) == 0 && memcmp(taken, "ping", 4U) == 0) != 0,
+                          "the peeked and the taken bytes")) != 0;
 }
 
 static bool check_event(struct pp_test_run *run, const struct pair *pair) {
@@ -255,27 +262,30 @@ static bool check_event(struct pp_test_run *run, const struct pair *pair) {
     DWORD got = 0U;
     DWORD flags = 0U;
     const int started = WSARecv(pair->far_end, &buffer, 1U, NULL, &flags, &request, NULL);
-    bool passed = succeeded(run, started == SOCKET_ERROR && WSAGetLastError() == WSA_IO_PENDING,
-                            "WSARecv, which has to wait");
+    bool passed =
+        succeeded(run, (started == SOCKET_ERROR && WSAGetLastError() == WSA_IO_PENDING) != 0,
+                  "WSARecv, which has to wait");
     if (passed) {
         passed =
-            succeeded(
-                run, send(pair->near_end, (const char *)out, (int)sizeof out, 0) == (int)sizeof out,
-                "send to the waiting request") &&
-            pp_test_check(run, WaitForSingleObject(request.hEvent, WAIT_MS) == WAIT_OBJECT_0,
-                          "the event of the request") &&
-            succeeded(run,
-                      WSAGetOverlappedResult(pair->far_end, &request, &got, FALSE, &flags) != FALSE,
-                      "WSAGetOverlappedResult");
+            (succeeded(run,
+                       send(pair->near_end, (const char *)out, (int)sizeof out, 0) ==
+                           (int)sizeof out,
+                       "send to the waiting request") &&
+             pp_test_check(run, WaitForSingleObject(request.hEvent, WAIT_MS) == WAIT_OBJECT_0,
+                           "the event of the request") &&
+             succeeded(
+                 run, WSAGetOverlappedResult(pair->far_end, &request, &got, FALSE, &flags) != FALSE,
+                 "WSAGetOverlappedResult")) != 0;
         if (!passed) {
             // The request must not write into this frame after it is gone.
-            (void)CancelIoEx((HANDLE)pair->far_end, &request);
+            (void)CancelIoEx(socket_handle(pair->far_end), &request);
             (void)WaitForSingleObject(request.hEvent, WAIT_MS);
         }
     }
     (void)WSACloseEvent(request.hEvent);
-    return passed && pp_test_check(run, got == sizeof out, "the count of the request") &&
-           pp_test_check(run, memcmp(bytes, out, sizeof out) == 0, "the bytes of the request");
+    return (passed && pp_test_check(run, got == sizeof out, "the count of the request") &&
+            pp_test_check(run, memcmp(bytes, out, sizeof out) == 0, "the bytes of the request")) !=
+           0;
 }
 
 // What the completion routine saw. The routine runs on the thread that waits, so it is no race.
@@ -307,7 +317,7 @@ static bool check_datagram(struct pp_test_run *run) {
     fill(out, sizeof out, 4U);
     const SOCKET near_end = open_socket(run, SOCK_DGRAM, &near_address);
     const SOCKET far_end = open_socket(run, SOCK_DGRAM, &far_address);
-    bool passed = near_end != INVALID_SOCKET && far_end != INVALID_SOCKET;
+    bool passed = (near_end != INVALID_SOCKET && far_end != INVALID_SOCKET) != 0;
     struct completion completion;
     memset(&completion, 0, sizeof completion);
     WSABUF buffer = {.len = (ULONG)sizeof bytes, .buf = (char *)bytes};
@@ -316,7 +326,7 @@ static bool check_datagram(struct pp_test_run *run) {
         const int started =
             WSARecvFrom(far_end, &buffer, 1U, NULL, &flags, (struct sockaddr *)&sender,
                         &sender_size, &completion.request, completed);
-        passed = succeeded(run, started == 0 || WSAGetLastError() == WSA_IO_PENDING,
+        passed = succeeded(run, (started == 0 || WSAGetLastError() == WSA_IO_PENDING) != 0,
                            "WSARecvFrom with a completion routine");
     }
     if (passed) {
@@ -330,7 +340,7 @@ static bool check_datagram(struct pp_test_run *run) {
             (void)SleepEx(100U, TRUE);
         }
         if (!completion.called) {
-            (void)CancelIoEx((HANDLE)far_end, &completion.request);
+            (void)CancelIoEx(socket_handle(far_end), &completion.request);
             while (!completion.called) {
                 (void)SleepEx(100U, TRUE);
             }
@@ -338,11 +348,12 @@ static bool check_datagram(struct pp_test_run *run) {
             passed = false;
         }
     }
-    passed = passed && pp_test_check(run, completion.error == 0U, "the error of the request") &&
-             pp_test_check(run, completion.count == sizeof out, "the count of the datagram") &&
-             pp_test_check(run, memcmp(bytes, out, sizeof out) == 0, "the bytes of the datagram") &&
-             pp_test_check(run, sender_size == (int)sizeof sender, "the length of the address") &&
-             pp_test_check(run, same_address(&sender, &near_address), "the sender's address");
+    passed =
+        (passed && pp_test_check(run, completion.error == 0U, "the error of the request") &&
+         pp_test_check(run, completion.count == sizeof out, "the count of the datagram") &&
+         pp_test_check(run, memcmp(bytes, out, sizeof out) == 0, "the bytes of the datagram") &&
+         pp_test_check(run, sender_size == (int)sizeof sender, "the length of the address") &&
+         pp_test_check(run, same_address(&sender, &near_address), "the sender's address")) != 0;
     if (near_end != INVALID_SOCKET) {
         (void)closesocket(near_end);
     }
@@ -358,25 +369,25 @@ static bool check_control(struct pp_test_run *run) {
     struct sockaddr_in far_address;
     const SOCKET near_end = open_socket(run, SOCK_DGRAM, &near_address);
     const SOCKET far_end = open_socket(run, SOCK_DGRAM, &far_address);
-    bool passed = near_end != INVALID_SOCKET && far_end != INVALID_SOCKET;
+    bool passed = (near_end != INVALID_SOCKET && far_end != INVALID_SOCKET) != 0;
     LPFN_WSARECVMSG receive_message = NULL;
     GUID identifier = WSAID_WSARECVMSG;
     DWORD size = 0U;
     const DWORD wanted = 1U;
-    passed = passed &&
-             succeeded(run,
-                       WSAIoctl(far_end, SIO_GET_EXTENSION_FUNCTION_POINTER, &identifier,
-                                (DWORD)sizeof identifier, (void *)&receive_message,
-                                (DWORD)sizeof receive_message, &size, NULL, NULL) == 0,
-                       "WSAIoctl for WSARecvMsg") &&
-             succeeded(run,
-                       setsockopt(far_end, IPPROTO_IP, IP_PKTINFO, (const char *)&wanted,
-                                  (int)sizeof wanted) == 0,
-                       "setsockopt with IP_PKTINFO") &&
-             succeeded(run,
-                       sendto(near_end, "pong", 4, 0, (const struct sockaddr *)&far_address,
-                              (int)sizeof far_address) == 4,
-                       "sendto");
+    passed = (passed &&
+              succeeded(run,
+                        WSAIoctl(far_end, SIO_GET_EXTENSION_FUNCTION_POINTER, &identifier,
+                                 (DWORD)sizeof identifier, (void *)&receive_message,
+                                 (DWORD)sizeof receive_message, &size, NULL, NULL) == 0,
+                        "WSAIoctl for WSARecvMsg") &&
+              succeeded(run,
+                        setsockopt(far_end, IPPROTO_IP, IP_PKTINFO, (const char *)&wanted,
+                                   (int)sizeof wanted) == 0,
+                        "setsockopt with IP_PKTINFO") &&
+              succeeded(run,
+                        sendto(near_end, "pong", 4, 0, (const struct sockaddr *)&far_address,
+                               (int)sizeof far_address) == 4,
+                        "sendto")) != 0;
     if (passed) {
         char bytes[8] = {0};
         struct sockaddr_in sender;
@@ -396,24 +407,24 @@ static bool check_control(struct pp_test_run *run) {
             .dwFlags = 0U,
         };
         DWORD got = 0U;
-        passed = succeeded(run, receive_message(far_end, &message, &got, NULL, NULL) == 0,
-                           "WSARecvMsg") &&
-                 pp_test_check(run, got == 4U && memcmp(bytes, "pong", 4U) == 0,
-                               "the bytes of WSARecvMsg") &&
-                 pp_test_check(run, same_address(&sender, &near_address),
-                               "the sender's address of WSARecvMsg");
+        passed = (succeeded(run, receive_message(far_end, &message, &got, NULL, NULL) == 0,
+                            "WSARecvMsg") &&
+                  pp_test_check(run, (got == 4U && memcmp(bytes, "pong", 4U) == 0) != 0,
+                                "the bytes of WSARecvMsg") &&
+                  pp_test_check(run, same_address(&sender, &near_address),
+                                "the sender's address of WSARecvMsg")) != 0;
         const WSACMSGHDR *header = WSA_CMSG_FIRSTHDR(&message);
         IN_PKTINFO information;
         memset(&information, 0, sizeof information);
         if (header != NULL) {
             memcpy(&information, WSA_CMSG_DATA(header), sizeof information);
         }
-        passed = pp_test_check(run,
-                               header != NULL && header->cmsg_level == IPPROTO_IP &&
-                                   header->cmsg_type == IP_PKTINFO &&
-                                   information.ipi_addr.s_addr == htonl(INADDR_LOOPBACK),
-                               "the destination address in the control data") &&
-                 passed;
+        passed = (pp_test_check(run,
+                                (header != NULL && header->cmsg_level == IPPROTO_IP &&
+                                 header->cmsg_type == IP_PKTINFO &&
+                                 information.ipi_addr.s_addr == htonl(INADDR_LOOPBACK)) != 0,
+                                "the destination address in the control data") &&
+                  passed) != 0;
     }
     if (near_end != INVALID_SOCKET) {
         (void)closesocket(near_end);
@@ -438,16 +449,16 @@ static bool check_transmit(struct pp_test_run *run, const struct pair *pair) {
         .Tail = tail,
         .TailLength = 4U,
     };
-    return succeeded(run,
-                     WSAIoctl(pair->near_end, SIO_GET_EXTENSION_FUNCTION_POINTER, &identifier,
-                              (DWORD)sizeof identifier, (void *)&transmit, (DWORD)sizeof transmit,
-                              &size, NULL, NULL) == 0,
-                     "WSAIoctl for TransmitFile") &&
-           succeeded(run, transmit(pair->near_end, NULL, 0U, 0U, NULL, &buffers, 0U) != FALSE,
-                     "TransmitFile") &&
-           receive_all(run, pair->far_end, (uint8_t *)bytes, sizeof bytes) &&
-           pp_test_check(run, memcmp(bytes, "headtail", sizeof bytes) == 0,
-                         "the head and the tail");
+    return (succeeded(run,
+                      WSAIoctl(pair->near_end, SIO_GET_EXTENSION_FUNCTION_POINTER, &identifier,
+                               (DWORD)sizeof identifier, (void *)&transmit, (DWORD)sizeof transmit,
+                               &size, NULL, NULL) == 0,
+                      "WSAIoctl for TransmitFile") &&
+            succeeded(run, transmit(pair->near_end, NULL, 0U, 0U, NULL, &buffers, 0U) != FALSE,
+                      "TransmitFile") &&
+            receive_all(run, pair->far_end, (uint8_t *)bytes, sizeof bytes) &&
+            pp_test_check(run, memcmp(bytes, "headtail", sizeof bytes) == 0,
+                          "the head and the tail")) != 0;
 }
 
 static void report(struct pp_test_run *run, bool passed, const char *what) {

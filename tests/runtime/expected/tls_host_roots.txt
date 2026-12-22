@@ -1,0 +1,4 @@
+= tls: an x86-64 build
+= tls: a root that is taken out of the store is not trusted by itself: pass
+= tls: the system is asked about it and vouches for it: pass
+= result: pass

@@ -45,6 +45,7 @@ internal sealed record TestPrograms(IReadOnlyList<GuestProgram> Programs, string
         ("loader_report.exe", [], "Where the loader mapped the program and where it was linked to load: the machine type, the image base, the relocation directory and whether it loaded at its preferred base.", false),
         ("loader_report_fixed.exe", [], "The same report for a program linked at a fixed base without relocations, which loads at its preferred base or not at all.", false),
         ("crypto.exe", [], "A program that imports crypt32.dll, as a Unity player does: the store of the root certificates, and a secret protected and unprotected.", false),
+        ("tls.exe", [], "HTTPS with itself: a TLS server and clients through Schannel and winhttp over the loopback interface, and a certificate that nobody trusts, which must be refused.", false),
         ("modules.exe", ["unity"], "Loads each module that a Unity player imports or loads later, with a line for each.", false),
         ("modules.exe", ["unreal"], "The same for the modules that a large C++ engine asks for.", false),
         ("modules.exe", ["launcher"], "The same for the modules that a launcher with a web view asks for.", false),

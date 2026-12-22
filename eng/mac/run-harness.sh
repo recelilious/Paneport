@@ -757,7 +757,8 @@ fi
 # session_bundle_layout does (runtime-ios.md section 5.7).
 #
 # So do crypto and the four cases of modules.exe (L6), which show which modules of Wine load with
-# the Unix libraries of the phone (runtime-ios.md section 2).
+# the Unix libraries of the phone (runtime-ios.md section 2). tls and tls_host_roots (L8) use the
+# phone's TLS (docs/design/tls.md).
 app="$runtime/app"
 app_template="$runtime/prefix-materialized-app"
 
@@ -769,8 +770,8 @@ runs_from_app() {
             d3d11_clear | d3d11_triangle | d3d11_triangle_half | \
             d3d11_triangle_cap | d3d11_triangle_cap_ended | \
             d3d11_triangle_upscaled | d3d11_triangle_resize | \
-            smoke | smoke_pixel_constants | crypto | modules_unity | modules_unreal | \
-            modules_launcher | modules_unix) return 0 ;;
+            smoke | smoke_pixel_constants | crypto | tls | tls_host_roots | \
+            modules_unity | modules_unreal | modules_launcher | modules_unix) return 0 ;;
         *) return 1 ;;
     esac
 }

@@ -23,4 +23,7 @@ public enum ClientPackageRefusal
 
     /// <summary>The package could not be fetched or stored, so nothing was verified.</summary>
     TransferFailed,
+
+    /// <summary>The update server answered that it does not have the package any more.</summary>
+    NotServed,
 }

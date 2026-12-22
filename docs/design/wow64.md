@@ -89,14 +89,16 @@ The harness's cases carry the member `architecture`, and the i686 builds of the 
 | Exceptions, with faults in the program's own memory | `x86_vectored` |
 | Generated and changed code, and no executable page outside the pool | `x86_pool_requests`, `x86_pool_evict` |
 | Winsock over the loopback address, with each kind of pointer that it passes on | `sockets`, `x86_sockets` |
+| The modules that Unity and large C++ games import, and `crypt32`'s Unix library, from the app's shape of the runtime | `x86_crypto`, `x86_modules_unity`, `x86_modules_unreal` |
 | The display driver: the monitor, its modes, a window, its messages and its image | `x86_window` |
+| A dialog with the system's controls, whose state and window procedures are pointers that go to `win32u` as numbers | `controls`, `x86_controls` |
 | Code that the program, a second thread or a system call writes over, and faults and suspensions in generated code | `x86_jit`, `x86_jit_multiblock_off` |
 | No room for a window | `x86_no_window` |
 | Direct3D 11 through DXMT's i386 modules, with the layer's pixels read back | `x86_d3d11_triangle` |
 | A 32-bit program that starts 32-bit programs, in multi mode until M8.1. CI has no step for multi mode yet (it comes with S8.1.7), so these run by hand only | `x86_child_start`, `x86_cross_process`, `x86_child_suspended` |
 | A 64-bit program at its fixed base, and with the base taken | `loader_report_fixed`, `loader_report_fixed_taken` |
 
-The device test flavor carries nine of the i686 programs, as `x86_<name>.exe`, and its console starts them like the others.
+The device test flavor carries eleven of the i686 programs, as `x86_<name>.exe`, and its console starts them like the others.
 
 **32-bit exceptions.** clang cannot compile `__try` for `i686-w64-mingw32`, and we write no exception frames by hand. `vectored.exe` uses a vectored handler, and reaches frame-based handling through Windows' own functions: `IsBadReadPtr` and the unhandled exception filter.
 

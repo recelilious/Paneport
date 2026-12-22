@@ -46,6 +46,12 @@ internal sealed record TestPrograms(IReadOnlyList<GuestProgram> Programs, string
         ("loader_report.exe", [], "Where the loader mapped the program and where it was linked to load: the machine type, the image base, the relocation directory and whether it loaded at its preferred base.", false),
         ("loader_report_fixed.exe", [], "The same report for a program linked at a fixed base without relocations, which loads at its preferred base or not at all.", false),
         ("vectored.exe", [], "Exceptions caught by vectored handlers, and by the handlers of Windows itself.", false),
+        ("crypto.exe", [], "A program that imports crypt32.dll, as a Unity player does: the store of the root certificates, and a secret protected and unprotected.", false),
+        ("controls.exe", [], "Two dialogs with the controls that every Windows has. They end before they show anything.", true),
+        ("modules.exe", ["unity"], "Loads each module that a Unity player imports or loads later, with a line for each.", false),
+        ("modules.exe", ["unreal"], "The same for the modules that a large C++ engine asks for.", false),
+        ("modules.exe", ["launcher"], "The same for the modules that a launcher with a web view asks for.", false),
+        ("modules.exe", ["unix"], "The modules of Wine that have a Unix part. Some do not load, which the program reports without failing.", false),
         ("x86_loader_report.exe", [], "The first 32-bit program: where the loader mapped it, and memory above 2 GiB.", false),
         ("x86_loader_report_fixed.exe", [], "The same report for a 32-bit program without relocations, which loads at 0x400000 or not at all.", false),
         ("x86_vectored.exe", [], "The exceptions of vectored.exe in a 32-bit program, with faults in its own memory.", false),
@@ -56,6 +62,8 @@ internal sealed record TestPrograms(IReadOnlyList<GuestProgram> Programs, string
         ("x86_pool.exe", ["requests"], "Executable memory of a 32-bit program: code that it writes, runs and writes again.", false),
         ("x86_pool.exe", ["generated"], "Functions that a 32-bit program generates itself, called in two passes from the JIT code pool.", false),
         ("x86_jit.exe", [], "Code that a 32-bit program generates, patches and faults in at run time: 14 checks.", false),
+        ("x86_window.exe", [], "The borderless window of window.exe, made by a 32-bit program.", true),
+        ("x86_controls.exe", [], "The dialogs of controls.exe in a 32-bit program.", true),
     ];
 
     public GuestProgram? Sample => Programs.FirstOrDefault(program => program.File == SampleFile);

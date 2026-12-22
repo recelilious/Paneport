@@ -1,7 +1,7 @@
 // SPDX-FileCopyrightText: 2026 recelilious and the Paneport contributors
 // SPDX-License-Identifier: MIT
 
-// The capture of descriptor 2 in test builds (stderr_capture.h). Each case runs the capture in a
+// The capture of descriptor 2 (stderr_capture.h). Each case runs the capture in a
 // forked child, because the capture replaces descriptor 2 for the rest of the process's life,
 // which would swallow the test runner's own messages. The child hosts the log callback, writes
 // to its descriptor 2 as Wine does, and reports every log line that the callback got through a
@@ -86,10 +86,12 @@ static void write_stderr(const char *text, size_t length) {
     PP_CHECK_EQUAL(write(STDERR_FILENO, text, length), (ssize_t)length);
 }
 
-// Forks a child that starts the host, sets the callback and calls the capture, then runs body,
+// Forks a child that starts the host, sets the callback and calls the capture with the bound, or
+// without one for NULL, then runs body,
 // which writes to descriptor 2 and waits for the lines it expects; the parent collects what the
 // callback reported. A failed check in the child aborts it, which fails the case here.
-static void run_child(void (*body)(void), report_t *report, bool quiet, original_t original) {
+static void run_child(void (*body)(void), report_t *report, bool quiet, original_t original,
+                      const pp_stderr_bound_t *bound) {
     int results[2];
     PP_CHECK_EQUAL(pipe(results), 0);
     const pid_t child = fork();
@@ -109,7 +111,7 @@ static void run_child(void (*body)(void), report_t *report, bool quiet, original
         }
         pp_start_host(NULL);
         PP_CHECK_EQUAL(pp_set_log_callback(report_line, NULL), PP_OK);
-        PP_CHECK_EQUAL(pp_stderr_capture_start(), PP_OK);
+        PP_CHECK_EQUAL(pp_stderr_capture_start(bound), PP_OK);
         body();
         _exit(0);
     }
@@ -171,7 +173,7 @@ static void lines_body(void) {
 // and the host says what descriptor 2 was.
 static void lines_become_runtime_warnings(void) {
     report_t report;
-    run_child(lines_body, &report, false, ORIGINAL_RUNNERS);
+    run_child(lines_body, &report, false, ORIGINAL_RUNNERS, NULL);
     const report_line_t *lines[MAX_LINES];
     PP_CHECK_EQUAL(runtime_lines(&report, lines), 3U);
     PP_CHECK_TEXT(lines[0]->text, "stderr: err:module:load_dll one");
@@ -194,7 +196,7 @@ static void twice_body(void) {
     struct stat before;
     struct stat after;
     PP_CHECK_EQUAL(fstat(STDERR_FILENO, &before), 0);
-    PP_CHECK_EQUAL(pp_stderr_capture_start(), PP_OK);
+    PP_CHECK_EQUAL(pp_stderr_capture_start(NULL), PP_OK);
     PP_CHECK_EQUAL(fstat(STDERR_FILENO, &after), 0);
     PP_CHECK(before.st_ino == after.st_ino && before.st_dev == after.st_dev);
     write_stderr("once\n", 5U);
@@ -206,7 +208,7 @@ static void twice_body(void) {
 // A second call changes nothing: the descriptor is the same pipe and the line comes once.
 static void a_second_start_changes_nothing(void) {
     report_t report;
-    run_child(twice_body, &report, false, ORIGINAL_RUNNERS);
+    run_child(twice_body, &report, false, ORIGINAL_RUNNERS, NULL);
     const report_line_t *lines[MAX_LINES];
     PP_CHECK_EQUAL(runtime_lines(&report, lines), 1U);
     PP_CHECK_TEXT(lines[0]->text, "stderr: once");
@@ -236,31 +238,35 @@ static void flood_body(void) {
 
 static void a_flood_never_blocks_the_writer(void) {
     report_t report;
-    run_child(flood_body, &report, true, ORIGINAL_RUNNERS);
+    run_child(flood_body, &report, true, ORIGINAL_RUNNERS, NULL);
     PP_CHECK_EQUAL(report.count, 0U);
 }
 
 static void long_body(void) {
-    char text[701];
-    memset(text, 'a', 700U);
-    text[700] = '\n';
+    // Three pieces of the splitter, of which the second and the third begin inside a path.
+    char text[1201];
+    memset(text, 'a', sizeof text);
+    static const char k_path[] = " /games/orchard/";
+    memcpy(text + 400, k_path, sizeof k_path - 1U);
+    text[sizeof text - 1U] = '\n';
     write_stderr(text, sizeof text);
     write_stderr("a\0b\n", 4U);
-    wait_for_runtime_lines(3U);
+    wait_for_runtime_lines(2U);
+    pp_sleep_milliseconds(200);
 }
 
-// A line over the log line's size is cut into pieces that each carry the prefix, a piece that the
-// prefix makes too long ends with "...", and a NUL byte becomes a question mark.
+// A line over the log line's size is one line that ends with "...": what follows of it is left out,
+// since the redaction of an export could not tell the rest of a path that begins in the line
+// before. A NUL byte becomes a question mark.
 static void long_lines_and_nul_bytes(void) {
     report_t report;
-    run_child(long_body, &report, false, ORIGINAL_RUNNERS);
+    run_child(long_body, &report, false, ORIGINAL_RUNNERS, NULL);
     const report_line_t *lines[MAX_LINES];
-    PP_CHECK_EQUAL(runtime_lines(&report, lines), 3U);
+    PP_CHECK_EQUAL(runtime_lines(&report, lines), 2U);
     PP_CHECK_EQUAL(strlen(lines[0]->text), PP_GUEST_LINE_MAX);
     PP_CHECK(strncmp(lines[0]->text, "stderr: aaa", 11U) == 0);
     PP_CHECK_TEXT(lines[0]->text + PP_GUEST_LINE_MAX - 3U, "...");
-    PP_CHECK_EQUAL(strlen(lines[1]->text), 8U + 700U - PP_GUEST_LINE_MAX);
-    PP_CHECK_TEXT(lines[2]->text, "stderr: a?b");
+    PP_CHECK_TEXT(lines[1]->text, "stderr: a?b");
 }
 
 // How many host lines of a report begin with the text.
@@ -327,7 +333,7 @@ static void stop_body(void) {
 // host says that the capture ended.
 static void the_stop_gives_descriptor_2_back(void) {
     report_t report;
-    run_child(stop_body, &report, false, ORIGINAL_FILE);
+    run_child(stop_body, &report, false, ORIGINAL_FILE, NULL);
     const report_line_t *lines[MAX_LINES];
     PP_CHECK_EQUAL(runtime_lines(&report, lines), 1U);
     PP_CHECK_TEXT(lines[0]->text, "stderr: during");
@@ -355,7 +361,7 @@ static void stray_body(void) {
 // make lines of what is written to it, and the bytes that the pipe held at the stop still arrive.
 static void a_stray_copy_is_not_read_after_the_stop(void) {
     report_t report;
-    run_child(stray_body, &report, false, ORIGINAL_FILE);
+    run_child(stray_body, &report, false, ORIGINAL_FILE, NULL);
     const report_line_t *lines[MAX_LINES];
     PP_CHECK_EQUAL(runtime_lines(&report, lines), 1U);
     PP_CHECK_TEXT(lines[0]->text, "stderr: inside");
@@ -376,7 +382,7 @@ static void closed_body(void) {
 // A launch that had no descriptor 2 gets none back.
 static void a_closed_descriptor_2_is_closed_again(void) {
     report_t report;
-    run_child(closed_body, &report, false, ORIGINAL_CLOSED);
+    run_child(closed_body, &report, false, ORIGINAL_CLOSED, NULL);
     const report_line_t *lines[MAX_LINES];
     PP_CHECK_EQUAL(runtime_lines(&report, lines), 1U);
     PP_CHECK_TEXT(lines[0]->text, "stderr: during");
@@ -415,11 +421,71 @@ static void concurrent_stops_body(void) {
 // says once that the capture ended.
 static void stops_from_many_threads_end_the_capture_once(void) {
     report_t report;
-    run_child(concurrent_stops_body, &report, false, ORIGINAL_FILE);
+    run_child(concurrent_stops_body, &report, false, ORIGINAL_FILE, NULL);
     const report_line_t *lines[MAX_LINES];
     PP_CHECK_EQUAL(runtime_lines(&report, lines), 1U);
     PP_CHECK_TEXT(lines[0]->text, "stderr: during");
     PP_CHECK_EQUAL(count_host_lines(&report, "Descriptor 2 is a file again;"), 1U);
+}
+
+// Writes the lines "line 1" to "line <count>".
+static void write_numbered_lines(int count) {
+    for (int number = 1; number <= count; number++) {
+        char text[32];
+        const int length = snprintf(text, sizeof text, "line %d\n", number);
+        PP_CHECK(length > 0);
+        write_stderr(text, (size_t)length);
+    }
+}
+
+static const pp_stderr_bound_t k_small_bound = {.first_lines = 3U, .last_lines = 2U};
+
+static void bounded_body(void) {
+    write_numbered_lines(10);
+    wait_for_runtime_lines(3U);
+    pp_sleep_milliseconds(200);
+    PP_CHECK_EQUAL(atomic_load(&s_runtime_lines), 3U);
+    pp_stderr_capture_stop();
+    PP_CHECK(is_the_original());
+    wait_for_runtime_lines(6U);
+    pp_sleep_milliseconds(200);
+}
+
+// The form that ships: the first lines come at once, the newest of the later ones when the capture
+// ends, and one line between them counts those that were left out.
+static void a_bound_keeps_the_first_and_the_last_lines(void) {
+    report_t report;
+    run_child(bounded_body, &report, false, ORIGINAL_FILE, &k_small_bound);
+    static const char *const k_expected[] = {
+        "stderr: line 1",           "stderr: line 2", "stderr: line 3",
+        "stderr: 5 lines left out", "stderr: line 9", "stderr: line 10",
+    };
+    const report_line_t *lines[MAX_LINES];
+    PP_CHECK_EQUAL(runtime_lines(&report, lines), 6U);
+    for (size_t index = 0U; index < 6U; index++) {
+        PP_CHECK_TEXT(lines[index]->text, k_expected[index]);
+        PP_CHECK_EQUAL(lines[index]->level, PP_LOG_WARNING);
+    }
+}
+
+static void within_the_bound_body(void) {
+    write_numbered_lines(4);
+    // The last line has no line feed yet when the capture ends.
+    write_stderr("line 5", 6U);
+    pp_stderr_capture_stop();
+    wait_for_runtime_lines(5U);
+    pp_sleep_milliseconds(200);
+}
+
+// As many lines as a bound allows all arrive, in order, and nothing counts a gap.
+static void a_bound_leaves_nothing_out_below_it(void) {
+    report_t report;
+    run_child(within_the_bound_body, &report, false, ORIGINAL_FILE, &k_small_bound);
+    const report_line_t *lines[MAX_LINES];
+    PP_CHECK_EQUAL(runtime_lines(&report, lines), 5U);
+    PP_CHECK_TEXT(lines[2]->text, "stderr: line 3");
+    PP_CHECK_TEXT(lines[3]->text, "stderr: line 4");
+    PP_CHECK_TEXT(lines[4]->text, "stderr: line 5");
 }
 
 int main(int argc, char **argv) {
@@ -435,6 +501,11 @@ int main(int argc, char **argv) {
             "stops_from_many_threads_end_the_capture_once",
             stops_from_many_threads_end_the_capture_once,
         },
+        {
+            "a_bound_keeps_the_first_and_the_last_lines",
+            a_bound_keeps_the_first_and_the_last_lines,
+        },
+        {"a_bound_leaves_nothing_out_below_it", a_bound_leaves_nothing_out_below_it},
     };
     return pp_run_case(argc, argv, k_cases, PP_CASE_COUNT(k_cases));
 }

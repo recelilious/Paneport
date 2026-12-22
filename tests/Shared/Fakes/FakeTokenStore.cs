@@ -62,6 +62,21 @@ internal sealed class FakeTokenStore : ITokenStore
     // When set, each write fails with it and keeps nothing, as a keychain that refuses a write.
     public Exception? WriteFailure { get; set; }
 
+    // False refuses each sign-in before it starts, as the store does during the first try of the Dock host.
+    public bool AllowsSignIns
+    {
+        get;
+        set
+        {
+            field = value;
+            AllowsSignInsChanged?.Invoke(this, EventArgs.Empty);
+        }
+    } = true;
+
+    public event EventHandler? AllowsSignInsChanged;
+
+    public bool TryBeginSignIn() => AllowsSignIns;
+
     public async Task<SavedSignIn?> ReadAsync(CancellationToken cancellationToken)
     {
         lock (_lock)

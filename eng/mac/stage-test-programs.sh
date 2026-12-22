@@ -31,7 +31,7 @@ case $build_dir in
     *) fail "PANEPORT_BUILD_DIR must be an absolute path, not $build_dir." ;;
 esac
 # The 32-bit programs that show something of their own on a device.
-x86_programs="checksum cpu_features file_io jit loader_report loader_report_fixed pool threads vectored"
+x86_programs="checksum controls cpu_features file_io jit loader_report loader_report_fixed pool threads vectored window"
 
 source_dir="$build_dir/win32/x86_64"
 x86_dir="$build_dir/win32/i686"

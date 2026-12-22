@@ -106,16 +106,16 @@ static void follow_heat(uint64_t now_ms) {
 // Reads, records and reports. The caller holds the mutex.
 static pp_status_t sample_locked(pp_memory_budget_t *budget) {
     const pp_status_t status = pp_memory_read_budget(budget);
+    const uint64_t now_ms = monotonic_milliseconds();
     if (status != PP_OK) {
+        // Nothing is recorded, but a report of the system lapses all the same.
+        pp_pressure_read(&s_governor.pressure, 0U, 0U, now_ms);
+        post_changes();
         return status;
     }
-    const uint64_t now_ms = monotonic_milliseconds();
     s_governor.thermal_state = pp_governor_platform_thermal_state();
     follow_heat(now_ms);
-    if (budget->available_bytes != 0U) {
-        s_governor.pressure.headroom_level =
-            pp_pressure_from_headroom(s_governor.pressure.headroom_level, budget->available_bytes);
-    }
+    pp_pressure_read(&s_governor.pressure, budget->limit_bytes, budget->available_bytes, now_ms);
     const uint32_t interval = pp_memory_sampler_interval_ms(&s_governor.sampler);
     (void)pp_memory_sampler_add(&s_governor.sampler, now_ms, budget,
                                 pp_pressure_level(&s_governor.pressure), s_governor.thermal_state);
@@ -143,9 +143,13 @@ pp_status_t pp_governor_sample_for_session(pp_memory_budget_t *budget,
     return status;
 }
 
+// Takes a report of the platform's, with a reading of its own: whether the app's own limit explains
+// the report shows only in the headroom of this moment.
 static void report_system_pressure(uint32_t level) {
+    pp_memory_budget_t budget = {0};
     (void)pthread_mutex_lock(&s_governor.mutex);
-    s_governor.pressure.system_level = level;
+    const uint64_t headroom_bytes = sample_locked(&budget) == PP_OK ? budget.available_bytes : 0U;
+    pp_pressure_report(&s_governor.pressure, level, headroom_bytes, monotonic_milliseconds());
     post_changes();
     (void)pthread_mutex_unlock(&s_governor.mutex);
 }

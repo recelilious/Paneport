@@ -42,6 +42,9 @@ public sealed partial class ConsoleViewModel : PageViewModel
     public const string RelaunchText =
         "A session has already run in this launch. Close Paneport in the app switcher, open it again, enable JIT and run the program again.";
 
+    /// <summary>The text that says that a game or another test prepares the launch's one session.</summary>
+    public const string TakenText = "A game or another test is about to use this launch's one session.";
+
     private const string LogSource = nameof(ConsoleViewModel);
     private const string AddressMapPrefix = "address map: ";
     private const string AddressMapSummary = "address map: max_address ";
@@ -58,6 +61,7 @@ public sealed partial class ConsoleViewModel : PageViewModel
     private readonly IGameScreen? _screen;
     private readonly DetachClock? _detach;
     private readonly Func<Task<string>>? _export;
+    private readonly LaunchSession _launchSession;
     private readonly List<OutputLine> _lines = [];
     private readonly Task _prefixObserved;
     private int _removed;
@@ -90,6 +94,9 @@ public sealed partial class ConsoleViewModel : PageViewModel
     /// Writes the diagnostics export and returns the sentence to show; null when the build cannot
     /// export, and the page then has no button for it.
     /// </param>
+    /// <param name="launchSession">
+    /// Who has this launch's one session, the launch flow's own object; null where nothing else starts one.
+    /// </param>
     public ConsoleViewModel(
         IGuestSession session,
         AppServices services,
@@ -98,7 +105,8 @@ public sealed partial class ConsoleViewModel : PageViewModel
         IUiDispatcher dispatcher,
         IGameScreen? screen = null,
         DetachClock? detachClock = null,
-        Func<Task<string>>? export = null)
+        Func<Task<string>>? export = null,
+        LaunchSession? launchSession = null)
         : base((services ?? throw new ArgumentNullException(nameof(services))).Log)
     {
         ArgumentNullException.ThrowIfNull(session);
@@ -113,6 +121,8 @@ public sealed partial class ConsoleViewModel : PageViewModel
         _screen = screen;
         _detach = detachClock;
         _export = export;
+        _launchSession = launchSession ?? new LaunchSession();
+        _launchSession.Changed += (_, _) => ShowWhetherTheSessionIsFree();
         _device = services.Diagnostics.Device;
         _memory = services.Diagnostics.Memory;
         services.Host.LinesReceived += OnLines;
@@ -120,6 +130,7 @@ public sealed partial class ConsoleViewModel : PageViewModel
         services.Jit.Changed += OnJitChanged;
         _memory.Sampled += OnSampled;
         UpdateStatus();
+        ShowWhetherTheSessionIsFree();
         _prefixObserved = ObservePrefixAsync();
     }
 
@@ -281,7 +292,24 @@ public sealed partial class ConsoleViewModel : PageViewModel
         }
     }
 
-    private bool CanRun() => _session.Unavailable is null && !_starting && !_sessionRunning;
+    private bool CanRun() => _session.Unavailable is null && !_starting && !_sessionRunning && !IsSessionTaken;
+
+    private bool IsSessionTaken => _launchSession.IsTakenFor(SessionUser.Console);
+
+    // A game or the first try can take the session, and give it back when it started none.
+    private void ShowWhetherTheSessionIsFree()
+    {
+        if (IsSessionTaken)
+        {
+            RelaunchMessage = _launchSession.IsUsed ? RelaunchText : TakenText;
+        }
+        else if (RelaunchMessage == TakenText)
+        {
+            RelaunchMessage = null;
+        }
+
+        NotifyRunCommands();
+    }
 
     private bool CanRunSample() => CanRun() && _session.Sample is not null;
 
@@ -330,7 +358,7 @@ public sealed partial class ConsoleViewModel : PageViewModel
 
     private async Task RunProgramAsync(GuestProgram? program)
     {
-        if (program is null || !CanRun())
+        if (program is null || !CanRun() || !_launchSession.TryHold(SessionUser.Console))
         {
             return;
         }
@@ -351,6 +379,9 @@ public sealed partial class ConsoleViewModel : PageViewModel
         finally
         {
             _starting = false;
+
+            // Nothing happens here once the session was used.
+            _launchSession.Release(SessionUser.Console);
             UpdateStatus();
             NotifyRunCommands();
         }
@@ -409,6 +440,7 @@ public sealed partial class ConsoleViewModel : PageViewModel
         catch (NativeHostException exception) when (exception.Status == "SessionExists")
         {
             HideScreen();
+            _launchSession.MarkUsed(SessionUser.Console);
             RelaunchMessage = RelaunchText;
             return;
         }
@@ -419,6 +451,7 @@ public sealed partial class ConsoleViewModel : PageViewModel
         }
 
         _sessionRan = true;
+        _launchSession.MarkUsed(SessionUser.Console);
         _sessionRunning = true;
         _process = null;
         _run = run;

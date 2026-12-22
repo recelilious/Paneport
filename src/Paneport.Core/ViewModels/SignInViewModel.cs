@@ -78,6 +78,13 @@ public sealed partial class SignInViewModel : PageViewModel
     [ObservableProperty]
     public partial string Password { get; set; } = string.Empty;
 
+    /// <summary>Gets whether the password can be typed; not while a test needs a process without a secret.</summary>
+    [ObservableProperty]
+    public partial bool AllowsSignIn { get; private set; } = true;
+
+    /// <summary>Gets why no sign-in can start now, for the time when <see cref="AllowsSignIn"/> is false.</summary>
+    public string SignInOffText { get; } = EndedSignInAttempt.HeldBack;
+
     /// <summary>Gets or sets the Steam Guard code.</summary>
     [ObservableProperty]
     public partial string Code { get; set; } = string.Empty;
@@ -127,7 +134,35 @@ public sealed partial class SignInViewModel : PageViewModel
     public partial string ErrorText { get; private set; } = string.Empty;
 
     /// <inheritdoc/>
-    protected override void OnHidden() => Leave();
+    protected override void OnShown()
+    {
+        _steam.AllowsSignInChanged += OnAllowsSignInChanged;
+        ShowWhetherSignInIsOff();
+    }
+
+    /// <inheritdoc/>
+    protected override void OnHidden()
+    {
+        _steam.AllowsSignInChanged -= OnAllowsSignInChanged;
+        Leave();
+    }
+
+    // Noted at the first character, not at the sign-in: a password that is typed and never sent is in the
+    // memory of this run all the same.
+    partial void OnPasswordChanged(string value)
+    {
+        if (value.Length > 0 && !_steam.TryBeginPasswordInput())
+        {
+            ShowWhetherSignInIsOff();
+
+            // Not at once: the box is in the middle of its own change and would keep what was typed.
+            _dispatcher.Post(() => Password = string.Empty);
+        }
+    }
+
+    private void OnAllowsSignInChanged(object? sender, EventArgs e) => _dispatcher.Post(ShowWhetherSignInIsOff);
+
+    private void ShowWhetherSignInIsOff() => AllowsSignIn = _steam.AllowsSignIn;
 
     [RelayCommand]
     private void SignIn()

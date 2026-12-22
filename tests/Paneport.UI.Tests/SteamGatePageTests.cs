@@ -209,6 +209,22 @@ public sealed class SteamGatePageTests
     }
 
     [AvaloniaFact]
+    public async Task WhileSignInsAreHeldBackThePasswordBoxIsOffAndSaysWhy()
+    {
+        using var warnings = AvaloniaWarnings.Record();
+        var fakes = new FakeServices();
+        var dispatcher = new FakeUiDispatcher();
+        fakes.Steam.AllowsSignIn = false;
+        var page = new SteamGateViewModel(fakes.Steam, new FakeSteamGateSteps(), TokenKept, fakes.Build, fakes.Device, fakes.Memory, new PersonalDataRedactor([]), dispatcher, fakes.Log);
+        var (window, view) = await ShowAsync(fakes, page, dispatcher);
+
+        Assert.False(view.FindControl<TextBox>("Password")!.IsEffectivelyEnabled);
+        Assert.True(view.FindControl<TextBlock>("SignInOff")!.IsEffectivelyVisible);
+        Assert.Empty(warnings.Entries);
+        window.Close();
+    }
+
+    [AvaloniaFact]
     public void TheQrCodeHasTheModulesOfItsText()
     {
         using var warnings = AvaloniaWarnings.Record();

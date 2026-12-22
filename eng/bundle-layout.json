@@ -39,6 +39,11 @@
       "note": "The Unix side of Wine's opengl32, which wined3d imports (L4 step 8, docs/design/runtime-ios.md section 2)."
     },
     {
+      "name": "wine_crypt32.framework",
+      "required": true,
+      "note": "The Unix side of Wine's crypt32, without which the module does not load (L6, docs/design/runtime-ios.md section 2)."
+    },
+    {
       "name": "wine_winemetal.framework",
       "required": true,
       "note": "The Unix side of DXMT (docs/design/graphics-dxmt.md)."
@@ -123,6 +128,7 @@
       "vectored.exe",
       "window.exe",
       "x86_checksum.exe",
+      "x86_controls.exe",
       "x86_cpu_features.exe",
       "x86_file_io.exe",
       "x86_jit.exe",
@@ -130,7 +136,8 @@
       "x86_loader_report_fixed.exe",
       "x86_pool.exe",
       "x86_threads.exe",
-      "x86_vectored.exe"
+      "x86_vectored.exe",
+      "x86_window.exe"
     ]
   },
   "prefixTemplate": {

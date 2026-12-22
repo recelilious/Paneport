@@ -15,6 +15,10 @@
 //                   xinput9_1_0.dll
 //   --no-raw        registers no raw input device, for the messages alone
 //   --pads-only     opens no window and only polls the gamepads; "ready" comes at once
+//   --stall         stops reading messages when F9 goes down, until a line about a gamepad was
+//                   printed, so that the harness can fill the host's input queue meanwhile. The
+//                   gamepads are no messages, so they still reach the program. The lines "stops
+//                   reading" and "reads again" stand around the pause
 //   --seconds N     ends after N seconds, from 1 to 3600; the default is 60
 //
 // The program also ends when the file C:\paneport-tests\input-done exists, which the harness makes
@@ -45,6 +49,9 @@
 #define FOCUS_RETRY_STEPS 12U
 // How long the main thread waits for the worker at the end, in milliseconds.
 #define JOIN_MILLISECONDS 5000U
+// The longest that --stall keeps the main thread from its messages, in milliseconds, so that the
+// program still ends by itself when the gamepad that it waits for never comes.
+#define STALL_MILLISECONDS 20000U
 
 #define DEFAULT_SECONDS 60U
 #define MAX_SECONDS 3600U
@@ -88,6 +95,7 @@ struct options {
     unsigned seconds;
     bool no_raw;
     bool pads_only;
+    bool stall;
 };
 
 // What the program shares between its threads and its window procedure. The window procedure
@@ -99,6 +107,9 @@ struct program {
     CRITICAL_SECTION lock;
     // Set at the end, so that the worker stops.
     HANDLE stop;
+    // Set by the worker after each line about a gamepad, which ends the pause of --stall. It
+    // resets itself when a wait ends with it.
+    HANDLE pad_printed;
     xinput_get_state_function get_state;
     // The rest belongs to the main thread, which runs the window procedure.
     bool finished;
@@ -194,6 +205,8 @@ static bool parse_options(int argc, char *const *argv, struct options *options) 
             options->no_raw = true;
         } else if (strcmp(argument, "--pads-only") == 0) {
             options->pads_only = true;
+        } else if (strcmp(argument, "--stall") == 0) {
+            options->stall = true;
         } else {
             return bad_argument("unknown argument", argument);
         }
@@ -217,29 +230,33 @@ static bool same_state(const struct xinput_gamepad *left, const struct xinput_ga
 
 // Reads one slot and prints what changed since the last time. A slot that is not connected is
 // read too, which is how a connection is noticed. A new connection starts from the neutral state,
-// so that its first state prints only when it is not neutral.
-static void poll_slot(struct program *program, unsigned index, struct pad_slot *slot) {
+// so that its first state prints only when it is not neutral. Returns whether it printed a line.
+static bool poll_slot(struct program *program, unsigned index, struct pad_slot *slot) {
+    bool printed = false;
     struct xinput_state state = {0};
     if (program->get_state(index, &state) != ERROR_SUCCESS) {
         if (slot->connected) {
             slot->connected = false;
             say(program, "pad %u gone", index);
+            printed = true;
         }
-        return;
+        return printed;
     }
     if (!slot->connected) {
         slot->connected = true;
         slot->last = (struct xinput_gamepad){0};
         say(program, "pad %u connected", index);
+        printed = true;
     }
     const struct xinput_gamepad *pad = &state.gamepad;
     if (same_state(&slot->last, pad)) {
-        return;
+        return printed;
     }
     slot->last = *pad;
     say(program, "pad %u buttons=%04x lt=%u rt=%u lx=%d ly=%d rx=%d ry=%d", index,
         (unsigned)pad->buttons, (unsigned)pad->left_trigger, (unsigned)pad->right_trigger,
         (int)pad->left_x, (int)pad->left_y, (int)pad->right_x, (int)pad->right_y);
+    return true;
 }
 
 static DWORD WINAPI poll_pads(LPVOID parameter) {
@@ -247,7 +264,9 @@ static DWORD WINAPI poll_pads(LPVOID parameter) {
     struct pad_slot slots[PAD_SLOTS] = {{.connected = false}};
     do {
         for (unsigned index = 0U; index < PAD_SLOTS; index++) {
-            poll_slot(program, index, &slots[index]);
+            if (poll_slot(program, index, &slots[index])) {
+                (void)SetEvent(program->pad_printed);
+            }
         }
     } while (WaitForSingleObject(program->stop, POLL_MILLISECONDS) == WAIT_TIMEOUT);
     return 0U;
@@ -299,6 +318,19 @@ static void report_key(struct program *program, UINT message, WPARAM wparam, LPA
     }
     say(program, "key %s vk=%02x scan=%03x", what, (unsigned)((unsigned long long)wparam & 0xffU),
         scan_of(bits));
+}
+
+// Keeps the main thread from its messages until the worker has printed a line about a gamepad. No
+// other thread of the program has a window, so nothing takes the host's input meanwhile.
+static void stop_reading(struct program *program) {
+    // An event that an earlier line left set is not what this pause waits for.
+    (void)ResetEvent(program->pad_printed);
+    say(program, "stops reading");
+    if (WaitForSingleObject(program->pad_printed, STALL_MILLISECONDS) == WAIT_OBJECT_0) {
+        say(program, "reads again");
+    } else {
+        say(program, "reads again, since no gamepad changed");
+    }
 }
 
 static void report_button(struct program *program, const char *name, bool down, LPARAM lparam) {
@@ -403,6 +435,9 @@ static LRESULT CALLBACK window_procedure(HWND window, UINT message, WPARAM wpara
     case WM_KEYDOWN:
     case WM_KEYUP:
         report_key(program, message, wparam, lparam);
+        if (program->options->stall && message == WM_KEYDOWN && wparam == VK_F9) {
+            stop_reading(program);
+        }
         return 0;
     case WM_SYSKEYDOWN:
     case WM_SYSKEYUP:
@@ -545,7 +580,7 @@ static HANDLE run_until_done(struct program *program, HWND window) {
 }
 
 int main(int argc, char **argv) {
-    struct options options = {"xinput1_4.dll", DEFAULT_SECONDS, false, false};
+    struct options options = {"xinput1_4.dll", DEFAULT_SECONDS, false, false, false};
     if (!parse_options(argc, argv, &options)) {
         return 2;
     }
@@ -553,7 +588,9 @@ int main(int argc, char **argv) {
     struct program program = {.run = &run, .options = &options};
     InitializeCriticalSection(&program.lock);
     program.stop = CreateEventW(NULL, TRUE, FALSE, NULL);
-    if (!pp_test_check(&run, program.stop != NULL, "CreateEventW works")) {
+    program.pad_printed = CreateEventW(NULL, FALSE, FALSE, NULL);
+    if (!pp_test_check(&run, program.stop != NULL, "CreateEventW works") ||
+        !pp_test_check(&run, program.pad_printed != NULL, "CreateEventW works a second time")) {
         return pp_test_finish(&run, 0);
     }
     load_xinput(&run, &program);
@@ -575,6 +612,7 @@ int main(int argc, char **argv) {
     if (window != NULL) {
         (void)DestroyWindow(window);
     }
+    (void)CloseHandle(program.pad_printed);
     (void)CloseHandle(program.stop);
     DeleteCriticalSection(&program.lock);
     return pp_test_finish(&run, 0);

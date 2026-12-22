@@ -8,6 +8,7 @@
 
 #include <pthread.h>
 #include <stdbool.h>
+#include <stdint.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -77,10 +78,36 @@ static bool is_motion(uint32_t kind) {
     return kind == PP_INPUT_MOUSE_POSITION;
 }
 
+// A loss holds a press, releases of what is held and a gamepad state, in this order, and no filler
+// of its own. The keys and the button that it releases went down in this step or the one before.
+static void check_loss(const pp_input_step_t *before, const pp_input_step_t *step) {
+    PP_CHECK(before != NULL);
+    const size_t events = pp_input_step_event_count(step);
+    PP_CHECK(events >= 3U);
+    PP_CHECK_EQUAL(step->events[0].state, 1U);
+    PP_CHECK_EQUAL(step->events[events - 1U].kind, (uint32_t)PP_INPUT_GAMEPAD);
+    for (size_t event = 1U; event + 1U < events; event++) {
+        const pp_input_event_t *release = &step->events[event];
+        PP_CHECK(release->kind == PP_INPUT_KEY || release->kind == PP_INPUT_MOUSE_BUTTON);
+        PP_CHECK_EQUAL(release->state, 0U);
+        pp_input_event_t press = *release;
+        press.state = 1U;
+        bool held = memcmp(&press, &step->events[0], sizeof press) == 0;
+        for (size_t index = 0U; before != NULL && index < pp_input_step_event_count(before);
+             index++) {
+            if (memcmp(&press, &before->events[index], sizeof press) == 0) {
+                held = true;
+            }
+        }
+        PP_CHECK(held);
+    }
+}
+
 static void script_is_well_formed(void) {
     size_t pad_states = 0U;
     size_t device_events = 0U;
     unsigned bursts = 0U;
+    unsigned losses = 0U;
     for (size_t index = 0U; index < pp_input_script_count(); index++) {
         const pp_input_step_t *step = pp_input_script_step(index);
         PP_CHECK(step->name != NULL && step->name[0] != '\0');
@@ -99,6 +126,11 @@ static void script_is_well_formed(void) {
             PP_CHECK_EQUAL(events, 1U);
             PP_CHECK_EQUAL(step->events[0].kind, (uint32_t)PP_INPUT_GAMEPAD);
             pad_states++;
+            continue;
+        }
+        if (step->kind == PP_INPUT_STEP_LOSS) {
+            check_loss(pp_input_script_step(index - 1U), step);
+            losses++;
             continue;
         }
         PP_CHECK(step->kind == PP_INPUT_STEP_DEVICE || step->kind == PP_INPUT_STEP_BURST);
@@ -123,6 +155,7 @@ static void script_is_well_formed(void) {
     PP_CHECK(pad_states >= 50U);
     PP_CHECK(device_events >= 30U);
     PP_CHECK(bursts >= 2U);
+    PP_CHECK_EQUAL(losses, 1U);
 }
 
 typedef struct pad_state_t {
@@ -173,6 +206,19 @@ static void pads_follow_the_program(void) {
     memset(slots, 0, sizeof slots);
     for (size_t index = 0U; index < pp_input_script_count(); index++) {
         const pp_input_step_t *step = pp_input_script_step(index);
+        if (step->kind == PP_INPUT_STEP_LOSS) {
+            // The gamepad state comes last, and its lines first, since the program reads nothing
+            // else.
+            char first[4][160];
+            const size_t last = pp_input_step_event_count(step) - 1U;
+            const size_t shown = pad_lines(slots, &step->events[last], first);
+            PP_CHECK(shown > 0U);
+            for (size_t line = 0U; line < shown; line++) {
+                PP_CHECK_TEXT(first[line], step->lines[line]);
+            }
+            PP_CHECK_TEXT(step->lines[shown], "input: reads again");
+            continue;
+        }
         if (step->kind != PP_INPUT_STEP_PAD) {
             continue;
         }
@@ -245,12 +291,17 @@ static void expect_case(const char *name, pp_case_input_t input) {
     PP_CHECK(test.input == input);
     PP_CHECK(test.has_display == (input == PP_CASE_INPUT_SEQUENCE));
     unsigned long seconds = 0U;
-    for (size_t index = 0U; index + 1U < test.argument_count; index++) {
-        if (strcmp(test.arguments[index], "--seconds") == 0) {
+    bool stalls = false;
+    for (size_t index = 0U; index < test.argument_count; index++) {
+        if (strcmp(test.arguments[index], "--seconds") == 0 && index + 1U < test.argument_count) {
             seconds = strtoul(test.arguments[index + 1U], NULL, 10);
+        } else if (strcmp(test.arguments[index], "--stall") == 0) {
+            stalls = true;
         }
     }
     PP_CHECK(seconds > (unsigned long)PP_INPUT_SEQUENCE_SECONDS + PP_INPUT_STEP_SECONDS);
+    // The whole script has the loss, for which the program must stop reading.
+    PP_CHECK(stalls == (input == PP_CASE_INPUT_SEQUENCE));
     if (test.has_display) {
         PP_CHECK_EQUAL(test.display.width * test.display.scale, (uint32_t)PP_INPUT_SCRIPT_WIDTH);
         PP_CHECK_EQUAL(test.display.height * test.display.scale, (uint32_t)PP_INPUT_SCRIPT_HEIGHT);
@@ -263,6 +314,118 @@ static void lines_match_expected_output(void) {
     expect_case("input.json", PP_CASE_INPUT_SEQUENCE);
     expect_file("input_pads.txt", true);
     expect_case("input_xinput1_3.json", PP_CASE_INPUT_PADS);
+    expect_case("input_xinput9_1_0.json", PP_CASE_INPUT_PADS);
+    expect_case("input_game_xinput.json", PP_CASE_INPUT_PADS);
+}
+
+// --- The loss ------------------------------------------------------------------------------
+
+#define FAKE_QUEUE_EVENTS ((size_t)4U * PP_INPUT_QUEUE_CAPACITY)
+
+// A queue that takes events up to its capacity and drops the rest, as the host's does while nobody
+// drains it. It keeps what it took. A fake with a reader has room for everything.
+typedef struct fake_queue_t {
+    size_t capacity;
+    size_t count;
+    size_t gamepads;
+    pp_input_event_t events[FAKE_QUEUE_EVENTS];
+    // How many batches may still go out before a submit fails.
+    size_t batches;
+} fake_queue_t;
+
+static bool fake_submit(void *context, const pp_input_event_t *events, uint32_t count,
+                        uint32_t *dropped) {
+    fake_queue_t *queue = context;
+    *dropped = 0U;
+    if (queue->batches == 0U) {
+        return false;
+    }
+    queue->batches--;
+    PP_CHECK(count <= (uint32_t)PP_INPUT_MAX_BATCH);
+    for (uint32_t index = 0U; index < count; index++) {
+        check_event(&events[index]);
+        if (events[index].kind == PP_INPUT_GAMEPAD) {
+            queue->gamepads++;
+        } else if (queue->count < queue->capacity) {
+            queue->events[queue->count++] = events[index];
+        } else {
+            (*dropped)++;
+        }
+    }
+    return true;
+}
+
+static const pp_input_step_t *loss_step(void) {
+    for (size_t index = 0U; index < pp_input_script_count(); index++) {
+        if (pp_input_script_step(index)->kind == PP_INPUT_STEP_LOSS) {
+            return pp_input_script_step(index);
+        }
+    }
+    return NULL;
+}
+
+// The press waits behind more events than the driver takes with one drain, and with more behind it,
+// the releases are not in the queue, and the gamepad state goes out.
+static void loss_drops_the_releases(void) {
+    static fake_queue_t queue;
+    queue = (fake_queue_t){.capacity = PP_INPUT_QUEUE_CAPACITY, .batches = SIZE_MAX};
+    const pp_input_step_t *step = loss_step();
+    PP_CHECK(step != NULL);
+    if (step == NULL) {
+        return;
+    }
+    char message[256] = "";
+    PP_CHECK(pp_input_play_loss(step, fake_submit, &queue, message, sizeof message));
+    PP_CHECK_TEXT(message, "");
+    PP_CHECK_EQUAL(queue.count, (size_t)PP_INPUT_QUEUE_CAPACITY);
+    PP_CHECK_EQUAL(queue.gamepads, 1U);
+    size_t presses = 0U;
+    for (size_t index = 0U; index < queue.count; index++) {
+        const pp_input_event_t *event = &queue.events[index];
+        if (memcmp(event, &step->events[0], sizeof *event) == 0) {
+            PP_CHECK_EQUAL(index, (size_t)PP_INPUT_QUEUE_CAPACITY / 2U);
+            presses++;
+            continue;
+        }
+        // The filler is no key of the script's steps, and of the range that HID page 7 reserves.
+        PP_CHECK_EQUAL(event->kind, (uint32_t)PP_INPUT_KEY);
+        PP_CHECK(event->code >= 0xe8U);
+    }
+    PP_CHECK_EQUAL(presses, 1U);
+}
+
+// A queue that somebody reads never fills, which is a failure and no endless loop.
+static void loss_needs_a_full_queue(void) {
+    static fake_queue_t queue;
+    queue = (fake_queue_t){.capacity = FAKE_QUEUE_EVENTS, .batches = SIZE_MAX};
+    const pp_input_step_t *step = loss_step();
+    PP_CHECK(step != NULL);
+    if (step == NULL) {
+        return;
+    }
+    char message[256] = "";
+    PP_CHECK(!pp_input_play_loss(step, fake_submit, &queue, message, sizeof message));
+    PP_CHECK(strstr(message, "still reads") != NULL);
+    PP_CHECK_EQUAL(queue.gamepads, 0U);
+
+    // A press that finds no room is named.
+    queue = (fake_queue_t){.capacity = 16U, .batches = SIZE_MAX};
+    PP_CHECK(!pp_input_play_loss(step, fake_submit, &queue, message, sizeof message));
+    PP_CHECK_TEXT(message, "the host dropped event 1 of the step");
+
+    // A submit that fails ends the step, wherever it comes: in the filler, at the press, in the
+    // rest of the filler and at the first release.
+    static fake_queue_t whole;
+    whole = (fake_queue_t){.capacity = PP_INPUT_QUEUE_CAPACITY, .batches = SIZE_MAX};
+    PP_CHECK(pp_input_play_loss(step, fake_submit, &whole, message, sizeof message));
+    const size_t batches = SIZE_MAX - whole.batches;
+    for (size_t allowed = 0U; allowed < batches; allowed++) {
+        queue = (fake_queue_t){.capacity = PP_INPUT_QUEUE_CAPACITY, .batches = allowed};
+        message[0] = '\0';
+        PP_CHECK(!pp_input_play_loss(step, fake_submit, &queue, message, sizeof message));
+        PP_CHECK_TEXT(message, "pp_input_submit failed");
+        PP_CHECK_EQUAL(queue.gamepads, 0U);
+    }
 }
 
 // --- The smoke script ---------------------------------------------------------------------
@@ -651,6 +814,8 @@ int main(int argc, char **argv) {
         {"script_is_well_formed", script_is_well_formed},
         {"pads_follow_the_program", pads_follow_the_program},
         {"lines_match_expected_output", lines_match_expected_output},
+        {"loss_drops_the_releases", loss_drops_the_releases},
+        {"loss_needs_a_full_queue", loss_needs_a_full_queue},
         {"smoke_is_well_formed", smoke_is_well_formed},
         {"smoke_follows_the_program", smoke_follows_the_program},
         {"smoke_matches_expected_output", smoke_matches_expected_output},

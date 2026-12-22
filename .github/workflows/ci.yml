@@ -1120,8 +1120,8 @@ jobs:
       # S4.4.1: the app embeds the PE modules and FEX's module from the entries that the runtime
       # job saved, which are the files that its cases ran, and the Unix libraries of the Wine
       # fork that this job builds for iOS: ntdll, the server, win32u, ws2_32, wineios,
-      # winecoreaudio and opengl32, by name, against the tools of the macOS build above. A missing
-      # entry fails the job: the runtime job is its predecessor, so it has saved them.
+      # winecoreaudio, opengl32 and crypt32, by name, against the tools of the macOS build above. A
+      # missing entry fails the job: the runtime job is its predecessor, so it has saved them.
       - name: Restore Wine's build from the cache (the runtime job's)
         if: ${{ !cancelled() }}
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
@@ -1728,9 +1728,10 @@ jobs:
       # of the device's processes, each call that is ended counted with its 12 s) is bounded to 308 s,
       # 320 s with that last call, so an attempt ends by 1620 s, and its watchdog ends it with KILL
       # at 1980 s (the budget and 360 s, plus up to 7 s for its poll of 5 s and its pause of 2 s) on a
-      # runner too starved for that. Of both attempts: the worst end is 1987 + 50 (the end of the
-      # simulator service between them) + 1987 = 4024 s. The step's 76 minutes (4560 s) leave 536 s (8.9 min) of margin above that, which must stay at least
-      # 8 minutes. A walk that passes takes about 8 minutes, and one that passes at its second attempt
+      # runner too starved for that. Of both attempts: the worst end is 1987 + 100 (the end of the
+      # simulator between them) + 1987 = 4074 s. The step's 76 minutes (4560 s) leave 486 s (8.1 min)
+      # of margin above that, which must stay at least 8 minutes. A walk that passes takes about 8
+      # minutes, and one that passes at its second attempt
       # after a first that used its whole budget about 36. The job's own limit of 130 minutes holds:
       # the job took 43 to 59 minutes with a walk of under 11 minutes (2026-12-17), so the steps
       # before this one take about 50 at most (a cold build), and 50 plus 76 is 126. A walk that uses

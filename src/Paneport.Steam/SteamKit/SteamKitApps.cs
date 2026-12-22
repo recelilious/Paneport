@@ -10,9 +10,10 @@ namespace Paneport.Steam.SteamKit;
 
 // The app information port over SteamKit2's SteamApps (S2.3.4, S2.3.5 and S7.1.1): PICS access
 // tokens, product information of apps and packages, which it copies into the service's own
-// key-value tree, and depot keys. PICS may answer one request in several callbacks, so the
+// key-value tree, and depot keys. An app's information that Steam gives as an address comes through
+// AppInfoDownload. PICS may answer one request in several callbacks, so the
 // adapter gathers them all before it reads anything.
-internal sealed class SteamKitApps(SteamClient client) : ISteamApps
+internal sealed class SteamKitApps(SteamClient client, AppInfoDownload download) : ISteamApps
 {
     private readonly SteamApps _apps = client.GetRequiredHandler<SteamApps>();
 
@@ -39,8 +40,13 @@ internal sealed class SteamKitApps(SteamClient client) : ISteamApps
 
     public async Task<KeyValueNode?> GetAppInfoAsync(uint appId, ulong accessToken, CancellationToken cancellationToken)
     {
-        var infos = await GetAppInfosAsync([new ProductRequest(appId, accessToken)], cancellationToken).ConfigureAwait(false);
-        return infos.TryGetValue(appId, out var info) ? info : null;
+        var batch = await GetAppInfosAsync([new ProductRequest(appId, accessToken)], cancellationToken).ConfigureAwait(false);
+        if (batch.NotFetched.Contains(appId))
+        {
+            throw new SteamStepException(AppInfoBatch.NotFetchedMessage);
+        }
+
+        return batch.Infos.TryGetValue(appId, out var info) ? info : null;
     }
 
     public async Task<IReadOnlyList<PackageContent>> GetPackageContentsAsync(IReadOnlyList<ProductRequest> packages, CancellationToken cancellationToken)
@@ -67,29 +73,49 @@ internal sealed class SteamKitApps(SteamClient client) : ISteamApps
         return contents;
     }
 
-    public async Task<IReadOnlyDictionary<uint, KeyValueNode>> GetAppInfosAsync(IReadOnlyList<ProductRequest> apps, CancellationToken cancellationToken)
+    public async Task<AppInfoBatch> GetAppInfosAsync(IReadOnlyList<ProductRequest> apps, CancellationToken cancellationToken)
     {
         CheckBatch(apps);
-        var infos = new Dictionary<uint, KeyValueNode>();
         if (apps.Count == 0)
         {
-            return infos;
+            return new AppInfoBatch(new Dictionary<uint, KeyValueNode>(), new HashSet<uint>());
         }
 
         var callbacks = await ProductInfoAsync(apps, [], cancellationToken).ConfigureAwait(false);
+        return await ReadAppsAsync(callbacks, cancellationToken).ConfigureAwait(false);
+    }
+
+    // The apps of the callbacks: those whose information Steam sent, and those that it gave an address
+    // for, which SteamKit2 marks with UseHttp and an empty tree.
+    internal async Task<AppInfoBatch> ReadAppsAsync(
+        IReadOnlyList<SteamApps.PICSProductInfoCallback> callbacks,
+        CancellationToken cancellationToken)
+    {
+        var infos = new Dictionary<uint, KeyValueNode>();
+        var addresses = new Dictionary<uint, AppInfoDownload.Request>();
         foreach (var callback in callbacks)
         {
             foreach (var (appId, info) in callback.Apps)
             {
-                // An app that Steam gives only as an address (UseHttp) has no tree here.
-                if (!info.UseHttp && info.KeyValues is { } keyValues)
+                if (info.KeyValues is { } keyValues && (!info.UseHttp || keyValues.Children.Count > 0))
                 {
                     infos[appId] = Copy(keyValues);
+                }
+                else if (info.UseHttp)
+                {
+                    addresses[appId] = new AppInfoDownload.Request(appId, info.HttpUri, info.SHAHash);
                 }
             }
         }
 
-        return infos;
+        var requests = addresses.Values.Where(request => !infos.ContainsKey(request.AppId)).ToList();
+        var fetched = await download.FetchAsync(requests, cancellationToken).ConfigureAwait(false);
+        foreach (var (appId, tree) in fetched)
+        {
+            infos[appId] = Copy(tree);
+        }
+
+        return new AppInfoBatch(infos, requests.Select(request => request.AppId).Where(id => !fetched.ContainsKey(id)).ToHashSet());
     }
 
     public async Task<DepotKeyResult> GetDepotKeyAsync(uint depotId, uint appId, CancellationToken cancellationToken)

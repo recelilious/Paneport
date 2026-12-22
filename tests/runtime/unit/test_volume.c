@@ -4,8 +4,10 @@
 // The case-sensitive volume of a case with "case_sensitive_volume" (S6.6.1): the commands that
 // make, mount and detach it, the check that it is case-sensitive, and its removal. A script
 // stands in for hdiutil, which exists on a Mac only: it logs its arguments, makes the image file
-// that "create" names, and fails or plants a file when a flag file next to it says so. That
-// the real commands make a case-sensitive volume is for the runtime job to show.
+// that "create" names, and fails or plants a file when a flag file next to it says so. As the
+// real tool does, it says nothing with -quiet and refuses to make an image that exists and to mount
+// at a folder in use; a file named mounted at the mount point stands for the volume. That the
+// real commands make a case-sensitive volume is for the runtime job to show.
 
 #include <dirent.h>
 #include <limits.h>
@@ -58,15 +60,26 @@ static void make_sandbox(sandbox_t *sandbox) {
                 "dir='%s'\n"
                 "echo \"$@\" >> \"$dir/log\"\n"
                 "verb=$1\n"
+                "case \" $* \" in *' -quiet '*) exec > /dev/null 2>&1 ;; esac\n"
+                "for last; do :; done\n"
                 "if [ -e \"$dir/fail-$verb-once\" ]; then rm \"$dir/fail-$verb-once\"; echo "
-                "gone >&2; exit 1; fi\n"
+                "gone >&2\n"
+                "  if [ $verb = create ]; then echo half; : > \"$last.sparseimage\"; fi\n"
+                "  exit 1; fi\n"
                 "if [ -e \"$dir/fail-$verb\" ]; then echo boom >&2; echo \" second line\" >&2; "
                 "exit 1; fi\n"
                 "case $verb in\n"
-                "create) for last; do :; done; : > \"$last.sparseimage\" ;;\n"
+                "create) if [ -e \"$last.sparseimage\" ]; then echo File exists >&2; exit 1; fi\n"
+                "  : > \"$last.sparseimage\" ;;\n"
                 "attach) mp=; while [ $# -gt 0 ]; do\n"
                 "  if [ \"$1\" = -mountpoint ]; then mp=$2; fi; shift; done\n"
+                "  if [ -e \"$mp/mounted\" ]; then echo Resource busy >&2; exit 1; fi\n"
+                "  : > \"$mp/mounted\"\n"
+                "  if [ -e \"$dir/mount-and-fail-once\" ]; then rm \"$dir/mount-and-fail-once\"\n"
+                "    echo late >&2; exit 1; fi\n"
+                "  if [ -e \"$dir/mount-and-fail\" ]; then echo late >&2; exit 1; fi\n"
                 "  if [ -e \"$dir/insensitive\" ]; then : > \"$mp/caseprobe\"; fi ;;\n"
+                "detach) rm -f \"$2/mounted\" ;;\n"
                 "esac\n"
                 "exit 0\n",
                 sandbox->folder) > 0);
@@ -93,15 +106,35 @@ static void holds(const char *text, const char *part) {
     }
 }
 
-static void log_holds(const sandbox_t *sandbox, const char *part) {
+static void read_log(const sandbox_t *sandbox, char text[PP_TEST_TEXT]) {
     char path[PATH_MAX];
-    char text[PP_TEST_TEXT] = "";
     join(path, sizeof path, sandbox->folder, "log");
     FILE *file = fopen(path, "r");
     PP_CHECK(file != NULL);
-    (void)fread(text, 1, sizeof text - 1U, file);
+    const size_t length = fread(text, 1, PP_TEST_TEXT - 1U, file);
+    text[length] = '\0';
     PP_CHECK_EQUAL(fclose(file), 0);
+}
+
+static void log_holds(const sandbox_t *sandbox, const char *part) {
+    char text[PP_TEST_TEXT];
+    read_log(sandbox, text);
     holds(text, part);
+}
+
+static unsigned count_of(const char *text, const char *part) {
+    unsigned count = 0U;
+    for (const char *at = strstr(text, part); at != NULL; at = strstr(at + 1, part)) {
+        count++;
+    }
+    return count;
+}
+
+// How often the tool was run with a verb since the sandbox was made.
+static unsigned runs_of(const sandbox_t *sandbox, const char *verb_and_option) {
+    char text[PP_TEST_TEXT];
+    read_log(sandbox, text);
+    return count_of(text, verb_and_option);
 }
 
 // The check of the volume that the tests use: the folder of a stand-in lies on the machine's own
@@ -130,8 +163,8 @@ static bool nothing_mounted(const char *mount_point) {
 }
 
 static bool attach(pp_volume_t *volume, const sandbox_t *sandbox, char *error, size_t error_size) {
-    return pp_volume_attach_probed(volume, sandbox->tool, sandbox->mount, stand_in_probe, error,
-                                   error_size);
+    return pp_volume_attach_probed(volume, sandbox->tool, sandbox->mount, stand_in_probe, NULL,
+                                   error, error_size);
 }
 
 static bool exists(const char *path) {
@@ -178,10 +211,11 @@ static void volume_is_made_and_removed(void) {
     // The image is made case-sensitive, sparse and of the size that volume.h names, and mounted
     // at the folder without a window of the Finder.
     log_holds(&sandbox, "create -size 512m -fs Case-sensitive APFS -volname PaneportCaseSensitive "
-                        "-type SPARSE -quiet ");
+                        "-type SPARSE /");
     log_holds(&sandbox, "attach -mountpoint ");
     log_holds(&sandbox, sandbox.mount);
-    log_holds(&sandbox, "-nobrowse -noverify -noautoopen -quiet ");
+    log_holds(&sandbox, "-nobrowse -noverify -noautoopen /");
+    PP_CHECK(volume.retries[0] == '\0');
     // The probe's files are gone from the volume.
     char probe[PATH_MAX];
     join(probe, sizeof probe, sandbox.mount, "CaseProbe");
@@ -209,21 +243,33 @@ static void volume_refused_when_not_case_sensitive(void) {
     PP_CHECK(!attach(&volume, &sandbox, error, sizeof error));
     holds(error, "is not case-sensitive");
     PP_CHECK(!volume.attached);
+    // Only a command that fails is tried again, and none failed.
+    PP_CHECK_EQUAL(runs_of(&sandbox, "create -size"), 1);
+    PP_CHECK_EQUAL(runs_of(&sandbox, "attach -mountpoint"), 1);
+    PP_CHECK(volume.retries[0] == '\0');
     // The volume that was mounted is detached again, and its image goes.
     log_holds(&sandbox, "detach ");
     PP_CHECK_EQUAL(images_left(&sandbox), 0);
     finish(&sandbox);
 }
 
+// A command that keeps failing is run three times, and then the case fails with the tool's status
+// and words. The two failures before the last have a line each.
 static void tool_failure_is_named(void) {
     sandbox_t sandbox;
     make_sandbox(&sandbox);
     pp_volume_t volume;
-    char error[256] = "";
+    char error[512] = "";
     flag(&sandbox, "fail-create", true);
     PP_CHECK(!attach(&volume, &sandbox, error, sizeof error));
-    holds(error, "create failed");
-    holds(error, "boom");
+    holds(error, "create failed: exited with 1: boom  second line (try 3 of 3)");
+    PP_CHECK(strchr(error, '\n') == NULL);
+    PP_CHECK_EQUAL(runs_of(&sandbox, "create -size"), 3);
+    PP_CHECK_EQUAL(runs_of(&sandbox, "attach -mountpoint"), 0);
+    PP_CHECK_EQUAL(count_of(volume.retries, "\n"), 2);
+    PP_CHECK_EQUAL(count_of(volume.retries, "    volume: "), 2);
+    holds(volume.retries, "boom  second line (try 1 of 3, the next one after 2 s)\n");
+    holds(volume.retries, "boom  second line (try 2 of 3, the next one after 4 s)\n");
     PP_CHECK(!volume.attached);
     PP_CHECK_EQUAL(images_left(&sandbox), 0);
     flag(&sandbox, "fail-create", false);
@@ -231,7 +277,9 @@ static void tool_failure_is_named(void) {
     flag(&sandbox, "fail-attach", true);
     error[0] = '\0';
     PP_CHECK(!attach(&volume, &sandbox, error, sizeof error));
-    holds(error, "attach failed");
+    holds(error, "attach failed: exited with 1: boom  second line (try 3 of 3)");
+    PP_CHECK_EQUAL(runs_of(&sandbox, "attach -mountpoint"), 3);
+    PP_CHECK_EQUAL(count_of(volume.retries, "\n"), 2);
     PP_CHECK(!volume.attached);
     PP_CHECK_EQUAL(images_left(&sandbox), 0);
     flag(&sandbox, "fail-attach", false);
@@ -240,9 +288,101 @@ static void tool_failure_is_named(void) {
     char missing[PATH_MAX];
     join(missing, sizeof missing, sandbox.folder, "no-such-tool");
     error[0] = '\0';
-    PP_CHECK(!pp_volume_attach_probed(&volume, missing, sandbox.mount, stand_in_probe, error,
+    PP_CHECK(!pp_volume_attach_probed(&volume, missing, sandbox.mount, stand_in_probe, NULL, error,
                                       sizeof error));
     PP_CHECK(error[0] != '\0');
+    PP_CHECK_EQUAL(images_left(&sandbox), 0);
+    finish(&sandbox);
+}
+
+// A create and an attach that each fail once are tried again and succeed. The image that the failed
+// create left, which the tool would refuse to write over, goes before the next try, and each
+// failure has a line with the tool's words of both of its outputs.
+static void failed_make_is_tried_again(void) {
+    sandbox_t sandbox;
+    make_sandbox(&sandbox);
+    pp_volume_t volume;
+    char error[512] = "";
+    flag(&sandbox, "fail-create-once", true);
+    flag(&sandbox, "fail-attach-once", true);
+    PP_CHECK(attach(&volume, &sandbox, error, sizeof error));
+    PP_CHECK(volume.attached);
+    PP_CHECK(error[0] == '\0');
+    PP_CHECK_EQUAL(runs_of(&sandbox, "create -size"), 2);
+    PP_CHECK_EQUAL(runs_of(&sandbox, "attach -mountpoint"), 2);
+    PP_CHECK_EQUAL(count_of(volume.retries, "\n"), 2);
+    holds(volume.retries, "create failed: exited with 1: gone ; its output: half (try 1 of 3, ");
+    holds(volume.retries, "attach failed: exited with 1: gone (try 1 of 3, ");
+    PP_CHECK(pp_volume_detach(&volume, sandbox.tool, error, sizeof error));
+    PP_CHECK_EQUAL(images_left(&sandbox), 0);
+    finish(&sandbox);
+}
+
+// The look of the three tests below: the stand-in's own mark of a mounted volume.
+static bool mark_is_there(const char *mount_point) {
+    char mark[PATH_MAX];
+    join(mark, sizeof mark, mount_point, "mounted");
+    return exists(mark);
+}
+
+// An attach that mounts the volume and fails all the same is detached before the next try, which
+// would find the mount point in use, and, in the test after this one, after the last try, before
+// the image goes.
+static void failed_attach_that_mounted_is_detached(void) {
+    sandbox_t sandbox;
+    make_sandbox(&sandbox);
+    pp_volume_t volume;
+    char error[512] = "";
+    flag(&sandbox, "mount-and-fail-once", true);
+    PP_CHECK(pp_volume_attach_probed(&volume, sandbox.tool, sandbox.mount, stand_in_probe,
+                                     mark_is_there, error, sizeof error));
+    PP_CHECK(volume.attached);
+    PP_CHECK_EQUAL(runs_of(&sandbox, "attach -mountpoint"), 2);
+    PP_CHECK_EQUAL(runs_of(&sandbox, "detach /"), 1);
+    holds(volume.retries, "late (try 1 of 3, mounted and detached, the next one after 2 s)\n");
+    PP_CHECK(pp_volume_detach(&volume, sandbox.tool, error, sizeof error));
+    PP_CHECK_EQUAL(images_left(&sandbox), 0);
+    finish(&sandbox);
+}
+
+static void last_failed_attach_that_mounted_is_detached(void) {
+    sandbox_t sandbox;
+    make_sandbox(&sandbox);
+    pp_volume_t volume;
+    char error[512] = "";
+    flag(&sandbox, "mount-and-fail", true);
+    PP_CHECK(!pp_volume_attach_probed(&volume, sandbox.tool, sandbox.mount, stand_in_probe,
+                                      mark_is_there, error, sizeof error));
+    holds(error, "attach failed: exited with 1: late (try 3 of 3)");
+    PP_CHECK_EQUAL(runs_of(&sandbox, "attach -mountpoint"), 3);
+    PP_CHECK_EQUAL(runs_of(&sandbox, "detach /"), 3);
+    PP_CHECK(!volume.attached);
+    PP_CHECK(!mark_is_there(sandbox.mount));
+    PP_CHECK_EQUAL(images_left(&sandbox), 0);
+    finish(&sandbox);
+}
+
+// When what a failed attach mounted cannot be detached, the attach is not tried again, the image
+// stays and the error has the words of both, and a later detach finishes the work.
+static void failed_attach_that_stays_mounted_keeps_the_image(void) {
+    sandbox_t sandbox;
+    make_sandbox(&sandbox);
+    pp_volume_t volume;
+    char error[512] = "";
+    flag(&sandbox, "mount-and-fail", true);
+    flag(&sandbox, "fail-detach", true);
+    PP_CHECK(!pp_volume_attach_probed(&volume, sandbox.tool, sandbox.mount, stand_in_probe,
+                                      mark_is_there, error, sizeof error));
+    holds(error, "attach failed: exited with 1: late (try 1 of 3); it mounted the volume, which "
+                 "could not be detached: first: ");
+    holds(error, "detach failed: exited with 1: boom");
+    PP_CHECK_EQUAL(runs_of(&sandbox, "attach -mountpoint"), 1);
+    PP_CHECK_EQUAL(runs_of(&sandbox, "detach /"), 5);
+    PP_CHECK(volume.attached);
+    PP_CHECK_EQUAL(images_left(&sandbox), 1);
+    flag(&sandbox, "fail-detach", false);
+    PP_CHECK(pp_volume_detach(&volume, sandbox.tool, error, sizeof error));
+    PP_CHECK(!mark_is_there(sandbox.mount));
     PP_CHECK_EQUAL(images_left(&sandbox), 0);
     finish(&sandbox);
 }
@@ -424,6 +564,16 @@ int main(int argc, char **argv) {
         {"volume_is_made_and_removed", volume_is_made_and_removed},
         {"volume_refused_when_not_case_sensitive", volume_refused_when_not_case_sensitive},
         {"tool_failure_is_named", tool_failure_is_named},
+        {"failed_make_is_tried_again", failed_make_is_tried_again},
+        {"failed_attach_that_mounted_is_detached", failed_attach_that_mounted_is_detached},
+        {
+            "last_failed_attach_that_mounted_is_detached",
+            last_failed_attach_that_mounted_is_detached,
+        },
+        {
+            "failed_attach_that_stays_mounted_keeps_the_image",
+            failed_attach_that_stays_mounted_keeps_the_image,
+        },
         {"detach_keeps_the_image_when_it_fails", detach_keeps_the_image_when_it_fails},
         {"detach_done_when_the_volume_is_gone", detach_done_when_the_volume_is_gone},
         {"detach_tries_again_while_mounted", detach_tries_again_while_mounted},

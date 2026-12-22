@@ -83,7 +83,7 @@ public sealed record SteamLaunchDecision(SteamLaunchVerdict Verdict, IReadOnlyLi
         SteamLaunchReason.CegYes => "The game uses Steam's Custom Executable Generation (CEG).",
         SteamLaunchReason.CegUnknown => "No reviewed record says that the game has no CEG, which files cannot show.",
         SteamLaunchReason.OtherProgram => "The device starts another program than the reviewed one, so the reviewed values do not count.",
-        SteamLaunchReason.NeedsDockPath => "Needs the Dock path, which is not available yet.",
+        SteamLaunchReason.NeedsDockPath => "The game needs Steam's own software to run.",
         _ => throw new ArgumentOutOfRangeException(nameof(reason), reason, "The reason is not defined."),
     };
 

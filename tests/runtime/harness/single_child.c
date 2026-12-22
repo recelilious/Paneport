@@ -165,6 +165,14 @@
 // How long pp_display_detach may take, in seconds, after the program that painted has ended.
 #define PP_CHILD_DETACH_SECONDS 5
 
+// A program with a frame rate cap that the harness ends (S8.4.2): it ends the program this many
+// presents after it began to look, in the middle of the cap's period, when the program's thread
+// waits for its turn. The detach may then take this many milliseconds. A thread that ends while it
+// has a drawable makes the detach wait the driver's two seconds for it (display-driver.md section
+// 6).
+#define PP_CHILD_CAPPED_PRESENTS 45U
+#define PP_CHILD_CAPPED_DETACH_MS 1500.0
+
 // The file that a display case makes once it detached the display, at the program's drive C:
 // (tests/win32/programs/window.c). The program polls for it.
 #define PP_CHILD_DETACHED_FILE "drive_c/paneport-tests/detached"
@@ -1405,6 +1413,63 @@ static void end_painting(run_t *run, pp_layer_host_t *layer, uint64_t process) {
     }
 }
 
+// How many presents the host has counted since the process started.
+static uint64_t presents_counted(run_t *run) {
+    uint32_t count = 0U;
+    uint64_t first = 0U;
+    uint64_t total = 0U;
+    (void)expect(run, "pp_frames_read", pp_frames_read(0U, NULL, 0U, &count, &first, &total),
+                 PP_OK);
+    return total;
+}
+
+// Waits until the host has counted a present with this number, and fails the run when the process
+// ended, or the run's deadline passed, before that. It looks every millisecond, so that it returns
+// early in the period of the present's cap.
+static void wait_for_present(run_t *run, uint64_t number) {
+    child_t *child = run->child;
+    while (presents_counted(run) < number) {
+        pp_event_t exited;
+        (void)pthread_mutex_lock(&child->mutex);
+        const bool ended = find_event(child, PP_EVENT_PROCESS_EXITED, &exited);
+        (void)pthread_mutex_unlock(&child->mutex);
+        if (ended || getppid() != run->parent || past(&run->deadline)) {
+            fail(run, "the program made too few presents before its end");
+            return;
+        }
+        run_main_loop(run, PP_CHILD_MILLISECOND);
+    }
+}
+
+// A case with a frame rate cap and without an image: the program presents until the harness ends
+// it, half a period after a present, when the thread that presents waits for the next turn. The
+// detach must not wait for a drawable of that thread. The time is that of the detach alone.
+static void end_capped_program(run_t *run, uint64_t process) {
+    wait_for_present(run, presents_counted(run) + PP_CHILD_CAPPED_PRESENTS);
+    run_main_loop(run, 500L * PP_CHILD_MILLISECOND / (long)run->test->frame_rate_cap);
+    (void)expect(run, "pp_process_terminate",
+                 pp_process_terminate(process, (uint32_t)run->test->exit_code), PP_OK);
+    pp_event_t exited;
+    (void)wait_for_event(run, PP_EVENT_PROCESS_EXITED, "process-exited", &exited);
+    struct timespec before;
+    struct timespec after;
+    (void)clock_gettime(CLOCK_MONOTONIC, &before);
+    (void)expect(run, "pp_display_detach", pp_display_detach(), PP_OK);
+    (void)clock_gettime(CLOCK_MONOTONIC, &after);
+    const double took_ms = ((double)(after.tv_sec - before.tv_sec) * 1.0e3) +
+                           ((double)(after.tv_nsec - before.tv_nsec) / 1.0e6);
+    char summary[PP_RESULT_TEXT_SIZE];
+    (void)snprintf(summary, sizeof summary,
+                   "the detach after the end of a program with a cap took %.1f ms", took_ms);
+    write_line(s_diagnostics, "paneport harness: ", summary);
+    if (took_ms > PP_CHILD_CAPPED_DETACH_MS) {
+        fail(run,
+             "pp_display_detach took %.0f ms after the end of a program with a cap, not %.0f "
+             "at most",
+             took_ms, PP_CHILD_CAPPED_DETACH_MS);
+    }
+}
+
 // The first point of the last image whose color is not within 2 of the case's, as the name of the
 // point, or NULL when all five are. A case's image says one color for the center and one for the
 // four corners.
@@ -1754,19 +1819,11 @@ static void accompany_program(run_t *run, pp_layer_host_t *layer, uint64_t proce
         follow_display(run, layer);
     } else if (run->test->has_image) {
         check_held_image(run, layer);
+    } else if (run->test->frame_rate_cap != 0U) {
+        end_capped_program(run, process);
     } else {
         end_painting(run, layer, process);
     }
-}
-
-// How many presents the host has counted since the process started.
-static uint64_t presents_counted(run_t *run) {
-    uint32_t count = 0U;
-    uint64_t first = 0U;
-    uint64_t total = 0U;
-    (void)expect(run, "pp_frames_read", pp_frames_read(0U, NULL, 0U, &count, &first, &total),
-                 PP_OK);
-    return total;
 }
 
 // A case with present_count: the presents counted since before the launch are the frames that the
@@ -1902,9 +1959,12 @@ static void report_scaler(run_t *run) {
 // session's end, and that the file is complete by then is shown only by the runtime job. The
 // message names the file below the prefix and the line and holds none of the log's content, which
 // can name the graphics device and paths, and which no log of the case receives.
+//
+// DXMT flushes the file only when the program ends by itself, so a program that the harness ended
+// has no line to look for.
 static void check_dxmt_log(run_t *run) {
     const unsigned cap = run->test->frame_rate_cap;
-    if (cap == 0U) {
+    if (cap == 0U || (!run->test->has_image && !run->test->has_resize)) {
         return;
     }
     char message[PP_RESULT_TEXT_SIZE];

@@ -1,0 +1,1 @@
+{"program": "d3d11_triangle.exe", "arguments": ["--until-ended"], "environment": {"DXMT_CONFIG": "d3d11.preferredMaxFrameRate=10"}, "runs": 3, "display": {"width": 874, "height": 402, "scale": 3, "refresh_rate": 120}, "frame_rate_cap": 10, "timeout_seconds": 120, "exit_code": 7, "expected": "d3d11_triangle_cap_ended.txt"}

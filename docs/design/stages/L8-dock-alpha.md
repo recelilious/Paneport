@@ -40,7 +40,7 @@ Back to the [development plan](../development-plan.md).
 | S8.4.4 | Thermal governor and memory-limit use | Small | Done | `feat/m8-4-governor` | 2026-12-22 |
 | S8.4.5 | Launcher-service session under the helper policy | Small | Planned | | |
 | S8.0.1 | Dock session launch wiring | Small | In progress | `feat/s8-0-1-dock-launch` | 2026-12-22 |
-| S8.0.2 | L8 evidence template and gate update | Small | Done | `docs/s8-2-1-dock-host-design` | 2026-12-22 |
+| S8.0.2 | L8 evidence template and gate update | Small | Done; the list of the prefix's files is in review | `docs/s8-2-1-dock-host-design`, `feat/s8-0-2-prefix-file-list` | 2026-12-22 |
 
 ## L8 Dock alpha
 
@@ -66,7 +66,7 @@ Back to the [development plan](../development-plan.md).
 5. Play the AAA title at 720p for a sustained run and read the median frame rate from the in-app counter and the native host's frame-time counters (C-0011 section 1). Expected result: the median is at least 30 fps at 720p. This completes criterion 1.
 6. Launch the game that needs a launcher service. Expected result: the launcher and the game run as pseudo-processes under the helper policy (M8.1, M8.4), and the title reaches gameplay. This is criterion 2 (a launcher-service title gets in-game).
 7. During each session, watch the peak memory footprint against the memory limit the host read during that session (`pp_memory_get_budget`), and note whether Game Mode was active (C-0009 section 4, C-0005 section 2). Expected result: the peak footprint stays below the limit; record the limit value and the Game Mode state. This is criterion 3.
-8. After each session ends, and again after signing out, confirm that Paneport deleted Valve's cached login state from the prefix, and record the list of files Valve's client wrote into the prefix, taken from the enumeration in the Dock host design document (M8.2) and confirmed on the device. Expected result: the recorded file list matches the design document, and the cached files are gone after the session ends and after sign-out (C-0007 section 3, C-0001 section 7 item 3). This is criterion 4.
+8. After each session ends, and again after signing out, confirm that Paneport deleted Valve's cached login state from the prefix, and record the list of files Valve's client wrote into the prefix, taken from the enumeration in the Dock host design document (M8.2) and confirmed on the device. Expected result: the recorded file list matches the design document, and the cached files are gone after the session ends and after sign-out (C-0007 section 3, C-0001 section 7 item 3). The page "Prefix files" of the test app takes the lists; arm it before the game starts ([dock-host.md](../dock-host.md) section 1.8). This is criterion 4.
 9. Fill in the evidence record for each criterion and give the gate a verdict of Pass, Fail or Waived (C-0012 section 3). Only recelilious can waive it.
 
 **Evidence record.** `docs/evidence/YYYY-MM-DD-l8-dock-alpha.md`, with the UTC date of the run in the file name (C-0012 section 4). It records: the gate (phase 4) and the build (commit hash and version); the device model identifier and the iOS version and build; the signing route (free or paid team), the sideloading tool and its version, and the installed values of `get-task-allow`, `com.apple.developer.kernel.increased-memory-limit` and `com.apple.developer.kernel.extended-virtual-addressing` (C-0009 section 4); the JIT enabler and its version, whether Game Mode was active, and the memory limit read during the run; for each criterion the steps, the expected and observed results, the metrics (median and 1% low frame rate, peak footprint, thermal state over time) and scrubbed logs; the list of files Valve's client wrote into the prefix; and the verdict, the tester as a project handle (`recelilious` or `Claude`, never a real name), and the date. It must never contain any personal data or secret listed in C-0012 section 4: no UDID, ECID, serial number, device name, Apple ID, team identifier, application-identifier prefix, re-signed bundle identifier, Steam account name, Steam ID, IP address, access or refresh token, depot key, manifest request code, real name or local path. No Valve binary and no game file are ever attached (C-0001 section 7, C-0007 section 6).
@@ -128,6 +128,17 @@ Back to the [development plan](../development-plan.md).
   - **Joined by meaning.** The size of the screen, which MetalFX needs since S8.4.1, goes into a Dock launch too.
   - **Verification.** Core tests over zip files made in the tests. The wiring in the iOS head and in the test flavor compiles only in CI.
   - **Not yet verified on device.** Everything.
+
+- **2026-12-22 (UTC), branch `feat/s8-0-2-prefix-file-list`, stacked on `feat/s8-0-1-dock-launch`: S8.0.2, the list of the prefix's files.**
+  - **Done.** The device test flavor has the page "Prefix files" ([dock-host.md](../dock-host.md) section 1.8), with which step 8 can be recorded. The walk, the masking and the text are in `Paneport.Core/Prefixes`, and the first try's list of files uses the same walk and mask. The table of the login state moved from `ValveClientCache` to `ValveCacheTable` in Paneport.Core, because the text marks its files. The evidence template names the page in place of its pending note.
+  - **Decided while building.**
+    - No page can be reached while a game runs or after it, so the page is armed before the game and takes both lists by itself: the first a chosen number of seconds after the session began, the second once the launch flow's phase is Ended.
+    - A masked name is a kind and a number that holds for one text, and never a hash.
+    - The first try's list shows each file with its number, such as `ssfn<digits 1>`, where it showed `ssfn<digits> (2 files)`.
+  - **Open.**
+    - The list after the sign-out follows a relaunch, which cleans too, so it cannot tell which cleanup deleted a file.
+  - **Verification.** Core tests on made-up prefixes, one of which lists while files are written and deleted, and with the launch flow over fakes; a headless test of the page's view; a test that compares the table of section 1.2 with the code's. None of them can be skipped. The page's entry in the developer menu compiles only in CI.
+  - **Not yet verified on device.** Everything: how long a list takes there beside a running game, and whether the ten seconds after the game are enough.
 
 ## M8.1 Multiple pseudo-processes
 

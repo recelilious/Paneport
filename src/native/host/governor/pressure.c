@@ -34,7 +34,8 @@ void pp_pressure_read(pp_pressure_t *pressure, uint64_t limit_bytes, uint64_t he
     // needs no rule of its own: an app that survives the drop from 8,192 to 6,144 MiB was below the
     // old mark, so its next warning is still to come.
     const uint64_t mark_headroom = limit_bytes / PP_PRESSURE_MARK_HEADROOM_DIVISOR;
-    if (headroom_bytes >= mark_headroom) {
+    pressure->above_mark = headroom_bytes < mark_headroom;
+    if (!pressure->above_mark) {
         pressure->own_warning_came = false;
     }
     const bool at_or_above = headroom_bytes <= mark_headroom + PP_PRESSURE_MARK_MARGIN_BYTES;
@@ -51,7 +52,9 @@ void pp_pressure_report(pp_pressure_t *pressure, uint32_t level, uint64_t headro
     // then the report counts.
     if (level == PP_MEMORY_PRESSURE_CRITICAL && headroom_bytes != 0U &&
         now_ms < pressure->own_warning_until_ms) {
-        pressure->own_warning_came = true;
+        // A footprint that is below the mark again has ended the passing that this warning is
+        // about. The kernel warns again at the next one, so that warning is still to come.
+        pressure->own_warning_came = pressure->above_mark;
         pressure->own_warning_until_ms = 0U;
         return;
     }

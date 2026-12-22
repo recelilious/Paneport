@@ -106,10 +106,13 @@ static void follow_heat(uint64_t now_ms) {
 // Reads, records and reports. The caller holds the mutex.
 static pp_status_t sample_locked(pp_memory_budget_t *budget) {
     const pp_status_t status = pp_memory_read_budget(budget);
+    const uint64_t now_ms = monotonic_milliseconds();
     if (status != PP_OK) {
+        // Nothing is recorded, but a report of the system lapses all the same.
+        pp_pressure_read(&s_governor.pressure, 0U, 0U, now_ms);
+        post_changes();
         return status;
     }
-    const uint64_t now_ms = monotonic_milliseconds();
     s_governor.thermal_state = pp_governor_platform_thermal_state();
     follow_heat(now_ms);
     pp_pressure_read(&s_governor.pressure, budget->limit_bytes, budget->available_bytes, now_ms);

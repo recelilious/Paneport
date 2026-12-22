@@ -27,18 +27,18 @@
 
 // How far from the mark a footprint still counts as at it, where every critical report is the
 // warning: the kernel sends one for each passing, and readings do not see each of them. Further
-// above the mark, a passing that no reading sees must fall and rise by this much within the 250 ms
-// of the fast cadence: 2,048 MiB/s, up to which that cadence holds anyway (docs/design/memory.md
-// section 2).
+// above the mark, the warning of a passing that no reading sees counts as the system's. For that,
+// the footprint must fall below the mark and rise to this much above it within the 250 ms of the
+// fast cadence: 1,024 MiB/s or more (docs/design/memory.md section 4).
 #define PP_PRESSURE_MARK_MARGIN_BYTES (UINT64_C(256) * 1024U * 1024U)
 
 // How long after a reading that expects the warning it may still come: one slow wait of the
 // sampler, for a footprint that has fallen again before the report arrives.
 #define PP_PRESSURE_MARK_WAIT_MS UINT64_C(2000)
 
-// How long a report of the system counts when no other follows. A choice; it is longer than the
-// 25 s that the kernel leaves between two reports of one level, so that a system that goes back
-// and forth does not make the level do the same.
+// How long a report of the system counts when no other follows; one that follows replaces it at
+// once. A choice; it is longer than the 25 s that the kernel leaves between two reports of one
+// level when no normal report comes between them, so that reports at that pace leave no gap.
 #define PP_PRESSURE_SYSTEM_HOLD_MS UINT64_C(60000)
 
 // The two inputs of the level, each a PP_MEMORY_PRESSURE_ value, and what tells the kernel's
@@ -51,7 +51,9 @@ typedef struct pp_pressure_t {
     uint64_t system_until_ms;
     // Until when a critical report can be the warning about the app's own limit.
     uint64_t own_warning_until_ms;
-    // Whether that warning has come since a reading last found the footprint below the mark.
+    // Whether the last reading with a headroom found the footprint above the mark.
+    bool above_mark;
+    // Whether that warning has come for the latest passing. Never true below the mark.
     bool own_warning_came;
 } pp_pressure_t;
 

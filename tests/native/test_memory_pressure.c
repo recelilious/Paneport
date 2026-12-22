@@ -178,6 +178,38 @@ static void each_passing_is_warned_of(void) {
     }
 }
 
+// A warning that comes when the footprint is below the mark again does not stand for the next
+// passing, which the kernel warns of again. The waits are the slow cadence's and the fast one's.
+static void late_warning_leaves_the_next_expected(void) {
+    static const struct {
+        uint64_t limit_mib;
+        uint64_t passing_mib;
+        uint64_t fallen_mib;
+        uint64_t next_mib;
+        uint64_t wait_ms;
+    } k_cases[] = {
+        {GAME_MODE_MIB, 6520U, 6520U, 6850U, 1900U},
+        {GAME_MODE_MIB, 6600U, 6300U, 6850U, 1900U},
+        {GAME_MODE_MIB, 7000U, 3000U, 7000U, 1900U},
+        {NORMAL_MIB, 4890U, 4890U, 5200U, 249U},
+    };
+    for (size_t index = 0U; index < sizeof k_cases / sizeof k_cases[0]; index++) {
+        driven_t driven = start();
+        const uint64_t limit_mib = k_cases[index].limit_mib;
+        (void)read_after(&driven, 250U, limit_mib, k_cases[index].passing_mib);
+        (void)read_after(&driven, 250U, limit_mib, k_cases[index].fallen_mib);
+        (void)report(&driven, PP_MEMORY_PRESSURE_CRITICAL);
+        PP_CHECK_EQUAL(driven.pressure.system_level, PP_MEMORY_PRESSURE_NORMAL);
+        (void)read_after(&driven, k_cases[index].wait_ms, limit_mib, k_cases[index].next_mib);
+        (void)report(&driven, PP_MEMORY_PRESSURE_CRITICAL);
+        PP_CHECK_EQUAL(driven.pressure.system_level, PP_MEMORY_PRESSURE_NORMAL);
+        // That warning has come above the mark, so another report is the system's.
+        (void)read_after(&driven, 250U, limit_mib, k_cases[index].next_mib);
+        (void)report(&driven, PP_MEMORY_PRESSURE_CRITICAL);
+        PP_CHECK_EQUAL(driven.pressure.system_level, PP_MEMORY_PRESSURE_CRITICAL);
+    }
+}
+
 // Well above the mark one warning is the app's own. A second report without a new passing is about
 // the system, whether it follows at once or after the footprint has grown slowly past the mark.
 static void second_report_is_the_systems(void) {
@@ -282,6 +314,7 @@ int main(int argc, char **argv) {
         {"own_warning_changes_nothing", own_warning_changes_nothing},
         {"warning_comes_after_the_reading", warning_comes_after_the_reading},
         {"each_passing_is_warned_of", each_passing_is_warned_of},
+        {"late_warning_leaves_the_next_expected", late_warning_leaves_the_next_expected},
         {"second_report_is_the_systems", second_report_is_the_systems},
         {"limit_drops_in_the_background", limit_drops_in_the_background},
         {"system_reports_count", system_reports_count},

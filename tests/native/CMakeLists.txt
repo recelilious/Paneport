@@ -50,7 +50,8 @@ paneport_native_test(test_memory_sampler CASES
     readings_without_headroom timeline_merges_a_step timeline_keeps_the_newest)
 paneport_native_test(test_memory_pressure CASES
     levels_with_hysteresis footprint_series system_level_counts own_warning_changes_nothing
-    warning_comes_after_the_reading each_passing_is_warned_of second_report_is_the_systems
+    warning_comes_after_the_reading each_passing_is_warned_of
+    late_warning_leaves_the_next_expected second_report_is_the_systems
     limit_drops_in_the_background system_reports_count system_report_lapses
     unknown_headroom_is_safe)
 paneport_native_test(test_thermal_limit CASES

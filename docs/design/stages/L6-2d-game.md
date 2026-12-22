@@ -1102,3 +1102,17 @@ Out:
   - **Decided under the delegation of 2026-12-22.**
     - No list of root certificates ships. It would be a component of its own with a row in C-0003, and no title is known to need it.
     - The modules of the group `unix` that do not load stay as they are, because no game imports them.
+- **2026-12-22 (UTC), branch `feat/start-in-working-folder`, based on [#217](https://github.com/recelilious/Paneport/pull/217), and the Wine fork's branch `paneport/S6.5.4-working-folder`: a game starts in the folder that its entry names.** No row of the status table changes: S6.5.4 is Done, and this closes an open item of [session-flow.md](../session-flow.md) section 12.
+  - **Plan edit.** None.
+  - **Found.** An entry could name only the program's own folder, so a game with its program in `bin\` that reads its data from the install folder did not start. And the import of a title that matches a reviewed entry kept only the program's path, so the reviewed arguments and working directory were lost.
+  - **Done.**
+    - `working_folder` in `pp_process_config_t`, which makes the host interface 1.22, and in `struct wine_paneport_launch` of the fork (`78305d0`), which makes the entry header 6. A caller that knows neither starts its program as before.
+    - The app passes a folder that is among the title's files and refuses any other; the host checks it again.
+    - `CompatPrecedence` gives an imported title the reviewed arguments and working directory while its build is a reviewed one.
+    - The harness's member `working_folder` and the cases `session_working_folder` and `session_working_folder_below`.
+  - **Decided under the delegation of 2026-12-22.**
+    - The reviewed values are taken when the layers are merged, not copied at the import. Titles that are already imported get them too, and a later correction of the reviewed entry reaches them.
+    - A user may import the folder around the reviewed install folder, or one inside it. The working directory then moves with the program. Where the two paths do not say where it lies, the game starts in its program's folder.
+    - The app takes no link on the way to the folder, while the host follows one that stays in the install folder. The import makes none, so a link there is a mistake in the title's files.
+  - **Verified.** The Core tests on Windows; the unit tests of the harness's case reader; the fork's and the host's checks of the path on their own, with names of several bytes and at the length limit; and the changed fork built for Linux, where it runs the programs `hello`, `loader_report` and `controls` as before.
+  - **Not verified.** The launch itself runs only on Apple's systems, so the native tests and the two cases wait for CI. Nothing ran on the iPhone.

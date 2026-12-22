@@ -420,7 +420,7 @@ All of it runs without the iPhone. Real titles are classified only on the device
 - Direct launch needs a reviewed entry with `ceg` set to `no`, because CEG cannot be read from files (C-0007 section 5). Until M8.2, a Steam title without such an entry cannot start at all. Widening this needs changes to C-0007 section 5 and C-0008 section 5, so this stage does not try.
 - M6.5's SteamStub detector is tested only with synthetic files, and the research says the publicly reported signature is unverified. Any misreading errs toward the Dock path or shows up in L7's device run, and a reviewed `drm` value then wins over the computed one while the device runs the reviewed program (C-0008 section 1). Such a value also wins after an update that really adds SteamStub to the program at that path, so the entry sets it only with the device run as its reason, and only for the member that was misread (`compat-db.md` section 4).
 - Large install folders: the scan reads only headers and import tables. L7 notes its time on the device.
-- A game may need a working directory other than its program's folder. The host starts a program only in its own folder, so an entry may name only that folder; another folder needs a change of the host interface (C-0005 section 2).
+- A game may need a working directory other than its program's folder. The host started a program only in its own folder; since version 1.22 of its interface an entry may name any folder of the title (S6.5.4, session log of 2026-12-22 in the [L6 brief](L6-2d-game.md)).
 
 **Hands over to.**
 

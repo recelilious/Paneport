@@ -20,8 +20,8 @@ Back to the [development plan](../development-plan.md).
 | S8.1.6 | Helper policy | Small | Planned | | |
 | S8.1.7 | Multi-process test programs | Small | Planned | | |
 | M8.2 | Dock host | Medium | In progress | `feat/s8-2-6-dock-steam-handoff` | 2026-12-21 |
-| S8.2.1 | Design document and interface records | Small | Planned | | |
-| S8.2.2 | Package downloader and pin verifier | Small | Planned | | |
+| S8.2.1 | Design document and interface records | Small | In progress: the design is written; the interface records wait for recelilious's decision on sources | `docs/s8-2-1-dock-host-design` | 2026-12-22 |
+| S8.2.2 | Package downloader and pin verifier | Small | Done | `feat/s8-2-2-client-pins` | 2026-12-21 |
 | S8.2.3 | Dock host core | Small | Planned | | |
 | S8.2.4 | Token channel | Small | Planned | | |
 | S8.2.5 | Cache cleanup | Small | Done | `feat/s8-2-5-valve-cache-cleanup` | 2026-12-21 |
@@ -40,7 +40,7 @@ Back to the [development plan](../development-plan.md).
 | S8.4.4 | Thermal governor and memory-limit use | Small | Planned | | |
 | S8.4.5 | Launcher-service session under the helper policy | Small | Planned | | |
 | S8.0.1 | Dock session launch wiring | Small | Planned | | |
-| S8.0.2 | L8 evidence template and gate update | Small | Planned | | |
+| S8.0.2 | L8 evidence template and gate update | Small | Done | `docs/s8-2-1-dock-host-design` | 2026-12-22 |
 
 ## L8 Dock alpha
 
@@ -86,7 +86,15 @@ Back to the [development plan](../development-plan.md).
 
 **Session log.**
 
-_No sessions yet._
+- **2026-12-22 (UTC), branch `docs/s8-2-1-dock-host-design`: S8.0.2, L8 evidence template and gate update.**
+  - **Order.** The stage belongs to the integration session, after M8.1 to M8.4. It was written ahead, since it needs no code. The integration session checks the template's steps against the package before the run.
+  - **Done.** The template [2026-12-22-l8-dock-alpha.md](../../evidence/2026-12-22-l8-dock-alpha.md), with every field of C-0012 section 4, the "never record" list, a part for each of the nine acceptance steps, a verdict for each of the four criteria, the metrics, and the table of the files that Valve's client wrote, with what to do when a file appears that the design does not list. In the [evidence index](../../evidence/README.md), the phase 4 row links the template and stays at "Not run", and the template has its row under Records.
+  - **Left for the integration session.**
+    - A way to list the prefix's files on the phone, by place and name and never by content. No page of Paneport does so yet, and the log holds counts only. Step 8 needs a list while the session runs, because a list from after the session cannot show what the cleanup deleted.
+    - Step 8 expects the files to match the design document, whose table ([dock-host.md](../dock-host.md) section 1.2) holds login state only. The template lists every file and marks which are in that table; only those must be gone.
+    - The brief gives no length for the "sustained run" of step 5 and does not say whether 720p is the game's setting or the size after upscaling. The template uses the 10-minute measurement and records the game's resolution, the render scale and the MetalFX setting.
+  - **Verification.** Read against the check of S8.0.2: the fields and forbidden items of C-0012 section 4, and the phase 4 row. The personal-data scan passes, with `git diff --check` and the link check.
+  - **Not yet verified on device.** Everything: the gate has not run.
 
 ## M8.1 Multiple pseudo-processes
 
@@ -191,7 +199,7 @@ _No sessions yet._
 - C-0003 section 5 (vendor SDK headers and decompiled code forbidden), section 7 (reference-only products, including madeira-dock, Madeira and SteamRE/open-steamworks) and section 8 (Valve client components downloaded at run time, never committed).
 - C-0001 section 6 (originality) and section 7 (compliance red lines).
 - C-0009 section 4 (the `dockhost/` folder in the app bundle).
-- Research: `docs/research/steam_launch_single_process.md` and `docs/research/steam_integration.md`.
+- Research: `docs/research/steam_integration.md`, and `docs/research/steam_launch_single_process.md` without the lines from "Madeira (willfaust" to the end of the block "madeira-dock submodule internals". Those lines summarize source files of reference-only products, and nobody who writes the Dock host, its design or an interface record reads them (C-0007 section 6; [dock-host.md](../dock-host.md) section 9.4). `process_and_memory_model.md`, `avalonia_ui_layer.md` and `wine_on_ios.md` hold such lines too, so an M8.2 session leaves them closed until the lines are marked `[product source]`, and then skips the marked ones.
 - Design document: `docs/design/dock-host.md`, written in this stage.
 
 **Deliverables.**
@@ -247,6 +255,18 @@ _No sessions yet._
   - **Done.** `ValveClientCache` in `Paneport.Steam/Dock` holds the table (`ssfn*` directly in the client folder, `config/config.vdf`, `config/loginusers.vdf` and `local.vdf` in the client folder, and `AppData/Local/Steam/local.vdf` under each Wine user folder) and the deleter, with the client folder as a parameter whose default `drive_c/Program Files (x86)/Steam` is a placeholder until S8.2.1 and S8.2.3 choose it. It deletes only regular files, follows no link or reparse point at any step, never deletes a folder, never touches `userdata/` or `steamapps/`, counts what it deleted, skipped and could not delete, and logs counts and exception types only. `IValveClientCacheCleaner`, `ValveCacheCleanResult` and the stub `NoValveClientCacheCleaner` are in `Paneport.Core/Steam`. The triggers: `AppStart.TryStart` cleans every prefix before the shell starts; `GameSessionController` cleans the session's prefix after the stop call returned, never after a failed stop; the iOS head registers `RegisterSignOutStep` with `AddSignOutStep` where it creates the library. `AppServices.ValveCache` carries the cleaner. The design is [dock-host.md](../dock-host.md) section 1, with the open items kept out of the table.
   - **Verification.** Locally, on Windows: the Steam and Core test projects pass, over temporary prefixes of synthetic files, with no network and no clock wait. The new tests cover each of the three triggers, files under `userdata/` and `steamapps/` and an unlisted `config/DialogConfig.vdf` that survive, the non-recursive `ssfn*` match, folder links and a prefix link that are not followed, a missing client or users folder, several prefixes at launch and sign-out against one at session end, a file that fails to delete without stopping the others, and a log with counts and no path. The iOS head's change could not be built on this workstation (no iOS workload) and is checked by the `ios` job.
   - **Not yet verified on device.** Whether Valve's client under Wine writes these files, in these places, and whether the Windows `local.vdf` is in the client folder, under the user folder, or both; whether other files hold login state. The file list and the deletion are unconfirmed until the L8 device run (step 8 of the acceptance steps).
+
+- **2026-12-21 (UTC), branch `feat/s8-2-2-client-pins`, stacked on `feat/s8-2-5-valve-cache-cleanup`: S8.2.2, Package downloader and pin verifier.** The branch is stacked on S8.2.5, which is stacked on S8.2.6; none is merged, and they merge in that order.
+  - **Done.** `src/guest/dockhost/client-pins.json` (schema 1, `updateServer`, and no build) ships as an embedded resource of `Paneport.Core` with the name `Paneport.ClientPins.json`, so it needs no bundle file or rule; `REUSE.toml` covers its license. In `Paneport.Core/Dock`: `ClientPinReader`, which refuses the whole table for a bad schema or update server, build id, file name, size (1 byte to 1 GiB), hash, or for an unknown, repeated or missing property; `ClientPinTable` and `ClientPins.LoadShipped`; `ClientPackageVerifier`, which refuses with no supported build, unknown build, unknown file, size mismatch or hash mismatch; and `ClientPackageDownloader` over the ports `IClientPackageSource` and `IClientPackageFiles`, with `HttpClientPackageSource` and `PhysicalClientPackageFiles`. Packages go to `runtime/steam-client/<build id>/`, are streamed to a partial file with an incremental SHA-256, cut off once more than the pinned size arrives, and renamed only after the check; there is no resume. Nothing is wired into the UI or the launch path. The design is [dock-host.md](../dock-host.md) section 2.
+  - **Sources and open facts.** Public write-ups only, listed with their status in dock-host.md section 2.4. The update host and the Windows package names are unconfirmed, the `.vz` format is unknown (so unpacking and pinning the unpacked `steamclient64.dll` come later), and it is unknown whether old packages stay downloadable. Line 49 of `docs/research/steam_launch_single_process.md` is not used as a source, because it came from a reference-only product's source code. Reading Valve's public manifest awaits recelilious's decision, asked on 2026-12-21. No request was sent to a Valve server and nothing was downloaded.
+  - **Verification.** Locally, on Windows: the Paneport.Core.Tests project passes, over fake packages of random bytes with pins computed in the test, with no network and no clock wait. The new tests cover each rule of the reader, the verifier's five refusals, a matching package, a shorter and a longer stream (the longer one cut off early), a changed byte, an unknown build and file refused before any request, the partial file after a failed transfer, a failed move and a cancellation, a verified file skipped and a corrupt one fetched again, the URL, the shipped table loading empty and failing closed, and the `HttpClient` adapter over a fake handler.
+  - **Not yet verified on device.** A real download from Valve's servers, and a real pin. The table stays empty until S8.2.1's interface record and an evidence record bring the first build (C-0007 section 6).
+
+- **2026-12-22 (UTC), branch `docs/s8-2-1-dock-host-design`, stacked on `feat/s8-2-2-client-pins`: S8.2.1, the design without interface records.**
+  - **Done.** `dock-host.md` sections 3 to 10: who does what, a Dock session from start to end with its time limits, where things are inside Windows, the token's path, the exit codes with the messages for the player, the parts and which stage builds them, CEG, what an interface record holds, what the permitted sources give, the reading statement, and what only the iPhone shows. Section 2.4 now rests on Valve's public manifest, read once in memory on 2026-12-22 at 06:33 UTC with a generic client name; no package was requested and no copy kept.
+  - **Decided under the delegation of 2026-12-22, not approved by recelilious.** The coordinator allowed the one read of the manifest. The stage chose: pins name the plain zip, never the `.vz` form; a build pins `steamclient64.dll` as well as its packages; `dockhost.exe` reports only by its exit code; its record table is compiled in and starts empty; the drive `L:` is a library folder that the app makes for each Dock session and that shows this title only; a title whose `ceg` is unknown is launched without a CEG preparation, as C-0007 section 5 is worded; the end of the session, not of the launched program, ends a Dock launch in the app.
+  - **Open.** The permitted sources give no position or signature of the client's own interfaces (`dock-host.md` section 9.3), so S8.2.1 has no interface record and the Dock path refuses every start. Whether the sources get wider is recelilious's decision and a change of C-0007 section 6 first. The design asks three things of M8.1 (`dock-host.md` section 7.3): the parent's handle in process events, a short bounded wait before the Dock host is ended, and the install folder's Windows path for the helper policy.
+  - **Not yet verified on device.** Everything in `dock-host.md` section 10.
 
 ## M8.3 Compatibility checks and reports
 

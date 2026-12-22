@@ -12,15 +12,15 @@ This document describes the library manager of C-0007 sections 2 and 4 as stage 
 
 | Part | Stage | State |
 |---|---|---|
-| Library sync | S7.1.1 | In progress |
-| Queue, free-space check, resume state | S7.1.2 | In progress |
-| Chunk writer and file assembly | S7.1.3 | In progress |
-| Background task | S7.1.4 | Built; not verified on a device |
-| App manifest | S7.1.5 | In progress |
-| Updates | S7.1.6 | In progress |
-| Sign-in pages | S7.1.7 | In progress |
-| Library, title details and downloads pages | S7.1.8 | In progress |
-| Token store and sign-out; the app heads | S7.1.9 | In progress |
+| Library sync | S7.1.1 | Done |
+| Queue, free-space check, resume state | S7.1.2 | Done |
+| Chunk writer and file assembly | S7.1.3 | Done |
+| Background task | S7.1.4 | Done; not yet verified on device |
+| App manifest | S7.1.5 | Done |
+| Updates | S7.1.6 | Done |
+| Sign-in pages | S7.1.7 | Done |
+| Library, title details and downloads pages | S7.1.8 | Done |
+| Token store and sign-out; the app heads | S7.1.9 | Done |
 
 Out of scope: classification and launch of Steam titles (M7.2), the Dock host (M8.2), and what C-0007 section 7 leaves for later. A choice of DLC, beta branches and a check of installed files on demand are not built either.
 

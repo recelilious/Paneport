@@ -7,7 +7,7 @@ SPDX-License-Identifier: MIT
 
 > Run Windows programs on iPhone 17 Pro and iPhone 18 Pro, and launch the Windows games in your own Steam library through Steam.
 
-**Status:** early development. The Paneport shell runs on Windows with sample data and a fake native host, and CI checks every change. Nothing runs on the iPhone yet. The [development plan](docs/design/development-plan.md) tracks every stage.
+**Status:** early development. The Paneport shell runs on Windows with sample data and a fake native host, and CI checks every change. On the iPhone, a test build has run small Windows test programs, one of which draws a rotating Direct3D 11 triangle ([records](docs/evidence/README.md)). No game has run there yet. The [development plan](docs/design/development-plan.md) tracks every stage.
 
 ## The name
 

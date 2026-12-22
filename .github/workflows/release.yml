@@ -217,7 +217,7 @@ jobs:
           git submodule update --init --depth 1 external/Paneport-wine
           eng/mac/build-wine.sh
 
-      - name: Build FEX's ARM64EC module, if the cache has none (eng/mac/build-fex.sh)
+      - name: Build FEX's two modules, if the cache has none (eng/mac/build-fex.sh)
         id: fex
         if: ${{ !cancelled() && steps.tag.outcome == 'success' && steps.toolchain.outcome == 'success' && steps.fex-cache.outputs.cache-hit != 'true' }}
         run: |

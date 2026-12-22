@@ -18,13 +18,17 @@
 #define PP_SEH_FAULT_ADDRESS ((ULONG_PTR)0x10U)
 
 // The race check stops at the first wrong division. Otherwise it runs for this many rounds
-// after the first divide error and on until both outcomes have shown, but for no longer than the
-// time below: the thread that flips the divisor sometimes gets no time for a while, and a
-// million divisions by 1 take only tens of milliseconds under FEX, so a bound in rounds alone
-// would fail a correct runtime. It reads the clock once every so many rounds. And how long the
-// check waits for that thread to end.
+// after the first divide error and on until both outcomes have shown: the thread that flips the
+// divisor sometimes gets no time for a while, and a million divisions by 1 take only tens of
+// milliseconds under FEX, so a bound in rounds alone would fail a correct runtime. On a slow
+// machine it ends when the first time below has passed since both outcomes have shown, however
+// few rounds it made. While one is missing it yields the processor, since a loaded machine can
+// keep the other thread from running, and it never goes on for longer than the second time. It
+// reads the performance counter once every so many rounds, and not a tick count, which a thread
+// of the runtime writes. And how long the check waits for the other thread to end.
 #define PP_SEH_RACE_ROUNDS 20000U
-#define PP_SEH_RACE_MS 10000U
+#define PP_SEH_RACE_MS 10000LL
+#define PP_SEH_RACE_LIMIT_MS 60000LL
 #define PP_SEH_RACE_CLOCK_ROUNDS 256U
 #define PP_SEH_WAIT_MS 30000U
 
@@ -323,6 +327,44 @@ static DWORD WINAPI flip_divisor(void *parameter) {
     return 0;
 }
 
+// The time of the race check, by the performance counter: when it began, and the milliseconds from
+// there until both outcomes had shown, or -1.
+struct race_clock {
+    LARGE_INTEGER frequency;
+    LARGE_INTEGER started;
+    LONGLONG both_seen_ms;
+};
+
+static void start_race_clock(struct race_clock *clock) {
+    clock->both_seen_ms = -1;
+    if (QueryPerformanceFrequency(&clock->frequency) == FALSE ||
+        QueryPerformanceCounter(&clock->started) == FALSE) {
+        clock->frequency.QuadPart = 0;
+    }
+}
+
+// Whether the race check may go on, now that it has seen both outcomes or not. It ends when the
+// performance counter does not work.
+static bool race_goes_on(struct race_clock *clock, bool both_seen) {
+    LARGE_INTEGER now;
+    if (clock->frequency.QuadPart <= 0 || QueryPerformanceCounter(&now) == FALSE) {
+        return false;
+    }
+    const LONGLONG elapsed =
+        ((now.QuadPart - clock->started.QuadPart) * 1000LL) / clock->frequency.QuadPart;
+    if (elapsed >= PP_SEH_RACE_LIMIT_MS) {
+        return false;
+    }
+    if (!both_seen) {
+        (void)SwitchToThread();
+        return true;
+    }
+    if (clock->both_seen_ms < 0) {
+        clock->both_seen_ms = elapsed;
+    }
+    return elapsed - clock->both_seen_ms < PP_SEH_RACE_MS;
+}
+
 // One thread flips a divisor in memory between 0 and 1 while this one divides 100 by it. x86
 // reads the divisor once, so each division either raises the divide error or gives 100 with a
 // remainder of 0; an emulator that tests one read of the divisor and divides by another can give
@@ -345,12 +387,13 @@ static bool check_divisor_race(struct pp_test_run *run, const char *area) {
     unsigned wrong = 0;
     unsigned after_first_raise = 0;
     unsigned since_clock = 0;
-    ULONGLONG started = GetTickCount64();
+    struct race_clock clock;
+    start_race_clock(&clock);
     while (wrong == 0U && (after_first_raise < PP_SEH_RACE_ROUNDS || divided == 0U)) {
         since_clock++;
         if (since_clock == PP_SEH_RACE_CLOCK_ROUNDS) {
             since_clock = 0;
-            if (GetTickCount64() - started >= PP_SEH_RACE_MS) {
+            if (!race_goes_on(&clock, (raised > 0U && divided > 0U) != 0)) {
                 break;
             }
         }

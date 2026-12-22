@@ -258,6 +258,30 @@ public sealed class SessionMonitorTests : IDisposable
         Assert.Contains("D3D_FEATURE_LEVEL_11_0", report.LogSummary(), StringComparison.Ordinal);
     }
 
+    // The lines of the third attempt in docs/evidence/2026-12-20-l5-one-triangle.md, as the host
+    // hands them over on a phone: what DXMT prints comes from descriptor 2.
+    [Fact]
+    public async Task TheSummaryShowsTheDeviceLinesOfAPhone()
+    {
+        await RunAsync();
+        _host.RaiseLines(
+            Captured("info:  Failed to set Metal cache path, fallback to system default"),
+            new HostLogEntry(LogLevel.Information, 1, "d3d11_triangle: triangle, 720 seconds, vsync on", HostLineSource.GuestOutput, 7),
+            Captured("info:  Maximum supported feature level: D3D_FEATURE_LEVEL_11_1"),
+            Captured("info:  Using feature level D3D_FEATURE_LEVEL_11_0"),
+            Captured("0024:err:d3d:wined3d_create D3D11 is only named by Wine here"),
+            new HostLogEntry(LogLevel.Information, 1, "info:  D3D11 without the prefix is the runtime's own", HostLineSource.Runtime));
+        Tick();
+        End(0);
+
+        var report = await ReadReportAsync();
+
+        Assert.Equal(
+            ["info:  Maximum supported feature level: D3D_FEATURE_LEVEL_11_1", "info:  Using feature level D3D_FEATURE_LEVEL_11_0"],
+            report.DeviceLines.Select(line => line.Text));
+        Assert.Contains("] info:  Using feature level D3D_FEATURE_LEVEL_11_0", report.LogSummary(), StringComparison.Ordinal);
+    }
+
     // The start of a session holds the UI thread, so what the runtime printed about its failure
     // reaches the app only after the launch flow has ended.
     [Fact]
